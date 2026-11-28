@@ -79,19 +79,21 @@ state, and what is planned:
   the order of the steps, the commands and what to check. A second
   person doing one release from those steps alone, without asking, is the
   test that they are complete.
-- **A second owner is needed** of the GitHub organization and of every published
-  crate (`cargo owner --add`). Until then, the repository, the crates and
-  the release steps depend on one account. This is the biggest open risk.
+- **A second owner of the published crates is needed** (`cargo owner --add`).
+  The GitHub organization has two owners and the repository two maintainers,
+  but every published crate has one owner, so publishing a release depends on
+  one account. This is the biggest open risk.
 - **Access to the domain and the website** is written down privately, where a
   second owner can find it, not in this repository.
 - **Security reports** reach the repository's administrators through GitHub's
   private vulnerability reporting ([SECURITY.md](SECURITY.md)). The aim is that
   they reach at least two people.
-- **If the only maintainer is unavailable**: the repository stays readable and
-  forkable (it is MIT or Apache-2.0 licensed), the last release stays on
-  crates.io, and anyone may fork and publish under another name. When a second
-  owner exists, they take over merging and releasing using the written steps,
-  and say so in the release tracker.
+- **If one maintainer is unavailable**, the other reviews and merges. A
+  release waits for an owner of the crates. **If both are**: the repository
+  stays readable and forkable (it is MIT or Apache-2.0 licensed), the last
+  release stays on crates.io, and anyone may fork and publish under another
+  name. When the crates have a second owner, they can release using the
+  written steps, and say so in the release tracker.
 
 What still needs people is listed in
 [#514](https://github.com/ponkoengine/ponko/issues/514).
