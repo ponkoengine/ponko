@@ -143,8 +143,8 @@ Linux: push the `release-matrix/first-run/V` branch of the release-time CI
 (below), or run the same command on a Linux machine. Then
 redeploy the website (its latest Cloudflare Pages deployment, retried) so
 https://ponko.dev/guide/ shows the release page and the migration chapter.
-For `0.2.0` (not a candidate) publish the web gallery to `gh-pages`
-(RELEASING.md, step 5.7). Delete `dist/`, `notes.md` and
+For `0.2.0` (not a candidate) publish the web gallery to Cloudflare
+Pages (RELEASING.md, step 5.7). Delete `dist/`, `notes.md` and
 `target/c-library`.
 
 ## 4. A week of rc.1, then 0.2.0

@@ -49,12 +49,14 @@ TREE = "/tree/main/"
 # Repositories that live beside the engine's, in the same group.
 COMPANIONS = ("ponko-extras",)
 
-# Strings of the hosts the project left; no doc may name them.
-DEAD = ("gitlab.com/ponkoengine",)
+# Strings of the hosts the project left, and the gallery's old address
+# (GitHub Pages, before it moved to GALLERY_URL); no doc may name them.
+DEAD = ("gitlab.com/ponkoengine", "ponkoengine.github.io")
 
 # Files that talk about hosts on purpose (the GitHub templates) and this script.
 # The gallery (web/) and the release tooling (scripts/release-check.py) read
-# the project's URL from PROJECT_URL, so the check covers them.
+# the project's URL from PROJECT_URL, so the check covers them. The gallery's
+# own address is GALLERY_URL (web/gallery/README.md), which `check` reads.
 EXCLUDED_PREFIXES = (".github/", "api/", "target/")
 EXCLUDED_FILES = {"scripts/project-url.py", "Cargo.lock"}
 DOC_SUFFIXES = (".md", ".txt", ".toml", ".liquid", ".rs", ".mjs", ".py")
@@ -191,6 +193,9 @@ def preprocess():
 def check():
     url = project_url()
     problems = []
+    gallery = (ROOT / "GALLERY_URL").read_text(encoding="utf-8").strip()
+    if not re.fullmatch(r"https://[^\s/]+/", gallery):
+        problems.append(f"GALLERY_URL must be one https URL of a site's root, ending in a slash, got {gallery!r}")
     for name in doc_files():
         text = (ROOT / name).read_text(encoding="utf-8")
         for dead in DEAD:

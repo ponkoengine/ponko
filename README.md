@@ -52,7 +52,8 @@ fn main() {
 
 Most examples also build for the web: `web/build.sh battle` writes
 `target/web/battle/`, ready to serve ([Web builds](book/src/web.md) lists what
-it needs). A hosted gallery of them is planned; it is not online yet.
+it needs). The [web gallery](https://examples.ponko.dev/) has 49 of them on
+pages of their own, to play in the browser.
 
 ## What you get
 
