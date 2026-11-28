@@ -91,7 +91,9 @@ how it went in `<html data-gallery>` (`loading`, `running`, `unsupported`,
 
 The pages look like the project's site: paper by default, and ink with the
 button in the header ([`theme.js`](theme.js) remembers the choice in the
-browser). The fonts are in [`fonts/`](fonts), with their licences; the logo
+browser). The pages name the stylesheet and the scripts with a stamp of
+their contents (`gallery.css?v=...`), because browsers keep those files for
+hours and a page must not meet an old copy. The fonts are in [`fonts/`](fonts), with their licences; the logo
 comes from `assets/branding/`.
 
 ### Pictures

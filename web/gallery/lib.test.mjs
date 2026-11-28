@@ -19,6 +19,7 @@ import {
   requiredFeatures,
   runCommand,
   sourceUrl,
+  stamped,
   versionOf,
 } from "./lib.mjs";
 
@@ -116,7 +117,7 @@ test("an example's page has the demo, what it shows, its controls, its WebGPU ne
   assert.match(html, /href="https:\/\/github.com\/ponkoengine\/ponko\/blob\/v0.2.0\/examples\/battle.rs"/);
   assert.match(html, /cargo run --release --example battle --features physics/);
   assert.match(html, /<title>Battle · Ponko 0\.2\.0 examples<\/title>/);
-  assert.match(html, /src="\.\.\/play\.js"/);
+  assert.match(html, /src="\.\.\/play\.js\?v=[0-9a-f]{8}"/);
   const required = renderPage({ ...e, webgpu: "required" }, { ref: "main", version: null });
   assert.match(required, /data-webgpu="required"/);
   assert.match(required, /Needs WebGPU/);
@@ -145,8 +146,10 @@ test("every page has the header, the theme script and the look's files", () => {
   const page = renderPage({ ...entry({ features: [] }), source: "examples/battle.rs" }, site);
   const index = renderIndex([entry()], site);
   for (const [html, base] of [[page, "../"], [index, ""]]) {
-    assert.ok(html.includes(`<link rel="stylesheet" href="${base}gallery.css">`));
-    assert.ok(html.includes(`<script src="${base}theme.js"></script>`));
+    // Stamped with their contents, so a browser never pairs a page with an old copy.
+    assert.ok(html.includes(`<link rel="stylesheet" href="${base}${stamped("gallery.css")}">`));
+    assert.ok(html.includes(`<script src="${base}${stamped("theme.js")}"></script>`));
+    assert.match(stamped("gallery.css"), /^gallery\.css\?v=[0-9a-f]{8}$/);
     assert.ok(html.includes(`<img src="${base}ponko-face.svg"`));
     assert.ok(html.includes('<button id="theme"'));
     assert.match(html, /Built from <a class="out" href="[^"]+\/tree\/v0\.2\.0\/examples">Ponko 0\.2\.0<\/a>/);

@@ -3,6 +3,7 @@
 // build.mjs builds the examples and calls these; lib.test.mjs tests them
 // (`node --test web/gallery`). See README.md.
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -130,6 +131,17 @@ export function webgpuLabel(entry) {
 // The project's site: the brand in the header leads there.
 const SITE = "https://ponko.dev/";
 
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * A gallery file's name with a stamp of its contents (`gallery.css?v=1a2b3c4d`).
+ * Browsers may keep a stylesheet or script for hours; a changed file gets a
+ * new address, so a page never meets an old copy of it.
+ */
+export function stamped(file) {
+  return `${file}?v=${createHash("sha256").update(readFileSync(join(HERE, file))).digest("hex").slice(0, 8)}`;
+}
+
 /** The start of a page. `base` is the way to the gallery's root: "" or "../". */
 function head(title, description, base, attrs = "") {
   return `<!doctype html>
@@ -141,8 +153,8 @@ function head(title, description, base, attrs = "") {
   <meta name="description" content="${escapeHtml(description)}">
   <link rel="icon" href="${base}favicon.svg" type="image/svg+xml">
   <link rel="preload" href="${base}fonts/jost-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="${base}gallery.css">
-  <script src="${base}theme.js"></script>
+  <link rel="stylesheet" href="${base}${stamped("gallery.css")}">
+  <script src="${base}${stamped("theme.js")}"></script>
 </head>`;
 }
 
@@ -242,7 +254,7 @@ ${topBar("../", site)}
     </div>${pager}
   </main>
 ${footer(site)}
-  <script type="module" src="../play.js"></script>
+  <script type="module" src="../${stamped("play.js")}"></script>
 </body>
 </html>
 `;
