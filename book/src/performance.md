@@ -1167,10 +1167,14 @@ frame times below.
 
 How to read it:
 
-- **Bevy is faster at skinned characters on Vulkan**: 8.35 ms against
-  8.72 ms, and the ranges don't overlap. On DirectX 12 Ponko is faster
-  (9.65 ms against 15.5 ms), and so it is on the M4 Max (2.38 against
-  3.83 ms). The workload is tracked in #488.
+- **The skinned-characters row is from before skinning was batched.**
+  These tables were measured at `c9e3c526`, about twelve hours before that
+  change (#637), so the row shows the older skinning, one dispatch per
+  model. With it, Bevy was faster on Vulkan: 8.35 ms against 8.72 ms, and
+  the ranges don't overlap. On DirectX 12 Ponko was faster (9.65 ms against
+  15.5 ms). On the M4 Max the change took Ponko from 6.06 to 2.38 ms,
+  against Bevy's 3.83 ms. This machine has not run the row since:
+  [#719](https://github.com/ponkoengine/ponko/issues/719).
 - **Bevy failed the tinted sprites on DirectX 12.** All three runs ended
   with `DeviceLost: Out of memory` from Bevy's renderer: a material for each
   of 100k sprites. The same program runs on Vulkan (90.3 ms).

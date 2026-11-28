@@ -78,11 +78,13 @@ median of three runs, in milliseconds per frame or tick.
 | Sprites: 100k moving, one frame drawn | 1.10 | 11.6 | 2026-11-22, `5e5af4ee` and uncommitted changes |
 | 3D: 1,000 skinned characters with a sun shadow | 2.38 | 3.83 | 2026-11-26, `431fae00` |
 
-Bevy is ahead in places: on a Windows desktop with Vulkan it draws the
-skinned characters faster (8.35 against 8.72 ms), and it has a pipelined
-renderer, which Ponko lacks. The [method](bench/compare/README.md), the
-other rows and the Windows tables are on the
-[benchmarks page](book/src/performance.md).
+Bevy has a pipelined renderer, which Ponko lacks. One Windows row is out of
+date: with Vulkan, Bevy drew the skinned characters faster (8.35 against
+8.72 ms) in a run made before Ponko's skinning was batched, and that
+machine has not run it since
+([#719](https://github.com/ponkoengine/ponko/issues/719)). The
+[method](bench/compare/README.md), the other rows and the Windows tables are
+on the [benchmarks page](book/src/performance.md).
 
 ## Status, and when not to use it
 
