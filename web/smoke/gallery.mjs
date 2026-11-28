@@ -92,7 +92,7 @@ async function checkIndex(browser, url, examples) {
     const page = await context.newPage();
     const response = await page.goto(url);
     if (!response?.ok()) return `the index answered ${response?.status()}`;
-    const links = await page.$$eval(".cards a", (as) => as.map((a) => a.getAttribute("href")));
+    const links = await page.$$eval(".plays a", (as) => as.map((a) => a.getAttribute("href")));
     const missing = examples.filter((e) => !links.includes(`${e.example}/`)).map((e) => e.example);
     return missing.length ? `the index doesn't link ${missing.join(", ")}` : null;
   } finally {
