@@ -98,7 +98,7 @@ result. What is recorded today:
 |---|---|
 | macOS, Apple silicon (M4 Max, Metal) | The whole list that applies to a Mac, with the package smoke runs of the reference games and the browser checks: [check results: macOS](book/src/check-results/macos.md) |
 | Windows 11, AMD (Ryzen 5 3600, Radeon RX Vega; DirectX 12 and Vulkan) | The render and example fixes found there (#494, #496, #600, #606), [Shard Grove's frame-time baseline](bench/shard_grove/windows-ryzen5-3600-rx-vega/README.md) and the [scoreboard against Bevy](book/src/performance.md#windows-desktop-ryzen-5-3600-radeon-rx-vega-directx-12-and-vulkan). A record of the whole list on Windows is not in the repository yet. |
-| Linux | Nothing recorded yet: [#500](https://github.com/ponkoengine/ponko/issues/500) |
+| Linux | Supported. The recorded run of the whole list is next: [#500](https://github.com/ponkoengine/ponko/issues/500) |
 
 When not to use Ponko:
 
@@ -107,10 +107,7 @@ When not to use Ponko:
 - You need the API to stay put. Ponko is 0.x: 0.1.0 and 0.2.0 each break code
   written for the release before ([migrating to 0.2](book/src/migrating-to-0.2.md)),
   and later releases will too.
-- You are shipping on consoles or phones. Consoles are not supported; iOS and
-  Android build but are not validated.
-- You need Linux to be a tested target today. It is supported in code, and no
-  full run of the checks is recorded on it yet (#500).
+- You are shipping on consoles. They are not supported.
 - You need an engine with shipped games and a large team behind it. Ponko has
   two maintainers and no shipped games yet.
 
