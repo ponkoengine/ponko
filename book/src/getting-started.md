@@ -3,9 +3,14 @@
 <!-- Maturity: not a feature. Setup steps; the features it uses carry their
      own levels. -->
 
-You need Rust 1.95 or newer (`rustup update stable`). On Linux, also the
-headers for sound and gamepads: `sudo apt-get install libasound2-dev libudev-dev`
-(Debian, Ubuntu).
+## What you need
+
+| What | For | How |
+|---|---|---|
+| Rust 1.95 or newer | everything | `rustup update stable` |
+| On Linux: the ALSA and udev development files, and `pkg-config` | sound and gamepads, which are on by default | `sudo apt-get install libasound2-dev libudev-dev` (Debian, Ubuntu); other distributions in [Troubleshooting](troubleshooting.md#linux-the-build-stops-in-alsa-sys-or-libudev-sys) |
+| A GPU driver: Metal (macOS), Direct3D 12 or Vulkan (Windows), Vulkan (Linux) | games that open a window | headless tests and simulations need no GPU |
+| The `ponko` command | `ponko new` and packaging | `cargo install ponko_cli --version 0.2.0-rc.1` (below) |
 
 ## A new project
 
@@ -22,6 +27,15 @@ ponko package            # the download for players: release build, assets, lice
 ponko textures           # GPU-compressed .ktx2 textures from your images (see Drawing)
 ponko cook               # runtime-ready assets under the same names (package does it for you)
 ```
+
+**The first build** compiles the engine and all its dependencies once. For
+the 2D template it took 45.8 seconds on an Apple M4 Max (14 cores), with the
+dependencies already downloaded; [Build times and download
+sizes](performance.md#build-times-and-download-sizes) has how it was measured
+and the numbers for the 3D tutorial and release builds. After that,
+`cargo run` rebuilds only your crate: under half a second after a one-line
+change on the same machine. If the build or the window fails, see
+[Troubleshooting](troubleshooting.md).
 
 `ponko_cli` is new in 0.2. Until 0.2.0 is released, Cargo installs its
 release candidate only when the command names its version, as above; plain
@@ -49,7 +63,9 @@ Each project has:
   (`cargo install ponko_mcp --version 0.2.0-rc.1` once), and `AGENTS.md` (`CLAUDE.md` points at it)
   with the commands, the layout and a pointer to [the agents chapter](agents.md).
 
-To build a whole game from here, step by step, follow [Tutorial: a first 2D
+[Key concepts](key-concepts.md) explains the parts of the project's code
+(the `Game` builder, `Ctx`, the world, the two kinds of systems and assets)
+on one page. To build a whole game from here, step by step, follow [Tutorial: a first 2D
 game](tutorial-2d.md) (a platformer with a level from a level editor, a menu
 and saves) or [Tutorial: a first 3D game](tutorial-3d.md) (a glTF scene, a
 character controller, lights and UI).

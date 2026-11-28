@@ -2,11 +2,10 @@
 
 [Introduction](introduction.md)
 
-# Guide
+# Start here
 
-- [Ponko vs Bevy vs Unity](comparison.md)
-  - [Coming from Bevy](from-bevy.md)
 - [Getting started](getting-started.md)
+- [Key concepts](key-concepts.md)
 - [Tutorial: a first 2D game](tutorial-2d.md)
 - [Tutorial: a first 3D game](tutorial-3d.md)
 - [Cookbook: fifty small recipes](cookbook/index.md)
@@ -19,27 +18,85 @@
   - [In 3D](cookbook/three-d.md)
   - [Levels and objects](cookbook/world.md)
   - [Sound and saves](cookbook/sound-and-saves.md)
+- [Troubleshooting](troubleshooting.md)
+- [Coming from Bevy](from-bevy.md)
+- [Ponko vs Bevy vs Unity](comparison.md)
+
+# Core concepts
+
+- [Ctx and its services](services.md)
 - [Entities, components, queries](ecs.md)
 - [Systems and the frame](systems.md)
   - [Plugins for other crates](plugins.md)
 - [Game states: menus, loading, playing, paused](states.md)
-- [Declared system access](system-access.md)
-- [Parallel systems](parallel-systems.md)
-- [Ctx and its services](services.md)
+- [Events: messages between systems](events.md)
+- [The simulation clock](sim-clock.md)
+- [The entity hierarchy](hierarchy.md)
+- [Attachments: things that follow things](attachments.md)
+- [Handles: freeing what you made](handles.md)
+- [When something fails: reading the message](errors.md)
+
+# Input, window and UI
+
 - [Window service](window.md)
   - [HDR displays](hdr.md)
 - [Input: keyboard, mouse, gamepads](input.md)
-- [Controllers: rumble, prompts, motion, players](controllers.md)
 - [Named input actions](actions.md)
+- [Controllers: rumble, prompts, motion, players](controllers.md)
 - [Touch: gestures and on-screen controls](touch.md)
-- [Events: messages between systems](events.md)
-- [The simulation clock](sim-clock.md)
+- [Camera, text and UI](camera-ui.md)
+- [Retained game UI](ui.md)
+  - [Widget gallery](ui-widgets.md)
+  - [UI animation](ui-animation.md)
+  - [Localization](localization.md)
+
+# 2D
+
+- [Drawing](drawing.md)
+- [Sprite sheets, animation, tilemaps](tiles.md)
+- [2D skeletons: bones, skinned sprites and blending](skeleton2d.md)
+- [Physics: bodies that fall, stack and bounce](physics.md)
+- [Several cameras: split screen and minimaps](viewports.md)
+
+# 3D
+
+- [3D: meshes, materials and the sun](3d.md)
+- [3D physics: bodies, terrain, characters and vehicles](physics3d.md)
+- [3D navigation meshes](navigation3d.md)
+- [Crowds: thousands of animated characters](crowds.md)
+- [Water: lakes, rivers and seas](water.md)
+- [VR and XR: where the engine stands](xr.md)
+
+# Sound and video
+
+- [Sound](audio.md)
+- [Video: intros and screens in the world](video.md)
+
+# Assets, scenes and saves
+
+- [Loading screens: asset groups with progress](loading.md)
+- [Streaming: memory budgets and loading without waiting](streaming.md)
+- [Data files: tune without restarting](data-files.md)
+- [Asset sources: assets that don't live in `assets/`](asset-sources.md)
+  - [Mods: what players can add and change](mods.md)
+- [Scenes and prefabs](scenes.md)
+- [From Blender to the game](blender.md)
+- [Importing from Unity](unity.md)
+- [Saves and settings](storage.md)
+- [Reflection: components as JSON](reflection.md)
+- [Randomness, determinism and saving](determinism.md)
+
+# Simulation at scale
+
 - [Spatial queries](spatial.md)
 - [Pathfinding with flow fields](pathfinding.md)
 - [Game AI: behaviour trees and utility scoring](ai.md)
-- [Attachments: things that follow things](attachments.md)
-- [The entity hierarchy](hierarchy.md)
-- [Physics: bodies that fall, stack and bounce](physics.md)
+- [Declared system access](system-access.md)
+- [Parallel systems](parallel-systems.md)
+- [Headless runs and testing](headless.md)
+
+# Multiplayer
+
 - [Multiplayer: pick a model](multiplayer.md)
   - [Replication: the server owns the world](replication.md)
   - [Lockstep, rollback and your own protocol](networking.md)
@@ -47,71 +104,58 @@
   - [Lobbies, matchmaking and relays](lobby.md)
   - [Peer to peer over WebRTC](webrtc.md)
   - [Putting a game online](online.md)
-- [Drawing](drawing.md)
-- [Camera, text and UI](camera-ui.md)
-- [Several cameras: split screen and minimaps](viewports.md)
-  - [VR and XR: where the engine stands](xr.md)
-- [Retained game UI](ui.md)
-  - [Widget gallery](ui-widgets.md)
-  - [UI animation](ui-animation.md)
-  - [Screen reader records](ui-accessibility.md)
-  - [Localization](localization.md)
-- [Sprite sheets, animation, tilemaps](tiles.md)
-- [2D skeletons: bones, skinned sprites and blending](skeleton2d.md)
-- [3D: meshes, materials and the sun](3d.md)
-- [Crowds: thousands of animated characters](crowds.md)
-- [3D physics: bodies, terrain, characters and vehicles](physics3d.md)
-- [3D navigation meshes](navigation3d.md)
-- [Water: lakes, rivers and seas](water.md)
-- [Sound](audio.md)
-  - [Video: intros and screens in the world](video.md)
-- [Handles: freeing what you made](handles.md)
-- [Streaming: memory budgets and loading without waiting](streaming.md)
-- [Loading screens: asset groups with progress](loading.md)
-- [Data files: tune without restarting](data-files.md)
-- [Asset sources: assets that don't live in `assets/`](asset-sources.md)
-  - [Mods: what players can add and change](mods.md)
-- [Scenes and prefabs](scenes.md)
-- [From Blender to the game](blender.md)
-- [Saves and settings](storage.md)
-- [Importing from Unity](unity.md)
+
+# Tools
+
+- [The `ponko` command](cli.md)
+- [The inspector: look inside a running game](inspector.md)
+- [The editor: build scenes and prefabs](editor.md)
+- [Debug drawing](debug-draw.md)
 - [Changing code while the game runs](hot-patching.md)
-- [Headless runs and testing](headless.md)
-- [When something fails: reading the message](errors.md)
+- [Performance and profiling](profiling.md)
+- [Tools and agents: the control endpoint](control.md)
+- [Working with AI agents (MCP)](agents.md)
+
+# Shipping
+
 - [A complete game, packaged](packaging.md)
   - [Shipping on Steam](steam.md)
 - [Crash reports](crash-reports.md)
+- [Web builds: games in the browser](web.md)
+  - [Threads on the web](web-threads.md)
+- [iOS: games on iPhone and iPad](ios.md)
+- [Android: games on phones and tablets](android.md)
+
+# Complete games
+
 - [Ember Hop: a platformer, start to finish](ember-hop.md)
 - [Shard Grove: a 3D game, start to finish](shard-grove.md)
 - [Legions: 100,000 units that replay bit for bit](legions.md)
-- [Web builds: games in the browser](web.md)
-- [iOS: games on iPhone and iPad](ios.md)
-- [Android: games on phones and tablets](android.md)
-  - [Threads on the web](web-threads.md)
+
+# Other languages
+
 - [C and C++](c-cpp.md)
+
+# Reference
+
+- [API reference](api.md)
+- [Maturity levels](maturity.md)
+- [Performance and benchmarks](performance.md)
+- [Security: what reads untrusted bytes](security.md)
+
+# Upgrading
+
 - [Naming and compatibility](naming.md)
 - [Migrating from 0.0.1 to 0.1.0](migrating-to-0.1.md)
 - [What's new in 0.2](release-0.2.md)
 - [Migrating from 0.1 to 0.2](migrating-to-0.2.md)
-- [Reflection: components as JSON](reflection.md)
-- [The inspector: look inside a running game](inspector.md)
-- [The editor: build scenes and prefabs](editor.md)
-- [Debug drawing](debug-draw.md)
-- [Randomness, determinism and saving](determinism.md)
-- [Tools and agents: the control endpoint](control.md)
-- [Working with AI agents (MCP)](agents.md)
-  - [Validation bundles](validation-bundles.md)
 
-# Reference
+# For engine contributors
 
-- [Maturity levels](maturity.md)
-- [Performance and benchmarks](performance.md)
-- [Performance and profiling](profiling.md)
-- [GPU regression tests](render-tests.md)
-  - [Well-known content](known-content.md)
-- [Security: what reads untrusted bytes](security.md)
-- [API reference](api.md)
-- [The `ponko` command](cli.md)
 - [Contributing](contributing.md)
+  - [GPU regression tests](render-tests.md)
+  - [Well-known content](known-content.md)
+  - [Validation bundles](validation-bundles.md)
+  - [Screen reader records](ui-accessibility.md)
   - [Workspace test coverage](test-coverage.md)
   - [Check results: macOS](check-results/macos.md)
