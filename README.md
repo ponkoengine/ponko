@@ -111,8 +111,8 @@ When not to use Ponko:
   Android build but are not validated.
 - You need Linux to be a tested target today. It is supported in code, and no
   full run of the checks is recorded on it yet (#500).
-- You need an engine with shipped games and more than one maintainer behind
-  it. Ponko has neither yet.
+- You need an engine with shipped games and a large team behind it. Ponko has
+  two maintainers and no shipped games yet.
 
 ## Learn
 
@@ -137,8 +137,8 @@ the [code of conduct](CODE_OF_CONDUCT.md), and report vulnerabilities as
 
 ## How Ponko is developed
 
-Ponko has one maintainer, Leon Mamić, who directs and reviews the work; one
-other person has contributed changes so far. Much of the code is written by AI
+Leon Mamić owns Ponko and directs and reviews the work. Damjan Pavličević is
+a second maintainer who helps with it. Much of the code is written by AI
 coding agents under that direction, and most commits on `main` name an agent
 as co-author. Every change passes the same checks whoever wrote it, as
 [AGENTS.md](AGENTS.md) and [`scripts/checks.yml`](scripts/checks.yml) list

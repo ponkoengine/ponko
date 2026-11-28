@@ -102,7 +102,7 @@ GitHub, in the issue or pull request that raised them.
 
 A new issue or a pull request from outside gets a first reply within three
 days, a pull request gets a review within a week, and a new discussion gets
-an answer within a week. One person maintains Ponko today, so a reply can
+an answer within a week. Two people maintain Ponko today, so a reply can
 slip: if a week passes with no answer, ping on the issue or pull request.
 
 ## Changelog fragments
