@@ -97,7 +97,7 @@ opt-level = 0
 
 Your own code gets light optimization, and the engine and every other
 dependency full optimization, which they get once and keep: games and tests
-run many times faster than in a plain debug build, rebuilding after an edit
+run faster than in a plain debug build, rebuilding after an edit
 stays quick, and your code keeps full debug info and debug checks. The
 dependencies keep line tables only, enough for backtraces with files and
 lines, and `syn` (which only runs inside derive macros while building) isn't
@@ -220,8 +220,9 @@ cargo run --release --example boids
 | `examples/cpp/coin_dash/` | Coin Dash in C++, with the Rust game's scenario tests (see [C and C++](c-cpp.md#a-complete-game-coin-dash-in-c)) |
 | `examples/cpp/boids.cpp` | The boids example in C++ (build with CMake, see [C and C++](c-cpp.md)) |
 
-Always use `--release` for anything with many entities; debug builds are
-10–50× slower.
+Always use `--release` for anything with many entities, and for every
+measurement: a debug build optimizes your code lightly at most, and keeps
+its debug checks.
 
 ## Setup on the builder
 

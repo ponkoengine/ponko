@@ -409,6 +409,12 @@ mdbook serve book --open
 
 Every page has an edit button (top right) that opens the file in the project's repository.
 
+Links between pages are plain relative Markdown links, with no wikilinks. If
+you edit the book in Obsidian, turn Wikilinks off and set new links to
+"Relative path to file", or mdBook will not follow them. Code that a page
+includes from a tested file (an `#include` line) shows as that bare line
+outside mdBook; `mdbook serve` shows the page as readers see it.
+
 ### Every chapter has a maturity level
 
 Every chapter opens, right under its title, with its maturity level and what
