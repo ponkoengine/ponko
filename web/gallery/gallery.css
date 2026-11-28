@@ -1,43 +1,133 @@
-/* The web gallery's pages (web/gallery/README.md). */
+/* The web gallery's pages (web/gallery/README.md). They look like the
+   project's site: paper, or ink for those who pick it with the button in the
+   header. Each colour is light-dark(paper, ink). What a game draws stays dark
+   in both, like a screen set into a page. */
+@font-face { font-family: "Jost"; font-weight: 400; font-display: swap; src: url("fonts/jost-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Jost"; font-weight: 500; font-display: swap; src: url("fonts/jost-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Jost"; font-weight: 600; font-display: swap; src: url("fonts/jost-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
+
 :root {
-  --bg: #14161b;
-  --panel: #1d2027;
-  --line: #2c313b;
-  --text: #d6d9e0;
-  --muted: #9aa1ad;
-  --accent: #f2bd50;
-  --error: #ff8a80;
-  color-scheme: dark;
+  color-scheme: light;
+  --night: light-dark(#f4efe7, #0b0c0f);
+  --panel: light-dark(#fbf8f3, #121419);
+  --ink: light-dark(#1a1512, #f5f3ee);
+  --text: light-dark(#3b322c, #cdd0d6);
+  --muted: light-dark(#6c6059, #8a909b);
+  --faint: light-dark(#857970, #6b7280);
+  --line: light-dark(#ddd3c5, #23272f);
+  --accent: light-dark(#c2410c, #ff6a2b);
+  --error: light-dark(#b42318, #ff8a80);
+  /* Windows: the frame around a game and the command under it. White on paper. */
+  --window: light-dark(#ffffff, #121419);
+  --window-shadow: 0 1px 2px light-dark(rgb(70 45 20 / 0.08), rgb(0 0 0 / 0.4)), 0 18px 40px -28px light-dark(rgb(70 45 20 / 0.35), rgb(0 0 0 / 0.8));
+  --screen: #0a0b0d;
+  --sans: "Jost", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --gutter: 40px;
+  font-family: var(--sans);
+  font-synthesis: none;
 }
-html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
-a { color: var(--accent); }
-code { background: var(--panel); padding: 0.1em 0.35em; border-radius: 4px; font-size: 0.92em; overflow-wrap: anywhere; }
-header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em 0.9em; padding: 0.9em 16px; border-bottom: 1px solid var(--line); }
-header h1 { margin: 0; font-size: 1.3em; }
-main { max-width: 1100px; margin: 0 auto; padding: 1em 16px 3em; }
-.badge { font-size: 0.8em; padding: 0.1em 0.6em; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
-.badge.webgpu-required { border-color: var(--accent); color: var(--accent); }
-button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 0.25em 0.8em; cursor: pointer; margin-left: auto; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--night); }
+body { min-height: 100vh; display: flex; flex-direction: column; color: var(--text); font-size: 18px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+::selection { background: var(--accent); color: #fff8f1; }
+a { color: inherit; text-decoration: none; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+h1, h2 { margin: 0; color: var(--ink); font-weight: 500; }
+p { margin: 0; }
+.wrap { width: 100%; max-width: calc(1200px + var(--gutter) * 2); margin: 0 auto; padding: 0 var(--gutter); }
+main { flex: 1; padding-bottom: 88px; }
 
-/* The front page. */
-.cards { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
-.cards a { display: flex; flex-direction: column; gap: 0.4em; height: 100%; box-sizing: border-box; padding: 0.9em 1em; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--text); text-decoration: none; }
-.cards a:hover, .cards a:focus-visible { border-color: var(--accent); }
-.cards .title { font-weight: 600; color: var(--accent); }
-.cards .badge { align-self: flex-start; }
-.cards .shows { color: var(--muted); font-size: 0.93em; }
-.links { margin-top: 2em; color: var(--muted); }
+/* The bar across the top, and the line at the bottom. */
+.top-row { display: flex; align-items: center; gap: 8px; height: 76px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+.brand img { display: block; transition: transform 0.4s; }
+.brand:hover img { transform: rotate(-8deg) scale(1.05); }
+.here { margin-left: 8px; padding-left: 16px; border-left: 1px solid var(--line); color: var(--muted); font-size: 17px; }
+.top nav { display: flex; align-items: center; gap: 4px; margin-left: auto; font-size: 17px; }
+.top nav a { padding: 6px 14px; border-radius: 999px; color: var(--muted); transition: color 0.15s, background 0.15s; }
+.top nav a:hover, .here:hover { color: var(--ink); }
+.top nav a:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+#theme { display: inline-grid; place-items: center; width: 38px; height: 38px; margin-left: 6px; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--muted); cursor: pointer; transition: color 0.15s, background 0.15s; }
+#theme:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.foot { border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; }
+.foot .wrap { display: flex; flex-wrap: wrap; gap: 6px 28px; padding-block: 28px 36px; }
+.foot span { margin-right: auto; }
+.foot a:hover, .back:hover, .pager a:hover b { color: var(--accent); }
+.tag { color: var(--faint); font-family: var(--mono); font-size: 12px; font-weight: 400; white-space: nowrap; }
+/* A link that leaves for another site gets a small arrow pointing up and out. */
+.out::after { content: ""; display: inline-block; width: 0.56em; height: 0.56em; margin-left: 0.32em; background: currentColor; opacity: 0.7; -webkit-mask: var(--arrow) center / contain no-repeat; mask: var(--arrow) center / contain no-repeat; --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 8.5 8.5 1.5M3.2 1.5h5.3v5.3'/%3E%3C/svg%3E"); }
 
-/* An example's page: the game in a 16:10 box, or the whole window. */
-.stage { position: relative; width: 100%; aspect-ratio: 16 / 10; max-height: 75vh; background: #000; border-radius: 8px; overflow: hidden; }
+/* The front page: a picture and a name for each example. */
+.index h1 { margin-top: 44px; font-size: clamp(38px, 5vw, 54px); line-height: 1.1; letter-spacing: -0.02em; }
+.lead { margin-top: 12px; color: var(--muted); font-size: 20px; }
+.index h2 { display: flex; align-items: baseline; gap: 12px; margin-top: 52px; font-size: 24px; }
+.plays { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 24px; margin: 20px 0 0; padding: 0; list-style: none; }
+.play { display: block; }
+.shot { display: grid; place-items: center; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; padding: 0 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--screen); color: #8a909b; font-family: var(--mono); font-size: 13px; text-align: center; transition: border-color 0.15s, transform 0.25s; }
+img.shot { padding: 0; }
+.play:hover .shot { border-color: var(--faint); transform: translateY(-2px); }
+.play b { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 12px; color: var(--ink); font-size: 17px; font-weight: 500; }
+
+/* An example's page: its name, then the game in a window. */
+.back { display: inline-block; margin-top: 20px; color: var(--muted); font-size: 16px; }
+.title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin: 10px 0 22px; }
+.title h1 { margin-right: auto; font-size: clamp(32px, 4.4vw, 44px); line-height: 1.15; letter-spacing: -0.02em; }
+.window { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; background: var(--window); box-shadow: var(--window-shadow); overflow: hidden; }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 44px; padding: 0 8px 0 16px; color: var(--muted); font-family: var(--mono); font-size: 13px; }
+#fill { height: 30px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--text); font: 15px var(--sans); cursor: pointer; transition: border-color 0.15s, color 0.15s; }
+#fill:hover { border-color: var(--faint); color: var(--ink); }
+/* The game's box: 16:10, or the height the window has room for. */
+.stage { position: relative; width: 100%; aspect-ratio: 16 / 10; max-height: max(320px, 100vh - 250px); background: var(--screen); color-scheme: dark; }
 /* winit sets the canvas size inline; the box decides it instead. */
 .stage canvas#ponko { display: block; width: 100% !important; height: 100% !important; outline: none; }
-#status { position: absolute; inset: 0; display: grid; place-items: center; padding: 2em; text-align: center; pointer-events: none; }
+/* Over the game until it runs: its picture, dimmed, and how far the download
+   is. Afterwards only for a game that stopped or can't start here. */
+#status { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 32px max(32px, (100% - 640px) / 2); background: linear-gradient(rgb(10 11 13 / 0.8), rgb(10 11 13 / 0.8)), var(--poster, none) center / cover var(--screen); color: #f5f3ee; font-size: 17px; line-height: 1.5; text-align: center; pointer-events: none; }
 #status[hidden] { display: none; }
-#status.error { color: var(--error); }
-#status.unsupported { color: var(--accent); background: var(--bg); }
-.note { color: var(--muted); font-size: 0.93em; }
-.about { max-width: 70ch; }
-.shows { font-size: 1.05em; }
-.full .stage { position: fixed; inset: 0; z-index: 10; max-height: none; aspect-ratio: auto; border-radius: 0; }
-.full #fill { position: fixed; top: 8px; right: 8px; z-index: 11; }
+#status.error, #status.unsupported { background: var(--screen); }
+#status.error { color: #ff8a80; }
+#status.unsupported { color: #cdd0d6; }
+.meter { width: min(260px, 60vw); height: 4px; border-radius: 999px; background: rgb(255 255 255 / 0.16); overflow: hidden; }
+.meter i { display: block; width: calc(var(--done, 0) * 100%); height: 100%; border-radius: inherit; background: #ff6a2b; transition: width 0.2s linear; }
+/* No size to measure against: the bar slides instead of filling. */
+.meter.busy i { width: 35%; animation: slide 1.1s ease-in-out infinite alternate; }
+@keyframes slide { from { transform: translateX(-30%); } to { transform: translateX(216%); } }
+#status small { color: #8a909b; font-family: var(--mono); font-size: 12px; }
+.note { margin-top: 12px; color: var(--muted); font-size: 15px; }
+.about { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 32px 64px; margin-top: 36px; }
+.about h2 { margin-bottom: 6px; color: var(--muted); font-size: 15px; font-weight: 400; }
+.shows { margin-bottom: 24px; color: var(--ink); font-size: 20px; line-height: 1.5; }
+.cmd { margin: 0 0 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--window); box-shadow: var(--window-shadow); color: var(--ink); font: 13.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.source { color: var(--accent); font-size: 17px; }
+.source:hover { text-decoration: underline; text-underline-offset: 4px; }
+.pager { display: flex; justify-content: space-between; gap: 24px; margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--line); }
+.pager a { display: grid; color: var(--muted); font-size: 15px; }
+.pager a:last-child { margin-left: auto; text-align: right; }
+.pager b { color: var(--ink); font-size: 19px; font-weight: 500; transition: color 0.15s; }
+
+/* "Fill window": the game's window takes the browser's. */
+html.full { overflow: hidden; }
+.full .window { position: fixed; inset: 0; z-index: 10; border: 0; border-radius: 0; }
+.full .stage { flex: 1; min-height: 0; max-height: none; aspect-ratio: auto; }
+
+@media (max-width: 1000px) {
+  .plays { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .about { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  :root { --gutter: 20px; }
+  body { font-size: 17px; }
+  .top-row { height: 64px; }
+  .top nav a { display: none; }
+  .plays { gap: 22px 14px; }
+  .play b { flex-direction: column; gap: 0; font-size: 16px; }
+  .stage { max-height: max(240px, 100vh - 230px); }
+  main { padding-bottom: 64px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+  .meter.busy i { animation: none; width: 100%; opacity: 0.5; }
+}

@@ -9,9 +9,9 @@
 > beyond the 2D and 3D smoke builds on a Mac's GPU (headless Firefox on a
 > machine without a GPU has no WebGL2).
 
-The same game code runs in a browser tab. **Try it:** the examples build
-into a gallery (below), with a page for each: what it shows, its controls,
-whether it needs WebGPU and its source at that release. Among them:
+The same game code runs in a browser tab. **Try it:** the examples are
+online at <https://examples.ponko.dev/>, with a page for each: what it shows,
+its controls, whether it needs WebGPU and its source. Among them:
 
 - The battle: two armies of
   10,000 units on flow fields. Click to rally, `A` to attack, `D` to defend.
@@ -84,8 +84,8 @@ python3 -m http.server -d target/web/gallery 8000
 A demo marked `"webgpu": "required"` there needs WebGPU; on a browser without
 it, its page says so and what to try instead of starting it. The others run
 with WebGPU or, where the browser lacks it, WebGL2. The release steps build
-the gallery for the release's version to publish it (`RELEASING.md`,
-step 5.7); no hosted gallery is online yet, so build it locally as above.
+the gallery for the release's version and publish it at
+<https://examples.ponko.dev/> (`RELEASING.md`, step 5.7).
 Adding an example is one line in
 `examples.json`; the gallery's
 [README](../../web/gallery/README.md)

@@ -127,97 +127,163 @@ export function webgpuLabel(entry) {
   return entry.webgpu === "required" ? "Needs WebGPU" : "WebGPU or WebGL2";
 }
 
-function head(title, stylesheet) {
+// The project's site: the brand in the header leads there.
+const SITE = "https://ponko.dev/";
+
+/** The start of a page. `base` is the way to the gallery's root: "" or "../". */
+function head(title, description, base, attrs = "") {
   return `<!doctype html>
-<html lang="en"%ATTRS%>
+<html lang="en"${attrs}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)}</title>
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="${stylesheet}">
+  <meta name="description" content="${escapeHtml(description)}">
+  <link rel="icon" href="${base}favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="${base}fonts/jost-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="${base}gallery.css">
+  <script src="${base}theme.js"></script>
 </head>`;
+}
+
+/** The bar across the top of every page. */
+function topBar(base, site) {
+  return `  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="${SITE}" aria-label="Ponko home"><img src="${base}ponko-face.svg" width="36" height="28" alt=""><span>Ponko</span></a>
+      <a class="here" href="${base || "./"}">Examples</a>
+      <nav aria-label="Ponko">
+        <a href="${SITE}guide/">Guide</a>
+        <a href="${escapeHtml(site.repo ?? REPO)}">GitHub</a>
+        <button id="theme" type="button" aria-label="Switch between the light and dark theme">
+          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/></svg>
+        </button>
+      </nav>
+    </div>
+  </header>`;
+}
+
+/** The line at the bottom: what the examples were built from, and the ways out. */
+function footer(site) {
+  const repo = site.repo ?? REPO;
+  const tree = `${repo}/tree/${encodeURIComponent(site.ref)}/examples`;
+  return `  <footer class="foot">
+    <div class="wrap">
+      <span>Built from <a class="out" href="${escapeHtml(tree)}">${escapeHtml(site.version ? `Ponko ${site.version}` : site.ref)}</a></span>
+      <a href="${SITE}">ponko.dev</a>
+      <a href="${SITE}guide/">Guide</a>
+      <a href="${SITE}guide/web.html">Your game on the web</a>
+      <a href="${escapeHtml(repo)}">GitHub</a>
+    </div>
+  </footer>`;
 }
 
 function label(site) {
   return site.version ? `Ponko ${site.version}` : `Ponko (${site.ref})`;
 }
 
+/** "23.2 MB" for a file's size in bytes. */
+export function megabytes(bytes) {
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
 /**
- * One example's page: the demo in a box (the game draws into
- * `<canvas id="ponko">`), what it shows, its controls, its WebGPU needs and
- * its source at `site.ref`. `play.js` checks for WebGPU and starts the game.
+ * One example's page: its name, the demo in a window (the game draws into
+ * `<canvas id="ponko">`), what it shows, its controls, the command that runs
+ * it on the desktop and its source at `site.ref`. `play.js` checks for WebGPU
+ * and starts the game. `entry.picture` puts the example's picture
+ * (`thumbs/<example>.jpg`) behind the loading bar, `entry.bytes` (the size
+ * of its `game_bg.wasm`) lets the bar measure the download, and `near.prev`
+ * and `near.next` are the examples the foot of the page leads to.
  */
-export function renderPage(entry, site) {
+export function renderPage(entry, site, near = {}) {
   const source = sourceUrl(entry.source, site.ref, site.repo);
-  const attrs = ` data-example="${escapeHtml(entry.example)}" data-webgpu="${entry.webgpu}"`;
-  const needs =
-    entry.webgpu === "required"
-      ? "Needs WebGPU: it uses GPU features that WebGL2 lacks. Without WebGPU the page says so instead of starting it."
-      : "Runs with WebGPU, or with WebGL2 where the browser has no WebGPU (effects that need compute shaders are then off).";
-  return `${head(`${entry.title} · ${label(site)} examples`, "../gallery.css").replace("%ATTRS%", attrs)}
+  let attrs = ` data-example="${escapeHtml(entry.example)}" data-webgpu="${entry.webgpu}"`;
+  if (entry.bytes) attrs += ` data-bytes="${Number(entry.bytes)}"`;
+  const poster = entry.picture ? ` style="--poster: url(../thumbs/${entry.example}.jpg)"` : "";
+  const step = (to, word, rel) =>
+    to ? `<a href="../${to.example}/" rel="${rel}">${word}<b>${escapeHtml(to.title)}</b></a>` : "";
+  const pager =
+    near.prev || near.next
+      ? `\n    <nav class="pager" aria-label="More examples">${step(near.prev, "Previous", "prev")}${step(near.next, "Next", "next")}</nav>`
+      : "";
+  return `${head(`${entry.title} · ${label(site)} examples`, entry.shows, "../", attrs)}
 <body class="example">
-  <header>
+${topBar("../", site)}
+  <main class="wrap">
     <a class="back" href="../">← All examples</a>
-    <h1>${escapeHtml(entry.title)}</h1>
-    <span class="badge kind">${KINDS[entry.kind]}</span>
-    <span class="badge webgpu-${entry.webgpu}">${webgpuLabel(entry)}</span>
-    <button id="fill" type="button" title="Fill the window with the game (again to go back)">Fill window</button>
-  </header>
-  <main>
-    <div class="stage">
-      <canvas id="ponko" tabindex="0"></canvas>
-      <div id="status" role="status">Loading…</div>
+    <div class="title">
+      <h1>${escapeHtml(entry.title)}</h1>
+      <span class="tag">${KINDS[entry.kind]}</span>
+      <span class="tag webgpu-${entry.webgpu}">${webgpuLabel(entry)}</span>
+    </div>
+    <div class="window">
+      <div class="bar">
+        <span>${escapeHtml(entry.example)}</span>
+        <button id="fill" type="button" title="Give the game the whole browser window (again to go back)">Fill window</button>
+      </div>
+      <div class="stage">
+        <canvas id="ponko" tabindex="0"></canvas>
+        <div id="status" role="status"${poster}><span>Loading</span><span class="meter busy"><i></i></span><small></small></div>
+      </div>
     </div>
     <p id="backend-note" class="note" hidden></p>
-    <section class="about">
-      <p class="shows">${escapeHtml(entry.shows)}</p>
-      <p><strong>Controls:</strong> ${escapeHtml(entry.controls)}</p>
-      <p><strong>WebGPU:</strong> ${needs}</p>
-      <p><a href="${escapeHtml(source)}">Source on GitHub</a> (${escapeHtml(site.ref)}). On the desktop:
-        <code>${escapeHtml(runCommand(entry))}</code></p>
-    </section>
+    <div class="about">
+      <div>
+        <p class="shows">${escapeHtml(entry.shows)}</p>
+        <h2>Controls</h2>
+        <p class="controls">${escapeHtml(entry.controls)}</p>
+      </div>
+      <div>
+        <h2>Run it on your computer</h2>
+        <pre class="cmd"><code>${escapeHtml(runCommand(entry))}</code></pre>
+        <a class="source out" href="${escapeHtml(source)}">Source on GitHub</a>
+      </div>
+    </div>${pager}
   </main>
+${footer(site)}
   <script type="module" src="../play.js"></script>
 </body>
 </html>
 `;
 }
 
-/** The gallery's front page: every example, grouped by kind, in manifest order. */
+/**
+ * The gallery's front page: every example, grouped by kind, in manifest
+ * order, with its picture (`entry.picture`) or, without one, its name on a
+ * dark tile.
+ */
 export function renderIndex(entries, site) {
   const groups = Object.entries(KINDS)
     .map(([kind, name]) => {
-      const cards = entries
-        .filter((e) => e.kind === kind)
-        .map(
-          (e) => `      <li><a href="${e.example}/">
-        <span class="title">${escapeHtml(e.title)}</span>
-        <span class="badge webgpu-${e.webgpu}">${webgpuLabel(e)}</span>
-        <span class="shows">${escapeHtml(e.shows)}</span>
-      </a></li>`,
-        )
+      const group = entries.filter((e) => e.kind === kind);
+      const cards = group
+        .map((e) => {
+          const shot = e.picture
+            ? `<img class="shot" src="thumbs/${e.example}.jpg" alt="" width="640" height="400" loading="lazy" decoding="async">`
+            : `<span class="shot">${escapeHtml(e.example)}</span>`;
+          const needs = e.webgpu === "required" ? '<span class="tag">needs WebGPU</span>' : "";
+          return `      <li><a class="play" href="${e.example}/" title="${escapeHtml(e.shows)}">
+        ${shot}
+        <b><span>${escapeHtml(e.title)}</span>${needs}</b>
+      </a></li>`;
+        })
         .join("\n");
-      return cards ? `    <h2>${name}</h2>\n    <ul class="cards">\n${cards}\n    </ul>` : "";
+      const count = `${group.length} example${group.length === 1 ? "" : "s"}`;
+      return cards ? `    <h2>${name} <span class="tag">${count}</span></h2>\n    <ul class="plays">\n${cards}\n    </ul>` : "";
     })
     .filter(Boolean)
     .join("\n");
-  const tree = `${site.repo ?? REPO}/tree/${encodeURIComponent(site.ref)}/examples`;
-  return `${head(`${label(site)} examples in the browser`, "gallery.css").replace("%ATTRS%", "")}
+  const lead = "The engine's examples, running in your browser.";
+  return `${head(`${label(site)} examples in the browser`, lead, "")}
 <body class="index">
-  <header>
-    <h1>${escapeHtml(label(site))}: the examples, in your browser</h1>
-  </header>
-  <main>
-    <p>Each demo is an example from the engine's repository, compiled to
-      WebAssembly. They draw with WebGPU where the browser has it and with
-      WebGL2 where it doesn't; the few that need WebGPU say so. Every page
-      links the example's <a href="${escapeHtml(tree)}">source</a> at ${escapeHtml(site.ref)}.</p>
+${topBar("", site)}
+  <main class="wrap">
+    <h1>Examples</h1>
+    <p class="lead">${lead}</p>
 ${groups}
-    <p class="links"><a href="${REPO}">Ponko on GitHub</a> ·
-      <a href="https://ponko.dev/guide/">The guide</a> ·
-      <a href="https://ponko.dev/guide/web.html">Building your game for the web</a></p>
   </main>
+${footer(site)}
 </body>
 </html>
 `;

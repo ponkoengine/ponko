@@ -13,7 +13,7 @@
 // wasm-bindgen-cli at the version in Cargo.lock).
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPO, parseManifest, renderIndex, renderPage, requiredFeatures, versionOf } from "./lib.mjs";
@@ -89,14 +89,30 @@ for (const entry of entries) {
   } else if (!existsSync(join(dir, "game.js"))) {
     console.warn(`gallery: ${entry.example} has no build in ${dir} (--pages-only writes its page anyway)`);
   }
+  // The loading bar on the page measures the download against this.
+  const wasm = join(dir, "game_bg.wasm");
+  if (existsSync(wasm)) entry.bytes = statSync(wasm).size;
+}
+// An example's picture, if it has one: on the index and behind its loading bar.
+mkdirSync(join(out, "thumbs"), { recursive: true });
+for (const entry of entries) {
+  const picture = join(HERE, "thumbs", `${entry.example}.jpg`);
+  entry.picture = existsSync(picture);
+  if (entry.picture) copyFileSync(picture, join(out, "thumbs", `${entry.example}.jpg`));
+}
+entries.forEach((entry, i) => {
+  const dir = join(out, entry.example);
   mkdirSync(dir, { recursive: true });
   // The gallery page replaces web/index.html's bare page.
-  writeFileSync(join(dir, "index.html"), renderPage(entry, site));
-}
+  writeFileSync(join(dir, "index.html"), renderPage(entry, site, { prev: entries[i - 1], next: entries[i + 1] }));
+});
 
 writeFileSync(join(out, "index.html"), renderIndex(entries, site));
-copyFileSync(join(HERE, "gallery.css"), join(out, "gallery.css"));
-copyFileSync(join(HERE, "play.js"), join(out, "play.js"));
+for (const file of ["gallery.css", "play.js", "theme.js"]) copyFileSync(join(HERE, file), join(out, file));
+mkdirSync(join(out, "fonts"), { recursive: true });
+for (const font of readdirSync(join(HERE, "fonts"))) copyFileSync(join(HERE, "fonts", font), join(out, "fonts", font));
+// The logo in the header and the browser tab.
+for (const file of ["ponko-face.svg", "favicon.svg"]) copyFileSync(join(ROOT, "assets", "branding", file), join(out, file));
 // What was built, for web/smoke/gallery.mjs.
 writeFileSync(join(out, "gallery.json"), JSON.stringify({ ref: site.ref, version: site.version, examples: entries }, null, 2) + "\n");
 console.log(`gallery: ${entries.length} example(s) in ${out} after ${((Date.now() - started) / 1000).toFixed(0)}s; try it: python3 -m http.server -d ${out} 8000`);

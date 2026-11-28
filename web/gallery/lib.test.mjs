@@ -10,6 +10,7 @@ import {
   ManifestError,
   REPO,
   escapeHtml,
+  megabytes,
   parseGalleryUrl,
   parseManifest,
   parseProjectUrl,
@@ -110,7 +111,7 @@ test("an example's page has the demo, what it shows, its controls, its WebGPU ne
   assert.match(html, /<canvas id="ponko"/);
   assert.match(html, /data-webgpu="optional"/);
   assert.match(html, /Two armies\./);
-  assert.match(html, /Controls:<\/strong> Click\./);
+  assert.match(html, /<h2>Controls<\/h2>\s*<p class="controls">Click\.<\/p>/);
   assert.match(html, /WebGPU or WebGL2/);
   assert.match(html, /href="https:\/\/github.com\/ponkoengine\/ponko\/blob\/v0.2.0\/examples\/battle.rs"/);
   assert.match(html, /cargo run --release --example battle --features physics/);
@@ -122,6 +123,47 @@ test("an example's page has the demo, what it shows, its controls, its WebGPU ne
   assert.match(required, /Ponko \(main\)/);
 });
 
+test("an example's page has a loading bar, measured when the build's size is known, over the example's picture", () => {
+  const e = { ...entry({ features: [] }), source: "examples/battle.rs" };
+  const site = { ref: "main", version: null };
+  const bare = renderPage(e, site);
+  assert.match(bare, /<div id="status" role="status"><span>Loading<\/span><span class="meter busy">/);
+  assert.ok(!bare.includes("data-bytes") && !bare.includes("--poster") && !bare.includes('class="pager"'));
+  const full = renderPage({ ...e, bytes: 23_200_000, picture: true }, site, {
+    prev: { example: "ants", title: "Ant colonies" },
+    next: { example: "flow", title: "Flow <fields>" },
+  });
+  assert.match(full, /data-bytes="23200000"/);
+  assert.match(full, /style="--poster: url\(\.\.\/thumbs\/battle\.jpg\)"/);
+  assert.match(full, /<a href="\.\.\/ants\/" rel="prev">Previous<b>Ant colonies<\/b><\/a>/);
+  assert.match(full, /<a href="\.\.\/flow\/" rel="next">Next<b>Flow &lt;fields&gt;<\/b><\/a>/);
+  assert.equal(megabytes(23_200_000), "23.2 MB");
+});
+
+test("every page has the header, the theme script and the look's files", () => {
+  const site = { ref: "v0.2.0", version: "0.2.0" };
+  const page = renderPage({ ...entry({ features: [] }), source: "examples/battle.rs" }, site);
+  const index = renderIndex([entry()], site);
+  for (const [html, base] of [[page, "../"], [index, ""]]) {
+    assert.ok(html.includes(`<link rel="stylesheet" href="${base}gallery.css">`));
+    assert.ok(html.includes(`<script src="${base}theme.js"></script>`));
+    assert.ok(html.includes(`<img src="${base}ponko-face.svg"`));
+    assert.ok(html.includes('<button id="theme"'));
+    assert.match(html, /Built from <a class="out" href="[^"]+\/tree\/v0\.2\.0\/examples">Ponko 0\.2\.0<\/a>/);
+  }
+  // The files the pages and the stylesheet name are in the folder.
+  for (const file of ["gallery.css", "theme.js", "play.js"]) assert.ok(existsSync(join(HERE, file)), file);
+  const css = readFileSync(join(HERE, "gallery.css"), "utf8");
+  for (const [, font] of css.matchAll(/url\("fonts\/([^"]+)"\)/g)) assert.ok(existsSync(join(HERE, "fonts", font)), font);
+});
+
+test("every picture belongs to an example in the manifest", () => {
+  const names = parseManifest(readFileSync(join(HERE, "examples.json"), "utf8")).map((e) => e.example);
+  for (const file of readdirSync(join(HERE, "thumbs"))) {
+    assert.ok(file.endsWith(".jpg") && names.includes(file.slice(0, -4)), `thumbs/${file} names no example`);
+  }
+});
+
 test("text from the manifest is escaped in the pages", () => {
   assert.equal(escapeHtml(`<a href="x">&'`), "&lt;a href=&quot;x&quot;&gt;&amp;&#39;");
   const html = renderPage({ ...parse([entry({ shows: "<script>alert(1)</script>" })])[0], source: "examples/battle.rs" }, { ref: "main" });
@@ -131,13 +173,21 @@ test("text from the manifest is escaped in the pages", () => {
 test("the index lists every example under its kind, in manifest order", () => {
   const entries = [entry(), entry({ example: "3d", title: "3D scene", kind: "3d" }), entry({ example: "flow", title: "Flow" })];
   const html = renderIndex(entries, { ref: "v0.2.0", version: "0.2.0" });
-  assert.ok(html.indexOf("<h2>2D</h2>") < html.indexOf('href="battle/"'));
+  assert.ok(html.indexOf("<h2>2D ") < html.indexOf('href="battle/"'));
   assert.ok(html.indexOf('href="battle/"') < html.indexOf('href="flow/"'));
-  assert.ok(html.indexOf('href="flow/"') < html.indexOf("<h2>3D</h2>"));
-  assert.ok(html.indexOf("<h2>3D</h2>") < html.indexOf('href="3d/"'));
-  assert.match(html, /Ponko 0\.2\.0: the examples, in your browser/);
+  assert.ok(html.indexOf('href="flow/"') < html.indexOf("<h2>3D "));
+  assert.ok(html.indexOf("<h2>3D ") < html.indexOf('href="3d/"'));
+  assert.match(html, /<h2>2D <span class="tag">2 examples<\/span><\/h2>/);
+  assert.match(html, /<h2>3D <span class="tag">1 example<\/span><\/h2>/);
+  assert.match(html, /<title>Ponko 0\.2\.0 examples in the browser<\/title>/);
   assert.match(html, /tree\/v0\.2\.0\/examples/);
-  assert.ok(!renderIndex([entry()], { ref: "main" }).includes("<h2>3D</h2>"), "an empty group is left out");
+  assert.ok(!renderIndex([entry()], { ref: "main" }).includes("<h2>3D "), "an empty group is left out");
+});
+
+test("the index shows an example's picture, or its name where it has none", () => {
+  const html = renderIndex([entry({ picture: true }), entry({ example: "flow", title: "Flow", webgpu: "required" })], { ref: "main" });
+  assert.match(html, /<img class="shot" src="thumbs\/battle\.jpg" alt="" width="640" height="400"/);
+  assert.match(html, /<span class="shot">flow<\/span>\s*<b><span>Flow<\/span><span class="tag">needs WebGPU<\/span><\/b>/);
 });
 
 test("the run command names the example's features", () => {

@@ -1,8 +1,8 @@
 # Web gallery
 
-The examples that run in a browser, as one static site: an index page and a
-page per example with the demo, what it shows, its controls, whether it needs
-WebGPU, and a link to its source at the release. The release steps publish
+The examples that run in a browser, as one static site: an index page with a
+picture of each, and a page per example with the demo, what it shows, its
+controls, whether it needs WebGPU, and a link to its source at the release. The release steps publish
 the gallery of the release's version at <https://examples.ponko.dev/> (see
 [Publishing](#publishing)). To build and serve it locally:
 
@@ -82,9 +82,25 @@ page's `<canvas id="ponko">` (the engine uses it, as in `web/index.html`),
 16:10 in the page, or the whole window with "Fill window" or `?full` in the
 address. Before loading the game, `play.js` asks the browser for a WebGPU
 adapter: a `required` demo without one shows the reason and stops there; an
-`optional` one says it draws with WebGL2. It reports how the page went in
-`<html data-gallery>` (`loading`, `running`, `unsupported`, `error`) for the
-check below.
+`optional` one says it draws with WebGL2. While the game downloads, a bar
+over its picture shows how much has arrived: the build writes the size of
+the example's `game_bg.wasm` into its page (`<html data-bytes>`), and
+`play.js` fetches that file itself and hands it to the game. The page reports
+how it went in `<html data-gallery>` (`loading`, `running`, `unsupported`,
+`error`) for the check below.
+
+The pages look like the project's site: paper by default, and ink with the
+button in the header ([`theme.js`](theme.js) remembers the choice in the
+browser). The fonts are in [`fonts/`](fonts), with their licences; the logo
+comes from `assets/branding/`.
+
+### Pictures
+
+[`thumbs/<example>.jpg`](thumbs) is an example's picture, 640 by 400: the
+index shows it, and the example's page shows it dimmed behind the loading
+bar. An example without one gets its name on a dark tile. To add or replace
+one, save a frame of the running example at that size and name it after the
+example; `node --test web/gallery` refuses a picture that names no example.
 
 ## Checking it in a browser
 
