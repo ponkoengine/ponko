@@ -10,7 +10,7 @@ import {
   ManifestError,
   REPO,
   escapeHtml,
-  pagesUrl,
+  parseGalleryUrl,
   parseManifest,
   parseProjectUrl,
   renderIndex,
@@ -146,23 +146,24 @@ test("the run command names the example's features", () => {
 });
 
 test("the README and the guide point to the gallery's chapter and the release notes link the gallery", () => {
-  // The docs link the guide's web chapter, not the gallery's host (scripts/project-url.py keeps old hosts out).
+  // The README links the guide's web chapter.
   assert.ok(readFileSync(join(ROOT, "README.md"), "utf8").includes("https://ponko.dev/guide/web.html"), "README.md");
   assert.ok(readFileSync(join(ROOT, "book", "src", "web.md"), "utf8").includes("web/gallery/"), "book/src/web.md");
-  // release-check.py derives the same address from PROJECT_URL (its self-test checks the rule).
+  // release-check.py reads the same file (its self-test checks the rule).
   const releaseCheck = readFileSync(join(ROOT, "scripts", "release-check.py"), "utf8");
-  assert.ok(releaseCheck.includes("pages_url(project_url())"), "scripts/release-check.py reads PROJECT_URL");
+  assert.ok(releaseCheck.includes('"GALLERY_URL"'), "scripts/release-check.py reads GALLERY_URL");
   assert.ok(!releaseCheck.includes(GALLERY_URL), "scripts/release-check.py holds no copy of the address");
 });
 
-test("the repository and the gallery's address come from PROJECT_URL", () => {
+test("the repository comes from PROJECT_URL and the gallery's address from GALLERY_URL", () => {
   assert.equal(REPO, readFileSync(join(ROOT, "PROJECT_URL"), "utf8").trim());
-  assert.equal(GALLERY_URL, pagesUrl(REPO));
+  assert.equal(GALLERY_URL, readFileSync(join(ROOT, "GALLERY_URL"), "utf8").trim());
   assert.equal(parseProjectUrl("https://github.com/Some-Org/proj\n"), "https://github.com/Some-Org/proj");
-  assert.equal(pagesUrl("https://github.com/Some-Org/proj"), "https://some-org.github.io/proj/", "the host is lower case, the repository is as written");
   for (const bad of ["", "http://github.com/o/r", "https://github.com", "https://github.com/o/r/", "github.com/o/r", "https://github.com/o r"]) {
     assert.throws(() => parseProjectUrl(bad), /PROJECT_URL must be one https URL/, JSON.stringify(bad));
   }
-  assert.throws(() => pagesUrl("https://git.example.test/o/r"), /no GitHub Pages address/);
-  assert.throws(() => pagesUrl("https://github.com/o/r/extra"), /no GitHub Pages address/);
+  assert.equal(parseGalleryUrl("https://examples.example.test/\n"), "https://examples.example.test/");
+  for (const bad of ["", "http://examples.example.test/", "https://examples.example.test", "https://example.test/gallery/", "https://exa mple.test/"]) {
+    assert.throws(() => parseGalleryUrl(bad), /GALLERY_URL must be one https URL/, JSON.stringify(bad));
+  }
 });

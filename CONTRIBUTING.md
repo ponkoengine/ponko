@@ -945,22 +945,22 @@ one list of commands for the 0.2 cut (rc.1, a week, 0.2.0).
    7. **Publish the web gallery** of the examples (see
       `web/gallery/README.md`), for a release that is the newest version
       (not for a candidate, nor for a patch of an older minor): build it for
-      the tag and check every page in headless Chromium, then put the folder
-      on the `gh-pages` branch, which GitHub Pages serves
-      (its address is derived from `PROJECT_URL`; there is no CI, so the
-      maintainer pushes the branch by hand, and the gallery has no domain of
-      its own):
+      the tag, check every page in headless Chromium, then deploy the folder
+      to the Cloudflare Pages project `ponko-examples`, which serves
+      https://examples.ponko.dev/ (the address is in `GALLERY_URL`; there is
+      no CI, so a maintainer logged in to Cloudflare with `wrangler` deploys
+      it by hand):
 
       ```sh
       node --test web/gallery/*.test.mjs web/smoke/gallery-lib.test.mjs
       node web/gallery/build.mjs --ref vX.Y.Z --out target/web/gallery
       node web/smoke/gallery.mjs --dir target/web/gallery --browser chromium --backend webgl2
+      npx --yes wrangler@4 pages deploy target/web/gallery \
+        --project-name ponko-examples --branch main --commit-message "Web gallery of vX.Y.Z"
       ```
 
-      Then push the branch with the commands in
-      [web/gallery/README.md](web/gallery/README.md#publishing) (one commit,
-      force-pushed), and open the address. A failed page stops only the
-      gallery, not the release.
+      Then open the address and play one example. A failed page stops only
+      the gallery, not the release.
 
 ### The C library archives
 
@@ -1122,9 +1122,13 @@ has the commands and the details):
    publish makes only the publishing user its owner: add the others right
    after it. Never store a registry token in the
    repository or a file.
-2. **GitHub Pages for the web gallery**: repository Settings, Pages,
-   Source: "Deploy from a branch", branch `gh-pages`, folder `/` (the build
-   writes `.nojekyll`).
+2. **Cloudflare Pages for the web gallery**: the project `ponko-examples`
+   (`npx --yes wrangler@4 pages project create ponko-examples
+   --production-branch main --force`; without `--force`, wrangler 4.169 makes
+   a Workers project instead), with the custom domain `examples.ponko.dev`
+   added in the dashboard (Workers & Pages, `ponko-examples`, Custom
+   domains). Each maintainer who publishes it logs in once with
+   `npx wrangler login`.
 
 ### Release candidates
 

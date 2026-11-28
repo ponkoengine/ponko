@@ -5946,6 +5946,10 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
   the 3D walker straight from its loops.
 - C++: the `set_sim_speed` documentation says what it accepts (any speed of 0
   or more; 0.25 is slow motion), not "1 to 64".
+- The web gallery of the examples is published to Cloudflare Pages at
+  https://examples.ponko.dev/ with `wrangler pages deploy`, instead of a
+  `gh-pages` branch on GitHub Pages. Its address is the one line in
+  `GALLERY_URL`, which the gallery and the release notes read.
 
 **Development and releases**
 - Benchmark baselines and the numbers quoted in the docs were measured again

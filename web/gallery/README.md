@@ -2,9 +2,9 @@
 
 The examples that run in a browser, as one static site: an index page and a
 page per example with the demo, what it shows, its controls, whether it needs
-WebGPU, and a link to its source at the release. Each release publishes the
-gallery of its version to <https://ponkoengine.github.io/ponko/> (see
-[Publishing](#publishing)).
+WebGPU, and a link to its source at the release. The release steps publish
+the gallery of the release's version at <https://examples.ponko.dev/> (see
+[Publishing](#publishing)). To build and serve it locally:
 
 ```sh
 node web/gallery/build.mjs                  # every example -> target/web/gallery/
@@ -24,7 +24,8 @@ target and `wasm-bindgen-cli` at the version in `Cargo.lock`, see the guide's
 | `--pages-only` | Rewrite the pages without building (after editing `examples.json` or the page code). |
 
 The site is about 20 MB per example uncompressed (the game's `.wasm` and a
-copy of `assets/`); the 49 examples come to about 1.1 GB.
+copy of `assets/`); the 49 examples come to about 1.1 GB in 4,855 files, the
+largest a 23.2 MiB `.wasm` (`shard_grove`), on `main` in November 2026.
 
 ## Adding an example: one line
 
@@ -111,38 +112,47 @@ pointer, so the check makes `requestPointerLock` succeed without locking.
 
 ## Publishing
 
-**Decision (#481): the gallery lives on GitHub Pages, at the address the
-release notes already link, `https://<owner>.github.io/<repository>/` (for this
-repository <https://ponkoengine.github.io/ponko/>), and a maintainer publishes
-it by hand by pushing the `gh-pages` branch.** There is no CI to do it (see
-CONTRIBUTING.md), and there is no separate domain for the gallery. The address
-is not written in the tooling: `web/gallery/lib.mjs` and
-`scripts/release-check.py` derive it from the project's URL in
-[`PROJECT_URL`](../../PROJECT_URL), and `scripts/project-url.py check` covers
-both. If the project moves to another host, `project-url.py set` moves the
-repository links and the gallery's address needs a new decision (both refuse a
-host other than github.com until it is made).
+**Decision: the gallery lives on Cloudflare Pages, in a project of its own
+named `ponko-examples`, at <https://examples.ponko.dev/>, and a maintainer
+publishes it by hand with `wrangler pages deploy`.** It replaces the earlier
+decision (#481) to serve it from a `gh-pages` branch on GitHub Pages: a built
+gallery is hundreds of megabytes, and the project keeps its traffic to GitHub
+low. There is no CI to publish it (see CONTRIBUTING.md). The address is the one
+line in [`GALLERY_URL`](../../GALLERY_URL): `web/gallery/lib.mjs` and
+`scripts/release-check.py` (the release notes' link) read it, and
+`scripts/project-url.py check` checks its form and fails on a doc that still
+names the old GitHub Pages address.
 
 The maintainer who makes a release builds the gallery for the tag
-(`--ref vX.Y.Z`) and checks every page in headless Chromium on WebGL2 (the
-commands are in CONTRIBUTING.md, "Releasing"). After the release is
-published, they put the built folder on the `gh-pages` branch, which GitHub
-Pages serves, for a release (not a candidate) that is the newest version, so
-a patch release of an older minor doesn't replace the newer gallery. GitHub
-Pages is set up once by a maintainer (CONTRIBUTING.md, "One-time setup").
+(`--ref vX.Y.Z`) and checks every page in headless Chromium (the commands are
+in CONTRIBUTING.md, "Releasing", step 5.7). After the release is published,
+they deploy the built folder, for a release (not a candidate) that is the newest version, so
+a patch release of an older minor doesn't replace the newer gallery.
 
-The branch holds one commit, the newest gallery (a site is hundreds of
-megabytes, so old galleries must not pile up in the history). From the
-repository root, with the site built into `target/web/gallery`:
+It needs a maintainer logged in to the Cloudflare account that holds the
+project (`npx wrangler login`, once per machine) and Node; nothing is
+installed in the repository. From the repository root, with the site built
+into `target/web/gallery`:
 
 ```sh
-git branch -D gh-pages 2>/dev/null           # the last publish, if still here
-git worktree add --orphan -b gh-pages target/gh-pages
-cp -R target/web/gallery/. target/gh-pages/  # includes .nojekyll
-git -C target/gh-pages add -A
-git -C target/gh-pages commit -m "Web gallery of vX.Y.Z"
-git -C target/gh-pages push --force origin gh-pages
-git worktree remove --force target/gh-pages && git branch -D gh-pages
+npx --yes wrangler@4 pages deploy target/web/gallery \
+  --project-name ponko-examples --branch main --commit-message "Web gallery of vX.Y.Z"
 ```
 
-Open the address afterwards and play one example.
+A deployment to `main`, the project's production branch, replaces what the
+address serves; Cloudflare keeps the earlier deployments, so one can be rolled
+back in the dashboard. Each deployment uploads only the files Cloudflare
+hasn't seen yet. Cloudflare Pages refuses a file over 25 MiB and a site of more
+than 20,000 files on the free plan
+([limits](https://developers.cloudflare.com/pages/platform/limits/)); the
+gallery is far from both (`find target/web/gallery -type f | wc -l` and
+`find target/web/gallery -type f -size +20M`), and an example whose `.wasm`
+grows past the limit can't be published until it shrinks.
+
+The project was created once with
+`npx --yes wrangler@4 pages project create ponko-examples --production-branch main --force`
+(`--force`: without it, wrangler 4.169 makes a new project on Cloudflare
+Workers instead of Pages; a deploy to the existing project needs no flag);
+the domain `examples.ponko.dev` is added to it in the Cloudflare dashboard
+(Workers & Pages, `ponko-examples`, Custom domains). Open the address after a
+deployment and play one example.
