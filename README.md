@@ -137,10 +137,10 @@ the [code of conduct](CODE_OF_CONDUCT.md), and report vulnerabilities as
 
 ## How Ponko is developed
 
-Ponko has two maintainers: Leon Mamić, who started it and directs most of the
-work, and Damjan Pavličević. Much of the code is written by AI coding agents
-under a maintainer's direction, and most commits on `main` name an agent as
-co-author. Every change passes the same checks whoever wrote it, as
+Leon Mamić owns Ponko and directs and reviews the work. Damjan Pavličević is
+a second maintainer who helps with it. Much of the code is written by AI
+coding agents under that direction, and most commits on `main` name an agent
+as co-author. Every change passes the same checks whoever wrote it, as
 [AGENTS.md](AGENTS.md) and [`scripts/checks.yml`](scripts/checks.yml) list
 them: formatting, `cargo test --workspace`, clippy with warnings denied, Miri
 for the unsafe code in the ECS and elsewhere, AddressSanitizer and

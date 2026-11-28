@@ -80,9 +80,10 @@ state, and what is planned:
   person doing one release from those steps alone, without asking, is the
   test that they are complete.
 - **A second owner of the published crates is needed** (`cargo owner --add`).
-  The GitHub organization has two owners and the repository two maintainers,
-  but every published crate has one owner, so publishing a release depends on
-  one account. This is the biggest open risk.
+  Leon Mamić owns the project. A second maintainer, Damjan Pavličević, has
+  administrator access to the repository and the organization and can review
+  and merge. Every published crate still has one owner, so publishing a
+  release depends on one account. This is the biggest open risk.
 - **Access to the domain and the website** is written down privately, where a
   second owner can find it, not in this repository.
 - **Security reports** reach the repository's administrators through GitHub's
