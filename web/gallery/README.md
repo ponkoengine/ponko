@@ -24,7 +24,7 @@ target and `wasm-bindgen-cli` at the version in `Cargo.lock`, see the guide's
 | `--pages-only` | Rewrite the pages without building (after editing `examples.json` or the page code). |
 
 The site is about 20 MB per example uncompressed (the game's `.wasm` and a
-copy of `assets/`); the 49 examples come to about 1.1 GB in 4,856 files, the
+copy of `assets/`); the 49 examples come to about 1.1 GB in 4,855 files, the
 largest a 23.2 MiB `.wasm` (`shard_grove`), on `main` in November 2026.
 
 ## Adding an example: one line
