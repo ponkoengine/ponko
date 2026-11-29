@@ -40,6 +40,7 @@ Ui::set_inline_image             ui.md             # same
 Ui::set_inline_font              ui.md             # same
 Ui::link                         ui.md             # same; a button for each link
 UiEvent::LinkClicked             ui.md             # same
+Ui::set_italic                   ui.md             # not bound yet; an italic font file set as the label's font
 Smoothing                        networking.md     # generic over what is drawn (Smooth types); C and C++ fade the correction offset themselves
 Physics3D::move_character        physics3d.md      # C and C++ characters walk with the physics step only; no replay of one tick
 Net::accept_web                  networking.md     # not bound yet; C and C++ hosts take UDP players only

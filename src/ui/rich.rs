@@ -1,5 +1,5 @@
 //! Rich text in retained UI labels ([`Ui::set_rich`]): a small markup for
-//! spans of color, weight, font, size and underline, inline images (button
+//! spans of color, weight, slant, font, size and underline, inline images (button
 //! glyphs) and clickable ranges (links). The markup is parsed once, when the
 //! node's text changes, into the text that is laid out (each image a
 //! U+FFFC object replacement character), the text a screen reader reads
@@ -27,6 +27,9 @@ pub(crate) struct Style {
     pub size: Option<f32>,
     /// Bold with no bold font named: drawn twice, a little apart.
     pub bold: bool,
+    /// Italic: slanted wherever its font isn't the one named `italic`
+    /// ([`RichText::slanted`]).
+    pub italic: bool,
     pub underline: bool,
     /// The index of the link it belongs to.
     pub link: Option<u32>,
@@ -56,6 +59,9 @@ pub(crate) struct RichText {
     pub links: Vec<String>,
     /// Byte offsets in `text` where a line may end (not paragraph ends).
     pub breaks: Vec<u32>,
+    /// The font named `italic` when it was parsed: runs in it are italic
+    /// as they are, and are not slanted.
+    pub italic_font: Option<Font>,
     /// The [`RichAssets`] revision it was parsed with; 0: parse it again.
     pub parsed: u64,
 }
@@ -138,6 +144,8 @@ pub(crate) struct Base {
     /// Physical pixels per unit of `size × scale` (the window's scale
     /// factor when drawing): text is measured at physical pixels.
     pub pixels: f32,
+    /// The node is italic ([`Ui::set_italic`]): every run is.
+    pub italic: bool,
 }
 
 /// How lines are placed across the text box.
@@ -173,7 +181,7 @@ impl Align {
 }
 
 /// Recognized tag names, in the order of [`Tag`].
-const TAGS: [&str; 7] = ["color", "b", "u", "font", "size", "link", "img"];
+const TAGS: [&str; 8] = ["color", "b", "i", "u", "font", "size", "link", "img"];
 
 impl RichAssets {
     pub(crate) fn set_font(&mut self, name: &str, font: Font) {
@@ -304,6 +312,7 @@ impl RichText {
         self.spans.clear();
         self.links.clear();
         self.breaks.clear();
+        self.italic_font = assets.fonts.get("italic").copied();
         self.parsed = assets.revision;
         let mut style = Style::default();
         // Each open tag: its name and the style before it.
@@ -367,6 +376,14 @@ impl RichText {
                 Some(&font) => style.font = Some(font),
                 None => style.bold = true,
             },
+            // The italic font where no other font is asked for; a run in
+            // any other font is slanted when it is drawn.
+            ("i", None) => {
+                style.italic = true;
+                if style.font.is_none() {
+                    style.font = assets.fonts.get("italic").copied();
+                }
+            }
             ("u", None) => style.underline = true,
             // A name not set (yet) changes nothing: the node is parsed
             // again when it is set.
@@ -510,7 +527,25 @@ impl RichText {
             .layout(&self.text[a as usize..b as usize], font, size * base.pixels, false)
             .x
             / base.pixels;
-        if span.style.bold { w + bold_offset(size) } else { w }
+        let lean = if self.slanted(span, base) {
+            italic_lean(size)
+        } else {
+            0.0
+        };
+        if span.style.bold {
+            w + bold_offset(size) + lean
+        } else {
+            w + lean
+        }
+    }
+
+    /// Whether a span's glyphs are drawn slanted: it is italic (its
+    /// markup's `[i]`, or the whole node) in a font other than the one
+    /// named `italic`.
+    pub(crate) fn slanted(&self, span: &Span, base: Base) -> bool {
+        (span.style.italic || base.italic)
+            && span.image.is_none()
+            && (span.style.font.is_none() || span.style.font != self.italic_font)
     }
 
     /// The width of bytes `a..b`, run by run.
@@ -614,6 +649,13 @@ pub(crate) fn image_size(image: Texture, size: f32) -> Vec2 {
 /// How far apart a bold span without a bold font is drawn twice.
 pub(crate) fn bold_offset(size: f32) -> f32 {
     (size / 20.0).max(1.0)
+}
+
+/// How much wider a slanted run of text at `size` is than the same run
+/// upright: about how far the top of its last capital leans past where
+/// the run ends (the slant over half the font size).
+pub(crate) fn italic_lean(size: f32) -> f32 {
+    size * crate::text::ITALIC_SLANT * 0.5
 }
 
 /// Lines being laid out.
@@ -791,6 +833,7 @@ impl Ui {
     /// |---|---|
     /// | `[color=#ffcc00]…[/color]` | the text in a color: `#rgb`, `#rrggbb`, `#rrggbbaa`, or `white`, `black`, `gray`, `red`, `green`, `blue`, `yellow` |
     /// | `[b]…[/b]` | bold: the font named `bold` ([`Ui::set_inline_font`]), else the node's font drawn heavier |
+    /// | `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted |
     /// | `[font=name]…[/font]` | the font set under `name` |
     /// | `[size=24]…[/size]` | a font size in UI units |
     /// | `[u]…[/u]` | underlined |
@@ -863,7 +906,8 @@ impl Ui {
     }
 
     /// Names `font` for rich text's `[font=name]`; the name `bold` is the
-    /// font `[b]` uses. Nodes that use the name are updated.
+    /// font `[b]` uses and the name `italic` the one `[i]` uses. Nodes
+    /// that use the name are updated.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -962,6 +1006,7 @@ impl Ui {
             scale: self.scale,
             fonts: self.external_fonts,
             pixels: self.pixels,
+            italic: n.italic,
         };
         let align = Align {
             align: n.paint.align,
@@ -1136,6 +1181,7 @@ mod tests {
             scale: 1.0,
             fonts: true,
             pixels: 1.0,
+            italic: false,
         };
         let mut out = RichLayout::default();
         let one = rich.layout(base, None, Align::MEASURE, &mut text, &mut out);
@@ -1162,5 +1208,76 @@ mod tests {
         let last = out.items[0];
         assert!((last.at.x + last.width - 200.0).abs() < 0.01);
         assert!(rich.min_content(base, &mut text) < one.x / 2.0);
+    }
+
+    fn base(italic: bool) -> Base {
+        Base {
+            font: Font::DEFAULT,
+            size: 16.0,
+            scale: 1.0,
+            fonts: true,
+            pixels: 1.0,
+            italic,
+        }
+    }
+
+    #[test]
+    fn italic_runs_are_slanted_unless_they_are_in_the_italic_font() {
+        let mut assets = RichAssets::default();
+        let rich = parse("a[i]b[b]c[/b][/i]", &assets);
+        let slanted: Vec<bool> = rich.spans.iter().map(|s| rich.slanted(s, base(false))).collect();
+        assert_eq!(slanted, [false, true, true], "no italic font: slanted");
+        assert!(rich.spans[2].style.bold, "bold and italic together");
+        // An italic node slants every run.
+        assert!(rich.spans.iter().all(|s| rich.slanted(s, base(true))));
+
+        assets.set_font("italic", Font(3));
+        assets.set_font("bold", Font(4));
+        assets.set_font("mono", Font(5));
+        let rich = parse(
+            "a[i]b[b]c[/b][font=mono]d[/font][/i][font=italic]e[/font][b][i]f",
+            &assets,
+        );
+        let runs: Vec<(Option<Font>, bool)> = rich
+            .spans
+            .iter()
+            .map(|s| (s.style.font, rich.slanted(s, base(false))))
+            .collect();
+        assert_eq!(
+            runs,
+            [
+                (None, false),
+                // The italic font, as it is.
+                (Some(Font(3)), false),
+                // A font asked for inside the italics is slanted instead.
+                (Some(Font(4)), true),
+                (Some(Font(5)), true),
+                (Some(Font(3)), false),
+                // Italic inside bold keeps the bold font, slanted.
+                (Some(Font(4)), true),
+            ]
+        );
+        // On an italic node the italic font still isn't slanted again.
+        let slanted: Vec<bool> = rich.spans.iter().map(|s| rich.slanted(s, base(true))).collect();
+        assert_eq!(slanted, [true, false, true, true, false, true]);
+    }
+
+    #[test]
+    fn a_slanted_run_is_wider_by_its_lean_and_an_image_is_not() {
+        let mut assets = RichAssets::default();
+        assets.set_image("coin", Texture::new(5, 16, 16));
+        let mut text = crate::text::Text::new();
+        let mut out = RichLayout::default();
+        let mut width = |markup: &str, italic: bool| {
+            parse(markup, &assets)
+                .layout(base(italic), None, Align::MEASURE, &mut text, &mut out)
+                .x
+        };
+        let upright = width("abc", false);
+        assert!((width("[i]abc[/i]", false) - upright - italic_lean(16.0)).abs() < 1e-4);
+        assert!((width("abc", true) - upright - italic_lean(16.0)).abs() < 1e-4);
+        let larger = width("[size=32]abc[/size]", false);
+        assert!((width("[i][size=32]abc[/size][/i]", false) - larger - italic_lean(32.0)).abs() < 1e-4);
+        assert_eq!(width("[i][img=coin][/i]", false), width("[img=coin]", false));
     }
 }

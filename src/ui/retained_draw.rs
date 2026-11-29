@@ -516,9 +516,18 @@ impl Ctx {
         let plain_label = n.widget == UiWidget::Label && n.rich().is_none();
         let center_label = plain_label && n.label_vertical_center;
         let centred = (framed || center_label) && n.rich().is_none();
+        // Slanted plain text leaves room at the end of each line for the
+        // lean of its last letter, as it was measured (rich text adds it
+        // run by run).
+        let slanted = n.italic && n.rich().is_none();
+        let lean = if slanted {
+            super::rich::italic_lean(font_size)
+        } else {
+            0.0
+        };
         let fit = n.label_fit.filter(|_| plain_label).map(|min_size| LabelFit {
             min_size: min_size * scale,
-            room: text_rect.size().max(Vec2::ZERO),
+            room: (text_rect.size() - Vec2::new(lean, 0.0)).max(Vec2::ZERO),
         });
         // The text keeps its glyphs from its last drawing while what they
         // are laid out from holds: only where they go (snapped to physical
@@ -529,7 +538,7 @@ impl Ctx {
         // drawn.
         let cache = &ui.draw_cache;
         let focused = at.is_some() && ui.focus == Some(id);
-        let width = text_rect.size().x;
+        let width = text_rect.size().x - lean;
         // Text is aligned in its width as it is placed, and wrapped text
         // keeps the range of widths that break its lines the same way: a
         // node that moves (its width changing in its last bits) or whose
@@ -542,6 +551,7 @@ impl Ctx {
             align: n.paint.align,
             centred,
             fit,
+            italic: n.italic,
             rich: n.rich.as_deref().map(|r| r.parsed),
         });
         // The width as its wrapping compares widths: rich text's in window
@@ -558,19 +568,19 @@ impl Ctx {
         if kept.is_none() {
             fresh.clear();
             match n.rich() {
-                Some(rich) => self.lay_out_rich(rich, &n.paint, width, scale, &mut fresh),
+                Some(rich) => self.lay_out_rich(rich, (&n.paint, n.italic), width, scale, &mut fresh),
                 None => {
                     if let Some(fit) = fit {
                         params.size = self.fitted_label_size(text, params, fit, n.paint.wrap);
                         fresh.fitted_size = Some(params.size);
                     }
-                    self.lay_out_plain(text, width, params, flags, &mut fresh);
+                    self.lay_out_plain(text, width, params, (flags.0, flags.1, slanted), &mut fresh);
                 }
             }
         }
         let glyphs = kept.unwrap_or(&fresh);
         if let Some(rich) = n.rich() {
-            self.push_rich(rich, &n.paint, glyphs, text_rect, scale, params.z);
+            self.push_rich(rich, (&n.paint, n.italic), glyphs, text_rect, scale, params.z);
         } else {
             params.size = glyphs.fitted_size.unwrap_or(font_size);
             let mut origin = glyphs.origin(text_rect, centred, center_label);
@@ -737,7 +747,7 @@ impl Ctx {
         text: &str,
         width: f32,
         params: TextParams,
-        (wrap, directional): (bool, bool),
+        (wrap, directional, slanted): (bool, bool, bool),
         out: &mut Glyphs,
     ) {
         // Measured at the drawn size, in physical pixels.
@@ -754,7 +764,9 @@ impl Ctx {
                 };
                 let line = &rest[..end];
                 let start = out.quads.len() as u32;
-                let size = self.gfx.lay_out_glyphs(line, params.font, params.size, &mut out.quads);
+                let size = self
+                    .gfx
+                    .lay_out_glyphs(line, params.font, params.size, slanted, &mut out.quads);
                 out.lines.push(Line {
                     size,
                     rtl,
@@ -796,12 +808,12 @@ impl Ctx {
     fn lay_out_rich(
         &mut self,
         rich: &super::rich::RichText,
-        paint: &crate::ui::UiPaint,
+        (paint, italic): (&crate::ui::UiPaint, bool),
         width: f32,
         scale: f32,
         out: &mut Glyphs,
     ) {
-        let base = rich_base(paint, scale, self.gfx.scale_factor);
+        let base = rich_base(paint, italic, scale, self.gfx.scale_factor);
         let align = super::rich::Align {
             align: paint.align,
             width: None,
@@ -816,7 +828,8 @@ impl Ctx {
             let run = &rich.text[item.start as usize..item.end as usize];
             if span.image.is_none() && !run.is_empty() && !self.gfx.headless {
                 let (font, size) = rich.font_size(span, base);
-                self.gfx.lay_out_glyphs(run, font, size, &mut out.quads);
+                let slanted = rich.slanted(span, base);
+                self.gfx.lay_out_glyphs(run, font, size, slanted, &mut out.quads);
             }
             out.items.push((*item, [start, out.quads.len() as u32]));
         }
@@ -830,14 +843,14 @@ impl Ctx {
     fn push_rich(
         &mut self,
         rich: &super::rich::RichText,
-        paint: &crate::ui::UiPaint,
+        (paint, italic): (&crate::ui::UiPaint, bool),
         glyphs: &Glyphs,
         rect: Rect,
         scale: f32,
         z: f32,
     ) {
         use super::rich::bold_offset;
-        let base = rich_base(paint, scale, self.gfx.scale_factor);
+        let base = rich_base(paint, italic, scale, self.gfx.scale_factor);
         for &(item, run) in &glyphs.items {
             let span = &rich.spans[item.span as usize];
             let (font, size) = rich.font_size(span, base);
@@ -928,15 +941,17 @@ impl Ctx {
     }
 }
 
-/// How a rich node's text is measured: in its paint's font and size, at
-/// the UI's `scale`, in physical pixels (`pixels` per window pixel).
-fn rich_base(paint: &crate::ui::UiPaint, scale: f32, pixels: f32) -> super::rich::Base {
+/// How a rich node's text is measured: in its paint's font and size
+/// (`italic`: the whole node is), at the UI's `scale`, in physical pixels
+/// (`pixels` per window pixel).
+fn rich_base(paint: &crate::ui::UiPaint, italic: bool, scale: f32, pixels: f32) -> super::rich::Base {
     super::rich::Base {
         font: paint.font,
         size: paint.font_size,
         scale,
         fonts: true,
         pixels,
+        italic,
     }
 }
 
@@ -989,6 +1004,7 @@ pub(super) struct DrawKey {
     texture_state_tint: bool,
     label_fit: Option<f32>,
     label_vertical_center: bool,
+    italic: bool,
     widget: UiWidget,
     /// Its padding and border, from the layout: where its content sits.
     edges: [f32; 8],
@@ -1022,6 +1038,7 @@ impl DrawKey {
             texture_state_tint: n.texture_state_tint,
             label_fit: n.label_fit,
             label_vertical_center: n.label_vertical_center,
+            italic: n.italic,
             widget: n.widget,
             edges,
             value: n.value,
@@ -1138,6 +1155,8 @@ struct GlyphKey {
     /// Centred in the height of a control.
     centred: bool,
     fit: Option<LabelFit>,
+    /// Drawn slanted ([`crate::ui::Ui::set_italic`]).
+    italic: bool,
     /// The revision a rich node's markup was parsed with.
     rich: Option<u64>,
 }

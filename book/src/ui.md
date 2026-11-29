@@ -535,6 +535,7 @@ align and shape together as one paragraph:
 |---|---|
 | `[color=#ffcc00]…[/color]` | the text in a color: `#rgb`, `#rrggbb`, `#rrggbbaa`, or `white`, `black`, `gray`, `red`, `green`, `blue`, `yellow` |
 | `[b]…[/b]` | bold: the font named `bold`, else the node's font drawn heavier |
+| `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted |
 | `[font=name]…[/font]` | a font named with `ui.set_inline_font(name, font)` |
 | `[size=24]…[/size]` | a font size in UI units; the line grows to fit it |
 | `[u]…[/u]` | underlined |
@@ -542,11 +543,32 @@ align and shape together as one paragraph:
 | `[img=name]`, `[img=name alt="A"]` | an image named with `ui.set_inline_image(name, texture)`, as tall as the text; a screen reader reads `alt` (else the name) |
 | `[[` | a `[` |
 
-For italic rich text, register an italic face with
-`ui.set_inline_font("italic", italic_font)` and write
-`[font=italic]…[/font]`. To supply missing symbols for a plain or rich label,
-register a fallback chain with `ctx.gfx.set_font_fallbacks(label_font, &[symbol_font])`.
-An ordinary label uses `Font::DEFAULT` unless you selected another font.
+`[b]` and `[i]` work with one font file. Name a bold or an italic face with
+`ui.set_inline_font("bold", bold_font)` or `ui.set_inline_font("italic",
+italic_font)` and they use it; without one, bold draws the run's font
+heavier and italic slants it (about 12 degrees to the right, from the
+baseline). A slanted run measures a little wider than upright, so the lean of
+its last letter doesn't touch what follows. The two combine: `[b][i]…[/i][/b]`
+is the bold font slanted, and a font asked for inside italics
+(`[i][font=mono]…[/font][/i]`) is slanted too. Only a run in the `italic`
+font itself is left as it is.
+
+A whole label, button caption, toggle or text input goes italic with
+`.italic()` on its builder (`ui.set_italic(id, true)` later), rich or not:
+
+```rust
+# use ponko::prelude::*;
+# fn shop(ui: &mut Ui, row: ponko::ui::UiId) {
+ui.label(row, "Out of stock").italic();
+ui.label(row, "Restocks [i]tomorrow[/i] at [b]noon[/b]").rich();
+# }
+```
+
+For a plain label with an italic font file, set that font on the label
+(`.font(italic_font)`) instead. To supply missing symbols for a plain or rich
+label, register a fallback chain with
+`ctx.gfx.set_font_fallbacks(label_font, &[symbol_font])`. An ordinary label
+uses `Font::DEFAULT` unless you selected another font.
 
 Tags nest and close with `[/name]`. Anything in brackets that isn't markup
 (`[A]`, a color it can't read) is shown as it is, and an image that has no
@@ -597,9 +619,9 @@ Arabic line whose first word is the colored name shows it at the right. A
 word split across two spans (half of it colored) is shaped as two pieces,
 so letters that join across the split don't.
 
-Rich text is Rust-only for now: `Ui::set_rich`, `set_inline_image`,
-`set_inline_font`, `Ui::link` and `UiEvent::LinkClicked` have no C or C++
-calls yet ([C and C++](c-cpp.md#still-rust-only)).
+Rich text and italics are Rust-only for now: `Ui::set_rich`,
+`set_inline_image`, `set_inline_font`, `Ui::set_italic`, `Ui::link` and
+`UiEvent::LinkClicked` have no C or C++ calls yet ([C and C++](c-cpp.md#still-rust-only)).
 
 ## Scale and headless tests
 

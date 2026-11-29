@@ -362,7 +362,12 @@ impl Text {
     }
 
     pub(super) fn rasterize_indexed(&mut self, font: Font, id: u16, px: f32, key_px: u32) -> Option<Glyph> {
-        let (m, coverage) = self.font(font).rasterize_indexed(id, px);
+        let (m, coverage) = if key_px & super::SLANTED == 0 {
+            self.font(font).rasterize_indexed(id, px)
+        } else {
+            let (m, coverage) = self.font(font).rasterize_indexed(id, px * super::SLANT_SAMPLES as f32);
+            super::slant(&m, &coverage)
+        };
         let glyph = self.pack(&m, &coverage)?;
         self.shaper.glyphs.insert((font.0, id, key_px), glyph);
         Some(glyph)

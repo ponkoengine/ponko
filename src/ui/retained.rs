@@ -623,6 +623,7 @@ pub(super) struct Node {
     pub texture_state_tint: bool,
     pub label_fit: Option<f32>,
     pub label_vertical_center: bool,
+    pub italic: bool,
     pub rect: Rect,
     pub clip: Rect,
     pub scroll: Vec2,
@@ -904,6 +905,7 @@ impl Ui {
             texture_state_tint: false,
             label_fit: None,
             label_vertical_center: false,
+            italic: false,
             rect: Rect::default(),
             clip: Rect::default(),
             scroll: Vec2::ZERO,
@@ -1134,6 +1136,41 @@ impl Ui {
         if let Some(node) = self.node_mut(id) {
             node.label_vertical_center = centered;
         }
+    }
+
+    /// Shows the node's text in italics: its font slanted to the right
+    /// (about 12 degrees, from the baseline), for a font that comes
+    /// without an italic face. Any node with text takes it: a label, a
+    /// button's caption, a toggle, a text input. The text measures a
+    /// little wider than upright, for the lean of its last letter.
+    ///
+    /// With an italic font file, set it as the node's font instead. In
+    /// rich text ([`Ui::set_rich`]) `[i]…[/i]` makes a part italic; on a
+    /// rich node this makes every run italic, and runs in the font named
+    /// `italic` ([`Ui::set_inline_font`]) are left as they are.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = Ui::default();
+    /// let root = ui.root().layout(ponko::ui::UiLayout::row(30.0)).id();
+    /// let upright = ui.label(root, "Sold out").id();
+    /// let note = ui.label(root, "Sold out").id();
+    /// ui.set_italic(note, true);
+    /// assert!(ui.is_italic(note));
+    /// ui.show_hud(root);
+    /// ui.layout(vec2(320.0, 240.0));
+    /// assert!(ui.rect(note).unwrap().size().x > ui.rect(upright).unwrap().size().x);
+    /// ```
+    pub fn set_italic(&mut self, id: UiId, on: bool) {
+        if let Some(node) = self.node_mut(id) {
+            node.italic = on;
+        }
+    }
+
+    /// Whether the node's text is shown in italics ([`Ui::set_italic`]).
+    #[must_use]
+    pub fn is_italic(&self, id: UiId) -> bool {
+        self.node(id).is_some_and(|n| n.italic)
     }
 
     /// Slider value (0..1), or toggle value (zero/off, one/on).
@@ -1906,21 +1943,28 @@ impl Ui {
                             }
                             let font = if external_fonts { n.paint.font } else { Font::DEFAULT };
                             let px = n.paint.font_size * k;
+                            // Italic text is slanted: each line needs
+                            // room for the lean of its last letter.
+                            let lean = if n.italic {
+                                super::rich::italic_lean(n.paint.font_size)
+                            } else {
+                                0.0
+                            };
                             // Its width unwrapped, and its height when it
                             // doesn't wrap: the same whatever room it is
                             // offered, measured once.
                             let natural = sizes.natural(|| {
                                 let size = text.layout(&n.text, font, px, false) / k;
                                 if n.paint.wrap {
-                                    size
+                                    Vec2::new(size.x + lean, size.y)
                                 } else {
-                                    Vec2::new(size.x, plain_height(text, &n.text, (font, px, k), None))
+                                    Vec2::new(size.x + lean, plain_height(text, &n.text, (font, px, k), None))
                                 }
                             });
                             let width = known.width.unwrap_or_else(|| match available.width {
                                 AvailableSpace::Definite(w) if n.paint.wrap => natural.x.min(w.max(0.0)),
                                 AvailableSpace::MinContent if n.paint.wrap => {
-                                    sizes.min_content(|| text.min_content_width(&n.text, font, px) / k)
+                                    sizes.min_content(|| text.min_content_width(&n.text, font, px) / k + lean)
                                 }
                                 _ => natural.x,
                             });
@@ -1929,7 +1973,9 @@ impl Ui {
                             // the same way: a row resized back and forth
                             // measures it once for each.
                             let mut height = if n.paint.wrap {
-                                sizes.wrapped(width * k, |room| plain_height(text, &n.text, (font, px, k), Some(room)))
+                                sizes.wrapped((width - lean).max(0.0) * k, |room| {
+                                    plain_height(text, &n.text, (font, px, k), Some(room))
+                                })
                             } else {
                                 natural.y
                             };
@@ -2492,6 +2538,7 @@ fn rich_size(
         scale: 1.0,
         fonts: external_fonts,
         pixels,
+        italic: n.italic,
     };
     let natural = sizes.natural(|| rich.layout(base, None, Align::MEASURE, text, scratch));
     let width = known.width.unwrap_or_else(|| match available.width {

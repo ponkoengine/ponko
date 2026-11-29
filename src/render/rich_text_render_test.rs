@@ -184,6 +184,36 @@ impl Rig {
         self.shot(ctx)
     }
 
+    /// A screen of labels one under the other from (8, 8), each as wide as
+    /// its text: `(text, rich, italic)` each, in white `size` unit text,
+    /// drawn as the window draws the UI. Returns the picture and each
+    /// label's rectangle.
+    fn lines(&self, ctx: &mut Ctx, lines: &[(&str, bool, bool)], size: f32) -> (Image, Vec<crate::camera::Rect>) {
+        let mut layout = UiLayout::fill().padding(8.0);
+        layout.unstable_style_mut().align_items = crate::ui::unstable_taffy::AlignItems::START;
+        let root = ctx.ui.root().layout(layout).background(Color::TRANSPARENT).id();
+        let labels: Vec<_> = lines
+            .iter()
+            .map(|&(text, rich, italic)| {
+                let label = ctx
+                    .ui
+                    .label(root, text)
+                    .size(size)
+                    .color(Color::WHITE)
+                    .background(Color::TRANSPARENT)
+                    .id();
+                ctx.ui.set_rich(label, rich);
+                ctx.ui.set_italic(label, italic);
+                label
+            })
+            .collect();
+        ctx.ui.push_modeless(root);
+        ctx.ui.layout(vec2(SIZE.0 as f32, SIZE.1 as f32));
+        ctx.draw_retained_ui();
+        let rects = labels.iter().map(|&label| ctx.ui.rect(label).unwrap()).collect();
+        (self.shot(ctx), rects)
+    }
+
     /// The picture of what `ctx` drew into its UI list since the last one.
     fn shot(&self, ctx: &mut Ctx) -> Image {
         use wgpu::util::DeviceExt;
@@ -479,4 +509,131 @@ fn text_at_a_fractional_position_is_drawn_as_crisply_as_at_a_whole_one() {
         "half a pixel off, unsnapped, smears the glyphs: crispness {soft} vs {sharp}"
     );
     assert!(largest_difference(&whole, &smeared, (0, 0)) > 40, "the control differs");
+}
+
+/// The middle of the ink in row `y`, in pixels from the left: each
+/// pixel's column weighted by how lit it is. `None` for a row without ink.
+fn ink_center(image: &Image, y: u32) -> Option<f32> {
+    let (mut ink, mut moment) = (0.0f32, 0.0f32);
+    for x in 0..image.width {
+        let v = f32::from(image.pixel(x, y)[0]);
+        ink += v;
+        moment += v * (x as f32 + 0.5);
+    }
+    (ink > 255.0).then(|| moment / ink)
+}
+
+/// How far right the top of a picture's ink is of its bottom, and how
+/// many rows apart they are.
+fn lean(image: &Image) -> (f32, f32) {
+    let bands = ink_bands(image);
+    assert_eq!(bands.len(), 1, "one letter: {bands:?}");
+    let (top, bottom) = bands[0];
+    // A row in from each end: the end rows are the stroke's faint edges.
+    let (top, bottom) = (top + 1, bottom - 1);
+    (
+        ink_center(image, top).unwrap() - ink_center(image, bottom).unwrap(),
+        (bottom - top) as f32,
+    )
+}
+
+/// All the light in a picture.
+fn ink(image: &Image) -> f32 {
+    (0..image.height)
+        .flat_map(|y| (0..image.width).map(move |x| (x, y)))
+        .map(|(x, y)| f32::from(image.pixel(x, y)[0]))
+        .sum()
+}
+
+#[test]
+fn italic_text_without_an_italic_font_leans_right_from_its_baseline() {
+    let Some(rig) = Rig::new() else { return };
+    // A capital I in the built-in font is one upright stroke.
+    let stroke = |text: &str, rich: bool, italic: bool| rig.lines(&mut rig.ctx(), &[(text, rich, italic)], 60.0).0;
+    // The negative control: upright, the stroke's top is over its bottom.
+    let upright = stroke("I", false, false);
+    let (off, rows) = lean(&upright);
+    assert!(off.abs() < 0.25, "an upright stroke: {off}");
+    assert!(rows > 30.0, "a stroke {rows} rows tall");
+    // Slanted, its top is right of its bottom by the slant, 12 degrees.
+    let expected = rows * crate::text::ITALIC_SLANT;
+    for (what, image) in [
+        ("[i] in rich text", stroke("[i]I[/i]", true, false)),
+        ("an italic label", stroke("I", false, true)),
+        ("an italic rich label", stroke("I", true, true)),
+    ] {
+        let (off, slanted_rows) = lean(&image);
+        assert_eq!(slanted_rows, rows, "{what}: as tall as upright");
+        assert!(
+            (off - expected).abs() < 1.0,
+            "{what}: its top is {off} pixels right of its bottom, expected {expected}"
+        );
+        // The stroke is as heavy as upright: no part of it is cut off.
+        let (slanted, straight) = (ink(&image), ink(&upright));
+        assert!(
+            (slanted / straight - 1.0).abs() < 0.08,
+            "{what}: {slanted} of ink against {straight} upright"
+        );
+    }
+}
+
+#[test]
+fn italic_text_stays_inside_the_label_that_measured_it() {
+    let Some(rig) = Rig::new() else { return };
+    let mut ctx = rig.ctx();
+    let text = "Quiet fjord";
+    let (image, rects) = rig.lines(
+        &mut ctx,
+        &[
+            (text, false, false),
+            ("[i]Quiet fjord[/i]", true, false),
+            (text, false, true),
+            ("[b][i]Quiet[/i][/b] [i]fjord[/i]", true, false),
+        ],
+        17.0,
+    );
+    assert!(rects[3].max.y <= SIZE.1 as f32, "the four lines fit the picture");
+    // Each label's ink, by the columns it covers.
+    let spans: Vec<(u32, u32)> = rects
+        .iter()
+        .map(|r| {
+            let rows = r.min.y.round() as u32..r.max.y.round() as u32;
+            let xs: Vec<u32> = (0..image.width)
+                .filter(|&x| rows.clone().any(|y| lit(image.pixel(x, y))))
+                .collect();
+            (xs[0], *xs.last().unwrap())
+        })
+        .collect();
+    let upright = spans[0];
+    for (i, (&(left, right), rect)) in spans.iter().zip(&rects).enumerate() {
+        assert!(
+            left as f32 >= rect.min.x - 1.0 && (right + 1) as f32 <= rect.max.x + 0.5,
+            "label {i}: ink in columns {left}..={right} of a label at {}..{}",
+            rect.min.x,
+            rect.max.x
+        );
+    }
+    // The last letter's ascender leans past where the upright one ends.
+    for &(_, right) in &spans[1..3] {
+        assert!(
+            right > upright.1 && right <= upright.1 + 5,
+            "{right} against {} upright",
+            upright.1
+        );
+    }
+    // The slanted lines differ from the upright one, and the two ways of
+    // asking for italics draw the same line.
+    let row = |i: usize| {
+        let r = rects[i];
+        (r.min.y.round() as u32..r.max.y.round() as u32)
+            .flat_map(|y| (0..image.width).map(move |x| (x, y)))
+            .map(|(x, y)| image.pixel(x, y)[0])
+            .collect::<Vec<u8>>()
+    };
+    let differing = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > 40).count();
+    assert!(
+        differing(&row(0), &row(1)) > 100,
+        "slanted text is not the upright text"
+    );
+    assert!(differing(&row(1), &row(2)) < 10, "[i] and an italic label draw alike");
 }

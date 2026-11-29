@@ -2,7 +2,7 @@
 //! marks a node dirty (with its ancestors) when its style or children
 //! change; the tree only has to mark the nodes whose *text* measures
 //! differently, which Taffy can't see: their text, font, size, wrapping,
-//! widget or rich markup changed, or, for every node, the window size,
+//! slant, widget or rich markup changed, or, for every node, the window size,
 //! the scale or the fonts did. A root with nothing dirty keeps its layout.
 use super::retained::{Node, Ui, UiWidget};
 use crate::text::{Font, WrapRoom};
@@ -17,6 +17,7 @@ pub(super) struct Measured {
     font: Font,
     size: u32,
     wrap: bool,
+    italic: bool,
     /// The parsed markup's revision, for a rich node.
     rich: Option<u64>,
 }
@@ -113,6 +114,7 @@ impl Node {
             && m.font == self.paint.font
             && m.size == self.paint.font_size.to_bits()
             && m.wrap == self.paint.wrap
+            && m.italic == self.italic
             && m.rich == rich
             && m.text == self.text
         {
@@ -122,6 +124,7 @@ impl Node {
         m.font = self.paint.font;
         m.size = self.paint.font_size.to_bits();
         m.wrap = self.paint.wrap;
+        m.italic = self.italic;
         m.rich = rich;
         m.text.clear();
         m.text.push_str(&self.text);

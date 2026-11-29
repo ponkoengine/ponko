@@ -159,6 +159,15 @@ const ATLAS: u32 = 1024;
 /// Pixels of empty space around each glyph, so linear filtering doesn't
 /// bleed neighbors in.
 const PAD: u32 = 1;
+/// How far right a slanted glyph leans for each unit above the baseline
+/// (and left below it): the tangent of 12 degrees. Text with no italic
+/// font is slanted by it ([`Text::layout_styled`]).
+pub(crate) const ITALIC_SLANT: f32 = 0.2126;
+/// The bit of a cached glyph's pixel size that marks the slanted glyph.
+const SLANTED: u32 = 1 << 31;
+/// A slanted glyph is rasterized this many times larger, sheared and
+/// averaged down, so its edges are as smooth as an upright glyph's.
+const SLANT_SAMPLES: u32 = 4;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Glyph {
@@ -530,9 +539,17 @@ impl Text {
     /// missing glyphs are drawn into the atlas (queued in `uploads`).
     /// Returns the size in physical pixels; the glyphs are in `placed()`.
     pub fn layout(&mut self, text: &str, font: Font, px: f32, rasterize: bool) -> Vec2 {
+        self.layout_styled(text, font, px, rasterize, false)
+    }
+
+    /// [`layout`](Self::layout), with `slanted` placing glyphs sheared to
+    /// the right by [`ITALIC_SLANT`] from the baseline: an oblique made
+    /// from the font's upright glyphs. The advances, and so the size
+    /// returned, are the upright text's.
+    pub fn layout_styled(&mut self, text: &str, font: Font, px: f32, rasterize: bool, slanted: bool) -> Vec2 {
         self.layouts += 1;
         let font = self.resolve(font);
-        let key_px = px.round().max(1.0) as u32;
+        let key_px = px.round().max(1.0) as u32 | if slanted { SLANTED } else { 0 };
         #[cfg(feature = "text-shaping")]
         if self.shaped_path(text) {
             return self.layout_shaped(text, font, px, |t, f, id| {
@@ -778,7 +795,12 @@ impl Text {
     }
 
     fn rasterize(&mut self, font: Font, c: char, px: f32, key_px: u32) -> Option<Glyph> {
-        let (m, coverage) = self.font(font).rasterize(c, px);
+        let (m, coverage) = if key_px & SLANTED == 0 {
+            self.font(font).rasterize(c, px)
+        } else {
+            let (m, coverage) = self.font(font).rasterize(c, px * SLANT_SAMPLES as f32);
+            slant(&m, &coverage)
+        };
         let glyph = self.pack(&m, &coverage)?;
         self.glyphs.insert((font.0, c, key_px), glyph);
         Some(glyph)
@@ -810,6 +832,68 @@ impl Text {
         };
         Some(Glyph { at, size, offset })
     }
+}
+
+/// A glyph rasterized [`SLANT_SAMPLES`] times larger than it is drawn, as
+/// the slanted glyph at the drawn size: each row moved right by
+/// [`ITALIC_SLANT`] times its height above the baseline (left below it),
+/// then averaged down. The metrics returned are the slanted bitmap's.
+fn slant(m: &fontdue::Metrics, coverage: &[u8]) -> (fontdue::Metrics, Vec<u8>) {
+    let s = SLANT_SAMPLES as i32;
+    let (w, h) = (m.width as i32, m.height as i32);
+    let advance = m.advance_width / s as f32;
+    if w == 0 || h == 0 {
+        let empty = fontdue::Metrics {
+            xmin: 0,
+            ymin: 0,
+            width: 0,
+            height: 0,
+            advance_width: advance,
+            ..*m
+        };
+        return (empty, Vec::new());
+    }
+    // In the large raster's pixels, y up from the baseline.
+    let (bottom, top) = (m.ymin, m.ymin + h);
+    let shift = |row_top: i32| ITALIC_SLANT * (row_top as f32 - 0.5);
+    let left = m.xmin as f32 + shift(bottom + 1);
+    // A pixel moved by a fraction is split over two.
+    let right = (m.xmin + w) as f32 + shift(top) + 1.0;
+    let xmin = (left / s as f32).floor() as i32;
+    let xmax = (right / s as f32).ceil() as i32;
+    let ymin = bottom.div_euclid(s);
+    let ymax = -(-top).div_euclid(s);
+    let (out_w, out_h) = ((xmax - xmin) as usize, (ymax - ymin) as usize);
+    let mut sums = vec![0.0f32; out_w * out_h];
+    for row in 0..h {
+        let row_top = top - row;
+        let out_row = ((ymax * s - row_top) / s) as usize;
+        let x = (m.xmin - xmin * s) as f32 + shift(row_top);
+        let (whole, part) = (x.floor() as i32, x.fract());
+        let line = &coverage[(row * w) as usize..((row + 1) * w) as usize];
+        for (col, &a) in line.iter().enumerate() {
+            if a != 0 {
+                let at = whole + col as i32;
+                let a = f32::from(a);
+                sums[out_row * out_w + (at / s) as usize] += a * (1.0 - part);
+                sums[out_row * out_w + ((at + 1) / s) as usize] += a * part;
+            }
+        }
+    }
+    let samples = (s * s) as f32;
+    let slanted = sums
+        .iter()
+        .map(|sum| (sum / samples).round().min(255.0) as u8)
+        .collect();
+    let metrics = fontdue::Metrics {
+        xmin,
+        ymin,
+        width: out_w,
+        height: out_h,
+        advance_width: advance,
+        ..*m
+    };
+    (metrics, slanted)
 }
 
 impl Text {
@@ -1073,5 +1157,109 @@ mod tests {
         let w = t.layout("a a", Font::DEFAULT, 20.0, true).x;
         assert!(w > t.layout("aa", Font::DEFAULT, 20.0, true).x);
         assert!(t.uploads.iter().all(|(_, size, _)| size[0] > 0));
+    }
+
+    /// A bar 2 pixels wide from 12 pixels above the baseline to 4 below,
+    /// rasterized `SLANT_SAMPLES` times larger, as fontdue gives a glyph.
+    fn bar() -> (fontdue::Metrics, Vec<u8>) {
+        let s = SLANT_SAMPLES as usize;
+        let m = fontdue::Metrics {
+            xmin: SLANT_SAMPLES as i32,
+            ymin: -4 * SLANT_SAMPLES as i32,
+            width: 2 * s,
+            height: 16 * s,
+            ..Default::default()
+        };
+        (m, vec![255; m.width * m.height])
+    }
+
+    /// The center of the ink in row `row` (from the top) of a bitmap, from
+    /// the pen position.
+    fn row_center(m: &fontdue::Metrics, coverage: &[u8], row: usize) -> f32 {
+        let line = &coverage[row * m.width..(row + 1) * m.width];
+        let ink: f32 = line.iter().map(|&a| f32::from(a)).sum();
+        let moment: f32 = line
+            .iter()
+            .enumerate()
+            .map(|(x, &a)| (x as f32 + 0.5) * f32::from(a))
+            .sum();
+        m.xmin as f32 + moment / ink
+    }
+
+    #[test]
+    fn a_slanted_glyph_leans_right_above_the_baseline_and_left_below_it() {
+        let (m, coverage) = bar();
+        let (slanted, pixels) = slant(&m, &coverage);
+        assert_eq!((slanted.ymin, slanted.height), (-4, 16), "as tall as the upright glyph");
+        // The upright bar's center is 2 pixels right of the pen; each row
+        // moves by the slant times its center's height above the baseline.
+        for row in 0..16 {
+            let above = 12.0 - (row as f32 + 0.5);
+            let center = row_center(&slanted, &pixels, row);
+            assert!(
+                (center - (2.0 + ITALIC_SLANT * above)).abs() < 0.02,
+                "row {row}: {center}"
+            );
+        }
+        assert!(row_center(&slanted, &pixels, 0) - row_center(&slanted, &pixels, 15) > 3.0);
+        // No ink is lost: every row is still 2 pixels of it, inside the
+        // bitmap with nothing cut off at its sides.
+        for row in 0..16 {
+            let ink: u32 = (0..slanted.width)
+                .map(|x| u32::from(pixels[row * slanted.width + x]))
+                .sum();
+            assert!(ink.abs_diff(2 * 255) <= 2, "row {row}: {ink}");
+        }
+        let empty = fontdue::Metrics::default();
+        assert_eq!(slant(&empty, &[]).1, Vec::<u8>::new(), "a space stays empty");
+    }
+
+    #[test]
+    fn slanted_text_keeps_its_advances_and_its_own_glyphs() {
+        let mut t = Text::new();
+        let upright = t.layout("Hill", Font::DEFAULT, 20.0, true);
+        let glyphs = t.glyphs.len();
+        let boxes: Vec<(Vec2, [u32; 2])> = t.placed().iter().map(|p| (p.pos, p.glyph.size)).collect();
+        assert_eq!(t.layout_styled("Hill", Font::DEFAULT, 20.0, true, true), upright);
+        assert_eq!(
+            t.glyphs.len(),
+            glyphs * 2,
+            "each letter has a slanted glyph beside its upright one"
+        );
+        for (p, (pos, size)) in t.placed().iter().zip(&boxes) {
+            // A tall letter's slanted bitmap is wider and as tall, and
+            // sits where the upright one does.
+            assert!(
+                p.glyph.size[0] > size[0] && p.glyph.size[1] == size[1],
+                "{:?}",
+                p.glyph.size
+            );
+            assert!((p.pos.x - pos.x).abs() <= 1.0 && p.pos.y == pos.y);
+        }
+        // Laid out again, nothing new is rasterized, and the upright
+        // glyphs are still the upright ones.
+        t.uploads.clear();
+        t.layout_styled("Hill", Font::DEFAULT, 20.0, true, true);
+        t.layout("Hill", Font::DEFAULT, 20.0, true);
+        assert!(t.uploads.is_empty());
+        assert_eq!(t.placed()[0].glyph.size, boxes[0].1);
+    }
+
+    /// Text that is shaped (here for its accent) gets slanted glyphs too.
+    #[cfg(feature = "text-shaping")]
+    #[test]
+    fn shaped_text_is_slanted_like_text_on_the_fast_path() {
+        let mut t = Text::new();
+        let upright = t.layout("H\u{e9}l", Font::DEFAULT, 20.0, true);
+        let boxes: Vec<[u32; 2]> = t.placed().iter().map(|p| p.glyph.size).collect();
+        assert_eq!(t.layout_styled("H\u{e9}l", Font::DEFAULT, 20.0, true, true), upright);
+        assert_eq!(t.placed().len(), boxes.len());
+        for (p, size) in t.placed().iter().zip(&boxes) {
+            assert!(
+                p.glyph.size[0] > size[0] && p.glyph.size[1] == size[1],
+                "{:?} against {size:?}",
+                p.glyph.size
+            );
+        }
     }
 }

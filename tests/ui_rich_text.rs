@@ -271,3 +271,100 @@ fn a_right_to_left_string_table_entry_keeps_its_markup_and_order() {
         [UiEvent::LinkClicked(line, 0)]
     );
 }
+
+/// How much wider slanted text of the label's theme size (18 units)
+/// measures than upright: the slant, tan 12 degrees, over half the size.
+/// A label's rectangle is rounded to whole units, so widths are compared
+/// to within one.
+const LEAN: f32 = 18.0 * 0.2126 * 0.5;
+
+#[test]
+fn italic_markup_is_not_shown_and_its_run_measures_a_little_wider() {
+    let (ui, label) = screen("A [i]quiet[/i] word", None, true);
+    assert_eq!(ui.accessible_name(label), Some("A quiet word"));
+    let (upright, upright_label) = screen("A quiet word", None, true);
+    let extra = ui.rect(label).unwrap().size().x - upright.rect(upright_label).unwrap().size().x;
+    assert!((extra - LEAN).abs() < 1.0, "the lean of its last letter: {extra}");
+    // Two slanted runs lean twice; the height is the upright text's.
+    let (two, two_label) = screen("[i]A[/i] quiet [i]word[/i]", None, true);
+    let extra = two.rect(two_label).unwrap().size().x - upright.rect(upright_label).unwrap().size().x;
+    assert!((extra - 2.0 * LEAN).abs() < 1.0, "{extra}");
+    assert_eq!(
+        two.rect(two_label).unwrap().size().y,
+        upright.rect(upright_label).unwrap().size().y
+    );
+}
+
+#[test]
+fn italic_markup_uses_the_font_named_italic_without_slanting_it() {
+    let mut ui = Ui::default();
+    let root = ui.root().layout(root_layout()).id();
+    let upright = ui.label(root, "quiet").rich().id();
+    let italic = ui.label(root, "[i]quiet[/i]").rich().id();
+    ui.push_modeless(root);
+    ui.layout(VIEW);
+    let width = |ui: &Ui, id| ui.rect(id).unwrap().size().x;
+    let plain = width(&ui, upright);
+    assert!(width(&ui, italic) > plain, "slanted: no font is named italic");
+    // The built-in font stands in for an italic face.
+    ui.set_inline_font("italic", Font::DEFAULT);
+    ui.layout(VIEW);
+    assert_eq!(width(&ui, italic), plain, "the italic font is drawn as it is");
+}
+
+#[test]
+fn an_italic_node_measures_wider_and_goes_back() {
+    let mut ui = Ui::default();
+    let root = ui.root().layout(root_layout()).id();
+    let label = ui.label(root, "Sold out").id();
+    let rich = ui.label(root, "Sold [b]out[/b]").rich().id();
+    let button = ui.button(root, "Sold out").id();
+    ui.push_modeless(root);
+    ui.layout(VIEW);
+    let width = |ui: &Ui, id| ui.rect(id).unwrap().size().x;
+    let before = [label, rich, button].map(|id| width(&ui, id));
+    assert!(!ui.is_italic(label));
+    for id in [label, rich, button] {
+        ui.set_italic(id, true);
+    }
+    ui.layout(VIEW);
+    assert!(ui.is_italic(label));
+    // A plain label and a button's caption lean once; rich text once for
+    // each of its two runs.
+    assert!((width(&ui, label) - before[0] - LEAN).abs() < 1.0);
+    assert!((width(&ui, rich) - before[1] - 2.0 * LEAN).abs() < 1.0);
+    assert!((width(&ui, button) - before[2] - LEAN).abs() < 1.0);
+    for id in [label, rich, button] {
+        ui.set_italic(id, false);
+    }
+    ui.layout(VIEW);
+    assert_eq!([label, rich, button].map(|id| width(&ui, id)), before);
+}
+
+#[test]
+fn italic_text_wraps_in_the_room_its_lean_leaves() {
+    let line = "one two";
+    let mut ui = Ui::default();
+    let root = ui.root().layout(root_layout()).id();
+    let fits = ui.label(root, line).id();
+    ui.push_modeless(root);
+    ui.layout(VIEW);
+    let size = ui.rect(fits).unwrap().size();
+    // In a box exactly as wide as the upright line, the slanted line has
+    // no room for its lean and wraps; a lean wider, it fits again.
+    let tight = ui
+        .label(root, line)
+        .wrap()
+        .italic()
+        .layout(UiLayout::auto().width(size.x))
+        .id();
+    let roomy = ui
+        .label(root, line)
+        .wrap()
+        .italic()
+        .layout(UiLayout::auto().width(size.x + LEAN + 0.5))
+        .id();
+    ui.layout(VIEW);
+    assert!(ui.rect(tight).unwrap().size().y > size.y * 1.9, "two lines");
+    assert_eq!(ui.rect(roomy).unwrap().size().y, size.y, "one line");
+}

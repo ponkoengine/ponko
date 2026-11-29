@@ -363,7 +363,7 @@ impl KeptText {
         let kept = epoch == Some(self.epoch) && self.font == font && self.size == size && self.text == text;
         if !kept {
             self.quads.clear();
-            self.measured = gfx.lay_out_glyphs(text, font, size, &mut self.quads);
+            self.measured = gfx.lay_out_glyphs(text, font, size, false, &mut self.quads);
             self.epoch = epoch.unwrap_or(0);
             (self.font, self.size) = (font, size);
             self.text.clear();

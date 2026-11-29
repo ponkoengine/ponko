@@ -487,7 +487,7 @@ impl Graphics {
         }
         let mut quads = std::mem::take(&mut self.glyph_scratch);
         quads.clear();
-        self.lay_out_glyphs(text, params.font, params.size, &mut quads);
+        self.lay_out_glyphs(text, params.font, params.size, false, &mut quads);
         self.push_glyphs(&quads, pos, params);
         self.glyph_scratch = quads;
     }
@@ -497,8 +497,17 @@ impl Graphics {
     /// to `out` (missing ones go into the atlas) for
     /// [`push_glyphs`](Self::push_glyphs) to draw wherever the text goes.
     /// Headless, it only measures. Returns the size, as
-    /// [`measure_text_ex`](Self::measure_text_ex) does.
-    pub(crate) fn lay_out_glyphs(&mut self, text: &str, font: Font, size: f32, out: &mut Vec<GlyphQuad>) -> Vec2 {
+    /// [`measure_text_ex`](Self::measure_text_ex) does. `slanted` gives
+    /// the glyphs leaning right from the baseline (italic text with no
+    /// italic font); the size stays the upright text's.
+    pub(crate) fn lay_out_glyphs(
+        &mut self,
+        text: &str,
+        font: Font,
+        size: f32,
+        slanted: bool,
+        out: &mut Vec<GlyphQuad>,
+    ) -> Vec2 {
         let scale = self.scale_factor;
         if self.headless || text.is_empty() {
             return self.text.layout(text, font, size * scale, false) / scale;
@@ -512,7 +521,7 @@ impl Graphics {
                 t
             }
         };
-        let measured = self.text.layout(text, font, size * scale, true) / scale;
+        let measured = self.text.layout_styled(text, font, size * scale, true, slanted) / scale;
         if !self.text.uploads.is_empty()
             && let Some(renderer) = self.renderer.as_mut()
         {

@@ -884,8 +884,21 @@ impl UiBuilder<'_> {
         self
     }
 
-    /// Its text (or keyed text) is rich-text markup: colors, bold, fonts,
-    /// sizes, inline images and links; see [`Ui::set_rich`].
+    /// Its text in italics: its font slanted. See [`Ui::set_italic`].
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// let note = ui.label(root, "Out of stock").italic().id();
+    /// assert!(ui.is_italic(note));
+    /// ```
+    pub fn italic(self) -> Self {
+        self.ui.set_italic(self.id, true);
+        self
+    }
+
+    /// Its text (or keyed text) is rich-text markup: colors, bold, italics,
+    /// fonts, sizes, inline images and links; see [`Ui::set_rich`].
     /// ```
     /// use ponko::prelude::*;
     /// let mut ui = ponko::ui::Ui::default();
