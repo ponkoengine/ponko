@@ -1618,8 +1618,14 @@ impl Renderer3D {
             return;
         }
         let m = self.resources.material(id);
-        self.stencil
-            .assign(&self.shaders, id, desc.stencil.as_ref(), m.shader, m.double_sided, m.transparent);
+        self.stencil.assign(
+            &self.shaders,
+            id,
+            desc.stencil.as_ref(),
+            m.shader,
+            m.double_sided,
+            m.transparent,
+        );
     }
 
     /// Changes material `id` in place: every model using it changes.
