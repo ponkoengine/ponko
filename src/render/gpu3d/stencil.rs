@@ -6,8 +6,11 @@
 //! needs them (like the shader's own crossfade and shared variants). Only
 //! the color roles have them: opaque (over the prepass or writing its own
 //! depth), opaque with alpha to coverage, and transparent, the last one
-//! also read-only for the split transparent pass, which reads the depth
-//! and so can't write the stencil beside it. First-person held items
+//! also read-only for the split transparent pass while it samples the
+//! depth it tests against, and so can't write the stencil beside it. Once
+//! a see-through material writes the stencil, that pass samples a copy of
+//! the depth instead and writes the stencil (`settle_stencil_pass`; the GL
+//! backend keeps its read-only pass). First-person held items
 //! (`view_model.rs`) draw with the solid role and, when cut out, with a
 //! view-model cut-out pipeline of their own, both with the stencil. Every
 //! other pass draws stencil materials with their shader's ordinary
@@ -51,6 +54,9 @@ struct StencilSet {
     /// [`Stencil::order`] and [`Stencil::reference`].
     order: i32,
     reference: u32,
+    /// A see-through material whose stencil can change the stored value:
+    /// the transparent pass must be able to write the stencil for it.
+    blended_writer: bool,
     pipelines: [OnceLock<Option<wgpu::RenderPipeline>>; SLOTS],
 }
 
@@ -63,6 +69,7 @@ impl StencilSet {
             state: state(stencil),
             order: stencil.order,
             reference: u32::from(stencil.reference),
+            blended_writer: false,
             pipelines: std::array::from_fn(|_| OnceLock::new()),
         }
     }
@@ -81,7 +88,7 @@ pub(super) struct StencilPipelines {
 
 impl StencilPipelines {
     /// Material `id` now draws with `stencil` (or none), shader `slot` and
-    /// `double_sided`.
+    /// `double_sided`; `transparent`: it draws in the transparent pass.
     pub(super) fn assign(
         &mut self,
         shaders: &Shaders,
@@ -89,6 +96,7 @@ impl StencilPipelines {
         stencil: Option<&Stencil>,
         slot: u32,
         double_sided: bool,
+        transparent: bool,
     ) {
         let i = id as usize;
         match stencil {
@@ -108,6 +116,7 @@ impl StencilPipelines {
                 if let Some(set) = self.by_material[i].as_mut() {
                     set.order = stencil.order;
                     set.reference = u32::from(stencil.reference);
+                    set.blended_writer = transparent && stencil.writes();
                 }
                 if !self.ids.contains(&id) {
                     self.ids.push(id);
@@ -160,6 +169,14 @@ impl StencilPipelines {
     /// Whether any live material has a stencil state.
     pub(super) fn any(&self) -> bool {
         !self.ids.is_empty()
+    }
+
+    /// Whether any live see-through material writes the stencil (blending
+    /// each covered pixel once, say).
+    pub(super) fn blended_writer(&self) -> bool {
+        self.ids
+            .iter()
+            .any(|&id| self.by_material[id as usize].as_ref().is_some_and(|s| s.blended_writer))
     }
 
     /// Material `id`'s pipeline of `role` for `instancing`, built now if

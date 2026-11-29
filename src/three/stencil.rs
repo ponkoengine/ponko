@@ -115,9 +115,11 @@ impl StencilFace {
 /// - [`Blend::Cutout`](super::Blend::Cutout) ones keep their prepass (it
 ///   cuts the holes); a pixel failing their test shows the background.
 /// - [`Blend::Transparent`](super::Blend::Transparent) ones draw far to near
-///   with the other transparent surfaces; `order` doesn't apply. While a
-///   transparent material that reads the scene behind it is on screen, the
-///   transparent pass reads the stencil without writing it.
+///   with the other transparent surfaces; `order` doesn't apply. They
+///   write the stencil too while a transparent material that reads the
+///   scene behind it is on screen: the pass then reads a copy of the scene
+///   depth, made each such frame (not on the GL backend, where that pass
+///   tests the stencil without writing it).
 ///
 /// Scenes without stencil materials draw exactly as before: the depth
 /// target gets its stencil bits only once a material asks for them.

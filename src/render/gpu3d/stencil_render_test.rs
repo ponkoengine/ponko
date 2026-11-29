@@ -433,7 +433,7 @@ fn transparent_stencil_materials_draw_beside_a_scene_reading_one() {
             return;
         };
         // A see-through surface that reads the scene splits the transparent
-        // pass off; there the stencil is tested but not written.
+        // pass off; a stencil writer still draws there.
         let shader = rig.ctx.gfx.create_shader("reader", SCENE_READER);
         rig.renderer.create_shader(&rig.device, "reader", SCENE_READER).unwrap();
         let lake = rig.cube(MaterialDesc {
@@ -452,9 +452,46 @@ fn transparent_stencil_materials_draw_beside_a_scene_reading_one() {
         });
         rig.spawn(glass, Vec3::ZERO, vec3(5.0, 0.8, 0.05));
         let pixels = rig.draw();
-        assert!(rig.renderer.stencil_read_only, "the transparent pass was split off");
+        assert!(rig.renderer.splits_transparent(), "the transparent pass was split off");
         let strip = rig.at(&pixels, vec3(1.8, 0.0, 0.0));
         assert!(strip[0] > 40, "the stencil strip shows: {strip:?}");
+        assert!(rig.at(&pixels, vec3(-2.5, 2.5, 0.5))[1] > 20, "the scene reader shows");
+    }
+}
+
+#[test]
+fn crossing_stencil_strips_blend_once_beside_a_scene_reader() {
+    for samples in [1, 4] {
+        let Some(mut rig) = Rig::new(samples) else {
+            return;
+        };
+        let shader = rig.ctx.gfx.create_shader("reader", SCENE_READER);
+        rig.renderer.create_shader(&rig.device, "reader", SCENE_READER).unwrap();
+        let lake = rig.cube(MaterialDesc {
+            color: Color::rgba(0.0, 0.0, 0.0, 0.5),
+            blend: Blend::Transparent,
+            shader: Some(shader),
+            ..Default::default()
+        });
+        rig.spawn(lake, vec3(-2.5, 2.5, 0.0), Vec3::ONE);
+        // The depth copy comes with the targets of the frame after the
+        // first one that needs it.
+        strips_in(&mut rig, Some(Stencil::once(1))).unwrap();
+        let pixels = rig.draw();
+        assert!(
+            !rig.renderer.stencil_read_only,
+            "{samples} samples: the pass writes the stencil"
+        );
+        assert!(
+            rig.renderer.targets.as_ref().unwrap().depth_copy.is_some(),
+            "the depth was copied"
+        );
+        let (single, crossed) = (rig.at(&pixels, vec3(1.8, 0.0, 0.0)), rig.at(&pixels, Vec3::ZERO));
+        assert!(single[0] > 40, "the strip shows: {single:?}");
+        assert!(
+            blend_once(single, crossed),
+            "{samples} samples: the crossing blends once in the split pass: {single:?} vs {crossed:?}"
+        );
         assert!(rig.at(&pixels, vec3(-2.5, 2.5, 0.5))[1] > 20, "the scene reader shows");
     }
 }

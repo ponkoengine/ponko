@@ -302,6 +302,7 @@ impl Renderer3D {
                 || t.taa.is_some() != (self.screen.taa_on && !self.screen.upscale_on)
                 || t.upscaler.as_ref().map(|u| u.size) != self.screen.upscale_on.then_some(window)
                 || t.velocity.is_some() != self.screen.velocity_on
+                || t.depth_copy.is_some() != self.depth_copy.is_some()
                 || t.post.stale(&self.post, upscaled)
         })
     }
@@ -333,7 +334,8 @@ impl Renderer3D {
             device,
             &self.scene_layout,
             &texture.create_view(&Default::default()),
-            &targets.depth_read,
+            // Like the scene's own group: the copy where the pass has one.
+            targets.depth_copy.as_ref().map_or(&targets.depth_read, |c| &c.view),
             self.scene_depth_sampler.as_ref(),
             self.no_spread.as_ref(),
         );

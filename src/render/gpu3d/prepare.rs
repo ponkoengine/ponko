@@ -117,7 +117,7 @@ impl Renderer3D {
         self.prepare_shadows_and_lights(device, queue, frame, camera);
         self.upload_uniforms(device, queue, scene, &view, previous_view_proj, gi_frame);
         self.prepare_targets(device, &view, rebuild);
-        self.stencil_read_only = self.stencil.any() && self.splits_transparent();
+        self.settle_stencil_pass(device);
         self.advance_history(queue, scene, &view, previous_view_proj);
         self.prepare_occlusion(device, queue, scene, &view);
     }
@@ -165,7 +165,7 @@ impl Renderer3D {
         }
         self.upload_uniforms(device, queue, scene, &view, previous_view_proj, gi_frame);
         self.prepare_targets(device, &view, rebuild);
-        self.stencil_read_only = self.stencil.any() && self.splits_transparent();
+        self.settle_stencil_pass(device);
         self.advance_history(queue, scene, &view, previous_view_proj);
     }
 
@@ -282,6 +282,24 @@ impl Renderer3D {
     /// since changed (a different size, or an effect turned on or off) are
     /// replaced; the old ones are freed once the commands that used them
     /// have run.
+    /// Decides whether the split transparent pass can write the stencil.
+    /// It reads the scene depth while it tests against it, so the depth is
+    /// attached read-only there, stencil bits and all. A see-through
+    /// material that writes the stencil needs it writable: from then on the
+    /// pass samples a copy of the depth instead (as the GL backend always
+    /// does, see `depth_copy.rs`), made just before it, and attaches the
+    /// depth with a writable stencil. The copy's targets are made with the
+    /// next frame's, so the first such frame still draws read-only.
+    fn settle_stencil_pass(&mut self, device: &wgpu::Device) {
+        let split = self.splits_transparent();
+        if split && self.depth_copy.is_none() && self.stencil.blended_writer() {
+            self.depth_copy = Some(super::depth_copy::DepthCopy::new(device, self.samples));
+        }
+        // The GL backend's copy predates this and keeps its read-only pass.
+        let copied = !self.float_depth && self.targets.as_ref().is_some_and(|t| t.depth_copy.is_some());
+        self.stencil_read_only = self.stencil.any() && split && !copied;
+    }
+
     fn prepare_targets(&mut self, device: &wgpu::Device, view: &FrameView, rebuild: bool) {
         if rebuild {
             let targets = self.make_targets(device, view.size, (view.upscaled, view.window));

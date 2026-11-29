@@ -1064,11 +1064,17 @@ impl Renderer3D {
                                 ),
                             },
                         })],
-                        // Read-only depth: the shaders sample it at the same time.
+                        // Read-only depth: the shaders sample it at the same
+                        // time. With a see-through stencil writer they sample
+                        // its copy, and the stencil is written here.
                         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                             view: &targets.depth,
                             depth_ops: None,
-                            stencil_ops: None,
+                            stencil_ops: if self.stencil_read_only {
+                                None
+                            } else {
+                                self.stencil_ops(Some(false))
+                            },
                         }),
                         timestamp_writes: time("transparent"),
                         occlusion_query_set: None,

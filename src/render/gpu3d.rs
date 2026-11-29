@@ -292,14 +292,16 @@ pub(crate) struct Renderer3D {
     /// Whether shaders read the scene depth as a float texture (the GL
     /// backend: see [`shaders::reads_depth_as_float`]).
     float_depth: bool,
-    /// With `float_depth`: the copy of the scene depth that transparent
-    /// surfaces read (see `depth_copy.rs`).
+    /// With `float_depth`, or once a see-through material writes the
+    /// stencil in a split transparent pass: the copy of the scene depth
+    /// that transparent surfaces read (see `depth_copy.rs`).
     depth_copy: Option<depth_copy::DepthCopy>,
     /// The pipelines of materials with a stencil state (see `stencil.rs`).
     stencil: stencil::StencilPipelines,
     /// Whether this frame's transparent pass is split off (a transparent
-    /// surface reads the scene) with stencil materials: it then reads the
-    /// stencil without writing it.
+    /// surface reads the scene) with stencil materials and no depth copy
+    /// to sample: it then reads the stencil without writing it (see
+    /// `settle_stencil_pass`).
     stencil_read_only: bool,
     /// With `float_depth` and one sample: the sampler the scene depth is
     /// read through (see [`shaders::samples_scene_depth`]).
@@ -1617,7 +1619,7 @@ impl Renderer3D {
         }
         let m = self.resources.material(id);
         self.stencil
-            .assign(&self.shaders, id, desc.stencil.as_ref(), m.shader, m.double_sided);
+            .assign(&self.shaders, id, desc.stencil.as_ref(), m.shader, m.double_sided, m.transparent);
     }
 
     /// Changes material `id` in place: every model using it changes.
