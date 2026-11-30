@@ -253,7 +253,12 @@ goes, in a running game:
   for the camera and the shadows last frame, heaviest first.
 - **Traces**: `ctx.perf.record_trace(path, frames)` (or `PONKO_TRACE=path`)
   writes the next frames as a Chrome trace: every system, rendering,
-  display waits and the GPU passes on a timeline. Open it in
+  display waits and the GPU passes on a timeline, every profiling scope
+  as it ran (the renderer's `render/collect`, `render/prepare/*`,
+  `render/record` and `render/submit` inside the `render` span; scopes on
+  worker threads on tracks of their own), and the renderer's counters
+  (pipelines built, buffers created and outgrown, upload KiB, shadow maps
+  drawn, draw calls) as counter tracks. Open it in
   [Perfetto](https://ui.perfetto.dev) to see what's in a hitch.
 
 <div class="lang-pair">
@@ -474,7 +479,10 @@ fn gpu_time(ctx: &mut Ctx) {
 `PONKO_BENCH_WARMUP` frames (240), it measures that many with vsync off,
 prints a report and quits. The report has the frame-time percentiles, the
 CPU split, the GPU passes, the slowest systems and the meshes drawing the
-most triangles; `PONKO_BENCH_OUT=file.json` also writes it as JSON, and
+most triangles, and the ten slowest frames with their render split
+(collect, prepare, record, submit) and what the renderer did in them
+(pipelines built, buffers created and outgrown, upload size, shadow maps
+drawn); `PONKO_BENCH_OUT=file.json` also writes it as JSON, and
 `PONKO_BENCH_MESHES=file.csv` writes every mesh's counts. Frames are
 drawn offscreen, so the display's refresh rate neither caps nor stalls
 them (`PONKO_BENCH_PRESENT=1` shows them instead).

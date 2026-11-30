@@ -1,0 +1,30 @@
+<!-- area: Rendering -->
+### Added
+- `Lighting::shadow_splits`: where each sun cascade ends, as fractions of
+  the shadow distance (Unity's cascade split ratios). A smaller near
+  cascade gives sharper near shadows and fewer casters each frame.
+- `PONKO_TRACE` traces show every profiling scope as it ran, on the thread
+  it ran on: the renderer's stages (`render/collect`, `render/prepare/*`,
+  `render/record`, `render/submit`, `render/pipeline_build`) nest inside
+  the frame's `render` span. The renderer's counters (pipelines built,
+  buffers created and outgrown, upload KiB, shadow maps drawn, draw calls)
+  are counter tracks. A trace times the scopes by itself.
+- `PONKO_BENCH` reports (text and JSON) list the ten slowest frames with
+  their systems time, render split (collect, prepare, record, submit),
+  pipelines built, buffers created and outgrown, upload size and shadow
+  maps drawn.
+- Benchmarks: the instance cells bench has a burst table (a thousand live
+  cells replaced in one frame, `PONKO_CELLS_BENCH=burst`); `ponko_bench`
+  has 3D hierarchy cases with and without change tracking on the
+  transforms.
+
+### Changed
+- Replacing or freeing an instance cell no longer sums its batch's other
+  cells or tests every cached shadow view: a batch keeps its cells'
+  instance total, and the changed batches' boxes are tested against the
+  shadow views once per frame.
+- Instance cell groups on one pool page share one read bind group, and a
+  pass doesn't bind it again for the next group of the same page.
+- Shadow casters are tested against a point or spot light's range before
+  its view planes; whether the instance batch distance bands hold between
+  two eyes is worked out once per pair a frame.

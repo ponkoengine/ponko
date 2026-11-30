@@ -1525,6 +1525,45 @@ fn flow_benches(b: &mut Bench) {
                 world.update_hierarchy();
             },
         );
+        // 100k 3D roots with one child each, every root or one in ten moving
+        // before each update, with the transforms' changes tracked or not
+        // (the 3D renderer tracks them to collect only what changed; a flat
+        // update then can't skip the roots that didn't move by itself).
+        for every in [1usize, 10] {
+            for tracked in [false, true] {
+                let name = format!(
+                    "hierarchy/100k-pairs-3d-moving-1-in-{every}{}",
+                    if tracked { "-tracked" } else { "" }
+                );
+                b.steady(
+                    &name,
+                    20,
+                    || {
+                        let mut world = World::new();
+                        if tracked {
+                            world.track_changes::<Transform3D>();
+                        }
+                        let roots: Vec<_> = (0..100_000)
+                            .map(|i| {
+                                let base = world.spawn((Transform3D::at(vec3(i as f32, 0.0, 0.0)),));
+                                let link =
+                                    ponko::attach::Attached3D::to(base).offset(Transform3D::at(vec3(0.0, 1.0, 0.0)));
+                                world.spawn((Transform3D::default(), link));
+                                base
+                            })
+                            .collect();
+                        world.update_hierarchy();
+                        (world, roots)
+                    },
+                    |(world, roots)| {
+                        for &root in roots.iter().step_by(every) {
+                            world.get_mut::<Transform3D>(root).unwrap().position.y += 1.0;
+                        }
+                        world.update_hierarchy();
+                    },
+                );
+            }
+        }
     }
     // ---- events: 100k sent and read per tick, 10 ticks ------------------------
     #[derive(Clone, Copy)]
