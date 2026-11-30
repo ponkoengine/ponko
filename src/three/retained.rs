@@ -58,11 +58,13 @@
 //! model, the next ones look only at the models whose components were
 //! written since (`Changed` filters, which skip runs of 64 rows nobody
 //! wrote to), and at the entities the removal logs name (and those that
-//! gained or lost [`SkinOf`]). When the views changed, every model is
+//! gained or lost [`SkinOf`]), and, when the material overrides were
+//! numbered otherwise (as skinned draws come and go), at the models with
+//! one. When the views changed, every model is
 //! culled again from its kept spheres in a pass over what is kept, not
 //! through the ECS. A still world costs next to nothing, whatever its
 //! size. Every other frame compares every model, as before: the first, a
-//! frame whose meshes, override numbering or camera layers changed, one
+//! frame whose meshes or camera layers changed, one
 //! with an occlusion grid (it is new every frame), a rush and the frame
 //! after one, one after most models were written, and one whose tick is
 //! older than what the world's removal logs still hold
@@ -1380,7 +1382,6 @@ impl Tracked {
             && !rush
             && !how.force
             && how.stale.is_none()
-            && !how.renumbered
             && self.live > 0
             && self.mask == culler.layers()
             && !culler.occludes();
@@ -1511,13 +1512,27 @@ impl Tracked {
             .filter::<Changed<SkinOf>>()
             .since(since)
             .for_each(|entity| suspects.push(entity));
+        // The material overrides were numbered otherwise (a skinned draw
+        // more or fewer moves them): the models with one, and only they,
+        // draw another mesh id now.
+        if how.renumbered {
+            world
+                .query::<ponko_ecs::Entity>()
+                .filter::<(With<Transform3D>, With<Model>, Without<SkinOf>)>()
+                .filter::<Or<(With<ModelMaterial>, With<ModelMaterials>)>>()
+                .for_each(|entity| suspects.push(entity));
+        }
         suspects.sort_unstable_by_key(|entity| entity.to_bits());
         suspects.dedup();
         visits += suspects.len();
         let mut checked = std::mem::take(&mut self.checked);
         checked.clear();
         {
-            let pass = self.pass(assets, culler, overrides, rest, false, lists, &[]);
+            let renumbered = How {
+                renumbered: how.renumbered,
+                ..rest
+            };
+            let pass = self.pass(assets, culler, overrides, renumbered, false, lists, &[]);
             let mut models = world.query::<ModelItem<'_>>().filter::<Without<SkinOf>>();
             checked.extend((suspects.iter()).map(|&entity| (entity, models.get(entity).map(|item| pass.check(item)))));
         }

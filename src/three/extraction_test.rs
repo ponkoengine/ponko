@@ -1055,6 +1055,8 @@ fn terrain_tiles_keep_up_with_the_camera_and_edits() {
 }
 
 fn skinned_models_keep_up_as_their_number_changes() {
+    // On several cores, where a frame can look only at what changed.
+    SERIAL.set(Some(false));
     let mut scene = Scene::new(400);
     // Models with a material override: their mesh ids follow the skinned
     // models', so they are numbered again whenever those change in number.
@@ -1091,6 +1093,10 @@ fn skinned_models_keep_up_as_their_number_changes() {
             scene.camera.position.x += 3.0;
         }
         most = most.max(scene.check(&format!("step {step}: {n} skinned models")));
+        // Renumbered overrides look again at the models with one, not at all.
+        let stats = scene.frame.model_stats();
+        assert!(stats.incremental, "step {step}: looked only at what changed");
+        assert!(stats.visits <= 6, "step {step}: {} models looked at", stats.visits);
     }
     assert!(most > plain, "skinned models were drawn");
 }
@@ -1513,15 +1519,15 @@ fn every_edit_is_followed_by_a_frame_that_looks_only_at_what_changed() {
     followed(&mut scene, "decal layers", Some(1));
     scene.world.remove::<ReceivesDecals>(b);
     followed(&mut scene, "decal layers removed", Some(1));
-    // A material override renumbers the overrides: every model with one
-    // is worked out again, so that frame compares them all.
+    // A material override renumbers the overrides: the models with one
+    // are worked out again, the others aren't looked at.
     scene.world.insert(c, ModelMaterial(Material { id: 2 }));
-    scene.check("an override");
+    followed(&mut scene, "an override", None);
     followed(&mut scene, "after an override", Some(0));
     scene.world.get_mut::<ModelMaterial>(c).unwrap().0 = Material { id: 3 };
-    scene.check("override replaced");
+    followed(&mut scene, "override replaced", None);
     scene.world.remove::<ModelMaterial>(c);
-    scene.check("override removed");
+    followed(&mut scene, "override removed", None);
     followed(&mut scene, "still again", Some(0));
 
     // Models that leave the plain path, and come back.
