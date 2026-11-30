@@ -398,6 +398,7 @@ impl App<'_> {
             control.poll(&mut self.ctx);
         }
         let now = Instant::now();
+        let start_ns = crate::scope::now_ns();
         let frame_dt = now.duration_since(self.last_frame).as_secs_f64();
         self.last_frame = now;
         let since_start = |t: Instant| t.duration_since(now).as_secs_f32() * 1000.0;
@@ -480,6 +481,7 @@ impl App<'_> {
             wait_ms: self.ctx.perf.display_wait_ms(),
             gpu_ms: self.ctx.perf.last_render_stats.gpu_ms,
             presented: matches!(status, FrameStatus::Presented | FrameStatus::Offscreen),
+            start_ns,
         };
         if self.ctx.record_frame(sample) {
             #[cfg(feature = "3d")]

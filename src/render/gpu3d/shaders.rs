@@ -1418,6 +1418,7 @@ impl SideBuilder {
 
     /// [`SideBuilder::build`], timed into `counters`.
     pub(super) fn timed_build(&self, variant: ShaderVariant, counters: &pipeline_cache::Counters) -> Pipelines {
+        crate::profile_scope!("render/pipeline_build");
         let start = crate::perf::Instant::now();
         let pipelines = self.build(variant);
         counters.built(start.elapsed());

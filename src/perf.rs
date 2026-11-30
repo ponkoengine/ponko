@@ -454,6 +454,7 @@ impl Perf {
     pub fn record_trace(&mut self, path: impl Into<PathBuf>, frames: usize) {
         if !self.headless {
             self.profiler.start_trace(path.into(), frames.max(1));
+            self.sync_profiling();
         }
     }
 
@@ -470,6 +471,7 @@ impl Perf {
             return Err(HEADLESS_TRACE.into());
         }
         self.profiler.start_claimed_trace(claimed, frames.max(1));
+        self.sync_profiling();
         Ok(())
     }
 
@@ -625,7 +627,8 @@ impl Perf {
     /// Starts or stops the deeper profiling to match what's wanted: the
     /// overlay, a benchmark run, or `set_profiling`.
     pub(crate) fn sync_profiling(&mut self) {
-        let wanted = self.state.explicit || self.profiler.hud || self.profiler.benchmarking();
+        // A trace shows the scopes as they ran, so it times them too.
+        let wanted = self.state.explicit || self.profiler.hud || self.profiler.benchmarking() || self.profiler.tracing();
         self.state.sync(wanted);
     }
 
@@ -644,6 +647,7 @@ impl Perf {
     ) -> bool {
         self.profiler.frame_state_changes = self.last_render_detail.and_then(|d| d.state_changes);
         self.profiler.frame_see_through_changes = self.last_render_detail.and_then(|d| d.see_through_changes);
+        self.profiler.frame_shadow_views = self.last_render_detail.map_or(0, |d| d.shadow_views_drawn);
         self.profiler.frame_prepare_ms = self
             .last_render_detail
             .map_or(0.0, |d| (d.prepare_ms - self.last_render_stats.collect_ms).max(0.0));
@@ -658,6 +662,8 @@ impl Perf {
             self.last_render_stats,
         );
         self.end_frame(sample.frame_ms);
+        // A trace that was just written stops timing the scopes.
+        self.sync_profiling();
         if self.profiler.warmup_ends_now() {
             // A benchmark's report covers the measured frames only.
             self.state.collector.clear();

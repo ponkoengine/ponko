@@ -14,7 +14,7 @@
 //! a scope inside a parallel loop counts that loop's work on every thread
 //! that runs it, and nothing the thread pool allocates for itself.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use web_time::Instant;
@@ -41,9 +41,63 @@ pub(crate) fn disable() {
 }
 
 /// Nanoseconds since the first call; never 0 (0 means "not timing").
-fn now_ns() -> u64 {
+pub(crate) fn now_ns() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
     (START.get_or_init(Instant::now).elapsed().as_nanos() as u64).max(1)
+}
+
+/// How many frame traces want each scope's time kept as a span (start and
+/// end) too (see `profiler::Trace`).
+static SPANS_ON: AtomicUsize = AtomicUsize::new(0);
+/// The spans kept since the trace last took them.
+static SPANS: Mutex<Vec<ScopeSpan>> = Mutex::new(Vec::new());
+/// At most this many spans wait to be taken: a trace takes them every
+/// frame, so more means scopes run in a tight loop (the rest are dropped).
+const MAX_SPANS: usize = 65_536;
+
+/// One timed run of a scope, for a frame trace: the scope clock's
+/// nanoseconds (see [`now_ns`]) and the thread it ran on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ScopeSpan {
+    pub name: &'static str,
+    /// A small number per thread, 0 for the first thread that asked for
+    /// spans (the game loop's: see [`keep_spans`]).
+    pub thread: u32,
+    pub start_ns: u64,
+    pub end_ns: u64,
+}
+
+/// A trace starts (`true`) or stops wanting spans: they are kept while any
+/// trace wants them. The thread that starts them is thread 0 of the spans.
+pub(crate) fn keep_spans(on: bool) {
+    if on {
+        if SPANS_ON.fetch_add(1, Relaxed) == 0 {
+            FIRST_THREAD.store(THREAD.with(|t| *t), Relaxed);
+        }
+    } else if SPANS_ON.try_update(Relaxed, Relaxed, |n| n.checked_sub(1)) == Ok(1) {
+        lock(&SPANS).clear();
+    }
+}
+
+/// Moves the spans kept since the last call into `out`, numbering their
+/// threads so that the thread that started keeping them is 0.
+pub(crate) fn take_spans(out: &mut Vec<ScopeSpan>) {
+    let first = FIRST_THREAD.load(Relaxed);
+    let mut spans = lock(&SPANS);
+    out.extend(spans.drain(..).map(|mut s| {
+        s.thread = match s.thread {
+            t if t == first => 0,
+            t if t < first => t + 1,
+            t => t,
+        };
+        s
+    }));
+}
+
+static NEXT_THREAD: AtomicU64 = AtomicU64::new(0);
+static FIRST_THREAD: AtomicU32 = AtomicU32::new(0);
+thread_local! {
+    static THREAD: u32 = NEXT_THREAD.fetch_add(1, Relaxed) as u32;
 }
 
 /// Every scope that has run while profiling was on, in the order they first
@@ -133,9 +187,20 @@ impl ProfileScope {
         if token == 0 {
             return;
         }
-        let elapsed = now_ns().saturating_sub(token);
-        self.ns.fetch_add(elapsed, Relaxed);
+        let end = now_ns();
+        self.ns.fetch_add(end.saturating_sub(token), Relaxed);
         self.calls.fetch_add(1, Relaxed);
+        if SPANS_ON.load(Relaxed) > 0 {
+            let mut spans = lock(&SPANS);
+            if spans.len() < MAX_SPANS {
+                spans.push(ScopeSpan {
+                    name: self.name,
+                    thread: THREAD.with(|t| *t),
+                    start_ns: token,
+                    end_ns: end,
+                });
+            }
+        }
     }
 
     /// [`end`](Self::end) for a scope whose caller read its thread's

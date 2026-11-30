@@ -537,6 +537,10 @@ impl Renderer {
             prepare_ms: 0.0,
             gpu_latest: self.timer.as_ref().and_then(GpuTimer::latest_frame),
             gpu_untimed: self.gpu_untimed(),
+            #[cfg(feature = "3d")]
+            shadow_views_drawn: self.three.as_ref().map_or(0, |r| r.shadow_views_drawn()),
+            #[cfg(not(feature = "3d"))]
+            shadow_views_drawn: 0,
         }
     }
 
@@ -3230,6 +3234,8 @@ impl Renderer {
         // parallel), submitted before `encoder`'s sprites go on top.
         let mut buffers_3d = Vec::new();
         let record_start = web_time::Instant::now();
+        static RECORD: crate::perf::ProfileScope = crate::perf::ProfileScope::new("render/record");
+        let record = RECORD.begin();
         if let Some(view) = &view {
             let timer = self.timer.as_ref();
             let sprite_clear = self.draw_3d_views(&mut buffers_3d, &mut encoder, view, clear, timer);
@@ -3299,6 +3305,9 @@ impl Renderer {
         }
         let finished = encoder.finish();
         self.stats.record_ms = record_start.elapsed().as_secs_f32() * 1000.0;
+        RECORD.end(record);
+        static SUBMIT: crate::perf::ProfileScope = crate::perf::ProfileScope::new("render/submit");
+        let submit = SUBMIT.begin();
         let submit_start = web_time::Instant::now();
         let submitted = self.queue.submit(
             panel_commands
@@ -3308,6 +3317,7 @@ impl Renderer {
                 .chain([finished]),
         );
         self.stats.submit_ms = submit_start.elapsed().as_secs_f32() * 1000.0;
+        SUBMIT.end(submit);
         if hidden {
             self.hidden_in_flight.push_back(submitted);
         }

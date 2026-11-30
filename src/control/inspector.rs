@@ -450,6 +450,7 @@ mod tests {
             see_through_changes: Some([1, 2, 1, 1, 3]),
             gpu_latest: None,
             gpu_untimed: None,
+            shadow_views_drawn: 0,
         })
     }
 

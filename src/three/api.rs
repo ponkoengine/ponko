@@ -2664,6 +2664,8 @@ impl Ctx {
         self.gfx.validate_instance_batches();
         self.gfx.validate_crowds();
         let start = web_time::Instant::now();
+        static COLLECT: crate::perf::ProfileScope = crate::perf::ProfileScope::new("render/collect");
+        let collect = COLLECT.begin();
         let motion = self.scene3d.post.anti_aliasing == super::AntiAliasing::Taa
             || (self.scene3d.post.ao_temporal && self.scene3d.post.ambient_occlusion.enabled);
         // Held items in front of the camera as it is now, after every system.
@@ -2753,6 +2755,7 @@ impl Ctx {
             super::SkyLight::authored(&self.scene3d.lighting, &self.scene3d.sky)
         };
         let collect_ms = start.elapsed().as_secs_f32() * 1000.0;
+        COLLECT.end(collect);
         let scene = super::Scene3D {
             frame: &self.gfx.frame3d,
             lighting: &self.scene3d.lighting,

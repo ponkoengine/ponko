@@ -1903,6 +1903,12 @@ impl Renderer3D {
         self.shaders.sets[id as usize].lookup(variant, false).role(role)
     }
 
+    /// The shadow views the last prepared frame draws (see
+    /// `RenderDetail::shadow_views_drawn`).
+    pub fn shadow_views_drawn(&self) -> u32 {
+        self.lists.redrawn.count_ones()
+    }
+
     /// How many pipeline variants frames built while drawing since the last
     /// call (each one a hitch; see [`Renderer3D::warm_pipelines`]).
     pub fn take_pipelines_built(&self) -> usize {

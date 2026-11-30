@@ -93,6 +93,9 @@ pub(crate) struct FrameSample {
     pub gpu_ms: Option<f32>,
     /// The frame reached the screen (not skipped or hidden).
     pub presented: bool,
+    /// When the frame started on the profiling scopes' clock, which places
+    /// the scopes' spans in a trace.
+    pub start_ns: u64,
 }
 
 /// Frames in the rolling window behind [`FrameStats`].
@@ -118,6 +121,8 @@ pub(crate) struct Profiler {
     /// The latest frame's 3D preparation past collecting (uploads, batch
     /// culling, shadows), in ms: `RenderDetail::prepare_ms` less collect.
     pub(crate) frame_prepare_ms: f32,
+    /// The shadow maps the latest frame drew (`RenderDetail::shadow_views_drawn`).
+    pub(crate) frame_shadow_views: u32,
     /// Why the latest frame has no usable GPU time (the HUD says it).
     pub(crate) gpu_untimed: Option<crate::perf::GpuUntimed>,
     /// Passes of the latest timed frame the GPU timer had no room for, and
@@ -150,6 +155,7 @@ impl Profiler {
             frame_state_changes: None,
             frame_see_through_changes: None,
             frame_prepare_ms: 0.0,
+            frame_shadow_views: 0,
             gpu_untimed: None,
             gpu_over_limit: (0, 0),
             frame: 0,
@@ -225,8 +231,8 @@ impl Profiler {
     }
 
     fn replace_trace(&mut self, trace: Trace) {
-        if let Some(old) = self.trace.replace(trace)
-            && let Some(claimed) = old.claimed
+        if let Some(mut old) = self.trace.replace(trace)
+            && let Some(claimed) = old.claimed.take()
         {
             // Nobody will write it now.
             claimed.abandon();
@@ -260,13 +266,25 @@ impl Profiler {
             _ => None,
         };
         if let Some(trace) = &mut self.trace
-            && trace.record(self.frame, &sample, systems, new_gpu.map(|spans| (spans, not_timed)))
+            && trace.record(
+                self.frame,
+                &sample,
+                systems,
+                new_gpu.map(|spans| (spans, not_timed)),
+                (&render, self.frame_shadow_views),
+            )
         {
             self.trace = None;
         }
         let mut quit = false;
         if let Some(bench) = &mut self.bench
-            && bench.record(self.frame, &sample, systems, new_gpu)
+            && bench.record(
+                self.frame,
+                &sample,
+                systems,
+                new_gpu,
+                (&render, self.frame_prepare_ms, self.frame_shadow_views),
+            )
         {
             let changes = (self.frame_state_changes, self.frame_see_through_changes);
             bench.finish(render, self.frame_prepare_ms, changes);
@@ -446,6 +464,20 @@ struct Trace {
     clock_us: f64,
     /// The file a tool claimed for it, written through this handle.
     claimed: Option<crate::control::ClaimedFile>,
+    /// Scratch for the profiling scopes' spans of a frame.
+    spans: Vec<crate::scope::ScopeSpan>,
+    /// The threads (other than the game loop's) the spans ran on.
+    threads: Vec<u32>,
+    /// Written: it no longer wants the scopes' spans.
+    done: bool,
+}
+
+impl Drop for Trace {
+    fn drop(&mut self) {
+        if !self.done {
+            crate::scope::keep_spans(false);
+        }
+    }
 }
 
 impl Trace {
@@ -462,6 +494,12 @@ impl Trace {
             events: Vec::new(),
             clock_us: 0.0,
             claimed: None,
+            spans: Vec::new(),
+            threads: Vec::new(),
+            done: {
+                crate::scope::keep_spans(true);
+                false
+            },
         }
     }
 
@@ -472,7 +510,10 @@ impl Trace {
         s: &FrameSample,
         systems: &[SystemTiming],
         gpu: Option<(&[PassSpan], &[&'static str])>,
+        (render, shadow_views): (&RenderStats, u32),
     ) -> bool {
+        self.spans.clear();
+        crate::scope::take_spans(&mut self.spans);
         if frame <= self.skip {
             return false;
         }
@@ -500,6 +541,41 @@ impl Trace {
         }
         self.events.push(span("render", 1, s.render_start_ms, s.render_ms));
         self.events.push(span("display wait", 1, s.render_start_ms, s.wait_ms));
+        // The profiling scopes as they ran (the renderer's stages and their
+        // steps among them), on the thread they ran on: the game loop's
+        // inside the frame's spans above, each worker on a track of its own.
+        for sp in &self.spans {
+            let tid = if sp.thread == 0 {
+                1
+            } else {
+                if !self.threads.contains(&sp.thread) {
+                    self.threads.push(sp.thread);
+                }
+                10 + sp.thread
+            };
+            let start_us = (sp.start_ns as f64 - s.start_ns as f64) / 1000.0;
+            self.events.push(serde_json::json!({
+                "name": sp.name, "ph": "X", "pid": 1, "tid": tid,
+                "ts": t0 + start_us,
+                "dur": sp.end_ns.saturating_sub(sp.start_ns) as f64 / 1000.0,
+            }));
+        }
+        // The renderer's counters, as counter tracks: a slow frame that built
+        // pipelines, made or outgrew buffers or uploaded a lot shows it.
+        let u = render.uploads;
+        for (name, value) in [
+            ("pipelines built", render.pipelines_built as f64),
+            ("buffers created", f64::from(u.buffers_created)),
+            ("buffers outgrown", f64::from(u.reallocations)),
+            ("upload KiB", u.bytes() as f64 / 1024.0),
+            ("shadow maps drawn", f64::from(shadow_views)),
+            ("draw calls", render.draw_calls as f64),
+        ] {
+            self.events.push(serde_json::json!({
+                "name": name, "ph": "C", "pid": 1, "ts": t0 + f64::from(s.render_start_ms) * 1000.0,
+                "args": { "value": value },
+            }));
+        }
         if let Some((spans, not_timed)) = gpu {
             // GPU clocks aren't the CPU's: the passes are placed from this
             // frame's submit on. They belong to a frame a few frames back.
@@ -520,12 +596,15 @@ impl Trace {
         if self.taken < self.frames {
             return false;
         }
-        let names = [(1, "CPU (main thread)"), (2, "GPU (a recent frame's passes)")];
-        for (tid, name) in names {
+        let names = [(1, "CPU (main thread)".to_string()), (2, "GPU (a recent frame's passes)".to_string())];
+        let workers = self.threads.iter().map(|&t| (10 + t, format!("CPU (thread {t})")));
+        for (tid, name) in names.into_iter().chain(workers) {
             self.events.push(serde_json::json!({
                 "name": "thread_name", "ph": "M", "pid": 1, "tid": tid, "args": { "name": name }
             }));
         }
+        crate::scope::keep_spans(false);
+        self.done = true;
         let doc = serde_json::json!({ "traceEvents": std::mem::take(&mut self.events), "displayTimeUnit": "ms" });
         let written = match self.claimed.take() {
             Some(mut claimed) => {
@@ -563,7 +642,32 @@ struct Bench {
     /// Total ms per GPU pass, and GPU frames read.
     passes: Vec<(&'static str, f64)>,
     gpu_frames: u32,
+    /// Each measured frame's render split and counters, for the slowest
+    /// frames' table.
+    rows: Vec<FrameRow>,
 }
+
+/// One measured frame of a benchmark: where its time went and what the
+/// renderer did in it (see `Bench::finish`'s slowest frames).
+#[derive(Clone, Copy)]
+struct FrameRow {
+    frame: u64,
+    ms: f32,
+    systems: f32,
+    render: f32,
+    collect: f32,
+    prepare: f32,
+    record: f32,
+    submit: f32,
+    pipelines: usize,
+    buffers: u32,
+    outgrown: u32,
+    upload_bytes: u64,
+    shadow_views: u32,
+}
+
+/// How many of a benchmark's slowest frames it lists.
+const SLOWEST: usize = 10;
 
 impl Bench {
     fn new(warmup: u64, frames: usize, out: Option<PathBuf>) -> Self {
@@ -577,11 +681,19 @@ impl Bench {
             systems: Vec::with_capacity(64),
             passes: Vec::with_capacity(32),
             gpu_frames: 0,
+            rows: Vec::with_capacity(frames),
         }
     }
 
     /// Returns `true` when every frame is measured.
-    fn record(&mut self, frame: u64, s: &FrameSample, systems: &[SystemTiming], gpu: Option<&[PassSpan]>) -> bool {
+    fn record(
+        &mut self,
+        frame: u64,
+        s: &FrameSample,
+        systems: &[SystemTiming],
+        gpu: Option<&[PassSpan]>,
+        (render, prepare, shadow_views): (&RenderStats, f32, u32),
+    ) -> bool {
         if frame <= self.warmup {
             return false;
         }
@@ -590,6 +702,21 @@ impl Bench {
             return false;
         }
         self.samples.push(*s);
+        self.rows.push(FrameRow {
+            frame,
+            ms: s.frame_ms,
+            systems: s.systems_ms,
+            render: (s.render_ms - s.wait_ms).max(0.0),
+            collect: render.collect_ms,
+            prepare,
+            record: render.record_ms,
+            submit: render.submit_ms,
+            pipelines: render.pipelines_built,
+            buffers: render.uploads.buffers_created,
+            outgrown: render.uploads.reallocations,
+            upload_bytes: render.uploads.bytes(),
+            shadow_views,
+        });
         for t in systems {
             add(&mut self.systems, t.name, f64::from(t.last_ms));
         }
@@ -671,6 +798,32 @@ impl Bench {
         for (name, total) in self.systems.iter().take(15) {
             let _ = writeln!(report, "{:>8.3}  {name}", total / n);
         }
+        let mut slowest = self.rows.clone();
+        slowest.sort_by(|a, b| b.ms.total_cmp(&a.ms));
+        slowest.truncate(SLOWEST);
+        let _ = writeln!(
+            report,
+            "-- slowest frames (ms: frame, systems, render cpu = collect + prepare + record + submit + rest; pipelines built, buffers created/outgrown, upload KiB, shadow maps drawn) --"
+        );
+        for r in &slowest {
+            let _ = writeln!(
+                report,
+                "frame {:>6}: {:>7.2}  systems {:>6.2}  render {:>6.2} = {:.2} + {:.2} + {:.2} + {:.2}  pipelines {}  buffers {}/{}  upload {:.0}  shadow maps {}",
+                r.frame,
+                r.ms,
+                r.systems,
+                r.render,
+                r.collect,
+                r.prepare,
+                r.record,
+                r.submit,
+                r.pipelines,
+                r.buffers,
+                r.outgrown,
+                r.upload_bytes as f64 / 1024.0,
+                r.shadow_views
+            );
+        }
         eprint!("{report}");
         if let Some(path) = &self.out {
             let json = serde_json::json!({
@@ -693,6 +846,21 @@ impl Bench {
                 "uploads": render.uploads.json(),
                 "gpu_passes": passes.iter().map(|(n, t)| serde_json::json!({ "name": n, "ms": t / g })).collect::<Vec<_>>(),
                 "systems": self.systems.iter().map(|(name, t)| serde_json::json!({ "name": name, "ms": t / n })).collect::<Vec<_>>(),
+                "slowest_frames": slowest.iter().map(|r| serde_json::json!({
+                    "frame": r.frame,
+                    "frame_ms": r.ms,
+                    "systems_ms": r.systems,
+                    "render_ms": r.render,
+                    "collect_ms": r.collect,
+                    "prepare_ms": r.prepare,
+                    "record_ms": r.record,
+                    "submit_ms": r.submit,
+                    "pipelines_built": r.pipelines,
+                    "buffers_created": r.buffers,
+                    "reallocations": r.outgrown,
+                    "upload_bytes": r.upload_bytes,
+                    "shadow_maps_drawn": r.shadow_views,
+                })).collect::<Vec<_>>(),
             });
             if let Err(e) = std::fs::write(path, serde_json::to_string_pretty(&json).unwrap_or_default()) {
                 eprintln!("ponko: could not write {}: {e}", path.display());
@@ -841,10 +1009,14 @@ mod tests {
         assert!(text.contains("gpu 2.00\n"), "the control: {text}");
     }
 
+    /// Traces take every scope's spans: one test traces at a time.
+    static ONE_TRACE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// A trace shows timed passes as slices and the ones that couldn't be
     /// timed as marks, never as 0 ms slices.
     #[test]
     fn traces_mark_passes_that_could_not_be_timed() {
+        let _one = ONE_TRACE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let path = std::env::temp_dir().join(format!("ponko-not-timed-{}.json", std::process::id()));
         let mut t = Trace::new(path.clone(), 0, 2);
         let spans = [PassSpan {
@@ -852,8 +1024,9 @@ mod tests {
             start_ms: 0.0,
             ms: 2.0,
         }];
-        assert!(!t.record(1, &sample(5.0), &[], Some((&spans, &["crowd cull"]))));
-        assert!(t.record(2, &sample(5.0), &[], None));
+        let r = RenderStats::default();
+        assert!(!t.record(1, &sample(5.0), &[], Some((&spans, &["crowd cull"])), (&r, 0)));
+        assert!(t.record(2, &sample(5.0), &[], None, (&r, 0)));
         let text = std::fs::read_to_string(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -873,8 +1046,82 @@ mod tests {
             start_ms: 0.0,
             ms: 2.0,
         }];
-        let done: Vec<bool> = (1..=5).map(|f| b.record(f, &sample(5.0), &[], Some(&spans))).collect();
+        let r = RenderStats::default();
+        let done: Vec<bool> = (1..=5)
+            .map(|f| b.record(f, &sample(5.0), &[], Some(&spans), (&r, 0.0, 0)))
+            .collect();
         assert_eq!(done, [false, false, false, false, true]);
         assert_eq!(b.passes, [("opaque", 6.0)]);
+    }
+
+    /// A trace shows the profiling scopes that ran in a frame where they
+    /// ran, inside the frame (the renderer's stages are scopes), and the
+    /// renderer's counters as counter tracks.
+    #[test]
+    fn traces_show_scopes_as_they_ran_and_the_render_counters() {
+        let _one = ONE_TRACE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        static STAGE: crate::perf::ProfileScope = crate::perf::ProfileScope::new("test/trace/stage");
+        let path = std::env::temp_dir().join(format!("ponko-trace-scopes-{}.json", std::process::id()));
+        let mut t = Trace::new(path.clone(), 0, 1);
+        crate::scope::enable();
+        let start_ns = crate::scope::now_ns();
+        {
+            let _stage = STAGE.enter();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        crate::scope::disable();
+        let r = RenderStats {
+            pipelines_built: 3,
+            ..Default::default()
+        };
+        let frame = FrameSample {
+            start_ns,
+            ..sample(5.0)
+        };
+        assert!(t.record(1, &frame, &[], None, (&r, 2)));
+        drop(t);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let events = doc["traceEvents"].as_array().unwrap();
+        let stage = events
+            .iter()
+            .find(|e| e["name"] == "test/trace/stage")
+            .expect("the scope's span");
+        assert_eq!(stage["ph"], "X");
+        assert_eq!(stage["tid"], 1, "on the thread that recorded the trace");
+        let (ts, dur) = (stage["ts"].as_f64().unwrap(), stage["dur"].as_f64().unwrap());
+        assert!((0.0..1000.0).contains(&ts), "starts at the frame's start: {ts}");
+        assert!(dur >= 1500.0, "{dur} us");
+        let built = events
+            .iter()
+            .find(|e| e["name"] == "pipelines built")
+            .expect("a counter");
+        assert_eq!(built["ph"], "C");
+        assert_eq!(built["args"]["value"], 3.0);
+    }
+
+    /// A benchmark lists its slowest frames, slowest first, with what the
+    /// renderer did in them.
+    #[test]
+    fn a_benchmark_lists_its_slowest_frames() {
+        let out = std::env::temp_dir().join(format!("ponko-bench-slowest-{}.json", std::process::id()));
+        let mut b = Bench::new(0, 3, Some(out.clone()));
+        let plain = RenderStats::default();
+        let built = RenderStats {
+            pipelines_built: 2,
+            ..Default::default()
+        };
+        assert!(!b.record(1, &sample(5.0), &[], None, (&plain, 0.5, 0)));
+        assert!(!b.record(2, &sample(40.0), &[], None, (&built, 0.5, 4)));
+        assert!(b.record(3, &sample(6.0), &[], None, (&plain, 0.5, 0)));
+        b.finish(plain, 0.5, (None, None));
+        let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+        let _ = std::fs::remove_file(&out);
+        let slowest = doc["slowest_frames"].as_array().unwrap();
+        let frames: Vec<u64> = slowest.iter().map(|f| f["frame"].as_u64().unwrap()).collect();
+        assert_eq!(frames, [2, 3, 1]);
+        assert_eq!(slowest[0]["pipelines_built"], 2);
+        assert_eq!(slowest[0]["shadow_maps_drawn"], 4);
     }
 }
