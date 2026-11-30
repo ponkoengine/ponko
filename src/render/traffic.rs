@@ -847,6 +847,10 @@ impl NewBuffer for wgpu::Device {
 /// 292 KB uploaded. A few changes still upload only themselves.
 pub(crate) const MAX_WRITES: usize = 16;
 
+/// Pages [`Mirror::sync_capped`] compares in one go before it looks at
+/// them one by one: a block that is unchanged as a whole is passed over.
+const SKIP_PAGES: usize = 64;
+
 /// The usage a buffer written through a [`Mirror`] adds: in tests, it can
 /// be read back to check that it holds what the mirror says
 /// (`Renderer3D::check_mirrors`); otherwise none.
@@ -976,17 +980,28 @@ impl Mirror {
         let known = self.bytes.len().min(end) - offset;
         let mut runs = std::mem::take(&mut self.runs);
         runs.clear();
+        // Most of a large buffer is usually unchanged: whole blocks of
+        // pages are compared first, and only a block that differs page by
+        // page.
+        let block = page * SKIP_PAGES;
         let mut at = 0;
         while at < new.len() {
-            let to = (at + page).min(new.len());
-            let same = to <= known && self.bytes[offset + at..offset + to] == new[at..to];
-            if !same {
-                match runs.last_mut() {
-                    Some(run) if at - run.1 <= bridge * page => run.1 = to,
-                    _ => runs.push((at, to)),
-                }
+            let block_end = (at + block).min(new.len());
+            if block_end <= known && self.bytes[offset + at..offset + block_end] == new[at..block_end] {
+                at = block_end;
+                continue;
             }
-            at = to;
+            while at < block_end {
+                let to = (at + page).min(new.len());
+                let same = to <= known && self.bytes[offset + at..offset + to] == new[at..to];
+                if !same {
+                    match runs.last_mut() {
+                        Some(run) if at - run.1 <= bridge * page => run.1 = to,
+                        _ => runs.push((at, to)),
+                    }
+                }
+                at = to;
+            }
         }
         let splits = max_writes.max(1) - 1;
         if runs.len() > splits + 1 {
@@ -1012,8 +1027,15 @@ impl Mirror {
                 write(offset + start, &new[start..last]);
             }
         }
+        // The mirror holds the unchanged pages already: only the runs that
+        // differ (and what lies past what it knew) are copied into it.
+        if end > self.bytes.len() {
+            self.bytes.resize(end, 0);
+        }
+        for &(start, last) in &runs {
+            self.bytes[offset + start..offset + last].copy_from_slice(&new[start..last]);
+        }
         self.runs = runs;
-        self.remember(offset, new);
     }
 
     fn remember(&mut self, offset: usize, new: &[u8]) {
@@ -1377,6 +1399,41 @@ mod tests {
         out.clear();
         m.sync_capped(80, &[1; 8], (4, 0), 4, |at, b| out.push((at, b.len())));
         assert_eq!(out, [(80, 8)]);
+    }
+
+    #[test]
+    fn capped_writes_over_many_blocks_write_only_the_changes_and_remember_them() {
+        // Several blocks of pages: whole unchanged blocks are passed over,
+        // and the mirror ends up holding exactly what was synced.
+        let page = 8;
+        let len = page * SKIP_PAGES * 5 + 3 * page;
+        let first: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+        let mut m = Mirror::default();
+        m.sync_capped(0, &first, (page, 0), 16, |_, _| {});
+        let mut second = first.clone();
+        // One page in the second block, the last page of the fourth, and
+        // the short tail past the last whole block.
+        let changed = [SKIP_PAGES + 7, SKIP_PAGES * 4 - 1, SKIP_PAGES * 5 + 2];
+        for &p in &changed {
+            second[p * page + 1] ^= 0xFF;
+        }
+        let mut out = Vec::new();
+        m.sync_capped(0, &second, (page, 0), 16, |at, b| out.push((at, b.to_vec())));
+        let expected: Vec<(usize, Vec<u8>)> = (changed.iter())
+            .map(|&p| (p * page, second[p * page..(p + 1) * page].to_vec()))
+            .collect();
+        assert_eq!(out, expected, "each changed page, nothing else");
+        assert_eq!(m.bytes, second, "the mirror holds what was synced");
+        out.clear();
+        m.sync_capped(0, &second, (page, 0), 16, |at, b| out.push((at, b.to_vec())));
+        assert!(out.is_empty(), "and nothing is written again");
+        // Longer than the mirror knew: the new part is written and kept.
+        let mut third = second.clone();
+        third.extend_from_slice(&[7; 24]);
+        let mut lens = Vec::new();
+        m.sync_capped(0, &third, (page, 0), 16, |at, b| lens.push((at, b.len())));
+        assert_eq!(lens, [(len, 24)]);
+        assert_eq!(m.bytes, third);
     }
 
     impl Mirror {

@@ -675,7 +675,10 @@ impl SkinFrame {
         self.weights.clear();
         self.part_materials.clear();
         self.lod_groups.clear();
-        world.query::<&mut Skeleton>().par_for_each(Skeleton::update);
+        {
+            crate::profile_scope!("render/collect/skins/pose");
+            world.query::<&mut Skeleton>().par_for_each(Skeleton::update);
+        }
 
         // Attachments, in two steps: the query can't look at other entities.
         self.attached.clear();
@@ -744,22 +747,28 @@ impl SkinFrame {
                 }
             });
         // Meshes that change shape but don't bend: one identity matrix.
-        world
-            .query::<(
-                Entity,
-                &Transform3D,
-                &Model,
-                Option<&MorphWeights>,
-                Option<&super::ReceivesDecals>,
-                Option<&ModelMaterial>,
-                Option<&ModelMaterials>,
-            )>()
-            .filter::<Without<SkinOf>>()
-            .for_each(|(e, t, m, w, r, material, parts)| {
-                if assets.skin(m.mesh.id).is_none() && assets.morph(m.mesh.id).is_some() {
-                    add(out, assets, e, placed(t), m, None, w, r, (material, parts));
-                }
-            });
+        // Most scenes have none, and then the models aren't looked through.
+        let unskinned_morphs = (assets.morphs.iter().enumerate())
+            .any(|(i, m)| m.is_some() && assets.skins.get(i).is_none_or(Option::is_none));
+        crate::profile_scope!("render/collect/skins/morphs");
+        if unskinned_morphs {
+            world
+                .query::<(
+                    Entity,
+                    &Transform3D,
+                    &Model,
+                    Option<&MorphWeights>,
+                    Option<&super::ReceivesDecals>,
+                    Option<&ModelMaterial>,
+                    Option<&ModelMaterials>,
+                )>()
+                .filter::<Without<SkinOf>>()
+                .for_each(|(e, t, m, w, r, material, parts)| {
+                    if assets.skin(m.mesh.id).is_none() && assets.morph(m.mesh.id).is_some() {
+                        add(out, assets, e, placed(t), m, None, w, r, (material, parts));
+                    }
+                });
+        }
         // Level-of-detail groups posed by their own skeleton: a draw for
         // every skinned renderer of every level. Which level a view shows
         // is picked with the rest of the group, per camera, in `Frame3D`.

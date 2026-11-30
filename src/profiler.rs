@@ -115,6 +115,9 @@ pub(crate) struct Profiler {
     pub(crate) frame_state_changes: Option<[u32; 5]>,
     /// The see-through list's part of them (see `RenderDetail`).
     pub(crate) frame_see_through_changes: Option<[u32; 5]>,
+    /// The latest frame's 3D preparation past collecting (uploads, batch
+    /// culling, shadows), in ms: `RenderDetail::prepare_ms` less collect.
+    pub(crate) frame_prepare_ms: f32,
     /// Why the latest frame has no usable GPU time (the HUD says it).
     pub(crate) gpu_untimed: Option<crate::perf::GpuUntimed>,
     /// Passes of the latest timed frame the GPU timer had no room for, and
@@ -146,6 +149,7 @@ impl Profiler {
             bench: None,
             frame_state_changes: None,
             frame_see_through_changes: None,
+            frame_prepare_ms: 0.0,
             gpu_untimed: None,
             gpu_over_limit: (0, 0),
             frame: 0,
@@ -264,7 +268,8 @@ impl Profiler {
         if let Some(bench) = &mut self.bench
             && bench.record(self.frame, &sample, systems, new_gpu)
         {
-            bench.finish(render, self.frame_state_changes, self.frame_see_through_changes);
+            let changes = (self.frame_state_changes, self.frame_see_through_changes);
+            bench.finish(render, self.frame_prepare_ms, changes);
             self.bench = None;
             quit = true;
         }
@@ -597,7 +602,12 @@ impl Bench {
         self.samples.len() >= self.frames
     }
 
-    fn finish(&mut self, render: RenderStats, state_changes: Option<[u32; 5]>, see_through: Option<[u32; 5]>) {
+    fn finish(
+        &mut self,
+        render: RenderStats,
+        prepare_ms: f32,
+        (state_changes, see_through): (Option<[u32; 5]>, Option<[u32; 5]>),
+    ) {
         let mut sorted = Vec::with_capacity(self.samples.len());
         let s = summarize(&self.samples, &mut sorted);
         let n = self.samples.len() as f64;
@@ -623,12 +633,13 @@ impl Bench {
         let _ = writeln!(report, "draw calls {}   sprites {}", render.draw_calls, render.sprites);
         let _ = writeln!(
             report,
-            "3d: camera {} models / {:.2}M tris   shadows {} models / {:.2}M tris\nrender cpu (last frame): collect {:.2} ms   record {:.2} ms   submit {:.2} ms",
+            "3d: camera {} models / {:.2}M tris   shadows {} models / {:.2}M tris\nrender cpu (last frame): collect {:.2} ms   prepare {:.2} ms   record {:.2} ms   submit {:.2} ms",
             render.instances,
             render.triangles as f64 / 1e6,
             render.shadow_instances,
             render.shadow_triangles as f64 / 1e6,
             render.collect_ms,
+            prepare_ms,
             render.record_ms,
             render.submit_ms
         );
@@ -676,6 +687,7 @@ impl Bench {
                 "shadow_instances": render.shadow_instances,
                 "shadow_triangles": render.shadow_triangles,
                 "collect_ms": render.collect_ms,
+                "prepare_ms": prepare_ms,
                 "record_ms": render.record_ms,
                 "submit_ms": render.submit_ms,
                 "uploads": render.uploads.json(),

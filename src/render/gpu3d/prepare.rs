@@ -47,6 +47,7 @@ impl Renderer3D {
     /// Its small buffer writes are gathered into one upload (see
     /// `traffic::WriteBatch`), whose copies [`draw`](Self::draw) puts first.
     pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, input: &Prepare3D<'_>) {
+        crate::profile_scope!("render/prepare");
         self.batch_writes(device, queue, |r| r.prepare_frame(device, queue, input));
     }
 
@@ -96,9 +97,15 @@ impl Renderer3D {
             size: window,
         } = input;
         let &Scene3D { frame, camera, .. } = scene;
-        let view = self.prepare_view(device, queue, scene, lut, window);
+        let view = {
+            crate::profile_scope!("render/prepare/view");
+            self.prepare_view(device, queue, scene, lut, window)
+        };
         let gi_frame = frame.gi.as_deref().filter(|_| self.frame_sources.gi);
-        self.prepare_gi(device, queue, gi_frame);
+        {
+            crate::profile_scope!("render/prepare/gi");
+            self.prepare_gi(device, queue, gi_frame);
+        }
         // A reload changes every view's shading: each window view drops
         // its history too, the next time it draws.
         if self.history.content_changed {
@@ -107,19 +114,44 @@ impl Renderer3D {
             }
         }
         let (rebuild, previous_view_proj) = self.begin_history(scene, &view);
-        self.prepare_screen_passes(device, queue, scene, &view);
-        let total = self.prepare_lists(device, queue, scene, &frame.skins, gi_frame);
-        if !self.upload_instances(device, queue, frame, gi_frame, total) {
+        {
+            crate::profile_scope!("render/prepare/screen_passes");
+            self.prepare_screen_passes(device, queue, scene, &view);
+        }
+        let total = {
+            crate::profile_scope!("render/prepare/lists");
+            self.prepare_lists(device, queue, scene, &frame.skins, gi_frame)
+        };
+        let uploaded = {
+            crate::profile_scope!("render/prepare/instances");
+            self.upload_instances(device, queue, frame, gi_frame, total)
+        };
+        if !uploaded {
             return;
         }
-        self.prepare_crowds(device, queue, frame, scene.time, (scene.occlusion, scene.camera));
+        {
+            crate::profile_scope!("render/prepare/crowds");
+            self.prepare_crowds(device, queue, frame, scene.time, (scene.occlusion, scene.camera));
+        }
         self.decide_motion_pass();
-        self.prepare_shadows_and_lights(device, queue, frame, camera);
-        self.upload_uniforms(device, queue, scene, &view, previous_view_proj, gi_frame);
-        self.prepare_targets(device, &view, rebuild);
+        {
+            crate::profile_scope!("render/prepare/shadows_lights");
+            self.prepare_shadows_and_lights(device, queue, frame, camera);
+        }
+        {
+            crate::profile_scope!("render/prepare/uniforms");
+            self.upload_uniforms(device, queue, scene, &view, previous_view_proj, gi_frame);
+        }
+        {
+            crate::profile_scope!("render/prepare/targets");
+            self.prepare_targets(device, &view, rebuild);
+        }
         self.settle_stencil_pass(device);
         self.advance_history(queue, scene, &view, previous_view_proj);
-        self.prepare_occlusion(device, queue, scene, &view);
+        {
+            crate::profile_scope!("render/prepare/occlusion");
+            self.prepare_occlusion(device, queue, scene, &view);
+        }
     }
 
     /// [`prepare`](Self::prepare) for a window view (see `views.rs`), with
@@ -784,7 +816,10 @@ impl Renderer3D {
                     parts: (d.parts.0 + offset, d.parts.1),
                 }));
         }
-        self.prepare_static(device, queue, frame, camera, occlusion);
+        {
+            crate::profile_scope!("render/prepare/batches");
+            self.prepare_static(device, queue, frame, camera, occlusion);
+        }
         self.lists.runs.clear();
         self.lists.runs.extend_from_slice(&frame.runs);
         self.effects.frame.clear();

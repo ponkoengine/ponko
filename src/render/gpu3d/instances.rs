@@ -65,6 +65,10 @@ fn next_generation() -> u32 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+/// What a batch level is drawn in order of (see `order_batches`): its
+/// first part's shader, sidedness and material.
+type DrawKey = (u32, u32, u32);
+
 /// Which path the batches made from now on take.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum BatchPath {
@@ -135,10 +139,22 @@ pub(crate) struct Batching {
     pub path: BatchPath,
     /// This frame's views, by slot (crowds cull against them too).
     pub(super) slots: Vec<SlotView>,
-    /// Every live batch level as (mesh, batch, level), sorted: batches of
-    /// one mesh are drawn together, so they share its buffers, pipeline
-    /// and material.
-    order: Vec<(u32, u32, u32)>,
+    /// Every live batch level as (key, mesh, batch, level), sorted (see
+    /// `order_batches`): levels of one pipeline, material and mesh are
+    /// drawn together, so they share what is bound.
+    order: Vec<(DrawKey, u32, u32, u32)>,
+    /// This frame's draws, by view slot: the (batch, level) pairs of
+    /// `order` that draw anything in the view (see `list_static_draws`).
+    draw_lists: Vec<Vec<(u32, u32)>>,
+    /// Scratch for `prepare_static`: which views draw each level of a batch.
+    level_kinds: Vec<u8>,
+    /// Whether `order` must be made again (a batch was set or a material
+    /// changed since).
+    pub(super) order_stale: bool,
+    /// Scratch for `order_batches`: each drawn mesh's key, slot and place,
+    /// and by mesh slot, its index there.
+    order_meshes: Vec<(DrawKey, u32, u32)>,
+    order_rank: Vec<u32>,
     /// The limits already reported (see `report`), so each is said once.
     reported: u32,
     /// Views not drawn this frame because of a device limit.
@@ -266,7 +282,7 @@ impl Batching {
         }
         let keys = &mut self.join_keys;
         keys.clear();
-        for &(mesh, b, level) in &self.order {
+        for &(_, mesh, b, level) in &self.order {
             if batches[b as usize]
                 .as_ref()
                 .is_some_and(|b| b.shared_vertices.is_some())
@@ -796,6 +812,9 @@ pub(crate) struct StaticBatch {
     parent: Option<u32>,
     pooled: Option<Pooled>,
     pub views: Vec<BatchView>,
+    /// By `slot * levels + level`: the index of the view in `views`, or
+    /// `u32::MAX` (none yet). Views are only ever added.
+    view_of: Vec<u32>,
     cells: Vec<Cell>,
     min: Vec3,
     max: Vec3,
@@ -846,9 +865,26 @@ impl DistanceQuad {
 
 impl StaticBatch {
     pub(super) fn view(&self, slot: usize, level: usize) -> Option<&BatchView> {
-        self.views
-            .iter()
-            .find(|v| v.slot == slot && v.level == level && v.active && (v.read.is_some() || v.group.is_some()))
+        self.view_index(slot, level)
+            .map(|i| &self.views[i])
+            .filter(|v| v.active && (v.read.is_some() || v.group.is_some()))
+    }
+
+    /// The index in `views` of the view for `slot` and `level`, if it has one.
+    fn view_index(&self, slot: usize, level: usize) -> Option<usize> {
+        let at = slot * self.levels.len() + level;
+        self.view_of.get(at).filter(|&&i| i != u32::MAX).map(|&i| i as usize)
+    }
+
+    /// Adds `view`, for its slot and level, which have none yet.
+    fn add_view(&mut self, view: BatchView) -> usize {
+        let at = view.slot * self.levels.len() + view.level;
+        if self.view_of.len() <= at {
+            self.view_of.resize(at + 1, u32::MAX);
+        }
+        self.view_of[at] = self.views.len() as u32;
+        self.views.push(view);
+        self.views.len() - 1
     }
     pub(super) fn casts(&self) -> bool {
         self.options.cast_shadows && self.levels.iter().any(|l| l.shadows)
@@ -1402,6 +1438,15 @@ impl Renderer3D {
                             .all(|l| edge(l.min_distance) && edge(l.max_distance))
                     }
                 };
+                // No edge within reach of the batch's whole box: none
+                // within any of its cells either.
+                let (near_a, far_a) = box_distances(batch.min, batch.max, a);
+                let (near_b, far_b) = box_distances(batch.min, batch.max, b);
+                let near = near_a.min(near_b) * (1.0 - 1e-3);
+                let far = far_a.max(far_b) * (1.0 + 1e-3);
+                if edges(&mut |e: f32| !(e > 0.0 && e.is_finite()) || e * e < near || e * e > far) {
+                    return true;
+                }
                 batch.cells.iter().all(|cell| {
                     let (near_a, far_a) = box_distances(cell.min, cell.max, a);
                     let (near_b, far_b) = box_distances(cell.min, cell.max, b);
@@ -1582,14 +1627,77 @@ impl Renderer3D {
                 .flatten()
                 .any(|(min, max)| intersects(min, max, &planes, Vec3::ZERO, 0.0, f32::INFINITY))
         });
-        let order = &mut self.batching.order;
-        order.clear();
-        for (b, batch) in self.static_batches.iter().enumerate() {
-            for (l, level) in batch.iter().flat_map(|b| b.levels.iter().enumerate()) {
-                order.push((level.mesh.slot(), b as u32, l as u32));
+        self.batching.order_stale = true;
+    }
+
+    /// Puts every live batch level in the order they are drawn in: by what
+    /// their first part draws with (pipeline, then material), then by mesh.
+    /// Levels next to each other then share pipelines and materials: a
+    /// population of many kinds of one shader switches pipeline about once
+    /// per pass, not once per kind. Done when a frame is prepared after
+    /// batches or materials changed, so changing many batches in one frame
+    /// orders them once.
+    fn order_batches(&mut self) {
+        let (mut order, mut meshes, mut rank) = (
+            std::mem::take(&mut self.batching.order),
+            std::mem::take(&mut self.batching.order_meshes),
+            std::mem::take(&mut self.batching.order_rank),
+        );
+        // The meshes the levels draw, each with its key: few, next to the
+        // levels (every instance cell is a batch row of its own).
+        meshes.clear();
+        rank.clear();
+        rank.resize(self.resources.meshes.len(), u32::MAX);
+        for level in self.static_batches.iter().flatten().flat_map(|b| &b.levels) {
+            let slot = level.mesh.slot();
+            if rank.get(slot as usize).is_some_and(|&r| r == u32::MAX) {
+                rank[slot as usize] = 0;
+                let key = (self.resources.meshes[slot as usize].parts.first()).map_or((0, 0, 0), |&(_, own)| {
+                    let material = self.part_material(slot, 0, own);
+                    let m = self.resources.material(material);
+                    (m.shader, u32::from(m.double_sided), material)
+                });
+                meshes.push((key, slot, 0));
             }
         }
-        order.sort_unstable();
+        meshes.sort_unstable();
+        // Then the levels by their mesh's place, a counting sort: the rows
+        // are visited in order, so each mesh's levels stay in (batch,
+        // level) order, as a sort of the whole tuple would put them.
+        for (i, m) in meshes.iter().enumerate() {
+            rank[m.1 as usize] = i as u32;
+        }
+        let place = |slot: u32| rank.get(slot as usize).copied().filter(|&r| r != u32::MAX);
+        for level in self.static_batches.iter().flatten().flat_map(|b| &b.levels) {
+            if let Some(r) = place(level.mesh.slot()) {
+                meshes[r as usize].2 += 1;
+            }
+        }
+        // A mesh slot past the table (not made yet) goes last.
+        let mut at = 0;
+        for m in &mut meshes {
+            (m.2, at) = (at, at + m.2);
+        }
+        order.clear();
+        order.resize(at as usize, ((0, 0, 0), 0, 0, 0));
+        let mut late = Vec::new();
+        for (b, batch) in self.static_batches.iter().enumerate() {
+            for (l, level) in batch.iter().flat_map(|b| b.levels.iter().enumerate()) {
+                let slot = level.mesh.slot();
+                match place(slot) {
+                    Some(r) => {
+                        let m = &mut meshes[r as usize];
+                        order[m.2 as usize] = (m.0, slot, b as u32, l as u32);
+                        m.2 += 1;
+                    }
+                    None => late.push(((0, 0, 0), slot, b as u32, l as u32)),
+                }
+            }
+        }
+        order.extend(late);
+        let batching = &mut self.batching;
+        (batching.order, batching.order_meshes, batching.order_rank) = (order, meshes, rank);
+        batching.order_stale = false;
     }
 
     /// Refresh the batches using a material whose blend mode changed: the
@@ -1787,6 +1895,7 @@ impl Renderer3D {
             compute: pooled.is_some(),
             pooled,
             views: Vec::new(),
+            view_of: Vec::new(),
             cells: if route == Route::Dropped {
                 Vec::new()
             } else {
@@ -1920,6 +2029,9 @@ impl Renderer3D {
         // Tests count what preparing the batches allocates in a real frame.
         #[cfg(test)]
         let _batch_code = crate::three::lights::tests::marked();
+        if self.batching.order_stale {
+            self.order_batches();
+        }
         // Shadow maps drawn while a limit left batch views out lack those
         // batches: once every view fits again they are drawn anew.
         if self.batching.skipped > 0 {
@@ -2058,6 +2170,7 @@ impl Renderer3D {
         batching.capped = false;
         let max_views = self.static_culling.as_ref().map_or(usize::MAX, |c| c.max_views);
         (batching.skipped, batching.dispatches, batching.jobs, batching.far_cells) = (0, 0, 0, 0);
+        let mut level_kinds = std::mem::take(&mut batching.level_kinds);
         for batch in self.static_batches.iter_mut().flatten() {
             for view in &mut batch.views {
                 view.active = false;
@@ -2074,6 +2187,25 @@ impl Renderer3D {
             for seen in &mut batch.seen {
                 seen.1 = false;
             }
+            // The batch's bounds as a sphere (as `intersects` takes them),
+            // which levels the camera and the shadow views draw (bit 0 and
+            // bit 1 by level), and how far each reaches: worked out once for
+            // all its views.
+            let center = (batch.min + batch.max) * 0.5;
+            let radius = (batch.max - batch.min).length() * 0.5;
+            let casts = batch.casts();
+            level_kinds.clear();
+            let mut reach = [0.0f32; 2];
+            for l in &batch.levels {
+                // Ascending (see `Frame3D::static_shadowless`).
+                let shadows = l.shadows && frame.static_shadowless.binary_search(&l.mesh.slot()).is_err();
+                level_kinds.push(u8::from(l.camera) | u8::from(shadows) << 1);
+                for (kind, on) in [l.camera, shadows].into_iter().enumerate() {
+                    if on {
+                        reach[kind] = reach[kind].max(l.max_distance);
+                    }
+                }
+            }
             for slot in 0..slots {
                 // The probes' sun shadow map is a shadow view too. Their
                 // faces' views: batches culled on the GPU take one per face
@@ -2086,37 +2218,32 @@ impl Renderer3D {
                     continue;
                 }
                 let shadow = (slot > 0 && slot < targets) || slot == gi_slot;
-                if shadow && (!batch.casts() || (slot <= MAX_CASCADES && slot > frame.cascades)) {
+                if shadow && (!casts || (slot <= MAX_CASCADES && slot > frame.cascades)) {
                     continue;
                 }
                 let view = batching.slots[slot];
                 // Whole-batch rejection precedes jobs, cell tests and draws.
-                let enabled = |l: &InstanceLevel| {
-                    if shadow {
-                        l.shadows && !frame.static_shadowless.contains(&l.mesh.slot())
-                    } else {
-                        l.camera
-                    }
-                };
+                let kind = usize::from(shadow);
+                let enabled = |level: usize| level_kinds[level] & (1 << kind) != 0;
                 let far = if batch.legacy_distance {
                     batch.options.max_distance
                 } else {
-                    batch
-                        .levels
-                        .iter()
-                        .filter(|l| enabled(l))
-                        .map(|l| l.max_distance)
-                        .fold(0.0, f32::max)
+                    reach[kind]
                 };
-                if !batch.levels.iter().any(enabled)
-                    || !intersects(batch.min, batch.max, &view.planes, view.eye, 0.0, far)
+                // In the view and within the farthest band: each level's
+                // band is then a test of the distance alone.
+                let distance = center.distance(view.eye);
+                let within = |(near, far): (f32, f32)| distance - radius <= far && distance + radius >= near;
+                if !(0..batch.levels.len()).any(enabled)
+                    || !within((0.0, far))
+                    || !view.planes.iter().all(|p| p.truncate().dot(center) + p.w >= -radius)
                     || !view.in_cull_box(batch.min, batch.max)
                 {
                     continue;
                 }
                 for level in 0..batch.levels.len() {
                     let l = &batch.levels[level];
-                    if !enabled(l) {
+                    if !enabled(level) {
                         continue;
                     }
                     let band = if batch.legacy_distance {
@@ -2124,7 +2251,8 @@ impl Renderer3D {
                     } else {
                         (l.min_distance, l.max_distance)
                     };
-                    if !intersects(batch.min, batch.max, &view.planes, view.eye, band.0, band.1) {
+                    // `intersects` with the view already passed above.
+                    if !within(band) {
                         continue;
                     }
                     if batch.pooled.is_some() && slot >= max_views {
@@ -2143,7 +2271,7 @@ impl Renderer3D {
                         continue;
                     }
                     if let (Some(culling), Some(pooled)) = (&mut self.static_culling, &batch.pooled) {
-                        let index = match batch.views.iter().position(|v| v.slot == slot && v.level == level) {
+                        let index = match batch.view_index(slot, level) {
                             Some(index) => Some(index),
                             None => {
                                 let visibility = (2 * u64::from(batch.count)
@@ -2175,7 +2303,7 @@ impl Renderer3D {
                                     ),
                                 };
                                 if let Some((page, at, g, column)) = grouped {
-                                    batch.views.push(BatchView {
+                                    let index = batch.add_view(BatchView {
                                         read: None,
                                         page,
                                         visibility: (at, visibility),
@@ -2186,7 +2314,7 @@ impl Renderer3D {
                                         level,
                                         active: false,
                                     });
-                                    Some(batch.views.len() - 1)
+                                    Some(index)
                                 } else {
                                     match placed {
                                         Some((page, at, args)) => {
@@ -2195,7 +2323,7 @@ impl Renderer3D {
                                                 args,
                                                 arguments,
                                             );
-                                            batch.views.push(BatchView {
+                                            Some(batch.add_view(BatchView {
                                                 read: None,
                                                 page,
                                                 visibility: (at, visibility),
@@ -2205,8 +2333,7 @@ impl Renderer3D {
                                                 slot,
                                                 level,
                                                 active: false,
-                                            });
-                                            Some(batch.views.len() - 1)
+                                            }))
                                         }
                                         None => {
                                             // Its records fit a buffer, so its list
@@ -2290,6 +2417,7 @@ impl Renderer3D {
                 order.prepare(device, queue, &batch.visible[..levels], eye);
             }
         }
+        batching.level_kinds = level_kinds;
         batching.occlusion = occlusion && gpu_grid;
         batching.join_cell_runs(&self.static_batches, slots);
         // Also runs on an entirely empty scene, which can return before
@@ -2301,6 +2429,72 @@ impl Renderer3D {
     /// and the bind groups the pass and the draws use. After the shadow
     /// views to redraw are known.
     pub(super) fn finish_static(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.finish_static_culling(device, queue);
+        self.list_static_draws();
+    }
+
+    /// Lists, per view slot, the batch levels that draw anything there this
+    /// frame, in draw order (see `order_batches`). A view's passes then go
+    /// through those alone: with many instance cells most levels of most
+    /// batch rows draw nothing in a view (out of it, or another cell of
+    /// their group draws them), and looking at each of them again in every
+    /// pass cost more than drawing.
+    fn list_static_draws(&mut self) {
+        #[cfg(test)]
+        let _batch_code = crate::three::lights::tests::marked();
+        let slots = self.batching.slots.len();
+        let mut lists = std::mem::take(&mut self.batching.draw_lists);
+        for list in &mut lists {
+            list.clear();
+        }
+        if lists.len() < slots {
+            lists.resize_with(slots, Vec::new);
+        }
+        let culling = self.static_culling.as_ref();
+        for &(_, _, b, level) in &self.batching.order {
+            let Some(batch) = self.static_batches.get(b as usize).and_then(Option::as_ref) else {
+                continue;
+            };
+            let l = level as usize;
+            if l >= batch.levels.len() {
+                continue;
+            }
+            if batch.compute {
+                // A batch has one view per slot and level (see `prepare_static`):
+                // those `StaticBatch::view` finds.
+                for v in &batch.views {
+                    if v.level != l || v.slot >= slots || !v.active || (v.read.is_none() && v.group.is_none()) {
+                        continue;
+                    }
+                    // A cell group is drawn whole, by its leader's draw.
+                    if let (Some((g, _)), Some(_), Some(culling)) = (v.group, &batch.pooled, culling) {
+                        let drawn = culling.groups[g].as_ref().is_some_and(|group| {
+                            group.leader == Some(b as usize) && !group.broken && group.read.is_some()
+                        });
+                        if !drawn {
+                            continue;
+                        }
+                    }
+                    lists[v.slot].push((b, level));
+                }
+            } else {
+                for slot in 0..slots {
+                    // The CPU path's cells of one mesh and level are drawn
+                    // by the first one's draw (see `join_cell_runs`).
+                    let joined =
+                        batch.shared_vertices.is_none() || self.batching.joined_runs(slot, b as usize, l).is_some();
+                    if batch.draws(slot, l) && joined {
+                        lists[slot].push((b, level));
+                    }
+                }
+            }
+        }
+        self.batching.draw_lists = lists;
+    }
+
+    /// The culling half of [`finish_static`](Self::finish_static): the
+    /// GPU-driven batches' jobs for this frame's views.
+    fn finish_static_culling(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         #[cfg(test)]
         let _batch_code = crate::three::lights::tests::marked();
         let batching = &mut self.batching;
@@ -2640,6 +2834,7 @@ impl Renderer3D {
         if self.batching.order.is_empty() {
             return StateChanges::default();
         }
+        crate::profile_scope!("render/record/batches");
         // Tests count what this code allocates itself (see `gpu!`).
         #[cfg(test)]
         let _batch_code = crate::three::lights::tests::marked();
@@ -2666,7 +2861,8 @@ impl Renderer3D {
                 }
             }
         } else {
-            for &(_, b, level) in &self.batching.order {
+            let draws = self.batching.draw_lists.get(view).map_or(&[][..], Vec::as_slice);
+            for &(b, level) in draws {
                 self.draw_batch_level(pass, &mut state, kind, view, b as usize, level as usize, None);
             }
         }
@@ -2707,7 +2903,11 @@ impl Renderer3D {
         sorted: Option<(u32, u32)>,
     ) {
         let Some(batch) = &self.static_batches[b] else { return };
-        let run_mesh = batch.levels[level].mesh.slot();
+        // A batch replaced since the frame's order was made may have fewer levels.
+        let Some(run_level) = batch.levels.get(level) else {
+            return;
+        };
+        let run_mesh = run_level.mesh.slot();
         let Some(mesh) = self.resources.meshes.get(run_mesh as usize) else {
             return;
         };

@@ -73,6 +73,8 @@ pub(crate) const FADED: u32 = 1 << 31;
 /// [`retained`](super::retained)), without allocating once warm.
 #[derive(Default)]
 pub(crate) struct Frame3D {
+    /// The mesh slots that cast no shadow, ascending (instance batches
+    /// look them up per level and view).
     pub static_shadowless: Vec<u32>,
     /// The instances the runs point into. Between the blocks (and past a
     /// block's instances, where it has room to grow) are instances no run
@@ -719,6 +721,7 @@ impl Frame3D {
         // Models: each compared with what it was last frame, culled again
         // when it or the views changed (on all cores), and only then are its
         // instances written again.
+        let models_scope = crate::perf::ProfileScope::enter(&MODELS_SCOPE);
         self.tracked.sync(
             world,
             assets,
@@ -731,6 +734,7 @@ impl Frame3D {
             &mut arena,
             &mut motion,
         );
+        drop(models_scope);
         // The rest is worked out every frame: what a view draws keeps the
         // place it had (found by its key), what none draws any more leaves.
         // `meshes`: what the camera draws, then what each cascade's shadow
@@ -1104,6 +1108,7 @@ impl Frame3D {
         self.transients = transients;
         self.instances = arena;
         self.motion = motion;
+        crate::profile_scope!("render/collect/gi");
         self.collect_gi(world, assets, skins, camera, lighting);
     }
 }
@@ -1147,6 +1152,8 @@ impl Frame3D {
 }
 
 /// What a frame culls with: the camera's and the shadow views' planes.
+static MODELS_SCOPE: crate::perf::ProfileScope = crate::perf::ProfileScope::new("render/collect/models");
+
 pub(super) struct Culler<'a> {
     planes: [Vec4; 6],
     /// What the sun's shadows can fall on.

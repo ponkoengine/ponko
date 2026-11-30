@@ -2672,8 +2672,14 @@ impl Ctx {
         let mut skins = std::mem::take(&mut self.gfx.frame3d.skins);
         // The last frame's poses are kept only while something reads motion.
         skins.motion = motion;
-        skins.collect(&mut self.world, &self.gfx.assets3d);
-        self.collect_views(&skins, fallback);
+        {
+            crate::profile_scope!("render/collect/skins");
+            skins.collect(&mut self.world, &self.gfx.assets3d);
+        }
+        {
+            crate::profile_scope!("render/collect/target_views");
+            self.collect_views(&skins, fallback);
+        }
         let Some(renderer) = self.gfx.renderer.as_mut() else {
             return;
         };
@@ -2694,13 +2700,16 @@ impl Ctx {
             let cameras = self.scene3d.views.iter().map(|v| v.camera);
             self.gfx.frame3d.shadow_views.extend(cameras);
         }
-        self.gfx.frame3d.collect(
-            &mut self.world,
-            &self.gfx.assets3d,
-            &skins,
-            &super::view_model::without_view_model(&self.scene3d.camera, view_model.as_ref()),
-            &self.scene3d.lighting,
-        );
+        {
+            crate::profile_scope!("render/collect/main");
+            self.gfx.frame3d.collect(
+                &mut self.world,
+                &self.gfx.assets3d,
+                &skins,
+                &super::view_model::without_view_model(&self.scene3d.camera, view_model.as_ref()),
+                &self.scene3d.lighting,
+            );
+        }
         super::view_model::collect_view_model(
             &mut self.world,
             &self.gfx.assets3d,

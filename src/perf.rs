@@ -644,6 +644,9 @@ impl Perf {
     ) -> bool {
         self.profiler.frame_state_changes = self.last_render_detail.and_then(|d| d.state_changes);
         self.profiler.frame_see_through_changes = self.last_render_detail.and_then(|d| d.see_through_changes);
+        self.profiler.frame_prepare_ms = self
+            .last_render_detail
+            .map_or(0.0, |d| (d.prepare_ms - self.last_render_stats.collect_ms).max(0.0));
         self.profiler.gpu_untimed = self.gpu_untimed;
         self.profiler.gpu_over_limit = (self.gpu_passes_over_limit, self.gpu_pass_limit);
         let quit = self.profiler.record(
