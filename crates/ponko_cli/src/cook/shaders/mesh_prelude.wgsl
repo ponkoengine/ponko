@@ -71,7 +71,7 @@ struct Frame {
     gi: array<vec4<f32>, 3>, // global illumination's probe grid (see gi.wgsl)
     sky_params: array<vec4<f32>, 4>, // a sky shader's values (`Sky::shader_params`)
     sky_kit: array<vec4<f32>, 6>, // the sky kit's clouds, moon and cloud shadows (zero without it)
-    fog_tint: array<vec4<f32>, 2>, // the fog's tint toward the sun and away from it (rgb); [0].w: 1 when either isn't white
+    fog_tint: array<vec4<f32>, 2>, // the height fog's tint toward the sun and away from it (rgb); [0].w: 1 when either isn't white
 };
 
 struct MaterialData {
@@ -299,21 +299,20 @@ fn fog_along(color: vec3<f32>, world: vec3<f32>, distance: bool) -> vec3<f32> {
     let start = density * exp(-(frame.camera.y - frame.fog.y) * k);
     let rise = ray.y * k;
     let along = select((1.0 - exp(-rise)) / rise, 1.0, abs(rise) < 1e-4);
-    var seen = exp(-start * span * along);
+    // What the height fog leaves, and the distance fog.
+    let seen_height = exp(-start * span * along);
+    var seen_distance = 1.0;
     if far > 0.0 {
         let near = min(frame.fog_far.x, far - 1e-3);
-        seen *= clamp((far - span) / (far - near), 0.0, 1.0);
+        seen_distance = clamp((far - span) / (far - near), 0.0, 1.0);
     }
+    let seen = seen_height * seen_distance;
     let dir = ray / max(span, 1e-6);
     var fog_color = frame.fog_color.rgb;
     if frame.atmosphere.x > 0.0 {
         fog_color = sky_radiance(normalize(vec3<f32>(dir.x, max(dir.y, 0.03), dir.z)));
     }
     let mu = dot(dir, frame.sun_dir.xyz);
-    // Tinted toward the sun and away from it (`Sky::fog_sun_tint`).
-    if frame.fog_tint[0].w > 0.0 {
-        fog_color *= mix(frame.fog_tint[1].rgb, frame.fog_tint[0].rgb, smoothstep(-1.0, 1.0, mu));
-    }
     // Light scattered forward out of the sun (Henyey-Greenstein, 1 at focus 0).
     let g = frame.fog_far.w;
     let phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * mu, 1e-4), 1.5);
@@ -326,7 +325,17 @@ fn fog_along(color: vec3<f32>, world: vec3<f32>, distance: bool) -> vec3<f32> {
     if visible > SHAFT_VISIBLE && density > 0.0 && frame.fog.w > 0.0 {
         glow *= mix(1.0, fog_in_sun(world, start * span * along), frame.fog.w);
     }
-    fog_color += frame.sun_color.rgb * phase * glow;
+    let glow_light = frame.sun_color.rgb * phase * glow;
+    if frame.fog_tint[0].w > 0.0 {
+        // The height fog (the ground mist) tinted toward the sun and away
+        // from it (`Sky::fog_sun_tint`), blended linearly by the angle's
+        // cosine; the distance fog in front of it keeps the plain color.
+        // Without tints the two layers are the one blend below.
+        let tint = mix(frame.fog_tint[1].rgb, frame.fog_tint[0].rgb, 0.5 + 0.5 * mu);
+        let misted = mix(fog_color * tint + glow_light, color, seen_height);
+        return mix(fog_color + glow_light, misted, seen_distance);
+    }
+    fog_color += glow_light;
     return mix(fog_color, color, seen);
 }
 

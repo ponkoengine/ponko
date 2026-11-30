@@ -435,3 +435,32 @@ fn multisampling_falls_back_to_the_most_the_gpu_takes_below_the_request() {
     draw_cube(&mut ctx);
     assert_eq!(renderer(&ctx).msaa_in_use(), 4, "not turned off while 3D is drawn");
 }
+
+#[test]
+fn fog_tints_leave_the_distance_fog_plain() {
+    let Some(mut rig) = rig(RigSetup::default()) else {
+        return;
+    };
+    // The same dark cube, now behind distance fog only (no height fog),
+    // with the sun straight ahead.
+    cube(&mut rig, 6.0, Color::BLACK, vec3(0.0, 0.0, -30.0));
+    let sky = &mut rig.ctx.scene3d.sky;
+    sky.fog_color = Color::GRAY;
+    (sky.fog_start, sky.fog_end) = (5.0, 50.0);
+    rig.ctx.scene3d.lighting.sun_direction = vec3(0.0, -0.2, 1.0).normalize();
+    let plain = rig.image();
+    let fogged = middle(&plain);
+    assert!(fogged[0] > 40.0, "the distance fog covers the cube: {fogged:?}");
+    rig.ctx.scene3d.sky.fog_sun_tint = Color::rgb(1.0, 0.6, 0.4);
+    rig.ctx.scene3d.sky.fog_away_tint = Color::rgb(0.5, 0.7, 1.0);
+    assert_eq!(
+        support::diff(&plain, &rig.image(), 1).max_channel,
+        0,
+        "the tints leave the distance fog as it was"
+    );
+    // Height fog over it as well: the mist is tinted, the frame changes.
+    rig.ctx.scene3d.sky.fog_density = 0.04;
+    rig.ctx.scene3d.sky.fog_falloff = 1000.0;
+    let misty = middle(&rig.image());
+    assert!(misty[0] > misty[2] + 5.0, "the mist toward the sun is warm: {misty:?}");
+}

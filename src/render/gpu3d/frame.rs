@@ -85,7 +85,7 @@ pub(super) struct FrameUniform {
     pub(super) sky_params: [[f32; 4]; 4],
     /// The sky kit's settings (see `SkyKit::frame_params`); zero without it.
     pub(super) sky_kit: [[f32; 4]; 6],
-    /// The fog's tint toward the sun ([0]) and away from it ([1]), linear
+    /// The height fog's tint toward the sun ([0]) and away from it ([1]), linear
     /// rgb; [0].w: 1 when either isn't white (`Sky::fog_sun_tint`).
     pub(super) fog_tint: [[f32; 4]; 2],
 }

@@ -19,9 +19,10 @@
 - `Post::film_grain` and `Post::film_grain_response`: animated film grain
   after tone mapping, lighter on bright parts by the response (off by
   default; no pass of its own).
-- `Sky::fog_sun_tint` and `Sky::fog_away_tint`: tint the fog toward the sun
-  and away from it, blended by the angle to the sun. White (the default)
-  changes nothing.
+- `Sky::fog_sun_tint` and `Sky::fog_away_tint`: tint the height fog (the
+  ground mist) toward the sun and away from it, blended linearly by the
+  cosine of the angle to the sun; the distance fog keeps its plain color.
+  White (the default) changes nothing.
 - `WindowSettings::borderless_window(monitor, size)`: a borderless window
   of a chosen resolution centered on a monitor, without changing the
   display's mode. Refused on the web, as other desktop-only settings are;

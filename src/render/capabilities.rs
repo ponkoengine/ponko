@@ -792,8 +792,9 @@ fn multisampling(requested: u32, used: u32) -> (bool, String, String) {
             "multisampling is turned off only before the 3D frame is first made: set it in setup,              or it applies when the game starts with it"
                 .into()
         } else if matches!(requested, 2 | 4 | 8) && used <= 1 {
-            "the 3D frame was made without multisampling (WebGL2 has none), and it isn't turned on while              the game runs"
-                .into()
+            format!(
+                "the 3D frame was made without multisampling (WebGL2 has none), so not {requested}x: it isn't                  turned on while the game runs"
+            )
         } else if matches!(requested, 2 | 4 | 8) {
             format!("the GPU can't multisample the 3D frame's color and depth {requested}x")
         } else {
@@ -1014,9 +1015,18 @@ mod tests {
         assert!(!msaa.available);
         assert_eq!(msaa.fallback.as_deref(), Some("4x multisampling"));
         assert!(msaa.reason.as_deref().unwrap().contains("2x"));
+        set_multisampling(&mut r, 6, 4);
+        let reason = r.feature(GpuFeature::Multisampling).unwrap().reason.clone().unwrap();
+        assert!(reason.contains("takes 1, 2, 4 or 8 samples, not 6x"), "{reason}");
         set_multisampling(&mut r, 8, 4);
         let reason = r.feature(GpuFeature::Multisampling).unwrap().reason.clone().unwrap();
-        assert!(reason.contains("takes 2 or 4 samples, not 8x"), "{reason}");
+        assert!(
+            reason.contains("can't multisample") && reason.contains("8x"),
+            "{reason}"
+        );
+        set_multisampling(&mut r, 1, 4);
+        let reason = r.feature(GpuFeature::Multisampling).unwrap().reason.clone().unwrap();
+        assert!(reason.contains("turned off only before"), "{reason}");
         set_multisampling(&mut r, 2, 2);
         assert!(r.available(GpuFeature::Multisampling));
         assert_eq!(r.feature(GpuFeature::Multisampling).unwrap().fallback, None);

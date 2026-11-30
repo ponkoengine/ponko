@@ -1244,10 +1244,14 @@ impl PostUniform {
 
     /// The same, with motion blur for a camera that drew `previous` last
     /// frame and draws `current` now (unjittered view-projections), and
-    /// film grain seeded by `frame` (a count that changes every frame).
+    /// film grain seeded by `frame` (a count that changes every frame;
+    /// without grain the seed stays 0).
     /// Without a last frame, or with blur off, nothing is smeared.
     pub fn motion(mut self, post: &Post, current: glam::Mat4, previous: Option<glam::Mat4>, frame: u32) -> Self {
-        self.grain[2] = (frame % 4096) as f32;
+        // Only while there is grain: a still frame without it uploads nothing.
+        if self.grain[0] > 0.0 {
+            self.grain[2] = (frame % 4096) as f32;
+        }
         let strength = if post.motion_blur.is_finite() {
             post.motion_blur.clamp(0.0, 1.0)
         } else {
