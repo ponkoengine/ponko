@@ -27,7 +27,7 @@ pub(super) const CELL: f32 = 8.0;
 
 /// Hands `row` of the batch table to the rig's renderer, as `Graphics`
 /// does with its own.
-fn sync(rig: &mut BatchRig, row: u32) {
+pub(super) fn sync(rig: &mut BatchRig, row: u32) {
     let data = rig.ctx.gfx.assets3d.instance_batches[row as usize].as_ref();
     rig.renderer
         .set_instance_batch(&rig.gpu.device, &rig.gpu.queue, row, data);

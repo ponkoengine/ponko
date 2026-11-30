@@ -6,10 +6,10 @@
 //! `cargo test --release --lib --features 3d instance_cells_benchmark -- --ignored --nocapture`.
 //! The results are in `crates/ponko_bench/INSTANCE_CELLS.md`.
 use super::gpu3d::BatchPath;
-use super::instance_cells_render_test::{add_cell, free_batch, free_cell, whole_batch};
+use super::instance_cells_render_test::{add_cell, free_batch, free_cell, sync, whole_batch};
 use super::static_batch_render_test::{BatchRig, RigSetup};
 use crate::prelude::*;
-use crate::render::{InstanceBatch, InstanceCell, MaterialDesc, MeshData};
+use crate::render::{InstanceBatch, InstanceCell, InstanceLevel, MaterialDesc, MeshData};
 use crate::streaming::CellStreamer;
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -291,12 +291,161 @@ fn draw_table() {
     }
 }
 
+
+/// The burst benchmark: `BURST_BATCHES` batches of three distance levels,
+/// `BURST_CELLS` live cells of `BURST_PER_CELL` instances spread over them
+/// (as a streamed world after a floating origin moved: every cell's
+/// transforms change in one frame).
+const BURST_BATCHES: usize = 4;
+const BURST_CELLS: usize = 1000;
+const BURST_PER_CELL: usize = 16;
+const BURST_CELL: f32 = 8.0;
+const BURST_ROUNDS: usize = 20;
+
+/// Cell `c`'s instances, moved by `shift` (a 4 x 4 grid in its square).
+fn burst_instances(c: usize, shift: f32) -> Vec<Mat4> {
+    let (x, z) = ((c % 32) as f32, (c / 32) as f32);
+    (0..BURST_PER_CELL)
+        .map(|i| {
+            let (u, v) = ((i % 4) as f32 + 0.5, (i / 4) as f32 + 0.5);
+            Mat4::from_translation(vec3(
+                (x + u / 4.0) * BURST_CELL + shift,
+                0.2,
+                (z + v / 4.0) * BURST_CELL,
+            ))
+        })
+        .collect()
+}
+
+/// What the burst benchmark measured, in milliseconds of the game thread
+/// (the calls on both sides, as `Graphics` makes them with its renderer).
+struct Burst {
+    /// One cell replaced, then one freed and added again, per call.
+    replace_one: Vec<f64>,
+    free_one: Vec<f64>,
+    /// Every live cell replaced in one frame: the calls, and the frame after.
+    replace_all: Vec<f64>,
+    frame_after: Vec<f64>,
+}
+
+fn burst_run(path: BatchPath) -> Option<Burst> {
+    let mut rig = BatchRig::new(RigSetup {
+        size: SIZE,
+        ..Default::default()
+    })?;
+    rig.renderer.batching.path = path;
+    rig.ctx.scene3d.lighting.shadows = true;
+    rig.ctx.scene3d.lighting.shadow_distance = 150.0;
+    let batches: Vec<InstanceBatch> = (0..BURST_BATCHES)
+        .map(|b| {
+            let levels: Vec<InstanceLevel> = [(0.3, 0.0, 40.0), (0.25, 40.0, 120.0), (0.2, 120.0, f32::INFINITY)]
+                .into_iter()
+                .map(|(size, min_distance, max_distance)| InstanceLevel {
+                    mesh: rig.mesh(
+                        &MeshData::cube(size),
+                        MaterialDesc {
+                            color: Color::rgb(0.3 + 0.15 * b as f32, 0.6, 0.4),
+                            ..Default::default()
+                        },
+                    ),
+                    min_distance,
+                    max_distance,
+                    camera: true,
+                    shadows: true,
+                })
+                .collect();
+            let batch = rig
+                .ctx
+                .gfx
+                .create_instance_batch_levels(&levels, &[], &[], Default::default());
+            sync(&mut rig, batch.id);
+            batch
+        })
+        .collect();
+    let mut cells: Vec<InstanceCell> = (0..BURST_CELLS)
+        .map(|c| add_cell(&mut rig, batches[c % BURST_BATCHES], &burst_instances(c, 0.0), &[]))
+        .collect();
+    let centre = vec3(16.0 * BURST_CELL, 0.0, 16.0 * BURST_CELL);
+    let camera = &mut rig.ctx.scene3d.camera;
+    camera.far = 400.0;
+    camera.position = centre + vec3(-60.0, 40.0, -60.0);
+    camera.look_at(centre);
+    for _ in 0..DRAW_WARM_UP {
+        rig.frame();
+    }
+    let mut out = Burst {
+        replace_one: Vec::new(),
+        free_one: Vec::new(),
+        replace_all: Vec::new(),
+        frame_after: Vec::new(),
+    };
+    let replace = |rig: &mut BatchRig, cell: InstanceCell, transforms: &[Mat4]| {
+        assert!(rig.ctx.gfx.replace_instance_cell(cell, transforms, &[]));
+        let row = rig.ctx.gfx.instance_cell_row(cell).expect("uploaded");
+        sync(rig, row);
+    };
+    for round in 0..BURST_ROUNDS {
+        let shift = (round + 1) as f32 * 0.5;
+        // One cell: replaced, then freed and added again.
+        let c = round * 37 % BURST_CELLS;
+        let start = Instant::now();
+        replace(&mut rig, cells[c], &burst_instances(c, shift));
+        out.replace_one.push(start.elapsed().as_secs_f64() * 1e3);
+        let start = Instant::now();
+        free_cell(&mut rig, cells[c]);
+        out.free_one.push(start.elapsed().as_secs_f64() * 1e3);
+        cells[c] = add_cell(&mut rig, batches[c % BURST_BATCHES], &burst_instances(c, shift), &[]);
+        rig.frame();
+        // Every cell in one frame.
+        let transforms: Vec<Vec<Mat4>> = (0..BURST_CELLS).map(|c| burst_instances(c, shift)).collect();
+        let start = Instant::now();
+        for (c, t) in transforms.iter().enumerate() {
+            replace(&mut rig, cells[c], t);
+        }
+        out.replace_all.push(start.elapsed().as_secs_f64() * 1e3);
+        out.frame_after.push(rig.frame().frame_ms);
+        rig.frame();
+    }
+    Some(out)
+}
+
+/// Replacing and freeing cells with about a thousand live: one call, and
+/// every cell in one frame, on both paths.
+fn burst_table() {
+    println!(
+        "| path | live cells | replace one ms (p50 / max) | free one ms (p50 / max) | replace all ms (p50 / max) | frame after ms (p50 / max) |"
+    );
+    println!("|---|---|---|---|---|---|");
+    for path in [BatchPath::Gpu, BatchPath::Cpu] {
+        let Some(m) = burst_run(path) else {
+            return;
+        };
+        println!(
+            "| {path:?} | {BURST_CELLS} | {:.3} / {:.3} | {:.3} / {:.3} | {:.2} / {:.2} | {:.2} / {:.2} |",
+            percentile(&m.replace_one, 0.5),
+            percentile(&m.replace_one, 1.0),
+            percentile(&m.free_one, 0.5),
+            percentile(&m.free_one, 1.0),
+            percentile(&m.replace_all, 0.5),
+            percentile(&m.replace_all, 1.0),
+            percentile(&m.frame_after, 0.5),
+            percentile(&m.frame_after, 1.0),
+        );
+    }
+}
+
 /// `PONKO_CELLS_BENCH=draws` runs only the draw table, `stream` only the
-/// streaming one; unset, both.
+/// streaming one, `burst` only the burst one; unset, all three.
 #[test]
 #[ignore = "benchmark: run explicitly in release"]
 fn instance_cells_benchmark() {
     let only = std::env::var("PONKO_CELLS_BENCH").unwrap_or_default();
+    if only.is_empty() || only == "burst" {
+        burst_table();
+    }
+    if only == "burst" {
+        return;
+    }
     if only != "stream" {
         draw_table();
     }
