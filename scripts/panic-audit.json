@@ -35,17 +35,17 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. if bit(query.changed | query.added, i) {                 // Tracking is explicit here too, as for the typed filters.                 let info = &self.infos[id.index()];                 assert!(",
     "site": "crates/ponko_ecs/src/change.rs:912"
   },
+  "crates/ponko_ecs/src/change.rs:3190d423f97f57fb": {
+    "classification": "caller-contract",
+    "construction": "panic!(\"removals of `{name}` aren't tracked; call `world.track_changes::<{name}>()` first\")",
+    "reason": "The message names the untracked component and the track_changes call that fixes it.",
+    "site": "crates/ponko_ecs/src/change.rs:1243"
+  },
   "crates/ponko_ecs/src/change.rs:4af33bbe99eb0818": {
     "classification": "caller-contract",
     "construction": "assert!( (query.changed & used).count_ones() + (query.added & used).count_ones() <= MAX_CLAUSES as u32, \"query_chunks: at most {MAX_CLAUSES} `changed` and `added` filters\" )",
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. } else {             (1 << ids.len()) - 1         };         assert!(",
     "site": "crates/ponko_ecs/src/change.rs:897"
-  },
-  "crates/ponko_ecs/src/change.rs:52eba6f924769aa9": {
-    "classification": "caller-contract",
-    "construction": "panic!(\"removals of `{name}` aren't tracked; call `world.track_changes::<{name}>()` first\")",
-    "reason": "The message names the untracked component and the track_changes call that fixes it.",
-    "site": "crates/ponko_ecs/src/change.rs:1149"
   },
   "crates/ponko_ecs/src/change.rs:587b5e9b0c95bbec": {
     "classification": "invariant",

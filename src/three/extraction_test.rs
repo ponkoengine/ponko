@@ -56,6 +56,14 @@ fn drawn(frame: &Frame3D) -> Drawn {
     out
 }
 
+/// A frame that looks only at what changed when it can, as the main
+/// view's does.
+fn following() -> Frame3D {
+    let mut frame = Frame3D::default();
+    frame.follow_changes(true);
+    frame
+}
+
 fn place(i: usize, side: usize) -> Vec3 {
     let (x, z) = ((i % side) as f32, (i / side) as f32);
     Vec3::new(
@@ -94,7 +102,7 @@ impl Scene {
                 shadow_refresh: 1,
                 ..Default::default()
             },
-            frame: Frame3D::default(),
+            frame: following(),
             models,
             skins: SkinFrame::default(),
         }
@@ -124,6 +132,11 @@ impl Scene {
     #[track_caller]
     fn check(&mut self, what: &str) -> usize {
         let kept = self.collect();
+        assert_eq!(
+            self.frame.model_stats().mismatches,
+            0,
+            "{what}: a frame that looked only at what changed missed a model"
+        );
         let fresh = self.fresh();
         let (now, new) = (&self.frame, &fresh);
         assert_eq!(
@@ -1406,6 +1419,205 @@ both_ways!(
     a_target_cameras_view_keeps_up,
     the_views_around_the_probes_keep_up,
 );
+
+/// Collects a frame on several cores, checks it against a frame built from
+/// nothing, and that it looked only at what changed (at `visits` models;
+/// `None`: any number).
+#[track_caller]
+fn followed(scene: &mut Scene, what: &str, visits: Option<usize>) -> usize {
+    let seen = scene.check(what);
+    let stats = scene.frame.model_stats();
+    assert!(stats.incremental, "{what}: looked only at what changed");
+    if let Some(visits) = visits {
+        assert_eq!(stats.visits, visits, "{what}: models looked at");
+    }
+    seen
+}
+
+#[test]
+fn a_still_scene_looks_at_no_model_and_a_moving_camera_culls_from_what_is_kept() {
+    SERIAL.set(Some(false));
+    let mut scene = Scene::new(1500);
+    scene.check("first");
+    assert!(
+        !scene.frame.model_stats().incremental,
+        "the first frame looks at everything"
+    );
+    for _ in 0..3 {
+        followed(&mut scene, "still", Some(0));
+    }
+    // Only the camera moves: every model is culled again from its kept
+    // spheres, and none is looked at.
+    for step in 1..=20 {
+        scene.camera.position.x = step as f32 * 0.7;
+        scene.camera.look_at(Vec3::new(step as f32 * -0.4, 0.0, 0.0));
+        if step == 10 {
+            scene.lighting.sun_direction = Vec3::new(0.4, -1.0, 0.3).normalize();
+        }
+        followed(&mut scene, &format!("camera {step}"), Some(0));
+    }
+    // Negative control: a camera on other layers works the models out
+    // again (whether they are drawn only into the shadow maps changes).
+    scene.camera.layers = crate::camera::RenderLayers::layer(3);
+    scene.check("other layers");
+    assert!(!scene.frame.model_stats().incremental);
+    followed(&mut scene, "and still", Some(0));
+}
+
+#[test]
+fn every_edit_is_followed_by_a_frame_that_looks_only_at_what_changed() {
+    use crate::camera::RenderLayers;
+    SERIAL.set(Some(false));
+    let mut scene = Scene::new(1500);
+    let seen = scene.check("first");
+    followed(&mut scene, "still", Some(0));
+    let near = |scene: &Scene, k: usize| {
+        let mut close: Vec<Entity> = scene.models.clone();
+        let at = |e: &Entity| scene.world.get::<Transform3D>(*e).unwrap().position.length_squared();
+        close.sort_by(|a, b| at(a).total_cmp(&at(b)));
+        close[k]
+    };
+    let (a, b, c, d) = (near(&scene, 0), near(&scene, 1), near(&scene, 2), near(&scene, 3));
+
+    scene.world.get_mut::<Transform3D>(a).unwrap().position.y = 1.5;
+    followed(&mut scene, "moved", Some(1));
+    scene.world.get_mut::<Transform3D>(a).unwrap().position.z = 900.0;
+    assert_eq!(followed(&mut scene, "moved out of view", Some(1)), seen - 1);
+    scene.world.get_mut::<Transform3D>(a).unwrap().position.z = 0.0;
+    assert_eq!(followed(&mut scene, "and back", Some(1)), seen);
+    scene.world.get_mut::<Model>(a).unwrap().color = Color::rgb(0.9, 0.1, 0.3);
+    followed(&mut scene, "recoloured", Some(1));
+    // Written without a change: looked at, nothing to do.
+    let _ = scene.world.get_mut::<Model>(b);
+    followed(&mut scene, "borrowed", Some(1));
+
+    // Components inserted, replaced and removed (a removal is found in the
+    // removal logs).
+    let casting = scene.frame.drawn;
+    scene.world.insert(b, ShadowMesh(None));
+    followed(&mut scene, "shadow mesh inserted", Some(1));
+    assert!(scene.frame.drawn < casting, "it casts no shadow now");
+    scene.world.insert(b, ShadowMesh(Some(mesh(5))));
+    followed(&mut scene, "shadow mesh replaced", Some(1));
+    scene.world.remove::<ShadowMesh>(b);
+    followed(&mut scene, "shadow mesh removed", Some(1));
+    assert_eq!(scene.frame.drawn, casting);
+    scene.world.insert(b, RenderLayers::layer(5));
+    let on_layer = scene.frame.visible;
+    followed(&mut scene, "render layers inserted", Some(1));
+    scene.world.insert(b, RenderLayers::layer(0));
+    followed(&mut scene, "render layers replaced", Some(1));
+    scene.world.remove::<RenderLayers>(b);
+    assert_eq!(followed(&mut scene, "render layers removed", Some(1)), on_layer);
+    scene.world.insert(b, ReceivesDecals(0b11));
+    followed(&mut scene, "decal layers", Some(1));
+    scene.world.remove::<ReceivesDecals>(b);
+    followed(&mut scene, "decal layers removed", Some(1));
+    // A material override renumbers the overrides: every model with one
+    // is worked out again, so that frame compares them all.
+    scene.world.insert(c, ModelMaterial(Material { id: 2 }));
+    scene.check("an override");
+    followed(&mut scene, "after an override", Some(0));
+    scene.world.get_mut::<ModelMaterial>(c).unwrap().0 = Material { id: 3 };
+    scene.check("override replaced");
+    scene.world.remove::<ModelMaterial>(c);
+    scene.check("override removed");
+    followed(&mut scene, "still again", Some(0));
+
+    // Models that leave the plain path, and come back.
+    scene.world.insert(c, SkinOf(d));
+    assert_eq!(followed(&mut scene, "gained a skin", None), seen - 1);
+    scene.world.remove::<SkinOf>(c);
+    assert_eq!(followed(&mut scene, "lost it", None), seen);
+    let model = scene.world.remove::<Model>(c).unwrap();
+    assert_eq!(followed(&mut scene, "model removed", None), seen - 1);
+    scene.world.insert(c, model);
+    assert_eq!(followed(&mut scene, "model added", None), seen);
+    let transform = scene.world.remove::<Transform3D>(d).unwrap();
+    assert_eq!(followed(&mut scene, "transform removed", None), seen - 1);
+    scene.world.insert(d, transform);
+    assert_eq!(followed(&mut scene, "transform added", None), seen);
+
+    // Despawned, and spawned in its index in the same frame.
+    scene.world.despawn(a);
+    scene.models.retain(|&m| m != a);
+    assert_eq!(followed(&mut scene, "despawned", Some(1)), seen - 1);
+    scene.world.despawn(d);
+    let again = scene
+        .world
+        .spawn((Transform3D::at(Vec3::new(0.2, 2.0, 0.2)), Model::new(mesh(1))));
+    assert_eq!(again.index(), d.index(), "the new entity has the old one's index");
+    scene.models.retain(|&m| m != d);
+    scene.models.push(again);
+    assert_eq!(followed(&mut scene, "despawned and spawned", None), seen - 1);
+
+    // More new models at once than are worked out one by one.
+    for i in 0..700 {
+        let at = Vec3::new((i % 27) as f32 * 0.3 - 4.0, 1.0, (i / 27) as f32 * 0.3 - 4.0);
+        let e = scene.world.spawn((Transform3D::at(at), Model::new(mesh(i))));
+        scene.models.push(e);
+    }
+    assert!(followed(&mut scene, "a wave", Some(700)) > seen + 600);
+    followed(&mut scene, "still after the wave", Some(0));
+    // And as many gone.
+    for e in scene.models.split_off(scene.models.len() - 700) {
+        scene.world.despawn(e);
+    }
+    assert_eq!(followed(&mut scene, "the wave gone", Some(700)), seen - 1);
+    assert_eq!(scene.frame.model_stats().mismatches, 0);
+}
+
+#[test]
+fn a_frame_that_finds_most_models_written_compares_them_all_next() {
+    SERIAL.set(Some(false));
+    let mut scene = Scene::new(6000);
+    scene.check("first");
+    followed(&mut scene, "still", Some(0));
+    for frame in 0..8 {
+        bob(&mut scene, frame);
+        scene.check(&format!("bob {frame}"));
+    }
+    assert!(scene.frame.rushing(), "most models move: a rush");
+    for frame in 0..4 {
+        scene.check(&format!("settled {frame}"));
+    }
+    assert!(!scene.frame.rushing());
+    followed(&mut scene, "and only changes again", Some(0));
+}
+
+#[test]
+fn a_forgotten_removal_or_another_world_makes_a_frame_look_at_every_model() {
+    SERIAL.set(Some(false));
+    let mut scene = Scene::new(900);
+    let seen = scene.check("first");
+    followed(&mut scene, "still", Some(0));
+    // A removal the collection hasn't read is forgotten (by a reader that
+    // isn't the game loop): it can't trust the logs, and compares every
+    // model. Negative control: without the check of `history_start`,
+    // this frame would keep the despawned model.
+    let gone = scene.models.pop().unwrap();
+    let in_view = (scene.models.iter().copied())
+        .find(|&e| scene.world.get::<Transform3D>(e).unwrap().position.length() < 2.0)
+        .unwrap();
+    scene.world.despawn(in_view);
+    scene.models.retain(|&m| m != in_view);
+    scene.models.push(gone);
+    let tick = scene.world.advance_change_tick();
+    scene.world.forget_removed(tick);
+    assert_eq!(scene.check("forgotten"), seen - 1);
+    assert!(!scene.frame.model_stats().incremental);
+    followed(&mut scene, "and carries on", Some(0));
+    // Another world in its place: its ticks mean something else.
+    let models = scene.models.len();
+    let mut other = World::new();
+    for i in 0..models {
+        other.spawn((Transform3D::at(place(i, 30) + Vec3::Y), Model::new(mesh(i))));
+    }
+    scene.world = other;
+    scene.check("another world");
+    assert!(!scene.frame.model_stats().incremental);
+    followed(&mut scene, "which it follows", Some(0));
+}
 
 #[test]
 fn window_views_collect_without_allocating_once_warm() {

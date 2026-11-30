@@ -1277,8 +1277,16 @@ fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a Sys
     let systems = systems.map(|s| s.changes_seen.in_world(&ctx.world)).min();
     // Replication's server reads removals too, once a tick.
     let replication = ctx.net.replication.changes_seen(&ctx.world);
+    // So does the main view's model collection, after the frame's systems
+    // (asked every time, so one that stopped collecting lets go). It only
+    // holds the logs back further, never lets more go.
+    #[cfg(feature = "3d")]
+    let renderer = ctx.gfx.frame3d.changes_seen(&ctx.world);
+    #[cfg(not(feature = "3d"))]
+    let renderer = None;
     if let Some(oldest) = systems.into_iter().chain(replication).min() {
-        ctx.world.forget_removed(oldest);
+        ctx.world
+            .forget_removed(renderer.map_or(oldest, |seen| seen.min(oldest)));
     }
 }
 
@@ -4172,6 +4180,60 @@ fn smoke_ticks(value: Option<&str>) -> Option<u64> {
 mod tests {
     use super::*;
     use ponko_ecs::Component;
+
+    #[cfg(feature = "3d")]
+    #[test]
+    fn the_main_views_models_keep_the_removals_they_have_not_read() {
+        use crate::three::{Camera3D, Lighting, Mesh, Model, SERIAL, SkinFrame, Transform3D};
+        SERIAL.set(Some(false));
+        let mut ctx = ctx();
+        ctx.gfx.assets3d.bounds = vec![(glam::Vec3::ZERO, 1.0)];
+        let models: Vec<ponko_ecs::Entity> = (0..50)
+            .map(|i| {
+                let at = glam::Vec3::new(i as f32 - 25.0, 0.0, 0.0);
+                ctx.world.spawn((Transform3D::at(at), Model::new(Mesh { id: 0 })))
+            })
+            .collect();
+        let mut camera = Camera3D::new(Vec2::new(800.0, 600.0));
+        camera.position = glam::Vec3::new(0.0, 10.0, 40.0);
+        camera.look_at(glam::Vec3::ZERO);
+        // What the window's frame does after the systems and the forgetting.
+        let collect = |ctx: &mut Ctx| {
+            let (skins, lighting) = (SkinFrame::default(), Lighting::default());
+            let frame = &mut ctx.gfx.frame3d;
+            frame.collect(&mut ctx.world, &ctx.gfx.assets3d, &skins, &camera, &lighting);
+            (frame.visible, frame.model_stats().incremental)
+        };
+        let (seen, _) = collect(&mut ctx);
+        assert_eq!(collect(&mut ctx), (seen, true), "the main view follows changes");
+        // A system despawns a model in view, and has seen everything since.
+        let mut system = System::new(|_: &mut Ctx| {});
+        let mut frame = |ctx: &mut Ctx, despawn: Option<ponko_ecs::Entity>, asks: usize| {
+            if let Some(e) = despawn {
+                ctx.world.despawn(e);
+            }
+            system.changes_seen = ChangesSeen {
+                world: ctx.world.id(),
+                tick: ctx.world.advance_change_tick(),
+            };
+            for _ in 0..asks {
+                forget_seen_removals(ctx, std::iter::once(&system));
+            }
+        };
+        frame(&mut ctx, Some(models[25]), 1);
+        assert!(
+            !ctx.world.removed_since::<Model>(ponko_ecs::Tick::default()).is_empty(),
+            "kept for the main view's models"
+        );
+        assert_eq!(collect(&mut ctx), (seen - 1, true), "which read it");
+        // Negative control: a frame without collecting lets the logs go,
+        // and the next collection looks at every model.
+        frame(&mut ctx, Some(models[24]), 2);
+        assert!(ctx.world.removed_since::<Model>(ponko_ecs::Tick::default()).is_empty());
+        assert_eq!(collect(&mut ctx), (seen - 2, false));
+        assert_eq!(collect(&mut ctx), (seen - 2, true));
+        assert_eq!(ctx.gfx.frame3d.model_stats().mismatches, 0);
+    }
 
     #[test]
     fn smoke_ticks_take_a_positive_number_only() {

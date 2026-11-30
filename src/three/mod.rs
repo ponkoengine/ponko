@@ -116,6 +116,8 @@ pub use transmission::Transmission;
 mod quality;
 mod resident;
 mod retained;
+#[cfg(test)]
+pub(crate) use retained::SERIAL;
 mod sliced_mesh;
 mod streamed;
 pub(crate) use streamed::LoadedFile;

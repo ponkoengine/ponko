@@ -13,6 +13,12 @@
 //!   every frame.
 //! - `rebuild`: the first frame of a new collection (nothing remembered):
 //!   the worst case.
+//!
+//! The collection looks only at the models written since the last frame,
+//! as the main view's does. `extract-300k/*` is an open world of 300,000
+//! static models under a `still` and a `camera` workload, both that way
+//! and comparing every model each frame (`*-compare`, as a target camera's
+//! collection does, and every collection did before).
 
 use std::time::{Duration, Instant};
 
@@ -28,13 +34,19 @@ use crate::{Bench, report};
 const MODELS: usize = 100_000;
 const MESHES: u32 = 64;
 const SIDE: usize = 400;
+const BIG: usize = 300_000;
+const BIG_SIDE: usize = 600;
 const SPACING: f32 = 4.0;
 const WARMUP: usize = 30;
 const FRAMES: usize = 120;
 
 fn place(i: usize) -> Vec3 {
-    let (x, z) = ((i % SIDE) as f32, (i / SIDE) as f32);
-    let (wide, deep) = (SIDE as f32, (MODELS / SIDE) as f32);
+    place_in(i, MODELS, SIDE)
+}
+
+fn place_in(i: usize, models: usize, side: usize) -> Vec3 {
+    let (x, z) = ((i % side) as f32, (i / side) as f32);
+    let (wide, deep) = (side as f32, (models / side) as f32);
     vec3((x - wide * 0.5) * SPACING, 0.0, (z - deep * 0.5) * SPACING)
 }
 
@@ -48,12 +60,16 @@ struct Scene {
 }
 
 fn scene() -> Scene {
+    scene_of(MODELS, SIDE)
+}
+
+fn scene_of(count: usize, side: usize) -> Scene {
     let extraction = ExtractionBench::new(MESHES);
     let mut world = World::new();
-    let models = (0..MODELS)
+    let models = (0..count)
         .map(|i| {
             let mesh = extraction.mesh((i as u32).wrapping_mul(2_654_435_761) % MESHES);
-            world.spawn((Transform3D::at(place(i)), Model::new(mesh)))
+            world.spawn((Transform3D::at(place_in(i, count, side)), Model::new(mesh)))
         })
         .collect();
     let mut camera = ExtractionBench::camera(1920.0, 1080.0);
@@ -147,6 +163,58 @@ pub fn run(b: &mut Bench) {
             sample.runs,
             uploaded as f64 / FRAMES as f64 / 1024.0,
             sample.state_bytes as f64 / 1024.0
+        );
+    }
+    // An open world of static models: what a frame costs when little or
+    // nothing changed, following changes and comparing every model.
+    let big: [(&str, Change, bool); 4] = [
+        (
+            "still",
+            |s| {
+                if s.frame == 0 {
+                    s.fly()
+                }
+            },
+            true,
+        ),
+        (
+            "still-compare",
+            |s| {
+                if s.frame == 0 {
+                    s.fly()
+                }
+            },
+            false,
+        ),
+        ("camera", |s| s.fly(), true),
+        ("camera-compare", |s| s.fly(), false),
+    ];
+    for (name, change, follow) in big {
+        let name = format!("extract-300k/{name}");
+        if b.skips(&name) {
+            continue;
+        }
+        let mut s = scene_of(BIG, BIG_SIDE);
+        s.extraction.follow_changes(follow);
+        let mut times = Vec::with_capacity(FRAMES);
+        let (mut followed, mut visits, mut sample) = (0, 0, Default::default());
+        for i in 0..WARMUP + FRAMES {
+            change(&mut s);
+            let t = Instant::now();
+            sample = s.extraction.collect(&mut s.world, &s.camera, &s.lighting);
+            let took = t.elapsed();
+            if i >= WARMUP {
+                times.push(took);
+                let (incremental, visited) = s.extraction.followed();
+                followed += usize::from(incremental);
+                visits += visited;
+            }
+            s.frame += 1;
+        }
+        b.report(report::Record::new(&name, report::Kind::Steady, WARMUP, &mut times));
+        println!(
+            "    {} visible + {} shadow instances; {followed} of {FRAMES} frames looked only at what changed ({visits} models looked at)",
+            sample.visible, sample.shadow
         );
     }
     // The first frame of a collection that remembers nothing.

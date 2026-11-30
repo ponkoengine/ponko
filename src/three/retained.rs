@@ -20,7 +20,8 @@
 //!   and which views draw it. A frame compares each model with its digest;
 //!   only models that differ are worked out again, and models are culled
 //!   again only when they or the views changed. A still scene under a
-//!   still camera costs one digest per model.
+//!   still camera costs one digest per model, or nothing per model where
+//!   the frame follows the world's changes (see below).
 //! - [`Transients`]: things whose drawing depends on the camera or is posed
 //!   each frame (level-of-detail renderers, terrain tiles, skinned models,
 //!   shadow-only casters). They are worked out every frame as before, and
@@ -47,16 +48,29 @@
 //! quarter of those differ the rush ends, and the next frame works
 //! everything out again and keeps it.
 //!
-//! Change detection compares values, so it needs nothing from the ECS and
-//! holds for any way a component is written. The digest compare (in
-//! `Tracked::settle` and `Pass::check`) is the one place a change tick
-//! would replace: with ticks, whole archetypes whose tick is old can skip
-//! the compare too. Two things rely on every model being visited every
-//! frame, and need another source once archetypes are skipped: a model
-//! that left the world (despawned, or without its components now) is
-//! noticed because a frame finds fewer models than are tracked, so removal
-//! then needs the ECS's removal events or a count per archetype; and a
-//! rush samples the models it visits.
+//! Change detection compares values, so it holds for any way a component
+//! is written. A frame that compares every model finds a model that left
+//! the world (despawned, or without its components now) because it finds
+//! fewer models than are tracked.
+//!
+//! The main view's collection (`Frame3D::follow_changes`) also uses the
+//! ECS's change ticks, on several cores: once a frame has compared every
+//! model, the next ones look only at the models whose components were
+//! written since (`Changed` filters, which skip runs of 64 rows nobody
+//! wrote to), and at the entities the removal logs name (and those that
+//! gained or lost [`SkinOf`]). When the views changed, every model is
+//! culled again from its kept spheres in a pass over what is kept, not
+//! through the ECS. A still world costs next to nothing, whatever its
+//! size. Every other frame compares every model, as before: the first, a
+//! frame whose meshes, override numbering or camera layers changed, one
+//! with an occlusion grid (it is new every frame), a rush and the frame
+//! after one, one after most models were written, and one whose tick is
+//! older than what the world's removal logs still hold
+//! ([`World::history_start`]: removals forgotten, or a snapshot restored).
+//! As a last check, an incremental frame compares the number of models
+//! with what it tracks, and compares every model if they differ. A value
+//! written without the world seeing it (through a raw pointer without
+//! `mark_changed`) is missed until the model is written again.
 //!
 //! The digest is 64 bits of the model's components. Two different states
 //! of one model with the same digest are possible in principle (about one
@@ -89,7 +103,7 @@
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use glam::{Quat, Vec3};
 
@@ -99,7 +113,7 @@ use super::{
     Assets3D, Model, ModelMaterial, ModelMaterials, ReceivesDecals, SLOT_MASK, ShadowMesh, ShadowOnly, Skeleton,
     SkinOf, Transform3D, linear,
 };
-use ponko_ecs::{With, Without, World};
+use ponko_ecs::{Changed, Or, Tick, With, Without, World};
 
 /// The views a frame draws models into: the camera (view 0), then the
 /// shadow views (view `1 + v`). A thing's pass flags have bit `view` set
@@ -850,6 +864,9 @@ struct Cold {
     caster: AtomicU32,
     /// The views that see it, as the parallel compare last worked out.
     pending: AtomicU32,
+    /// Whether only the shadow maps draw it (see [`Source::shadow_only`]),
+    /// to cull it again from its spheres alone.
+    shadow_only: AtomicBool,
 }
 
 fn zeroes<const N: usize>() -> [AtomicU32; N] {
@@ -993,6 +1010,102 @@ pub(crate) struct Tracked {
     new_count: AtomicUsize,
     /// On several cores, in a rush: how many models were compared.
     sampled: AtomicUsize,
+    /// Whether frames may look only at what changed in the world (see
+    /// [`Tracked::incremental`]): the main view's collection, which the
+    /// game loop keeps the removal logs for.
+    pub follow: bool,
+    /// The world (its [`World::id`]) whose model components this collection
+    /// had tracked, or 0.
+    tracking: u64,
+    /// The world and the change tick the models were last brought up to
+    /// date at, when the next frame may carry on from there.
+    since: Option<(u64, Tick)>,
+    /// Whether a frame looked since [`changes_seen`](Self::changes_seen)
+    /// was last asked.
+    looked: bool,
+    /// The camera's layer bits the models were last worked out with
+    /// (whether a model is drawn only into the shadow maps depends on them).
+    mask: u32,
+    /// The next frame compares every model: most changed in the last one.
+    full_next: bool,
+    /// What is kept to make instances from (`kept`) may be stale: a frame
+    /// on one core or in a rush didn't keep it. The next frame on several
+    /// cores works every model out again.
+    kept_stale: bool,
+    /// Per piece of the objects, those a frame that culls again from what
+    /// is kept found drawn otherwise (see `cull_kept`).
+    culled: Vec<Vec<u32>>,
+    /// In an incremental frame: the changed models and what the compare
+    /// made of them, then the entities that may have left the models.
+    changed: Vec<(ponko_ecs::Entity, u32)>,
+    suspects: Vec<ponko_ecs::Entity>,
+    checked: Vec<(ponko_ecs::Entity, Option<u32>)>,
+    /// In an incremental frame: the models that aren't tracked yet.
+    found_new: Vec<ponko_ecs::Entity>,
+    /// What the last frame did, for tests and benchmarks.
+    #[cfg_attr(not(any(test, feature = "bench-internals")), allow(dead_code))]
+    stats: Stats,
+}
+
+/// What a frame of [`Tracked`] did.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(crate) struct Stats {
+    /// Whether it looked only at what changed.
+    pub incremental: bool,
+    /// Models it looked at in that case (changed, or maybe gone).
+    pub visits: usize,
+    /// Frames, so far, that looked only at what changed but then found
+    /// another number of models than they tracked, and compared every
+    /// model after all. Never more than 0 unless something writes model
+    /// components without the world seeing it.
+    pub mismatches: usize,
+}
+
+/// A model's components were written since the reader last looked.
+type ModelChanged = Or<(
+    Or<(
+        Changed<Transform3D>,
+        Changed<Model>,
+        Changed<ShadowMesh>,
+        Changed<Skeleton>,
+        Changed<ReceivesDecals>,
+        Changed<ModelMaterial>,
+        Changed<ModelMaterials>,
+        Changed<ShadowOnly>,
+    )>,
+    Changed<crate::camera::RenderLayers>,
+    Changed<super::Lightmapped>,
+)>;
+
+/// Turns on change tracking for every component a model is collected from.
+fn track_model_changes(world: &mut World) {
+    world.track_changes::<Transform3D>();
+    world.track_changes::<Model>();
+    world.track_changes::<ShadowMesh>();
+    world.track_changes::<Skeleton>();
+    world.track_changes::<ReceivesDecals>();
+    world.track_changes::<ModelMaterial>();
+    world.track_changes::<ModelMaterials>();
+    world.track_changes::<ShadowOnly>();
+    world.track_changes::<crate::camera::RenderLayers>();
+    world.track_changes::<super::Lightmapped>();
+    world.track_changes::<SkinOf>();
+}
+
+/// Adds the entities that lost a component a model is collected from
+/// after `since` to `out`.
+fn removed_models(world: &World, since: Tick, out: &mut Vec<ponko_ecs::Entity>) {
+    out.extend_from_slice(world.removed_since::<Transform3D>(since));
+    out.extend_from_slice(world.removed_since::<Model>(since));
+    out.extend_from_slice(world.removed_since::<ShadowMesh>(since));
+    out.extend_from_slice(world.removed_since::<Skeleton>(since));
+    out.extend_from_slice(world.removed_since::<ReceivesDecals>(since));
+    out.extend_from_slice(world.removed_since::<ModelMaterial>(since));
+    out.extend_from_slice(world.removed_since::<ModelMaterials>(since));
+    out.extend_from_slice(world.removed_since::<ShadowOnly>(since));
+    out.extend_from_slice(world.removed_since::<crate::camera::RenderLayers>(since));
+    out.extend_from_slice(world.removed_since::<super::Lightmapped>(since));
+    out.extend_from_slice(world.removed_since::<SkinOf>(since));
 }
 
 #[cfg(test)]
@@ -1133,7 +1246,6 @@ impl Pass<'_> {
         let digest = source.digest();
         let (cold, was) = (&self.cold[k], hot.applied.load(Ordering::Relaxed));
         let keep = || keep(k);
-        // With ECS change ticks, this compare is what a tick test replaces.
         let before = hot.digest.load(Ordering::Relaxed);
         let diff = if before != digest && before != 0 { DIFF } else { 0 };
         if before != digest || self.how.reworks(source) {
@@ -1144,14 +1256,15 @@ impl Pass<'_> {
             }
             cold.mesh.store(derived.mesh, Ordering::Relaxed);
             cold.caster.store(derived.caster, Ordering::Relaxed);
+            cold.shadow_only.store(source.shadow_only, Ordering::Relaxed);
+            // Kept whether or not a view draws it now: a frame that only
+            // culls again (`Tracked::cull_kept`) makes its instance from it.
+            keep();
             hot.digest.store(digest, Ordering::Relaxed);
             let flags = source.classify(self.culler, derived.sphere, derived.caster_sphere);
             cold.pending.store(flags, Ordering::Relaxed);
-            if flags != 0 {
-                if self.write_in_place(k, source, flags, derived.mesh, derived.caster) {
-                    return k as u32 | diff | SAME;
-                }
-                keep();
+            if flags != 0 && self.write_in_place(k, source, flags, derived.mesh, derived.caster) {
+                return k as u32 | diff | SAME;
             }
             if flags != 0 || was != 0 {
                 return k as u32 | diff;
@@ -1241,16 +1354,303 @@ impl Tracked {
         let serial = crate::frame_pool::threads() == 1;
         #[cfg(test)]
         let serial = SERIAL.get().unwrap_or(serial);
-        let (found, new) = if serial {
-            self.serial(world, assets, culler, overrides, how, lists, arena, motion)
-        } else {
-            self.parallel(world, assets, culler, overrides, how, lists, arena, motion)
-        };
-        self.stale = stale;
-        if found != self.live {
-            self.sweep(world, lists, arena);
+        let mut how = how;
+        // After a frame that didn't keep what instances are made from, the
+        // models are worked out again, which keeps it (a rush goes on: its
+        // end works them out again anyway).
+        how.force |= !serial && self.kept_stale && !self.rush;
+        let follow = self.follow && !serial;
+        if follow && self.tracking != world.id() {
+            track_model_changes(world);
+            self.tracking = world.id();
         }
-        self.live = found + new;
+        // The tick ends before the models are looked at, and is kept: what
+        // is written from here on has a newer one, so the next frame sees
+        // it whenever it is written (a change made during the look is seen
+        // again, which costs a compare; one missed would draw it wrong).
+        let look = follow.then(|| world.advance_change_tick());
+        // Carries on from the last frame only from a tick of this world
+        // from which nothing was forgotten or put back since.
+        let since = (self.since.take())
+            .filter(|&(id, since)| id == world.id() && since >= world.history_start())
+            .map(|(_, since)| since);
+        let full = std::mem::take(&mut self.full_next);
+        let rush = self.rush && !how.force;
+        let incremental = !full
+            && !rush
+            && !how.force
+            && how.stale.is_none()
+            && !how.renumbered
+            && self.live > 0
+            && self.mask == culler.layers()
+            && !culler.occludes();
+        self.stats.incremental = false;
+        let done = match since {
+            Some(since) if incremental => {
+                self.incremental(world, assets, culler, overrides, how, lists, arena, motion, since)
+            }
+            _ => false,
+        };
+        if !done {
+            let (found, new) = if serial {
+                self.serial(world, assets, culler, overrides, how, lists, arena, motion)
+            } else {
+                self.parallel(world, assets, culler, overrides, how, lists, arena, motion)
+            };
+            if found != self.live {
+                self.sweep(world, lists, arena);
+            }
+            self.live = found + new;
+        }
+        let forced = how.force;
+        self.stale = stale;
+        // A rush doesn't follow every model: the next frame can't carry on.
+        self.since = look.filter(|_| !rush).map(|tick| (world.id(), tick));
+        self.looked |= self.since.is_some();
+        self.mask = culler.layers();
+        if serial || rush {
+            self.kept_stale = true;
+        } else if forced {
+            self.kept_stale = false;
+        }
+    }
+
+    /// The change tick up to which this collection has seen the world's
+    /// removals, which the next frame reads: the game loop keeps the
+    /// removal logs from there on. `None` (and the next frame looks at
+    /// every model) if no frame looked since the last time this was asked,
+    /// so a collection that stopped doesn't hold the logs back.
+    pub fn changes_seen(&mut self, world: &World) -> Option<Tick> {
+        let (id, tick) = self.since?;
+        if id != world.id() || !std::mem::take(&mut self.looked) {
+            self.since = None;
+            return None;
+        }
+        Some(tick)
+    }
+
+    /// Several threads, a frame that carries on from the last one (at
+    /// change tick `since`): rather than compare every model, it looks at
+    /// those whose components were written since, and at the entities that
+    /// lost one; and when the views changed, culls every model again from
+    /// what is kept of it. Returns `false` if it then finds another number
+    /// of models than it tracks: the frame has to compare them all.
+    #[allow(clippy::too_many_arguments)]
+    fn incremental(
+        &mut self,
+        world: &mut World,
+        assets: &Assets3D,
+        culler: &Culler<'_>,
+        overrides: &OverrideIds<'_>,
+        how: How<'_>,
+        lists: &mut Lists,
+        arena: &mut Vec<Instance3D>,
+        motion: &mut Motion,
+        since: Tick,
+    ) -> bool {
+        self.grow(lists, true);
+        if how.cull {
+            self.cull_kept(culler, lists, arena, motion);
+        }
+        // Culled already: only their own changes work models out again.
+        let rest = How {
+            force: false,
+            stale: None,
+            renumbered: false,
+            cull: false,
+        };
+        *self.new_count.get_mut() = 0;
+        if let Ok(news) = self.news.get_mut() {
+            news.clear();
+        }
+        let tracking = motion.tracking();
+        let mut changed = std::mem::take(&mut self.changed);
+        let mut found_new = std::mem::take(&mut self.found_new);
+        found_new.clear();
+        // The models written since: compared on all cores, their instances
+        // written in place where they can be.
+        type Out<'a> = (
+            &'a mut Vec<(ponko_ecs::Entity, u32)>,
+            &'a Lists,
+            &'a mut Vec<Instance3D>,
+        );
+        let changes = |tracked: &Self, (out, lists, arena): Out<'_>, world: &mut World| {
+            let arena = if tracking { &[] } else { shared(arena) };
+            let pass = tracked.pass(assets, culler, overrides, rest, false, lists, arena);
+            crate::frame_pool::run(|| {
+                crate::profile_scope!("three/changed_models");
+                world
+                    .query::<ModelItem<'_>>()
+                    .filter::<Without<SkinOf>>()
+                    .filter::<ModelChanged>()
+                    .since(since)
+                    .par_collect_into(out, |item| (item.0, pass.check(item)));
+            });
+        };
+        changes(self, (&mut changed, lists, arena), world);
+        let mut visits = changed.len();
+        for &(entity, result) in &changed {
+            match result {
+                UNCHANGED | DIFFERED => {}
+                NEW => found_new.push(entity),
+                result => {
+                    if result & SAME == 0 {
+                        self.apply((result & !(DIFF | SAME)) as usize, lists, arena, motion);
+                    }
+                }
+            }
+        }
+        // The entities that lost a component a model is collected from, or
+        // gained or lost `SkinOf`: still a model (worked out again), or not
+        // (taken out).
+        let mut suspects = std::mem::take(&mut self.suspects);
+        suspects.clear();
+        removed_models(world, since, &mut suspects);
+        world
+            .query::<ponko_ecs::Entity>()
+            .filter::<Changed<SkinOf>>()
+            .since(since)
+            .for_each(|entity| suspects.push(entity));
+        suspects.sort_unstable_by_key(|entity| entity.to_bits());
+        suspects.dedup();
+        visits += suspects.len();
+        let mut checked = std::mem::take(&mut self.checked);
+        checked.clear();
+        {
+            let pass = self.pass(assets, culler, overrides, rest, false, lists, &[]);
+            let mut models = world.query::<ModelItem<'_>>().filter::<Without<SkinOf>>();
+            checked.extend((suspects.iter()).map(|&entity| (entity, models.get(entity).map(|item| pass.check(item)))));
+        }
+        let mut gone = 0;
+        for &(entity, result) in &checked {
+            match result {
+                Some(UNCHANGED | DIFFERED) => {}
+                Some(NEW) => found_new.push(entity),
+                Some(result) => {
+                    if result & SAME == 0 {
+                        self.apply((result & !(DIFF | SAME)) as usize, lists, arena, motion);
+                    }
+                }
+                None => {
+                    if let Some(k) = self.find(entity) {
+                        self.drop_object(k, lists, arena);
+                        gone += 1;
+                    }
+                }
+            }
+        }
+        // The models that aren't tracked yet, in the entities' order.
+        found_new.sort_unstable_by_key(|entity| entity.to_bits());
+        found_new.dedup();
+        let new = found_new.len();
+        if new > 0 {
+            self.reserve(new, lists, true);
+            let mut fresh = std::mem::take(&mut self.fresh);
+            fresh.clear();
+            for &entity in &found_new {
+                fresh.push((self.add(entity) as u32, entity));
+            }
+            self.grow(lists, true);
+            if new > MANY_NEW {
+                // Many: the written models again, on all cores (the ones
+                // worked out already match their digests now).
+                changes(self, (&mut changed, lists, arena), world);
+                for &(_, result) in &changed {
+                    if result < DIFFERED && result & SAME == 0 {
+                        self.apply((result & !DIFF) as usize, lists, arena, motion);
+                    }
+                }
+            }
+            // The rest one by one (all of them when few).
+            let mut models = world.query::<ModelItem<'_>>().filter::<Without<SkinOf>>();
+            for &(k, entity) in &fresh {
+                if self.hot[k as usize].digest.load(Ordering::Relaxed) != 0 {
+                    continue;
+                }
+                let Some(item) = models.get(entity) else { continue };
+                if self
+                    .pass(assets, culler, overrides, rest, false, lists, &[])
+                    .check(item)
+                    == k
+                {
+                    self.apply(k as usize, lists, arena, motion);
+                }
+            }
+            self.fresh = fresh;
+        }
+        self.live = self.live + new - gone;
+        self.changed = changed;
+        self.suspects = suspects;
+        self.checked = checked;
+        self.found_new = found_new;
+        self.stats.visits = visits;
+        // What was missed would stay wrong until it changes again: the
+        // number of models (cheap, per archetype) must be what is tracked.
+        let count = world.query::<ModelItem<'_>>().filter::<Without<SkinOf>>().count();
+        if count != self.live {
+            self.stats.mismatches += 1;
+            return false;
+        }
+        self.stats.incremental = true;
+        // Most models were written: the next frame compares them all, and
+        // rushes if they keep changing.
+        self.full_next = visits * 2 > self.live;
+        true
+    }
+
+    /// Several threads, a frame whose views changed but that looks only at
+    /// the models that changed: every model is culled again from its kept
+    /// spheres, in pieces on all cores, and those now drawn otherwise are
+    /// brought up to date on this one, in order.
+    fn cull_kept(&mut self, culler: &Culler<'_>, lists: &mut Lists, arena: &mut Vec<Instance3D>, motion: &mut Motion) {
+        use rayon::prelude::*;
+        let n = self.entities.len();
+        let size = n.div_ceil(crate::frame_pool::threads().max(1) * 4).max(4096);
+        let pieces = n.div_ceil(size);
+        let mut culled = std::mem::take(&mut self.culled);
+        if culled.len() < pieces {
+            culled.resize_with(pieces, Vec::new);
+        }
+        {
+            let (entities, hot, spheres, cold) = (&self.entities, &self.hot, &self.spheres, &self.cold);
+            let cull = |piece: usize, out: &mut Vec<u32>| {
+                out.clear();
+                for k in piece * size..((piece + 1) * size).min(n) {
+                    if entities[k] == DEAD {
+                        continue;
+                    }
+                    let [x, y, z, r, cx, cy, cz, cr] = load(&spheres[k]);
+                    let cold = &cold[k];
+                    let flags = if cold.shadow_only.load(Ordering::Relaxed) {
+                        culler.classify_spheres_shadow_only([x, y, z, r], [cx, cy, cz, cr])
+                    } else {
+                        culler.classify_spheres([x, y, z, r], [cx, cy, cz, cr])
+                    };
+                    if flags != hot[k].applied.load(Ordering::Relaxed) {
+                        cold.pending.store(flags, Ordering::Relaxed);
+                        out.push(k as u32);
+                    }
+                }
+            };
+            let pieces = &mut culled[..pieces];
+            if pieces.len() > 1 {
+                crate::frame_pool::run(|| {
+                    crate::profile_scope!("three/cull_kept");
+                    pieces
+                        .par_iter_mut()
+                        .enumerate()
+                        .for_each(|(piece, out)| cull(piece, out));
+                });
+            } else {
+                pieces.iter_mut().enumerate().for_each(|(piece, out)| cull(piece, out));
+            }
+        }
+        for piece in &culled[..pieces] {
+            for &k in piece {
+                self.apply(k as usize, lists, arena, motion);
+            }
+        }
+        self.culled = culled;
     }
 
     /// One thread: every model is compared, worked out, culled and its
@@ -1489,7 +1889,6 @@ impl Tracked {
     ) {
         let hot = &mut self.hot[k];
         let (was, id) = (*hot.applied.get_mut(), hot.id);
-        // With ECS change ticks, this compare is what a tick test replaces.
         let digest = source.digest();
         let before = std::mem::replace(hot.digest.get_mut(), digest);
         tally.compared += usize::from(before != 0);
@@ -1504,6 +1903,7 @@ impl Tracked {
             let cold = &mut self.cold[k];
             *cold.mesh.get_mut() = derived.mesh;
             *cold.caster.get_mut() = derived.caster;
+            *cold.shadow_only.get_mut() = source.shadow_only;
             flags = source.classify(frame.culler, derived.sphere, derived.caster_sphere);
             (mesh, caster) = (derived.mesh, derived.caster);
         } else if frame.how.cull {
@@ -1835,6 +2235,7 @@ impl Tracked {
             mesh: AtomicU32::new(0),
             caster: AtomicU32::new(0),
             pending: AtomicU32::new(0),
+            shadow_only: AtomicBool::new(false),
         });
         if kept {
             self.kept.resize_with(n, zeroes);
@@ -1898,26 +2299,36 @@ impl Tracked {
                 }
             });
         for (k, _) in seen.iter().enumerate().filter(|&(_, &seen)| !seen) {
-            if self.entities[k] == DEAD {
-                continue;
+            if self.entities[k] != DEAD {
+                self.drop_object(k, lists, arena);
             }
-            let hot = &mut self.hot[k];
-            *hot.applied.get_mut() = 0;
-            lists.clear(arena, hot.id);
-            let index = self.entities[k] as u32 as usize;
-            if self.slot_of[index] == self.entities[k] & !0xFFFF_FFFF | k as u64 {
-                self.slot_of[index] = DEAD;
-            }
-            self.entities[k] = DEAD;
-            self.free.push(k as u32);
         }
         self.seen = seen;
+    }
+
+    /// Object `k`'s model is gone: takes it out of the lists and frees it.
+    fn drop_object(&mut self, k: usize, lists: &mut Lists, arena: &mut Vec<Instance3D>) {
+        let hot = &mut self.hot[k];
+        *hot.applied.get_mut() = 0;
+        lists.clear(arena, hot.id);
+        let index = self.entities[k] as u32 as usize;
+        if self.slot_of[index] == self.entities[k] & !0xFFFF_FFFF | k as u64 {
+            self.slot_of[index] = DEAD;
+        }
+        self.entities[k] = DEAD;
+        self.free.push(k as u32);
     }
 
     /// Whether most models change every frame, so few are compared.
     #[cfg(test)]
     pub fn rushing(&self) -> bool {
         self.rush
+    }
+
+    /// What the last frame did.
+    #[cfg(any(test, feature = "bench-internals"))]
+    pub fn stats(&self) -> Stats {
+        self.stats
     }
 
     /// How many tracked models with a mesh to cull have their bounding
@@ -1960,6 +2371,11 @@ impl Tracked {
             + self.overrides.1.capacity() * size_of::<super::collect::MaterialOverride>()
             + self.overrides.2.capacity() * size_of::<(u32, u32)>()
             + self.view.capacity() * size_of::<f32>()
+            + self.culled.capacity() * size_of::<Vec<u32>>()
+            + self.culled.iter().map(Vec::capacity).sum::<usize>() * size_of::<u32>()
+            + self.changed.capacity() * size_of::<(ponko_ecs::Entity, u32)>()
+            + (self.suspects.capacity() + self.found_new.capacity()) * size_of::<ponko_ecs::Entity>()
+            + self.checked.capacity() * size_of::<(ponko_ecs::Entity, Option<u32>)>()
     }
 }
 

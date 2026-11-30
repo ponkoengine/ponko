@@ -38,14 +38,33 @@ impl ExtractionBench {
     /// A collection for a world whose models use meshes `0..meshes`, each
     /// with a unit bounding sphere around its origin.
     #[must_use]
+    /// It looks only at what changed between frames when it can, as the
+    /// main view's collection does (see [`follow_changes`](Self::follow_changes)).
     pub fn new(meshes: u32) -> Self {
-        Self {
+        let mut bench = Self {
             assets: Assets3D {
                 bounds: vec![(Vec3::ZERO, 1.0); meshes as usize],
                 ..Default::default()
             },
             ..Default::default()
-        }
+        };
+        bench.frame.follow_changes(true);
+        bench
+    }
+
+    /// Whether a frame may look only at the models written since the last
+    /// one (the main view's way, the default), or compares every model (a
+    /// target camera's way, and every frame's before).
+    pub fn follow_changes(&mut self, on: bool) {
+        self.frame.follow_changes(on);
+    }
+
+    /// Whether the last frame looked only at what changed, and at how many
+    /// models.
+    #[must_use]
+    pub fn followed(&self) -> (bool, usize) {
+        let stats = self.frame.model_stats();
+        (stats.incremental, stats.visits)
     }
 
     /// The handle of mesh `id`, for [`Model::new`](super::Model::new).

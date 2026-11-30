@@ -205,6 +205,9 @@ pub(crate) struct Changes {
     since: u64,
     /// The tick of the last aging pass.
     aged_at: u64,
+    /// The newest tick removals were forgotten at, or the tick a snapshot
+    /// was restored at: see [`World::history_start`].
+    history: u64,
     /// One log per tracked component, in the order they were tracked.
     removed: Vec<Removed>,
     /// `log[id.index()]` is the place of component `id`'s log in
@@ -262,6 +265,7 @@ impl Default for Changes {
             now: 1,
             since: 0,
             aged_at: 1,
+            history: 0,
             removed: Vec::new(),
             log: Vec::new(),
         }
@@ -316,6 +320,9 @@ impl Changes {
     /// now as it was before the save (the tick itself doesn't go back).
     /// Logs of components tracked since the save are emptied.
     pub(crate) fn restore_state(&mut self, from: &ChangesState) {
+        // Values put back keep their old stamps: a reader that looked
+        // before now can't tell them from what it saw.
+        self.history = self.history.max(self.now);
         let shift = self.now.saturating_sub(from.now);
         for (i, log) in self.removed.iter_mut().enumerate() {
             log.entities.clear();
@@ -1194,9 +1201,39 @@ impl World {
     /// assert!(world.removed_since::<Sprite>(Tick::default()).is_empty());
     /// ```
     pub fn forget_removed(&mut self, tick: Tick) {
+        self.changes.history = self.changes.history.max(tick.0.min(self.changes.now));
         for log in &mut self.changes.removed {
             log.forget(tick.0);
         }
+    }
+
+    /// The oldest tick a reader can carry on from: one that last looked at
+    /// tick `seen` is shown every change and removal since then (by
+    /// [`Added`], [`Changed`] and [`removed_since`](Self::removed_since))
+    /// only while `seen >= history_start()`. An older reader may have
+    /// missed something: removals logged up to it were forgotten
+    /// ([`forget_removed`](Self::forget_removed)), or a snapshot restored
+    /// then ([`restore_snapshot`](Self::restore_snapshot)) put values back
+    /// with the stamps they had when it was saved. Such a reader looks at
+    /// everything again. `Tick::default()` until either happens.
+    ///
+    /// ```
+    /// # use ponko_ecs::*;
+    /// #[derive(Component)]
+    /// struct Sprite(u32);
+    /// let mut world = World::new();
+    /// world.track_changes::<Sprite>();
+    /// let seen = world.advance_change_tick();
+    /// let e = world.spawn((Sprite(1),));
+    /// world.despawn(e);
+    /// let later = world.advance_change_tick();
+    /// assert!(seen >= world.history_start(), "nothing forgotten yet");
+    /// world.forget_removed(later);
+    /// assert!(seen < world.history_start(), "the despawn is forgotten: look again");
+    /// ```
+    #[must_use]
+    pub fn history_start(&self) -> Tick {
+        Tick(self.changes.history)
     }
 }
 

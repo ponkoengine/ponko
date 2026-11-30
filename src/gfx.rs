@@ -263,8 +263,14 @@ impl Graphics {
             circle: None,
             #[cfg(feature = "3d")]
             assets3d: Default::default(),
+            // The main view's frame looks only at the models that changed:
+            // the game loop keeps the removal logs it reads.
             #[cfg(feature = "3d")]
-            frame3d: Default::default(),
+            frame3d: {
+                let mut frame = crate::three::Frame3D::default();
+                frame.follow_changes(true);
+                frame
+            },
             #[cfg(feature = "3d")]
             icons: Vec::new(),
             #[cfg(feature = "3d")]

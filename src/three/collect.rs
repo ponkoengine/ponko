@@ -1127,6 +1127,30 @@ impl Frame3D {
         self.tracked.rushing()
     }
 
+    /// Lets the model collection look only at the models whose components
+    /// were written since the last frame (on several cores), and at the
+    /// entities that lost one, rather than compare every model. It reads
+    /// the world's change ticks and removal logs, so it is for the main
+    /// view's frame alone: the game loop keeps the logs it needs (see
+    /// [`changes_seen`](Self::changes_seen)). The other frames compare
+    /// every model each frame, as with this off.
+    pub(crate) fn follow_changes(&mut self, on: bool) {
+        self.tracked.follow = on;
+    }
+
+    /// The change tick up to which the model collection has read the
+    /// world's removals (see `Tracked::changes_seen`), for the game loop's
+    /// [`forget_removed`](ponko_ecs::World::forget_removed).
+    pub(crate) fn changes_seen(&mut self, world: &ponko_ecs::World) -> Option<ponko_ecs::Tick> {
+        self.tracked.changes_seen(world)
+    }
+
+    /// What the model collection's last frame did.
+    #[cfg(any(test, feature = "bench-internals"))]
+    pub(crate) fn model_stats(&self) -> retained::Stats {
+        self.tracked.stats()
+    }
+
     /// How many plain models (not LOD groups, terrain, skinned models or
     /// static instance batches) were outside the camera's view in the last
     /// frame, tested as the culler tests them, from what is kept per model.
@@ -1274,6 +1298,11 @@ impl Culler<'_> {
             (caster[3] >= 0.0).then(|| (center(caster), caster[3])),
         );
         flags & !(1 | OCCLUDED)
+    }
+
+    /// Whether an occlusion grid hides spheres (it is new every frame).
+    pub fn occludes(&self) -> bool {
+        self.occlusion.is_some()
     }
 
     /// The camera's layer bits (see [`Culler::layers`]'s field).

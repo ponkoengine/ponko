@@ -738,6 +738,57 @@ fn forgetting_removals_drops_only_what_every_reader_has_seen() {
 }
 
 #[test]
+fn history_start_says_which_readers_may_have_missed_something() {
+    let (mut w, [a, b, _], start) = three();
+    assert_eq!(w.history_start(), Tick::default(), "nothing forgotten in a new world");
+    w.despawn(a);
+    let first = w.advance_change_tick();
+    w.despawn(b);
+    let second = w.advance_change_tick();
+    // Forgetting at `first`: a reader that looked at `first` or later still
+    // sees every removal after it, one from before doesn't.
+    w.forget_removed(first);
+    assert_eq!(w.history_start(), first);
+    assert!(start < w.history_start() && first >= w.history_start());
+    // Never goes back.
+    w.forget_removed(start);
+    assert_eq!(w.history_start(), first);
+    w.forget_removed(second);
+    assert_eq!(w.history_start(), second);
+    // A tick the world hasn't reached stops at its current tick.
+    w.forget_removed(Tick::from_bits(u64::MAX));
+    assert_eq!(w.history_start(), w.change_tick());
+}
+
+#[test]
+fn restoring_a_snapshot_starts_the_history_again() {
+    let mut w = World::new();
+    w.track_changes::<Health>();
+    let e = w.spawn((Health(1),));
+    // Old when saved: old again when restored.
+    for _ in 0..5 {
+        w.advance_change_tick();
+    }
+    let mut saved = WorldSnapshot::new();
+    w.save_snapshot(&mut saved).unwrap();
+    w.advance_change_tick();
+    w.get_mut::<Health>(e).unwrap().0 = 2;
+    // A reader looks after the change, before the restore.
+    let seen = w.advance_change_tick();
+    assert!(seen >= w.history_start());
+    w.restore_snapshot(&saved).unwrap();
+    assert_eq!(w.get::<Health>(e), Some(&Health(1)));
+    // The value went back with its old stamp: the reader can't see that.
+    assert!(changed::<Health>(&mut w, seen).is_empty());
+    assert!(seen < w.history_start(), "so it must look at everything again");
+    let after = w.advance_change_tick();
+    assert!(
+        after >= w.history_start(),
+        "a reader that looked after the restore is fine"
+    );
+}
+
+#[test]
 fn removal_logs_keep_every_ticks_removals_in_order_through_forgetting() {
     // Ticks with no, one and many removals, of two tracked components
     // tracked in a different order than their ids, from despawns and
