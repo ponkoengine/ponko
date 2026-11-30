@@ -149,7 +149,7 @@ impl Gi {
                     wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Depth,
                         view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: true,
+                        multisampled: samples > 1,
                     },
                     2,
                 ),
@@ -188,7 +188,11 @@ impl Gi {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("3d gi update"),
-            source: wgpu::ShaderSource::Wgsl(super::gpu3d::gi_update_source().into()),
+            source: wgpu::ShaderSource::Wgsl(
+                super::gpu3d::depth_samples(&super::gpu3d::gi_update_source(), samples)
+                    .into_owned()
+                    .into(),
+            ),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("3d gi update"),
@@ -237,7 +241,8 @@ impl Gi {
         let views_size = (6 * VIEW_SIZE, MAX_UPDATES * VIEW_SIZE);
         let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
         let sampled = wgpu::TextureUsages::TEXTURE_BINDING;
-        let views = image("3d gi views", views_size, samples, super::gpu3d::HDR_FORMAT, attachment);
+        let views =
+            (samples > 1).then(|| image("3d gi views", views_size, samples, super::gpu3d::HDR_FORMAT, attachment));
         let resolve = image(
             "3d gi views resolved",
             views_size,
@@ -285,8 +290,9 @@ impl Gi {
         let (atlas, atlas_view) = Self::atlas(device, 1);
         let history = Self::history(device, 1);
         let readback = ChangeReadback::new(device, 1);
-        let views = views.create_view(&Default::default());
         let resolve = resolve.create_view(&Default::default());
+        // One sample per pixel: the views draw into the resolved image itself.
+        let views = views.map_or_else(|| resolve.clone(), |v| v.create_view(&Default::default()));
         let depth_read = depth.create_view(&wgpu::TextureViewDescriptor {
             aspect: wgpu::TextureAspect::DepthOnly,
             ..Default::default()
@@ -644,8 +650,10 @@ impl Gi {
         t.texture(C::Probes, "probe atlas", &self.atlas);
         t.buffer(C::Probes, "probe history", &self.history);
         t.buffer(C::Probes, "probe change readback", &self.readback.buffer);
+        if self.views != self.resolve {
+            t.view(C::Probes, "probe capture", &self.views);
+        }
         for (label, view) in [
-            ("probe capture", &self.views),
             ("probe capture resolve", &self.resolve),
             ("probe capture depth", &self.depth),
             ("probe capture shadow map", &self.shadow_array),

@@ -332,6 +332,29 @@ pub(in crate::render) fn for_samples(source: &str, samples: u32, float_depth: bo
     }
 }
 
+/// `source`, which reads multisampled depth (`texture_depth_multisampled_2d`,
+/// `textureNumSamples`), for depth of `samples` per pixel: as it is with
+/// more than one, else with plain depth textures and a sample count of 1.
+/// For the passes that never read the depth as a float texture (temporal
+/// antialiasing, ambient occlusion, reflections, global illumination's
+/// update: they need compute-class devices).
+pub(in crate::render) fn depth_samples(source: &str, samples: u32) -> std::borrow::Cow<'_, str> {
+    if samples > 1 {
+        return std::borrow::Cow::Borrowed(source);
+    }
+    let mut out = String::with_capacity(source.len());
+    let mut rest = source.replace("texture_depth_multisampled_2d", "texture_depth_2d");
+    while let Some(at) = rest.find("textureNumSamples(") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + "textureNumSamples(".len()..];
+        let close = after.find(')').map_or(after.len(), |c| c + 1);
+        out.push_str("1u");
+        rest = after[close..].to_string();
+    }
+    out.push_str(&rest);
+    std::borrow::Cow::Owned(out)
+}
+
 /// Whether `device` reads the scene depth as an unfilterable float texture:
 /// on the GL backend (WebGL2 and native OpenGL ES), which can't read a
 /// depth texture the way the other backends do. Its shading language has no

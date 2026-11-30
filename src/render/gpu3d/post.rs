@@ -68,12 +68,13 @@ use crate::three::PostUniform;
 /// one before it left.
 /// Documentation that a test holds the recording to.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(super) const POST_CHAIN: [&str; 10] = [
+pub(super) const POST_CHAIN: [&str; 11] = [
     "temporal antialiasing",
     "scene compute passes",
     "target effects",
     "screen effects",
     "depth of field",
+    "motion blur",
     "auto exposure",
     "bloom",
     "tone mapping",
@@ -102,6 +103,8 @@ pub(super) struct PostChain {
     /// Depth of field: built the first time it is on (it reads the scene
     /// depth, declared as the renderer's scene layout says).
     depth_of_field: Option<wgpu::RenderPipeline>,
+    /// Camera motion blur: built the first time it is on, as depth of field.
+    motion_blur: Option<wgpu::RenderPipeline>,
     /// The post settings as the shader reads them, and what the buffer holds.
     pub(super) buffer: wgpu::Buffer,
     pub(super) mirror: Mirror,
@@ -113,6 +116,10 @@ pub(super) struct PostChain {
     bloom_on: bool,
     /// Whether depth of field runs this frame.
     dof_on: bool,
+    /// Whether motion blur runs this frame.
+    blur_on: bool,
+    /// Counts the frames prepared: film grain's seed.
+    grain_frame: u32,
     /// This frame's antialiasing, and SMAA's passes while it is the mode.
     aa: AntiAliasing,
     smaa: Option<Smaa>,
@@ -288,6 +295,16 @@ impl PostChain {
         self.dof_on && self.depth_of_field.is_some()
     }
 
+    /// Whether motion blur runs this frame: it reads the scene depth too.
+    pub(super) fn motion_blur_on(&self) -> bool {
+        self.blur_on && self.motion_blur.is_some()
+    }
+
+    /// Whether a pass of the chain reads the scene depth this frame.
+    pub(super) fn reads_scene_depth(&self) -> bool {
+        self.depth_of_field_on() || self.motion_blur_on()
+    }
+
     /// The format of the image the chain ends in.
     pub(super) fn output_format(&self) -> wgpu::TextureFormat {
         self.output_format
@@ -319,6 +336,7 @@ impl PostChain {
         Features::BLOOM
             .only_if(self.bloom_on)
             .with(Features::DOF.only_if(self.depth_of_field_on()))
+            .with(Features::MOTION_BLUR.only_if(self.motion_blur_on()))
             .with(Features::FXAA.only_if(self.aa == AntiAliasing::Fxaa))
             .with(Features::SMAA.only_if(self.aa == AntiAliasing::Smaa))
             .with(Features::UPSCALE.only_if(images.upscale_group.is_some()))
@@ -352,7 +370,7 @@ impl PostChain {
             0
         };
         let metering = self.metering.as_ref().map_or(0, |m| m.levels.len() + 1);
-        1 + antialiasing + bloom + metering + usize::from(self.depth_of_field_on())
+        1 + antialiasing + bloom + metering + usize::from(self.depth_of_field_on()) + usize::from(self.motion_blur_on())
     }
 
     pub(super) fn new(
@@ -540,6 +558,7 @@ impl PostChain {
             bloom_down,
             bloom_up,
             depth_of_field: None,
+            motion_blur: None,
             buffer: post_buffer,
             mirror: Mirror::default(),
             linear_clamp,
@@ -547,6 +566,8 @@ impl PostChain {
             lut: white,
             bloom_on: false,
             dof_on: false,
+            blur_on: false,
+            grain_frame: 0,
             aa: AntiAliasing::None,
             smaa: None,
             hdr_headroom: None,
@@ -578,19 +599,23 @@ impl PostChain {
         white: u32,
         taa_supported: bool,
         (dt, reset): (f32, bool),
+        (current, previous): (glam::Mat4, Option<glam::Mat4>),
     ) {
         let jump = self.prepare_auto_exposure(device, post, size, reset);
+        self.grain_frame = self.grain_frame.wrapping_add(1);
         let post_uniform = PostUniform::new(post, lut.map(|(_, n)| n))
             .scaled(post, size, window)
             .camera(camera.0, camera.1)
             .hdr(self.hdr_headroom)
-            .adapt(post, dt, jump);
+            .adapt(post, dt, jump)
+            .motion(post, current, previous, self.grain_frame);
         let post_uniform = bytemuck::bytes_of(&post_uniform);
         self.mirror
             .upload(queue, Upload::Uniforms, &self.buffer, 0, post_uniform);
         self.lut = lut.map_or(white, |(id, _)| id);
         self.bloom_on = post.bloom > 0.0;
         self.dof_on = post.depth_of_field.is_on();
+        self.blur_on = post.motion_blur_on();
         self.aa = match post.anti_aliasing {
             AntiAliasing::Taa if !taa_supported => AntiAliasing::Fxaa,
             aa => aa,
@@ -714,10 +739,11 @@ impl PostChain {
         }
     }
 
-    /// Depth of field's pipeline, built the first time it is on. It reads
-    /// the scene depth through the renderer's scene layout (`scene_layout`,
-    /// for a scene of `samples` per pixel, read as a float texture with
-    /// `float_depth`), which a change of multisampling keeps.
+    /// Depth of field's and motion blur's pipelines, each built the first
+    /// time it is on. They read the scene depth through the renderer's
+    /// scene layout (`scene_layout`, for a scene of `samples` per pixel,
+    /// read as a float texture with `float_depth`), which a change of
+    /// multisampling keeps.
     pub(super) fn prepare_depth_of_field(
         &mut self,
         device: &wgpu::Device,
@@ -725,21 +751,49 @@ impl PostChain {
         samples: u32,
         float_depth: bool,
     ) {
-        if !self.dof_on || self.depth_of_field.is_some() {
-            return;
+        if self.dof_on && self.depth_of_field.is_none() {
+            self.depth_of_field = Some(self.depth_pipeline(
+                device,
+                (scene_layout, samples, float_depth),
+                ("3d depth of field", include_str!("../dof.wgsl"), "fs_depth_of_field"),
+            ));
         }
-        let source = format!("{}\n{}", include_str!("../post.wgsl"), include_str!("../dof.wgsl"));
+        if self.blur_on && self.motion_blur.is_none() {
+            self.motion_blur = Some(self.depth_pipeline(
+                device,
+                (scene_layout, samples, float_depth),
+                ("3d motion blur", include_str!("../motion_blur.wgsl"), "fs_motion_blur"),
+            ));
+        }
+    }
+
+    /// Forgets the passes that read the scene depth, made for another
+    /// sample count: they are made again the next time they are on.
+    pub(super) fn forget_depth_passes(&mut self) {
+        self.depth_of_field = None;
+        self.motion_blur = None;
+    }
+
+    /// A full-screen pass of `post.wgsl` and `part` (its `entry_point`)
+    /// that reads the frame and the scene depth, writing the HDR frame.
+    fn depth_pipeline(
+        &self,
+        device: &wgpu::Device,
+        (scene_layout, samples, float_depth): (&wgpu::BindGroupLayout, u32, bool),
+        (label, part, entry_point): (&'static str, &str, &'static str),
+    ) -> wgpu::RenderPipeline {
+        let source = format!("{}\n{}", include_str!("../post.wgsl"), part);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("3d depth of field"),
+            label: Some(label),
             source: wgpu::ShaderSource::Wgsl(for_samples(&source, samples, float_depth)),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("3d depth of field layout"),
+            label: Some(label),
             bind_group_layouts: &[Some(&self.layout), None, Some(scene_layout)],
             immediate_size: 0,
         });
-        self.depth_of_field = Some(device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("3d depth of field"),
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: &module,
@@ -752,19 +806,19 @@ impl PostChain {
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fs_depth_of_field"),
+                entry_point: Some(entry_point),
                 compilation_options: Default::default(),
                 targets: &[Some(HDR_FORMAT.into())],
             }),
             multiview_mask: None,
             cache: None,
-        }));
+        })
     }
 
-    /// Records depth of field when it is on: it reads the frame from where
-    /// the screen effects left it (`in_hdr`: the HDR image, or else the
-    /// scene texture) and its depth, and writes the other one. Returns
-    /// where the frame is now, as `in_hdr` says it.
+    /// Records depth of field, then motion blur, when they are on: each
+    /// reads the frame from where the link before left it (`in_hdr`: the
+    /// HDR image, or else the scene texture) and its depth, and writes the
+    /// other one. Returns where the frame is now, as `in_hdr` says it.
     pub(super) fn record_depth_of_field<'t>(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -772,20 +826,55 @@ impl PostChain {
         in_hdr: bool,
         time: &PassTimer<'_, 't>,
     ) -> bool {
-        let (true, Some(pipeline)) = (self.dof_on, &self.depth_of_field) else {
-            return in_hdr;
-        };
+        let mut in_hdr = in_hdr;
+        if let (true, Some(pipeline)) = (self.dof_on, &self.depth_of_field) {
+            passes::mark(if in_hdr {
+                "depth of field"
+            } else {
+                "depth of field back"
+            });
+            in_hdr = Self::record_swap(
+                encoder,
+                targets,
+                in_hdr,
+                ("3d depth of field", "depth of field"),
+                pipeline,
+                time,
+            );
+        }
+        if let (true, Some(pipeline)) = (self.blur_on, &self.motion_blur) {
+            passes::mark("motion blur");
+            in_hdr = Self::record_swap(
+                encoder,
+                targets,
+                in_hdr,
+                ("3d motion blur", "motion blur"),
+                pipeline,
+                time,
+            );
+        }
+        in_hdr
+    }
+
+    /// One full-screen pass reading the frame (where `in_hdr` says) and
+    /// the scene depth, writing the other image. Returns `!in_hdr`.
+    fn record_swap<'t>(
+        encoder: &mut wgpu::CommandEncoder,
+        targets: &Targets,
+        in_hdr: bool,
+        (label, timed): (&'static str, &'static str),
+        pipeline: &wgpu::RenderPipeline,
+        time: &PassTimer<'_, 't>,
+    ) -> bool {
         // The scene group reads the depth; its color is the image read,
         // never the one written.
         let (post, scene, target) = if in_hdr {
-            passes::mark("depth of field");
             (&targets.post.post, &targets.scene_of_hdr, &targets.scene_view)
         } else {
-            passes::mark("depth of field back");
             (&targets.post.post_of_scene, &targets.scene, &targets.hdr)
         };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("3d depth of field"),
+            label: Some(label),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: target,
                 depth_slice: None,
@@ -796,7 +885,7 @@ impl PostChain {
                 },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: time("depth of field"),
+            timestamp_writes: time(timed),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -1415,12 +1504,18 @@ mod tests {
 
     /// What records each link of [`POST_CHAIN`]: `(link, the function it is
     /// recorded from, the text that records it)`.
-    const RECORDED: [(&str, &str, &str); 10] = [
+    const RECORDED: [(&str, &str, &str); 11] = [
         ("temporal antialiasing", "fn record_post(", "time(\"taa\")"),
         ("scene compute passes", "fn record_post(", "SCENE_COMPUTE_STEPS"),
         ("target effects", "fn record_post(", ".record_targets("),
         ("screen effects", "fn record_post(", ".record_screen("),
         ("depth of field", "fn record_post(", ".record_depth_of_field("),
+        // Recorded right after depth of field, by the same call.
+        (
+            "motion blur",
+            "fn record_depth_of_field<'t>(",
+            "passes::mark(\"motion blur\")",
+        ),
         ("auto exposure", "fn record<'t>(", ".record_auto_exposure("),
         ("bloom", "fn record<'t>(", "\"bloom\","),
         ("tone mapping", "fn record<'t>(", "time(\"post\")"),

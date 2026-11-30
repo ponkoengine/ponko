@@ -169,17 +169,19 @@ impl Renderer3D {
         self.advance_history(queue, scene, &view, previous_view_proj);
     }
 
-    /// Switches between adapter-supported multisampled counts at a frame
+    /// Switches between adapter-supported multisampled counts (2, 4 and 8) at a frame
     /// boundary. A pending asynchronous shader verdict must settle first,
     /// otherwise it could restore pipelines for the previous sample count.
     pub(crate) fn set_samples(&mut self, device: &wgpu::Device, samples: u32) -> bool {
         if samples == self.samples {
             return true;
         }
-        if !matches!(samples, 2 | 4)
+        // Multisampled counts only: one sample reads the scene depth as
+        // another kind of texture, which every pass was made for.
+        if !matches!(samples, 2 | 4 | 8)
             || self.samples == 1
             || !self.shader_checks.is_empty()
-            || (samples == 2
+            || (samples != 4
                 && !device
                     .features()
                     .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES))
@@ -376,12 +378,17 @@ impl Renderer3D {
             self.resources.white,
             self.screen.taa_supported,
             (scene.time.1, frame.motion.reset),
+            (
+                frame.view_proj,
+                self.history
+                    .blur_from(post.motion_blur_on(), frame.motion.reset, frame.view_proj),
+            ),
         );
         self.post
             .prepare_depth_of_field(device, &self.scene_layout, self.samples, self.float_depth);
         self.screen.taa_on = post.anti_aliasing == crate::render::AntiAliasing::Taa && self.screen.taa_supported;
         if self.screen.taa_on && self.screen.taa.is_none() {
-            self.screen.taa = Some(Taa::new(device));
+            self.screen.taa = Some(Taa::new(device, self.samples));
         }
         // The temporal upscaler stands in for the resolve when the scene is
         // drawn smaller than the window.
@@ -430,7 +437,7 @@ impl Renderer3D {
         // One full-screen pass makes both.
         self.screen.ao_enabled = (ao_on || contact > 0.0) && can_compute(device);
         if self.screen.ao_enabled && self.screen.ao.is_none() {
-            self.screen.ao = Some(crate::render::screen::Ao::new(device));
+            self.screen.ao = Some(crate::render::screen::Ao::new(device, self.samples));
         }
         self.screen.ssr_on = post.ssr.is_finite()
             && post.ssr > 0.0
@@ -438,7 +445,7 @@ impl Renderer3D {
             && post.ssr_max_distance > 0.0
             && can_compute(device);
         if self.screen.ssr_on && self.screen.ssr.is_none() {
-            self.screen.ssr = Some(crate::render::ssr::Ssr::new(device));
+            self.screen.ssr = Some(crate::render::ssr::Ssr::new(device, self.samples));
         }
         self.screen.ssr_thin = self.screen.ssr_on && post.ssr_thin_objects;
         self.screen.ssr_transparent = self.screen.ssr_on && post.ssr_transparent;
@@ -1280,6 +1287,7 @@ impl Renderer3D {
                 None => [[0.0; 4]; 4],
             },
             sky_kit: self.kit_uniform(device, queue, (sun, camera, sky.stars), size, unjittered),
+            fog_tint: fog_tint(sky),
         };
         if self.screen.ssr_transparent {
             // Reflections on transparent surfaces: their strength and reach.
@@ -1601,5 +1609,42 @@ impl Renderer3D {
         self.debug_lines
             .get_or_insert_with(|| Box::new(DebugLines::new(device, made_for.0, made_for.1, made_for.2)))
             .prepare(device, queue, lines, view_proj, size, for_targets);
+    }
+}
+
+/// The fog's tints as the frame uniform holds them (`FrameUniform::fog_tint`):
+/// linear, with the first one's w 1 when either tints at all, so white fog
+/// tints take no work and change nothing.
+fn fog_tint(sky: &crate::render::Sky) -> [[f32; 4]; 2] {
+    let tint = |c: crate::color::Color| {
+        let finite = |x: f32| if x.is_finite() { x.max(0.0) } else { 1.0 };
+        let c = crate::color::Color::rgb(finite(c.r), finite(c.g), finite(c.b));
+        let [r, g, b, _] = crate::three::linear(c);
+        [r, g, b, 0.0]
+    };
+    let white = |c: crate::color::Color| c.r == 1.0 && c.g == 1.0 && c.b == 1.0;
+    let mut tints = [tint(sky.fog_sun_tint), tint(sky.fog_away_tint)];
+    if !(white(sky.fog_sun_tint) && white(sky.fog_away_tint)) {
+        tints[0][3] = 1.0;
+    }
+    tints
+}
+
+#[cfg(test)]
+mod fog_tint_tests {
+    use super::fog_tint;
+    use crate::color::Color;
+
+    #[test]
+    fn white_fog_tints_are_off_and_others_switch_them_on() {
+        let mut sky = crate::render::Sky::default();
+        assert_eq!(fog_tint(&sky), [[1.0, 1.0, 1.0, 0.0]; 2], "the default changes nothing");
+        sky.fog_sun_tint = Color::rgb(1.0, 0.5, 0.25);
+        let [toward, away] = fog_tint(&sky);
+        assert_eq!(toward[3], 1.0, "a tint switches it on");
+        assert!(toward[1] < 0.5 && toward[2] < toward[1], "linear: {toward:?}");
+        assert_eq!(away, [1.0, 1.0, 1.0, 0.0]);
+        sky.fog_sun_tint = Color::rgb(f32::NAN, 1.0, 1.0);
+        assert!(fog_tint(&sky)[0][0].is_finite(), "a NaN counts as white");
     }
 }

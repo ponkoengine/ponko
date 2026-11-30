@@ -26,6 +26,10 @@ pub(super) struct RigSetup {
     pub timestamps: bool,
     /// Lowers limits below what the tier asks for.
     pub shrink: fn(&mut wgpu::Limits),
+    /// Samples per pixel of the 3D frame. A count other than 4 opens the
+    /// device with the adapter's own format features, and the rig is
+    /// `None` (a skip) where the adapter can't multisample that much.
+    pub samples: u32,
 }
 
 impl Default for RigSetup {
@@ -35,6 +39,7 @@ impl Default for RigSetup {
             compute: true,
             timestamps: false,
             shrink: |_| {},
+            samples: 4,
         }
     }
 }
@@ -90,7 +95,13 @@ pub(super) struct BatchRig {
 impl BatchRig {
     /// `None` without a GPU (logged as a skip).
     pub fn new(setup: RigSetup) -> Option<Self> {
+        let samples_ok = std::cell::Cell::new(true);
         let gpu = support::gpu_with(|adapter| {
+            let specific = setup.samples != 4
+                && adapter
+                    .features()
+                    .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+            samples_ok.set(setup.samples <= 4 || (specific && multisamples(adapter, setup.samples)));
             let mut limits = if setup.compute {
                 wgpu::Limits::default()
             } else {
@@ -104,6 +115,11 @@ impl BatchRig {
             Ok(wgpu::DeviceDescriptor {
                 required_limits: limits,
                 required_features: first_instance
+                    | if specific {
+                        wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+                    } else {
+                        wgpu::Features::empty()
+                    }
                     | if timestamps {
                         wgpu::Features::TIMESTAMP_QUERY
                     } else {
@@ -112,6 +128,13 @@ impl BatchRig {
                 ..Default::default()
             })
         })?;
+        if !samples_ok.get() {
+            support::skip(format_args!(
+                "needs {}x multisampling, which this adapter lacks",
+                setup.samples
+            ));
+            return None;
+        }
         let (layout, white, textures) = support::white_textures(&gpu.device, &gpu.queue);
         let output = support::target(&gpu.device, setup.size, wgpu::TextureFormat::Rgba8UnormSrgb);
         let target = output.create_view(&Default::default());
@@ -123,7 +146,7 @@ impl BatchRig {
             output.format(),
             0,
             &white,
-            4,
+            setup.samples,
             true,
         ));
         let mut ctx = Box::new(Ctx::new(

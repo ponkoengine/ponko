@@ -557,6 +557,9 @@ features! {
     /// Mipmapped render targets get their levels made again.
     TARGET_MIPS = 53, "render target mipmaps";
     REFRACTION_MIPS = 54, "refraction mips";
+    /// Camera motion blur: it swaps the frame between the lit frame and
+    /// the effects' scratch once more, as depth of field does.
+    MOTION_BLUR = 55, "motion blur";
 }
 
 impl Features {
@@ -961,6 +964,29 @@ macro_rules! lit_models {
         ]
     };
 }
+
+/// Reading the lit frame where the screen effects, depth of field and
+/// motion blur left it: each swaps it between the lit frame (`Hdr`) and the
+/// effects' scratch, so it is in the scratch after an odd number of them.
+/// Spelled out as the eight combinations, each one use.
+const SWAPPED_FRAME: [Use; 8] = [
+    // An even number of swaps: in the lit frame.
+    u(Hdr, A::Sample).off(F::EFFECTS_ODD.with(F::DOF).with(F::MOTION_BLUR)),
+    u(Hdr, A::Sample).on(F::EFFECTS_ODD.with(F::DOF)).off(F::MOTION_BLUR),
+    u(Hdr, A::Sample).on(F::EFFECTS_ODD.with(F::MOTION_BLUR)).off(F::DOF),
+    u(Hdr, A::Sample).on(F::DOF.with(F::MOTION_BLUR)).off(F::EFFECTS_ODD),
+    // An odd number: in the scratch.
+    u(EffectScratch, A::Sample)
+        .on(F::EFFECTS_ODD)
+        .off(F::DOF.with(F::MOTION_BLUR)),
+    u(EffectScratch, A::Sample)
+        .on(F::DOF)
+        .off(F::EFFECTS_ODD.with(F::MOTION_BLUR)),
+    u(EffectScratch, A::Sample)
+        .on(F::MOTION_BLUR)
+        .off(F::EFFECTS_ODD.with(F::DOF)),
+    u(EffectScratch, A::Sample).on(F::EFFECTS_ODD.with(F::DOF).with(F::MOTION_BLUR)),
+];
 
 const fn step(name: &'static str, when: When, uses: &'static [Use]) -> Step {
     Step { name, when, uses }
@@ -1532,16 +1558,38 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
                     u(Hdr, A::Color),
                 ],
             ),
-            // The frame is in the scratch after an odd number of swaps:
-            // screen effects and depth of field.
+            // Motion blur reads the frame where depth of field left it, and
+            // writes the other image (its uses name both, by the swaps
+            // before it).
             step(
-                "auto exposure",
-                on(F::AUTO_EXPOSURE),
+                "motion blur",
+                on(F::MOTION_BLUR),
                 &[
                     u(Hdr, A::Sample).off(F::EFFECTS_ODD.with(F::DOF)),
                     u(Hdr, A::Sample).on(F::EFFECTS_ODD.with(F::DOF)),
                     u(EffectScratch, A::Sample).on(F::EFFECTS_ODD).off(F::DOF),
                     u(EffectScratch, A::Sample).on(F::DOF).off(F::EFFECTS_ODD),
+                    u(SceneDepth, A::SampleMs),
+                    u(EffectScratch, A::Color).off(F::EFFECTS_ODD.with(F::DOF)),
+                    u(EffectScratch, A::Color).on(F::EFFECTS_ODD.with(F::DOF)),
+                    u(Hdr, A::Color).on(F::EFFECTS_ODD).off(F::DOF),
+                    u(Hdr, A::Color).on(F::DOF).off(F::EFFECTS_ODD),
+                ],
+            ),
+            // The frame is in the scratch after an odd number of swaps:
+            // screen effects, depth of field and motion blur.
+            step(
+                "auto exposure",
+                on(F::AUTO_EXPOSURE),
+                &[
+                    SWAPPED_FRAME[0],
+                    SWAPPED_FRAME[1],
+                    SWAPPED_FRAME[2],
+                    SWAPPED_FRAME[3],
+                    SWAPPED_FRAME[4],
+                    SWAPPED_FRAME[5],
+                    SWAPPED_FRAME[6],
+                    SWAPPED_FRAME[7],
                     u(ExposureMeter, A::Color),
                     u(ExposureState, A::SamplePrevious),
                     u(ExposureState, A::Color),
@@ -1551,10 +1599,14 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
                 "bloom",
                 on(F::BLOOM),
                 &[
-                    u(Hdr, A::Sample).off(F::EFFECTS_ODD.with(F::DOF)),
-                    u(Hdr, A::Sample).on(F::EFFECTS_ODD.with(F::DOF)),
-                    u(EffectScratch, A::Sample).on(F::EFFECTS_ODD).off(F::DOF),
-                    u(EffectScratch, A::Sample).on(F::DOF).off(F::EFFECTS_ODD),
+                    SWAPPED_FRAME[0],
+                    SWAPPED_FRAME[1],
+                    SWAPPED_FRAME[2],
+                    SWAPPED_FRAME[3],
+                    SWAPPED_FRAME[4],
+                    SWAPPED_FRAME[5],
+                    SWAPPED_FRAME[6],
+                    SWAPPED_FRAME[7],
                     u(ExposureState, A::Sample).on(F::AUTO_EXPOSURE),
                     u(BloomMips, A::Color),
                 ],
@@ -1563,10 +1615,14 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
                 "tone map",
                 When::ALWAYS,
                 &[
-                    u(Hdr, A::Sample).off(F::EFFECTS_ODD.with(F::DOF)),
-                    u(Hdr, A::Sample).on(F::EFFECTS_ODD.with(F::DOF)),
-                    u(EffectScratch, A::Sample).on(F::EFFECTS_ODD).off(F::DOF),
-                    u(EffectScratch, A::Sample).on(F::DOF).off(F::EFFECTS_ODD),
+                    SWAPPED_FRAME[0],
+                    SWAPPED_FRAME[1],
+                    SWAPPED_FRAME[2],
+                    SWAPPED_FRAME[3],
+                    SWAPPED_FRAME[4],
+                    SWAPPED_FRAME[5],
+                    SWAPPED_FRAME[6],
+                    SWAPPED_FRAME[7],
                     u(BloomMips, A::Sample).on(F::BLOOM),
                     u(ExposureState, A::Sample).on(F::AUTO_EXPOSURE),
                     u(Ldr, A::Color).on(F::FXAA),

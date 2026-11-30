@@ -28,6 +28,9 @@ pub(super) struct History {
     /// The unjittered camera of the last frame drawn: camera cuts are
     /// measured from it.
     pub(super) camera: Option<Mat4>,
+    /// The unjittered camera of the last frame prepared with motion blur
+    /// on: the blur follows the camera's motion since then.
+    pub(super) blur_camera: Option<Mat4>,
     /// The time (`frame.time.xy`) of the last frame drawn: a material's
     /// `vertex` runs as of it for the motion pass (`frame.time.zw`).
     pub(super) time: Option<(f64, f32)>,
@@ -52,6 +55,15 @@ impl History {
             self.reset = reset;
         }
         reset
+    }
+
+    /// Motion blur's last camera, for a frame drawn with camera `now`:
+    /// `None` on the first frame with blur, after a reset the game asked
+    /// for (`requested`) and at a camera cut, which draw without blur.
+    /// Remembers `now` for the next frame while `on`, else forgets it.
+    pub(super) fn blur_from(&mut self, on: bool, requested: bool, now: Mat4) -> Option<Mat4> {
+        let before = std::mem::replace(&mut self.blur_camera, on.then_some(now));
+        before.filter(|&before| on && !requested && !camera_cut(before, now))
     }
 
     /// A frame was resolved by temporal antialiasing with camera `now`: the

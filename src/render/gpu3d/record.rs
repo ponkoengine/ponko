@@ -896,7 +896,7 @@ impl Renderer3D {
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                             view: &taa.velocity_color,
                             depth_slice: None,
-                            resolve_target: Some(taa.velocity()),
+                            resolve_target: taa.resolve(),
                             ops: wgpu::Operations {
                                 load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                                 // Kept for the held items' motion, drawn
@@ -980,7 +980,7 @@ impl Renderer3D {
                                         || !self.effects.frame.is_empty()
                                         || !self.effects.target_frame.is_empty()
                                         || !self.lists.scene_computes.is_empty()
-                                        || self.post.depth_of_field_on()
+                                        || self.post.reads_scene_depth()
                                         || !self.full_prepass()
                                         // The occlusion grid is reduced from it below.
                                         || (!self.solid_prepass && self.occlusion.recording())
@@ -1253,10 +1253,15 @@ impl Renderer3D {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &gi.views,
                     depth_slice: None,
-                    resolve_target: (!first).then_some(&gi.resolve),
+                    // With one sample the views are the resolved image.
+                    resolve_target: (!first && self.samples > 1).then_some(&gi.resolve),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Discard,
+                        store: if !first && self.samples <= 1 {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {

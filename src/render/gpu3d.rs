@@ -261,6 +261,8 @@ fn can_compute(device: &wgpu::Device) -> bool {
     GpuLimits::of(device).compute()
 }
 
+use super::DEFAULT_ANISOTROPY;
+
 /// Most bloom steps: the smallest image is 1/128 of the screen.
 const BLOOM_MIPS: u32 = 7;
 /// How much each bloom step keeps of the wider glow below it.
@@ -746,16 +748,7 @@ impl Renderer3D {
                 no_spread,
             )
         };
-        let material_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("3d material sampler"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 8,
-            ..Default::default()
-        });
+        let material_sampler = resources::material_sampler(device, DEFAULT_ANISOTROPY);
         let shaders = Shaders::new(
             device,
             layout,
@@ -1107,6 +1100,7 @@ impl Renderer3D {
                 material_ids: Default::default(),
                 material_layout,
                 material_sampler,
+                anisotropy: DEFAULT_ANISOTROPY,
                 linear_views: true,
                 white,
                 arrays: Vec::new(),
@@ -2087,6 +2081,26 @@ impl Renderer3D {
         self.resources.linear_views = false;
     }
 
+    /// Filters material and terrain images anisotropically with up to
+    /// `level` samples (1: off) from the next frame: the material sampler
+    /// is made again and every material bound to it (see
+    /// `Resources::set_anisotropy`).
+    pub(crate) fn set_anisotropy(&mut self, device: &wgpu::Device, level: u16) {
+        self.resources.set_anisotropy(device, level);
+    }
+
+    /// Samples per pixel of the frame (test hook).
+    #[cfg(test)]
+    pub(crate) fn samples(&self) -> u32 {
+        self.samples
+    }
+
+    /// The material sampler's anisotropic filtering (test hook).
+    #[cfg(test)]
+    pub(crate) fn anisotropy(&self) -> u16 {
+        self.resources.anisotropy
+    }
+
     /// The size the scene is drawn at (test hook).
     #[cfg(test)]
     pub(super) fn scene_size(&self) -> Option<(u32, u32)> {
@@ -2475,8 +2489,10 @@ mod tests {
         check_shader("post", include_str!("post.wgsl")).unwrap();
         // Depth of field, in each form its scene depth is declared in.
         let dof = format!("{}\n{}", include_str!("post.wgsl"), include_str!("dof.wgsl"));
+        let blur = format!("{}\n{}", include_str!("post.wgsl"), include_str!("motion_blur.wgsl"));
         for (samples, float_depth) in [(4, false), (1, false), (4, true), (1, true)] {
             check_shader("depth of field", &for_samples(&dof, samples, float_depth)).unwrap();
+            check_shader("motion blur", &for_samples(&blur, samples, float_depth)).unwrap();
         }
         check_shader("sprite", include_str!("sprite.wgsl")).unwrap();
     }

@@ -460,7 +460,7 @@ pub(crate) const METER_STOPS: f32 = 16.0;
 /// [`Default`] draws at the window's resolution with 4x multisampling and
 /// no post antialiasing, ACES tone mapping, a bloom of 0.05, and ambient
 /// occlusion, contact shadows, reflections, depth of field, auto exposure,
-/// vignette and the lens effects off; exposure, contrast, saturation, temperature and tint are
+/// vignette, the lens effects, motion blur and film grain off; exposure, contrast, saturation, temperature and tint are
 /// neutral. What is off costs nothing. What is on adds work, as each field
 /// says: a pass for a `render_scale` other than 1, one full-screen pass for
 /// FXAA and three for SMAA, a motion pass, a resolve pass and three
@@ -671,6 +671,40 @@ pub struct Post {
     /// A neutral one changes nothing; paint over it in an image editor to
     /// grade. Default none.
     pub lut: Option<Texture>,
+    /// Camera motion blur, 0 (the default, off) to 1: each pixel is
+    /// smeared along the path its point of the scene took across the screen
+    /// since the last frame, as the camera turned and moved, by this share
+    /// of it (a camera shutter open for this share of the frame). Worked
+    /// out from the depth buffer and the last frame's camera, so only the
+    /// camera's motion blurs: a model moving in front of a still camera
+    /// stays sharp. The smear is held to [`MAX_MOTION_BLUR`](Self::MAX_MOTION_BLUR)
+    /// of the screen's height, so a camera cut doesn't smear the whole
+    /// frame; a cut the game reports (`Graphics::reset_temporal_history`)
+    /// draws its first frame without blur.
+    ///
+    /// **Cost:** one full-screen pass at the scene's resolution while it is
+    /// on, after depth of field: 12 color reads per pixel. Off, nothing. A
+    /// still camera blurs nothing, but the pass still runs.
+    /// ```
+    /// let mut post = ponko::render::Post::default();
+    /// assert_eq!(post.motion_blur, 0.0);
+    /// post.motion_blur = 0.5; // a typical shutter
+    /// ```
+    pub motion_blur: f32,
+    /// Film grain: animated noise over the picture, as photographic film
+    /// shows, 0 (the default, off) to 1. Lightest in the bright parts, by
+    /// [`film_grain_response`](Self::film_grain_response). Applied after
+    /// tone mapping, in the same pass: no pass of its own, and nothing
+    /// while it is 0.
+    /// ```
+    /// let mut post = ponko::render::Post::default();
+    /// (post.film_grain, post.film_grain_response) = (0.3, 0.8);
+    /// ```
+    pub film_grain: f32,
+    /// How much less grain the bright parts of the picture get, 0 (as much
+    /// as the dark parts) to 1 (none on white), as Unity's film grain
+    /// "response" does. Default 0.8.
+    pub film_grain_response: f32,
 }
 
 impl Default for Post {
@@ -706,6 +740,9 @@ impl Default for Post {
             lens_distortion: 0.0,
             lens_scale: 1.0,
             lut: None,
+            motion_blur: 0.0,
+            film_grain: 0.0,
+            film_grain_response: 0.8,
         }
     }
 }
@@ -721,6 +758,17 @@ impl Post {
     /// assert_eq!(ponko::render::Post::MAX_RENDER_SCALE, 2.0);
     /// ```
     pub const MAX_RENDER_SCALE: f32 = MAX_RENDER_SCALE;
+    /// The longest [`motion_blur`](Self::motion_blur) smear, as a share of
+    /// the screen's height.
+    /// ```
+    /// assert_eq!(ponko::render::Post::MAX_MOTION_BLUR, 0.05);
+    /// ```
+    pub const MAX_MOTION_BLUR: f32 = 0.05;
+
+    /// Whether the motion blur pass runs: a finite strength above zero.
+    pub(crate) fn motion_blur_on(&self) -> bool {
+        self.motion_blur.is_finite() && self.motion_blur > 0.0
+    }
 
     /// The size the 3D scene is drawn at in a window of `window` pixels:
     /// scaled by [`render_scale`](Self::render_scale) (clamped; a NaN counts
@@ -774,8 +822,8 @@ impl Post {
     /// or through [`PostVolume`]s.
     ///
     /// Amounts and colors blend: exposure, bloom, grading, white balance,
-    /// split toning, vignette, lens effects, sharpening, contact shadows
-    /// and reflections. An effect on at one end and off at the other
+    /// split toning, vignette, lens effects, sharpening, contact shadows,
+    /// reflections, motion blur and film grain. An effect on at one end and off at the other
     /// (ambient occlusion, depth of field, auto exposure) runs through the
     /// blend with its strength fading to nothing at the end where it is off
     /// (for auto exposure: its `min` and `max` closing in on 0 stops), and
@@ -916,6 +964,9 @@ impl Post {
             lens_distortion: f(a.lens_distortion, b.lens_distortion),
             lens_scale: f(a.lens_scale, b.lens_scale),
             lut: pick(t, a.lut, b.lut),
+            motion_blur: f(a.motion_blur, b.motion_blur),
+            film_grain: f(a.film_grain, b.film_grain),
+            film_grain_response: f(a.film_grain_response, b.film_grain_response),
         }
     }
 }
@@ -1082,6 +1133,14 @@ pub(crate) struct PostUniform {
     pub adapt: [f32; 4],
     /// Auto exposure: x on (1/0), y jump to the target this frame (1/0).
     pub auto: [u32; 4],
+    /// Motion blur: this frame's clip space to the last frame's (the
+    /// camera's motion; identity when there is none). See [`motion`](Self::motion).
+    pub motion: [[f32; 4]; 4],
+    /// Motion blur: x the share of the motion smeared (0 off), y the
+    /// longest smear as a share of the scene's height.
+    pub blur: [f32; 4],
+    /// Film grain: x intensity (0 off), y response, z this frame's seed.
+    pub grain: [f32; 4],
 }
 
 /// The lens distortion terms, as Unity's and other engines' "lens
@@ -1168,7 +1227,42 @@ impl PostUniform {
             },
             adapt: [0.0; 4],
             auto: [u32::from(post.auto_exposure.enabled), 0, 0, 0],
+            motion: glam::Mat4::IDENTITY.to_cols_array_2d(),
+            blur: [0.0; 4],
+            grain: if post.film_grain.is_finite() && post.film_grain > 0.0 {
+                let response = if post.film_grain_response.is_finite() {
+                    post.film_grain_response.clamp(0.0, 1.0)
+                } else {
+                    0.8
+                };
+                [post.film_grain.min(1.0), response, 0.0, 0.0]
+            } else {
+                [0.0; 4]
+            },
         }
+    }
+
+    /// The same, with motion blur for a camera that drew `previous` last
+    /// frame and draws `current` now (unjittered view-projections), and
+    /// film grain seeded by `frame` (a count that changes every frame).
+    /// Without a last frame, or with blur off, nothing is smeared.
+    pub fn motion(mut self, post: &Post, current: glam::Mat4, previous: Option<glam::Mat4>, frame: u32) -> Self {
+        self.grain[2] = (frame % 4096) as f32;
+        let strength = if post.motion_blur.is_finite() {
+            post.motion_blur.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if strength > 0.0 {
+            self.blur = [strength, Post::MAX_MOTION_BLUR, 0.0, 0.0];
+            if let Some(previous) = previous {
+                let inverse = current.inverse();
+                if inverse.is_finite() {
+                    self.motion = (previous * inverse).to_cols_array_2d();
+                }
+            }
+        }
+        self
     }
 
     /// The same, for a frame `dt` seconds after the last one this camera

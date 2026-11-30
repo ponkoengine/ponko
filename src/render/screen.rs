@@ -54,7 +54,9 @@ impl AoTargets {
     }
 }
 impl Ao {
-    pub fn new(device: &wgpu::Device) -> Self {
+    /// The passes for a scene of `samples` per pixel (its depth is
+    /// multisampled with more than one).
+    pub fn new(device: &wgpu::Device, samples: u32) -> Self {
         let texture = |binding, sample_type, multisampled| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -68,7 +70,7 @@ impl Ao {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("GTAO"),
             entries: &[
-                texture(0, wgpu::TextureSampleType::Depth, true),
+                texture(0, wgpu::TextureSampleType::Depth, samples > 1),
                 texture(4, wgpu::TextureSampleType::Float { filterable: false }, false),
                 texture(3, wgpu::TextureSampleType::Float { filterable: false }, false),
                 texture(1, wgpu::TextureSampleType::Float { filterable: false }, false),
@@ -85,7 +87,10 @@ impl Ao {
                 },
             ],
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("ao.wgsl"));
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ao.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(super::gpu3d::depth_samples(include_str!("ao.wgsl"), samples)),
+        });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("GTAO"),
             bind_group_layouts: &[Some(&layout)],

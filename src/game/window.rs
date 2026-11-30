@@ -78,6 +78,7 @@ fn run_window(mut game: Game, setup: Setup<'_>) -> Result<(), Error> {
         Ok("1") => game.vsync = true,
         _ => {}
     }
+    ctx.gfx.vsync = game.vsync;
     let mut app = App {
         #[cfg(target_arch = "wasm32")]
         proxy: Some(event_loop.create_proxy()),
@@ -247,7 +248,7 @@ impl App<'_> {
     /// because some systems (macOS) deliver redraw requests only at the
     /// display's refresh rate, which would cap the game there anyway.
     fn unpaced(&self) -> bool {
-        !self.config.vsync && cfg!(not(target_arch = "wasm32"))
+        !self.ctx.gfx.vsync && cfg!(not(target_arch = "wasm32"))
     }
 
     /// A frame, unless the app is suspended (no drawing in the background).
@@ -786,7 +787,7 @@ impl ApplicationHandler<Ready> for App<'_> {
         #[cfg(target_arch = "wasm32")]
         crate::input::touch::prepare_canvas(&window);
         let display = event_loop.owned_display_handle();
-        let vsync = self.config.vsync;
+        let vsync = self.ctx.gfx.vsync;
         // The 3D frame's samples per pixel so far (setup hasn't run yet: the
         // default). A count set by a setup callback applies right after it
         // (`Ctx::follow_msaa`), before the first frame.

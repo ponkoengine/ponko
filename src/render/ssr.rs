@@ -254,7 +254,9 @@ impl SsrTargets {
 }
 
 impl Ssr {
-    pub fn new(device: &wgpu::Device) -> Self {
+    /// The passes for a scene of `samples` per pixel (its depth is
+    /// multisampled with more than one).
+    pub fn new(device: &wgpu::Device, samples: u32) -> Self {
         let texture = |binding, sample_type, multisampled| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -289,7 +291,10 @@ impl Ssr {
                 texture(18, wgpu::TextureSampleType::Float { filterable: false }, false),
             ],
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("ssr.wgsl"));
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ssr.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(super::gpu3d::depth_samples(include_str!("ssr.wgsl"), samples)),
+        });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("screen reflections"),
             bind_group_layouts: &[Some(&layout)],
@@ -329,7 +334,7 @@ impl Ssr {
         // The depth copy reads the multisampled depth.
         let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("screen reflection depth"),
-            entries: &[texture(12, wgpu::TextureSampleType::Depth, true)],
+            entries: &[texture(12, wgpu::TextureSampleType::Depth, samples > 1)],
         });
         let fill_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("screen reflection spread"),

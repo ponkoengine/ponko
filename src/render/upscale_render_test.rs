@@ -522,7 +522,7 @@ fn changing_the_scale_or_the_upscaler_at_runtime_remakes_its_images() {
 /// A checkered texture of 2-texel squares, 1024 texels square, with the mip
 /// chain 3D materials get (its far levels average to grey), added to the
 /// rig's textures.
-fn checker_texture(rig: &mut BatchRig) -> crate::texture::Texture {
+pub(super) fn checker_texture(rig: &mut BatchRig) -> crate::texture::Texture {
     const SIDE: u32 = 1024;
     let mut rgba = Vec::with_capacity((SIDE * SIDE * 4) as usize);
     for y in 0..SIDE {
@@ -576,7 +576,7 @@ fn checker_texture(rig: &mut BatchRig) -> crate::texture::Texture {
 }
 
 /// Shows the material's texture as it is, unlit.
-const TEXTURED: &str = "fn surface(s: Surface) -> Surface {
+pub(super) const TEXTURED: &str = "fn surface(s: Surface) -> Surface {
     var o = s;
     o.emissive = s.albedo;
     o.unlit = true;

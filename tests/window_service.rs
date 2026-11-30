@@ -282,3 +282,29 @@ fn restore_window_settings_with_an_unusable_game_size_still_starts() {
     assert!(ran);
     let _ = std::fs::remove_dir_all(dir);
 }
+#[test]
+fn a_borderless_window_at_a_resolution_is_centered_on_its_monitor() {
+    let (mut w, f) = fake();
+    let monitor = w.monitors().remove(0);
+    let mut kept = w.settings().clone();
+    kept.title = "Kept".into();
+    let s = kept.borderless_window(&monitor, UVec2::new(1600, 900));
+    assert_eq!(s.mode, WindowMode::Windowed, "not the display-sized borderless mode");
+    assert!(!s.decorations);
+    assert_eq!(s.title, "Kept", "the other preferences stay");
+    // 1600 x 900 physical pixels on a monitor of scale 2: half that logical.
+    assert_eq!(s.size, Vec2::new(800.0, 450.0));
+    assert_eq!(s.position, Some(IVec2::new(-1920 + 160, 90)), "centered on the monitor");
+    w.request(WindowRequest::Settings(s.clone())).unwrap();
+    assert_eq!(f.borrow().requests.last(), Some(&WindowRequest::Settings(s.clone())));
+    assert_eq!(w.settings(), &s, "kept to restore next start");
+    // Larger than the monitor: held to it, at its corner.
+    let big = WindowSettings::default().borderless_window(&monitor, UVec2::new(4000, 3000));
+    assert_eq!(
+        (big.size, big.position),
+        (Vec2::new(960.0, 540.0), Some(IVec2::new(-1920, 0)))
+    );
+    // A zero size is one pixel.
+    let tiny = WindowSettings::default().borderless_window(&monitor, UVec2::ZERO);
+    assert_eq!(tiny.size, Vec2::new(0.5, 0.5));
+}

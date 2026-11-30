@@ -54,6 +54,7 @@ struct Frame {
     gi: array<vec4<f32>, 3>, // global illumination's probe grid (see gi.wgsl)
     sky_params: array<vec4<f32>, 4>, // a sky shader's values (`Sky::shader_params`)
     sky_kit: array<vec4<f32>, 6>, // the sky kit's clouds, moon and cloud shadows (zero without it)
+    fog_tint: array<vec4<f32>, 2>, // the fog's tint toward the sun and away from it (rgb); [0].w: 1 when either isn't white
 };
 
 struct MaterialData {
@@ -291,9 +292,13 @@ fn fog_along(color: vec3<f32>, world: vec3<f32>, distance: bool) -> vec3<f32> {
     if frame.atmosphere.x > 0.0 {
         fog_color = sky_radiance(normalize(vec3<f32>(dir.x, max(dir.y, 0.03), dir.z)));
     }
+    let mu = dot(dir, frame.sun_dir.xyz);
+    // Tinted toward the sun and away from it (`Sky::fog_sun_tint`).
+    if frame.fog_tint[0].w > 0.0 {
+        fog_color *= mix(frame.fog_tint[1].rgb, frame.fog_tint[0].rgb, smoothstep(-1.0, 1.0, mu));
+    }
     // Light scattered forward out of the sun (Henyey-Greenstein, 1 at focus 0).
     let g = frame.fog_far.w;
-    let mu = dot(dir, frame.sun_dir.xyz);
     let phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * mu, 1e-4), 1.5);
     // Clouds over the sun (the sky kit's) dim the fog's glow.
     var glow = frame.fog_far.z * cloud_light(frame.camera.xyz);

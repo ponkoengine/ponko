@@ -788,10 +788,16 @@ fn multisampling(requested: u32, used: u32) -> (bool, String, String) {
         } else {
             format!("{used}x multisampling")
         },
-        if matches!(requested, 2 | 4) {
+        if requested == 1 {
+            "multisampling is turned off only before the 3D frame is first made: set it in setup,              or it applies when the game starts with it"
+                .into()
+        } else if matches!(requested, 2 | 4 | 8) && used <= 1 {
+            "the 3D frame was made without multisampling (WebGL2 has none), and it isn't turned on while              the game runs"
+                .into()
+        } else if matches!(requested, 2 | 4 | 8) {
             format!("the GPU can't multisample the 3D frame's color and depth {requested}x")
         } else {
-            format!("the 3D frame takes 2 or 4 samples, not {requested}x")
+            format!("the 3D frame takes 1, 2, 4 or 8 samples, not {requested}x")
         },
     )
 }

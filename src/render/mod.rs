@@ -131,6 +131,11 @@ pub use lights2d_bench::{Lights2DBench, Lights2DFrame, Lights2DScene};
 #[cfg(not(feature = "window"))]
 pub(crate) use none::Renderer;
 pub use pipeline_stats::PipelineStats;
+
+/// The 3D materials' anisotropic filtering until the game sets another
+/// (`Graphics::set_anisotropic_filtering`).
+#[cfg(feature = "3d")]
+pub(crate) const DEFAULT_ANISOTROPY: u16 = 8;
 #[cfg(feature = "window")]
 pub(crate) use shader_diagnostics::{diagnose, without_location};
 pub use shader_status::{ShaderDiagnostic, ShaderKind, ShaderOutcome, ShaderStatus};
@@ -639,6 +644,8 @@ mod environment;
 
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod quality_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod render_options_render_test;
 
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod residency_render_test;

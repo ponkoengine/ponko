@@ -32,6 +32,9 @@ pub(super) struct Resources {
     pub(super) material_ids: crate::handle::SlotLiveSet,
     pub(super) material_layout: wgpu::BindGroupLayout,
     pub(super) material_sampler: wgpu::Sampler,
+    /// The material sampler's anisotropic filtering: up to this many
+    /// samples (1: off). See [`material_sampler`].
+    pub(super) anisotropy: u16,
     /// Whether a texture made for sprites can also be read through its
     /// linear (non-sRGB) format: not on WebGL2, which has no view formats.
     pub(super) linear_views: bool,
@@ -315,6 +318,29 @@ impl Resources {
             let material = &mut self.materials[i];
             material.bind_group = bind_group;
             material.bindings = bindings;
+        }
+    }
+
+    /// Reads every material's images with anisotropic filtering of up to
+    /// `level` samples (1: off) from now on: a new material sampler, and
+    /// every material (freed ones' stand-in too) bound to it again. Their
+    /// textures and buffers stay. Nothing happens for the level in use.
+    pub(super) fn set_anisotropy(&mut self, device: &wgpu::Device, level: u16) {
+        if level == self.anisotropy {
+            return;
+        }
+        self.anisotropy = level;
+        self.material_sampler = material_sampler(device, level);
+        for i in 0..self.materials.len() {
+            let material = &self.materials[i];
+            let bind_group = self.material_bind_group(device, &material.buffer, &material.bindings);
+            self.materials[i].bind_group = bind_group;
+        }
+        if let Some(fallback) = &self.freed_material {
+            let bind_group = self.material_bind_group(device, &fallback.buffer, &fallback.bindings);
+            if let Some(fallback) = &mut self.freed_material {
+                fallback.bind_group = bind_group;
+            }
         }
     }
 
@@ -912,6 +938,22 @@ pub(super) struct MaterialBindings {
     pub(super) layer: LayerBinding,
     pub(super) textures: [wgpu::Texture; 6],
     pub(super) arrays: [wgpu::TextureView; 3],
+}
+
+/// The sampler every material reads its images through: repeating,
+/// trilinear, and anisotropic up to `anisotropy` samples (1, 2, 4, 8 or 16;
+/// 1 is plain trilinear filtering).
+pub(super) fn material_sampler(device: &wgpu::Device, anisotropy: u16) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("3d material sampler"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        anisotropy_clamp: anisotropy.max(1),
+        ..Default::default()
+    })
 }
 
 fn material_buffer(device: &wgpu::Device, contents: &[u8]) -> wgpu::Buffer {

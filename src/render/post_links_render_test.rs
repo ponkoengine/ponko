@@ -24,6 +24,11 @@ fn links() -> [bool; 4] {
         DOF.with(|on| on.get()),
         "depth of field as set"
     );
+    assert_eq!(
+        features.contains(FrameFeatures::MOTION_BLUR),
+        BLUR.with(|on| on.get()),
+        "motion blur as set"
+    );
     [
         FrameFeatures::BLOOM,
         FrameFeatures::FXAA,
@@ -36,6 +41,8 @@ fn links() -> [bool; 4] {
 thread_local! {
     /// Whether the test switched depth of field on (`links` checks it).
     static DOF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the test switched motion blur on (`links` checks it).
+    static BLUR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Draws a frame; whether it replaced the scene's images, and its draw calls.
@@ -120,5 +127,30 @@ fn each_post_link_replaces_images_and_counts_draws_as_its_own() {
     rig.ctx.scene3d.post.depth_of_field.enabled = false;
     DOF.with(|on| on.set(false));
     assert_eq!(frame(&mut rig), (false, plain), "depth of field off");
+    assert_eq!(links(), [false; 4]);
+
+    // Motion blur: one pass with no image of its own, as depth of field,
+    // alone, after it, and with an odd number of swaps before it.
+    rig.ctx.scene3d.post.motion_blur = 0.5;
+    BLUR.with(|on| on.set(true));
+    assert_eq!(frame(&mut rig), (false, plain + 1), "motion blur on");
+    assert_eq!(links(), [false; 4]);
+    rig.ctx.scene3d.post.depth_of_field.enabled = true;
+    DOF.with(|on| on.set(true));
+    assert_eq!(frame(&mut rig), (false, plain + 2), "with depth of field");
+    rig.ctx.scene3d.post.bloom = 0.3;
+    assert_eq!(
+        frame(&mut rig),
+        (false, plain + 9),
+        "and bloom reading where they left the frame"
+    );
+    rig.ctx.scene3d.post = crate::render::Post {
+        bloom: 0.0,
+        anti_aliasing: AntiAliasing::None,
+        ..Default::default()
+    };
+    DOF.with(|on| on.set(false));
+    BLUR.with(|on| on.set(false));
+    assert_eq!(frame(&mut rig), (false, plain), "both off");
     assert_eq!(links(), [false; 4]);
 }

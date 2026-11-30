@@ -3152,6 +3152,7 @@ impl Game {
         let mut ctx = Ctx::boxed(fixed_dt, Vec2::new(self.width as f32, self.height as f32));
         ctx.seed = self.seed;
         ctx.gfx.hdr_output = self.hdr_output;
+        ctx.gfx.vsync = self.vsync;
         if headless {
             ctx.set_headless(true);
         }

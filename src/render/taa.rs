@@ -116,6 +116,8 @@ pub(super) struct Taa {
     /// The temporal upscaler's pipeline and the output format it was made
     /// for: made the first time it is on.
     upscale: Option<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// The scene's samples per pixel its depth is read with.
+    samples: u32,
 }
 
 /// The images temporal antialiasing needs, as big as the window.
@@ -174,6 +176,12 @@ impl VelocityTargets {
     pub fn velocity(&self) -> &wgpu::TextureView {
         &self.velocity
     }
+    /// What the motion passes resolve `velocity_color` into: the
+    /// velocity image, or nothing with one sample per pixel, where they
+    /// draw into it directly.
+    pub fn resolve(&self) -> Option<&wgpu::TextureView> {
+        (self.velocity_color != self.velocity).then_some(&self.velocity)
+    }
     pub fn new(device: &wgpu::Device, size: (u32, u32), samples: u32) -> Self {
         let make = |samples, usage| {
             device.create_texture(&wgpu::TextureDescriptor {
@@ -198,7 +206,12 @@ impl VelocityTargets {
                 | wgpu::TextureUsages::COPY_SRC,
         );
         let velocity = velocity_texture.create_view(&Default::default());
-        let velocity_color = make(samples, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default());
+        // One sample per pixel: the motion passes draw into the image itself.
+        let velocity_color = if samples > 1 {
+            make(samples, wgpu::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default())
+        } else {
+            velocity.clone()
+        };
         Self {
             velocity,
             velocity_color,
@@ -209,7 +222,9 @@ impl VelocityTargets {
 }
 
 impl Taa {
-    pub fn new(device: &wgpu::Device) -> Self {
+    /// The resolve for a scene of `samples` per pixel (its depth is
+    /// multisampled with more than one).
+    pub fn new(device: &wgpu::Device, samples: u32) -> Self {
         let texture = |binding, depth| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -220,7 +235,7 @@ impl Taa {
                     wgpu::TextureSampleType::Float { filterable: true }
                 },
                 view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: depth,
+                multisampled: depth && samples > 1,
             },
             count: None,
         };
@@ -249,7 +264,10 @@ impl Taa {
                 },
             ],
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("taa.wgsl"));
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("taa.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(super::gpu3d::depth_samples(include_str!("taa.wgsl"), samples)),
+        });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("TAA pipeline layout"),
             bind_group_layouts: &[Some(&layout)],
@@ -300,6 +318,7 @@ impl Taa {
             uniform_mirror: Default::default(),
             sampler,
             upscale: None,
+            samples,
         }
     }
 
@@ -309,7 +328,10 @@ impl Taa {
         if self.upscale.as_ref().is_some_and(|(f, _)| *f == format) {
             return;
         }
-        let shader = device.create_shader_module(wgpu::include_wgsl!("taa.wgsl"));
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("taa.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(super::gpu3d::depth_samples(include_str!("taa.wgsl"), self.samples)),
+        });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("temporal upscale pipeline layout"),
             bind_group_layouts: &[Some(&self.layout)],
@@ -609,7 +631,9 @@ impl VelocityTargets {
     /// Counts the motion vectors as frame targets (see `memory.rs`).
     pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
-        t.view(C::FrameTargets, "motion vectors (multisampled)", &self.velocity_color);
+        if self.resolve().is_some() {
+            t.view(C::FrameTargets, "motion vectors (multisampled)", &self.velocity_color);
+        }
         t.view(C::FrameTargets, "motion vectors", &self.velocity);
     }
 }

@@ -215,6 +215,11 @@ pub struct Graphics {
     /// drop (`set_texture_mip_limit`).
     #[cfg(feature = "3d")]
     pub(crate) texture_mip_limit: u32,
+    /// The 3D materials' anisotropic filtering (`set_anisotropic_filtering`).
+    #[cfg(feature = "3d")]
+    pub(crate) anisotropy: u16,
+    /// Whether frames are presented with vsync (`set_vsync`).
+    pub(crate) vsync: bool,
 }
 
 impl Graphics {
@@ -273,6 +278,9 @@ impl Graphics {
             compressed: Default::default(),
             #[cfg(feature = "3d")]
             texture_mip_limit: 0,
+            #[cfg(feature = "3d")]
+            anisotropy: crate::render::DEFAULT_ANISOTROPY,
+            vsync: true,
         }
     }
 
@@ -348,6 +356,76 @@ impl Graphics {
     #[cfg(feature = "3d")]
     pub fn texture_mip_limit(&self) -> u32 {
         self.texture_mip_limit
+    }
+
+    /// How sharp 3D textures stay when seen at a slant (a road or a floor
+    /// toward the horizon): anisotropic filtering with up to `level` samples
+    /// per pixel, as a graphics settings screen offers it: 1 (off: plain
+    /// trilinear filtering, blurry at grazing angles), 2, 4, 8 (the
+    /// default) or 16 (the sharpest). Any other value takes the nearest of
+    /// these below it (0 counts as 1, above 16 as 16). It applies to every
+    /// material's images, terrain's included, from the next frame: the
+    /// materials are bound to a new sampler, nothing is loaded again. Higher
+    /// levels cost more texture reads at slanted surfaces only; 16 over 8
+    /// costs little on desktop GPUs. GPUs without anisotropic filtering
+    /// (some WebGL2 and older mobile ones) filter plainly at any level.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     assert_eq!(ctx.gfx.anisotropic_filtering(), 8);
+    ///     ctx.gfx.set_anisotropic_filtering(16);
+    ///     assert_eq!(ctx.gfx.anisotropic_filtering(), 16);
+    ///     ctx.gfx.set_anisotropic_filtering(12); // the nearest level below
+    ///     assert_eq!(ctx.gfx.anisotropic_filtering(), 8);
+    /// });
+    /// ```
+    #[cfg(feature = "3d")]
+    pub fn set_anisotropic_filtering(&mut self, level: u32) {
+        self.anisotropy = anisotropy_level(level);
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            renderer.follow_anisotropy(self.anisotropy);
+        }
+    }
+
+    /// The level [`set_anisotropic_filtering`](Self::set_anisotropic_filtering)
+    /// set: 1, 2, 4, 8 (the default) or 16.
+    #[cfg(feature = "3d")]
+    pub fn anisotropic_filtering(&self) -> u32 {
+        u32::from(self.anisotropy)
+    }
+
+    /// Turns vsync on or off while the game runs, as a settings screen
+    /// does: with it, frames are shown at the display's refresh rate without
+    /// tearing; without it, as fast as the game draws them (tearing where
+    /// the platform shows frames at once). [`Game::vsync`](crate::game::Game::vsync)
+    /// chooses how the window opens; this changes it from the next frame by
+    /// configuring the window's surface again (nothing else is made again).
+    /// On the web the browser paces frames either way. Headless, it only
+    /// keeps the setting.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     assert!(ctx.gfx.vsync(), "on by default");
+    ///     ctx.gfx.set_vsync(false);
+    ///     assert!(!ctx.gfx.vsync());
+    /// });
+    /// ```
+    pub fn set_vsync(&mut self, on: bool) {
+        self.vsync = on;
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_vsync(on);
+        }
+    }
+
+    /// Whether frames are presented with vsync: what
+    /// [`Game::vsync`](crate::game::Game::vsync) or
+    /// [`set_vsync`](Self::set_vsync) set last.
+    pub fn vsync(&self) -> bool {
+        self.vsync
     }
 
     /// Sets the background color. It stays until you change it. In 3D it
@@ -1709,5 +1787,25 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+/// The anisotropic filtering level for a request of `level` samples: 1, 2,
+/// 4, 8 or 16, the nearest of these at or below it (0 counts as 1).
+#[cfg(feature = "3d")]
+fn anisotropy_level(level: u32) -> u16 {
+    let level = level.clamp(1, 16);
+    (1u32 << (31 - level.leading_zeros())) as u16
+}
+
+#[cfg(all(test, feature = "3d"))]
+mod anisotropy_tests {
+    #[test]
+    fn anisotropy_levels_round_down_to_a_power_of_two_up_to_16() {
+        let levels: Vec<u16> = [0, 1, 2, 3, 4, 7, 8, 15, 16, 17, 1000]
+            .into_iter()
+            .map(super::anisotropy_level)
+            .collect();
+        assert_eq!(levels, [1, 1, 2, 2, 4, 4, 8, 8, 16, 16, 16]);
     }
 }

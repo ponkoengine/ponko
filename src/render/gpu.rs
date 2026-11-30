@@ -44,7 +44,9 @@ struct WindowSurface {
 struct Render3DSettings {
     msaa: u32,
     requested_msaa: u32,
-    supports_msaa2: bool,
+    /// The sample counts this GPU can draw the 3D frame with (see
+    /// [`msaa_counts`]).
+    msaa_counts: MsaaCounts,
     tiled: bool,
 }
 
@@ -170,7 +172,11 @@ pub(crate) struct Renderer {
     #[cfg(feature = "3d")]
     msaa_requested: u32,
     #[cfg(feature = "3d")]
-    supports_msaa2: bool,
+    msaa_counts: MsaaCounts,
+    /// The material sampler's anisotropic filtering the game asked for
+    /// last (`Graphics::set_anisotropic_filtering`).
+    #[cfg(feature = "3d")]
+    anisotropy: u16,
     /// The GPU draws in tiles (see `Renderer3D::solid_prepass`).
     #[cfg(feature = "3d")]
     tiled: bool,
@@ -706,30 +712,25 @@ impl Renderer {
         });
 
         // The 3D frame's samples per pixel: the game's choice where this GPU
-        // can multisample both 3D targets that much, else 4 (always works).
+        // can multisample both 3D targets that much, else the most below it
+        // that it can (4 always works).
         let requested_msaa = msaa;
         #[cfg(feature = "3d")]
-        let msaa = if super::gpu3d::browser_gl_has_no_multisampled_textures(adapter.get_info().backend) {
-            // WebGL2 can't make multisampled textures through wgpu (glow's
-            // browser binding panics): draw the 3D frame unsmoothed, and
-            // leave edges to FXAA or SMAA.
-            1
-        } else if msaa == 4
-            || (device
-                .features()
-                .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
-                && super::gpu3d::multisamples(&adapter, msaa))
-        {
-            msaa
-        } else {
-            eprintln!("ponko: this GPU can't do {msaa}x multisampling here; using 4x");
-            4
+        let msaa_counts = msaa_counts(&adapter, &device);
+        #[cfg(feature = "3d")]
+        let msaa = match msaa_counts.pick(msaa) {
+            Some(used) => {
+                if used != msaa && msaa_counts != MsaaCounts::SINGLE {
+                    eprintln!("ponko: this GPU can't do {msaa}x multisampling here; using {used}x");
+                }
+                used
+            }
+            None => {
+                eprintln!("ponko: post.msaa takes 1, 2, 4 or 8 samples, not {msaa}; using 4x");
+                msaa_counts.pick(4).unwrap_or(4)
+            }
         };
         let mut capabilities = super::capabilities::of_device(&adapter.get_info(), &device, (requested_msaa, msaa));
-        #[cfg(feature = "3d")]
-        let adapter_format_features = device
-            .features()
-            .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
         capabilities.forced_tier = forced_tier;
         // Apple's GPUs (Metal) draw in tiles and drop hidden solid fragments
         // themselves: there solid surfaces skip the depth prepass.
@@ -765,11 +766,7 @@ impl Renderer {
         if view_format != config.format && views_allowed {
             config.view_formats.push(view_format);
         }
-        config.present_mode = if vsync {
-            wgpu::PresentMode::AutoVsync
-        } else {
-            wgpu::PresentMode::AutoNoVsync
-        };
+        config.present_mode = present_mode(vsync);
         config.desired_maximum_frame_latency = 2;
         surface.configure(&device, &config);
 
@@ -799,7 +796,7 @@ impl Renderer {
             Render3DSettings {
                 msaa,
                 requested_msaa,
-                supports_msaa2: msaa != 1 && adapter_format_features && super::gpu3d::multisamples(&adapter, 2),
+                msaa_counts,
                 tiled,
             },
         );
@@ -875,7 +872,7 @@ impl Renderer {
             Render3DSettings {
                 msaa,
                 requested_msaa: msaa,
-                supports_msaa2: false,
+                msaa_counts: MsaaCounts::BASIC,
                 tiled: gpu.info.backend == wgpu::Backend::Metal,
             },
         );
@@ -941,7 +938,7 @@ impl Renderer {
             Render3DSettings {
                 msaa,
                 requested_msaa: msaa,
-                supports_msaa2: false,
+                msaa_counts: MsaaCounts::BASIC,
                 tiled: info.backend == wgpu::Backend::Metal,
             },
         );
@@ -1045,7 +1042,7 @@ impl Renderer {
             Render3DSettings {
                 msaa,
                 requested_msaa: msaa,
-                supports_msaa2: false,
+                msaa_counts: MsaaCounts::BASIC,
                 tiled: info.backend == wgpu::Backend::Metal,
             },
         );
@@ -1226,7 +1223,9 @@ impl Renderer {
             #[cfg(feature = "3d")]
             msaa_requested: settings.requested_msaa,
             #[cfg(feature = "3d")]
-            supports_msaa2: settings.supports_msaa2,
+            msaa_counts: settings.msaa_counts,
+            #[cfg(feature = "3d")]
+            anisotropy: super::DEFAULT_ANISOTROPY,
             #[cfg(feature = "3d")]
             tiled: settings.tiled,
             #[cfg(feature = "3d")]
@@ -1295,30 +1294,99 @@ impl Renderer {
     }
 
     /// Follows `Post::msaa`: switches the 3D frame and target cameras to
-    /// `requested` samples when it is a new count this GPU can take, keeping
-    /// meshes, materials and shaders (temporal history restarts). Before the
-    /// 3D pass is made this only records the count. A count it can't take
-    /// (other than 2 or 4, 2 where it has only 4, any on WebGL2) keeps the
-    /// current one, says so once on stderr, and shows as the Multisampling
-    /// fallback in the capabilities. While an asynchronous shader check is
-    /// pending it waits, and the next call tries again.
+    /// `requested` samples, or the most below it this GPU can take (see
+    /// [`MsaaCounts::pick`]), keeping meshes, materials and shaders
+    /// (temporal history restarts). Before the 3D pass is made this only
+    /// records the count, 1 (multisampling off) included. Once it is made,
+    /// it switches between multisampled counts (2, 4 and 8) only: turning
+    /// multisampling off or on changes how every pass reads the scene's
+    /// depth, so it applies when the 3D pass is made with it (the next
+    /// start). A count it can't take keeps the current one, says so once on
+    /// stderr, and shows as the Multisampling fallback in the capabilities.
+    /// While an asynchronous shader check is pending it waits, and the next
+    /// call tries again.
     #[cfg(feature = "3d")]
     pub(crate) fn follow_msaa(&mut self, requested: u32) {
         if requested == self.msaa_requested {
             return;
         }
-        if msaa_switch(self.msaa, requested, self.supports_msaa2) {
-            if let Some(three) = &mut self.three
-                && !three.set_samples(&self.device, requested)
-            {
-                return;
+        match self.msaa_counts.pick(requested) {
+            None => eprintln!(
+                "ponko: post.msaa takes 1, 2, 4 or 8 samples, not {requested}; keeping {}x",
+                self.msaa
+            ),
+            Some(count) => {
+                let webgl = self.msaa_counts == MsaaCounts::SINGLE;
+                if count != requested && !webgl {
+                    eprintln!("ponko: this GPU can't do {requested}x multisampling here; using {count}x");
+                }
+                let crossing = (count == 1) != (self.msaa == 1);
+                if count != self.msaa {
+                    match &mut self.three {
+                        Some(_) if crossing => eprintln!(
+                            "ponko: multisampling is turned on or off only before the 3D frame is first made \
+                             (in setup); keeping {}x until the game starts with {count}x",
+                            self.msaa
+                        ),
+                        Some(three) => {
+                            if !three.set_samples(&self.device, count) {
+                                return;
+                            }
+                            self.msaa = count;
+                        }
+                        None => self.msaa = count,
+                    }
+                }
             }
-            self.msaa = requested;
-        } else if let Some(why) = msaa_refusal(self.msaa, requested, self.supports_msaa2) {
-            eprintln!("ponko: {why}");
         }
         self.msaa_requested = requested;
         super::capabilities::set_multisampling(&mut self.capabilities, requested, self.msaa);
+    }
+
+    /// Follows `Graphics::set_anisotropic_filtering`: the 3D materials'
+    /// sampler filters with up to `level` samples (1: off), from the next
+    /// frame. Before the 3D pass is made this only records the level.
+    #[cfg(feature = "3d")]
+    pub(crate) fn follow_anisotropy(&mut self, level: u16) {
+        if level == self.anisotropy {
+            return;
+        }
+        self.anisotropy = level;
+        if let Some(three) = &mut self.three {
+            three.set_anisotropy(&self.device, level);
+        }
+    }
+
+    /// The material sampler's anisotropic filtering (tests).
+    #[cfg(all(test, feature = "3d"))]
+    pub(crate) fn anisotropy_in_use(&self) -> Option<u16> {
+        self.three.as_ref().map(|three| three.anisotropy())
+    }
+
+    /// The 3D frame's samples per pixel (tests).
+    #[cfg(all(test, feature = "3d"))]
+    pub(crate) fn msaa_in_use(&self) -> u32 {
+        self.msaa
+    }
+
+    /// Follows `Graphics::set_vsync`: presents with vsync on or off from
+    /// the next frame, reconfiguring the window's surface (nothing else is
+    /// made again). Without a window (offscreen), only the mode is kept.
+    pub(crate) fn set_vsync(&mut self, vsync: bool) {
+        let mode = present_mode(vsync);
+        if mode == self.config.present_mode {
+            return;
+        }
+        self.config.present_mode = mode;
+        if !self.lifecycle.suspended() {
+            self.configure_surface();
+        }
+    }
+
+    /// Whether frames are presented with vsync (tests).
+    #[cfg(all(test, feature = "3d"))]
+    pub(crate) fn vsync(&self) -> bool {
+        self.config.present_mode != wgpu::PresentMode::AutoNoVsync
     }
 
     /// The 3D pass, made on first use (with its white texture).
@@ -1352,6 +1420,7 @@ impl Renderer {
         if self.image_view_formats.is_empty() {
             renderer.without_linear_views();
         }
+        renderer.set_anisotropy(&self.device, self.anisotropy);
         renderer
     }
 
@@ -3715,63 +3784,104 @@ pub(super) fn texture_bytes(texture: &wgpu::Texture) -> u64 {
         * samples
 }
 
-/// Whether the 3D frame switches from `current` MSAA samples to `wanted`:
-/// only to a different count of 2 or 4 the GPU takes, and never on a GPU
-/// without multisampling (`current` 1, WebGL2).
-#[cfg(feature = "3d")]
-fn msaa_switch(current: u32, wanted: u32, supports_msaa2: bool) -> bool {
-    wanted != current && current != 1 && (wanted == 4 || (wanted == 2 && supports_msaa2))
+/// The present mode of a window with vsync on or off: the platform's
+/// choice of each (FIFO, or mailbox or immediate without vsync).
+fn present_mode(vsync: bool) -> wgpu::PresentMode {
+    if vsync {
+        wgpu::PresentMode::AutoVsync
+    } else {
+        wgpu::PresentMode::AutoNoVsync
+    }
 }
 
-/// Why a requested sample count is not used, worth a line on stderr: a
-/// count no GPU takes, or 2 on a GPU with only 4. `None` when it is used,
-/// and on a GPU without multisampling (its capabilities say so).
+/// The sample counts (1, 2, 4 and 8) a GPU can draw the 3D frame with, one
+/// bit per count.
 #[cfg(feature = "3d")]
-fn msaa_refusal(current: u32, wanted: u32, supports_msaa2: bool) -> Option<String> {
-    if !matches!(wanted, 2 | 4) {
-        Some(format!(
-            "post.msaa takes 2 or 4 samples, not {wanted}; keeping {current}x"
-        ))
-    } else if wanted == 2 && current != 1 && !supports_msaa2 {
-        Some(format!("this GPU can't do 2x multisampling here; using {current}x"))
-    } else {
-        None
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MsaaCounts(u32);
+
+#[cfg(feature = "3d")]
+impl MsaaCounts {
+    /// One sample only: a browser's WebGL2, which has no multisampled textures.
+    pub(crate) const SINGLE: Self = Self(1);
+    /// What every other GPU takes: 1 and 4 (WebGPU guarantees 4).
+    pub(crate) const BASIC: Self = Self(1 | 4);
+
+    pub(crate) fn with(self, count: u32, on: bool) -> Self {
+        if on { Self(self.0 | count) } else { self }
     }
+
+    fn has(self, count: u32) -> bool {
+        count.is_power_of_two() && count <= 8 && self.0 & count != 0
+    }
+
+    /// The count the 3D frame takes when the game asks for `wanted`: it,
+    /// where the GPU can take it, else the most below it that it can
+    /// (multisampled: 4 where 8 and 2 are missing, never off for a
+    /// multisampled request where 4 works), and 1 on WebGL2. `None` for a
+    /// count that isn't 1, 2, 4 or 8.
+    pub(crate) fn pick(self, wanted: u32) -> Option<u32> {
+        if !matches!(wanted, 1 | 2 | 4 | 8) {
+            return None;
+        }
+        if self == Self::SINGLE {
+            return Some(1);
+        }
+        if self.has(wanted) {
+            return Some(wanted);
+        }
+        // Below it first, then 4, which always works.
+        [8, 4, 2].into_iter().find(|&c| c < wanted && self.has(c)).or(Some(4))
+    }
+}
+
+/// The sample counts this adapter can draw the 3D frame with: 1 everywhere,
+/// 4 except on WebGL2 (which has only 1), and 2 and 8 where the device
+/// reads the adapter's own format features and every 3D target format
+/// takes them.
+#[cfg(feature = "3d")]
+fn msaa_counts(adapter: &wgpu::Adapter, device: &wgpu::Device) -> MsaaCounts {
+    if super::gpu3d::browser_gl_has_no_multisampled_textures(adapter.get_info().backend) {
+        // WebGL2 can't make multisampled textures through wgpu (glow's
+        // browser binding panics): draw the 3D frame unsmoothed, and
+        // leave edges to FXAA or SMAA.
+        return MsaaCounts::SINGLE;
+    }
+    let specific = device
+        .features()
+        .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+    MsaaCounts::BASIC
+        .with(2, specific && super::gpu3d::multisamples(adapter, 2))
+        .with(8, specific && super::gpu3d::multisamples(adapter, 8))
 }
 
 #[cfg(all(test, feature = "3d"))]
 mod msaa_tests {
-    use super::msaa_switch;
+    use super::MsaaCounts;
 
     #[test]
-    fn msaa_switches_only_to_another_count_the_gpu_takes() {
-        assert!(msaa_switch(4, 2, true));
-        assert!(msaa_switch(2, 4, false));
-        assert!(!msaa_switch(4, 4, true), "the same count");
-        assert!(!msaa_switch(4, 2, false), "2 where the GPU has only 4");
-        for wanted in [0, 1, 3, 8, 16] {
-            assert!(!msaa_switch(4, wanted, true), "{wanted} samples");
+    fn msaa_takes_each_count_the_gpu_has_and_falls_back_below_it() {
+        let all = MsaaCounts::BASIC.with(2, true).with(8, true);
+        for wanted in [1, 2, 4, 8] {
+            assert_eq!(all.pick(wanted), Some(wanted), "{wanted}x");
         }
-        for wanted in [2, 4] {
-            assert!(!msaa_switch(1, wanted, true), "no multisampling");
+        let basic = MsaaCounts::BASIC;
+        assert_eq!(basic.pick(8), Some(4), "8 falls back to the most below it");
+        assert_eq!(basic.pick(2), Some(4), "2 keeps 4 rather than turning it off");
+        assert_eq!(basic.pick(1), Some(1), "off works everywhere");
+        let no_eight = MsaaCounts::BASIC.with(2, true);
+        assert_eq!(no_eight.pick(8), Some(4));
+        for wanted in [0, 3, 6, 16] {
+            assert_eq!(all.pick(wanted), None, "{wanted} samples");
         }
     }
 
     #[test]
-    fn refused_counts_say_why_once_they_are_asked_for() {
-        use super::msaa_refusal;
-        assert_eq!(msaa_refusal(4, 4, true), None);
-        assert_eq!(msaa_refusal(4, 2, true), None);
-        assert_eq!(
-            msaa_refusal(4, 8, true).as_deref(),
-            Some("post.msaa takes 2 or 4 samples, not 8; keeping 4x")
-        );
-        assert_eq!(
-            msaa_refusal(4, 2, false).as_deref(),
-            Some("this GPU can't do 2x multisampling here; using 4x")
-        );
-        assert_eq!(msaa_refusal(1, 2, false), None, "WebGL2: the capabilities say so");
-        assert!(msaa_refusal(1, 0, false).is_some());
+    fn webgl2_draws_one_sample_whatever_is_asked() {
+        for wanted in [1, 2, 4, 8] {
+            assert_eq!(MsaaCounts::SINGLE.pick(wanted), Some(1));
+        }
+        assert_eq!(MsaaCounts::SINGLE.pick(5), None);
     }
 }
 

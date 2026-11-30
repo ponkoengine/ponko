@@ -91,6 +91,54 @@ impl Default for WindowSettings {
         }
     }
 }
+impl WindowSettings {
+    /// These settings as a borderless window of `size` physical pixels
+    /// (a resolution, say 1600 x 900) centered on `monitor`: windowed, with
+    /// no title bar or border, so a game runs at a chosen resolution without
+    /// changing the display's mode (as exclusive fullscreen,
+    /// [`WindowMode::Exclusive`], does) and without covering the whole
+    /// display (as [`WindowMode::Borderless`] does, always at the display's
+    /// own size). The size is held to the monitor's, at least 1 pixel; the
+    /// title and the other preferences stay. Apply it with
+    /// [`WindowRequest::Settings`], and keep it (it is a value like any
+    /// [`WindowSettings`]) to open the next start the same way.
+    ///
+    /// The window's size is kept in logical pixels, `size` over the
+    /// monitor's scale factor, so it is `size` physical pixels on that
+    /// monitor. Where the platform doesn't let a window place itself
+    /// (Wayland), it opens where the compositor puts it, not centered. The
+    /// web's canvas and a phone's window are sized by the page and the
+    /// system: the request is refused there as other size requests are.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::window::{WindowMode, WindowRequest};
+    /// # fn f(ctx: &mut Ctx) -> Result<(), Error> {
+    /// let monitors = ctx.window.monitors();
+    /// if let Some(monitor) = monitors.first() {
+    ///     let settings = ctx.window.settings().clone().borderless_window(monitor, uvec2(1600, 900));
+    ///     assert_eq!((settings.mode.clone(), settings.decorations), (WindowMode::Windowed, false));
+    ///     ctx.window.request(WindowRequest::Settings(settings))?;
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn borderless_window(mut self, monitor: &Monitor, size: UVec2) -> Self {
+        let size = size.clamp(UVec2::ONE, monitor.size.max(UVec2::ONE));
+        let scale = if monitor.scale_factor.is_finite() && monitor.scale_factor > 0.0 {
+            monitor.scale_factor
+        } else {
+            1.0
+        };
+        self.mode = WindowMode::Windowed;
+        self.decorations = false;
+        self.size = size.as_vec2() / scale;
+        self.position = Some(monitor.position + ((monitor.size.max(size) - size) / 2).as_ivec2());
+        self
+    }
+}
+
 /// An RGBA8 icon or cursor image. Invalid dimensions/hotspots are rejected.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]

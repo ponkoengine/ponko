@@ -320,7 +320,7 @@ impl Renderer3D {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &velocity.velocity_color,
                 depth_slice: None,
-                resolve_target: Some(velocity.velocity()),
+                resolve_target: velocity.resolve(),
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Discard,

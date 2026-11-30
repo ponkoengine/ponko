@@ -19,6 +19,9 @@ struct Post {
     meter: vec4<f32>,   // auto exposure: min, max (stops), compensation, center weight
     adapt: vec4<f32>,   // auto exposure: most stops to brighten, to darken this frame
     auto_mode: vec4<u32>, // auto exposure: on, jump to the target this frame
+    motion: mat4x4<f32>,  // motion blur: this frame's clip space to the last frame's
+    blur: vec4<f32>,      // motion blur: share of the motion smeared (0 off), longest smear (share of the height)
+    grain: vec4<f32>,     // film grain: intensity (0 off), response, this frame's seed
 };
 
 @group(0) @binding(0) var source: texture_2d<f32>;
@@ -454,7 +457,29 @@ fn fs_tonemap(in: Full) -> @location(0) vec4<f32> {
     }
     let from_center = (in.uv - 0.5) * 2.0;
     c *= 1.0 - post.balance.w * smoothstep(0.4, 1.4, dot(from_center, from_center));
+    if post.grain.x > 0.0 {
+        c = film_grain(c, in.at.xy);
+    }
     return vec4<f32>(mix(texel.rgb, c, texel.a), 1.0);
+}
+
+// ---- Film grain ----
+
+// A pseudo-random number in 0..1 for a pixel and a seed.
+fn grain_hash(p: vec2<f32>, seed: f32) -> f32 {
+    let q = fract(vec3<f32>(p, seed) * vec3<f32>(0.1031, 0.1030, 0.0973));
+    let r = q + dot(q, q.yzx + 33.33);
+    return fract((r.x + r.y) * r.z);
+}
+
+// Grain as Unity's film grain applies it: noise centered on 0 (-1 to 1,
+// two hashes summed so it bunches near 0 as film's does), scaled by the
+// color itself and by how dark the pixel is (`response` 1: none on white).
+fn film_grain(c: vec3<f32>, at: vec2<f32>) -> vec3<f32> {
+    let seed = post.grain.z;
+    let noise = grain_hash(at, seed) + grain_hash(at + 17.0, seed + 0.5) - 1.0;
+    let lum = mix(1.0, 1.0 - sqrt(luma(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)))), post.grain.y);
+    return max(c + c * noise * post.grain.x * lum, vec3<f32>(0.0));
 }
 
 // FXAA directional luma filter. Reads the tone-mapped LDR intermediate.

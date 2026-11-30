@@ -679,13 +679,19 @@ impl Ctx {
     }
 
     /// The 3D frame takes the sample count in `scene3d.post.msaa`, when the
-    /// GPU can (see `Renderer::follow_msaa`). Runs after each setup callback,
+    /// GPU can (see `Renderer::follow_msaa`), the anisotropic filtering and
+    /// the vsync the game set (in setup, before the window had a renderer). Runs after each setup callback,
     /// so a count set there applies before a later one builds 3D state and
     /// before the first frame, and at every frame.
     pub(crate) fn follow_msaa(&mut self) {
         #[cfg(all(feature = "3d", feature = "window"))]
         if let Some(renderer) = self.gfx.renderer.as_mut() {
             renderer.follow_msaa(self.scene3d.post.msaa);
+            renderer.follow_anisotropy(self.gfx.anisotropy);
+        }
+        #[cfg(feature = "window")]
+        if let Some(renderer) = self.gfx.renderer.as_mut() {
+            renderer.set_vsync(self.gfx.vsync);
         }
     }
 
