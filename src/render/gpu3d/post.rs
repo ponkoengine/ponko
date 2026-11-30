@@ -767,13 +767,6 @@ impl PostChain {
         }
     }
 
-    /// Forgets the passes that read the scene depth, made for another
-    /// sample count: they are made again the next time they are on.
-    pub(super) fn forget_depth_passes(&mut self) {
-        self.depth_of_field = None;
-        self.motion_blur = None;
-    }
-
     /// A full-screen pass of `post.wgsl` and `part` (its `entry_point`)
     /// that reads the frame and the scene depth, writing the HDR frame.
     fn depth_pipeline(
