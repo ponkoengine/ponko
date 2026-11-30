@@ -1139,8 +1139,9 @@ impl Ui {
     }
 
     /// Shows the node's text in italics: its font slanted to the right
-    /// (about 12 degrees, from the baseline), for a font that comes
-    /// without an italic face. Any node with text takes it: a label, a
+    /// (12 degrees from the baseline, or the angle set with
+    /// [`Graphics::set_italic_slant`](crate::gfx::Graphics::set_italic_slant)), for
+    /// a font that comes without an italic face. Any node with text takes it: a label, a
     /// button's caption, a toggle, a text input. The text measures a
     /// little wider than upright, for the lean of its last letter.
     ///
@@ -1946,7 +1947,7 @@ impl Ui {
                             // Italic text is slanted: each line needs
                             // room for the lean of its last letter.
                             let lean = if n.italic {
-                                super::rich::italic_lean(n.paint.font_size)
+                                super::rich::italic_lean(n.paint.font_size, text.italic_slant())
                             } else {
                                 0.0
                             };

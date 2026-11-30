@@ -165,6 +165,7 @@ impl UiImmediate {
                 size,
                 color: style.text,
                 z: 1.0,
+                italic: false,
             },
         );
         gfx.measure_text_ex(text, self.font, size) / scale
@@ -213,6 +214,7 @@ impl UiImmediate {
                 size: text_size,
                 color: style.text,
                 z: 1.0,
+                italic: false,
             },
         );
         self.this_frame.push(rect);
@@ -254,6 +256,7 @@ impl UiImmediate {
                 size: text_size,
                 color: style.text,
                 z: 1.0,
+                italic: false,
             },
         );
         self.this_frame.push(rect);

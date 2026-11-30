@@ -289,6 +289,7 @@ impl Ctx {
                 size: n.paint.font_size * scale,
                 color: n.paint.color,
                 z: z + 0.3,
+                italic: false,
             };
             // Its text in the middle, as on the item.
             let drag = kept.slot(epoch, |k| &mut k.drag);
@@ -309,6 +310,7 @@ impl Ctx {
                 size: theme.text_size * scale,
                 color: theme.text,
                 z: z + 1.2,
+                italic: false,
             };
             let tooltip = kept.slot(epoch, |k| &mut k.tooltip);
             tooltip.lay_out(&mut self.gfx, epoch, text, params);

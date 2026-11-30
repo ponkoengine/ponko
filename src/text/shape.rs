@@ -366,7 +366,7 @@ impl Text {
             self.font(font).rasterize_indexed(id, px)
         } else {
             let (m, coverage) = self.font(font).rasterize_indexed(id, px * super::SLANT_SAMPLES as f32);
-            super::slant(&m, &coverage)
+            super::slant(&m, &coverage, self.italic_slant)
         };
         let glyph = self.pack(&m, &coverage)?;
         self.shaper.glyphs.insert((font.0, id, key_px), glyph);

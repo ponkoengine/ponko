@@ -507,6 +507,7 @@ impl Ctx {
             size: font_size,
             color: n.paint.color,
             z: z + 0.7,
+            italic: false,
         };
         // A text field keeps its text at its left edge, where its caret
         // and selection are measured from; labels and buttons align
@@ -521,7 +522,7 @@ impl Ctx {
         // run by run).
         let slanted = n.italic && n.rich().is_none();
         let lean = if slanted {
-            super::rich::italic_lean(font_size)
+            super::rich::italic_lean(font_size, self.gfx.text.italic_slant())
         } else {
             0.0
         };
@@ -872,7 +873,13 @@ impl Ctx {
                     z,
                 );
             } else {
-                let params = TextParams { font, size, color, z };
+                let params = TextParams {
+                    font,
+                    size,
+                    color,
+                    z,
+                    italic: false,
+                };
                 let at = Vec2::new(
                     at.x,
                     self.rich_run_top(rect.min.y + item.baseline, item.baseline - item.at.y),

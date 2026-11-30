@@ -528,7 +528,7 @@ impl RichText {
             .x
             / base.pixels;
         let lean = if self.slanted(span, base) {
-            italic_lean(size)
+            italic_lean(size, text.italic_slant())
         } else {
             0.0
         };
@@ -653,9 +653,10 @@ pub(crate) fn bold_offset(size: f32) -> f32 {
 
 /// How much wider a slanted run of text at `size` is than the same run
 /// upright: about how far the top of its last capital leans past where
-/// the run ends (the slant over half the font size).
-pub(crate) fn italic_lean(size: f32) -> f32 {
-    size * crate::text::ITALIC_SLANT * 0.5
+/// the run ends (`slant`, [`crate::text::Text::italic_slant`], over half
+/// the font size).
+pub(crate) fn italic_lean(size: f32, slant: f32) -> f32 {
+    size * slant * 0.5
 }
 
 /// Lines being laid out.
@@ -1268,16 +1269,25 @@ mod tests {
         assets.set_image("coin", Texture::new(5, 16, 16));
         let mut text = crate::text::Text::new();
         let mut out = RichLayout::default();
-        let mut width = |markup: &str, italic: bool| {
+        let mut width = |markup: &str, italic: bool, text: &mut crate::text::Text| {
             parse(markup, &assets)
-                .layout(base(italic), None, Align::MEASURE, &mut text, &mut out)
+                .layout(base(italic), None, Align::MEASURE, text, &mut out)
                 .x
         };
-        let upright = width("abc", false);
-        assert!((width("[i]abc[/i]", false) - upright - italic_lean(16.0)).abs() < 1e-4);
-        assert!((width("abc", true) - upright - italic_lean(16.0)).abs() < 1e-4);
-        let larger = width("[size=32]abc[/size]", false);
-        assert!((width("[i][size=32]abc[/size][/i]", false) - larger - italic_lean(32.0)).abs() < 1e-4);
-        assert_eq!(width("[i][img=coin][/i]", false), width("[img=coin]", false));
+        let slant = crate::text::ITALIC_SLANT;
+        let upright = width("abc", false, &mut text);
+        assert!((width("[i]abc[/i]", false, &mut text) - upright - italic_lean(16.0, slant)).abs() < 1e-4);
+        assert!((width("abc", true, &mut text) - upright - italic_lean(16.0, slant)).abs() < 1e-4);
+        let larger = width("[size=32]abc[/size]", false, &mut text);
+        let leaning = width("[i][size=32]abc[/size][/i]", false, &mut text);
+        assert!((leaning - larger - italic_lean(32.0, slant)).abs() < 1e-4);
+        assert_eq!(
+            width("[i][img=coin][/i]", false, &mut text),
+            width("[img=coin]", false, &mut text)
+        );
+        // A steeper slant leans further.
+        text.set_italic_slant(30.0);
+        let steep = width("[i]abc[/i]", false, &mut text);
+        assert!((steep - upright - 16.0 * 30f32.to_radians().tan() * 0.5).abs() < 1e-4);
     }
 }

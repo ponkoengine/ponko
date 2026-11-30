@@ -68,6 +68,12 @@ pub struct TextParams {
     pub color: Color,
     /// Draw order among screen-space drawing; higher is on top. Default 0.
     pub z: f32,
+    /// Slanted to the right from the baseline, for a font that comes
+    /// without an italic face (by the angle of
+    /// [`Graphics::set_italic_slant`](crate::gfx::Graphics::set_italic_slant)).
+    /// The text measures as upright; its last letter leans a little past
+    /// its end. Default false.
+    pub italic: bool,
 }
 
 impl Default for TextParams {
@@ -77,6 +83,7 @@ impl Default for TextParams {
             size: 16.0,
             color: Color::WHITE,
             z: 0.0,
+            italic: false,
         }
     }
 }
@@ -126,6 +133,18 @@ impl TextParams {
     pub fn with_z(self, z: f32) -> Self {
         Self { z, ..self }
     }
+
+    /// Same settings drawn slanted (`true`) or upright.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let aside = TextParams::default().with_italic(true);
+    /// assert!(aside.italic);
+    /// ```
+    #[must_use]
+    pub fn with_italic(self, italic: bool) -> Self {
+        Self { italic, ..self }
+    }
 }
 
 /// How text is laid out with the `text-shaping` cargo feature: which
@@ -160,9 +179,12 @@ const ATLAS: u32 = 1024;
 /// bleed neighbors in.
 const PAD: u32 = 1;
 /// How far right a slanted glyph leans for each unit above the baseline
-/// (and left below it): the tangent of 12 degrees. Text with no italic
-/// font is slanted by it ([`Text::layout_styled`]).
+/// (and left below it) unless the game sets another slant
+/// ([`Text::set_italic_slant`]): the tangent of 12 degrees. Text with no
+/// italic font is slanted by it ([`Text::layout_styled`]).
 pub(crate) const ITALIC_SLANT: f32 = 0.2126;
+/// The steepest slant a game can ask for, in degrees.
+const MAX_SLANT_DEGREES: f32 = 45.0;
 /// The bit of a cached glyph's pixel size that marks the slanted glyph.
 const SLANTED: u32 = 1 << 31;
 /// A slanted glyph is rasterized this many times larger, sheared and
@@ -248,6 +270,9 @@ pub(crate) struct Text {
     atlas_resets: u64,
     /// Counts the strings laid out or shaped ([`Text::layouts`]).
     layouts: u64,
+    /// How far right a slanted glyph leans for each unit above the
+    /// baseline ([`Text::italic_slant`]).
+    italic_slant: f32,
 }
 
 /// The error for bytes that aren't a font this engine reads: what they are
@@ -302,7 +327,34 @@ impl Text {
             revision: 0,
             atlas_resets: 0,
             layouts: 0,
+            italic_slant: ITALIC_SLANT,
         }
+    }
+
+    /// How far right slanted text leans for each unit above the baseline:
+    /// the tangent of its angle.
+    pub fn italic_slant(&self) -> f32 {
+        self.italic_slant
+    }
+
+    /// Sets the angle slanted text leans at, in degrees from upright
+    /// (kept between 0 and 45). Slanted glyphs drawn before are forgotten,
+    /// and text measures again ([`Text::revision`]).
+    pub fn set_italic_slant(&mut self, degrees: f32) {
+        let degrees = if degrees.is_finite() {
+            degrees.clamp(0.0, MAX_SLANT_DEGREES)
+        } else {
+            0.0
+        };
+        let slant = degrees.to_radians().tan();
+        if (slant - self.italic_slant).abs() < 1e-4 {
+            return;
+        }
+        self.italic_slant = slant;
+        self.glyphs.retain(|key, _| key.2 & SLANTED == 0);
+        #[cfg(feature = "text-shaping")]
+        self.shaper.glyphs.retain(|key, _| key.2 & SLANTED == 0);
+        self.revision += 1;
     }
 
     /// Moves on whenever text may measure differently than before: a font
@@ -543,7 +595,7 @@ impl Text {
     }
 
     /// [`layout`](Self::layout), with `slanted` placing glyphs sheared to
-    /// the right by [`ITALIC_SLANT`] from the baseline: an oblique made
+    /// the right by [`Text::italic_slant`] from the baseline: an oblique made
     /// from the font's upright glyphs. The advances, and so the size
     /// returned, are the upright text's.
     pub fn layout_styled(&mut self, text: &str, font: Font, px: f32, rasterize: bool, slanted: bool) -> Vec2 {
@@ -799,7 +851,7 @@ impl Text {
             self.font(font).rasterize(c, px)
         } else {
             let (m, coverage) = self.font(font).rasterize(c, px * SLANT_SAMPLES as f32);
-            slant(&m, &coverage)
+            slant(&m, &coverage, self.italic_slant)
         };
         let glyph = self.pack(&m, &coverage)?;
         self.glyphs.insert((font.0, c, key_px), glyph);
@@ -836,9 +888,9 @@ impl Text {
 
 /// A glyph rasterized [`SLANT_SAMPLES`] times larger than it is drawn, as
 /// the slanted glyph at the drawn size: each row moved right by
-/// [`ITALIC_SLANT`] times its height above the baseline (left below it),
-/// then averaged down. The metrics returned are the slanted bitmap's.
-fn slant(m: &fontdue::Metrics, coverage: &[u8]) -> (fontdue::Metrics, Vec<u8>) {
+/// `lean` times its height above the baseline (left below it), then
+/// averaged down. The metrics returned are the slanted bitmap's.
+fn slant(m: &fontdue::Metrics, coverage: &[u8], lean: f32) -> (fontdue::Metrics, Vec<u8>) {
     let s = SLANT_SAMPLES as i32;
     let (w, h) = (m.width as i32, m.height as i32);
     let advance = m.advance_width / s as f32;
@@ -855,7 +907,7 @@ fn slant(m: &fontdue::Metrics, coverage: &[u8]) -> (fontdue::Metrics, Vec<u8>) {
     }
     // In the large raster's pixels, y up from the baseline.
     let (bottom, top) = (m.ymin, m.ymin + h);
-    let shift = |row_top: i32| ITALIC_SLANT * (row_top as f32 - 0.5);
+    let shift = |row_top: i32| lean * (row_top as f32 - 0.5);
     let left = m.xmin as f32 + shift(bottom + 1);
     // A pixel moved by a fraction is split over two.
     let right = (m.xmin + w) as f32 + shift(top) + 1.0;
@@ -1189,7 +1241,7 @@ mod tests {
     #[test]
     fn a_slanted_glyph_leans_right_above_the_baseline_and_left_below_it() {
         let (m, coverage) = bar();
-        let (slanted, pixels) = slant(&m, &coverage);
+        let (slanted, pixels) = slant(&m, &coverage, ITALIC_SLANT);
         assert_eq!((slanted.ymin, slanted.height), (-4, 16), "as tall as the upright glyph");
         // The upright bar's center is 2 pixels right of the pen; each row
         // moves by the slant times its center's height above the baseline.
@@ -1211,7 +1263,11 @@ mod tests {
             assert!(ink.abs_diff(2 * 255) <= 2, "row {row}: {ink}");
         }
         let empty = fontdue::Metrics::default();
-        assert_eq!(slant(&empty, &[]).1, Vec::<u8>::new(), "a space stays empty");
+        assert_eq!(
+            slant(&empty, &[], ITALIC_SLANT).1,
+            Vec::<u8>::new(),
+            "a space stays empty"
+        );
     }
 
     #[test]
@@ -1243,6 +1299,32 @@ mod tests {
         t.layout("Hill", Font::DEFAULT, 20.0, true);
         assert!(t.uploads.is_empty());
         assert_eq!(t.placed()[0].glyph.size, boxes[0].1);
+    }
+
+    #[test]
+    fn a_new_slant_redraws_the_slanted_glyphs_and_keeps_the_upright_ones() {
+        let mut t = Text::new();
+        assert!((t.italic_slant() - ITALIC_SLANT).abs() < 1e-4, "12 degrees to start");
+        t.layout("l", Font::DEFAULT, 40.0, true);
+        t.layout_styled("l", Font::DEFAULT, 40.0, true, true);
+        let gentle = t.placed()[0].glyph.size[0];
+        let revision = t.revision();
+        // The same angle again changes nothing.
+        t.set_italic_slant(12.0);
+        assert_eq!((t.glyphs.len(), t.revision()), (2, revision));
+        t.set_italic_slant(30.0);
+        assert!((t.italic_slant() - 30f32.to_radians().tan()).abs() < 1e-6);
+        assert_eq!(t.glyphs.len(), 1, "only the upright glyph is kept");
+        assert_eq!(t.revision(), revision + 1, "text measures again");
+        t.layout_styled("l", Font::DEFAULT, 40.0, true, true);
+        assert!(t.placed()[0].glyph.size[0] > gentle, "a steeper glyph is wider");
+        // Out of range is brought back in; not a number is upright.
+        t.set_italic_slant(80.0);
+        assert!((t.italic_slant() - 1.0).abs() < 1e-5);
+        t.set_italic_slant(f32::NAN);
+        assert_eq!(t.italic_slant(), 0.0);
+        t.set_italic_slant(-5.0);
+        assert_eq!(t.italic_slant(), 0.0);
     }
 
     /// Text that is shaped (here for its accent) gets slanted glyphs too.

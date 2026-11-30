@@ -487,7 +487,7 @@ impl Graphics {
         }
         let mut quads = std::mem::take(&mut self.glyph_scratch);
         quads.clear();
-        self.lay_out_glyphs(text, params.font, params.size, false, &mut quads);
+        self.lay_out_glyphs(text, params.font, params.size, params.italic, &mut quads);
         self.push_glyphs(&quads, pos, params);
         self.glyph_scratch = quads;
     }
@@ -712,6 +712,30 @@ impl Graphics {
     /// ```
     pub fn font_fallbacks(&self, font: Font) -> &[Font] {
         self.text.fallbacks(font)
+    }
+
+    /// Sets how far italic text without an italic font leans: the angle
+    /// from upright, in degrees (12 to start with; kept between 0 and 45).
+    /// It applies to all slanted text: `[i]` in rich text and
+    /// [`Ui::set_italic`](crate::ui::Ui::set_italic). Set it once at
+    /// startup to match a design; text is measured and drawn again when
+    /// it changes.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn setup(ctx: &mut Ctx) {
+    /// ctx.gfx.set_italic_slant(18.0);
+    /// assert!((ctx.gfx.italic_slant() - 18.0).abs() < 1e-3);
+    /// # }
+    /// ```
+    pub fn set_italic_slant(&mut self, degrees: f32) {
+        self.text.set_italic_slant(degrees);
+    }
+
+    /// The angle italic text without an italic font leans at, in degrees
+    /// from upright.
+    pub fn italic_slant(&self) -> f32 {
+        self.text.italic_slant().atan().to_degrees()
     }
 
     /// Sets which strings are shaped with the `text-shaping` feature (see
