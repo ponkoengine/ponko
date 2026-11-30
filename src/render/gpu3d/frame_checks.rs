@@ -433,8 +433,9 @@ impl Renderer3D {
             if resource == Resource::Output {
                 declared.0 = None;
             }
-            // With stencil bits once a material has a stencil (`stencil.rs`).
-            if resource == Resource::SceneDepth {
+            // With stencil bits once a material has a stencil (`stencil.rs`);
+            // a target camera's depth is made in the same format.
+            if matches!(resource, Resource::SceneDepth | Resource::TargetDepth) {
                 declared.0 = Some(self.shaders.depth_format());
             }
             if let Err(error) = check_texture(resource, texture.format(), texture.sample_count(), declared) {

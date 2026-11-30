@@ -158,6 +158,33 @@ fn a_cull_box_keeps_only_the_models_that_reach_into_it() {
     );
 }
 
+/// A material with a stencil gives the scene depth stencil bits, and a
+/// target camera's depth with it: the frame still passes its checks and
+/// the camera still draws.
+#[test]
+fn a_target_camera_draws_beside_a_material_with_a_stencil() {
+    let Some(mut scene) = Scene::new(false) else { return };
+    // Negative control: no stencil yet.
+    scene.frame();
+    let plain = scene.target();
+    assert!(count(&plain, 0) > 50 && count(&plain, 1) > 50, "both boxes drawn");
+    let marked = scene.ctx.gfx.create_material(
+        MaterialDesc::color(Color::BLACK)
+            .with_emissive(Color::rgb(0.0, 0.0, 1.0))
+            .with_stencil(crate::render::Stencil::mark(1)),
+    );
+    let blue = scene.ctx.gfx.create_mesh(&MeshData::cube(0.5), marked);
+    scene
+        .ctx
+        .world
+        .spawn((crate::d3::Transform::at(vec3(0.0, 0.0, 0.0)), Model::new(blue)));
+    scene.frame();
+    scene.frame();
+    let with = scene.target();
+    assert!(count(&with, 0) > 50 && count(&with, 1) > 50, "both boxes still drawn");
+    assert!(count(&with, 2) > 10, "and the box with the stencil");
+}
+
 #[test]
 fn a_target_camera_clears_to_its_own_colour_instead_of_the_frames_and_the_sky() {
     let Some(mut scene) = Scene::new(false) else { return };
