@@ -201,6 +201,52 @@ mod tests {
 
     const VIEW: Vec2 = Vec2::new(800.0, 600.0);
 
+    /// How far a 300 x 100 scroll area scrolls when it holds a 64 tall panel
+    /// at y 150 with a 170 x 16 label at y 44 in it (font 12) showing `text`.
+    fn furthest_scroll(text: &str, rich: bool, wrap: bool) -> f32 {
+        use crate::ui::{UiPaint, UiWidget};
+        let mut ui = Ui::default();
+        let root = ui.root().layout(UiLayout::fill()).id();
+        let scroll = ui.add_child(root, UiWidget::Scroll, UiLayout::fixed(300.0, 100.0));
+        let panel = ui.add_child(
+            scroll,
+            UiWidget::Panel,
+            UiLayout::fixed(300.0, 64.0).left(0.0).top(150.0),
+        );
+        let label = ui.add_child(panel, UiWidget::Label, UiLayout::fixed(170.0, 16.0).left(0.0).top(44.0));
+        ui.set_paint(
+            label,
+            UiPaint {
+                font_size: 12.0,
+                wrap,
+                ..Default::default()
+            },
+        );
+        ui.set_rich(label, rich);
+        ui.set_text(label, text);
+        ui.push_modeless(root);
+        ui.frame(VIEW, &UiInput::default());
+        ui.set_scroll(scroll, Vec2::splat(10_000.0));
+        ui.frame(VIEW, &UiInput::default());
+        ui.scroll(scroll).unwrap().y
+    }
+
+    #[test]
+    fn a_fixed_size_label_adds_its_box_to_a_scroll_extent_whatever_its_text() {
+        let plain = furthest_scroll("Sold out today", false, true);
+        assert_eq!(plain, 114.0, "the panel's bottom");
+        assert_eq!(furthest_scroll("", false, true), plain);
+        for text in [
+            "[b]Sold out today[/b]",
+            "[i]Sold out today[/i]",
+            "[i][/i]",
+            "Sold [b]out[/b] today",
+        ] {
+            assert_eq!(furthest_scroll(text, true, true), plain, "{text}");
+            assert_eq!(furthest_scroll(text, true, false), plain, "{text}, unwrapped");
+        }
+    }
+
     /// A menu with a HUD; one frame laid out.
     fn menu() -> (Ui, crate::ui::UiId, crate::ui::UiId) {
         let mut ui = Ui::default();

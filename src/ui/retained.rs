@@ -2064,6 +2064,17 @@ impl Ui {
         let layout = *self.tree.layout(self.node(id).unwrap().layout).unwrap();
         let scale = self.scale;
         let pos = origin + vec2(layout.location.x, layout.location.y) * scale;
+        // Hidden (`display: none`): not drawn, not hit, nothing inside it
+        // either. Taffy lays a hidden child out empty, but a root it lays
+        // out whatever its display says.
+        if self
+            .tree
+            .style(self.node(id).unwrap().layout)
+            .is_ok_and(|s| s.display == taffy::Display::None)
+        {
+            self.place_hidden(id, pos);
+            return;
+        }
         let size = vec2(layout.size.width, layout.size.height) * scale;
         let rect = Rect {
             min: pos,
@@ -2102,6 +2113,19 @@ impl Ui {
         for i in 0..count {
             let child = self.node(id).unwrap().children[i];
             self.place(child, pos - scroll, child_clip, (xf, child_shown));
+        }
+    }
+    /// A hidden node and everything inside it: an empty rectangle at `pos`.
+    fn place_hidden(&mut self, id: UiId, pos: Vec2) {
+        let empty = Rect { min: pos, max: pos };
+        let n = self.node_mut(id).unwrap();
+        n.rect = empty;
+        n.clip = empty;
+        n.max_scroll = Vec2::ZERO;
+        let count = n.children.len();
+        for i in 0..count {
+            let child = self.node(id).unwrap().children[i];
+            self.place_hidden(child, pos);
         }
     }
     /// Layout and process one input snapshot. Call once per frame, before game

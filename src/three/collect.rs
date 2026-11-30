@@ -100,6 +100,10 @@ pub(crate) struct Frame3D {
     /// it is drawn for the camera (`TargetCamera::cull_box`). Set before
     /// [`collect`](Self::collect); `None` for the main view.
     pub cull_box: Option<(Vec3, Vec3)>,
+    /// A target camera's culling rectangle in its normalized view: the
+    /// camera's culling frustum is cropped to it (`TargetCamera::cull_rect`).
+    /// Set before [`collect`](Self::collect); `None` for the main view.
+    pub cull_rect: Option<(glam::Vec2, glam::Vec2)>,
     /// The camera's near and far planes, for turning depth into distance
     /// (depth of field). Zero until a camera sets them: the renderer then
     /// uses a default camera's.
@@ -615,7 +619,7 @@ impl Frame3D {
         // Which passes see a model: bit 0 the camera, bit 1 + i shadow view
         // i (cascades, then light views from MAX_CASCADES on).
         let culler = Culler {
-            planes: frustum_planes(self.view_proj),
+            planes: frustum_planes(cropped(self.view_proj, self.cull_rect)),
             receivers,
             camera: camera.position,
             sunlight: shadow_sun.try_normalize().unwrap_or(Vec3::NEG_Y),
@@ -1477,6 +1481,25 @@ const CACHE_MARGIN: f32 = 0.2;
 
 /// The most frames a far cascade may be kept for.
 pub(crate) const MAX_SHADOW_REFRESH: u32 = 8;
+
+/// `m` with its view cropped to the rectangle `(min, max)` of its
+/// normalized view (`-1..1` on both axes): what was inside the rectangle
+/// fills the whole view, so the planes of the result bound only that part.
+fn cropped(m: Mat4, rect: Option<(glam::Vec2, glam::Vec2)>) -> Mat4 {
+    let Some((min, max)) = rect else {
+        return m;
+    };
+    let scale = 2.0 / (max - min).max(glam::Vec2::splat(1e-6));
+    let centre = (max + min) * 0.5;
+    // x' = (x - centre.x * w) * scale.x, and the same for y.
+    let crop = Mat4::from_cols(
+        Vec4::new(scale.x, 0.0, 0.0, 0.0),
+        Vec4::new(0.0, scale.y, 0.0, 0.0),
+        Vec4::new(0.0, 0.0, 1.0, 0.0),
+        Vec4::new(-centre.x * scale.x, -centre.y * scale.y, 0.0, 1.0),
+    );
+    crop * m
+}
 
 /// The six planes of a view volume (`xyz` normal pointing in, `w`
 /// distance), from a projection-times-view matrix with 0..1 depth: left,

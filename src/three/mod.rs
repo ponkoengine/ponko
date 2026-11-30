@@ -475,6 +475,13 @@ pub enum Blend {
     /// [`alpha_cutoff`](MaterialDesc::alpha_cutoff) (0.5 unless set) cut
     /// out (leaves, fences, grass cards). Their shadows have the same holes.
     Cutout = 2,
+    /// Adds its light to what is behind it instead of covering it: flames,
+    /// muzzle flashes, tracers, glows and light cards. Black adds nothing,
+    /// and its alpha scales how much is added. Drawn with the see-through
+    /// surfaces (after everything solid, no depth write, no shadow); the
+    /// order between additive surfaces doesn't matter. Fog dims it with
+    /// distance instead of tinting it. Rust only for now.
+    Additive = 3,
 }
 
 /// What a [`Material`] is made from.
@@ -2025,6 +2032,8 @@ mod c_api_mirror {
             Blend::Opaque => 0,
             Blend::Transparent => 1,
             Blend::Cutout => 2,
+            // Not bound in C yet.
+            Blend::Additive => 3,
         }
     }
 

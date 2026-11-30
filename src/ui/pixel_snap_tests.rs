@@ -581,3 +581,94 @@ fn a_texture_built_with_state_tint_follows_hover_and_a_plain_one_does_not() {
         "without it the tint stays"
     );
 }
+
+/// A button 80 wide and 60 high holding `text` (rich or plain), drawn: its
+/// glyph quads (in window pixels) and its rectangle.
+fn button_glyphs(text: &str, rich: bool) -> (Vec<(Vec2, Vec2)>, crate::camera::Rect) {
+    let mut ctx = ctx(1.0);
+    let root = ctx
+        .ui
+        .root()
+        .layout(UiLayout::fill())
+        .background(Color::TRANSPARENT)
+        .id();
+    let button = ctx
+        .ui
+        .button(root, text)
+        .size(17.0)
+        .layout(UiLayout::fixed(80.0, 60.0).left(10.0).top(5.0))
+        .id();
+    ctx.ui.set_rich(button, rich);
+    ctx.ui.push_modeless(root);
+    ctx.draw_retained_ui();
+    (quads(&mut ctx, ATLAS), ctx.ui.rect(button).unwrap())
+}
+
+/// The middle of the glyphs' height.
+fn middle(quads: &[(Vec2, Vec2)]) -> f32 {
+    let top = quads.iter().map(|(at, _)| at.y).fold(f32::INFINITY, f32::min);
+    let bottom = quads
+        .iter()
+        .map(|(at, size)| at.y + size.y)
+        .fold(f32::NEG_INFINITY, f32::max);
+    (top + bottom) * 0.5
+}
+
+#[test]
+fn a_buttons_rich_text_sits_in_the_middle_of_its_height_as_plain_text_does() {
+    let (plain, rect) = button_glyphs("OK", false);
+    let (rich, _) = button_glyphs("[color=#fff]OK[/color]", true);
+    let (bold, _) = button_glyphs("[b]OK[/b]", true);
+    assert!(!plain.is_empty() && !rich.is_empty() && !bold.is_empty());
+    let centre = rect.center().y;
+    assert!(
+        (middle(&plain) - centre).abs() < 4.0,
+        "plain: {} in {centre}",
+        middle(&plain)
+    );
+    assert!(
+        (middle(&rich) - centre).abs() < 4.0,
+        "rich: {} in {centre}",
+        middle(&rich)
+    );
+    assert!(
+        (middle(&bold) - centre).abs() < 4.0,
+        "bold: {} in {centre}",
+        middle(&bold)
+    );
+    // The control: a rich label without vertical centring stays at the top.
+    let mut ctx = ctx(1.0);
+    let label = label(&mut ctx, Vec2::ZERO, 80.0, "[b]OK[/b]", true);
+    let top = quads(&mut ctx, ATLAS);
+    let label_rect = ctx.ui.rect(label).unwrap();
+    assert!(
+        middle(&top) < label_rect.center().y - 4.0,
+        "a label keeps its text at the top"
+    );
+}
+
+#[test]
+fn a_hidden_screen_root_draws_nothing_and_has_no_room() {
+    let mut ctx = ctx(1.0);
+    let root = ctx
+        .ui
+        .root()
+        .layout(UiLayout::fixed(200.0, 80.0).left(20.0).top(20.0).hidden())
+        .background(Color::BLUE)
+        .id();
+    let button = ctx.ui.button(root, "OK").layout(UiLayout::fill()).id();
+    ctx.ui.push_modeless(root);
+    ctx.draw_retained_ui();
+    assert!(quads(&mut ctx, ATLAS).is_empty(), "no text");
+    let (sprites, _) = ctx.gfx.ui_list.finish();
+    assert_eq!(sprites.len(), 0, "and no panel");
+    ctx.gfx.ui_list.clear();
+    assert_eq!(ctx.ui.rect(root).unwrap().size(), Vec2::ZERO);
+    assert_eq!(ctx.ui.rect(button).unwrap().size(), Vec2::ZERO);
+    // Shown again: the panel and its button come back.
+    ctx.ui
+        .set_layout(root, UiLayout::fixed(200.0, 80.0).left(20.0).top(20.0));
+    ctx.draw_retained_ui();
+    assert!(!quads(&mut ctx, ATLAS).is_empty());
+    assert_eq!(ctx.ui.rect(root).unwrap().size(), vec2(200.0, 80.0));
+}

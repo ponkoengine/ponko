@@ -683,17 +683,17 @@ impl Lines<'_> {
             return;
         }
         let mut line_start = ps;
-        let mut line_width = 0.0;
         let mut segment = ps;
         let first = rich.breaks.partition_point(|&b| b <= ps);
         let breaks = rich.breaks[first..].iter().copied().take_while(|&b| b < pe).chain([pe]);
         for end in breaks {
             let trimmed = rich.trim_end(segment, end);
             let fits = rich.width(segment, trimmed, self.base, self.text);
-            if line_start < segment && self.room.exceeds(line_width + fits) {
+            // The line with this word, measured as `line` will lay it out:
+            // a bold or slanted run's extra once, not once a word.
+            if line_start < segment && self.room.exceeds(rich.width(line_start, trimmed, self.base, self.text)) {
                 self.line(line_start, segment, rtl);
                 line_start = segment;
-                line_width = 0.0;
             }
             if line_start == segment && self.room.exceeds(fits) {
                 // A word wider than the line: broken between characters,
@@ -716,9 +716,6 @@ impl Lines<'_> {
                     at = cut;
                 }
                 line_start = at;
-                line_width = rich.width(at, end, self.base, self.text);
-            } else {
-                line_width += rich.width(segment, end, self.base, self.text);
             }
             segment = end;
         }

@@ -516,7 +516,9 @@ impl Ctx {
         let flags = (n.paint.wrap, directional);
         let plain_label = n.widget == UiWidget::Label && n.rich().is_none();
         let center_label = plain_label && n.label_vertical_center;
-        let centred = (framed || center_label) && n.rich().is_none();
+        // A control's text sits in the middle of its height, plain or rich;
+        // so does a label's that asks for it.
+        let centred = framed || (n.widget == UiWidget::Label && n.label_vertical_center);
         // Slanted plain text leaves room at the end of each line for the
         // lean of its last letter, as it was measured (rich text adds it
         // run by run).
@@ -581,7 +583,8 @@ impl Ctx {
         }
         let glyphs = kept.unwrap_or(&fresh);
         if let Some(rich) = n.rich() {
-            self.push_rich(rich, (&n.paint, n.italic), glyphs, text_rect, scale, params.z);
+            let rect = glyphs.rich_rect(text_rect, centred, n.label_vertical_center);
+            self.push_rich(rich, (&n.paint, n.italic), glyphs, rect, scale, params.z);
         } else {
             params.size = glyphs.fitted_size.unwrap_or(font_size);
             let mut origin = glyphs.origin(text_rect, centred, center_label);
@@ -822,7 +825,7 @@ impl Ctx {
         };
         let wrap = paint.wrap.then_some(width);
         let mut layout = std::mem::take(&mut self.ui_state.rich_layout);
-        rich.layout(base, wrap, align, &mut self.gfx.text, &mut layout);
+        out.rich_height = rich.layout(base, wrap, align, &mut self.gfx.text, &mut layout).y;
         for item in &layout.items {
             let span = &rich.spans[item.span as usize];
             let start = out.quads.len() as u32;
@@ -1199,6 +1202,8 @@ pub(crate) struct Glyphs {
     /// Rich text: its runs and images as placed in its box, and each one's
     /// glyphs in `quads`.
     items: Vec<(super::rich::Item, [u32; 2])>,
+    /// Rich text: the height of its lines.
+    rich_height: f32,
     /// The width wrapped text was wrapped in, and the range of widths
     /// that wrap it the same way: rich text's in window pixels, plain
     /// text's in physical pixels. Text that doesn't wrap holds for any.
@@ -1231,6 +1236,7 @@ impl Glyphs {
         self.lines.clear();
         self.fitted_size = None;
         self.items.clear();
+        self.rich_height = 0.0;
         self.room = crate::text::WrapRoom::default();
         self.fresh = false;
     }
@@ -1256,6 +1262,24 @@ impl Glyphs {
             }
         }
         origin
+    }
+}
+
+impl Glyphs {
+    /// The box rich text laid out for `rect` is placed in: `rect`, or for
+    /// `centred` text (a control's) moved down to sit in the middle of its
+    /// height, as [`origin`](Self::origin) places plain text.
+    fn rich_rect(&self, rect: Rect, centred: bool, center_overflow: bool) -> Rect {
+        let height = self.rich_height;
+        if centred && (center_overflow || height < rect.size().y) {
+            let top = rect.center().y - height * 0.5;
+            Rect {
+                min: Vec2::new(rect.min.x, top),
+                max: Vec2::new(rect.max.x, top + height),
+            }
+        } else {
+            rect
+        }
     }
 }
 

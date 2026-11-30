@@ -3,7 +3,7 @@
 //! portals). A [`RenderTarget`] is its own handle type, so a plain texture
 //! can't be handed to what writes one.
 
-use glam::{Mat4, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 
 use super::{Camera3D, ScreenEffect};
 use crate::color::Color;
@@ -172,6 +172,14 @@ pub struct TargetCamera {
     /// crowds whole. Particles, trails, lines and the sky aren't culled by
     /// it. `None`: everything in view.
     pub cull_box: Option<(Vec3, Vec3)>,
+    /// Only models seen in this part of its view are drawn: `(min, max)`
+    /// in its normalized view, from `(-1, -1)` at the bottom left to
+    /// `(1, 1)` at the top right. For a planar reflection, whose picture is
+    /// read only where the mirror is on the screen: the culling frustum is
+    /// cropped to that rectangle, the picture keeps its size. Models, LOD
+    /// groups and terrain tiles are tested against it; instance batches,
+    /// crowds, particles and the sky aren't. `None`: the whole view.
+    pub cull_rect: Option<(Vec2, Vec2)>,
     /// The background where nothing is drawn: this colour (its alpha too)
     /// instead of the main view's clear colour and sky. `None`: the main
     /// view's.
@@ -200,6 +208,7 @@ impl TargetCamera {
             target,
             clip_plane: None,
             cull_box: None,
+            cull_rect: None,
             clear: None,
             effects: Vec::new(),
         }
@@ -222,6 +231,28 @@ impl TargetCamera {
     #[must_use]
     pub fn with_cull_box(mut self, min: Vec3, max: Vec3) -> Self {
         self.cull_box = Some((min.min(max), min.max(max)));
+        self
+    }
+
+    /// The same camera, drawing only models seen in the part of its view
+    /// from `min` to `max` (see [`cull_rect`](Self::cull_rect)). The corners
+    /// are put in order and clamped to the view.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("Lake", 640, 360).run_headless(0, |ctx| {
+    ///     let reflection = ctx.gfx.create_render_target(320, 180);
+    ///     // The water fills the lower third of the screen.
+    ///     let camera = ponko::render::TargetCamera::new(ctx.scene3d.camera, reflection)
+    ///         .with_cull_rect(vec2(-1.0, -1.0), vec2(1.0, -0.33));
+    ///     assert_eq!(camera.cull_rect, Some((vec2(-1.0, -1.0), vec2(1.0, -0.33))));
+    ///     ctx.scene3d.passes.target_cameras.push(camera);
+    /// });
+    /// ```
+    #[must_use]
+    pub fn with_cull_rect(mut self, min: Vec2, max: Vec2) -> Self {
+        let (lo, hi) = (min.min(max), min.max(max));
+        self.cull_rect = Some((lo.clamp(Vec2::NEG_ONE, Vec2::ONE), hi.clamp(Vec2::NEG_ONE, Vec2::ONE)));
         self
     }
 

@@ -130,6 +130,36 @@ fn count8(image: &Image, channel: usize) -> usize {
 }
 
 #[test]
+fn a_cull_rect_keeps_only_the_models_seen_in_that_part_of_the_view() {
+    let Some(mut scene) = Scene::new(false) else { return };
+    // Negative control: without a rectangle the camera draws both boxes.
+    scene.frame();
+    let all = scene.target();
+    assert!(count(&all, 0) > 50 && count(&all, 1) > 50, "both boxes drawn");
+    // The left third of the view: the red box (left of the origin) only.
+    let camera = scene.camera().clone();
+    *scene.camera() = camera.with_cull_rect(vec2(-1.0, -1.0), vec2(-0.3, 1.0));
+    let window = scene.frame();
+    let left = scene.target();
+    assert!(count(&left, 0) > 50, "the red box, in the rectangle, is drawn whole");
+    assert_eq!(count(&left, 1), 0, "the green box, outside it, is culled");
+    assert!(
+        count8(&window, 0) > 50 && count8(&window, 1) > 50,
+        "the main view draws both"
+    );
+    // The right third: only the green one.
+    scene.camera().cull_rect = Some((vec2(0.3, -1.0), vec2(1.0, 1.0)));
+    scene.frame();
+    let right = scene.target();
+    assert!(count(&right, 1) > 50 && count(&right, 0) == 0, "only the green box");
+    // Above both (the top tenth): nothing.
+    scene.camera().cull_rect = Some((vec2(-1.0, 0.8), vec2(1.0, 1.0)));
+    scene.frame();
+    let top = scene.target();
+    assert_eq!((count(&top, 0), count(&top, 1)), (0, 0), "neither box reaches it");
+}
+
+#[test]
 fn a_cull_box_keeps_only_the_models_that_reach_into_it() {
     let Some(mut scene) = Scene::new(false) else { return };
     // Negative control: without a box the camera draws both boxes.
@@ -183,6 +213,49 @@ fn a_target_camera_draws_beside_a_material_with_a_stencil() {
     let with = scene.target();
     assert!(count(&with, 0) > 50 && count(&with, 1) > 50, "both boxes still drawn");
     assert!(count(&with, 2) > 10, "and the box with the stencil");
+}
+
+/// A big unlit blue cube in front of both boxes, blended as `blend`, in
+/// the main view (target cameras draw no see-through models): the pixels
+/// that still show a box behind it with the blue on top, and those that
+/// are blue alone.
+fn behind_blue(blend: crate::render::Blend, alpha: f32) -> Option<(usize, usize)> {
+    let mut scene = Scene::new(false)?;
+    let mut desc = MaterialDesc::color(Color::rgba(0.0, 0.0, 1.0, alpha));
+    desc.unlit = true;
+    desc.blend = blend;
+    let material = scene.ctx.gfx.create_material(desc);
+    let cube = scene.ctx.gfx.create_mesh(&MeshData::cube(3.0), material);
+    scene
+        .ctx
+        .world
+        .spawn((crate::d3::Transform::at(vec3(0.0, 0.0, 2.5)), Model::new(cube)));
+    scene.frame();
+    let window = scene.frame();
+    let pixels = window.rgba.as_chunks::<4>().0;
+    let lit = |p: &[u8; 4], i: usize| p[i] > 150;
+    let both = pixels.iter().filter(|p| (lit(p, 0) || lit(p, 1)) && p[2] > 100).count();
+    let blue = pixels.iter().filter(|p| !lit(p, 0) && !lit(p, 1) && p[2] > 100).count();
+    Some((both, blue))
+}
+
+/// An additive material adds its light to what is behind it: the boxes
+/// stay as bright and gain its blue. The same material blended as
+/// transparent, opaque in alpha, covers them (the negative control).
+#[test]
+fn an_additive_material_adds_its_light_to_what_is_behind_it() {
+    use crate::render::Blend;
+    let Some((both, blue)) = behind_blue(Blend::Additive, 1.0) else {
+        return;
+    };
+    assert!(both > 100, "the boxes show through with the blue added: {both}");
+    assert!(blue > 100, "blue alone where nothing was behind: {blue}");
+    let (covered, plain) = behind_blue(Blend::Transparent, 1.0).unwrap();
+    assert_eq!(covered, 0, "alpha blending covers the boxes");
+    assert!(plain + 50 > both + blue, "all of the cube is plain blue: {plain}");
+    // Its alpha scales what is added; none adds nothing.
+    let (dim, none) = behind_blue(Blend::Additive, 0.0).unwrap();
+    assert_eq!((dim, none), (0, 0), "alpha 0 adds no light");
 }
 
 #[test]

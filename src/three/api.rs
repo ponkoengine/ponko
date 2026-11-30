@@ -97,6 +97,9 @@ pub(crate) struct GpuMaterialDesc {
     pub layered: bool,
 }
 
+/// `layer_info.w` of an additive material (`mesh_main.wgsl` reads it).
+const ADDITIVE_COVERAGE: u32 = 3;
+
 impl GpuMaterialDesc {
     pub(crate) fn new(desc: &MaterialDesc) -> Self {
         Self::of(desc, &|_| true)
@@ -106,6 +109,11 @@ impl GpuMaterialDesc {
     pub(crate) fn of(desc: &MaterialDesc, live: &dyn Fn(crate::texture::Texture) -> bool) -> Self {
         let mut gpu = Self::base(desc);
         gpu.uniform.emissive[3] = if desc.unlit { 1.0 } else { 0.0 };
+        // The transparent entry reads the coverage for an additive material
+        // whatever else the material has (layers, a custom shader).
+        if desc.blend == Blend::Additive {
+            gpu.uniform.layer_info[3] = ADDITIVE_COVERAGE;
+        }
         let bits = desc.layers.bits();
         // Layers are the built-in shader's (`check_material` turns down a
         // custom shader with them).
@@ -123,6 +131,7 @@ impl GpuMaterialDesc {
                 Blend::Opaque => 0,
                 Blend::Transparent => 1,
                 Blend::Cutout => 2,
+                Blend::Additive => ADDITIVE_COVERAGE,
             };
             gpu.uniform.layer_info = [bits, slots.packed, bound, coverage];
             if gpu.refracts {
@@ -271,7 +280,7 @@ impl GpuMaterialDesc {
             arrays: desc.custom_arrays.map(|a| a.map(|a| a.id)),
             shader: desc.shader.map_or(0, |s| (s.id & INDEX_MASK) + 1),
             refracts: false,
-            transparent: desc.blend == Blend::Transparent,
+            transparent: matches!(desc.blend, Blend::Transparent | Blend::Additive),
             cutout: desc.blend == Blend::Cutout,
             double_sided: desc.double_sided,
             stencil: desc.stencil,
@@ -2850,6 +2859,7 @@ impl FillView<'_> {
         view.frame.lod = self.lod;
         view.frame.lod_dt = Some(self.dt);
         view.frame.cull_box = camera.cull_box;
+        view.frame.cull_rect = camera.cull_rect;
         view.frame.collect(world, self.assets, self.skins, &eye, self.lighting);
         view.target = camera.target.texture.id;
         view.size = size;

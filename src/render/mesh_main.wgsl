@@ -606,11 +606,26 @@ fn transparent_color(in: VertexOut, front: bool) -> vec4<f32> {
         if coverage == 2u && s.alpha < 0.5 {
             discard;
         }
-        let alpha = select(1.0, s.alpha, coverage == 1u);
+        let alpha = select(1.0, s.alpha, coverage == 1u || coverage == 3u);
+        if coverage == 3u {
+            return additive_color(shade(s) + specular_transmission(s), s.world, alpha);
+        }
         let lit = fog(shade(s), s.world) + specular_transmission(s);
         return vec4<f32>(lit * alpha, alpha);
     }
+    if material.layer_info.w == 3u {
+        return additive_color(shade(s), s.world, s.alpha);
+    }
     return vec4<f32>(fog(shade(s), s.world) * s.alpha, s.alpha);
+}
+
+// `Blend::Additive`: the light is added to what is behind it. With the
+// pass's premultiplied blending (source + destination * (1 - source alpha))
+// an alpha of 0 keeps the destination whole. Fog dims the light with
+// distance (what fog leaves of it) without adding its own color.
+fn additive_color(lit: vec3<f32>, world: vec3<f32>, alpha: f32) -> vec4<f32> {
+    let through_fog = fog(lit, world) - fog(vec3<f32>(0.0), world);
+    return vec4<f32>(max(through_fog, vec3<f32>(0.0)) * alpha, 0.0);
 }
 
 // ---- Screen-space reflections on transparent surfaces ----
