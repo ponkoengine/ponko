@@ -146,6 +146,9 @@ pub(crate) struct LightGrid {
     pub shadow_views: Vec<Mat4>,
     /// Position of the light owning each shadow view, for distance culling.
     pub shadow_positions: Vec<Vec3>,
+    /// Range of the light owning each shadow view: nothing farther from its
+    /// position casts into it.
+    pub shadow_ranges: Vec<f32>,
     /// Each shadow view's tile in the atlas, in texels.
     pub shadow_tiles: Vec<Tile>,
     /// The atlas's width and height in texels, as of the last `collect`.
@@ -203,6 +206,7 @@ impl LightGrid {
             // Another grid's views: it draws them, this one only reads them.
             self.shadow_views.clear();
             self.shadow_positions.clear();
+            self.shadow_ranges.clear();
         } else {
             self.plan_shadows(
                 world,
@@ -303,6 +307,7 @@ impl LightGrid {
     pub fn share_with_view(&mut self, main: &LightGrid) {
         self.shadow_views.clone_from(&main.shadow_views);
         self.shadow_positions.clone_from(&main.shadow_positions);
+        self.shadow_ranges.clone_from(&main.shadow_ranges);
         self.atlas = main.atlas;
     }
 
@@ -322,6 +327,7 @@ impl LightGrid {
         let shadows = budget > 0;
         self.shadow_views.clear();
         self.shadow_positions.clear();
+        self.shadow_ranges.clear();
         self.shadow_tiles.clear();
         self.candidates.clear();
         self.first_view.clear();
@@ -396,6 +402,7 @@ impl LightGrid {
                 self.first_view[i] = self.shadow_views.len() as i32;
                 self.shadow_views.extend(point_shadow_views(t.position, p.range));
                 self.shadow_positions.extend([t.position; 6]);
+                self.shadow_ranges.extend([p.range; 6]);
                 self.sides.extend([c.3; 6]);
             }
         }
@@ -404,6 +411,7 @@ impl LightGrid {
                 self.first_view[points + i] = self.shadow_views.len() as i32;
                 self.shadow_views.push(spot_shadow_view(t, s));
                 self.shadow_positions.push(t.position);
+                self.shadow_ranges.push(s.range);
                 self.sides.push(c.3);
             }
         }

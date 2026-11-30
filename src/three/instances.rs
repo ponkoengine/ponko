@@ -183,6 +183,10 @@ pub(crate) struct Batch {
     pub parent: Option<u32>,
     /// For a batch: its live instance cells (see `instance_cells.rs`).
     pub members: Vec<super::InstanceCell>,
+    /// For a batch: how many instances its uploaded cells hold in all, kept
+    /// as cells are uploaded and freed, so a cell's upload needn't sum its
+    /// siblings.
+    pub members_len: usize,
 }
 impl Batch {
     fn new(mesh: Mesh, transforms: &[Mat4], options: InstanceBatchOptions, bounds: (Vec3, f32)) -> Self {
@@ -260,6 +264,7 @@ impl Batch {
             route_count: transforms.len() as u32,
             parent: None,
             members: Vec::new(),
+            members_len: 0,
         };
         let mut spheres = Vec::with_capacity(sorted.len());
         let mut previous = None;
@@ -507,6 +512,7 @@ impl Graphics {
         );
         // Its instance cells stay as they are.
         new.members = old.members.clone();
+        new.members_len = old.members_len;
         if let Some(r) = self.renderer.as_mut() {
             r.set_instance_batch(batch.id, Some(&new));
         }

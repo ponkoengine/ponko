@@ -1297,6 +1297,15 @@ pub struct Lighting {
     /// sharp near the camera however far they reach. Fewer are cheaper.
     /// Default 4.
     pub shadow_cascades: u32,
+    /// Where each cascade but the last ends, as fractions of
+    /// [`shadow_distance`](Self::shadow_distance), nearest first (as
+    /// Unity's cascade split ratios): with 4 cascades `[0.05, 0.15, 0.3]`
+    /// ends them at 5 %, 15 %, 30 % and 100 % of the distance; with 2 only
+    /// the first is read. `None` (the default) places them by a mix of even
+    /// and logarithmic spacing. A smaller near cascade gives sharper near
+    /// shadows and fewer casters to draw into it each frame. Fractions out
+    /// of order or outside 0 to 1 fall back to the default spacing.
+    pub shadow_splits: Option<[f32; 3]>,
     /// Width and height of each of the sun's shadow maps, in texels:
     /// 256 to 4096 (and no more than the GPU allows). Doubling it quadruples
     /// the memory (`4 * resolution² * cascades` bytes) and sharpens shadows.
@@ -1420,6 +1429,7 @@ impl Default for Lighting {
             shadows: true,
             shadow_distance: 60.0,
             shadow_cascades: 4,
+            shadow_splits: None,
             shadow_resolution: SHADOW_MAP_SIZE,
             shadow_refresh: 2,
             shadow_lag: false,

@@ -326,6 +326,8 @@ struct Burst {
     /// Every live cell replaced in one frame: the calls, and the frame after.
     replace_all: Vec<f64>,
     frame_after: Vec<f64>,
+    /// The frame after that, with nothing changed.
+    steady: Vec<f64>,
 }
 
 fn burst_run(path: BatchPath) -> Option<Burst> {
@@ -378,6 +380,7 @@ fn burst_run(path: BatchPath) -> Option<Burst> {
         free_one: Vec::new(),
         replace_all: Vec::new(),
         frame_after: Vec::new(),
+        steady: Vec::new(),
     };
     let replace = |rig: &mut BatchRig, cell: InstanceCell, transforms: &[Mat4]| {
         assert!(rig.ctx.gfx.replace_instance_cell(cell, transforms, &[]));
@@ -404,7 +407,7 @@ fn burst_run(path: BatchPath) -> Option<Burst> {
         }
         out.replace_all.push(start.elapsed().as_secs_f64() * 1e3);
         out.frame_after.push(rig.frame().frame_ms);
-        rig.frame();
+        out.steady.push(rig.frame().frame_ms);
     }
     Some(out)
 }
@@ -413,15 +416,15 @@ fn burst_run(path: BatchPath) -> Option<Burst> {
 /// every cell in one frame, on both paths.
 fn burst_table() {
     println!(
-        "| path | live cells | replace one ms (p50 / max) | free one ms (p50 / max) | replace all ms (p50 / max) | frame after ms (p50 / max) |"
+        "| path | live cells | replace one ms (p50 / max) | free one ms (p50 / max) | replace all ms (p50 / max) | frame after ms (p50 / max) | steady frame ms (p50) |"
     );
-    println!("|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|");
     for path in [BatchPath::Gpu, BatchPath::Cpu] {
         let Some(m) = burst_run(path) else {
             return;
         };
         println!(
-            "| {path:?} | {BURST_CELLS} | {:.3} / {:.3} | {:.3} / {:.3} | {:.2} / {:.2} | {:.2} / {:.2} |",
+            "| {path:?} | {BURST_CELLS} | {:.3} / {:.3} | {:.3} / {:.3} | {:.2} / {:.2} | {:.2} / {:.2} | {:.2} |",
             percentile(&m.replace_one, 0.5),
             percentile(&m.replace_one, 1.0),
             percentile(&m.free_one, 0.5),
@@ -430,6 +433,7 @@ fn burst_table() {
             percentile(&m.replace_all, 1.0),
             percentile(&m.frame_after, 0.5),
             percentile(&m.frame_after, 1.0),
+            percentile(&m.steady, 0.5),
         );
     }
 }

@@ -131,6 +131,10 @@ impl SlotView {
     }
 }
 
+/// How many changed batch boxes wait for the next frame's shadow plan
+/// before they are joined into one (see `Renderer3D::set_instance_batch`).
+const MAX_SHADOW_BOXES: usize = 4096;
+
 /// The renderer's batch settings and per-frame scratch (kept between
 /// frames, so a steady frame allocates nothing).
 #[derive(Default)]
@@ -151,6 +155,11 @@ pub(crate) struct Batching {
     /// Whether `order` must be made again (a batch was set or a material
     /// changed since).
     pub(super) order_stale: bool,
+    /// The boxes (before and after) of the casting batches set since the
+    /// shadow views were last planned: the views they reach are drawn
+    /// again, tested once per frame (see `flush_batch_shadows`), not once
+    /// per change.
+    pub(super) shadow_boxes: Vec<(Vec3, Vec3)>,
     /// Scratch for `order_batches`: each drawn mesh's key, slot and place,
     /// and by mesh slot, its index there.
     order_meshes: Vec<(DrawKey, u32, u32)>,
@@ -550,6 +559,11 @@ struct Page {
     /// The culling pass's bind group, and the generations of the four
     /// buffers it was made with (records, visibility, arguments, frame).
     bind: Option<(wgpu::BindGroup, [u32; 4])>,
+    /// The bind group every cell group of the page draws through (the
+    /// pool's whole records buffer and this page's whole visibility
+    /// buffer), and the generations (records, visibility) it was made with:
+    /// one for the page, so its groups' draws needn't bind it again.
+    group_read: Option<(wgpu::BindGroup, [u32; 2])>,
     /// This frame's jobs.
     table: Vec<u32>,
     /// Where the jobs are in `visibility`: (start, bytes). It always has
@@ -586,6 +600,7 @@ impl Page {
                 0,
             ),
             bind: None,
+            group_read: None,
             table: Vec::new(),
             table_at: (0, 0),
             root_mirror: Mirror::default(),
@@ -1619,15 +1634,36 @@ impl Renderer3D {
             None => self.batching.said.retain(|&said| said != id),
         }
         let after = self.static_batches[id as usize].as_ref().and_then(casting);
-        // Culled as the batch culler culls: its box against the view's planes.
+        let boxes = &mut self.batching.shadow_boxes;
+        boxes.extend([before, after].into_iter().flatten());
+        // Many changes before a frame is planned (shadows off): one box
+        // holding them all, which reaches every view any of them reaches.
+        if boxes.len() > MAX_SHADOW_BOXES {
+            let all = boxes
+                .drain(..)
+                .reduce(|(a0, a1), (b0, b1)| (a0.min(b0), a1.max(b1)))
+                .expect("boxes");
+            boxes.push(all);
+        }
+        self.batching.order_stale = true;
+    }
+
+    /// Draws again the shadow views the batches set since the last frame
+    /// reach (their boxes before and after the change), culled as the
+    /// batch culler culls: a box against the view's planes. Each view's
+    /// planes are made once, whatever the number of changes.
+    pub(super) fn flush_batch_shadows(&mut self) {
+        if self.batching.shadow_boxes.is_empty() {
+            return;
+        }
+        let boxes = &self.batching.shadow_boxes;
         self.shadow_cache.batch_changed(|view_proj| {
             let planes = planes(view_proj);
-            [before, after]
-                .into_iter()
-                .flatten()
-                .any(|(min, max)| intersects(min, max, &planes, Vec3::ZERO, 0.0, f32::INFINITY))
+            boxes
+                .iter()
+                .any(|&(min, max)| intersects(min, max, &planes, Vec3::ZERO, 0.0, f32::INFINITY))
         });
-        self.batching.order_stale = true;
+        self.batching.shadow_boxes.clear();
     }
 
     /// Puts every live batch level in the order they are drawn in: by what
@@ -2673,19 +2709,20 @@ impl Renderer3D {
             }
         }
         // The groups drawn this frame read the whole records and
-        // visibility buffers.
+        // visibility buffers: one bind group per page, which its groups share.
         for group in culling.groups.iter_mut().flatten().filter(|g| g.leader.is_some()) {
-            let pool = &culling.pools[group.pool];
-            let page = &pool.pages[group.page];
-            let generations = [pool.records.generation, page.visibility.generation];
-            if group.read.as_ref().is_none_or(|(_, made)| *made != generations) {
+            let pool = &mut culling.pools[group.pool];
+            let records = (&pool.records.buffer, pool.records.generation);
+            let page = &mut pool.pages[group.page];
+            let generations = [records.1, page.visibility.generation];
+            if page.group_read.as_ref().is_none_or(|(_, made)| *made != generations) {
                 let group_read = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("instance cell group"),
+                    label: Some("instance cell groups"),
                     layout: storage_read,
                     entries: &[
                         wgpu::BindGroupEntry {
                             binding: 0,
-                            resource: pool.records.buffer.as_entire_binding(),
+                            resource: records.0.as_entire_binding(),
                         },
                         wgpu::BindGroupEntry {
                             binding: 1,
@@ -2693,7 +2730,10 @@ impl Renderer3D {
                         },
                     ],
                 });
-                group.read = Some((group_read, generations));
+                page.group_read = Some((group_read, generations));
+            }
+            if group.read.as_ref().is_none_or(|(_, made)| *made != generations) {
+                group.read = page.group_read.clone();
             }
         }
         let frame_generation = culling.frame_generation;
@@ -3000,10 +3040,13 @@ impl Renderer3D {
                         n.vertex_buffers += 1;
                         (state.marker, state.instances) = (true, None);
                     }
-                    if let Some((read, _)) = group.map_or(v.read.as_ref(), |g| g.read.as_ref()) {
+                    if let Some((read, _)) = group.map_or(v.read.as_ref(), |g| g.read.as_ref())
+                        && state.read.as_ref() != Some(read)
+                    {
                         gpu!(pass.set_bind_group(3, read, &[]));
                         n.bind_groups += 1;
                         state.dummy = false;
+                        state.read = Some(read.clone());
                     }
                     level_bound = true;
                 }
@@ -3061,6 +3104,7 @@ impl Renderer3D {
                         gpu!(pass.set_bind_group(3, dummy, &[]));
                         n.bind_groups += 1;
                         state.dummy = true;
+                        state.read = None;
                     }
                     level_bound = true;
                 }
@@ -3102,6 +3146,8 @@ pub(super) struct BatchDraws {
     instances: Option<usize>,
     /// Whether group 3 holds the dummy storage group.
     dummy: bool,
+    /// The read bind group group 3 holds, if not the dummy.
+    read: Option<wgpu::BindGroup>,
 }
 
 impl Default for BatchDraws {
@@ -3115,6 +3161,7 @@ impl Default for BatchDraws {
             marker: false,
             instances: None,
             dummy: false,
+            read: None,
         }
     }
 }

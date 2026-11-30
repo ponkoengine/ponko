@@ -530,7 +530,10 @@ impl Frame3D {
             self.held_sun = None;
             lighting.sun_direction
         };
-        let splits = cascade_splits(camera.near, lighting.shadow_distance, self.cascades);
+        let splits = lighting
+            .shadow_splits
+            .and_then(|f| fixed_splits(camera.near, lighting.shadow_distance, self.cascades, f))
+            .unwrap_or_else(|| cascade_splits(camera.near, lighting.shadow_distance, self.cascades));
         // Each cascade's box is open towards the sun: casters above it
         // still shade what's inside, so its near plane isn't tested.
         // Far cascades can keep an earlier frame's shadow map: each is drawn
@@ -600,6 +603,14 @@ impl Frame3D {
         for (planes, m) in light_planes.iter_mut().zip(&self.lights.shadow_views) {
             *planes = frustum_planes(*m);
         }
+        // Nothing past a light's range casts into its views: the segment from
+        // the light to a lit point stays inside that sphere. A view without
+        // a usable range is culled by its planes alone.
+        let mut light_spheres = [Vec4::new(0.0, 0.0, 0.0, f32::INFINITY); MAX_LIGHT_SHADOW_VIEWS];
+        let lights = self.lights.shadow_positions.iter().zip(&self.lights.shadow_ranges);
+        for (sphere, (at, range)) in light_spheres.iter_mut().zip(lights) {
+            *sphere = at.extend(if range.is_finite() && *range > 0.0 { *range } else { f32::INFINITY });
+        }
         // What the sun's shadows can fall on: the view out to the shadow
         // distance. A caster is drawn into the cascades only if its shadow,
         // swept along the sunlight, can reach that (Unity's caster sweep).
@@ -630,6 +641,7 @@ impl Frame3D {
             cascades: self.cascades,
             texels: self.cascade_texel,
             light_planes,
+            light_spheres,
             light_views: self.light_views,
             // Hidden behind what an earlier frame drew: still casts shadows.
             occlusion: self.occlusion.as_ref().filter(|_| camera.occlusion_culling),
@@ -1191,6 +1203,9 @@ pub(super) struct Culler<'a> {
     cascades: usize,
     texels: [f32; MAX_CASCADES],
     light_planes: [[Vec4; 6]; MAX_LIGHT_SHADOW_VIEWS],
+    /// Each light view's light: its position and range (`w`). A caster
+    /// out of its reach is out of all its views, tested first.
+    light_spheres: [Vec4; MAX_LIGHT_SHADOW_VIEWS],
     light_views: usize,
     occlusion: Option<&'a super::occlusion::OcclusionGrid>,
     /// How many spheres in view were culled as hidden.
@@ -1253,8 +1268,12 @@ impl Culler<'_> {
                     }
                 }
             }
-            for (i, p) in self.light_planes[..self.light_views].iter().enumerate() {
-                if sphere_visible(p, world_center, world_radius) {
+            let lights = self.light_planes[..self.light_views].iter().zip(&self.light_spheres);
+            for (i, (p, light)) in lights.enumerate() {
+                let reach = light.w + world_radius;
+                if world_center.distance_squared(light.truncate()) <= reach * reach
+                    && sphere_visible(p, world_center, world_radius)
+                {
                     flags |= 2 << (MAX_CASCADES + i);
                 }
             }
@@ -1393,6 +1412,24 @@ pub(crate) fn cascade_splits(near: f32, distance: f32, count: usize) -> [f32; MA
         *split = even + (log - even) * LOG_SHARE;
     }
     splits
+}
+
+/// The cascades' far ends for `fractions` of the shadow `distance` (see
+/// `Lighting::shadow_splits`), or `None` when they aren't increasing,
+/// inside 0 to 1 and past the near plane.
+pub(crate) fn fixed_splits(near: f32, distance: f32, count: usize, fractions: [f32; 3]) -> Option<[f32; MAX_CASCADES]> {
+    let distance = distance.max(near.max(1e-3) * 2.0);
+    let mut splits = [distance; MAX_CASCADES];
+    let mut last = near.max(1e-3);
+    for (split, f) in splits.iter_mut().zip(fractions).take(count.saturating_sub(1)) {
+        let at = f * distance;
+        if !(f.is_finite() && f < 1.0 && at > last) {
+            return None;
+        }
+        *split = at;
+        last = at;
+    }
+    Some(splits)
 }
 
 /// The sun's view-projection for a shadow map covering what the camera sees
@@ -2061,6 +2098,19 @@ mod tests {
             "the first cascade is much smaller than even steps: {s:?}"
         );
         assert_eq!(cascade_splits(0.1, 60.0, 1)[0], 60.0);
+    }
+
+    #[test]
+    fn fixed_splits_end_cascades_at_their_fractions_or_fall_back() {
+        let s = fixed_splits(0.1, 900.0, 4, [0.0333, 0.0867, 0.1733]).expect("valid");
+        assert!((s[0] - 29.97).abs() < 0.01 && (s[1] - 78.03).abs() < 0.01, "{s:?}");
+        assert!((s[2] - 155.97).abs() < 0.01 && s[3] == 900.0, "{s:?}");
+        // Two cascades read the first fraction only.
+        assert_eq!(fixed_splits(0.1, 100.0, 2, [0.25, 0.0, 0.0]), Some([25.0, 100.0, 100.0, 100.0]));
+        assert_eq!(fixed_splits(0.1, 900.0, 4, [0.2, 0.1, 0.3]), None, "out of order");
+        assert_eq!(fixed_splits(0.1, 900.0, 4, [0.1, 0.2, 1.5]), None, "past the distance");
+        assert_eq!(fixed_splits(0.1, 900.0, 4, [f32::NAN, 0.2, 0.3]), None);
+        assert_eq!(fixed_splits(1.0, 900.0, 4, [0.0001, 0.2, 0.3]), None, "inside the near plane");
     }
 
     #[test]

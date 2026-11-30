@@ -36,6 +36,9 @@
 //! so a kept map never lags behind its casters.
 
 use super::*;
+
+/// Whether instance batch bands hold between a drawn eye and this frame's.
+type BandsHold = ([f32; 3], [f32; 3], bool);
 use std::sync::atomic::AtomicBool;
 
 /// Whether a custom function participates in shadows, and whether its
@@ -526,9 +529,13 @@ impl Renderer3D {
     /// Picks the shadow views this frame keeps from what their maps hold,
     /// and drops their runs (nothing of theirs is drawn or counted).
     pub(super) fn plan_shadows(&mut self, frame: &Frame3D, camera: Vec3) {
+        self.flush_batch_shadows();
         self.shadow_cache.begin();
         // Static batches cull the cascades' casters by distance from the camera.
         let by_distance = self.static_batches.iter().flatten().any(|b| b.shadow_distance());
+        // Whether the bands hold between two eyes, asked once per pair:
+        // cascades drawn from the same eye ask the same question.
+        let mut bands: [Option<BandsHold>; MAX_CASCADES] = [None; MAX_CASCADES];
         for v in shadow_views(self.lists.cascades, self.lists.light_views) {
             let generation = frame.shadow_generations[v];
             // `Lighting::shadow_lag`: a far cascade holding its box keeps
@@ -581,7 +588,18 @@ impl Renderer3D {
             // An eye that moved draws the same while no instance batch's
             // distance band can have changed what it draws.
             let drawn_eye = self.shadow_cache.drawn_eye(v);
-            let eye = drawn_eye == key.eye || (v < MAX_CASCADES && self.shadow_bands_hold(drawn_eye, key.eye));
+            let eye = drawn_eye == key.eye
+                || (v < MAX_CASCADES && {
+                    let known = bands.iter().flatten().find(|(a, b, _)| *a == drawn_eye && *b == key.eye);
+                    match known {
+                        Some(&(_, _, hold)) => hold,
+                        None => {
+                            let hold = self.shadow_bands_hold(drawn_eye, key.eye);
+                            bands[v] = Some((drawn_eye, key.eye, hold));
+                            hold
+                        }
+                    }
+                });
             let kept = self.shadow_cache.unchanged(v, &key, eye) || {
                 let runs = std::mem::take(&mut self.lists.shadow_runs[v]);
                 let volatile = self.shadow_volatile(&runs);

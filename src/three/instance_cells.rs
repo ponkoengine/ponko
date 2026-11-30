@@ -308,13 +308,8 @@ impl Graphics {
             .as_ref()
             .expect("a live cell's batch");
         // The whole batch's instances, this cell's new ones in place of its old.
-        let others: usize = parent
-            .members
-            .iter()
-            .filter(|&&c| c != cell)
-            .filter_map(|&c| a.instance_cells.entry(c)?.row)
-            .map(|r| a.instance_batches[r as usize].as_ref().map_or(0, |b| b.instances.len()))
-            .sum();
+        let own = row.map_or(0, |r| a.instance_batches[r as usize].as_ref().map_or(0, |b| b.instances.len()));
+        let others = parent.members_len - own;
         let mut data = Batch::levels(
             &parent.levels,
             transforms,
@@ -340,7 +335,11 @@ impl Graphics {
             r.set_instance_batch(row, (!data.suspended).then_some(&data));
         }
         let a = &mut self.assets3d;
+        let len = data.instances.len();
         a.instance_batches[row as usize] = Some(data);
+        if let Some(parent) = a.instance_batches[parent_id as usize].as_mut() {
+            parent.members_len = others + len;
+        }
         a.instance_batch_revision = a.instance_batch_revision.wrapping_add(1);
         let entry = a.instance_cells.entries[slot].as_mut().expect("a live cell");
         entry.row = Some(row);
@@ -355,8 +354,12 @@ impl Graphics {
         let Some(slot) = cells.slot(cell) else { return };
         let entry = cells.entries[slot].take().expect("live");
         cells.ids.release(cell.id);
+        let len = entry.row.map_or(0, |r| self.cell_row(r).instances.len());
         if let Some(Some(parent)) = self.assets3d.instance_batches.get_mut(entry.parent as usize) {
-            parent.members.retain(|&c| c != cell);
+            if let Some(at) = parent.members.iter().position(|&c| c == cell) {
+                parent.members.swap_remove(at);
+            }
+            parent.members_len -= len;
         }
         if let Some(row) = entry.row {
             self.free_instance_cell_row(row);
@@ -388,7 +391,7 @@ impl Graphics {
 
     /// The instances of `batch`'s cells.
     pub(crate) fn instance_cells_len(&self, batch: &Batch) -> usize {
-        batch.members.iter().filter_map(|&c| self.instance_cell_len(c)).sum()
+        batch.members_len
     }
 
     /// Gives batch `id`'s new culling preference to its cells' rows.
