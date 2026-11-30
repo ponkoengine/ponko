@@ -563,6 +563,14 @@ pub struct MaterialDesc {
     /// colors) plus `emissive`, as glTF's `KHR_materials_unlit` has it.
     /// Default false. Costs less than a lit material.
     pub unlit: bool,
+    /// The most of the surface the distance and height fog may cover, 0
+    /// to 1. Default 1: past the fog's end nothing of it is left. Below 1
+    /// at least `1 - fog_limit` of the surface shows through however thick
+    /// the fog: a sea drawn to the horizon keeps its line, a card meant as
+    /// part of the sky takes none (0). Applies to custom shaders too, and
+    /// one can set it per pixel: its `surface` may assign the private
+    /// `fog_keep` (the share the fog leaves, `1 - fog_limit`, 0 to 1).
+    pub fog_limit: f32,
     /// Layers over the surface: clear coat, sheen, specular strength and
     /// color, index of refraction, anisotropy, iridescence. Default none;
     /// see [`MaterialLayers`] for what they cost.
@@ -685,6 +693,7 @@ impl Default for MaterialDesc {
             stencil: None,
             masked_tint: false,
             unlit: false,
+            fog_limit: 1.0,
             layers: MaterialLayers::NONE,
             texture_transform: TextureTransform::IDENTITY,
             texture_transform_overrides: TextureTransformOverrides::default(),
@@ -2065,6 +2074,8 @@ mod c_api_mirror {
             // C: `PonkoMaterialDescEx` version 3, `unlit` and `layers`
             // (`PonkoMaterialLayers`, field for field).
             unlit: _,
+            // Not bound in C yet.
+            fog_limit: _,
             layers: _,
             // C: version 5 of `PonkoMaterialDescEx`.
             texture_transform: _,

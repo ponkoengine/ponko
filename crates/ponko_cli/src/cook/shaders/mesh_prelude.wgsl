@@ -84,7 +84,8 @@ struct MaterialData {
     layer_info: vec4<u32>,
     layers: array<vec4<f32>, 9>,
     // The texture coordinates' transform (KHR_texture_transform): the
-    // first two rows of its matrix, (a, b, offset) each.
+    // first two rows of its matrix, (a, b, offset) each. The first row's
+    // w: the share of the surface the fog always leaves (1 - fog limit).
     uv_transform: array<vec4<f32>, 2>,
     // EXTRA_UV_UNIFORM
 };
@@ -388,8 +389,14 @@ fn fog_in_sun(world: vec3<f32>, optical: f32) -> f32 {
 }
 
 // `color` seen through all the fog between the camera and `world`.
+// The share of this pixel's surface the fog leaves however thick it is.
+// Negative (the default): the material's (`1 - MaterialDesc::fog_limit`).
+// A custom shader may set it per pixel, from 0 (all fog) to 1 (none).
+var<private> fog_keep: f32 = -1.0;
+
 fn fog(color: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
-    return fog_along(color, world, true);
+    let keep = clamp(select(material.uv_transform[0].w, fog_keep, fog_keep >= 0.0), 0.0, 1.0);
+    return mix(fog_along(color, world, true), color, keep);
 }
 
 // A pseudo-random number in 0..1 for a 2D point.

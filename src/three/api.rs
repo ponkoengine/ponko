@@ -182,6 +182,8 @@ impl GpuMaterialDesc {
             gpu.layered = true;
         }
         gpu.set_uvs(desc, live);
+        // `mesh.wgsl`'s `fog`: what the fog always leaves of the surface.
+        gpu.uniform.uv_transform[0][3] = 1.0 - desc.fog_limit.clamp(0.0, 1.0);
         gpu
     }
 
