@@ -39,3 +39,7 @@
   frame) has its mipmaps remade with the next frame, in one command buffer
   for every texture changed since the last, instead of an encoder and a
   queue submit of its own per update.
+- `World::update_hierarchy` keeps its fast flat placement (many roots
+  moved) when the transforms' changes are tracked, as the 3D renderer
+  tracks them, marking only the children it placed as changed.
+- The engine builds with `3d` and without `window` again (`ponko_bench`).

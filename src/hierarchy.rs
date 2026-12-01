@@ -1387,13 +1387,6 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
         return Flat::No;
     }
     let ids = Ids::of(world);
-    #[cfg(feature = "3d")]
-    let tracked = ids.t2_tracked || ids.t3_tracked;
-    #[cfg(not(feature = "3d"))]
-    let tracked = ids.t2_tracked;
-    if tracked {
-        return Flat::No;
-    }
     let attached = count_attached(world);
     if attached < LINEAR {
         return Flat::No;
@@ -1469,17 +1462,39 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
             ))
         });
     }
-    let (flat2, placed2) = (&s.flat2, &s.placed2);
-    world
-        .query::<(Entity, &Attached, &mut T2)>()
-        .par_for_each_indexed(|i, (e, _, t)| {
-            if let (Some(&(was, _)), Some(&Some((position, rotation)))) = (flat2.get(i), placed2.get(i))
-                && was == e
+    if ids.t2_tracked {
+        // A query writing tracked transforms would stamp every row it
+        // visits: only the placed children are written (and stamped).
+        for (&(e, _), placed) in s.flat2.iter().zip(&s.placed2) {
+            if let &Some((position, rotation)) = placed
+                && let Some(t) = read::<T2>(world, ids.t2, e).copied()
             {
-                t.position = position;
-                t.rotation = rotation;
+                write(
+                    world,
+                    ids.t2,
+                    true,
+                    e,
+                    T2 {
+                        position,
+                        rotation,
+                        ..t
+                    },
+                );
             }
-        });
+        }
+    } else {
+        let (flat2, placed2) = (&s.flat2, &s.placed2);
+        world
+            .query::<(Entity, &Attached, &mut T2)>()
+            .par_for_each_indexed(|i, (e, _, t)| {
+                if let (Some(&(was, _)), Some(&Some((position, rotation)))) = (flat2.get(i), placed2.get(i))
+                    && was == e
+                {
+                    t.position = position;
+                    t.rotation = rotation;
+                }
+            });
+    }
     #[cfg(feature = "3d")]
     {
         world
@@ -1497,17 +1512,26 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
                 Some(crate::attach::compose3d(&p, &a.offset))
             });
         }
-        let (flat3, placed3) = (&s.flat3, &s.placed3);
-        world
-            .query::<(Entity, &Attached3D, &mut T3)>()
-            .filter::<Without<Attached>>()
-            .par_for_each_indexed(|i, (e, _, t)| {
-                if let (Some(&(was, _)), Some(&Some(placed))) = (flat3.get(i), placed3.get(i))
-                    && was == e
-                {
-                    *t = placed;
+        if ids.t3_tracked {
+            // As for 2D: only the placed children are written and stamped.
+            for (&(e, _), placed) in s.flat3.iter().zip(&s.placed3) {
+                if let &Some(placed) = placed {
+                    write(world, ids.t3, true, e, placed);
                 }
-            });
+            }
+        } else {
+            let (flat3, placed3) = (&s.flat3, &s.placed3);
+            world
+                .query::<(Entity, &Attached3D, &mut T3)>()
+                .filter::<Without<Attached>>()
+                .par_for_each_indexed(|i, (e, _, t)| {
+                    if let (Some(&(was, _)), Some(&Some(placed))) = (flat3.get(i), placed3.get(i))
+                        && was == e
+                    {
+                        *t = placed;
+                    }
+                });
+        }
     }
     #[cfg(test)]
     tests::FLAT.with(|f| f.set((false, f.get().1 + 1)));
@@ -1819,6 +1843,7 @@ mod tests {
     use super::*;
     use crate::random::Rng;
     use glam::vec2;
+    use ponko_ecs::{Changed, Tick};
 
     thread_local! {
         /// On this thread: whether [`place_flat`] is off (the general path
@@ -1972,6 +1997,69 @@ mod tests {
             .unwrap();
         flat.get_mut::<T2>(child).unwrap().position.y += 1.0;
         assert!(transforms(&mut flat) != transforms(&mut levels));
+    }
+
+    /// With the transforms' changes tracked (as the 3D renderer tracks
+    /// them), the flat path still runs, places what the levels place, and
+    /// marks as changed only the children it moved: those of moved roots.
+    #[test]
+    fn a_flat_update_with_tracked_transforms_marks_only_moved_children() {
+        let tracked = || {
+            let (mut world, roots) = flat_world();
+            world.track_changes::<T2>();
+            #[cfg(feature = "3d")]
+            world.track_changes::<T3>();
+            world.update_hierarchy();
+            (world, roots)
+        };
+        let (mut flat, roots) = tracked();
+        let (mut levels, _) = tracked();
+        let changed = |world: &mut World, seen| {
+            let mut out: Vec<Entity> = world
+                .query::<Entity>()
+                .filter::<(Changed<T2>, With<Attached>)>()
+                .since(seen)
+                .iter()
+                .collect();
+            #[cfg(feature = "3d")]
+            out.extend(
+                world
+                    .query::<Entity>()
+                    .filter::<(Changed<T3>, With<Attached3D>)>()
+                    .since(seen)
+                    .iter(),
+            );
+            out.sort();
+            out.dedup();
+            out
+        };
+        let mut seen = [Tick::default(); 2];
+        for (world, seen) in [&mut flat, &mut levels].into_iter().zip(&mut seen) {
+            *seen = world.advance_change_tick();
+            // Every other root moves: enough for the flat path.
+            for &root in roots.iter().step_by(2) {
+                if let Some(t) = world.get_mut::<T2>(root) {
+                    t.position.x += 1.0;
+                }
+                #[cfg(feature = "3d")]
+                if let Some(t) = world.get_mut::<T3>(root) {
+                    t.position.x += 1.0;
+                }
+            }
+        }
+        FLAT.with(|f| f.set((false, 0)));
+        flat.update_hierarchy();
+        assert_eq!(FLAT.with(|f| f.get().1), 1, "the flat path ran");
+        FLAT.with(|f| f.set((true, 0)));
+        levels.update_hierarchy();
+        FLAT.with(|f| f.set((false, 0)));
+        assert!(transforms(&mut flat) == transforms(&mut levels));
+        let (a, b) = (changed(&mut flat, seen[0]), changed(&mut levels, seen[1]));
+        assert!(!a.is_empty(), "moved roots' children are marked");
+        assert_eq!(a, b, "the same children marked as by the levels");
+        // Negative control: the still roots' children aren't marked.
+        let children = flat.query::<Entity>().filter::<With<Attached>>().iter().count();
+        assert!(a.len() < children, "{} of {children} marked", a.len());
     }
 
     /// One moved root with many children isn't a flat update by passes

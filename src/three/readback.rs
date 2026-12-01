@@ -154,12 +154,17 @@ impl Readbacks {
 
     /// Says (once per run) that `waiting` finished reads wait for the game.
     fn warn_uncollected(waiting: usize) {
-        crate::render::traffic::warn(&format!(
+        let message = format!(
             "ponko: {waiting} readback results are waiting to be collected (more than {UNCOLLECTED_LIMIT}): \
              the game asks for GPU data and never reads it, so they pile up in memory and nothing frees them. \
              Read each result with `ctx.gfx.readback(read)`, which also frees it, or stop asking for \
              results you don't read"
-        ));
+        );
+        // 3D without a window has no renderer traffic module to say it.
+        #[cfg(feature = "window")]
+        crate::render::traffic::warn(&message);
+        #[cfg(not(feature = "window"))]
+        eprintln!("{message}");
     }
 
     /// How many reads are live (asked for and not reused yet).
