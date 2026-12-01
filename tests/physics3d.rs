@@ -281,6 +281,96 @@ fn bodies_leave_the_world_when_despawned() {
 }
 
 #[test]
+fn steps_after_the_first_apply_each_kind_of_change_to_still_bodies() {
+    // After the first step, a step looks only at entities whose body
+    // components changed or were removed: every kind of change must still
+    // reach the physics world, while thousands of still colliders cost
+    // nothing.
+    let hits = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = hits.clone();
+    let ray = |ctx: &Ctx, x: f32| {
+        ctx.physics3d
+            .cast_ray(vec3(x, 10.0, 0.0), Vec3::NEG_Y, 20.0, QueryFilter3D::default())
+            .map(|h| (h.point.y * 100.0).round() / 100.0)
+    };
+    Game::new("t", 1, 1)
+        .physics3d(Vec3::ZERO)
+        .sim_system(move |ctx: &mut Ctx| {
+            let pillar = |ctx: &mut Ctx, x: f32| -> Option<Entity> {
+                ctx.world
+                    .query::<(Entity, &Transform3D)>()
+                    .filter::<With<Collider3D>>()
+                    .iter()
+                    .find(|(_, t)| (t.position.x - x).abs() < 0.01)
+                    .map(|(e, _)| e)
+            };
+            match ctx.time.sim_tick() {
+                3 => {
+                    // Raise one, drop another's collider, make a third bigger.
+                    let a = pillar(ctx, 10.0).unwrap();
+                    ctx.world.get_mut::<Transform3D>(a).unwrap().position.y = 2.0;
+                    let b = pillar(ctx, 20.0).unwrap();
+                    ctx.world.remove::<Collider3D>(b);
+                    let c = pillar(ctx, 30.0).unwrap();
+                    *ctx.world.get_mut::<Collider3D>(c).unwrap() = Collider3D::cuboid(vec3(1.0, 4.0, 1.0));
+                    // And a new one where there was none.
+                    ctx.world.spawn((
+                        Transform3D::at(vec3(1500.0, 0.0, 0.0)),
+                        RigidBody3D::fixed(),
+                        Collider3D::cuboid(vec3(1.0, 2.0, 1.0)),
+                    ));
+                }
+                5 => {
+                    let d = pillar(ctx, 50.0).unwrap();
+                    ctx.world.despawn(d);
+                    // Its collider back on: in again.
+                    let b = ctx
+                        .world
+                        .query::<(Entity, &Transform3D)>()
+                        .filter::<With<RigidBody3D>>()
+                        .iter()
+                        .find(|(_, t)| (t.position.x - 20.0).abs() < 0.01)
+                        .map(|(e, _)| e)
+                        .unwrap();
+                    ctx.world.insert(b, Collider3D::cuboid(vec3(1.0, 2.0, 1.0)));
+                }
+                _ => {}
+            }
+            log.borrow_mut().push((
+                ctx.time.sim_tick(),
+                [10.0, 20.0, 30.0, 1500.0, 50.0].map(|x| ray(ctx, x)),
+                ctx.physics3d.body_count(),
+            ));
+        })
+        .run_headless(8, |ctx| {
+            // Many still pillars, 2 m tall, 1 m apart along x.
+            for i in 0..2000 {
+                ctx.world.spawn((
+                    Transform3D::at(vec3(i as f32 - 1000.0, 0.0, 0.0)),
+                    RigidBody3D::fixed(),
+                    Collider3D::cuboid(vec3(0.5, 2.0, 0.5)),
+                ));
+            }
+        });
+    let hits = hits.borrow();
+    let at = |tick: u64| hits.iter().find(|h| h.0 == tick).map(|h| (h.1, h.2)).unwrap();
+    let (before, n) = at(2);
+    assert_eq!(
+        before,
+        [Some(1.0), Some(1.0), Some(1.0), None, Some(1.0)],
+        "every pillar is in"
+    );
+    assert_eq!(n, 2000);
+    // A step after the changes (the step runs before this system).
+    let (after, n) = at(4);
+    assert_eq!(after, [Some(3.0), None, Some(2.0), Some(1.0), Some(1.0)]);
+    assert_eq!(n, 2000, "one collider gone, one new body");
+    let (later, n) = at(6);
+    assert_eq!(later, [Some(3.0), Some(1.0), Some(2.0), Some(1.0), None]);
+    assert_eq!(n, 2000, "one despawned, one collider back");
+}
+
+#[test]
 fn collisions_are_events() {
     let started = Rc::new(Cell::new(0));
     let seen = started.clone();

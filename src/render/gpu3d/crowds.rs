@@ -1019,10 +1019,10 @@ impl Renderer3D {
                             Mat4::IDENTITY
                         };
                         let p = m.transform_point3(Vec3::from(v.position));
-                        let n = m.transform_vector3(Vec3::from(v.normal)).normalize_or(Vec3::Y);
+                        let n = m.transform_vector3(v.normal()).normalize_or(Vec3::Y);
                         Vertex {
                             position: p.to_array(),
-                            normal: n.to_array(),
+                            normal: super::resources::packed_normal(n),
                             ..*v
                         }
                     }));

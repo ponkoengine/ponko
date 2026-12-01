@@ -137,6 +137,9 @@ impl Physics3D {
         w.physics_pipeline = rp::PhysicsPipeline::new();
         self.joints.clone_from(&from.joints);
         self.links.clone_from(&from.links);
+        // The restored bodies may differ from the components as they are
+        // now: the next step looks at every entity again.
+        self.changes_seen = None;
         self.moving.clone_from(&from.moving);
         self.moving_dirty = from.moving_dirty;
         self.statics.clone_from(&from.statics);

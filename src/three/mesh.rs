@@ -23,7 +23,9 @@ use glam::{Vec2, Vec3};
 pub struct MeshData {
     /// Corner positions.
     pub positions: Vec<Vec3>,
-    /// One unit normal per corner. Empty: computed from the triangles.
+    /// One unit normal per corner. Empty: computed from the triangles. The
+    /// GPU keeps each as four signed bytes (within about a quarter of a
+    /// degree), as most engines do.
     pub normals: Vec<Vec3>,
     /// One texture coordinate per corner (0..1, top-left origin). Empty:
     /// all zero.
@@ -40,6 +42,10 @@ pub struct MeshData {
     /// A second texture coordinate per corner (glTF's `TEXCOORD_1`), for
     /// the game's own shaders: `v.uv1` and `s.uv1` (lightmaps, texture
     /// layers, masks). The built-in shading doesn't use it. Empty: all zero.
+    /// The GPU keeps them as half floats: whole numbers up to 2048 exactly,
+    /// and steps of 1/2048 between 0.5 and 1 (a fraction of a texel of a
+    /// lightmap page); coordinates that need more precision than that
+    /// belong in `uvs`, which stays full floats.
     pub uvs1: Vec<Vec2>,
     /// For skinned meshes: up to four joints per corner that move it (see
     /// [`Graphics::create_skinned_mesh`](crate::gfx::Graphics::create_skinned_mesh)). Empty

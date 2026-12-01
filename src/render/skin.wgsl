@@ -1,9 +1,9 @@
 // Skinning: poses skinned models' corners into a shared vertex buffer (a
 // page), which every pass then draws like any mesh. One dispatch poses up to
 // 512 models of one mesh: workgroup row y is the model, x its corners. A
-// vertex is 12 words: position (3), normal (3), uv (2), color (2, RGBA as
-// half floats), uv1 (2). Morph targets are added first, then the corner is
-// skinned.
+// vertex is 9 words: position (3), normal (1, four signed bytes), uv (2),
+// color (2, RGBA as half floats), uv1 (1, two half floats). Morph targets
+// are added first, then the corner is skinned.
 
 struct Params {
     // The model's first skin matrix in `joints`, and its corner count.
@@ -20,16 +20,20 @@ struct Params {
     pad1: u32,
 }
 
-@group(0) @binding(0) var<storage, read> rest: array<f32>;
+// Vertices as words, so the packed words copy bit for bit.
+@group(0) @binding(0) var<storage, read> rest: array<u32>;
 // Per corner: 4 joints as u16 pairs (2 words), then 4 weights (4 words).
 @group(0) @binding(1) var<storage, read> influences: array<u32>;
 @group(0) @binding(2) var<storage, read> joints: array<mat4x4<f32>>;
-@group(0) @binding(3) var<storage, read_write> posed: array<f32>;
+@group(0) @binding(3) var<storage, read_write> posed: array<u32>;
 // The dispatch's models, from a dynamic offset (CHUNK in skinning.rs).
 @group(0) @binding(4) var<uniform> params: array<Params, 512>;
 @group(0) @binding(5) var<storage, read> morph_weights: array<f32>;
 // Per target, per corner: position offset (3 words), normal offset (3).
 @group(0) @binding(6) var<storage, read> deltas: array<f32>;
+
+// Words per vertex (`Vertex` in resources.rs).
+const WORDS: u32 = 9u;
 
 // Corner `i`'s blended skin matrix, from the model's first matrix `first`.
 fn skin_matrix(i: u32, first: u32) -> mat4x4<f32> {
@@ -47,8 +51,8 @@ fn skin_matrix(i: u32, first: u32) -> mat4x4<f32> {
 
 // Corner `i`'s rest position with the model's morph targets added.
 fn shaped_position(i: u32, p: Params) -> vec3<f32> {
-    let v = i * 12u;
-    var rp = vec3<f32>(rest[v], rest[v + 1u], rest[v + 2u]);
+    let v = i * WORDS;
+    var rp = bitcast<vec3<f32>>(vec3<u32>(rest[v], rest[v + 1u], rest[v + 2u]));
     for (var t = 0u; t < p.morph_count; t++) {
         let mw = morph_weights[p.morph_first + t];
         if mw != 0.0 {
@@ -66,11 +70,11 @@ fn skin(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
     if i >= p.count {
         return;
     }
-    let v = i * 12u;
-    let o = (p.out_first + i) * 12u;
+    let v = i * WORDS;
+    let o = (p.out_first + i) * WORDS;
     let m = skin_matrix(i, p.first);
     let rp = shaped_position(i, p);
-    var rn = vec3<f32>(rest[v + 3u], rest[v + 4u], rest[v + 5u]);
+    var rn = unpack4x8snorm(rest[v + 3u]).xyz;
     for (var t = 0u; t < p.morph_count; t++) {
         let mw = morph_weights[p.morph_first + t];
         if mw != 0.0 {
@@ -81,13 +85,11 @@ fn skin(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
     let q = m * vec4<f32>(rp, 1.0);
     let n0 = (m * vec4<f32>(rn, 0.0)).xyz;
     let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(n0), dot(n0, n0) > 1e-20);
-    posed[o] = q.x;
-    posed[o + 1u] = q.y;
-    posed[o + 2u] = q.z;
-    posed[o + 3u] = n.x;
-    posed[o + 4u] = n.y;
-    posed[o + 5u] = n.z;
-    for (var k = 6u; k < 12u; k++) {
+    posed[o] = bitcast<u32>(q.x);
+    posed[o + 1u] = bitcast<u32>(q.y);
+    posed[o + 2u] = bitcast<u32>(q.z);
+    posed[o + 3u] = pack4x8snorm(vec4<f32>(n, 0.0));
+    for (var k = 4u; k < WORDS; k++) {
         posed[o + k] = rest[v + k];
     }
 }
@@ -102,9 +104,9 @@ fn skin_positions(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invoca
     if p.moving == 0u || i >= p.count {
         return;
     }
-    let o = (p.out_first + i) * 12u;
+    let o = (p.out_first + i) * WORDS;
     let q = skin_matrix(i, p.first) * vec4<f32>(shaped_position(i, p), 1.0);
-    posed[o] = q.x;
-    posed[o + 1u] = q.y;
-    posed[o + 2u] = q.z;
+    posed[o] = bitcast<u32>(q.x);
+    posed[o + 1u] = bitcast<u32>(q.y);
+    posed[o + 2u] = bitcast<u32>(q.z);
 }

@@ -224,6 +224,14 @@ pub(crate) struct Batching {
     /// Set before the first batch is made.
     #[cfg(test)]
     pub ungrouped_cells: bool,
+    /// Tests and benchmarks: how many replacements were written in place
+    /// (see `replace_in_place`) since the batching began.
+    #[cfg(test)]
+    pub replaced_in_place: u32,
+    /// Benchmarks: make every replaced batch anew, as before in-place
+    /// replacement, to compare.
+    #[cfg(test)]
+    pub never_in_place: bool,
 }
 
 /// The CPU path's cells of one mesh and level in one view, drawn together
@@ -1479,6 +1487,56 @@ impl Renderer3D {
 
 /// Whether `batch` keeps the per-instance distances `shadow_bands_hold`
 /// tests cells across a band edge with: it casts shadows cut by distance.
+/// A GPU-driven batch's block in its pool: a header, its records, its cells.
+fn pool_block(batch: &Batch) -> Vec<[f32; 4]> {
+    let count = batch.instances.len() as u32;
+    let mut source = Vec::with_capacity(1 + 6 * count as usize + 2 * batch.cells.len());
+    // The widest reach of any cell: the probes' size cut leaves out a cell
+    // only when even that is too small.
+    let reach = batch.cells.iter().fold(0.0f32, |most, cell| most.max(cell.reach));
+    source.push([count as f32, batch.cells.len() as f32, reach, 0.0]);
+    for (i, sphere) in batch.instances.iter().zip(batch.spheres.iter()) {
+        source.extend_from_slice(&i.model);
+        source.push(i.color);
+        source.push(*sphere);
+    }
+    for cell in &batch.cells {
+        source.push(cell.min.extend(f32::from_bits(cell.start)).to_array());
+        source.push(cell.max.extend(f32::from_bits(cell.count)).to_array());
+    }
+    source
+}
+
+/// The instances' centres (for a legacy batch, its spheres) four at a
+/// time: the CPU path culls with them, and a batch whose shadows are cut by
+/// distance keeps them on either path, for telling whether a moved camera
+/// changes what its shadows draw (see `shadow_bands_hold`). 16 bytes an
+/// instance.
+fn distance_quads(batch: &Batch) -> Vec<DistanceQuad> {
+    (0..batch.instances.len().div_ceil(4))
+        .map(|quad| {
+            let points: [[f32; 4]; 4] = std::array::from_fn(|lane| {
+                let i = (quad * 4 + lane).min(batch.instances.len() - 1);
+                if batch.legacy_distance {
+                    batch.spheres[i]
+                } else {
+                    batch.instances[i].model[3]
+                }
+            });
+            DistanceQuad {
+                x: glam::Vec4::from_array(points.map(|p| p[0])),
+                y: glam::Vec4::from_array(points.map(|p| p[1])),
+                z: glam::Vec4::from_array(points.map(|p| p[2])),
+                radius: if batch.legacy_distance {
+                    glam::Vec4::from_array(points.map(|p| p[3]))
+                } else {
+                    glam::Vec4::ZERO
+                },
+            }
+        })
+        .collect()
+}
+
 fn shadow_bands(batch: &Batch) -> bool {
     batch.options.cast_shadows
         && if batch.legacy_distance {
@@ -1622,6 +1680,13 @@ impl Renderer3D {
         // around it, not every view).
         let casting = |b: &StaticBatch| b.casts().then_some((b.min, b.max));
         let before = self.static_batches[id as usize].as_ref().and_then(casting);
+        if let Some(batch) = batch.filter(|b| !b.instances.is_empty())
+            && self.replace_in_place(device, queue, id, batch)
+        {
+            let after = self.static_batches[id as usize].as_ref().and_then(casting);
+            self.note_shadow_boxes(before, after);
+            return;
+        }
         let old = self.static_batches[id as usize].take();
         if let Some((at, bytes)) = old.as_ref().and_then(|b| b.shared_vertices) {
             self.batching.release_cell_vertices(at, bytes);
@@ -1634,6 +1699,13 @@ impl Renderer3D {
             None => self.batching.said.retain(|&said| said != id),
         }
         let after = self.static_batches[id as usize].as_ref().and_then(casting);
+        self.note_shadow_boxes(before, after);
+        self.batching.order_stale = true;
+    }
+
+    /// Remembers where a changed batch's shadows fell, before and after,
+    /// for `flush_batch_shadows`.
+    fn note_shadow_boxes(&mut self, before: Option<(Vec3, Vec3)>, after: Option<(Vec3, Vec3)>) {
         let boxes = &mut self.batching.shadow_boxes;
         boxes.extend([before, after].into_iter().flatten());
         // Many changes before a frame is planned (shadows off): one box
@@ -1645,7 +1717,125 @@ impl Renderer3D {
                 .expect("boxes");
             boxes.push(all);
         }
-        self.batching.order_stale = true;
+    }
+
+    /// Replaces a GPU-driven batch's instances where they are: when the new
+    /// data has as many instances and cells, the same levels and options,
+    /// and would take the GPU path again, its records and cells are written
+    /// over the old ones in its pool, and its views (their visible lists,
+    /// draw arguments and bind groups) stay: the culling pass rewrites what
+    /// they draw every frame. That skips releasing and placing the batch's
+    /// ranges and views, the fixed cost of a replacement. False when it
+    /// can't; the caller then makes the batch anew.
+    fn replace_in_place(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, id: u32, batch: &Batch) -> bool {
+        #[cfg(test)]
+        if self.batching.never_in_place {
+            return false;
+        }
+        let Some(old) = self.static_batches.get(id as usize).and_then(Option::as_ref) else {
+            return false;
+        };
+        let Some(pooled) = &old.pooled else { return false };
+        let same_levels = old.levels.len() == batch.levels.len()
+            && old.levels.iter().zip(&batch.levels).all(|(a, b)| {
+                a.mesh == b.mesh
+                    && a.min_distance.to_bits() == b.min_distance.to_bits()
+                    && a.max_distance.to_bits() == b.max_distance.to_bits()
+                    && a.camera == b.camera
+                    && a.shadows == b.shadows
+            })
+            // A mesh remade in its slot since may have other parts.
+            && old.arguments.iter().zip(&batch.levels).all(|(args, l)| {
+                let parts = &self.resources.meshes[l.mesh.slot() as usize].parts;
+                args.len() == parts.len() * 5
+                    && args.chunks_exact(5).zip(parts).all(|(a, (r, _))| a[0] == r.end - r.start && a[2] == r.start)
+            });
+        let (o, n) = (&old.options, &batch.options);
+        let same_options = o.cell_size.to_bits() == n.cell_size.to_bits()
+            && o.max_distance.to_bits() == n.max_distance.to_bits()
+            && o.cast_shadows == n.cast_shadows
+            && o.tint == n.tint
+            && o.culling == n.culling;
+        if old.route != Route::Gpu
+            || old.count as usize != batch.instances.len()
+            || old.cells.len() != batch.cells.len()
+            || old.parent != batch.parent
+            || old.legacy_distance != batch.legacy_distance
+            || !same_levels
+            || !same_options
+            || !self.wants_gpu(device, batch)
+        {
+            return false;
+        }
+        let (pool, at) = (pooled.pool, pooled.records.0);
+        let Some(culling) = &mut self.static_culling else {
+            return false;
+        };
+        let source = pool_block(batch);
+        queue.uploading(Upload::StaticBatches).write_buffer(
+            &culling.pools[pool].records.buffer,
+            at,
+            bytemuck::cast_slice(&source),
+        );
+        let probe_radii = self.batching.probe_radii.is_some();
+        let made = self.static_batches[id as usize]
+            .as_mut()
+            .expect("invariant: checked to be live above");
+        made.cells.clone_from(&batch.cells);
+        made.min = batch.min;
+        made.max = batch.max;
+        made.distances = if shadow_bands(batch) {
+            distance_quads(batch)
+        } else {
+            Vec::new()
+        };
+        if probe_radii {
+            made.make_origin_radii();
+        }
+        #[cfg(test)]
+        {
+            self.batching.replaced_in_place += 1;
+        }
+        true
+    }
+
+    /// Whether the renderer would draw `batch` on the GPU path (`make_batch`
+    /// also needs room for it in a pool).
+    fn wants_gpu(&self, device: &wgpu::Device, batch: &Batch) -> bool {
+        let can_compute = self.resources.storage_read.is_some() && GpuLimits::of(device).compute_culling();
+        can_compute && self.prefers_gpu(batch)
+    }
+
+    /// Which path `batch` should take, if the device can cull on the GPU:
+    /// what the game asked for decides; without a wish, the crossover.
+    fn prefers_gpu(&self, batch: &Batch) -> bool {
+        let count = batch.instances.len() as u32;
+        match (self.batching.path, batch.options.culling) {
+            (BatchPath::Gpu, _) => true,
+            (BatchPath::Cpu, _) => false,
+            (BatchPath::Auto, BatchCulling::PreferGpu) => true,
+            (BatchPath::Auto, BatchCulling::PreferCpu) => false,
+            // See-through instances blend in the order they are drawn:
+            // the CPU path's is the batch's own, the same every frame.
+            // Several distance levels stay on the CPU path at any size: the
+            // compute pass tests every instance for every level and view,
+            // where the CPU skips whole cells out of view or out of a band,
+            // and it measured slower at every size up to a million
+            // (`crates/ponko_bench/LOD_SPLIT.md`). The crossover below was
+            // measured for single-level batches.
+            (BatchPath::Auto, _) if batch.levels.len() > 1 => false,
+            (BatchPath::Auto, _) => {
+                let blends = batch.levels.iter().any(|l| self.blends(l.mesh.slot()));
+                let triangles = |l: &InstanceLevel| -> u64 {
+                    let parts = &self.resources.meshes[l.mesh.slot() as usize].parts;
+                    parts.iter().map(|(r, _)| u64::from(r.end - r.start) / 3).sum()
+                };
+                let heaviest = batch.levels.iter().map(triangles).max().unwrap_or(0);
+                // An instance cell counts its whole batch.
+                let count = batch.route_count.max(count);
+                !blends && (count >= GPU_BATCH_MIN || u64::from(count) * heaviest >= GPU_BATCH_TRIANGLES)
+            }
+        }
     }
 
     /// Draws again the shadow views the batches set since the last frame
@@ -1770,33 +1960,7 @@ impl Renderer3D {
     fn make_batch(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, id: u32, batch: &Batch) -> StaticBatch {
         let count = batch.instances.len() as u32;
         let can_compute = self.resources.storage_read.is_some() && GpuLimits::of(device).compute_culling();
-        // What the game asked for decides; without a wish, the crossover.
-        let gpu = match (self.batching.path, batch.options.culling) {
-            (BatchPath::Gpu, _) => true,
-            (BatchPath::Cpu, _) => false,
-            (BatchPath::Auto, BatchCulling::PreferGpu) => true,
-            (BatchPath::Auto, BatchCulling::PreferCpu) => false,
-            // See-through instances blend in the order they are drawn:
-            // the CPU path's is the batch's own, the same every frame.
-            // Several distance levels stay on the CPU path at any size: the
-            // compute pass tests every instance for every level and view,
-            // where the CPU skips whole cells out of view or out of a band,
-            // and it measured slower at every size up to a million
-            // (`crates/ponko_bench/LOD_SPLIT.md`). The crossover below was
-            // measured for single-level batches.
-            (BatchPath::Auto, _) if batch.levels.len() > 1 => false,
-            (BatchPath::Auto, _) => {
-                let blends = batch.levels.iter().any(|l| self.blends(l.mesh.slot()));
-                let triangles = |l: &InstanceLevel| -> u64 {
-                    let parts = &self.resources.meshes[l.mesh.slot() as usize].parts;
-                    parts.iter().map(|(r, _)| u64::from(r.end - r.start) / 3).sum()
-                };
-                let heaviest = batch.levels.iter().map(triangles).max().unwrap_or(0);
-                // An instance cell counts its whole batch.
-                let count = batch.route_count.max(count);
-                !blends && (count >= GPU_BATCH_MIN || u64::from(count) * heaviest >= GPU_BATCH_TRIANGLES)
-            }
-        };
+        let gpu = self.prefers_gpu(batch);
         let mut route = if !can_compute {
             Route::CpuNoCompute
         } else if gpu {
@@ -1831,21 +1995,7 @@ impl Renderer3D {
                 .flatten()
             {
                 Some((pool, at)) => {
-                    // The batch's block: a header, its records, its cells.
-                    let mut source = Vec::with_capacity(1 + 6 * count as usize + 2 * batch.cells.len());
-                    // The widest reach of any cell: the probes' size cut
-                    // leaves out a cell only when even that is too small.
-                    let reach = batch.cells.iter().fold(0.0f32, |most, cell| most.max(cell.reach));
-                    source.push([count as f32, batch.cells.len() as f32, reach, 0.0]);
-                    for (i, sphere) in batch.instances.iter().zip(batch.spheres.iter()) {
-                        source.extend_from_slice(&i.model);
-                        source.push(i.color);
-                        source.push(*sphere);
-                    }
-                    for cell in &batch.cells {
-                        source.push(cell.min.extend(f32::from_bits(cell.start)).to_array());
-                        source.push(cell.max.extend(f32::from_bits(cell.count)).to_array());
-                    }
+                    let source = pool_block(batch);
                     let pool_buffers = &mut culling.pools[pool];
                     queue.uploading(Upload::StaticBatches).write_buffer(
                         &pool_buffers.records.buffer,
@@ -1946,28 +2096,7 @@ impl Renderer3D {
             // whether a moved camera changes what its shadows draw (see
             // `shadow_bands_hold`). 16 bytes an instance.
             distances: if cpu || shadow_bands(batch) {
-                (0..batch.instances.len().div_ceil(4))
-                    .map(|quad| {
-                        let points: [[f32; 4]; 4] = std::array::from_fn(|lane| {
-                            let i = (quad * 4 + lane).min(batch.instances.len() - 1);
-                            if batch.legacy_distance {
-                                batch.spheres[i]
-                            } else {
-                                batch.instances[i].model[3]
-                            }
-                        });
-                        DistanceQuad {
-                            x: glam::Vec4::from_array(points.map(|p| p[0])),
-                            y: glam::Vec4::from_array(points.map(|p| p[1])),
-                            z: glam::Vec4::from_array(points.map(|p| p[2])),
-                            radius: if batch.legacy_distance {
-                                glam::Vec4::from_array(points.map(|p| p[3]))
-                            } else {
-                                glam::Vec4::ZERO
-                            },
-                        }
-                    })
-                    .collect()
+                distance_quads(batch)
             } else {
                 Vec::new()
             },

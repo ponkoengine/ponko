@@ -657,10 +657,10 @@ impl Resources {
         let vertices: Vec<Vertex> = (0..data.positions.len())
             .map(|i| Vertex {
                 position: data.positions[i].to_array(),
-                normal: normals[i].to_array(),
+                normal: packed_normal(normals[i]),
                 uv: data.uvs.get(i).map_or([0.0; 2], |uv| uv.to_array()),
                 color: data.colors.get(i).map_or(HALF_WHITE, |&c| half_color(linear(c))),
-                uv1: data.uvs1.get(i).map_or([0.0; 2], |uv| uv.to_array()),
+                uv1: data.uvs1.get(i).map_or([0; 2], |uv| packed_uv1(uv.to_array())),
             })
             .collect();
         let skin = (skinned && (!data.joints.is_empty() || !data.morph_targets.is_empty())).then(|| {
@@ -803,18 +803,63 @@ impl Resources {
     }
 }
 
-/// One corner of a mesh on the GPU.
+/// One corner of a mesh on the GPU: 36 bytes.
+///
+/// The normal and the second texture coordinates are compact (as most
+/// engines keep them): the normal as four signed bytes (`Snorm8x4`, within
+/// about a quarter of a degree), the second coordinates as half floats
+/// (exact for small whole numbers, three decimal digits from 0 to 1). The
+/// position and the first coordinates, which textures tile with, stay full
+/// floats.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct Vertex {
     pub(super) position: [f32; 3],
-    pub(super) normal: [f32; 3],
+    /// The unit normal as signed bytes (-127 to 127 for -1 to 1), then 0.
+    pub(super) normal: [i8; 4],
     pub(super) uv: [f32; 2],
     /// Linear RGBA as half floats (`half::f16` bits): red, green and blue
     /// above 1 for brighter than white.
     pub(super) color: [u16; 4],
-    /// The second texture coordinate set.
-    pub(super) uv1: [f32; 2],
+    /// The second texture coordinate set, as half floats (`half::f16` bits).
+    pub(super) uv1: [u16; 2],
+}
+
+impl Vertex {
+    /// The normal as the shaders read it.
+    pub(super) fn normal(&self) -> glam::Vec3 {
+        let [x, y, z, _] = self.normal;
+        glam::Vec3::new(snorm8(x), snorm8(y), snorm8(z))
+    }
+
+    /// The second texture coordinates as the shaders read them (tests).
+    #[cfg(test)]
+    pub(super) fn uv1(&self) -> [f32; 2] {
+        self.uv1.map(|h| half::f16::from_bits(h).to_f32())
+    }
+}
+
+/// A signed byte as `Snorm8` reads it: -127 and -128 are both -1.
+fn snorm8(v: i8) -> f32 {
+    (f32::from(v) / 127.0).max(-1.0)
+}
+
+/// A normal as a vertex holds it (`Snorm8x4`): each part rounded to the
+/// nearest 127th, like the shaders' `pack4x8snorm`; not a number is 0.
+pub(super) fn packed_normal(n: glam::Vec3) -> [i8; 4] {
+    let part = |v: f32| {
+        if v.is_nan() {
+            0
+        } else {
+            (v.clamp(-1.0, 1.0) * 127.0).round() as i8
+        }
+    };
+    [part(n.x), part(n.y), part(n.z), 0]
+}
+
+/// Second texture coordinates as a vertex holds them (half floats).
+pub(super) fn packed_uv1([u, v]: [f32; 2]) -> [u16; 2] {
+    [half::f16::from_f32(u).to_bits(), half::f16::from_f32(v).to_bits()]
 }
 
 /// White, opaque: a corner of a mesh without colours.
@@ -828,7 +873,7 @@ fn half_color([r, g, b, a]: [f32; 4]) -> [u16; 4] {
 }
 
 pub(super) const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 5] =
-    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 8 => Float16x4, 9 => Float32x2];
+    wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32x2, 8 => Float16x4, 9 => Float16x2];
 
 pub(super) const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
     3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, // model matrix

@@ -870,7 +870,7 @@ fn pose_on_cpu(
     let corners = vertices.len();
     scratch.clear();
     scratch.extend(vertices.iter().zip(influences).enumerate().map(|(c, (v, i))| {
-        let (mut p, mut n) = (glam::Vec3::from(v.position), glam::Vec3::from(v.normal));
+        let (mut p, mut n) = (glam::Vec3::from(v.position), v.normal());
         for (t, &w) in morph.iter().enumerate() {
             if w != 0.0 {
                 let delta = &deltas[t * corners + c];
@@ -883,7 +883,7 @@ fn pose_on_cpu(
         let n = m.transform_vector3(n).normalize_or(glam::Vec3::Y);
         Vertex {
             position: p.to_array(),
-            normal: n.to_array(),
+            normal: super::packed_normal(n),
             ..*v
         }
     }));
@@ -1006,10 +1006,10 @@ mod tests {
         let skinning = &mut super::Skinning::new(&device, compute);
         let vertex = |p: [f32; 3]| super::Vertex {
             position: p,
-            normal: [0.0, 0.0, 1.0],
+            normal: [0, 0, 127, 0],
             uv: [0.25, 0.5],
             color: [1, 2, 3, 4],
-            uv1: [7.0, 8.0],
+            uv1: super::super::packed_uv1([7.0, 8.0]),
         };
         let rest = [
             vertex([0.0, 0.0, 0.0]),
@@ -1095,13 +1095,17 @@ mod tests {
                 "compute {compute}, corner {i}: {:?} vs {want}",
                 posed[i].position
             );
-            let n = Vec3::from(posed[i].normal);
-            let shaped_n = Vec3::from(rest[i].normal) + 0.25 * Vec3::from(deltas[3 + i].normal);
+            // Normals are kept as signed bytes: within one 127th.
+            let n = posed[i].normal();
+            let shaped_n = rest[i].normal() + 0.25 * Vec3::from(deltas[3 + i].normal);
             let want_n = m.transform_vector3(shaped_n).normalize();
-            assert!(n.abs_diff_eq(want_n, 1e-5), "corner {i}'s normal: {n} vs {want_n}");
+            assert!(
+                n.abs_diff_eq(want_n, 0.5 / 127.0 + 1e-5),
+                "corner {i}'s normal: {n} vs {want_n}"
+            );
             assert_eq!(
-                (posed[i].uv, posed[i].color, posed[i].uv1),
-                (rest[i].uv, rest[i].color, rest[i].uv1)
+                (posed[i].uv, posed[i].color, posed[i].uv1()),
+                (rest[i].uv, rest[i].color, rest[i].uv1())
             );
         }
     }
@@ -1126,10 +1130,10 @@ mod tests {
         }
         let vertex = |p: [f32; 3]| super::Vertex {
             position: p,
-            normal: [0.0, 0.0, 1.0],
+            normal: [0, 0, 127, 0],
             uv: [0.5, 0.25],
             color: [5, 6, 7, 8],
-            uv1: [1.0, 2.0],
+            uv1: super::super::packed_uv1([1.0, 2.0]),
         };
         // Mesh 0: three corners on two joints; mesh 1: four on one.
         let rests = [
@@ -1295,10 +1299,10 @@ mod tests {
         let skinning = &mut super::Skinning::new(&device, false);
         let vertex = |p: [f32; 3]| super::Vertex {
             position: p,
-            normal: [0.0, 0.0, 1.0],
+            normal: [0, 0, 127, 0],
             uv: [0.0; 2],
             color: [0; 4],
-            uv1: [0.0; 2],
+            uv1: [0; 2],
         };
         let rest = [vertex([0.0; 3]), vertex([1.0, 0.0, 0.0]), vertex([0.0, 1.0, 0.0])];
         // Joints 0 and 1 weigh; joint 2 is named with weight 0.
@@ -1381,8 +1385,8 @@ mod tests {
         );
         assert_eq!(
             size_of::<super::super::Vertex>(),
-            48,
-            "skin.wgsl reads 12 words per vertex"
+            36,
+            "skin.wgsl reads 9 words per vertex (WORDS)"
         );
     }
 }

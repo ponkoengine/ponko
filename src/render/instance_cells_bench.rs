@@ -329,12 +329,13 @@ struct Burst {
     steady: Vec<f64>,
 }
 
-fn burst_run(path: BatchPath) -> Option<Burst> {
+fn burst_run(path: BatchPath, in_place: bool) -> Option<Burst> {
     let mut rig = BatchRig::new(RigSetup {
         size: SIZE,
         ..Default::default()
     })?;
     rig.renderer.batching.path = path;
+    rig.renderer.batching.never_in_place = !in_place;
     rig.ctx.scene3d.lighting.shadows = true;
     rig.ctx.scene3d.lighting.shadow_distance = 150.0;
     let batches: Vec<InstanceBatch> = (0..BURST_BATCHES)
@@ -415,15 +416,17 @@ fn burst_run(path: BatchPath) -> Option<Burst> {
 /// every cell in one frame, on both paths.
 fn burst_table() {
     println!(
-        "| path | live cells | replace one ms (p50 / max) | free one ms (p50 / max) | replace all ms (p50 / max) | frame after ms (p50 / max) | steady frame ms (p50) |"
+        "| path | replaced | live cells | replace one ms (p50 / max) | free one ms (p50 / max) | replace all ms (p50 / max) | frame after ms (p50 / max) | steady frame ms (p50) |"
     );
-    println!("|---|---|---|---|---|---|---|");
-    for path in [BatchPath::Gpu, BatchPath::Cpu] {
-        let Some(m) = burst_run(path) else {
+    println!("|---|---|---|---|---|---|---|---|");
+    // The CPU path always makes a replaced cell anew.
+    for (path, in_place) in [(BatchPath::Gpu, false), (BatchPath::Gpu, true), (BatchPath::Cpu, false)] {
+        let Some(m) = burst_run(path, in_place) else {
             return;
         };
+        let how = if in_place { "in place" } else { "made anew" };
         println!(
-            "| {path:?} | {BURST_CELLS} | {:.3} / {:.3} | {:.3} / {:.3} | {:.2} / {:.2} | {:.2} / {:.2} | {:.2} |",
+            "| {path:?} | {how} | {BURST_CELLS} | {:.3} / {:.3} | {:.3} / {:.3} | {:.2} / {:.2} | {:.2} / {:.2} | {:.2} |",
             percentile(&m.replace_one, 0.5),
             percentile(&m.replace_one, 1.0),
             percentile(&m.free_one, 0.5),

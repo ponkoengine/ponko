@@ -277,6 +277,64 @@ fn streamed_cells_draw_what_one_batch_draws_in_every_view_on_both_paths() {
 }
 
 #[test]
+fn cells_replaced_in_a_burst_draw_what_cells_added_fresh_draw() {
+    // Every cell moved in one frame (a floating origin shift): written over
+    // their old records in place, they draw (and cast) as cells made anew.
+    let (Some(mut moved), Some(mut fresh)) = (World::new(BatchPath::Gpu), World::new(BatchPath::Gpu)) else {
+        return;
+    };
+    let shift = Mat4::from_translation(vec3(1.5, 0.0, -0.75));
+    let cells: Vec<(i32, i32)> = (-3..1).flat_map(|z| (-1..3).map(move |x| (x, z))).collect();
+    let mut handles = Vec::new();
+    for &cell in &cells {
+        let (transforms, colors) = cell_instances(cell, 3);
+        handles.push(add_cell(&mut moved.rig, moved.batch, &transforms, &colors));
+        let shifted: Vec<Mat4> = transforms.iter().map(|&t| shift * t).collect();
+        add_cell(&mut fresh.rig, fresh.batch, &shifted, &colors);
+    }
+    moved.look(6);
+    fresh.look(6);
+    let _ = moved.rig.image();
+    let before = moved.rig.renderer.batching.replaced_in_place;
+    for (&cell, &handle) in cells.iter().zip(&handles) {
+        let (transforms, colors) = cell_instances(cell, 3);
+        let shifted: Vec<Mat4> = transforms.iter().map(|&t| shift * t).collect();
+        assert!(moved.rig.ctx.gfx.replace_instance_cell(handle, &shifted, &colors));
+        let row = moved.rig.ctx.gfx.instance_cell_row(handle).expect("live");
+        sync(&mut moved.rig, row);
+    }
+    // A cell whose instances now fall in another number of culling cells
+    // is made anew; the rest are written in place.
+    let in_place = moved.rig.renderer.batching.replaced_in_place - before;
+    assert!(
+        in_place as usize >= cells.len() / 2,
+        "{in_place} of {} replacements were written in place",
+        cells.len()
+    );
+    let (a, b) = (moved.rig.image(), fresh.rig.image());
+    assert_same("cells replaced in place", &a, &b, EXACT, 0.2);
+    let (a, b) = (
+        target_image(&moved.rig, &moved.target),
+        target_image(&fresh.rig, &fresh.target),
+    );
+    assert_same("cells replaced in place, target camera", &a, &b, EXACT, 0.1);
+    // Negative control: one cell put back where it was shows.
+    let (transforms, colors) = cell_instances(cells[5], 3);
+    assert!(
+        moved
+            .rig
+            .ctx
+            .gfx
+            .replace_instance_cell(handles[5], &transforms, &colors)
+    );
+    let row = moved.rig.ctx.gfx.instance_cell_row(handles[5]).expect("live");
+    sync(&mut moved.rig, row);
+    let (a, b) = (moved.rig.image(), fresh.rig.image());
+    let d = support::diff(&a, &b, SAME_DEVICE.channel);
+    assert!(!d.within(SAME_DEVICE), "a cell left behind must show: {d}");
+}
+
+#[test]
 fn a_freed_cell_draws_in_no_view_from_the_next_frame_on() {
     let Some(mut world) = World::new(BatchPath::Gpu) else {
         return;

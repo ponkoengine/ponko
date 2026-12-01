@@ -2039,12 +2039,6 @@
     "reason": "leave_group: a grouped view's group stays Some until its last member view is released here",
     "site": "src/render/gpu3d/instances.rs:1108"
   },
-  "src/render/gpu3d/instances.rs:2b6bb17559d60519": {
-    "classification": "invariant",
-    "construction": ".expect(\"boxes\")",
-    "reason": "Internal invariant: the waiting boxes number more than MAX_SHADOW_BOXES just above, so reduce has one to return.",
-    "site": "src/render/gpu3d/instances.rs:1645"
-  },
   "src/render/gpu3d/instances.rs:8ab146952c4ef773": {
     "classification": "invariant",
     "construction": ".expect(\"invariant: a view in a group keeps it alive until the view is released\")",
@@ -2056,6 +2050,18 @@
     "construction": ".expect(\"invariant: a view in a group keeps it alive until the view is released\")",
     "reason": "Internal invariant: a batch view in a cell group keeps the group alive until the view is released, so the group slot is filled.",
     "site": "src/render/gpu3d/instances.rs:2581"
+  },
+  "src/render/gpu3d/instances.rs:97a7b353a0bd3294": {
+    "classification": "invariant",
+    "construction": ".expect(\"boxes\")",
+    "reason": "Reduced only when more than MAX_SHADOW_BOXES boxes were just pushed, so the drain is never empty.",
+    "site": "src/render/gpu3d/instances.rs:1717"
+  },
+  "src/render/gpu3d/instances.rs:d682bd6286041f51": {
+    "classification": "invariant",
+    "construction": ".expect(\"invariant: checked to be live above\")",
+    "reason": "replace_in_place returns early unless static_batches[id] is Some, and nothing in between frees it.",
+    "site": "src/render/gpu3d/instances.rs:1783"
   },
   "src/render/gpu3d/instances.rs:d9ee8081aad49693": {
     "classification": "invariant",

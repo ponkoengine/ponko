@@ -692,6 +692,13 @@ pub struct Physics3D {
     links: LinkTable<Link>,
     /// Entity indices to remove, sorted (reused).
     gone: Vec<u32>,
+    /// The world's change tick when the last step looked at the bodies'
+    /// components: the next step visits only what changed since (see
+    /// `sync_into`). `None`: visit every entity (the first step, after a
+    /// world load or a restored state).
+    changes_seen: Option<ponko_ecs::Tick>,
+    /// Entities a step looks at again (reused).
+    touched: Vec<Entity>,
     /// The slots in `links` of bodies and characters that move, in entity
     /// index order, so
     /// stepping and drawing visit them without looking at every entity.
@@ -791,6 +798,8 @@ impl Physics3D {
             joints: Vec::new(),
             links: LinkTable::default(),
             gone: Vec::new(),
+            changes_seen: None,
+            touched: Vec::new(),
             moving: Vec::new(),
             moving_dirty: false,
             statics: Vec::new(),
@@ -1614,24 +1623,42 @@ pub fn interpolate_physics3d_access() -> crate::access::SystemAccess {
 /// supply exactly these inputs.
 fn step(physics: &mut Physics3D, world: &mut World, events: &mut Events, dt: f32) {
     physics.step += 1;
-    sync_into(physics, world);
-    streaming::stream(physics, world);
+    {
+        crate::profile_scope!("physics3d/sync");
+        sync_into(physics, world);
+    }
+    {
+        crate::profile_scope!("physics3d/stream");
+        streaming::stream(physics, world);
+    }
     joints::sync(physics, world);
     contacts::sync(physics, world);
     physics.world.gravity = to_rp(physics.gravity);
     physics.world.integration_parameters.dt = dt;
-    character::move_characters(physics, world, dt);
-    vehicle::step_vehicles(physics, world, dt);
+    {
+        crate::profile_scope!("physics3d/characters");
+        character::move_characters(physics, world, dt);
+    }
+    {
+        crate::profile_scope!("physics3d/vehicles");
+        vehicle::step_vehicles(physics, world, dt);
+    }
     let hooks = contacts::Hooks {
         table: &physics.contact_table,
         custom: physics.contact_hook.as_deref(),
     };
-    physics.world.step_with_events(&hooks, &physics.collector);
+    {
+        crate::profile_scope!("physics3d/simulate");
+        physics.world.step_with_events(&hooks, &physics.collector);
+    }
     if physics.uses_dominance() {
         dominance::transfer_velocity(physics, dt);
     }
-    write_back(physics, world);
-    pose_ragdolls(world, &mut physics.ragdolls);
+    {
+        crate::profile_scope!("physics3d/write_back");
+        write_back(physics, world);
+        pose_ragdolls(world, &mut physics.ragdolls);
+    }
     std::mem::swap(
         &mut physics.events,
         &mut *physics
@@ -1707,38 +1734,152 @@ fn written_matches(link: &Link, t: &Transform3D) -> bool {
     }
 }
 
+/// What a body is made from: a change to any of these is something the
+/// step must apply.
+type BodyChanged = ponko_ecs::Or<(
+    ponko_ecs::Changed<Transform3D>,
+    ponko_ecs::Changed<RigidBody3D>,
+    ponko_ecs::Changed<Collider3D>,
+    ponko_ecs::Changed<Velocity3D>,
+    ponko_ecs::Changed<Character3D>,
+    ponko_ecs::Changed<TerrainCollider>,
+)>;
+
+/// Turns on change tracking for the components bodies are made from.
+fn track_body_changes(world: &mut World) {
+    world.track_changes::<Transform3D>();
+    world.track_changes::<RigidBody3D>();
+    world.track_changes::<Collider3D>();
+    world.track_changes::<Velocity3D>();
+    world.track_changes::<Character3D>();
+    world.track_changes::<TerrainCollider>();
+}
+
 /// New bodies in, your changes applied, gone ones out.
+///
+/// The first step (and the first after a world load or a restored state)
+/// looks at every entity. After that, a step looks only at the entities
+/// whose body components changed or were removed since the last one: a
+/// large world's static colliders cost nothing while they stay put.
 fn sync_into(physics: &mut Physics3D, world: &mut World) {
     let step = physics.step;
     let loads = crate::reflect::world_loads(world);
     if loads != physics.world_loads {
         physics.world_loads = loads;
         physics.forget_bodies();
+        physics.changes_seen = None;
     }
+    track_body_changes(world);
+    let since = physics.changes_seen.filter(|&t| t >= world.history_start());
+    // Ends this tick: what changes from here on (this step's own writes
+    // included) is newer than what the next step will have seen.
+    physics.changes_seen = Some(world.advance_change_tick());
+    let Some(since) = since else {
+        world
+            .query::<(Entity, &Transform3D, &RigidBody3D, &Collider3D, Option<&Velocity3D>)>()
+            .filter::<Without<Character3D>>()
+            .for_each(|(e, t, rigid, shape, velocity)| {
+                let kind = LinkKind::Body(*rigid, *shape);
+                sync_one(physics, e, t, kind, velocity.copied(), step);
+            });
+        world
+            .query::<(Entity, &Transform3D, &Character3D)>()
+            .for_each(|(e, t, c)| {
+                let kind = LinkKind::Character(character::Capsule::of(c));
+                sync_one(physics, e, t, kind, None, step);
+            });
+        world
+            .query::<(Entity, &Transform3D, &TerrainCollider)>()
+            .filter::<Without<RigidBody3D>>()
+            .filter::<Without<Character3D>>()
+            .for_each(|(e, t, terrain)| {
+                let kind = LinkKind::Terrain(*terrain, t.scale);
+                sync_one(physics, e, t, kind, None, step);
+            });
+        // Despawned entities and ones that lost a physics component, in index
+        // order so runs stay deterministic.
+        physics.remove_where(|l| l.seen != step);
+        return;
+    };
+    let mut touched = std::mem::take(&mut physics.touched);
+    touched.clear();
+    // Those that lost a component first, in index order: gone ones go, and
+    // one that is another kind of body now is made again below.
+    touched.extend_from_slice(world.removed_since::<Transform3D>(since));
+    touched.extend_from_slice(world.removed_since::<RigidBody3D>(since));
+    touched.extend_from_slice(world.removed_since::<Collider3D>(since));
+    touched.extend_from_slice(world.removed_since::<Velocity3D>(since));
+    touched.extend_from_slice(world.removed_since::<Character3D>(since));
+    touched.extend_from_slice(world.removed_since::<TerrainCollider>(since));
+    let removed = touched.len();
+    // Then those whose components changed (only entities with a body
+    // component: a moved model without one is none of the step's business).
     world
-        .query::<(Entity, &Transform3D, &RigidBody3D, &Collider3D, Option<&Velocity3D>)>()
-        .filter::<Without<Character3D>>()
-        .for_each(|(e, t, rigid, shape, velocity)| {
-            let kind = LinkKind::Body(*rigid, *shape);
-            sync_one(physics, e, t, kind, velocity.copied(), step);
-        });
+        .query::<Entity>()
+        .filter::<ponko_ecs::With<RigidBody3D>>()
+        .filter::<BodyChanged>()
+        .since(since)
+        .for_each(|e| touched.push(e));
     world
-        .query::<(Entity, &Transform3D, &Character3D)>()
-        .for_each(|(e, t, c)| {
-            let kind = LinkKind::Character(character::Capsule::of(c));
-            sync_one(physics, e, t, kind, None, step);
-        });
+        .query::<Entity>()
+        .filter::<ponko_ecs::With<Character3D>>()
+        .filter::<Without<RigidBody3D>>()
+        .filter::<BodyChanged>()
+        .since(since)
+        .for_each(|e| touched.push(e));
     world
-        .query::<(Entity, &Transform3D, &TerrainCollider)>()
+        .query::<Entity>()
+        .filter::<ponko_ecs::With<TerrainCollider>>()
         .filter::<Without<RigidBody3D>>()
         .filter::<Without<Character3D>>()
-        .for_each(|(e, t, terrain)| {
-            let kind = LinkKind::Terrain(*terrain, t.scale);
-            sync_one(physics, e, t, kind, None, step);
-        });
-    // Despawned entities and ones that lost a physics component, in index
-    // order so runs stay deterministic.
-    physics.remove_where(|l| l.seen != step);
+        .filter::<BodyChanged>()
+        .since(since)
+        .for_each(|e| touched.push(e));
+    // In index order, each once, so runs stay deterministic.
+    touched[..removed].sort_unstable_by_key(|e| e.to_bits());
+    touched[removed..].sort_unstable_by_key(|e| e.to_bits());
+    let mut last = None;
+    for k in 0..touched.len() {
+        let e = touched[k];
+        if k == removed {
+            last = None;
+        }
+        if last == Some(e)
+            || (k < removed
+                && touched[removed..]
+                    .binary_search_by_key(&e.to_bits(), |x| x.to_bits())
+                    .is_ok())
+        {
+            continue;
+        }
+        last = Some(e);
+        sync_entity(physics, world, e, step);
+    }
+    physics.touched = touched;
+}
+
+/// Brings one entity's body up to date with its components, or removes it
+/// when it has none any more (the same rules as the queries of a full
+/// `sync_into`).
+fn sync_entity(physics: &mut Physics3D, world: &World, e: Entity, step: u64) {
+    let kind = world.get::<Transform3D>(e).and_then(|t| {
+        if let Some(c) = world.get::<Character3D>(e) {
+            return Some((t, LinkKind::Character(character::Capsule::of(c)), None));
+        }
+        if let (Some(rigid), Some(shape)) = (world.get::<RigidBody3D>(e), world.get::<Collider3D>(e)) {
+            return Some((t, LinkKind::Body(*rigid, *shape), world.get::<Velocity3D>(e).copied()));
+        }
+        let terrain = world.get::<TerrainCollider>(e)?;
+        (world.get::<RigidBody3D>(e).is_none()).then_some((t, LinkKind::Terrain(*terrain, t.scale), None))
+    });
+    match kind {
+        Some((t, kind, velocity)) => sync_one(physics, e, t, kind, velocity, step),
+        None => {
+            if physics.links.get_mut(e).is_some() {
+                physics.remove(e.index());
+            }
+        }
+    }
 }
 
 fn sync_one(
