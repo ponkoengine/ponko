@@ -182,6 +182,11 @@ pub(crate) struct Renderer {
     tiled: bool,
     #[cfg(feature = "3d")]
     mips: Option<super::mips::MipMaker>,
+    /// Textures whose pixels changed since the last frame and whose
+    /// mipmaps are made again at the start of the next frame's submit (one
+    /// command buffer for all, however often each changed).
+    #[cfg(feature = "3d")]
+    mips_stale: Vec<u32>,
     /// Time spent collecting and uploading this frame's 3D models.
     #[cfg(feature = "3d")]
     prepare_3d_ms: f32,
@@ -1234,6 +1239,8 @@ impl Renderer {
             tiled: settings.tiled,
             #[cfg(feature = "3d")]
             mips: None,
+            #[cfg(feature = "3d")]
+            mips_stale: Vec::new(),
             display_wait_ms: 0.0,
             #[cfg(feature = "3d")]
             prepare_3d_ms: 0.0,
@@ -2419,19 +2426,43 @@ impl Renderer {
         tex.mips = Some(linear);
     }
 
-    /// Remakes texture `id`'s mipmaps after its pixels changed.
+    /// Remakes texture `id`'s mipmaps after its pixels changed: with the
+    /// next frame (see [`stale_mips`](Self::stale_mips)), so a texture
+    /// changed every frame, or several times in one, costs one command
+    /// buffer a frame and no submit of its own.
     fn refresh_mips(&mut self, id: u32) {
         #[cfg(feature = "3d")]
-        if let Some(tex) = self.textures.live(id)
-            && let Some(linear) = tex.mips
-            && let Some(mips) = &self.mips
+        if self.mips.is_some()
+            && self.textures.live(id).is_some_and(|tex| tex.mips.is_some())
+            && !self.mips_stale.contains(&id)
         {
-            let mut encoder = self.device.create_command_encoder(&Default::default());
-            mips.generate(&self.device, &mut encoder, &tex.texture, linear);
-            self.queue.submit([encoder.finish()]);
+            self.mips_stale.push(id);
         }
         #[cfg(not(feature = "3d"))]
         let _ = id;
+    }
+
+    /// The mipmaps of the textures changed since the last frame, made again
+    /// (from their pixels as written by then: queue writes land before the
+    /// submit's first command buffer), or `None` if none changed.
+    fn stale_mips(&mut self) -> Option<wgpu::CommandBuffer> {
+        #[cfg(feature = "3d")]
+        if !self.mips_stale.is_empty()
+            && let Some(mips) = &self.mips
+        {
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("mipmaps") });
+            for id in self.mips_stale.drain(..) {
+                if let Some(tex) = self.textures.live(id)
+                    && let Some(linear) = tex.mips
+                {
+                    mips.generate(&self.device, &mut encoder, &tex.texture, linear);
+                }
+            }
+            return Some(encoder.finish());
+        }
+        None
     }
 
     /// Replaces every pixel of texture `id` (an RGBA8 texture of their
@@ -3309,9 +3340,11 @@ impl Renderer {
         static SUBMIT: crate::perf::ProfileScope = crate::perf::ProfileScope::new("render/submit");
         let submit = SUBMIT.begin();
         let submit_start = web_time::Instant::now();
+        let mipmaps = self.stale_mips();
         let submitted = self.queue.submit(
-            panel_commands
+            mipmaps
                 .into_iter()
+                .chain(panel_commands)
                 .chain(overlay_commands)
                 .chain(buffers_3d)
                 .chain([finished]),

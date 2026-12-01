@@ -28,3 +28,14 @@
 - Shadow casters are tested against a point or spot light's range before
   its view planes; whether the instance batch distance bands hold between
   two eyes is worked out once per pair a frame.
+
+### Fixed
+- `Graphics::update_material` no longer drops every cached shadow map:
+  only the sun cascades and light views drawn with that material are
+  drawn again (all of them still when it starts or stops being
+  transparent). A material updated every frame (a sky, a water surface)
+  made `shadow_refresh`, `shadow_lag` and `shadow_sun_step` keep nothing.
+- A material texture updated with `update_texture` (or a region or video
+  frame) has its mipmaps remade with the next frame, in one command buffer
+  for every texture changed since the last, instead of an encoder and a
+  queue submit of its own per update.
