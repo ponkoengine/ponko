@@ -291,7 +291,6 @@ fn draw_table() {
     }
 }
 
-
 /// The burst benchmark: `BURST_BATCHES` batches of three distance levels,
 /// `BURST_CELLS` live cells of `BURST_PER_CELL` instances spread over them
 /// (as a streamed world after a floating origin moved: every cell's

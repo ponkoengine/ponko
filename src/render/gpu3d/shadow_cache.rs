@@ -590,7 +590,10 @@ impl Renderer3D {
             let drawn_eye = self.shadow_cache.drawn_eye(v);
             let eye = drawn_eye == key.eye
                 || (v < MAX_CASCADES && {
-                    let known = bands.iter().flatten().find(|(a, b, _)| *a == drawn_eye && *b == key.eye);
+                    let known = bands
+                        .iter()
+                        .flatten()
+                        .find(|(a, b, _)| *a == drawn_eye && *b == key.eye);
                     match known {
                         Some(&(_, _, hold)) => hold,
                         None => {

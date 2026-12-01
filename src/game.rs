@@ -1283,7 +1283,7 @@ fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a Sys
     #[cfg(feature = "3d")]
     let renderer = ctx.gfx.frame3d.changes_seen(&ctx.world);
     #[cfg(not(feature = "3d"))]
-    let renderer = None;
+    let renderer: Option<ponko_ecs::Tick> = None;
     if let Some(oldest) = systems.into_iter().chain(replication).min() {
         ctx.world
             .forget_removed(renderer.map_or(oldest, |seen| seen.min(oldest)));

@@ -609,7 +609,11 @@ impl Frame3D {
         let mut light_spheres = [Vec4::new(0.0, 0.0, 0.0, f32::INFINITY); MAX_LIGHT_SHADOW_VIEWS];
         let lights = self.lights.shadow_positions.iter().zip(&self.lights.shadow_ranges);
         for (sphere, (at, range)) in light_spheres.iter_mut().zip(lights) {
-            *sphere = at.extend(if range.is_finite() && *range > 0.0 { *range } else { f32::INFINITY });
+            *sphere = at.extend(if range.is_finite() && *range > 0.0 {
+                *range
+            } else {
+                f32::INFINITY
+            });
         }
         // What the sun's shadows can fall on: the view out to the shadow
         // distance. A caster is drawn into the cascades only if its shadow,
@@ -2106,11 +2110,18 @@ mod tests {
         assert!((s[0] - 29.97).abs() < 0.01 && (s[1] - 78.03).abs() < 0.01, "{s:?}");
         assert!((s[2] - 155.97).abs() < 0.01 && s[3] == 900.0, "{s:?}");
         // Two cascades read the first fraction only.
-        assert_eq!(fixed_splits(0.1, 100.0, 2, [0.25, 0.0, 0.0]), Some([25.0, 100.0, 100.0, 100.0]));
+        assert_eq!(
+            fixed_splits(0.1, 100.0, 2, [0.25, 0.0, 0.0]),
+            Some([25.0, 100.0, 100.0, 100.0])
+        );
         assert_eq!(fixed_splits(0.1, 900.0, 4, [0.2, 0.1, 0.3]), None, "out of order");
         assert_eq!(fixed_splits(0.1, 900.0, 4, [0.1, 0.2, 1.5]), None, "past the distance");
         assert_eq!(fixed_splits(0.1, 900.0, 4, [f32::NAN, 0.2, 0.3]), None);
-        assert_eq!(fixed_splits(1.0, 900.0, 4, [0.0001, 0.2, 0.3]), None, "inside the near plane");
+        assert_eq!(
+            fixed_splits(1.0, 900.0, 4, [0.0001, 0.2, 0.3]),
+            None,
+            "inside the near plane"
+        );
     }
 
     #[test]

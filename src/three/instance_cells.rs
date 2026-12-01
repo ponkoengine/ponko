@@ -308,7 +308,9 @@ impl Graphics {
             .as_ref()
             .expect("a live cell's batch");
         // The whole batch's instances, this cell's new ones in place of its old.
-        let own = row.map_or(0, |r| a.instance_batches[r as usize].as_ref().map_or(0, |b| b.instances.len()));
+        let own = row.map_or(0, |r| {
+            a.instance_batches[r as usize].as_ref().map_or(0, |b| b.instances.len())
+        });
         let others = parent.members_len - own;
         let mut data = Batch::levels(
             &parent.levels,

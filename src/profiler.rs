@@ -596,7 +596,10 @@ impl Trace {
         if self.taken < self.frames {
             return false;
         }
-        let names = [(1, "CPU (main thread)".to_string()), (2, "GPU (a recent frame's passes)".to_string())];
+        let names = [
+            (1, "CPU (main thread)".to_string()),
+            (2, "GPU (a recent frame's passes)".to_string()),
+        ];
         let workers = self.threads.iter().map(|&t| (10 + t, format!("CPU (thread {t})")));
         for (tid, name) in names.into_iter().chain(workers) {
             self.events.push(serde_json::json!({

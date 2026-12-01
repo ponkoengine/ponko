@@ -628,7 +628,8 @@ impl Perf {
     /// overlay, a benchmark run, or `set_profiling`.
     pub(crate) fn sync_profiling(&mut self) {
         // A trace shows the scopes as they ran, so it times them too.
-        let wanted = self.state.explicit || self.profiler.hud || self.profiler.benchmarking() || self.profiler.tracing();
+        let wanted =
+            self.state.explicit || self.profiler.hud || self.profiler.benchmarking() || self.profiler.tracing();
         self.state.sync(wanted);
     }
 
