@@ -2033,17 +2033,11 @@
     "reason": "leave_group: a grouped view's group stays Some until its last member view is released here",
     "site": "src/render/gpu3d/instances.rs:1108"
   },
-  "src/render/gpu3d/instances.rs:312c8b2e15b8e574": {
+  "src/render/gpu3d/instances.rs:2b6bb17559d60519": {
     "classification": "invariant",
-    "construction": ".expect(\"invariant: a view in a group keeps it alive until the view is released\")",
-    "reason": "finish_static job pass: a grouped view's group stays Some until the view is released",
-    "site": "src/render/gpu3d/instances.rs:2166"
-  },
-  "src/render/gpu3d/instances.rs:70ce4bdfea02e2ca": {
-    "classification": "invariant",
-    "construction": ".expect(\"invariant: a view in a group keeps it alive until the view is released\")",
-    "reason": "finish_static leader pass: a grouped view's group stays Some until the view is released",
-    "site": "src/render/gpu3d/instances.rs:2150"
+    "construction": ".expect(\"boxes\")",
+    "reason": "Internal invariant: the waiting boxes number more than MAX_SHADOW_BOXES just above, so reduce has one to return.",
+    "site": "src/render/gpu3d/instances.rs:1645"
   },
   "src/render/gpu3d/instances.rs:8ab146952c4ef773": {
     "classification": "invariant",
@@ -2051,11 +2045,23 @@
     "reason": "draw_batch_level: a grouped view's group stays Some until the view is released",
     "site": "src/render/gpu3d/instances.rs:2482"
   },
+  "src/render/gpu3d/instances.rs:965234387e5d386a": {
+    "classification": "invariant",
+    "construction": ".expect(\"invariant: a view in a group keeps it alive until the view is released\")",
+    "reason": "Internal invariant: a batch view in a cell group keeps the group alive until the view is released, so the group slot is filled.",
+    "site": "src/render/gpu3d/instances.rs:2581"
+  },
   "src/render/gpu3d/instances.rs:d9ee8081aad49693": {
     "classification": "invariant",
     "construction": ".expect(\"invariant: the group has fewer members than columns (it grew just above)\")",
     "reason": "place_cell_view: members < columns holds after the growth step just above, so a free column exists",
     "site": "src/render/gpu3d/instances.rs:1083"
+  },
+  "src/render/gpu3d/instances.rs:efc66226a384312b": {
+    "classification": "invariant",
+    "construction": ".expect(\"invariant: a view in a group keeps it alive until the view is released\")",
+    "reason": "Internal invariant: a batch view in a cell group keeps the group alive until the view is released, so the group slot is filled.",
+    "site": "src/render/gpu3d/instances.rs:2597"
   },
   "src/render/gpu3d/instances.rs:f6f6bf5a0ec0926f": {
     "classification": "invariant",
