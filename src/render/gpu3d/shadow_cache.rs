@@ -182,6 +182,11 @@ pub(super) struct ShadowCache {
     boxes: [(u64, [[f32; 4]; 4]); MAX_CASCADES],
     /// What this frame draws into the cascades in `box_mask`.
     pending_boxes: [(u64, [[f32; 4]; 4]); MAX_CASCADES],
+    /// The material slots each held box's layer was drawn with (as
+    /// `ShadowContent::materials`, volatile cascades too), so a changed
+    /// material only lets go of the boxes that used it; and this frame's.
+    box_materials: [Vec<u32>; MAX_CASCADES],
+    pending_box_materials: [Vec<u32>; MAX_CASCADES],
     box_mask: u32,
     /// Views whose record goes once this frame is drawn: drawn from data
     /// that can't be compared, or light views whose tile may be overdrawn.
@@ -215,6 +220,8 @@ impl Default for ShadowCache {
             pending_mask: 0,
             boxes: Default::default(),
             pending_boxes: Default::default(),
+            box_materials: Default::default(),
+            pending_box_materials: Default::default(),
             box_mask: 0,
             forget_mask: 0,
             light_kept: 0,
@@ -307,6 +314,10 @@ impl ShadowCache {
     /// Notes that this frame draws sun cascade `v` as `key` places it.
     pub fn drawing(&mut self, v: usize, key: &ViewKey) {
         self.pending_boxes[v] = (self.epoch, key.caster);
+        // Kept unchanged, it holds what its record was drawn with.
+        let materials = &mut self.pending_box_materials[v];
+        materials.clear();
+        materials.extend_from_slice(&self.drawn[v].materials);
         self.box_mask |= 1 << v;
     }
 
@@ -344,11 +355,21 @@ impl ShadowCache {
                 content.epoch = 0;
             }
         }
-        // Which materials a cascade drawn from volatile data used isn't
-        // recorded: a held box is drawn again (materials change seldom).
-        for (epoch, _) in self.boxes.iter_mut().chain(&mut self.pending_boxes) {
-            *epoch = 0;
+        let boxes = self.boxes.iter_mut().zip(&self.box_materials);
+        let pending = self.pending_boxes.iter_mut().zip(&self.pending_box_materials);
+        for ((epoch, _), materials) in boxes.chain(pending) {
+            if materials.contains(&id) {
+                *epoch = 0;
+            }
         }
+    }
+
+    /// The material slots this frame's cascade `v` is drawn with are the
+    /// last ones listed (`materials`, from `shadow_volatile`).
+    pub fn box_drawn_with_listed(&mut self, v: usize) {
+        let materials = &mut self.pending_box_materials[v];
+        materials.clear();
+        materials.extend_from_slice(&self.materials);
     }
 
     /// Notes that this frame's commands were recorded (called by `draw`).
@@ -372,6 +393,7 @@ impl ShadowCache {
         for v in 0..MAX_CASCADES {
             if self.box_mask & (1 << v) != 0 {
                 self.boxes[v] = self.pending_boxes[v];
+                std::mem::swap(&mut self.box_materials[v], &mut self.pending_box_materials[v]);
             }
         }
         self.pending_mask = 0;
@@ -607,6 +629,9 @@ impl Renderer3D {
                 let runs = std::mem::take(&mut self.lists.shadow_runs[v]);
                 let volatile = self.shadow_volatile(&runs);
                 self.lists.shadow_runs[v] = runs;
+                if v < MAX_CASCADES {
+                    self.shadow_cache.box_drawn_with_listed(v);
+                }
                 let (overrides, base) = (&self.lists.material_overrides, self.lists.override_base);
                 let listed = &self.lists.override_parts;
                 let ident = |mesh: u32| {
@@ -759,5 +784,41 @@ mod tests {
         assert_eq!(cache.drawn[1].epoch, cache.epoch);
         cache.material_changed(7);
         assert_eq!(cache.drawn[1].epoch, 0);
+    }
+
+    #[test]
+    fn a_held_box_lets_go_only_for_a_material_it_was_drawn_with() {
+        let mut cache = ShadowCache::default();
+        let key = |x: f32| ViewKey {
+            caster: Mat4::from_translation(Vec3::X * x).to_cols_array_2d(),
+            eye: [0.0; 3],
+            tile: [0; 3],
+            generation: 1,
+        };
+        // Cascades 2 and 3 drawn (volatile casters: no content record),
+        // with materials 4 and 5 listed for each.
+        for (v, material) in [(2, 4), (3, 5)] {
+            cache.drawing(v, &key(v as f32));
+            cache.materials.clear();
+            cache.materials.push(material);
+            cache.box_drawn_with_listed(v);
+        }
+        cache.recorded();
+        cache.begin();
+        assert!(cache.held(2, &key(2.0)) && cache.held(3, &key(3.0)));
+        // A material no cascade drew with (a sky's, a screen effect's).
+        cache.material_changed(9);
+        assert!(cache.held(2, &key(2.0)) && cache.held(3, &key(3.0)));
+        // Negative control: the one cascade 3 drew with.
+        cache.material_changed(5);
+        assert!(cache.held(2, &key(2.0)));
+        assert!(!cache.held(3, &key(3.0)));
+        // Kept without being redrawn, a box keeps its record's materials.
+        cache.drawn[2].materials = vec![6];
+        cache.drawing(2, &key(2.0));
+        cache.recorded();
+        cache.begin();
+        cache.material_changed(6);
+        assert!(!cache.held(2, &key(2.0)));
     }
 }
