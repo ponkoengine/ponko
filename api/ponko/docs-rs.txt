@@ -5162,7 +5162,9 @@ pub fn ponko::gfx::Graphics::try_load_font(&mut self, &str) -> core::result::Res
 pub fn ponko::gfx::Graphics::try_load_system_font(&mut self, &str) -> core::result::Result<ponko::text::Font, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_load_texture(&mut self, &str) -> core::result::Result<ponko::texture::Texture, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_update_texture(&mut self, ponko::texture::Texture, &[u8]) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::gfx::Graphics::try_update_texture_region(&mut self, ponko::texture::Texture, u32, u32, u32, u32, &[u8]) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::gfx::Graphics::update_texture(&mut self, ponko::texture::Texture, &[u8])
+pub fn ponko::gfx::Graphics::update_texture_region(&mut self, ponko::texture::Texture, u32, u32, u32, u32, &[u8])
 pub fn ponko::gfx::Graphics::video_memory(&self) -> core::option::Option<ponko::perf::VideoMemory>
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::create_compute(&mut self, &str, &str) -> ponko::render::Compute
@@ -14454,6 +14456,7 @@ pub ponko::render::Lighting::shadow_filter: ponko::render::ShadowFilter
 pub ponko::render::Lighting::shadow_lag: bool
 pub ponko::render::Lighting::shadow_refresh: u32
 pub ponko::render::Lighting::shadow_resolution: u32
+pub ponko::render::Lighting::shadow_splits: core::option::Option<[f32; 3]>
 pub ponko::render::Lighting::shadow_sun_size: f32
 pub ponko::render::Lighting::shadow_sun_step: f32
 pub ponko::render::Lighting::shadows: bool

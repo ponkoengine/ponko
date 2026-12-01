@@ -477,8 +477,6 @@ mod first_frame_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod fog_limit_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
-mod mip_refresh_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
 mod frame_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod gi_render_test;
@@ -506,6 +504,8 @@ mod mesh_shader_bench;
 mod mesh_shader_proto;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod mesh_shader_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod mip_refresh_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod model_material_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "compressed-textures"))]

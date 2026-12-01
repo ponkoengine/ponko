@@ -1031,6 +1031,12 @@
     "reason": "Preserves setup/runtime policy; displays the checked operation error. /// # }     /// ```     pub fn load_system_font(&mut self, family: &str) -> Font {         self.try_load_system_font(family).unwrap_or_else(|e| panic!(\"{e}\"))",
     "site": "src/gfx.rs:578"
   },
+  "src/gfx.rs:e3cc722d7be0f505": {
+    "classification": "forwarded-error",
+    "construction": "panic!(\"{e}\")",
+    "reason": "update_texture_region displays try_update_texture_region's checked error (block bounds, byte count, render target, compressed or reduced texture).",
+    "site": "src/gfx.rs:1334"
+  },
   "src/gfx.rs:f11d1f05dadc3664": {
     "classification": "caller-contract",
     "construction": "assert!( width <= max && height <= max, \"ponko: {width} x {height} is larger than this GPU's maximum texture size ({max})\" )",

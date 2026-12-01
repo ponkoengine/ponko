@@ -1310,6 +1310,106 @@ impl Graphics {
         Ok(())
     }
 
+    /// Replaces a `width` x `height` block of `texture`'s pixels whose top
+    /// left corner is at `(x, y)`, from `rgba` (`width * height * 4` bytes,
+    /// row by row). For a large texture of which a little changes each
+    /// frame: only the block is uploaded (and its mipmaps remade with the
+    /// next frame), where [`update_texture`](Self::update_texture) uploads
+    /// every pixel.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let map = ctx.gfx.create_texture(1024, 1024, &vec![0u8; 1024 * 1024 * 4]);
+    /// // The first row only: 1024 x 1 texels.
+    /// ctx.gfx.update_texture_region(map, 0, 0, 1024, 1, &vec![255u8; 1024 * 4]);
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    /// On the errors [`try_update_texture_region`](Self::try_update_texture_region) returns.
+    #[track_caller]
+    pub fn update_texture_region(&mut self, texture: Texture, x: u32, y: u32, width: u32, height: u32, rgba: &[u8]) {
+        if let Err(e) = self.try_update_texture_region(texture, x, y, width, height, rgba) {
+            panic!("{e}");
+        }
+    }
+
+    /// [`update_texture_region`](Self::update_texture_region) with errors as
+    /// values. Nothing changes on an error.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if the
+    /// block is empty or reaches past the texture, if `rgba` isn't
+    /// `width * height * 4` bytes, if `texture` is a render target's, or if
+    /// it is block-compressed or streamed at less than full resolution
+    /// (those take whole images: [`update_texture`](Self::update_texture)).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     let t = ctx.gfx.create_texture(4, 4, &[255; 64]);
+    ///     assert!(ctx.gfx.try_update_texture_region(t, 2, 1, 2, 3, &[0; 24]).is_ok());
+    ///     let past = ctx.gfx.try_update_texture_region(t, 3, 0, 2, 1, &[0; 8]).unwrap_err();
+    ///     assert_eq!(past.kind(), ErrorKind::Invalid);
+    ///     let short = ctx.gfx.try_update_texture_region(t, 0, 0, 2, 2, &[0; 4]).unwrap_err();
+    ///     assert_eq!(short.kind(), ErrorKind::Invalid);
+    /// });
+    /// ```
+    pub fn try_update_texture_region(
+        &mut self,
+        texture: Texture,
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<(), crate::error::Error> {
+        let invalid = |message: String| Err(crate::error::Error::new(crate::error::ErrorKind::Invalid, message));
+        let (w, h) = (texture.width(), texture.height());
+        if width == 0
+            || height == 0
+            || x.checked_add(width).is_none_or(|r| r > w)
+            || y.checked_add(height).is_none_or(|b| b > h)
+        {
+            return invalid(format!(
+                "a {width} x {height} block at ({x}, {y}) isn't inside the {w} x {h} texture"
+            ));
+        }
+        let expected = width as usize * height as usize * 4;
+        if rgba.len() != expected {
+            return invalid(format!(
+                "a {width} x {height} block needs {expected} bytes of RGBA, got {}",
+                rgba.len()
+            ));
+        }
+        #[cfg(feature = "3d")]
+        if self.is_render_target(texture) {
+            return invalid("a render target is drawn by its target camera, not updated with pixels".into());
+        }
+        // A freed texture (or `Texture::NONE`) has no pixels of its own.
+        if !self.textures_live.contains(texture.id) {
+            return Ok(());
+        }
+        #[cfg(feature = "compressed-textures")]
+        let compressed = self.compressed.contains_key(&texture.id);
+        #[cfg(not(feature = "compressed-textures"))]
+        let compressed = false;
+        if compressed || self.streaming.reduced_size(texture.id).is_some() {
+            return invalid(
+                "a block-compressed texture, or one streamed at less than full resolution, takes whole images: \
+                 use update_texture"
+                    .into(),
+            );
+        }
+        if !self.headless {
+            self.renderer()
+                .update_texture_region(texture.id, [x, y], [width, height], rgba);
+        }
+        Ok(())
+    }
+
     /// Puts a video frame's planes into `texture` (a live RGBA texture of
     /// their size, made by `create_texture` and never streamed or
     /// compressed), converted to RGBA on the GPU. Nothing to do headless.
