@@ -249,6 +249,55 @@ to a monitor with another scale, `ScaleFactorChanged` arrives.
   round the scale factor and treat logical pixels as physical ones; on a 1.5×
   display that gives uneven pixels. Recompute the scale on `ScaleFactorChanged`.
 
+### Scaled display modes
+
+On macOS a display can run in a scaled mode ("looks like" a size larger than
+half its panel). The system then backs windows with more pixels than the panel
+has and shrinks the finished picture to fit. For example, a 3024 x 1964 panel
+that looks like 1800 x 1169 points backs a full-screen window with about
+3600 x 2338 pixels. A 3D view drawn at that size pays for about 40% more pixels
+than the screen can show. In a GPU-bound frame that is close to 40% more GPU
+time, and none of it is visible.
+
+`state().physical_size` is the backing size. The panel's own size is the
+largest of the monitor's `modes`: macOS lists modes at one pixel per point (the
+panel's native one among them) and never lists the scaled backing sizes. Other
+platforms list the display's own modes, and there the surface is never larger
+than the largest one. A game can cap its 3D view at the panel's pixels with the
+render scale, which leaves the UI at the backing resolution so text stays sharp:
+
+```rust
+# use ponko::prelude::*;
+/// The render scale that draws the 3D view at most at the panel's pixels.
+fn panel_cap(ctx: &Ctx) -> f32 {
+    let state = ctx.window.state();
+    let monitors = ctx.window.monitors();
+    let Some(monitor) = state.monitor.and_then(|i| monitors.get(i)) else {
+        return 1.0;
+    };
+    let panel = monitor
+        .modes
+        .iter()
+        .map(|m| (m.width, m.height))
+        .max_by_key(|&(w, h)| u64::from(w) * u64::from(h))
+        .unwrap_or((monitor.size.x, monitor.size.y));
+    let surface = state.physical_size.max(UVec2::ONE);
+    (panel.0 as f32 / surface.x as f32)
+        .min(panel.1 as f32 / surface.y as f32)
+        .min(1.0)
+}
+# fn apply(ctx: &mut Ctx, user_scale: f32) {
+// Multiply it into the player's own render scale; work it out again when the
+// surface changes size (going full screen).
+let cap = panel_cap(ctx);
+ctx.scene3d.pin_render_scale(user_scale * cap);
+# }
+```
+
+`monitors()` asks the OS, which can take tens of milliseconds. Call it when the
+surface size changes, not every frame. Players who want the supersampling can
+be given a setting to turn the cap off.
+
 ## On the web
 
 | Call | Desktop | Web |
