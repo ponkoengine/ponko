@@ -1362,7 +1362,7 @@ impl Strings {
                 wanted.dedup();
                 for name in wanted {
                     // A form for exactly one thing may leave the count out ("a coin").
-                    if !used.contains(&name) && !(name == "count" && matches!(entry, Entry::Plural(_))) {
+                    if !(used.contains(&name) || name == "count" && matches!(entry, Entry::Plural(_))) {
                         out.push(gap(key, MissingKind::Argument(name.to_string())));
                     }
                 }

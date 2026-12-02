@@ -1734,7 +1734,7 @@ impl Ui {
     /// Typing into a focused number field; true if anything was typed.
     pub(super) fn type_number(&mut self, id: UiId, input: &UiInput) -> bool {
         let allowed = |c: &char| c.is_ascii_digit() || matches!(c, '.' | '-');
-        if !input.text.chars().any(|c| allowed(&c)) && !(input.backspace && self.widgets.typing == Some(id)) {
+        if !(input.text.chars().any(|c| allowed(&c)) || input.backspace && self.widgets.typing == Some(id)) {
             return false;
         }
         let fresh = self.widgets.typing != Some(id);

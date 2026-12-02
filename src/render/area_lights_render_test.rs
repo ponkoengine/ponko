@@ -612,7 +612,6 @@ fn area_light_gpu_cost_benchmark() {
             (many - eight) / 24.0
         );
     }
-    drop(time);
     let small = Rig::new(support::gpu().expect("a device, as above"), (BIG.0 / 4, BIG.1 / 4));
     for roughness in [0.3, 0.6, 0.9] {
         for (lights, methods) in [

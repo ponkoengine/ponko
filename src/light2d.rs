@@ -598,7 +598,7 @@ impl LightFrame2D {
             }
         };
         world.query::<(&Transform2D, &PointLight2D)>().for_each(|(t, l)| {
-            if !(l.intensity > 0.0 && l.radius > 0.0) || !circle_in_any(view, t.position, l.radius) {
+            if !(l.intensity > 0.0 && l.radius > 0.0 && circle_in_any(view, t.position, l.radius)) {
                 return;
             }
             let c = light_color(l.color, l.intensity * 0.5);
@@ -613,7 +613,7 @@ impl LightFrame2D {
             );
         });
         world.query::<(&Transform2D, &SpotLight2D)>().for_each(|(t, l)| {
-            if !(l.intensity > 0.0 && l.radius > 0.0 && l.angle > 0.0) || !circle_in_any(view, t.position, l.radius) {
+            if !(l.intensity > 0.0 && l.radius > 0.0 && l.angle > 0.0 && circle_in_any(view, t.position, l.radius)) {
                 return;
             }
             let c = light_color(l.color, l.intensity * 0.5);

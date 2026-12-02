@@ -1093,10 +1093,11 @@ impl SkeletonData {
             c.x, c.y, c.rotate, c.scale_x, c.shear_x, c.limit, c.inertia, c.strength, c.damping, c.wind, c.gravity,
             c.mix,
         ];
-        if !numbers.iter().all(|v| v.is_finite())
-            || !(c.step > 0.0 && c.step.is_finite())
-            || !(c.mass > 0.0 && c.mass.is_finite())
-            || !(c.reference_scale > 0.0 && c.reference_scale.is_finite())
+        let positive = |v: f32| v > 0.0 && v.is_finite();
+        if !(numbers.iter().all(|v| v.is_finite())
+            && positive(c.step)
+            && positive(c.mass)
+            && positive(c.reference_scale))
         {
             return Err(err(format!(
                 "physics constraint \"{}\" needs numbers, with step, mass and reference scale above 0",
