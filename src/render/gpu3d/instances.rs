@@ -650,6 +650,10 @@ struct Page {
     root_mirror: Mirror,
     table_mirror: Mirror,
     mirrored: (u32, u64),
+    /// This frame's cell group joins (see `CellGroup`), five words each
+    /// until they are added to `table` after the jobs, and how many.
+    joins: Vec<u32>,
+    joined: u32,
     /// This frame's jobs and the workgroups they take together.
     jobs: u32,
     groups: u32,
@@ -681,6 +685,8 @@ impl Page {
             root_mirror: Mirror::default(),
             table_mirror: Mirror::default(),
             mirrored: (0, 0),
+            joins: Vec::new(),
+            joined: 0,
             jobs: 0,
             groups: 0,
             scans: 0,
@@ -725,7 +731,9 @@ impl Page {
     /// Makes the job table hold a job for one more view; false when the
     /// page has no room for that.
     fn fit_table(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
-        let jobs = u64::from(self.views + 1) * (JOB as u64 * 4);
+        // A job per view, and room for as many cell group joins (a group
+        // has a view at least).
+        let jobs = u64::from(self.views + 1) * 2 * (JOB as u64 * 4);
         if jobs > self.table_at.1 {
             // Room to spare, so a few more views don't move it; just
             // enough when the page is nearly full.
@@ -814,6 +822,12 @@ pub(crate) struct BatchView {
 /// column (a cell's place in the group), so the parts of one material are
 /// one run of draws. A column without a live cell, or whose cell this
 /// frame's culling left out, draws no instances.
+///
+/// The group is drawn as one instanced draw per mesh part, though: after
+/// the columns are culled, the culling pass joins their visible lists, in
+/// column order, into the group's own list (`joined`), and writes its
+/// draw arguments (`joined_args`) with their sum. A view of many sparse
+/// cells then costs one draw per part however many cells it has.
 struct CellGroup {
     /// The batch the cells belong to, the mesh they draw, and where.
     parent: u32,
@@ -834,6 +848,15 @@ struct CellGroup {
     /// Live columns, and one past the last live one.
     members: u32,
     high: u32,
+    /// Each column's instances (0 when free): the joined list holds at
+    /// most their sum.
+    sizes: Vec<u32>,
+    /// The joined list in the page's visibility buffer: (start, bytes), a
+    /// header word then the instances. `None` until a cell joins.
+    joined: Option<(u64, u64)>,
+    /// The joined draw's arguments in the page's argument buffer, in
+    /// bytes: five words per part.
+    joined_args: u64,
     /// The bind group its draws read through, and the buffer generations
     /// (records, visibility) it was made with.
     read: Option<(wgpu::BindGroup, [u32; 2])>,
@@ -860,6 +883,17 @@ impl CellGroup {
     /// Where column `column`'s arguments for part 0 start, in bytes.
     fn column_args(&self, column: u32) -> u64 {
         self.args + u64::from(column) * ARGS
+    }
+
+    /// The joined draw's arguments: the template with no instances yet,
+    /// reading the joined list (its first instance is the list's header word).
+    fn joined_region(&self) -> Vec<u32> {
+        let first = self.joined.map_or(0, |(at, _)| (at / 4) as u32);
+        let mut words = self.template.clone();
+        for part in words.chunks_exact_mut(5) {
+            (part[1], part[4]) = (0, first);
+        }
+        words
     }
 
     /// The whole arguments region as it is now: each live column's
@@ -1032,6 +1066,8 @@ pub(super) struct Culling {
     scan: wgpu::ComputePipeline,
     prefix: wgpu::ComputePipeline,
     scatter: wgpu::ComputePipeline,
+    /// Joins each cell group's column lists into its own list.
+    join: wgpu::ComputePipeline,
     /// What every page's dispatch reads of the frame: the occlusion
     /// grid's header, its depths, then the views.
     occlusion: wgpu::Buffer,
@@ -1132,6 +1168,7 @@ impl Culling {
             scan: pipeline("scan"),
             prefix: pipeline("prefix"),
             scatter: pipeline("scatter"),
+            join: pipeline("join"),
             occlusion,
             header_mirror: Default::default(),
             grid_mirror: Default::default(),
@@ -1239,7 +1276,7 @@ impl Culling {
         queue: &wgpu::Queue,
         (pool, parent, mesh): (usize, u32, u32),
         (slot, level): (usize, usize),
-        list: u64,
+        (list, instances): (u64, u32),
         arguments: &[u32],
     ) -> Option<(usize, u64, usize, u32)> {
         if !self.shared || arguments.is_empty() {
@@ -1268,11 +1305,15 @@ impl Culling {
                     firsts: vec![u32::MAX; CellGroup::FIRST_COLUMNS as usize],
                     members: 0,
                     high: 0,
+                    sizes: vec![0; CellGroup::FIRST_COLUMNS as usize],
+                    joined: None,
+                    joined_args: 0,
                     read: None,
                     leader: None,
                     broken: false,
                 };
-                let bytes = group.bytes(group.columns);
+                // The columns' arguments, then the joined draw's.
+                let bytes = group.bytes(group.columns) + u64::from(group.parts()) * ARGS;
                 let pages = &mut self.pools[pool].pages;
                 let page = pages.iter_mut().position(|page| {
                     page.args
@@ -1290,10 +1331,16 @@ impl Culling {
                     }
                 };
                 group.page = page;
+                group.joined_args = group.args + group.bytes(group.columns);
                 queue.uploading(Upload::StaticBatches).write_buffer(
                     &pages[page].args.buffer,
                     group.args,
                     bytemuck::cast_slice(&group.region()),
+                );
+                queue.uploading(Upload::StaticBatches).write_buffer(
+                    &pages[page].args.buffer,
+                    group.joined_args,
+                    bytemuck::cast_slice(&group.joined_region()),
                 );
                 let free = self.groups.iter().position(Option::is_none);
                 let g = free.unwrap_or(self.groups.len());
@@ -1315,11 +1362,18 @@ impl Culling {
             if columns >= 1 << 24 {
                 return None;
             }
-            let bytes = group.bytes(columns);
+            let bytes = group.bytes(columns) + u64::from(group.parts()) * ARGS;
             let at = page.args.alloc(device, queue, bytes)?;
-            page.args.release(group.args, group.bytes(group.columns));
+            page.args.release(group.args, group.bytes(group.columns) + u64::from(group.parts()) * ARGS);
             (group.args, group.columns) = (at, columns);
+            group.joined_args = group.args + group.bytes(group.columns);
             group.firsts.resize(columns as usize, u32::MAX);
+            group.sizes.resize(columns as usize, 0);
+            queue.uploading(Upload::StaticBatches).write_buffer(
+                &page.args.buffer,
+                group.joined_args,
+                bytemuck::cast_slice(&group.joined_region()),
+            );
             queue.uploading(Upload::StaticBatches).write_buffer(
                 &page.args.buffer,
                 group.args,
@@ -1328,11 +1382,33 @@ impl Culling {
         }
         let Some(at) = page.place_list(device, queue, list) else {
             if group.members == 0 {
-                page.args.release(group.args, group.bytes(group.columns));
+                page.args.release(group.args, group.bytes(group.columns) + u64::from(group.parts()) * ARGS);
                 self.groups[g] = None;
             }
             return None;
         };
+        // Room in the joined list for this cell's instances too.
+        let wanted = (u64::from(group.sizes.iter().sum::<u32>()) + u64::from(instances) + 1) * 4;
+        if group.joined.is_none_or(|(_, bytes)| bytes < wanted) {
+            let bytes = wanted.next_power_of_two();
+            let Some(joined) = page.visibility.alloc(device, queue, bytes) else {
+                page.visibility.release(at, list);
+                page.views -= 1;
+                if group.members == 0 {
+                    page.args.release(group.args, group.bytes(group.columns) + u64::from(group.parts()) * ARGS);
+                    self.groups[g] = None;
+                }
+                return None;
+            };
+            if let Some((old, old_bytes)) = group.joined.replace((joined, bytes)) {
+                page.visibility.release(old, old_bytes);
+            }
+            queue.uploading(Upload::StaticBatches).write_buffer(
+                &page.args.buffer,
+                group.joined_args,
+                bytemuck::cast_slice(&group.joined_region()),
+            );
+        }
         let column = group
             .firsts
             .iter()
@@ -1341,6 +1417,7 @@ impl Culling {
             as u32;
         let first = u32::try_from(at / 4).ok()?;
         group.firsts[column as usize] = first;
+        group.sizes[column as usize] = instances;
         group.members += 1;
         group.high = group.high.max(column + 1);
         let mut words = [0u32; 5];
@@ -1365,6 +1442,7 @@ impl Culling {
             .expect("invariant: a view in a group keeps it alive until the view is released");
         let page = &mut self.pools[group.pool].pages[group.page];
         group.firsts[column as usize] = u32::MAX;
+        group.sizes[column as usize] = 0;
         group.members -= 1;
         group.high = group
             .firsts
@@ -1372,7 +1450,10 @@ impl Culling {
             .rposition(|&f| f != u32::MAX)
             .map_or(0, |c| c as u32 + 1);
         if group.members == 0 {
-            page.args.release(group.args, group.bytes(group.columns));
+            page.args.release(group.args, group.bytes(group.columns) + u64::from(group.parts()) * ARGS);
+            if let Some((joined, bytes)) = group.joined {
+                page.visibility.release(joined, bytes);
+            }
             self.groups[g] = None;
             return;
         }
@@ -2555,7 +2636,7 @@ impl Renderer3D {
                                         queue,
                                         (pooled.pool, parent, mesh),
                                         (slot, level),
-                                        visibility,
+                                        (visibility, batch.count),
                                         &batch.arguments[level],
                                     )
                                 });
@@ -2972,6 +3053,31 @@ impl Renderer3D {
                 page.scans += cells.div_ceil(64);
             }
         }
+        // Each group drawn and culled this frame joins its columns' lists
+        // into its own, after the jobs (see `CellGroup`).
+        for group in culling.groups.iter().flatten() {
+            if group.leader.is_none() || group.broken || !culled(group.slot) {
+                continue;
+            }
+            let Some((joined, _)) = group.joined else { continue };
+            let page = &mut culling.pools[group.pool].pages[group.page];
+            page.joins.extend([
+                (joined / 4) as u32,
+                (group.joined_args / 4) as u32,
+                group.parts(),
+                group.high,
+                (group.args / 4) as u32,
+            ]);
+        }
+        for page in culling.pools.iter_mut().flat_map(|p| &mut p.pages) {
+            let joins = (page.joins.len() / 5) as u32;
+            for join in page.joins.chunks_exact(5) {
+                page.table.extend(join);
+                page.table.extend([0; JOB - 5]);
+            }
+            page.joins.clear();
+            page.joined = joins;
+        }
         // The groups drawn this frame read the whole records and
         // visibility buffers: one bind group per page, which its groups share.
         for group in culling.groups.iter_mut().flatten().filter(|g| g.leader.is_some()) {
@@ -3009,7 +3115,8 @@ impl Renderer3D {
                     page.root_mirror.forget();
                     page.table_mirror.forget();
                 }
-                let root = [page.jobs, (at / 4) as u32, page.groups, side, page.scans, 0, 0, 0];
+                let joins_at = (at / 4) as u32 + page.jobs * JOB as u32;
+                let root = [page.jobs, (at / 4) as u32, page.groups, side, page.scans, page.joined, joins_at, 0];
                 let buffer = &page.visibility.buffer;
                 page.root_mirror
                     .upload(queue, Upload::StaticBatches, buffer, 0, bytemuck::cast_slice(&root));
@@ -3112,6 +3219,11 @@ impl Renderer3D {
             pass.dispatch_workgroups(page.jobs.div_ceil(64), 1, 1);
             pass.set_pipeline(&cull.scatter);
             pass.dispatch_workgroups(page.groups.min(side), rows.min(side), rows.div_ceil(side));
+            if page.joined > 0 {
+                pass.set_pipeline(&cull.join);
+                let join_rows = page.joined.div_ceil(side);
+                pass.dispatch_workgroups(page.joined.min(side), join_rows.min(side), join_rows.div_ceil(side));
+            }
         }
     }
 
@@ -3324,17 +3436,8 @@ impl Renderer3D {
                     .count();
                 let args = &culling.pools[pooled.pool].pages[v.page].args.buffer;
                 let (at, draws) = match group {
-                    // Part-major: the parts of one material are one run of
-                    // draws, a column (cell) each; one part draws only up
-                    // to the last live column.
-                    Some(group) => (
-                        group.args + part as u64 * u64::from(group.columns) * ARGS,
-                        if parts > 1 {
-                            parts as u32 * group.columns
-                        } else {
-                            group.high
-                        },
-                    ),
+                    // The joined list of all its cells: a draw per part.
+                    Some(group) => (group.joined_args + part as u64 * ARGS, parts as u32),
                     None => (v.args + part as u64 * ARGS, parts as u32),
                 };
                 if draws > 1 {
