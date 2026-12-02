@@ -889,6 +889,8 @@ impl Graphics {
             let joint_of: Vec<Option<usize>> = (0..slots).map(|s| joint_in(skin, &baked.joints, s)).collect();
             texels.reserve(frames * slots * 3);
             // The clips' frames follow each other: frame after frame, as `matrices`.
+            // `g` and `s` index several parallel tables at once.
+            #[allow(clippy::needless_range_loop)]
             for clip in baked.clips.iter() {
                 for g in clip.first as usize..(clip.first + clip.frames) as usize {
                     let pose = &baked.matrices[g * joints..(g + 1) * joints];

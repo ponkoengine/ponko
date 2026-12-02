@@ -1,4 +1,4 @@
-<!-- area: UI -->
+<!-- area: UI, text and input -->
 ### Fixed
 - A screen or HUD root hidden with `display: none` (`UiLayout::hidden()`) is
   no longer drawn: Taffy lays a root out whatever its display says, so its

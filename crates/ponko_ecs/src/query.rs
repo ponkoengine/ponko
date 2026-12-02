@@ -533,8 +533,8 @@ impl Filters {
     /// archetype loop for the filters in use.
     #[inline(always)]
     pub(crate) fn matches(&self, arch: &Archetype) -> bool {
-        if !(self.with[..self.n_with as usize].iter().all(|&id| arch.has(id))
-            && !self.without[..self.n_without as usize].iter().any(|&id| arch.has(id)))
+        if !self.with[..self.n_with as usize].iter().all(|&id| arch.has(id))
+            || self.without[..self.n_without as usize].iter().any(|&id| arch.has(id))
         {
             return false;
         }

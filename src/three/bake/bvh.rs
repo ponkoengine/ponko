@@ -287,6 +287,8 @@ fn nonzero(x: f32) -> f32 {
 /// the surface area heuristic; `None` when no split beats a leaf.
 fn best_split(ids: &[u32], centroids: &[Vec3], boxes: &[Aabb], centers: &Aabb, count: usize) -> Option<(usize, usize)> {
     let mut best: Option<(f32, usize, usize)> = None;
+    // `axis` picks a component of several vectors, not one slice's items.
+    #[allow(clippy::needless_range_loop)]
     for axis in 0..3 {
         let (lo, extent) = (centers.min[axis], centers.max[axis] - centers.min[axis]);
         if extent <= 1e-9 {

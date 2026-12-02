@@ -78,6 +78,14 @@ bake_lighting_gpu                3d.md             # not bound yet; ponko_bake_l
 LightBakeSettings::compress      3d.md             # not bound yet; C and C++ bakes are compressed, the default
 Lighting::shadow_lag             3d.md             # not bound yet; C and C++ far cascades are exact (the default)
 Sky::fog_distance_glow           3d.md             # not bound yet; C and C++ distance fog glows in full (the default)
+Sky::fog_sun_tint                3d.md             # not bound yet; C and C++ height fog keeps its plain color (the default)
+Sky::fog_away_tint               3d.md             # not bound yet; C and C++ height fog keeps its plain color (the default)
+Lighting::shadow_splits          3d.md             # not bound yet; C and C++ cascades take the default spacing
+Post::motion_blur                3d.md             # not bound yet; C and C++ pictures have no motion blur (the default)
+Post::film_grain                 3d.md             # not bound yet; C and C++ pictures have no film grain (the default)
+Post::film_grain_response        3d.md             # not bound yet; as film_grain
+TargetCamera::cull_rect          3d.md             # not bound yet; C and C++ target cameras cull with their whole view (the default)
+Material::fog_limit              3d.md             # not bound yet; C and C++ materials take the fog in full (the default)
 Icon::parts                      3d.md             # not bound yet; C and C++ icons draw one mesh
 SkeletonData::add_bone           skeleton2d.md     # C and C++ skeletons come from files (Ponko's format or a Spine export) through the assets
 SpineAtlas                       skeleton2d.md     # load the export, its .atlas and pages through the assets (a memory source for files in memory)

@@ -950,7 +950,7 @@ impl MatchCache {
                     return Some(entry);
                 }
                 // Decided: scanned until the world has grown, or a hint asks.
-                State::Scanning { recheck } if all.len() < recheck && !(always && !entry.pinned) => return None,
+                State::Scanning { recheck } if all.len() < recheck && (!always || entry.pinned) => return None,
                 _ => {}
             }
         } else if self.full.load(Ordering::Relaxed) {
