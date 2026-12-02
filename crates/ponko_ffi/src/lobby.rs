@@ -591,7 +591,7 @@ pub unsafe extern "C" fn ponko_lobby_members(
         let list = c.room().map_or(&[][..], |r| &r.members[..]);
         // SAFETY: forwarded caller contract.
         unsafe { out(out_count, list.len()) }?;
-        if capacity == 0 && list.is_empty() || capacity == 0 && members.is_null() {
+        if capacity == 0 && (list.is_empty() || members.is_null()) {
             return Ok(());
         }
         if members.is_null() || capacity < list.len() {

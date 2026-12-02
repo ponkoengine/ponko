@@ -919,7 +919,7 @@ fn build_towers(ctx: &mut Ctx) {
     let mut towers = Vec::new();
     ctx.world.query::<(Entity, &Tower)>().for_each(|(e, _)| towers.push(e));
     let changed = ctx.world.resource::<Built>().0 != wanted;
-    if !changed && !(towers.is_empty() && !wanted.is_empty()) {
+    if !changed && (!towers.is_empty() || wanted.is_empty()) {
         return;
     }
     for e in towers {

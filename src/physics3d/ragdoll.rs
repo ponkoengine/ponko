@@ -200,7 +200,7 @@ impl Ctx {
                     format!("start_ragdoll: no joint named {:?}", b.joint),
                 )
             })?;
-            if !(b.radius > 0.0 && b.radius.is_finite()) || !b.density.is_finite() || b.density <= 0.0 {
+            if !(b.radius > 0.0 && b.radius.is_finite() && b.density.is_finite()) || b.density <= 0.0 {
                 return Err(Error::new(
                     ErrorKind::Invalid,
                     format!("start_ragdoll: {:?} needs a positive radius and density", b.joint),

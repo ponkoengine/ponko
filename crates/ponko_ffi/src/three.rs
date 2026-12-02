@@ -2769,7 +2769,7 @@ pub(crate) fn post_from_c(post: &mut ponko::render::Post, p: &PonkoPost) -> Resu
     if !(p.contact_shadows.is_finite() && p.contact_shadows >= 0.0) {
         return Err(invalid("contact_shadows can't be negative"));
     }
-    if !(0.0..=1.0).contains(&p.ssr) || !(p.ssr_max_distance.is_finite() && p.ssr_max_distance > 0.0) {
+    if !((0.0..=1.0).contains(&p.ssr) && p.ssr_max_distance.is_finite() && p.ssr_max_distance > 0.0) {
         return Err(invalid("ssr must be 0 to 1 and ssr_max_distance above zero"));
     }
     if !p.ao_radius.is_finite()
@@ -2783,9 +2783,10 @@ pub(crate) fn post_from_c(post: &mut ponko::render::Post, p: &PonkoPost) -> Resu
             "AO requires positive finite radius, nonnegative finite intensity, 1..8 slices and 1..16 steps",
         ));
     }
-    if !(0.0..=1.0).contains(&p.chromatic_aberration)
-        || !(-1.0..=1.0).contains(&p.lens_distortion)
-        || !(p.lens_scale.is_finite() && p.lens_scale > 0.0)
+    if !((0.0..=1.0).contains(&p.chromatic_aberration)
+        && (-1.0..=1.0).contains(&p.lens_distortion)
+        && p.lens_scale.is_finite()
+        && p.lens_scale > 0.0)
     {
         return Err(invalid(
             "chromatic_aberration must be 0 to 1, lens_distortion -1 to 1 and lens_scale above zero",
@@ -4345,7 +4346,7 @@ pub unsafe extern "C" fn ponko_ctx_set_mesh_gpu_bounds(
         ctx_access(ctx, |c| {
             let mesh = to_c(mesh);
             let center = to_c(center);
-            if !c.gfx.is_live(mesh) || !(radius >= 0.0 && radius.is_finite() && center.is_finite()) {
+            if !(c.gfx.is_live(mesh) && radius >= 0.0 && radius.is_finite() && center.is_finite()) {
                 return Err(invalid("invalid mesh bounds arguments"));
             }
             c.gfx.set_mesh_gpu_bounds(mesh, center, radius);

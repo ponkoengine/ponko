@@ -84,7 +84,7 @@ fn or_combines_with_other_filters_as_and() {
     let got = matched(w.query::<&Health>().filter::<Visible>().filter::<Without<Ghost>>());
     assert_eq!(
         got,
-        expected(|b| b & (PLAYER | ENEMY) != 0 && (b & DEAD == 0 || b & GHOST != 0) && b & GHOST == 0)
+        expected(|b| b & (PLAYER | ENEMY) != 0 && b & DEAD == 0 && b & GHOST == 0)
     );
 }
 

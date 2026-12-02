@@ -320,6 +320,8 @@ fn c_filters_visit_the_entities_the_typed_filters_do() {
 /// Every filter of up to two atoms, and every OR of two AND pairs, from a
 /// small set: the C and Rust paths agree on all of them.
 #[test]
+// `atoms!` pushes one case per macro argument.
+#[allow(clippy::vec_init_then_push)]
 fn c_filters_agree_with_typed_filters_on_every_small_combination() {
     let mut w = Worlds::new();
     macro_rules! atoms {

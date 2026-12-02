@@ -389,7 +389,7 @@ fn dense(clip: &Value) -> Result<Vec<Vec<SKey>>, Error> {
         }
         return Ok(vec![Vec::new(); curves]);
     }
-    if !(rate.is_finite() && rate > 0.0) || !begin.is_finite() {
+    if !(rate.is_finite() && rate > 0.0 && begin.is_finite()) {
         return Err(Error::invalid("dense clip: invalid sample rate"));
     }
     if (frames as u64) * (curves as u64) > samples.len() as u64 {
