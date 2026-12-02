@@ -1362,6 +1362,8 @@ enum class upscaler : std::uint32_t {
     bilinear = PONKO_UPSCALER_BILINEAR,
     /// Temporal upscaling on TAA's history and motion vectors: needs anti_aliasing::taa.
     temporal = PONKO_UPSCALER_TEMPORAL,
+    /// Apple's MetalFX spatial scaler: macOS on a supported GPU; elsewhere a stretch.
+    metalfx_spatial = PONKO_UPSCALER_METALFX_SPATIAL,
 };
 /// Whether a camera draws `ctx.debug`'s 3D lines and labels (the `debug_draw` of camera3d_ex and
 /// target_camera_ex, Rust `Camera::debug_draw`); set it with `static_cast<std::uint32_t>(...)`.

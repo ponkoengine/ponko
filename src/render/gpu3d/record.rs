@@ -489,7 +489,15 @@ impl Renderer3D {
             *slot = Some(record(group));
         }
         *self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = parts;
-        slots.into_iter().flatten().collect()
+        let mut buffers: FrameBuffers = slots.into_iter().flatten().collect();
+        // The platform upscaler's command buffers go right after the
+        // frame's: they scale its tone mapped image into `view`.
+        if self.platform_upscale_on && !self.extra {
+            let mut scaled = Vec::new();
+            self.platform_upscale.record(device, view, &mut scaled);
+            buffers.extend(scaled);
+        }
+        buffers
     }
 
     /// Clears `view` once, first in the next drawn frame. For an image whose

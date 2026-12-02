@@ -320,12 +320,17 @@ backtrace = "0.3.76"
 # window's view.
 [target.'cfg(target_os = "macos")'.dependencies]
 accesskit_macos = { version = "0.27.2", optional = true }
+# MetalFX upscaling (`Upscaler::MetalFxSpatial`, src/render/metalfx): its
+# classes are reached by name with Objective-C messages, so no MetalFX
+# binding crate is needed. The objc2 release wgpu's Metal backend already
+# uses: nothing new is built.
+objc2_06 = { package = "objc2", version = "0.6.3", optional = true }
 
 # Apple GPUs: the Metal device's own allocated size, for the GPU memory
 # report (`GpuMemory::adapter_bytes`), which wgpu doesn't report on Metal.
 # The release wgpu's Metal backend already uses: nothing new is built.
 [target.'cfg(target_vendor = "apple")'.dependencies]
-objc2-metal = { version = "0.3.2", optional = true, default-features = false, features = ["std", "MTLDevice"] }
+objc2-metal = { version = "0.3.2", optional = true, default-features = false, features = ["std", "MTLDevice", "MTLTexture", "MTLResource", "MTLPixelFormat", "MTLCommandBuffer"] }
 # HDR10 metadata on the window's layer (`CAMetalLayer.EDRMetadata`) for PQ
 # output. The release wgpu's Metal backend already uses: nothing new is built.
 objc2-quartz-core = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CALayer", "CAMetalLayer", "CAEDRMetadata", "objc2-metal"] }

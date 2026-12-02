@@ -82,6 +82,8 @@ pub(crate) mod surface_lifecycle;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod taa;
 #[cfg(all(feature = "window", feature = "3d"))]
+pub(crate) mod metalfx;
+#[cfg(all(feature = "window", feature = "3d"))]
 pub(crate) mod texture_alpha;
 #[cfg(feature = "window")]
 mod timer;

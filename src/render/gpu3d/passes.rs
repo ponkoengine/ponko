@@ -560,6 +560,11 @@ features! {
     /// Camera motion blur: it swaps the frame between the lit frame and
     /// the effects' scratch once more, as depth of field does.
     MOTION_BLUR = 55, "motion blur";
+    /// A platform upscaler scales the frame (`Upscaler::MetalFxSpatial`):
+    /// it records into a command buffer of its own, submitted right after
+    /// the frame's, which reads the tone mapped frame and writes the
+    /// output; the post pass marks the step for it.
+    PLATFORM_UPSCALE = 56, "platform upscale";
 }
 
 impl Features {
@@ -592,6 +597,7 @@ impl Features {
         (Features::TEMPORAL_UPSCALE, Features::UPSCALE),
         (Features::TEMPORAL_UPSCALE, Features::VELOCITY),
         (Features::MOTION_KEPT, Features::VELOCITY),
+        (Features::PLATFORM_UPSCALE, Features::UPSCALE),
     ];
 
     /// No frame has both.
@@ -602,6 +608,7 @@ impl Features {
         (Features::TEMPORAL_UPSCALE, Features::TAA),
         (Features::TEMPORAL_UPSCALE, Features::FXAA),
         (Features::TEMPORAL_UPSCALE, Features::SMAA),
+        (Features::TEMPORAL_UPSCALE, Features::PLATFORM_UPSCALE),
         // The held items draw their motion over the motion pass's image.
         (Features::MOTION_KEPT, Features::VIEW_MODEL_MOTION),
     ];
@@ -1654,8 +1661,13 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
                 "upscale",
                 When {
                     all: F::UPSCALE,
-                    none: F::TEMPORAL_UPSCALE,
+                    none: F::TEMPORAL_UPSCALE.with(F::PLATFORM_UPSCALE),
                 },
+                &[u(Upscaled, A::Sample), u(Output, A::Color)],
+            ),
+            step(
+                "platform upscale",
+                on(F::PLATFORM_UPSCALE),
                 &[u(Upscaled, A::Sample), u(Output, A::Color)],
             ),
             step(

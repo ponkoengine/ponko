@@ -146,6 +146,7 @@ impl Renderer3D {
             crate::profile_scope!("render/prepare/targets");
             self.prepare_targets(device, &view, rebuild);
         }
+        self.prepare_platform_upscale(device, scene.post, &view);
         self.settle_stencil_pass(device);
         self.advance_history(queue, scene, &view, previous_view_proj);
         {
@@ -352,6 +353,26 @@ impl Renderer3D {
             self.targets = Some(targets);
         }
         self.prepare_refraction_copy(device);
+    }
+
+    /// Step 10b: the platform upscaler (`Upscaler::MetalFxSpatial`), made
+    /// or kept for this frame's sizes when it is asked for and the frame is
+    /// drawn below the window's size; otherwise (or where it can't run) the
+    /// post chain stretches the frame.
+    fn prepare_platform_upscale(&mut self, device: &wgpu::Device, post: &crate::render::Post, view: &FrameView) {
+        let wanted = post.upscaler == crate::render::Upscaler::MetalFxSpatial && view.upscaled && !self.screen.upscale_on;
+        let input = self
+            .targets
+            .as_ref()
+            .and_then(|t| t.post.upscaled())
+            .filter(|_| wanted)
+            .map(|v| v.texture().clone());
+        let frame = input.as_ref().map(|input| crate::render::metalfx::FrameInput {
+            input,
+            window: view.window,
+            output_format: self.post.output_format(),
+        });
+        self.platform_upscale_on = self.platform_upscale.prepare(device, frame);
     }
 
     /// Step 11: what occlusion culling takes from this frame: the count of

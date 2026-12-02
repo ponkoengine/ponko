@@ -8,11 +8,15 @@
 //! - `BENCH_SECONDS=10` goes fullscreen (`BENCH_WINDOWED=1`: not) with vsync off, measures that many seconds after a
 //!   3 second warmup, prints the averages as JSON and quits (the same
 //!   measurement as the Unity version of this scene).
+//! - `RENDER_SCALE=0.5` draws the 3D view at that share of the window's
+//!   size; `UPSCALER=bilinear|temporal|metalfx-spatial` picks how it is
+//!   brought up to the window (`temporal` turns TAA on; `metalfx-spatial`
+//!   is macOS only and stretches elsewhere). U cycles the upscalers.
 
 #[cfg(feature = "3d")]
 use ponko::d3::*;
 use ponko::prelude::*;
-use ponko::render::{MaterialDesc, MeshData, ModelMaterial};
+use ponko::render::{AntiAliasing, GpuFeature, MaterialDesc, MeshData, ModelMaterial, Upscaler};
 
 /// Turns around its own Y axis.
 #[derive(Component)]
@@ -42,6 +46,14 @@ fn orbit(ctx: &mut Ctx) {
     }
     if ctx.input.key_pressed(Key::Escape) {
         ctx.quit();
+    }
+    if ctx.input.key_pressed(Key::U) {
+        let next = match ctx.scene3d.post.upscaler {
+            Upscaler::Bilinear => Upscaler::Temporal,
+            Upscaler::Temporal => Upscaler::MetalFxSpatial,
+            _ => Upscaler::Bilinear,
+        };
+        use_upscaler(ctx, next);
     }
     let drag = if ctx.input.mouse_down(MouseButton::Left) {
         ctx.input.mouse_delta()
@@ -111,6 +123,30 @@ fn bench(ctx: &mut Ctx) {
     }
 }
 
+/// `upscaler` from now on (TAA with the temporal one, which builds on it),
+/// printed with whether it can run here.
+fn use_upscaler(ctx: &mut Ctx, upscaler: Upscaler) {
+    let post = &mut ctx.scene3d.post;
+    post.upscaler = upscaler;
+    post.anti_aliasing = if upscaler == Upscaler::Temporal {
+        AntiAliasing::Taa
+    } else {
+        AntiAliasing::default()
+    };
+    let available = match upscaler {
+        Upscaler::MetalFxSpatial => ctx
+            .gfx
+            .gpu_capabilities()
+            .is_some_and(|c| c.available(GpuFeature::MetalFxSpatialUpscaling)),
+        _ => true,
+    };
+    println!(
+        "upscaler {upscaler:?} at render scale {} ({})",
+        ctx.scene3d.post.render_scale,
+        if available { "runs here" } else { "not available here: stretched" }
+    );
+}
+
 fn main() {
     let bench_seconds: Option<f64> = std::env::var("BENCH_SECONDS").ok().and_then(|s| s.parse().ok());
     let cubes: usize = std::env::var("CUBES").ok().and_then(|n| n.parse().ok()).unwrap_or(400);
@@ -125,6 +161,17 @@ fn main() {
     game.setup(move |ctx| {
         ctx.scene3d.camera.far = 2000.0;
         ctx.scene3d.lighting.sun_direction = vec3(-0.8, -0.6, -0.4); // late afternoon: long shadows
+        if let Some(scale) = std::env::var("RENDER_SCALE").ok().and_then(|s| s.parse().ok()) {
+            ctx.scene3d.pin_render_scale(scale);
+        }
+        if let Ok(name) = std::env::var("UPSCALER") {
+            let upscaler = match name.as_str() {
+                "temporal" => Upscaler::Temporal,
+                "metalfx-spatial" => Upscaler::MetalFxSpatial,
+                _ => Upscaler::Bilinear,
+            };
+            use_upscaler(ctx, upscaler);
+        }
         if let Some(seconds) = bench_seconds {
             ctx.world.insert_resource(Bench {
                 seconds,

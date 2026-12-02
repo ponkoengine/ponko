@@ -273,11 +273,14 @@ pub enum GpuFeature {
     Decals,
     /// The game's multisampling count for the 3D frame.
     Multisampling,
+    /// Apple's MetalFX spatial scaler (`Upscaler::MetalFxSpatial`): macOS,
+    /// on a GPU MetalFX supports.
+    MetalFxSpatialUpscaling,
 }
 
 impl GpuFeature {
     /// Every feature, in declaration order (the report's order).
-    pub const ALL: [GpuFeature; 13] = [
+    pub const ALL: [GpuFeature; 14] = [
         GpuFeature::Timestamps,
         GpuFeature::Compute,
         GpuFeature::StorageBuffers,
@@ -291,6 +294,7 @@ impl GpuFeature {
         GpuFeature::GlobalIllumination,
         GpuFeature::Decals,
         GpuFeature::Multisampling,
+        GpuFeature::MetalFxSpatialUpscaling,
     ];
 
     /// Whether the feature belongs to the 3D renderer (the `3d` Cargo feature).
@@ -758,6 +762,16 @@ pub(crate) fn report(
                         ),
                     ),
                     GpuFeature::Multisampling => multisampling(msaa.0, msaa.1),
+                    // A real device's report asks MetalFX (`of_device`).
+                    GpuFeature::MetalFxSpatialUpscaling => (
+                        false,
+                        METALFX_FALLBACK.into(),
+                        if cfg!(target_os = "macos") {
+                            "only a real Metal device can be asked".into()
+                        } else {
+                            "MetalFX exists only on macOS".into()
+                        },
+                    ),
                 }
             };
             GpuFeatureStatus {
@@ -872,13 +886,35 @@ impl GpuAdapter {
 /// `msaa`: the 3D frame's samples the game asked for, and the ones used.
 #[cfg(feature = "window")]
 pub(crate) fn of_device(info: &wgpu::AdapterInfo, device: &wgpu::Device, msaa: (u32, u32)) -> GpuCapabilities {
-    report(
+    #[cfg_attr(not(feature = "3d"), allow(unused_mut))]
+    let mut caps = report(
         GpuAdapter::of(info),
         GpuLimits::of(device),
         device.features().contains(wgpu::Features::TIMESTAMP_QUERY),
         msaa,
         cfg!(feature = "3d"),
-    )
+    );
+    #[cfg(feature = "3d")]
+    caps.set_available(
+        GpuFeature::MetalFxSpatialUpscaling,
+        crate::render::metalfx::spatial_support(device),
+    );
+    caps
+}
+
+/// What the renderer does where MetalFX can't scale the frame.
+const METALFX_FALLBACK: &str = "the frame is stretched as with Upscaler::Bilinear";
+
+impl GpuCapabilities {
+    /// Marks `feature` available (`Ok`) or not, with the reason.
+    #[cfg(all(feature = "window", feature = "3d"))]
+    fn set_available(&mut self, feature: GpuFeature, support: Result<(), &'static str>) {
+        if let Some(status) = self.features.iter_mut().find(|f| f.feature == feature) {
+            status.available = support.is_ok();
+            status.fallback = support.is_err().then(|| METALFX_FALLBACK.into());
+            status.reason = support.err().map(Into::into);
+        }
+    }
 }
 
 #[cfg(test)]

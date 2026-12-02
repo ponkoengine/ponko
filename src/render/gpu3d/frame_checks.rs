@@ -256,6 +256,8 @@ impl Renderer3D {
                     && targets.upscaler.is_some()
                     && targets.post.upscaled().is_some(),
             ),
+            Features::PLATFORM_UPSCALE
+                .only_if(self.platform_upscale_on && !self.extra && targets.post.upscaled().is_some()),
             Features::TARGET_EFFECTS.only_if(!self.effects.target_frame.is_empty()),
             Features::EFFECTS.only_if(effects >= 1),
             Features::EFFECTS_BACK.only_if(effects >= 2),

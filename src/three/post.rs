@@ -101,6 +101,21 @@ pub enum Upscaler {
     /// ([`Post::lens_distortion`], [`Post::chromatic_aberration`]) blur a
     /// little more near the edges of the picture.
     Temporal = 1,
+    /// Apple's MetalFX spatial scaler: the tone mapped frame at the render
+    /// size is scaled to the window by the system's edge-aware upscaler,
+    /// which keeps edges and text in the scene sharper than the stretch.
+    /// One frame at a time, so no jitter, motion vectors or history; any
+    /// antialiasing mode works with it (TAA or FXAA before it smooth the
+    /// edges it then scales). The UI is drawn after it, at the window's
+    /// resolution.
+    ///
+    /// macOS only, on GPUs MetalFX supports (Apple silicon and recent
+    /// AMD GPUs): see
+    /// [`GpuFeature::MetalFxSpatialUpscaling`](crate::render::GpuFeature::MetalFxSpatialUpscaling)
+    /// in `Graphics::gpu_capabilities`. Elsewhere, and while
+    /// [`render_scale`](Post::render_scale) is 1 or more, the frame is
+    /// stretched as with [`Bilinear`](Self::Bilinear).
+    MetalFxSpatial = 2,
 }
 
 /// Smallest [`Post::render_scale`]: [`Post::MIN_RENDER_SCALE`].

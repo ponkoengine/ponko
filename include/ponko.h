@@ -1553,6 +1553,7 @@ typedef enum PonkoCrashKind {
 typedef enum PonkoUpscaler {
   PONKO_UPSCALER_BILINEAR = 0,
   PONKO_UPSCALER_TEMPORAL = 1,
+  PONKO_UPSCALER_METALFX_SPATIAL = 2,
 } PonkoUpscaler;
 
 typedef enum PonkoConsoleType {
