@@ -57,7 +57,15 @@ struct StencilSet {
     /// A see-through material whose stencil can change the stored value:
     /// the transparent pass must be able to write the stencil for it.
     blended_writer: bool,
-    pipelines: [OnceLock<Option<wgpu::RenderPipeline>>; SLOTS],
+    /// Shared by every material with the same shader set, sides and
+    /// stencil state (the reference and order are set per draw): a new
+    /// such material builds nothing.
+    pipelines: Arc<[OnceLock<Option<wgpu::RenderPipeline>>; SLOTS]>,
+}
+
+/// A set of unbuilt stencil pipelines.
+fn unbuilt() -> Arc<[OnceLock<Option<wgpu::RenderPipeline>>; SLOTS]> {
+    Arc::new(std::array::from_fn(|_| OnceLock::new()))
 }
 
 impl StencilSet {
@@ -70,7 +78,7 @@ impl StencilSet {
             order: stencil.order,
             reference: u32::from(stencil.reference),
             blended_writer: false,
-            pipelines: std::array::from_fn(|_| OnceLock::new()),
+            pipelines: unbuilt(),
         }
     }
 }
@@ -111,7 +119,16 @@ impl StencilPipelines {
                     .as_ref()
                     .is_some_and(|s| s.state == state && s.slot == slot && s.sides == sides);
                 if !same {
-                    self.by_material[i] = Some(StencilSet::new(shaders, slot, sides, stencil));
+                    let mut set = StencilSet::new(shaders, slot, sides, stencil);
+                    // Another material drawing the same way: its pipelines.
+                    if let Some(other) =
+                        self.by_material.iter().flatten().find(|o| {
+                            Arc::ptr_eq(&o.shader, &set.shader) && o.sides == set.sides && o.state == set.state
+                        })
+                    {
+                        set.pipelines = other.pipelines.clone();
+                    }
+                    self.by_material[i] = Some(set);
                 }
                 if let Some(set) = self.by_material[i].as_mut() {
                     set.order = stencil.order;
@@ -142,7 +159,31 @@ impl StencilPipelines {
             let current = &shaders.sets[(set.slot as usize).min(shaders.sets.len() - 1)];
             if !Arc::ptr_eq(&set.shader, current) {
                 set.shader = current.clone();
-                set.pipelines = std::array::from_fn(|_| OnceLock::new());
+                set.pipelines = unbuilt();
+            }
+        }
+        self.share();
+    }
+
+    /// Materials drawing the same way (shader set, sides, stencil state)
+    /// take the first one's pipelines, where theirs are unbuilt.
+    fn share(&mut self) {
+        for (n, &id) in self.ids.iter().enumerate() {
+            let Some(set) = self.by_material[id as usize].as_ref() else {
+                continue;
+            };
+            if set.pipelines.iter().any(|p| p.get().is_some()) {
+                continue;
+            }
+            let found = self.ids[..n].iter().find_map(|&other| {
+                let o = self.by_material[other as usize].as_ref()?;
+                (Arc::ptr_eq(&o.shader, &set.shader) && o.sides == set.sides && o.state == set.state)
+                    .then(|| o.pipelines.clone())
+            });
+            if let Some(pipelines) = found
+                && let Some(set) = self.by_material[id as usize].as_mut()
+            {
+                set.pipelines = pipelines;
             }
         }
     }
@@ -152,7 +193,7 @@ impl StencilPipelines {
         if let Some(Some(set)) = self.by_material.get_mut(material) {
             set.slot = 0;
             set.shader = shaders.sets[0].clone();
-            set.pipelines = std::array::from_fn(|_| OnceLock::new());
+            set.pipelines = unbuilt();
         }
     }
 
