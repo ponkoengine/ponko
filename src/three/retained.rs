@@ -571,9 +571,14 @@ struct Source<'a> {
     /// Whether it has a [`Skeleton`].
     skeleton: bool,
     /// Whether it has [`ShadowOnly`], or is on none of the camera's
-    /// [`RenderLayers`](crate::camera::RenderLayers): no view but the
-    /// shadow maps draws it.
+    /// [`RenderLayers`](crate::camera::RenderLayers), or the camera swaps
+    /// its mesh out: no view but the shadow maps draws it.
     shadow_only: bool,
+    /// The mesh the camera draws: the model's, or a target camera's swap.
+    mesh: u32,
+    /// How far from the camera it is drawn (a target camera's layer
+    /// reach; infinite without).
+    reach: f32,
 }
 
 /// What a model's instance is made from: rotation, position, scale, tint,
@@ -609,9 +614,11 @@ impl<'a> Source<'a> {
         material: Option<&ModelMaterial>,
         parts: Option<&'a ModelMaterials>,
         shadow_only: Option<&ShadowOnly>,
-        (layers, mask): (Option<&crate::camera::RenderLayers>, u32),
+        (layers, culler): (Option<&crate::camera::RenderLayers>, &Culler<'_>),
         lightmap: Option<&super::Lightmapped>,
     ) -> Self {
+        let bits = layers.copied().unwrap_or_default().0;
+        let swap = culler.swap(model.mesh.id);
         Self {
             transform,
             model,
@@ -626,7 +633,14 @@ impl<'a> Source<'a> {
             parts: parts.filter(|p| !p.raw().is_empty()),
             skeleton: skeleton.is_some(),
             // On none of the camera's layers: only its shadow shows.
-            shadow_only: shadow_only.is_some() || layers.copied().unwrap_or_default().0 & mask == 0,
+            shadow_only: shadow_only.is_some()
+                || bits & culler.layers() == 0
+                || swap == Some(super::collect::SWAPPED_OUT),
+            mesh: match swap {
+                Some(m) if m != super::collect::SWAPPED_OUT => m,
+                _ => model.mesh.id,
+            },
+            reach: culler.reach(bits),
         }
     }
 
@@ -635,15 +649,11 @@ impl<'a> Source<'a> {
     /// isn't counted as occluded either since no camera draws it.
     #[inline]
     fn classify(&self, culler: &Culler, sphere: [f32; 4], caster: [f32; 4]) -> u32 {
-        if self.shadow_only {
-            culler.classify_spheres_shadow_only(sphere, caster)
-        } else {
-            culler.classify_spheres(sphere, caster)
-        }
+        culler.classify_model(self.shadow_only, self.reach, sphere, caster)
     }
 
     fn mesh(&self) -> u32 {
-        self.model.mesh.id
+        self.mesh
     }
 
     /// What its instance is made from.
@@ -707,7 +717,7 @@ impl<'a> Source<'a> {
             join(self.shadow, self.material) ^ u64::from(lightmap.to_bits()).rotate_left(23),
             // The part list by its content (most models have none).
             u64::from(self.skeleton)
-                | u64::from(self.shadow_only) << 1
+                | u64::from(self.shadow_only) << 1 ^ u64::from(self.reach.to_bits()).rotate_left(32)
                 | self.parts.map_or(0, |p| super::collect::Overrides::hash(p.raw()) << 2),
         ];
         let mut h = 0u64;
@@ -869,6 +879,9 @@ struct Cold {
     /// Whether only the shadow maps draw it (see [`Source::shadow_only`]),
     /// to cull it again from its spheres alone.
     shadow_only: AtomicBool,
+    /// How far from the camera it is drawn (see [`Source::reach`]), as
+    /// bits.
+    reach: AtomicU32,
 }
 
 fn zeroes<const N: usize>() -> [AtomicU32; N] {
@@ -992,6 +1005,12 @@ pub(crate) struct Tracked {
     /// first id, the table's entries and their part lists.
     overrides: (u32, Vec<super::collect::MaterialOverride>, Vec<(u32, u32)>),
     view: Vec<f32>,
+    /// The camera's mesh swaps the models were last worked out with (see
+    /// `Frame3D::mesh_swaps`): all are worked out again when they change.
+    swaps: Vec<(u32, u32)>,
+    /// The camera's layer reach the models were last worked out with (see
+    /// `Frame3D::layer_reach`): all are worked out again when it changes.
+    reach: Option<(u32, f32)>,
     /// While more than half the models change every frame: every model is
     /// worked out each frame as if nothing was kept (the digest and what
     /// is kept would cost more than they save), except one in [`SAMPLE`],
@@ -1197,7 +1216,7 @@ impl Pass<'_> {
             material,
             parts,
             shadow_only,
-            (layers, self.culler.layers()),
+            (layers, self.culler),
             lightmap,
         );
         let find = || {
@@ -1259,6 +1278,7 @@ impl Pass<'_> {
             cold.mesh.store(derived.mesh, Ordering::Relaxed);
             cold.caster.store(derived.caster, Ordering::Relaxed);
             cold.shadow_only.store(source.shadow_only, Ordering::Relaxed);
+            cold.reach.store(source.reach.to_bits(), Ordering::Relaxed);
             // Kept whether or not a view draws it now: a frame that only
             // culls again (`Tracked::cull_kept`) makes its instance from it.
             keep();
@@ -1342,9 +1362,15 @@ impl Tracked {
         }
         // Everything is culled again when the views changed.
         let cull = culler.changed_since(&mut self.view);
+        let swapped = self.swaps != culler.mesh_swaps() || self.reach != culler.layer_reach();
+        if swapped {
+            self.swaps.clear();
+            self.swaps.extend_from_slice(culler.mesh_swaps());
+            self.reach = culler.layer_reach();
+        }
         let stale = std::mem::take(&mut self.stale);
         let how = How {
-            force: std::mem::take(&mut self.renew),
+            force: std::mem::take(&mut self.renew) || swapped,
             stale: (!same).then_some(&stale[..]),
             renumbered,
             cull,
@@ -1636,11 +1662,12 @@ impl Tracked {
                     }
                     let [x, y, z, r, cx, cy, cz, cr] = load(&spheres[k]);
                     let cold = &cold[k];
-                    let flags = if cold.shadow_only.load(Ordering::Relaxed) {
-                        culler.classify_spheres_shadow_only([x, y, z, r], [cx, cy, cz, cr])
-                    } else {
-                        culler.classify_spheres([x, y, z, r], [cx, cy, cz, cr])
-                    };
+                    let flags = culler.classify_model(
+                        cold.shadow_only.load(Ordering::Relaxed),
+                        f32::from_bits(cold.reach.load(Ordering::Relaxed)),
+                        [x, y, z, r],
+                        [cx, cy, cz, cr],
+                    );
                     if flags != hot[k].applied.load(Ordering::Relaxed) {
                         cold.pending.store(flags, Ordering::Relaxed);
                         out.push(k as u32);
@@ -1728,7 +1755,7 @@ impl Tracked {
                         material,
                         parts,
                         shadow_only,
-                        (layers, culler.layers()),
+                        (layers, culler),
                         lightmap,
                     );
                     self.settle(k, source, &frame, &mut tally, lists, arena, motion);
@@ -1756,7 +1783,7 @@ impl Tracked {
                     material,
                     parts,
                     shadow_only,
-                    (layers, culler.layers()),
+                    (layers, culler),
                     lightmap,
                 );
                 if sampled(entity) {
@@ -1919,6 +1946,7 @@ impl Tracked {
             *cold.mesh.get_mut() = derived.mesh;
             *cold.caster.get_mut() = derived.caster;
             *cold.shadow_only.get_mut() = source.shadow_only;
+            *cold.reach.get_mut() = source.reach.to_bits();
             flags = source.classify(frame.culler, derived.sphere, derived.caster_sphere);
             (mesh, caster) = (derived.mesh, derived.caster);
         } else if frame.how.cull {
@@ -2251,6 +2279,7 @@ impl Tracked {
             caster: AtomicU32::new(0),
             pending: AtomicU32::new(0),
             shadow_only: AtomicBool::new(false),
+            reach: AtomicU32::new(f32::INFINITY.to_bits()),
         });
         if kept {
             self.kept.resize_with(n, zeroes);

@@ -106,6 +106,14 @@ pub(crate) struct Frame3D {
     /// camera's culling frustum is cropped to it (`TargetCamera::cull_rect`).
     /// Set before [`collect`](Self::collect); `None` for the main view.
     pub cull_rect: Option<(glam::Vec2, glam::Vec2)>,
+    /// A target camera's mesh swaps (`TargetCamera::mesh_swaps`) as mesh
+    /// ids `(from, to)`, sorted by `from`, `to` [`SWAPPED_OUT`] for none.
+    /// Set before [`collect`](Self::collect); empty for the main view.
+    pub mesh_swaps: Vec<(u32, u32)>,
+    /// A target camera's layer reach (`TargetCamera::layer_reach`): layer
+    /// bits and distance. Set before [`collect`](Self::collect); `None`
+    /// for the main view.
+    pub layer_reach: Option<(u32, f32)>,
     /// The camera's near and far planes, for turning depth into distance
     /// (depth of field). Zero until a camera sets them: the renderer then
     /// uses a default camera's.
@@ -652,6 +660,8 @@ impl Frame3D {
             occluded: std::sync::atomic::AtomicUsize::new(0),
             layers: camera.layers.0,
             cull_box: self.cull_box,
+            mesh_swaps: &self.mesh_swaps,
+            layer_reach: self.layer_reach.filter(|&(bits, d)| bits != 0 && !d.is_nan()),
         };
         // `bounds`: the camera mesh's, and the shadow mesh's (`None`: no
         // shadow), as (center, radius) in model space.
@@ -1220,7 +1230,14 @@ pub(super) struct Culler<'a> {
     /// Only spheres touching this box `(min, max)` are seen by the camera
     /// (a target camera's `cull_box`).
     cull_box: Option<(Vec3, Vec3)>,
+    /// A target camera's mesh swaps (see [`Frame3D::mesh_swaps`]).
+    mesh_swaps: &'a [(u32, u32)],
+    /// A target camera's layer reach (see [`Frame3D::layer_reach`]).
+    layer_reach: Option<(u32, f32)>,
 }
+
+/// A mesh swap's `to` that leaves the model out of the camera.
+pub(crate) const SWAPPED_OUT: u32 = u32::MAX;
 
 /// Set by [`Culler::classify_uncounted`] when the occlusion grid hid the
 /// sphere from the camera (past every view bit).
@@ -1323,6 +1340,50 @@ impl Culler<'_> {
         flags & !(1 | OCCLUDED)
     }
 
+    /// The mesh the camera draws for a model showing `mesh`: its swap's
+    /// (`Some(SWAPPED_OUT)` to leave it out), `None` without one.
+    pub fn swap(&self, mesh: u32) -> Option<u32> {
+        if self.mesh_swaps.is_empty() {
+            return None;
+        }
+        let k = self.mesh_swaps.binary_search_by_key(&mesh, |s| s.0).ok()?;
+        Some(self.mesh_swaps[k].1)
+    }
+
+    /// The camera's mesh swaps (see [`Frame3D::mesh_swaps`]).
+    pub fn mesh_swaps(&self) -> &[(u32, u32)] {
+        self.mesh_swaps
+    }
+
+    /// The camera's layer reach (see [`Frame3D::layer_reach`]).
+    pub fn layer_reach(&self) -> Option<(u32, f32)> {
+        self.layer_reach
+    }
+
+    /// How far from the camera a model on layers `bits` is drawn (its
+    /// bounds' nearest point): infinite unless the camera's layer reach
+    /// names one of them.
+    pub fn reach(&self, bits: u32) -> f32 {
+        match self.layer_reach {
+            Some((layers, distance)) if layers & bits != 0 => distance,
+            _ => f32::INFINITY,
+        }
+    }
+
+    /// [`classify_spheres`](Self::classify_spheres) for a model drawn out
+    /// to `reach` (see [`reach`](Self::reach)), or only into the shadow
+    /// maps (`shadow_only`, or past its reach).
+    pub fn classify_model(&self, shadow_only: bool, reach: f32, sphere: [f32; 4], caster: [f32; 4]) -> u32 {
+        let beyond = reach.is_finite()
+            && sphere[3] >= 0.0
+            && Vec3::new(sphere[0], sphere[1], sphere[2]).distance(self.camera) - sphere[3] > reach;
+        if shadow_only || beyond {
+            self.classify_spheres_shadow_only(sphere, caster)
+        } else {
+            self.classify_spheres(sphere, caster)
+        }
+    }
+
     /// Whether an occlusion grid hides spheres (it is new every frame).
     pub fn occludes(&self) -> bool {
         self.occlusion.is_some()
@@ -1351,6 +1412,9 @@ impl Culler<'_> {
         };
         put(f32::from(u8::from(self.occlusion.is_some())));
         put(f32::from_bits(self.layers));
+        let (bits, reach) = self.layer_reach.unwrap_or((0, f32::INFINITY));
+        put(f32::from_bits(bits));
+        put(reach);
         let (min, max) = self.cull_box.unwrap_or((Vec3::NAN, Vec3::NAN));
         min.to_array().into_iter().chain(max.to_array()).for_each(&mut put);
         put(self.cascades as f32);

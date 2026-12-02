@@ -348,6 +348,7 @@ fn baked_light(world: vec3<f32>, n: vec3<f32>, uv1: vec2<f32>) -> vec4<f32> {
 // ---- the engine's entry points ----
 fn vertex(v: Vertex) -> Vertex { return v; }
 fn surface(s: Surface) -> Surface { return s; }
+fn drawn_position(v: Vertex) -> vec3<f32> { return v.position; }
 // The entry points of every material shader (see mesh.wgsl).
 
 struct VertexIn {
@@ -454,7 +455,7 @@ fn vs_main(input: VertexIn) -> VertexOut {
     let v = world_vertex(in);
     var out: VertexOut;
     out.decal_layers = instance_decal_layers(in);
-    out.clip = frame.view_proj * vec4<f32>(v.position, 1.0);
+    out.clip = frame.view_proj * vec4<f32>(drawn_position(v), 1.0);
     out.world = v.position;
     out.normal = v.normal;
     // The multi-UV build interpolates the two input coordinate sets.
@@ -1128,8 +1129,11 @@ fn vs_velocity(in: VelocityIn) -> VelocityOut {
     let now = world_vertex(a);
     let before = world_vertex_before(b);
     var out: VelocityOut;
-    out.clip = frame.view_proj * vec4<f32>(now.position, 1.0);
-    out.rigid = frame.reprojection * vec4<f32>(now.position, 1.0);
+    // Drawn where `vs_main` draws it; the last frame's point is where it was
+    // (what the history shows there), as `drawn_position` keeps it on screen.
+    let drawn = drawn_position(now);
+    out.clip = frame.view_proj * vec4<f32>(drawn, 1.0);
+    out.rigid = frame.reprojection * vec4<f32>(drawn, 1.0);
     out.before = frame.previous_view_proj * vec4<f32>(before.position, 1.0);
     return out;
 }
@@ -1155,8 +1159,11 @@ fn vs_velocity_still(input: VertexIn) -> VelocityOut {
     let now = world_vertex(in);
     let before = world_vertex_before(in);
     var out: VelocityOut;
-    out.clip = frame.view_proj * vec4<f32>(now.position, 1.0);
-    out.rigid = frame.reprojection * vec4<f32>(now.position, 1.0);
+    // Drawn where `vs_main` draws it; the last frame's point is where it was
+    // (what the history shows there), as `drawn_position` keeps it on screen.
+    let drawn = drawn_position(now);
+    out.clip = frame.view_proj * vec4<f32>(drawn, 1.0);
+    out.rigid = frame.reprojection * vec4<f32>(drawn, 1.0);
     out.before = frame.previous_view_proj * vec4<f32>(before.position, 1.0);
     return out;
 }

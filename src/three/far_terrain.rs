@@ -51,6 +51,10 @@ pub struct FarTerrain {
     cell_size: f32,
     material: Material,
     cut: HashSet<(i32, i32)>,
+    /// The render layers its entities are on.
+    layers: crate::camera::RenderLayers,
+    /// A world sphere each mesh's culling bounds grow to hold.
+    cull_sphere: Option<(Vec3, f32)>,
     /// Row after row of meshes along +Z.
     blocks: Vec<Block>,
     blocks_x: usize,
@@ -141,6 +145,8 @@ impl FarTerrain {
             cell_size,
             material,
             cut: HashSet::new(),
+            layers: crate::camera::RenderLayers::DEFAULT,
+            cull_sphere: None,
             blocks: vec![
                 Block {
                     shown: None,
@@ -239,6 +245,9 @@ impl FarTerrain {
                 continue;
             }
             let mesh = ctx.gfx.create_mesh(&data, self.material);
+            if let Some((center, radius)) = self.cull_sphere {
+                ctx.gfx.set_mesh_gpu_bounds(mesh, center - self.block_corner(b), radius);
+            }
             let entity = match old {
                 Some((entity, _)) if ctx.world.get::<Model>(entity).is_some() => {
                     if let Some(model) = ctx.world.get_mut::<Model>(entity) {
@@ -250,6 +259,7 @@ impl FarTerrain {
                     Transform3D::at(self.block_corner(b)),
                     Model::new(mesh),
                     ShadowMesh(None),
+                    self.layers,
                 )),
             };
             self.blocks[b].shown = Some((entity, mesh));
@@ -277,6 +287,64 @@ impl FarTerrain {
             }
             block.dirty = true;
         }
+    }
+
+    /// Puts the far ground on `layers` (default
+    /// [`RenderLayers::DEFAULT`](crate::camera::RenderLayers::DEFAULT)), its
+    /// entities now and those it makes later: a camera that leaves them out
+    /// (a lake's mirror, say) doesn't draw it.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// use ponko::camera::RenderLayers;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     let ground = ctx.gfx.default_material();
+    ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
+    ///     far.set_layers(ctx, RenderLayers::layer(4));
+    ///     far.update(ctx);
+    ///     assert_eq!(far.layers(), RenderLayers::layer(4));
+    /// });
+    /// ```
+    pub fn set_layers(&mut self, ctx: &mut Ctx, layers: crate::camera::RenderLayers) {
+        self.layers = layers;
+        for (entity, _) in self.blocks.iter().filter_map(|b| b.shown) {
+            ctx.world.insert(entity, layers);
+        }
+    }
+
+    /// Grows each of its meshes' culling bounds to also hold the world
+    /// sphere at `center` with `radius` (meshes made from now on: call it
+    /// before the first update). For a ground material whose shader draws
+    /// the far ground elsewhere than it is (`drawn_position`, sliding it
+    /// inside a short far plane): a sphere over the whole world keeps every
+    /// mesh from being culled by distance.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     let ground = ctx.gfx.default_material();
+    ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
+    ///     far.set_cull_sphere(Vec3::ZERO, 5000.0);
+    ///     far.update(ctx);
+    ///     assert_eq!(far.mesh_count(), 1);
+    /// });
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// For a negative or non-finite radius, or a non-finite center.
+    pub fn set_cull_sphere(&mut self, center: Vec3, radius: f32) {
+        assert!(
+            radius >= 0.0 && radius.is_finite() && center.is_finite(),
+            "ponko: FarTerrain::set_cull_sphere needs a finite center and finite radius >= 0"
+        );
+        self.cull_sphere = Some((center, radius));
+    }
+
+    /// The render layers the far ground is on (see [`set_layers`](Self::set_layers)).
+    #[must_use]
+    pub fn layers(&self) -> crate::camera::RenderLayers {
+        self.layers
     }
 
     /// How many meshes (and entities) the far ground has in the world now.

@@ -17,8 +17,8 @@ struct Post {
     dof: vec4<f32>,     // depth of field: focus distance, sharp range, largest blur (0 off)
     camera: vec4<f32>,  // near and far planes; z: HDR output's headroom over SDR white
     meter: vec4<f32>,   // auto exposure: min, max (stops), compensation, center weight
-    adapt: vec4<f32>,   // auto exposure: most stops to brighten, to darken this frame
-    auto_mode: vec4<u32>, // auto exposure: on, jump to the target this frame
+    adapt: vec4<f32>,   // auto exposure: most stops to brighten, to darken this frame; neutral band, correction
+    auto_mode: vec4<u32>, // auto exposure: on, jump to the target this frame, proportional speed
     motion: mat4x4<f32>,  // motion blur: this frame's clip space to the last frame's
     blur: vec4<f32>,      // motion blur: share of the motion smeared (0 off), longest smear (share of the height)
     grain: vec4<f32>,     // film grain: intensity (0 off), response, this frame's seed
@@ -217,7 +217,10 @@ fn fs_adapt(in: Full) -> @location(0) vec4<f32> {
     var goal = last;
     if m.y > 1e-7 {
         let metered = clamp(m.x / m.y, -16.0, 16.0);
-        goal = clamp(log2(0.18) - metered + post.meter.z, post.meter.x, post.meter.y);
+        // Only what lies past the neutral band, scaled by the correction.
+        let offset = log2(0.18) - metered + post.meter.z;
+        let excess = sign(offset) * max(abs(offset) - post.adapt.z, 0.0) * post.adapt.w;
+        goal = clamp(excess, post.meter.x, post.meter.y);
     } else if post.auto_mode.y != 0u {
         goal = clamp(0.0, post.meter.x, post.meter.y);
     }
@@ -225,7 +228,12 @@ fn fs_adapt(in: Full) -> @location(0) vec4<f32> {
         return exposure_texel(goal);
     }
     let held = clamp(last, post.meter.x, post.meter.y);
-    let step = clamp(goal - held, -post.adapt.y, post.adapt.x);
+    var most = post.adapt.xy;
+    if post.auto_mode.z != 0u {
+        // Proportional: per stop still to go, at least 0.05 stops' worth.
+        most *= max(abs(goal - held), 0.05);
+    }
+    let step = clamp(goal - held, -most.y, most.x);
     return exposure_texel(held + step);
 }
 

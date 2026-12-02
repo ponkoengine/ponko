@@ -292,6 +292,8 @@ fn post_of_ex(base: Post, ex: &PonkoPostEx) -> Result<Post, Failure> {
         darken_speed: ex.auto_exposure_darken_speed,
         center_weight: ex.auto_exposure_center_weight,
         mask: ex.auto_exposure_has_mask.then(|| texture_from_c(ex.auto_exposure_mask)),
+        // Not in the C descriptor yet: kept as Rust set them.
+        ..post.auto_exposure
     };
     post.split_toning = SplitToning {
         shadows,

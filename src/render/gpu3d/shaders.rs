@@ -297,7 +297,7 @@ impl Shaders {
             past,
         );
         pipelines.reads_scene = reads_scene(user);
-        pipelines.moves_vertices = defines(user, "vertex");
+        pipelines.moves_vertices = defines(user, "vertex") || defines(user, "drawn_position");
         if self.warm_variants {
             pipelines.warm();
         }
@@ -943,6 +943,9 @@ pub(super) fn compose_material(user: &str, decals: bool, gi: bool) -> String {
     }
     if !defines(user, "surface") {
         source.push_str("fn surface(s: Surface) -> Surface { return s; }\n");
+    }
+    if !defines(user, "drawn_position") {
+        source.push_str("fn drawn_position(v: Vertex) -> vec3<f32> { return v.position; }\n");
     }
     source.push_str(&MESH_MAIN.replace("// STATIC_INSTANCE_HELPER", include_str!("instance_vertex.wgsl")));
     source

@@ -337,6 +337,61 @@ fn min_max_and_compensation_move_the_target_and_exposure_still_applies() {
     stage.finish();
 }
 
+#[test]
+fn the_neutral_band_and_the_correction_leave_part_of_the_difference() {
+    let Some(mut stage) = walls(Setup::default()) else {
+        return;
+    };
+    let need = needs(DARK);
+    // Control: without a band the dark wall is brought all the way.
+    let (_, full) = settle(&mut stage, false, 40);
+    assert!((full - need).abs() < 0.05, "no band: {full} of {need}");
+    // Within the band nothing moves.
+    stage.ctx.scene3d.post.auto_exposure.neutral_band = need + 1.0;
+    let (_, banded) = settle(&mut stage, false, 40);
+    assert!(banded.abs() < 0.01, "inside the band: {banded}");
+    // Past it, the correction's share of the excess.
+    let auto = &mut stage.ctx.scene3d.post.auto_exposure;
+    (auto.neutral_band, auto.correction) = (1.0, 0.5);
+    let (_, part) = settle(&mut stage, false, 40);
+    let expect = (need - 1.0) * 0.5;
+    assert!(
+        (part - expect).abs() < 0.05,
+        "half the excess: {part}, expected {expect}"
+    );
+    assert!(
+        (stage.ctx.scene3d.post.auto_exposure.target(light(DARK)) - expect).abs() < 0.05,
+        "the CPU's target agrees"
+    );
+    stage.finish();
+}
+
+#[test]
+fn a_proportional_speed_moves_by_the_distance_still_to_go() {
+    let Some(mut stage) = walls(Setup::default()) else {
+        return;
+    };
+    let auto = &mut stage.ctx.scene3d.post.auto_exposure;
+    (auto.brighten_speed, auto.darken_speed, auto.proportional) = (1.0, 3.0, true);
+    let (_, mut last) = settle(&mut stage, false, 1);
+    let target = needs(BRIGHT);
+    for frame in 0..20 {
+        let (_, now) = settle(&mut stage, true, 1);
+        // Darkening: three stops a second per stop still to go.
+        let expect = last - 3.0 * DT * (last - target).abs().max(0.05);
+        assert!(
+            (now - expect).abs() < 1e-3,
+            "frame {frame}: {last} -> {now}, expected {expect}"
+        );
+        last = now;
+    }
+    // The control: a steady speed moves less while far from the target.
+    stage.ctx.scene3d.post.auto_exposure.proportional = false;
+    let (_, steady) = settle(&mut stage, false, 1);
+    assert!((steady - (last + DT)).abs() < 1e-4, "steady: {last} -> {steady}");
+    stage.finish();
+}
+
 /// A mask for the stage's textures, 2 x 1: `left` and `right`, the left
 /// and the right half of the picture (white counts, black doesn't).
 fn mask(stage: &mut Stage, left: u8, right: u8) -> Texture {

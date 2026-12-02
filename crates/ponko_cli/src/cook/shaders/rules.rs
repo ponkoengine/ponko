@@ -58,6 +58,12 @@ pub(crate) const RULES: &[Rules] = &[
                 ret: &["Surface"],
                 wrong: "material hook `surface` has the wrong signature; expected `fn surface(value: Surface) -> Surface`; replace its parameters and return type with this signature (or remove the hook for the pass-through default)",
             },
+            Hook {
+                name: "drawn_position",
+                param: &["Vertex"],
+                ret: VEC3,
+                wrong: "material hook `drawn_position` has the wrong signature; expected `fn drawn_position(value: Vertex) -> vec3<f32>`; replace its parameters and return type with this signature (or remove the hook to draw each vertex where it is)",
+            },
         ],
         missing: None,
         entry_point: "material hooks `vertex`/`surface` are ordinary functions, not shader-stage entry points; expected `fn vertex(value: Vertex) -> Vertex` or `fn surface(value: Surface) -> Surface`; remove the @vertex/@fragment/@compute attribute and let the engine provide the entry points",

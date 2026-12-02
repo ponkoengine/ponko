@@ -5,7 +5,8 @@
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
-use super::{Camera3D, ScreenEffect};
+use super::{Camera3D, Mesh, ScreenEffect};
+use crate::camera::RenderLayers;
 use crate::color::Color;
 use crate::gfx::Graphics;
 use crate::texture::Texture;
@@ -189,6 +190,20 @@ pub struct TargetCamera {
     /// and depth (`p.color`, `p.world`, `p.distance`, `scene_color`, ...)
     /// as a main-view effect reads the frame. Empty: none, at no cost.
     pub effects: Vec<ScreenEffect>,
+    /// Meshes it draws in place of others, for a cheaper picture than the
+    /// main view's: where a [`Model`](crate::render::Model) shows `from`,
+    /// this camera draws `to`, or leaves the model out for `None` (a
+    /// mirror showing a coarser level of each plant, or no small plants at
+    /// all). Each `from` once. Models only: LOD groups, terrain, instance
+    /// batches and crowds draw as they are. Empty: every model as it is,
+    /// at no cost.
+    pub mesh_swaps: Vec<(Mesh, Option<Mesh>)>,
+    /// Models on any of these [`RenderLayers`] whose bounds lie wholly
+    /// further than this distance from the camera aren't drawn by it (as
+    /// Unity's per-layer cull distances): a mirror can show the trees
+    /// near it and leave the far ones to the sky and the fog. Models only,
+    /// as `mesh_swaps`. `None`: the far plane alone.
+    pub layer_reach: Option<(RenderLayers, f32)>,
 }
 
 impl TargetCamera {
@@ -211,7 +226,51 @@ impl TargetCamera {
             cull_rect: None,
             clear: None,
             effects: Vec::new(),
+            mesh_swaps: Vec::new(),
+            layer_reach: None,
         }
+    }
+
+    /// The same camera, drawing `to` where a model shows `from` (`None`:
+    /// leaving it out), see [`mesh_swaps`](Self::mesh_swaps).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("Lake", 640, 360).run_headless(0, |ctx| {
+    ///     let reflection = ctx.gfx.create_render_target(320, 180);
+    ///     let material = ctx.gfx.default_material();
+    ///     let fine = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), material);
+    ///     let coarse = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), material);
+    ///     // The mirror shows the coarse level where the view shows the fine one.
+    ///     let camera = ponko::render::TargetCamera::new(ctx.scene3d.camera, reflection)
+    ///         .with_mesh_swaps([(fine, Some(coarse))]);
+    ///     assert_eq!(camera.mesh_swaps, vec![(fine, Some(coarse))]);
+    /// });
+    /// ```
+    #[must_use]
+    pub fn with_mesh_swaps(mut self, swaps: impl IntoIterator<Item = (Mesh, Option<Mesh>)>) -> Self {
+        self.mesh_swaps = swaps.into_iter().collect();
+        self
+    }
+
+    /// The same camera, leaving out models on `layers` past `distance`
+    /// (see [`layer_reach`](Self::layer_reach)).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// use ponko::camera::RenderLayers;
+    /// Game::new("Lake", 640, 360).run_headless(0, |ctx| {
+    ///     let reflection = ctx.gfx.create_render_target(320, 180);
+    ///     // Plants on layer 3 show in the mirror out to 500 units.
+    ///     let camera = ponko::render::TargetCamera::new(ctx.scene3d.camera, reflection)
+    ///         .with_layer_reach(RenderLayers::layer(3), 500.0);
+    ///     assert_eq!(camera.layer_reach, Some((RenderLayers::layer(3), 500.0)));
+    /// });
+    /// ```
+    #[must_use]
+    pub fn with_layer_reach(mut self, layers: RenderLayers, distance: f32) -> Self {
+        self.layer_reach = Some((layers, distance));
+        self
     }
 
     /// The same camera, drawing only models that reach into the world box

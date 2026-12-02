@@ -297,10 +297,13 @@ impl DepthOfField {
 /// doesn't count), weighted toward the middle by
 /// [`center_weight`](Self::center_weight) and by the [`mask`](Self::mask).
 /// The exposure that brings that average to middle grey (0.18), moved by
-/// [`compensation`](Self::compensation) and held between [`min`](Self::min)
+/// [`compensation`](Self::compensation), less a
+/// [`neutral_band`](Self::neutral_band) it leaves alone and scaled by
+/// [`correction`](Self::correction), and held between [`min`](Self::min)
 /// and [`max`](Self::max), is the target, and the exposure moves toward it
 /// at most [`brighten_speed`](Self::brighten_speed) or
-/// [`darken_speed`](Self::darken_speed) stops a second. The result adds to
+/// [`darken_speed`](Self::darken_speed) stops a second (times how far it
+/// still has to go, with [`proportional`](Self::proportional)). The result adds to
 /// [`Post::exposure`], which still applies on top (so fades and
 /// [`PostVolume`]s that set it keep working), before bloom and tone mapping.
 ///
@@ -356,6 +359,19 @@ pub struct AutoExposure {
     /// middle for spot metering, or black under the HUD's panel. Default
     /// none.
     pub mask: Option<Texture>,
+    /// How far, in stops, the picture may be from the target before the
+    /// exposure moves at all: within it the picture keeps its authored
+    /// brightness, past it only the excess is corrected. 0 or more.
+    /// Default 0 (every difference is corrected).
+    pub neutral_band: f32,
+    /// The share of the excess (past the neutral band) corrected, 0 to 1:
+    /// 0.7 brings a picture 2 stops too dark 1.4 stops brighter. Default 1.
+    pub correction: f32,
+    /// The exposure eases in: the speeds are stops a second per stop it
+    /// still has to go (at least 0.05 stops' worth, so it arrives), fast
+    /// after a big change and slow as it settles. Default false: a steady
+    /// speed.
+    pub proportional: bool,
 }
 
 impl Default for AutoExposure {
@@ -369,6 +385,9 @@ impl Default for AutoExposure {
             darken_speed: 3.0,
             center_weight: 0.5,
             mask: None,
+            neutral_band: 0.0,
+            correction: 1.0,
+            proportional: false,
         }
     }
 }
@@ -377,9 +396,9 @@ impl AutoExposure {
     /// The exposure, in stops added to [`Post::exposure`], that auto
     /// exposure settles at for a picture whose metered average luminance
     /// (the weighted mean of its log luminance, as a luminance) is
-    /// `average`: what brings it to middle grey, moved by the compensation
-    /// and held between `min` and `max`. What the GPU computes, for
-    /// working out settings.
+    /// `average`: what brings it to middle grey, moved by the compensation,
+    /// less the neutral band and scaled by the correction, and held between
+    /// `min` and `max`. What the GPU computes, for working out settings.
     /// ```
     /// use ponko::render::AutoExposure;
     /// let auto = AutoExposure { enabled: true, ..Default::default() };
@@ -388,12 +407,34 @@ impl AutoExposure {
     /// assert_eq!(auto.target(0.001), 4.0, "held at max");
     /// let brighter = AutoExposure { compensation: 1.0, ..auto };
     /// assert_eq!(brighter.target(0.18), 1.0);
+    /// // Within a stop of grey nothing changes; past it, half the rest.
+    /// let banded = AutoExposure { neutral_band: 1.0, correction: 0.5, ..auto };
+    /// assert_eq!(banded.target(0.09), 0.0, "one stop dark: left alone");
+    /// assert!((banded.target(0.0225) - 1.0).abs() < 1e-5, "three stops dark: one brighter");
     /// ```
     #[must_use]
     pub fn target(&self, average: f32) -> f32 {
         let [min, max, compensation, _] = self.meter();
+        let [band, correction] = self.band();
         let metered = average.max(f32::MIN_POSITIVE).log2().clamp(-METER_STOPS, METER_STOPS);
-        (MIDDLE_GREY.log2() - metered + compensation).clamp(min, max)
+        let offset = MIDDLE_GREY.log2() - metered + compensation;
+        (offset.signum() * (offset.abs() - band).max(0.0) * correction).clamp(min, max)
+    }
+
+    /// `neutral_band` and `correction` as the GPU reads them: a non-finite
+    /// or negative band is 0, a non-finite correction 1, clamped to 0..1.
+    fn band(&self) -> [f32; 2] {
+        let band = if self.neutral_band.is_finite() {
+            self.neutral_band.max(0.0)
+        } else {
+            0.0
+        };
+        let correction = if self.correction.is_finite() {
+            self.correction.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        [band, correction]
     }
 
     /// `min`, `max`, `compensation` and `center_weight` as the GPU reads
@@ -927,6 +968,9 @@ impl Post {
                 darken_speed: speed(from.darken_speed, to.darken_speed),
                 center_weight: f(from.center_weight, to.center_weight),
                 mask: pick(t, from.mask, to.mask),
+                neutral_band: f(from.neutral_band, to.neutral_band),
+                correction: f(from.correction, to.correction),
+                proportional: pick(t, from.proportional, to.proportional),
             }
         };
         Post {
@@ -1129,9 +1173,11 @@ pub(crate) struct PostUniform {
     /// center weight.
     pub meter: [f32; 4],
     /// Auto exposure's adaptation this frame: the most it may brighten (x)
-    /// and darken (y), in stops.
+    /// and darken (y), in stops (per stop to go when proportional); its
+    /// neutral band (z, stops) and correction (w).
     pub adapt: [f32; 4],
-    /// Auto exposure: x on (1/0), y jump to the target this frame (1/0).
+    /// Auto exposure: x on (1/0), y jump to the target this frame (1/0),
+    /// z speeds proportional to the distance to go (1/0).
     pub auto: [u32; 4],
     /// Motion blur: this frame's clip space to the last frame's (the
     /// camera's motion; identity when there is none). See [`motion`](Self::motion).
@@ -1225,8 +1271,18 @@ impl PostUniform {
             } else {
                 [0.0; 4]
             },
-            adapt: [0.0; 4],
-            auto: [u32::from(post.auto_exposure.enabled), 0, 0, 0],
+            adapt: if post.auto_exposure.enabled {
+                let [band, correction] = post.auto_exposure.band();
+                [0.0, 0.0, band, correction]
+            } else {
+                [0.0; 4]
+            },
+            auto: [
+                u32::from(post.auto_exposure.enabled),
+                0,
+                u32::from(post.auto_exposure.enabled && post.auto_exposure.proportional),
+                0,
+            ],
             motion: glam::Mat4::IDENTITY.to_cols_array_2d(),
             blur: [0.0; 4],
             grain: if post.film_grain.is_finite() && post.film_grain > 0.0 {
@@ -1275,7 +1331,8 @@ impl PostUniform {
     pub fn adapt(mut self, post: &Post, dt: f32, jump: bool) -> Self {
         if self.auto[0] != 0 {
             let [brighten, darken] = post.auto_exposure.steps(dt);
-            self.adapt = [brighten, darken, 0.0, 0.0];
+            self.adapt[0] = brighten;
+            self.adapt[1] = darken;
             self.auto[1] = u32::from(jump);
         }
         self
@@ -1605,7 +1662,11 @@ mod tests {
             [-2.0, 4.0, 0.5, 1.0],
             "a NaN max is the default, the weight clamped"
         );
-        assert_eq!(u.adapt, [0.5, 1.5, 0.0, 0.0], "half a second at 1 and 3 stops a second");
+        assert_eq!(
+            u.adapt,
+            [0.5, 1.5, 0.0, 1.0],
+            "half a second at 1 and 3 stops a second; no band, full correction"
+        );
         assert_eq!(u.auto, [1, 0, 0, 0]);
         assert_eq!(
             PostUniform::new(&post, None).adapt(&post, 0.5, true).auto[1],

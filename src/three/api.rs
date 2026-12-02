@@ -2874,6 +2874,14 @@ impl FillView<'_> {
         view.frame.lod_dt = Some(self.dt);
         view.frame.cull_box = camera.cull_box;
         view.frame.cull_rect = camera.cull_rect;
+        let swaps = &mut view.frame.mesh_swaps;
+        swaps.clear();
+        swaps.extend(
+            (camera.mesh_swaps.iter()).map(|(from, to)| (from.id, to.map_or(super::collect::SWAPPED_OUT, |m| m.id))),
+        );
+        swaps.sort_unstable_by_key(|s| s.0);
+        swaps.dedup_by_key(|s| s.0);
+        view.frame.layer_reach = camera.layer_reach.map(|(layers, distance)| (layers.0, distance));
         view.frame.collect(world, self.assets, self.skins, &eye, self.lighting);
         view.target = camera.target.texture.id;
         view.size = size;

@@ -120,6 +120,9 @@ impl Scene {
         let mut fresh = Frame3D::default();
         // It hides models behind the same earlier depth.
         fresh.occlusion = self.frame.occlusion.clone();
+        // A target camera's swaps and layer reach.
+        fresh.mesh_swaps = self.frame.mesh_swaps.clone();
+        fresh.layer_reach = self.frame.layer_reach;
         let mine = SERIAL.get();
         SERIAL.set(mine.map(|serial| !serial));
         fresh.collect(&mut self.world, &self.assets, &self.skins, &self.camera, &self.lighting);
@@ -1348,6 +1351,80 @@ fn a_target_cameras_view_keeps_up() {
     }
 }
 
+fn a_target_cameras_mesh_swaps_and_layer_reach_keep_up() {
+    use crate::camera::RenderLayers;
+    let mut scene = Scene::new(900);
+    scene.lighting.shadows = false;
+    let count = |scene: &Scene, mesh: u32| -> u32 {
+        (scene.frame.runs.iter())
+            .filter(|r| r.0 & !FADED == mesh)
+            .map(|r| r.2)
+            .sum()
+    };
+    let seen = scene.check("as it is");
+    let (ones, twos, threes) = (count(&scene, 1), count(&scene, 2), count(&scene, 3));
+    assert!(ones > 0 && twos > 0 && threes > 0, "{ones} {twos} {threes}");
+    // Mesh 1 drawn as mesh 2, mesh 3 left out.
+    scene.frame.mesh_swaps = vec![(1, 2), (3, super::collect::SWAPPED_OUT)];
+    let swapped = scene.check("swapped");
+    assert_eq!(
+        (count(&scene, 1), count(&scene, 2), count(&scene, 3)),
+        (0, ones + twos, 0)
+    );
+    assert_eq!(swapped, seen - threes as usize);
+    // Edits and a moving camera are still followed.
+    for step in 0..12 {
+        swoop(&mut scene, step);
+        let e = scene.models[step * 37 % scene.models.len()];
+        match step % 3 {
+            0 => scene.world.get_mut::<Model>(e).unwrap().mesh = Mesh { id: 1 },
+            1 => scene.world.get_mut::<Transform3D>(e).unwrap().position.y += 1.0,
+            _ => {}
+        }
+        scene.check(&format!("swapped, step {step}"));
+        assert_eq!((count(&scene, 1), count(&scene, 3)), (0, 0), "step {step}");
+    }
+    // The swaps gone: every model as it is again.
+    scene.frame.mesh_swaps.clear();
+    scene.check("no swaps");
+    assert!(count(&scene, 1) > 0 && count(&scene, 3) > 0);
+    // Half the models also on layer 1, drawn only out to 20 units.
+    let models = scene.models.clone();
+    for &e in models.iter().step_by(2) {
+        scene.world.insert(e, RenderLayers::DEFAULT.with(1));
+    }
+    let all = scene.check("layer 1, no reach");
+    scene.frame.layer_reach = Some((RenderLayers::layer(1).0, 20.0));
+    let near = scene.check("layer 1 out to 20");
+    assert!(near < all && near > 0, "{near} of {all}");
+    let camera = scene.camera.position;
+    for (mesh, start, n) in scene.frame.runs.clone() {
+        let _ = mesh;
+        for i in start..start + n {
+            let at = Vec3::from_slice(&scene.frame.instances[i as usize].model[3]);
+            let e = models
+                .iter()
+                .position(|&m| scene.world.get::<Transform3D>(m).is_some_and(|t| t.position == at));
+            if let Some(k) = e
+                && k % 2 == 0
+            {
+                assert!(
+                    at.distance(camera) - 1.0 <= 20.0,
+                    "a layer 1 model at {at} is past its reach"
+                );
+            }
+        }
+    }
+    for step in 0..8 {
+        swoop(&mut scene, step);
+        scene.check(&format!("reach, step {step}"));
+    }
+    scene.frame.layer_reach = None;
+    swoop(&mut scene, 0);
+    let back = scene.check("no reach");
+    assert!(back > 0);
+}
+
 fn the_views_around_the_probes_keep_up() {
     let mut scene = Scene::new(1500);
     scene.assets.gi_supported = true;
@@ -1423,6 +1500,7 @@ both_ways!(
     models_outside_the_view_are_counted_from_what_is_kept,
     while_most_models_move_their_culling_isnt_counted,
     a_target_cameras_view_keeps_up,
+    a_target_cameras_mesh_swaps_and_layer_reach_keep_up,
     the_views_around_the_probes_keep_up,
 );
 

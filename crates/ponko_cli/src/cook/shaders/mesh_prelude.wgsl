@@ -326,17 +326,18 @@ fn fog_along(color: vec3<f32>, world: vec3<f32>, distance: bool) -> vec3<f32> {
         glow *= mix(1.0, fog_in_sun(world, start * span * along), frame.fog.w);
     }
     let glow_light = frame.sun_color.rgb * phase * glow;
+    // The height fog (the ground mist) tinted toward the sun and away from
+    // it (`Sky::fog_sun_tint`), blended linearly by the angle's cosine; the
+    // distance fog in front of it keeps the plain color and glows by its
+    // own share (`Sky::fog_distance_glow`, fog_tint[1].w). With white tints
+    // and a full share the two layers are one blend: mix(a, mix(a, c, h), d)
+    // is mix(a, c, h * d).
+    var tint = vec3<f32>(1.0);
     if frame.fog_tint[0].w > 0.0 {
-        // The height fog (the ground mist) tinted toward the sun and away
-        // from it (`Sky::fog_sun_tint`), blended linearly by the angle's
-        // cosine; the distance fog in front of it keeps the plain color.
-        // Without tints the two layers are the one blend below.
-        let tint = mix(frame.fog_tint[1].rgb, frame.fog_tint[0].rgb, 0.5 + 0.5 * mu);
-        let misted = mix(fog_color * tint + glow_light, color, seen_height);
-        return mix(fog_color + glow_light, misted, seen_distance);
+        tint = mix(frame.fog_tint[1].rgb, frame.fog_tint[0].rgb, 0.5 + 0.5 * mu);
     }
-    fog_color += glow_light;
-    return mix(fog_color, color, seen);
+    let misted = mix(fog_color * tint + glow_light, color, seen_height);
+    return mix(fog_color + glow_light * frame.fog_tint[1].w, misted, seen_distance);
 }
 
 // Steps of the march through the fog for light shafts.

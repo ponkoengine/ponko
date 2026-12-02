@@ -3143,6 +3143,12 @@
     "reason": "Preserves setup/runtime policy; displays the checked operation error. /// gets a stand-in and stays watched until a saved fix compiles     /// ([`ShaderOutcome::Failed`](crate::render::ShaderOutcome::Failed), [`Graphics::shader_status`](crate::gfx::Graphics::shader_status)).     pub fn load_effect(&mut self, path: &str) -> Effect {         self.try_load_effect(path).unwrap_or_else(|e| panic!(\"{e}\"))",
     "site": "src/three/effect.rs:188"
   },
+  "src/three/far_terrain.rs:26bd524bd8d7fe4a": {
+    "classification": "caller-contract",
+    "construction": "assert!( radius >= 0.0 && radius.is_finite() && center.is_finite(), \"ponko: FarTerrain::set_cull_sphere needs a finite center and finite radius >= 0\" )",
+    "reason": "The message names the bad center or radius and the valid range, as set_mesh_gpu_bounds does.",
+    "site": "src/three/far_terrain.rs:337"
+  },
   "src/three/far_terrain.rs:cfb004966b0a024a": {
     "classification": "caller-contract",
     "construction": "panic!(\"ponko: FarTerrain::new: {e}\")",
