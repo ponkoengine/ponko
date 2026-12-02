@@ -1891,13 +1891,24 @@ impl Renderer3D {
     /// level-of-detail instances, buffer-driven instances), and from now on
     /// builds them with each new shader. Building one takes several
     /// milliseconds, a visible hitch inside a frame.
-    pub fn warm_pipelines(&mut self) {
-        self.shaders.warm();
+    pub fn warm_pipelines(&mut self, device: &wgpu::Device) {
+        self.warm_pipelines_until(device, None);
     }
 
     /// Builds unbuilt pipeline variants until `deadline`: (built, total).
-    pub fn warm_pipelines_until(&mut self, deadline: Option<crate::perf::Instant>) -> (usize, usize) {
-        self.shaders.warm_step(deadline)
+    pub fn warm_pipelines_until(
+        &mut self,
+        device: &wgpu::Device,
+        deadline: Option<crate::perf::Instant>,
+    ) -> (usize, usize) {
+        // Stencil materials draw into a depth target with stencil bits:
+        // switch to it now, as the next frame would, so nothing built here
+        // is rebuilt for the new format.
+        self.prepare_stencil(device);
+        let (built, total) = self.shaders.warm_step(deadline);
+        // Then the stencil materials' own pipelines, all at once (few).
+        let (stencil_built, stencil_total) = if built >= total { self.stencil.warm() } else { (0, 0) };
+        (built + stencil_built, total + stencil_total)
     }
 
     /// Builds the listed pipeline variants until `deadline`: (built, total).

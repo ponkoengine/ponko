@@ -1470,14 +1470,16 @@ impl Renderer {
     /// (see `Renderer3D::warm_pipelines`).
     #[cfg(feature = "3d")]
     pub fn warm_pipelines(&mut self) {
-        self.three().warm_pipelines();
+        let device = self.device.clone();
+        self.three().warm_pipelines(&device);
     }
 
     /// Builds unbuilt pipeline variants until `deadline` (see
     /// `Shaders::warm_step`): (built, total).
     #[cfg(feature = "3d")]
     pub fn warm_pipelines_until(&mut self, deadline: Option<crate::perf::Instant>) -> (usize, usize) {
-        self.three().warm_pipelines_until(deadline)
+        let device = self.device.clone();
+        self.three().warm_pipelines_until(&device, deadline)
     }
 
     /// Builds the listed pipeline variants until `deadline` (see

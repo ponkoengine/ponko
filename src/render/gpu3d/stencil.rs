@@ -179,6 +179,29 @@ impl StencilPipelines {
             .any(|&id| self.by_material[id as usize].as_ref().is_some_and(|s| s.blended_writer))
     }
 
+    /// Builds every stencil material's pipelines a frame would otherwise
+    /// build when it first draws one (all roles and instancing, stencil
+    /// writes on and off; not the view model's): (built, total) slots.
+    pub(super) fn warm(&self) -> (usize, usize) {
+        for &id in &self.ids {
+            for instancing in INSTANCING {
+                for role in ROLES {
+                    for read_only in [false, true] {
+                        let _ = self.pipeline(id, instancing, role, read_only);
+                    }
+                }
+            }
+        }
+        let slots = INSTANCING.len() * ROLES.len() * 2;
+        let built = self
+            .ids
+            .iter()
+            .filter_map(|&id| self.by_material.get(id as usize)?.as_ref())
+            .map(|set| set.pipelines[..slots].iter().filter(|p| p.get().is_some()).count())
+            .sum();
+        (built, self.ids.len() * slots)
+    }
+
     /// Material `id`'s pipeline of `role` for `instancing`, built now if
     /// needed; `read_only`: its stencil writes off. `None` when it has no
     /// stencil or `role` no stencil pipeline (the caller then uses the

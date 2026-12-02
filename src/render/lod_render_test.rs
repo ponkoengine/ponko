@@ -388,7 +388,7 @@ fn warmed_pipelines_build_nothing_while_drawing_a_crossfade() {
         return;
     };
     two_level_scene(&mut rig);
-    rig.renderer.warm_pipelines();
+    rig.renderer.warm_pipelines(&rig.device);
     let late = rig
         .renderer
         .create_shader(&rig.device, "late", "fn surface(s: Surface) -> Surface { return s; }")
@@ -441,9 +441,11 @@ fn a_recorded_manifest_warms_what_the_frames_needed() {
         return;
     };
     two_level_scene(&mut rig);
-    let (built, total) = rig.renderer.warm_pipelines_until(Some(crate::perf::Instant::now()));
+    let (built, total) = rig
+        .renderer
+        .warm_pipelines_until(&rig.device, Some(crate::perf::Instant::now()));
     assert!(built < total, "{built} of {total}");
-    let (built, total) = rig.renderer.warm_pipelines_until(None);
+    let (built, total) = rig.renderer.warm_pipelines_until(&rig.device, None);
     assert_eq!(built, total);
     assert!(
         rig.renderer.pipeline_variants().is_empty(),

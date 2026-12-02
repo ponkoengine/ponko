@@ -242,7 +242,7 @@ fn failed_reloads_invalidate_nothing_and_are_timed() {
     assert_eq!(after.build_ms, before.build_ms);
     assert_builds_add_up(&after);
     // Warming then builds only sets in use, and the identity still holds.
-    renderer.warm_pipelines();
+    renderer.warm_pipelines(&device);
     let warm = renderer.pipeline_stats();
     assert!(warm.builds > after.builds);
     assert_builds_add_up(&warm);

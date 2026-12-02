@@ -15,4 +15,6 @@
 
 ### Changed
 - `Graphics::warm_render_pipelines` builds on several threads where the
-  platform has them.
+  platform has them, and also builds stencil materials' own pipelines
+  (switching the scene depth to its stencil format first, as the next
+  frame would), which frames built when they first drew one.

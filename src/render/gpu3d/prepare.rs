@@ -291,7 +291,7 @@ impl Renderer3D {
     /// Gives the scene depth stencil bits once a material has a stencil
     /// state (see `stencil.rs`), and drops stencil pipelines built from
     /// shader sets that changed since. Without stencil materials, nothing.
-    fn prepare_stencil(&mut self, device: &wgpu::Device) {
+    pub(super) fn prepare_stencil(&mut self, device: &wgpu::Device) {
         if !self.stencil.wanted {
             return;
         }

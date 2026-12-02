@@ -41,7 +41,7 @@ pub(super) struct Shaders {
     /// The sets by key, and the counters behind `PipelineStats`.
     pub(super) cache: MaterialCache,
     /// Whether every shader builds all its variants up front (after
-    /// [`Shaders::warm`]), instead of when first drawn.
+    /// [`Shaders::warm_step`]), instead of when first drawn.
     warm_variants: bool,
     /// The optional shader parts this device has room for.
     features: Features,
@@ -213,12 +213,6 @@ impl Shaders {
             return file.save();
         }
         Ok(0)
-    }
-
-    /// Builds every shader's pipeline variants now, and from now on with
-    /// each new shader (see `Renderer3D::warm_pipelines`).
-    pub(super) fn warm(&mut self) {
-        self.warm_step(None);
     }
 
     /// The variants frames drew beyond each shader's plain ones
