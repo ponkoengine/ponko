@@ -1643,6 +1643,7 @@ impl Renderer3D {
         }
         // Batches are drawn in order of their materials' pipelines.
         self.batching.order_stale = true;
+        self.batching.hot_stale = true;
         let slot = id & INDEX_MASK;
         let casts = |m: &resources::GpuMaterial| (m.transparent, m.refracts);
         let before = self.resources.materials.get(slot as usize).map(casts);
@@ -1675,6 +1676,7 @@ impl Renderer3D {
         self.shadow_cache.invalidate();
         // A batch level's draw order follows its mesh's first material.
         self.batching.order_stale = true;
+        self.batching.hot_stale = true;
         self.resources
             .create_mesh_at(device, id, data, parts, skinned, &mut self.skinning);
     }

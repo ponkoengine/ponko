@@ -135,6 +135,59 @@ impl SlotView {
 /// before they are joined into one (see `Renderer3D::set_instance_batch`).
 const MAX_SHADOW_BOXES: usize = 4096;
 
+/// What `prepare_static`'s whole-row test reads of one batch row, worked out
+/// when the row is set rather than every frame: its box and bounding
+/// sphere, how far its camera and shadow levels reach, and its flags. Kept
+/// in one dense array, so testing thousands of rows against every view
+/// reads a few cache lines a row instead of each row's scattered state.
+#[derive(Clone, Copy, Default)]
+struct HotRow {
+    min: Vec3,
+    max: Vec3,
+    center: Vec3,
+    radius: f32,
+    /// The farthest band of the camera's (0) and the shadows' (1) levels.
+    reach: [f32; 2],
+    /// Whether any level draws for the camera (bit 0) and the shadows (bit 1).
+    kinds: u8,
+    live: bool,
+    dropped: bool,
+    compute: bool,
+    casts: bool,
+}
+
+impl HotRow {
+    fn of(batch: &StaticBatch, shadowless: &[u32]) -> Self {
+        let mut reach = [0.0f32; 2];
+        let mut kinds = 0u8;
+        for l in &batch.levels {
+            // Ascending (see `Frame3D::static_shadowless`).
+            let shadows = l.shadows && shadowless.binary_search(&l.mesh.slot()).is_err();
+            for (kind, on) in [l.camera, shadows].into_iter().enumerate() {
+                if on {
+                    kinds |= 1 << kind;
+                    reach[kind] = reach[kind].max(l.max_distance);
+                }
+            }
+        }
+        if batch.legacy_distance {
+            reach = [batch.options.max_distance; 2];
+        }
+        Self {
+            min: batch.min,
+            max: batch.max,
+            center: (batch.min + batch.max) * 0.5,
+            radius: (batch.max - batch.min).length() * 0.5,
+            reach,
+            kinds,
+            live: true,
+            dropped: batch.route == Route::Dropped,
+            compute: batch.compute,
+            casts: batch.casts(),
+        }
+    }
+}
+
 /// The renderer's batch settings and per-frame scratch (kept between
 /// frames, so a steady frame allocates nothing).
 #[derive(Default)]
@@ -155,6 +208,20 @@ pub(crate) struct Batching {
     /// Whether `order` must be made again (a batch was set or a material
     /// changed since).
     pub(super) order_stale: bool,
+    /// What the per-frame view test reads of each batch row, by row, packed
+    /// apart from the rows (see `HotRow`): most rows of a large streamed
+    /// population are in no view, and the frame then never touches them.
+    hot: Vec<HotRow>,
+    /// Whether every row of `hot` must be worked out again (a material
+    /// changed, or which meshes cast shadows), and the rows set since.
+    pub(super) hot_stale: bool,
+    hot_rows: Vec<u32>,
+    /// By row: whether last frame's views drew it (or might have: a row
+    /// set since). A row that no view sees this frame and none saw last
+    /// frame has nothing to clear and is skipped whole.
+    touched: Vec<bool>,
+    /// Scratch for `prepare_static`: the view slots a row is in.
+    passing: Vec<u32>,
     /// The boxes (before and after) of the casting batches set since the
     /// shadow views were last planned: the views they reach are drawn
     /// again, tested once per frame (see `flush_batch_shadows`), not once
@@ -1672,6 +1739,9 @@ fn cull_cells(
 
 impl Renderer3D {
     pub fn set_instance_batch(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, id: u32, batch: Option<&Batch>) {
+        // Its row of the per-frame view test is worked out again before the
+        // next frame (see `refresh_hot`).
+        self.batching.hot_rows.push(id);
         while self.static_batches.len() <= id as usize {
             self.static_batches.push(None);
         }
@@ -2208,7 +2278,9 @@ impl Renderer3D {
             self.shadow_cache.invalidate();
             self.static_shadowless.clear();
             self.static_shadowless.extend_from_slice(&frame.static_shadowless);
+            self.batching.hot_stale = true;
         }
+        self.refresh_hot();
         let targets = 1 + MAX_CASCADES + frame.light_views;
         // Global illumination's probes after the target cameras: their sun
         // shadow map, six face directions and six views per probe updated
@@ -2336,7 +2408,50 @@ impl Renderer3D {
         let max_views = self.static_culling.as_ref().map_or(usize::MAX, |c| c.max_views);
         (batching.skipped, batching.dispatches, batching.jobs, batching.far_cells) = (0, 0, 0, 0);
         let mut level_kinds = std::mem::take(&mut batching.level_kinds);
-        for batch in self.static_batches.iter_mut().flatten() {
+        let mut passing = std::mem::take(&mut batching.passing);
+        let mut touched = std::mem::take(&mut batching.touched);
+        for (row, slot_batch) in self.static_batches.iter_mut().enumerate() {
+            let Some(batch) = slot_batch.as_mut() else {
+                continue;
+            };
+            // The whole-row test first, on the packed rows only: in which
+            // views the row's sphere is, within its farthest band.
+            let h = batching.hot[row];
+            passing.clear();
+            if h.live && !h.dropped {
+                for (slot, view) in batching.slots.iter().enumerate() {
+                    // The probes' sun shadow map is a shadow view too. Their
+                    // faces' views: batches culled on the GPU take one per
+                    // face direction (each of their views keeps a list as
+                    // long as the batch), the others one per probe face.
+                    if let Some(k) = slot.checked_sub(gi_slot)
+                        && k > 0
+                        && (k < GI_BATCH_FACES) != h.compute
+                    {
+                        continue;
+                    }
+                    let shadow = (slot > 0 && slot < targets) || slot == gi_slot;
+                    if shadow && (!h.casts || (slot <= MAX_CASCADES && slot > frame.cascades)) {
+                        continue;
+                    }
+                    let kind = usize::from(shadow);
+                    let distance = h.center.distance(view.eye);
+                    if h.kinds & (1 << kind) == 0
+                        || distance - h.radius > h.reach[kind]
+                        || !view.planes.iter().all(|p| p.truncate().dot(h.center) + p.w >= -h.radius)
+                        || !view.in_cull_box(h.min, h.max)
+                    {
+                        continue;
+                    }
+                    passing.push(slot as u32);
+                }
+            }
+            // In no view now and in none last frame: nothing to draw and
+            // nothing left to clear.
+            let seen_before = std::mem::replace(&mut touched[row], !passing.is_empty());
+            if passing.is_empty() && !seen_before {
+                continue;
+            }
             for view in &mut batch.views {
                 view.active = false;
             }
@@ -2358,7 +2473,6 @@ impl Renderer3D {
             // all its views.
             let center = (batch.min + batch.max) * 0.5;
             let radius = (batch.max - batch.min).length() * 0.5;
-            let casts = batch.casts();
             level_kinds.clear();
             let mut reach = [0.0f32; 2];
             for l in &batch.levels {
@@ -2371,21 +2485,9 @@ impl Renderer3D {
                     }
                 }
             }
-            for slot in 0..slots {
-                // The probes' sun shadow map is a shadow view too. Their
-                // faces' views: batches culled on the GPU take one per face
-                // direction (each of their views keeps a list as long as the
-                // batch), the others one per probe face.
-                if let Some(k) = slot.checked_sub(gi_slot)
-                    && k > 0
-                    && (k < GI_BATCH_FACES) != batch.compute
-                {
-                    continue;
-                }
+            for &slot in &passing {
+                let slot = slot as usize;
                 let shadow = (slot > 0 && slot < targets) || slot == gi_slot;
-                if shadow && (!casts || (slot <= MAX_CASCADES && slot > frame.cascades)) {
-                    continue;
-                }
                 let view = batching.slots[slot];
                 // Whole-batch rejection precedes jobs, cell tests and draws.
                 let kind = usize::from(shadow);
@@ -2583,6 +2685,8 @@ impl Renderer3D {
             }
         }
         batching.level_kinds = level_kinds;
+        batching.passing = passing;
+        batching.touched = touched;
         batching.occlusion = occlusion && gpu_grid;
         batching.join_cell_runs(&self.static_batches, slots);
         // Also runs on an entirely empty scene, which can return before
@@ -2596,6 +2700,33 @@ impl Renderer3D {
     pub(super) fn finish_static(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         self.finish_static_culling(device, queue);
         self.list_static_draws();
+    }
+
+    /// Brings `Batching::hot` up to date: every row when it is stale, else
+    /// the rows set since the last frame. A row worked out again counts as
+    /// seen last frame, so its old lists and views are cleared.
+    fn refresh_hot(&mut self) {
+        let batching = &mut self.batching;
+        let rows = self.static_batches.len();
+        let shadowless = &self.static_shadowless;
+        let of = |b: &Option<StaticBatch>| b.as_ref().map_or(HotRow::default(), |b| HotRow::of(b, shadowless));
+        if batching.hot_stale || batching.hot.len() > rows {
+            batching.hot.clear();
+            batching.hot.extend(self.static_batches.iter().map(of));
+            batching.touched.clear();
+            batching.touched.resize(rows, true);
+            batching.hot_stale = false;
+        } else {
+            batching.hot.resize(rows, HotRow::default());
+            batching.touched.resize(rows, true);
+            for &id in &batching.hot_rows {
+                if let Some(b) = self.static_batches.get(id as usize) {
+                    batching.hot[id as usize] = of(b);
+                    batching.touched[id as usize] = true;
+                }
+            }
+        }
+        batching.hot_rows.clear();
     }
 
     /// Lists, per view slot, the batch levels that draw anything there this
@@ -2617,6 +2748,10 @@ impl Renderer3D {
         }
         let culling = self.static_culling.as_ref();
         for &(_, _, b, level) in &self.batching.order {
+            // A row in no view this frame draws nothing (see `prepare_static`).
+            if !self.batching.touched.get(b as usize).copied().unwrap_or(true) {
+                continue;
+            }
             let Some(batch) = self.static_batches.get(b as usize).and_then(Option::as_ref) else {
                 continue;
             };
@@ -3544,6 +3679,12 @@ impl Renderer3D {
         if let Some(culling) = &mut self.static_culling {
             culling.max_views = views;
         }
+    }
+
+    /// How many batch rows the last prepared frame's views saw (the others
+    /// were skipped whole, see `Batching::touched`).
+    pub(crate) fn batch_rows_seen(&self) -> usize {
+        self.batching.touched.iter().filter(|&&seen| seen).count()
     }
 
     /// How often a CPU-path list was built so far.

@@ -335,6 +335,34 @@ fn cells_replaced_in_a_burst_draw_what_cells_added_fresh_draw() {
 }
 
 #[test]
+fn cells_no_view_sees_are_skipped_and_draw_again_once_seen() {
+    for path in [BatchPath::Gpu, BatchPath::Cpu] {
+        let Some(mut world) = World::new(path) else {
+            continue;
+        };
+        world.look(6);
+        let green = |image: &support::Image| image.fraction(0..image.width, 0..image.height, |p| p[1] > 120 && p[0] < 110);
+        // One cell in front of the camera, one far behind it, past every
+        // view (the camera, the cascades, the lights, the target camera).
+        let (near, near_colors) = cell_instances((0, -2), 3);
+        add_cell(&mut world.rig, world.batch, &near, &near_colors);
+        let (far, far_colors) = cell_instances((0, 40), 3);
+        add_cell(&mut world.rig, world.batch, &far, &far_colors);
+        world.rig.image();
+        let seen = world.rig.image();
+        assert!(green(&seen) > 0.001, "{path:?}: the near cell shows");
+        assert_eq!(world.rig.renderer.batch_rows_seen(), 1, "{path:?}: only the near cell's row is visited");
+        // Turned to face the far cell: it draws the very next frame.
+        let camera = &mut world.rig.ctx.scene3d.camera;
+        camera.position = vec3(4.0, 9.0, 40.0 * CELL - 12.0);
+        camera.look_at(vec3(4.0, 0.0, 40.0 * CELL + 4.0));
+        let turned = world.rig.image();
+        assert!(green(&turned) > 0.001, "{path:?}: the far cell shows once seen");
+        assert!(world.rig.renderer.batch_rows_seen() >= 1, "{path:?}");
+    }
+}
+
+#[test]
 fn a_freed_cell_draws_in_no_view_from_the_next_frame_on() {
     let Some(mut world) = World::new(BatchPath::Gpu) else {
         return;
