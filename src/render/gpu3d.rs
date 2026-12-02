@@ -2206,6 +2206,13 @@ impl Renderer3D {
         self.targets.as_ref().is_some_and(|t| t.post.scales_output())
     }
 
+    /// Whether the engine's own temporal upscaler (not the platform's)
+    /// scales this frame (test hook).
+    #[cfg(test)]
+    pub(crate) fn upscales_temporally_with_the_engine(&self) -> bool {
+        self.screen.upscale_on && !self.screen.platform_temporal
+    }
+
     /// Whether the temporal upscaler scales this frame, with its histories
     /// (test hook).
     #[cfg(test)]

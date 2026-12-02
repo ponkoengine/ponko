@@ -560,7 +560,8 @@ features! {
     /// Camera motion blur: it swaps the frame between the lit frame and
     /// the effects' scratch once more, as depth of field does.
     MOTION_BLUR = 55, "motion blur";
-    /// A platform upscaler scales the frame (`Upscaler::MetalFxSpatial`):
+    /// A platform upscaler scales the frame (`Upscaler::MetalFxSpatial`, or
+    /// `MetalFxTemporal`, which also reads the motion vectors and depth):
     /// it records into a command buffer of its own, submitted right after
     /// the frame's, which reads the tone mapped frame and writes the
     /// output; the post pass marks the step for it.
@@ -1668,7 +1669,12 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
             step(
                 "platform upscale",
                 on(F::PLATFORM_UPSCALE),
-                &[u(Upscaled, A::Sample), u(Output, A::Color)],
+                &[
+                    u(Upscaled, A::Sample),
+                    u(Velocity, A::Sample).on(F::VELOCITY),
+                    u(SceneDepth, A::SampleMs).on(F::VELOCITY),
+                    u(Output, A::Color),
+                ],
             ),
             step(
                 "temporal upscale",

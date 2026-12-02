@@ -26,6 +26,14 @@ pub(super) struct ScreenSpace {
     /// has motion vectors), but nothing is resolved at the render size;
     /// the tone mapped frame is accumulated into a window-sized history.
     pub(super) upscale_on: bool,
+    /// Whether the platform's temporal upscaler (`Upscaler::MetalFxTemporal`)
+    /// scales this frame: `upscale_on` holds too (jitter, motion vectors,
+    /// mip bias), but neither the engine's resolve nor its upscale runs.
+    pub(super) platform_temporal: bool,
+    /// The render scales the platform's temporal upscaler supports, asked
+    /// of the device when first wanted; `None` where it can't run (or
+    /// failed to start: the engine's temporal upscaler stands in).
+    pub(super) platform_temporal_range: Option<Option<(f32, f32)>>,
     /// Whether moved models are drawn again for their motion vectors
     /// (temporal antialiasing or temporal ambient occlusion).
     pub(super) velocity_on: bool,
@@ -88,6 +96,8 @@ impl ScreenSpace {
             taa_supported,
             taa_on: false,
             upscale_on: false,
+            platform_temporal: false,
+            platform_temporal_range: None,
             velocity_on: false,
             still_motion: false,
             motion_kept: false,

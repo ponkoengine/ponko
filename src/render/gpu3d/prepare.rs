@@ -146,7 +146,7 @@ impl Renderer3D {
             crate::profile_scope!("render/prepare/targets");
             self.prepare_targets(device, &view, rebuild);
         }
-        self.prepare_platform_upscale(device, scene.post, &view);
+        self.prepare_platform_upscale(device, queue, scene.post, &view, previous_view_proj);
         self.settle_stencil_pass(device);
         self.advance_history(queue, scene, &view, previous_view_proj);
         {
@@ -355,24 +355,59 @@ impl Renderer3D {
         self.prepare_refraction_copy(device);
     }
 
-    /// Step 10b: the platform upscaler (`Upscaler::MetalFxSpatial`), made
-    /// or kept for this frame's sizes when it is asked for and the frame is
-    /// drawn below the window's size; otherwise (or where it can't run) the
-    /// post chain stretches the frame.
-    fn prepare_platform_upscale(&mut self, device: &wgpu::Device, post: &crate::render::Post, view: &FrameView) {
-        let wanted = post.upscaler == crate::render::Upscaler::MetalFxSpatial && view.upscaled && !self.screen.upscale_on;
+    /// Step 10b: the platform upscaler (`Upscaler::MetalFxSpatial` or
+    /// `MetalFxTemporal`), made or kept for this frame's sizes when it is
+    /// asked for and the frame is drawn below the window's size; otherwise
+    /// (or where it can't run) the post chain stretches the frame. The
+    /// temporal one also reads the frame's depth and motion, and drops its
+    /// history whenever TAA's would be (no camera of the last frame).
+    fn prepare_platform_upscale(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        post: &crate::render::Post,
+        view: &FrameView,
+        previous: Mat4,
+    ) {
+        let spatial =
+            post.upscaler == crate::render::Upscaler::MetalFxSpatial && view.upscaled && !self.screen.upscale_on;
+        let temporal = self.screen.platform_temporal && self.screen.upscale_on;
         let input = self
             .targets
             .as_ref()
+            .filter(|_| (spatial || temporal) && !self.extra)
             .and_then(|t| t.post.upscaled())
-            .filter(|_| wanted)
             .map(|v| v.texture().clone());
-        let frame = input.as_ref().map(|input| crate::render::metalfx::FrameInput {
-            input,
+        let (Some(input), Some(targets)) = (input, self.targets.as_ref()) else {
+            self.platform_upscale_on = self.platform_upscale.prepare(device, queue, None);
+            return;
+        };
+        let reset = self.history.previous.is_none();
+        let frame = crate::render::metalfx::FrameInput {
+            input: &input,
             window: view.window,
             output_format: self.post.output_format(),
-        });
-        self.platform_upscale_on = self.platform_upscale.prepare(device, frame);
+            temporal: targets
+                .velocity
+                .as_ref()
+                .filter(|_| temporal)
+                .map(|velocity| crate::render::metalfx::TemporalInput {
+                    depth: &targets.depth_read,
+                    velocity: velocity.velocity(),
+                    jittered: view.view_proj,
+                    current: view.unjittered,
+                    previous,
+                    jitter: view.jitter,
+                    reset,
+                }),
+        };
+        let asked_temporal = frame.temporal.is_some();
+        self.platform_upscale_on = self.platform_upscale.prepare(device, queue, Some(frame));
+        if asked_temporal && !self.platform_upscale_on {
+            // MetalFX couldn't start (reason printed): the engine's temporal
+            // upscaler takes over from the next frame.
+            self.screen.platform_temporal_range = Some(None);
+        }
     }
 
     /// Step 11: what occlusion culling takes from this frame: the count of
@@ -439,16 +474,37 @@ impl Renderer3D {
         );
         self.post
             .prepare_depth_of_field(device, &self.scene_layout, self.samples, self.float_depth);
-        self.screen.taa_on = post.anti_aliasing == crate::render::AntiAliasing::Taa && self.screen.taa_supported;
+        // The platform's temporal upscaler (MetalFX) where it runs at this
+        // scale: it brings TAA's jitter and motion with it and replaces the
+        // chain's antialiasing. Where it can't, the engine's temporal
+        // upscaler stands in.
+        let smaller = size.0 < window.0 || size.1 < window.1;
+        let platform_asked = post.upscaler == crate::render::Upscaler::MetalFxTemporal && smaller && !self.extra;
+        let range = if platform_asked {
+            *self
+                .screen
+                .platform_temporal_range
+                .get_or_insert_with(|| crate::render::metalfx::temporal_support(device).ok())
+        } else {
+            None
+        };
+        let scale = window.0 as f32 / size.0.max(1) as f32;
+        self.screen.platform_temporal = self.screen.taa_supported
+            && range.is_some_and(|(low, high)| (low - 1e-3..=high + 1e-3).contains(&scale));
+        let temporal_asked = post.upscaler == crate::render::Upscaler::Temporal || platform_asked;
+        self.screen.taa_on = (post.anti_aliasing == crate::render::AntiAliasing::Taa || platform_asked)
+            && self.screen.taa_supported;
+        if platform_asked && self.screen.taa_on {
+            self.post.leave_antialiasing_to_the_upscaler();
+        }
         if self.screen.taa_on && self.screen.taa.is_none() {
             self.screen.taa = Some(Taa::new(device, self.samples));
         }
         // The temporal upscaler stands in for the resolve when the scene is
         // drawn smaller than the window.
-        self.screen.upscale_on = self.screen.taa_on
-            && post.upscaler == crate::render::Upscaler::Temporal
-            && (size.0 < window.0 || size.1 < window.1);
+        self.screen.upscale_on = self.screen.taa_on && temporal_asked && smaller;
         if self.screen.upscale_on
+            && !self.screen.platform_temporal
             && let Some(taa) = &mut self.screen.taa
         {
             taa.prepare_upscale(device, self.post.output_format());

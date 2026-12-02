@@ -300,7 +300,8 @@ impl Renderer3D {
                     .as_ref()
                     .is_some_and(|s| s.coarse_depth().is_some() != self.screen.ssr_thin)
                 || t.taa.is_some() != (self.screen.taa_on && !self.screen.upscale_on)
-                || t.upscaler.as_ref().map(|u| u.size) != self.screen.upscale_on.then_some(window)
+                || t.upscaler.as_ref().map(|u| u.size)
+                    != (self.screen.upscale_on && !self.screen.platform_temporal).then_some(window)
                 || t.velocity.is_some() != self.screen.velocity_on
                 || t.depth_copy.is_some() != self.depth_copy.is_some()
                 || t.post.stale(&self.post, upscaled)
@@ -485,7 +486,7 @@ impl Renderer3D {
             .screen
             .taa
             .as_ref()
-            .filter(|_| self.screen.upscale_on)
+            .filter(|_| self.screen.upscale_on && !self.screen.platform_temporal)
             .zip(post.upscaled())
             .map(|(t, input)| {
                 t.upscale_targets(

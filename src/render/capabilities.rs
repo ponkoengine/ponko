@@ -49,6 +49,38 @@ pub struct GpuCapabilities {
     /// a batch can hold on each path.
     #[serde(default)]
     pub instance_batches: GpuBatchLimits,
+    /// The render scales (`Post::render_scale`) MetalFX's temporal scaler
+    /// supports on this device, while
+    /// [`GpuFeature::MetalFxTemporalUpscaling`] is available.
+    #[serde(default)]
+    pub metalfx_temporal_render_scale: Option<RenderScaleRange>,
+}
+
+/// The render scales an upscaler supports: `Post::render_scale` from `min`
+/// to `max`, both finite and above 0.
+///
+/// ```
+/// use ponko::render::RenderScaleRange;
+/// let range = RenderScaleRange { min: 0.5, max: 1.0 };
+/// assert!(range.contains(0.67) && !range.contains(0.4));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct RenderScaleRange {
+    /// The smallest render scale.
+    pub min: f32,
+    /// The largest render scale.
+    pub max: f32,
+}
+
+// The engine only makes ranges of finite numbers.
+impl Eq for RenderScaleRange {}
+
+impl RenderScaleRange {
+    /// Whether `scale` is in the range (a thousandth of slack each way).
+    #[must_use]
+    pub fn contains(self, scale: f32) -> bool {
+        (self.min - 1e-3..=self.max + 1e-3).contains(&scale)
+    }
 }
 
 impl GpuCapabilities {
@@ -276,11 +308,15 @@ pub enum GpuFeature {
     /// Apple's MetalFX spatial scaler (`Upscaler::MetalFxSpatial`): macOS,
     /// on a GPU MetalFX supports.
     MetalFxSpatialUpscaling,
+    /// Apple's MetalFX temporal scaler (`Upscaler::MetalFxTemporal`): macOS,
+    /// on a GPU MetalFX supports; the render scales it takes are
+    /// [`GpuCapabilities::metalfx_temporal_render_scale`].
+    MetalFxTemporalUpscaling,
 }
 
 impl GpuFeature {
     /// Every feature, in declaration order (the report's order).
-    pub const ALL: [GpuFeature; 14] = [
+    pub const ALL: [GpuFeature; 15] = [
         GpuFeature::Timestamps,
         GpuFeature::Compute,
         GpuFeature::StorageBuffers,
@@ -295,6 +331,7 @@ impl GpuFeature {
         GpuFeature::Decals,
         GpuFeature::Multisampling,
         GpuFeature::MetalFxSpatialUpscaling,
+        GpuFeature::MetalFxTemporalUpscaling,
     ];
 
     /// Whether the feature belongs to the 3D renderer (the `3d` Cargo feature).
@@ -763,9 +800,9 @@ pub(crate) fn report(
                     ),
                     GpuFeature::Multisampling => multisampling(msaa.0, msaa.1),
                     // A real device's report asks MetalFX (`of_device`).
-                    GpuFeature::MetalFxSpatialUpscaling => (
+                    GpuFeature::MetalFxSpatialUpscaling | GpuFeature::MetalFxTemporalUpscaling => (
                         false,
-                        METALFX_FALLBACK.into(),
+                        metalfx_fallback(feature).into(),
                         if cfg!(target_os = "macos") {
                             "only a real Metal device can be asked".into()
                         } else {
@@ -789,6 +826,7 @@ pub(crate) fn report(
         limits,
         features,
         forced_tier: None,
+        metalfx_temporal_render_scale: None,
     }
 }
 
@@ -895,15 +933,31 @@ pub(crate) fn of_device(info: &wgpu::AdapterInfo, device: &wgpu::Device, msaa: (
         cfg!(feature = "3d"),
     );
     #[cfg(feature = "3d")]
-    caps.set_available(
-        GpuFeature::MetalFxSpatialUpscaling,
-        crate::render::metalfx::spatial_support(device),
-    );
+    {
+        caps.set_available(
+            GpuFeature::MetalFxSpatialUpscaling,
+            crate::render::metalfx::spatial_support(device),
+        );
+        let temporal = crate::render::metalfx::temporal_support(device);
+        caps.set_available(GpuFeature::MetalFxTemporalUpscaling, temporal.map(|_| ()));
+        // MetalFX states output-to-input factors; the render scale is the
+        // inverse.
+        caps.metalfx_temporal_render_scale = temporal.ok().map(|(low, high)| RenderScaleRange {
+            min: 1.0 / high.max(1.0),
+            max: 1.0 / low.max(1.0),
+        });
+    }
     caps
 }
 
 /// What the renderer does where MetalFX can't scale the frame.
-const METALFX_FALLBACK: &str = "the frame is stretched as with Upscaler::Bilinear";
+fn metalfx_fallback(feature: GpuFeature) -> &'static str {
+    if feature == GpuFeature::MetalFxTemporalUpscaling {
+        "the engine's temporal upscaler (Upscaler::Temporal) scales the frame"
+    } else {
+        "the frame is stretched as with Upscaler::Bilinear"
+    }
+}
 
 impl GpuCapabilities {
     /// Marks `feature` available (`Ok`) or not, with the reason.
@@ -911,7 +965,7 @@ impl GpuCapabilities {
     fn set_available(&mut self, feature: GpuFeature, support: Result<(), &'static str>) {
         if let Some(status) = self.features.iter_mut().find(|f| f.feature == feature) {
             status.available = support.is_ok();
-            status.fallback = support.is_err().then(|| METALFX_FALLBACK.into());
+            status.fallback = support.is_err().then(|| metalfx_fallback(feature).into());
             status.reason = support.err().map(Into::into);
         }
     }

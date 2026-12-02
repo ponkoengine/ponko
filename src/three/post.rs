@@ -116,6 +116,26 @@ pub enum Upscaler {
     /// [`render_scale`](Post::render_scale) is 1 or more, the frame is
     /// stretched as with [`Bilinear`](Self::Bilinear).
     MetalFxSpatial = 2,
+    /// Apple's MetalFX temporal scaler: the frame is drawn at the render
+    /// size with a sub-pixel jitter that differs every frame, and MetalFX
+    /// rebuilds the window's resolution from this frame, its depth, its
+    /// motion and the frames before, as [`Temporal`](Self::Temporal) does
+    /// with the engine's own reconstruction. It antialiases as it
+    /// upscales, so it takes the place of
+    /// [`anti_aliasing`](Post::anti_aliasing) (TAA's resolve, FXAA and
+    /// SMAA don't run), and textures are sampled with the same negative
+    /// mip bias as the temporal upscaler's. The UI is drawn after it, at
+    /// the window's resolution; the history starts over after a camera cut
+    /// (`Graphics::reset_temporal_history`), a resize or a change of scale.
+    ///
+    /// macOS only, on GPUs MetalFX supports, at a render scale within the
+    /// range it reports: see
+    /// [`GpuFeature::MetalFxTemporalUpscaling`](crate::render::GpuFeature::MetalFxTemporalUpscaling).
+    /// Where it can't run, the frame is upscaled by the engine's
+    /// [`Temporal`](Self::Temporal) upscaler instead (and stretched where
+    /// that can't run either, as on WebGL2). At a render scale of 1 or
+    /// more it changes nothing.
+    MetalFxTemporal = 3,
 }
 
 /// Smallest [`Post::render_scale`]: [`Post::MIN_RENDER_SCALE`].
