@@ -692,7 +692,13 @@ struct PipelinesCreated {
     frames: usize,
     ms: f32,
     worst_ms: f32,
+    /// The first frames that made some (frame, count), at most
+    /// [`CREATED_LISTED`].
+    first: [(u64, usize); CREATED_LISTED],
 }
+
+/// How many of the frames that made pipelines a benchmark names.
+const CREATED_LISTED: usize = 8;
 
 /// How many of a benchmark's slowest frames it lists.
 const SLOWEST: usize = 10;
@@ -717,6 +723,9 @@ impl Bench {
     fn pipelines_created(&self) -> PipelinesCreated {
         let mut c = PipelinesCreated::default();
         for r in self.rows.iter().filter(|r| r.created > 0) {
+            if let Some(slot) = c.first.get_mut(c.frames) {
+                *slot = (r.frame, r.created);
+            }
             c.count += r.created;
             c.frames += 1;
             c.ms += r.pipeline_ms;
@@ -832,8 +841,21 @@ impl Bench {
         let created = self.pipelines_created();
         let _ = writeln!(
             report,
-            "pipelines created while measuring: {} in {} frames ({:.1} ms; worst frame {:.1} ms)",
-            created.count, created.frames, created.ms, created.worst_ms
+            "pipelines created while measuring: {} in {} frames ({:.1} ms; worst frame {:.1} ms){}",
+            created.count,
+            created.frames,
+            created.ms,
+            created.worst_ms,
+            if created.frames == 0 {
+                String::new()
+            } else {
+                let listed = created.first[..created.frames.min(CREATED_LISTED)]
+                    .iter()
+                    .map(|(frame, n)| format!("{frame}: {n}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("; first frames {listed}")
+            }
         );
         if self.skipped > 0 {
             let _ = writeln!(report, "({} frames weren't drawn and aren't counted)", self.skipped);
@@ -1118,6 +1140,7 @@ mod tests {
         }
         let c = b.pipelines_created();
         assert_eq!((c.count, c.frames), (3, 2));
+        assert_eq!(c.first[..2], [(2, 2), (4, 1)], "the frames that made them");
         assert!((c.ms - 12.0).abs() < 1e-4 && (c.worst_ms - 7.0).abs() < 1e-4);
     }
 

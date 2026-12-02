@@ -8,6 +8,10 @@
 //! Q and E go down and up. `SHOT=path.png` saves frame 400 and quits.
 //! `BENCH=1` flies at top speed for 3000 frames, prints what the streaming cost on the
 //! game's thread, and quits.
+//!
+//! The ground's shader and every pipeline variant it can need are built on
+//! the first frame (`warm_render_pipelines`), so flying makes none: `BENCH`
+//! prints how many were made after it (0).
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -143,6 +147,8 @@ fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCou
     let (mut yaw, mut speed, mut altitude) = (0.4f32, if bench { 600.0f32 } else { 120.0 }, 90.0f32);
     // The streaming's cost on the game's thread, for BENCH.
     let (mut uploaded, mut freed, mut upload_time, mut worst_upload) = (0usize, 0usize, 0.0f64, 0.0f64);
+    // Pipelines made by the end of the first frame (builds and compiles).
+    let mut made_at_start: Option<u64> = None;
     game
         .vsync(!bench)
         .system(move |ctx: &mut Ctx| {
@@ -209,8 +215,15 @@ fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCou
             // Finished tiles go on the GPU, a few a frame.
             let ground = *ground.get_or_insert_with(|| {
                 let shader = ctx.gfx.create_shader("ground", GROUND);
+                // Every variant now, not the first time a frame draws one.
+                ctx.gfx.warm_render_pipelines();
                 ctx.gfx.create_material(MaterialDesc::color(Color::WHITE).with_shader(shader))
             });
+            let made = |ctx: &Ctx| {
+                let p = ctx.gfx.pipeline_stats();
+                p.builds + p.compiles
+            };
+            let made_at_start = *made_at_start.get_or_insert_with(|| made(ctx));
             let mut uploads = 0;
             for (&cell, tile) in tiles.iter_mut() {
                 if uploads == UPLOADS {
@@ -245,8 +258,10 @@ fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCou
             if bench && ctx.time.frame() == 3000 {
                 let live = tiles.values().filter(|t| matches!(t, Tile::Live(..))).count();
                 println!(
-                    "{uploaded} tiles uploaded ({:.2} ms each, worst {worst_upload:.2} ms), {freed} freed, {live} live; {:?}",
+                    "{uploaded} tiles uploaded ({:.2} ms each, worst {worst_upload:.2} ms), {freed} freed, {live} live; \
+                     {} pipelines made after the first frame; {:?}",
                     upload_time / uploaded.max(1) as f64,
+                    made(ctx) - made_at_start,
                     ctx.perf.render_stats()
                 );
                 ctx.quit();
