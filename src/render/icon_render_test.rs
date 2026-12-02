@@ -289,3 +289,48 @@ fn an_icon_takes_no_shadow_from_the_games_world() {
         "the same light under the roof: {icon_roofed} vs {icon_open}"
     );
 }
+
+#[test]
+fn an_icons_parts_are_drawn_with_it_and_framed_together() {
+    let Some(mut scene) = Scene::new() else { return };
+    let blue = glowing(&mut scene.ctx, Color::rgb(0.0, 0.0, 1.0));
+    // A blue box two widths to the right of the red one, seen from the front.
+    let part = crate::render::IconPart::new(blue, crate::d3::Transform::at(vec3(2.0, 0.0, 0.0)));
+    let both = scene
+        .ctx
+        .gfx
+        .render_icon(scene.red, &Icon::new(ICON).with_from(Vec3::Z).with_part(part));
+    // Negative control: the red box alone.
+    let alone = scene
+        .ctx
+        .gfx
+        .render_icon(scene.red, &Icon::new(ICON).with_from(Vec3::Z));
+    scene.frame();
+    let (with, without) = (scene.read(both), scene.read(alone));
+    assert!(
+        count(&with, 2) > 20,
+        "the part is in the icon: {} blue",
+        count(&with, 2)
+    );
+    assert!(count(&with, 0) > 20, "and the main mesh: {} red", count(&with, 0));
+    assert_eq!(count(&without, 2), 0, "no part, no blue");
+    // Framed together: the red box is left of the middle and smaller than alone.
+    let red_x: Vec<u32> = (0..ICON * ICON)
+        .filter(|&i| count(&with[i as usize..=i as usize], 0) == 1)
+        .map(|i| i % ICON)
+        .collect();
+    assert!(
+        red_x.iter().all(|&x| x < ICON / 2),
+        "the main mesh moved left to make room"
+    );
+    assert!(count(&with, 0) < count(&without, 0), "and drew smaller");
+    // A part whose mesh is gone is refused.
+    scene.ctx.free(blue);
+    let part = crate::render::IconPart::new(blue, crate::d3::Transform::default());
+    let err = scene
+        .ctx
+        .gfx
+        .try_render_icon(scene.red, &Icon::new(ICON).with_part(part))
+        .unwrap_err();
+    assert_eq!(err.kind(), crate::error::ErrorKind::Invalid);
+}

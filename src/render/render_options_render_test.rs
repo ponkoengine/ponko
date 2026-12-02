@@ -327,6 +327,49 @@ fn fog_tints_color_the_fog_toward_and_away_from_the_sun() {
 }
 
 #[test]
+fn the_distance_fog_glows_by_its_own_share_and_the_mist_in_full() {
+    let Some(mut rig) = rig(RigSetup::default()) else {
+        return;
+    };
+    // The dark cube behind distance fog only, the sun straight ahead and
+    // a strong glow, so the share shows.
+    cube(&mut rig, 6.0, Color::BLACK, vec3(0.0, 0.0, -30.0));
+    let sky = &mut rig.ctx.scene3d.sky;
+    sky.fog_color = Color::GRAY;
+    (sky.fog_start, sky.fog_end) = (5.0, 50.0);
+    sky.fog_sun_glow = 0.5;
+    sky.fog_sun_focus = 0.0;
+    rig.ctx.scene3d.lighting.sun_direction = vec3(0.0, -0.2, 1.0).normalize();
+    let full = rig.image();
+    let glowing = middle(&full);
+    rig.ctx.scene3d.sky.fog_distance_glow = 0.0;
+    let unlit = middle(&rig.image());
+    assert!(
+        glowing[0] > unlit[0] + 10.0,
+        "without its share the distance fog doesn't glow: {glowing:?} vs {unlit:?}"
+    );
+    rig.ctx.scene3d.sky.fog_distance_glow = 0.5;
+    let half = middle(&rig.image());
+    assert!(
+        half[0] > unlit[0] + 3.0 && half[0] < glowing[0] - 3.0,
+        "half a share glows between: {unlit:?} < {half:?} < {glowing:?}"
+    );
+    rig.ctx.scene3d.sky.fog_distance_glow = 1.0;
+    assert_eq!(support::diff(&full, &rig.image(), 0).max_channel, 0, "1 is the default");
+    // Height fog only: the share changes nothing, the mist glows in full.
+    (rig.ctx.scene3d.sky.fog_start, rig.ctx.scene3d.sky.fog_end) = (0.0, 0.0);
+    rig.ctx.scene3d.sky.fog_density = 0.04;
+    rig.ctx.scene3d.sky.fog_falloff = 1000.0;
+    let misty = rig.image();
+    rig.ctx.scene3d.sky.fog_distance_glow = 0.0;
+    assert_eq!(
+        support::diff(&misty, &rig.image(), 0).max_channel,
+        0,
+        "the height fog keeps its glow"
+    );
+}
+
+#[test]
 fn one_sample_updates_global_illumination() {
     let Some(mut rig) = rig(RigSetup {
         samples: 1,

@@ -66,6 +66,7 @@ TargetCamera.effects              ponko_ctx_set_target_camera_effects # a list: 
 
 struct Icon Icon src/three/icon.rs PonkoIcon
 Icon.materials                    ponko_ctx_render_icon  # the parts and materials arguments
+Icon.parts                        -                      # not bound yet: C icons draw one mesh
 
 struct Lighting Lighting src/three/mod.rs PonkoLighting,PonkoLightingEx
 Lighting.gi                       gi_enabled             # GlobalIllumination's fields are the gi_* fields
@@ -83,6 +84,7 @@ Sky.shader                        rust-only:SkyShader    # sky shaders have no C
 Sky.shader_params                 rust-only:SkyShader    # same
 Sky.authored_ambient              rust-only:SkyShader    # same
 Sky.kit                           ponko_ctx_set_sky_kit  # PonkoSkyKit, a versioned descriptor of its own
+Sky.fog_distance_glow             -                      # not bound yet: C distance fog glows in full
 
 struct Material MaterialDesc src/three/mod.rs PonkoMaterialDesc,PonkoMaterialDescEx
 Material.texture_transform  -  # not bound yet: a file's texture transform plays from C; set by hand from Rust

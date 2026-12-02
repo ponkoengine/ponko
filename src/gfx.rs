@@ -689,6 +689,33 @@ impl Graphics {
         self.text.layout(text, font, size * scale, false) / scale
     }
 
+    /// `text` drawn in `font` at `px` pixels per line into an RGBA image of
+    /// its own: `color` where the letters are, transparent around them
+    /// (straight alpha, the coverage times `color`'s alpha), lines starting
+    /// at the left. Make it a texture with [`create_texture`](Self::create_texture)
+    /// to print words on things: a label on a box, a sign, writing baked
+    /// into an icon. Works headless; an empty text is 0 by 0.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     let label = ctx.gfx.text_image("MEAT", Font::DEFAULT, 48.0, Color::RED);
+    ///     assert!(label.width > label.height && label.height > 0);
+    ///     assert_eq!(label.rgba.len(), (label.width * label.height * 4) as usize);
+    ///     let texture = ctx.gfx.create_texture(label.width, label.height, &label.rgba);
+    /// #   let _ = texture;
+    /// });
+    /// ```
+    pub fn text_image(&mut self, text: &str, font: Font, px: f32, color: Color) -> crate::text::TextImage {
+        let (width, height, coverage) = self.text.rasterize_text(text, font, px.max(1.0));
+        let [r, g, b, a] = color.to_rgba8();
+        let rgba = coverage
+            .iter()
+            .flat_map(|&c| [r, g, b, ((u16::from(c) * u16::from(a) + 127) / 255) as u8])
+            .collect();
+        crate::text::TextImage { width, height, rgba }
+    }
+
     /// Sets how `texture` is sampled. Use [`TextureFilter::Nearest`] for pixel
     /// art and tilesets; the default is smooth.
     ///

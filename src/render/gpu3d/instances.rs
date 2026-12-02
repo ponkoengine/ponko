@@ -1748,7 +1748,7 @@ impl Renderer3D {
             && old.arguments.iter().zip(&batch.levels).all(|(args, l)| {
                 let parts = &self.resources.meshes[l.mesh.slot() as usize].parts;
                 args.len() == parts.len() * 5
-                    && args.chunks_exact(5).zip(parts).all(|(a, (r, _))| a[0] == r.end - r.start && a[2] == r.start)
+                    && args.as_chunks::<5>().0.iter().zip(parts).all(|(a, (r, _))| a[0] == r.end - r.start && a[2] == r.start)
             });
         let (o, n) = (&old.options, &batch.options);
         let same_options = o.cell_size.to_bits() == n.cell_size.to_bits()
@@ -2643,13 +2643,13 @@ impl Renderer3D {
                     lists[v.slot].push((b, level));
                 }
             } else {
-                for slot in 0..slots {
+                for (slot, list) in lists.iter_mut().enumerate().take(slots) {
                     // The CPU path's cells of one mesh and level are drawn
                     // by the first one's draw (see `join_cell_runs`).
                     let joined =
                         batch.shared_vertices.is_none() || self.batching.joined_runs(slot, b as usize, l).is_some();
                     if batch.draws(slot, l) && joined {
-                        lists[slot].push((b, level));
+                        list.push((b, level));
                     }
                 }
             }

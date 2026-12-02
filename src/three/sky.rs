@@ -144,6 +144,20 @@ pub struct Sky {
     /// [`fog_sun_tint`](Self::fog_sun_tint)). Default [`Color::WHITE`]:
     /// unchanged.
     pub fog_away_tint: Color,
+    /// How strongly the distance fog ([`fog_start`](Self::fog_start) to
+    /// [`fog_end`](Self::fog_end)) glows toward the sun, as a share of
+    /// [`fog_sun_glow`](Self::fog_sun_glow), which the height fog takes in
+    /// full. 1 (the default) glows both the same; 0.8 keeps the far
+    /// distance fog a little dimmer toward the sun than the ground mist.
+    /// Negative values count as 0.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut sky = ponko::render::Sky::default();
+    /// assert_eq!(sky.fog_distance_glow, 1.0);
+    /// sky.fog_sun_glow = 0.05;
+    /// sky.fog_distance_glow = 0.8; // the distance fog glows at 80 %
+    /// ```
+    pub fog_distance_glow: f32,
     /// Light shafts: how much shadows cut the fog's sun glow, from 0 (the
     /// default, off) to 1. Where the fog is in a tree's or a house's
     /// shadow it stops glowing, so beams of sunlight show between them.
@@ -259,6 +273,7 @@ impl Default for Sky {
             fog_sun_focus: 0.7,
             fog_sun_tint: Color::WHITE,
             fog_away_tint: Color::WHITE,
+            fog_distance_glow: 1.0,
             light_shafts: 0.0,
             shader: None,
             shader_params: [Vec4::ZERO; 4],

@@ -46,6 +46,20 @@ impl Font {
     pub const DEFAULT: Font = Font(0);
 }
 
+/// Text drawn into an image of its own ([`Graphics::text_image`](crate::gfx::Graphics::text_image)):
+/// `width` × `height` pixels, four bytes each (RGBA, straight alpha), top
+/// row first.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct TextImage {
+    /// Pixels across.
+    pub width: u32,
+    /// Pixels down.
+    pub height: u32,
+    /// The pixels, `width * height * 4` bytes.
+    pub rgba: Vec<u8>,
+}
+
 /// Optional settings for [`Graphics::draw_text_ex`](crate::gfx::Graphics::draw_text_ex).
 ///
 /// ```
@@ -707,6 +721,63 @@ impl Text {
         Vec2::new(width, y + line_height)
     }
 
+    /// `text` drawn at `px` pixels per line into a coverage image of its
+    /// own (one byte per pixel, 0 to 255, top row first), with the same
+    /// line breaks, kerning and font fallbacks as [`layout`](Self::layout)'s
+    /// per-character path. Lines start at the left. Returns the width, the
+    /// height and the pixels; an empty text is 0 by 0. The atlas isn't
+    /// touched.
+    pub fn rasterize_text(&mut self, text: &str, font: Font, px: f32) -> (u32, u32, Vec<u8>) {
+        let font = self.resolve(font);
+        let (ascent, line_height) = self.line_metrics(font, px);
+        let chained = self.chained(font);
+        // First every glyph and where it goes, then the image they fill.
+        let mut glyphs: Vec<(f32, f32, fontdue::Metrics, Vec<u8>)> = Vec::new();
+        let (mut x, mut y, mut width) = (0.0f32, 0.0f32, 0.0f32);
+        let mut prev: Option<(char, Font)> = None;
+        for c in text.chars() {
+            if c == '\n' {
+                width = width.max(x);
+                x = 0.0;
+                y += line_height;
+                prev = None;
+                continue;
+            }
+            let used = if chained { self.font_for(font, c) } else { font };
+            let f = self.font(used);
+            if let Some((p, pf)) = prev
+                && pf == used
+            {
+                x += f.horizontal_kern(p, c, px).unwrap_or(0.0);
+            }
+            let (m, coverage) = f.rasterize(c, px);
+            let gx = (x + m.xmin as f32).round();
+            let gy = (y + ascent - m.ymin as f32 - m.height as f32).round();
+            x += m.advance_width;
+            glyphs.push((gx, gy, m, coverage));
+            prev = Some((c, used));
+        }
+        width = width.max(x);
+        if text.is_empty() {
+            return (0, 0, Vec::new());
+        }
+        let (w, h) = (width.ceil().max(1.0) as u32, (y + line_height).ceil().max(1.0) as u32);
+        let mut out = vec![0u8; (w * h) as usize];
+        for (gx, gy, m, coverage) in glyphs {
+            for row in 0..m.height {
+                for col in 0..m.width {
+                    let (ox, oy) = (gx as i64 + col as i64, gy as i64 + row as i64);
+                    if ox < 0 || oy < 0 || ox >= i64::from(w) || oy >= i64::from(h) {
+                        continue;
+                    }
+                    let at = (oy as u32 * w + ox as u32) as usize;
+                    out[at] = out[at].max(coverage[row * m.width + col]);
+                }
+            }
+        }
+        (w, h, out)
+    }
+
     /// Each line's width in the last layout.
     #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     pub fn line_widths(&self) -> &[f32] {
@@ -1118,6 +1189,28 @@ mod tests {
         t.set_fallbacks(first, &[Font::DEFAULT]);
         assert!(t.fallbacks(last).is_empty(), "a stale font can't set them");
         assert!(t.layout("Hi", last, 20.0, false).x > 0.0);
+    }
+
+    #[test]
+    fn text_rasterizes_into_an_image_of_its_own() {
+        let mut t = Text::new();
+        let (w, h, pixels) = t.rasterize_text("Hi", Font::DEFAULT, 32.0);
+        let size = t.layout("Hi", Font::DEFAULT, 32.0, false);
+        assert_eq!(
+            (w, h),
+            (size.x.ceil() as u32, size.y.ceil() as u32),
+            "the layout's size"
+        );
+        assert_eq!(pixels.len(), (w * h) as usize);
+        assert!(pixels.contains(&255), "solid strokes");
+        assert!(
+            pixels.iter().filter(|&&p| p == 0).count() > pixels.len() / 3,
+            "and gaps"
+        );
+        let (_, two, _) = t.rasterize_text("Hi\nHi", Font::DEFAULT, 32.0);
+        assert!(two > h, "a second line");
+        assert_eq!(t.rasterize_text("", Font::DEFAULT, 32.0), (0, 0, Vec::new()));
+        assert!(t.uploads.is_empty(), "the atlas isn't touched");
     }
 
     #[test]

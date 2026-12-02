@@ -1649,7 +1649,8 @@ impl Renderer3D {
 
 /// The fog's tints as the frame uniform holds them (`FrameUniform::fog_tint`):
 /// linear, with the first one's w 1 when either tints at all, so white fog
-/// tints take no work and change nothing.
+/// tints take no work and change nothing, and the second one's w the
+/// distance fog's share of the sun glow (`Sky::fog_distance_glow`).
 fn fog_tint(sky: &crate::render::Sky) -> [[f32; 4]; 2] {
     let tint = |c: crate::color::Color| {
         let finite = |x: f32| if x.is_finite() { x.max(0.0) } else { 1.0 };
@@ -1662,6 +1663,11 @@ fn fog_tint(sky: &crate::render::Sky) -> [[f32; 4]; 2] {
     if !(white(sky.fog_sun_tint) && white(sky.fog_away_tint)) {
         tints[0][3] = 1.0;
     }
+    tints[1][3] = if sky.fog_distance_glow.is_finite() {
+        sky.fog_distance_glow.max(0.0)
+    } else {
+        1.0
+    };
     tints
 }
 
@@ -1673,13 +1679,30 @@ mod fog_tint_tests {
     #[test]
     fn white_fog_tints_are_off_and_others_switch_them_on() {
         let mut sky = crate::render::Sky::default();
-        assert_eq!(fog_tint(&sky), [[1.0, 1.0, 1.0, 0.0]; 2], "the default changes nothing");
+        assert_eq!(
+            fog_tint(&sky),
+            [[1.0, 1.0, 1.0, 0.0], [1.0, 1.0, 1.0, 1.0]],
+            "the default changes nothing: no tint, the distance fog glows in full"
+        );
         sky.fog_sun_tint = Color::rgb(1.0, 0.5, 0.25);
         let [toward, away] = fog_tint(&sky);
         assert_eq!(toward[3], 1.0, "a tint switches it on");
         assert!(toward[1] < 0.5 && toward[2] < toward[1], "linear: {toward:?}");
-        assert_eq!(away, [1.0, 1.0, 1.0, 0.0]);
+        assert_eq!(away, [1.0, 1.0, 1.0, 1.0]);
         sky.fog_sun_tint = Color::rgb(f32::NAN, 1.0, 1.0);
         assert!(fog_tint(&sky)[0][0].is_finite(), "a NaN counts as white");
+    }
+
+    #[test]
+    fn the_distance_glow_share_rides_in_the_away_tints_w() {
+        let mut sky = crate::render::Sky {
+            fog_distance_glow: 0.8,
+            ..Default::default()
+        };
+        assert_eq!(fog_tint(&sky)[1][3], 0.8);
+        sky.fog_distance_glow = -1.0;
+        assert_eq!(fog_tint(&sky)[1][3], 0.0, "negative counts as 0");
+        sky.fog_distance_glow = f32::NAN;
+        assert_eq!(fog_tint(&sky)[1][3], 1.0, "NaN keeps the full glow");
     }
 }

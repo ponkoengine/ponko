@@ -50,6 +50,63 @@ pub struct Icon {
     /// Other materials for chosen parts of the mesh, as on a model.
     /// Default none.
     pub materials: Option<ModelMaterials>,
+    /// More meshes drawn with the main one, each placed by its transform
+    /// in the main mesh's space: a label quad on a box, an attachment.
+    /// The icon frames them all together. Default none.
+    pub parts: Vec<IconPart>,
+}
+
+/// One more mesh in an icon ([`Icon::parts`]): where it sits in the main
+/// mesh's space, its tint and its materials, as a model's.
+///
+/// ```no_run
+/// # use ponko::prelude::*;
+/// # fn f(ctx: &mut Ctx, crate_mesh: ponko::render::Mesh, label: ponko::render::Mesh) {
+/// // A label on the crate's lid, 0.2 up.
+/// let icon = ponko::render::Icon::new(64)
+///     .with_part(ponko::render::IconPart::new(label, ponko::d3::Transform::at(vec3(0.0, 0.2, 0.0))));
+/// let image = ctx.gfx.render_icon(crate_mesh, &icon);
+/// # }
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct IconPart {
+    /// The mesh.
+    pub mesh: Mesh,
+    /// Where it sits, in the main mesh's space.
+    pub transform: Transform3D,
+    /// Multiplied with its materials' colours. Default white.
+    pub color: Color,
+    /// Other materials for chosen parts of it. Default none.
+    pub materials: Option<ModelMaterials>,
+}
+
+impl IconPart {
+    /// `mesh` at `transform`, white, with its own materials.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(mesh: ponko::render::Mesh) {
+    /// let part = ponko::render::IconPart::new(mesh, ponko::d3::Transform::default());
+    /// assert_eq!(part.color, Color::WHITE);
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn new(mesh: Mesh, transform: Transform3D) -> Self {
+        Self {
+            mesh,
+            transform,
+            color: Color::WHITE,
+            materials: None,
+        }
+    }
+
+    /// The same part with other materials for chosen parts of its mesh.
+    #[must_use]
+    pub fn with_materials(mut self, materials: ModelMaterials) -> Self {
+        self.materials = Some(materials);
+        self
+    }
 }
 
 impl Default for Icon {
@@ -74,6 +131,7 @@ impl Icon {
             background: Color::TRANSPARENT,
             color: Color::WHITE,
             materials: None,
+            parts: Vec::new(),
         }
     }
 
@@ -145,6 +203,27 @@ impl Icon {
         self.materials = Some(materials);
         self
     }
+
+    /// The same icon with one more mesh drawn in it (see [`parts`](Self::parts)).
+    #[must_use]
+    pub fn with_part(mut self, part: IconPart) -> Self {
+        self.parts.push(part);
+        self
+    }
+}
+
+/// The sphere around two spheres `(center, radius)`.
+fn enclose(a: (Vec3, f32), b: (Vec3, f32)) -> (Vec3, f32) {
+    let d = b.0.distance(a.0);
+    if d + b.1 <= a.1 {
+        return a;
+    }
+    if d + a.1 <= b.1 {
+        return b;
+    }
+    let radius = (d + a.1 + b.1) * 0.5;
+    let center = a.0 + (b.0 - a.0) * ((radius - a.1) / d.max(1e-9));
+    (center, radius)
 }
 
 /// An icon waiting for its frame: the world holding its model, the camera
@@ -272,9 +351,22 @@ impl Graphics {
     /// ```
     pub fn try_render_icon(&mut self, mesh: Mesh, icon: &Icon) -> Result<RenderTarget, Error> {
         let invalid = |what: String| Error::new(ErrorKind::Invalid, what);
-        let Some((center, radius)) = self.assets3d.live_bounds(mesh.id) else {
+        let Some(mut bounds) = self.assets3d.live_bounds(mesh.id) else {
             return Err(invalid("render_icon: the mesh isn't live".to_owned()));
         };
+        for (i, part) in icon.parts.iter().enumerate() {
+            let Some((c, r)) = self.assets3d.live_bounds(part.mesh.id) else {
+                return Err(invalid(format!("render_icon: part {i}'s mesh isn't live")));
+            };
+            let t = &part.transform;
+            let center = t.matrix().transform_point3(c);
+            let radius = r * t.scale.abs().max_element();
+            if !center.is_finite() || !radius.is_finite() {
+                return Err(invalid(format!("render_icon: part {i}'s transform isn't finite")));
+            }
+            bounds = enclose(bounds, (center, radius));
+        }
+        let (center, radius) = bounds;
         if icon.size == 0 {
             return Err(invalid("render_icon: the icon's size must not be zero".to_owned()));
         }
@@ -322,6 +414,18 @@ impl Graphics {
         ));
         if let Some(materials) = &icon.materials {
             world.insert(model, materials.clone());
+        }
+        for part in &icon.parts {
+            let e = world.spawn((
+                part.transform,
+                Model {
+                    mesh: part.mesh,
+                    color: part.color,
+                },
+            ));
+            if let Some(materials) = &part.materials {
+                world.insert(e, materials.clone());
+            }
         }
         self.icons.push(PendingIcon {
             world,
