@@ -649,6 +649,9 @@ impl Perf {
         self.profiler.frame_state_changes = self.last_render_detail.and_then(|d| d.state_changes);
         self.profiler.frame_see_through_changes = self.last_render_detail.and_then(|d| d.see_through_changes);
         self.profiler.frame_shadow_views = self.last_render_detail.map_or(0, |d| d.shadow_views_drawn);
+        self.profiler.frame_pipelines = self
+            .last_render_detail
+            .map_or((0, 0.0), |d| (d.pipelines_created, d.pipeline_ms));
         self.profiler.frame_prepare_ms = self
             .last_render_detail
             .map_or(0.0, |d| (d.prepare_ms - self.last_render_stats.collect_ms).max(0.0));

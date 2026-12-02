@@ -47,6 +47,12 @@ pub(super) struct Shaders {
     features: Features,
     /// Samples per pixel of the targets the pipelines draw into.
     samples: u32,
+    /// The driver's pipeline cache the material pipelines are built with,
+    /// once opened (see `Renderer3D::open_pipeline_cache`).
+    pub(super) disk_cache: Option<wgpu::PipelineCache>,
+    /// Where it is saved.
+    #[cfg(not(target_arch = "wasm32"))]
+    disk_file: Option<pipeline_cache::DiskCache>,
     /// Whether the scene depth is read as a float texture (see
     /// [`reads_depth_as_float`]).
     float_depth: bool,
@@ -85,6 +91,7 @@ impl Shaders {
             DEPTH_FORMAT,
             &cache.counters,
             Default::default(),
+            None,
         );
         builtin.in_use = true;
         // wgpu objects aren't `Send` on wasm (one thread): the `Arc` only shares them.
@@ -105,6 +112,9 @@ impl Shaders {
             warm_variants: false,
             features,
             samples,
+            disk_cache: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            disk_file: None,
             float_depth,
         }
     }
@@ -174,13 +184,112 @@ impl Shaders {
         self.samples = samples;
     }
 
+    /// Opens the driver's pipeline cache in `dir`: shaders made from now
+    /// on build their pipelines with it (see `Renderer3D::open_pipeline_cache`).
+    pub(super) fn open_disk_cache(
+        &mut self,
+        device: &wgpu::Device,
+        dir: &std::path::Path,
+    ) -> crate::render::PipelineDiskCache {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (file, state) = pipeline_cache::DiskCache::open(device, dir);
+            self.disk_cache = file.as_ref().map(|f| f.cache.clone());
+            self.disk_file = file;
+            state
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (device, dir);
+            crate::render::PipelineDiskCache::Unsupported
+        }
+    }
+
+    /// Saves the driver's pipeline cache; the bytes written (0 without one).
+    pub(super) fn save_disk_cache(&self) -> std::io::Result<usize> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(file) = &self.disk_file {
+            return file.save();
+        }
+        Ok(0)
+    }
+
     /// Builds every shader's pipeline variants now, and from now on with
     /// each new shader (see `Renderer3D::warm_pipelines`).
     pub(super) fn warm(&mut self) {
-        self.warm_variants = true;
-        for shader in &self.sets {
-            shader.warm();
+        self.warm_step(None);
+    }
+
+    /// The variants built beyond each shader's plain ones (crossfading and
+    /// buffer-driven instances), as (hash of the shader's code, index in
+    /// [`ShaderVariant::ALL`]): what a frame needed so far, for a
+    /// [`PipelineManifest`](crate::render::PipelineManifest).
+    pub(super) fn built_variants(&self) -> Vec<(u64, u8)> {
+        let mut out = Vec::new();
+        for (key, set) in self.cache.live() {
+            let hash = crate::render::PipelineManifest::hash_code(&key.module.source);
+            for (at, &variant) in ShaderVariant::ALL.iter().enumerate() {
+                if variant.instancing != Instancing::Plain && set.built(variant) {
+                    out.push((hash, at as u8));
+                }
+            }
         }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// Builds the listed variants of the shaders made so far (see
+    /// [`Shaders::built_variants`]) until `deadline`; how many of those
+    /// are built and how many there are. Entries for shaders not made yet
+    /// are left for a later call.
+    pub(super) fn warm_listed(&self, listed: &[(u64, u8)], deadline: Option<crate::perf::Instant>) -> (usize, usize) {
+        let mut owned: Vec<(Arc<ShaderPipelines>, ShaderVariant)> = Vec::new();
+        let mut total = 0;
+        for (key, set) in self.cache.live() {
+            let hash = crate::render::PipelineManifest::hash_code(&key.module.source);
+            for &(_, at) in listed.iter().filter(|(h, _)| *h == hash) {
+                let Some(&variant) = ShaderVariant::ALL.get(usize::from(at)) else {
+                    continue;
+                };
+                total += 1;
+                if !set.built(variant) {
+                    owned.push((set.clone(), variant));
+                }
+            }
+        }
+        let todo: Vec<(&ShaderPipelines, ShaderVariant)> = owned.iter().map(|(set, v)| (&**set, *v)).collect();
+        build_variants(&todo, deadline);
+        let left = todo.iter().filter(|(set, variant)| !set.built(*variant)).count();
+        (total - left, total)
+    }
+
+    /// Builds the variants not built yet, on several threads where the
+    /// platform has them, until `deadline` (all of them without one), and
+    /// from now on every new shader's with it. Returns how many variant
+    /// sets are built and how many there are (see
+    /// `Renderer3D::warm_pipelines_until`).
+    pub(super) fn warm_step(&mut self, deadline: Option<crate::perf::Instant>) -> (usize, usize) {
+        self.warm_variants = true;
+        let mut sets: Vec<&Arc<ShaderPipelines>> = Vec::with_capacity(self.sets.len());
+        for set in &self.sets {
+            if !sets.iter().any(|other| Arc::ptr_eq(other, set)) {
+                sets.push(set);
+            }
+        }
+        let todo: Vec<(&ShaderPipelines, ShaderVariant)> = sets
+            .iter()
+            .flat_map(|set| {
+                ShaderVariant::ALL
+                    .into_iter()
+                    .filter(|&v| !set.built(v))
+                    .map(move |v| (&***set, v))
+            })
+            .collect();
+        build_variants(&todo, deadline);
+        let total = sets.len() * ShaderVariant::ALL.len();
+        let built = sets.iter().map(|set| set.built_count()).sum();
+        (built, total)
     }
 
     /// Shader `id` was freed: its slot draws with the built-in shader, and
@@ -295,6 +404,7 @@ impl Shaders {
             // Its own until the GPU accepts it (see `material_pipelines`).
             &Arc::default(),
             past,
+            self.disk_cache.clone(),
         );
         pipelines.reads_scene = reads_scene(user);
         pipelines.moves_vertices = defines(user, "vertex");
@@ -1037,6 +1147,44 @@ pub(super) fn material_variant(decals: bool, gi: bool, storage: bool) -> String 
 
 /// A material shader's pipelines: depth prepass, opaque, transparent and
 /// shadow, each for one-sided and double-sided surfaces.
+/// Builds `todo`'s variants (not counted as misses) until `deadline`:
+/// on up to eight threads where there are threads (drivers compile
+/// pipelines in parallel), else one after another. Each thread checks the
+/// deadline before taking the next, so one may run past it by a build.
+fn build_variants(todo: &[(&ShaderPipelines, ShaderVariant)], deadline: Option<crate::perf::Instant>) {
+    let due = || deadline.is_some_and(|d| crate::perf::Instant::now() >= d);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let threads = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZero::get)
+            .clamp(1, 8)
+            .min(todo.len());
+        if threads > 1 {
+            let next = AtomicUsize::new(0);
+            std::thread::scope(|scope| {
+                for _ in 0..threads {
+                    scope.spawn(|| {
+                        while !due() {
+                            let Some(&(set, variant)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                                break;
+                            };
+                            set.lookup(variant, false);
+                        }
+                    });
+                }
+            });
+            return;
+        }
+    }
+    for &(set, variant) in todo {
+        if due() {
+            break;
+        }
+        set.lookup(variant, false);
+    }
+}
+
 /// The pipeline of a compute pass.
 pub(super) fn build_compute(
     device: &wgpu::Device,
@@ -1118,6 +1266,7 @@ pub(super) fn build_pipelines(
     depth: wgpu::TextureFormat,
     counters: &Arc<pipeline_cache::Counters>,
     past: VertexPast,
+    cache: Option<wgpu::PipelineCache>,
 ) -> ShaderPipelines {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(name),
@@ -1132,6 +1281,7 @@ pub(super) fn build_pipelines(
         depth,
         past,
         crowd: false,
+        cache,
     };
     ShaderPipelines {
         sides: Sides::ALL.map(|sides| builder.timed_build(ShaderVariant::new(sides, Instancing::Plain), counters)),
@@ -1166,6 +1316,9 @@ pub(super) struct SideBuilder {
     /// marker, and the motion vectors come from `vs_velocity_still` (the
     /// crowd's records as of the last frame), with no still variant.
     pub(super) crowd: bool,
+    /// The driver's pipeline cache, where the backend has one (see
+    /// `Renderer3D::open_pipeline_cache`).
+    pub(super) cache: Option<wgpu::PipelineCache>,
 }
 
 impl SideBuilder {
@@ -1238,7 +1391,7 @@ impl SideBuilder {
                 targets: &targets,
             }),
             multiview_mask: None,
-            cache: None,
+            cache: self.cache.as_ref(),
         }))
     }
 
@@ -1311,7 +1464,7 @@ impl SideBuilder {
                 targets: &targets,
             }),
             multiview_mask: None,
-            cache: None,
+            cache: self.cache.as_ref(),
         })
     }
 
@@ -1412,7 +1565,7 @@ impl SideBuilder {
                 targets,
             }),
             multiview_mask: None,
-            cache: None,
+            cache: self.cache.as_ref(),
         })
     }
 
@@ -1508,7 +1661,7 @@ impl SideBuilder {
                     targets,
                 }),
                 multiview_mask: None,
-                cache: None,
+                cache: self.cache.as_ref(),
             })
         };
         // Moved models: only the motion, wherever the opaque pass drew them.
@@ -1565,7 +1718,7 @@ impl SideBuilder {
                         targets: &velocity_target,
                     }),
                     multiview_mask: None,
-                    cache: None,
+                    cache: self.cache.as_ref(),
                 })
             }
         };

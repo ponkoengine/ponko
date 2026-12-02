@@ -1895,6 +1895,40 @@ impl Renderer3D {
         self.shaders.warm();
     }
 
+    /// Builds unbuilt pipeline variants until `deadline`: (built, total).
+    pub fn warm_pipelines_until(&mut self, deadline: Option<crate::perf::Instant>) -> (usize, usize) {
+        self.shaders.warm_step(deadline)
+    }
+
+    /// Builds the listed pipeline variants until `deadline`: (built, total).
+    pub fn warm_pipelines_listed(
+        &mut self,
+        listed: &[(u64, u8)],
+        deadline: Option<crate::perf::Instant>,
+    ) -> (usize, usize) {
+        self.shaders.warm_listed(listed, deadline)
+    }
+
+    /// The pipeline variants built beyond the plain ones.
+    pub fn pipeline_variants(&self) -> Vec<(u64, u8)> {
+        self.shaders.built_variants()
+    }
+
+    /// Opens the driver's pipeline cache in `dir` (see
+    /// `Graphics::open_pipeline_cache`).
+    pub fn open_pipeline_cache(
+        &mut self,
+        device: &wgpu::Device,
+        dir: &std::path::Path,
+    ) -> crate::render::PipelineDiskCache {
+        self.shaders.open_disk_cache(device, dir)
+    }
+
+    /// Saves the driver's pipeline cache (see `Graphics::save_pipeline_cache`).
+    pub fn save_pipeline_cache(&self) -> std::io::Result<usize> {
+        self.shaders.save_disk_cache()
+    }
+
     /// Whether every variant of shader `id` is built.
     #[cfg(test)]
     pub fn shader_warm(&self, id: u32) -> bool {
@@ -1924,6 +1958,12 @@ impl Renderer3D {
     /// call (each one a hitch; see [`Renderer3D::warm_pipelines`]).
     pub fn take_pipelines_built(&self) -> usize {
         self.shaders.cache.counters.frame_misses.swap(0, Ordering::Relaxed) as usize
+    }
+
+    /// Variant sets built and shaders compiled since the last call, and
+    /// the milliseconds they took (see `RenderStats::pipelines_created`).
+    pub fn take_pipelines_created(&self) -> (usize, f32) {
+        self.shaders.cache.counters.take_frame()
     }
 
     /// The pipeline cache's counters and what it holds now.

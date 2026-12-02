@@ -67,6 +67,145 @@ pub struct PipelineStats {
     pub key_bytes: usize,
 }
 
+/// What opening the driver's pipeline cache found
+/// (`Graphics::open_pipeline_cache` (with the `3d` feature)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PipelineDiskCache {
+    /// The backend keeps no pipeline cache the engine can save (Metal,
+    /// Direct3D 12, OpenGL, WebGPU in a browser, headless runs): their
+    /// drivers may keep their own. Nothing is written.
+    Unsupported,
+    /// No usable cache file yet (the first launch, another GPU or a new
+    /// driver): pipelines compile in full and the cache starts empty.
+    Empty,
+    /// A cache file of this many bytes was loaded.
+    Loaded(usize),
+}
+
+/// How far warming the render pipelines is
+/// (`Graphics::warm_render_pipelines_for` (with the `3d` feature)):
+/// pipeline variant sets built of those to build. For a loading bar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PipelineWarmup {
+    /// Variant sets built so far.
+    pub built: usize,
+    /// Variant sets to build in all.
+    pub total: usize,
+}
+
+impl PipelineWarmup {
+    /// Whether every one is built (also when there is nothing to build).
+    #[must_use]
+    pub fn done(&self) -> bool {
+        self.built >= self.total
+    }
+
+    /// Built of total, from 0 to 1 (1 when there is nothing to build).
+    #[must_use]
+    pub fn fraction(&self) -> f32 {
+        if self.total == 0 {
+            1.0
+        } else {
+            self.built as f32 / self.total as f32
+        }
+    }
+}
+
+/// The render pipelines a run needed beyond each material shader's plain
+/// ones (crossfading and buffer-driven instances), recorded with
+/// `Graphics::pipeline_manifest` (with the `3d` feature)
+/// and replayed at the next launch with
+/// `Graphics::warm_render_pipelines_from` (with the `3d` feature),
+/// which builds only those instead of every variant of every shader.
+/// Shaders are named by a hash of their code, so a changed shader's
+/// entries no longer match (they are skipped, not an error).
+///
+/// The text form (`to_text`, `from_text`) is a header line and one line
+/// per entry: the code's hash in hex and the variant's number.
+///
+/// ```
+/// use ponko::render::PipelineManifest;
+/// let m = PipelineManifest::from_text("ponko-pipelines 1\n00000000000000ab 3\n").unwrap();
+/// assert_eq!(m.len(), 1);
+/// assert_eq!(PipelineManifest::from_text(&m.to_text()), Some(m));
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PipelineManifest {
+    entries: Vec<(u64, u8)>,
+}
+
+impl PipelineManifest {
+    const HEADER: &'static str = "ponko-pipelines 1";
+
+    pub(crate) fn new(mut entries: Vec<(u64, u8)>) -> Self {
+        entries.sort_unstable();
+        entries.dedup();
+        Self { entries }
+    }
+
+    #[cfg(feature = "3d")]
+    pub(crate) fn entries(&self) -> &[(u64, u8)] {
+        &self.entries
+    }
+
+    /// How many pipeline variant sets it lists.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether it lists none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Adds `other`'s entries (two runs that went different ways).
+    pub fn merge(&mut self, other: &PipelineManifest) {
+        self.entries.extend_from_slice(&other.entries);
+        self.entries.sort_unstable();
+        self.entries.dedup();
+    }
+
+    /// The text to save.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        use std::fmt::Write;
+        let mut out = String::with_capacity(Self::HEADER.len() + 1 + self.entries.len() * 20);
+        out.push_str(Self::HEADER);
+        out.push('\n');
+        for (hash, variant) in &self.entries {
+            let _ = writeln!(out, "{hash:016x} {variant}");
+        }
+        out
+    }
+
+    /// Reads [`PipelineManifest::to_text`]'s text; `None` if it is not one.
+    #[must_use]
+    pub fn from_text(text: &str) -> Option<Self> {
+        let mut lines = text.lines();
+        if lines.next()?.trim() != Self::HEADER {
+            return None;
+        }
+        let mut entries = Vec::new();
+        for line in lines.map(str::trim).filter(|l| !l.is_empty()) {
+            let (hash, variant) = line.split_once(' ')?;
+            entries.push((u64::from_str_radix(hash, 16).ok()?, variant.trim().parse().ok()?));
+        }
+        Some(Self::new(entries))
+    }
+
+    /// The hash a shader's code is listed by (FNV-1a, the same on every
+    /// platform and run).
+    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
+    pub(crate) fn hash_code(code: &str) -> u64 {
+        code.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+}
+
 impl PipelineStats {
     /// Share of draws whose pipelines were already built, from 0 to 1 (1
     /// before anything is drawn).

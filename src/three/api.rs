@@ -583,6 +583,99 @@ impl Graphics {
         }
     }
 
+    /// [`Graphics::warm_render_pipelines`] a piece at a time, for a loading
+    /// screen: builds pipelines (on several threads where the platform has
+    /// them) for about `budget`, then returns how far it is. Call it once a
+    /// frame until [`PipelineWarmup::done`](crate::render::PipelineWarmup::done),
+    /// drawing the bar from [`PipelineWarmup::fraction`](crate::render::PipelineWarmup::fraction).
+    /// A build in progress finishes, so a call can run past `budget` by one
+    /// build. Done at once in headless runs.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// let warm = ctx.gfx.warm_render_pipelines_for(std::time::Duration::from_millis(30));
+    /// if !warm.done() {
+    ///     // draw the loading bar at warm.fraction() and come back next frame
+    /// }
+    /// # }
+    /// ```
+    pub fn warm_render_pipelines_for(&mut self, budget: std::time::Duration) -> crate::render::PipelineWarmup {
+        match self.renderer.as_mut() {
+            Some(renderer) if !self.headless => {
+                let (built, total) = renderer.warm_pipelines_until(Some(crate::perf::Instant::now() + budget));
+                crate::render::PipelineWarmup { built, total }
+            }
+            _ => crate::render::PipelineWarmup::default(),
+        }
+    }
+
+    /// The render pipelines this run built beyond each material shader's
+    /// plain ones, the ones a frame would otherwise build when first drawn.
+    /// Save its [`to_text`](crate::render::PipelineManifest::to_text) after
+    /// playing (or ship it with the game) and pass it to
+    /// [`Graphics::warm_render_pipelines_from`] at the next launch, to warm
+    /// only those. Empty in headless runs.
+    #[must_use]
+    pub fn pipeline_manifest(&self) -> crate::render::PipelineManifest {
+        match self.renderer.as_ref() {
+            Some(renderer) if !self.headless => crate::render::PipelineManifest::new(renderer.pipeline_variants()),
+            _ => crate::render::PipelineManifest::default(),
+        }
+    }
+
+    /// Like [`Graphics::warm_render_pipelines_for`], but builds only the
+    /// pipelines `manifest` lists (from [`Graphics::pipeline_manifest`]),
+    /// for the shaders made so far: call it after making them. Shaders
+    /// whose code changed since are skipped. From then on new shaders are
+    /// built in full, as after [`Graphics::warm_render_pipelines`].
+    pub fn warm_render_pipelines_from(
+        &mut self,
+        manifest: &crate::render::PipelineManifest,
+        budget: std::time::Duration,
+    ) -> crate::render::PipelineWarmup {
+        match self.renderer.as_mut() {
+            Some(renderer) if !self.headless => {
+                let deadline = Some(crate::perf::Instant::now() + budget);
+                let (built, total) = renderer.warm_pipelines_listed(manifest.entries(), deadline);
+                crate::render::PipelineWarmup { built, total }
+            }
+            _ => crate::render::PipelineWarmup::default(),
+        }
+    }
+
+    /// Opens the driver's pipeline cache kept in folder `dir` (made if
+    /// missing), so the material shaders made afterwards build their
+    /// pipelines with it; call it before making them, and
+    /// [`Graphics::save_pipeline_cache`] once they are built (after
+    /// warming, and on quitting). The next launch then compiles only what
+    /// is new. The file is named by the GPU and driver, so another GPU or
+    /// a driver update starts a fresh one.
+    ///
+    /// Only Vulkan has such a cache in wgpu; on Metal, Direct3D 12,
+    /// OpenGL and in browsers it returns
+    /// [`PipelineDiskCache::Unsupported`](crate::render::PipelineDiskCache::Unsupported)
+    /// and writes nothing (Metal and Direct3D 12 drivers keep a shader
+    /// cache of their own between launches).
+    pub fn open_pipeline_cache(&mut self, dir: impl AsRef<std::path::Path>) -> crate::render::PipelineDiskCache {
+        match self.renderer.as_mut() {
+            Some(renderer) if !self.headless => renderer.open_pipeline_cache(dir.as_ref()),
+            _ => crate::render::PipelineDiskCache::Unsupported,
+        }
+    }
+
+    /// Writes the pipeline cache opened by [`Graphics::open_pipeline_cache`]
+    /// to its file; returns the bytes written (0 without a cache).
+    ///
+    /// # Errors
+    /// When the folder or file can't be written.
+    pub fn save_pipeline_cache(&self) -> std::io::Result<usize> {
+        match self.renderer.as_ref() {
+            Some(renderer) if !self.headless => renderer.save_pipeline_cache(),
+            _ => Ok(0),
+        }
+    }
+
     fn check_material(&self, desc: &MaterialDesc) -> Result<(), crate::error::Error> {
         use crate::error::{Error, ErrorKind};
         if !((0.0..=1.0).contains(&desc.roughness) && (0.0..=1.0).contains(&desc.metallic)) {

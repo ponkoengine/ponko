@@ -263,6 +263,8 @@ pub(super) fn render_inspector(inputs: &Inputs<'_>) -> Value {
                 "frustum_culled_models": frustum_culled,
                 "frustum_culled_other_models": null,
                 "pipelines_built": s.pipelines_built,
+                "pipelines_created": detail.pipelines_created,
+                "pipeline_ms": detail.pipeline_ms,
                 "instance_batches": instance_batches_json(&s.instance_batches),
             });
             let timing = gpu_timing_json(
@@ -451,6 +453,8 @@ mod tests {
             gpu_latest: None,
             gpu_untimed: None,
             shadow_views_drawn: 0,
+            pipelines_created: 0,
+            pipeline_ms: 0.0,
         })
     }
 

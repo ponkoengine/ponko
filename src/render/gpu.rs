@@ -157,6 +157,8 @@ pub(crate) struct Renderer {
     /// window's swapchain would allow, so the CPU can't run ahead.
     hidden_in_flight: std::collections::VecDeque<wgpu::SubmissionIndex>,
     stats: RenderStats,
+    /// Pipelines the last frame made and their ms (`RenderDetail::pipelines_created`).
+    frame_pipelines: (usize, f32),
     /// The 3D pass, made when the game first creates a mesh or material.
     /// Boxed: it is tens of kilobytes, and the renderer is moved through
     /// the windowed startup's stack frames (see `game/window.rs`).
@@ -546,6 +548,8 @@ impl Renderer {
             shadow_views_drawn: self.three.as_ref().map_or(0, |r| r.shadow_views_drawn()),
             #[cfg(not(feature = "3d"))]
             shadow_views_drawn: 0,
+            pipelines_created: self.frame_pipelines.0,
+            pipeline_ms: self.frame_pipelines.1,
         }
     }
 
@@ -624,7 +628,9 @@ impl Renderer {
             let mut required_features = adapter.features()
                 & (wgpu::Features::TIMESTAMP_QUERY
                     | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
-                    | wgpu::Features::INDIRECT_FIRST_INSTANCE);
+                    | wgpu::Features::INDIRECT_FIRST_INSTANCE
+                    // A pipeline cache saved between launches (Vulkan only).
+                    | wgpu::Features::PIPELINE_CACHE);
             // Block-compressed textures upload as they are where the GPU samples them.
             #[cfg(feature = "compressed-textures")]
             {
@@ -1223,6 +1229,7 @@ impl Renderer {
             hidden_target: None,
             hidden_in_flight: std::collections::VecDeque::with_capacity(4),
             stats: RenderStats::default(),
+            frame_pipelines: (0, 0.0),
             #[cfg(feature = "3d")]
             three: None,
             #[cfg(feature = "3d")]
@@ -1464,6 +1471,44 @@ impl Renderer {
     #[cfg(feature = "3d")]
     pub fn warm_pipelines(&mut self) {
         self.three().warm_pipelines();
+    }
+
+    /// Builds unbuilt pipeline variants until `deadline` (see
+    /// `Shaders::warm_step`): (built, total).
+    #[cfg(feature = "3d")]
+    pub fn warm_pipelines_until(&mut self, deadline: Option<crate::perf::Instant>) -> (usize, usize) {
+        self.three().warm_pipelines_until(deadline)
+    }
+
+    /// Builds the listed pipeline variants until `deadline` (see
+    /// `Shaders::warm_listed`): (built, total).
+    #[cfg(feature = "3d")]
+    pub fn warm_pipelines_listed(
+        &mut self,
+        listed: &[(u64, u8)],
+        deadline: Option<crate::perf::Instant>,
+    ) -> (usize, usize) {
+        self.three().warm_pipelines_listed(listed, deadline)
+    }
+
+    /// The pipeline variants built beyond the plain ones (see
+    /// `Shaders::built_variants`).
+    #[cfg(feature = "3d")]
+    pub fn pipeline_variants(&self) -> Vec<(u64, u8)> {
+        self.three.as_ref().map(|t| t.pipeline_variants()).unwrap_or_default()
+    }
+
+    /// Opens the driver's pipeline cache in `dir`.
+    #[cfg(feature = "3d")]
+    pub fn open_pipeline_cache(&mut self, dir: &std::path::Path) -> super::PipelineDiskCache {
+        let device = self.device.clone();
+        self.three().open_pipeline_cache(&device, dir)
+    }
+
+    /// Saves the driver's pipeline cache; the bytes written.
+    #[cfg(feature = "3d")]
+    pub fn save_pipeline_cache(&self) -> std::io::Result<usize> {
+        self.three.as_ref().map_or(Ok(0), |t| t.save_pipeline_cache())
     }
 
     /// Whether projected decals can be drawn (see `gpu3d::supports_decals`).
@@ -2953,6 +2998,7 @@ impl Renderer {
             self.stats.shadow_triangles = shadow_triangles;
             self.stats.occluded = three.occluded;
             self.stats.pipelines_built = three.take_pipelines_built();
+            self.frame_pipelines = three.take_pipelines_created();
             self.stats.instance_batches = three.instance_batch_stats();
             self.stats.collect_ms = self.collect_ms;
         }

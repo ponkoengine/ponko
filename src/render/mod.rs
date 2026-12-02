@@ -130,7 +130,7 @@ pub use hdr::{HdrEncoding, HdrMetadata, HdrOffReason, HdrOutput, HdrStatus};
 pub use lights2d_bench::{Lights2DBench, Lights2DFrame, Lights2DScene};
 #[cfg(not(feature = "window"))]
 pub(crate) use none::Renderer;
-pub use pipeline_stats::PipelineStats;
+pub use pipeline_stats::{PipelineDiskCache, PipelineManifest, PipelineStats, PipelineWarmup};
 
 /// The 3D materials' anisotropic filtering until the game sets another
 /// (`Graphics::set_anisotropic_filtering`).
@@ -408,6 +408,14 @@ pub(crate) struct RenderDetail {
     /// views whose maps couldn't be kept from an earlier frame. A still
     /// scene draws none.
     pub shadow_views_drawn: u32,
+    /// Render pipelines made since the frame before, of every kind the
+    /// pipeline cache counts: variant sets built (inside a frame, by
+    /// warming, or for a new shader) and the game's shaders compiled
+    /// (material shaders, screen effects, compute passes). Zero during play
+    /// once everything is warmed up.
+    pub pipelines_created: usize,
+    /// CPU milliseconds spent making them.
+    pub pipeline_ms: f32,
 }
 
 /// What happened when we tried to draw a frame.

@@ -90,6 +90,11 @@ pub(crate) struct Counters {
     /// Variant sets built while drawing, since the renderer last took them
     /// (`RenderStats::pipelines_built`).
     pub frame_misses: AtomicU64,
+    /// Variant sets built and shaders compiled since the renderer last
+    /// took them, and the time they took (`RenderStats::pipelines_created`,
+    /// `RenderStats::pipeline_ms`): misses, warming and the game's shaders.
+    pub frame_created: AtomicU64,
+    pub frame_ns: AtomicU64,
     lookups: AtomicU64,
     misses: AtomicU64,
     shared: AtomicU64,
@@ -143,6 +148,8 @@ impl Counters {
     /// A variant set took `took` to build.
     pub fn built(&self, took: Duration) {
         let ns = nanos(took);
+        self.frame_created.fetch_add(1, Ordering::Relaxed);
+        self.frame_ns.fetch_add(ns, Ordering::Relaxed);
         self.builds.fetch_add(1, Ordering::Relaxed);
         self.build_ns.fetch_add(ns, Ordering::Relaxed);
         self.slowest_build_ns.fetch_max(ns, Ordering::Relaxed);
@@ -151,10 +158,20 @@ impl Counters {
     /// A game shader took `took` to compile (worked or not).
     pub fn compiled(&self, took: Duration) {
         let ns = nanos(took);
+        self.frame_created.fetch_add(1, Ordering::Relaxed);
+        self.frame_ns.fetch_add(ns, Ordering::Relaxed);
         self.compiles.fetch_add(1, Ordering::Relaxed);
         self.compile_ns.fetch_add(ns, Ordering::Relaxed);
         self.slowest_compile_ns.fetch_max(ns, Ordering::Relaxed);
         self.last_compile_ns.store(ns, Ordering::Relaxed);
+    }
+
+    /// The variant sets built and shaders compiled since the last call,
+    /// and the milliseconds they took.
+    pub fn take_frame(&self) -> (usize, f32) {
+        let n = self.frame_created.swap(0, Ordering::Relaxed);
+        let ns = self.frame_ns.swap(0, Ordering::Relaxed);
+        (usize::try_from(n).unwrap_or(usize::MAX), ns as f32 / 1e6)
     }
 
     /// `sets` built variant sets were thrown away.
@@ -256,6 +273,68 @@ impl MaterialCache {
     }
 }
 
+/// The driver's pipeline cache kept in a file: compiled pipelines saved
+/// after one launch and handed back to the driver on the next, so only
+/// the first launch (or the first after a driver update) compiles them in
+/// full. wgpu has one only on Vulkan; elsewhere [`DiskCache::open`] says
+/// [`PipelineDiskCache::Unsupported`](crate::render::PipelineDiskCache::Unsupported).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct DiskCache {
+    pub cache: wgpu::PipelineCache,
+    /// The file it is saved to: named by the adapter and driver, so a
+    /// different GPU or driver starts its own.
+    pub path: std::path::PathBuf,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl DiskCache {
+    /// Opens the cache in `dir` for `device`, or says why there is none.
+    pub fn open(device: &wgpu::Device, dir: &std::path::Path) -> (Option<Self>, crate::render::PipelineDiskCache) {
+        use crate::render::PipelineDiskCache;
+        let info = device.adapter_info();
+        let Some(name) = wgpu::util::pipeline_cache_key(&info) else {
+            return (None, PipelineDiskCache::Unsupported);
+        };
+        if !device.features().contains(wgpu::Features::PIPELINE_CACHE) {
+            return (None, PipelineDiskCache::Unsupported);
+        }
+        let path = dir.join(name);
+        let data = std::fs::read(&path).ok();
+        // SAFETY: `data` is what `save` wrote from `get_data` of a cache
+        // made for the same adapter and driver (the file name says which);
+        // wgpu checks its header, adapter key and size, and with `fallback`
+        // a file that fails those starts an empty cache instead.
+        let cache = unsafe {
+            device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor {
+                label: Some("pipeline disk cache"),
+                data: data.as_deref(),
+                fallback: true,
+            })
+        };
+        let state = match data {
+            Some(bytes) if !bytes.is_empty() => PipelineDiskCache::Loaded(bytes.len()),
+            _ => PipelineDiskCache::Empty,
+        };
+        (Some(Self { cache, path }), state)
+    }
+
+    /// Writes what the cache holds now; returns the bytes written. Writes
+    /// a new file and renames it over the old one, so a crash mid-write
+    /// leaves the old cache.
+    pub fn save(&self) -> std::io::Result<usize> {
+        let Some(data) = self.cache.get_data() else {
+            return Ok(0);
+        };
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let temp = self.path.with_extension("new");
+        std::fs::write(&temp, &data)?;
+        std::fs::rename(&temp, &self.path)?;
+        Ok(data.len())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,6 +388,60 @@ mod tests {
         assert_ne!(plain, faded, "the variant");
     }
 
+    /// A cache saved after building a pipeline is loaded by the next open,
+    /// and a damaged file starts an empty cache instead of failing. Skips
+    /// on backends without one (all but Vulkan).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_saved_pipeline_cache_is_loaded_by_the_next_open() {
+        use crate::render::PipelineDiskCache;
+        let Some(gpu) = crate::render::render_test_support::gpu_with(|adapter| {
+            if adapter.features().contains(wgpu::Features::PIPELINE_CACHE) {
+                Ok(wgpu::DeviceDescriptor {
+                    required_features: wgpu::Features::PIPELINE_CACHE,
+                    ..Default::default()
+                })
+            } else {
+                Err("no pipeline cache on this backend".into())
+            }
+        }) else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("ponko-pipeline-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (file, state) = DiskCache::open(&gpu.device, &dir);
+        let file = file.expect("a cache where the device has the feature");
+        assert_eq!(state, PipelineDiskCache::Empty, "nothing saved yet");
+        let module = gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(
+                "@group(0) @binding(0) var<storage, read_write> v: array<u32>;
+                 @compute @workgroup_size(1) fn main() { v[0] = v[0] * 3u + 1u; }"
+                    .into(),
+            ),
+        });
+        let _pipeline = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: None,
+            layout: None,
+            module: &module,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: Some(&file.cache),
+        });
+        let written = file.save().expect("the cache file is written");
+        assert!(written > 0, "a cache with a pipeline in it has data");
+        assert!(file.path.starts_with(&dir) && file.path.is_file());
+        let (again, state) = DiskCache::open(&gpu.device, &dir);
+        assert!(again.is_some());
+        assert_eq!(state, PipelineDiskCache::Loaded(written));
+        // A damaged file: wgpu falls back to an empty cache.
+        std::fs::write(&file.path, b"not a pipeline cache").unwrap();
+        let (damaged, _) = DiskCache::open(&gpu.device, &dir);
+        let damaged = damaged.expect("still a cache");
+        assert!(damaged.save().is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn counters_add_up_into_stats() {
         let cache = MaterialCache::new(TARGETS);
@@ -327,5 +460,9 @@ mod tests {
         assert!((s.compile_ms - 7.0).abs() < 1e-3 && (s.slowest_compile_ms - 5.0).abs() < 1e-3);
         assert!((s.last_compile_ms - 2.0).abs() < 1e-3);
         assert_eq!((s.material_shaders, s.variant_sets, s.pipelines), (0, 0, 0));
+        let (created, ms) = c.take_frame();
+        assert_eq!(created, 4, "two builds and two compiles");
+        assert!((ms - 11.0).abs() < 1e-3);
+        assert_eq!(c.take_frame(), (0, 0.0), "taken once");
     }
 }

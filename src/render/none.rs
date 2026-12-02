@@ -20,6 +20,30 @@ impl Renderer {
         match *self {}
     }
     #[cfg(feature = "3d")]
+    pub fn warm_pipelines_until(&mut self, _deadline: Option<crate::perf::Instant>) -> (usize, usize) {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
+    pub fn warm_pipelines_listed(
+        &mut self,
+        _listed: &[(u64, u8)],
+        _deadline: Option<crate::perf::Instant>,
+    ) -> (usize, usize) {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
+    pub fn pipeline_variants(&self) -> Vec<(u64, u8)> {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
+    pub fn open_pipeline_cache(&mut self, _dir: &std::path::Path) -> super::PipelineDiskCache {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
+    pub fn save_pipeline_cache(&self) -> std::io::Result<usize> {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
     pub fn visit_mesh_costs(&self, _visit: impl FnMut(u32, usize, usize, usize, usize)) {
         match *self {}
     }
