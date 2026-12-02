@@ -36,6 +36,8 @@ run covers many views. Counts are at scale 1.
 | `alpha-heavy` | 4,000 moving see-through models and 1,000 cut-out cards over a ground | Sorting and blending, overdraw |
 | `animated` | 400 skinned figures (16 joints each) posed every frame | Skinning and the skin upload |
 | `game-like` | A small town: terrain, buildings in 4 static batches, 30,000 trees in a batch with two levels of detail, 400 vehicles on the streets, 80 skinned walkers, 48 point and 8 spot lights (6 with shadows), 300 see-through panes, a lake, bloom, occlusion culling | Everything at once, in the proportions of a game |
+| `sparse-batches` | 32 kinds of instance batch with three distance levels, a few of each kind in every 64 m cell of a 1 km square, added as one instance cell per cell and kind (8,192 cells, about 300,000 instances), on the CPU path the levels choose | Many sparse kinds streamed as cells: the per-row and per-level work of instance batches |
+| `sparse-batches-gpu` | The same, `BatchCulling::PreferGpu` | The same on the GPU-driven path |
 
 `game-like` is made of the engine's own generated shapes. It stands in for a
 game; it is not one.

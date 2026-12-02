@@ -24,7 +24,8 @@ use crate::d3::{PointLight as PointLight3D, SpotLight as SpotLight3D, Transform 
 use crate::render::gpu::GpuTexture;
 use crate::render::timer::GpuTimer;
 use crate::render::{
-    GpuCapabilities, GpuTier, GpuUploads, GraphicsQuality, InstanceBatchOptions, InstanceBatchStats, InstanceLevel,
+    BatchCulling, GpuCapabilities, GpuTier, GpuUploads, GraphicsQuality, InstanceBatchOptions, InstanceBatchStats,
+    InstanceLevel,
     Material, MaterialDesc, Mesh, MeshData, Model, ShadowFilter,
 };
 use crate::texture::Texture;
@@ -57,11 +58,16 @@ pub enum SceneKind {
     /// levels, moving vehicles, skinned walkers, lamps, glass and water,
     /// with occlusion culling.
     GameLike,
+    /// Many sparse kinds of instance batches with three distance levels,
+    /// streamed as one instance cell per cell and kind, on the CPU path.
+    SparseBatches,
+    /// The same, culled on the GPU (`BatchCulling::PreferGpu`).
+    SparseBatchesGpu,
 }
 
 impl SceneKind {
     /// Every scene, in the order the baseline lists them.
-    pub const ALL: [SceneKind; 8] = [
+    pub const ALL: [SceneKind; 10] = [
         SceneKind::SingleMaterial,
         SceneKind::StaticWorld,
         SceneKind::DynamicWorld,
@@ -70,6 +76,8 @@ impl SceneKind {
         SceneKind::AlphaHeavy,
         SceneKind::Animated,
         SceneKind::GameLike,
+        SceneKind::SparseBatches,
+        SceneKind::SparseBatchesGpu,
     ];
 
     /// The name used in commands, reports and file names.
@@ -84,6 +92,8 @@ impl SceneKind {
             SceneKind::AlphaHeavy => "alpha-heavy",
             SceneKind::Animated => "animated",
             SceneKind::GameLike => "game-like",
+            SceneKind::SparseBatches => "sparse-batches",
+            SceneKind::SparseBatchesGpu => "sparse-batches-gpu",
         }
     }
 
@@ -109,6 +119,10 @@ impl SceneKind {
             SceneKind::GameLike => {
                 "a small town: height-field terrain, batched buildings on a street grid, trees with two distance levels, vehicles driving the streets, skinned walkers, lamps, glass, water, bloom and occlusion culling"
             }
+            SceneKind::SparseBatches => {
+                "32 kinds of three distance levels, a few instances of each in every 64 m cell of a 1 km square, one instance cell per cell and kind (8,192 cells, about 300,000 instances), on the CPU path"
+            }
+            SceneKind::SparseBatchesGpu => "the sparse batches, culled on the GPU",
         }
     }
 }
@@ -1189,7 +1203,75 @@ impl SceneBench {
                 self.orbit = (Vec3::new(0.0, 1.0, 0.0), reach + 5.0, reach * 0.4 + 3.0);
             }
             SceneKind::GameLike => self.build_town(&mut seq),
+            SceneKind::SparseBatches => self.build_sparse(&mut seq, BatchCulling::Auto),
+            SceneKind::SparseBatchesGpu => self.build_sparse(&mut seq, BatchCulling::PreferGpu),
         }
+    }
+
+    /// The sparse batches: see `SceneKind::SparseBatches`. Each kind is a
+    /// batch of three levels (a box near, a smaller box farther, a flat card
+    /// far, each with its own material), filled by one instance cell per
+    /// 64 m cell, as a game streaming plants would.
+    fn build_sparse(&mut self, seq: &mut Sequence, culling: BatchCulling) {
+        const HALF: f32 = 512.0;
+        const CELL: f32 = 64.0;
+        let kinds = self.count(32, 4);
+        let per_cell = self.count(36, 2);
+        self.ground(HALF * 2.0, Color::rgb(0.34, 0.4, 0.3));
+        let cells = (HALF * 2.0 / CELL) as i32;
+        for kind in 0..kinds {
+            let shade = kind as f32 / kinds as f32;
+            let mut level_mesh = |data: MeshData, bright: f32| {
+                let material = self.material(MaterialDesc {
+                    color: Color::rgb(0.25 + 0.5 * shade * bright, 0.55 * bright, 0.3 + 0.4 * (1.0 - shade)),
+                    roughness: 0.8,
+                    ..Default::default()
+                });
+                self.mesh(&data, material)
+            };
+            let size = 0.4 + 0.05 * (kind % 7) as f32;
+            let near = level_mesh(MeshData::cube(size), 1.0);
+            let middle = level_mesh(MeshData::cube(size * 0.9), 0.9);
+            let far = level_mesh(MeshData::plane(size), 0.8);
+            let level = |mesh, min_distance, max_distance| InstanceLevel {
+                mesh,
+                min_distance,
+                max_distance,
+                camera: true,
+                shadows: true,
+            };
+            let levels = [level(near, 0.0, 40.0), level(middle, 35.0, 120.0), level(far, 110.0, 300.0)];
+            let batch = self.ctx.gfx.create_instance_batch_levels(
+                &levels,
+                &[],
+                &[],
+                InstanceBatchOptions {
+                    culling,
+                    ..Default::default()
+                },
+            );
+            self.upload_batch(batch.id, 0);
+            for cz in 0..cells {
+                for cx in 0..cells {
+                    let origin = Vec3::new(cx as f32 * CELL - HALF, 0.0, cz as f32 * CELL - HALF);
+                    let transforms: Vec<Mat4> = (0..per_cell)
+                        .map(|_| {
+                            let scale = seq.between(0.7, 1.6);
+                            Mat4::from_scale_rotation_translation(
+                                Vec3::splat(scale),
+                                Quat::from_rotation_y(seq.around(HALF_TURN)),
+                                origin + Vec3::new(seq.between(0.0, CELL), scale * size * 0.5, seq.between(0.0, CELL)),
+                            )
+                        })
+                        .collect();
+                    let cell = self.ctx.gfx.add_instance_cell(batch, &transforms, &[]);
+                    let row = self.ctx.gfx.instance_cell_row(cell).expect("a cell of a live batch");
+                    self.upload_batch(row, transforms.len());
+                }
+            }
+        }
+        self.ctx.scene3d.lighting.shadow_distance = 120.0;
+        self.orbit = (Vec3::ZERO, 220.0, 12.0);
     }
 
     /// The game-like scene: see `SceneKind::GameLike`.

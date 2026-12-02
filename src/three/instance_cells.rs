@@ -259,8 +259,8 @@ impl Graphics {
     }
 
     /// `cell`'s row in the batch table, once uploaded (GPU tests hand rows
-    /// to their own renderer).
-    #[cfg(test)]
+    /// and the scene benchmarks to their own renderer).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn instance_cell_row(&self, cell: InstanceCell) -> Option<u32> {
         self.assets3d.instance_cells.entry(cell)?.row
     }
