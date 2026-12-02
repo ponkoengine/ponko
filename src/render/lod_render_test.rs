@@ -445,6 +445,10 @@ fn a_recorded_manifest_warms_what_the_frames_needed() {
     assert!(built < total, "{built} of {total}");
     let (built, total) = rig.renderer.warm_pipelines_until(None);
     assert_eq!(built, total);
+    assert!(
+        rig.renderer.pipeline_variants().is_empty(),
+        "warming builds variants, but only drawing records them"
+    );
 }
 
 #[test]

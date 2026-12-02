@@ -112,8 +112,8 @@ impl PipelineWarmup {
     }
 }
 
-/// The render pipelines a run needed beyond each material shader's plain
-/// ones (crossfading and buffer-driven instances), recorded with
+/// The render pipelines a run's frames drew beyond each material shader's
+/// plain ones (crossfading and buffer-driven instances), recorded with
 /// `Graphics::pipeline_manifest` (with the `3d` feature)
 /// and replayed at the next launch with
 /// `Graphics::warm_render_pipelines_from` (with the `3d` feature),

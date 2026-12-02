@@ -159,6 +159,7 @@ impl Shaders {
                 shared: Default::default(),
                 view_model_cutout: Default::default(),
                 prepass_normals: Default::default(),
+                drawn: std::sync::atomic::AtomicU8::new(old.drawn.load(std::sync::atomic::Ordering::Relaxed)),
                 builder,
                 counters: cache.counters.clone(),
                 in_use: true,
@@ -220,16 +221,17 @@ impl Shaders {
         self.warm_step(None);
     }
 
-    /// The variants built beyond each shader's plain ones (crossfading and
-    /// buffer-driven instances), as (hash of the shader's code, index in
-    /// [`ShaderVariant::ALL`]): what a frame needed so far, for a
+    /// The variants frames drew beyond each shader's plain ones
+    /// (crossfading and buffer-driven instances), as (hash of the shader's
+    /// code, index in [`ShaderVariant::ALL`]): what play needed so far,
+    /// whether a frame or warming built it, for a
     /// [`PipelineManifest`](crate::render::PipelineManifest).
     pub(super) fn built_variants(&self) -> Vec<(u64, u8)> {
         let mut out = Vec::new();
         for (key, set) in self.cache.live() {
             let hash = crate::render::PipelineManifest::hash_code(&key.module.source);
             for (at, &variant) in ShaderVariant::ALL.iter().enumerate() {
-                if variant.instancing != Instancing::Plain && set.built(variant) {
+                if variant.instancing != Instancing::Plain && set.drawn(variant) {
                     out.push((hash, at as u8));
                 }
             }
@@ -679,6 +681,9 @@ pub(super) struct ShaderPipelines {
     /// first time one is drawn; never without screen-space reflections.
     pub(super) prepass_normals: [[std::sync::OnceLock<wgpu::RenderPipeline>; 2]; ShaderVariant::ALL.len()],
     pub(super) builder: SideBuilder,
+    /// The non-plain variants a frame drew, one bit per index in
+    /// [`ShaderVariant::ALL`] (for the run's `PipelineManifest`).
+    pub(super) drawn: std::sync::atomic::AtomicU8,
     /// The cache's counters: builds, misses, and the sets this one drops.
     pub(super) counters: Arc<pipeline_cache::Counters>,
     /// Whether shaders draw with it: sets built for code the GPU then
@@ -709,12 +714,23 @@ impl ShaderPipelines {
             Instancing::Crossfade => &self.fade[side],
             Instancing::Shared => &self.shared[side],
         };
+        if drawing {
+            let bit = 1u8 << variant_index(variant);
+            if self.drawn.load(std::sync::atomic::Ordering::Relaxed) & bit == 0 {
+                self.drawn.fetch_or(bit, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         lazy.get_or_init(|| {
             if drawing {
                 self.counters.missed();
             }
             self.builder.timed_build(variant, &self.counters)
         })
+    }
+
+    /// Whether a frame drew `variant` (not only warming built it).
+    pub(super) fn drawn(&self, variant: ShaderVariant) -> bool {
+        self.drawn.load(std::sync::atomic::Ordering::Relaxed) & (1u8 << variant_index(variant)) != 0
     }
 
     /// The view model's cut-out pipeline of `variant`, built now the
@@ -1147,6 +1163,11 @@ pub(super) fn material_variant(decals: bool, gi: bool, storage: bool) -> String 
 
 /// A material shader's pipelines: depth prepass, opaque, transparent and
 /// shadow, each for one-sided and double-sided surfaces.
+/// `variant`'s index in [`ShaderVariant::ALL`].
+fn variant_index(variant: ShaderVariant) -> usize {
+    ShaderVariant::ALL.iter().position(|&v| v == variant).unwrap_or(0)
+}
+
 /// Builds `todo`'s variants (not counted as misses) until `deadline`:
 /// on up to eight threads where there are threads (drivers compile
 /// pipelines in parallel), else one after another. Each thread checks the
@@ -1289,6 +1310,7 @@ pub(super) fn build_pipelines(
         shared: Default::default(),
         view_model_cutout: Default::default(),
         prepass_normals: Default::default(),
+        drawn: Default::default(),
         builder,
         counters: counters.clone(),
         in_use: false,

@@ -610,8 +610,9 @@ impl Graphics {
         }
     }
 
-    /// The render pipelines this run built beyond each material shader's
-    /// plain ones, the ones a frame would otherwise build when first drawn.
+    /// The render pipelines this run's frames drew beyond each material
+    /// shader's plain ones: the ones a frame builds when it first draws
+    /// them, whether it did or warming built them earlier.
     /// Save its [`to_text`](crate::render::PipelineManifest::to_text) after
     /// playing (or ship it with the game) and pass it to
     /// [`Graphics::warm_render_pipelines_from`] at the next launch, to warm
