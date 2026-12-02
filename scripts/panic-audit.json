@@ -3719,6 +3719,18 @@
     "reason": "Internal invariant: /// `ime_keys`, a composition owns the keys: only committed text goes in.     fn edit(&mut self, input: &UiInput, ime_keys: bool) {         let id = self.focus.unwrap();         let n = self.node_mut(id).unwrap();",
     "site": "src/ui/retained.rs:1832"
   },
+  "src/ui/retained.rs:32d055b61b67c6cd": {
+    "classification": "invariant",
+    "construction": ".unwrap()",
+    "reason": "place() was called with a live node id (its own first line reads the same node)",
+    "site": "src/ui/retained.rs:2072"
+  },
+  "src/ui/retained.rs:3a13eb45c806e68c": {
+    "classification": "invariant",
+    "construction": ".unwrap()",
+    "reason": "the child ids come from the live node's children list just read",
+    "site": "src/ui/retained.rs:2127"
+  },
   "src/ui/retained.rs:3ababb3bf0d3bd8f": {
     "classification": "invariant",
     "construction": ".unwrap()",
@@ -3892,6 +3904,12 @@
     "construction": ".unwrap()",
     "reason": "Internal invariant: .min(h);                         let track = (h - thumb).max(1.0);                         let value = offset + (input.pointer.y - start) / track * n.max_scroll.y;                         self.node_mut(id).unwrap().scroll.y = value;",
     "site": "src/ui/retained.rs:1668"
+  },
+  "src/ui/retained.rs:f11a1f1c8d0edc42": {
+    "classification": "invariant",
+    "construction": ".unwrap()",
+    "reason": "place_hidden is called by place() for a live node and recurses into that node's own children",
+    "site": "src/ui/retained.rs:2121"
   },
   "src/ui/retained.rs:f9d849f6d3ca938d": {
     "classification": "invariant",
