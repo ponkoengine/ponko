@@ -148,7 +148,11 @@ fn use_upscaler(ctx: &mut Ctx, upscaler: Upscaler) {
     println!(
         "upscaler {upscaler:?} at render scale {} ({})",
         ctx.scene3d.post.render_scale,
-        if available { "runs here" } else { "not available here: stretched" }
+        if available {
+            "runs here"
+        } else {
+            "not available here: stretched"
+        }
     );
 }
 

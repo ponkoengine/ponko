@@ -2213,6 +2213,13 @@ impl Renderer3D {
         self.screen.upscale_on && !self.screen.platform_temporal
     }
 
+    /// Whether the platform upscaler (`Upscaler::MetalFxSpatial`) scales
+    /// this frame (test hook).
+    #[cfg(test)]
+    pub(crate) fn upscales_on_the_platform(&self) -> bool {
+        self.platform_upscale_on
+    }
+
     /// Whether the temporal upscaler scales this frame, with its histories
     /// (test hook).
     #[cfg(test)]
