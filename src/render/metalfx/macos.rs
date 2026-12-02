@@ -8,9 +8,9 @@
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::sync::OnceLock;
 
+use objc2_06::msg_send;
 use objc2_06::rc::Retained;
 use objc2_06::runtime::{AnyClass, AnyObject, ProtocolObject};
-use objc2_06::msg_send;
 use objc2_metal::{
     MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTexture, MTLTextureDescriptor, MTLTextureType, MTLTextureUsage,
 };
@@ -33,7 +33,12 @@ fn framework_loaded() -> bool {
     *LOADED.get_or_init(|| {
         // SAFETY: a constant, NUL-terminated path; the handle stays open for
         // the process's life (it is never closed), so its classes stay valid.
-        let handle = unsafe { dlopen(c"/System/Library/Frameworks/MetalFX.framework/MetalFX".as_ptr(), RTLD_LAZY_LOCAL) };
+        let handle = unsafe {
+            dlopen(
+                c"/System/Library/Frameworks/MetalFX.framework/MetalFX".as_ptr(),
+                RTLD_LAZY_LOCAL,
+            )
+        };
         !handle.is_null()
     })
 }
@@ -132,7 +137,11 @@ impl PlatformUpscale {
         };
         let input_size = (frame.input.width(), frame.input.height());
         let key = (input_size, frame.window, frame.output_format);
-        if self.spatial.as_ref().is_some_and(|s| s.key == key && s.input == *frame.input) {
+        if self
+            .spatial
+            .as_ref()
+            .is_some_and(|s| s.key == key && s.input == *frame.input)
+        {
             return true;
         }
         if let Some(old) = self.spatial.take() {
@@ -193,8 +202,12 @@ impl PlatformUpscale {
         .ok_or("MetalFX couldn't make a spatial scaler for these sizes and format")?;
         // SAFETY: two readonly MTLTextureUsage (NSUInteger) properties of
         // the scaler (MTLFXSpatialScalerBase).
-        let (color_usage, output_usage): (MTLTextureUsage, MTLTextureUsage) =
-            unsafe { (msg_send![&*scaler, colorTextureUsage], msg_send![&*scaler, outputTextureUsage]) };
+        let (color_usage, output_usage): (MTLTextureUsage, MTLTextureUsage) = unsafe {
+            (
+                msg_send![&*scaler, colorTextureUsage],
+                msg_send![&*scaler, outputTextureUsage],
+            )
+        };
         if !input_usage.contains(color_usage) {
             return Err("the frame's texture lacks a usage MetalFX needs");
         }
@@ -282,7 +295,12 @@ impl PlatformUpscale {
     /// Records this frame's scaling into `buffers`: MetalFX's command
     /// buffer (the input to the scaler's output), then the copy into
     /// `view`. Nothing while the scaler is off.
-    pub(crate) fn record(&self, device: &wgpu::Device, view: &wgpu::TextureView, buffers: &mut Vec<wgpu::CommandBuffer>) {
+    pub(crate) fn record(
+        &self,
+        device: &wgpu::Device,
+        view: &wgpu::TextureView,
+        buffers: &mut Vec<wgpu::CommandBuffer>,
+    ) {
         let (Some(spatial), Some(copy)) = (&self.spatial, &self.copy) else {
             return;
         };
@@ -436,7 +454,13 @@ mod tests {
     #[test]
     fn every_window_format_has_a_color_mode() {
         use wgpu::TextureFormat as F;
-        for format in [F::Bgra8UnormSrgb, F::Rgba8UnormSrgb, F::Bgra8Unorm, F::Rgba16Float, F::Rgb10a2Unorm] {
+        for format in [
+            F::Bgra8UnormSrgb,
+            F::Rgba8UnormSrgb,
+            F::Bgra8Unorm,
+            F::Rgba16Float,
+            F::Rgb10a2Unorm,
+        ] {
             assert!(color_processing_mode(format).is_some(), "{format:?}");
         }
         assert_eq!(color_processing_mode(F::Bgra8UnormSrgb), Some(0));

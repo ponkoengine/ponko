@@ -75,8 +75,5 @@ fn a_drawn_position_inside_the_far_plane_shows_far_geometry_shaded_where_it_is()
     // distance (300: all fog, black), not where it is drawn (90: no fog,
     // red).
     let slid = past_the_far_plane(Some(SLIDE)).unwrap();
-    assert!(
-        slid[..3].iter().all(|&c| c < 15),
-        "drawn, fogged where it is: {slid:?}"
-    );
+    assert!(slid[..3].iter().all(|&c| c < 15), "drawn, fogged where it is: {slid:?}");
 }

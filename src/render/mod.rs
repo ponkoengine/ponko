@@ -50,6 +50,8 @@ mod lights2d_bench;
 #[cfg(feature = "window")]
 pub(crate) mod memory;
 #[cfg(all(feature = "window", feature = "3d"))]
+pub(crate) mod metalfx;
+#[cfg(all(feature = "window", feature = "3d"))]
 mod mips;
 #[cfg(not(feature = "window"))]
 mod none;
@@ -81,8 +83,6 @@ mod ssr;
 pub(crate) mod surface_lifecycle;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod taa;
-#[cfg(all(feature = "window", feature = "3d"))]
-pub(crate) mod metalfx;
 #[cfg(all(feature = "window", feature = "3d"))]
 pub(crate) mod texture_alpha;
 #[cfg(feature = "window")]
@@ -479,6 +479,8 @@ mod debug_lines_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod draw_order_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod drawn_position_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod effect_shadow_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod far_terrain_render_test;
@@ -486,8 +488,6 @@ mod far_terrain_render_test;
 mod first_frame_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod fog_limit_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
-mod drawn_position_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod frame_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]

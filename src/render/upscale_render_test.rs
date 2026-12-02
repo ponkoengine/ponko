@@ -492,6 +492,44 @@ fn the_temporal_upscaler_runs_only_with_taa_and_a_scale_below_one() {
 }
 
 #[test]
+fn metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere() {
+    let draw = |upscaler: Upscaler, scale: f32| {
+        let (mut rig, movers) = rig(Scene::Still, Method::Stretch(scale), (192, 128), false)?;
+        rig.ctx.scene3d.post.upscaler = upscaler;
+        let mut image = None;
+        for n in 0..3 {
+            pose(&mut rig, Scene::Still, &movers, n);
+            image = Some(rig.image());
+        }
+        let supported = crate::render::metalfx::spatial_support(&rig.gpu.device).is_ok();
+        Some((image.unwrap(), rig.renderer.upscales_on_the_platform(), supported))
+    };
+    let Some((stretch, false, supported)) = draw(Upscaler::Bilinear, 0.5) else {
+        return;
+    };
+    let (scaled, on, _) = draw(Upscaler::MetalFxSpatial, 0.5).unwrap();
+    // At the window's size there is nothing to scale: the plain frame.
+    let (native, native_on, _) = draw(Upscaler::Bilinear, 1.0).unwrap();
+    let (asked_native, asked_native_on, _) = draw(Upscaler::MetalFxSpatial, 1.0).unwrap();
+    assert!(!native_on && !asked_native_on, "nothing is scaled at a scale of 1");
+    assert_eq!(asked_native.rgba, native.rgba, "at a scale of 1 the setting changes nothing");
+    if !supported {
+        // Off macOS, or on a GPU MetalFX doesn't support: the stretch,
+        // byte for byte.
+        assert!(!on);
+        assert_eq!(scaled.rgba, stretch.rgba, "unsupported: it stays the stretch");
+        return;
+    }
+    assert!(on, "a supported GPU, a scale of 0.5 and the setting: MetalFX scales the frame");
+    // Another scaler drew it (the negative control: not the stretch's
+    // bytes), yet the same picture: close to both the stretch and native.
+    assert_ne!(scaled.rgba, stretch.rgba, "MetalFX, not the stretch, made the picture");
+    let (to_stretch, to_native) = (mean_error(&scaled, &stretch), mean_error(&scaled, &native));
+    assert!(to_stretch < 0.03, "the same picture as the stretch: {to_stretch}");
+    assert!(to_native < 0.05, "close to the native picture: {to_native}");
+}
+
+#[test]
 fn changing_the_scale_or_the_upscaler_at_runtime_remakes_its_images() {
     let Some((mut rig, movers)) = rig(Scene::Still, Method::Temporal(0.5), (96, 64), false) else {
         return;

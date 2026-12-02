@@ -2206,6 +2206,13 @@ impl Renderer3D {
         self.targets.as_ref().is_some_and(|t| t.post.scales_output())
     }
 
+    /// Whether the platform upscaler (`Upscaler::MetalFxSpatial`) scales
+    /// this frame (test hook).
+    #[cfg(test)]
+    pub(crate) fn upscales_on_the_platform(&self) -> bool {
+        self.platform_upscale_on
+    }
+
     /// Whether the temporal upscaler scales this frame, with its histories
     /// (test hook).
     #[cfg(test)]

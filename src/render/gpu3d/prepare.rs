@@ -360,7 +360,8 @@ impl Renderer3D {
     /// drawn below the window's size; otherwise (or where it can't run) the
     /// post chain stretches the frame.
     fn prepare_platform_upscale(&mut self, device: &wgpu::Device, post: &crate::render::Post, view: &FrameView) {
-        let wanted = post.upscaler == crate::render::Upscaler::MetalFxSpatial && view.upscaled && !self.screen.upscale_on;
+        let wanted =
+            post.upscaler == crate::render::Upscaler::MetalFxSpatial && view.upscaled && !self.screen.upscale_on;
         let input = self
             .targets
             .as_ref()
