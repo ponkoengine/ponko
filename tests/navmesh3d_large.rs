@@ -100,6 +100,29 @@ fn rolling_terrain_bakes_and_paths_across_many_tiles() {
     }
 }
 
+/// Each carving layer rasterizes only the triangles near its tile: the ones
+/// in its border must still be there, or the walls they leave out erode a
+/// gap along every tile edge.
+#[test]
+fn a_carving_bake_has_no_gaps_along_tile_borders() {
+    let settings = NavBakeSettings {
+        carving: true,
+        tile_size: 16,
+        ..Default::default()
+    };
+    let nav = bake(&[rolling_terrain(40.0, 80)], settings);
+    // A line across many 4.8 m tiles, sampled more finely than a cell.
+    let mut x = -15.0;
+    while x < 15.0 {
+        let p = vec3(x, 0.0, 0.37 * x);
+        let on = nav
+            .sample_position(p, 1.0)
+            .is_some_and(|q| vec2(q.x - p.x, q.z - p.z).length() < 0.05);
+        assert!(on, "off the mesh at x = {x}");
+        x += 0.1;
+    }
+}
+
 #[test]
 fn too_many_tiles_names_the_limit_and_the_setting() {
     let settings = NavBakeSettings {

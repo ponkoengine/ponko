@@ -355,6 +355,50 @@ fn layer_detail(
     recast::PolyMeshDetail::build(ws, &mesh, &chf, p.detail_sample_dist, p.detail_sample_error).map_err(error)
 }
 
+/// For each tile of an `nx` by `nz` grid from `origin` (tiles `size` wide
+/// on x and z, row by row along x), the triangles whose x/z bounds reach
+/// the tile grown by `pad` on every side: the ones its heightfield can hold.
+fn tile_bins(
+    verts: &[f32],
+    tris: &[i32],
+    origin: Vec3,
+    size: (f32, f32),
+    (nx, nz): (i32, i32),
+    pad: f32,
+) -> Vec<Vec<u32>> {
+    let mut bins = vec![Vec::new(); (nx.max(0) * nz.max(0)) as usize];
+    if bins.is_empty() {
+        return bins;
+    }
+    let corner = |i: i32| {
+        let i = i as usize * 3;
+        (verts[i], verts[i + 2])
+    };
+    let cell = |v: f32, o: f32, w: f32, n: i32| (((v - o) / w).floor() as i64).clamp(-1, i64::from(n)) as i32;
+    for (t, tri) in tris.as_chunks::<3>().0.iter().enumerate() {
+        let (mut lo, mut hi) = ((f32::INFINITY, f32::INFINITY), (f32::NEG_INFINITY, f32::NEG_INFINITY));
+        for &i in tri {
+            let (x, z) = corner(i);
+            lo = (lo.0.min(x), lo.1.min(z));
+            hi = (hi.0.max(x), hi.1.max(z));
+        }
+        let (x0, x1) = (
+            cell(lo.0 - pad, origin.x, size.0, nx),
+            cell(hi.0 + pad, origin.x, size.0, nx),
+        );
+        let (z0, z1) = (
+            cell(lo.1 - pad, origin.z, size.1, nz),
+            cell(hi.1 + pad, origin.z, size.1, nz),
+        );
+        for z in z0.max(0)..=z1.min(nz - 1) {
+            for x in x0.max(0)..=x1.min(nx - 1) {
+                bins[(z * nx + x) as usize].push(t as u32);
+            }
+        }
+    }
+    bins
+}
+
 /// Bakes the tiles from cached heightfield layers, keeping the layers so
 /// carving can rebuild them.
 pub(super) fn bake_layers(
@@ -392,6 +436,18 @@ pub(super) fn bake_layers(
     let nx = ((max.x - origin.x) / layout.tile_width).ceil() as i32;
     let nz = ((max.z - origin.z) / layout.tile_height).ceil() as i32;
     let border = c.walkable_radius + 3;
+    // Each tile rasterizes only the triangles that reach its heightfield
+    // (the tile and its border), not the whole level's: the same spans,
+    // far less work on big levels.
+    let bins = tile_bins(
+        verts,
+        tris,
+        origin,
+        (layout.tile_width, layout.tile_height),
+        (nx, nz),
+        border as f32 * c.cs,
+    );
+    let (mut tile_tris, mut tile_areas) = (Vec::new(), Vec::new());
     let mut layers = Vec::new();
     // Layer rebuilds get the same per-tile memory and work budget as a bake.
     let mut tile_ws = Workspace::with_limits(Limits {
@@ -408,7 +464,14 @@ pub(super) fn bake_layers(
             let size = c.tile_size + 2 * border;
             let mut hf = recast::Heightfield::new(&mut ws, size, size, lo.to_array(), hi.to_array(), c.cs, c.ch)
                 .map_err(error)?;
-            hf.rasterize_triangles(&mut ws, verts, tris, &areas, c.walkable_climb)
+            tile_tris.clear();
+            tile_areas.clear();
+            for &t in &bins[(z * nx + x) as usize] {
+                let t = t as usize;
+                tile_tris.extend_from_slice(&tris[t * 3..t * 3 + 3]);
+                tile_areas.push(areas[t]);
+            }
+            hf.rasterize_triangles(&mut ws, verts, &tile_tris, &tile_areas, c.walkable_climb)
                 .map_err(error)?;
             hf.filter_low_hanging_walkable_obstacles(&mut ws, c.walkable_climb)
                 .map_err(error)?;
@@ -611,6 +674,33 @@ mod tests {
             assert_eq!(grid.layout(), baked.params, "{size} {tile_size} {cell_size}");
             assert_eq!(grid.count, baked.tiles.len());
         }
+    }
+    #[test]
+    fn each_tile_gets_the_triangles_that_reach_it_and_its_border() {
+        // Two triangles on a 4 by 2 grid of 10 m tiles from (0, 0): one in
+        // tile (0, 0) only, one across tiles (2..3, 1).
+        let verts = [
+            1.0, 0.0, 1.0, 2.0, 0.0, 1.0, 1.0, 0.0, 2.0, // inside tile 0
+            21.0, 0.0, 11.0, 39.0, 0.0, 11.0, 21.0, 0.0, 19.0, // tiles 6 and 7
+        ];
+        let tris = [0, 1, 2, 3, 4, 5];
+        let bins = tile_bins(&verts, &tris, Vec3::ZERO, (10.0, 10.0), (4, 2), 0.5);
+        assert_eq!(bins.len(), 8);
+        assert_eq!(bins[0], [0]);
+        assert_eq!((bins[6].as_slice(), bins[7].as_slice()), (&[1][..], &[1][..]));
+        assert!(bins[1].is_empty() && bins[5].is_empty(), "the border is only 0.5 m");
+        // A wide border reaches the neighbours too.
+        let wide = tile_bins(&verts, &tris, Vec3::ZERO, (10.0, 10.0), (4, 2), 9.5);
+        assert!(wide[1].contains(&0) && wide[4].contains(&0) && wide[5].contains(&0));
+        assert!(wide[5].contains(&1), "tile 5 is 1 m from the second one");
+        // Triangles past the grid, and an empty grid.
+        let far = [100.0, 0.0, 100.0, 101.0, 0.0, 100.0, 100.0, 0.0, 101.0];
+        assert!(
+            tile_bins(&far, &[0, 1, 2], Vec3::ZERO, (10.0, 10.0), (4, 2), 0.5)
+                .iter()
+                .all(Vec::is_empty)
+        );
+        assert!(tile_bins(&verts, &tris, Vec3::ZERO, (10.0, 10.0), (0, 2), 0.5).is_empty());
     }
     #[test]
     fn tiles_grow_for_big_levels_until_the_largest_size_cannot_fit() {
