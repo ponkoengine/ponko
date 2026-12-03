@@ -1409,11 +1409,11 @@ impl Renderer {
     /// Which presentation modes the window's surface offers.
     pub(crate) fn present_support(&self) -> crate::gfx::PresentSupport {
         let offered = self.window_surface.as_ref().map_or(&[][..], |s| &s.present_modes[..]);
-        let mut support = crate::gfx::PresentSupport::default();
-        support.adaptive = offered.contains(&wgpu::PresentMode::FifoRelaxed);
-        support.immediate = offered.contains(&wgpu::PresentMode::Immediate);
-        support.mailbox = offered.contains(&wgpu::PresentMode::Mailbox);
-        support
+        crate::gfx::PresentSupport {
+            adaptive: offered.contains(&wgpu::PresentMode::FifoRelaxed),
+            immediate: offered.contains(&wgpu::PresentMode::Immediate),
+            mailbox: offered.contains(&wgpu::PresentMode::Mailbox),
+        }
     }
 
     /// Whether frames are presented with vsync (tests).
