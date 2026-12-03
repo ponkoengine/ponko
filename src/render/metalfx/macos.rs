@@ -143,6 +143,8 @@ type Key = ((u32, u32), (u32, u32), wgpu::TextureFormat, bool);
 /// read, at the render size, and this frame's state for them.
 struct MotionImages {
     size: (u32, u32),
+    /// Whether its group reads a multisampled depth.
+    multisampled: bool,
     motion: wgpu::Texture,
     depth: wgpu::Texture,
     motion_view: wgpu::TextureView,
@@ -184,6 +186,8 @@ struct Copy {
 
 /// The motion pass, made when first needed.
 struct MotionPass {
+    /// Whether it reads a multisampled depth (the scene's sample count).
+    multisampled: bool,
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
@@ -292,7 +296,12 @@ impl PlatformUpscale {
             return;
         };
         let size = (t.velocity.texture().width(), t.velocity.texture().height());
-        let pass = self.motion_pass.get_or_insert_with(|| MotionPass::new(device));
+        let pass = motion_pass(&mut self.motion_pass, device, t.depth);
+        if made_for_other_depth(&self.motion, pass) {
+            if let Some(old) = self.motion.take() {
+                self.retired.push((3, Retired::Motion(old)));
+            }
+        }
         queue.write_buffer(&pass.uniform, 0, bytemuck::bytes_of(&MotionUniform::of(t, size)));
         let made = self.motion.as_ref().is_none_or(|m| m.size != size);
         if made {
@@ -568,6 +577,12 @@ impl PlatformUpscale {
 /// targets that are sampled are RenderTarget and ShaderRead.
 const MOTION_USAGE: MTLTextureUsage = MTLTextureUsage(MTLTextureUsage::RenderTarget.0 | MTLTextureUsage::ShaderRead.0);
 
+/// Whether `images` were made with another motion pass than `pass` (the
+/// scene's sample count changed): their group fits the old layout.
+fn made_for_other_depth(images: &Option<MotionImages>, pass: &MotionPass) -> bool {
+    images.as_ref().is_some_and(|m| m.multisampled != pass.multisampled)
+}
+
 impl MotionImages {
     fn new(device: &wgpu::Device, pass: &MotionPass, size: (u32, u32), t: &MotionInput<'_>) -> Self {
         let image = |label, format| {
@@ -590,6 +605,7 @@ impl MotionImages {
         let depth = image("metalfx depth", DEPTH_FORMAT);
         Self {
             size,
+            multisampled: pass.multisampled,
             motion_view: motion.create_view(&wgpu::TextureViewDescriptor::default()),
             depth_view: depth.create_view(&wgpu::TextureViewDescriptor::default()),
             motion,
@@ -641,7 +657,13 @@ fn copy_pass(
 }
 
 impl MotionPass {
-    fn new(device: &wgpu::Device) -> Self {
+    /// The pass for a scene depth that is `multisampled` or not.
+    fn new(device: &wgpu::Device, multisampled: bool) -> Self {
+        let source = if multisampled {
+            super::MOTION_SHADER.to_owned()
+        } else {
+            super::MOTION_SHADER.replace("texture_depth_multisampled_2d", "texture_depth_2d")
+        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("metalfx motion"),
             entries: &[
@@ -651,7 +673,7 @@ impl MotionPass {
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Depth,
                         view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: true,
+                        multisampled,
                     },
                     count: None,
                 },
@@ -671,7 +693,7 @@ impl MotionPass {
         let pipeline = full_screen_pipeline(
             device,
             "metalfx motion",
-            super::MOTION_SHADER,
+            &source,
             ("fs_motion", &layout),
             &[Some(MOTION_FORMAT.into())],
             Some(wgpu::DepthStencilState {
@@ -689,6 +711,7 @@ impl MotionPass {
             mapped_at_creation: false,
         });
         Self {
+            multisampled,
             layout,
             pipeline,
             uniform,
@@ -746,6 +769,16 @@ impl MotionPass {
     }
 }
 
+/// The motion pass for the scene depth `depth` (multisampled or not),
+/// made again when the scene's sample count changes.
+fn motion_pass<'a>(slot: &'a mut Option<MotionPass>, device: &wgpu::Device, depth: &wgpu::TextureView) -> &'a MotionPass {
+    let multisampled = depth.texture().sample_count() > 1;
+    if slot.as_ref().is_none_or(|p| p.multisampled != multisampled) {
+        *slot = Some(MotionPass::new(device, multisampled));
+    }
+    slot.as_ref().expect("made just above")
+}
+
 /// A fragment-stage texture binding.
 fn texture_entry(binding: u32, sample_type: wgpu::TextureSampleType, multisampled: bool) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
@@ -765,14 +798,14 @@ fn texture_entry(binding: u32, sample_type: wgpu::TextureSampleType, multisample
 fn full_screen_pipeline(
     device: &wgpu::Device,
     label: &'static str,
-    source: &'static str,
+    source: &str,
     (entry, layout): (&'static str, &wgpu::BindGroupLayout),
     targets: &[Option<wgpu::ColorTargetState>],
     depth_stencil: Option<wgpu::DepthStencilState>,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
+        source: wgpu::ShaderSource::Wgsl(source.to_owned().into()),
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
