@@ -858,6 +858,14 @@ jobs:
           cargo test -p ponko --no-fail-fast --features steam --lib steam::tests
           cargo test -p ponko --no-fail-fast --features steam --test steam_services
           cargo test -p ponko_ffi --no-fail-fast --features steam --test steam_messages --test steam_services
+      # Experimental DLSS detection: off Windows it builds without the SDK and
+      # answers "Direct3D 12 only". On Windows it needs PONKO_DLSS_SDK (the
+      # developer's copy of NVIDIA's DLSS SDK), so it is run by hand there:
+      # `cargo test -p ponko --features dlss --lib -- dlss capabilities` must
+      # pass, and on a GPU without DLSS answer "not available" without crashing.
+      - name: Tests, experimental DLSS detection
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: cargo test -p ponko --no-fail-fast --features dlss --lib -- dlss capabilities
       # The screen-reader adapters (opt-in). Every OS: the UI's semantics as
       # AccessKit data, the adapter's own logic, and that the feature builds.
       # macOS: an `NSView` is asked what a screen reader asks, on the main
