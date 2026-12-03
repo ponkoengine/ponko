@@ -303,9 +303,25 @@ impl Renderer3D {
                 || t.upscaler.as_ref().map(|u| u.size)
                     != (self.screen.upscale_on && !self.screen.platform_temporal).then_some(window)
                 || t.velocity.is_some() != self.screen.velocity_on
+                || t.reactive.is_some() != self.screen.reactive_on
                 || t.depth_copy.is_some() != self.depth_copy.is_some()
                 || t.post.stale(&self.post, upscaled)
         })
+    }
+
+    /// Points the reactive mask (when it is on) at this frame's scene copy
+    /// and lit frame, which the refraction copy may have just changed.
+    pub(super) fn prepare_reactive_mask(&mut self, device: &wgpu::Device) {
+        let taa = self.screen.taa_on;
+        let Some(targets) = &mut self.targets else { return };
+        let opaque = targets
+            .refraction()
+            .map_or(&targets.scene_texture, |r| &r.texture)
+            .clone();
+        let lit = targets.lit_texture(taa).clone();
+        if let Some(mask) = &mut targets.reactive {
+            mask.prepare(device, &opaque, &lit);
+        }
     }
 
     /// Prepare the refraction image only for a view with a refractive draw.
@@ -431,6 +447,11 @@ impl Renderer3D {
             .screen
             .velocity_on
             .then(|| taa::VelocityTargets::new(device, size, self.samples));
+        let reactive = self
+            .reactive_pass
+            .as_ref()
+            .filter(|_| self.screen.reactive_on)
+            .map(|p| p.mask(device, size));
         let taa = self
             .screen
             .taa
@@ -505,6 +526,7 @@ impl Renderer3D {
             opaque_scene,
             taa,
             velocity,
+            reactive,
             post,
             color: target("3d color", HDR_FORMAT, self.samples, none),
             depth,
@@ -534,6 +556,9 @@ pub(super) struct Targets {
     /// With temporal antialiasing: the lit frame's image, history and motion.
     pub(super) taa: Option<crate::render::taa::TaaTargets>,
     pub(super) velocity: Option<crate::render::taa::VelocityTargets>,
+    /// With a temporal platform upscaler: how much see-through surfaces
+    /// changed each pixel (`reactive.rs`).
+    pub(super) reactive: Option<super::reactive::ReactiveMask>,
     /// With the temporal upscaler: its window-sized histories (instead of
     /// `taa`).
     pub(super) upscaler: Option<crate::render::taa::UpscaleTargets>,
@@ -1002,6 +1027,9 @@ impl Targets {
         }
         if let Some(velocity) = &self.velocity {
             velocity.tally_memory(t);
+        }
+        if let Some(reactive) = &self.reactive {
+            t.texture(C::FrameTargets, "reactive mask", &reactive.texture);
         }
         if let Some(ao) = &self.ao {
             ao.tally_memory(t);

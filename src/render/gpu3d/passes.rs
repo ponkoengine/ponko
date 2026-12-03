@@ -131,6 +131,9 @@ pub(crate) enum Resource {
     VelocityColor,
     /// Motion vectors, resolved.
     Velocity,
+    /// How much each pixel changed under see-through surfaces: a temporal
+    /// upscaler trusts its history less there (see `reactive.rs`).
+    ReactiveMask,
     /// Ambient occlusion before it is denoised.
     AoRaw,
     /// Temporal ambient occlusion's accumulated image.
@@ -239,6 +242,8 @@ pub(crate) enum Format {
     CoarseDepth,
     /// The window's (or render target's) color format.
     Output,
+    /// The reactive mask's one 8-bit channel.
+    Reactive,
     /// Decided by the game or by another module: not checked.
     Any,
 }
@@ -265,7 +270,7 @@ pub(crate) struct Desc {
 
 impl Resource {
     /// Every resource, in declaration order.
-    pub(crate) const ALL: [Resource; 59] = {
+    pub(crate) const ALL: [Resource; 60] = {
         use Resource::*;
         [
             VisibleDraws,
@@ -302,6 +307,7 @@ impl Resource {
             EffectScratch,
             VelocityColor,
             Velocity,
+            ReactiveMask,
             AoRaw,
             AoHistory,
             AmbientOcclusion,
@@ -382,6 +388,7 @@ impl Resource {
             Resource::VelocityColor => desc("motion vector color", Frame, F::Velocity, Scene),
             // Kept: a frame where nothing moved reads the zeros of the last.
             Resource::Velocity => desc("motion vectors", Persistent, F::Velocity, One),
+            Resource::ReactiveMask => desc("reactive mask", Frame, F::Reactive, One),
             Resource::AoRaw => desc("raw ambient occlusion", Frame, F::Occlusion, One),
             Resource::AoHistory => desc("ambient occlusion history", Persistent, F::Hdr, One),
             Resource::AmbientOcclusion => desc("ambient occlusion", Frame, F::Occlusion, One),
@@ -566,6 +573,10 @@ features! {
     /// the frame's, which reads the tone mapped frame and writes the
     /// output; the post pass marks the step for it.
     PLATFORM_UPSCALE = 56, "platform upscale";
+    /// A temporal platform upscaler reads a reactive mask: the transparent
+    /// pass runs (with its scene copy, the opaque frame) and a step after
+    /// it compares the frame with that copy.
+    REACTIVE_MASK = 57, "reactive mask";
 }
 
 impl Features {
@@ -599,6 +610,8 @@ impl Features {
         (Features::TEMPORAL_UPSCALE, Features::VELOCITY),
         (Features::MOTION_KEPT, Features::VELOCITY),
         (Features::PLATFORM_UPSCALE, Features::UPSCALE),
+        (Features::REACTIVE_MASK, Features::SPLIT),
+        (Features::REACTIVE_MASK, Features::PLATFORM_UPSCALE),
     ];
 
     /// No frame has both.
@@ -1457,6 +1470,18 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
                     u(Hdr, A::ColorLoad).off(F::MSAA.with(F::TAA)),
                 ],
             ),
+            // The finished lit frame against the opaque one in the scene
+            // copy, before screen effects reuse that texture.
+            step(
+                "reactive mask",
+                on(F::REACTIVE_MASK),
+                &[
+                    u(SceneCopy, A::Sample),
+                    u(TaaInput, A::Sample).on(F::TAA),
+                    u(Hdr, A::Sample).off(F::TAA),
+                    u(ReactiveMask, A::Color),
+                ],
+            ),
         ],
     },
     Pass {
@@ -1673,6 +1698,7 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
                     u(Upscaled, A::Sample),
                     u(Velocity, A::Sample).on(F::VELOCITY),
                     u(SceneDepth, A::SampleMs).on(F::VELOCITY),
+                    u(ReactiveMask, A::Sample).on(F::REACTIVE_MASK),
                     u(Output, A::Color),
                 ],
             ),

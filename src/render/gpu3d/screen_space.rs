@@ -34,6 +34,10 @@ pub(super) struct ScreenSpace {
     /// of the device when first wanted; `None` where it can't run (or
     /// failed to start: the engine's temporal upscaler stands in).
     pub(super) platform_temporal_range: Option<Option<(f32, f32)>>,
+    /// Whether the frame makes a reactive mask for that upscaler (with
+    /// `platform_temporal`; `reactive.rs`): the transparent pass then
+    /// always runs on its own, after a scene copy.
+    pub(super) reactive_on: bool,
     /// Whether moved models are drawn again for their motion vectors
     /// (temporal antialiasing or temporal ambient occlusion).
     pub(super) velocity_on: bool,
@@ -98,6 +102,7 @@ impl ScreenSpace {
             upscale_on: false,
             platform_temporal: false,
             platform_temporal_range: None,
+            reactive_on: false,
             velocity_on: false,
             still_motion: false,
             motion_kept: false,

@@ -1099,6 +1099,14 @@ impl Renderer3D {
                     if held_own_pass {
                         self.record_view_model_see_through(encoder, targets, time);
                     }
+                    if let Some(mask) = targets
+                        .reactive
+                        .as_ref()
+                        .filter(|_| self.platform_upscale_on && !self.extra)
+                    {
+                        passes::mark("reactive mask");
+                        mask.record(encoder, time("reactive mask"));
+                    }
                 }
             }
             Part::Post => self.record_post(encoder, frame),
@@ -1471,7 +1479,10 @@ impl Renderer3D {
     /// a transparent surface reads the scene behind it, or a soft particle
     /// its depth.
     pub(super) fn splits_transparent(&self) -> bool {
-        self.targets.as_ref().is_some_and(|t| t.refraction_active) || self.needs_scene() || self.particles.soft()
+        self.targets.as_ref().is_some_and(|t| t.refraction_active)
+            || self.needs_scene()
+            || self.particles.soft()
+            || (self.screen.reactive_on && !self.extra)
     }
 
     /// Whether any camera-visible run, batch level or crowd needs the opaque

@@ -86,6 +86,10 @@ pub(crate) struct TemporalInput<'a> {
     pub jitter: [f32; 2],
     /// Drop the history (first frame, a camera cut, a teleport, a resize).
     pub reset: bool,
+    /// How much see-through surfaces changed each pixel, 0 to 1 (the
+    /// renderer's reactive mask, one 8-bit channel at the render size),
+    /// where the renderer makes one.
+    pub reactive: Option<&'a wgpu::Texture>,
 }
 
 /// The pass copying the scaler's output into the frame's output, pixel for
@@ -207,15 +211,19 @@ mod tests {
     /// screen since the last frame points back left, in UV.
     #[test]
     fn motion_points_to_where_the_pixel_was_last_frame() {
-        let proj = Mat4::perspective_infinite_reverse_rh(1.0, 1.0, 0.1);
-        let before = proj * Mat4::look_at_rh(Vec3::new(0.0, 0.0, 5.0), Vec3::ZERO, Vec3::Y);
+        let proj = crate::three::reverse_z_perspective(1.0, 1.0, 0.1, 100.0);
+        // Cameras looking down -z from z = 5: the view is the inverse move.
+        let before = proj * Mat4::from_translation(-Vec3::new(0.0, 0.0, 5.0));
         // The camera moved left, so the point at the origin moved right.
-        let now = proj * Mat4::look_at_rh(Vec3::new(-0.5, 0.0, 5.0), Vec3::new(-0.5, 0.0, 0.0), Vec3::Y);
+        let now = proj * Mat4::from_translation(-Vec3::new(-0.5, 0.0, 5.0));
         let world = Vec3::ZERO.extend(1.0);
         let (a, b) = (now * world, before * world);
         let (a, b) = (a.xy() / a.w, b.xy() / b.w);
         let motion = ((b.x - a.x) * 0.5, (a.y - b.y) * 0.5);
         assert!(a.x > 0.0, "the point is right of the centre now");
-        assert!(motion.0 < 0.0 && motion.1.abs() < 1e-6, "it was further left: {motion:?}");
+        assert!(
+            motion.0 < 0.0 && motion.1.abs() < 1e-6,
+            "it was further left: {motion:?}"
+        );
     }
 }
