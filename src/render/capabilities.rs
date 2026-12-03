@@ -312,11 +312,14 @@ pub enum GpuFeature {
     /// on a GPU MetalFX supports; the render scales it takes are
     /// [`GpuCapabilities::metalfx_temporal_render_scale`].
     MetalFxTemporalUpscaling,
+    /// Frame generation (`Graphics::set_frame_generation`): today MetalFX's
+    /// frame interpolation, on macOS 26 or later, on a GPU it supports.
+    FrameGeneration,
 }
 
 impl GpuFeature {
     /// Every feature, in declaration order (the report's order).
-    pub const ALL: [GpuFeature; 15] = [
+    pub const ALL: [GpuFeature; 16] = [
         GpuFeature::Timestamps,
         GpuFeature::Compute,
         GpuFeature::StorageBuffers,
@@ -332,6 +335,7 @@ impl GpuFeature {
         GpuFeature::Multisampling,
         GpuFeature::MetalFxSpatialUpscaling,
         GpuFeature::MetalFxTemporalUpscaling,
+        GpuFeature::FrameGeneration,
     ];
 
     /// Whether the feature belongs to the 3D renderer (the `3d` Cargo feature).
@@ -359,7 +363,7 @@ impl GpuFeature {
     pub fn is_platform(self) -> bool {
         matches!(
             self,
-            GpuFeature::MetalFxSpatialUpscaling | GpuFeature::MetalFxTemporalUpscaling
+            GpuFeature::MetalFxSpatialUpscaling | GpuFeature::MetalFxTemporalUpscaling | GpuFeature::FrameGeneration
         )
     }
 }
@@ -817,11 +821,15 @@ pub(crate) fn report(
                     ),
                     GpuFeature::Multisampling => multisampling(msaa.0, msaa.1),
                     // A real device's report asks MetalFX (`of_device`).
-                    GpuFeature::MetalFxSpatialUpscaling | GpuFeature::MetalFxTemporalUpscaling => (
+                    GpuFeature::MetalFxSpatialUpscaling
+                    | GpuFeature::MetalFxTemporalUpscaling
+                    | GpuFeature::FrameGeneration => (
                         false,
                         metalfx_fallback(feature).into(),
                         if cfg!(target_os = "macos") {
                             "only a real Metal device can be asked".into()
+                        } else if feature == GpuFeature::FrameGeneration {
+                            "frame generation has a back end only on macOS (MetalFX) so far".into()
                         } else {
                             "MetalFX exists only on macOS".into()
                         },
@@ -957,6 +965,10 @@ pub(crate) fn of_device(info: &wgpu::AdapterInfo, device: &wgpu::Device, msaa: (
         );
         let temporal = crate::render::metalfx::temporal_support(device);
         caps.set_available(GpuFeature::MetalFxTemporalUpscaling, temporal.map(|_| ()));
+        caps.set_available(
+            GpuFeature::FrameGeneration,
+            crate::render::metalfx::interpolation_support(device),
+        );
         // MetalFX states output-to-input factors; the render scale is the
         // inverse.
         caps.metalfx_temporal_render_scale = temporal.ok().map(|(low, high)| RenderScaleRange {
@@ -971,6 +983,8 @@ pub(crate) fn of_device(info: &wgpu::AdapterInfo, device: &wgpu::Device, msaa: (
 fn metalfx_fallback(feature: GpuFeature) -> &'static str {
     if feature == GpuFeature::MetalFxTemporalUpscaling {
         "the engine's temporal upscaler (Upscaler::Temporal) scales the frame"
+    } else if feature == GpuFeature::FrameGeneration {
+        "every frame shown is a drawn one"
     } else {
         "the frame is stretched as with Upscaler::Bilinear"
     }
