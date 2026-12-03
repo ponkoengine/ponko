@@ -7,9 +7,11 @@
 //! reached the screen (`addPresentedHandler:`), which is how the presented
 //! rate and pacing are measured (`Graphics::frame_generation_stats`).
 //!
-//! On a display with a fixed refresh rate both are presented as soon as
-//! they are drawn: the swap chain's vsync already shows one image per
-//! refresh, and any extra wait only slows the game down. (A first version
+//! On a display with a fixed refresh rate the generated image is shown as
+//! soon as it is drawn, and the drawn one at least half a drawn frame less
+//! half a refresh later (`drawn_wait`), so below half the display's rate
+//! the two are spread over the frame instead of landing on consecutive
+//! refreshes. A longer wait only slows the game down. (A first version
 //! waited half a drawn frame less half a refresh: measured on a 120 Hz
 //! panel, that wait fed back into the drawn interval it was taken from and
 //! settled at 20 to 30 drawn frames a second.) With variable refresh the
@@ -34,6 +36,16 @@ type Metal = wgpu::hal::api::Metal;
 /// `variable` refresh.
 pub(crate) fn min_duration(draw_time: f64, variable: bool) -> f64 {
     if variable { draw_time * 0.5 } else { 0.0 }
+}
+
+/// How long the generated image stays on screen at least before the drawn
+/// one follows it: half the drawn frames' `interval` less half a `refresh`
+/// period (seconds), so that below half the display's rate the two don't
+/// land on consecutive refreshes followed by a long gap. Only the drawn
+/// image waits, and less than half the interval, so the wait can't hold
+/// up the next frame's images and feed back into the interval.
+pub(crate) fn drawn_wait(interval: f64, refresh: f64) -> f64 {
+    (interval * 0.5 - refresh * 0.5).clamp(0.0, 0.1)
 }
 
 /// One drawable taken from the layer, wrapped as a wgpu texture to draw
@@ -170,5 +182,18 @@ mod tests {
         assert_eq!(min_duration(1.0 / 25.0, false), 0.0);
         // Variable refresh: half the drawing time.
         assert_eq!(min_duration(0.02, true), 0.01);
+    }
+
+    #[test]
+    fn the_drawn_image_waits_half_a_frame_less_half_a_refresh() {
+        let refresh = 1.0 / 120.0;
+        // At half the display's rate or faster: no wait beyond vsync's.
+        assert_eq!(super::drawn_wait(1.0 / 60.0, refresh), 0.0);
+        assert_eq!(super::drawn_wait(1.0 / 90.0, refresh), 0.0);
+        // At 30: a refresh and a half, so it lands two refreshes after the
+        // generated one, evenly between the drawn frames.
+        let w = super::drawn_wait(1.0 / 30.0, refresh);
+        assert!(w > refresh && w < 2.0 * refresh, "{w}");
+        assert!(w < 0.5 / 30.0, "less than half the interval: it can't feed back");
     }
 }

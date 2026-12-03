@@ -48,6 +48,10 @@ impl PlatformUpscale {
     }
 
     /// No generated frames.
+    pub(crate) fn take_interpolation_gpu(&self) -> (f64, u32) {
+        (0.0, 0)
+    }
+
     pub(crate) fn interpolate(&mut self, _: &wgpu::Device, _: &InterpolateInput<'_>) -> Option<wgpu::CommandBuffer> {
         None
     }

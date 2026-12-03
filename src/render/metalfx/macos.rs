@@ -224,6 +224,10 @@ pub(crate) struct PlatformUpscale {
     retired: Vec<(u8, Retired)>,
     /// Why the last attempt failed, logged once.
     failed: Option<&'static str>,
+    /// The frame interpolator's GPU time: milliseconds summed and the
+    /// number of frames, filled by its command buffers' completion
+    /// handlers.
+    interpolation_gpu: std::sync::Arc<std::sync::Mutex<(f64, u32)>>,
 }
 
 /// Something kept a few frames after it was replaced.
@@ -608,9 +612,36 @@ impl PlatformUpscale {
                 let _: () = msg_send![fx, setDepthReversed: true];
                 let _: () = msg_send![fx, setShouldResetHistory: reset];
                 let _: () = msg_send![fx, encodeToCommandBuffer: command_buffer];
+                // The interpolator's GPU time (MTLCommandBuffer's
+                // GPUStartTime and GPUEndTime, in seconds), when it is done.
+                let gpu = self.interpolation_gpu.clone();
+                let done = block2::RcBlock::new(move |buffer: std::ptr::NonNull<AnyObject>| {
+                    let (start, end): (f64, f64) = (
+                        msg_send![buffer.as_ref(), GPUStartTime],
+                        msg_send![buffer.as_ref(), GPUEndTime],
+                    );
+                    if end > start
+                        && let Ok(mut g) = gpu.lock()
+                    {
+                        g.0 += (end - start) * 1000.0;
+                        g.1 += 1;
+                    }
+                });
+                let _: () = msg_send![command_buffer, addCompletedHandler: &*done];
             });
         }
         Some(encoder.finish())
+    }
+
+    /// The frame interpolator's mean GPU time per generated frame (ms)
+    /// since the last call, and how many frames that covers.
+    pub(crate) fn take_interpolation_gpu(&self) -> (f64, u32) {
+        let Ok(mut g) = self.interpolation_gpu.lock() else {
+            return (0.0, 0);
+        };
+        let taken = *g;
+        *g = (0.0, 0);
+        (if taken.1 > 0 { taken.0 / f64::from(taken.1) } else { 0.0 }, taken.1)
     }
 
     /// Counts the images made here as frame targets (MetalFX's own working

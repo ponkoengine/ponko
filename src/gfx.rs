@@ -494,11 +494,13 @@ impl Graphics {
         if let Some(renderer) = &mut self.renderer {
             let (drawn, shown, generating) = renderer.frame_generation_counts();
             let shown_intervals_ms = renderer.frame_generation_shown_intervals();
+            let generation_gpu_ms = renderer.frame_generation_gpu_ms();
             return crate::render::FrameGenerationStats {
                 drawn,
                 shown,
                 generating,
                 shown_intervals_ms,
+                generation_gpu_ms,
             };
         }
         crate::render::FrameGenerationStats::default()

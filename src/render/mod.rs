@@ -162,6 +162,9 @@ pub struct FrameGenerationStats {
     /// the screen, in milliseconds, oldest first (up to about two seconds'
     /// worth). Empty elsewhere.
     pub shown_intervals_ms: Vec<f32>,
+    /// The generator's GPU time per generated frame, in milliseconds,
+    /// averaged since the stats were last read (0 where unknown).
+    pub generation_gpu_ms: f32,
 }
 
 /// What drawing the last frame cost, from [`Perf::render_stats`](crate::perf::Perf::render_stats).

@@ -181,6 +181,9 @@ pub(crate) struct Renderer {
     /// newest last: frame generation's presented pacing.
     #[cfg(feature = "3d")]
     shown_times: std::collections::VecDeque<f64>,
+    /// The generator's last averaged GPU time per frame (ms).
+    #[cfg(feature = "3d")]
+    generation_gpu_ms: f32,
     /// The vsync the game asked for (frame generation presents with vsync
     /// while it is on, whatever this says).
     vsync_asked: bool,
@@ -1268,6 +1271,8 @@ impl Renderer {
             drawn_interval: (None, 1.0 / 60.0),
             #[cfg(feature = "3d")]
             shown_times: Default::default(),
+            #[cfg(feature = "3d")]
+            generation_gpu_ms: 0.0,
             vsync_asked: true,
             #[cfg(feature = "3d")]
             generated_shot: false,
@@ -1490,6 +1495,19 @@ impl Renderer {
         times.windows(2).map(|w| ((w[1] - w[0]) * 1000.0) as f32).collect()
     }
 
+    /// The generator's GPU time per generated frame (ms), averaged over the
+    /// frames since the last call; the last average when none were made.
+    #[cfg(feature = "3d")]
+    pub(crate) fn frame_generation_gpu_ms(&mut self) -> f32 {
+        if let Some(three) = &self.three {
+            let (ms, frames) = three.take_generation_gpu();
+            if frames > 0 {
+                self.generation_gpu_ms = ms as f32;
+            }
+        }
+        self.generation_gpu_ms
+    }
+
     /// How long the paced presentation keeps each image on screen at least
     /// (see `paced_present::min_duration`): the display's vsync alone on a
     /// fixed refresh rate.
@@ -1563,7 +1581,12 @@ impl Renderer {
                 self.frame_gen.record_drawn(&mut encoder, &view);
                 self.queue.submit([encoder.finish()]);
                 surface.window.pre_present_notify();
-                let wait = self.paced_wait();
+                let refresh = surface
+                    .window
+                    .current_monitor()
+                    .and_then(|m| m.refresh_rate_millihertz())
+                    .map_or(1.0 / 60.0, |mhz| 1000.0 / f64::from(mhz.max(1)));
+                let wait = super::paced_present::drawn_wait(self.drawn_interval.1, refresh);
                 self.paced.present(&self.device, &self.queue, drawable, wait);
                 return;
             }

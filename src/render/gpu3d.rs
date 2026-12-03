@@ -2262,6 +2262,12 @@ impl Renderer3D {
         self.platform_upscale.interpolate(device, &input)
     }
 
+    /// Frame generation's GPU time per generated frame (ms) since the last
+    /// call, and the frames it covers.
+    pub(crate) fn take_generation_gpu(&self) -> (f64, u32) {
+        self.platform_upscale.take_interpolation_gpu()
+    }
+
     /// Whether the platform upscaler (`Upscaler::MetalFxSpatial`) scales
     /// this frame (test hook).
     #[cfg(test)]
