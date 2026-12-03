@@ -61,9 +61,11 @@ pub(super) fn fullscreen_on(monitors: &[MonitorHandle], mode: &WindowMode) -> Re
         }
     })
 }
-/// A connected display as the window service reports it.
-pub(super) fn monitor_info(m: &MonitorHandle) -> Monitor {
+/// A connected display as the window service reports it; `primary` is the
+/// OS's primary display, if it names one.
+pub(super) fn monitor_info(m: &MonitorHandle, primary: Option<&MonitorHandle>) -> Monitor {
     Monitor {
+        primary: primary == Some(m),
         name: m.name(),
         position: IVec2::new(m.position().x, m.position().y),
         size: UVec2::new(m.size().width, m.size().height),
@@ -135,9 +137,14 @@ impl WindowBackend for Backend {
                 w.set_title(&s.title);
                 w.set_min_inner_size(s.min_size.map(|v| LogicalSize::new(v.x, v.y)));
                 w.set_max_inner_size(s.max_size.map(|v| LogicalSize::new(v.x, v.y)));
-                let _ = w.request_inner_size(LogicalSize::new(s.size.x, s.size.y));
-                if let Some(p) = s.position {
-                    w.set_outer_position(PhysicalPosition::new(p.x, p.y));
+                // A fullscreen window covers its display: the windowed size
+                // and place are kept for when it is windowed again (asking
+                // for them now would shrink a borderless window on Windows).
+                if windowed {
+                    let _ = w.request_inner_size(LogicalSize::new(s.size.x, s.size.y));
+                    if let Some(p) = s.position {
+                        w.set_outer_position(PhysicalPosition::new(p.x, p.y));
+                    }
                 }
                 w.set_window_level(if s.always_on_top {
                     WindowLevel::AlwaysOnTop
@@ -238,7 +245,11 @@ impl WindowBackend for Backend {
         }
     }
     fn monitors(&self) -> Vec<Monitor> {
-        self.window.available_monitors().map(|m| monitor_info(&m)).collect()
+        let primary = self.window.primary_monitor();
+        self.window
+            .available_monitors()
+            .map(|m| monitor_info(&m, primary.as_ref()))
+            .collect()
     }
     fn clipboard_read(&mut self) -> Result<Option<String>, Error> {
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]

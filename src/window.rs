@@ -43,6 +43,11 @@ pub struct Monitor {
     pub refresh_millihertz: Option<u32>,
     /// Exclusive fullscreen choices.
     pub modes: Vec<VideoMode>,
+    /// Whether the OS names this display its primary one (where a window
+    /// that has nowhere better to go should open). False where the platform
+    /// doesn't say.
+    #[serde(default)]
+    pub primary: bool,
 }
 /// Runtime presentation choice. Web supports borderless only after a user gesture.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -802,6 +807,7 @@ impl Default for Monitor {
             scale_factor: 1.0,
             refresh_millihertz: None,
             modes: Vec::new(),
+            primary: false,
         }
     }
 }
