@@ -1451,7 +1451,11 @@ impl Renderer {
         self.vsync_asked = (vsync, adaptive);
         // Frame generation presents with plain vsync while it runs.
         #[cfg(feature = "3d")]
-        let (vsync, adaptive) = if self.frame_gen.asked { (true, false) } else { (vsync, adaptive) };
+        let (vsync, adaptive) = if self.frame_gen.asked {
+            (true, false)
+        } else {
+            (vsync, adaptive)
+        };
         let offered = self.window_surface.as_ref().map_or(&[][..], |s| &s.present_modes[..]);
         let mode = present_mode(vsync, adaptive, offered);
         if mode == self.config.present_mode {
