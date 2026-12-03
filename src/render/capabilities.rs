@@ -357,7 +357,10 @@ impl GpuFeature {
     /// ```
     #[must_use]
     pub fn is_platform(self) -> bool {
-        matches!(self, GpuFeature::MetalFxSpatialUpscaling)
+        matches!(
+            self,
+            GpuFeature::MetalFxSpatialUpscaling | GpuFeature::MetalFxTemporalUpscaling
+        )
     }
 }
 
