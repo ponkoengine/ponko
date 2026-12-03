@@ -168,6 +168,19 @@ pub(crate) struct Renderer {
     /// `frame_gen.rs`).
     #[cfg(feature = "3d")]
     frame_gen: super::frame_gen::FrameGen,
+    /// Frame generation's paced presentation (macOS, `paced_present.rs`),
+    /// the generated image's drawable while a frame is drawn, and the
+    /// interval between drawn frames (smoothed, seconds).
+    #[cfg(all(feature = "3d", target_os = "macos"))]
+    paced: super::paced_present::PacedPresent,
+    #[cfg(all(feature = "3d", target_os = "macos"))]
+    paced_drawable: Option<super::paced_present::Drawable>,
+    #[cfg(feature = "3d")]
+    drawn_interval: (Option<web_time::Instant>, f64),
+    /// When generated and drawn images reached the screen (seconds), the
+    /// newest last: frame generation's presented pacing.
+    #[cfg(feature = "3d")]
+    shown_times: std::collections::VecDeque<f64>,
     /// The vsync the game asked for (frame generation presents with vsync
     /// while it is on, whatever this says).
     vsync_asked: bool,
@@ -1247,6 +1260,14 @@ impl Renderer {
             three: None,
             #[cfg(feature = "3d")]
             frame_gen: Default::default(),
+            #[cfg(all(feature = "3d", target_os = "macos"))]
+            paced: Default::default(),
+            #[cfg(all(feature = "3d", target_os = "macos"))]
+            paced_drawable: None,
+            #[cfg(feature = "3d")]
+            drawn_interval: (None, 1.0 / 60.0),
+            #[cfg(feature = "3d")]
+            shown_times: Default::default(),
             vsync_asked: true,
             #[cfg(feature = "3d")]
             generated_shot: false,
@@ -1442,7 +1463,44 @@ impl Renderer {
     /// showed a generated one.
     #[cfg(feature = "3d")]
     pub(crate) fn frame_generation_counts(&self) -> (u64, u64, bool) {
-        (self.frame_gen.drawn, self.frame_gen.shown, self.frame_gen.generated_last)
+        (
+            self.frame_gen.drawn,
+            self.frame_gen.shown,
+            self.frame_gen.generated_last,
+        )
+    }
+
+    /// The intervals (ms) between the images frame generation's paced
+    /// presentation put on screen lately (macOS), oldest first: the
+    /// display's real pacing.
+    #[cfg(feature = "3d")]
+    pub(crate) fn frame_generation_shown_intervals(&mut self) -> Vec<f32> {
+        #[cfg(target_os = "macos")]
+        {
+            let mut fresh = Vec::new();
+            self.paced.take_presented(&mut fresh);
+            for t in fresh {
+                if self.shown_times.len() >= 240 {
+                    self.shown_times.pop_front();
+                }
+                self.shown_times.push_back(t);
+            }
+        }
+        let times: Vec<f64> = self.shown_times.iter().copied().collect();
+        times.windows(2).map(|w| ((w[1] - w[0]) * 1000.0) as f32).collect()
+    }
+
+    /// How long the paced presentation keeps each image on screen at least
+    /// (see `paced_present::min_duration`).
+    #[cfg(all(feature = "3d", target_os = "macos"))]
+    fn paced_wait(&self) -> f64 {
+        let refresh = self
+            .window_surface
+            .as_ref()
+            .and_then(|s| s.window.current_monitor())
+            .and_then(|m| m.refresh_rate_millihertz())
+            .map_or(1.0 / 60.0, |mhz| 1000.0 / f64::from(mhz.max(1)));
+        super::paced_present::min_duration(self.drawn_interval.1, refresh, false)
     }
 
     /// Makes the next generated frame the next screenshot (debugging).
@@ -1491,6 +1549,30 @@ impl Renderer {
         let Some(surface) = &self.window_surface else {
             return;
         };
+        // macOS: from a drawable of the layer, half a drawn frame after the
+        // generated image.
+        #[cfg(target_os = "macos")]
+        {
+            let size = (self.config.width, self.config.height);
+            if let Some(drawable) = self
+                .paced
+                .acquire(&self.device, &surface.surface, self.config.format, size)
+            {
+                let view = drawable.texture.create_view(&wgpu::TextureViewDescriptor {
+                    format: Some(self.output_format()),
+                    ..Default::default()
+                });
+                let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("frame generation drawn frame"),
+                });
+                self.frame_gen.record_drawn(&mut encoder, &view);
+                self.queue.submit([encoder.finish()]);
+                surface.window.pre_present_notify();
+                let wait = self.paced_wait();
+                self.paced.present(&self.device, &self.queue, drawable, wait);
+                return;
+            }
+        }
         let next = match surface.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             _ => return,
@@ -2983,7 +3065,28 @@ impl Renderer {
         // screenshot is still drawn (offscreen), so it never waits on the
         // window being visible.
         let acquire_start = web_time::Instant::now();
-        let acquired = if self.only_hidden || self.lifecycle.suspended() {
+        // Frame generation on macOS presents both images itself (paced):
+        // the generated one goes into a drawable taken from the layer here,
+        // instead of the swap chain's next image.
+        #[cfg(all(feature = "3d", target_os = "macos"))]
+        {
+            self.paced_drawable = None;
+            if self.frame_gen.asked && self.frame_gen.generated_last && !capture && !self.only_hidden {
+                if let Some(surface) = &self.window_surface {
+                    let size = (self.config.width, self.config.height);
+                    self.paced_drawable = self
+                        .paced
+                        .acquire(&self.device, &surface.surface, self.config.format, size);
+                }
+            }
+        }
+        #[cfg(all(feature = "3d", target_os = "macos"))]
+        let paced = self.paced_drawable.is_some();
+        #[cfg(not(all(feature = "3d", target_os = "macos")))]
+        let paced = false;
+        let acquired = if paced {
+            wgpu::CurrentSurfaceTexture::Occluded
+        } else if self.only_hidden || self.lifecycle.suspended() {
             wgpu::CurrentSurfaceTexture::Occluded
         } else {
             self.window_surface
@@ -3004,6 +3107,7 @@ impl Renderer {
                 self.configure_surface();
                 (Some(t), FrameStatus::Presented)
             }
+            wgpu::CurrentSurfaceTexture::Occluded if paced => (None, FrameStatus::Presented),
             wgpu::CurrentSurfaceTexture::Occluded => {
                 self.surface_event(super::surface_lifecycle::SurfaceEvent::Occluded(true));
                 (None, FrameStatus::Occluded)
@@ -3028,10 +3132,10 @@ impl Renderer {
                 (None, FrameStatus::Skipped)
             }
         };
-        if !super::surface_lifecycle::SurfaceLifecycle::draw(frame.is_some(), capture, self.draw_hidden) {
+        if !super::surface_lifecycle::SurfaceLifecycle::draw(frame.is_some() || paced, capture, self.draw_hidden) {
             return status;
         }
-        let hidden = frame.is_none() && self.draw_hidden;
+        let hidden = frame.is_none() && !paced && self.draw_hidden;
         let status = if hidden { FrameStatus::Offscreen } else { status };
         let mut hidden_view = hidden.then(|| self.hidden_view());
         if hidden {
@@ -3387,6 +3491,13 @@ impl Renderer {
                 format: Some(self.output_format()),
                 ..Default::default()
             })),
+            #[cfg(all(feature = "3d", target_os = "macos"))]
+            None if paced => self.paced_drawable.as_ref().map(|d| {
+                d.texture.create_view(&wgpu::TextureViewDescriptor {
+                    format: Some(self.output_format()),
+                    ..Default::default()
+                })
+            }),
             None => hidden_view.take(),
         };
         // HDR output: everything is drawn into the frame image, which the
@@ -3428,7 +3539,7 @@ impl Renderer {
             let format = self.output_format();
             self.frame_gen.asked
                 && view.is_some()
-                && frame.is_some()
+                && (frame.is_some() || paced)
                 && (!capture || shot)
                 && !overlaid
                 && hdr_target.is_none()
@@ -3461,7 +3572,11 @@ impl Renderer {
             let timer = self.timer.as_ref();
             let sprite_clear = self.draw_3d_views(&mut buffers_3d, &mut encoder, view, clear, timer);
             // Frame generation's UI goes over a transparent image.
-            let sprite_clear = if generating { Some(Color::TRANSPARENT) } else { sprite_clear };
+            let sprite_clear = if generating {
+                Some(Color::TRANSPARENT)
+            } else {
+                sprite_clear
+            };
             Self::sprites_in_views(
                 &mut encoder,
                 view_ui,
@@ -3579,9 +3694,22 @@ impl Renderer {
             }
             self.queue.present(frame);
         }
+        // The paced generated image (macOS), half a drawn frame after the
+        // last drawn one.
+        #[cfg(all(feature = "3d", target_os = "macos"))]
+        if let Some(drawable) = self.paced_drawable.take() {
+            let wait = self.paced_wait();
+            self.paced.present(&self.device, &self.queue, drawable, wait);
+        }
         // After the generated frame, the drawn one, on the next refresh.
         #[cfg(feature = "3d")]
         if generating {
+            let now = web_time::Instant::now();
+            if let Some(last) = self.drawn_interval.0 {
+                let dt = now.duration_since(last).as_secs_f64().min(0.25);
+                self.drawn_interval.1 += (dt - self.drawn_interval.1) * 0.1;
+            }
+            self.drawn_interval.0 = Some(now);
             if generated {
                 self.present_drawn_frame();
             }

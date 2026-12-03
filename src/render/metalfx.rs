@@ -20,9 +20,9 @@
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
-pub(crate) use macos::{PlatformUpscale, interpolation_support, spatial_support, temporal_support};
-#[cfg(target_os = "macos")]
 pub(crate) use macos::{INTERPOLATION_OUTPUT_USAGE, make_metal_texture, pixel_format};
+#[cfg(target_os = "macos")]
+pub(crate) use macos::{PlatformUpscale, interpolation_support, spatial_support, temporal_support};
 
 /// Stand-in where MetalFX doesn't exist: nothing is ever made or recorded.
 #[cfg(not(target_os = "macos"))]

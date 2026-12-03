@@ -489,11 +489,17 @@ impl Graphics {
     /// whether the last frame showed a generated one: shown over drawn is
     /// how many frames the window gets for each one drawn.
     #[cfg(feature = "3d")]
-    pub fn frame_generation_stats(&self) -> crate::render::FrameGenerationStats {
+    pub fn frame_generation_stats(&mut self) -> crate::render::FrameGenerationStats {
         #[cfg(feature = "window")]
-        if let Some(renderer) = &self.renderer {
+        if let Some(renderer) = &mut self.renderer {
             let (drawn, shown, generating) = renderer.frame_generation_counts();
-            return crate::render::FrameGenerationStats { drawn, shown, generating };
+            let shown_intervals_ms = renderer.frame_generation_shown_intervals();
+            return crate::render::FrameGenerationStats {
+                drawn,
+                shown,
+                generating,
+                shown_intervals_ms,
+            };
         }
         crate::render::FrameGenerationStats::default()
     }

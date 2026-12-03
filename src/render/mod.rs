@@ -25,6 +25,8 @@ mod clouds;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod debug_lines;
 #[cfg(all(feature = "window", feature = "3d"))]
+mod frame_gen;
+#[cfg(all(feature = "window", feature = "3d"))]
 mod gi;
 #[cfg(feature = "window")]
 mod gpu;
@@ -52,13 +54,13 @@ pub(crate) mod memory;
 #[cfg(all(feature = "window", feature = "3d"))]
 pub(crate) mod metalfx;
 #[cfg(all(feature = "window", feature = "3d"))]
-mod frame_gen;
-#[cfg(all(feature = "window", feature = "3d"))]
 mod mips;
 #[cfg(not(feature = "window"))]
 mod none;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod occlusion;
+#[cfg(all(feature = "window", feature = "3d", target_os = "macos"))]
+mod paced_present;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod particles;
 mod pipeline_stats;
@@ -103,7 +105,9 @@ mod views;
 pub use crate::sprite_material::{BlendMode, SpriteMaterial, SpriteMaterialDesc, SpriteShader};
 #[cfg(feature = "3d")]
 pub use crate::three::{QualityAutotune, QualityAutotuneReason, QualityAutotuneStatus, QualityChange};
-pub use capabilities::{GpuAdapter, GpuBatchLimits, GpuCapabilities, GpuFeature, GpuFeatureStatus, GpuLimits, GpuTier, RenderScaleRange};
+pub use capabilities::{
+    GpuAdapter, GpuBatchLimits, GpuCapabilities, GpuFeature, GpuFeatureStatus, GpuLimits, GpuTier, RenderScaleRange,
+};
 #[cfg(feature = "window")]
 pub(crate) use gpu::Renderer;
 #[cfg(all(feature = "window", feature = "3d"))]
@@ -145,7 +149,7 @@ pub(crate) use shader_diagnostics::{diagnose, without_location};
 pub use shader_status::{ShaderDiagnostic, ShaderKind, ShaderOutcome, ShaderStatus};
 
 /// Frame generation's counts (`Graphics::frame_generation_stats`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct FrameGenerationStats {
     /// Frames drawn since frame generation was turned on.
     pub drawn: u64,
@@ -153,6 +157,11 @@ pub struct FrameGenerationStats {
     pub shown: u64,
     /// Whether the last frame showed a generated frame.
     pub generating: bool,
+    /// Where the images' real presentation times are known (macOS's paced
+    /// presentation): the intervals between the last images that reached
+    /// the screen, in milliseconds, oldest first (up to about two seconds'
+    /// worth). Empty elsewhere.
+    pub shown_intervals_ms: Vec<f32>,
 }
 
 /// What drawing the last frame cost, from [`Perf::render_stats`](crate::perf::Perf::render_stats).

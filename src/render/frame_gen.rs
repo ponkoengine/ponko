@@ -120,7 +120,11 @@ impl FrameGen {
     /// and again when either changes (forgetting the last picture).
     /// `None` where the generator's output can't be made.
     pub(crate) fn prepare(&mut self, device: &wgpu::Device, size: (u32, u32), format: wgpu::TextureFormat) -> bool {
-        if self.images.as_ref().is_some_and(|i| i.size == size && i.format == format) {
+        if self
+            .images
+            .as_ref()
+            .is_some_and(|i| i.size == size && i.format == format)
+        {
             return true;
         }
         self.has_previous = false;
