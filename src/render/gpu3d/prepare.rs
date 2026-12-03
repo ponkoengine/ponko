@@ -564,8 +564,14 @@ impl Renderer3D {
             None
         };
         let scale = window.0 as f32 / size.0.max(1) as f32;
-        self.screen.platform_temporal =
-            self.screen.taa_supported && range.is_some_and(|(low, high)| (low - 1e-3..=high + 1e-3).contains(&scale));
+        let in_range = if post.upscaler == Upscaler::Fsr {
+            // FSR's own check, which counts a third of the window rounded
+            // down as in range.
+            range.is_some() && crate::render::fsr::takes(window.0, size.0)
+        } else {
+            range.is_some_and(|(low, high)| (low - 1e-3..=high + 1e-3).contains(&scale))
+        };
+        self.screen.platform_temporal = self.screen.taa_supported && in_range;
         let temporal_asked = post.upscaler == crate::render::Upscaler::Temporal || platform_asked;
         self.screen.taa_on =
             (post.anti_aliasing == crate::render::AntiAliasing::Taa || platform_asked) && self.screen.taa_supported;

@@ -58,6 +58,17 @@ fn cs_clear_locks(@builtin(global_invocation_id) id: vec3<u32>) {
 /// The render scales FSR is made for: up to three times the render size.
 pub(crate) const RENDER_SCALE_RANGE: (f32, f32) = (1.0 / 3.0, 1.0);
 
+/// Whether FSR upscales a `render`-wide picture to `window`: within
+/// [`RENDER_SCALE_RANGE`], counting a render size rounded down from the
+/// window over the largest factor (2560 / 3 = 853 pixels, a factor of
+/// 3.0012) as in range.
+pub(crate) fn takes(window: u32, render: u32) -> bool {
+    let (low, high) = RENDER_SCALE_RANGE;
+    let render = render.max(1) as f32;
+    let window = window as f32;
+    render <= window * high + 1e-3 && render + 1.0 > window * low
+}
+
 /// RCAS sharpness, 0 (off) to 1: the SDK's default, 0.8 for the window's
 /// own resolution, as the SDK's samples set it.
 const SHARPNESS: f32 = 0.8;
@@ -852,6 +863,17 @@ impl Fsr {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_third_rounded_down_still_counts_as_in_range() {
+        assert!(super::takes(2560, 853));
+        assert!(super::takes(1920, 640));
+        assert!(super::takes(1920, 1920));
+        assert!(super::takes(2560, 1280));
+        assert!(!super::takes(2560, 852));
+        assert!(!super::takes(1920, 600));
+        assert!(!super::takes(1920, 1921));
+    }
+
     use super::*;
 
     fn validate(label: &str, source: &str) {
