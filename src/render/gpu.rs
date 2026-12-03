@@ -1638,7 +1638,7 @@ impl Renderer {
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("frame generation drawn frame"),
         });
-        self.frame_gen.record_drawn(&mut encoder, &view);
+        self.frame_gen.record_drawn_of(&mut encoder, &view, previous);
         self.queue.submit([encoder.finish()]);
         surface.window.pre_present_notify();
         self.queue.present(next);
@@ -3146,9 +3146,8 @@ impl Renderer {
         if std::mem::take(&mut self.drawn_pending) {
             self.present_drawn_frame(true);
         }
-        let acquired = if paced {
-            wgpu::CurrentSurfaceTexture::Occluded
-        } else if self.only_hidden || self.lifecycle.suspended() {
+        // Paced: the generated image's drawable is taken later.
+        let acquired = if paced || self.only_hidden || self.lifecycle.suspended() {
             wgpu::CurrentSurfaceTexture::Occluded
         } else {
             self.window_surface
