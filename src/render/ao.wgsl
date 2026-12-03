@@ -33,10 +33,15 @@ fn coordinate(p: vec2<i32>) -> vec2<i32> {
 fn safe_normalize(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
     return select(fallback, v / max(length(v), 0.00001), dot(v, v) > 0.00000001);
 }
-// The unit normal of the plane through steps `a` and `b` (`fallback` where
-// they are degenerate), whatever their length: see `surface_at`.
+// The unit normal of the plane through steps `a` and `b`, whatever their
+// length (see `surface_at`), or `fallback` where either step is empty (a
+// neighbour clamped to the pixel itself at the edge of the screen) or the
+// two are parallel.
 fn plane_normal(a: vec3<f32>, b: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
-    return safe_normalize(cross(safe_normalize(a, fallback), safe_normalize(b, fallback)), fallback);
+    let aa = dot(a, a);
+    let bb = dot(b, b);
+    if min(aa, bb) <= 1e-24 { return fallback; }
+    return safe_normalize(cross(a * inverseSqrt(aa), b * inverseSqrt(bb)), fallback);
 }
 fn z_at(p: vec2<i32>) -> f32 { return textureLoad(depth, coordinate(p), 0); }
 // The depth is reverse-Z: 1 at the near plane, 0 at the far plane and the
