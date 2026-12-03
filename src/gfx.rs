@@ -220,6 +220,22 @@ pub struct Graphics {
     pub(crate) anisotropy: u16,
     /// Whether frames are presented with vsync (`set_vsync`).
     pub(crate) vsync: bool,
+    /// Whether vsync gives way to tearing for a late frame
+    /// (`set_adaptive_vsync`).
+    pub(crate) adaptive_vsync: bool,
+}
+
+/// Which presentation modes the window's surface offers
+/// ([`Graphics::present_support`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PresentSupport {
+    /// Adaptive vsync (relaxed FIFO): see [`Graphics::set_adaptive_vsync`].
+    pub adaptive: bool,
+    /// Frames shown at once, tearing (immediate): what vsync off uses.
+    pub immediate: bool,
+    /// The newest frame replaces a waiting one without tearing (mailbox).
+    pub mailbox: bool,
 }
 
 impl Graphics {
@@ -287,6 +303,7 @@ impl Graphics {
             #[cfg(feature = "3d")]
             anisotropy: crate::render::DEFAULT_ANISOTROPY,
             vsync: true,
+            adaptive_vsync: false,
         }
     }
 
@@ -423,8 +440,52 @@ impl Graphics {
         self.vsync = on;
         #[cfg(feature = "window")]
         if let Some(renderer) = &mut self.renderer {
-            renderer.set_vsync(on);
+            renderer.set_vsync(on, self.adaptive_vsync);
         }
+    }
+
+    /// Adaptive vsync, while vsync is on: a frame ready in time waits for
+    /// the display's refresh as with vsync, and a late one is shown at once
+    /// (it may tear) instead of waiting for the next refresh, so a frame
+    /// rate a little under the refresh rate doesn't fall to half of it.
+    /// This is the swap chain's relaxed FIFO mode; where the window's
+    /// surface doesn't offer it ([`PresentSupport::adaptive`]), frames are
+    /// presented with plain vsync. Off by default.
+    ///
+    /// Variable refresh displays (G-Sync, FreeSync, Adaptive-Sync) need
+    /// nothing here: the driver or the OS varies the refresh to the frames
+    /// presented with vsync on in a fullscreen or borderless window; keep the
+    /// frame rate a few frames under the display's highest refresh rate (a
+    /// frame cap) so it stays inside the variable range.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     ctx.gfx.set_adaptive_vsync(true);
+    ///     assert!(ctx.gfx.adaptive_vsync() && ctx.gfx.vsync());
+    /// });
+    /// ```
+    pub fn set_adaptive_vsync(&mut self, on: bool) {
+        self.adaptive_vsync = on;
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_vsync(self.vsync, on);
+        }
+    }
+
+    /// What [`set_adaptive_vsync`](Self::set_adaptive_vsync) set last.
+    pub fn adaptive_vsync(&self) -> bool {
+        self.adaptive_vsync
+    }
+
+    /// Which presentation modes the window's surface offers (all `false`
+    /// headless or before the window opens).
+    pub fn present_support(&self) -> PresentSupport {
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &self.renderer {
+            return renderer.present_support();
+        }
+        PresentSupport::default()
     }
 
     /// Whether frames are presented with vsync: what

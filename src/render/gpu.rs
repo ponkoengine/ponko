@@ -38,6 +38,8 @@ struct WindowSurface {
     surface: wgpu::Surface<'static>,
     /// What the surface's display reports (HDR output) is asked through it.
     adapter: wgpu::Adapter,
+    /// The presentation modes the surface offers.
+    present_modes: Vec<wgpu::PresentMode>,
 }
 
 #[cfg(feature = "3d")]
@@ -55,7 +57,7 @@ pub(crate) struct Renderer {
     /// Android: the window's surface was destroyed with its native window
     /// while the app is in the background; what makes it again.
     #[cfg(target_os = "android")]
-    released_surface: Option<(Arc<Window>, wgpu::Instance, wgpu::Adapter)>,
+    released_surface: Option<(Arc<Window>, wgpu::Instance, wgpu::Adapter, Vec<wgpu::PresentMode>)>,
     lifecycle: super::surface_lifecycle::SurfaceLifecycle,
     /// The surface changed (see [`surface_event`](Self::surface_event)):
     /// the next 3D frame prepared makes its scene targets and history anew.
@@ -781,8 +783,9 @@ impl Renderer {
         if view_format != config.format && views_allowed {
             config.view_formats.push(view_format);
         }
-        config.present_mode = present_mode(vsync);
+        config.present_mode = present_mode(vsync, false, &caps.present_modes);
         config.desired_maximum_frame_latency = 2;
+        let present_modes = caps.present_modes.clone();
         surface.configure(&device, &config);
 
         let image_view_formats: &'static [wgpu::TextureFormat] = if adapter
@@ -802,6 +805,7 @@ impl Renderer {
                 instance,
                 surface,
                 adapter: adapter.clone(),
+                present_modes,
             }),
             (device, queue),
             config,
@@ -1390,8 +1394,9 @@ impl Renderer {
     /// Follows `Graphics::set_vsync`: presents with vsync on or off from
     /// the next frame, reconfiguring the window's surface (nothing else is
     /// made again). Without a window (offscreen), only the mode is kept.
-    pub(crate) fn set_vsync(&mut self, vsync: bool) {
-        let mode = present_mode(vsync);
+    pub(crate) fn set_vsync(&mut self, vsync: bool, adaptive: bool) {
+        let offered = self.window_surface.as_ref().map_or(&[][..], |s| &s.present_modes[..]);
+        let mode = present_mode(vsync, adaptive, offered);
         if mode == self.config.present_mode {
             return;
         }
@@ -1399,6 +1404,16 @@ impl Renderer {
         if !self.lifecycle.suspended() {
             self.configure_surface();
         }
+    }
+
+    /// Which presentation modes the window's surface offers.
+    pub(crate) fn present_support(&self) -> crate::gfx::PresentSupport {
+        let offered = self.window_surface.as_ref().map_or(&[][..], |s| &s.present_modes[..]);
+        let mut support = crate::gfx::PresentSupport::default();
+        support.adaptive = offered.contains(&wgpu::PresentMode::FifoRelaxed);
+        support.immediate = offered.contains(&wgpu::PresentMode::Immediate);
+        support.mailbox = offered.contains(&wgpu::PresentMode::Mailbox);
+        support
     }
 
     /// Whether frames are presented with vsync (tests).
@@ -2659,10 +2674,11 @@ impl Renderer {
             instance,
             surface,
             adapter,
+            present_modes,
         }) = self.window_surface.take()
         {
             drop(surface);
-            self.released_surface = Some((window, instance, adapter));
+            self.released_surface = Some((window, instance, adapter, present_modes));
         }
     }
 
@@ -2671,7 +2687,7 @@ impl Renderer {
     /// reported, and frames are drawn to nothing until the next resume.
     #[cfg(target_os = "android")]
     pub(crate) fn restore_window_surface(&mut self) {
-        let Some((window, instance, adapter)) = self.released_surface.take() else {
+        let Some((window, instance, adapter, present_modes)) = self.released_surface.take() else {
             return;
         };
         match instance.create_surface(window.clone()) {
@@ -2681,13 +2697,14 @@ impl Renderer {
                     instance,
                     surface,
                     adapter,
+                    present_modes,
                 });
                 self.surface_event(super::surface_lifecycle::SurfaceEvent::Recreated);
                 self.configure_surface();
             }
             Err(e) => {
                 eprintln!("ponko: could not make the GPU surface again: {e}");
-                self.released_surface = Some((window, instance, adapter));
+                self.released_surface = Some((window, instance, adapter, present_modes));
             }
         }
     }
@@ -3881,8 +3898,10 @@ pub(super) fn texture_bytes(texture: &wgpu::Texture) -> u64 {
 
 /// The present mode of a window with vsync on or off: the platform's
 /// choice of each (FIFO, or mailbox or immediate without vsync).
-fn present_mode(vsync: bool) -> wgpu::PresentMode {
-    if vsync {
+fn present_mode(vsync: bool, adaptive: bool, offered: &[wgpu::PresentMode]) -> wgpu::PresentMode {
+    if vsync && adaptive && offered.contains(&wgpu::PresentMode::FifoRelaxed) {
+        wgpu::PresentMode::FifoRelaxed
+    } else if vsync {
         wgpu::PresentMode::AutoVsync
     } else {
         wgpu::PresentMode::AutoNoVsync
