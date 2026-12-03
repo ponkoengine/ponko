@@ -1,12 +1,14 @@
 // GTAO: horizon search in view-aligned slices and analytic cosine-weighted
 // integration (Jimenez et al., Practical Realtime Strategies for Accurate
-// Indirect Occlusion, 2016). World positions/normals reconstructed from depth.
+// Indirect Occlusion, 2016). Positions and normals reconstructed from depth,
+// relative to the camera (see `Ao::prepare`): every matrix maps or yields
+// positions with the camera at the origin.
 struct Settings {
     inverse: mat4x4<f32>,
     projection: mat4x4<f32>,
     previous: mat4x4<f32>,
     temporal: vec4<f32>, // weight, rotation, half resolution, 1 with temporal accumulation
-    camera: vec4<f32>,
+    camera: vec4<f32>, // xyz: the camera, the origin (0, 0, 0)
     params: vec4<f32>, // radius, intensity (0: no AO), slices, steps
     sun: vec4<f32>,    // xyz: toward the sun; w: contact shadow length (0: none)
 };
@@ -30,6 +32,11 @@ fn coordinate(p: vec2<i32>) -> vec2<i32> {
 }
 fn safe_normalize(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
     return select(fallback, v / max(length(v), 0.00001), dot(v, v) > 0.00000001);
+}
+// The unit normal of the plane through steps `a` and `b` (`fallback` where
+// they are degenerate), whatever their length: see `surface_at`.
+fn plane_normal(a: vec3<f32>, b: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
+    return safe_normalize(cross(safe_normalize(a, fallback), safe_normalize(b, fallback)), fallback);
 }
 fn z_at(p: vec2<i32>) -> f32 { return textureLoad(depth, coordinate(p), 0); }
 // The depth is reverse-Z: 1 at the near plane, 0 at the far plane and the
@@ -79,7 +86,11 @@ fn surface_at(p: vec2<i32>, center: vec3<f32>, view: vec3<f32>) -> Surface {
     let down = position(p + vec2<i32>(0, 1)) - center;
     let dx = select(left, right, dot(right, right) < dot(left, left));
     let dy = select(up, down, dot(down, down) < dot(up, up));
-    let normal = safe_normalize(cross(dx, dy), view);
+    // Unit steps first: at full resolution next to the camera, neighbouring
+    // pixels lie a millimetre or less apart and the cross product of the two
+    // steps falls under `safe_normalize`'s floor, which would turn every
+    // nearby surface toward the camera and read open ground as occluded.
+    let normal = plane_normal(dx, dy, view);
     return Surface(normal * select(-1.0, 1.0, dot(normal, view) >= 0.0), sqrt(max(dot(dx, dx), dot(dy, dy))));
 }
 // Steps of the march toward the sun for contact shadows.
@@ -251,7 +262,7 @@ fn resolve_ao(in: Full) -> Resolved {
         dy = shorter(dy, t11.xyz - t10.xyz, t10.w * t11.w > 0.0);
         var surface = Surface(view, 0.0);
         if dot(dx, dx) > 0.0 && dot(dy, dy) > 0.0 {
-            let normal = safe_normalize(cross(dx, dy), view);
+            let normal = plane_normal(dx, dy, view);
             // Two pixels apart: the footprint of one.
             surface = Surface(normal * select(-1.0, 1.0, dot(normal, view) >= 0.0), 0.5 * sqrt(max(dot(dx, dx), dot(dy, dy))));
         }
