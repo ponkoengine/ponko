@@ -87,6 +87,7 @@ pub(in crate::render) use passes::mark as mark_step;
 mod pipeline_cache;
 mod post;
 mod prepare;
+mod reactive;
 mod record;
 #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "bench-internals")))]
 mod record_bench;
@@ -474,6 +475,9 @@ pub(crate) struct Renderer3D {
     platform_upscale: crate::render::metalfx::PlatformUpscale,
     /// Whether it scales this frame (instead of the post chain's stretch).
     platform_upscale_on: bool,
+    /// The reactive mask's pipeline (`reactive.rs`), made when a temporal
+    /// platform upscaler first runs.
+    reactive_pass: Option<reactive::ReactivePass>,
     /// The frame's small buffer writes, gathered and uploaded by `prepare`
     /// (see `traffic::WriteBatch`); `draw` records their copies into place
     /// first (or the next `prepare` does, if the frame wasn't drawn).
@@ -1127,6 +1131,7 @@ impl Renderer3D {
             view_model: None,
             extra: false,
             platform_upscale: Default::default(),
+            reactive_pass: None,
             platform_upscale_on: false,
             writes: Default::default(),
             parts: Default::default(),
@@ -2206,6 +2211,13 @@ impl Renderer3D {
     #[cfg(test)]
     pub(super) fn scales_output(&self) -> bool {
         self.targets.as_ref().is_some_and(|t| t.post.scales_output())
+    }
+
+    /// Whether the engine's own temporal upscaler (not the platform's)
+    /// scales this frame (test hook).
+    #[cfg(test)]
+    pub(crate) fn upscales_temporally_with_the_engine(&self) -> bool {
+        self.screen.upscale_on && !self.screen.platform_temporal
     }
 
     /// Whether the platform upscaler (`Upscaler::MetalFxSpatial`) scales

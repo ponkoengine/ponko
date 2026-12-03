@@ -9,9 +9,9 @@
 //!   3 second warmup, prints the averages as JSON and quits (the same
 //!   measurement as the Unity version of this scene).
 //! - `RENDER_SCALE=0.5` draws the 3D view at that share of the window's
-//!   size; `UPSCALER=bilinear|temporal|metalfx-spatial` picks how it is
-//!   brought up to the window (`temporal` turns TAA on; `metalfx-spatial`
-//!   is macOS only and stretches elsewhere). U cycles the upscalers.
+//!   size; `UPSCALER=bilinear|temporal|metalfx-spatial|metalfx-temporal`
+//!   picks how it is brought up to the window (`temporal` turns TAA on;
+//!   the MetalFX ones are macOS only). U cycles the upscalers.
 
 #[cfg(feature = "3d")]
 use ponko::d3::*;
@@ -51,6 +51,7 @@ fn orbit(ctx: &mut Ctx) {
         let next = match ctx.scene3d.post.upscaler {
             Upscaler::Bilinear => Upscaler::Temporal,
             Upscaler::Temporal => Upscaler::MetalFxSpatial,
+            Upscaler::MetalFxSpatial => Upscaler::MetalFxTemporal,
             _ => Upscaler::Bilinear,
         };
         use_upscaler(ctx, next);
@@ -138,6 +139,10 @@ fn use_upscaler(ctx: &mut Ctx, upscaler: Upscaler) {
             .gfx
             .gpu_capabilities()
             .is_some_and(|c| c.available(GpuFeature::MetalFxSpatialUpscaling)),
+        Upscaler::MetalFxTemporal => ctx
+            .gfx
+            .gpu_capabilities()
+            .is_some_and(|c| c.available(GpuFeature::MetalFxTemporalUpscaling)),
         _ => true,
     };
     println!(
@@ -172,6 +177,7 @@ fn main() {
             let upscaler = match name.as_str() {
                 "temporal" => Upscaler::Temporal,
                 "metalfx-spatial" => Upscaler::MetalFxSpatial,
+                "metalfx-temporal" => Upscaler::MetalFxTemporal,
                 _ => Upscaler::Bilinear,
             };
             use_upscaler(ctx, upscaler);

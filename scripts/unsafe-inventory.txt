@@ -149,6 +149,10 @@ src/render/metalfx/macos.rs | framework_loaded | src/render/upscale_render_test.
 src/render/metalfx/macos.rs | impl Send for Fx | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
 src/render/metalfx/macos.rs | impl Sync for Fx | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
 src/render/metalfx/macos.rs | make_output | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
+src/render/metalfx/macos.rs | PlatformUpscale::temporal_images | src/render/upscale_render_test.rs::metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal_upscaler_elsewhere | gpu
+src/render/metalfx/macos.rs | make_spatial | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
+src/render/metalfx/macos.rs | make_temporal | src/render/upscale_render_test.rs::metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal_upscaler_elsewhere | gpu
+src/render/metalfx/macos.rs | temporal_support | src/render/upscale_render_test.rs::metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal_upscaler_elsewhere | gpu
 src/render/metalfx/macos.rs | spatial_support | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
 src/render/metalfx/macos.rs | with_device | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
 src/render/memory.rs | metal_allocated_bytes | src/render/gpu_memory_render_test.rs::adapter_figure_child | gpu

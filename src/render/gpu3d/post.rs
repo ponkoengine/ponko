@@ -622,6 +622,12 @@ impl PostChain {
         };
     }
 
+    /// The platform's temporal upscaler antialiases this frame: the chain
+    /// runs no antialiasing pass of its own (as with TAA).
+    pub(super) fn leave_antialiasing_to_the_upscaler(&mut self) {
+        self.aa = AntiAliasing::Taa;
+    }
+
     /// Auto exposure for this frame: its passes, made the first time it is
     /// on, and this camera's exposures and meter (the meter made again for
     /// a new scene `size`), or nothing while it is off (its images are
@@ -1372,7 +1378,7 @@ impl Renderer3D {
             .screen
             .taa
             .as_ref()
-            .filter(|_| self.screen.upscale_on)
+            .filter(|_| self.screen.upscale_on && !self.screen.platform_temporal)
             .zip(targets.upscaler.as_ref())
             .map(|(taa, histories)| (taa, histories, self.history.taa_frame_read));
         let platform = self.platform_upscale_on && !self.extra;

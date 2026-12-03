@@ -106,6 +106,7 @@ fn declared(resource: Resource, output: wgpu::TextureFormat, samples: u32) -> (O
         Format::Hdr => Some(HDR_FORMAT),
         Format::Velocity => Some(crate::render::taa::VELOCITY_FORMAT),
         Format::Occlusion => Some(wgpu::TextureFormat::Rg8Unorm),
+        Format::Reactive => Some(super::reactive::FORMAT),
         Format::Screen => Some(crate::render::ssr::SCREEN_FORMAT),
         Format::Spread => Some(crate::render::ssr::SPREAD_FORMAT),
         Format::Hits => Some(crate::render::ssr::HITS_FORMAT),
@@ -258,6 +259,13 @@ impl Renderer3D {
             ),
             Features::PLATFORM_UPSCALE
                 .only_if(self.platform_upscale_on && !self.extra && targets.post.upscaled().is_some()),
+            Features::REACTIVE_MASK.only_if(
+                self.platform_upscale_on
+                    && !self.extra
+                    && targets.post.upscaled().is_some()
+                    && targets.reactive.is_some()
+                    && has(|p| matches!(p, Part::Transparent)),
+            ),
             Features::TARGET_EFFECTS.only_if(!self.effects.target_frame.is_empty()),
             Features::EFFECTS.only_if(effects >= 1),
             Features::EFFECTS_BACK.only_if(effects >= 2),
@@ -293,6 +301,7 @@ impl Renderer3D {
                 targets.refraction().map_or(&targets.scene_texture, |r| &r.texture),
             )),
             targets.refraction().map(|r| (Resource::RefractionMips, &r.texture)),
+            targets.reactive.as_ref().map(|r| (Resource::ReactiveMask, &r.texture)),
             Some(view(Resource::EffectScratch, &targets.scene_view)),
             Some(view(Resource::BloomMips, targets.post.bloom_image())),
             self.post
