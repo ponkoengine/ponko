@@ -88,6 +88,7 @@ pub(super) fn first_window_attributes(
     attributes.max_inner_size = settings.max_size.map(|v| logical(v).into());
     attributes.position = settings.position.map(|p| PhysicalPosition::new(p.x, p.y).into());
     attributes
+        .with_maximized(settings.maximized && fullscreen.is_none())
         .with_fullscreen(fullscreen)
         .with_decorations(settings.decorations)
         .with_window_level(if settings.always_on_top {
@@ -129,6 +130,7 @@ impl WindowBackend for Backend {
             WindowRequest::Decorations(v) => w.set_decorations(*v),
             WindowRequest::Settings(s) => {
                 let fullscreen = self.fullscreen(&s.mode)?;
+                let windowed = fullscreen.is_none();
                 w.set_fullscreen(fullscreen);
                 w.set_title(&s.title);
                 w.set_min_inner_size(s.min_size.map(|v| LogicalSize::new(v.x, v.y)));
@@ -143,6 +145,9 @@ impl WindowBackend for Backend {
                     WindowLevel::Normal
                 });
                 w.set_decorations(s.decorations);
+                if windowed {
+                    w.set_maximized(s.maximized);
+                }
             }
             WindowRequest::Icon(i) => {
                 w.set_window_icon(
@@ -228,6 +233,8 @@ impl WindowBackend for Backend {
                 .window
                 .current_monitor()
                 .and_then(|m| self.window.available_monitors().position(|v| v == m)),
+            position: self.window.outer_position().ok().map(|p| IVec2::new(p.x, p.y)),
+            maximized: self.window.is_maximized(),
         }
     }
     fn monitors(&self) -> Vec<Monitor> {
@@ -356,9 +363,14 @@ mod tests {
             max_size: Some(glam::Vec2::new(2000.0, 1500.0)),
             always_on_top: true,
             decorations: false,
+            maximized: true,
             ..Default::default()
         };
         let a = first_window_attributes(Window::default_attributes(), &s, Some(Fullscreen::Borderless(None)));
+        // Fullscreen: not maximized underneath.
+        assert!(!a.maximized);
+        let windowed = first_window_attributes(Window::default_attributes(), &s, None);
+        assert!(windowed.maximized, "a maximized window opens maximized");
         assert_eq!(a.inner_size, Some(Size::Logical(LogicalSize::new(1280.0, 720.0))));
         assert_eq!(a.min_inner_size, Some(Size::Logical(LogicalSize::new(320.0, 240.0))));
         assert_eq!(a.max_inner_size, Some(Size::Logical(LogicalSize::new(2000.0, 1500.0))));

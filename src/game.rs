@@ -405,6 +405,9 @@ pub struct Game {
     fullscreen: bool,
     /// From `restore_window_settings`: open the first window with `window.json`.
     restore_window: bool,
+    /// From `first_window`: the game's last word on the first window's
+    /// settings, once the displays are known.
+    first_window: Option<Box<FirstWindowFn>>,
     sim_systems: Vec<System>,
     systems: Vec<System>,
     late_systems: Vec<System>,
@@ -486,6 +489,8 @@ pub struct Game {
 type BenchAfterFrame = Box<dyn FnMut(&mut Ctx, Duration)>;
 
 type SetupFn = Box<dyn FnOnce(&mut Ctx) -> Result<(), crate::error::Error>>;
+/// See [`Game::first_window`].
+type FirstWindowFn = dyn Fn(&[crate::window::Monitor], crate::window::WindowSettings) -> crate::window::WindowSettings;
 
 /// A game with stored startup callbacks and closure-free run methods.
 ///
@@ -750,6 +755,15 @@ impl ConfiguredGame {
     /// See [`Game::restore_window_settings`].
     pub fn restore_window_settings(mut self, on: bool) -> Self {
         self.game = self.game.restore_window_settings(on);
+        self
+    }
+
+    /// See [`Game::first_window`].
+    pub fn first_window(
+        mut self,
+        decide: impl Fn(&[crate::window::Monitor], crate::window::WindowSettings) -> crate::window::WindowSettings + 'static,
+    ) -> Self {
+        self.game = self.game.first_window(decide);
         self
     }
 
@@ -1520,6 +1534,7 @@ impl Game {
             hdr_output: crate::render::HdrOutput::default(),
             fullscreen: false,
             restore_window: false,
+            first_window: None,
             sim_systems: Vec::new(),
             systems: Vec::new(),
             late_systems: Vec::new(),
@@ -3426,6 +3441,36 @@ impl Game {
         self
     }
 
+    /// Decides the first window's settings once the connected displays are
+    /// known, before the window is created: `decide` gets the monitors and
+    /// the settings the window would open with (the game's defaults, or the
+    /// saved ones with [`restore_window_settings`](Self::restore_window_settings))
+    /// and returns the ones to use. The window opens with them, so a game
+    /// that keeps its own record of the player's window (a mode, a size and
+    /// refresh rate, a position on a display that may be gone) restores it
+    /// without first showing a default window. Headless runs call it with no
+    /// monitors and apply the result to `ctx.window` before setup; web
+    /// builds don't call it (the page sizes the canvas). The title stays the
+    /// game's.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("Crabs", 800, 600)
+    ///     .first_window(|monitors, mut settings| {
+    ///         // Maximized on a display that's there, else as it was.
+    ///         settings.maximized = !monitors.is_empty();
+    ///         settings
+    ///     })
+    ///     .run_headless(0, |ctx| assert!(!ctx.window.settings().maximized));
+    /// ```
+    pub fn first_window(
+        mut self,
+        decide: impl Fn(&[crate::window::Monitor], crate::window::WindowSettings) -> crate::window::WindowSettings + 'static,
+    ) -> Self {
+        self.first_window = Some(Box::new(decide));
+        self
+    }
+
     /// The game's own window settings: its title, size and fullscreen choice.
     pub(crate) fn default_window_settings(&self) -> crate::window::WindowSettings {
         crate::window::WindowSettings {
@@ -3449,10 +3494,27 @@ impl Game {
         monitors: &[crate::window::Monitor],
     ) -> crate::window::WindowSettings {
         let defaults = self.default_window_settings();
-        if !self.restore_window {
-            return defaults;
+        let title = defaults.title.clone();
+        let settings = if self.restore_window {
+            crate::window::startup_settings(defaults, storage.read_json(crate::window::SETTINGS_FILE), monitors)
+        } else {
+            defaults
+        };
+        match &self.first_window {
+            Some(decide) => {
+                let mut decided = decide(monitors, settings.clone());
+                decided.title = title;
+                if crate::window::valid_settings(&decided) {
+                    decided
+                } else {
+                    eprintln!(
+                        "ponko: first_window gave unusable settings (a size that isn't positive and finite); using the others"
+                    );
+                    settings
+                }
+            }
+            None => settings,
         }
-        crate::window::startup_settings(defaults, storage.read_json(crate::window::SETTINGS_FILE), monitors)
     }
 
     /// One frame of game logic: simulation systems `fixed_steps` times, then
@@ -3901,7 +3963,7 @@ impl Game {
                 }
             }
         }
-        if self.restore_window {
+        if self.restore_window || self.first_window.is_some() {
             let settings = self.first_window_settings(&ctx.storage, &ctx.window.monitors());
             ctx.set_window_size(settings.size);
             if let Err(e) = ctx.window.request(crate::window::WindowRequest::Settings(settings)) {
