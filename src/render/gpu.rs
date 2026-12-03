@@ -177,6 +177,11 @@ pub(crate) struct Renderer {
     paced_drawable: Option<super::paced_present::Drawable>,
     #[cfg(feature = "3d")]
     drawn_interval: (Option<web_time::Instant>, f64),
+    /// macOS, paced: the last frame's drawn image is still to present
+    /// (at the start of this frame, so the game's own work overlaps the
+    /// wait for a free image of the layer).
+    #[cfg(all(feature = "3d", target_os = "macos"))]
+    drawn_pending: bool,
     /// When generated and drawn images reached the screen (seconds), the
     /// newest last: frame generation's presented pacing.
     #[cfg(feature = "3d")]
@@ -1269,6 +1274,8 @@ impl Renderer {
             paced_drawable: None,
             #[cfg(feature = "3d")]
             drawn_interval: (None, 1.0 / 60.0),
+            #[cfg(all(feature = "3d", target_os = "macos"))]
+            drawn_pending: false,
             #[cfg(feature = "3d")]
             shown_times: Default::default(),
             #[cfg(feature = "3d")]
@@ -1584,7 +1591,7 @@ impl Renderer {
     /// generation, after the generated frame): the swap chain shows it on
     /// the refresh after the generated one.
     #[cfg(feature = "3d")]
-    fn present_drawn_frame(&mut self) {
+    fn present_drawn_frame(&mut self, previous: bool) {
         let Some(surface) = &self.window_surface else {
             return;
         };
@@ -1604,7 +1611,7 @@ impl Renderer {
                 let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("frame generation drawn frame"),
                 });
-                self.frame_gen.record_drawn(&mut encoder, &view);
+                self.frame_gen.record_drawn_of(&mut encoder, &view, previous);
                 self.queue.submit([encoder.finish()]);
                 surface.window.pre_present_notify();
                 let refresh = surface
@@ -3127,6 +3134,11 @@ impl Renderer {
         };
         #[cfg(not(all(feature = "3d", target_os = "macos")))]
         let paced = false;
+        // The last frame's drawn image, paced (see `drawn_pending`).
+        #[cfg(all(feature = "3d", target_os = "macos"))]
+        if std::mem::take(&mut self.drawn_pending) {
+            self.present_drawn_frame(true);
+        }
         let acquired = if paced {
             wgpu::CurrentSurfaceTexture::Occluded
         } else if self.only_hidden || self.lifecycle.suspended() {
@@ -3751,8 +3763,17 @@ impl Renderer {
                 self.drawn_interval.1 += (dt - self.drawn_interval.1) * 0.1;
             }
             self.drawn_interval.0 = Some(now);
-            if generated {
-                self.present_drawn_frame();
+            #[cfg(target_os = "macos")]
+            let deferred = paced;
+            #[cfg(not(target_os = "macos"))]
+            let deferred = false;
+            if generated && deferred {
+                #[cfg(target_os = "macos")]
+                {
+                    self.drawn_pending = true;
+                }
+            } else if generated {
+                self.present_drawn_frame(false);
             }
             self.frame_gen.advance();
             self.frame_gen.drawn += 1;

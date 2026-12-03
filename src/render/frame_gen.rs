@@ -175,8 +175,16 @@ impl FrameGen {
 
     /// Records this frame's 3D picture and UI composed into `view`.
     pub(crate) fn record_drawn(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
+        self.record_drawn_of(encoder, view, false);
+    }
+
+    /// [`record_drawn`](Self::record_drawn) for the last frame instead of
+    /// this one (`previous`), after [`advance`](Self::advance): the drawn
+    /// image presented at the start of the next frame.
+    pub(crate) fn record_drawn_of(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, previous: bool) {
         if let (Some(i), Some(p)) = (&self.images, &self.passes) {
-            pass(encoder, view, &p.compose, &i.compose[self.current], "drawn frame");
+            let index = if previous { 1 - self.current } else { self.current };
+            pass(encoder, view, &p.compose, &i.compose[index], "drawn frame");
         }
     }
 
