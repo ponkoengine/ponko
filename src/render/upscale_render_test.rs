@@ -518,13 +518,20 @@ fn metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal
                 pose(&mut rig, Scene::Pan, &movers, n);
                 image = Some(rig.image());
             }
-            Some((image.unwrap(), rig.renderer.upscales_on_the_platform(), rig.renderer.upscales_temporally()))
+            Some((
+                image.unwrap(),
+                rig.renderer.upscales_on_the_platform(),
+                rig.renderer.upscales_temporally(),
+            ))
         };
         let Some((fallback, false, true)) = draw(Method::MetalFxTemporal(0.5)) else {
             return;
         };
         let (temporal, _, _) = draw(Method::Temporal(0.5)).unwrap();
-        assert_eq!(fallback.rgba, temporal.rgba, "unsupported: the engine's temporal upscaler");
+        assert_eq!(
+            fallback.rgba, temporal.rgba,
+            "unsupported: the engine's temporal upscaler"
+        );
         return;
     }
     // A still scene converges on detail the stretch lacks, as the engine's
@@ -537,7 +544,9 @@ fn metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal
         for image in &images {
             support::keep_image(image);
         }
-        let [_, stretch, metalfx] = scores[..] else { unreachable!() };
+        let [_, stretch, metalfx] = scores[..] else {
+            unreachable!()
+        };
         assert!(
             metalfx.mean < 0.8 * stretch.mean,
             "{scene:?}: MetalFX rebuilds detail the stretch lacks: {metalfx:?} against {stretch:?}"
@@ -570,7 +579,10 @@ fn metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere() {
     let (native, native_on, _) = draw(Upscaler::Bilinear, 1.0).unwrap();
     let (asked_native, asked_native_on, _) = draw(Upscaler::MetalFxSpatial, 1.0).unwrap();
     assert!(!native_on && !asked_native_on, "nothing is scaled at a scale of 1");
-    assert_eq!(asked_native.rgba, native.rgba, "at a scale of 1 the setting changes nothing");
+    assert_eq!(
+        asked_native.rgba, native.rgba,
+        "at a scale of 1 the setting changes nothing"
+    );
     if !supported {
         // Off macOS, or on a GPU MetalFX doesn't support: the stretch,
         // byte for byte.
@@ -578,7 +590,10 @@ fn metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere() {
         assert_eq!(scaled.rgba, stretch.rgba, "unsupported: it stays the stretch");
         return;
     }
-    assert!(on, "a supported GPU, a scale of 0.5 and the setting: MetalFX scales the frame");
+    assert!(
+        on,
+        "a supported GPU, a scale of 0.5 and the setting: MetalFX scales the frame"
+    );
     // Another scaler drew it (the negative control: not the stretch's
     // bytes), yet the same picture: close to both the stretch and native.
     assert_ne!(scaled.rgba, stretch.rgba, "MetalFX, not the stretch, made the picture");
