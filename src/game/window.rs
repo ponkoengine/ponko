@@ -753,6 +753,18 @@ impl ApplicationHandler<Ready> for App<'_> {
         // hidden and is shown right after.
         #[cfg(all(feature = "accessibility", any(target_os = "macos", target_os = "windows")))]
         let attributes = attributes.with_visible(false);
+        // macOS places a new window by its content's corner, but reports
+        // and moves it by its frame's (`WindowState::position`): the window
+        // starts hidden and is moved by its frame before it is shown, so a
+        // saved position comes back where it was, not a title bar higher.
+        #[cfg(target_os = "macos")]
+        let outer_position = settings.position.filter(|_| settings.mode == crate::window::WindowMode::Windowed);
+        #[cfg(target_os = "macos")]
+        let attributes = if outer_position.is_some() {
+            attributes.with_visible(false)
+        } else {
+            attributes
+        };
         let window = match event_loop.create_window(attributes) {
             Ok(window) => window,
             Err(e) => {
@@ -764,10 +776,18 @@ impl ApplicationHandler<Ready> for App<'_> {
                 return;
             }
         };
+        #[cfg(target_os = "macos")]
+        if let Some(p) = outer_position {
+            window.set_outer_position(winit::dpi::PhysicalPosition::new(p.x, p.y));
+        }
         #[cfg(feature = "accessibility")]
         {
             self.access = Some(crate::ui::UiAccessAdapter::for_window(&window, &self.config.title));
             #[cfg(any(target_os = "macos", target_os = "windows"))]
+            window.set_visible(true);
+        }
+        #[cfg(all(target_os = "macos", not(feature = "accessibility")))]
+        if outer_position.is_some() {
             window.set_visible(true);
         }
         let window = Arc::new(window);
