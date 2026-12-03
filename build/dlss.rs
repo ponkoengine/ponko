@@ -69,10 +69,6 @@ const STRINGS: &[&str] = &[
 const ENUMS: &[&str] = &[
     "NVSDK_NGX_Result_Success",
     "NVSDK_NGX_Feature_SuperSampling",
-    "NVSDK_NGX_PerfQuality_Value_MaxPerf",
-    "NVSDK_NGX_PerfQuality_Value_Balanced",
-    "NVSDK_NGX_PerfQuality_Value_MaxQuality",
-    "NVSDK_NGX_PerfQuality_Value_UltraPerformance",
     "NVSDK_NGX_DLSS_Feature_Flags_IsHDR",
     "NVSDK_NGX_DLSS_Feature_Flags_MVLowRes",
     "NVSDK_NGX_DLSS_Feature_Flags_MVJittered",
@@ -96,11 +92,16 @@ fn rust_type(c: &str) -> Option<&'static str> {
         "unsigned int*" => "*mut u32",
         "float*" => "*mut f32",
         "size_t*" => "*mut usize",
-        "ID3D12Device*" | "ID3D12GraphicsCommandList*" | "ID3D12Resource*" | "NVSDK_NGX_Parameter*"
+        "ID3D12Device*"
+        | "ID3D12GraphicsCommandList*"
+        | "ID3D12Resource*"
+        | "NVSDK_NGX_Parameter*"
         | "NVSDK_NGX_Handle*" => "*mut std::ffi::c_void",
         "NVSDK_NGX_Parameter**" | "NVSDK_NGX_Handle**" | "ID3D12Resource**" => "*mut *mut std::ffi::c_void",
         // The evaluation's progress callback: always passed as null.
         "PFN_NVSDK_NGX_ProgressCallback" => "*mut std::ffi::c_void",
+        // Optional feature information: always passed as null.
+        "NVSDK_NGX_FeatureCommonInfo*" => "*const std::ffi::c_void",
         _ => return None,
     })
 }
@@ -124,13 +125,19 @@ fn headers(sdk: &Path) -> String {
 /// The prototype of `name` without default arguments, as `(return, [params])`.
 fn prototype(text: &str, name: &str) -> Option<(String, Vec<String>)> {
     let needle = format!(" {name}(");
-    // Prefer a declaration without `=` (the C one).
+    // Prefer the C declaration (no default arguments) of a normal build:
+    // the SDK's `NVSDK_NGX_API` forms of some functions are for its
+    // snippet builds only and take fewer arguments.
     let line = text
         .lines()
-        .filter(|l| l.contains("NVSDK_NGX_API") && l.contains(&needle))
-        .min_by_key(|l| l.contains('='))?;
+        .filter(|l| l.contains("NVSDK_CONV") && l.contains(&needle) && !l.trim_start().starts_with("//"))
+        .min_by_key(|l| (l.contains('='), l.contains("NVSDK_NGX_API")))?;
     let (head, rest) = line.split_once(&needle)?;
-    let ret = head.replace("NVSDK_NGX_API", "").replace("NVSDK_CONV", "").trim().to_owned();
+    let ret = head
+        .replace("NVSDK_NGX_API", "")
+        .replace("NVSDK_CONV", "")
+        .trim()
+        .to_owned();
     let params = rest.rsplit_once(')')?.0;
     let params = params
         .split(',')
@@ -207,7 +214,11 @@ pub fn generate() {
                 format!("{arg}: {rty}")
             })
             .collect();
-        let ret = if ret == "()" { String::new() } else { format!(" -> {ret}") };
+        let ret = if ret == "()" {
+            String::new()
+        } else {
+            format!(" -> {ret}")
+        };
         writeln!(out, "        pub fn {name}({}){ret};", args.join(", ")).unwrap();
     }
     out += "    }\n}\n";

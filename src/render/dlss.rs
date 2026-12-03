@@ -55,11 +55,12 @@ unsafe fn ngx_query(raw: *mut std::ffi::c_void) -> Result<(), &'static str> {
         .encode_utf16()
         .chain(Some(0))
         .collect();
-    // SAFETY: a live device and a NUL-terminated wide path; application
-    // ID 0 is NGX's for applications without an NVIDIA ID.
-    let init = unsafe { NVSDK_NGX_D3D12_Init(0, path.as_ptr(), raw, NVSDK_NGX_Version_API) };
+    // SAFETY: a live device, a NUL-terminated wide path and no feature
+    // information; application ID 0 is NGX's for applications without an
+    // NVIDIA ID.
+    let init = unsafe { NVSDK_NGX_D3D12_Init(0, path.as_ptr(), raw, std::ptr::null(), NVSDK_NGX_Version_API) };
     if init != NVSDK_NGX_Result_Success {
-        return Err("NVIDIA NGX didn't start: not an NVIDIA GPU, or no NGX in its driver");
+        return Err("NVIDIA NGX didn't start on this GPU: not an NVIDIA RTX GPU, or no NGX in its driver");
     }
     let mut params: *mut std::ffi::c_void = std::ptr::null_mut();
     let mut available: i32 = 0;
@@ -67,7 +68,11 @@ unsafe fn ngx_query(raw: *mut std::ffi::c_void) -> Result<(), &'static str> {
     // SAFETY: NGX is started; it owns the parameter block, released below.
     unsafe {
         if NVSDK_NGX_D3D12_GetCapabilityParameters(&mut params) == NVSDK_NGX_Result_Success && !params.is_null() {
-            NVSDK_NGX_Parameter_GetI(params, NVSDK_NGX_Parameter_SuperSampling_Available.as_ptr(), &mut available);
+            NVSDK_NGX_Parameter_GetI(
+                params,
+                NVSDK_NGX_Parameter_SuperSampling_Available.as_ptr(),
+                &mut available,
+            );
             NVSDK_NGX_Parameter_GetI(
                 params,
                 NVSDK_NGX_Parameter_SuperSampling_NeedsUpdatedDriver.as_ptr(),

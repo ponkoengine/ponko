@@ -32,6 +32,7 @@ pub(super) const FEATURES: &[(&str, bool)] = &[
     ("lobby", cfg!(feature = "lobby")),
     ("webrtc", cfg!(feature = "webrtc")),
     ("steam", cfg!(feature = "steam")),
+    ("dlss", cfg!(feature = "dlss")),
     ("3d", cfg!(feature = "3d")),
     ("navmesh", cfg!(feature = "navmesh")),
     ("accessibility", cfg!(feature = "accessibility")),

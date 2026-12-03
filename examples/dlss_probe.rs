@@ -24,7 +24,10 @@ fn main() {
             match ctx.gfx.gpu_capabilities() {
                 Some(caps) => {
                     let a = &caps.adapter;
-                    println!("adapter: {} ({}), backend {}, driver {} {}", a.name, a.device_type, a.backend, a.driver, a.driver_info);
+                    println!(
+                        "adapter: {} ({}), backend {}, driver {} {}",
+                        a.name, a.device_type, a.backend, a.driver, a.driver_info
+                    );
                     match caps.feature(GpuFeature::DlssSuperResolution) {
                         Some(f) if f.available => println!("DLSS Super Resolution: available"),
                         Some(f) => println!(
@@ -38,5 +41,5 @@ fn main() {
             }
             ctx.quit();
         })
-        .run();
+        .run(|_ctx| {});
 }
