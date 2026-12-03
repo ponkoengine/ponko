@@ -345,6 +345,20 @@ impl GpuFeature {
     pub fn is_3d(self) -> bool {
         !matches!(self, GpuFeature::Timestamps | GpuFeature::Compute)
     }
+
+    /// Whether the feature is one platform's own (MetalFX on macOS): only a
+    /// real device can be asked, so a [`GpuTier`]'s report lists it
+    /// unavailable and [`GpuTier::unavailable_features`] leaves it out.
+    ///
+    /// ```
+    /// use ponko::render::{GpuFeature, GpuTier};
+    /// assert!(GpuFeature::MetalFxSpatialUpscaling.is_platform());
+    /// assert!(!GpuTier::Desktop.unavailable_features().contains(&GpuFeature::MetalFxSpatialUpscaling));
+    /// ```
+    #[must_use]
+    pub fn is_platform(self) -> bool {
+        matches!(self, GpuFeature::MetalFxSpatialUpscaling)
+    }
 }
 
 /// Whether one [`GpuFeature`] is available, and if not, what the renderer
@@ -546,7 +560,7 @@ impl GpuTier {
         self.report()
             .features
             .iter()
-            .filter(|f| !f.available)
+            .filter(|f| !f.available && !f.feature.is_platform())
             .map(|f| f.feature)
             .collect()
     }
@@ -1051,7 +1065,7 @@ mod tests {
     #[test]
     fn default_texture_slots_leave_out_decals_and_gi_only() {
         let r = caps(webgpu(16), true);
-        for f in GpuFeature::ALL {
+        for f in GpuFeature::ALL.into_iter().filter(|f| !f.is_platform()) {
             let expected = !matches!(f, GpuFeature::Decals | GpuFeature::GlobalIllumination);
             assert_eq!(r.available(f), expected, "{f:?}");
         }
@@ -1192,10 +1206,14 @@ mod tests {
         let expect = |documented: &[F]| -> Vec<F> {
             GpuFeature::ALL
                 .into_iter()
+                .filter(|f| !f.is_platform())
                 .filter(|f| documented.contains(f) || (f.is_3d() && !cfg!(feature = "3d")))
                 .collect()
         };
-        let all_but_msaa: Vec<F> = GpuFeature::ALL.into_iter().filter(|f| *f != F::Multisampling).collect();
+        let all_but_msaa: Vec<F> = GpuFeature::ALL
+            .into_iter()
+            .filter(|f| *f != F::Multisampling && !f.is_platform())
+            .collect();
         assert_eq!(GpuTier::WebGl2.unavailable_features(), expect(&all_but_msaa));
         assert_eq!(
             GpuTier::Baseline.unavailable_features(),
@@ -1341,7 +1359,7 @@ mod tests {
         for (label, value) in limits {
             table += &format!("| {label} | {} | {} |\n", value(&webgpu.limits), value(&webgl2.limits));
         }
-        for feature in GpuFeature::ALL {
+        for feature in GpuFeature::ALL.into_iter().filter(|f| !f.is_platform()) {
             table += &format!(
                 "| `{}` | {} | {} |\n",
                 name(feature),
