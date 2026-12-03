@@ -372,37 +372,39 @@ impl Renderer3D {
         let spatial =
             post.upscaler == crate::render::Upscaler::MetalFxSpatial && view.upscaled && !self.screen.upscale_on;
         let temporal = self.screen.platform_temporal && self.screen.upscale_on;
-        let input = self
-            .targets
-            .as_ref()
-            .filter(|_| (spatial || temporal) && !self.extra)
-            .and_then(|t| t.post.upscaled())
-            .map(|v| v.texture().clone());
-        let (Some(input), Some(targets)) = (input, self.targets.as_ref()) else {
-            self.platform_upscale_on = self.platform_upscale.prepare(device, queue, None);
+        let reset = self.history.previous.is_none();
+        self.generation_reset = reset;
+        let Some(targets) = self.targets.as_ref().filter(|_| !self.extra) else {
+            self.platform_upscale_on = self.platform_upscale.prepare(device, queue, None, None);
             return;
         };
-        let reset = self.history.previous.is_none();
-        let frame = crate::render::metalfx::FrameInput {
-            input: &input,
+        // The motion and depth the temporal scaler and frame generation read.
+        let motion = targets
+            .velocity
+            .as_ref()
+            .filter(|_| temporal || self.frame_generation)
+            .map(|velocity| crate::render::metalfx::MotionInput {
+                depth: &targets.depth_read,
+                velocity: velocity.velocity(),
+                jittered: view.view_proj,
+                current: view.unjittered,
+                previous,
+                jitter: view.jitter,
+                reset,
+            });
+        let input = targets
+            .post
+            .upscaled()
+            .filter(|_| spatial || temporal)
+            .map(|v| v.texture().clone());
+        let frame = input.as_ref().map(|input| crate::render::metalfx::FrameInput {
+            input,
             window: view.window,
             output_format: self.post.output_format(),
-            temporal: targets
-                .velocity
-                .as_ref()
-                .filter(|_| temporal)
-                .map(|velocity| crate::render::metalfx::TemporalInput {
-                    depth: &targets.depth_read,
-                    velocity: velocity.velocity(),
-                    jittered: view.view_proj,
-                    current: view.unjittered,
-                    previous,
-                    jitter: view.jitter,
-                    reset,
-                }),
-        };
-        let asked_temporal = frame.temporal.is_some();
-        self.platform_upscale_on = self.platform_upscale.prepare(device, queue, Some(frame));
+            temporal,
+        });
+        let asked_temporal = temporal;
+        self.platform_upscale_on = self.platform_upscale.prepare(device, queue, frame, motion);
         if asked_temporal && !self.platform_upscale_on {
             // MetalFX couldn't start (reason printed): the engine's temporal
             // upscaler takes over from the next frame.
@@ -451,6 +453,16 @@ impl Renderer3D {
         let size = scaled_size(window, post.render_scale, device.limits().max_texture_dimension_2d);
         let upscaled = size != window;
         let (near, far) = frame.camera_planes;
+        self.generation_camera = crate::render::metalfx::CameraInput {
+            near: if near > 0.0 { near } else { 0.1 },
+            far: if far > near { far } else { 1000.0 },
+            fov_y_degrees: if frame.camera_fov_y > 0.0 {
+                frame.camera_fov_y.to_degrees()
+            } else {
+                60.0
+            },
+            aspect: window.0 as f32 / window.1.max(1) as f32,
+        };
         // A frame no camera set (some tests) gets a new camera's planes.
         let planes = if near > 0.0 && far > near {
             (near, far)
@@ -563,7 +575,9 @@ impl Renderer3D {
         {
             ssr.use_thin(device);
         }
-        self.screen.velocity_on = self.screen.taa_on || (self.screen.ao_enabled && post.ao_temporal && ao_on);
+        self.screen.velocity_on = self.screen.taa_on
+            || (self.screen.ao_enabled && post.ao_temporal && ao_on)
+            || (self.frame_generation && !self.extra);
         // Without the temporal upscaler (the stretch, or TAA at the render
         // size) a sharper mip level would shimmer: nothing accumulates it.
         let mip_bias = if self.screen.upscale_on && !self.screen.no_mip_bias() {

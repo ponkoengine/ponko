@@ -4,7 +4,9 @@
 //! doesn't link it and runs on systems without it; its classes are then
 //! reached by name and spoken to with plain Objective-C messages
 //! (`msg_send!`), each one a method of the macOS 13 SDK's MetalFX headers
-//! (`MTLFXSpatialScaler.h`, `MTLFXTemporalScaler.h`) unless noted.
+//! (`MTLFXSpatialScaler.h`, `MTLFXTemporalScaler.h`) or, for frame
+//! interpolation, the macOS 26 one (`MTLFXFrameInterpolator.h`), unless
+//! noted.
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::sync::OnceLock;
@@ -16,7 +18,7 @@ use objc2_metal::{
     MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTexture, MTLTextureDescriptor, MTLTextureType, MTLTextureUsage,
 };
 
-use super::{FrameInput, MotionUniform, TemporalInput};
+use super::{FrameInput, InterpolateInput, MotionInput, MotionUniform};
 use crate::render::memory::{MemoryClass, MemoryTally};
 
 type Metal = wgpu::hal::api::Metal;
@@ -59,17 +61,35 @@ fn with_device<R>(device: &wgpu::Device, f: impl FnOnce(&ProtocolObject<dyn MTLD
     }
 }
 
-/// Why the spatial scaler can't run on `device` (`Err`), or `Ok`.
-pub(crate) fn spatial_support(device: &wgpu::Device) -> Result<(), &'static str> {
-    let Some(descriptor) = class(c"MTLFXSpatialScalerDescriptor") else {
-        return Err("MetalFX is not available: it needs macOS 13 or later");
+/// Asks `+supportsDevice:` of the MetalFX descriptor class `name`.
+fn device_supported(device: &wgpu::Device, name: &CStr, what: &'static str) -> Result<(), &'static str> {
+    let Some(descriptor) = class(name) else {
+        return Err(what);
     };
     // SAFETY: `+supportsDevice:` takes a Metal device and returns a BOOL.
     match with_device(device, |raw| unsafe { msg_send![descriptor, supportsDevice: raw] }) {
         None => Err("the GPU is not driven through Metal"),
-        Some(false) => Err("MetalFX's spatial scaler doesn't support this GPU"),
+        Some(false) => Err("MetalFX doesn't support this GPU"),
         Some(true) => Ok(()),
     }
+}
+
+/// Why the spatial scaler can't run on `device` (`Err`), or `Ok`.
+pub(crate) fn spatial_support(device: &wgpu::Device) -> Result<(), &'static str> {
+    device_supported(
+        device,
+        c"MTLFXSpatialScalerDescriptor",
+        "MetalFX is not available: it needs macOS 13 or later",
+    )
+}
+
+/// Why frame interpolation can't run on `device` (`Err`), or `Ok`.
+pub(crate) fn interpolation_support(device: &wgpu::Device) -> Result<(), &'static str> {
+    device_supported(
+        device,
+        c"MTLFXFrameInterpolatorDescriptor",
+        "MetalFX frame interpolation is not available: it needs macOS 26 or later",
+    )
 }
 
 /// Why the temporal scaler can't run on `device` (`Err`), or the smallest
@@ -119,9 +139,10 @@ unsafe impl Sync for Fx {}
 /// whether it is the temporal one.
 type Key = ((u32, u32), (u32, u32), wgpu::TextureFormat, bool);
 
-/// The temporal scaler's own images and per-frame state.
-struct Temporal {
-    /// Where the motion pass writes, at the render size.
+/// The motion and depth images the temporal scaler and frame interpolation
+/// read, at the render size, and this frame's state for them.
+struct MotionImages {
+    size: (u32, u32),
     motion: wgpu::Texture,
     depth: wgpu::Texture,
     motion_view: wgpu::TextureView,
@@ -130,7 +151,7 @@ struct Temporal {
     group: wgpu::BindGroup,
     /// The frame's depth and velocity the group reads (remade with them).
     sources: (wgpu::TextureView, wgpu::TextureView),
-    /// This frame's jitter (render pixels) and whether to drop the history.
+    /// This frame's jitter (render pixels) and whether to drop histories.
     jitter: [f32; 2],
     reset: bool,
 }
@@ -145,7 +166,13 @@ struct Scaler {
     group: wgpu::BindGroup,
     /// The frame's input texture (the post chain's tone mapped frame).
     input: wgpu::Texture,
-    temporal: Option<Temporal>,
+}
+
+/// The frame interpolator, made for one set of sizes and formats.
+struct Interpolator {
+    fx: Fx,
+    /// Motion size, output size, color format, UI format.
+    key: ((u32, u32), (u32, u32), wgpu::TextureFormat, wgpu::TextureFormat),
 }
 
 /// The copy pass, made for one output format.
@@ -155,52 +182,83 @@ struct Copy {
     pipeline: wgpu::RenderPipeline,
 }
 
-/// The motion pass, made when the temporal scaler is first on.
+/// The motion pass, made when first needed.
 struct MotionPass {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
 }
 
-/// The platform upscaler's state, kept by the 3D renderer: the scaler for
-/// the current sizes, made when first on and again when a size changes.
+/// The platform's MetalFX state, kept by the 3D renderer: the scaler for
+/// the current sizes, the motion images, and the frame interpolator, each
+/// made when first on and again when a size changes.
 #[derive(Default)]
 pub(crate) struct PlatformUpscale {
     scaler: Option<Scaler>,
     copy: Option<Copy>,
-    motion: Option<MotionPass>,
-    /// Scalers replaced in the last frames: the command buffers recorded
+    motion_pass: Option<MotionPass>,
+    motion: Option<MotionImages>,
+    /// Whether the motion pass runs this frame.
+    motion_on: bool,
+    interpolator: Option<Interpolator>,
+    /// Objects replaced in the last frames: the command buffers recorded
     /// with them may still be on the GPU (wgpu's Metal backend doesn't
     /// always retain what a command buffer references), so they are kept a
-    /// few frames more. (frames left, scaler)
-    retired: Vec<(u8, Scaler)>,
+    /// few frames more. (frames left, object)
+    retired: Vec<(u8, Retired)>,
     /// Why the last attempt failed, logged once.
     failed: Option<&'static str>,
 }
 
+/// Something kept a few frames after it was replaced.
+#[allow(dead_code)] // only held, so it is dropped late
+enum Retired {
+    Scaler(Scaler),
+    Motion(MotionImages),
+    Interpolator(Interpolator),
+}
+
 impl PlatformUpscale {
     /// Makes (or keeps) the scaler for this frame's `frame`, or drops it
-    /// when `frame` is `None`. Returns whether it scales this frame; when it
-    /// can't (an unsupported GPU or format), the frame is stretched instead
-    /// and the reason is logged once.
-    pub(crate) fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: Option<FrameInput<'_>>) -> bool {
+    /// when `frame` is `None`, and the motion images for `motion` (the
+    /// temporal scaler's and frame interpolation's), or drops them. Returns
+    /// whether the scaler scales this frame; when it can't (an unsupported
+    /// GPU or format), the frame is stretched instead and the reason is
+    /// logged once.
+    pub(crate) fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: Option<FrameInput<'_>>,
+        motion: Option<MotionInput<'_>>,
+    ) -> bool {
         self.retired.retain_mut(|(left, _)| {
             *left = left.saturating_sub(1);
             *left > 0
         });
+        self.prepare_motion(device, queue, motion.as_ref());
         let Some(frame) = frame else {
-            self.retire();
+            self.retire_scaler();
             return false;
         };
         let input_size = (frame.input.width(), frame.input.height());
-        let key = (input_size, frame.window, frame.output_format, frame.temporal.is_some());
+        let key = (input_size, frame.window, frame.output_format, frame.temporal);
         let kept = self.scaler.as_ref().is_some_and(|s| s.key == key && s.input == *frame.input);
         if !kept {
-            self.retire();
-            match self.make(device, &frame, key) {
+            self.retire_scaler();
+            let made = if frame.temporal && !self.motion_on {
+                Err("the temporal scaler has no motion this frame")
+            } else {
+                self.make(device, &frame, key)
+            };
+            match made {
                 Ok(scaler) => {
                     self.scaler = Some(scaler);
                     self.failed = None;
+                    // A new scaler starts without history.
+                    if let Some(m) = &mut self.motion {
+                        m.reset = true;
+                    }
                 }
                 Err(reason) => {
                     if self.failed != Some(reason) {
@@ -211,41 +269,48 @@ impl PlatformUpscale {
                 }
             }
         }
-        if let Some(t) = &frame.temporal {
-            self.prepare_temporal(device, queue, t, input_size, !kept);
-        }
         true
     }
 
     /// Moves the current scaler to the retired ones.
-    fn retire(&mut self) {
+    fn retire_scaler(&mut self) {
         if let Some(old) = self.scaler.take() {
-            self.retired.push((3, old));
+            self.retired.push((3, Retired::Scaler(old)));
         }
     }
 
-    /// The temporal scaler's frame: the motion pass's uniform and group
-    /// (again when the frame's depth or velocity image changed), the
-    /// jitter, and a history reset when asked or the scaler is new.
-    fn prepare_temporal(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        t: &TemporalInput<'_>,
-        size: (u32, u32),
-        made: bool,
-    ) {
-        let motion = self.motion.get_or_insert_with(|| MotionPass::new(device));
-        queue.write_buffer(&motion.uniform, 0, bytemuck::bytes_of(&MotionUniform::of(t, size)));
-        let Some(temporal) = self.scaler.as_mut().and_then(|s| s.temporal.as_mut()) else {
+    /// The motion pass's frame: its images at the render size (made again
+    /// for a new size), its uniform and group (again when the frame's depth
+    /// or velocity image changed), the jitter, and a history reset when
+    /// asked or the images are new.
+    fn prepare_motion(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, input: Option<&MotionInput<'_>>) {
+        self.motion_on = false;
+        let Some(t) = input else {
+            if let Some(old) = self.motion.take() {
+                self.retired.push((3, Retired::Motion(old)));
+            }
             return;
         };
-        if made || temporal.sources.0 != *t.depth || temporal.sources.1 != *t.velocity {
-            temporal.group = motion.group(device, t.depth, t.velocity);
-            temporal.sources = (t.depth.clone(), t.velocity.clone());
+        let size = (t.velocity.texture().width(), t.velocity.texture().height());
+        let pass = self.motion_pass.get_or_insert_with(|| MotionPass::new(device));
+        queue.write_buffer(&pass.uniform, 0, bytemuck::bytes_of(&MotionUniform::of(t, size)));
+        let made = self.motion.as_ref().is_none_or(|m| m.size != size);
+        if made {
+            if let Some(old) = self.motion.take() {
+                self.retired.push((3, Retired::Motion(old)));
+            }
+            self.motion = Some(MotionImages::new(device, pass, size, t));
         }
-        temporal.jitter = t.jitter;
-        temporal.reset = t.reset || made;
+        let Some(images) = self.motion.as_mut() else {
+            return;
+        };
+        if images.sources.0 != *t.depth || images.sources.1 != *t.velocity {
+            images.group = pass.group(device, t.depth, t.velocity);
+            images.sources = (t.depth.clone(), t.velocity.clone());
+        }
+        images.jitter = t.jitter;
+        images.reset = t.reset || made;
+        self.motion_on = true;
     }
 
     fn make(&mut self, device: &wgpu::Device, frame: &FrameInput<'_>, key: Key) -> Result<Scaler, &'static str> {
@@ -272,12 +337,21 @@ impl PlatformUpscale {
             let mode = color_processing_mode(format).ok_or("the frame's output format has no MetalFX color mode")?;
             make_spatial(device, pixel_format, (in_w, in_h), (out_w, out_h), mode)?
         };
-        // SAFETY: two readonly MTLTextureUsage (NSUInteger) properties both
-        // scalers have (MTLFXSpatialScalerBase, MTLFXTemporalScalerBase).
+        // SAFETY: readonly MTLTextureUsage (NSUInteger) properties both
+        // scalers have (MTLFXSpatialScalerBase, MTLFXTemporalScalerBase);
+        // the depth and motion ones only the temporal scaler.
         let (color_usage, output_usage): (MTLTextureUsage, MTLTextureUsage) =
             unsafe { (msg_send![&*fx.0, colorTextureUsage], msg_send![&*fx.0, outputTextureUsage]) };
         if !input_usage.contains(color_usage) {
             return Err("the frame's texture lacks a usage MetalFX needs");
+        }
+        if temporal {
+            // SAFETY: as above, on the temporal scaler.
+            let (depth_usage, motion_usage): (MTLTextureUsage, MTLTextureUsage) =
+                unsafe { (msg_send![&*fx.0, depthTextureUsage], msg_send![&*fx.0, motionTextureUsage]) };
+            if !MOTION_USAGE.contains(depth_usage) || !MOTION_USAGE.contains(motion_usage) {
+                return Err("MetalFX asks for a usage the motion and depth images can't have");
+            }
         }
         let output = make_output(device, (out_w, out_h), format, pixel_format, output_usage)
             .ok_or("couldn't make the scaler's output texture")?;
@@ -291,68 +365,12 @@ impl PlatformUpscale {
                 resource: wgpu::BindingResource::TextureView(&view),
             }],
         });
-        let temporal = match (temporal, &frame.temporal) {
-            (true, Some(t)) => Some(self.temporal_images(device, &fx, (in_w, in_h), t)?),
-            _ => None,
-        };
         Ok(Scaler {
             fx,
             key,
             output,
             group,
             input: frame.input.clone(),
-            temporal,
-        })
-    }
-
-    /// The temporal scaler's motion and depth images at the render size,
-    /// with the usages it asks for.
-    fn temporal_images(
-        &mut self,
-        device: &wgpu::Device,
-        fx: &Fx,
-        size: (u32, u32),
-        t: &TemporalInput<'_>,
-    ) -> Result<Temporal, &'static str> {
-        // SAFETY: readonly MTLTextureUsage properties of the temporal
-        // scaler (MTLFXTemporalScalerBase).
-        let (depth_usage, motion_usage): (MTLTextureUsage, MTLTextureUsage) =
-            unsafe { (msg_send![&*fx.0, depthTextureUsage], msg_send![&*fx.0, motionTextureUsage]) };
-        // Render targets the scaler samples: wgpu's usages give RenderTarget
-        // and ShaderRead, which is what MetalFX asks for on these inputs.
-        let available = MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead;
-        if !available.contains(depth_usage) || !available.contains(motion_usage) {
-            return Err("MetalFX asks for a usage the motion and depth images can't have");
-        }
-        let image = |label, format| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d {
-                    width: size.0,
-                    height: size.1,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            })
-        };
-        let motion = image("metalfx motion", MOTION_FORMAT);
-        let depth = image("metalfx depth", DEPTH_FORMAT);
-        let pass = self.motion.get_or_insert_with(|| MotionPass::new(device));
-        let group = pass.group(device, t.depth, t.velocity);
-        Ok(Temporal {
-            motion_view: motion.create_view(&wgpu::TextureViewDescriptor::default()),
-            depth_view: depth.create_view(&wgpu::TextureViewDescriptor::default()),
-            motion,
-            depth,
-            group,
-            sources: (t.depth.clone(), t.velocity.clone()),
-            jitter: t.jitter,
-            reset: true,
         })
     }
 
@@ -385,24 +403,30 @@ impl PlatformUpscale {
         self.copy.as_ref().expect("made just above")
     }
 
-    /// Records this frame's scaling into `buffers`: the temporal scaler's
-    /// motion pass, MetalFX's command buffer (the input to the scaler's
-    /// output), then the copy into `view`. Nothing while the scaler is off.
+    /// Whether the motion pass runs this frame (for the frame's checks: it
+    /// reads the scene depth and the motion vectors after the frame).
+    pub(crate) fn motion_on(&self) -> bool {
+        self.motion_on
+    }
+
+    /// Records this frame's MetalFX work into `buffers`: the motion pass,
+    /// then (while the scaler is on) MetalFX's command buffer, the input to
+    /// the scaler's output, and the copy into `view`.
     pub(crate) fn record(&self, device: &wgpu::Device, view: &wgpu::TextureView, buffers: &mut Vec<wgpu::CommandBuffer>) {
-        let (Some(scaler), Some(copy)) = (&self.scaler, &self.copy) else {
-            return;
-        };
-        if let (Some(t), Some(pass)) = (&scaler.temporal, &self.motion) {
+        if let (Some(images), Some(pass), true) = (&self.motion, &self.motion_pass, self.motion_on) {
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("metalfx motion"),
             });
-            pass.record(&mut encoder, t);
+            pass.record(&mut encoder, images);
             buffers.push(encoder.finish());
         }
+        let (Some(scaler), Some(copy)) = (&self.scaler, &self.copy) else {
+            return;
+        };
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("metalfx scale"),
         });
-        let ((in_w, in_h), _, _, _) = scaler.key;
+        let ((in_w, in_h), _, _, temporal) = scaler.key;
         // SAFETY: the raw command buffer is only given MetalFX's work, and
         // wgpu doesn't touch this encoder until the closure returns (it is
         // used for raw commands only, as wgpu requires). The textures are
@@ -415,10 +439,11 @@ impl PlatformUpscale {
             let (Some(input), Some(output)) = (scaler.input.as_hal::<Metal>(), scaler.output.as_hal::<Metal>()) else {
                 return;
             };
-            let temporal = scaler
-                .temporal
+            let motion = self
+                .motion
                 .as_ref()
-                .and_then(|t| Some((t, t.depth.as_hal::<Metal>()?, t.motion.as_hal::<Metal>()?)));
+                .filter(|_| temporal && self.motion_on)
+                .and_then(|m| Some((m, m.depth.as_hal::<Metal>()?, m.motion.as_hal::<Metal>()?)));
             encoder.as_hal_mut::<Metal, _, _>(|hal| {
                 let Some(command_buffer) = hal.and_then(|h| h.raw_command_buffer()) else {
                     return;
@@ -428,17 +453,17 @@ impl PlatformUpscale {
                 let _: () = msg_send![fx, setOutputTexture: output.raw_handle()];
                 let _: () = msg_send![fx, setInputContentWidth: in_w as usize];
                 let _: () = msg_send![fx, setInputContentHeight: in_h as usize];
-                if let Some((t, depth, motion)) = &temporal {
+                if let Some((m, depth, motion)) = &motion {
                     let _: () = msg_send![fx, setDepthTexture: depth.raw_handle()];
                     let _: () = msg_send![fx, setMotionTexture: motion.raw_handle()];
                     // The motion is in UV: the render size makes it pixels.
                     let _: () = msg_send![fx, setMotionVectorScaleX: in_w as f32];
                     let _: () = msg_send![fx, setMotionVectorScaleY: in_h as f32];
-                    let [x, y] = jitter_offset(t.jitter);
+                    let [x, y] = jitter_offset(m.jitter);
                     let _: () = msg_send![fx, setJitterOffsetX: x];
                     let _: () = msg_send![fx, setJitterOffsetY: y];
                     let _: () = msg_send![fx, setDepthReversed: true];
-                    let _: () = msg_send![fx, setReset: t.reset];
+                    let _: () = msg_send![fx, setReset: m.reset];
                 }
                 let _: () = msg_send![fx, encodeToCommandBuffer: command_buffer];
             });
@@ -447,39 +472,132 @@ impl PlatformUpscale {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("metalfx copy"),
         });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("metalfx copy"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&copy.pipeline);
-            pass.set_bind_group(0, &scaler.group, &[]);
-            pass.draw(0..3, 0..1);
-        }
+        copy_pass(&mut encoder, &copy.pipeline, &scaler.group, view);
         buffers.push(encoder.finish());
     }
 
-    /// Counts the scaler's own images as frame targets (MetalFX's own
-    /// working memory isn't reported by the system).
+    /// One generated frame between `input.previous` and `input.current`
+    /// (the 3D pictures of the last and this frame, at the window's size),
+    /// with `input.ui` laid over it, written into `input.output`: MetalFX's
+    /// frame interpolator, in a command buffer of its own. `None` when it
+    /// can't run (the reason is printed once) or this frame has no motion.
+    pub(crate) fn interpolate(&mut self, device: &wgpu::Device, input: &InterpolateInput<'_>) -> Option<wgpu::CommandBuffer> {
+        let images = self.motion.as_ref().filter(|_| self.motion_on)?;
+        let out = (input.output.width(), input.output.height());
+        let key = (images.size, out, input.current.format(), input.ui.format());
+        if self.interpolator.as_ref().is_none_or(|i| i.key != key) {
+            if let Some(old) = self.interpolator.take() {
+                self.retired.push((3, Retired::Interpolator(old)));
+            }
+            match make_interpolator(device, input, images.size) {
+                Ok(fx) => self.interpolator = Some(Interpolator { fx, key }),
+                Err(reason) => {
+                    if self.failed != Some(reason) {
+                        eprintln!("ponko: frame generation is off: {reason}");
+                        self.failed = Some(reason);
+                    }
+                    return None;
+                }
+            }
+        }
+        let fx = &self.interpolator.as_ref()?.fx;
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("metalfx interpolate"),
+        });
+        let camera = &input.camera;
+        let (motion_w, motion_h) = images.size;
+        let reset = input.reset || images.reset;
+        // SAFETY: as in `record`: a raw-only encoder given MetalFX's work;
+        // the textures are wgpu's, alive for this submission, written by
+        // buffers submitted before it and read after it. The setters are
+        // MTLFXFrameInterpolatorBase's (macOS 26). Its macOS 27 camera
+        // matrices are left unset: they take `simd_float4x4`, passed in
+        // vector registers, and the camera's planes, field of view and
+        // aspect describe the same projection.
+        unsafe {
+            let previous = input.previous.as_hal::<Metal>()?;
+            let current = input.current.as_hal::<Metal>()?;
+            let ui = input.ui.as_hal::<Metal>()?;
+            let output = input.output.as_hal::<Metal>()?;
+            let depth = images.depth.as_hal::<Metal>()?;
+            let motion = images.motion.as_hal::<Metal>()?;
+            encoder.as_hal_mut::<Metal, _, _>(|hal| {
+                let Some(command_buffer) = hal.and_then(|h| h.raw_command_buffer()) else {
+                    return;
+                };
+                let fx = &*fx.0;
+                let _: () = msg_send![fx, setColorTexture: current.raw_handle()];
+                let _: () = msg_send![fx, setPrevColorTexture: previous.raw_handle()];
+                let _: () = msg_send![fx, setDepthTexture: depth.raw_handle()];
+                let _: () = msg_send![fx, setMotionTexture: motion.raw_handle()];
+                let _: () = msg_send![fx, setUITexture: ui.raw_handle()];
+                let _: () = msg_send![fx, setIsUITextureComposited: false];
+                let _: () = msg_send![fx, setOutputTexture: output.raw_handle()];
+                let _: () = msg_send![fx, setMotionVectorScaleX: motion_w as f32];
+                let _: () = msg_send![fx, setMotionVectorScaleY: motion_h as f32];
+                let [x, y] = jitter_offset(images.jitter);
+                let _: () = msg_send![fx, setJitterOffsetX: x];
+                let _: () = msg_send![fx, setJitterOffsetY: y];
+                let _: () = msg_send![fx, setDeltaTime: input.delta_time];
+                let _: () = msg_send![fx, setNearPlane: camera.near];
+                let _: () = msg_send![fx, setFarPlane: camera.far];
+                let _: () = msg_send![fx, setFieldOfView: camera.fov_y_degrees];
+                let _: () = msg_send![fx, setAspectRatio: camera.aspect];
+                let _: () = msg_send![fx, setDepthReversed: true];
+                let _: () = msg_send![fx, setShouldResetHistory: reset];
+                let _: () = msg_send![fx, encodeToCommandBuffer: command_buffer];
+            });
+        }
+        Some(encoder.finish())
+    }
+
+    /// Counts the images made here as frame targets (MetalFX's own working
+    /// memory isn't reported by the system).
     pub(crate) fn tally_memory(&self, t: &mut MemoryTally) {
         if let Some(scaler) = &self.scaler {
             t.texture(MemoryClass::FrameTargets, "metalfx output", &scaler.output);
-            if let Some(temporal) = &scaler.temporal {
-                t.texture(MemoryClass::FrameTargets, "metalfx motion", &temporal.motion);
-                t.texture(MemoryClass::FrameTargets, "metalfx depth", &temporal.depth);
-            }
+        }
+        if let Some(m) = &self.motion {
+            t.texture(MemoryClass::FrameTargets, "metalfx motion", &m.motion);
+            t.texture(MemoryClass::FrameTargets, "metalfx depth", &m.depth);
+        }
+    }
+}
+
+/// What the images the motion pass writes may be used as: wgpu's render
+/// targets that are sampled are RenderTarget and ShaderRead.
+const MOTION_USAGE: MTLTextureUsage = MTLTextureUsage(MTLTextureUsage::RenderTarget.0 | MTLTextureUsage::ShaderRead.0);
+
+impl MotionImages {
+    fn new(device: &wgpu::Device, pass: &MotionPass, size: (u32, u32), t: &MotionInput<'_>) -> Self {
+        let image = |label, format| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: size.0,
+                    height: size.1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+        };
+        let motion = image("metalfx motion", MOTION_FORMAT);
+        let depth = image("metalfx depth", DEPTH_FORMAT);
+        Self {
+            size,
+            motion_view: motion.create_view(&wgpu::TextureViewDescriptor::default()),
+            depth_view: depth.create_view(&wgpu::TextureViewDescriptor::default()),
+            motion,
+            depth,
+            group: pass.group(device, t.depth, t.velocity),
+            sources: (t.depth.clone(), t.velocity.clone()),
+            jitter: t.jitter,
+            reset: true,
         }
     }
 }
@@ -491,6 +609,35 @@ impl PlatformUpscale {
 /// the opposite sign it stays 1.1 to 1.7 levels off and visibly soft.
 fn jitter_offset(jitter: [f32; 2]) -> [f32; 2] {
     jitter
+}
+
+/// A full-screen pass drawing `group`'s texture into `view` with
+/// `pipeline`.
+fn copy_pass(
+    encoder: &mut wgpu::CommandEncoder,
+    pipeline: &wgpu::RenderPipeline,
+    group: &wgpu::BindGroup,
+    view: &wgpu::TextureView,
+) {
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("metalfx copy"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, group, &[]);
+    pass.draw(0..3, 0..1);
 }
 
 impl MotionPass {
@@ -569,11 +716,11 @@ impl MotionPass {
         })
     }
 
-    fn record(&self, encoder: &mut wgpu::CommandEncoder, t: &Temporal) {
+    fn record(&self, encoder: &mut wgpu::CommandEncoder, m: &MotionImages) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("metalfx motion"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &t.motion_view,
+                view: &m.motion_view,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
@@ -582,7 +729,7 @@ impl MotionPass {
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &t.depth_view,
+                view: &m.depth_view,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(0.0),
                     store: wgpu::StoreOp::Store,
@@ -594,7 +741,7 @@ impl MotionPass {
             multiview_mask: None,
         });
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &t.group, &[]);
+        pass.set_bind_group(0, &m.group, &[]);
         pass.draw(0..3, 0..1);
     }
 }
@@ -722,6 +869,82 @@ fn make_temporal(
     .ok_or("MetalFX couldn't make a temporal scaler for these sizes and format")
 }
 
+/// A frame interpolator for `input`'s textures and motion of `motion_size`,
+/// after checking that each texture has the usage it asks for.
+fn make_interpolator(device: &wgpu::Device, input: &InterpolateInput<'_>, motion_size: (u32, u32)) -> Result<Fx, &'static str> {
+    interpolation_support(device)?;
+    let descriptor_class = class(c"MTLFXFrameInterpolatorDescriptor").ok_or("MetalFX is not available")?;
+    // SAFETY: only reads the Metal formats and usages of wgpu's textures.
+    let (color, ui, output, usages) = unsafe {
+        let read = |t: &wgpu::Texture| t.as_hal::<Metal>().map(|h| (h.raw_handle().pixelFormat(), h.raw_handle().usage()));
+        let (Some(color), Some(ui), Some(output), Some(previous)) =
+            (read(input.current), read(input.ui), read(input.output), read(input.previous))
+        else {
+            return Err("the frame isn't made of Metal textures");
+        };
+        (color, ui, output, previous.1)
+    };
+    let (out_w, out_h) = (input.output.width(), input.output.height());
+    let fx = with_device(device, |raw| {
+        // SAFETY: the descriptor's setters and factory as declared in
+        // MTLFXFrameInterpolator.h (macOS 26): MTLPixelFormats and
+        // NSUInteger sizes; `newFrameInterpolatorWithDevice:` returns a +1
+        // object or nil.
+        unsafe {
+            let descriptor: Retained<AnyObject> = msg_send![descriptor_class, new];
+            let _: () = msg_send![&*descriptor, setColorTextureFormat: color.0];
+            let _: () = msg_send![&*descriptor, setOutputTextureFormat: output.0];
+            let _: () = msg_send![&*descriptor, setDepthTextureFormat: MTLPixelFormat::Depth32Float];
+            let _: () = msg_send![&*descriptor, setMotionTextureFormat: MTLPixelFormat::RG16Float];
+            let _: () = msg_send![&*descriptor, setUITextureFormat: ui.0];
+            let _: () = msg_send![&*descriptor, setInputWidth: motion_size.0 as usize];
+            let _: () = msg_send![&*descriptor, setInputHeight: motion_size.1 as usize];
+            let _: () = msg_send![&*descriptor, setOutputWidth: out_w as usize];
+            let _: () = msg_send![&*descriptor, setOutputHeight: out_h as usize];
+            let fx: Option<Retained<AnyObject>> = msg_send![&*descriptor, newFrameInterpolatorWithDevice: raw];
+            fx
+        }
+    })
+    .flatten()
+    .map(Fx)
+    .ok_or("MetalFX couldn't make a frame interpolator for these sizes and formats")?;
+    // SAFETY: readonly MTLTextureUsage properties of the interpolator
+    // (MTLFXFrameInterpolatorBase).
+    let (color_usage, output_usage, ui_usage, depth_usage, motion_usage): (
+        MTLTextureUsage,
+        MTLTextureUsage,
+        MTLTextureUsage,
+        MTLTextureUsage,
+        MTLTextureUsage,
+    ) = unsafe {
+        (
+            msg_send![&*fx.0, colorTextureUsage],
+            msg_send![&*fx.0, outputTextureUsage],
+            msg_send![&*fx.0, uiTextureUsage],
+            msg_send![&*fx.0, depthTextureUsage],
+            msg_send![&*fx.0, motionTextureUsage],
+        )
+    };
+    let fits = color.1.contains(color_usage)
+        && usages.contains(color_usage)
+        && ui.1.contains(ui_usage)
+        && output.1.contains(output_usage)
+        && MOTION_USAGE.contains(depth_usage)
+        && MOTION_USAGE.contains(motion_usage);
+    if fits {
+        Ok(fx)
+    } else {
+        Err("a frame texture lacks a usage the frame interpolator needs")
+    }
+}
+
+/// The usage frame interpolation's output texture is made with: what
+/// MetalFX's interpolator writes with (checked against its
+/// `outputTextureUsage` when it is made), and what the copy reads with.
+pub(crate) const INTERPOLATION_OUTPUT_USAGE: MTLTextureUsage = MTLTextureUsage(
+    MTLTextureUsage::ShaderWrite.0 | MTLTextureUsage::ShaderRead.0 | MTLTextureUsage::RenderTarget.0,
+);
+
 /// MetalFX's color processing mode for a frame stored in `format`
 /// (`MTLFXSpatialScalerColorProcessingMode`): sRGB-encoded 8-bit formats
 /// hold perceptual values, plain 8 and 10-bit ones the post chain's
@@ -738,15 +961,19 @@ fn color_processing_mode(format: wgpu::TextureFormat) -> Option<isize> {
     }
 }
 
-/// The scaler's output: a private Metal texture of the window's size with
-/// the usage MetalFX asks for (it writes it, which wgpu doesn't allow for
-/// sRGB formats), wrapped as a wgpu texture the copy pass samples.
-fn make_output(
+/// A private Metal texture of `size` in `format` with `usage` and
+/// ShaderRead (MetalFX writes it, which wgpu doesn't allow for sRGB
+/// formats), wrapped as a wgpu texture with `wgpu_usage` (only usages
+/// `usage` covers: TEXTURE_BINDING, and RENDER_ATTACHMENT or COPY_SRC
+/// where asked).
+pub(crate) fn make_metal_texture(
     device: &wgpu::Device,
     (width, height): (u32, u32),
     format: wgpu::TextureFormat,
     pixel_format: MTLPixelFormat,
     usage: MTLTextureUsage,
+    wgpu_usage: wgpu::TextureUsages,
+    label: &'static str,
 ) -> Option<wgpu::Texture> {
     let raw = with_device(device, |raw| {
         let descriptor = MTLTextureDescriptor::new();
@@ -763,7 +990,7 @@ fn make_output(
         raw.newTextureWithDescriptor(&descriptor)
     })??;
     let desc = wgpu::TextureDescriptor {
-        label: Some("metalfx output"),
+        label: Some(label),
         size: wgpu::Extent3d {
             width,
             height,
@@ -773,14 +1000,15 @@ fn make_output(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+        usage: wgpu_usage,
         view_formats: &[],
     };
     // SAFETY: the texture was made on this device's Metal device, as `desc`
     // describes (2D, one level and layer, `format`'s Metal format, a usage
-    // that includes ShaderRead for TEXTURE_BINDING). wgpu counts it as
-    // initialized; MetalFX writes all of it before the copy reads it. Metal
-    // has no image layouts, so the initial state only names a read use.
+    // that covers `wgpu_usage`: Metal needs no usage bit for copies).
+    // wgpu counts it as initialized; MetalFX writes all of it before it is
+    // read. Metal has no image layouts, so the initial state only names a
+    // read use.
     unsafe {
         let hal = wgpu::hal::metal::Device::texture_from_raw(
             raw,
@@ -797,6 +1025,31 @@ fn make_output(
         );
         Some(device.create_texture_from_hal::<Metal>(hal, &desc, wgpu::TextureUses::RESOURCE))
     }
+}
+
+/// The scaler's output: the window's size, in the frame's format.
+fn make_output(
+    device: &wgpu::Device,
+    size: (u32, u32),
+    format: wgpu::TextureFormat,
+    pixel_format: MTLPixelFormat,
+    usage: MTLTextureUsage,
+) -> Option<wgpu::Texture> {
+    make_metal_texture(
+        device,
+        size,
+        format,
+        pixel_format,
+        usage,
+        wgpu::TextureUsages::TEXTURE_BINDING,
+        "metalfx output",
+    )
+}
+
+/// The Metal pixel format of `texture`.
+pub(crate) fn pixel_format(texture: &wgpu::Texture) -> Option<MTLPixelFormat> {
+    // SAFETY: only reads a property of the texture wgpu made.
+    unsafe { texture.as_hal::<Metal>().map(|h| h.raw_handle().pixelFormat()) }
 }
 
 #[cfg(test)]

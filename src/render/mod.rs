@@ -52,6 +52,8 @@ pub(crate) mod memory;
 #[cfg(all(feature = "window", feature = "3d"))]
 pub(crate) mod metalfx;
 #[cfg(all(feature = "window", feature = "3d"))]
+mod frame_gen;
+#[cfg(all(feature = "window", feature = "3d"))]
 mod mips;
 #[cfg(not(feature = "window"))]
 mod none;
@@ -141,6 +143,17 @@ pub(crate) const DEFAULT_ANISOTROPY: u16 = 8;
 #[cfg(feature = "window")]
 pub(crate) use shader_diagnostics::{diagnose, without_location};
 pub use shader_status::{ShaderDiagnostic, ShaderKind, ShaderOutcome, ShaderStatus};
+
+/// Frame generation's counts (`Graphics::frame_generation_stats`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FrameGenerationStats {
+    /// Frames drawn since frame generation was turned on.
+    pub drawn: u64,
+    /// Frames shown in that time, the generated ones included.
+    pub shown: u64,
+    /// Whether the last frame showed a generated frame.
+    pub generating: bool,
+}
 
 /// What drawing the last frame cost, from [`Perf::render_stats`](crate::perf::Perf::render_stats).
 ///

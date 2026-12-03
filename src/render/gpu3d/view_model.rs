@@ -248,7 +248,7 @@ impl Renderer3D {
     /// Step 6, for the view model: its held items' motion instances (all
     /// of them, moved or not), when temporal antialiasing reads them.
     pub(super) fn upload_view_model_motion(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame3D) {
-        let on = self.screen.taa_on && self.screen.velocity_on && !self.extra;
+        let on = (self.screen.taa_on || self.frame_generation) && self.screen.velocity_on && !self.extra;
         let (Some(pass), Some(vm_frame)) = (&mut self.view_model, frame.view_model.as_deref()) else {
             return;
         };
@@ -278,7 +278,7 @@ impl Renderer3D {
     /// multisampled image for it.
     pub(super) fn view_model_motion(&self) -> bool {
         !self.extra
-            && self.screen.taa_on
+            && (self.screen.taa_on || self.frame_generation)
             && self.screen.velocity_on
             && self.view_model.as_ref().is_some_and(|p| {
                 #[cfg(test)]

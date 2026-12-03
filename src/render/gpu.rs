@@ -164,6 +164,19 @@ pub(crate) struct Renderer {
     /// the windowed startup's stack frames (see `game/window.rs`).
     #[cfg(feature = "3d")]
     three: Option<Box<super::gpu3d::Renderer3D>>,
+    /// Frame generation (`Graphics::set_frame_generation`, see
+    /// `frame_gen.rs`).
+    #[cfg(feature = "3d")]
+    frame_gen: super::frame_gen::FrameGen,
+    /// The vsync the game asked for (frame generation presents with vsync
+    /// while it is on, whatever this says).
+    vsync_asked: bool,
+    /// A generated frame is to be the next screenshot (debugging).
+    #[cfg(feature = "3d")]
+    generated_shot: bool,
+    /// That screenshot, read back after the frame.
+    #[cfg(feature = "3d")]
+    generated_capture: Option<Capture>,
     /// The game's reads of GPU buffers and render targets back to the CPU.
     #[cfg(feature = "3d")]
     readbacks: super::readback::Readbacks,
@@ -1233,6 +1246,13 @@ impl Renderer {
             #[cfg(feature = "3d")]
             three: None,
             #[cfg(feature = "3d")]
+            frame_gen: Default::default(),
+            vsync_asked: true,
+            #[cfg(feature = "3d")]
+            generated_shot: false,
+            #[cfg(feature = "3d")]
+            generated_capture: None,
+            #[cfg(feature = "3d")]
             readbacks: Default::default(),
             #[cfg(feature = "3d")]
             msaa: settings.msaa,
@@ -1391,6 +1411,9 @@ impl Renderer {
     /// the next frame, reconfiguring the window's surface (nothing else is
     /// made again). Without a window (offscreen), only the mode is kept.
     pub(crate) fn set_vsync(&mut self, vsync: bool) {
+        self.vsync_asked = vsync;
+        #[cfg(feature = "3d")]
+        let vsync = vsync || self.frame_gen.asked;
         let mode = present_mode(vsync);
         if mode == self.config.present_mode {
             return;
@@ -1399,6 +1422,96 @@ impl Renderer {
         if !self.lifecycle.suspended() {
             self.configure_surface();
         }
+    }
+
+    /// Follows `Graphics::set_frame_generation`: from the next frame, a
+    /// generated frame is shown between each two drawn ones where this
+    /// device can make them (see `frame_gen.rs`), presented with vsync.
+    #[cfg(feature = "3d")]
+    pub(crate) fn set_frame_generation(&mut self, on: bool) {
+        self.frame_gen.asked = on;
+        self.frame_gen.drawn = 0;
+        self.frame_gen.shown = 0;
+        self.frame_gen.reset();
+        let vsync = self.vsync_asked;
+        self.set_vsync(vsync);
+    }
+
+    /// Frame generation's counts since it was turned on: frames drawn,
+    /// frames shown (generated ones included), and whether the last frame
+    /// showed a generated one.
+    #[cfg(feature = "3d")]
+    pub(crate) fn frame_generation_counts(&self) -> (u64, u64, bool) {
+        (self.frame_gen.drawn, self.frame_gen.shown, self.frame_gen.generated_last)
+    }
+
+    /// Whether this device can generate frames.
+    #[cfg(feature = "3d")]
+    pub(crate) fn frame_generation_supported(&mut self) -> bool {
+        self.frame_gen.supported(&self.device)
+    }
+
+    /// Makes the next generated frame the next screenshot (debugging).
+    #[cfg(feature = "3d")]
+    pub(crate) fn shoot_generated_frame(&mut self) {
+        self.generated_shot = true;
+    }
+
+    /// Frame generation's commands after the frame's own: the generator's
+    /// (a generated frame from the last picture and this one) and the copy
+    /// of its result into `view`, or, with nothing to generate from, this
+    /// frame composed into `view`. Returns whether a frame was generated.
+    #[cfg(feature = "3d")]
+    fn record_generation(&mut self, view: &wgpu::TextureView) -> (bool, Vec<wgpu::CommandBuffer>) {
+        let dt = self.frame_gen.delta_time();
+        let generated = match (self.frame_gen.sources(), self.three.as_mut()) {
+            (Some(sources), Some(three)) => three.generate_frame(&self.device, sources, dt),
+            _ => None,
+        };
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("frame generation"),
+        });
+        let made = generated.is_some();
+        if made {
+            self.frame_gen.record_generated(&mut encoder, view);
+            if self.generated_shot
+                && let Some(output) = self.frame_gen.output()
+            {
+                let target = Capture::new(&self.device, output.width(), output.height(), output.format());
+                encoder.copy_texture_to_texture(output.as_image_copy(), target.texture.as_image_copy(), output.size());
+                target.copy(&mut encoder);
+                self.generated_capture = Some(target);
+                self.generated_shot = false;
+            }
+        } else {
+            self.frame_gen.record_drawn(&mut encoder, view);
+        }
+        (made, generated.into_iter().chain([encoder.finish()]).collect())
+    }
+
+    /// Takes the window's next image and presents this frame in it (frame
+    /// generation, after the generated frame): the swap chain shows it on
+    /// the refresh after the generated one.
+    #[cfg(feature = "3d")]
+    fn present_drawn_frame(&mut self) {
+        let Some(surface) = &self.window_surface else {
+            return;
+        };
+        let next = match surface.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            _ => return,
+        };
+        let view = next.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.output_format()),
+            ..Default::default()
+        });
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("frame generation drawn frame"),
+        });
+        self.frame_gen.record_drawn(&mut encoder, &view);
+        self.queue.submit([encoder.finish()]);
+        surface.window.pre_present_notify();
+        self.queue.present(next);
     }
 
     /// Whether frames are presented with vsync (tests).
@@ -1819,7 +1932,9 @@ impl Renderer {
         if !scene.frame.debug_lines.is_empty() {
             self.three(); // debug lines draw in the 3D frame, even without models
         }
+        let generating = self.frame_gen.asked && self.frame_gen.supported(&self.device);
         if let Some(three) = &mut self.three {
+            three.set_frame_generation(generating);
             three.set_hdr_headroom(self.hdr.tonemap_headroom());
             let lut = lut.map(|t| (t.id, t.height()));
             let input = super::gpu3d::Prepare3D { scene, lut, size };
@@ -1959,6 +2074,7 @@ impl Renderer {
         #[cfg(feature = "3d")]
         if let Some(three) = &self.three {
             three.tally_memory(&mut t);
+            self.frame_gen.tally_memory(&mut t);
         }
         if let Some(lights) = &self.lights2d {
             lights.tally_memory(&mut t);
@@ -3309,18 +3425,52 @@ impl Renderer {
             ),
             (_, view) => (view, None),
         };
+        // Frame generation: the 3D picture and the UI go into images of
+        // their own, composed into the window's (see `frame_gen.rs`).
+        #[cfg(feature = "3d")]
+        let generating = {
+            let shot = capture && self.generated_shot;
+            let size = (self.config.width, self.config.height);
+            let format = self.output_format();
+            self.frame_gen.asked
+                && view.is_some()
+                && frame.is_some()
+                && (!capture || shot)
+                && !overlaid
+                && hdr_target.is_none()
+                && encode_target.is_none()
+                && self.views.frame3d.is_empty()
+                && self.three.as_ref().is_some_and(|t| t.has_draws())
+                && self.frame_gen.supported(&self.device)
+                && self.frame_gen.prepare(&self.device, size, format)
+        };
+        #[cfg(not(feature = "3d"))]
+        let generating = false;
+        // A generated frame asked as the screenshot takes the place of
+        // the usual capture.
+        #[cfg(feature = "3d")]
+        let capture = capture && !(generating && self.generated_shot);
+        #[cfg(feature = "3d")]
+        let (view_3d, view_ui) = match (generating, self.frame_gen.scene_view(), self.frame_gen.ui_view()) {
+            (true, Some(scene), Some(ui)) => (Some(scene.clone()), Some(ui.clone())),
+            _ => (view.clone(), view.clone()),
+        };
+        #[cfg(not(feature = "3d"))]
+        let (view_3d, view_ui) = (view.clone(), view.clone());
         // The 3D passes come in command buffers of their own (recorded in
         // parallel), submitted before `encoder`'s sprites go on top.
         let mut buffers_3d = Vec::new();
         let record_start = web_time::Instant::now();
         static RECORD: crate::perf::ProfileScope = crate::perf::ProfileScope::new("render/record");
         let record = RECORD.begin();
-        if let Some(view) = &view {
+        if let (Some(view), Some(view_ui)) = (&view_3d, &view_ui) {
             let timer = self.timer.as_ref();
             let sprite_clear = self.draw_3d_views(&mut buffers_3d, &mut encoder, view, clear, timer);
+            // Frame generation's UI goes over a transparent image.
+            let sprite_clear = if generating { Some(Color::TRANSPARENT) } else { sprite_clear };
             Self::sprites_in_views(
                 &mut encoder,
-                view,
+                view_ui,
                 sprite_clear,
                 timer,
                 &pass,
@@ -3389,13 +3539,23 @@ impl Renderer {
         let submit = SUBMIT.begin();
         let submit_start = web_time::Instant::now();
         let mipmaps = self.stale_mips();
+        // Frame generation: the generated frame (or, without a last picture,
+        // the drawn one) into the window's image, after everything above.
+        #[cfg(feature = "3d")]
+        let (generated, generation_tail) = match (generating, &view) {
+            (true, Some(view)) => self.record_generation(view),
+            _ => (false, Vec::new()),
+        };
+        #[cfg(not(feature = "3d"))]
+        let (generated, generation_tail): (bool, Vec<wgpu::CommandBuffer>) = (false, Vec::new());
         let submitted = self.queue.submit(
             mipmaps
                 .into_iter()
                 .chain(panel_commands)
                 .chain(overlay_commands)
                 .chain(buffers_3d)
-                .chain([finished]),
+                .chain([finished])
+                .chain(generation_tail),
         );
         self.stats.submit_ms = submit_start.elapsed().as_secs_f32() * 1000.0;
         SUBMIT.end(submit);
@@ -3425,7 +3585,23 @@ impl Renderer {
             }
             self.queue.present(frame);
         }
+        // After the generated frame, the drawn one, on the next refresh.
+        #[cfg(feature = "3d")]
+        if generating {
+            if generated {
+                self.present_drawn_frame();
+            }
+            self.frame_gen.advance();
+            self.frame_gen.drawn += 1;
+            self.frame_gen.shown += if generated { 2 } else { 1 };
+            self.frame_gen.generated_last = generated;
+        }
+        let _ = generated;
         if let Some(capture) = capture {
+            self.screenshot = Some(capture.read(&self.device));
+        }
+        #[cfg(feature = "3d")]
+        if let Some(capture) = self.generated_capture.take() {
             self.screenshot = Some(capture.read(&self.device));
         }
         status

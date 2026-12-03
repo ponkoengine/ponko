@@ -118,6 +118,9 @@ pub(crate) struct Frame3D {
     /// (depth of field). Zero until a camera sets them: the renderer then
     /// uses a default camera's.
     pub camera_planes: (f32, f32),
+    /// The camera's vertical field of view in radians (frame generation
+    /// reads it); 0 until a camera sets it.
+    pub camera_fov_y: f32,
     /// How many cascades are drawn: 0 without shadows.
     pub cascades: usize,
     /// The sun's shadow map size, the largest light shadow view's and the
@@ -485,6 +488,7 @@ impl Frame3D {
         );
         self.view_proj = camera.view_proj();
         self.camera_planes = (camera.near, camera.far);
+        self.camera_fov_y = camera.fov_y;
         if camera.particles {
             self.particles.collect(world, camera);
         } else {

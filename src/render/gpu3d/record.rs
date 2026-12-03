@@ -492,7 +492,7 @@ impl Renderer3D {
         let mut buffers: FrameBuffers = slots.into_iter().flatten().collect();
         // The platform upscaler's command buffers go right after the
         // frame's: they scale its tone mapped image into `view`.
-        if self.platform_upscale_on && !self.extra {
+        if (self.platform_upscale_on || self.platform_upscale.motion_on()) && !self.extra {
             let mut scaled = Vec::new();
             self.platform_upscale.record(device, view, &mut scaled);
             buffers.extend(scaled);
@@ -985,6 +985,8 @@ impl Renderer3D {
                                         // Solid stencil materials write theirs here.
                                         || self.stencil.any()
                                         || self.screen.taa_on
+                                        // The motion pass reads it after the frame.
+                                        || self.platform_upscale.motion_on()
                                         || !self.effects.frame.is_empty()
                                         || !self.effects.target_frame.is_empty()
                                         || !self.lists.scene_computes.is_empty()

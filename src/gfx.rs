@@ -177,6 +177,9 @@ pub struct Graphics {
     /// The latest compile of each of the game's shaders (`Graphics::shader_status`).
     pub(crate) shader_statuses: Vec<crate::render::ShaderStatus>,
     pub(crate) screenshots: Vec<ScreenshotRequest>,
+    /// What `set_frame_generation` asked for.
+    #[cfg(feature = "3d")]
+    frame_generation: bool,
     pub(crate) draw_list: DrawList,
     pub(crate) ui_list: DrawList,
     /// This frame's 2D cameras when there are views (the main one first);
@@ -254,6 +257,8 @@ impl Graphics {
             lights2d: Default::default(),
             shader_statuses: Vec::new(),
             screenshots: Vec::new(),
+            #[cfg(feature = "3d")]
+            frame_generation: false,
             draw_list: DrawList::default(),
             ui_list: DrawList::default(),
             cameras2d: Vec::new(),
@@ -432,6 +437,77 @@ impl Graphics {
     /// [`set_vsync`](Self::set_vsync) set last.
     pub fn vsync(&self) -> bool {
         self.vsync
+    }
+
+    /// Turns frame generation on or off: one generated frame is shown
+    /// between each two the game draws, so the window shows about twice as
+    /// many frames as are drawn. Each generated frame is made from the two
+    /// drawn frames around it, their depth and motion, with this frame's UI
+    /// laid over it unchanged, so text and the HUD don't smear.
+    ///
+    /// Frames are then presented with vsync, whatever
+    /// [`set_vsync`](Self::set_vsync) says, so the display shows the
+    /// generated and drawn frames on consecutive refreshes: evenly when the
+    /// game draws at half the display's rate or a little less. Each drawn
+    /// frame reaches the screen one refresh later than without it, and
+    /// what moves fast between two frames can show artifacts in the
+    /// generated one, more so the lower the drawn rate: it suits games that
+    /// already draw 50 to 60 frames a second or more.
+    ///
+    /// Where this device can't generate frames
+    /// ([`GpuFeature::FrameGeneration`](crate::render::GpuFeature::FrameGeneration)
+    /// in [`gpu_capabilities`](Self::gpu_capabilities); today macOS 26 or
+    /// later with MetalFX), frames are drawn and shown as without it. Not
+    /// while a screenshot is taken, with HDR output, or with 3D window
+    /// views. Headless, it only keeps the setting.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     ctx.gfx.set_frame_generation(true);
+    ///     assert!(ctx.gfx.frame_generation());
+    ///     assert_eq!(ctx.gfx.frame_generation_stats().shown, 0, "headless: nothing is shown");
+    /// });
+    /// ```
+    #[cfg(feature = "3d")]
+    pub fn set_frame_generation(&mut self, on: bool) {
+        self.frame_generation = on;
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_frame_generation(on);
+        }
+    }
+
+    /// Whether frame generation is asked for: what
+    /// [`set_frame_generation`](Self::set_frame_generation) set last.
+    #[cfg(feature = "3d")]
+    pub fn frame_generation(&self) -> bool {
+        self.frame_generation
+    }
+
+    /// Frames drawn and shown since frame generation was turned on, and
+    /// whether the last frame showed a generated one: shown over drawn is
+    /// how many frames the window gets for each one drawn.
+    #[cfg(feature = "3d")]
+    pub fn frame_generation_stats(&self) -> crate::render::FrameGenerationStats {
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &self.renderer {
+            let (drawn, shown, generating) = renderer.frame_generation_counts();
+            return crate::render::FrameGenerationStats { drawn, shown, generating };
+        }
+        crate::render::FrameGenerationStats::default()
+    }
+
+    /// Saves the next generated frame (with frame generation on) as a PNG
+    /// at `path`, instead of a drawn one: for looking at what generation
+    /// makes between two frames. Without frame generation it waits.
+    #[cfg(feature = "3d")]
+    pub fn save_generated_frame(&mut self, path: impl Into<PathBuf>) {
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            renderer.shoot_generated_frame();
+        }
+        self.save_screenshot(path);
     }
 
     /// Sets the background color. It stays until you change it. In 3D it

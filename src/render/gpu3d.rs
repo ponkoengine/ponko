@@ -474,6 +474,14 @@ pub(crate) struct Renderer3D {
     platform_upscale: crate::render::metalfx::PlatformUpscale,
     /// Whether it scales this frame (instead of the post chain's stretch).
     platform_upscale_on: bool,
+    /// Whether the window generates frames between drawn ones (set by the
+    /// window renderer before `prepare`): the frame then has motion vectors
+    /// and the motion pass writes the motion and depth the generator reads.
+    frame_generation: bool,
+    /// The camera this frame was drawn with, as frame generation reads it,
+    /// and whether its history is dropped this frame.
+    generation_camera: crate::render::metalfx::CameraInput,
+    generation_reset: bool,
     /// The frame's small buffer writes, gathered and uploaded by `prepare`
     /// (see `traffic::WriteBatch`); `draw` records their copies into place
     /// first (or the next `prepare` does, if the frame wasn't drawn).
@@ -1128,6 +1136,9 @@ impl Renderer3D {
             extra: false,
             platform_upscale: Default::default(),
             platform_upscale_on: false,
+            frame_generation: false,
+            generation_camera: Default::default(),
+            generation_reset: true,
             writes: Default::default(),
             parts: Default::default(),
             unresolved: Default::default(),
@@ -2211,6 +2222,39 @@ impl Renderer3D {
     #[cfg(test)]
     pub(crate) fn upscales_temporally_with_the_engine(&self) -> bool {
         self.screen.upscale_on && !self.screen.platform_temporal
+    }
+
+    /// Asks for (or stops) the motion and depth frame generation reads,
+    /// from the next `prepare` on.
+    pub(crate) fn set_frame_generation(&mut self, on: bool) {
+        self.frame_generation = on;
+    }
+
+    /// One generated frame between the 3D pictures `previous` (the last
+    /// frame's) and `current` (this frame's), with `ui` laid over it, into
+    /// `output`: a command buffer to submit after this frame's and the UI's.
+    /// `None` when it can't be made (frame generation off, no motion this
+    /// frame, or the generator failing: the reason is printed once).
+    pub(crate) fn generate_frame(
+        &mut self,
+        device: &wgpu::Device,
+        (previous, current, ui, output): (&wgpu::Texture, &wgpu::Texture, &wgpu::Texture, &wgpu::Texture),
+        delta_time: f32,
+    ) -> Option<wgpu::CommandBuffer> {
+        // A cut, a resize or the first frame: nothing to generate from.
+        if !self.frame_generation || self.generation_reset {
+            return None;
+        }
+        let input = crate::render::metalfx::InterpolateInput {
+            previous,
+            current,
+            ui,
+            output,
+            camera: self.generation_camera,
+            delta_time,
+            reset: self.generation_reset,
+        };
+        self.platform_upscale.interpolate(device, &input)
     }
 
     /// Whether the platform upscaler (`Upscaler::MetalFxSpatial`) scales

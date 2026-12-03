@@ -20,7 +20,9 @@
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
-pub(crate) use macos::{PlatformUpscale, spatial_support, temporal_support};
+pub(crate) use macos::{PlatformUpscale, interpolation_support, spatial_support, temporal_support};
+#[cfg(target_os = "macos")]
+pub(crate) use macos::{INTERPOLATION_OUTPUT_USAGE, make_metal_texture, pixel_format};
 
 /// Stand-in where MetalFX doesn't exist: nothing is ever made or recorded.
 #[cfg(not(target_os = "macos"))]
@@ -30,8 +32,24 @@ pub(crate) struct PlatformUpscale;
 #[cfg(not(target_os = "macos"))]
 impl PlatformUpscale {
     /// Never on: the frame is stretched as with `Upscaler::Bilinear`.
-    pub(crate) fn prepare(&mut self, _: &wgpu::Device, _: &wgpu::Queue, _: Option<FrameInput<'_>>) -> bool {
+    pub(crate) fn prepare(
+        &mut self,
+        _: &wgpu::Device,
+        _: &wgpu::Queue,
+        _: Option<FrameInput<'_>>,
+        _: Option<MotionInput<'_>>,
+    ) -> bool {
         false
+    }
+
+    /// Never on.
+    pub(crate) fn motion_on(&self) -> bool {
+        false
+    }
+
+    /// No generated frames.
+    pub(crate) fn interpolate(&mut self, _: &wgpu::Device, _: &InterpolateInput<'_>) -> Option<wgpu::CommandBuffer> {
+        None
     }
 
     /// Nothing to record.
@@ -54,6 +72,12 @@ pub(crate) fn temporal_support(_: &wgpu::Device) -> Result<(f32, f32), &'static 
     Err("MetalFX exists only on macOS")
 }
 
+/// Why frame interpolation can't run here (`Err`), or `Ok`.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn interpolation_support(_: &wgpu::Device) -> Result<(), &'static str> {
+    Err("MetalFX frame interpolation exists only on macOS")
+}
+
 /// What the scaler reads and writes this frame.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) struct FrameInput<'a> {
@@ -64,14 +88,16 @@ pub(crate) struct FrameInput<'a> {
     /// The format of the frame's output (the window's, or HDR output's
     /// frame image).
     pub output_format: wgpu::TextureFormat,
-    /// The temporal scaler's inputs; `None` for the spatial one.
-    pub temporal: Option<TemporalInput<'a>>,
+    /// The temporal scaler (it reads this frame's [`MotionInput`]) or the
+    /// spatial one.
+    pub temporal: bool,
 }
 
-/// What the temporal scaler reads besides the color: the frame's depth and
-/// moved models' motion, and the cameras the motion of the rest comes from.
+/// What the motion pass reads, for the temporal scaler and frame
+/// interpolation: the frame's depth and moved models' motion, and the
+/// cameras the motion of the rest comes from.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) struct TemporalInput<'a> {
+pub(crate) struct MotionInput<'a> {
     /// The scene depth the frame was drawn with (multisampled, reversed:
     /// 1 near, 0 far).
     pub depth: &'a wgpu::TextureView,
@@ -85,6 +111,33 @@ pub(crate) struct TemporalInput<'a> {
     /// The frame's jitter in render pixels (+x right, +y down).
     pub jitter: [f32; 2],
     /// Drop the history (first frame, a camera cut, a teleport, a resize).
+    pub reset: bool,
+}
+
+/// The camera a frame was drawn with, as frame interpolation reads it.
+#[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) struct CameraInput {
+    pub near: f32,
+    pub far: f32,
+    /// The vertical field of view, in degrees.
+    pub fov_y_degrees: f32,
+    /// Width over height.
+    pub aspect: f32,
+}
+
+/// One generated frame's inputs: the 3D pictures of the last and this
+/// frame and this frame's UI (all at the window's size), where the result
+/// goes, the camera, the time between the two frames, and whether to drop
+/// the interpolator's history.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) struct InterpolateInput<'a> {
+    pub previous: &'a wgpu::Texture,
+    pub current: &'a wgpu::Texture,
+    pub ui: &'a wgpu::Texture,
+    pub output: &'a wgpu::Texture,
+    pub camera: CameraInput,
+    pub delta_time: f32,
     pub reset: bool,
 }
 
@@ -175,7 +228,7 @@ struct MotionUniform {
 
 impl MotionUniform {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    fn of(t: &TemporalInput<'_>, size: (u32, u32)) -> Self {
+    fn of(t: &MotionInput<'_>, size: (u32, u32)) -> Self {
         let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
         Self {
             inv_view_proj: t.jittered.inverse().to_cols_array_2d(),
