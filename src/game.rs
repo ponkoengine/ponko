@@ -23,6 +23,8 @@ mod system;
 #[cfg(feature = "window")]
 mod window;
 #[cfg(feature = "window")]
+mod refresh_range;
+#[cfg(feature = "window")]
 mod window_service;
 
 pub use system::{IntoSystem, SystemConfig};

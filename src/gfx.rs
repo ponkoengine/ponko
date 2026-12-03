@@ -455,8 +455,10 @@ impl Graphics {
     /// Variable refresh displays (G-Sync, FreeSync, Adaptive-Sync) need
     /// nothing here: the driver or the OS varies the refresh to the frames
     /// presented with vsync on in a fullscreen or borderless window; keep the
-    /// frame rate a few frames under the display's highest refresh rate (a
-    /// frame cap) so it stays inside the variable range.
+    /// frame rate a little under the display's highest refresh rate so it
+    /// stays inside the variable range
+    /// ([`Monitor::variable_refresh`](crate::window::Monitor::variable_refresh),
+    /// [`RefreshRange::frame_cap_hz`](crate::window::RefreshRange::frame_cap_hz)).
     ///
     /// ```
     /// # use ponko::prelude::*;

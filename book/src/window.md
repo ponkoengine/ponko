@@ -54,7 +54,7 @@ The calls, all on `ctx.window`:
 | `set_mode(WindowMode)` | `Windowed`, `Borderless(Some(monitor) or None)`, or `Exclusive(monitor, VideoMode)` |
 | `request(WindowRequest::Settings(settings.borderless_window(&monitor, size)))` | A borderless window of `size` physical pixels (a chosen resolution) centered on a monitor, without changing the display's mode; on the web it is refused, as other desktop-only settings are |
 | `mode()`, `current_monitor()` | How the window is shown now, and the index of the monitor it is on |
-| `monitors()`, `exclusive_modes(monitor)` | The connected monitors and the exclusive modes one of them advertises |
+| `monitors()`, `exclusive_modes(monitor)` | The connected monitors (with each one's `variable_refresh` range, if it reports one) and the exclusive modes one of them advertises |
 | `set_title`, `set_size`, `set_position` | Title; logical client size (`Vec2`); physical desktop position (`IVec2`, can be negative) |
 | `set_resize_limits(min, max)` | Smallest and largest logical client size; `None` removes a limit |
 | `set_always_on_top`, `set_decorations` | Keep above other windows; show or hide the title bar and borders |

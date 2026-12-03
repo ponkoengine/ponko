@@ -72,6 +72,7 @@ pub(super) fn monitor_info(m: &MonitorHandle, primary: Option<&MonitorHandle>) -
         scale_factor: m.scale_factor() as f32,
         refresh_millihertz: m.refresh_rate_millihertz(),
         modes: m.video_modes().map(|v| video(&v)).collect(),
+        variable_refresh: super::refresh_range::of_monitor(m),
     }
 }
 /// The attributes the first window is created with, so it opens with
