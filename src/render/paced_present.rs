@@ -48,6 +48,25 @@ pub(crate) fn drawn_wait(interval: f64, refresh: f64) -> f64 {
     (interval * 0.5 - refresh * 0.5).clamp(0.0, 0.1)
 }
 
+/// Adaptive vsync on a variable refresh display (in fullscreen): how long
+/// each frame stays on screen at least, so frames reach the screen at an
+/// even pace: the game's present `rate` (`Graphics::set_present_rate`), held
+/// to the display's `bounds` (its shortest and longest frame time, seconds;
+/// the shortest a little over its top refresh rate). Without a rate, the
+/// shortest: frames are shown as they come.
+///
+/// Measured on a 120 Hz panel in fullscreen: a request rounds up to the
+/// panel's 4.17 ms steps, so frames held to 20 ms reach the screen every
+/// 20.83 ms exactly, where the same frames presented as they come land
+/// 12.5 to 29.2 ms apart in no order; held to 22.2 ms they show every 25
+/// ms. A hold shorter than the frames take changes nothing.
+pub(crate) fn adaptive_hold(rate: Option<f32>, bounds: (f64, f64)) -> f64 {
+    let (shortest, longest) = bounds;
+    rate.map_or(shortest, |hz| {
+        (1.0 / f64::from(hz)).clamp(shortest, longest.max(shortest))
+    })
+}
+
 /// One drawable taken from the layer, wrapped as a wgpu texture to draw
 /// into.
 pub(crate) struct Drawable {
@@ -245,6 +264,19 @@ mod tests {
         assert_eq!(min_duration(1.0 / 25.0, false), 0.0);
         // Variable refresh: half the drawing time.
         assert_eq!(min_duration(0.02, true), 0.01);
+    }
+
+    #[test]
+    fn adaptive_vsync_holds_frames_to_the_rate_inside_the_range() {
+        let bounds = (1.0 / 116.0, 1.0 / 24.0);
+        // The game's rate.
+        assert_eq!(super::adaptive_hold(Some(50.0), bounds), 0.02);
+        // Faster than the display: its top rate (a little under).
+        assert_eq!(super::adaptive_hold(Some(500.0), bounds), bounds.0);
+        // Slower than its range: the longest it can wait.
+        assert_eq!(super::adaptive_hold(Some(10.0), bounds), bounds.1);
+        // No rate: as frames come, never over the top rate.
+        assert_eq!(super::adaptive_hold(None, bounds), bounds.0);
     }
 
     #[test]

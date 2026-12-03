@@ -226,6 +226,8 @@ pub struct Graphics {
     /// Whether vsync gives way to tearing for a late frame
     /// (`set_adaptive_vsync`).
     pub(crate) adaptive_vsync: bool,
+    /// The present rate asked for (`set_present_rate`).
+    pub(crate) present_rate: Option<f32>,
 }
 
 /// Which presentation modes the window's surface offers
@@ -309,6 +311,7 @@ impl Graphics {
             anisotropy: crate::render::DEFAULT_ANISOTROPY,
             vsync: true,
             adaptive_vsync: false,
+            present_rate: None,
         }
     }
 
@@ -455,7 +458,13 @@ impl Graphics {
     /// rate a little under the refresh rate doesn't fall to half of it.
     /// This is the swap chain's relaxed FIFO mode; where the window's
     /// surface doesn't offer it ([`PresentSupport::adaptive`]), frames are
-    /// presented with plain vsync. Off by default.
+    /// presented with plain vsync. On macOS (3D builds), in fullscreen on a
+    /// display with a variable refresh range (ProMotion, Adaptive-Sync),
+    /// frames are presented paced instead
+    /// (`presentDrawable:afterMinimumDuration:`), at the rate
+    /// [`set_present_rate`](Self::set_present_rate) asks for;
+    /// [`presented_intervals_ms`](Self::presented_intervals_ms) shows what
+    /// the display did. Off by default.
     ///
     /// Variable refresh displays (G-Sync, FreeSync, Adaptive-Sync) need
     /// nothing here: the driver or the OS varies the refresh to the frames
@@ -478,6 +487,38 @@ impl Graphics {
         if let Some(renderer) = &mut self.renderer {
             renderer.set_vsync(self.vsync, on);
         }
+    }
+
+    /// The rate frames are presented at, at most, where the platform paces
+    /// presentation itself: macOS with adaptive vsync
+    /// ([`set_adaptive_vsync`](Self::set_adaptive_vsync)) on a variable
+    /// refresh display in fullscreen, where each frame then stays on screen
+    /// at least `1 / rate` seconds, so frames that take a little less reach
+    /// the screen at an even pace instead of whenever each is done (the
+    /// display shows each frame at its own steps: a 120 Hz ProMotion panel
+    /// steps in 4.17 ms, so 240 divided by a whole number, such as 60, 48 or
+    /// 40, paces exactly, and other rates round down to the next of those).
+    /// `None` (the default) shows frames as they come. Elsewhere it does
+    /// nothing: hold the game's own frame rate there (a frame cap).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     ctx.gfx.set_present_rate(Some(48.0));
+    ///     assert_eq!(ctx.gfx.present_rate(), Some(48.0));
+    /// });
+    /// ```
+    pub fn set_present_rate(&mut self, rate: Option<f32>) {
+        self.present_rate = rate;
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_present_rate(rate);
+        }
+    }
+
+    /// What [`set_present_rate`](Self::set_present_rate) set last.
+    pub fn present_rate(&self) -> Option<f32> {
+        self.present_rate
     }
 
     /// What [`set_adaptive_vsync`](Self::set_adaptive_vsync) set last.
@@ -567,6 +608,21 @@ impl Graphics {
             };
         }
         crate::render::FrameGenerationStats::default()
+    }
+
+    /// The intervals between the last frames that reached the screen, in
+    /// milliseconds, oldest first (up to about two seconds' worth), where
+    /// their real presentation times are known: macOS with frame
+    /// generation, or with adaptive vsync on a variable refresh display
+    /// ([`set_adaptive_vsync`](Self::set_adaptive_vsync)). Empty elsewhere
+    /// and headless. What the display really did, not what was drawn.
+    #[cfg(feature = "3d")]
+    pub fn presented_intervals_ms(&mut self) -> Vec<f32> {
+        #[cfg(feature = "window")]
+        if let Some(renderer) = &mut self.renderer {
+            return renderer.frame_generation_shown_intervals();
+        }
+        Vec::new()
     }
 
     /// Saves the next generated frame (with frame generation on) as a PNG

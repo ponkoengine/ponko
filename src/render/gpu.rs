@@ -194,6 +194,23 @@ pub(crate) struct Renderer {
     /// The vsync the game asked for (frame generation presents with vsync
     /// while it is on, whatever this says).
     vsync_asked: (bool, bool),
+    /// macOS, adaptive vsync on a variable refresh display: this frame's
+    /// drawable, taken from the layer and presented paced
+    /// (`paced_present.rs`) instead of through the swap chain.
+    #[cfg(all(feature = "3d", target_os = "macos"))]
+    paced_frame: Option<super::paced_present::Drawable>,
+    /// macOS: the shortest and longest frame time of the window's display's
+    /// variable refresh range (seconds; `None` on a fixed-rate display),
+    /// and the display it was read for.
+    #[cfg(all(feature = "3d", target_os = "macos"))]
+    adaptive_range: Option<(Option<winit::monitor::MonitorHandle>, Option<(f64, f64)>)>,
+    /// macOS, adaptive vsync: how long this frame stays on screen at least
+    /// (seconds).
+    #[cfg(all(feature = "3d", target_os = "macos"))]
+    paced_hold: f64,
+    /// The rate the game asked frames to be presented at
+    /// (`Graphics::set_present_rate`).
+    present_rate: Option<f32>,
     /// A generated frame is to be the next screenshot (debugging).
     #[cfg(feature = "3d")]
     generated_shot: bool,
@@ -1285,6 +1302,13 @@ impl Renderer {
             #[cfg(feature = "3d")]
             generation_gpu_ms: 0.0,
             vsync_asked: (true, false),
+            #[cfg(all(feature = "3d", target_os = "macos"))]
+            paced_frame: None,
+            #[cfg(all(feature = "3d", target_os = "macos"))]
+            adaptive_range: None,
+            #[cfg(all(feature = "3d", target_os = "macos"))]
+            paced_hold: 0.0,
+            present_rate: None,
             #[cfg(feature = "3d")]
             generated_shot: false,
             #[cfg(feature = "3d")]
@@ -1523,6 +1547,40 @@ impl Renderer {
             }
         }
         self.generation_gpu_ms
+    }
+
+    /// Follows `Graphics::set_present_rate`.
+    pub(crate) fn set_present_rate(&mut self, rate: Option<f32>) {
+        self.present_rate = rate.filter(|hz| hz.is_finite() && *hz > 0.0);
+    }
+
+    /// macOS: how long this frame stays on screen at least with adaptive
+    /// vsync on a variable refresh display in fullscreen (see
+    /// `paced_present::adaptive_hold`), or `None` (no paced frames) without
+    /// adaptive vsync, in a window, or on a fixed-rate display. The
+    /// display's range is read again when the window moves to another one.
+    #[cfg(all(feature = "3d", target_os = "macos"))]
+    fn adaptive_hold(&mut self) -> Option<f64> {
+        let window = &self.window_surface.as_ref()?.window;
+        if !(self.vsync_asked.1 && self.vsync_asked.0) || window.fullscreen().is_none() {
+            return None;
+        }
+        let monitor = window.current_monitor();
+        let bounds = match &self.adaptive_range {
+            Some((read_for, bounds)) if *read_for == monitor => *bounds,
+            _ => {
+                let bounds = monitor
+                    .as_ref()
+                    .and_then(crate::game::refresh_range::of_monitor)
+                    .map(|range| {
+                        let min_hz = (range.min_millihertz.max(1) as f64) / 1000.0;
+                        (1.0 / f64::from(range.frame_cap_hz()), 1.0 / min_hz)
+                    });
+                self.adaptive_range = Some((monitor, bounds));
+                bounds
+            }
+        }?;
+        Some(super::paced_present::adaptive_hold(self.present_rate, bounds))
     }
 
     /// How long the paced presentation keeps each image on screen at least
@@ -3163,13 +3221,39 @@ impl Renderer {
         };
         #[cfg(not(all(feature = "3d", target_os = "macos")))]
         let paced = false;
+        // macOS, adaptive vsync on a variable refresh display: this frame
+        // goes into a drawable of the layer, presented after the last one
+        // has been on screen at least the display's frame cap interval
+        // (`presentDrawable:afterMinimumDuration:`), so in fullscreen the
+        // display refreshes when each frame is ready instead of on its
+        // fixed 120 Hz grid. Not with frame generation (which paces its
+        // own images) or for a screenshot.
+        #[cfg(all(feature = "3d", target_os = "macos"))]
+        let own_frame = {
+            self.paced_frame = None;
+            let hold = if paced || self.frame_gen.asked || capture || self.only_hidden || self.lifecycle.suspended() {
+                None
+            } else {
+                self.adaptive_hold()
+            };
+            self.paced_hold = hold.unwrap_or(0.0);
+            if let (Some(_), Some(surface)) = (hold, &self.window_surface) {
+                let size = (self.config.width, self.config.height);
+                self.paced_frame = self
+                    .paced
+                    .acquire(&self.device, &surface.surface, self.config.format, size);
+            }
+            self.paced_frame.is_some()
+        };
+        #[cfg(not(all(feature = "3d", target_os = "macos")))]
+        let own_frame = false;
         // The last frame's drawn image, paced (see `drawn_pending`).
         #[cfg(all(feature = "3d", target_os = "macos"))]
         if std::mem::take(&mut self.drawn_pending) {
             self.present_drawn_frame(true);
         }
         // Paced: the generated image's drawable is taken later.
-        let acquired = if paced || self.only_hidden || self.lifecycle.suspended() {
+        let acquired = if paced || own_frame || self.only_hidden || self.lifecycle.suspended() {
             wgpu::CurrentSurfaceTexture::Occluded
         } else {
             self.window_surface
@@ -3190,7 +3274,7 @@ impl Renderer {
                 self.configure_surface();
                 (Some(t), FrameStatus::Presented)
             }
-            wgpu::CurrentSurfaceTexture::Occluded if paced => (None, FrameStatus::Presented),
+            wgpu::CurrentSurfaceTexture::Occluded if paced || own_frame => (None, FrameStatus::Presented),
             wgpu::CurrentSurfaceTexture::Occluded => {
                 self.surface_event(super::surface_lifecycle::SurfaceEvent::Occluded(true));
                 (None, FrameStatus::Occluded)
@@ -3215,10 +3299,14 @@ impl Renderer {
                 (None, FrameStatus::Skipped)
             }
         };
-        if !super::surface_lifecycle::SurfaceLifecycle::draw(frame.is_some() || paced, capture, self.draw_hidden) {
+        if !super::surface_lifecycle::SurfaceLifecycle::draw(
+            frame.is_some() || paced || own_frame,
+            capture,
+            self.draw_hidden,
+        ) {
             return status;
         }
-        let hidden = frame.is_none() && !paced && self.draw_hidden;
+        let hidden = frame.is_none() && !paced && !own_frame && self.draw_hidden;
         let status = if hidden { FrameStatus::Offscreen } else { status };
         let mut hidden_view = hidden.then(|| self.hidden_view());
         if hidden {
@@ -3579,6 +3667,13 @@ impl Renderer {
             // the 3D picture and UI into images of its own, and the
             // generated image into the drawable.
             None if paced => self.frame_gen.output().map(|o| o.create_view(&Default::default())),
+            #[cfg(all(feature = "3d", target_os = "macos"))]
+            None if own_frame => self.paced_frame.as_ref().map(|d| {
+                d.texture.create_view(&wgpu::TextureViewDescriptor {
+                    format: Some(self.output_format()),
+                    ..Default::default()
+                })
+            }),
             None => hidden_view.take(),
         };
         // HDR output: everything is drawn into the frame image, which the
@@ -3774,6 +3869,14 @@ impl Renderer {
                 window_surface.window.pre_present_notify();
             }
             self.queue.present(frame);
+        }
+        // Adaptive vsync's paced frame (macOS).
+        #[cfg(all(feature = "3d", target_os = "macos"))]
+        if let Some(drawable) = self.paced_frame.take() {
+            if let Some(window_surface) = &self.window_surface {
+                window_surface.window.pre_present_notify();
+            }
+            self.paced.present(&self.device, &self.queue, drawable, self.paced_hold);
         }
         // The paced generated image (macOS), half a drawn frame after the
         // last drawn one.

@@ -17,7 +17,7 @@ use ponko_ecs::World;
 mod batch;
 mod plugin;
 #[cfg(feature = "window")]
-mod refresh_range;
+pub(crate) mod refresh_range;
 mod server;
 #[cfg(test)]
 mod startup_stack_tests;

@@ -692,6 +692,7 @@ impl Ctx {
         #[cfg(feature = "window")]
         if let Some(renderer) = self.gfx.renderer.as_mut() {
             renderer.set_vsync(self.gfx.vsync, self.gfx.adaptive_vsync);
+            renderer.set_present_rate(self.gfx.present_rate);
         }
     }
 
