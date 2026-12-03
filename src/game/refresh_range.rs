@@ -42,6 +42,7 @@ pub(super) fn of_monitor(monitor: &winit::monitor::MonitorHandle) -> Option<Refr
 
 /// A range in whole hertz, if it is one a display varies over (at least
 /// 10 Hz wide).
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))] // EDIDs are read on Windows only.
 fn range_hz(min: u32, max: u32) -> Option<RefreshRange> {
     (min > 0 && max >= min + 10).then(|| RefreshRange {
         min_millihertz: min * 1000,
@@ -51,6 +52,7 @@ fn range_hz(min: u32, max: u32) -> Option<RefreshRange> {
 
 /// The variable refresh range an EDID (base block and extensions)
 /// declares, if any (see the module's documentation).
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))] // EDIDs are read on Windows only.
 pub(crate) fn from_edid(edid: &[u8]) -> Option<RefreshRange> {
     const HEADER: [u8; 8] = [0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0];
     if edid.len() < 128 || edid[..8] != HEADER {
@@ -82,6 +84,7 @@ pub(crate) fn from_edid(edid: &[u8]) -> Option<RefreshRange> {
 }
 
 /// The range a CTA-861 extension block's vendor blocks declare.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))] // EDIDs are read on Windows only.
 fn cta_range(ext: &[u8]) -> Option<RefreshRange> {
     if ext[0] != 0x02 {
         return None;
@@ -145,7 +148,11 @@ mod win {
         if !ok.as_bool() {
             return None;
         }
-        let id_len = info.DeviceID.iter().position(|&c| c == 0).unwrap_or(info.DeviceID.len());
+        let id_len = info
+            .DeviceID
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(info.DeviceID.len());
         let id = String::from_utf16_lossy(&info.DeviceID[..id_len]);
         let key = registry_key(&id)?;
         let key = HSTRING::from(key);
@@ -360,7 +367,7 @@ mod tests {
         // on a machine without a monitor), and parsed without panicking.
         if let Some(edid) = win::display_edid(r"\\.\DISPLAY1") {
             assert!(edid.len() >= 128, "{}", edid.len());
-            let _ = from_edid(&edid);
+            eprintln!("the first display's variable refresh: {:?}", from_edid(&edid));
         }
         assert_eq!(win::display_edid(r"\\.\NO_SUCH_DISPLAY"), None);
     }

@@ -74,6 +74,11 @@ src/server.rs | restore_handlers | tests/server_signals.rs::stop_signals_start_t
 src/server.rs | rss_bytes | src/server.rs::peak_memory_is_reported_on_unix | os
 src/server.rs | peak_rss_bytes | src/server.rs::peak_memory_is_reported_on_unix | os
 
+# A display's variable refresh range: its EDID from the registry (Windows),
+# the screen's refresh intervals (macOS).
+src/game/refresh_range.rs | display_edid | src/game/refresh_range.rs::windows_finds_the_registry_key_of_a_monitor_interface | windows
+src/game/refresh_range.rs | screen_range | src/game/refresh_range.rs::the_main_screen_answers_with_a_range_or_none | macos
+
 # The game's output kept for tools (stdout and stderr through pipes). The
 # Windows items run in the same tests on Windows.
 src/logs.rs | redirect | tests/control.rs::the_game_output_is_kept_for_tools | os
