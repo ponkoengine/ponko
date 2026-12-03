@@ -1491,16 +1491,11 @@ impl Renderer {
     }
 
     /// How long the paced presentation keeps each image on screen at least
-    /// (see `paced_present::min_duration`).
+    /// (see `paced_present::min_duration`): the display's vsync alone on a
+    /// fixed refresh rate.
     #[cfg(all(feature = "3d", target_os = "macos"))]
     fn paced_wait(&self) -> f64 {
-        let refresh = self
-            .window_surface
-            .as_ref()
-            .and_then(|s| s.window.current_monitor())
-            .and_then(|m| m.refresh_rate_millihertz())
-            .map_or(1.0 / 60.0, |mhz| 1000.0 / f64::from(mhz.max(1)));
-        super::paced_present::min_duration(self.drawn_interval.1, refresh, false)
+        super::paced_present::min_duration(self.drawn_interval.1, false)
     }
 
     /// Makes the next generated frame the next screenshot (debugging).

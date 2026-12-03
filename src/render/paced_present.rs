@@ -7,11 +7,15 @@
 //! reached the screen (`addPresentedHandler:`), which is how the presented
 //! rate and pacing are measured (`Graphics::frame_generation_stats`).
 //!
-//! On a display with a fixed refresh rate the duration is half the drawn
-//! frame's interval less half a refresh, so that at half the display's rate
-//! each image gets exactly one refresh. With variable refresh, the full half
-//! interval could be passed (`min_duration`'s `variable` argument): the seam
-//! for presenting at exact times.
+//! On a display with a fixed refresh rate both are presented as soon as
+//! they are drawn: the swap chain's vsync already shows one image per
+//! refresh, and any extra wait only slows the game down. (A first version
+//! waited half a drawn frame less half a refresh: measured on a 120 Hz
+//! panel, that wait fed back into the drawn interval it was taken from and
+//! settled at 20 to 30 drawn frames a second.) With variable refresh the
+//! display can show each image when asked, and half the *drawing* time (not
+//! the measured interval, which includes this wait) is the duration to ask
+//! for: `min_duration`'s `variable` argument, the seam for that.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -25,15 +29,11 @@ use objc2_quartz_core::CAMetalDrawable;
 type Metal = wgpu::hal::api::Metal;
 
 /// How long the last image stays on screen at least before the next one
-/// is shown: half the drawn frames' `interval` (seconds), less half a
-/// `refresh` period on a fixed-rate display (not with `variable` refresh).
-pub(crate) fn min_duration(interval: f64, refresh: f64, variable: bool) -> f64 {
-    let half = interval * 0.5;
-    if variable {
-        half
-    } else {
-        (half - refresh * 0.5).max(0.0)
-    }
+/// is shown: nothing on a fixed-rate display (vsync paces it), half of
+/// `draw_time` (seconds a drawn frame takes to make, without waits) with
+/// `variable` refresh.
+pub(crate) fn min_duration(draw_time: f64, variable: bool) -> f64 {
+    if variable { draw_time * 0.5 } else { 0.0 }
 }
 
 /// One drawable taken from the layer, wrapped as a wgpu texture to draw
@@ -163,18 +163,12 @@ mod tests {
     use super::min_duration;
 
     #[test]
-    fn each_image_gets_one_refresh_at_half_the_displays_rate() {
-        let refresh = 1.0 / 120.0;
-        // Drawn at 60 on a 120 Hz display: well under one refresh, so each
-        // image is shown on the next one.
-        let d = min_duration(1.0 / 60.0, refresh, false);
-        assert!(d > 0.0 && d < refresh * 0.75, "{d}");
-        // Drawn at 35: more than one refresh, fewer than two.
-        let d = min_duration(1.0 / 35.0, refresh, false);
-        assert!(d > refresh && d < 2.0 * refresh, "{d}");
-        // Faster than half the rate: no wait beyond vsync's.
-        assert_eq!(min_duration(1.0 / 120.0, refresh, false), 0.0);
-        // Variable refresh: exactly half the interval.
-        assert_eq!(min_duration(0.02, refresh, true), 0.01);
+    fn a_fixed_rate_display_waits_for_vsync_only() {
+        // No extra wait, whatever the frames cost: it would feed back into
+        // the drawn interval and slow the game down.
+        assert_eq!(min_duration(1.0 / 60.0, false), 0.0);
+        assert_eq!(min_duration(1.0 / 25.0, false), 0.0);
+        // Variable refresh: half the drawing time.
+        assert_eq!(min_duration(0.02, true), 0.01);
     }
 }
