@@ -195,7 +195,10 @@ impl Profiler {
                 .filter(|ms| ms.is_finite() && *ms > 0.0)
                 .map(|ms| ms / 1000.0);
             if let Some(step) = p.bench_step {
-                eprintln!("ponko: benchmark: the clock advances {:.3} ms every frame", step * 1000.0);
+                eprintln!(
+                    "ponko: benchmark: the clock advances {:.3} ms every frame",
+                    step * 1000.0
+                );
             }
         }
         if let Some(path) = get("PONKO_TRACE") {
@@ -1000,7 +1003,7 @@ mod tests {
 
     #[test]
     fn ponko_bench_step_is_read_in_ms_with_a_benchmark_only() {
-        let step = |vars: &[(&str, &str)]| settings(vars).bench_step();
+        let step = |vars: &'static [(&'static str, &'static str)]| settings(vars).bench_step();
         assert_eq!(step(&[("PONKO_BENCH", "100"), ("PONKO_BENCH_STEP", "20")]), Some(0.02));
         assert_eq!(step(&[("PONKO_BENCH", "100"), ("PONKO_BENCH_STEP", "0")]), None);
         assert_eq!(step(&[("PONKO_BENCH", "100"), ("PONKO_BENCH_STEP", "x")]), None);
