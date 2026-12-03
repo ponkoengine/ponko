@@ -1576,7 +1576,10 @@ impl Renderer {
                 && let Some(output) = self.frame_gen.output()
             {
                 let target = Capture::new(&self.device, output.width(), output.height(), output.format());
-                encoder.copy_texture_to_texture(output.as_image_copy(), target.texture.as_image_copy(), output.size());
+                // The copy pass, as into the window (the capture is a
+                // render target, not a copy destination).
+                let target_view = target.texture.create_view(&wgpu::TextureViewDescriptor::default());
+                self.frame_gen.record_generated(&mut encoder, &target_view);
                 target.copy(&mut encoder);
                 self.generated_capture = Some(target);
                 self.generated_shot = false;
