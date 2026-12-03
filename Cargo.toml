@@ -325,6 +325,10 @@ accesskit_macos = { version = "0.27.2", optional = true }
 # binding crate is needed. The objc2 release wgpu's Metal backend already
 # uses: nothing new is built.
 objc2_06 = { package = "objc2", version = "0.6.3", optional = true }
+# Frame generation's paced presentation (src/render/paced_present.rs): the
+# drawables' presented handlers are blocks. The release wgpu's Metal
+# backend already uses: nothing new is built.
+block2 = { version = "0.6.2", optional = true }
 
 # Apple GPUs: the Metal device's own allocated size, for the GPU memory
 # report (`GpuMemory::adapter_bytes`), which wgpu doesn't report on Metal.

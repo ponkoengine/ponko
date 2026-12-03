@@ -103,6 +103,7 @@ impl PacedPresent {
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
                 },
+                wgpu::TextureUses::COLOR_TARGET,
             );
             Some(Drawable { drawable, texture })
         }
