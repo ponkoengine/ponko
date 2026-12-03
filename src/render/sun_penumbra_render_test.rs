@@ -151,6 +151,37 @@ fn contact_hardening_shadows_are_sharp_at_the_casters_foot_and_soft_far_from_it(
 }
 
 #[test]
+fn shadow_strength_lets_a_share_of_the_sun_into_shadows() {
+    // The middle of the pole's shadow, and open floor beside it, with the
+    // default strength (the negative control: no sun in the shadow) and 0.8
+    // (a fifth of it).
+    let measure = |strength: f32| {
+        let mut stage = new_stage(MEASURE)?;
+        pole(&mut stage, ShadowFilter::Softest);
+        stage.ctx.scene3d.lighting.shadow_strength = strength;
+        let image = stage.settled(3);
+        let shadow = mask_at(&stage, &image, vec3(1.7, 0.0, 0.0));
+        let open = mask_at(&stage, &image, vec3(1.7, 0.0, -1.0));
+        stage.finish();
+        Some((shadow, open))
+    };
+    let Some((full_shadow, full_open)) = measure(1.0) else {
+        return;
+    };
+    let (shadow, open) = measure(0.8).unwrap();
+    eprintln!("strength 1: {full_shadow:.3} in shadow, {full_open:.3} open; 0.8: {shadow:.3}, {open:.3}");
+    assert!(
+        full_shadow < 0.02,
+        "strength 1 lets no sun into the shadow: {full_shadow}"
+    );
+    assert!((shadow - 0.2).abs() < 0.03, "strength 0.8 lets a fifth in: {shadow}");
+    assert!(
+        full_open > 0.97 && open > 0.97,
+        "open floor stays lit: {full_open}, {open}"
+    );
+}
+
+#[test]
 fn contact_hardening_edges_keep_their_world_width_whatever_the_cascade() {
     // One cascade over the whole shadow distance has texels about ten times
     // the size of the nearest of four. A far edge is as wide in both; the

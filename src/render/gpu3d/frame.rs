@@ -21,6 +21,8 @@ pub(super) struct FrameUniform {
     pub(super) caster_view_proj: [[f32; 4]; 4],
     pub(super) camera: [f32; 4],
     pub(super) sun_dir: [f32; 4],
+    /// rgb: the sun's linear color times its intensity; w: how much of it a
+    /// shadow takes away (`Lighting::shadow_strength`).
     pub(super) sun_color: [f32; 4],
     pub(super) sky: [f32; 4],
     pub(super) ground: [f32; 4],

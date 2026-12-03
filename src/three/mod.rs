@@ -1396,6 +1396,14 @@ pub struct Lighting {
     /// It is apart from [`Sky::sun_size`], which draws the disc in the sky
     /// (often larger than the real sun, so it reads on a screen).
     pub shadow_sun_size: f32,
+    /// How dark the sun's shadows are, 0 to 1: the share of the sun's
+    /// light a shadow takes away (as other engines' "shadow strength").
+    /// At 1 (the default) no sunlight reaches a point in shadow; at 0.8 a
+    /// fifth of it still does, so a surface in shadow keeps some of its
+    /// shape from the sun's direction instead of only the ambient light.
+    /// The sky kit's cloud shadows are apart from it. Point and spot light
+    /// shadows ignore it.
+    pub shadow_strength: f32,
     /// How many shadow views point and spot lights may share, 0 to
     /// [`PointLight::MAX_SHADOW_VIEWS`](crate::d3::PointLight::MAX_SHADOW_VIEWS): a shadowed spot light takes one, a
     /// shadowed point light six. 0 turns point and spot light shadows off.
@@ -1436,6 +1444,7 @@ impl Default for Lighting {
             shadow_sun_step: 0.0,
             shadow_filter: ShadowFilter::Softest,
             shadow_sun_size: DEFAULT_SHADOW_SUN_SIZE,
+            shadow_strength: 1.0,
             light_shadow_views: 12,
             light_shadow_resolution: LIGHT_SHADOW_SIZE,
             light_shadow_atlas: LIGHT_SHADOW_ATLAS_SIZE,
@@ -1476,6 +1485,15 @@ impl Lighting {
     /// How much a contact-hardening shadow's edge widens per unit of
     /// distance from its caster: the width of the sun's disc, seen from the
     /// caster, at one unit (`2 × tan(size / 2)`), with
+    /// [`shadow_strength`](Self::shadow_strength) clamped to 0 to 1 (1
+    /// where it isn't a number).
+    pub(crate) fn shadow_strength(&self) -> f32 {
+        if self.shadow_strength.is_nan() {
+            1.0
+        } else {
+            self.shadow_strength.clamp(0.0, 1.0)
+        }
+    }
     /// [`shadow_sun_size`](Self::shadow_sun_size) clamped to 0 to
     /// [`MAX_SHADOW_SUN_SIZE`] (a NaN counts as the default). 0 for the
     /// other filters.

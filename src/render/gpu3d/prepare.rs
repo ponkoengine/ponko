@@ -1364,7 +1364,9 @@ impl Renderer3D {
             // w: how much a contact-hardening shadow's edge widens per
             // unit of distance from its caster (0 with the other filters).
             sun_dir: sun.extend(lighting.penumbra_per_distance()).to_array(),
-            sun_color: light.sun.extend(0.0).to_array(),
+            // w: how much of the sun a shadow takes away
+            // (`Lighting::shadow_strength`).
+            sun_color: light.sun.extend(lighting.shadow_strength()).to_array(),
             sky: ambient(light.sky),
             ground: ambient(light.ground),
             // The shadow lookup moves out along the normal by 1.5 texels,

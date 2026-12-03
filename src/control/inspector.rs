@@ -390,6 +390,7 @@ pub(super) fn quality_json(s: &crate::render::SceneSettings) -> Value {
         "shadow_resolution": l.shadow_resolution,
         "shadow_refresh": l.shadow_refresh,
         "shadow_filter": l.shadow_filter as u32,
+        "shadow_strength": l.shadow_strength,
         "light_shadow_views": l.light_shadow_views,
         "light_shadow_resolution": l.light_shadow_resolution,
         "light_shadow_atlas": l.light_shadow_atlas,
