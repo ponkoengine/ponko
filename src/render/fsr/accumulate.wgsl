@@ -11,7 +11,7 @@
 @group(0) @binding(5) var farthest_depth_mip1: texture_2d<f32>;
 @group(0) @binding(6) var dilated_reactive: texture_2d<f32>;
 @group(0) @binding(7) var previous_history: texture_2d<f32>;
-@group(0) @binding(8) var new_locks: texture_storage_2d<r32float, read_write>;
+@group(0) @binding(8) var new_locks: texture_2d<f32>;
 @group(0) @binding(9) var history: texture_storage_2d<rgba16float, write>;
 
 const PI: f32 = 3.141592653589793;
@@ -120,7 +120,7 @@ fn cs_accumulate(@builtin(global_invocation_id) id: vec3<u32>) {
     let lifetime_decrease_factor = max(saturate(shading), max(reactive, disocclusion));
     lock = max(0.0, lock - lifetime_decrease_factor * LOCK_MAX);
     let lock_contribution = saturate(saturate(lock - LOCK_THRESHOLD) * (LOCK_MAX - LOCK_THRESHOLD));
-    let new_lock = textureLoad(new_locks, hr).x * (1.0 - max(shading * 0.0, reactive));
+    let new_lock = textureLoad(new_locks, hr, 0).x * (1.0 - max(shading * 0.0, reactive));
     lock = max(0.0, min(lock + new_lock, LOCK_MAX));
     lock = max(0.0, lock - (0.1 / c.jitter_phases) * (1.0 - lifetime_decrease_factor));
     lock *= f32(is_uv_inside(hr_uv - motion));
@@ -213,5 +213,5 @@ fn cs_accumulate(@builtin(global_invocation_id) id: vec3<u32>) {
     history_color = ycocg_to_rgb(mix(history_color, upsampled_color, alpha));
     history_color = max(history_color, vec3<f32>(0.0));
     textureStore(history, hr, vec4<f32>(history_color, lock));
-    textureStore(new_locks, hr, vec4<f32>(0.0));
+    // The new locks are cleared by the next frame's first pass.
 }
