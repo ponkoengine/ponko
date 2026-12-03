@@ -1051,3 +1051,109 @@ fn upscaling_gpu_time() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("gpu-time.md"), report).unwrap();
 }
+
+/// A copy of `rig`'s last frame, as frame generation reads one.
+fn kept_frame(rig: &BatchRig) -> wgpu::Texture {
+    let (device, queue) = (&rig.gpu.device, &rig.gpu.queue);
+    let output = rig.output();
+    let copy = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("kept frame"),
+        size: output.size(),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: output.format(),
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_texture(output.as_image_copy(), copy.as_image_copy(), output.size());
+    queue.submit([encoder.finish()]);
+    copy
+}
+
+#[test]
+fn frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs() {
+    let Some((mut rig, movers)) = rig(Scene::Pan, Method::Stretch(1.0), SIZE, false) else {
+        return;
+    };
+    let supported = crate::render::metalfx::interpolation_support(&rig.gpu.device).is_ok();
+    rig.renderer.set_frame_generation(true);
+    // Two drawn frames of the camera pan, the second after a few frames so
+    // the motion is settled (the first frames have no history).
+    let mut frames = Vec::new();
+    for n in 0..6 {
+        pose(&mut rig, Scene::Pan, &movers, n * 2);
+        rig.frame();
+        if n >= 4 {
+            frames.push(kept_frame(&rig));
+        }
+    }
+    let ui = kept_frame(&rig);
+    {
+        // An empty UI: transparent everywhere.
+        let mut encoder = rig.gpu.device.create_command_encoder(&Default::default());
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &ui.create_view(&Default::default()),
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        rig.gpu.queue.submit([encoder.finish()]);
+    }
+    #[cfg(target_os = "macos")]
+    let output = supported
+        .then(|| {
+            use crate::render::metalfx as fx;
+            fx::make_metal_texture(
+                &rig.gpu.device,
+                SIZE,
+                frames[1].format(),
+                fx::pixel_format(&frames[1])?,
+                fx::INTERPOLATION_OUTPUT_USAGE,
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+                "generated",
+            )
+        })
+        .flatten();
+    #[cfg(not(target_os = "macos"))]
+    let output: Option<wgpu::Texture> = None;
+    let Some(output) = output else {
+        // Nowhere to generate into, and no generator: nothing is generated.
+        assert!(!supported);
+        let made = rig
+            .renderer
+            .generate_frame(&rig.gpu.device, (&frames[0], &frames[1], &ui, &ui), 1.0 / 60.0);
+        assert!(made.is_none(), "no generator here");
+        return;
+    };
+    let made = rig
+        .renderer
+        .generate_frame(&rig.gpu.device, (&frames[0], &frames[1], &ui, &output), 1.0 / 60.0)
+        .expect("a supported GPU with motion this frame generates a frame");
+    rig.gpu.queue.submit([made]);
+    let read = |t: &wgpu::Texture| support::Image::read(&rig.gpu.device, &rig.gpu.queue, t);
+    let (before, after, generated) = (read(&frames[0]), read(&frames[1]), read(&output));
+    support::keep_image(&generated);
+    // Neither drawn frame (the negative control), and between them: closer
+    // to each than they are to each other.
+    let apart = mean_error(&before, &after);
+    assert!(apart > 0.005, "the camera moved between the two frames: {apart}");
+    assert_ne!(generated.rgba, before.rgba);
+    assert_ne!(generated.rgba, after.rgba);
+    let (to_before, to_after) = (mean_error(&generated, &before), mean_error(&generated, &after));
+    assert!(
+        to_before < apart && to_after < apart,
+        "the generated frame lies between the drawn ones: {to_before} and {to_after} against {apart}"
+    );
+}

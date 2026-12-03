@@ -457,6 +457,11 @@ impl BatchRig {
         })
     }
 
+    /// The texture frames are drawn into.
+    pub fn output(&self) -> &wgpu::Texture {
+        &self.output
+    }
+
     /// Draws one frame and reads it back.
     pub fn image(&mut self) -> support::Image {
         self.frame();
