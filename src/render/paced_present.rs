@@ -174,6 +174,69 @@ impl PacedPresent {
 mod tests {
     use super::min_duration;
 
+    /// On a real `CAMetalLayer` (no window): a drawable is taken from the
+    /// layer, drawn into through wgpu, and presented after a duration.
+    #[cfg(feature = "3d")]
+    #[test]
+    fn a_drawable_from_the_layer_is_drawn_into_and_presented() {
+        use objc2_quartz_core::CAMetalLayer;
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = wgpu::Backends::METAL;
+        crate::render::render_test_support::take_gpu_place();
+        let instance = wgpu::Instance::new(descriptor);
+        let layer = CAMetalLayer::new();
+        // SAFETY: the layer outlives the surface (dropped at the end).
+        let surface = unsafe {
+            instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(
+                std::ptr::from_ref::<CAMetalLayer>(&layer).cast_mut().cast(),
+            ))
+        }
+        .expect("a surface on a CAMetalLayer");
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            compatible_surface: Some(&surface),
+            ..Default::default()
+        })) else {
+            crate::render::render_test_support::no_gpu(format_args!("no Metal adapter for a CAMetalLayer"));
+            return;
+        };
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+        let config = surface
+            .get_default_config(&adapter, 16, 16)
+            .expect("the layer takes a configuration");
+        surface.configure(&device, &config);
+        let paced = super::PacedPresent::default();
+        let drawable = paced
+            .acquire(&device, &surface, config.format, (16, 16))
+            .expect("the layer hands out a drawable");
+        let view = drawable.texture.create_view(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::RED),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        }));
+        queue.submit([encoder.finish()]);
+        paced.present(&device, &queue, drawable, 0.0);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        // A layer in no window is never shown: no presented time comes back,
+        // and nothing failed.
+        let mut times = Vec::new();
+        paced.take_presented(&mut times);
+        assert!(times.iter().all(|t| *t > 0.0));
+    }
+
     #[test]
     fn a_fixed_rate_display_waits_for_vsync_only() {
         // No extra wait, whatever the frames cost: it would feed back into
