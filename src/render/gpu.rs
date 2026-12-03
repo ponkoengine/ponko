@@ -1445,12 +1445,6 @@ impl Renderer {
         (self.frame_gen.drawn, self.frame_gen.shown, self.frame_gen.generated_last)
     }
 
-    /// Whether this device can generate frames.
-    #[cfg(feature = "3d")]
-    pub(crate) fn frame_generation_supported(&mut self) -> bool {
-        self.frame_gen.supported(&self.device)
-    }
-
     /// Makes the next generated frame the next screenshot (debugging).
     #[cfg(feature = "3d")]
     pub(crate) fn shoot_generated_frame(&mut self) {
