@@ -12,8 +12,3 @@
   (its box, sphere, how far its camera and shadow levels reach, its flags)
   is kept in one dense array, worked out when the row is set, and a row in
   no view this frame and in none the frame before is skipped whole.
-- The instance cells of one batch seen in a view are drawn with one
-  instanced draw per mesh part on the GPU-driven path: after culling, the
-  culling pass joins the cells' visible lists, in order, into one list per
-  view and level, instead of a multi-draw with a draw per cell (which a
-  device without native multi-draw issues one by one).

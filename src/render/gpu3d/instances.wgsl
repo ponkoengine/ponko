@@ -14,10 +14,7 @@
 //   header (depth[0..24]): the grid's width, height, camera distance, on,
 //                          its view-projection, where the views start,
 //                          where the probes start, how many, the size cut
-//   root (indices[0..8]): jobs, table, cell workgroups, side, scan groups,
-//                         cell group joins, where the joins start, 0
-//   join (12 words): joined list, joined arguments, parts, columns used,
-//                    the columns' arguments (see `join`)
+//   root (indices[0..8]): jobs, table, cell workgroups, side, scan groups, 0...
 //   job (12 words): block, visibility, arguments, parts,
 //                   first, cells, view, flags, near, far (as f32 bits),
 //                   first scan group, scan groups
@@ -214,26 +211,5 @@ fn scatter(@builtin(workgroup_id) group:vec3<u32>, @builtin(local_invocation_ind
     for(var i=start+lane;i<start+count;i+=64u) {
         let rank=indices[list+1u+total+i];
         if rank!=0xffffffffu {indices[list+1u+offset+rank]=first+i;}
-    }
-}
-// One workgroup per cell group drawn this frame: its columns' visible lists,
-// in column order, into the group's own list, and their sum as the instance
-// count of each part's joined draw, so the group is one draw per part.
-@compute @workgroup_size(64)
-fn join(@builtin(workgroup_id) group:vec3<u32>, @builtin(local_invocation_index) lane:u32) {
-    let side=indices[3]; let slot=group.x+(group.y+group.z*side)*side;
-    if slot>=indices[5] {return;}
-    let entry=indices[6]+slot*12u;
-    let list=indices[entry]; let joined=indices[entry+1u]; let parts=indices[entry+2u];
-    let columns=indices[entry+3u]; let arguments=indices[entry+4u];
-    var total=0u;
-    for(var column=0u;column<columns;column++) {
-        let count=atomicLoad(&args[arguments+column*5u+1u]);
-        let first=atomicLoad(&args[arguments+column*5u+4u]);
-        for(var i=lane;i<count;i+=64u) {indices[list+1u+total+i]=indices[first+1u+i];}
-        total+=count;
-    }
-    if lane==0u {
-        for(var part=0u;part<parts;part++) {atomicStore(&args[joined+part*5u+1u],total);}
     }
 }
