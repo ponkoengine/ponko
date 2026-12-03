@@ -805,7 +805,7 @@ mod tests {
 
     #[test]
     fn the_constants_match_the_shader_struct_size() {
-        // 4 + 7 * 2 + 12 floats, as `Fsr` in common.wgsl.
-        assert_eq!(std::mem::size_of::<Constants>(), 30 * 4);
+        // 4 + 7 * 2 + 10 floats, as `Fsr` in common.wgsl (16-byte aligned).
+        assert_eq!(std::mem::size_of::<Constants>(), 28 * 4);
     }
 }
