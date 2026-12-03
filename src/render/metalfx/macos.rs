@@ -485,17 +485,12 @@ impl PlatformUpscale {
 }
 
 /// MetalFX's jitter offset for a frame drawn with `jitter` (render pixels,
-/// +x right, +y down, as the projection moved the picture): the offset
-/// that brings a sample back to the pixel's center, so the opposite.
+/// +x right, +y down, as the projection moved the picture): the same
+/// numbers. Measured on an Apple M4 Pro (macOS 27.2): with these, a still
+/// scene converges to within 0.2 to 0.4 levels of the native picture; with
+/// the opposite sign it stays 1.1 to 1.7 levels off and visibly soft.
 fn jitter_offset(jitter: [f32; 2]) -> [f32; 2] {
-    // TEMP-METALFX-EXPERIMENT: sign override, removed before commit.
-    if let Ok(s) = std::env::var("TEMP_FX_JITTER") {
-        let v: Vec<f32> = s.split(',').filter_map(|x| x.parse().ok()).collect();
-        if v.len() == 2 {
-            return [v[0] * jitter[0], v[1] * jitter[1]];
-        }
-    }
-    [-jitter[0], -jitter[1]]
+    jitter
 }
 
 impl MotionPass {
@@ -820,7 +815,7 @@ mod tests {
     }
 
     #[test]
-    fn the_jitter_offset_takes_a_sample_back_to_the_pixel_center() {
-        assert_eq!(jitter_offset([0.25, -0.125]), [-0.25, 0.125]);
+    fn the_jitter_offset_is_the_jitter_the_frame_was_drawn_with() {
+        assert_eq!(jitter_offset([0.25, -0.125]), [0.25, -0.125]);
     }
 }
