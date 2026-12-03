@@ -1527,7 +1527,7 @@ impl Renderer {
     /// of its result into `view`, or, with nothing to generate from, this
     /// frame composed into `view`. Returns whether a frame was generated.
     #[cfg(feature = "3d")]
-    fn record_generation(&mut self, view: &wgpu::TextureView) -> (bool, Vec<wgpu::CommandBuffer>) {
+    fn record_generation(&mut self, view: &wgpu::TextureView, paced: bool) -> (bool, Vec<wgpu::CommandBuffer>) {
         let dt = self.frame_gen.delta_time();
         let generated = match (self.frame_gen.sources(), self.three.as_mut()) {
             (Some(sources), Some(three)) => three.generate_frame(&self.device, sources, dt),
@@ -1537,6 +1537,32 @@ impl Renderer {
             label: Some("frame generation"),
         });
         let made = generated.is_some();
+        // macOS, paced: the generated image (or, without one, this frame)
+        // goes into a drawable taken from the layer now.
+        #[cfg(target_os = "macos")]
+        let paced_view = {
+            let size = (self.config.width, self.config.height);
+            if paced && let Some(surface) = &self.window_surface {
+                self.paced_drawable = self
+                    .paced
+                    .acquire(&self.device, &surface.surface, self.config.format, size);
+            }
+            self.paced_drawable.as_ref().map(|d| {
+                d.texture.create_view(&wgpu::TextureViewDescriptor {
+                    format: Some(self.output_format()),
+                    ..Default::default()
+                })
+            })
+        };
+        #[cfg(target_os = "macos")]
+        let view = match &paced_view {
+            Some(v) => v,
+            // No drawable came (the window went away): nothing is shown.
+            None if paced => return (false, generated.into_iter().collect()),
+            None => view,
+        };
+        #[cfg(not(target_os = "macos"))]
+        let _ = paced;
         if made {
             self.frame_gen.record_generated(&mut encoder, view);
             if self.generated_shot
@@ -3084,22 +3110,21 @@ impl Renderer {
         // window being visible.
         let acquire_start = web_time::Instant::now();
         // Frame generation on macOS presents both images itself (paced):
-        // the generated one goes into a drawable taken from the layer here,
-        // instead of the swap chain's next image.
+        // the generated one goes into a drawable taken from the layer only
+        // when it is recorded (`record_generation`), not the swap chain's
+        // next image taken here: taking it this early would hold the frame
+        // until the display frees one of the layer's three images, while the
+        // GPU waits.
         #[cfg(all(feature = "3d", target_os = "macos"))]
-        {
+        let paced = {
             self.paced_drawable = None;
-            if self.frame_gen.asked && self.frame_gen.generated_last && !capture && !self.only_hidden {
-                if let Some(surface) = &self.window_surface {
-                    let size = (self.config.width, self.config.height);
-                    self.paced_drawable = self
-                        .paced
-                        .acquire(&self.device, &surface.surface, self.config.format, size);
-                }
-            }
-        }
-        #[cfg(all(feature = "3d", target_os = "macos"))]
-        let paced = self.paced_drawable.is_some();
+            self.frame_gen.asked
+                && self.frame_gen.generated_last
+                && !capture
+                && !self.only_hidden
+                && self.window_surface.is_some()
+                && self.frame_gen.output().is_some()
+        };
         #[cfg(not(all(feature = "3d", target_os = "macos")))]
         let paced = false;
         let acquired = if paced {
@@ -3510,12 +3535,10 @@ impl Renderer {
                 ..Default::default()
             })),
             #[cfg(all(feature = "3d", target_os = "macos"))]
-            None if paced => self.paced_drawable.as_ref().map(|d| {
-                d.texture.create_view(&wgpu::TextureViewDescriptor {
-                    format: Some(self.output_format()),
-                    ..Default::default()
-                })
-            }),
+            // A stand-in until the drawable is taken: frame generation draws
+            // the 3D picture and UI into images of its own, and the
+            // generated image into the drawable.
+            None if paced => self.frame_gen.output().map(|o| o.create_view(&Default::default())),
             None => hidden_view.take(),
         };
         // HDR output: everything is drawn into the frame image, which the
@@ -3670,7 +3693,7 @@ impl Renderer {
         // the drawn one) into the window's image, after everything above.
         #[cfg(feature = "3d")]
         let (generated, generation_tail) = match (generating, &view) {
-            (true, Some(view)) => self.record_generation(view),
+            (true, Some(view)) => self.record_generation(view, paced),
             _ => (false, Vec::new()),
         };
         #[cfg(not(feature = "3d"))]
