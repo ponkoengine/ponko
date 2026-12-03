@@ -52,6 +52,7 @@ fn orbit(ctx: &mut Ctx) {
             Upscaler::Bilinear => Upscaler::Temporal,
             Upscaler::Temporal => Upscaler::MetalFxSpatial,
             Upscaler::MetalFxSpatial => Upscaler::MetalFxTemporal,
+            Upscaler::MetalFxTemporal => Upscaler::Fsr,
             _ => Upscaler::Bilinear,
         };
         use_upscaler(ctx, next);
@@ -143,6 +144,10 @@ fn use_upscaler(ctx: &mut Ctx, upscaler: Upscaler) {
             .gfx
             .gpu_capabilities()
             .is_some_and(|c| c.available(GpuFeature::MetalFxTemporalUpscaling)),
+        Upscaler::Fsr => ctx
+            .gfx
+            .gpu_capabilities()
+            .is_some_and(|c| c.available(GpuFeature::FsrUpscaling)),
         _ => true,
     };
     println!(
@@ -178,6 +183,7 @@ fn main() {
                 "temporal" => Upscaler::Temporal,
                 "metalfx-spatial" => Upscaler::MetalFxSpatial,
                 "metalfx-temporal" => Upscaler::MetalFxTemporal,
+                "fsr" => Upscaler::Fsr,
                 _ => Upscaler::Bilinear,
             };
             use_upscaler(ctx, upscaler);

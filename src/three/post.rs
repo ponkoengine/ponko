@@ -136,6 +136,26 @@ pub enum Upscaler {
     /// that can't run either, as on WebGL2). At a render scale of 1 or
     /// more it changes nothing.
     MetalFxTemporal = 3,
+    /// AMD FidelityFX Super Resolution 3.1, the temporal upscaler of AMD's
+    /// FSR SDK, its shaders ported to WGSL: it runs on every backend with
+    /// compute shaders (Vulkan, Direct3D 12, Metal) and any vendor's GPU,
+    /// with no library to ship. Like [`MetalFxTemporal`](Self::MetalFxTemporal)
+    /// it rebuilds the window's resolution from the jittered frame, its
+    /// depth, motion and reactive mask (see-through surfaces) and the frames
+    /// before, replaces [`anti_aliasing`](Post::anti_aliasing), samples
+    /// textures with the temporal upscaler's negative mip bias, sharpens the
+    /// result (RCAS), and draws the UI after it at full resolution. Its
+    /// history starts over after a camera cut, a resize or a change of
+    /// scale. It upscales by up to 3x (render scales 1/3 to 1: FSR's
+    /// Quality, Balanced, Performance and Ultra Performance are 1/1.5,
+    /// 1/1.7, 1/2 and 1/3).
+    ///
+    /// Where the GPU has no compute shaders
+    /// ([`GpuFeature::FsrUpscaling`](crate::render::GpuFeature::FsrUpscaling)
+    /// unavailable, as on WebGL2), the engine's [`Temporal`](Self::Temporal)
+    /// upscaler stands in (and the stretch where that can't run either). At
+    /// a render scale of 1 or more it changes nothing.
+    Fsr = 4,
 }
 
 /// Smallest [`Post::render_scale`]: [`Post::MIN_RENDER_SCALE`].

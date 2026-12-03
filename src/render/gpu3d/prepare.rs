@@ -36,6 +36,10 @@ struct FrameView {
     /// Whether ambient occlusion is on, and the contact shadows' length (0: off).
     ao_on: bool,
     contact: f32,
+    /// The camera's near and far planes, and the seconds since the last
+    /// frame (for FSR).
+    planes: (f32, f32),
+    delta_time: f32,
 }
 
 impl Renderer3D {
@@ -372,7 +376,14 @@ impl Renderer3D {
     ) {
         let spatial =
             post.upscaler == crate::render::Upscaler::MetalFxSpatial && view.upscaled && !self.screen.upscale_on;
-        let temporal = self.screen.platform_temporal && self.screen.upscale_on;
+        let platform_temporal = self.screen.platform_temporal && self.screen.upscale_on;
+        let fsr = platform_temporal && post.upscaler == crate::render::Upscaler::Fsr;
+        let temporal = platform_temporal && !fsr;
+        if !self.prepare_fsr(device, queue, view, previous, fsr) && fsr {
+            // FSR couldn't run: the engine's temporal upscaler takes over
+            // from the next frame.
+            self.screen.platform_temporal_range = Some((crate::render::Upscaler::Fsr, None));
+        }
         let reset = self.history.previous.is_none();
         self.generation_reset = reset;
         let Some(targets) = self.targets.as_ref().filter(|_| !self.extra) else {
@@ -410,8 +421,37 @@ impl Renderer3D {
         if asked_temporal && !self.platform_upscale_on {
             // MetalFX couldn't start (reason printed): the engine's temporal
             // upscaler takes over from the next frame.
-            self.screen.platform_temporal_range = Some(None);
+            self.screen.platform_temporal_range = Some((crate::render::Upscaler::MetalFxTemporal, None));
         }
+    }
+
+    /// FSR's frame (`Upscaler::Fsr`, see `fsr.rs`), when it is `wanted`:
+    /// the same inputs as the platform's temporal upscaler. Returns whether
+    /// it upscales this frame.
+    fn prepare_fsr(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, view: &FrameView, previous: Mat4, wanted: bool) -> bool {
+        let targets = self.targets.as_ref().filter(|_| wanted && !self.extra);
+        let input = targets.and_then(|t| {
+            let color = t.post.upscaled()?.texture();
+            let velocity = t.velocity.as_ref()?.velocity();
+            Some(crate::render::fsr::FsrInput {
+                color,
+                depth: &t.depth_read,
+                velocity,
+                reactive: t.reactive.as_ref().map(|r| &r.view),
+                window: view.window,
+                output_format: self.post.output_format(),
+                jittered: view.view_proj,
+                current: view.unjittered,
+                previous,
+                jitter: view.jitter,
+                jitter_phases: crate::render::taa::jitter_phases(view.size.0 as f32 / view.window.0.max(1) as f32),
+                planes: view.planes,
+                delta_time: view.delta_time,
+                reset: self.history.previous.is_none(),
+            })
+        });
+        self.fsr_on = self.fsr.prepare(device, queue, input.as_ref());
+        self.fsr_on
     }
 
     /// Step 11: what occlusion culling takes from this frame: the count of
@@ -493,12 +533,21 @@ impl Renderer3D {
         // chain's antialiasing. Where it can't, the engine's temporal
         // upscaler stands in.
         let smaller = size.0 < window.0 || size.1 < window.1;
-        let platform_asked = post.upscaler == crate::render::Upscaler::MetalFxTemporal && smaller && !self.extra;
+        use crate::render::Upscaler;
+        let platform_asked = matches!(post.upscaler, Upscaler::MetalFxTemporal | Upscaler::Fsr) && smaller && !self.extra;
         let range = if platform_asked {
-            *self
-                .screen
-                .platform_temporal_range
-                .get_or_insert_with(|| crate::render::metalfx::temporal_support(device).ok())
+            if self.screen.platform_temporal_range.is_none_or(|(u, _)| u != post.upscaler) {
+                // Output-to-input factors the upscaler takes.
+                let range = match post.upscaler {
+                    Upscaler::Fsr => crate::render::fsr::support(device).ok().map(|()| {
+                        let (low, high) = crate::render::fsr::RENDER_SCALE_RANGE;
+                        (1.0 / high, 1.0 / low)
+                    }),
+                    _ => crate::render::metalfx::temporal_support(device).ok(),
+                };
+                self.screen.platform_temporal_range = Some((post.upscaler, range));
+            }
+            self.screen.platform_temporal_range.and_then(|(_, r)| r)
         } else {
             None
         };
@@ -517,7 +566,8 @@ impl Renderer3D {
         // The temporal upscaler stands in for the resolve when the scene is
         // drawn smaller than the window.
         self.screen.upscale_on = self.screen.taa_on && temporal_asked && smaller;
-        // The platform's temporal upscaler reads a reactive mask.
+        // The temporal upscaler that replaces the engine's (MetalFX, FSR)
+        // reads a reactive mask.
         self.screen.reactive_on = self.screen.platform_temporal && self.screen.upscale_on && !self.extra;
         if self.screen.reactive_on && self.reactive_pass.is_none() {
             self.reactive_pass = Some(super::reactive::ReactivePass::new(device));
@@ -602,6 +652,8 @@ impl Renderer3D {
             mip_bias,
             ao_on,
             contact,
+            planes,
+            delta_time: scene.time.1,
         }
     }
 

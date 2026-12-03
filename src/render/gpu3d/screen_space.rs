@@ -33,7 +33,8 @@ pub(super) struct ScreenSpace {
     /// The render scales the platform's temporal upscaler supports, asked
     /// of the device when first wanted; `None` where it can't run (or
     /// failed to start: the engine's temporal upscaler stands in).
-    pub(super) platform_temporal_range: Option<Option<(f32, f32)>>,
+    /// Kept for the upscaler it was asked for.
+    pub(super) platform_temporal_range: Option<(crate::render::Upscaler, Option<(f32, f32)>)>,
     /// Whether the frame makes a reactive mask for that upscaler (with
     /// `platform_temporal`; `reactive.rs`): the transparent pass then
     /// always runs on its own, after a scene copy.

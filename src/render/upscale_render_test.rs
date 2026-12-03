@@ -72,6 +72,8 @@ enum Method {
     Temporal(f32),
     /// MetalFX's temporal scaler (the temporal upscaler where it can't run).
     MetalFxTemporal(f32),
+    /// AMD FSR 3.1's temporal upscaler.
+    Fsr(f32),
 }
 
 impl Method {
@@ -83,6 +85,7 @@ impl Method {
             Method::TaaStretch(s) => format!("taa_stretch_{:.0}", s * 100.0),
             Method::Temporal(s) => format!("temporal_{:.0}", s * 100.0),
             Method::MetalFxTemporal(s) => format!("metalfx_temporal_{:.0}", s * 100.0),
+            Method::Fsr(s) => format!("fsr_{:.0}", s * 100.0),
         }
     }
 
@@ -117,6 +120,11 @@ impl Method {
                 post.render_scale = s;
                 post.anti_aliasing = AntiAliasing::Fxaa;
                 post.upscaler = Upscaler::MetalFxTemporal;
+            }
+            Method::Fsr(s) => {
+                post.render_scale = s;
+                post.anti_aliasing = AntiAliasing::Fxaa;
+                post.upscaler = Upscaler::Fsr;
             }
         }
     }
@@ -463,6 +471,47 @@ fn a_box_crossing_fine_stripes_leaves_no_trail_behind_it() {
         "no more pixels far off than the stretch has: {temporal:?} against {taa_stretch:?}"
     );
     assert!(temporal.mean < taa_stretch.mean, "{temporal:?} against {taa_stretch:?}");
+}
+
+#[test]
+fn fsr_converges_closer_to_native_than_the_stretch_and_runs_on_its_own() {
+    let methods = [Method::Reference, Method::TaaStretch(0.5), Method::Fsr(0.5)];
+    let Some((scores, images)) = compare(Scene::Still, &methods, SIZE, 40, 32) else {
+        return;
+    };
+    for image in &images {
+        support::keep_image(image);
+    }
+    let [_, taa_stretch, fsr] = scores[..] else { unreachable!() };
+    assert!(
+        fsr.mean < 0.8 * taa_stretch.mean,
+        "FSR's converged picture has detail the stretch lacks: {fsr:?} against {taa_stretch:?}"
+    );
+    // The negative control: FSR itself drew it, not the engine's upscaler.
+    let Some((mut rig, movers)) = rig(Scene::Still, Method::Fsr(0.5), SIZE, false) else {
+        return;
+    };
+    pose(&mut rig, Scene::Still, &movers, 0);
+    rig.frame();
+    let three = &rig.renderer;
+    assert!(three.upscales_with_fsr(), "FSR runs on a GPU with compute shaders");
+    assert!(!three.upscales_temporally_with_the_engine(), "and the engine's upscaler doesn't");
+}
+
+#[test]
+fn fsr_leaves_no_trail_behind_a_box_crossing_fine_stripes() {
+    let methods = [Method::Reference, Method::TaaStretch(0.5), Method::Fsr(0.5)];
+    let Some((scores, images)) = compare(Scene::Disocclusion, &methods, SIZE, 48, 24) else {
+        return;
+    };
+    for image in &images {
+        support::keep_image(image);
+    }
+    let [_, taa_stretch, fsr] = scores[..] else { unreachable!() };
+    assert!(
+        fsr.large <= taa_stretch.large * 1.1 + 0.002,
+        "no more pixels far off than the stretch has: {fsr:?} against {taa_stretch:?}"
+    );
 }
 
 #[test]
@@ -882,6 +931,8 @@ fn upscaling_evaluation() {
         Method::Stretch(0.67),
         Method::TaaStretch(0.67),
         Method::Temporal(0.67),
+        Method::Fsr(0.5),
+        Method::Fsr(0.67),
     ];
     let dir = evaluation_dir();
     std::fs::create_dir_all(&dir).unwrap();

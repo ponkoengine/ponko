@@ -315,11 +315,14 @@ pub enum GpuFeature {
     /// Frame generation (`Graphics::set_frame_generation`): today MetalFX's
     /// frame interpolation, on macOS 26 or later, on a GPU it supports.
     FrameGeneration,
+    /// AMD FSR 3.1's temporal upscaler (`Upscaler::Fsr`): every GPU with
+    /// compute shaders.
+    FsrUpscaling,
 }
 
 impl GpuFeature {
     /// Every feature, in declaration order (the report's order).
-    pub const ALL: [GpuFeature; 16] = [
+    pub const ALL: [GpuFeature; 17] = [
         GpuFeature::Timestamps,
         GpuFeature::Compute,
         GpuFeature::StorageBuffers,
@@ -336,6 +339,7 @@ impl GpuFeature {
         GpuFeature::MetalFxSpatialUpscaling,
         GpuFeature::MetalFxTemporalUpscaling,
         GpuFeature::FrameGeneration,
+        GpuFeature::FsrUpscaling,
     ];
 
     /// Whether the feature belongs to the 3D renderer (the `3d` Cargo feature).
@@ -820,6 +824,11 @@ pub(crate) fn report(
                         ),
                     ),
                     GpuFeature::Multisampling => multisampling(msaa.0, msaa.1),
+                    GpuFeature::FsrUpscaling => (
+                        limits.compute(),
+                        "the engine's temporal upscaler (Upscaler::Temporal) scales the frame".into(),
+                        no_compute.into(),
+                    ),
                     // A real device's report asks MetalFX (`of_device`).
                     GpuFeature::MetalFxSpatialUpscaling
                     | GpuFeature::MetalFxTemporalUpscaling

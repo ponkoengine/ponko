@@ -497,6 +497,12 @@ impl Renderer3D {
             self.platform_upscale.record(device, view, &mut scaled);
             buffers.extend(scaled);
         }
+        // FSR's passes, likewise after the frame's.
+        if self.fsr_on && !self.extra {
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("fsr") });
+            self.fsr.record(&mut encoder, view);
+            buffers.push(encoder.finish());
+        }
         buffers
     }
 
@@ -1104,7 +1110,7 @@ impl Renderer3D {
                     if let Some(mask) = targets
                         .reactive
                         .as_ref()
-                        .filter(|_| self.platform_upscale_on && !self.extra)
+                        .filter(|_| (self.platform_upscale_on || self.fsr_on) && !self.extra)
                     {
                         passes::mark("reactive mask");
                         mask.record(encoder, time("reactive mask"));

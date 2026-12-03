@@ -52,6 +52,8 @@ mod lights2d_bench;
 #[cfg(feature = "window")]
 pub(crate) mod memory;
 #[cfg(all(feature = "window", feature = "3d"))]
+pub(crate) mod fsr;
+#[cfg(all(feature = "window", feature = "3d"))]
 pub(crate) mod metalfx;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod mips;

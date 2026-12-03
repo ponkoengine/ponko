@@ -119,7 +119,9 @@ pub struct PonkoPostEx {
     /// (`PONKO_UPSCALER_METALFX_SPATIAL`, macOS on a supported GPU;
     /// elsewhere it stretches) or temporal scaler
     /// (`PONKO_UPSCALER_METALFX_TEMPORAL`, which antialiases too; elsewhere
-    /// the engine's temporal upscaler). Another value fails with
+    /// the engine's temporal upscaler), or AMD FSR 3.1
+    /// (`PONKO_UPSCALER_FSR`, any GPU with compute shaders, antialiasing
+    /// too; elsewhere the engine's temporal upscaler). Another value fails with
     /// `PONKO_INVALID_ARGUMENT`.
     pub upscaler: u32,
     /// Version 4. Auto exposure (Rust `Post::auto_exposure`): the
@@ -178,6 +180,8 @@ pub enum PonkoUpscaler {
     PONKO_UPSCALER_METALFX_SPATIAL = 2,
     /// Apple's MetalFX temporal scaler (macOS; elsewhere the temporal upscaler).
     PONKO_UPSCALER_METALFX_TEMPORAL = 3,
+    /// AMD FSR 3.1's temporal upscaler (compute shaders; elsewhere the temporal upscaler).
+    PONKO_UPSCALER_FSR = 4,
 }
 
 fn upscaler_to_c(u: Upscaler) -> u32 {
@@ -185,6 +189,7 @@ fn upscaler_to_c(u: Upscaler) -> u32 {
         Upscaler::Temporal => PonkoUpscaler::PONKO_UPSCALER_TEMPORAL,
         Upscaler::MetalFxSpatial => PonkoUpscaler::PONKO_UPSCALER_METALFX_SPATIAL,
         Upscaler::MetalFxTemporal => PonkoUpscaler::PONKO_UPSCALER_METALFX_TEMPORAL,
+        Upscaler::Fsr => PonkoUpscaler::PONKO_UPSCALER_FSR,
         _ => PonkoUpscaler::PONKO_UPSCALER_BILINEAR,
     }) as u32
 }
@@ -195,6 +200,7 @@ fn upscaler_from_c(u: u32) -> Result<Upscaler, Failure> {
         u if u == PonkoUpscaler::PONKO_UPSCALER_TEMPORAL as u32 => Ok(Upscaler::Temporal),
         u if u == PonkoUpscaler::PONKO_UPSCALER_METALFX_SPATIAL as u32 => Ok(Upscaler::MetalFxSpatial),
         u if u == PonkoUpscaler::PONKO_UPSCALER_METALFX_TEMPORAL as u32 => Ok(Upscaler::MetalFxTemporal),
+        u if u == PonkoUpscaler::PONKO_UPSCALER_FSR as u32 => Ok(Upscaler::Fsr),
         _ => Err(invalid("upscaler is not a PonkoUpscaler")),
     }
 }

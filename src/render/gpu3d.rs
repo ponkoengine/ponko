@@ -486,6 +486,10 @@ pub(crate) struct Renderer3D {
     /// The reactive mask's pipeline (`reactive.rs`), made when a temporal
     /// platform upscaler first runs.
     reactive_pass: Option<reactive::ReactivePass>,
+    /// AMD FSR 3.1 (`Upscaler::Fsr`, see `fsr.rs`): made when first on.
+    fsr: crate::render::fsr::Fsr,
+    /// Whether FSR upscales this frame (as the platform upscaler would).
+    fsr_on: bool,
     /// The frame's small buffer writes, gathered and uploaded by `prepare`
     /// (see `traffic::WriteBatch`); `draw` records their copies into place
     /// first (or the next `prepare` does, if the frame wasn't drawn).
@@ -1140,6 +1144,8 @@ impl Renderer3D {
             extra: false,
             platform_upscale: Default::default(),
             reactive_pass: None,
+            fsr: Default::default(),
+            fsr_on: false,
             platform_upscale_on: false,
             frame_generation: false,
             generation_camera: Default::default(),
@@ -1710,6 +1716,7 @@ impl Renderer3D {
         use crate::render::memory::MemoryClass as C;
         self.shadows.tally_memory(t);
         self.platform_upscale.tally_memory(t);
+        self.fsr.tally_memory(t);
         if let Some(gi) = &self.gi {
             gi.tally_memory(t);
         }
@@ -2222,6 +2229,12 @@ impl Renderer3D {
     #[cfg(test)]
     pub(super) fn scales_output(&self) -> bool {
         self.targets.as_ref().is_some_and(|t| t.post.scales_output())
+    }
+
+    /// Whether FSR (`Upscaler::Fsr`) scales this frame (test hook).
+    #[cfg(test)]
+    pub(crate) fn upscales_with_fsr(&self) -> bool {
+        self.fsr_on
     }
 
     /// Whether the engine's own temporal upscaler (not the platform's)
