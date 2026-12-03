@@ -180,7 +180,9 @@ impl HotRow {
             radius: (batch.max - batch.min).length() * 0.5,
             reach,
             kinds,
-            live: true,
+            // A row without instances (a cell group's parent batch, an
+            // emptied batch) draws nothing in any view.
+            live: batch.count > 0,
             dropped: batch.route == Route::Dropped,
             compute: batch.compute,
             casts: batch.casts(),
@@ -2412,6 +2414,8 @@ impl Renderer3D {
         let mut touched = std::mem::take(&mut batching.touched);
         for (row, slot_batch) in self.static_batches.iter_mut().enumerate() {
             let Some(batch) = slot_batch.as_mut() else {
+                // A free row draws nothing and has nothing left to clear.
+                touched[row] = false;
                 continue;
             };
             // The whole-row test first, on the packed rows only: in which
@@ -2436,8 +2440,14 @@ impl Renderer3D {
                     }
                     let kind = usize::from(shadow);
                     let distance = h.center.distance(view.eye);
+                    // Nothing farther than its light's range casts into a
+                    // light's shadow view.
+                    let light_range = (slot > MAX_CASCADES && slot < targets)
+                        .then(|| frame.lights.shadow_ranges.get(slot - 1 - MAX_CASCADES).copied())
+                        .flatten()
+                        .unwrap_or(f32::INFINITY);
                     if h.kinds & (1 << kind) == 0
-                        || distance - h.radius > h.reach[kind]
+                        || distance - h.radius > h.reach[kind].min(light_range)
                         || !view
                             .planes
                             .iter()

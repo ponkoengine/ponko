@@ -11,4 +11,6 @@
   cells) that no view sees: what the per-frame view test reads of each row
   (its box, sphere, how far its camera and shadow levels reach, its flags)
   is kept in one dense array, worked out when the row is set, and a row in
-  no view this frame and in none the frame before is skipped whole.
+  no view this frame and in none the frame before is skipped whole. A
+  light's shadow views no longer visit rows past the light's range, and rows
+  without instances are in no view.
