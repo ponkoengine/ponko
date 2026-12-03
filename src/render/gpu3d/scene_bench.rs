@@ -25,8 +25,7 @@ use crate::render::gpu::GpuTexture;
 use crate::render::timer::GpuTimer;
 use crate::render::{
     BatchCulling, GpuCapabilities, GpuTier, GpuUploads, GraphicsQuality, InstanceBatchOptions, InstanceBatchStats,
-    InstanceLevel,
-    Material, MaterialDesc, Mesh, MeshData, Model, ShadowFilter,
+    InstanceLevel, Material, MaterialDesc, Mesh, MeshData, Model, ShadowFilter,
 };
 use crate::texture::Texture;
 use crate::three::{Blend, GpuMaterialDesc, Joint, Scene3D, Skeleton, SkyLight};
@@ -1240,7 +1239,11 @@ impl SceneBench {
                 camera: true,
                 shadows: true,
             };
-            let levels = [level(near, 0.0, 40.0), level(middle, 35.0, 120.0), level(far, 110.0, 300.0)];
+            let levels = [
+                level(near, 0.0, 40.0),
+                level(middle, 35.0, 120.0),
+                level(far, 110.0, 300.0),
+            ];
             let batch = self.ctx.gfx.create_instance_batch_levels(
                 &levels,
                 &[],

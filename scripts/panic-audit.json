@@ -2339,6 +2339,18 @@
     "reason": "Internal renderer/storage consistency check: /// times the batch.     fn run(&mut self, path: Path, frames: &[u32], stats: bool) -> FrameTime {         assert!(!frames.is_empty() && frames.len() <= BATCH_MAX as usize);         assert!(!stats || frames.len() == 1, \"counters sum over a batch\");",
     "site": "src/render/mesh_shader_proto.rs:1321"
   },
+  "src/render/metalfx/macos.rs:17c0e81c154bf5ad": {
+    "classification": "invariant",
+    "construction": ".expect(\"made just above\")",
+    "reason": "self.copy is set on the lines just above when it was None or for another format",
+    "site": "src/render/metalfx/macos.rs:436"
+  },
+  "src/render/metalfx/macos.rs:fe92123788ddf78e": {
+    "classification": "invariant",
+    "construction": ".expect(\"made just above\")",
+    "reason": "slot is set on the line just above when it was None or for another sample count",
+    "site": "src/render/metalfx/macos.rs:686"
+  },
   "src/render/readback.rs:1a5720379580a2c5": {
     "classification": "invariant",
     "construction": "debug_assert_eq!(texture.format(), wgpu::TextureFormat::Rgba16Float)",

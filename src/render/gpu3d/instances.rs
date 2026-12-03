@@ -2438,7 +2438,10 @@ impl Renderer3D {
                     let distance = h.center.distance(view.eye);
                     if h.kinds & (1 << kind) == 0
                         || distance - h.radius > h.reach[kind]
-                        || !view.planes.iter().all(|p| p.truncate().dot(h.center) + p.w >= -h.radius)
+                        || !view
+                            .planes
+                            .iter()
+                            .all(|p| p.truncate().dot(h.center) + p.w >= -h.radius)
                         || !view.in_cull_box(h.min, h.max)
                     {
                         continue;
