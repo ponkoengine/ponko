@@ -534,6 +534,11 @@ physics3d = ["3d", "dep:rapier3d"]
 # the raw `steamworks` crate is `net::unstable_steamworks` (unstable).
 # Ship the Steamworks redistributable (libsteam_api) next to the game.
 steam = ["dep:steamworks"]
+# NVIDIA DLSS Super Resolution detection (experimental, untested on supported
+# hardware): needs NVIDIA's DLSS SDK in PONKO_DLSS_SDK at build time, read
+# by build/dlss.rs; nothing of NVIDIA's is in this repository or shipped.
+# Windows (Direct3D 12) only; elsewhere it builds and reports unavailable.
+dlss = ["3d", "window"]
 # Physics that gives bit-identical results on every platform (for lockstep
 # networking and replays), a little slower: rapier's enhanced-determinism
 # (for 3D physics too, when `physics3d` is on).
@@ -713,6 +718,10 @@ required-features = ["physics3d"]
 [[example]]
 name = "3d"
 required-features = ["3d"]
+
+[[example]]
+name = "dlss_probe"
+required-features = ["dlss"]
 
 [[example]]
 name = "bake_lighting"

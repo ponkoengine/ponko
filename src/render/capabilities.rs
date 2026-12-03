@@ -318,11 +318,15 @@ pub enum GpuFeature {
     /// AMD FSR 3.1's temporal upscaler (`Upscaler::Fsr`): every GPU with
     /// compute shaders.
     FsrUpscaling,
+    /// NVIDIA DLSS Super Resolution could run here (cargo feature `dlss`,
+    /// experimental): Direct3D 12 on an NVIDIA RTX GPU with NGX in its
+    /// driver. Only detected: the engine doesn't upscale with it yet.
+    DlssSuperResolution,
 }
 
 impl GpuFeature {
     /// Every feature, in declaration order (the report's order).
-    pub const ALL: [GpuFeature; 17] = [
+    pub const ALL: [GpuFeature; 18] = [
         GpuFeature::Timestamps,
         GpuFeature::Compute,
         GpuFeature::StorageBuffers,
@@ -340,6 +344,7 @@ impl GpuFeature {
         GpuFeature::MetalFxTemporalUpscaling,
         GpuFeature::FrameGeneration,
         GpuFeature::FsrUpscaling,
+        GpuFeature::DlssSuperResolution,
     ];
 
     /// Whether the feature belongs to the 3D renderer (the `3d` Cargo feature).
@@ -367,7 +372,10 @@ impl GpuFeature {
     pub fn is_platform(self) -> bool {
         matches!(
             self,
-            GpuFeature::MetalFxSpatialUpscaling | GpuFeature::MetalFxTemporalUpscaling | GpuFeature::FrameGeneration
+            GpuFeature::MetalFxSpatialUpscaling
+                | GpuFeature::MetalFxTemporalUpscaling
+                | GpuFeature::FrameGeneration
+                | GpuFeature::DlssSuperResolution
         )
     }
 }
@@ -829,6 +837,16 @@ pub(crate) fn report(
                         "the engine's temporal upscaler (Upscaler::Temporal) scales the frame".into(),
                         no_compute.into(),
                     ),
+                    // A real device's report asks NGX (`of_device`).
+                    GpuFeature::DlssSuperResolution => (
+                        false,
+                        "no DLSS: another upscaler is used".into(),
+                        if cfg!(feature = "dlss") {
+                            "only a real Direct3D 12 device can be asked".into()
+                        } else {
+                            "the engine was built without the `dlss` feature".into()
+                        },
+                    ),
                     // A real device's report asks MetalFX (`of_device`).
                     GpuFeature::MetalFxSpatialUpscaling
                     | GpuFeature::MetalFxTemporalUpscaling
@@ -980,6 +998,8 @@ pub(crate) fn of_device(info: &wgpu::AdapterInfo, device: &wgpu::Device, msaa: (
         );
         // MetalFX states output-to-input factors; the render scale is the
         // inverse.
+        #[cfg(feature = "dlss")]
+        caps.set_available(GpuFeature::DlssSuperResolution, crate::render::dlss::support(device));
         caps.metalfx_temporal_render_scale = temporal.ok().map(|(low, high)| RenderScaleRange {
             min: 1.0 / high.max(1.0),
             max: 1.0 / low.max(1.0),

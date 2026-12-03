@@ -243,6 +243,11 @@ jobs:
             args: --features ponko/physics-determinism
           - name: steam
             args: --features ponko/steam,ponko_ffi/steam
+          # Off Windows the `dlss` feature needs no SDK (DLSS is Direct3D 12
+          # only); on Windows it needs PONKO_DLSS_SDK (NVIDIA's DLSS SDK).
+          - name: experimental DLSS detection
+            scope: -p ponko
+            args: --features dlss
           - name: control endpoint switch for release builds
             args: --features ponko/control-env,ponko_ffi/control-env
           # The tests derive their components, so `derive` stays on.
