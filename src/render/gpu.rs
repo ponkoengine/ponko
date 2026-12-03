@@ -2957,8 +2957,12 @@ impl Renderer {
         let Some((width, height)) = super::surface_lifecycle::SurfaceLifecycle::nonzero_size(width, height) else {
             return; // Keep the last nonzero dimensions for offscreen capture.
         };
-        self.config.width = width;
-        self.config.height = height;
+        // A window can be made taller or wider than the GPU's largest
+        // texture (a tool resizing it, a display arrangement): the swap
+        // chain stops at that size instead of failing validation.
+        let max = self.device.limits().max_texture_dimension_2d;
+        self.config.width = width.min(max);
+        self.config.height = height.min(max);
         if !self.lifecycle.suspended() {
             self.configure_surface();
         }

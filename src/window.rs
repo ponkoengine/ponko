@@ -43,6 +43,11 @@ pub struct Monitor {
     pub refresh_millihertz: Option<u32>,
     /// Exclusive fullscreen choices.
     pub modes: Vec<VideoMode>,
+    /// Whether the OS names this display its primary one (where a window
+    /// that has nowhere better to go should open). False where the platform
+    /// doesn't say.
+    #[serde(default)]
+    pub primary: bool,
 }
 /// Runtime presentation choice. Web supports borderless only after a user gesture.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,6 +81,12 @@ pub struct WindowSettings {
     pub always_on_top: bool,
     /// Whether the window has OS decorations.
     pub decorations: bool,
+    /// Whether a windowed window is maximized (filling the display's work
+    /// area, its normal `size` and `position` kept for when it is restored).
+    /// Ignored in the fullscreen modes. Older saved settings without it read
+    /// as false.
+    #[serde(default)]
+    pub maximized: bool,
 }
 impl Default for WindowSettings {
     fn default() -> Self {
@@ -88,6 +99,7 @@ impl Default for WindowSettings {
             title: "Ponko".into(),
             always_on_top: false,
             decorations: true,
+            maximized: false,
         }
     }
 }
@@ -424,6 +436,14 @@ pub struct WindowState {
     pub mode: WindowMode,
     /// Index of the current monitor, if the platform exposes it.
     pub monitor: Option<usize>,
+    /// The window's outer top-left corner on the desktop, in physical
+    /// pixels, where the platform reports it (not on the web or Wayland).
+    /// Follows the player dragging the window.
+    #[serde(default)]
+    pub position: Option<IVec2>,
+    /// Whether the OS reports the window maximized.
+    #[serde(default)]
+    pub maximized: bool,
 }
 impl Default for WindowState {
     fn default() -> Self {
@@ -434,6 +454,8 @@ impl Default for WindowState {
             focused: false,
             minimized: false,
             mode: WindowMode::Windowed,
+            position: None,
+            maximized: false,
         }
     }
 }
@@ -785,6 +807,7 @@ impl Default for Monitor {
             scale_factor: 1.0,
             refresh_millihertz: None,
             modes: Vec::new(),
+            primary: false,
         }
     }
 }
@@ -952,6 +975,10 @@ pub(crate) fn startup_settings(
         s.mode = WindowMode::Windowed;
     }
     s
+}
+/// Whether `s` can be requested: a positive, finite size and sane limits.
+pub(crate) fn valid_settings(s: &WindowSettings) -> bool {
+    validate_request(&WindowRequest::Settings(s.clone())).is_ok()
 }
 fn valid_size(v: Vec2) -> bool {
     v.is_finite() && v.min_element() > 0.0
@@ -1438,6 +1465,18 @@ mod startup_tests {
         VideoMode::new(1920, 1080, 60_000, 32)
     }
 
+    #[test]
+    fn settings_saved_before_maximized_existed_read_as_not_maximized() {
+        let mut v = serde_json::to_value(saved()).unwrap();
+        v.as_object_mut().unwrap().remove("maximized");
+        let old: WindowSettings = serde_json::from_value(v).unwrap();
+        assert!(!old.maximized);
+        assert_eq!(old.size, saved().size);
+        let mut on = saved();
+        on.maximized = true;
+        let back: WindowSettings = serde_json::from_value(serde_json::to_value(&on).unwrap()).unwrap();
+        assert!(back.maximized);
+    }
     #[test]
     fn first_window_opens_with_the_saved_size_position_mode_and_flags() {
         let mut s = saved();

@@ -645,6 +645,29 @@ impl Frame3D {
         } else {
             [Vec4::W; 6]
         };
+        // Interval culling: a point the camera sees closer than the depth
+        // where an earlier cascade's box stops holding the whole view takes
+        // its shadow from that cascade (the shader picks the first box that
+        // holds a point), so a caster whose shadow falls only there isn't
+        // drawn into the later ones. A held cascade keeps its map while the
+        // camera moves within its box's margin: its start comes that much
+        // closer, so a caster it left out can't come into its reach.
+        let mut receivers_from = [Vec4::W; MAX_CASCADES];
+        if self.shadow_views.is_empty() {
+            let mut sealed = 0.0f32;
+            for i in 1..self.cascades {
+                sealed = sealed.max(sealed_depth(camera, self.sun_view_proj[i - 1], SEALED_EDGE));
+                let slack = match &self.cascade_cache[i] {
+                    Some(c) => c.reach - cover_sphere(camera, &self.shadow_views, splits[i - 1], splits[i]).1,
+                    None => 0.0,
+                };
+                let from = sealed - slack.max(0.0);
+                if from > camera.near {
+                    let forward = camera.forward();
+                    receivers_from[i] = forward.extend(-forward.dot(camera.position) - from);
+                }
+            }
+        }
         // Which passes see a model: bit 0 the camera, bit 1 + i shadow view
         // i (cascades, then light views from MAX_CASCADES on).
         let culler = Culler {
@@ -654,6 +677,7 @@ impl Frame3D {
             sunlight: shadow_sun.try_normalize().unwrap_or(Vec3::NEG_Y),
             sweep: lighting.shadow_distance * 2.0,
             sun_planes,
+            receivers_from,
             cascades: self.cascades,
             texels: self.cascade_texel,
             light_planes,
@@ -1218,6 +1242,11 @@ pub(super) struct Culler<'a> {
     sweep: f32,
     /// Each cascade's box, open towards the sun.
     sun_planes: [[Vec4; 5]; MAX_CASCADES],
+    /// Where each cascade's receivers start: a plane across the view at
+    /// the depth before which every point the camera sees takes its shadow
+    /// from an earlier cascade (see [`sealed_depth`]); `Vec4::W` (no limit)
+    /// for the first cascade and with other views.
+    receivers_from: [Vec4; MAX_CASCADES],
     cascades: usize,
     texels: [f32; MAX_CASCADES],
     light_planes: [[Vec4; 6]; MAX_LIGHT_SHADOW_VIEWS],
@@ -1280,15 +1309,23 @@ impl Culler<'_> {
         if let Some((world_center, world_radius)) = caster {
             // How far the shadow can reach: down through the whole view.
             let reach = world_center.distance(self.camera) + self.sweep;
-            if capsule_visible(
-                &self.receivers,
-                world_center,
-                world_center + self.sunlight * reach,
-                world_radius,
-            ) {
+            let shadow_end = world_center + self.sunlight * reach;
+            if capsule_visible(&self.receivers, world_center, shadow_end, world_radius) {
                 for (i, p) in self.sun_planes[..self.cascades].iter().enumerate() {
-                    // Smaller than a texel: its shadow wouldn't show.
-                    if world_radius * 2.0 >= self.texels[i] && sphere_visible(p, world_center, world_radius) {
+                    // Smaller than a texel: its shadow wouldn't show. And
+                    // only if its shadow reaches a receiver past where this
+                    // cascade's receivers start: the swept shadow clipped
+                    // to the view and that depth together.
+                    if world_radius * 2.0 >= self.texels[i]
+                        && sphere_visible(p, world_center, world_radius)
+                        && (i == 0
+                            || capsule_crosses(
+                                self.receivers.iter().chain(&self.receivers_from[i..=i]),
+                                world_center,
+                                shadow_end,
+                                world_radius,
+                            ))
+                    {
                         flags |= 2 << i;
                     }
                 }
@@ -1429,6 +1466,7 @@ impl Culler<'_> {
         }
         let planes = (self.planes.iter().chain(&self.receivers))
             .chain(self.sun_planes[..self.cascades].iter().flatten())
+            .chain(&self.receivers_from[..self.cascades])
             .chain(self.light_planes[..self.light_views].iter().flatten());
         for p in planes {
             p.to_array().into_iter().for_each(&mut put);
@@ -1556,6 +1594,57 @@ fn slice_sphere(camera: &Camera3D, near: f32, far: f32) -> (Vec3, f32) {
     (center, radius)
 }
 
+/// How much of a cascade box's half-width the views may fill before the
+/// shader fades into the next cascade (it starts at 0.85 of what is inside
+/// its filter's reach): a little less, for the filter's texels and the
+/// normal offset.
+const SEALED_EDGE: f32 = 0.8;
+
+/// How deep into the view (distance along the camera's forward axis) every
+/// point the camera sees lies within `edge` of the half-width of the sun
+/// cascade box `m` and before its far side: points closer than that take
+/// their shadow from this cascade or an earlier one, never a later one (the
+/// shader picks the first box holding a point). 0 when even the camera's
+/// near plane isn't.
+///
+/// The view up to a depth is the convex hull of its corners, the box is
+/// convex and orthographic: checking the four corner rays is enough, and
+/// along each the box coordinates change linearly with the depth.
+fn sealed_depth(camera: &Camera3D, m: Mat4, edge: f32) -> f32 {
+    let size = camera.viewport();
+    let aspect = (size.x / size.y.max(1.0)).max(1e-3);
+    let up = (camera.fov_y * 0.5).tan();
+    let (forward, right, top) = (
+        camera.forward(),
+        camera.rotation * Vec3::X * up * aspect,
+        camera.rotation * Vec3::Y * up,
+    );
+    let start = m.transform_point3(camera.position);
+    let mut deepest = f32::INFINITY;
+    for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        let step = m.transform_vector3(forward + right * sx + top * sy);
+        // The box's sides at +-edge across, its far side at 1 deep (a
+        // little before, for rounding).
+        let limits = [
+            (start.x, step.x, -edge, edge),
+            (start.y, step.y, -edge, edge),
+            (start.z, step.z, f32::NEG_INFINITY, 0.999),
+        ];
+        for (at, rate, low, high) in limits {
+            let near = at + rate * camera.near;
+            if near < low || near > high {
+                return 0.0;
+            }
+            if rate > 0.0 {
+                deepest = deepest.min((high - at) / rate);
+            } else if rate < 0.0 {
+                deepest = deepest.min((low - at) / rate);
+            }
+        }
+    }
+    deepest.max(0.0)
+}
+
 /// [`sun_view_proj`] for a slice of the views (see [`cover_sphere`]) with
 /// the box `grow` times as wide as it needs, and how far from the slice's
 /// center the box reaches
@@ -1667,6 +1756,30 @@ pub(crate) fn sphere_touches_box(center: Vec3, radius: f32, min: Vec3, max: Vec3
 
 /// Whether a capsule (a sphere of `radius` swept from `a` to `b`) can be
 /// inside the planes: false only when it is wholly outside one of them.
+/// Whether some part of the capsule from `a` to `b` of `radius` lies inside
+/// all of `planes` at once (normals toward the inside, unit length): the
+/// segment is clipped plane by plane, each moved out by the radius. Tighter
+/// than [`capsule_visible`], which asks each plane alone.
+fn capsule_crosses<'a>(planes: impl IntoIterator<Item = &'a Vec4>, a: Vec3, b: Vec3, radius: f32) -> bool {
+    let (mut from, mut to) = (0.0f32, 1.0f32);
+    for p in planes {
+        let at_a = p.truncate().dot(a) + p.w + radius;
+        let at_b = p.truncate().dot(b) + p.w + radius;
+        if at_a < 0.0 && at_b < 0.0 {
+            return false;
+        }
+        if at_a < 0.0 {
+            from = from.max(at_a / (at_a - at_b));
+        } else if at_b < 0.0 {
+            to = to.min(at_a / (at_a - at_b));
+        }
+        if from > to {
+            return false;
+        }
+    }
+    true
+}
+
 fn capsule_visible(planes: &[Vec4], a: Vec3, b: Vec3, radius: f32) -> bool {
     planes
         .iter()
@@ -2217,14 +2330,95 @@ mod tests {
         assert_eq!(frame.cascades, 4);
         let counts = frame.shadow_runs.map(|r| r.iter().map(|r| r.2).sum::<u32>());
         assert_eq!(counts[0], 1, "only the near model is in the first cascade");
-        assert_eq!(
-            counts[3], 2,
-            "the last cascade's box reaches the far model, and back to the camera"
-        );
+        // The last cascade's box reaches back to the camera, but the near
+        // model's shadow falls straight down, where the first cascade's box
+        // holds everything the camera sees: only the far model is drawn.
+        assert_eq!(counts[3], 1, "only the far model is in the last cascade");
         assert!(
             frame.cascade_texel[0] < frame.cascade_texel[3] / 10.0,
             "near texels are much finer"
         );
+    }
+
+    #[test]
+    fn a_capsule_crosses_planes_only_where_it_is_inside_all_at_once() {
+        use super::{Vec3, Vec4, capsule_crosses, capsule_visible};
+        // x >= 0 and y >= 0: a segment through the third quadrant's corner
+        // reaches each half-space alone but never both together.
+        let planes = [Vec4::new(1.0, 0.0, 0.0, 0.0), Vec4::new(0.0, 1.0, 0.0, 0.0)];
+        let (a, b) = (Vec3::new(-4.0, 1.0, 0.0), Vec3::new(1.0, -4.0, 0.0));
+        assert!(capsule_visible(&planes, a, b, 0.1), "each plane alone passes");
+        assert!(!capsule_crosses(&planes, a, b, 0.1), "together they don't");
+        // Wide enough to reach the corner region: it does.
+        assert!(capsule_crosses(&planes, a, b, 2.0));
+        // A segment entering the quadrant crosses.
+        assert!(capsule_crosses(&planes, a, Vec3::new(4.0, 1.0, 0.0), 0.0));
+    }
+
+    #[test]
+    fn a_near_caster_goes_into_later_cascades_only_where_its_shadow_can_reach_them() {
+        let mut world = World::new();
+        let assets = Assets3D {
+            bounds: vec![(Vec3::ZERO, 0.5)],
+            ..Default::default()
+        };
+        let mut camera = camera();
+        camera.position = Vec3::new(0.0, 2.0, 0.0);
+        camera.look_at(Vec3::new(0.0, 2.0, -1.0));
+        camera.near = 0.1;
+        camera.far = 1000.0;
+        world.spawn((Transform3D::at(Vec3::new(0.0, 1.0, -3.0)), Model::new(Mesh { id: 0 })));
+        let counts = |world: &mut World, sun: Vec3| {
+            let lighting = Lighting {
+                sun_direction: sun,
+                shadow_distance: 400.0,
+                shadow_refresh: 1,
+                ..Default::default()
+            };
+            let mut frame = Frame3D::default();
+            frame.collect(world, &assets, &SkinFrame::default(), &camera, &lighting);
+            frame.shadow_runs.map(|r| r.iter().map(|r| r.2).sum::<u32>())
+        };
+        // A sun high and ahead throws the shadow back towards the camera:
+        // the first cascade alone.
+        assert_eq!(counts(&mut world, Vec3::new(0.0, -1.0, 0.3))[..4], [1, 0, 0, 0]);
+        // A low sun behind the camera throws it far ahead, into every
+        // cascade's stretch (the control: the caster isn't simply dropped).
+        assert_eq!(counts(&mut world, Vec3::new(0.0, -0.1, -1.0))[..4], [1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn the_view_is_sealed_in_a_cascade_box_up_to_some_depth() {
+        let mut camera = camera();
+        camera.position = Vec3::new(0.0, 2.0, 0.0);
+        camera.look_at(Vec3::new(0.0, 2.0, -1.0));
+        camera.near = 0.1;
+        let sun = Vec3::new(0.2, -1.0, 0.1);
+        let (m, _, _) = sun_box(slice_sphere(&camera, 0.1, 30.0), sun, 2048, 1.0);
+        let sealed = sealed_depth(&camera, m, SEALED_EDGE);
+        assert!(sealed > 10.0 && sealed < 30.0, "{sealed}");
+        // Every corner of the view at that depth is inside the edge, and a
+        // little deeper one is not.
+        let corner = |depth: f32| {
+            let up = (camera.fov_y * 0.5).tan() * depth;
+            let size = camera.viewport();
+            let right = up * size.x / size.y;
+            [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].map(|(sx, sy)| {
+                let p = camera.position
+                    + camera.forward() * depth
+                    + camera.rotation * Vec3::X * right * sx
+                    + camera.rotation * Vec3::Y * up * sy;
+                let ndc = m.transform_point3(p);
+                ndc.x.abs().max(ndc.y.abs())
+            })
+        };
+        assert!(corner(sealed).iter().all(|&e| e <= SEALED_EDGE + 1e-3));
+        assert!(corner(sealed * 1.05).iter().any(|&e| e > SEALED_EDGE));
+        // A box that doesn't hold the camera seals nothing.
+        let mut elsewhere = camera;
+        elsewhere.position.x += 1000.0;
+        let away = sun_box(slice_sphere(&elsewhere, 0.1, 30.0), sun, 2048, 1.0).0;
+        assert_eq!(sealed_depth(&camera, away, SEALED_EDGE), 0.0);
     }
 
     #[test]
@@ -2286,6 +2480,10 @@ mod tests {
         let model = Model::new(Mesh { id: 0 });
         world.spawn((Transform3D::at(Vec3::new(0.0, 0.0, -3.0)), model));
         world.spawn((Transform3D::at(Vec3::new(0.0, 0.0, -350.0)), model));
+        // One in each far cascade's own stretch too: a near model's shadow
+        // falling straight down is only in the first cascade.
+        world.spawn((Transform3D::at(Vec3::new(0.0, 0.0, -120.0)), model));
+        world.spawn((Transform3D::at(Vec3::new(0.0, 0.0, -200.0)), model));
         (world, assets, camera, lighting)
     }
 

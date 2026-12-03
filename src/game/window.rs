@@ -726,7 +726,11 @@ impl ApplicationHandler<Ready> for App<'_> {
         #[cfg(not(target_arch = "wasm32"))]
         let (attributes, settings) = {
             let handles: Vec<_> = event_loop.available_monitors().collect();
-            let monitors: Vec<_> = handles.iter().map(super::window_service::monitor_info).collect();
+            let primary = event_loop.primary_monitor();
+            let monitors: Vec<_> = handles
+                .iter()
+                .map(|m| super::window_service::monitor_info(m, primary.as_ref()))
+                .collect();
             let mut settings = self.config.first_window_settings(&self.ctx.storage, &monitors);
             let fullscreen = super::window_service::fullscreen_on(&handles, &settings.mode).unwrap_or_else(|e| {
                 eprintln!("ponko: restoring window settings in windowed mode: {e}");
