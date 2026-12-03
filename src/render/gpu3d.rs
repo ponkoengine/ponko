@@ -87,6 +87,7 @@ pub(in crate::render) use passes::mark as mark_step;
 mod pipeline_cache;
 mod post;
 mod prepare;
+mod reactive;
 mod record;
 #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "bench-internals")))]
 mod record_bench;
@@ -482,6 +483,9 @@ pub(crate) struct Renderer3D {
     /// and whether its history is dropped this frame.
     generation_camera: crate::render::metalfx::CameraInput,
     generation_reset: bool,
+    /// The reactive mask's pipeline (`reactive.rs`), made when a temporal
+    /// platform upscaler first runs.
+    reactive_pass: Option<reactive::ReactivePass>,
     /// The frame's small buffer writes, gathered and uploaded by `prepare`
     /// (see `traffic::WriteBatch`); `draw` records their copies into place
     /// first (or the next `prepare` does, if the frame wasn't drawn).
@@ -1135,6 +1139,7 @@ impl Renderer3D {
             view_model: None,
             extra: false,
             platform_upscale: Default::default(),
+            reactive_pass: None,
             platform_upscale_on: false,
             frame_generation: false,
             generation_camera: Default::default(),

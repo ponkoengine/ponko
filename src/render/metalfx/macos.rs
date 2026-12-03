@@ -41,7 +41,12 @@ fn framework_loaded() -> bool {
     *LOADED.get_or_init(|| {
         // SAFETY: a constant, NUL-terminated path; the handle stays open for
         // the process's life (it is never closed), so its classes stay valid.
-        let handle = unsafe { dlopen(c"/System/Library/Frameworks/MetalFX.framework/MetalFX".as_ptr(), RTLD_LAZY_LOCAL) };
+        let handle = unsafe {
+            dlopen(
+                c"/System/Library/Frameworks/MetalFX.framework/MetalFX".as_ptr(),
+                RTLD_LAZY_LOCAL,
+            )
+        };
         !handle.is_null()
     })
 }
@@ -103,7 +108,10 @@ pub(crate) fn temporal_support(device: &wgpu::Device) -> Result<(f32, f32), &'st
     // them.
     let answer = with_device(device, |raw| unsafe {
         let supported: bool = msg_send![descriptor, supportsDevice: raw];
-        let ranged = descriptor.responds_to(objc2_06::sel!(supportedInputContentMinScaleForDevice:));
+        // Class methods: the metaclass answers for them.
+        let ranged = descriptor
+            .metaclass()
+            .responds_to(objc2_06::sel!(supportedInputContentMinScaleForDevice:));
         let range: (f32, f32) = if ranged {
             (
                 msg_send![descriptor, supportedInputContentMinScaleForDevice: raw],
@@ -135,9 +143,9 @@ unsafe impl Send for Fx {}
 // to the scaler is sent from the one thread recording the frame.
 unsafe impl Sync for Fx {}
 
-/// What a scaler was made for: input size, output size, output format and
-/// whether it is the temporal one.
-type Key = ((u32, u32), (u32, u32), wgpu::TextureFormat, bool);
+/// What a scaler was made for: input size, output size, output format,
+/// whether it is the temporal one, and whether it reads a reactive mask.
+type Key = ((u32, u32), (u32, u32), wgpu::TextureFormat, bool, bool);
 
 /// The motion and depth images the temporal scaler and frame interpolation
 /// read, at the render size, and this frame's state for them.
@@ -156,6 +164,8 @@ struct MotionImages {
     /// This frame's jitter (render pixels) and whether to drop histories.
     jitter: [f32; 2],
     reset: bool,
+    /// This frame's reactive mask, where the renderer makes one.
+    reactive: Option<wgpu::Texture>,
 }
 
 /// One scaler, made for one [`Key`].
@@ -168,6 +178,8 @@ struct Scaler {
     group: wgpu::BindGroup,
     /// The frame's input texture (the post chain's tone mapped frame).
     input: wgpu::Texture,
+    /// Whether the (temporal) scaler was made to read a reactive mask.
+    reads_reactive: bool,
 }
 
 /// The frame interpolator, made for one set of sizes and formats.
@@ -246,8 +258,12 @@ impl PlatformUpscale {
             return false;
         };
         let input_size = (frame.input.width(), frame.input.height());
-        let key = (input_size, frame.window, frame.output_format, frame.temporal);
-        let kept = self.scaler.as_ref().is_some_and(|s| s.key == key && s.input == *frame.input);
+        let reactive = frame.temporal && motion.as_ref().is_some_and(|m| m.reactive.is_some());
+        let key = (input_size, frame.window, frame.output_format, frame.temporal, reactive);
+        let kept = self
+            .scaler
+            .as_ref()
+            .is_some_and(|s| s.key == key && s.input == *frame.input);
         if !kept {
             self.retire_scaler();
             let made = if frame.temporal && !self.motion_on {
@@ -319,11 +335,12 @@ impl PlatformUpscale {
         }
         images.jitter = t.jitter;
         images.reset = t.reset || made;
+        images.reactive = t.reactive.cloned();
         self.motion_on = true;
     }
 
     fn make(&mut self, device: &wgpu::Device, frame: &FrameInput<'_>, key: Key) -> Result<Scaler, &'static str> {
-        let ((in_w, in_h), (out_w, out_h), format, temporal) = key;
+        let ((in_w, in_h), (out_w, out_h), format, temporal, reactive) = key;
         if temporal {
             let (low, high) = temporal_support(device)?;
             let scale = out_w as f32 / in_w.max(1) as f32;
@@ -340,24 +357,35 @@ impl PlatformUpscale {
             let hal = frame.input.as_hal::<Metal>().ok_or("the frame isn't a Metal texture")?;
             (hal.raw_handle().pixelFormat(), hal.raw_handle().usage())
         };
-        let fx = if temporal {
-            make_temporal(device, pixel_format, (in_w, in_h), (out_w, out_h))?
+        let (fx, reads_reactive) = if temporal {
+            make_temporal(device, pixel_format, (in_w, in_h), (out_w, out_h), reactive)?
         } else {
             let mode = color_processing_mode(format).ok_or("the frame's output format has no MetalFX color mode")?;
-            make_spatial(device, pixel_format, (in_w, in_h), (out_w, out_h), mode)?
+            (
+                make_spatial(device, pixel_format, (in_w, in_h), (out_w, out_h), mode)?,
+                false,
+            )
         };
         // SAFETY: readonly MTLTextureUsage (NSUInteger) properties both
         // scalers have (MTLFXSpatialScalerBase, MTLFXTemporalScalerBase);
         // the depth and motion ones only the temporal scaler.
-        let (color_usage, output_usage): (MTLTextureUsage, MTLTextureUsage) =
-            unsafe { (msg_send![&*fx.0, colorTextureUsage], msg_send![&*fx.0, outputTextureUsage]) };
+        let (color_usage, output_usage): (MTLTextureUsage, MTLTextureUsage) = unsafe {
+            (
+                msg_send![&*fx.0, colorTextureUsage],
+                msg_send![&*fx.0, outputTextureUsage],
+            )
+        };
         if !input_usage.contains(color_usage) {
             return Err("the frame's texture lacks a usage MetalFX needs");
         }
         if temporal {
             // SAFETY: as above, on the temporal scaler.
-            let (depth_usage, motion_usage): (MTLTextureUsage, MTLTextureUsage) =
-                unsafe { (msg_send![&*fx.0, depthTextureUsage], msg_send![&*fx.0, motionTextureUsage]) };
+            let (depth_usage, motion_usage): (MTLTextureUsage, MTLTextureUsage) = unsafe {
+                (
+                    msg_send![&*fx.0, depthTextureUsage],
+                    msg_send![&*fx.0, motionTextureUsage],
+                )
+            };
             if !MOTION_USAGE.contains(depth_usage) || !MOTION_USAGE.contains(motion_usage) {
                 return Err("MetalFX asks for a usage the motion and depth images can't have");
             }
@@ -380,6 +408,7 @@ impl PlatformUpscale {
             output,
             group,
             input: frame.input.clone(),
+            reads_reactive,
         })
     }
 
@@ -389,7 +418,11 @@ impl PlatformUpscale {
         if self.copy.as_ref().is_none_or(|c| c.format != format) {
             let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("metalfx copy"),
-                entries: &[texture_entry(0, wgpu::TextureSampleType::Float { filterable: false }, false)],
+                entries: &[texture_entry(
+                    0,
+                    wgpu::TextureSampleType::Float { filterable: false },
+                    false,
+                )],
             });
             let pipeline = full_screen_pipeline(
                 device,
@@ -421,7 +454,12 @@ impl PlatformUpscale {
     /// Records this frame's MetalFX work into `buffers`: the motion pass,
     /// then (while the scaler is on) MetalFX's command buffer, the input to
     /// the scaler's output, and the copy into `view`.
-    pub(crate) fn record(&self, device: &wgpu::Device, view: &wgpu::TextureView, buffers: &mut Vec<wgpu::CommandBuffer>) {
+    pub(crate) fn record(
+        &self,
+        device: &wgpu::Device,
+        view: &wgpu::TextureView,
+        buffers: &mut Vec<wgpu::CommandBuffer>,
+    ) {
         if let (Some(images), Some(pass), true) = (&self.motion, &self.motion_pass, self.motion_on) {
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("metalfx motion"),
@@ -435,7 +473,7 @@ impl PlatformUpscale {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("metalfx scale"),
         });
-        let ((in_w, in_h), _, _, temporal) = scaler.key;
+        let ((in_w, in_h), _, _, temporal, _) = scaler.key;
         // SAFETY: the raw command buffer is only given MetalFX's work, and
         // wgpu doesn't touch this encoder until the closure returns (it is
         // used for raw commands only, as wgpu requires). The textures are
@@ -453,6 +491,12 @@ impl PlatformUpscale {
                 .as_ref()
                 .filter(|_| temporal && self.motion_on)
                 .and_then(|m| Some((m, m.depth.as_hal::<Metal>()?, m.motion.as_hal::<Metal>()?)));
+            let reactive = self
+                .motion
+                .as_ref()
+                .filter(|_| scaler.reads_reactive)
+                .and_then(|m| m.reactive.as_ref())
+                .and_then(|m| m.as_hal::<Metal>());
             encoder.as_hal_mut::<Metal, _, _>(|hal| {
                 let Some(command_buffer) = hal.and_then(|h| h.raw_command_buffer()) else {
                     return;
@@ -473,6 +517,11 @@ impl PlatformUpscale {
                     let _: () = msg_send![fx, setJitterOffsetY: y];
                     let _: () = msg_send![fx, setDepthReversed: true];
                     let _: () = msg_send![fx, setReset: m.reset];
+                    // MTLFXTemporalScalerBase (macOS 14.4), only on a scaler
+                    // made with `reactiveMaskTextureEnabled`.
+                    if let Some(mask) = &reactive {
+                        let _: () = msg_send![fx, setReactiveMaskTexture: mask.raw_handle()];
+                    }
                 }
                 let _: () = msg_send![fx, encodeToCommandBuffer: command_buffer];
             });
@@ -490,7 +539,11 @@ impl PlatformUpscale {
     /// with `input.ui` laid over it, written into `input.output`: MetalFX's
     /// frame interpolator, in a command buffer of its own. `None` when it
     /// can't run (the reason is printed once) or this frame has no motion.
-    pub(crate) fn interpolate(&mut self, device: &wgpu::Device, input: &InterpolateInput<'_>) -> Option<wgpu::CommandBuffer> {
+    pub(crate) fn interpolate(
+        &mut self,
+        device: &wgpu::Device,
+        input: &InterpolateInput<'_>,
+    ) -> Option<wgpu::CommandBuffer> {
         let images = self.motion.as_ref().filter(|_| self.motion_on)?;
         let out = (input.output.width(), input.output.height());
         let key = (images.size, out, input.current.format(), input.ui.format());
@@ -614,6 +667,7 @@ impl MotionImages {
             sources: (t.depth.clone(), t.velocity.clone()),
             jitter: t.jitter,
             reset: true,
+            reactive: t.reactive.cloned(),
         }
     }
 }
@@ -771,7 +825,11 @@ impl MotionPass {
 
 /// The motion pass for the scene depth `depth` (multisampled or not),
 /// made again when the scene's sample count changes.
-fn motion_pass<'a>(slot: &'a mut Option<MotionPass>, device: &wgpu::Device, depth: &wgpu::TextureView) -> &'a MotionPass {
+fn motion_pass<'a>(
+    slot: &'a mut Option<MotionPass>,
+    device: &wgpu::Device,
+    depth: &wgpu::TextureView,
+) -> &'a MotionPass {
     let multisampled = depth.texture().sample_count() > 1;
     if slot.as_ref().is_none_or(|p| p.multisampled != multisampled) {
         *slot = Some(MotionPass::new(device, multisampled));
@@ -868,14 +926,19 @@ fn make_spatial(
 }
 
 /// A temporal scaler for these sizes, reading the frame in `pixel_format`,
-/// the motion pass's depth and motion images, and no exposure (the frame
-/// is tone mapped already) or reactive mask.
+/// the motion pass's depth and motion images, no exposure (the frame is
+/// tone mapped already: an exposure of 1) and, with `reactive`, the
+/// renderer's reactive mask (`R8Unorm`; macOS 14.4 and later, where the
+/// descriptor has `reactiveMaskTextureEnabled`: earlier the mask is left
+/// out, and see-through surfaces that move can trail). Returns the scaler
+/// and whether it reads the mask.
 fn make_temporal(
     device: &wgpu::Device,
     pixel_format: MTLPixelFormat,
     (in_w, in_h): (u32, u32),
     (out_w, out_h): (u32, u32),
-) -> Result<Fx, &'static str> {
+    reactive: bool,
+) -> Result<(Fx, bool), &'static str> {
     let descriptor_class = class(c"MTLFXTemporalScalerDescriptor").ok_or("MetalFX is not available")?;
     with_device(device, |raw| {
         // SAFETY: the descriptor's setters and factory as declared in
@@ -893,26 +956,41 @@ fn make_temporal(
             let _: () = msg_send![&*descriptor, setOutputWidth: out_w as usize];
             let _: () = msg_send![&*descriptor, setOutputHeight: out_h as usize];
             let _: () = msg_send![&*descriptor, setAutoExposureEnabled: false];
+            let masked = reactive && descriptor_class.responds_to(objc2_06::sel!(setReactiveMaskTextureEnabled:));
+            if masked {
+                // MTLFXTemporalScalerDescriptor (macOS 14.4): BOOL, MTLPixelFormat.
+                let _: () = msg_send![&*descriptor, setReactiveMaskTextureEnabled: true];
+                let _: () = msg_send![&*descriptor, setReactiveMaskTextureFormat: MTLPixelFormat::R8Unorm];
+            }
             let scaler: Option<Retained<AnyObject>> = msg_send![&*descriptor, newTemporalScalerWithDevice: raw];
-            scaler
+            scaler.map(|s| (Fx(s), masked))
         }
     })
     .flatten()
-    .map(Fx)
     .ok_or("MetalFX couldn't make a temporal scaler for these sizes and format")
 }
 
 /// A frame interpolator for `input`'s textures and motion of `motion_size`,
 /// after checking that each texture has the usage it asks for.
-fn make_interpolator(device: &wgpu::Device, input: &InterpolateInput<'_>, motion_size: (u32, u32)) -> Result<Fx, &'static str> {
+fn make_interpolator(
+    device: &wgpu::Device,
+    input: &InterpolateInput<'_>,
+    motion_size: (u32, u32),
+) -> Result<Fx, &'static str> {
     interpolation_support(device)?;
     let descriptor_class = class(c"MTLFXFrameInterpolatorDescriptor").ok_or("MetalFX is not available")?;
     // SAFETY: only reads the Metal formats and usages of wgpu's textures.
     let (color, ui, output, usages) = unsafe {
-        let read = |t: &wgpu::Texture| t.as_hal::<Metal>().map(|h| (h.raw_handle().pixelFormat(), h.raw_handle().usage()));
-        let (Some(color), Some(ui), Some(output), Some(previous)) =
-            (read(input.current), read(input.ui), read(input.output), read(input.previous))
-        else {
+        let read = |t: &wgpu::Texture| {
+            t.as_hal::<Metal>()
+                .map(|h| (h.raw_handle().pixelFormat(), h.raw_handle().usage()))
+        };
+        let (Some(color), Some(ui), Some(output), Some(previous)) = (
+            read(input.current),
+            read(input.ui),
+            read(input.output),
+            read(input.previous),
+        ) else {
             return Err("the frame isn't made of Metal textures");
         };
         (color, ui, output, previous.1)
@@ -974,9 +1052,8 @@ fn make_interpolator(device: &wgpu::Device, input: &InterpolateInput<'_>, motion
 /// The usage frame interpolation's output texture is made with: what
 /// MetalFX's interpolator writes with (checked against its
 /// `outputTextureUsage` when it is made), and what the copy reads with.
-pub(crate) const INTERPOLATION_OUTPUT_USAGE: MTLTextureUsage = MTLTextureUsage(
-    MTLTextureUsage::ShaderWrite.0 | MTLTextureUsage::ShaderRead.0 | MTLTextureUsage::RenderTarget.0,
-);
+pub(crate) const INTERPOLATION_OUTPUT_USAGE: MTLTextureUsage =
+    MTLTextureUsage(MTLTextureUsage::ShaderWrite.0 | MTLTextureUsage::ShaderRead.0 | MTLTextureUsage::RenderTarget.0);
 
 /// MetalFX's color processing mode for a frame stored in `format`
 /// (`MTLFXSpatialScalerColorProcessingMode`): sRGB-encoded 8-bit formats
@@ -1092,7 +1169,13 @@ mod tests {
     #[test]
     fn every_window_format_has_a_color_mode() {
         use wgpu::TextureFormat as F;
-        for format in [F::Bgra8UnormSrgb, F::Rgba8UnormSrgb, F::Bgra8Unorm, F::Rgba16Float, F::Rgb10a2Unorm] {
+        for format in [
+            F::Bgra8UnormSrgb,
+            F::Rgba8UnormSrgb,
+            F::Bgra8Unorm,
+            F::Rgba16Float,
+            F::Rgb10a2Unorm,
+        ] {
             assert!(color_processing_mode(format).is_some(), "{format:?}");
         }
         assert_eq!(color_processing_mode(F::Bgra8UnormSrgb), Some(0));

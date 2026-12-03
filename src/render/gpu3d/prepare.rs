@@ -353,6 +353,7 @@ impl Renderer3D {
             self.targets = Some(targets);
         }
         self.prepare_refraction_copy(device);
+        self.prepare_reactive_mask(device);
     }
 
     /// Step 10b: the platform upscaler (`Upscaler::MetalFxSpatial` or
@@ -391,6 +392,7 @@ impl Renderer3D {
                 previous,
                 jitter: view.jitter,
                 reset,
+                reactive: targets.reactive.as_ref().filter(|_| temporal).map(|r| &r.texture),
             });
         let input = targets
             .post
@@ -501,11 +503,11 @@ impl Renderer3D {
             None
         };
         let scale = window.0 as f32 / size.0.max(1) as f32;
-        self.screen.platform_temporal = self.screen.taa_supported
-            && range.is_some_and(|(low, high)| (low - 1e-3..=high + 1e-3).contains(&scale));
+        self.screen.platform_temporal =
+            self.screen.taa_supported && range.is_some_and(|(low, high)| (low - 1e-3..=high + 1e-3).contains(&scale));
         let temporal_asked = post.upscaler == crate::render::Upscaler::Temporal || platform_asked;
-        self.screen.taa_on = (post.anti_aliasing == crate::render::AntiAliasing::Taa || platform_asked)
-            && self.screen.taa_supported;
+        self.screen.taa_on =
+            (post.anti_aliasing == crate::render::AntiAliasing::Taa || platform_asked) && self.screen.taa_supported;
         if platform_asked && self.screen.taa_on {
             self.post.leave_antialiasing_to_the_upscaler();
         }
@@ -515,6 +517,11 @@ impl Renderer3D {
         // The temporal upscaler stands in for the resolve when the scene is
         // drawn smaller than the window.
         self.screen.upscale_on = self.screen.taa_on && temporal_asked && smaller;
+        // The platform's temporal upscaler reads a reactive mask.
+        self.screen.reactive_on = self.screen.platform_temporal && self.screen.upscale_on && !self.extra;
+        if self.screen.reactive_on && self.reactive_pass.is_none() {
+            self.reactive_pass = Some(super::reactive::ReactivePass::new(device));
+        }
         if self.screen.upscale_on
             && !self.screen.platform_temporal
             && let Some(taa) = &mut self.screen.taa
