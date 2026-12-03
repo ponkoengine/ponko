@@ -758,7 +758,9 @@ impl ApplicationHandler<Ready> for App<'_> {
         // starts hidden and is moved by its frame before it is shown, so a
         // saved position comes back where it was, not a title bar higher.
         #[cfg(target_os = "macos")]
-        let outer_position = settings.position.filter(|_| settings.mode == crate::window::WindowMode::Windowed);
+        let outer_position = settings
+            .position
+            .filter(|_| settings.mode == crate::window::WindowMode::Windowed);
         #[cfg(target_os = "macos")]
         let attributes = if outer_position.is_some() {
             attributes.with_visible(false)

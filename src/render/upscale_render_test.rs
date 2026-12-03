@@ -482,7 +482,9 @@ fn fsr_converges_closer_to_native_than_the_stretch_and_runs_on_its_own() {
     for image in &images {
         support::keep_image(image);
     }
-    let [_, taa_stretch, fsr] = scores[..] else { unreachable!() };
+    let [_, taa_stretch, fsr] = scores[..] else {
+        unreachable!()
+    };
     assert!(
         fsr.mean < 0.8 * taa_stretch.mean,
         "FSR's converged picture has detail the stretch lacks: {fsr:?} against {taa_stretch:?}"
@@ -495,7 +497,10 @@ fn fsr_converges_closer_to_native_than_the_stretch_and_runs_on_its_own() {
     rig.frame();
     let three = &rig.renderer;
     assert!(three.upscales_with_fsr(), "FSR runs on a GPU with compute shaders");
-    assert!(!three.upscales_temporally_with_the_engine(), "and the engine's upscaler doesn't");
+    assert!(
+        !three.upscales_temporally_with_the_engine(),
+        "and the engine's upscaler doesn't"
+    );
 }
 
 #[test]
@@ -507,7 +512,9 @@ fn fsr_leaves_no_trail_behind_a_box_crossing_fine_stripes() {
     for image in &images {
         support::keep_image(image);
     }
-    let [_, taa_stretch, fsr] = scores[..] else { unreachable!() };
+    let [_, taa_stretch, fsr] = scores[..] else {
+        unreachable!()
+    };
     assert!(
         fsr.large <= taa_stretch.large * 1.1 + 0.002,
         "no more pixels far off than the stretch has: {fsr:?} against {taa_stretch:?}"

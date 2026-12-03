@@ -428,7 +428,14 @@ impl Renderer3D {
     /// FSR's frame (`Upscaler::Fsr`, see `fsr.rs`), when it is `wanted`:
     /// the same inputs as the platform's temporal upscaler. Returns whether
     /// it upscales this frame.
-    fn prepare_fsr(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, view: &FrameView, previous: Mat4, wanted: bool) -> bool {
+    fn prepare_fsr(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        view: &FrameView,
+        previous: Mat4,
+        wanted: bool,
+    ) -> bool {
         let targets = self.targets.as_ref().filter(|_| wanted && !self.extra);
         let input = targets.and_then(|t| {
             let color = t.post.upscaled()?.texture();
@@ -534,9 +541,14 @@ impl Renderer3D {
         // upscaler stands in.
         let smaller = size.0 < window.0 || size.1 < window.1;
         use crate::render::Upscaler;
-        let platform_asked = matches!(post.upscaler, Upscaler::MetalFxTemporal | Upscaler::Fsr) && smaller && !self.extra;
+        let platform_asked =
+            matches!(post.upscaler, Upscaler::MetalFxTemporal | Upscaler::Fsr) && smaller && !self.extra;
         let range = if platform_asked {
-            if self.screen.platform_temporal_range.is_none_or(|(u, _)| u != post.upscaler) {
+            if self
+                .screen
+                .platform_temporal_range
+                .is_none_or(|(u, _)| u != post.upscaler)
+            {
                 // Output-to-input factors the upscaler takes.
                 let range = match post.upscaler {
                     Upscaler::Fsr => crate::render::fsr::support(device).ok().map(|()| {

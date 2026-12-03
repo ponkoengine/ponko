@@ -27,6 +27,8 @@ mod debug_lines;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod frame_gen;
 #[cfg(all(feature = "window", feature = "3d"))]
+pub(crate) mod fsr;
+#[cfg(all(feature = "window", feature = "3d"))]
 mod gi;
 #[cfg(feature = "window")]
 mod gpu;
@@ -51,8 +53,6 @@ mod lights2d;
 mod lights2d_bench;
 #[cfg(feature = "window")]
 pub(crate) mod memory;
-#[cfg(all(feature = "window", feature = "3d"))]
-pub(crate) mod fsr;
 #[cfg(all(feature = "window", feature = "3d"))]
 pub(crate) mod metalfx;
 #[cfg(all(feature = "window", feature = "3d"))]

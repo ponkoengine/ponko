@@ -221,33 +221,92 @@ fn pass_layouts(device: &wgpu::Device, multisampled: bool) -> ([wgpu::BindGroupL
             layout(
                 device,
                 "fsr prepare inputs",
-                &[Uniform, Uniform, Depth(multisampled), Load, Load, Storage(R32F), Storage(RGBA16F), Buffer(false), Storage(R32F), Storage(RGBA16F)],
+                &[
+                    Uniform,
+                    Uniform,
+                    Depth(multisampled),
+                    Load,
+                    Load,
+                    Storage(R32F),
+                    Storage(RGBA16F),
+                    Buffer(false),
+                    Storage(R32F),
+                    Storage(RGBA16F),
+                ],
                 c,
             ),
             layout(
                 device,
                 "fsr pyramid",
-                &[Uniform, Load, Load, Load, Load, Storage(RGBA16F), Storage(RGBA16F), Storage(RGBA16F), Storage(RGBA16F)],
+                &[
+                    Uniform,
+                    Load,
+                    Load,
+                    Load,
+                    Load,
+                    Storage(RGBA16F),
+                    Storage(RGBA16F),
+                    Storage(RGBA16F),
+                    Storage(RGBA16F),
+                ],
                 c,
             ),
-            layout(device, "fsr shading change", &[Uniform, Sampler, Filter, Storage(RGBA16F)], c),
+            layout(
+                device,
+                "fsr shading change",
+                &[Uniform, Sampler, Filter, Storage(RGBA16F)],
+                c,
+            ),
             layout(device, "fsr clear locks", &[Uniform, Storage(R32F)], c),
             layout(
                 device,
                 "fsr prepare reactivity",
-                &[Uniform, Sampler, Load, Load, Buffer(true), Load, Filter, Filter, Load, Storage(RGBA8), Storage(RGBA8), Storage(R32F)],
+                &[
+                    Uniform,
+                    Sampler,
+                    Load,
+                    Load,
+                    Buffer(true),
+                    Load,
+                    Filter,
+                    Filter,
+                    Load,
+                    Storage(RGBA8),
+                    Storage(RGBA8),
+                    Storage(R32F),
+                ],
                 c,
             ),
             layout(
                 device,
                 "fsr luma instability",
-                &[Uniform, Sampler, Load, Filter, Filter, Filter, Storage(RGBA16F), Storage(RGBA16F)],
+                &[
+                    Uniform,
+                    Sampler,
+                    Load,
+                    Filter,
+                    Filter,
+                    Filter,
+                    Storage(RGBA16F),
+                    Storage(RGBA16F),
+                ],
                 c,
             ),
             layout(
                 device,
                 "fsr accumulate",
-                &[Uniform, Sampler, Load, Load, Filter, Filter, Filter, Load, Load, Storage(RGBA16F)],
+                &[
+                    Uniform,
+                    Sampler,
+                    Load,
+                    Load,
+                    Filter,
+                    Filter,
+                    Filter,
+                    Load,
+                    Load,
+                    Storage(RGBA16F),
+                ],
                 c,
             ),
         ],
@@ -279,8 +338,16 @@ impl Pipelines {
             ("fsr pyramid", PYRAMID.to_owned(), "cs_pyramid"),
             ("fsr shading change", SHADING_CHANGE.to_owned(), "cs_shading_change"),
             ("fsr clear locks", CLEAR_LOCKS.to_owned(), "cs_clear_locks"),
-            ("fsr prepare reactivity", PREPARE_REACTIVITY.to_owned(), "cs_prepare_reactivity"),
-            ("fsr luma instability", LUMA_INSTABILITY.to_owned(), "cs_luma_instability"),
+            (
+                "fsr prepare reactivity",
+                PREPARE_REACTIVITY.to_owned(),
+                "cs_prepare_reactivity",
+            ),
+            (
+                "fsr luma instability",
+                LUMA_INSTABILITY.to_owned(),
+                "cs_luma_instability",
+            ),
             ("fsr accumulate", ACCUMULATE.to_owned(), "cs_accumulate"),
         ];
         let compute = std::array::from_fn(|i| {
@@ -424,7 +491,10 @@ impl Images {
         let dilated_reactive = one(image("fsr dilated reactive masks", render, RGBA8, 1));
         let new_locks = one(image("fsr new locks", upscale, R32F, 1));
         let luma_instability = one(image("fsr luma instability", render, RGBA16F, 1));
-        let luma = [one(image("fsr luma", render, RGBA16F, 1)), one(image("fsr luma", render, RGBA16F, 1))];
+        let luma = [
+            one(image("fsr luma", render, RGBA16F, 1)),
+            one(image("fsr luma", render, RGBA16F, 1)),
+        ];
         let accumulation = [
             one(image("fsr accumulation", render, RGBA8, 1)),
             one(image("fsr accumulation", render, RGBA8, 1)),
@@ -484,6 +554,9 @@ struct Groups {
     rcas: [wgpu::BindGroup; 2],
 }
 
+/// Last frame's jitter, render size and window size.
+type Previous = ([f32; 2], (u32, u32), (u32, u32));
+
 /// The upscaler's state, kept by the 3D renderer.
 #[derive(Default)]
 pub(crate) struct Fsr {
@@ -497,7 +570,7 @@ pub(crate) struct Fsr {
     /// Which slot of each pair this frame writes.
     parity: usize,
     /// Last frame's jitter, render and window size.
-    previous: Option<([f32; 2], (u32, u32), (u32, u32))>,
+    previous: Option<Previous>,
     /// Whether it upscales this frame.
     on: bool,
 }
@@ -522,7 +595,10 @@ impl Fsr {
             self.pipelines = Some(Pipelines::new(device, multisampled, input.output_format));
             self.groups = None;
         }
-        let resized = self.images.as_ref().is_none_or(|i| i.render != render || i.upscale != upscale);
+        let resized = self
+            .images
+            .as_ref()
+            .is_none_or(|i| i.render != render || i.upscale != upscale);
         if resized {
             self.images = Some(Images::new(device, render, upscale));
             self.groups = None;
@@ -584,7 +660,13 @@ impl Fsr {
         true
     }
 
-    fn make_groups(&self, device: &wgpu::Device, sources: Sources, constants: &wgpu::Buffer, motion: &wgpu::Buffer) -> Groups {
+    fn make_groups(
+        &self,
+        device: &wgpu::Device,
+        sources: Sources,
+        constants: &wgpu::Buffer,
+        motion: &wgpu::Buffer,
+    ) -> Groups {
         let (Some(p), Some(i)) = (&self.pipelines, &self.images) else {
             unreachable!("made just before");
         };
@@ -644,7 +726,12 @@ impl Fsr {
                 group(
                     &p.layouts[2],
                     "fsr shading change",
-                    &[u.clone(), Sampler(&p.sampler), T(&i.shading_pyramid), T(&i.shading_change)],
+                    &[
+                        u.clone(),
+                        Sampler(&p.sampler),
+                        T(&i.shading_pyramid),
+                        T(&i.shading_change),
+                    ],
                 ),
                 group(&p.layouts[3], "fsr clear locks", &[u.clone(), T(&i.new_locks)]),
                 group(
@@ -718,7 +805,10 @@ impl Fsr {
                 label: Some("fsr"),
                 timestamp_writes: None,
             });
-            for (n, size) in [render, half, half, upscale, render, render, upscale].into_iter().enumerate() {
+            for (n, size) in [render, half, half, upscale, render, render, upscale]
+                .into_iter()
+                .enumerate()
+            {
                 pass.set_pipeline(&p.compute[n]);
                 pass.set_bind_group(0, &g.passes[k][n], &[]);
                 pass.dispatch_workgroups(size.0, size.1, 1);
@@ -765,7 +855,8 @@ mod tests {
     use super::*;
 
     fn validate(label: &str, source: &str) {
-        let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{label} parses: {}", e.emit_to_string(source)));
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|e| panic!("{label} parses: {}", e.emit_to_string(source)));
         naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
             .validate(&module)
             .unwrap_or_else(|e| panic!("{label} validates: {e:?}"));
@@ -775,7 +866,10 @@ mod tests {
     fn every_pass_parses_and_validates() {
         for (label, source) in [
             ("prepare inputs", PREPARE_INPUTS.to_owned()),
-            ("prepare inputs, one sample", PREPARE_INPUTS.replace("texture_depth_multisampled_2d", "texture_depth_2d")),
+            (
+                "prepare inputs, one sample",
+                PREPARE_INPUTS.replace("texture_depth_multisampled_2d", "texture_depth_2d"),
+            ),
             ("pyramid", PYRAMID.to_owned()),
             ("shading change", SHADING_CHANGE.to_owned()),
             ("clear locks", CLEAR_LOCKS.to_owned()),
@@ -798,7 +892,10 @@ mod tests {
                 let clip = proj * glam::Vec4::new(0.0, 0.0, -distance, 1.0);
                 let device = clip.z / clip.w;
                 let back = f[1] / (device - f[0]);
-                assert!((back - distance).abs() < distance * 1e-3, "far {far}: {distance} came back as {back}");
+                assert!(
+                    (back - distance).abs() < distance * 1e-3,
+                    "far {far}: {distance} came back as {back}"
+                );
             }
         }
     }
