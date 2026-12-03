@@ -493,6 +493,18 @@ PONKO_BENCH=600 PONKO_BENCH_OUT=before.json cargo run --release
 
 Run it at a fixed camera before and after a change, and compare.
 
+A run that moves (a camera on a path, a vehicle driving, anything driven by
+the game's clock) goes further in its frames the slower they are, so a
+faster build sees a different stretch of the scene and the two runs measure
+different things. `PONKO_BENCH_STEP=<ms>` advances the game's clock by that
+many milliseconds every frame instead, warm-up included: each run then
+plays out the same frames in the same places, and only the measured frame
+times differ.
+
+```sh
+PONKO_BENCH=2000 PONKO_BENCH_STEP=16.667 cargo run --release
+```
+
 ### Tracking benchmarks over time
 
 A slow drift between releases is easy to miss in single pull requests, so the

@@ -405,7 +405,9 @@ impl App<'_> {
 
         #[cfg(feature = "profiling")]
         puffin::GlobalProfiler::lock().new_frame();
-        let timing = frame_timing(&mut self.clock, &mut self.ctx, frame_dt);
+        // A benchmark with a fixed step plays out the same however fast it draws.
+        let clock_dt = self.ctx.perf.profiler.bench_step().unwrap_or(frame_dt);
+        let timing = frame_timing(&mut self.clock, &mut self.ctx, clock_dt);
         self.ctx.begin_frame(timing);
         // A layout switched or answered since the last frame relabels the keys.
         if let Some(labels) = self.layout.as_mut().and_then(|l| l.poll()) {

@@ -14,6 +14,12 @@
 //!   as CSV to `PONKO_BENCH_MESHES` if set. Frames are drawn offscreen, so
 //!   the display's refresh rate doesn't cap them; `PONKO_BENCH_PRESENT=1`
 //!   shows them in the window instead (where it can take them).
+//! - `PONKO_BENCH_STEP=<ms>`: during a benchmark (warm-up included), the
+//!   game's clock advances by this many milliseconds every frame instead of
+//!   the time the frame took, so every run plays out the same way however
+//!   fast it draws: a camera or vehicle moving through a scene covers the
+//!   same path in the same number of frames. Frame times are still measured
+//!   from the real clock.
 //! - `PONKO_TRACE=<path.json>`: after `PONKO_TRACE_SKIP` frames (default
 //!   240), record `PONKO_TRACE_FRAMES` frames (default 120) as a Chrome trace
 //!   (open it in <https://ui.perfetto.dev>).
@@ -115,6 +121,8 @@ pub(crate) struct Profiler {
     hud_text: String,
     trace: Option<Trace>,
     bench: Option<Bench>,
+    /// `PONKO_BENCH_STEP` in seconds, with a benchmark.
+    bench_step: Option<f64>,
     pub(crate) frame_state_changes: Option<[u32; 5]>,
     /// The see-through list's part of them (see `RenderDetail`).
     pub(crate) frame_see_through_changes: Option<[u32; 5]>,
@@ -151,6 +159,7 @@ impl Profiler {
             stats: FrameStats::default(),
             since_refresh: 0.0,
             hud: false,
+            bench_step: None,
             hud_text: String::with_capacity(2048),
             trace: None,
             bench: None,
@@ -181,6 +190,13 @@ impl Profiler {
                 frames as usize,
                 get("PONKO_BENCH_OUT").map(PathBuf::from),
             ));
+            p.bench_step = get("PONKO_BENCH_STEP")
+                .and_then(|v| v.to_str()?.trim().parse::<f64>().ok())
+                .filter(|ms| ms.is_finite() && *ms > 0.0)
+                .map(|ms| ms / 1000.0);
+            if let Some(step) = p.bench_step {
+                eprintln!("ponko: benchmark: the clock advances {:.3} ms every frame", step * 1000.0);
+            }
         }
         if let Some(path) = get("PONKO_TRACE") {
             p.trace = Some(Trace::new(
@@ -195,6 +211,12 @@ impl Profiler {
     /// A trace is being recorded (it shows every frame's GPU passes).
     pub(crate) fn tracing(&self) -> bool {
         self.trace.is_some()
+    }
+
+    /// The fixed clock step of a benchmark run (`PONKO_BENCH_STEP`), in
+    /// seconds: the game's clock advances by it every frame.
+    pub(crate) fn bench_step(&self) -> Option<f64> {
+        self.bench_step
     }
 
     /// A benchmark run is set up: the game runs with vsync off.
@@ -974,6 +996,15 @@ mod tests {
         assert!(!settings(&[("PONKO_HUD", "0")]).hud);
         assert!(settings(&[("PONKO_TRACE", "t.json")]).trace.is_some());
         assert!(settings(&[]).trace.is_none());
+    }
+
+    #[test]
+    fn ponko_bench_step_is_read_in_ms_with_a_benchmark_only() {
+        let step = |vars: &[(&str, &str)]| settings(vars).bench_step();
+        assert_eq!(step(&[("PONKO_BENCH", "100"), ("PONKO_BENCH_STEP", "20")]), Some(0.02));
+        assert_eq!(step(&[("PONKO_BENCH", "100"), ("PONKO_BENCH_STEP", "0")]), None);
+        assert_eq!(step(&[("PONKO_BENCH", "100"), ("PONKO_BENCH_STEP", "x")]), None);
+        assert_eq!(step(&[("PONKO_BENCH_STEP", "20")]), None);
     }
 
     fn sample(ms: f32) -> FrameSample {
