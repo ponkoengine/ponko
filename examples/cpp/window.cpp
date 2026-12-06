@@ -59,6 +59,13 @@ void wrapper_calls(ponko::ctx& ctx) {
     auto props = ctx.window_properties();
     assert(props.always_on_top && !props.decorations && props.has_position && props.position_x == -100);
     assert(props.has_min_size && props.min_size.x == 320);
+    assert(!props.maximized);
+    ctx.window_set_maximized(true);
+    assert(ctx.window_properties().maximized);
+    assert(!ctx.window_properties().decorations); // the other settings are kept
+    assert(!ctx.window_state().maximized);        // headless: the OS reports no maximized window
+    ctx.window_set_maximized(false);
+    assert(!ctx.window_properties().maximized);
 
     ponko::window_image image;
     image.width = 2;
@@ -144,6 +151,8 @@ void c_calls(PonkoCtx* raw) {
     assert(ponko_ctx_window_set_resize_limits(raw, &big, &small) == PONKO_INVALID_ARGUMENT);
     assert(ponko_ctx_window_set_always_on_top(raw, false) == PONKO_OK);
     assert(ponko_ctx_window_set_decorations(raw, true) == PONKO_OK);
+    assert(ponko_ctx_window_set_maximized(raw, false) == PONKO_OK);
+    assert(ponko_ctx_window_set_maximized(nullptr, false) == PONKO_INVALID_ARGUMENT);
 
     std::uint8_t pixels[16] = {};
     auto i = desc<PonkoWindowImageEx>(PONKO_WINDOW_IMAGE_EX_VERSION);

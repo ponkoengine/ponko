@@ -1329,8 +1329,8 @@ using texture_transform_overrides = PonkoTextureTransformOverrides;
 using texture_map = PonkoTextureMap;
 /// Navmesh bake settings that can grow (PonkoNavBakeSettingsEx): `settings` is nav_bake_settings.
 using nav_bake_settings_ex = PonkoNavBakeSettingsEx;
-/// Lighting that can grow (PonkoLightingEx): `lighting` is ponko::lighting, plus shadow_sun_size and
-/// shadow_sun_step.
+/// Lighting that can grow (PonkoLightingEx): `lighting` is ponko::lighting, plus shadow_sun_size,
+/// shadow_sun_step and shadow_strength.
 using lighting_ex = PonkoLightingEx;
 /// A 2D collider that can grow (PonkoColliderEx): `collider`, its collision groups and polygon corners.
 using collider_ex = PonkoColliderEx;
@@ -7307,6 +7307,10 @@ public:
     void window_set_always_on_top(bool value) { detail::check(ponko_ctx_window_set_always_on_top(raw_, value)); }
     /// Shows or hides the title bar and borders. Not on the web.
     void window_set_decorations(bool value) { detail::check(ponko_ctx_window_set_decorations(raw_, value)); }
+    /// Maximizes a windowed window (true) or restores it (false); the fullscreen modes ignore it until
+    /// the window is windowed again. window_properties().maximized reads the request back,
+    /// window_state().maximized what the OS did.
+    void window_set_maximized(bool value) { detail::check(ponko_ctx_window_set_maximized(raw_, value)); }
     /// Sets the window icon; no image restores the default. Not on the web.
     void window_set_icon(const window_image* image = nullptr) {
         if (!image) {
@@ -10055,15 +10059,15 @@ public:
     /// from 1024 to 8192. With gi_enabled, gi_extent and gi_spacing must be above
     /// zero, gi_probes_per_frame 1 to 16 and gi_intensity not negative.
     void set_lighting(const ponko::lighting& l) { detail::check(ponko_ctx_set_lighting(raw_, &l)); }
-    /// The lighting in its versioned form (lighting_ex): everything lighting() has, plus shadow_sun_size and
-    /// shadow_sun_step.
+    /// The lighting in its versioned form (lighting_ex): everything lighting() has, plus shadow_sun_size,
+    /// shadow_sun_step and shadow_strength.
     ponko::lighting_ex lighting_ex() const {
         ponko::lighting_ex l = lighting_ex_header();
         detail::check(ponko_ctx_lighting_ex(raw_, &l));
         return l;
     }
     /// Changes the lighting from its versioned form: the checks of set_lighting, plus shadow_sun_size 0 to 10
-    /// degrees and shadow_sun_step 0 or more. Nothing changes when it throws.
+    /// degrees, shadow_sun_step 0 or more and shadow_strength 0 to 1. Nothing changes when it throws.
     void set_lighting(const ponko::lighting_ex& l) { detail::check(ponko_ctx_set_lighting_ex(raw_, &l)); }
     /// Puts a material on the GPU from its versioned description (material_desc_ex).
     material create_material(const material_desc_ex& d) { material m{}; detail::check(ponko_ctx_create_material_ex(raw_, &d, &m)); return m; }

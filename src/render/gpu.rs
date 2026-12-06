@@ -52,6 +52,12 @@ struct Render3DSettings {
     tiled: bool,
 }
 
+/// macOS: the display a variable refresh range was read for, and the range
+/// (the shortest and longest frame time in seconds; `None` on a fixed-rate
+/// display).
+#[cfg(all(feature = "3d", target_os = "macos"))]
+type AdaptiveRange = (Option<winit::monitor::MonitorHandle>, Option<(f64, f64)>);
+
 pub(crate) struct Renderer {
     window_surface: Option<WindowSurface>,
     /// Android: the window's surface was destroyed with its native window
@@ -203,7 +209,7 @@ pub(crate) struct Renderer {
     /// variable refresh range (seconds; `None` on a fixed-rate display),
     /// and the display it was read for.
     #[cfg(all(feature = "3d", target_os = "macos"))]
-    adaptive_range: Option<(Option<winit::monitor::MonitorHandle>, Option<(f64, f64)>)>,
+    adaptive_range: Option<AdaptiveRange>,
     /// macOS, adaptive vsync: how long this frame stays on screen at least
     /// (seconds).
     #[cfg(all(feature = "3d", target_os = "macos"))]

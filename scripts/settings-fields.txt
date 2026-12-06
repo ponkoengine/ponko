@@ -67,6 +67,8 @@ TargetCamera.cull_box             has_cull_box           # has_cull_box, cull_bo
 TargetCamera.clear                has_clear              # has_clear and clear (version 3)
 TargetCamera.effects              ponko_ctx_set_target_camera_effects # a list: set and read apart, by camera index
 TargetCamera.cull_rect            -                      # not bound yet: C target cameras cull with their whole view
+TargetCamera.mesh_swaps           -                      # not bound yet: a list of mesh pairs; C target cameras draw every model as it is
+TargetCamera.layer_reach          -                      # not bound yet: C target cameras draw models out to their far plane
 
 struct Icon Icon src/three/icon.rs PonkoIcon
 Icon.materials                    ponko_ctx_render_icon  # the parts and materials arguments

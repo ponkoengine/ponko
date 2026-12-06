@@ -377,6 +377,47 @@ jobs:
           key: clippy-${{ matrix.name }}
       - run: cargo clippy ${{ matrix.scope || '--workspace' }} --all-targets ${{ matrix.args }}
 
+  # The code only macOS or Windows compiles: MetalFX, paced presenting on a
+  # variable refresh display and the display's refresh range on macOS; the
+  # registry, DXGI and output pipes on Windows. The Linux legs above never
+  # see it, so these lint it (with the default features, and with `3d`,
+  # which most of the platform rendering code is behind). The accessibility
+  # adapters have their own lint step in `test-features`.
+  clippy-desktop:
+    local-tags: [lint]
+    name: Clippy (${{ matrix.os }}, ${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: default features
+            args: ""
+          - os: macos-latest
+            name: 3d feature
+            scope: -p ponko
+            args: --features 3d
+          - os: windows-latest
+            name: default features
+            args: ""
+          - os: windows-latest
+            name: 3d feature
+            scope: -p ponko
+            args: --features 3d
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: ./.github/actions/windows-linker
+        if: runner.os == 'Windows'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          key: clippy-desktop-${{ matrix.name }}
+      - run: cargo clippy ${{ matrix.scope || '--workspace' }} --all-targets ${{ matrix.args }}
+
   # Reduced engine builds must not pull in optional subsystems (renderer,
   # audio devices, inspector, glTF, physics, navigation, dev tools); see the
   # script for each build's contract. It only resolves the dependency graph.

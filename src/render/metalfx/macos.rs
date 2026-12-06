@@ -234,7 +234,9 @@ pub(crate) struct PlatformUpscale {
 #[allow(dead_code)] // only held, so it is dropped late
 enum Retired {
     Scaler(Scaler),
-    Motion(MotionImages),
+    // Boxed: the images are several times the size of the other variants,
+    // and replaced only when the picture's size or depth format changes.
+    Motion(Box<MotionImages>),
     Interpolator(Interpolator),
 }
 
@@ -311,22 +313,22 @@ impl PlatformUpscale {
         self.motion_on = false;
         let Some(t) = input else {
             if let Some(old) = self.motion.take() {
-                self.retired.push((3, Retired::Motion(old)));
+                self.retired.push((3, Retired::Motion(Box::new(old))));
             }
             return;
         };
         let size = (t.velocity.texture().width(), t.velocity.texture().height());
         let pass = motion_pass(&mut self.motion_pass, device, t.depth);
-        if made_for_other_depth(&self.motion, pass) {
-            if let Some(old) = self.motion.take() {
-                self.retired.push((3, Retired::Motion(old)));
-            }
+        if made_for_other_depth(&self.motion, pass)
+            && let Some(old) = self.motion.take()
+        {
+            self.retired.push((3, Retired::Motion(Box::new(old))));
         }
         queue.write_buffer(&pass.uniform, 0, bytemuck::bytes_of(&MotionUniform::of(t, size)));
         let made = self.motion.as_ref().is_none_or(|m| m.size != size);
         if made {
             if let Some(old) = self.motion.take() {
-                self.retired.push((3, Retired::Motion(old)));
+                self.retired.push((3, Retired::Motion(Box::new(old))));
             }
             self.motion = Some(MotionImages::new(device, pass, size, t));
         }

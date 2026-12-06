@@ -19,7 +19,29 @@ import tempfile
 import textwrap
 import time
 
-from nightly_report import publish_status, write_text_atomic
+# The checks' scripts need Python 3.11 (`tomllib`, imported by
+# check-feature-coverage.py, guide-note.py and release-check.py), and every
+# step that says `python3` runs this interpreter. Refuse an older one here,
+# before the first import that needs a newer one, instead of reporting its
+# import errors as failed checks.
+MINIMUM_PYTHON = (3, 11)
+
+
+def interpreter_problem(version=sys.version_info, executable=sys.executable):
+    """Why this interpreter can't run the checks, or None."""
+    if tuple(version[:2]) >= MINIMUM_PYTHON:
+        return None
+    found = ".".join(str(part) for part in version[:3])
+    need = ".".join(str(part) for part in MINIMUM_PYTHON)
+    return (f"run-checks.py needs Python {need} or newer; {executable} is Python {found}. "
+            f"Run it with a newer interpreter, for example: python3.13 scripts/run-checks.py "
+            f"(every step's `python3` then runs that interpreter too).")
+
+
+if __name__ == "__main__" and (problem := interpreter_problem()):
+    sys.exit(problem)
+
+from nightly_report import publish_status, write_text_atomic  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SYSTEMS = {"Darwin": "macOS", "Linux": "Linux", "Windows": "Windows"}
