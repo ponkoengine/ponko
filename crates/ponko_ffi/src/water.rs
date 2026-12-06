@@ -18,8 +18,8 @@ use std::mem::{offset_of, size_of};
 
 use ponko::prelude::{Color, Ctx, Entity, Vec2};
 use ponko::water::{
-    FlowMap, MAX_WAVES, Water, WaterDesc, WaterPlugin, WaterQuality, WaterReflection, Wave, WaveSpectrum, Waves,
-    despawn_water,
+    FlowMap, MAX_WAVES, Water, WaterDesc, WaterGlint, WaterPlugin, WaterQuality, WaterReflection, Wave, WaveSpectrum,
+    Waves, despawn_water,
 };
 
 use crate::ctx::{ctx_access, out};
@@ -30,7 +30,7 @@ use crate::types::{PonkoColor, PonkoVec2, to_c};
 use crate::{Failure, PonkoCtx, PonkoGame, PonkoStatus, boundary, engine_error, error, invalid};
 
 /// The version of `PonkoWaterDesc` this header describes.
-pub const PONKO_WATER_DESC_VERSION: u32 = 2;
+pub const PONKO_WATER_DESC_VERSION: u32 = 3;
 /// How many waves a `PonkoWaterDesc` holds.
 pub const PONKO_WATER_MAX_WAVES: usize = 8;
 const _: () = assert!(PONKO_WATER_MAX_WAVES == MAX_WAVES);
@@ -176,7 +176,10 @@ fn spectrum_from_c(s: &PonkoWaveSpectrum) -> Result<WaveSpectrum, Failure> {
 ///
 /// Version 1: every field up to `underwater`. Version 2 adds
 /// `has_spectrum` and `spectrum` (a program built against version 1 gets
-/// Gerstner waves, as before).
+/// Gerstner waves, as before). Version 3 adds `glint` and `glint_sharpness`,
+/// the strength and width of the sun's glint (a program built against an
+/// older version gets the default look). As with every field, fill the
+/// descriptor from a preset first: a zeroed `glint` is no glint.
 /// ```
 /// use ponko_ffi::*;
 /// let mut d: PonkoWaterDesc = unsafe { std::mem::zeroed() };
@@ -242,6 +245,15 @@ pub struct PonkoWaterDesc {
     pub has_spectrum: bool,
     /// Version 2: the sea's spectrum, used when `has_spectrum` is set.
     pub spectrum: PonkoWaveSpectrum,
+    /// Version 3: the strength of the sun's glint (Rust `WaterGlint::strength`):
+    /// 1 the default look, 0 none, a lower value softer. Finite and not
+    /// negative.
+    pub glint: f32,
+    /// Version 3: how tight the sun's glint is (Rust
+    /// `WaterGlint::sharpness`): the exponent of its highlight, 600 by
+    /// default; lower is wider and dimmer, higher narrower and brighter.
+    /// Finite and above 0 (the engine holds it between 1 and 20000).
+    pub glint_sharpness: f32,
 }
 
 const _: () = assert!(offset_of!(PonkoWaterDesc, struct_size) == 0 && offset_of!(PonkoWaterDesc, version) == 4);
@@ -252,6 +264,7 @@ impl Versioned for PonkoWaterDesc {
         match version {
             1 => Some(offset_of!(Self, underwater) + size_of::<bool>()),
             2 => Some(offset_of!(Self, spectrum) + size_of::<PonkoWaveSpectrum>()),
+            3 => Some(offset_of!(Self, glint_sharpness) + size_of::<f32>()),
             _ => None,
         }
     }
@@ -379,6 +392,8 @@ fn desc_to_c(d: &WaterDesc) -> PonkoWaterDesc {
         underwater: d.underwater,
         has_spectrum: d.waves.is_spectrum(),
         spectrum: d.waves.spectrum_settings().map(spectrum_to_c).unwrap_or_default(),
+        glint: WaterGlint::default().strength,
+        glint_sharpness: WaterGlint::default().sharpness,
     }
 }
 
@@ -416,6 +431,11 @@ unsafe fn desc_from_c(c: &PonkoWaterDesc) -> Result<WaterDesc, Failure> {
     )?;
     if c.size.x <= 0.0 || c.size.y <= 0.0 {
         return Err(invalid("water size must be positive"));
+    }
+    if !(c.glint.is_finite() && c.glint >= 0.0 && c.glint_sharpness.is_finite() && c.glint_sharpness > 0.0) {
+        return Err(invalid(
+            "glint must be finite and not negative and glint_sharpness finite and above 0",
+        ));
     }
     let count = c.wave_count as usize;
     if count > PONKO_WATER_MAX_WAVES {
@@ -609,7 +629,8 @@ pub unsafe extern "C" fn ponko_ctx_spawn_water(
         unsafe {
             let c = read_desc(desc, desc_to_c(&WaterDesc::lake(Vec2::ZERO, Vec2::ONE, 0.0)))?;
             let d = desc_from_c(&c)?;
-            let e = ctx_access(ctx, |c| Water::try_spawn(c, d).map_err(engine_error))?;
+            let glint = WaterGlint::new(c.glint, c.glint_sharpness);
+            let e = ctx_access(ctx, |c| Water::try_spawn_with_glint(c, d, glint).map_err(engine_error))?;
             out(out_entity, e.to_bits())
         }
     })

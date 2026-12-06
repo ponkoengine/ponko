@@ -768,9 +768,18 @@ impl GpuLimits {
     /// Whether the mesh pipelines have a texture slot for the terrain height
     /// map past all the others (see [`terrain_height_slots`](Self::terrain_height_slots)).
     /// WebGL2's 16 have none.
+    ///
+    /// Material shaders that opt into extra images (`// ponko: material
+    /// inputs + textures`) read three more textures and are available
+    /// exactly when `used + 3` fit, `used` being what the frame group
+    /// already binds. A device with just that many (the height map's slot
+    /// plus two) would lose them to the height map, so it has no map: the
+    /// existing feature comes first. With one more slot both fit; with
+    /// fewer the opt-in was already unavailable.
     #[cfg(feature = "3d")]
     pub(crate) fn terrain_height(&self) -> bool {
-        self.max_sampled_textures_per_shader_stage >= self.terrain_height_slots()
+        let slots = self.terrain_height_slots();
+        self.max_sampled_textures_per_shader_stage >= slots && self.max_sampled_textures_per_shader_stage != slots + 2
     }
 }
 
@@ -1093,7 +1102,8 @@ mod tests {
     fn the_terrain_height_map_needs_a_slot_past_every_other_texture() {
         // It is the last of a stage's sampled textures: 16, the decals', the
         // probes', the reflections' spread image, then its own. Only
-        // devices that offer 20 (the engine asks for up to 24) have it.
+        // devices that offer 20 (the engine asks for up to 24) have it, but
+        // not one whose 22 are what the extra material images need.
         for (limits, has) in [
             (webgl2(), false),
             (webgpu(16), false),
@@ -1101,6 +1111,10 @@ mod tests {
             (webgpu(18), false),
             (webgpu(19), false),
             (webgpu(20), true),
+            (webgpu(21), true),
+            // 22 is what the extra material images need without the map.
+            (webgpu(22), false),
+            (webgpu(23), true),
             (webgpu(24), true),
         ] {
             assert_eq!(

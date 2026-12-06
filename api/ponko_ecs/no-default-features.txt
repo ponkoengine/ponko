@@ -444,6 +444,7 @@ pub fn ponko_ecs::World::advance_change_tick(&mut self) -> ponko_ecs::Tick
 pub fn ponko_ecs::World::change_tick(&self) -> ponko_ecs::Tick
 pub fn ponko_ecs::World::changes_since(&self) -> ponko_ecs::Tick
 pub fn ponko_ecs::World::forget_removed(&mut self, ponko_ecs::Tick)
+pub fn ponko_ecs::World::history_start(&self) -> ponko_ecs::Tick
 pub fn ponko_ecs::World::mark_changed<T: ponko_ecs::Component>(&mut self, ponko_ecs::Entity) -> bool
 pub fn ponko_ecs::World::removed<T: ponko_ecs::Component>(&self) -> &[ponko_ecs::Entity]
 pub fn ponko_ecs::World::removed_since<T: ponko_ecs::Component>(&self, ponko_ecs::Tick) -> &[ponko_ecs::Entity]

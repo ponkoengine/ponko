@@ -634,15 +634,32 @@ impl NavState {
                 if status.has_detail(detour::Status::BUFFER_TOO_SMALL | detour::Status::OUT_OF_NODES) {
                     return None;
                 }
-                poly = *visited.last()?;
+                let on_target =
+                    |p: [f32; 3]| (Vec3::from_array(p) - target).with_y(0.0).length() <= self.settings.cell_size;
                 // Surface moves can land a few ulps outside an edge; closest-point
                 // projection handles that boundary and reads detail height safely.
-                next = query.closest_point_on_poly(poly, &next).ok()?.0;
-                let point = Vec3::from_array(next);
-                if (point - target).with_y(0.0).length() > self.settings.cell_size {
-                    return None;
-                }
-                route.push(point);
+                let moved = visited.last().and_then(|&last| {
+                    let p = query.closest_point_on_poly(last, &next).ok()?.0;
+                    on_target(p).then_some((last, p))
+                });
+                (poly, next) = match moved {
+                    Some(step) => step,
+                    // A target on a seam that the half-open point-in-polygon test
+                    // gives to no polygon (such as a tile border whose two edges
+                    // are an f32 ulp apart) is never reached: the move reports no
+                    // polygon at all, or clamps to the start polygon's nearest
+                    // wall, which can be metres away. The target is on the start
+                    // polygon's boundary, so step to its projection there: a
+                    // straight move inside one convex polygon.
+                    None => {
+                        let p = query.closest_point_on_poly(poly, &target.to_array()).ok()?.0;
+                        if !on_target(p) {
+                            return None;
+                        }
+                        (poly, p)
+                    }
+                };
+                route.push(Vec3::from_array(next));
                 position = next;
             }
         }

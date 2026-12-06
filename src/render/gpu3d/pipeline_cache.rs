@@ -169,6 +169,12 @@ impl Counters {
         self.last_compile_ns.store(ns, Ordering::Relaxed);
     }
 
+    /// The variant sets built and shaders compiled since the last
+    /// [`take_frame`](Self::take_frame), left for it.
+    pub fn pending_frame(&self) -> usize {
+        usize::try_from(self.frame_created.load(Ordering::Relaxed)).unwrap_or(usize::MAX)
+    }
+
     /// The variant sets built and shaders compiled since the last call,
     /// and the milliseconds they took.
     pub fn take_frame(&self) -> (usize, f32) {

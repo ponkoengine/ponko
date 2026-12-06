@@ -9,7 +9,7 @@
   each uploads only the texels of the block it covers. A game that never asks has no texture and
   uploads nothing. Heights outside the map (and where nothing was written) read
   `TerrainHeightMapDesc::outside`. The map needs one more sampled texture slot per shader stage than
-  the engine's other features (20 on a desktop adapter that offers it): on a device with 16 (WebGL2, a
+  the engine's other features (20 on a desktop adapter that offers it, and never at the cost of the extra images of #729's `// ponko: material inputs + textures`): on a device with 16 (WebGL2, a
   browser's WebGPU) `create_terrain_height_map` returns an `ErrorKind::Unsupported` error naming
   `max_sampled_textures_per_shader_stage`. Shadow passes read the map too, so geometry a `vertex`
   hook lifts casts its shadow where it is drawn. See "Terrain height in a shader" in the 3D guide and

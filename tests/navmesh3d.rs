@@ -883,3 +883,181 @@ fn agents_stay_on_a_hill_next_to_carved_shapes_and_repeat_exactly() {
     }
     assert_eq!(a, run());
 }
+
+// Issue #797. With default settings a tile is 6.4 m wide, and on a 36 m floor
+// tile borders run along x and z = -11.6, -5.2, 1.2, 7.6 and 14.0. The two
+// tiles' edges on a border can be an f32 ulp apart, so a route sample landing
+// exactly on one belongs to neither tile's polygon.
+const TILE_BORDERS: [f32; 5] = [-11.6, -5.2, 1.2, 7.6, 14.0];
+
+/// One agent's route: where it goes, the tick it must arrive by, and the tick
+/// it first came within 0.1 m (horizontally) of its destination.
+struct Route {
+    agent: Entity,
+    from: Vec3,
+    to: Vec3,
+    deadline: u32,
+    arrived: Option<u32>,
+}
+struct Routes {
+    tick: u32,
+    list: Vec<Route>,
+}
+fn record_arrivals(ctx: &mut Ctx) {
+    let mut routes = ctx.world.remove_resource::<Routes>().unwrap();
+    routes.tick += 1;
+    for r in &mut routes.list {
+        let p = ctx.world.get::<Transform3D>(r.agent).unwrap().position;
+        if r.arrived.is_none() && p.with_y(0.0).distance(r.to.with_y(0.0)) < 0.1 {
+            r.arrived = Some(routes.tick);
+        }
+    }
+    ctx.world.insert_resource(routes);
+}
+
+/// Walks every `(from, to, path length)` route with its own agent (agents
+/// without avoidance do not see each other) and fails, listing them, for
+/// routes that did not arrive within `path length / speed` plus 10 % and a
+/// second for acceleration.
+fn assert_routes_arrive(nav: NavMesh3D, routes: &[(Vec3, Vec3, f32)]) {
+    let speed = NavAgent3D::default().speed;
+    let deadline = |length: f32| ((length * 1.1 / speed + 1.0) * 60.0).ceil() as u32;
+    let ticks = routes.iter().map(|r| deadline(r.2)).max().unwrap() + 1;
+    let routes = routes.to_vec();
+    let mut world = Game::new("navigation", 1, 1)
+        .fixed_hz(60)
+        .sim_system(systems::step_navmesh3d)
+        .sim_system(record_arrivals)
+        .run_headless(u64::from(ticks), move |ctx| {
+            ctx.world.insert_resource(nav);
+            let list = routes
+                .iter()
+                .map(|&(from, to, length)| Route {
+                    agent: ctx.world.spawn((
+                        Transform3D::at(from),
+                        NavAgent3D {
+                            destination: Some(to),
+                            ..Default::default()
+                        },
+                    )),
+                    from,
+                    to,
+                    deadline: deadline(length),
+                    arrived: None,
+                })
+                .collect();
+            ctx.world.insert_resource(Routes { tick: 0, list });
+        });
+    let routes = world.remove_resource::<Routes>().unwrap();
+    let late: Vec<String> = routes
+        .list
+        .iter()
+        .filter(|r| r.arrived.is_none_or(|t| t > r.deadline))
+        .map(|r| {
+            let p = world.get::<Transform3D>(r.agent).unwrap().position;
+            format!(
+                "{} -> {}: arrived {:?}, deadline {}, ended {:.2} m away",
+                r.from,
+                r.to,
+                r.arrived,
+                r.deadline,
+                p.with_y(0.0).distance(r.to.with_y(0.0))
+            )
+        })
+        .collect();
+    assert!(
+        late.is_empty(),
+        "{} of {} routes late:\n{}",
+        late.len(),
+        routes.list.len(),
+        late.join("\n")
+    );
+}
+fn floor_36m() -> NavMesh3D {
+    bake(&[source(MeshData::plane(36.0), Vec3::ZERO)])
+}
+
+#[test]
+fn agent_walks_a_straight_axis_aligned_route_across_tiles() {
+    // The route from the issue: 24 m along +Z through x = 0.
+    let from = vec3(0.0, 0.0, -12.0);
+    let to = vec3(0.0, 0.0, 12.0);
+    assert_routes_arrive(floor_36m(), &[(from, to, 24.0)]);
+}
+
+#[test]
+fn straight_routes_in_every_direction_arrive_across_tile_borders() {
+    let b = TILE_BORDERS;
+    // On a tile corner, on one border, near but off a border, and in a tile.
+    let starts = [
+        vec3(b[0], 0.0, b[0]),
+        vec3(b[2], 0.0, b[1]),
+        vec3(0.0, 0.0, -12.0),
+        vec3(0.37, 0.0, -12.0),
+        vec3(b[1], 0.0, 0.37),
+        vec3(-14.0, 0.0, -14.0),
+        vec3(b[3], 0.0, b[3]),
+        vec3(12.0, 0.0, 12.0),
+    ];
+    let d = std::f32::consts::FRAC_1_SQRT_2;
+    let directions = [
+        vec3(1.0, 0.0, 0.0),
+        vec3(-1.0, 0.0, 0.0),
+        vec3(0.0, 0.0, 1.0),
+        vec3(0.0, 0.0, -1.0),
+        vec3(d, 0.0, d),
+        vec3(-d, 0.0, d),
+        vec3(d, 0.0, -d),
+        vec3(-d, 0.0, -d),
+    ];
+    // Short ones inside a tile, whole tiles (ending on a border from a border
+    // start), and long ones over three to four borders.
+    let lengths = [1.0, 3.2, 6.4, 9.6, 12.8, 19.2, 24.0, 28.0];
+    let mut routes = Vec::new();
+    for &from in &starts {
+        for &direction in &directions {
+            for &length in &lengths {
+                let to = from + direction * length;
+                if to.x.abs() <= 16.0 && to.z.abs() <= 16.0 {
+                    routes.push((from, to, length));
+                }
+            }
+        }
+    }
+    assert!(routes.len() > 200, "{}", routes.len());
+    assert_routes_arrive(floor_36m(), &routes);
+}
+
+#[test]
+fn routes_between_four_boxes_arrive() {
+    // From a comment on issue #797: four boxes make polygon edges inside the
+    // tiles, and these routes used to stop as the straight ones did.
+    let boxes = [
+        (5.0, vec3(-6.0, 2.0, -6.0)),
+        (6.0, vec3(6.0, 2.0, -6.0)),
+        (7.0, vec3(-6.0, 2.0, 6.0)),
+        (5.0, vec3(6.0, 2.0, 6.0)),
+    ];
+    let mut sources = vec![source(MeshData::plane(36.0), Vec3::ZERO)];
+    sources.extend(boxes.iter().map(|&(size, at)| source(MeshData::cube(size), at)));
+    let nav = bake(&sources);
+    let pairs = [
+        (vec3(-12.0, 0.0, -12.0), vec3(12.0, 0.0, 12.0)),
+        (vec3(12.0, 0.0, 12.0), vec3(-12.0, 0.0, -12.0)),
+        (vec3(-12.0, 0.0, -12.0), vec3(-12.0, 0.0, 12.0)),
+        (vec3(-12.0, 0.0, 12.0), vec3(12.0, 0.0, 12.0)),
+        (vec3(0.0, 0.0, -14.0), vec3(0.0, 0.0, 14.0)),
+        (vec3(-14.0, 0.0, 0.0), vec3(14.0, 0.0, 0.0)),
+        (vec3(12.0, 0.0, -12.0), vec3(-12.0, 0.0, 12.0)),
+    ];
+    let routes: Vec<_> = pairs
+        .iter()
+        .map(|&(from, to)| {
+            let path = nav.find_path(from, to).unwrap();
+            assert!(path.len() >= 2, "{from} -> {to}: {path:?}");
+            let length = path.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>();
+            (from, to, length)
+        })
+        .collect();
+    assert_routes_arrive(nav, &routes);
+}

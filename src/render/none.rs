@@ -207,6 +207,14 @@ impl Renderer {
         match *self {}
     }
     #[cfg(feature = "3d")]
+    pub fn check_material_inputs(&self, _desc: &crate::three::MaterialDesc) -> Result<(), crate::error::Error> {
+        Ok(())
+    }
+
+    #[cfg(feature = "3d")]
+    pub fn set_material_globals(&mut self, _values: [[f32; 4]; 16]) {}
+
+    #[cfg(feature = "3d")]
     pub fn create_material(&mut self, _id: u32, _desc: &crate::three::GpuMaterialDesc) {
         match *self {}
     }

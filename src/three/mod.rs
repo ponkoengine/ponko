@@ -99,7 +99,9 @@ pub(crate) mod shadow_atlas;
 pub(crate) use shadow_atlas::{MAX_LIGHT_SHADOW_ATLAS, MIN_LIGHT_SHADOW_ATLAS};
 pub(crate) mod depth_sort;
 pub(crate) mod particles;
-pub use particles::{ParticleBlend3D, ParticleEmitter3D, ParticleSettings3D, ParticleShape3D};
+pub use particles::{
+    ParticleBlend3D, ParticleDirection3D, ParticleEmitter3D, ParticleSettings3D, ParticleShape3D, ParticleTurbulence3D,
+};
 mod decal;
 mod post;
 pub(crate) mod projected;
@@ -158,6 +160,8 @@ pub use animator::{
     RootMotion,
 };
 pub(crate) use api::GpuMaterialDesc;
+#[cfg(feature = "window")]
+pub(crate) use api::GpuMaterialInputs;
 #[cfg(feature = "window")]
 pub(crate) use api::{MaterialTextures, MaterialUniform};
 pub use clip::{
@@ -492,6 +496,60 @@ pub enum Blend {
     Additive = 3,
 }
 
+/// Additional inputs for a 3D material shader that opts into custom inputs
+/// ([`MaterialDesc::custom_inputs`]).
+///
+/// A shader whose first nonempty line is `// ponko: material inputs` reads
+/// [`values`](Self::values) as `custom_extra[0..12]` and the shared vectors
+/// of [`Graphics::set_material_globals`](crate::gfx::Graphics::set_material_globals)
+/// as `custom_globals[0..16]`; `// ponko: material inputs + textures` also
+/// gives it `custom_texture2`, `custom_texture3` and `custom_array3`.
+/// Materials whose shader has neither line draw exactly as before, at the
+/// same cost.
+///
+/// ```
+/// # use ponko::prelude::*;
+/// let inputs = ponko::render::MaterialInputs::default().with_value(0, vec4(0.75, 0.0, 0.0, 0.0));
+/// assert_eq!(inputs.values[0].x, 0.75);
+/// ```
+///
+/// New fields may be added in any release: start from [`Default`].
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[non_exhaustive]
+pub struct MaterialInputs {
+    /// Twelve additional vectors, read as `custom_extra[0]` through `[11]`.
+    pub values: [Vec4; 12],
+    /// `custom_texture2` and `custom_texture3`. An empty slot reads white.
+    pub textures: [Option<Texture>; 2],
+    /// `custom_array3`. An empty slot reads a one-layer white array.
+    pub array: Option<TextureArray>,
+}
+
+impl MaterialInputs {
+    with_fields! {
+        /// Sets all twelve [`values`](Self::values).
+        values: [Vec4; 12] => with_values;
+        /// Sets [`textures`](Self::textures): `custom_texture2` and `custom_texture3`.
+        textures: [Option<Texture>; 2] => with_textures;
+        /// Sets [`array`](Self::array): `custom_array3`.
+        array: Option<TextureArray> => with_array;
+    }
+
+    /// Sets `custom_extra[index]`.
+    ///
+    /// # Panics
+    /// If `index` is 12 or more.
+    #[must_use]
+    pub fn with_value(mut self, index: usize, value: Vec4) -> Self {
+        assert!(
+            index < 12,
+            "custom_extra has twelve vectors (0..12); index {index} is out of range"
+        );
+        self.values[index] = value;
+        self
+    }
+}
+
 /// What a [`Material`] is made from.
 ///
 /// ```
@@ -556,6 +614,14 @@ pub struct MaterialDesc {
     /// `custom_array2` there (`texture_2d_array<f32>`), each read as its
     /// [`TextureKind`] says.
     pub custom_arrays: [Option<TextureArray>; 3],
+    /// Twelve more vectors and three more images for a shader whose first
+    /// nonempty line is `// ponko: material inputs` (or
+    /// `// ponko: material inputs + textures` for the images); see
+    /// [`MaterialInputs`]. `None` (the default): they read zero and white.
+    /// Setting it without a custom shader, or (on a GPU) with a shader
+    /// without that line, is an
+    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid).
+    pub custom_inputs: Option<MaterialInputs>,
     /// Stencil test and writes; `None` (the default) is none. See
     /// [`Stencil`] for when they happen and the drawing order they keep.
     pub stencil: Option<Stencil>,
@@ -698,6 +764,7 @@ impl Default for MaterialDesc {
             custom: [Vec4::ZERO; 4],
             custom_textures: [None; 2],
             custom_arrays: [None; 3],
+            custom_inputs: None,
             stencil: None,
             masked_tint: false,
             unlit: false,
@@ -772,6 +839,8 @@ impl MaterialDesc {
         custom_textures: [Option<Texture>; 2] => with_custom_textures;
         /// Sets [`custom_arrays`](Self::custom_arrays), the texture arrays for a custom shader.
         custom_arrays: [Option<TextureArray>; 3] => with_custom_arrays;
+        /// Sets the extra values and images for an opt-in material shader.
+        custom_inputs: Option<MaterialInputs> => with_custom_inputs;
         /// Sets [`stencil`](Self::stencil), the stencil test and writes.
         stencil: Option<Stencil> => with_stencil;
         /// Sets [`masked_tint`](Self::masked_tint): the model's colour
@@ -2143,6 +2212,7 @@ mod c_api_mirror {
             custom: _,
             custom_textures: _,
             custom_arrays: _,
+            custom_inputs: _, // C: version 6 of `PonkoMaterialDescEx`.
             // C: `ponko_ctx_create_material_with_stencil` and `ponko_ctx_update_material_with_stencil`.
             stencil: _,
             // C: `PonkoMaterialDescEx.masked_tint` (version 2).
@@ -2211,6 +2281,8 @@ mod c_api_mirror {
             // Not in PonkoParticleSettings3D (its layout is frozen): it is the
             // `softness` of PonkoParticleSettings3DEx.
             softness: _,
+            direction: _,
+            turbulence: _,
         } = ParticleSettings3D::default();
         let texture = TextureArray {
             id: 0,

@@ -254,7 +254,7 @@ fn surface(s: Surface) -> Surface {
 
         // The sun's glint.
         let h = normalize(view + frame.sun_dir.xyz);
-        let glint = pow(max(dot(n, h), 0.0), 600.0) * 60.0 * step(0.0, frame.sun_dir.y);
+        let glint = pow(max(dot(n, h), 0.0), WATER_GLINT_POWER) * WATER_GLINT_PEAK * step(0.0, frame.sun_dir.y);
         color += frame.sun_color.rgb * glint * fresnel;
 
         // Foam: where the water is shallow, and on squeezed crests, in a

@@ -57,15 +57,21 @@ impl Renderer3D {
     ) -> Result<(), Error> {
         let limits = GpuLimits::of(device);
         if !self.frame_sources.height {
+            let slots = limits.terrain_height_slots();
+            let have = limits.max_sampled_textures_per_shader_stage;
+            // A device with room for the map, but only just enough for the extra
+            // material images (see `GpuLimits::terrain_height`), keeps those.
+            let why = if have >= slots {
+                "and the extra material images (`// ponko: material inputs + textures`) need that slot"
+            } else {
+                "and the mesh pipelines already read all the others (WebGL2 and a browser's WebGPU have 16)"
+            };
             return Err(Error::new(
                 ErrorKind::Unsupported,
                 format!(
-                    "this device has {} sampled textures per shader stage \
-                 (max_sampled_textures_per_shader_stage), and the terrain height map would be the {}th: the mesh \
-                 pipelines already read all the others (WebGL2 and a browser's WebGPU have 16). Sample a \
-                 height texture of your own as a material texture (custom_texture0) instead",
-                    limits.max_sampled_textures_per_shader_stage,
-                    limits.terrain_height_slots()
+                    "this device has {have} sampled textures per shader stage \
+                     (max_sampled_textures_per_shader_stage), and the terrain height map would be the {slots}th, \
+                     {why}. Sample a height texture of your own as a material texture (custom_texture0) instead"
                 ),
             ));
         }

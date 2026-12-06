@@ -1060,6 +1060,17 @@ static bool water_snippets() {
     return std::fabs(surface) < 1.2f && std::fabs(y - surface) < 0.6f && depth > 0.1f && depth < 0.95f;
 }
 
+[[maybe_unused]] static void water_glint_guide(ponko::ctx& ctx) {
+    // ANCHOR: water_glint
+    // A low sun over a wavy sea draws a tall pillar of glint: soften it
+    // and spread it over a wider patch of water.
+    auto sea = ponko::water_desc::sea(0, {-0.8f, 0.5f}, 1.2f);
+    sea.glint = 0.4f;            // 1 is the default look, 0 no glint
+    sea.glint_sharpness = 300;   // the exponent, 600 by default: lower is wider
+    ctx.spawn_water(sea);
+    // ANCHOR_END: water_glint
+}
+
 [[maybe_unused]] static void buoyancy_desc_guide(ponko::ctx& ctx, ponko::entity raft) {
     // ANCHOR: buoyancy_desc
     // A raft in sea water: denser than fresh, so it rides a little higher.
@@ -3529,6 +3540,24 @@ static void campfire(ponko::ctx& ctx) {
     auto smoke = ponko::particle_settings().rate(20).softness(1.5f);
     ctx.set_particle_emitter3d(ctx.world().spawn(ponko::transform3d_at({0, 0, 0})), smoke);
     // ANCHOR_END: soft_particles
+    // ANCHOR: ambient_particles
+    auto dust = ponko::particle_settings()
+                    .rate(30)
+                    .box({8, 3, 8})                                    // start anywhere in a room
+                    .direction(ponko::particle_direction::random)      // and drift any way
+                    .speed(0.05f, 0.2f)
+                    .lifetime(4, 8)
+                    .gravity({0, 0, 0})
+                    .turbulence(0.3f, 0.4f, {0.2f, 0, 0})              // bent paths, a slow wind
+                    .max_particles(400);
+    auto motes = ctx.world().spawn(ponko::transform3d_at({0, 2, 0}));
+    ctx.set_particle_emitter3d(motes, dust);
+    // Later, as the weather changes: the particles stay, no burst, no gap.
+    ctx.particle_set_rate(motes, 120);
+    ctx.particle_set_gravity(motes, {0, -0.4f, 0});
+    ctx.particle_set_color_over_life(motes, {{0, {1, 1, 1, 0}}, {0.2f, {1, 1, 1, 0.6f}}, {1, {1, 1, 1, 0}}});
+    ctx.particle_set_turbulence(motes, 0.8f, 0.4f, {1.0f, 0, 0}); // a gust
+    // ANCHOR_END: ambient_particles
 }
 
 static void sparks2d(ponko::ctx& ctx) {

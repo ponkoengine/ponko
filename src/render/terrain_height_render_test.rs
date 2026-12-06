@@ -456,6 +456,97 @@ fn the_cookbook_ground_layer_lies_on_the_terrain_and_shows_below_the_water_line(
     ctx.world.despawn(layer);
 }
 
+/// A shader that opts into the extra material images and reads the map:
+/// green where the ground at the origin is 5 m and the extra image is white
+/// (an empty slot reads white), else red.
+const WITH_IMAGES: &str = "// ponko: material inputs + textures
+fn surface(s: Surface) -> Surface {
+    var o = s;
+    let white = textureLoad(custom_texture2, vec2<i32>(0), 0).r > 0.9;
+    o.albedo = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), white && abs(terrain_height(vec2<f32>(0.0)) - 5.0) < 0.01);
+    o.unlit = true;
+    return o;
+}";
+
+/// A game on a device limited to `slots` sampled textures per stage; `None`
+/// (a skip) where the adapter has fewer.
+fn game_with_exactly(slots: u32) -> Option<Ctx> {
+    let gpu = super::render_test_support::gpu_with(|adapter| {
+        if adapter.limits().max_sampled_textures_per_shader_stage < slots {
+            return Err(format!(
+                "this adapter has fewer than {slots} sampled textures per stage"
+            ));
+        }
+        Ok(wgpu::DeviceDescriptor {
+            required_limits: wgpu::Limits {
+                max_sampled_textures_per_shader_stage: slots,
+                ..wgpu::Limits::default()
+            },
+            ..Default::default()
+        })
+    })?;
+    if gpu.device.limits().max_sampled_textures_per_shader_stage < slots {
+        super::render_test_support::skip(format!(
+            "this GPU tier has fewer than {slots} sampled textures per stage"
+        ));
+        return None;
+    }
+    let mut ctx = Ctx::new(1.0 / 60.0, vec2(64.0, 64.0));
+    ctx.audio.headless = true;
+    ctx.gfx.renderer = Some(super::gpu::Renderer::offscreen(gpu, (64, 64)));
+    plain(&mut ctx);
+    ctx.scene3d.post.tonemap = crate::render::Tonemap::None;
+    ctx.scene3d.post.bloom = 0.0;
+    ctx.scene3d.camera.position = vec3(0.0, 0.0, 5.0);
+    ctx.scene3d.camera.look_at(Vec3::ZERO);
+    Some(ctx)
+}
+
+fn center(ctx: &mut Ctx, name: &str) -> [u8; 3] {
+    let shot = frame(ctx, name);
+    let [r, g, b, _] = shot.get_pixel(32, 32).0;
+    [r, g, b]
+}
+
+/// The extra material images (`// ponko: material inputs + textures`) need
+/// three more slots than the frame group uses: a device with exactly that
+/// many (22 with decals, probes and reflections) keeps them, so the map yields
+/// and says why; one slot more has both.
+#[test]
+fn the_map_never_takes_the_slot_the_extra_material_images_need() {
+    // Exactly enough for the images without the map: no map, the images draw.
+    let Some(mut ctx) = game_with_exactly(22) else { return };
+    let err = ctx.gfx.create_terrain_height_map(&desc()).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Unsupported);
+    assert!(err.to_string().contains("extra material images"), "{err}");
+    let shader = ctx.gfx.create_shader("images", WITH_IMAGES);
+    let material = ctx.gfx.create_material(MaterialDesc::default().with_shader(shader));
+    let ball = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 16), material);
+    ctx.world.spawn((crate::d3::Transform::default(), Model::new(ball)));
+    let [r, g, _] = center(&mut ctx, "images 22");
+    // No map: the ground reads 0, not 5: red, but drawn (the pipeline built).
+    assert!(r > 170 && g < 30, "drawn with the images, no map: {r} {g}");
+
+    // One more slot: both, in one pipeline.
+    let Some(mut ctx) = game_with_exactly(23) else { return };
+    ctx.gfx
+        .create_terrain_height_map(&TerrainHeightMapDesc::new(
+            vec2(-8.0, -8.0),
+            Vec2::splat(16.0),
+            [17, 17],
+        ))
+        .expect("a map with room for the images too");
+    ctx.gfx
+        .write_terrain_heights(&Heightfield::new(&[5.0; 4], 16.0), vec2(-8.0, -8.0))
+        .unwrap();
+    let shader = ctx.gfx.create_shader("images", WITH_IMAGES);
+    let material = ctx.gfx.create_material(MaterialDesc::default().with_shader(shader));
+    let ball = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 16), material);
+    ctx.world.spawn((crate::d3::Transform::default(), Model::new(ball)));
+    let [r, g, _] = center(&mut ctx, "images 23");
+    assert!(g > 170 && r < 30, "the map and the extra image read together: {r} {g}");
+}
+
 #[test]
 fn heights_outside_the_map_read_the_height_outside() {
     // A map over a quarter of the sheet; outside it reads 12 m (above the level).

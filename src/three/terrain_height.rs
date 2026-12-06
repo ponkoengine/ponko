@@ -56,7 +56,9 @@ use crate::gfx::Graphics;
 /// [`ErrorKind::Unsupported`] error naming
 /// `max_sampled_textures_per_shader_stage`; the shader helpers then read 0
 /// and cover nothing. Desktop adapters that offer 20 or more (Metal, and
-/// Vulkan and DirectX 12 on a desktop GPU) have it. `texels` can't
+/// Vulkan and DirectX 12 on a desktop GPU) have it, except one that offers
+/// exactly 22: that is what the extra images of a `// ponko: material inputs
+/// + textures` shader need, which keep it. `texels` can't
 /// exceed `max_texture_dimension_2d` ([`ErrorKind::Limit`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]

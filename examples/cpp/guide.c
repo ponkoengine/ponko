@@ -224,7 +224,11 @@ static void versioned_descriptors(PonkoCtx* ctx) {
     CHECK(ponko_particle_settings3d_ex_defaults(&smoke) == PONKO_OK);
     smoke.settings.rate = 20;
     smoke.softness = 1.5f;                                             // fade where it meets the ground
-    // ponko_ctx_set_particle_emitter3d_ex(ctx, entity, &smoke) gives an entity the emitter
+    smoke.direction = PONKO_PARTICLE_DIRECTION_RANDOM;                 // version 2: start any way, whatever the shape
+    smoke.turbulence_strength = 0.3f;                                  // and bend the paths
+    smoke.turbulence_frequency = 0.4f;
+    // ponko_ctx_set_particle_emitter3d_ex(ctx, entity, &smoke) gives an entity the emitter,
+    // ponko_ctx_particle_set_rate(ctx, entity, 120) changes it while it runs
     // ANCHOR_END: versioned_post
 }
 
