@@ -4558,3 +4558,20 @@ mod stored_layer_tests {
         );
     }
 }
+
+#[cfg(all(test, feature = "3d"))]
+mod window_render_sizes_tests {
+    use super::*;
+
+    #[test]
+    fn sizes_line_names_backing_panel_and_3d_view() {
+        let mut sizes = WindowRenderSizes {
+            backing: UVec2::new(3600, 2338),
+            panel: Some(UVec2::new(3024, 1964)),
+            scene: (3024, 1964),
+        };
+        assert_eq!(sizes.to_string(), "Backing 3600x2338  Panel 3024x1964  3D 3024x1964");
+        sizes.panel = None;
+        assert_eq!(sizes.to_string(), "Backing 3600x2338  Panel unknown  3D 3024x1964");
+    }
+}

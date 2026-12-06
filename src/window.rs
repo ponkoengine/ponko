@@ -1680,6 +1680,18 @@ mod native_pixel_tests {
         assert_eq!(native_pixel_factor(UVec2::new(3600, 2338), Some(UVec2::ZERO)), 1.0);
     }
 
+    #[test]
+    fn inferred_native_size_is_the_largest_mode_then_the_display_size() {
+        let modes = [UVec2::new(1920, 1080), UVec2::new(3024, 1964), UVec2::new(0, 1200)];
+        let display = UVec2::new(3600, 2338);
+        assert_eq!(
+            inferred_native_size(modes.into_iter(), display),
+            Some(UVec2::new(3024, 1964))
+        );
+        assert_eq!(inferred_native_size(std::iter::empty(), display), Some(display));
+        assert_eq!(inferred_native_size(std::iter::empty(), UVec2::new(0, 5)), None);
+    }
+
     struct TwoMonitors(Rc<Cell<Option<usize>>>);
 
     impl WindowBackend for TwoMonitors {
@@ -1718,6 +1730,8 @@ mod native_pixel_tests {
         let mut service = WindowService::with_backend(TwoMonitors(monitor.clone()));
         let backing = service.state().physical_size;
         service.refresh_render_monitor();
+        assert_eq!(service.monitor_native_size(1), Some(UVec2::new(4320, 2880)));
+        assert_eq!(service.monitor_native_size(2), None);
         assert_eq!(service.render_scale_cap(backing), 1.0);
         service.set_cap_3d_to_native_pixels(true);
         assert_eq!(service.render_scale_cap(backing), 0.8);
