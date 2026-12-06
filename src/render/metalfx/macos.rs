@@ -7,12 +7,36 @@
 //! (`MTLFXSpatialScaler.h`, `MTLFXTemporalScaler.h`) or, for frame
 //! interpolation, the macOS 26 one (`MTLFXFrameInterpolator.h`), unless
 //! noted.
+//!
+//! # Reaching wgpu's Metal objects
+//!
+//! wgpu's `as_hal` guard of a texture (as of a buffer or a texture view)
+//! holds its device's snatch lock for reading until the guard is dropped
+//! (wgpu-core 30, `as_hal.rs`). A second guard taken while one is alive
+//! takes that lock again on the same thread: a debug build of wgpu panics
+//! ("attempted to acquire a snatch lock recursively"), and a release build,
+//! which has no such check, can deadlock once another thread waits to write
+//! the lock (destroying a buffer or texture does), because a read lock isn't
+//! reentrant while a writer waits. So, in this module:
+//!
+//! - each texture is reached through [`metal_texture`] only: its guard lives
+//!   in that function's own short scope, and the Metal texture is kept past
+//!   it by retaining it (Metal objects are reference counted, so it stays
+//!   valid even if wgpu destroys its texture meanwhile);
+//! - a pass takes every texture it needs first, one after another in a fixed
+//!   order, and only then opens the command encoder with `as_hal_mut`;
+//! - no guard (texture, device or encoder) is alive while wgpu is called:
+//!   inside a guard's scope or an `as_hal_mut` closure there are Metal and
+//!   MetalFX messages only.
+//!
+//! The device guard ([`with_device`]) takes no lock, but follows the same
+//! rule, so the code reads one way.
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::sync::OnceLock;
 
-use objc2_06::msg_send;
 use objc2_06::rc::Retained;
+use objc2_06::{Message as _, msg_send};
 use objc2_06::runtime::{AnyClass, AnyObject, ProtocolObject};
 use objc2_metal::{
     MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTexture, MTLTextureDescriptor, MTLTextureType, MTLTextureUsage,
@@ -64,6 +88,20 @@ fn with_device<R>(device: &wgpu::Device, f: impl FnOnce(&ProtocolObject<dyn MTLD
         let hal = device.as_hal::<Metal>()?;
         Some(f(hal.raw_device()))
     }
+}
+
+/// The Metal texture behind `texture`, retained, or `None` off the Metal
+/// backend (or once the texture was destroyed).
+///
+/// The only way this module reaches a texture's Metal object (see the
+/// module docs): the `as_hal` guard, which holds the device's snatch lock,
+/// is dropped before this returns, so any number of textures can be taken
+/// one after another, and wgpu called while they are held.
+fn metal_texture(texture: &wgpu::Texture) -> Option<Retained<ProtocolObject<dyn MTLTexture>>> {
+    // SAFETY: the texture is wgpu's own and only retained here (never
+    // destroyed or changed through this handle); the guard ends with this
+    // statement, so no snatch lock outlives the call.
+    unsafe { texture.as_hal::<Metal>().map(|hal| hal.raw_handle().retain()) }
 }
 
 /// Asks `+supportsDevice:` of the MetalFX descriptor class `name`.
@@ -355,12 +393,9 @@ impl PlatformUpscale {
             spatial_support(device)?;
         }
         // The input's Metal format and usage, read from its texture.
-        // SAFETY: only reads two properties of the texture wgpu made; the
-        // guard is dropped right after.
-        let (pixel_format, input_usage) = unsafe {
-            let hal = frame.input.as_hal::<Metal>().ok_or("the frame isn't a Metal texture")?;
-            (hal.raw_handle().pixelFormat(), hal.raw_handle().usage())
-        };
+        let input = metal_texture(frame.input).ok_or("the frame isn't a Metal texture")?;
+        let (pixel_format, input_usage) = (input.pixelFormat(), input.usage());
+        drop(input);
         let (fx, reads_reactive) = if temporal {
             make_temporal(device, pixel_format, (in_w, in_h), (out_w, out_h), reactive)?
         } else {
@@ -478,6 +513,22 @@ impl PlatformUpscale {
             label: Some("metalfx scale"),
         });
         let ((in_w, in_h), _, _, temporal, _) = scaler.key;
+        // The Metal textures, each taken on its own (see the module docs),
+        // before the encoder is opened.
+        let (Some(input), Some(output)) = (metal_texture(&scaler.input), metal_texture(&scaler.output)) else {
+            return;
+        };
+        let motion = self
+            .motion
+            .as_ref()
+            .filter(|_| temporal && self.motion_on)
+            .and_then(|m| Some((m, metal_texture(&m.depth)?, metal_texture(&m.motion)?)));
+        let reactive = self
+            .motion
+            .as_ref()
+            .filter(|_| scaler.reads_reactive)
+            .and_then(|m| m.reactive.as_ref())
+            .and_then(metal_texture);
         // SAFETY: the raw command buffer is only given MetalFX's work, and
         // wgpu doesn't touch this encoder until the closure returns (it is
         // used for raw commands only, as wgpu requires). The textures are
@@ -485,34 +536,21 @@ impl PlatformUpscale {
         // written by the passes submitted before this buffer, the output
         // read by the copy submitted after it (Metal tracks both hazards:
         // wgpu's textures are created tracked). The setters are those of
-        // MTLFXSpatialScalerBase and MTLFXTemporalScalerBase (macOS 13).
+        // MTLFXSpatialScalerBase and MTLFXTemporalScalerBase (macOS 13). No
+        // texture guard is alive here: the textures are retained handles.
         unsafe {
-            let (Some(input), Some(output)) = (scaler.input.as_hal::<Metal>(), scaler.output.as_hal::<Metal>()) else {
-                return;
-            };
-            let motion = self
-                .motion
-                .as_ref()
-                .filter(|_| temporal && self.motion_on)
-                .and_then(|m| Some((m, m.depth.as_hal::<Metal>()?, m.motion.as_hal::<Metal>()?)));
-            let reactive = self
-                .motion
-                .as_ref()
-                .filter(|_| scaler.reads_reactive)
-                .and_then(|m| m.reactive.as_ref())
-                .and_then(|m| m.as_hal::<Metal>());
             encoder.as_hal_mut::<Metal, _, _>(|hal| {
                 let Some(command_buffer) = hal.and_then(|h| h.raw_command_buffer()) else {
                     return;
                 };
                 let fx = &*scaler.fx.0;
-                let _: () = msg_send![fx, setColorTexture: input.raw_handle()];
-                let _: () = msg_send![fx, setOutputTexture: output.raw_handle()];
+                let _: () = msg_send![fx, setColorTexture: &*input];
+                let _: () = msg_send![fx, setOutputTexture: &*output];
                 let _: () = msg_send![fx, setInputContentWidth: in_w as usize];
                 let _: () = msg_send![fx, setInputContentHeight: in_h as usize];
                 if let Some((m, depth, motion)) = &motion {
-                    let _: () = msg_send![fx, setDepthTexture: depth.raw_handle()];
-                    let _: () = msg_send![fx, setMotionTexture: motion.raw_handle()];
+                    let _: () = msg_send![fx, setDepthTexture: &**depth];
+                    let _: () = msg_send![fx, setMotionTexture: &**motion];
                     // The motion is in UV: the render size makes it pixels.
                     let _: () = msg_send![fx, setMotionVectorScaleX: in_w as f32];
                     let _: () = msg_send![fx, setMotionVectorScaleY: in_h as f32];
@@ -524,7 +562,7 @@ impl PlatformUpscale {
                     // MTLFXTemporalScalerBase (macOS 14.4), only on a scaler
                     // made with `reactiveMaskTextureEnabled`.
                     if let Some(mask) = &reactive {
-                        let _: () = msg_send![fx, setReactiveMaskTexture: mask.raw_handle()];
+                        let _: () = msg_send![fx, setReactiveMaskTexture: &**mask];
                     }
                 }
                 let _: () = msg_send![fx, encodeToCommandBuffer: command_buffer];
@@ -573,32 +611,35 @@ impl PlatformUpscale {
         let camera = &input.camera;
         let (motion_w, motion_h) = images.size;
         let reset = input.reset || images.reset;
+        // The Metal textures, each taken on its own (see the module docs),
+        // before the encoder is opened.
+        let previous = metal_texture(input.previous)?;
+        let current = metal_texture(input.current)?;
+        let ui = metal_texture(input.ui)?;
+        let output = metal_texture(input.output)?;
+        let depth = metal_texture(&images.depth)?;
+        let motion = metal_texture(&images.motion)?;
         // SAFETY: as in `record`: a raw-only encoder given MetalFX's work;
         // the textures are wgpu's, alive for this submission, written by
-        // buffers submitted before it and read after it. The setters are
+        // buffers submitted before it and read after it, and reached through
+        // retained handles (no texture guard is alive here). The setters are
         // MTLFXFrameInterpolatorBase's (macOS 26). Its macOS 27 camera
         // matrices are left unset: they take `simd_float4x4`, passed in
         // vector registers, and the camera's planes, field of view and
         // aspect describe the same projection.
         unsafe {
-            let previous = input.previous.as_hal::<Metal>()?;
-            let current = input.current.as_hal::<Metal>()?;
-            let ui = input.ui.as_hal::<Metal>()?;
-            let output = input.output.as_hal::<Metal>()?;
-            let depth = images.depth.as_hal::<Metal>()?;
-            let motion = images.motion.as_hal::<Metal>()?;
             encoder.as_hal_mut::<Metal, _, _>(|hal| {
                 let Some(command_buffer) = hal.and_then(|h| h.raw_command_buffer()) else {
                     return;
                 };
                 let fx = &*fx.0;
-                let _: () = msg_send![fx, setColorTexture: current.raw_handle()];
-                let _: () = msg_send![fx, setPrevColorTexture: previous.raw_handle()];
-                let _: () = msg_send![fx, setDepthTexture: depth.raw_handle()];
-                let _: () = msg_send![fx, setMotionTexture: motion.raw_handle()];
-                let _: () = msg_send![fx, setUITexture: ui.raw_handle()];
+                let _: () = msg_send![fx, setColorTexture: &*current];
+                let _: () = msg_send![fx, setPrevColorTexture: &*previous];
+                let _: () = msg_send![fx, setDepthTexture: &*depth];
+                let _: () = msg_send![fx, setMotionTexture: &*motion];
+                let _: () = msg_send![fx, setUITexture: &*ui];
                 let _: () = msg_send![fx, setIsUITextureComposited: false];
-                let _: () = msg_send![fx, setOutputTexture: output.raw_handle()];
+                let _: () = msg_send![fx, setOutputTexture: &*output];
                 let _: () = msg_send![fx, setMotionVectorScaleX: motion_w as f32];
                 let _: () = msg_send![fx, setMotionVectorScaleY: motion_h as f32];
                 let [x, y] = jitter_offset(images.jitter);
@@ -1010,12 +1051,9 @@ fn make_interpolator(
 ) -> Result<Fx, &'static str> {
     interpolation_support(device)?;
     let descriptor_class = class(c"MTLFXFrameInterpolatorDescriptor").ok_or("MetalFX is not available")?;
-    // SAFETY: only reads the Metal formats and usages of wgpu's textures.
-    let (color, ui, output, usages) = unsafe {
-        let read = |t: &wgpu::Texture| {
-            t.as_hal::<Metal>()
-                .map(|h| (h.raw_handle().pixelFormat(), h.raw_handle().usage()))
-        };
+    // The Metal formats and usages of wgpu's textures.
+    let (color, ui, output, usages) = {
+        let read = |t: &wgpu::Texture| metal_texture(t).map(|raw| (raw.pixelFormat(), raw.usage()));
         let (Some(color), Some(ui), Some(output), Some(previous)) = (
             read(input.current),
             read(input.ui),
@@ -1189,8 +1227,7 @@ fn make_output(
 
 /// The Metal pixel format of `texture`.
 pub(crate) fn pixel_format(texture: &wgpu::Texture) -> Option<MTLPixelFormat> {
-    // SAFETY: only reads a property of the texture wgpu made.
-    unsafe { texture.as_hal::<Metal>().map(|h| h.raw_handle().pixelFormat()) }
+    metal_texture(texture).map(|raw| raw.pixelFormat())
 }
 
 #[cfg(test)]
@@ -1212,6 +1249,66 @@ mod tests {
         assert_eq!(color_processing_mode(F::Bgra8UnormSrgb), Some(0));
         assert_eq!(color_processing_mode(F::Rgba16Float), Some(2));
         assert_eq!(color_processing_mode(F::Depth32Float), None);
+    }
+
+    /// `metal_texture` drops wgpu's guard before it returns: textures taken
+    /// one after another, all still held, leave the device's snatch lock
+    /// free, so wgpu can take it again (here to write it, destroying one of
+    /// them), and the retained Metal texture stays valid after that.
+    #[test]
+    fn textures_reached_one_after_another_leave_no_lock_held() {
+        let Some(gpu) = crate::render::render_test_support::gpu() else {
+            return;
+        };
+        if gpu.info.backend != wgpu::Backend::Metal {
+            crate::render::render_test_support::skip("MetalFX reaches Metal textures only");
+            return;
+        }
+        let texture = |label| {
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: 8,
+                    height: 4,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+        };
+        let (a, b) = (texture("a"), texture("b"));
+        let raw_a = metal_texture(&a).expect("a Metal texture");
+        let raw_b = metal_texture(&b).expect("a Metal texture");
+        assert_eq!(pixel_format(&a), Some(MTLPixelFormat::RGBA8Unorm));
+        // Takes the snatch lock for writing: a guard still alive on this
+        // thread would panic in a debug build and could deadlock in release.
+        a.destroy();
+        assert_eq!((raw_a.width(), raw_a.height()), (8, 4), "the retained texture outlives wgpu's");
+        assert_eq!(raw_b.width(), 8);
+        assert!(metal_texture(&a).is_none(), "a destroyed texture has no Metal object");
+        // The negative control: two of wgpu's guards alive at once is what
+        // the check above would catch (a debug build of wgpu panics).
+        let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // SAFETY: both guards only read; the second one's lock is what
+            // is being shown to fail.
+            unsafe {
+                let _first = b.as_hal::<Metal>();
+                let _second = b.as_hal::<Metal>();
+            }
+        }));
+        if cfg!(debug_assertions) {
+            let message = nested.expect_err("nested guards panic in a debug build");
+            let text = message
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| message.downcast_ref::<&str>().copied())
+                .unwrap_or_default();
+            assert!(text.contains("snatch lock recursively"), "{text}");
+        }
     }
 
     #[test]

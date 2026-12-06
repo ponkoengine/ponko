@@ -529,8 +529,10 @@ fn backend_sizes(device: &wgpu::Device, scene: &Scene, instances: u32) -> Option
     // (wgpu's guards can't be held two at a time, and the size query wants
     // a buffer it never reads). Nothing of wgpu's is touched through it.
     unsafe {
+        // The guard ends with this statement, before wgpu is called again.
+        let raw = device.as_hal::<A>()?.raw_device().clone();
         let sizes = hal::metal::Device::device_from_raw(
-            device.as_hal::<A>()?.raw_device().clone(),
+            raw,
             device.features(),
             &device.limits(),
         );

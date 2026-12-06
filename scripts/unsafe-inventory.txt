@@ -159,7 +159,7 @@ src/render/metalfx/macos.rs | PlatformUpscale::interpolate | src/render/upscale_
 src/render/metalfx/macos.rs | device_supported | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
 src/render/metalfx/macos.rs | make_interpolator | src/render/upscale_render_test.rs::frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs | gpu
 src/render/metalfx/macos.rs | make_metal_texture | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
-src/render/metalfx/macos.rs | pixel_format | src/render/upscale_render_test.rs::frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs | gpu
+src/render/metalfx/macos.rs | metal_texture | src/render/metalfx/macos.rs::textures_reached_one_after_another_leave_no_lock_held | gpu
 src/render/metalfx/macos.rs | make_spatial | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
 src/render/metalfx/macos.rs | make_temporal | src/render/upscale_render_test.rs::metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal_upscaler_elsewhere | gpu
 src/render/metalfx/macos.rs | temporal_support | src/render/upscale_render_test.rs::metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal_upscaler_elsewhere | gpu
