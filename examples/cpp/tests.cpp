@@ -5165,8 +5165,14 @@ static void versioned_render_descriptors() {
         CHECK(!p.auto_exposure && p.auto_exposure_brighten_speed == 1 && p.auto_exposure_darken_speed == 3);
         p.auto_exposure = true;
         p.auto_exposure_center_weight = 1;
+        p.auto_exposure_neutral_band = .5f;
+        p.auto_exposure_correction = .75f;
+        p.auto_exposure_proportional = true;
         ctx.set_post(p);
-        CHECK(ctx.post_ex().auto_exposure && ctx.post_ex().auto_exposure_center_weight == 1);
+        auto adapted = ctx.post_ex();
+        CHECK(adapted.auto_exposure && adapted.auto_exposure_center_weight == 1);
+        CHECK(adapted.auto_exposure_neutral_band == .5f && adapted.auto_exposure_correction == .75f);
+        CHECK(adapted.auto_exposure_proportional);
         p.auto_exposure_max = -5;
         throws_kind([&] { ctx.set_post(p); }, PONKO_ERROR_INVALID);
         CHECK(ctx.post_ex().auto_exposure_max == 4);

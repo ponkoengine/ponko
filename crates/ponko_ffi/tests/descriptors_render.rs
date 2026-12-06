@@ -32,6 +32,16 @@ fn post_ex() -> PonkoPostEx {
 }
 
 #[test]
+fn version_6_defaults_keep_full_correction_at_steady_speed() {
+    let mut p: PonkoPostEx = header(6);
+    // SAFETY: p is writable and its header is initialized.
+    assert_eq!(unsafe { ponko_post_ex_defaults(&mut p) }, PONKO_OK, "{}", last_error());
+    assert_eq!(p.auto_exposure_neutral_band, 0.0);
+    assert_eq!(p.auto_exposure_correction, 1.0);
+    assert!(!p.auto_exposure_proportional);
+}
+
+#[test]
 fn the_new_descriptors_refuse_a_bad_header_and_leave_the_caller_alone() {
     unsafe {
         let mut p: PonkoPostEx = std::mem::zeroed();

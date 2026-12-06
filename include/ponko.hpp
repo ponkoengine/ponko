@@ -1344,7 +1344,8 @@ using query_filter_ex = PonkoQueryFilterEx;
 /// set it with `static_cast<std::uint32_t>(...)`) and, from version 4, auto exposure (auto_exposure,
 /// auto_exposure_min and _max in stops, _compensation, _brighten_speed and _darken_speed in stops a
 /// second, _center_weight, and a metering mask in _has_mask and _mask) and, from version 5,
-/// screen-space reflections on transparent surfaces (ssr_transparent: off by default and in every preset).
+/// screen-space reflections on transparent surfaces (`ssr_transparent`). Version 6 adds
+/// `auto_exposure_neutral_band`, `auto_exposure_correction`, and `auto_exposure_proportional`.
 using post_ex = PonkoPostEx;
 /// HDR display output settings that can grow (PonkoHdrOutput): enabled, paper_white_nits, peak_nits
 /// (0: the display's) and, from version 2, the HDR10 metadata max_content_light_nits and
@@ -10143,7 +10144,8 @@ public:
     /// Changes the post-processing from its versioned form: the checks of set_post, plus split toning tints
     /// finite and its balance -1 to 1, dof_focus_distance and dof_focus_range not negative, dof_blur 0 to
     /// 0.05, msaa 2 or 4, and auto exposure's min, max and compensation finite with min not above max, its
-    /// speeds not negative (infinity jumps) and its center weight 0 to 1. Nothing changes when it throws.
+    /// speeds not negative (infinity jumps), its center weight and correction 0 to 1, and its neutral
+    /// band finite and non-negative. Nothing changes when it throws.
     void set_post(const ponko::post_ex& p) { detail::check(ponko_ctx_set_post_ex(raw_, &p)); }
     /// The HDR output settings (Rust `ctx.gfx.hdr_output()`).
     /// Unstable: experimental (the guide's "HDR displays"); may change in any release.

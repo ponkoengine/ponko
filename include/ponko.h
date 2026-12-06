@@ -259,7 +259,7 @@
 
 #define PONKO_LIGHTING_EX_VERSION 1
 
-#define PONKO_POST_EX_VERSION 5
+#define PONKO_POST_EX_VERSION 6
 
 #define PONKO_PARTICLE_SETTINGS3D_EX_VERSION 1
 
@@ -3803,6 +3803,9 @@ typedef struct PonkoPostEx {
   bool auto_exposure_has_mask;
   struct PonkoTexture auto_exposure_mask;
   bool ssr_transparent;
+  float auto_exposure_neutral_band;
+  float auto_exposure_correction;
+  bool auto_exposure_proportional;
 } PonkoPostEx;
 
 typedef struct PonkoPostVolume {
