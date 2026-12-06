@@ -68,11 +68,15 @@ pub use crate::three::Line3D as Line;
 #[doc(inline)]
 pub use crate::three::ParticleBlend3D as ParticleBlend;
 #[doc(inline)]
+pub use crate::three::ParticleDirection3D as ParticleDirection;
+#[doc(inline)]
 pub use crate::three::ParticleEmitter3D as ParticleEmitter;
 #[doc(inline)]
 pub use crate::three::ParticleSettings3D as ParticleSettings;
 #[doc(inline)]
 pub use crate::three::ParticleShape3D as ParticleShape;
+#[doc(inline)]
+pub use crate::three::ParticleTurbulence3D as ParticleTurbulence;
 #[doc(inline)]
 pub use crate::three::PointLight3D as PointLight;
 #[doc(inline)]

@@ -3498,6 +3498,24 @@ static void campfire(ponko::ctx& ctx) {
     auto smoke = ponko::particle_settings().rate(20).softness(1.5f);
     ctx.set_particle_emitter3d(ctx.world().spawn(ponko::transform3d_at({0, 0, 0})), smoke);
     // ANCHOR_END: soft_particles
+    // ANCHOR: ambient_particles
+    auto dust = ponko::particle_settings()
+                    .rate(30)
+                    .box({8, 3, 8})                                    // start anywhere in a room
+                    .direction(ponko::particle_direction::random)      // and drift any way
+                    .speed(0.05f, 0.2f)
+                    .lifetime(4, 8)
+                    .gravity({0, 0, 0})
+                    .turbulence(0.3f, 0.4f, {0.2f, 0, 0})              // bent paths, a slow wind
+                    .max_particles(400);
+    auto motes = ctx.world().spawn(ponko::transform3d_at({0, 2, 0}));
+    ctx.set_particle_emitter3d(motes, dust);
+    // Later, as the weather changes: the particles stay, no burst, no gap.
+    ctx.particle_set_rate(motes, 120);
+    ctx.particle_set_gravity(motes, {0, -0.4f, 0});
+    ctx.particle_set_color_over_life(motes, {{0, {1, 1, 1, 0}}, {0.2f, {1, 1, 1, 0.6f}}, {1, {1, 1, 1, 0}}});
+    ctx.particle_set_turbulence(motes, 0.8f, 0.4f, {1.0f, 0, 0}); // a gust
+    // ANCHOR_END: ambient_particles
 }
 
 static void sparks2d(ponko::ctx& ctx) {
@@ -4458,6 +4476,29 @@ void leveled_instances(ponko::ctx& ctx, ponko::mesh near_mesh, ponko::mesh far_m
     ctx.free_instance_batch(batch);
 }
 // ANCHOR_END: instance_levels
+
+// ANCHOR: instance_emissive
+void street_lamps(ponko::ctx& ctx) {
+    // One lamp mesh and one material that glows warm.
+    auto bulb = ponko::material_of({0.2f, 0.2f, 0.2f, 1});
+    bulb.emissive = {1.0f, 0.8f, 0.5f, 1};
+    auto lamp = ctx.create_mesh(ponko::mesh_data::cube(0.4f), ctx.create_material(bulb));
+    std::vector<std::array<float,16>> street;
+    for (int i = 0; i < 8; ++i) street.push_back({1,0,0,0, 0,1,0,0, 0,0,1,0, i * 12.0f,4,0,1});
+    auto lamps = ctx.create_instance_batch(lamp, street, {32.0f, INFINITY, true, ponko::colors::white});
+    // Daytime: every lamp off. Each copy's strength multiplies the
+    // material's emission: 0 dark, 1 as the material says.
+    ctx.set_instance_emissive(lamps, 0, std::vector<float>(8, 0.0f));
+    // Dusk: they come on, except the broken fourth one.
+    ctx.set_instance_emissive(lamps, 0, {1, 1, 1, 0, 1, 1, 1, 1});
+    // Later only the fourth is repaired: one instance is uploaded again.
+    ctx.set_instance_emissive(lamps, 3, {1});
+    // A lamp that is an entity of its own does the same with model_emissive.
+    auto porch = ctx.world().spawn(ponko::transform3d_at({0, 2, 6}), ponko::model_of(lamp), ponko::model_emissive{0});
+    ctx.world().set(porch, ponko::model_emissive{1});
+    ctx.free_instance_batch(lamps);
+}
+// ANCHOR_END: instance_emissive
 
 // ANCHOR: handles
 void stream_out(ponko::ctx& ctx) {

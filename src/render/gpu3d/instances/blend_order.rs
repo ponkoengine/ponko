@@ -52,6 +52,14 @@ impl BlendOrder {
         }
     }
 
+    /// Instances from `start` on look different (their emissive strength
+    /// changed): copied over the kept ones, and sorted and uploaded again
+    /// this frame.
+    pub(super) fn set(&mut self, start: usize, instances: &[Instance3D]) {
+        self.instances[start..start + instances.len()].copy_from_slice(instances);
+        self.eye = None;
+    }
+
     /// The main view's visible lists changed: sort again this frame.
     pub(super) fn invalidate(&mut self) {
         self.eye = None;

@@ -772,7 +772,7 @@ pub(crate) fn report(
                     ),
                     GpuFeature::Compute => (
                         limits.compute(),
-                        "compute passes and the effects that need them are skipped (see the other entries)".into(),
+                        "texture compute passes run as fragment passes, with the same results; buffer compute passes and the effects that need compute shaders are skipped (see the other entries)".into(),
                         no_compute.into(),
                     ),
                     GpuFeature::StorageBuffers => (

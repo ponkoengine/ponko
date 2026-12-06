@@ -322,6 +322,9 @@ using receives_decals = PonkoReceivesDecals;
 /// Draws a model with its lightmap from the baked lighting set with
 /// ctx::set_baked_lighting (Rust `Lightmapped`): its index in the bake.
 using lightmapped = PonkoLightmapped;
+/// How strongly a model glows (Rust `ModelEmissive`): its materials' emission times `strength`, for this
+/// model alone (0 dark, 1 as the material says). Lit and unlit copies of one mesh and material.
+using model_emissive = PonkoModelEmissive;
 /// A square of heightfield terrain, drawn more coarsely further from the
 /// camera (Rust `TerrainTile`); made with ctx::create_terrain_tile.
 using terrain_tile = PonkoTerrainTile;
@@ -1326,8 +1329,12 @@ inline bool report_crash(const char* message) {
 /// from version 2, masked_tint (the model's colour tints only where the vertex colour's alpha is 1); from
 /// version 3, `unlit` and `layers` (a material_layers, all off by default); from version 4,
 /// `transmission` (a material_transmission, off by default); from version 5,
-/// `texture_transform` and `texture_transform_overrides`.
+/// `texture_transform` and `texture_transform_overrides`; from version 6, optional custom shader inputs.
 using material_desc_ex = PonkoMaterialDescEx;
+/// Additional input vectors and images for a custom material shader.
+using material_inputs = PonkoMaterialInputs;
+/// Vectors shared by 3D shaders that opt into custom material inputs.
+using material_globals = PonkoMaterialGlobals;
 /// Layers over a material's surface (PonkoMaterialLayers, Rust `MaterialLayers`): clear coat, sheen,
 /// specular strength and color, index of refraction, anisotropy and iridescence, each map with its
 /// `has_*` flag. At most two distinct layer images per material, and only with the built-in shader.
@@ -2292,6 +2299,7 @@ protected:
         else if constexpr (std::is_same<T, decal3d>::value) status = ponko_decal3d_component(world, &id);
         else if constexpr (std::is_same<T, receives_decals>::value) status = ponko_receives_decals_component(world, &id);
         else if constexpr (std::is_same<T, lightmapped>::value) status = ponko_lightmapped_component(world, &id);
+        else if constexpr (std::is_same<T, model_emissive>::value) status = ponko_model_emissive_component(world, &id);
         else if constexpr (std::is_same<T, point_light2d>::value) status = ponko_point_light2d_component(world, &id);
         else if constexpr (std::is_same<T, spot_light2d>::value) status = ponko_spot_light2d_component(world, &id);
         else if constexpr (std::is_same<T, directional_light2d>::value) status = ponko_directional_light2d_component(world, &id);
@@ -4152,6 +4160,15 @@ public:
 enum class particle_blend : std::uint32_t { alpha = 0, additive = 1 };
 /// Whether particles live in the world (they stay behind when the emitter moves) or move with the emitter.
 enum class particle_space : std::uint32_t { world = 0, local = 1 };
+/// Which way 3D particles start, apart from where they spawn (Rust `ParticleDirection`): the shape's own
+/// direction (the default), along an axis (particle_settings::direction_along), any direction, or away from the
+/// emitter's origin through the spawn point.
+enum class particle_direction : std::uint32_t {
+    shape = PONKO_PARTICLE_DIRECTION_SHAPE,
+    axis = PONKO_PARTICLE_DIRECTION_AXIS,
+    random = PONKO_PARTICLE_DIRECTION_RANDOM,
+    outward = PONKO_PARTICLE_DIRECTION_OUTWARD,
+};
 /// A point of a curve over a particle's life (Rust `Curve` key): `t` 0 at birth to 1 at death.
 struct particle_key { float t; float value; };
 /// A point of a color gradient over a particle's life: `t` 0 at birth to 1 at death.
@@ -4164,6 +4181,10 @@ class particle_settings {
     std::vector<PonkoParticleKey> size_keys_;
     std::vector<PonkoParticleColorKey> color_keys_;
     float softness_ = 0.0f;
+    std::uint32_t direction_ = PONKO_PARTICLE_DIRECTION_SHAPE;
+    vec3 direction_axis_{0, 1, 0};
+    float turbulence_strength_ = 0.0f, turbulence_frequency_ = 1.0f;
+    vec3 turbulence_scroll_{0, 0, 0};
     particle_settings& shape(PonkoParticleShape3D kind, vec3 size) {
         c_.shape = static_cast<std::uint32_t>(kind);
         c_.shape_size = size;
@@ -4228,6 +4249,24 @@ public:
     /// meets a wall or the ground without a hard edge. 0 (the default) draws them hard. It reads the scene's
     /// depth, which costs a copy of the frame; target cameras draw particles without it.
     particle_settings& softness(float meters) { softness_ = meters; return *this; }
+    /// Which way particles start, whatever the shape: particle_direction::random (any way, for dust and insects
+    /// drifting in a box), outward (away from the emitter's origin) or shape (the default, the shape's own).
+    particle_settings& direction(particle_direction d) { direction_ = static_cast<std::uint32_t>(d); return *this; }
+    /// Every particle starts along `axis` (not zero, any length), for example {0, -1, 0} for snow.
+    particle_settings& direction_along(vec3 axis) {
+        direction_ = PONKO_PARTICLE_DIRECTION_AXIS;
+        direction_axis_ = axis;
+        return *this;
+    }
+    /// Turbulence: a smooth noise field, fixed in space, bends the particles' paths. `strength` is the fastest it
+    /// moves a particle in m/s along each axis (0, the default, is off), `frequency` how finely it varies in
+    /// features per meter, `scroll` how fast the pattern drifts in m/s.
+    particle_settings& turbulence(float strength, float frequency = 1.0f, vec3 scroll = {0, 0, 0}) {
+        turbulence_strength_ = strength;
+        turbulence_frequency_ = frequency;
+        turbulence_scroll_ = scroll;
+        return *this;
+    }
     /// The C settings (ABI 2: without softness); its key pointers live as long as this object.
     PonkoParticleSettings3D raw() const {
         PonkoParticleSettings3D c = c_;
@@ -4237,7 +4276,7 @@ public:
         c.color_key_count = color_keys_.size();
         return c;
     }
-    /// The versioned C settings (PonkoParticleSettings3DEx): raw() plus softness.
+    /// The versioned C settings (PonkoParticleSettings3DEx): raw() plus softness, direction and turbulence.
     PonkoParticleSettings3DEx raw_ex() const {
         PonkoParticleSettings3DEx x{};
         x.struct_size = sizeof(PonkoParticleSettings3DEx);
@@ -4245,6 +4284,11 @@ public:
         detail::check(ponko_particle_settings3d_ex_defaults(&x));
         x.settings = raw();
         x.softness = softness_;
+        x.direction = direction_;
+        x.direction_axis = direction_axis_;
+        x.turbulence_strength = turbulence_strength_;
+        x.turbulence_frequency = turbulence_frequency_;
+        x.turbulence_scroll = turbulence_scroll_;
         return x;
     }
 };
@@ -8833,6 +8877,26 @@ public:
     }
     /// Frees a cell: only its instances stop drawing. Freeing it again does nothing.
     void free_instance_cell(instance_cell cell) { detail::check(ponko_ctx_free_instance_cell(raw_, cell)); }
+    /// Sets how strongly instances of batch `b` glow (Rust `Graphics::set_instance_emissive`): `values[i]`
+    /// for the instance at `first + i`, in the order its matrices were given. Each multiplies its material's
+    /// emission: 0 dark, 1 (until set) as the material says. Only the changed instances upload again.
+    /// Throws ponko::error for a freed batch, a range past its instances or a negative strength.
+    void set_instance_emissive(instance_batch b, std::size_t first, const std::vector<float>& values) {
+        detail::check(ponko_ctx_set_instance_emissive(raw_, b, first, values.data(), values.size()));
+    }
+    /// The emissive strength of batch `b`'s instance at `index` (1 unless set). Throws ponko::error for a
+    /// freed batch or an index past its instances.
+    float instance_emissive(instance_batch b, std::size_t index) {
+        float v = 0.0f; detail::check(ponko_ctx_instance_emissive(raw_, b, index, &v)); return v;
+    }
+    /// set_instance_emissive for a cell's instances (Rust `Graphics::set_instance_cell_emissive`).
+    void set_instance_cell_emissive(instance_cell cell, std::size_t first, const std::vector<float>& values) {
+        detail::check(ponko_ctx_set_instance_cell_emissive(raw_, cell, first, values.data(), values.size()));
+    }
+    /// The emissive strength of a cell's instance at `index` (1 unless set).
+    float instance_cell_emissive(instance_cell cell, std::size_t index) {
+        float v = 0.0f; detail::check(ponko_ctx_instance_cell_emissive(raw_, cell, index, &v)); return v;
+    }
     /// A GPU buffer of `len` four-float elements, zeroed or filled from `data` (empty, or exactly `len`
     /// elements). Throws ponko::error otherwise.
     gpu_buffer create_gpu_buffer(uint32_t len, const std::vector<std::array<float, 4>>& data = {}) {
@@ -9402,6 +9466,23 @@ public:
     }
     /// Emits `count` particles from `e`'s emitter on the next frame.
     void particle_burst(entity e, std::uint32_t count) { detail::check(ponko_ctx_particle_burst(raw_, e, count)); }
+    /// Changes the rate of `e`'s live emitter (particles per second, 0 or more), for an effect that follows the
+    /// weather or the time of day. The particles alive stay and emission goes on from where it was: no burst, no
+    /// gap, nothing reallocated. Throws ponko::error for a negative or non-finite rate.
+    void particle_set_rate(entity e, float per_second) { detail::check(ponko_ctx_particle_set_rate(raw_, e, per_second)); }
+    /// Changes the gravity of `e`'s live emitter (m/s²); the particles alive feel it from the next frame.
+    void particle_set_gravity(entity e, vec3 acceleration) { detail::check(ponko_ctx_particle_set_gravity(raw_, e, acceleration)); }
+    /// Changes the tint over lifetime of `e`'s live emitter (`t` 0 at birth to 1 at death); the particles alive
+    /// take the new colors at their current age. No keys restores the default (white, fading out).
+    void particle_set_color_over_life(entity e, std::initializer_list<particle_color_key> keys) {
+        std::vector<PonkoParticleColorKey> list;
+        for (auto k : keys) list.push_back({k.t, k.value});
+        detail::check(ponko_ctx_particle_set_color_keys(raw_, e, list.data(), list.size()));
+    }
+    /// Changes the turbulence of `e`'s live emitter (see particle_settings::turbulence); strength 0 switches it off.
+    void particle_set_turbulence(entity e, float strength, float frequency = 1.0f, vec3 scroll = {0, 0, 0}) {
+        detail::check(ponko_ctx_particle_set_turbulence(raw_, e, strength, frequency, scroll));
+    }
     /// How many of `e`'s particles are alive.
     std::uint32_t particle_live_count(entity e) {
         std::uint32_t n = 0;
@@ -10137,6 +10218,8 @@ public:
     material create_material(const material_desc_ex& d) { material m{}; detail::check(ponko_ctx_create_material_ex(raw_, &d, &m)); return m; }
     /// Changes a material from its versioned description.
     void update_material(material m, const material_desc_ex& d) { detail::check(ponko_ctx_update_material_ex(raw_, m, &d)); }
+    /// Replaces the shared custom shader vectors for the next 3D frame.
+    void set_material_globals(const material_globals& g) { detail::check(ponko_ctx_set_material_globals(raw_, &g)); }
     /// Bakes `sources` into the navmesh with versioned settings (nav_bake_settings_ex).
     void bake_navmesh(const nav_sources& sources, const nav_bake_settings_ex& settings) {
         detail::check(ponko_ctx_bake_navmesh_ex(raw_, sources.raw(), &settings));

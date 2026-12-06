@@ -1,6 +1,7 @@
 //! A compute pass: rain on a pond. A wave simulation runs on the GPU each
 //! frame in a render target (height now in red, the frame before in
-//! green), and the water's shader reads it to bend its normals.
+//! green), and the water's shader reads it to bend its normals. In a
+//! browser without WebGPU (WebGL2) the same pass runs as a fragment pass.
 //!
 //!   `cargo run --release --example compute --features 3d`
 //!

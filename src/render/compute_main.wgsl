@@ -1,4 +1,7 @@
-// The compute entry point: one invocation per texel, in 8 x 8 groups.
+// The compute entry point: one invocation per texel, in 8 x 8 groups,
+// writing a scratch copy of the target (copied back after the pass).
+@group(3) @binding(1) var state_out: texture_storage_2d<rgba16float, write>;
+
 @compute @workgroup_size(8, 8)
 fn cs_compute(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = vec2<i32>(textureDimensions(state_in));

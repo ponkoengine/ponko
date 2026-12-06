@@ -3013,6 +3013,21 @@ impl core::fmt::Debug for ponko::d3::ParticleBlend
 pub fn ponko::d3::ParticleBlend::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::d3::ParticleBlend
 impl core::marker::StructuralPartialEq for ponko::d3::ParticleBlend
+#[non_exhaustive] pub enum ponko::d3::ParticleDirection
+pub ponko::d3::ParticleDirection::Axis(glam::f32::vec3::Vec3)
+pub ponko::d3::ParticleDirection::Outward
+pub ponko::d3::ParticleDirection::Random
+pub ponko::d3::ParticleDirection::Shape
+impl core::clone::Clone for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::default() -> Self
+impl core::fmt::Debug for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::d3::ParticleDirection
+impl core::marker::StructuralPartialEq for ponko::d3::ParticleDirection
 #[non_exhaustive] pub enum ponko::d3::ParticleShape
 pub ponko::d3::ParticleShape::Box
 pub ponko::d3::ParticleShape::Box::half_extents: glam::f32::vec3::Vec3
@@ -3716,6 +3731,10 @@ impl ponko::d3::ParticleEmitter
 pub fn ponko::d3::ParticleEmitter::burst(&mut self, usize)
 pub fn ponko::d3::ParticleEmitter::live_count(&self) -> usize
 pub fn ponko::d3::ParticleEmitter::new(ponko::d3::ParticleSettings) -> Self
+pub fn ponko::d3::ParticleEmitter::set_color_over_life(&mut self, ponko::particles::ParticleGradient)
+pub fn ponko::d3::ParticleEmitter::set_gravity(&mut self, glam::f32::vec3::Vec3)
+pub fn ponko::d3::ParticleEmitter::set_rate(&mut self, f32)
+pub fn ponko::d3::ParticleEmitter::set_turbulence(&mut self, ponko::d3::ParticleTurbulence)
 pub fn ponko::d3::ParticleEmitter::settings(&self) -> &ponko::d3::ParticleSettings
 impl core::clone::Clone for ponko::d3::ParticleEmitter
 pub fn ponko::d3::ParticleEmitter::clone(&self) -> Self
@@ -3728,6 +3747,7 @@ impl ponko_ecs::bundle::Component for ponko::d3::ParticleEmitter
 pub ponko::d3::ParticleSettings::blend: ponko::d3::ParticleBlend
 pub ponko::d3::ParticleSettings::burst: usize
 pub ponko::d3::ParticleSettings::color_over_life: ponko::particles::ParticleGradient
+pub ponko::d3::ParticleSettings::direction: ponko::d3::ParticleDirection
 pub ponko::d3::ParticleSettings::drag: f32
 pub ponko::d3::ParticleSettings::duration: f32
 pub ponko::d3::ParticleSettings::gravity: glam::f32::vec3::Vec3
@@ -3745,10 +3765,12 @@ pub ponko::d3::ParticleSettings::softness: f32
 pub ponko::d3::ParticleSettings::space: ponko::particles::ParticleSpace
 pub ponko::d3::ParticleSettings::speed: (f32, f32)
 pub ponko::d3::ParticleSettings::texture: core::option::Option<ponko::texture::Texture>
+pub ponko::d3::ParticleSettings::turbulence: ponko::d3::ParticleTurbulence
 impl ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::with_blend(self, ponko::d3::ParticleBlend) -> Self
 pub fn ponko::d3::ParticleSettings::with_burst(self, usize) -> Self
 pub fn ponko::d3::ParticleSettings::with_color_over_life(self, ponko::particles::ParticleGradient) -> Self
+pub fn ponko::d3::ParticleSettings::with_direction(self, ponko::d3::ParticleDirection) -> Self
 pub fn ponko::d3::ParticleSettings::with_drag(self, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_duration(self, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_gravity(self, glam::f32::vec3::Vec3) -> Self
@@ -3766,12 +3788,30 @@ pub fn ponko::d3::ParticleSettings::with_softness(self, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_space(self, ponko::particles::ParticleSpace) -> Self
 pub fn ponko::d3::ParticleSettings::with_speed(self, f32, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_texture(self, impl core::convert::Into<core::option::Option<ponko::texture::Texture>>) -> Self
+pub fn ponko::d3::ParticleSettings::with_turbulence(self, ponko::d3::ParticleTurbulence) -> Self
 impl core::clone::Clone for ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::clone(&self) -> Self
 impl core::default::Default for ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::default() -> Self
 impl core::fmt::Debug for ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct ponko::d3::ParticleTurbulence
+pub ponko::d3::ParticleTurbulence::frequency: f32
+pub ponko::d3::ParticleTurbulence::scroll: glam::f32::vec3::Vec3
+pub ponko::d3::ParticleTurbulence::strength: f32
+impl ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::new(f32, f32) -> Self
+pub fn ponko::d3::ParticleTurbulence::with_scroll(self, glam::f32::vec3::Vec3) -> Self
+impl core::clone::Clone for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::default() -> Self
+impl core::fmt::Debug for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::d3::ParticleTurbulence
+impl core::marker::StructuralPartialEq for ponko::d3::ParticleTurbulence
 pub struct ponko::d3::Penetration
 pub ponko::d3::Penetration::depth: f32
 pub ponko::d3::Penetration::entity: ponko_ecs::entity::Entity
@@ -5133,7 +5173,6 @@ pub fn ponko::gfx::Graphics::load_system_font(&mut self, &str) -> ponko::text::F
 pub fn ponko::gfx::Graphics::load_texture(&mut self, &str) -> ponko::texture::Texture
 pub fn ponko::gfx::Graphics::measure_text(&mut self, &str, f32) -> glam::f32::vec2::Vec2
 pub fn ponko::gfx::Graphics::measure_text_ex(&mut self, &str, ponko::text::Font, f32) -> glam::f32::vec2::Vec2
-pub fn ponko::gfx::Graphics::metalfx_temporal_render_scale(&self) -> core::option::Option<ponko::render::RenderScaleRange>
 pub fn ponko::gfx::Graphics::present_rate(&self) -> core::option::Option<f32>
 pub fn ponko::gfx::Graphics::present_support(&self) -> ponko::gfx::PresentSupport
 pub fn ponko::gfx::Graphics::presented_intervals_ms(&mut self) -> alloc::vec::Vec<f32>
@@ -5167,9 +5206,11 @@ pub fn ponko::gfx::Graphics::video_memory(&self) -> core::option::Option<ponko::
 pub fn ponko::gfx::Graphics::vsync(&self) -> bool
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::add_instance_cell(&mut self, ponko::render::InstanceBatch, &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color]) -> ponko::render::InstanceCell
+pub fn ponko::gfx::Graphics::instance_cell_emissive(&self, ponko::render::InstanceCell, usize) -> core::option::Option<f32>
 pub fn ponko::gfx::Graphics::instance_cell_len(&self, ponko::render::InstanceCell) -> core::option::Option<usize>
 pub fn ponko::gfx::Graphics::instance_cell_state(&self, ponko::render::InstanceCell) -> ponko::streaming::AssetState
 pub fn ponko::gfx::Graphics::replace_instance_cell(&mut self, ponko::render::InstanceCell, &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color]) -> bool
+pub fn ponko::gfx::Graphics::set_instance_cell_emissive(&mut self, ponko::render::InstanceCell, usize, &[f32]) -> bool
 pub fn ponko::gfx::Graphics::stream_instance_cell(&mut self, ponko::render::InstanceBatch, ponko::streaming::Job<ponko::render::InstanceCellData>) -> ponko::render::InstanceCell
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::ambient_light2d(&self) -> core::option::Option<ponko::color::Color>
@@ -5219,7 +5260,9 @@ impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::create_instance_batch(&mut self, ponko::render::Mesh, &[glam::f32::sse2::mat4::Mat4], ponko::render::InstanceBatchOptions) -> ponko::render::InstanceBatch
 pub fn ponko::gfx::Graphics::create_instance_batch_levels(&mut self, &[ponko::render::InstanceLevel], &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color], ponko::render::InstanceBatchOptions) -> ponko::render::InstanceBatch
 pub fn ponko::gfx::Graphics::instance_batch_len(&self, ponko::render::InstanceBatch) -> core::option::Option<usize>
+pub fn ponko::gfx::Graphics::instance_emissive(&self, ponko::render::InstanceBatch, usize) -> core::option::Option<f32>
 pub fn ponko::gfx::Graphics::set_instance_batch_culling(&mut self, ponko::render::InstanceBatch, ponko::render::BatchCulling) -> bool
+pub fn ponko::gfx::Graphics::set_instance_emissive(&mut self, ponko::render::InstanceBatch, usize, &[f32]) -> bool
 pub fn ponko::gfx::Graphics::update_instance_batch(&mut self, ponko::render::InstanceBatch, &[glam::f32::sse2::mat4::Mat4]) -> bool
 pub fn ponko::gfx::Graphics::update_instance_batch_colors(&mut self, ponko::render::InstanceBatch, &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color]) -> bool
 impl ponko::gfx::Graphics
@@ -10073,6 +10116,21 @@ impl core::fmt::Debug for ponko::d3::ParticleBlend
 pub fn ponko::d3::ParticleBlend::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::d3::ParticleBlend
 impl core::marker::StructuralPartialEq for ponko::d3::ParticleBlend
+#[non_exhaustive] pub enum ponko::prelude::d3::ParticleDirection
+pub ponko::prelude::d3::ParticleDirection::Axis(glam::f32::vec3::Vec3)
+pub ponko::prelude::d3::ParticleDirection::Outward
+pub ponko::prelude::d3::ParticleDirection::Random
+pub ponko::prelude::d3::ParticleDirection::Shape
+impl core::clone::Clone for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::default() -> Self
+impl core::fmt::Debug for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::d3::ParticleDirection
+impl core::marker::StructuralPartialEq for ponko::d3::ParticleDirection
 #[non_exhaustive] pub enum ponko::prelude::d3::ParticleShape
 pub ponko::prelude::d3::ParticleShape::Box
 pub ponko::prelude::d3::ParticleShape::Box::half_extents: glam::f32::vec3::Vec3
@@ -10776,6 +10834,10 @@ impl ponko::d3::ParticleEmitter
 pub fn ponko::d3::ParticleEmitter::burst(&mut self, usize)
 pub fn ponko::d3::ParticleEmitter::live_count(&self) -> usize
 pub fn ponko::d3::ParticleEmitter::new(ponko::d3::ParticleSettings) -> Self
+pub fn ponko::d3::ParticleEmitter::set_color_over_life(&mut self, ponko::particles::ParticleGradient)
+pub fn ponko::d3::ParticleEmitter::set_gravity(&mut self, glam::f32::vec3::Vec3)
+pub fn ponko::d3::ParticleEmitter::set_rate(&mut self, f32)
+pub fn ponko::d3::ParticleEmitter::set_turbulence(&mut self, ponko::d3::ParticleTurbulence)
 pub fn ponko::d3::ParticleEmitter::settings(&self) -> &ponko::d3::ParticleSettings
 impl core::clone::Clone for ponko::d3::ParticleEmitter
 pub fn ponko::d3::ParticleEmitter::clone(&self) -> Self
@@ -10788,6 +10850,7 @@ impl ponko_ecs::bundle::Component for ponko::d3::ParticleEmitter
 pub ponko::prelude::d3::ParticleSettings::blend: ponko::d3::ParticleBlend
 pub ponko::prelude::d3::ParticleSettings::burst: usize
 pub ponko::prelude::d3::ParticleSettings::color_over_life: ponko::particles::ParticleGradient
+pub ponko::prelude::d3::ParticleSettings::direction: ponko::d3::ParticleDirection
 pub ponko::prelude::d3::ParticleSettings::drag: f32
 pub ponko::prelude::d3::ParticleSettings::duration: f32
 pub ponko::prelude::d3::ParticleSettings::gravity: glam::f32::vec3::Vec3
@@ -10805,10 +10868,12 @@ pub ponko::prelude::d3::ParticleSettings::softness: f32
 pub ponko::prelude::d3::ParticleSettings::space: ponko::particles::ParticleSpace
 pub ponko::prelude::d3::ParticleSettings::speed: (f32, f32)
 pub ponko::prelude::d3::ParticleSettings::texture: core::option::Option<ponko::texture::Texture>
+pub ponko::prelude::d3::ParticleSettings::turbulence: ponko::d3::ParticleTurbulence
 impl ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::with_blend(self, ponko::d3::ParticleBlend) -> Self
 pub fn ponko::d3::ParticleSettings::with_burst(self, usize) -> Self
 pub fn ponko::d3::ParticleSettings::with_color_over_life(self, ponko::particles::ParticleGradient) -> Self
+pub fn ponko::d3::ParticleSettings::with_direction(self, ponko::d3::ParticleDirection) -> Self
 pub fn ponko::d3::ParticleSettings::with_drag(self, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_duration(self, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_gravity(self, glam::f32::vec3::Vec3) -> Self
@@ -10826,12 +10891,30 @@ pub fn ponko::d3::ParticleSettings::with_softness(self, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_space(self, ponko::particles::ParticleSpace) -> Self
 pub fn ponko::d3::ParticleSettings::with_speed(self, f32, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_texture(self, impl core::convert::Into<core::option::Option<ponko::texture::Texture>>) -> Self
+pub fn ponko::d3::ParticleSettings::with_turbulence(self, ponko::d3::ParticleTurbulence) -> Self
 impl core::clone::Clone for ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::clone(&self) -> Self
 impl core::default::Default for ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::default() -> Self
 impl core::fmt::Debug for ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct ponko::prelude::d3::ParticleTurbulence
+pub ponko::prelude::d3::ParticleTurbulence::frequency: f32
+pub ponko::prelude::d3::ParticleTurbulence::scroll: glam::f32::vec3::Vec3
+pub ponko::prelude::d3::ParticleTurbulence::strength: f32
+impl ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::new(f32, f32) -> Self
+pub fn ponko::d3::ParticleTurbulence::with_scroll(self, glam::f32::vec3::Vec3) -> Self
+impl core::clone::Clone for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::default() -> Self
+impl core::fmt::Debug for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::d3::ParticleTurbulence
+impl core::marker::StructuralPartialEq for ponko::d3::ParticleTurbulence
 pub struct ponko::prelude::d3::Penetration
 pub ponko::prelude::d3::Penetration::depth: f32
 pub ponko::prelude::d3::Penetration::entity: ponko_ecs::entity::Entity
@@ -13883,11 +13966,14 @@ pub struct ponko::render::AutoExposure
 pub ponko::render::AutoExposure::brighten_speed: f32
 pub ponko::render::AutoExposure::center_weight: f32
 pub ponko::render::AutoExposure::compensation: f32
+pub ponko::render::AutoExposure::correction: f32
 pub ponko::render::AutoExposure::darken_speed: f32
 pub ponko::render::AutoExposure::enabled: bool
 pub ponko::render::AutoExposure::mask: core::option::Option<ponko::texture::Texture>
 pub ponko::render::AutoExposure::max: f32
 pub ponko::render::AutoExposure::min: f32
+pub ponko::render::AutoExposure::neutral_band: f32
+pub ponko::render::AutoExposure::proportional: bool
 impl ponko::render::AutoExposure
 pub fn ponko::render::AutoExposure::target(&self, f32) -> f32
 impl core::clone::Clone for ponko::render::AutoExposure
@@ -13900,20 +13986,6 @@ impl core::fmt::Debug for ponko::render::AutoExposure
 pub fn ponko::render::AutoExposure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::AutoExposure
 impl core::marker::StructuralPartialEq for ponko::render::AutoExposure
-#[non_exhaustive] pub struct ponko::render::AutoExposureResponse
-pub ponko::render::AutoExposureResponse::correction: f32
-pub ponko::render::AutoExposureResponse::neutral_band: f32
-pub ponko::render::AutoExposureResponse::proportional: bool
-impl core::clone::Clone for ponko::render::AutoExposureResponse
-pub fn ponko::render::AutoExposureResponse::clone(&self) -> Self
-impl core::cmp::PartialEq for ponko::render::AutoExposureResponse
-pub fn ponko::render::AutoExposureResponse::eq(&self, &Self) -> bool
-impl core::default::Default for ponko::render::AutoExposureResponse
-pub fn ponko::render::AutoExposureResponse::default() -> Self
-impl core::fmt::Debug for ponko::render::AutoExposureResponse
-pub fn ponko::render::AutoExposureResponse::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Copy for ponko::render::AutoExposureResponse
-impl core::marker::StructuralPartialEq for ponko::render::AutoExposureResponse
 #[non_exhaustive] pub struct ponko::render::BakeModel
 pub ponko::render::BakeModel::albedo: ponko::color::Color
 pub ponko::render::BakeModel::double_sided: bool
@@ -14307,6 +14379,7 @@ pub ponko::render::GpuCapabilities::features: alloc::vec::Vec<ponko::render::Gpu
 pub ponko::render::GpuCapabilities::forced_tier: core::option::Option<ponko::render::GpuTier>
 pub ponko::render::GpuCapabilities::instance_batches: ponko::render::GpuBatchLimits
 pub ponko::render::GpuCapabilities::limits: ponko::render::GpuLimits
+pub ponko::render::GpuCapabilities::metalfx_temporal_render_scale: core::option::Option<ponko::render::RenderScaleRange>
 pub ponko::render::GpuCapabilities::tier: ponko::render::GpuTier
 impl ponko::render::GpuCapabilities
 pub fn ponko::render::GpuCapabilities::available(&self, ponko::render::GpuFeature) -> bool
@@ -14507,6 +14580,7 @@ pub fn ponko::render::InstanceCellData::is_empty(&self) -> bool
 pub fn ponko::render::InstanceCellData::len(&self) -> usize
 pub fn ponko::render::InstanceCellData::new(alloc::vec::Vec<glam::f32::sse2::mat4::Mat4>) -> Self
 pub fn ponko::render::InstanceCellData::with_colors(self, alloc::vec::Vec<ponko::color::Color>) -> Self
+pub fn ponko::render::InstanceCellData::with_emissive(self, alloc::vec::Vec<f32>) -> Self
 impl core::clone::Clone for ponko::render::InstanceCellData
 pub fn ponko::render::InstanceCellData::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::render::InstanceCellData
@@ -14951,6 +15025,18 @@ pub fn ponko::render::ModelCamera::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::render::ModelCamera
 pub fn ponko::render::ModelCamera::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::render::ModelCamera
+#[repr(transparent)] pub struct ponko::render::ModelEmissive(pub f32)
+impl core::clone::Clone for ponko::render::ModelEmissive
+pub fn ponko::render::ModelEmissive::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::ModelEmissive
+pub fn ponko::render::ModelEmissive::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::ModelEmissive
+pub fn ponko::render::ModelEmissive::default() -> Self
+impl core::fmt::Debug for ponko::render::ModelEmissive
+pub fn ponko::render::ModelEmissive::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::ModelEmissive
+impl core::marker::StructuralPartialEq for ponko::render::ModelEmissive
+impl ponko_ecs::bundle::Component for ponko::render::ModelEmissive
 pub struct ponko::render::ModelLight
 pub ponko::render::ModelLight::joint: core::option::Option<usize>
 pub ponko::render::ModelLight::kind: ponko::render::ModelLightKind
@@ -15082,7 +15168,6 @@ pub ponko::render::Post::anti_aliasing: ponko::render::AntiAliasing
 pub ponko::render::Post::ao_half_resolution: bool
 pub ponko::render::Post::ao_temporal: bool
 pub ponko::render::Post::auto_exposure: ponko::render::AutoExposure
-pub ponko::render::Post::auto_exposure_response: ponko::render::AutoExposureResponse
 pub ponko::render::Post::bloom: f32
 pub ponko::render::Post::bloom_threshold: f32
 pub ponko::render::Post::chromatic_aberration: f32
@@ -15115,7 +15200,6 @@ impl ponko::render::Post
 pub const ponko::render::Post::MAX_MOTION_BLUR: f32
 pub const ponko::render::Post::MAX_RENDER_SCALE: f32
 pub const ponko::render::Post::MIN_RENDER_SCALE: f32
-pub fn ponko::render::Post::auto_exposure_target(&self, f32) -> f32
 pub fn ponko::render::Post::lerp(&self, &ponko::render::Post, f32) -> ponko::render::Post
 pub fn ponko::render::Post::neutral_lut(u32) -> (u32, u32, alloc::vec::Vec<u8>)
 pub fn ponko::render::Post::render_size(&self, (u32, u32)) -> (u32, u32)

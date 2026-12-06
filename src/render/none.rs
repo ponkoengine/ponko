@@ -195,6 +195,14 @@ impl Renderer {
         match *self {}
     }
     #[cfg(feature = "3d")]
+    pub fn check_material_inputs(&self, _desc: &crate::three::MaterialDesc) -> Result<(), crate::error::Error> {
+        Ok(())
+    }
+
+    #[cfg(feature = "3d")]
+    pub fn set_material_globals(&mut self, _values: [[f32; 4]; 16]) {}
+
+    #[cfg(feature = "3d")]
     pub fn create_material(&mut self, _id: u32, _desc: &crate::three::GpuMaterialDesc) {
         match *self {}
     }
@@ -217,6 +225,10 @@ impl Renderer {
     }
     #[cfg(feature = "3d")]
     pub fn supports_gi(&self) -> bool {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
+    pub fn computes_as_fragments(&self) -> bool {
         match *self {}
     }
     #[cfg(feature = "3d")]
@@ -257,6 +269,8 @@ impl Renderer {
     pub fn set_gpu_buffer_motion(&mut self, _: u32, _: bool) {}
     #[cfg(feature = "3d")]
     pub fn set_instance_batch(&mut self, _: u32, _: Option<&crate::three::instances::Batch>) {}
+    #[cfg(feature = "3d")]
+    pub fn write_instance_records(&mut self, _: u32, _: &crate::three::instances::Batch, _: &[u32]) {}
     #[cfg(feature = "3d")]
     pub fn set_crowd(&mut self, _: u32, _: Option<&crate::three::crowd::CrowdData>) {}
     pub fn set_mesh_gpu_buffer(&mut self, _: u32, _: u32, _: u32) {}

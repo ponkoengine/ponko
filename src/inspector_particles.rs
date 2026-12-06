@@ -132,6 +132,8 @@ fn settings(ui: &mut Ui, v: &mut Value, three: bool) {
         choice(ui, "Blend", v, "blend", blends);
         if three {
             number(ui, "Softness", v, "softness", 0.05, 0.0);
+            direction(ui, v);
+            turbulence(ui, v);
         } else {
             number(ui, "Z", v, "z", 0.1, f64::NEG_INFINITY);
         }
@@ -289,6 +291,66 @@ fn shape(ui: &mut Ui, v: &mut Value, three: bool) {
                 {
                     *slot = json!(x as f32);
                 }
+            }
+        }
+    });
+    ui.end_row();
+}
+
+/// The 3D emitter's start direction: `"shape"`, `"random"`, `"outward"` or
+/// `{ "axis": [x, y, z] }`.
+fn direction(ui: &mut Ui, v: &mut Value) {
+    let now = match &v["direction"] {
+        Value::String(s) => s.clone(),
+        Value::Object(m) => m.keys().next().cloned().unwrap_or_default(),
+        _ => "shape".into(),
+    };
+    ui.label("Direction");
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt("ponko-particle-direction")
+            .selected_text(&now)
+            .show_ui(ui, |ui| {
+                for kind in ["shape", "axis", "random", "outward"] {
+                    if ui.selectable_label(now == kind, kind).clicked() && now != kind {
+                        v["direction"] = if kind == "axis" {
+                            json!({ "axis": [0.0, 1.0, 0.0] })
+                        } else {
+                            json!(kind)
+                        };
+                    }
+                }
+            });
+        if let Some(items) = v["direction"].get_mut("axis").and_then(Value::as_array_mut) {
+            for item in items {
+                let mut x = item.as_f64().unwrap_or(0.0);
+                if ui.add(DragValue::new(&mut x).speed(0.05)).changed() {
+                    *item = json!(x as f32);
+                }
+            }
+        }
+    });
+    ui.end_row();
+}
+
+/// The 3D emitter's turbulence: strength (0 is off), frequency and scroll.
+fn turbulence(ui: &mut Ui, v: &mut Value) {
+    for (label, key) in [("Turbulence", "strength"), ("Turbulence frequency", "frequency")] {
+        ui.label(label);
+        let mut x = v["turbulence"][key].as_f64().unwrap_or(0.0);
+        if ui
+            .add(DragValue::new(&mut x).speed(0.05).range(0.0..=f64::INFINITY))
+            .changed()
+        {
+            v["turbulence"][key] = json!(x as f32);
+        }
+        ui.end_row();
+    }
+    ui.label("Turbulence scroll");
+    ui.horizontal(|ui| {
+        for i in 0..3 {
+            let mut x = v["turbulence"]["scroll"][i].as_f64().unwrap_or(0.0);
+            if ui.add(DragValue::new(&mut x).speed(0.05)).changed() {
+                v["turbulence"]["scroll"][i] = json!(x as f32);
             }
         }
     });
@@ -784,6 +846,8 @@ mod tests {
             crate::three::particles::ParticleEmitter3D::default(),
         ));
         h.select(e);
+        // The settings grid sizes its columns by the frame before: let it settle.
+        h.frame(vec![]);
         let shapes = h.frame(vec![]);
         assert!(text_at(&shapes, |t| t == "Softness").is_some());
         assert!(text_at(&shapes, |t| t == "Z").is_none());
@@ -798,5 +862,31 @@ mod tests {
             h.ctx.world.get_json(e, EMITTER_3D).unwrap()["softness"].as_f64(),
             Some(0.0)
         );
+    }
+
+    #[cfg(feature = "3d")]
+    #[test]
+    fn a_3d_emitters_direction_and_turbulence_are_edited_from_the_inspector() {
+        let mut h = Harness::new();
+        let e = h.ctx.world.spawn((
+            crate::d3::Transform::default(),
+            crate::three::particles::ParticleEmitter3D::default(),
+        ));
+        h.select(e);
+        h.frame(vec![]);
+        let shapes = h.frame(vec![]);
+        let json = |h: &Harness| h.ctx.world.get_json(e, EMITTER_3D).unwrap();
+        assert_eq!(json(&h)["direction"], "shape");
+        let field = field_right_of(&shapes, "Turbulence");
+        h.drag(field, field + glam::vec2(40.0, 0.0), 4);
+        assert!(json(&h)["turbulence"]["strength"].as_f64().unwrap() > 0.0);
+        let menu = text_at(&shapes, |t| t == "shape").expect("the direction menu shows shape");
+        h.click(menu);
+        let shapes = h.frame(vec![]);
+        let random = text_at(&shapes, |t| t == "random").expect("the menu lists random");
+        h.click(random);
+        assert_eq!(json(&h)["direction"], "random");
+        h.undo();
+        assert_eq!(json(&h)["direction"], "shape");
     }
 }

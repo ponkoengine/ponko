@@ -1934,6 +1934,16 @@ jobs:
         timeout-minutes: 20
         if: ${{ !cancelled() }}
         run: node web/smoke/gallery.mjs --browser webkit
+      # The Safari app itself (Playwright's WebKit build doesn't show this):
+      # every 3D gallery page, each load with a cold shader cache, must get
+      # to drawing and keep drawing, with no page error or device loss
+      # (issue #701). It opens Safari's window, which must stay in front,
+      # so it's a windowed step.
+      - name: Every 3D gallery page in real Safari, cold shader cache
+        local-tags: [windowed]
+        timeout-minutes: 75
+        if: ${{ runner.os == 'macOS' && !cancelled() }}
+        run: node web/smoke/safari.mjs
       - name: Shard Grove played in Chromium on the GPU (keys and walk-through; WebGPU and WebGL2)
         timeout-minutes: 20
         if: ${{ !cancelled() }}

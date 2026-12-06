@@ -82,6 +82,8 @@ pub(crate) struct GpuMaterialDesc {
     pub textures: MaterialTextures,
     /// Texture arrays for custom shaders, by id (`None`: a white one).
     pub arrays: [Option<u32>; 3],
+    #[cfg(feature = "window")]
+    pub inputs: Option<GpuMaterialInputs>,
     /// Index into the renderer's shaders (0: the built-in one).
     pub shader: u32,
     pub transparent: bool,
@@ -95,6 +97,13 @@ pub(crate) struct GpuMaterialDesc {
     /// Whether it has layers on, to draw with the layered build of the
     /// built-in shader (`shader` stays 0 here: the caller picks that build).
     pub layered: bool,
+}
+
+#[cfg(feature = "window")]
+pub(crate) struct GpuMaterialInputs {
+    pub values: [[f32; 4]; 12],
+    pub textures: [Option<u32>; 2],
+    pub array: Option<u32>,
 }
 
 /// `layer_info.w` of an additive material (`mesh_main.wgsl` reads it).
@@ -280,6 +289,12 @@ impl GpuMaterialDesc {
                 id(desc.custom_textures[1]),
             ],
             arrays: desc.custom_arrays.map(|a| a.map(|a| a.id)),
+            #[cfg(feature = "window")]
+            inputs: desc.custom_inputs.map(|inputs| GpuMaterialInputs {
+                values: inputs.values.map(|v| v.to_array()),
+                textures: inputs.textures.map(id),
+                array: inputs.array.map(|array| array.id),
+            }),
             shader: desc.shader.map_or(0, |s| (s.id & INDEX_MASK) + 1),
             refracts: false,
             transparent: matches!(desc.blend, Blend::Transparent | Blend::Additive),
@@ -303,6 +318,20 @@ pub(crate) type NodeMeshes = (
 );
 
 impl Graphics {
+    /// Replaces the sixteen shared shader vectors for the next 3D frame.
+    ///
+    /// Shaders with the `// ponko: material inputs` or
+    /// `// ponko: material inputs + textures` directive read them as
+    /// `custom_globals[0]` through `[15]`. They start at zero. If called
+    /// several times before drawing, the last values are used.
+    pub fn set_material_globals(&mut self, values: [glam::Vec4; 16]) {
+        if let Some(renderer) = self.renderer.as_mut()
+            && !self.headless
+        {
+            renderer.set_material_globals(values.map(|value| value.to_array()));
+        }
+    }
+
     /// Puts a material on the GPU: a color (and texture), how rough and how
     /// metallic, and light it gives off.
     ///
@@ -344,7 +373,9 @@ impl Graphics {
     /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if roughness or
     /// metallic is outside 0..=1,
     /// [`BadHandle`](crate::error::ErrorKind::BadHandle) if its shader or
-    /// texture arrays weren't made by this game.
+    /// texture arrays weren't made by this game, and
+    /// [`Limit`](crate::error::ErrorKind::Limit) if the shader's custom
+    /// inputs exceed a device binding limit.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -456,6 +487,17 @@ impl Graphics {
         };
         if let Some(slot) = cached {
             gpu.shader = slot;
+        }
+        #[cfg(feature = "window")]
+        if let Some(inputs) = &mut gpu.inputs {
+            for texture in &mut inputs.textures {
+                if texture.is_some_and(freed) {
+                    *texture = None;
+                }
+            }
+            if inputs.array.is_some_and(|id| !self.assets3d.arrays_live.contains(id)) {
+                inputs.array = None;
+            }
         }
         for (slot, texture) in gpu.textures.iter_mut().enumerate() {
             if texture.is_some_and(freed) {
@@ -701,6 +743,12 @@ impl Graphics {
                 ),
             ));
         }
+        if desc.custom_inputs.is_some() && desc.shader.is_none() {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                "custom material inputs require a custom shader",
+            ));
+        }
         // Freed handles are allowed: they draw as the default.
         if let Some(shader) = desc.shader
             && !self.assets3d.shaders_live.was_made(shader.id)
@@ -710,13 +758,23 @@ impl Graphics {
                 "that shader wasn't made by this game; create or load it in this game",
             ));
         }
-        for array in desc.custom_arrays.into_iter().flatten() {
+        for array in desc
+            .custom_arrays
+            .into_iter()
+            .flatten()
+            .chain(desc.custom_inputs.and_then(|i| i.array))
+        {
             if !self.assets3d.knows_array(array) {
                 return Err(Error::new(
                     ErrorKind::BadHandle,
                     "that texture array wasn't made by this game; create or load it in this game",
                 ));
             }
+        }
+        if let Some(renderer) = self.renderer.as_ref()
+            && !self.headless
+        {
+            renderer.check_material_inputs(desc)?;
         }
         Self::check_layers(desc)
     }
@@ -859,7 +917,11 @@ impl Graphics {
                 let e = e.with_path(path);
                 Self::report_stand_in(path, &e);
                 let id = self.assets3d.shader_ids.next("shader");
-                self.compile_shader(path, "", id, false).map_err(|_| e)?;
+                #[cfg(feature = "window")]
+                let stand_in = crate::render::material_shader_stand_in(&source);
+                #[cfg(not(feature = "window"))]
+                let stand_in = "";
+                self.compile_shader(path, stand_in, id, false).map_err(|_| e)?;
                 let id = self.assets3d.shader_ids.make("shader");
                 self.keep_shader_name(super::ShaderKind::Material, id, path);
                 self.assets3d.shaders_live.insert(id);
@@ -2578,6 +2640,22 @@ impl Ctx {
         if any && !self.headless && self.gfx.renderer.is_some() {
             self.gfx.default_material(); // also initializes a particle-only 3D renderer
         }
+    }
+
+    /// One frame of 3D particle simulation without a GPU, for `ponko_bench`:
+    /// advances every emitter by `dt` as `update_particles` does (on all
+    /// cores) and returns the particles alive. Unstable (`bench-internals`).
+    #[doc(hidden)]
+    #[cfg(feature = "bench-internals")]
+    pub fn bench_particle3d_frame(&mut self, dt: f32) -> usize {
+        self.world
+            .query::<(&mut super::ParticleEmitter3D, &super::Transform3D)>()
+            .par_for_each(|(emitter, transform)| emitter.update(dt, transform));
+        let mut live = 0;
+        self.world
+            .query::<&super::ParticleEmitter3D>()
+            .for_each(|emitter| live += emitter.live_count());
+        live
     }
 
     /// Advances every animator not in manual mode by this frame's time. The

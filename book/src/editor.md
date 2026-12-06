@@ -437,7 +437,8 @@ picks its saves up).
 Select an entity with a 2D or 3D `ParticleEmitter`: its **Particles**
 section has every setting (rate, burst, duration and looping, lifetime,
 speed, shape, gravity, drag, size, rotation, texture and sprite sheet,
-blend, the particle limit, local or world space, seed and, in 3D, softness),
+blend, the particle limit, local or world space, seed and, in 3D, softness, start
+direction and turbulence),
 the size over a particle's life as a curve and its colour as a gradient.
 In the curve, click to add a key, drag one to move it and double-click to
 remove it; the gradient's bar works the same way, with each key's time and

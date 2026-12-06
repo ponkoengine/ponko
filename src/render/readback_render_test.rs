@@ -4,7 +4,8 @@
 //! values come back a few frames later, while an untouched buffer and an
 //! untouched render target read back what they were made with (the
 //! negative controls). On a device with WebGL2's limits, a buffer read
-//! fails and a render target read still works. The scenes hold nothing
+//! fails and a render target read still works, and the render target tests
+//! run their texture compute passes as fragment passes. The scenes hold nothing
 //! but compute passes, so they also check that such a frame runs them.
 //! Skips without a GPU.
 use super::render_test_support::{TestGpu, gpu, gpu_with, needs};
@@ -101,10 +102,9 @@ fn a_buffer_reads_back_what_its_compute_pass_wrote() {
 
 #[test]
 fn a_render_target_reads_back_a_rectangle_of_its_texels() {
+    // Texture compute passes run on every GPU: as fragment passes without
+    // compute shaders (`PONKO_GPU_TIER=webgl2`).
     let Some(gpu) = gpu() else { return };
-    if !needs(&gpu.device, GpuFeature::Compute) {
-        return;
-    }
     let mut ctx = game_on(gpu);
     let target = ctx.gfx.create_render_target(300, 8);
     let untouched = ctx.gfx.create_render_target(4, 4);
@@ -161,10 +161,9 @@ fn with_webgl2_limits_a_buffer_read_fails_and_a_target_read_works() {
 
 #[test]
 fn a_grid_reduced_on_the_gpu_reads_back_as_a_few_counts() {
+    // Texture compute passes run on every GPU: as fragment passes without
+    // compute shaders (`PONKO_GPU_TIER=webgl2`).
     let Some(gpu) = gpu() else { return };
-    if !needs(&gpu.device, GpuFeature::Compute) {
-        return;
-    }
     let mut ctx = game_on(gpu);
     // The guide's pattern ("Reading compute results on the CPU"): a 64 x 64
     // fire grid, burning where x < 20, adds up into 4 x 4 regions.

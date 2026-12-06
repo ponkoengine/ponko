@@ -2810,7 +2810,6 @@ pub fn ponko::gfx::Graphics::load_system_font(&mut self, &str) -> ponko::text::F
 pub fn ponko::gfx::Graphics::load_texture(&mut self, &str) -> ponko::texture::Texture
 pub fn ponko::gfx::Graphics::measure_text(&mut self, &str, f32) -> glam::f32::vec2::Vec2
 pub fn ponko::gfx::Graphics::measure_text_ex(&mut self, &str, ponko::text::Font, f32) -> glam::f32::vec2::Vec2
-pub fn ponko::gfx::Graphics::metalfx_temporal_render_scale(&self) -> core::option::Option<ponko::render::RenderScaleRange>
 pub fn ponko::gfx::Graphics::present_rate(&self) -> core::option::Option<f32>
 pub fn ponko::gfx::Graphics::present_support(&self) -> ponko::gfx::PresentSupport
 pub fn ponko::gfx::Graphics::save_screenshot(&mut self, impl core::convert::Into<std::path::PathBuf>)
@@ -8718,6 +8717,7 @@ pub ponko::render::GpuCapabilities::features: alloc::vec::Vec<ponko::render::Gpu
 pub ponko::render::GpuCapabilities::forced_tier: core::option::Option<ponko::render::GpuTier>
 pub ponko::render::GpuCapabilities::instance_batches: ponko::render::GpuBatchLimits
 pub ponko::render::GpuCapabilities::limits: ponko::render::GpuLimits
+pub ponko::render::GpuCapabilities::metalfx_temporal_render_scale: core::option::Option<ponko::render::RenderScaleRange>
 pub ponko::render::GpuCapabilities::tier: ponko::render::GpuTier
 impl ponko::render::GpuCapabilities
 pub fn ponko::render::GpuCapabilities::available(&self, ponko::render::GpuFeature) -> bool

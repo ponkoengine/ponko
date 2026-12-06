@@ -50,6 +50,25 @@ export function pictureProblem(stats) {
   return null;
 }
 
+// A demo whose manifest entry says what `moves` by itself (examples.json)
+// must change its picture over MOVING_SECONDS with no input: at least
+// MIN_MOVING of the canvas's pixels differ by more than a little
+// (changedFraction() in gallery.mjs). The `compute` demo's ripples move
+// only while its compute pass simulates, so a page that draws but doesn't
+// simulate (no compute pass on WebGL2) fails.
+export const MIN_MOVING = 0.005;
+export const MOVING_SECONDS = 2;
+
+/**
+ * Why a demo that should move by itself (`moves`, what moves) didn't, from
+ * the fraction of its pixels that changed; null when it moved.
+ */
+export function motionProblem(changed, moves) {
+  if (changed >= MIN_MOVING) return null;
+  const percent = (x) => `${(x * 100).toFixed(2)}%`;
+  return `the picture didn't move by itself in ${MOVING_SECONDS}s: ${percent(changed)} of it changed, at least ${percent(MIN_MOVING)} must (${moves})`;
+}
+
 export function parseGalleryArgs(argv) {
   const args = {
     dir: join("target", "web", "gallery"),

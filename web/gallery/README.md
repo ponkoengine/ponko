@@ -44,6 +44,7 @@ Add a line to [`examples.json`](examples.json), where the index should show it:
 | `webgpu` | `optional`: runs with WebGPU, or WebGL2 where the browser has no WebGPU. `required`: needs WebGPU; without it the page says so and what to try, instead of starting the game. |
 | `shows` | What it demonstrates, one or two sentences. |
 | `controls` | How to play with it. |
+| `moves` | What moves by itself, with no input (optional). The browser check then requires the picture to change over two seconds: a page that draws but whose simulation doesn't run fails. |
 
 Then build it (`--only my_example`) and check it in a headless browser (below).
 `node --test web/gallery` checks the manifest: every example exists, asks for
@@ -54,23 +55,29 @@ its required features, and sits on one line.
 Every example with a window that shows something on its own or with a
 mouse and keyboard is listed. Left out: those without a picture (`headless`,
 `ecs`, `action_map`, `net_messages`, `net_replication`, `net_prediction`,
-`navmesh3d`, `ffi_bench`, `validation_bundle`; `audio3d` and `audio_mixer`
-are sounds with an empty scene; `window` draws nothing), those that need
+`navmesh3d`, `ffi_bench`, `validation_bundle`; `navmesh3d_bake` prints how
+long a bake took and reads and writes a `.nav` file with `std::fs`, which a
+browser doesn't have; `audio3d` and `audio_mixer` are sounds with an empty
+scene; `window` draws nothing), those that need
 something a gallery page doesn't give them (`lockstep`: a second player over
 the network; `net_arena`: a server; `net_webrtc`: a peer; `hotpatch`: a
 running `dx`; `scene_viewer`: a scene file named in the environment;
 `video_player`: a video file named on the command line; `bake_lighting`: a
 file of baked light it writes first; `gamepad`: a controller, which the
-headless check can't plug in; `phone`: a phone's insets and keyboard), the
+headless check can't plug in; `phone`: a phone's insets and keyboard;
+`dlss_probe`: NVIDIA's DLSS, which exists on Windows with Direct3D 12 only,
+so in a browser it builds but only prints "not available" to a console the
+page doesn't show), the
 smoke-test fixtures (`web_smoke`, `web_smoke_3d`, `web_editor_save`,
 `web_editor_unloaded`, `web_threads`, `web_threads_warning`, `web_spectrum`,
 `web_video`) and `bunnymark` (the same picture as `bunnymark_ecs`, which is
 listed). `lockstep`, `net_arena` and the fixtures still run in a browser:
 `web/smoke` checks each (its [README](../smoke/README.md)).
 
-`webgpu: required` is set where WebGL2 can't show the demo:
-`compute` and `scene_compute` are about compute passes, which WebGL2 lacks.
-The demos that read the scene depth (`terrain`, `shaders`, `target_effect`)
+`webgpu: required` is for a demo WebGL2 can't show; none is marked so now.
+`compute` and `scene_compute` run their texture compute passes on WebGL2 as
+fragment passes (see the book's compute section), and `compute` says what
+`moves`, so the WebGL2 check sees its ripples simulate. The demos that read the scene depth (`terrain`, `shaders`, `target_effect`)
 run on WebGL2 through the renderer's GL path for it (see the book's shader
 section), and the gallery check runs them there.
 
@@ -109,7 +116,8 @@ example; `node --test web/gallery` refuses a picture that names no example.
 [`web/smoke/gallery.mjs`](../smoke/gallery.mjs) opens the built gallery in a
 headless browser (no window): the index must link every example, and each
 page must start its game, keep drawing (draw calls or WebGPU submissions go
-on), survive a click and show a canvas that isn't blank, with no panic, page
+on), survive a click and show a canvas that isn't blank (and, for a demo
+that says what `moves`, a picture that changes by itself), with no panic, page
 error, WebGL error the browser logged (a refused call: the draw drew nothing,
 even where the canvas isn't quite blank) or failed request; a `required` demo
 without WebGPU must show its message instead. With the runner set up as in

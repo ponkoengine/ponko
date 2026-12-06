@@ -96,7 +96,8 @@ fn main() {
                         .effects
                         .push(ScreenEffect::new(expose).with_material(settings));
                 }
-                // No compute shaders here (WebGL2): the frame draws as it is.
+                // It runs everywhere (as a fragment pass on WebGL2); a shader
+                // error leaves the frame as it is.
                 Err(e) => println!("eye adaptation is off on this GPU: {e}"),
             }
 

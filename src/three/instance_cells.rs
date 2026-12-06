@@ -68,6 +68,7 @@ pub struct InstanceCell {
 pub struct InstanceCellData {
     transforms: Vec<Mat4>,
     colors: Vec<Color>,
+    emissive: Vec<f32>,
 }
 
 impl InstanceCellData {
@@ -77,6 +78,7 @@ impl InstanceCellData {
         Self {
             transforms,
             colors: Vec::new(),
+            emissive: Vec::new(),
         }
     }
 
@@ -85,6 +87,25 @@ impl InstanceCellData {
     #[must_use]
     pub fn with_colors(mut self, colors: Vec<Color>) -> Self {
         self.colors = colors;
+        self
+    }
+
+    /// One emissive strength per instance (empty: 1 each), as
+    /// [`Graphics::set_instance_cell_emissive`] sets them: what each copy
+    /// multiplies its material's emissive color and map by, so 0 is dark
+    /// and 1 glows as the material says. The counts are checked when the
+    /// cell is uploaded, which panics if they differ or a value is negative
+    /// or not finite.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// // Two windows: the first lit, the second dark.
+    /// let data = ponko::render::InstanceCellData::new(vec![Mat4::IDENTITY; 2]).with_emissive(vec![1.0, 0.0]);
+    /// assert_eq!(data.len(), 2);
+    /// ```
+    #[must_use]
+    pub fn with_emissive(mut self, emissive: Vec<f32>) -> Self {
+        self.emissive = emissive;
         self
     }
 
@@ -165,7 +186,7 @@ impl Graphics {
         let Some(cell) = self.new_instance_cell(batch) else {
             return InstanceCell::NONE;
         };
-        self.upload_instance_cell(cell, transforms, colors);
+        self.upload_instance_cell(cell, transforms, colors, &[]);
         cell
     }
 
@@ -233,8 +254,58 @@ impl Graphics {
         if self.assets3d.instance_cells.slot(cell).is_none() {
             return false;
         }
-        self.upload_instance_cell(cell, transforms, colors);
+        self.upload_instance_cell(cell, transforms, colors, &[]);
         true
+    }
+
+    /// Sets how strongly instances of `cell` glow: `emissive[i]` for its
+    /// instance at index `first + i`, in the order its transforms were
+    /// given, as [`set_instance_emissive`](Self::set_instance_emissive) does
+    /// for a batch's own instances (0 dark, 1 as the material says). Only the
+    /// instances that changed are uploaded again. A streamed cell can bring
+    /// them with its data ([`InstanceCellData::with_emissive`]); replacing a
+    /// cell's instances without them sets them back to 1. Returns false for
+    /// a freed cell, or a streamed one not uploaded yet.
+    ///
+    /// # Panics
+    ///
+    /// If `first + emissive.len()` is more than the cell's instances, or a
+    /// strength is negative or not finite.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::render::{MaterialDesc, MeshData};
+    /// Game::new("cells", 1, 1).run_headless(0, |ctx| {
+    ///     let lamp = MaterialDesc::default().with_emissive(Color::rgb(1.0, 0.9, 0.6));
+    ///     let lamp_material = ctx.gfx.create_material(lamp);
+    ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), lamp_material);
+    ///     let lamps = ctx.gfx.create_instance_batch(mesh, &[], Default::default());
+    ///     let street = ctx.gfx.add_instance_cell(lamps, &[Mat4::IDENTITY; 3], &[]);
+    ///     // Night: the middle lamp is broken.
+    ///     assert!(ctx.gfx.set_instance_cell_emissive(street, 1, &[0.0]));
+    ///     assert_eq!(ctx.gfx.instance_cell_emissive(street, 1), Some(0.0));
+    ///     assert_eq!(ctx.gfx.instance_cell_emissive(street, 0), Some(1.0));
+    /// });
+    /// ```
+    pub fn set_instance_cell_emissive(&mut self, cell: InstanceCell, first: usize, emissive: &[f32]) -> bool {
+        match self.assets3d.instance_cells.entry(cell).and_then(|e| e.row) {
+            Some(row) => self.set_row_emissive(row, first, emissive),
+            None => false,
+        }
+    }
+
+    /// The emissive strength of `cell`'s instance at `index`, as
+    /// [`set_instance_cell_emissive`](Self::set_instance_cell_emissive) set
+    /// it: 1 unless set. `None` for a freed cell, one not uploaded yet, or
+    /// an index past its instances.
+    #[must_use]
+    pub fn instance_cell_emissive(&self, cell: InstanceCell, index: usize) -> Option<f32> {
+        let row = self.assets3d.instance_cells.entry(cell)?.row?;
+        self.assets3d
+            .instance_batches
+            .get(row as usize)?
+            .as_ref()?
+            .emissive(index)
     }
 
     /// How many instances `cell` draws (0 while a streamed one is being
@@ -299,7 +370,7 @@ impl Graphics {
     }
 
     /// Builds live `cell`'s row from its batch and hands it to the renderer.
-    fn upload_instance_cell(&mut self, cell: InstanceCell, transforms: &[Mat4], colors: &[Color]) {
+    fn upload_instance_cell(&mut self, cell: InstanceCell, transforms: &[Mat4], colors: &[Color], emissive: &[f32]) {
         let a = &mut self.assets3d;
         let slot = a.instance_cells.slot(cell).expect("a live cell");
         let entry = a.instance_cells.entries[slot].as_ref().expect("a live cell");
@@ -316,6 +387,7 @@ impl Graphics {
             &parent.levels,
             transforms,
             colors,
+            emissive,
             parent.options,
             parent.bounds,
             parent.legacy_distance,
@@ -452,7 +524,7 @@ impl Graphics {
             return Step::NotReady;
         }
         let data = entry.ready.take().expect("built");
-        self.upload_instance_cell(cell, &data.transforms, &data.colors);
+        self.upload_instance_cell(cell, &data.transforms, &data.colors, &data.emissive);
         Step::Uploaded { bytes, again: false }
     }
 }

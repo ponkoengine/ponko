@@ -390,6 +390,8 @@ struct VertexOut {
     @location(7) @interpolate(flat) fade: f32,
     // The model's baked lightmap entry plus one, 0 without (see baked.wgsl).
     @location(8) @interpolate(flat) lightmap: f32,
+    // The model's emissive strength (see `ponko_instance_emissive`).
+    @location(9) @interpolate(flat) emissive: f32,
 };
 
 // The model's tint (`Model::color`) on a corner's vertex colour: all over,
@@ -436,6 +438,12 @@ fn instance_lightmap(in: VertexIn) -> f32 {
     return static_instance(in).m2.w;
 }
 
+// The model's emissive strength (1 unless the game set one), from the
+// matrix's spare fourth slot of its last row.
+fn instance_emissive(in: VertexIn) -> f32 {
+    return static_instance(in).m3.w;
+}
+
 // `input` with `instance_index` read in the entry point itself. Direct3D
 // 12's instance ID starts at 0 whatever the draw's first instance; naga adds
 // the first instance to `instance_index` only where an entry point reads the
@@ -466,6 +474,7 @@ fn vs_main(input: VertexIn) -> VertexOut {
     out.origin = v.origin;
     out.fade = in.m1.w;
     out.lightmap = instance_lightmap(in);
+    out.emissive = instance_emissive(in);
     return out;
 }
 
@@ -487,6 +496,8 @@ fn vs_shadow(input: VertexIn) -> VertexOut {
     out.origin = v.origin;
     out.fade = in.m1.w;
     out.lightmap = 0.0;
+    // Emission doesn't reach the shadow maps.
+    out.emissive = 1.0;
     return out;
 }
 
@@ -584,6 +595,9 @@ fn surface_at(in: VertexOut, front: bool) -> Surface {
         let steps = ScreenSteps(dpdx(in.world), dpdy(in.world), dpdx(in.uv), dpdy(in.uv), dpdx(in.uv1), dpdy(in.uv1));
         fill_layers(s, in.uv, in.uv1, steps, geometric, in.normal);
     }
+    // Per model: lit and dark copies of one mesh and material.
+    ponko_instance_emissive_value = in.emissive;
+    s.emissive *= in.emissive;
     s = surface(s);
     s.roughness = clamp(s.roughness, 0.03, 1.0);
     s.metallic = clamp(s.metallic, 0.0, 1.0);

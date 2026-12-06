@@ -15,7 +15,9 @@ use super::{Reflected, Registry, SchemaSource, TextureNames, check, remove};
 use crate::color::Color;
 use crate::particles::{ParticleCurve, ParticleGradient, ParticleSpace};
 use crate::schema::ValueSchema;
-use crate::three::particles::{ParticleBlend3D, ParticleEmitter3D, ParticleSettings3D, ParticleShape3D};
+use crate::three::particles::{
+    ParticleBlend3D, ParticleDirection3D, ParticleEmitter3D, ParticleSettings3D, ParticleShape3D, ParticleTurbulence3D,
+};
 
 /// The reflected name.
 pub(crate) const NAME: &str = "ParticleEmitter3D";
@@ -27,6 +29,34 @@ pub(super) enum ShapeJson {
     Sphere { radius: f32 },
     Cone { angle: f32 },
     Box { half_extents: Vec3 },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase", deny_unknown_fields)]
+pub(super) enum DirectionJson {
+    Shape,
+    Axis(Vec3),
+    Random,
+    Outward,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct TurbulenceJson {
+    pub strength: f32,
+    pub frequency: f32,
+    pub scroll: Vec3,
+}
+
+impl Default for TurbulenceJson {
+    fn default() -> Self {
+        let t = ParticleTurbulence3D::default();
+        Self {
+            strength: t.strength,
+            frequency: t.frequency,
+            scroll: t.scroll,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -60,6 +90,8 @@ pub(super) struct EmitterJson {
     pub space: SpaceJson,
     pub seed: u64,
     pub softness: f32,
+    pub direction: DirectionJson,
+    pub turbulence: TurbulenceJson,
 }
 
 impl Default for EmitterJson {
@@ -101,6 +133,17 @@ fn to_json(s: &ParticleSettings3D, texture: Option<String>) -> EmitterJson {
         },
         seed: s.seed,
         softness: s.softness,
+        direction: match s.direction {
+            ParticleDirection3D::Axis(axis) => DirectionJson::Axis(axis),
+            ParticleDirection3D::Random => DirectionJson::Random,
+            ParticleDirection3D::Outward => DirectionJson::Outward,
+            _ => DirectionJson::Shape,
+        },
+        turbulence: TurbulenceJson {
+            strength: s.turbulence.strength,
+            frequency: s.turbulence.frequency,
+            scroll: s.turbulence.scroll,
+        },
     }
 }
 
@@ -170,6 +213,14 @@ pub(crate) fn settings_from_json(world: &World, value: Value) -> Result<Particle
         },
         seed: j.seed,
         softness: j.softness,
+        direction: match j.direction {
+            DirectionJson::Shape => ParticleDirection3D::Shape,
+            DirectionJson::Axis(axis) => ParticleDirection3D::Axis(axis),
+            DirectionJson::Random => ParticleDirection3D::Random,
+            DirectionJson::Outward => ParticleDirection3D::Outward,
+        },
+        turbulence: ParticleTurbulence3D::new(j.turbulence.strength, j.turbulence.frequency)
+            .with_scroll(j.turbulence.scroll),
         ..defaults
     };
     if s.max_particles > MAX_POOL {
@@ -221,6 +272,21 @@ pub(super) fn schema() -> ValueSchema {
         ("space", ValueSchema::enum_of(["world", "local"])),
         ("seed", ValueSchema::Unsigned),
         ("softness", ValueSchema::Number),
+        (
+            "direction",
+            ValueSchema::any_of([
+                ValueSchema::enum_of(["shape", "random", "outward"]),
+                ValueSchema::strict_object([("axis", ValueSchema::Vec3)]),
+            ]),
+        ),
+        (
+            "turbulence",
+            ValueSchema::strict_object([
+                ("strength", ValueSchema::Number),
+                ("frequency", ValueSchema::Number),
+                ("scroll", ValueSchema::Vec3),
+            ]),
+        ),
     ])
 }
 
@@ -282,6 +348,8 @@ mod tests {
             .with_blend(ParticleBlend3D::Additive)
             .with_space(ParticleSpace::Local)
             .with_softness(0.5)
+            .with_direction(ParticleDirection3D::Axis(Vec3::NEG_Y))
+            .with_turbulence(ParticleTurbulence3D::new(0.5, 2.0).with_scroll(Vec3::X))
             .with_seed(7);
         let e = world.spawn((ParticleEmitter3D::new(settings),));
         let json = world.get_json(e, NAME).expect("reflected");
@@ -290,6 +358,11 @@ mod tests {
             serde_json::json!({"box": {"half_extents": [1.0, 2.0, 3.0]}})
         );
         assert_eq!(json["blend"], "additive");
+        assert_eq!(json["direction"], serde_json::json!({"axis": [0.0, -1.0, 0.0]}));
+        assert_eq!(
+            json["turbulence"],
+            serde_json::json!({"strength": 0.5, "frequency": 2.0, "scroll": [1.0, 0.0, 0.0]})
+        );
         let copy = world
             .spawn_json(serde_json::json!({ NAME: json.clone() }))
             .expect("spawns");
@@ -306,12 +379,27 @@ mod tests {
             serde_json::json!({"texture": "missing.png"}),
             serde_json::json!({"max_particles": u64::MAX}),
             serde_json::json!({"shape": "torus"}),
+            serde_json::json!({"direction": {"axis": [0.0, 0.0, 0.0]}}),
+            serde_json::json!({"direction": "sideways"}),
+            serde_json::json!({"turbulence": {"strength": -1.0}}),
+            serde_json::json!({"turbulence": {"wobble": 1.0}}),
         ] {
             assert!(
                 world.spawn_json(serde_json::json!({ NAME: bad.clone() })).is_err(),
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn a_saved_emitter_without_direction_or_turbulence_loads_with_the_defaults() {
+        let mut world = world();
+        let e = world
+            .spawn_json(serde_json::json!({ NAME: {"rate": 5.0} }))
+            .expect("an older save has neither field");
+        let json = world.get_json(e, NAME).unwrap();
+        assert_eq!(json["direction"], "shape");
+        assert_eq!(json["turbulence"]["strength"], 0.0);
     }
 
     #[test]

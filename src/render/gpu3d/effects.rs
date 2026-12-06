@@ -126,7 +126,7 @@ impl Effects {
             });
             pass.set_pipeline(self.target_pipelines[effect as usize].as_ref().unwrap());
             pass.set_bind_group(0, ctx.frame, &[]);
-            pass.set_bind_group(1, &ctx.resources.material(material).bind_group, &[]);
+            pass.set_bind_group(1, ctx.resources.material(material).base_bind_group(), &[]);
             pass.set_bind_group(2, &ctx.targets.scene_of_hdr, &[]);
             if let Some(dummy) = ctx.storage_dummy {
                 pass.set_bind_group(3, dummy, &[]);
@@ -173,7 +173,7 @@ impl Effects {
                     .expect("listed effect has a pipeline"),
             );
             pass.set_bind_group(0, ctx.frame, &[]);
-            pass.set_bind_group(1, &ctx.resources.material(material).bind_group, &[]);
+            pass.set_bind_group(1, ctx.resources.material(material).base_bind_group(), &[]);
             pass.set_bind_group(2, source, &[]);
             if let Some(dummy) = ctx.storage_dummy {
                 pass.set_bind_group(3, dummy, &[]);

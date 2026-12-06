@@ -1048,6 +1048,20 @@ impl core::fmt::Debug for ponko_ffi::PonkoParticleBlend3D
 pub fn ponko_ffi::PonkoParticleBlend3D::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoParticleBlend3D
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoParticleBlend3D
+#[repr(C)] pub enum ponko_ffi::PonkoParticleDirection3D
+pub ponko_ffi::PonkoParticleDirection3D::PONKO_PARTICLE_DIRECTION_AXIS = 1
+pub ponko_ffi::PonkoParticleDirection3D::PONKO_PARTICLE_DIRECTION_OUTWARD = 3
+pub ponko_ffi::PonkoParticleDirection3D::PONKO_PARTICLE_DIRECTION_RANDOM = 2
+pub ponko_ffi::PonkoParticleDirection3D::PONKO_PARTICLE_DIRECTION_SHAPE = 0
+impl core::clone::Clone for ponko_ffi::PonkoParticleDirection3D
+pub fn ponko_ffi::PonkoParticleDirection3D::clone(&self) -> Self
+impl core::cmp::Eq for ponko_ffi::PonkoParticleDirection3D
+impl core::cmp::PartialEq for ponko_ffi::PonkoParticleDirection3D
+pub fn ponko_ffi::PonkoParticleDirection3D::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko_ffi::PonkoParticleDirection3D
+pub fn ponko_ffi::PonkoParticleDirection3D::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoParticleDirection3D
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoParticleDirection3D
 #[repr(C)] pub enum ponko_ffi::PonkoParticleShape2D
 pub ponko_ffi::PonkoParticleShape2D::PONKO_PARTICLES2D_CIRCLE
 pub ponko_ffi::PonkoParticleShape2D::PONKO_PARTICLES2D_CONE
@@ -3973,6 +3987,16 @@ impl core::fmt::Debug for ponko_ffi::PonkoModel
 pub fn ponko_ffi::PonkoModel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoModel
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoModel
+#[repr(C)] pub struct ponko_ffi::PonkoModelEmissive
+pub ponko_ffi::PonkoModelEmissive::strength: f32
+impl core::clone::Clone for ponko_ffi::PonkoModelEmissive
+pub fn ponko_ffi::PonkoModelEmissive::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko_ffi::PonkoModelEmissive
+pub fn ponko_ffi::PonkoModelEmissive::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko_ffi::PonkoModelEmissive
+pub fn ponko_ffi::PonkoModelEmissive::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoModelEmissive
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoModelEmissive
 #[repr(C)] pub struct ponko_ffi::PonkoModelLight
 pub ponko_ffi::PonkoModelLight::kind: ponko_ffi::PonkoModelLightKind
 pub ponko_ffi::PonkoModelLight::point: ponko_ffi::PonkoPointLight3D
@@ -4197,9 +4221,14 @@ impl core::fmt::Debug for ponko_ffi::PonkoParticleSettings3D
 pub fn ponko_ffi::PonkoParticleSettings3D::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoParticleSettings3D
 #[repr(C)] pub struct ponko_ffi::PonkoParticleSettings3DEx
+pub ponko_ffi::PonkoParticleSettings3DEx::direction: u32
+pub ponko_ffi::PonkoParticleSettings3DEx::direction_axis: ponko_ffi::PonkoVec3
 pub ponko_ffi::PonkoParticleSettings3DEx::settings: ponko_ffi::PonkoParticleSettings3D
 pub ponko_ffi::PonkoParticleSettings3DEx::softness: f32
 pub ponko_ffi::PonkoParticleSettings3DEx::struct_size: u32
+pub ponko_ffi::PonkoParticleSettings3DEx::turbulence_frequency: f32
+pub ponko_ffi::PonkoParticleSettings3DEx::turbulence_scroll: ponko_ffi::PonkoVec3
+pub ponko_ffi::PonkoParticleSettings3DEx::turbulence_strength: f32
 pub ponko_ffi::PonkoParticleSettings3DEx::version: u32
 impl core::clone::Clone for ponko_ffi::PonkoParticleSettings3DEx
 pub fn ponko_ffi::PonkoParticleSettings3DEx::clone(&self) -> Self
@@ -7181,7 +7210,9 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ime_allowed(*mut ponko_ffi::PonkoCtx, *mut bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_ime_cursor_area(*mut ponko_ffi::PonkoCtx, *mut bool, *mut ponko_ffi::PonkoRect) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_input(*mut ponko_ffi::PonkoCtx, u32, *mut *const core::ffi::c_void, *mut usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_instance_cell_emissive(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoInstanceCell, usize, *mut f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_instance_cell_len(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoInstanceCell, *mut usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_instance_emissive(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoInstanceBatch, usize, *mut f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_is_mesh_live(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoMesh, *mut bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_is_paused(*mut ponko_ffi::PonkoCtx, *mut bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_is_physics3d_paused(*mut ponko_ffi::PonkoCtx, *mut bool) -> ponko_ffi::PonkoStatus
@@ -7313,6 +7344,10 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_burst2d(*mut ponko_ffi::PonkoCtx, u64, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_live_count(*mut ponko_ffi::PonkoCtx, u64, *mut u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_live_count2d(*mut ponko_ffi::PonkoCtx, u64, *mut u32) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_set_color_keys(*mut ponko_ffi::PonkoCtx, u64, *const ponko_ffi::PonkoParticleColorKey, usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_set_gravity(*mut ponko_ffi::PonkoCtx, u64, ponko_ffi::PonkoVec3) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_set_rate(*mut ponko_ffi::PonkoCtx, u64, f32) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_set_turbulence(*mut ponko_ffi::PonkoCtx, u64, f32, f32, ponko_ffi::PonkoVec3) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_update2d(*mut ponko_ffi::PonkoCtx, u64, f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_pause(*mut ponko_ffi::PonkoCtx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_pause_audio_bus(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoAudioBus, bool) -> ponko_ffi::PonkoStatus
@@ -7486,6 +7521,8 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_ime_cursor_area(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoRect) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_input(*mut ponko_ffi::PonkoCtx, *const core::ffi::c_void, usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_instance_batch_culling(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoInstanceBatch, u32) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_instance_cell_emissive(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoInstanceCell, usize, *const f32, usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_instance_emissive(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoInstanceBatch, usize, *const f32, usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_joint_pose(*mut ponko_ffi::PonkoCtx, u64, usize, *const ponko_ffi::PonkoTransform3D) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_key_labels(*mut ponko_ffi::PonkoCtx, *const ponko_ffi::PonkoKeyLabel, usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_later(*mut ponko_ffi::PonkoCtx, u64, *const ponko_ffi::PonkoValue) -> ponko_ffi::PonkoStatus
@@ -8208,6 +8245,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub c fn ponko_ffi::ponko_mesh_sweep_defaults() -> ponko_ffi::PonkoSweepOptions
 #[no_mangle] pub c fn ponko_ffi::ponko_model(ponko_ffi::PonkoMesh) -> ponko_ffi::PonkoModel
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_model_component(*mut ponko_ffi::PonkoWorld, *mut u32) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_model_emissive_component(*mut ponko_ffi::PonkoWorld, *mut u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub c fn ponko_ffi::ponko_model_light_default() -> ponko_ffi::PonkoModelLight
 #[no_mangle] pub c fn ponko_ffi::ponko_moon_illumination(f32) -> f32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_motion_blend1d(usize, *mut *mut ponko_ffi::PonkoMotion) -> ponko_ffi::PonkoStatus

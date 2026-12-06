@@ -27,6 +27,20 @@ fn surface(s: Surface) -> Surface {
     return out;
 }";
 
+const MATERIAL_INPUTS: &str = "
+    // ponko: material inputs
+    fn vertex(v: Vertex) -> Vertex {
+        var out = v;
+        out.position += custom_globals[15].xyz;
+        return out;
+    }
+    fn surface(s: Surface) -> Surface {
+        var out = s;
+        out.albedo *= custom_extra[11].rgb * custom_globals[0].rgb;
+        return out;
+    }
+";
+
 /// A game's shader that loads the scene depth itself, as the book allows.
 const DIRECT_LOAD: &str = "
 fn surface(s: Surface) -> Surface {
@@ -36,6 +50,30 @@ fn surface(s: Surface) -> Surface {
     let d = textureLoad( scene_depth_texture , clamp(vec2<i32>(s.screen), vec2<i32>(0), size - 1), 0 );
     out.alpha = select(1.0, 0.5, d >= 1.0);
     return out;
+}";
+
+/// The `compute` example's wave simulation (neighbours, the material's
+/// values, the cell's position).
+const RIPPLES: &str = "
+fn compute(c: Cell) -> vec4<f32> {
+    let around = cell_at(c.pixel + vec2<i32>(1, 0)).x + cell_at(c.pixel - vec2<i32>(1, 0)).x
+        + cell_at(c.pixel + vec2<i32>(0, 1)).x + cell_at(c.pixel - vec2<i32>(0, 1)).x;
+    var height = (around * 0.5 - c.value.y) * 0.985;
+    let drop = material.custom[0];
+    let r = distance(c.uv, drop.xy) * f32(c.size.x);
+    if drop.z > 0.0 && r < 3.0 {
+        height -= drop.z * (1.0 - r / 3.0);
+    }
+    return vec4<f32>(height, c.value.x, 0.0, 0.0);
+}";
+
+/// The `scene_compute` example's light meter: a scene compute pass reading
+/// the lit frame and its depth.
+const SCENE_METER: &str = "
+fn compute(c: Cell) -> vec4<f32> {
+    let now = dot(scene_color(frame.screen.xy * 0.5), vec3<f32>(0.2126, 0.7152, 0.0722));
+    let far = scene_distance(frame.screen.xy * 0.5) + scene_position(frame.screen.xy * 0.5).y * 0.0;
+    return vec4<f32>(mix(c.value.r, now, 0.05), far, 0.0, 1.0);
 }";
 
 /// A screen effect that reads every depth-derived field of `Pixel`.
@@ -90,6 +128,7 @@ pub(super) const WEBGL2: glsl::Version = glsl::Version::Embedded {
 fn webgl2_shaders() -> Vec<(&'static str, String)> {
     vec![
         ("built-in material", webgl2_material("")),
+        ("custom material uniforms", webgl2_material(MATERIAL_INPUTS)),
         ("layered transmission", webgl2_material(crate::three::LAYERED_SHADER)),
         ("scene-reading material", webgl2_material(SCENE_READER)),
         ("material loading the depth", webgl2_material(DIRECT_LOAD)),
@@ -135,6 +174,16 @@ fn webgl2_shaders() -> Vec<(&'static str, String)> {
         ("mipmaps", crate::render::mips::SHADER.to_string()),
         // The post chain, auto exposure's meter and adaptation included.
         ("post", include_str!("../post.wgsl").to_string()),
+        // Texture compute passes run as fragment passes, and the copy back.
+        (
+            "compute pass as fragments",
+            for_samples(&compose_compute_fragment(RIPPLES), 1, true).into_owned(),
+        ),
+        (
+            "scene compute pass as fragments",
+            for_samples(&compose_compute_fragment(SCENE_METER), 1, true).into_owned(),
+        ),
+        ("compute copy back", include_str!("../compute_copy.wgsl").to_string()),
     ]
 }
 

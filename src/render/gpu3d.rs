@@ -67,6 +67,7 @@
 //! `targets.rs` makes their images, so a new one of those still touches
 //! pass preparation, the targets and `passes.rs`.
 
+mod compute_fragment;
 mod crowds;
 mod custom_passes;
 mod depth_copy;
@@ -77,6 +78,8 @@ mod frame_checks;
 mod history;
 mod instances;
 mod lists;
+pub(super) mod material_input_rules;
+mod material_inputs;
 mod mesh_arena;
 mod passes;
 #[cfg(test)]
@@ -127,6 +130,7 @@ mod view_model;
 mod views;
 use super::capabilities::GpuLimits;
 use crate::handle::{INDEX_MASK, write_slot};
+use crate::render::gpu3d::material_input_rules::MaterialInputMode;
 use crate::render::traffic::{self, Counted, MAX_WRITES, MIRRORED, Mirror, NewBuffer, Synced, Upload};
 #[cfg(test)]
 pub(crate) use draw_order::SeeThrough;
@@ -258,7 +262,7 @@ const SKY_SIZE: (u32, u32) = (256, 128);
 
 /// Whether `device` runs compute passes: WebGL2 has no compute shaders
 /// or storage textures.
-fn can_compute(device: &wgpu::Device) -> bool {
+pub(super) fn can_compute(device: &wgpu::Device) -> bool {
     GpuLimits::of(device).compute()
 }
 
@@ -333,9 +337,13 @@ pub(crate) struct Renderer3D {
     /// The compute passes' bind group and pipeline layouts; `None` where
     /// the GPU can't run compute shaders (WebGL2).
     compute_layouts: Option<(wgpu::BindGroupLayout, wgpu::PipelineLayout)>,
+    /// What texture compute passes take to run as fragment passes, where
+    /// the GPU has no compute shaders (see `compute_fragment.rs`).
+    fragment_compute: Option<compute_fragment::FragmentCompute>,
 
     // ---- Resources: live until the game frees them ----
     /// Meshes, materials, texture arrays and GPU buffers (see `resources.rs`).
+    input_limits: material_inputs::InputLimits,
     resources: Resources,
     /// Every material shader's pipelines (see `shaders.rs`).
     shaders: Shaders,
@@ -343,7 +351,7 @@ pub(crate) struct Renderer3D {
     /// passes made for them (see `targets.rs`).
     render_targets: RenderTargets,
     /// Compute pass pipelines, by compute id.
-    compute_pipelines: Vec<Option<wgpu::ComputePipeline>>,
+    compute_pipelines: Vec<Option<compute_fragment::PassPipeline>>,
     /// Which of them write a GPU buffer.
     buffer_computes: Vec<bool>,
     pub(super) static_batches: Vec<Option<StaticBatch>>,
@@ -587,70 +595,72 @@ impl Renderer3D {
             },
             count: None,
         };
+        let material_entries = [
+            uniform_entry(all_stages),
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: all_stages,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            material_texture(2),
+            material_texture(3),
+            material_texture(4),
+            material_texture(5),
+            material_texture(6),
+            material_texture(7),
+            material_array(8),
+            material_array(9),
+            material_array(10),
+        ];
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("3d material layout"),
-            entries: &[
-                uniform_entry(all_stages),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: all_stages,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                material_texture(2),
-                material_texture(3),
-                material_texture(4),
-                material_texture(5),
-                material_texture(6),
-                material_texture(7),
-                material_array(8),
-                material_array(9),
-                material_array(10),
-            ],
+            entries: &material_entries,
         });
-        let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("3d scene layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: all_stages,
-                    ty: wgpu::BindingType::Texture {
-                        // Filtered for the screen-space reflections (see `ssr.rs`).
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: all_stages,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: shaders::scene_depth_sample_type(float_depth),
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: samples > 1,
-                    },
-                    count: None,
-                },
-            ]
-            .into_iter()
-            .chain(scene_depth_sampler.as_ref().map(|_| wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: all_stages,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
-                count: None,
-            }))
-            .chain(spread.then_some(wgpu::BindGroupLayoutEntry {
-                binding: 3,
+        let scene_entries = [
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
                 visibility: all_stages,
                 ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    // Filtered for the screen-space reflections (see `ssr.rs`).
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled: false,
                 },
                 count: None,
-            }))
-            .collect::<Vec<_>>(),
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: all_stages,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: shaders::scene_depth_sample_type(float_depth),
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: samples > 1,
+                },
+                count: None,
+            },
+        ]
+        .into_iter()
+        .chain(scene_depth_sampler.as_ref().map(|_| wgpu::BindGroupLayoutEntry {
+            binding: 2,
+            visibility: all_stages,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+            count: None,
+        }))
+        .chain(spread.then_some(wgpu::BindGroupLayoutEntry {
+            binding: 3,
+            visibility: all_stages,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        }))
+        .collect::<Vec<_>>();
+        let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("3d scene layout"),
+            entries: &scene_entries,
         });
         let storage_layout = |read_only| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -693,34 +703,61 @@ impl Renderer3D {
                     .collect::<Vec<_>>(),
             })
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("3d pipeline layout"),
-            bind_group_layouts: &if let Some(s) = &storage_read {
-                vec![
-                    Some(&frame_layout),
-                    Some(&material_layout),
-                    Some(&scene_layout),
-                    Some(s),
-                ]
-            } else {
-                vec![Some(&frame_layout), Some(&material_layout), Some(&scene_layout)]
-            },
-            immediate_size: 0,
+        let pipeline_layout = |label, frame: &wgpu::BindGroupLayout, material: &wgpu::BindGroupLayout| {
+            let mut groups = vec![Some(frame), Some(material), Some(&scene_layout)];
+            groups.extend(storage_read.as_ref().map(Some));
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: &groups,
+                immediate_size: 0,
+            })
+        };
+        let layout = pipeline_layout("3d pipeline layout", &frame_layout, &material_layout);
+        let shadow_pipeline_layout = pipeline_layout("3d shadow pipeline layout", &shadow_layout, &material_layout);
+        // Bindings visible to the fragment stage: five frame images,
+        // nine material images and two scene images before optional effects.
+        let sampled = frame_bindings
+            .iter()
+            .chain(&material_entries)
+            .chain(&scene_entries)
+            .filter(|entry| {
+                entry.visibility.contains(wgpu::ShaderStages::FRAGMENT)
+                    && matches!(entry.ty, wgpu::BindingType::Texture { .. })
+            })
+            .count() as u32;
+        let input_limits = material_inputs::InputLimits::new(&device.limits(), sampled, storage_supported);
+        let input_layouts = [MaterialInputMode::Uniforms, MaterialInputMode::Textures].map(|mode| {
+            if input_limits.error(mode).is_some() {
+                return None;
+            }
+            let mut entries = material_entries.to_vec();
+            entries.extend([11, 12].map(|binding| wgpu::BindGroupLayoutEntry {
+                binding,
+                ..uniform_entry(wgpu::ShaderStages::VERTEX_FRAGMENT)
+            }));
+            if mode == MaterialInputMode::Textures {
+                entries.extend(
+                    [material_texture(13), material_texture(14), material_array(15)].map(|entry| {
+                        wgpu::BindGroupLayoutEntry {
+                            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                            ..entry
+                        }
+                    }),
+                );
+            }
+            let material = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("3d custom material layout"),
+                entries: &entries,
+            });
+            Some(material_inputs::InputLayouts {
+                main: pipeline_layout("3d custom material", &frame_layout, &material),
+                shadow: pipeline_layout("3d custom material shadow", &shadow_layout, &material),
+                material,
+            })
         });
-        let shadow_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("3d shadow pipeline layout"),
-            bind_group_layouts: &if let Some(s) = &storage_read {
-                vec![
-                    Some(&shadow_layout),
-                    Some(&material_layout),
-                    Some(&scene_layout),
-                    Some(s),
-                ]
-            } else {
-                vec![Some(&shadow_layout), Some(&material_layout), Some(&scene_layout)]
-            },
-            immediate_size: 0,
-        });
+        let input_material_layouts = input_layouts
+            .each_ref()
+            .map(|layout| layout.as_ref().map(|l| l.material.clone()));
         // Passes that can't see the scene bind a 1x1 stand-in (black, far),
         // and so does any but the opaque pass for the reflections' spread.
         let (no_scene, no_scene_color, dummy_depth, no_spread) = {
@@ -772,7 +809,7 @@ impl Renderer3D {
             )
         };
         let material_sampler = resources::material_sampler(device, DEFAULT_ANISOTROPY);
-        let shaders = Shaders::new(
+        let mut shaders = Shaders::new(
             device,
             layout,
             shadow_pipeline_layout,
@@ -785,6 +822,7 @@ impl Renderer3D {
             samples,
             float_depth,
         );
+        shaders.input_layouts = input_layouts;
         let post = PostChain::new(device, texture_layout, format, white);
         let particles = super::particles::Particles::new(
             device,
@@ -1029,6 +1067,11 @@ impl Renderer3D {
             });
             (compute_layout, compute_pipeline_layout)
         });
+        let fragment_compute = (!compute).then(|| {
+            compute_fragment::FragmentCompute::new(device, &frame_bindings, &material_layout, &scene_layout, |layout| {
+                frame_sources.texel_bind_group(device, layout, &frame_buffer, &lights)
+            })
+        });
         let storage_write = storage_supported.then(|| {
             let binding = storage_layout(false);
             let pipeline = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1115,6 +1158,7 @@ impl Renderer3D {
             stencil: Default::default(),
             stencil_read_only: false,
             scene_depth_sampler,
+            input_limits,
             resources: Resources {
                 meshes: Vec::new(),
                 mesh_arena: Default::default(),
@@ -1122,6 +1166,10 @@ impl Renderer3D {
                 refractors: 0,
                 material_ids: Default::default(),
                 material_layout,
+                input_material_layouts,
+                globals_buffer: None,
+                global_values: [[0.0; 4]; 16],
+                globals_dirty: false,
                 material_sampler,
                 anisotropy: DEFAULT_ANISOTROPY,
                 linear_views: true,
@@ -1199,6 +1247,7 @@ impl Renderer3D {
             crowds: crowds::Crowds::new(shadow_layout.clone()),
             buffer_computes: Vec::new(),
             compute_layouts,
+            fragment_compute,
             skinning: skinning::Skinning::new(device, GpuLimits::of(device).gpu_skinning()),
             particles,
             debug_lines: None,
@@ -1323,32 +1372,14 @@ impl Renderer3D {
         name: &str,
         user: &str,
     ) -> Result<(), Box<ShaderDiagnostic>> {
-        let source = compose_compute(user);
-        super::diagnose(name, ShaderKind::Compute, COMPUTE_VARIANT, &source)?;
-        let layouts = if defines(user, "update") {
-            &self.resources.storage_write
-        } else {
-            &self.compute_layouts
-        };
-        if layouts.is_none() && defines(user, "update") {
+        let buffer = defines(user, "update");
+        let Some((pipeline, verdict)) = self.build_pass_pipeline(device, name, user)? else {
+            // A buffer pass where the GPU has no storage buffers: made, and
+            // skipped every frame.
             write_slot(&mut self.buffer_computes, id, true);
             write_slot(&mut self.compute_pipelines, id, None);
             return Ok(());
-        }
-        let Some((_, layout)) = layouts else {
-            return Err(super::without_location(
-                name,
-                ShaderKind::Compute,
-                COMPUTE_VARIANT,
-                "this GPU can't run compute passes (WebGL2 has no compute shaders)".to_string(),
-            ));
         };
-        let (pipeline, verdict) = self.checked_compute(
-            device,
-            layout,
-            name,
-            &for_samples(&source, self.samples, self.float_depth),
-        )?;
         self.installed(ShaderKind::Compute, id);
         if let Some(verdict) = verdict {
             let swap = Swap::Compute {
@@ -1357,26 +1388,83 @@ impl Renderer3D {
             };
             self.wait_for_verdict(id, name, COMPUTE_VARIANT, swap, verdict);
         }
-        write_slot(&mut self.buffer_computes, id, defines(user, "update"));
+        write_slot(&mut self.buffer_computes, id, buffer);
         write_slot(&mut self.compute_pipelines, id, Some(pipeline));
         Ok(())
     }
 
-    /// Builds a compute pass's pipeline from its checked `source` in a GPU
-    /// error scope; the verdict comes with it if the GPU answers later.
-    fn checked_compute(
+    /// Checks compute pass `user` and builds its pipeline: a compute
+    /// pipeline where the GPU has compute shaders, a fragment one for a
+    /// texture pass where it hasn't (see `compute_fragment.rs`), `None` for
+    /// a buffer pass the GPU can't run (no storage buffers: WebGL2),
+    /// which is skipped with a warning.
+    fn build_pass_pipeline(
         &self,
         device: &wgpu::Device,
-        layout: &wgpu::PipelineLayout,
         name: &str,
-        source: &str,
-    ) -> Result<(wgpu::ComputePipeline, Option<shader_checks::Verdict>), Box<ShaderDiagnostic>> {
+        user: &str,
+    ) -> Result<Option<(compute_fragment::PassPipeline, Option<shader_checks::Verdict>)>, Box<ShaderDiagnostic>> {
+        use compute_fragment::PassPipeline;
+        let source = compose_compute(user);
+        super::diagnose(name, ShaderKind::Compute, COMPUTE_VARIANT, &source)?;
+        let buffer = defines(user, "update");
+        let layouts = if buffer {
+            &self.resources.storage_write
+        } else {
+            &self.compute_layouts
+        };
+        if let Some((_, layout)) = layouts {
+            if !buffer && let Some((_, message)) = super::shader_diagnostics::texel_portability(user) {
+                crate::render::traffic::warn(&format!(
+                    "ponko: compute pass `{name}` won't run on GPUs without compute shaders (WebGL2): it {message}"
+                ));
+            }
+            let source = for_samples(&source, self.samples, self.float_depth);
+            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let pipeline = build_compute(device, layout, name, &source);
+            return self
+                .pipeline_verdict(scope, name, COMPUTE_VARIANT)
+                .map(|verdict| Some((PassPipeline::Compute(pipeline), verdict)));
+        }
+        if buffer {
+            crate::render::traffic::warn(&format!(
+                "ponko: compute pass `{name}` updates a GPU buffer, which needs storage buffers; this GPU has none (WebGL2), so the pass is skipped every frame. Texture compute passes (`fn compute(c: Cell)`) run there as fragment passes"
+            ));
+            return Ok(None);
+        }
+        let Some(fragment) = &self.fragment_compute else {
+            return Err(super::without_location(
+                name,
+                ShaderKind::Compute,
+                COMPUTE_VARIANT,
+                "this GPU can't run compute passes".to_string(),
+            ));
+        };
+        // The same code as a fragment shader: what can't run there is
+        // named, never left to run differently.
+        super::shader_diagnostics::require_texel_portable(name, user)?;
+        let variant = super::shader_diagnostics::COMPUTE_FRAGMENT_VARIANT;
+        let source = compose_compute_fragment(user);
+        super::diagnose(name, ShaderKind::Compute, variant, &source)?;
+        let source = for_samples(&source, self.samples, self.float_depth);
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let pipeline = build_compute(device, layout, name, source);
+        let pipeline = compute_fragment::build_fragment_compute(device, &fragment.pipeline_layout, name, &source);
+        self.pipeline_verdict(scope, name, variant)
+            .map(|verdict| Some((PassPipeline::Fragment(pipeline), verdict)))
+    }
+
+    /// The end of a compute pass pipeline's GPU error scope: an error, or
+    /// the verdict to wait for if the GPU answers later.
+    fn pipeline_verdict(
+        &self,
+        scope: wgpu::ErrorScopeGuard,
+        name: &str,
+        variant: &str,
+    ) -> Result<Option<shader_checks::Verdict>, Box<ShaderDiagnostic>> {
         match end_scope(scope, self.defer_checks()) {
-            Ok(None) => Ok((pipeline, None)),
-            Ok(Some(error)) => Err(rejected(name, ShaderKind::Compute, COMPUTE_VARIANT, &error)),
-            Err(verdict) => Ok((pipeline, Some(verdict))),
+            Ok(None) => Ok(None),
+            Ok(Some(error)) => Err(rejected(name, ShaderKind::Compute, variant, &error)),
+            Err(verdict) => Ok(Some(verdict)),
         }
     }
 
@@ -1401,22 +1489,9 @@ impl Renderer3D {
         name: &str,
         user: &str,
     ) -> Result<(), Box<ShaderDiagnostic>> {
-        let source = compose_compute(user);
-        super::diagnose(name, ShaderKind::Compute, COMPUTE_VARIANT, &source)?;
-        let layouts = if defines(user, "update") {
-            &self.resources.storage_write
-        } else {
-            &self.compute_layouts
-        };
-        let Some((_, layout)) = layouts else {
+        let Some((pipeline, verdict)) = self.build_pass_pipeline(device, name, user)? else {
             return Ok(());
         };
-        let (pipeline, verdict) = self.checked_compute(
-            device,
-            layout,
-            name,
-            &for_samples(&source, self.samples, self.float_depth),
-        )?;
         let i = id as usize;
         if i >= self.compute_pipelines.len() {
             return Ok(());
@@ -1634,7 +1709,14 @@ impl Renderer3D {
     ) {
         self.shadow_cache.invalidate();
         let shaders = self.shaders.sets.len() as u32;
-        self.resources.create_material_at(device, id, desc, textures, shaders);
+        let shader = desc.shader.min(shaders - 1);
+        let mode = self.shaders.requested_inputs.get(&shader).copied().unwrap_or_default();
+        let fallback = self.material_input_mode(shader) == MaterialInputMode::Legacy;
+        self.resources
+            .create_material_at(device, id, desc, textures, (shader, mode));
+        if fallback && mode != MaterialInputMode::Legacy {
+            self.resources.materials[(id & INDEX_MASK) as usize].use_legacy_inputs();
+        }
         self.assign_stencil(id & INDEX_MASK, desc);
     }
 
@@ -1673,9 +1755,12 @@ impl Renderer3D {
         let casts = |m: &resources::GpuMaterial| (m.transparent, m.refracts);
         let before = self.resources.materials.get(slot as usize).map(casts);
         let shaders = self.shaders.sets.len() as u32;
+        let shader = desc.shader.min(shaders - 1);
+        let mode = self.shaders.requested_inputs.get(&shader).copied().unwrap_or_default();
+        let fallback = self.material_input_mode(shader) == MaterialInputMode::Legacy;
         let changed = self
             .resources
-            .update_material(device, queue, id, desc, textures, shaders);
+            .update_material(device, queue, id, desc, textures, (shader, mode));
         if before == self.resources.materials.get(slot as usize).map(casts) {
             // Only the shadow views drawn with it read what changed (a
             // material updated every frame, such as a sky's, no longer
@@ -1684,6 +1769,9 @@ impl Renderer3D {
         } else {
             // It starts or stops casting: which models cast changes.
             self.shadow_cache.invalidate();
+        }
+        if fallback && mode != MaterialInputMode::Legacy {
+            self.resources.materials[slot as usize].use_legacy_inputs();
         }
         self.assign_stencil(id & INDEX_MASK, desc);
         changed
@@ -1806,9 +1894,24 @@ impl Renderer3D {
         name: &str,
         user: &str,
     ) -> Result<(), Box<ShaderDiagnostic>> {
+        let inputs = MaterialInputMode::of(user);
+        if self.input_limits.error(inputs).is_some() {
+            // Keep the compiled source contract on this device so the
+            // material call can report the limit as an engine Error.
+            super::diagnose(name, ShaderKind::Material, FULL_MATERIAL_VARIANT, &compose_shader(user))?;
+            self.shaders.requested_inputs.insert(id, inputs);
+            let builtin = self.shaders.sets[0].clone();
+            write_slot(&mut self.shaders.sets, id, builtin);
+            write_slot(&mut self.shadow_cache.shaders, id, ShadowCache::shader_traits(""));
+            self.installed(ShaderKind::Material, id);
+            return Ok(());
+        }
         let (pipelines, verdict) = self
             .shaders
             .material_pipelines(device, name, user, None, self.defer_checks())?;
+        if inputs != MaterialInputMode::Legacy {
+            self.shaders.requested_inputs.insert(id, inputs);
+        }
         self.installed(ShaderKind::Material, id);
         if let Some((variant, verdict)) = verdict {
             let swap = Swap::Material {
@@ -1832,6 +1935,7 @@ impl Renderer3D {
         name: &str,
         user: &str,
     ) -> Result<(), Box<ShaderDiagnostic>> {
+        self.check_input_reload(id, name, MaterialInputMode::of(user))?;
         let (pipelines, verdict) =
             self.shaders
                 .material_pipelines(device, name, user, Some(id), self.defer_checks())?;
@@ -1843,6 +1947,13 @@ impl Renderer3D {
         for (material, m) in self.resources.materials.iter().enumerate() {
             if m.shader == id && (old_traits.vertex || self.shadow_cache.shaders[id as usize].vertex || m.cutout) {
                 self.shadow_cache.material_changed(material as u32);
+            }
+        }
+        if pipelines.inputs != MaterialInputMode::Legacy {
+            for material in &mut self.resources.materials {
+                if material.shader == id {
+                    material.restore_extra_inputs();
+                }
             }
         }
         self.installed(ShaderKind::Material, id);
@@ -1883,10 +1994,12 @@ impl Renderer3D {
                     self.shadow_cache.material_changed(index as u32);
                 }
                 material.shader = 0;
+                material.drop_extra_inputs();
                 self.stencil.use_builtin_shader(&self.shaders, index);
             }
         }
         self.shaders.free(id);
+        self.shaders.requested_inputs.remove(&id);
         self.forget_shader_checks(ShaderKind::Material, id);
         if let Some(traits) = self.shadow_cache.shaders.get_mut(id as usize) {
             *traits = ShadowCache::shader_traits("");
@@ -2011,6 +2124,13 @@ impl Renderer3D {
     /// the milliseconds they took (see `RenderStats::pipelines_created`).
     pub fn take_pipelines_created(&self) -> (usize, f32) {
         self.shaders.cache.counters.take_frame()
+    }
+
+    /// The variant sets built and shaders compiled since the last
+    /// [`take_pipelines_created`](Self::take_pipelines_created), without
+    /// taking them.
+    pub fn pipelines_created_pending(&self) -> usize {
+        self.shaders.cache.counters.pending_frame()
     }
 
     /// The pipeline cache's counters and what it holds now.
