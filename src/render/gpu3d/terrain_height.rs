@@ -116,8 +116,12 @@ impl Renderer3D {
         let Some(map) = &self.terrain_height else {
             return;
         };
-        debug_assert_eq!(texels.len(), size[0] as usize * size[1] as usize);
-        debug_assert!(at[0] + size[0] <= map.desc.texels[0] && at[1] + size[1] <= map.desc.texels[1]);
+        // `Graphics` only passes blocks of the map (`TerrainHeightMapDesc::block`); a
+        // block that isn't one would be a validation error on the queue.
+        let inside = at[0] + size[0] <= map.desc.texels[0] && at[1] + size[1] <= map.desc.texels[1];
+        if !inside || texels.len() != size[0] as usize * size[1] as usize {
+            return;
+        }
         queue.uploading(Upload::Textures).write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &map.texture,

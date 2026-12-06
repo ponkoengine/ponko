@@ -341,6 +341,121 @@ fn the_fragment_stage_reads_the_same_ground() {
     ctx.world.despawn(sheet);
 }
 
+/// Where the camera's ray through the pixel `at` meets the ground `ground`
+/// (a tile at `CORNER`): marched in quarter-metre steps from the camera.
+fn ground_under(camera: &crate::three::Camera3D, ground: &Heightfield, at: Vec2) -> Option<(Vec2, f32)> {
+    let (origin, direction) = camera.screen_ray(at);
+    let mut t = 0.0;
+    while t < 400.0 {
+        let p = origin + direction * t;
+        let local = Vec2::new(p.x, p.z) - CORNER;
+        if let Some(h) = ground.height_at(local.x, local.y)
+            && p.y <= h
+        {
+            return Some((local, h));
+        }
+        t += 0.25;
+    }
+    None
+}
+
+/// The cookbook's ground layer (`assets/shaders/ground_layer.wgsl`, as shipped)
+/// over the hills: drawn only where the ground is below the water line.
+/// Seen from above it is red where the ground is below `LEVEL` and the
+/// tile's green where it is above: checked pixel by pixel against the CPU's
+/// ground at the point each pixel looks at.
+fn puddles(ctx: &mut Ctx) -> Entity {
+    let shader = ctx
+        .gfx
+        .create_shader("ground layer", include_str!("../../assets/shaders/ground_layer.wgsl"));
+    let mut desc = unlit(Color::hex(0xFF2020)).with_blend(crate::render::Blend::Transparent);
+    desc.shader = Some(shader);
+    desc.custom[0] = vec4(0.05, LEVEL, 0.3, 0.0);
+    let material = ctx.gfx.create_material(desc);
+    let mesh = ctx
+        .gfx
+        .create_mesh(&MeshData::heightfield(&vec![0.0; N * N], SIZE, 1), material);
+    ctx.gfx
+        .set_mesh_gpu_bounds(mesh, vec3(SIZE * 0.5, 0.0, SIZE * 0.5), SIZE);
+    ctx.world.spawn((
+        crate::d3::Transform::at(vec3(CORNER.x, 0.0, CORNER.y)),
+        Model::new(mesh),
+    ))
+}
+
+/// How many pixels look at ground clearly below the water line and show the
+/// layer, and how many disagree with the CPU (either way).
+fn puddles_seen(ctx: &mut Ctx, ground: &Heightfield, name: &str) -> (usize, usize, usize) {
+    let mut camera = ctx.scene3d.camera;
+    camera.position = vec3(CORNER.x + 32.0, 100.0, CORNER.y + 32.0 - 1.0);
+    camera.look_at(vec3(CORNER.x + 32.0, 0.0, CORNER.y + 32.0));
+    camera.far = 400.0;
+    ctx.scene3d.camera = camera;
+    let shot = frame(ctx, name);
+    let (mut shown, mut checked, mut wrong) = (0, 0, 0);
+    for y in (0..shot.height()).step_by(2) {
+        for x in (0..shot.width()).step_by(2) {
+            let Some((local, truth)) = ground_under(&camera, ground, vec2(x as f32 + 0.5, y as f32 + 0.5)) else {
+                continue;
+            };
+            // Clear of the tile's edge and of the water line's fade, and of the
+            // layer's own height above the ground.
+            if local.x < 3.0 || local.y < 3.0 || local.x > SIZE - 3.0 || local.y > SIZE - 3.0 {
+                continue;
+            }
+            if truth > LEVEL - 0.1 && truth < LEVEL + 0.5 || truth < LEVEL && truth > LEVEL - 0.35 {
+                continue;
+            }
+            let [r, g, _, _] = shot.get_pixel(x, y).0;
+            let layer = r > 150 && g < 100;
+            let tile = g > 150 && r < 100;
+            checked += 1;
+            if truth < LEVEL {
+                shown += usize::from(layer);
+                wrong += usize::from(!layer);
+            } else {
+                wrong += usize::from(!tile);
+            }
+        }
+    }
+    (shown, checked, wrong)
+}
+
+#[test]
+fn the_cookbook_ground_layer_lies_on_the_terrain_and_shows_below_the_water_line() {
+    let heights = hills();
+    let Some(mut ctx) = with_map((200, 200), &heights) else {
+        return;
+    };
+    let ground = Heightfield::new(&heights, SIZE);
+    let paint = ctx.gfx.create_material(unlit(Color::hex(0x20FF20)));
+    spawn_tile(&mut ctx, &heights, paint);
+    let layer = puddles(&mut ctx);
+    ctx.render_frame();
+    let (shown, checked, wrong) = puddles_seen(&mut ctx, &ground, "puddles");
+    eprintln!("terrain height map: ground layer: {shown} puddle pixels, {checked} checked, {wrong} wrong");
+    assert!(
+        shown > 800 && checked > 2000,
+        "dips and hilltops both show: {shown}, {checked}"
+    );
+    assert!(
+        wrong * 500 <= checked,
+        "{wrong} of {checked} pixels disagree with the CPU about where the layer shows (tolerance: 0.2%, for the \
+         ray march's quarter-metre steps at a slope)"
+    );
+
+    // The control: with no map the layer reads the ground at 0 everywhere, so
+    // it floats 5 cm above the plane: buried under the hills, not on them.
+    ctx.gfx.free_terrain_height_map();
+    let (control_shown, _, control_wrong) = puddles_seen(&mut ctx, &ground, "puddles no map");
+    eprintln!("terrain height map: ground layer control: {control_shown} shown, {control_wrong} wrong");
+    assert!(
+        control_wrong > 800,
+        "the control must disagree with the CPU's ground: {control_wrong}"
+    );
+    ctx.world.despawn(layer);
+}
+
 #[test]
 fn heights_outside_the_map_read_the_height_outside() {
     // A map over a quarter of the sheet; outside it reads 12 m (above the level).
