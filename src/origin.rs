@@ -1,5 +1,10 @@
 //! The world origin: where the game's 3D coordinates sit in a larger world.
 //!
+//! **Maturity: tested**, no guide chapter. The 3D chapter's "Large worlds" section shows it. Game:
+//! none. Tests: `tests/origin.rs`, the unit tests at the bottom of this file and
+//! `crates/ponko_ffi/tests/origin.rs`. Platforms: macOS, headless. Graphics: not involved. Missing:
+//! a reference game that shifts the origin.
+//!
 //! 3D positions are `f32`, whose spacing grows with the distance from zero:
 //!
 //! | Distance from the origin | Spacing between `f32` values |
