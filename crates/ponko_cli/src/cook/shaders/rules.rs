@@ -59,10 +59,10 @@ pub(crate) const RULES: &[Rules] = &[
                 wrong: "material hook `surface` has the wrong signature; expected `fn surface(value: Surface) -> Surface`; replace its parameters and return type with this signature (or remove the hook for the pass-through default)",
             },
             Hook {
-                name: "drawn_position",
+                name: "ponko_drawn_position",
                 param: &["Vertex"],
                 ret: VEC3,
-                wrong: "material hook `drawn_position` has the wrong signature; expected `fn drawn_position(value: Vertex) -> vec3<f32>`; replace its parameters and return type with this signature (or remove the hook to draw each vertex where it is)",
+                wrong: "material hook `ponko_drawn_position` has the wrong signature; expected `fn ponko_drawn_position(value: Vertex) -> vec3<f32>`; replace its parameters and return type with this signature (or remove the hook to draw each vertex where it is)",
             },
         ],
         missing: None,

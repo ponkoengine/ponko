@@ -1,5 +1,5 @@
 ### Added
-- Material shaders may define `fn drawn_position(v: Vertex) -> vec3<f32>`:
+- Material shaders may define `fn ponko_drawn_position(v: Vertex) -> vec3<f32>`:
   where the camera draws a vertex while it is lit and fogged where it is
   (distant scenery slid inside a short far plane). Shadow maps draw it
   where it is.

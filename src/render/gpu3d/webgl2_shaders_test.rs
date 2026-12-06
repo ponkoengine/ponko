@@ -363,12 +363,12 @@ fn baked_lighting_fits_in_webgl2s_sixteen_texture_units() {
 const GROUND_READER: &str = "
 fn vertex(v: Vertex) -> Vertex {
     var o = v;
-    o.position.y = terrain_height(v.position.xz) + terrain_normal(v.position.xz).y * 0.0;
+    o.position.y = ponko_terrain_height(v.position.xz) + ponko_terrain_normal(v.position.xz).y * 0.0;
     return o;
 }
 fn surface(s: Surface) -> Surface {
     var o = s;
-    o.albedo = vec3<f32>(select(0.0, 1.0, terrain_height_covers(s.world.xz)), terrain_height(s.world.xz) * 0.01, 0.0);
+    o.albedo = vec3<f32>(select(0.0, 1.0, ponko_terrain_height_covers(s.world.xz)), ponko_terrain_height(s.world.xz) * 0.01, 0.0);
     return o;
 }";
 
@@ -392,7 +392,7 @@ fn the_terrain_height_helpers_translate_to_glsl_es_300() {
         true,
     )
     .into_owned();
-    assert!(!off.contains("terrain_height_texture"));
+    assert!(!off.contains("ponko_terrain_height_texture"));
     for stage in translate("ground reader without the map", &off, WEBGL2).unwrap() {
         assert!(
             !stage.contains("_group_0_binding_11"),

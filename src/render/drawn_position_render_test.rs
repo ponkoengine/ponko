@@ -1,4 +1,4 @@
-//! A material's `drawn_position` hook: each vertex is drawn where the hook
+//! A material's `ponko_drawn_position` hook: each vertex is drawn where the hook
 //! says (here slid along its view ray to inside the camera's far plane),
 //! while the surface is shaded where the vertex really is (fog by its true
 //! distance). Through a game's own frame with the offscreen renderer;
@@ -11,7 +11,7 @@ const SIZE: (u32, u32) = (48, 48);
 
 /// Slides every vertex along its view ray to 90 units from the camera.
 const SLIDE: &str = "
-fn drawn_position(v: Vertex) -> vec3<f32> {
+fn ponko_drawn_position(v: Vertex) -> vec3<f32> {
     let camera = frame.camera.xyz;
     return camera + normalize(v.position - camera) * 90.0;
 }

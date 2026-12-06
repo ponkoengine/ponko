@@ -52,7 +52,7 @@ Walk relative to the camera, which follows from behind and comes in front of wal
 
 ## Lay a layer on the ground
 
-A sheet of puddles that lies in the dips of the terrain: a flat grid of vertices whose shader stands each one on the ground (`terrain_height`), faces it the way the ground faces (`terrain_normal`) and fades the layer out above the water line. The ground comes from a terrain height map you write the tiles into (see [Terrain height in a shader](../3d.md#terrain-height-in-a-shader)). The same shader serves snow, wet sand, or a decal that hugs the hills.
+A sheet of puddles that lies in the dips of the terrain: a flat grid of vertices whose shader stands each one on the ground (`ponko_terrain_height`), faces it the way the ground faces (`ponko_terrain_normal`) and fades the layer out above the water line. The ground comes from a terrain height map you write the tiles into (see [Terrain height in a shader](../3d.md#terrain-height-in-a-shader)). The same shader serves snow, wet sand, or a decal that hugs the hills.
 
 <div class="lang-pair">
 <div>

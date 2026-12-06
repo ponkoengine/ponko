@@ -52,6 +52,7 @@ const COMPUTE_UPDATE: &str = include_str!("shaders/compute_update.wgsl");
 /// The pass-through hooks the engine adds to a material without them.
 const DEFAULT_VERTEX: &str = "fn vertex(v: Vertex) -> Vertex { return v; }\n";
 const DEFAULT_SURFACE: &str = "fn surface(s: Surface) -> Surface { return s; }\n";
+const DEFAULT_DRAWN_POSITION: &str = "fn ponko_drawn_position(v: Vertex) -> vec3<f32> { return v.position; }\n";
 
 /// The code before and after the game's in a part file.
 fn split(part: &str) -> (String, &str) {
@@ -159,6 +160,9 @@ pub fn compose(kind: ShaderKind, user: &str) -> (String, usize) {
         }
         if defines(&code, "surface") {
             after = after.replacen(DEFAULT_SURFACE, "", 1);
+        }
+        if defines(&code, "ponko_drawn_position") {
+            after = after.replacen(DEFAULT_DRAWN_POSITION, "", 1);
         }
     }
     let start = before.len();
@@ -381,6 +385,79 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.starts_with("b.wgsl:2:1:"), "{err}");
+    }
+
+    /// The engine's part files hold the pass-through hooks [`compose`]
+    /// takes out when a game defines its own.
+    #[test]
+    fn the_material_part_has_each_default_hook_compose_replaces() {
+        for hook in [DEFAULT_VERTEX, DEFAULT_SURFACE, DEFAULT_DRAWN_POSITION] {
+            assert_eq!(MATERIAL.matches(hook).count(), 1, "{hook}");
+        }
+    }
+
+    #[test]
+    fn a_material_with_its_own_drawn_position_hook_cooks() {
+        let source = "fn ponko_drawn_position(v: Vertex) -> vec3<f32> { return v.position * 0.5; }\n\
+                      fn surface(s: Surface) -> Surface { return s; }\n";
+        assert_eq!(validate("far.wgsl", source, None), Ok(ShaderKind::Material));
+    }
+
+    /// The engine's `game_shaders_may_declare_the_names_the_engine_gave_back`,
+    /// as the cook checks it: a shader of every kind that declares a helper
+    /// of its own under each name the engine had in scope after rc.1 without
+    /// its `ponko_` prefix (`terrain_height`, `instance_emissive`,
+    /// `tent_below`, `drawn_position`...) cooks.
+    #[test]
+    fn the_cook_accepts_game_names_the_engine_gave_back() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/shaders/names-renamed-before-0.2.1.txt");
+        let names: Vec<String> = std::fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(String::from)
+            .collect();
+        assert!(names.iter().any(|n| n == "terrain_height") && names.len() >= 14);
+        let helpers: String = names
+            .iter()
+            .map(|n| format!("fn {n}(x: f32) -> f32 {{ return x * 0.5; }}\n"))
+            .collect();
+        let sum = names
+            .iter()
+            .map(|n| format!("{n}(0.1)"))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        for (hook, kind) in [
+            (
+                format!("fn surface(s: Surface) -> Surface {{ var o = s; o.albedo = vec3<f32>({sum}); return o; }}"),
+                ShaderKind::Material,
+            ),
+            (
+                format!("fn fragment(p: SpritePixel) -> vec4<f32> {{ return vec4<f32>({sum}); }}"),
+                ShaderKind::Sprite,
+            ),
+            (
+                format!("fn sky(dir: vec3<f32>) -> vec3<f32> {{ return vec3<f32>({sum}); }}"),
+                ShaderKind::Sky,
+            ),
+            (
+                format!("fn effect(p: Pixel) -> vec3<f32> {{ return vec3<f32>({sum}); }}"),
+                ShaderKind::Effect,
+            ),
+            (
+                format!("fn compute(c: Cell) -> vec4<f32> {{ return vec4<f32>({sum}); }}"),
+                ShaderKind::Compute,
+            ),
+            (
+                format!("fn update(i: u32) {{ items[i] = vec4<f32>({sum}); }}"),
+                ShaderKind::Compute,
+            ),
+        ] {
+            let source = format!("{helpers}{hook}\n");
+            assert_eq!(validate("own.wgsl", &source, None), Ok(kind), "{hook}");
+        }
     }
 
     #[test]

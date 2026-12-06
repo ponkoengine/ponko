@@ -9,15 +9,15 @@
 
 fn vertex(v: Vertex) -> Vertex {
     var out = v;
-    out.position.y = terrain_height(v.position.xz) + material.custom[0].x;
-    out.normal = terrain_normal(v.position.xz);
+    out.position.y = ponko_terrain_height(v.position.xz) + material.custom[0].x;
+    out.normal = ponko_terrain_normal(v.position.xz);
     return out;
 }
 
 fn surface(s: Surface) -> Surface {
     var out = s;
     // Fully there where the ground is below the water line, gone `z` above it.
-    let depth = material.custom[0].y - terrain_height(s.world.xz);
+    let depth = material.custom[0].y - ponko_terrain_height(s.world.xz);
     out.alpha = s.alpha * clamp(depth / max(material.custom[0].z, 0.001), 0.0, 1.0);
     return out;
 }

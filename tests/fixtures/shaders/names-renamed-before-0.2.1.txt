@@ -1,0 +1,24 @@
+# Names `main` put in scope of game shaders after v0.2.0-rc.1 without the
+# reserved `ponko_` prefix (issue #840), and renamed under it before any
+# release shipped them. A game shader may declare each of them for itself:
+# the engine's test `game_shaders_may_declare_the_names_the_engine_gave_back`
+# and the cook's `the_cook_accepts_game_names_the_engine_gave_back` compose
+# a shader of every kind that does.
+additive_color
+cascade_reach
+cascade_tent
+drawn_position
+fog_keep
+fs_compute_texels
+instance_emissive
+light_shaft_read
+light_shaft_texture
+shaft_halves
+shaft_pass_share
+tent_below
+terrain_height
+terrain_height_covers
+terrain_height_texel
+terrain_height_texture
+terrain_normal
+vs_compute_texels

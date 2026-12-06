@@ -1,7 +1,7 @@
 //! The light shafts' own pass (`LightShaftMode::Half` and `Quarter`, see
 //! `shafts.wgsl`): after the depth prepass, one ray per block of pixels is
 //! marched through the sun's shadow map, and the material shaders read the
-//! result (`light_shaft_read` in `mesh_main.wgsl`) instead of marching the
+//! result (`ponko_light_shaft_read` in `mesh_main.wgsl`) instead of marching the
 //! shafts in every surface and every see-through layer.
 //!
 //! [`ShaftPass`] is the pipeline, made the first frame a mode that needs

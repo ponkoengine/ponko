@@ -1,6 +1,6 @@
 //! The terrain height map: one `R32Float` image of the ground's height under
 //! a rectangle of the world, which material shaders read as
-//! `terrain_height(xz)` (see `mesh.wgsl`).
+//! `ponko_terrain_height(xz)` (see `mesh.wgsl`).
 //!
 //! It is made when the game asks (`Graphics::create_terrain_height_map`),
 //! bound in the frame bind groups (binding 11 of group 0, in the lit passes

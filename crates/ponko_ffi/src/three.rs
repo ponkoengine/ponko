@@ -3615,8 +3615,8 @@ fn height_map_error(e: ponko::prelude::Error) -> crate::Failure {
 
 /// Makes the terrain height map `desc` describes (Rust
 /// `Graphics::create_terrain_height_map`), replacing the last one: custom
-/// material shaders then read it as `terrain_height(xz)` and
-/// `terrain_normal(xz)`. It reads `desc.outside` until written. Without a
+/// material shaders then read it as `ponko_terrain_height(xz)` and
+/// `ponko_terrain_normal(xz)`. It reads `desc.outside` until written. Without a
 /// texture slot to spare (WebGL2, a browser's WebGPU) it is
 /// `PONKO_UNSUPPORTED` naming the limit.
 /// # Safety

@@ -81,7 +81,7 @@ fn instance_lightmap(in: VertexIn) -> f32 {
 
 // The model's emissive strength (1 unless the game set one), from the
 // matrix's spare fourth slot of its last row.
-fn instance_emissive(in: VertexIn) -> f32 {
+fn ponko_instance_emissive_of(in: VertexIn) -> f32 {
     return static_instance(in).m3.w;
 }
 
@@ -104,7 +104,7 @@ fn vs_main(input: VertexIn) -> VertexOut {
     let v = world_vertex(in);
     var out: VertexOut;
     out.decal_layers = instance_decal_layers(in);
-    out.clip = frame.view_proj * vec4<f32>(drawn_position(v), 1.0);
+    out.clip = frame.view_proj * vec4<f32>(ponko_drawn_position(v), 1.0);
     out.world = v.position;
     out.normal = v.normal;
     // The multi-UV build interpolates the two input coordinate sets.
@@ -115,7 +115,7 @@ fn vs_main(input: VertexIn) -> VertexOut {
     out.origin = v.origin;
     out.fade = in.m1.w;
     out.lightmap = instance_lightmap(in);
-    out.emissive = instance_emissive(in);
+    out.emissive = ponko_instance_emissive_of(in);
     return out;
 }
 
@@ -572,7 +572,7 @@ fn opaque_color(in: VertexOut, front: bool, dp_x: vec3<f32>, dp_y: vec3<f32>) ->
         geometric = -geometric;
     }
     s = apply_decals(s, geometric, in.decal_layers, dp_x, dp_y);
-    shaft_pass_share = light_shaft_read(s.world, true);
+    ponko_shaft_pass_share = ponko_light_shaft_read(s.world, true);
     baked_entry = in.lightmap;
     baked_face = geometric;
     s.roughness = clamp(s.roughness, 0.03, 1.0);
@@ -611,7 +611,7 @@ fn fs_transparent_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @lo
 
 fn transparent_color(in: VertexOut, front: bool) -> vec4<f32> {
     let s = surface_at(in, front);
-    shaft_pass_share = light_shaft_read(s.world, false);
+    ponko_shaft_pass_share = ponko_light_shaft_read(s.world, false);
     baked_entry = in.lightmap;
     baked_face = select(-1.0, 1.0, front) * normalize(in.normal);
     if frame.fog_color.w > 0.0 && s.roughness < 0.7 {
@@ -624,13 +624,13 @@ fn transparent_color(in: VertexOut, front: bool) -> vec4<f32> {
         }
         let alpha = select(1.0, s.alpha, coverage == 1u || coverage == 3u);
         if coverage == 3u {
-            return additive_color(shade(s) + specular_transmission(s), s.world, alpha);
+            return ponko_additive_color(shade(s) + specular_transmission(s), s.world, alpha);
         }
         let lit = fog(shade(s), s.world) + specular_transmission(s);
         return vec4<f32>(lit * alpha, alpha);
     }
     if material.layer_info.w == 3u {
-        return additive_color(shade(s), s.world, s.alpha);
+        return ponko_additive_color(shade(s), s.world, s.alpha);
     }
     return vec4<f32>(fog(shade(s), s.world) * s.alpha, s.alpha);
 }
@@ -639,7 +639,7 @@ fn transparent_color(in: VertexOut, front: bool) -> vec4<f32> {
 // pass's premultiplied blending (source + destination * (1 - source alpha))
 // an alpha of 0 keeps the destination whole. Fog dims the light with
 // distance (what fog leaves of it) without adding its own color.
-fn additive_color(lit: vec3<f32>, world: vec3<f32>, alpha: f32) -> vec4<f32> {
+fn ponko_additive_color(lit: vec3<f32>, world: vec3<f32>, alpha: f32) -> vec4<f32> {
     let through_fog = fog(lit, world) - fog(vec3<f32>(0.0), world);
     return vec4<f32>(max(through_fog, vec3<f32>(0.0)) * alpha, 0.0);
 }
@@ -787,8 +787,8 @@ fn vs_velocity(in: VelocityIn) -> VelocityOut {
     let before = world_vertex_before(b);
     var out: VelocityOut;
     // Drawn where `vs_main` draws it; the last frame's point is where it was
-    // (what the history shows there), as `drawn_position` keeps it on screen.
-    let drawn = drawn_position(now);
+    // (what the history shows there), as `ponko_drawn_position` keeps it on screen.
+    let drawn = ponko_drawn_position(now);
     out.clip = frame.view_proj * vec4<f32>(drawn, 1.0);
     out.rigid = frame.reprojection * vec4<f32>(drawn, 1.0);
     out.before = frame.previous_view_proj * vec4<f32>(before.position, 1.0);
@@ -817,8 +817,8 @@ fn vs_velocity_still(input: VertexIn) -> VelocityOut {
     let before = world_vertex_before(in);
     var out: VelocityOut;
     // Drawn where `vs_main` draws it; the last frame's point is where it was
-    // (what the history shows there), as `drawn_position` keeps it on screen.
-    let drawn = drawn_position(now);
+    // (what the history shows there), as `ponko_drawn_position` keeps it on screen.
+    let drawn = ponko_drawn_position(now);
     out.clip = frame.view_proj * vec4<f32>(drawn, 1.0);
     out.rigid = frame.reprojection * vec4<f32>(drawn, 1.0);
     out.before = frame.previous_view_proj * vec4<f32>(before.position, 1.0);
@@ -867,10 +867,10 @@ fn reflection_spread(pixel: vec2<f32>, copied: f32) -> f32 {
 // Without a texture slot for the image, the engine replaces these lines
 // with a function that always returns -1.
 // ---- light shaft image: begin ----
-@group(2) @binding(4) var light_shaft_texture: texture_2d<u32>;
+@group(2) @binding(4) var ponko_light_shaft_texture: texture_2d<u32>;
 // The two halves in `bits`, low first, decoded by hand: unpack2x16float
 // needs a capability GLSL ES 3.0 translation doesn't have.
-fn shaft_halves(bits: u32) -> vec2<f32> {
+fn ponko_shaft_halves(bits: u32) -> vec2<f32> {
     var out: vec2<f32>;
     for (var i = 0u; i < 2u; i++) {
         let h = (bits >> (16u * i)) & 0xFFFFu;
@@ -882,12 +882,12 @@ fn shaft_halves(bits: u32) -> vec2<f32> {
     }
     return out;
 }
-fn light_shaft_read(world: vec3<f32>, solid: bool) -> f32 {
+fn ponko_light_shaft_read(world: vec3<f32>, solid: bool) -> f32 {
     // No shafts or no fog: nothing to read (before touching the image).
     if frame.fog.w <= 0.0 || frame.fog.x <= 0.0 {
         return -1.0;
     }
-    let size = vec2<i32>(textureDimensions(light_shaft_texture));
+    let size = vec2<i32>(textureDimensions(ponko_light_shaft_texture));
     if size.x <= 1 {
         return -1.0;
     }
@@ -922,8 +922,8 @@ fn light_shaft_read(world: vec3<f32>, solid: bool) -> f32 {
     var weight_end = 0.0;
     for (var corner = 0; corner < 4; corner++) {
         let o = vec2<i32>(corner & 1, corner >> 1u);
-        let texel = textureLoad(light_shaft_texture, clamp(base + o, vec2<i32>(0), size - 1), 0);
-        let last = shaft_halves(texel.w);
+        let texel = textureLoad(ponko_light_shaft_texture, clamp(base + o, vec2<i32>(0), size - 1), 0);
+        let last = ponko_shaft_halves(texel.w);
         let reach = min(last.y, frame.shadow.w);
         if q > reach * 1.01 + 0.01 {
             continue;
@@ -932,9 +932,9 @@ fn light_shaft_read(world: vec3<f32>, solid: bool) -> f32 {
         let w = near.x * near.y / (1.0 + 4.0 * (reach - min(q, reach)) / max(q, 1e-3)) + 1e-6;
         // The sunlit fog along its ray, at seven points (at (k/7)^2 of
         // it, see shafts.wgsl): interpolated at q.
-        let ab = shaft_halves(texel.x);
-        let cd = shaft_halves(texel.y);
-        let ef = shaft_halves(texel.z);
+        let ab = ponko_shaft_halves(texel.x);
+        let cd = ponko_shaft_halves(texel.y);
+        let ef = ponko_shaft_halves(texel.z);
         var at = array<f32, 8>(0.0, ab.x, ab.y, cd.x, cd.y, ef.x, ef.y, last.x);
         // Linear between the two points around q, by distance.
         let share = clamp(q / max(reach, 1e-6), 0.0, 1.0);

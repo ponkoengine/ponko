@@ -504,6 +504,31 @@ The C and C++ names stay flat (`ponko_ctx_cast_ray_filtered`,
 `ctx.graphics_quality()`, ...) even where the Rust API groups things into
 modules and services.
 
+## Shaders
+
+A game's WGSL (material, sprite and sky shaders, screen and target effects,
+compute passes) is compiled as one module with the engine's code around it,
+and WGSL has one namespace per module. Every name the engine declares there
+is one the game's code can't declare too, so a new engine name could stop a
+game's shader from compiling. To keep patch releases compatible for shader
+authors, the engine reserves the prefix **`ponko_`**:
+
+- The names the engine had in scope of a game's shader at 0.2.0-rc.1 stay;
+  every name it adds after that starts with `ponko_` (helpers such as
+  `ponko_terrain_height`, internal functions and bindings, and new hooks
+  such as `ponko_drawn_position`).
+- A game's shader doesn't declare names that start with `ponko_`, other
+  than the hooks documented under the prefix. Any other name is the game's,
+  and no later 0.x release takes it.
+- An opt-in directive may bring the names it documents: a material shader
+  whose first line is `// ponko: material inputs` also gets `custom_extra`
+  and `custom_globals` (and with `+ textures`, `custom_texture2`,
+  `custom_texture3` and `custom_array3`).
+
+The guide's [Names the engine reserves](book/src/3d.md#names-the-engine-reserves)
+has the details. 0.2.0-rc.1 itself did not state this rule; it holds from
+0.2.1 on, and nothing that release had in scope was renamed for it.
+
 ## Saved worlds
 
 `World::save` writes JSON tagged `"format": "ponko-world"` and a save version
@@ -537,6 +562,7 @@ make a test pass.
 | Saved worlds, scenes and prefabs | `tests/fixtures/saves/` | `tests/save_compat.rs`, `tests/prefab_compat.rs` |
 | MCP tools and parameters | `crates/ponko_mcp/tests/fixtures/` | `crates/ponko_mcp/tests/contract.rs` |
 | C ABI header and layouts | `crates/ponko_ffi/tests/fixtures/abi/` | `crates/ponko_ffi/tests/abi_compat.rs`, `examples/cpp/abi_baseline.c` |
+| Names in scope of a game's shaders ([Shaders](#shaders)) | `tests/fixtures/shaders/engine-names-0.2.0-rc.1.txt` | `src/render/gpu3d/shader_namespace_test.rs` |
 
 Additions pass: new MCP tools and optional parameters, new C functions and enum
 constants. So do changes to the experimental C items that

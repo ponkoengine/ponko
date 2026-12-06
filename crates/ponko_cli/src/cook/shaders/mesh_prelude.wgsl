@@ -149,15 +149,15 @@ fn alpha_cutoff() -> f32 {
 // 32-bit floats can't be filtered everywhere: the four texels around a point
 // are loaded and blended here. A texel holds its height minus the height
 // outside, so a texel never written reads as outside.
-@group(0) @binding(11) var terrain_height_texture: texture_2d<f32>;
+@group(0) @binding(11) var ponko_terrain_height_texture: texture_2d<f32>;
 
-fn terrain_height_texel(texel: vec2<i32>) -> f32 {
-    let last = vec2<i32>(textureDimensions(terrain_height_texture)) - 1;
-    return textureLoad(terrain_height_texture, clamp(texel, vec2<i32>(0), last), 0).r + frame.terrain_height[1].z;
+fn ponko_terrain_height_texel(texel: vec2<i32>) -> f32 {
+    let last = vec2<i32>(textureDimensions(ponko_terrain_height_texture)) - 1;
+    return textureLoad(ponko_terrain_height_texture, clamp(texel, vec2<i32>(0), last), 0).r + frame.terrain_height[1].z;
 }
 
 // Whether the map covers the world position (x, z): never without a map.
-fn terrain_height_covers(xz: vec2<f32>) -> bool {
+fn ponko_terrain_height_covers(xz: vec2<f32>) -> bool {
     let at = (xz - frame.terrain_height[0].xy) * frame.terrain_height[0].zw;
     return frame.terrain_height[0].z > 0.0 && all(at >= vec2<f32>(0.0)) && all(at <= vec2<f32>(1.0));
 }
@@ -165,8 +165,8 @@ fn terrain_height_covers(xz: vec2<f32>) -> bool {
 // The ground's height at the world position (x, z): the map's texels
 // blended bilinearly; the height outside (default 0) beyond the map's
 // edge, and without a map.
-fn terrain_height(xz: vec2<f32>) -> f32 {
-    if !terrain_height_covers(xz) {
+fn ponko_terrain_height(xz: vec2<f32>) -> f32 {
+    if !ponko_terrain_height_covers(xz) {
         return frame.terrain_height[1].z;
     }
     let steps = frame.terrain_height[1].xy;
@@ -174,20 +174,20 @@ fn terrain_height(xz: vec2<f32>) -> f32 {
     let cell = min(floor(grid), steps - 1.0);
     let at = vec2<i32>(cell);
     let t = grid - cell;
-    let near = mix(terrain_height_texel(at), terrain_height_texel(at + vec2<i32>(1, 0)), t.x);
-    let far = mix(terrain_height_texel(at + vec2<i32>(0, 1)), terrain_height_texel(at + vec2<i32>(1, 1)), t.x);
+    let near = mix(ponko_terrain_height_texel(at), ponko_terrain_height_texel(at + vec2<i32>(1, 0)), t.x);
+    let far = mix(ponko_terrain_height_texel(at + vec2<i32>(0, 1)), ponko_terrain_height_texel(at + vec2<i32>(1, 1)), t.x);
     return mix(near, far, t.y);
 }
 
 // Which way the ground faces at the world position (x, z), up the slope's
 // side: from the heights a texel to each side. Straight up outside the map.
-fn terrain_normal(xz: vec2<f32>) -> vec3<f32> {
-    if !terrain_height_covers(xz) {
+fn ponko_terrain_normal(xz: vec2<f32>) -> vec3<f32> {
+    if !ponko_terrain_height_covers(xz) {
         return vec3<f32>(0.0, 1.0, 0.0);
     }
     let texel = 1.0 / max(frame.terrain_height[0].zw * frame.terrain_height[1].xy, vec2<f32>(1e-6));
-    let dx = terrain_height(xz + vec2<f32>(texel.x, 0.0)) - terrain_height(xz - vec2<f32>(texel.x, 0.0));
-    let dz = terrain_height(xz + vec2<f32>(0.0, texel.y)) - terrain_height(xz - vec2<f32>(0.0, texel.y));
+    let dx = ponko_terrain_height(xz + vec2<f32>(texel.x, 0.0)) - ponko_terrain_height(xz - vec2<f32>(texel.x, 0.0));
+    let dz = ponko_terrain_height(xz + vec2<f32>(0.0, texel.y)) - ponko_terrain_height(xz - vec2<f32>(0.0, texel.y));
     return normalize(vec3<f32>(-dx / (2.0 * texel.x), 1.0, -dz / (2.0 * texel.y)));
 }
 // ---- terrain height map: end ----
@@ -405,9 +405,9 @@ fn fog_along(color: vec3<f32>, world: vec3<f32>, distance: bool) -> vec3<f32> {
 const SHAFT_STEPS: i32 = 16;
 // The share `fog_in_sun` returns for the point being shaded, read from the
 // light shafts' own pass (`LightShaftMode::Half` and `Quarter`) by the
-// material shaders that have its image (`light_shaft_read` in
+// material shaders that have its image (`ponko_light_shaft_read` in
 // mesh_main.wgsl); negative (everywhere else): marched here.
-var<private> shaft_pass_share: f32 = -1.0;
+var<private> ponko_shaft_pass_share: f32 = -1.0;
 // The least glow (in linear color) the shafts are marched for: below it,
 // darkening it to nothing changes the pixel by less than a display shows.
 const SHAFT_VISIBLE: f32 = 0.002;
@@ -424,9 +424,9 @@ fn fog_in_sun(world: vec3<f32>, optical: f32) -> f32 {
         return 1.0;
     }
     // Marched once per pixel by the shafts' own pass, where a material
-    // shader reads its image (see `shaft_pass_share`).
-    if shaft_pass_share >= 0.0 {
-        return shaft_pass_share;
+    // shader reads its image (see `ponko_shaft_pass_share`).
+    if ponko_shaft_pass_share >= 0.0 {
+        return ponko_shaft_pass_share;
     }
     let ray = world - frame.camera.xyz;
     let span = max(length(ray), 1e-6);
@@ -478,10 +478,10 @@ fn fog_in_sun(world: vec3<f32>, optical: f32) -> f32 {
 // The share of this pixel's surface the fog leaves however thick it is.
 // Negative (the default): the material's (`1 - MaterialDesc::fog_limit`).
 // A custom shader may set it per pixel, from 0 (all fog) to 1 (none).
-var<private> fog_keep: f32 = -1.0;
+var<private> ponko_fog_keep: f32 = -1.0;
 
 fn fog(color: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
-    let keep = clamp(select(material.uv_transform[0].w, fog_keep, fog_keep >= 0.0), 0.0, 1.0);
+    let keep = clamp(select(material.uv_transform[0].w, ponko_fog_keep, ponko_fog_keep >= 0.0), 0.0, 1.0);
     return mix(fog_along(color, world, true), color, keep);
 }
 
@@ -796,14 +796,14 @@ fn cascade_coords(i: i32, world: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
 // How much light cascade `i` lets through at `c` (from `cascade_coords`),
 // softened by `Lighting::shadow_filter`: one bilinear lookup (2x2 texels),
 // four half a texel apart (3x3), nine a texel apart (4x4), or a 5x5 or 7x7
-// tent (`cascade_tent`). Contact-hardening (4) filters as `Softest` here.
+// tent (`ponko_cascade_tent`). Contact-hardening (4) filters as `Softest` here.
 fn cascade_light(i: i32, c: vec4<f32>) -> f32 {
     let soft = frame.light_shadow.w;
     if soft < 1.5 {
         return textureSampleCompareLevel(shadow_map, shadow_sampler, c.xy, i, c.z);
     }
     if soft > 4.5 {
-        return cascade_tent(i, c, select(3, 4, soft > 5.5));
+        return ponko_cascade_tent(i, c, select(3, 4, soft > 5.5));
     }
     if soft < 2.5 {
         var four = 0.0;
@@ -826,7 +826,7 @@ fn cascade_light(i: i32, c: vec4<f32>) -> f32 {
 }
 
 // The share of a tent `r` texels in radius (its area 1) left of `x`.
-fn tent_below(x: f32, r: f32) -> f32 {
+fn ponko_tent_below(x: f32, r: f32) -> f32 {
     let t = clamp(x, -r, r);
     if t < 0.0 {
         return (t + r) * (t + r) / (2.0 * r * r);
@@ -840,7 +840,7 @@ fn tent_below(x: f32, r: f32) -> f32 {
 // covers `2 * pairs` texels; each pair of neighbors is one bilinear lookup
 // between them, placed so the hardware's blend gives their weights' ratio,
 // and weighted by their sum: 9 lookups for 5x5, 16 for 7x7.
-fn cascade_tent(i: i32, c: vec4<f32>, pairs: i32) -> f32 {
+fn ponko_cascade_tent(i: i32, c: vec4<f32>, pairs: i32) -> f32 {
     let r = f32(pairs) - 0.5;
     // In texels, with the texels' centers on whole numbers.
     let u = c.xy / frame.shadow.y - 0.5;
@@ -853,9 +853,9 @@ fn cascade_tent(i: i32, c: vec4<f32>, pairs: i32) -> f32 {
     for (var p = 0; p < pairs; p++) {
         // The pair's first texel, from the one at `base`.
         let k = vec2<f32>(f32(2 * p + 1 - pairs));
-        let lo = vec2<f32>(tent_below(k.x - 0.5 - f.x, r), tent_below(k.y - 0.5 - f.y, r));
-        let mid = vec2<f32>(tent_below(k.x + 0.5 - f.x, r), tent_below(k.y + 0.5 - f.y, r));
-        let hi = vec2<f32>(tent_below(k.x + 1.5 - f.x, r), tent_below(k.y + 1.5 - f.y, r));
+        let lo = vec2<f32>(ponko_tent_below(k.x - 0.5 - f.x, r), ponko_tent_below(k.y - 0.5 - f.y, r));
+        let mid = vec2<f32>(ponko_tent_below(k.x + 0.5 - f.x, r), ponko_tent_below(k.y + 0.5 - f.y, r));
+        let hi = vec2<f32>(ponko_tent_below(k.x + 1.5 - f.x, r), ponko_tent_below(k.y + 1.5 - f.y, r));
         let w = hi - lo;
         let t = (hi - mid) / max(w, vec2<f32>(1e-6));
         let at = (base + k + t + 0.5) * frame.shadow.y;
@@ -876,7 +876,7 @@ fn cascade_tent(i: i32, c: vec4<f32>, pairs: i32) -> f32 {
 
 // How many texels past the point the sun filter's lookups reach: one for
 // the fixed filters up to `Softest`, the tent's half width for the tents.
-fn cascade_reach() -> f32 {
+fn ponko_cascade_reach() -> f32 {
     let soft = frame.light_shadow.w;
     if soft > 5.5 {
         return 4.0;
@@ -1014,7 +1014,7 @@ fn sunlight(world: vec3<f32>, n: vec3<f32>) -> f32 {
         // The 3x3 filter reaches one texel further out than the point, the
         // tents up to four; contact-hardening lookups as far as they
         // search, and a texel.
-        var inside = 1.0 - 2.0 * cascade_reach() * frame.shadow.y;
+        var inside = 1.0 - 2.0 * ponko_cascade_reach() * frame.shadow.y;
         if contact {
             let m = frame.sun_view_proj[i];
             inside -= contact_search(i) * length(vec3<f32>(m[0].x, m[1].x, m[2].x));

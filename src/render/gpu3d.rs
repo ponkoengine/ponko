@@ -107,6 +107,8 @@ pub use scene_bench::{SceneBench, SceneFrame, SceneKind, SceneSetup};
 #[cfg(test)]
 mod cook_shader_parts_test;
 mod resources;
+#[cfg(test)]
+pub(in crate::render) mod shader_namespace_test;
 /// The bytes of one mesh corner on the GPU, for cost reports.
 #[cfg(test)]
 pub(crate) const VERTEX_SIZE: usize = size_of::<resources::Vertex>();
@@ -1039,7 +1041,7 @@ impl Renderer3D {
             gi,
             gi_view: no_gi.clone(),
             // Never read until the game makes a map: the probes' stand-in
-            // (zeros, which `terrain_height` treats as no map), so a game
+            // (zeros, which `ponko_terrain_height` treats as no map), so a game
             // that never asks allocates nothing for it.
             height,
             height_view: no_gi.clone(),

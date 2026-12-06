@@ -75,7 +75,7 @@ pub(super) struct ScreenSpace {
     pub(super) shafts: Option<u32>,
     /// Whether this frame records the pass: the shafts can show (fog, its
     /// sun glow and the sun's shadows). Without it the image is left as it
-    /// was, and nothing reads it (see `light_shaft_read`).
+    /// was, and nothing reads it (see `ponko_light_shaft_read`).
     pub(super) shafts_run: bool,
     /// Tests: no mip bias while upscaling (the negative control).
     #[cfg(test)]
