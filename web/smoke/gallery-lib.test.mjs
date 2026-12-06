@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+  MIN_BRIGHT_LUMA,
+  MIN_PICTURE_SPREAD,
   checkWebgpuMessage,
   expectedBackend,
   expectedPage,
   parseGalleryArgs,
+  pictureProblem,
   selectExamples,
   webglErrorOf,
 } from "./gallery-lib.mjs";
@@ -69,3 +72,25 @@ test("a WebGL error the browser logs fails the page; its performance notes don't
   assert.equal(webglErrorOf(undefined), null);
 });
 
+
+test("a picture that is one flat color with a line of text on it fails", () => {
+  // A 3D view that didn't draw: the clear color and the HUD's text.
+  const flat = { spread: 0.001, brightLuma: 0.14 };
+  assert.match(pictureProblem(flat), /almost one flat color/);
+  // A 2D scene off-screen: a wall's edge, the text and a laser line.
+  assert.match(pictureProblem({ spread: 0.028, brightLuma: 0.33 }), /flat color/);
+});
+
+test("a nearly black picture fails, a dark one with bright details doesn't", () => {
+  assert.match(pictureProblem({ spread: 0.6, brightLuma: 0.03 }), /nearly black/);
+  // Night with stars, and a dark 2D scene with a few shapes.
+  assert.equal(pictureProblem({ spread: 0.58, brightLuma: 0.106 }), null);
+  assert.equal(pictureProblem({ spread: 0.078, brightLuma: 0.6 }), null);
+});
+
+test("a picture of the game passes, and stats from an older runner aren't judged", () => {
+  assert.equal(pictureProblem({ spread: 0.48, brightLuma: 0.8 }), null);
+  assert.equal(pictureProblem({ spread: MIN_PICTURE_SPREAD, brightLuma: MIN_BRIGHT_LUMA }), null, "the bounds pass");
+  assert.equal(pictureProblem({ colors: 40, foreground: 0.5 }), null);
+  assert.equal(pictureProblem(null), null);
+});

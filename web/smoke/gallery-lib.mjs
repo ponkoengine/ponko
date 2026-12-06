@@ -15,6 +15,35 @@ export const GALLERY_USAGE =
 export const MIN_PROGRESS_DRAWS = 10;
 export const PROGRESS_SECONDS = 15;
 
+// What a page's picture must hold, from canvasStats() in smoke.mjs: a
+// frame that is one flat color with a line of text on it (a 3D view that
+// didn't draw, a 2D scene off-screen), or nearly black, fails even though
+// the page keeps drawing. MIN_PICTURE_SPREAD is the share of the canvas
+// that must clearly differ from its most common color, MIN_BRIGHT_LUMA the
+// luminance (0 to 1) its brightest 1% must reach. A page that misses
+// either is looked at again for PICTURE_RETRY_SECONDS before it fails, so
+// a fade-in or a dark title card on the way to the game doesn't.
+export const MIN_PICTURE_SPREAD = 0.04;
+export const MIN_BRIGHT_LUMA = 0.06;
+export const PICTURE_RETRY_SECONDS = 6;
+
+/**
+ * Why the canvas's picture (canvasStats() of it) can't be the game's, or
+ * null when it can: too flat or too dark. Stats without `spread` (an older
+ * runner) are not judged.
+ */
+export function pictureProblem(stats) {
+  if (!stats || typeof stats.spread !== "number") return null;
+  const percent = (x) => `${(x * 100).toFixed(1)}%`;
+  if (stats.spread < MIN_PICTURE_SPREAD) {
+    return `the canvas is almost one flat color: ${percent(stats.spread)} of it differs from its most common color (at least ${percent(MIN_PICTURE_SPREAD)} must)`;
+  }
+  if (stats.brightLuma < MIN_BRIGHT_LUMA) {
+    return `the canvas is nearly black: its brightest 1% has luminance ${stats.brightLuma.toFixed(3)} (at least ${MIN_BRIGHT_LUMA} must)`;
+  }
+  return null;
+}
+
 export function parseGalleryArgs(argv) {
   const args = {
     dir: join("target", "web", "gallery"),

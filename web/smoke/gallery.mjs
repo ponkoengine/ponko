@@ -8,7 +8,8 @@
 // The index must link every example. Each example's page must then start its
 // game and keep drawing (draw calls or WebGPU submissions go on), with no
 // panic, page error, WebGL error or failed asset request; survive a click; and show a
-// canvas that isn't blank. A demo that needs WebGPU, on a page without it
+// canvas that isn't blank, nor one flat color or nearly black (pictureProblem
+// in gallery-lib.mjs). A demo that needs WebGPU, on a page without it
 // (`--backend webgl2` hides it), must instead say it needs WebGPU and not
 // start. Unlike smoke.mjs's fixtures, examples publish no state, so these
 // checks are what any page can be held to.
@@ -24,11 +25,13 @@ import { EXIT, UsageError, launchConfig, launchFailureKind, summaryMarkdown, sum
 import {
   GALLERY_USAGE,
   MIN_PROGRESS_DRAWS,
+  PICTURE_RETRY_SECONDS,
   PROGRESS_SECONDS,
   checkWebgpuMessage,
   expectedBackend,
   expectedPage,
   parseGalleryArgs,
+  pictureProblem,
   selectExamples,
   webglErrorOf,
 } from "./gallery-lib.mjs";
@@ -192,22 +195,44 @@ async function checkExample(browser, url, entry, args, caps, report) {
     failure = appFailure(state);
     if (failure) throw failure;
 
-    // Rendering: the canvas isn't blank.
+    // Rendering: the canvas isn't blank, and shows a picture: not one flat
+    // color with a line of text, not nearly black.
     // The page's pixels in the canvas's box: an element screenshot waits for
     // the element to be "stable", which a heavy demo on software GL can
     // keep it from being for longer than the timeout.
-    const png = await page.screenshot({ clip: box, timeout: 60_000 });
-    await writeFile(join(report.dir, "canvas.png"), png);
     const blank = (stats) => stats.colors < 3 || stats.foreground < 0.001;
-    report.canvas = { screenshot: await canvasStats(page, png) };
-    if (blank(report.canvas.screenshot)) report.canvas.readback = await canvasStats(page, null);
+    const look = async () => {
+      const png = await page.screenshot({ clip: box, timeout: 60_000 });
+      await writeFile(join(report.dir, "canvas.png"), png);
+      const canvas = { screenshot: await canvasStats(page, png) };
+      if (blank(canvas.screenshot)) canvas.readback = await canvasStats(page, null);
+      return canvas;
+    };
+    report.canvas = await look();
     if (Object.values(report.canvas).every(blank)) {
       if (report.backend === "webgpu" && caps.webgpu?.canvas !== true) {
         throw new Failure("unsupported", `blank WebGPU canvas, but a plain WebGPU canvas fails here too: ${caps.webgpu?.canvasProblem ?? "no adapter"}`);
       }
       throw new Failure("blank", `the canvas looks blank: ${JSON.stringify(report.canvas)}`);
     }
-    return { status: EXIT.pass, kind: "pass", message: `ran on ${report.backend} (${state.draws} draws)` };
+    // The readback, when the screenshot missed a WebGPU canvas, else the screenshot.
+    const picture = (canvas) => (canvas.readback && !blank(canvas.readback) ? canvas.readback : canvas.screenshot);
+    let problem = pictureProblem(picture(report.canvas));
+    const pictureDeadline = Date.now() + PICTURE_RETRY_SECONDS * 1000;
+    while (problem && Date.now() < pictureDeadline) {
+      await sleep(1000);
+      failure = appFailure(await pageState(page));
+      if (failure) throw failure;
+      report.canvas = await look();
+      problem = pictureProblem(picture(report.canvas));
+    }
+    if (problem) throw new Failure("picture", `${problem} after ${PICTURE_RETRY_SECONDS}s more; see canvas.png`);
+    const { spread, brightLuma } = picture(report.canvas);
+    return {
+      status: EXIT.pass,
+      kind: "pass",
+      message: `ran on ${report.backend} (${state.draws} draws; picture: ${(spread * 100).toFixed(0)}% spread, bright ${brightLuma.toFixed(2)})`,
+    };
   } catch (e) {
     const screenshot = context.pages()[0];
     await screenshot?.screenshot({ path: join(report.dir, "page.png") }).catch(() => {});
