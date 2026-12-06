@@ -800,6 +800,19 @@ static void ribbons_and_decals(void) {
     CHECK(ponko_mesh_data_decal(floor, NULL, 0.002f) == NULL);
     ponko_mesh_data_free(floor);
 }
+static void sweep_uses_world_distance_uvs(void) {
+    const PonkoVec3 path[] = {{0, 0, 0}, {0, 0, 4}};
+    const PonkoVec2 profile[] = {{-1, 0}, {1, 0}};
+    PonkoSweepOptions options = ponko_mesh_sweep_defaults();
+    options.uv_scale = 0.5f;
+    PonkoMeshData* mesh = ponko_mesh_data_sweep(path, 2, profile, 2, &options);
+    CHECK(mesh);
+    PonkoMeshView view;
+    CHECK(ponko_mesh_data_view(mesh, &view) == PONKO_OK);
+    CHECK(view.vertex_count == 4 && view.index_count == 6);
+    CHECK(view.normals[0].y == 1 && view.uvs[3].y == 2);
+    ponko_mesh_data_free(mesh);
+}
 static void far_ground(PonkoCtx* ctx, void* user) {
     (void)user;
     PonkoMaterial ground; CHECK(ponko_ctx_default_material(ctx, &ground) == PONKO_OK);
@@ -4407,6 +4420,7 @@ int main(void) {
     retained_ui();
     ui_panels();
     ribbons_and_decals();
+    sweep_uses_world_distance_uvs();
     lod_helpers();
     streamed_worlds();
     terrain_files();

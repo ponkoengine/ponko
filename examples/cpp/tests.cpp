@@ -446,6 +446,19 @@ static void three_d() {
         CHECK(tile.lod_distance == 16 && tile.lods[0].id != tile.lods[3].id);
         ctx.world().spawn(ponko::transform3d_at({0, 0, 0}), tile);
         throws([&] { ctx.create_terrain_tile(std::vector<float>(80, 0.0f), 16, stone); });
+        const std::vector<ponko::vec3> path{{1, 0, 1}, {1, 0, 3}};
+        const std::vector<ponko::vec2> profile{{-0.5f, 0}, {0.5f, 0}};
+        ponko::sweep_options sweep;
+        ponko::heightfield slope({0, 4, 0, 4}, 4);
+        sweep.height_user = &slope;
+        sweep.height = [](float x, float z, void* ground) {
+            return static_cast<const ponko::heightfield*>(ground)->height_at(x, z).value_or(std::numeric_limits<float>::quiet_NaN());
+        };
+        sweep.height_offset = 0.25f;
+        const auto road = ponko::mesh_data::sweep(path, profile, sweep);
+        const auto road_view = road.view();
+        CHECK(road_view.vertex_count == 4 && road_view.positions[0].y == 0.75f);
+        throws([&] { ponko::mesh_data::sweep({}, profile); });
         throws([] { ponko::mesh_data::heightfield({0, 0, 0}, 1); });
         auto layers = ctx.create_texture_array(1, 1, std::vector<std::uint8_t>(8, 200), ponko::texture_kind::color);
         CHECK(layers.layers == 2);
