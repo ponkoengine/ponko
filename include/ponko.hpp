@@ -343,15 +343,6 @@ inline terrain_material_desc terrain_material_of(texture_array layers, texture_a
 /// What the terrain height map covers, for ctx::create_terrain_height_map (Rust
 /// `TerrainHeightMapDesc`); start from terrain_height_map_of, which sets its versioned header.
 using terrain_height_map_desc = PonkoTerrainHeightMapDesc;
-/// A map of `texels_x` x `texels_z` heights over `size` world units from `corner` (x, z); it reads 0
-/// outside and where unwritten (set `outside` to change that).
-inline terrain_height_map_desc terrain_height_map_of(vec2 corner, vec2 size, uint32_t texels_x, uint32_t texels_z) {
-    terrain_height_map_desc x{};
-    x.struct_size = sizeof(terrain_height_map_desc);
-    x.version = PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION;
-    detail::check(ponko_terrain_height_map_desc(corner, size, texels_x, texels_z, &x));
-    return x;
-}
 /// A mesh on the GPU (Rust `Mesh`), from ctx::create_mesh or ctx::load_mesh. A copyable handle; free it with
 /// ctx::free_mesh. mesh_none draws nothing.
 using mesh = PonkoMesh;
@@ -1331,6 +1322,16 @@ inline void check_abi_version() {
     check_abi_version(PONKO_ABI_VERSION, loaded);
 }
 }  // namespace detail
+
+/// A map of `texels_x` x `texels_z` heights over `size` world units from `corner` (x, z); it reads 0
+/// outside and where unwritten (set `outside` to change that).
+inline terrain_height_map_desc terrain_height_map_of(vec2 corner, vec2 size, uint32_t texels_x, uint32_t texels_z) {
+    terrain_height_map_desc x{};
+    x.struct_size = sizeof(terrain_height_map_desc);
+    x.version = PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION;
+    detail::check(ponko_terrain_height_map_desc(corner, size, texels_x, texels_z, &x));
+    return x;
+}
 
 /// Writes a crash report for the game's own fatal error, `message`, and runs the hook (Rust
 /// `ponko::crash::report`): for a game about to stop without crashing. False when reports are off.
