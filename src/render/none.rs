@@ -383,7 +383,7 @@ impl Renderer {
         None
     }
     #[cfg(feature = "3d")]
-    pub fn prepare_3d(&mut self, _scene: &crate::three::Scene3D<'_>, _collect_ms: f32) {
+    pub fn prepare_3d(&mut self, _scene: &crate::three::Scene3D<'_>, _collect_ms: f32) -> bool {
         match *self {}
     }
     #[cfg(feature = "3d")]
@@ -392,7 +392,7 @@ impl Renderer {
         _main: (&crate::three::Scene3D<'a>, crate::camera::Viewport, crate::color::Color),
         _views: impl ExactSizeIterator<Item = (crate::three::Scene3D<'a>, crate::camera::Viewport, crate::color::Color)>,
         _collect_ms: f32,
-    ) {
+    ) -> bool {
         match *self {}
     }
     #[cfg(feature = "3d")]

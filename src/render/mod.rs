@@ -504,6 +504,8 @@ mod auto_exposure_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod baked_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod bloom_halo_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod buffer_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "compressed-textures"))]
 mod compressed_bench;
@@ -585,6 +587,8 @@ mod regression_render_test;
 mod regression_sequence_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod regression_stage;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod removed_pass_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod render_target_frame_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
