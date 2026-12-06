@@ -108,6 +108,11 @@ Material.texture_transform  -  # not bound yet: a file's texture transform plays
 Material.alpha_cutoff       -  # not bound yet: C cutout materials cut at a file's alphaCutoff, or 0.5
 Material.fog_limit          -  # not bound yet: C materials take the fog in full
 
+struct SweepOptions SweepOptions src/three/sweep.rs PonkoSweepOptions
+
+struct TerrainHeightMapDesc TerrainHeightMapDesc src/three/terrain_height.rs PonkoTerrainHeightMapDesc
+TerrainHeightMapDesc.texels texels_x # one field per axis (texels_x and texels_z)
+
 struct NavBakeSettings NavBakeSettings src/nav3d/mod.rs PonkoNavBakeSettings,PonkoNavBakeSettingsEx
 
 struct WaterDesc WaterDesc src/water/mod.rs PonkoWaterDesc

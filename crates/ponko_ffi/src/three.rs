@@ -47,6 +47,8 @@ use ponko::terrain::TextureArray;
 use ponko::terrain::TextureKind;
 
 use crate::ctx::{ctx_access, out, text};
+use crate::descriptors::{Versioned, read_desc, write_desc};
+use std::mem::size_of;
 use crate::types::*;
 use crate::{PonkoCtx, PonkoStatus, PonkoWorld, access, boundary, builtin, error, invalid, invalid_owned};
 
@@ -1316,10 +1318,28 @@ pub unsafe extern "C" fn ponko_mesh_data_heightfield(
 /// Samples a world XZ position for a draped mesh. Return NaN for missing terrain.
 pub type PonkoSweepHeightFn = Option<unsafe extern "C" fn(x: f32, z: f32, user: *mut std::ffi::c_void) -> f32>;
 
-/// Options for ponko_mesh_data_sweep. Start with ponko_mesh_sweep_defaults.
+/// The version of `PonkoSweepOptions` this header describes.
+pub const PONKO_SWEEP_OPTIONS_VERSION: u32 = 1;
+
+/// Options for ponko_mesh_data_sweep (Rust `SweepOptions`). A versioned
+/// descriptor: set `struct_size` and `version`, then fill it with
+/// ponko_mesh_sweep_defaults and change what you need.
+///
+/// Version 1: every field below.
+/// ```
+/// use ponko_ffi::*;
+/// let mut options: PonkoSweepOptions = unsafe { std::mem::zeroed() };
+/// (options.struct_size, options.version) = (size_of::<PonkoSweepOptions>() as u32, PONKO_SWEEP_OPTIONS_VERSION);
+/// assert_eq!(unsafe { ponko_mesh_sweep_defaults(&mut options) }, PonkoStatus::PONKO_OK);
+/// assert_eq!((options.miter_limit, options.uv_scale), (4.0, 1.0));
+/// ```
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PonkoSweepOptions {
+    /// `sizeof(PonkoSweepOptions)` as the caller compiled it.
+    pub struct_size: u32,
+    /// `PONKO_SWEEP_OPTIONS_VERSION` as the caller compiled it.
+    pub version: u32,
     /// Connects the last path point to the first.
     pub closed_path: bool,
     /// Connects the last profile point to the first.
@@ -1349,12 +1369,26 @@ pub struct PonkoSweepOptions {
     /// Vertical lift when draping.
     pub height_offset: f32,
 }
+const _: () = assert!(
+    std::mem::offset_of!(PonkoSweepOptions, struct_size) == 0 && std::mem::offset_of!(PonkoSweepOptions, version) == 4
+);
 
-/// Returns the defaults for ponko_mesh_data_sweep by value.
-#[unsafe(no_mangle)]
-pub extern "C" fn ponko_mesh_sweep_defaults() -> PonkoSweepOptions {
+impl Versioned for PonkoSweepOptions {
+    const NAME: &'static str = "PonkoSweepOptions";
+    const VERSION: u32 = PONKO_SWEEP_OPTIONS_VERSION;
+    fn len_of(version: u32) -> Option<usize> {
+        match version {
+            1 => Some(std::mem::offset_of!(PonkoSweepOptions, height_offset) + size_of::<f32>()),
+            _ => None,
+        }
+    }
+}
+
+fn sweep_options_to_c() -> PonkoSweepOptions {
     let opts = SweepOptions::default();
     PonkoSweepOptions {
+        struct_size: size_of::<PonkoSweepOptions>() as u32,
+        version: PONKO_SWEEP_OPTIONS_VERSION,
         closed_path: opts.closed_path,
         closed_profile: opts.closed_profile,
         cap_ends: opts.cap_ends,
@@ -1372,7 +1406,22 @@ pub extern "C" fn ponko_mesh_sweep_defaults() -> PonkoSweepOptions {
     }
 }
 
+/// Fills the fields of `out_options`'s version with the defaults for
+/// ponko_mesh_data_sweep (Rust `SweepOptions::default()`). `struct_size` and
+/// `version` must be set first.
+///
+/// # Safety
+/// `out_options` null or a writable descriptor with its header set.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_mesh_sweep_defaults(out_options: *mut PonkoSweepOptions) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { write_desc(out_options, &sweep_options_to_c()) })
+}
+
 /// Sweeps a 2D profile along a 3D path. Pass null options for defaults.
+/// Options with an unset header, a newer `version` than this library knows or
+/// a too-small `struct_size` fail like any invalid sweep. Fields newer than
+/// the caller's version take their defaults.
 /// The result is null on failure; the last error describes the invalid sweep.
 ///
 /// Ownership: free the returned mesh data with ponko_mesh_data_free. The
@@ -1407,10 +1456,12 @@ pub unsafe extern "C" fn ponko_mesh_data_sweep(
         // PonkoVec3 have the same layouts as Vec2 and Vec3.
         let path = unsafe { std::slice::from_raw_parts(path.cast::<Vec3>(), path_count) };
         let profile = unsafe { std::slice::from_raw_parts(profile.cast::<Vec2>(), profile_count) };
-        // SAFETY: a non-null options pointer is valid for this call.
-        let opts = unsafe { options.as_ref() }
-            .copied()
-            .unwrap_or_else(|| ponko_mesh_sweep_defaults());
+        let opts = if options.is_null() {
+            sweep_options_to_c()
+        } else {
+            // SAFETY: a non-null options pointer is readable for its `struct_size` bytes.
+            unsafe { read_desc(options, sweep_options_to_c())? }
+        };
         let sample = opts.height.map(|callback| {
             move |x, z| {
                 // SAFETY: the caller provides a callback and matching user data.
@@ -1418,21 +1469,22 @@ pub unsafe extern "C" fn ponko_mesh_data_sweep(
                 y.is_finite().then_some(y)
             }
         });
-        let options = SweepOptions {
-            closed_path: opts.closed_path,
-            closed_profile: opts.closed_profile,
-            cap_ends: opts.cap_ends,
-            smooth_path: opts.smooth_path,
-            max_segment_length: (opts.max_segment_length != 0.0).then_some(opts.max_segment_length),
-            miter_limit: opts.miter_limit,
-            up: to_c(opts.up),
-            bank: opts.bank,
-            uv_scale: opts.uv_scale,
-            second_uv: opts.second_uv,
-            hard_edges: opts.hard_edges,
-            height: sample.as_ref().map(|f| f as &dyn Fn(f32, f32) -> Option<f32>),
-            height_offset: opts.height_offset,
-        };
+        let mut options = SweepOptions::default()
+            .with_closed_path(opts.closed_path)
+            .with_closed_profile(opts.closed_profile)
+            .with_cap_ends(opts.cap_ends)
+            .with_smooth_path(opts.smooth_path)
+            .with_max_segment_length((opts.max_segment_length != 0.0).then_some(opts.max_segment_length))
+            .with_miter_limit(opts.miter_limit)
+            .with_up(to_c(opts.up))
+            .with_bank(opts.bank)
+            .with_uv_scale(opts.uv_scale)
+            .with_second_uv(opts.second_uv)
+            .with_hard_edges(opts.hard_edges)
+            .with_height_offset(opts.height_offset);
+        if let Some(sample) = sample.as_ref() {
+            options = options.with_height(sample);
+        }
         result = boxed(MeshData::sweep(path, profile, &options).map_err(invalid_owned)?);
         Ok(())
     });
@@ -3463,16 +3515,30 @@ pub unsafe extern "C" fn ponko_heightfield_at(
     })
 }
 
+/// The version of `PonkoTerrainHeightMapDesc` this header describes.
+pub const PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION: u32 = 1;
+
 /// What a terrain height map covers (Rust `TerrainHeightMapDesc`): `texels`
-/// heights along x and z over `size` world units from `corner`. Start from
+/// heights along x and z over `size` world units from `corner`. A versioned
+/// descriptor: set `struct_size` and `version`, then fill it with
 /// `ponko_terrain_height_map_desc`.
+///
+/// Version 1: every field below.
 /// ```
-/// let d = ponko_ffi::ponko_terrain_height_map_desc(ponko_ffi::PonkoVec2 { x: -8.0, y: 0.0 }, ponko_ffi::PonkoVec2 { x: 16.0, y: 16.0 }, 17, 17);
+/// use ponko_ffi::*;
+/// let mut d: PonkoTerrainHeightMapDesc = unsafe { std::mem::zeroed() };
+/// (d.struct_size, d.version) = (size_of::<PonkoTerrainHeightMapDesc>() as u32, PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION);
+/// let (corner, size) = (PonkoVec2 { x: -8.0, y: 0.0 }, PonkoVec2 { x: 16.0, y: 16.0 });
+/// assert_eq!(unsafe { ponko_terrain_height_map_desc(corner, size, 17, 17, &mut d) }, PonkoStatus::PONKO_OK);
 /// assert_eq!((d.texels_x, d.outside), (17, 0.0));
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PonkoTerrainHeightMapDesc {
+    /// `sizeof(PonkoTerrainHeightMapDesc)` as the caller compiled it.
+    pub struct_size: u32,
+    /// `PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION` as the caller compiled it.
+    pub version: u32,
     /// The world position (x, z) of the first texel.
     pub corner: PonkoVec2,
     /// How far the map reaches along x and z: its last texel is at `corner + size`.
@@ -3484,28 +3550,55 @@ pub struct PonkoTerrainHeightMapDesc {
     /// The height read beyond the map and where nothing is written.
     pub outside: f32,
 }
+const _: () = assert!(
+    std::mem::offset_of!(PonkoTerrainHeightMapDesc, struct_size) == 0
+        && std::mem::offset_of!(PonkoTerrainHeightMapDesc, version) == 4
+);
 
-/// A terrain height map description with the defaults (Rust
-/// `TerrainHeightMapDesc::new`): `texels_x` x `texels_z` heights over `size`
-/// world units from `corner`, reading 0 outside and where unwritten.
+impl Versioned for PonkoTerrainHeightMapDesc {
+    const NAME: &'static str = "PonkoTerrainHeightMapDesc";
+    const VERSION: u32 = PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION;
+    fn len_of(version: u32) -> Option<usize> {
+        match version {
+            1 => Some(std::mem::offset_of!(PonkoTerrainHeightMapDesc, outside) + size_of::<f32>()),
+            _ => None,
+        }
+    }
+}
+
+/// Fills the fields of `out_desc`'s version with a terrain height map
+/// description (Rust `TerrainHeightMapDesc::new`): `texels_x` x `texels_z`
+/// heights over `size` world units from `corner`, reading 0 outside and where
+/// unwritten. `struct_size` and `version` must be set first.
+///
+/// # Safety
+/// `out_desc` null or a writable descriptor with its header set.
 /// ```
-/// let d = ponko_ffi::ponko_terrain_height_map_desc(Default::default(), ponko_ffi::PonkoVec2 { x: 1.0, y: 1.0 }, 2, 2);
+/// use ponko_ffi::*;
+/// let mut d: PonkoTerrainHeightMapDesc = unsafe { std::mem::zeroed() };
+/// (d.struct_size, d.version) = (size_of::<PonkoTerrainHeightMapDesc>() as u32, PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION);
+/// assert_eq!(unsafe { ponko_terrain_height_map_desc(Default::default(), PonkoVec2 { x: 1.0, y: 1.0 }, 2, 2, &mut d) }, PonkoStatus::PONKO_OK);
 /// assert_eq!(d.outside, 0.0);
 /// ```
 #[unsafe(no_mangle)]
-pub extern "C" fn ponko_terrain_height_map_desc(
+pub unsafe extern "C" fn ponko_terrain_height_map_desc(
     corner: PonkoVec2,
     size: PonkoVec2,
     texels_x: u32,
     texels_z: u32,
-) -> PonkoTerrainHeightMapDesc {
-    PonkoTerrainHeightMapDesc {
+    out_desc: *mut PonkoTerrainHeightMapDesc,
+) -> PonkoStatus {
+    let desc = PonkoTerrainHeightMapDesc {
+        struct_size: size_of::<PonkoTerrainHeightMapDesc>() as u32,
+        version: PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION,
         corner,
         size,
         texels_x,
         texels_z,
         outside: 0.0,
-    }
+    };
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { write_desc(out_desc, &desc) })
 }
 
 /// An engine error from the height map calls: `PONKO_UNSUPPORTED` where the
@@ -3527,7 +3620,7 @@ fn height_map_error(e: ponko::prelude::Error) -> crate::Failure {
 /// texture slot to spare (WebGL2, a browser's WebGPU) it is
 /// `PONKO_UNSUPPORTED` naming the limit.
 /// # Safety
-/// `ctx` null or live; `desc` readable.
+/// `ctx` null or live; `desc` null or a readable descriptor with its header set.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_create_terrain_height_map(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
 /// ```
@@ -3539,9 +3632,16 @@ pub unsafe extern "C" fn ponko_ctx_create_terrain_height_map(
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
-            let Some(d) = desc.as_ref() else {
-                return Err(invalid("description is null"));
+            let defaults = PonkoTerrainHeightMapDesc {
+                struct_size: size_of::<PonkoTerrainHeightMapDesc>() as u32,
+                version: PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION,
+                corner: PonkoVec2::default(),
+                size: PonkoVec2::default(),
+                texels_x: 0,
+                texels_z: 0,
+                outside: 0.0,
             };
+            let d = &read_desc(desc, defaults)?;
             let rust =
                 ponko::terrain::TerrainHeightMapDesc::new(to_c(d.corner), to_c(d.size), [d.texels_x, d.texels_z])
                     .with_outside(d.outside);

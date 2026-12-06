@@ -429,6 +429,8 @@ to it. The full rule is in
 | `PonkoWaterDesc` version 3 | `ponko_ctx_spawn_water` | `glint` and `glint_sharpness`: the [sun's glint](water.md#the-suns-glint) of the surface |
 | `PonkoLoopbackLink` | `ponko_loopback_link_defaults`, `ponko_net_messages_loopback_link` | new in this release: an in-memory link that [loses and delays datagrams](replication.md#test-it), for native tests |
 | `PonkoBuoyancyDesc` | `ponko_buoyancy_desc_box`, `_sphere`, `_points`, `ponko_ctx_set_buoyancy`, `ponko_ctx_buoyancy` | new in this release: a [floating body's](water.md#from-c-and-c) sample points, the water's density, drag and the ripple switch |
+| `PonkoSweepOptions` | `ponko_mesh_sweep_defaults`, `ponko_mesh_data_sweep` | new in this release: the [mesh sweep's](3d.md#sweep-a-road-over-terrain) options (C++: `sweep_options`, which sets its own header) |
+| `PonkoTerrainHeightMapDesc` | `ponko_terrain_height_map_desc`, `ponko_ctx_create_terrain_height_map` | new in this release: what a [terrain height map](3d.md#terrain-height-in-a-shader) covers (C++: `terrain_height_map_of`) |
 | `PonkoUploadStatsEx` | `ponko_ctx_upload_stats_ex` | the upload counters with the GPU's own time for [made textures](loading.md#c-and-c) (`gpu_created_ms`) and for the latest upload step (`gpu_upload_ms`) |
 
 In C++ the same types are `ponko::material_desc_ex`,

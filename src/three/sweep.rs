@@ -6,7 +6,20 @@ use super::MeshData;
 use crate::error::{Error, ErrorKind};
 
 /// Settings for sweeping a cross-section along a path.
+///
+/// ```
+/// # use ponko::prelude::*;
+/// use ponko::render::{MeshData, SweepOptions};
+/// let options = SweepOptions::default().with_smooth_path(true).with_uv_scale(0.25);
+/// let mesh = MeshData::sweep(&[vec3(0., 0., 0.), vec3(0., 0., 4.)], &[vec2(-1., 0.), vec2(1., 0.)], &options)?;
+/// assert!(!mesh.indices.is_empty());
+/// # Ok::<(), ponko::error::Error>(())
+/// ```
+///
+/// New fields may be added in any release: start from [`Default`] and the
+/// `with_*` methods, or set the public fields of a `mut` value.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct SweepOptions<'a> {
     /// Connects the last path point back to the first, which is supplied once.
     pub closed_path: bool,
@@ -57,6 +70,44 @@ impl Default for SweepOptions<'_> {
             height: None,
             height_offset: 0.0,
         }
+    }
+}
+
+impl<'a> SweepOptions<'a> {
+    with_fields! {
+        /// Sets [`closed_path`](Self::closed_path).
+        closed_path: bool => with_closed_path;
+        /// Sets [`closed_profile`](Self::closed_profile).
+        closed_profile: bool => with_closed_profile;
+        /// Sets [`cap_ends`](Self::cap_ends).
+        cap_ends: bool => with_cap_ends;
+        /// Sets [`smooth_path`](Self::smooth_path).
+        smooth_path: bool => with_smooth_path;
+        /// Sets [`max_segment_length`](Self::max_segment_length); `None` keeps the default spacing.
+        max_segment_length: Option<f32> => with_max_segment_length;
+        /// Sets [`miter_limit`](Self::miter_limit).
+        miter_limit: f32 => with_miter_limit;
+        /// Sets [`up`](Self::up), the initial up hint.
+        up: Vec3 => with_up;
+        /// Sets [`bank`](Self::bank), the roll about the path in radians.
+        bank: f32 => with_bank;
+        /// Sets [`uv_scale`](Self::uv_scale).
+        uv_scale: f32 => with_uv_scale;
+        /// Sets [`second_uv`](Self::second_uv).
+        second_uv: bool => with_second_uv;
+        /// Sets [`hard_edges`](Self::hard_edges).
+        hard_edges: bool => with_hard_edges;
+        /// Sets [`height_offset`](Self::height_offset).
+        height_offset: f32 => with_height_offset;
+    }
+
+    /// Drapes the sweep over terrain: sets [`height`](Self::height) to
+    /// sample world height at an XZ position (`None` off the terrain or in
+    /// a hole). To clear it again, assign `None` to the field.
+    #[must_use]
+    pub fn with_height(mut self, height: &'a dyn Fn(f32, f32) -> Option<f32>) -> Self {
+        self.height = Some(height);
+        self
     }
 }
 

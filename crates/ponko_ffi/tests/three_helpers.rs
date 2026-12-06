@@ -407,7 +407,9 @@ fn sweep_uses_the_height_callback_and_rejects_bad_arrays() {
     let path = [v3(2.0, 0.0, 1.0), v3(2.0, 0.0, 4.0)];
     let profile = [PonkoVec2 { x: -0.5, y: 0.0 }, PonkoVec2 { x: 0.5, y: 0.0 }];
     let mut ground = 2.0f32;
-    let mut options = ponko_mesh_sweep_defaults();
+    let mut options: PonkoSweepOptions = unsafe { std::mem::zeroed() };
+    (options.struct_size, options.version) = (size_of::<PonkoSweepOptions>() as u32, PONKO_SWEEP_OPTIONS_VERSION);
+    assert_eq!(unsafe { ponko_mesh_sweep_defaults(&mut options) }, PonkoStatus::PONKO_OK);
     options.height = Some(height);
     options.height_user = (&mut ground as *mut f32).cast();
     options.height_offset = 0.25;
@@ -429,4 +431,45 @@ fn sweep_uses_the_height_callback_and_rejects_bad_arrays() {
         options.uv_scale = 0.0;
         assert!(ponko_mesh_data_sweep(path.as_ptr(), 2, profile.as_ptr(), 2, &options).is_null());
     }
+}
+
+#[test]
+fn sweep_options_reject_an_unset_or_unknown_header() {
+    let path = [v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 4.0)];
+    let profile = [PonkoVec2 { x: -1.0, y: 0.0 }, PonkoVec2 { x: 1.0, y: 0.0 }];
+    let sweep = |options: &PonkoSweepOptions| unsafe {
+        let d = ponko_mesh_data_sweep(path.as_ptr(), 2, profile.as_ptr(), 2, options);
+        let ok = !d.is_null();
+        if ok {
+            ponko_mesh_data_free(d);
+        }
+        ok
+    };
+    let header = |version: u32, size: usize| {
+        let mut o: PonkoSweepOptions = unsafe { std::mem::zeroed() };
+        (o.struct_size, o.version) = (size as u32, version);
+        o
+    };
+    let full = size_of::<PonkoSweepOptions>();
+    // Version 0 is a header nobody set; the defaults call refuses it too.
+    let mut unset = header(0, full);
+    assert_eq!(unsafe { ponko_mesh_sweep_defaults(&mut unset) }, PonkoStatus::PONKO_INVALID_ARGUMENT);
+    assert!(!sweep(&unset));
+    // A version from a newer header than this library knows.
+    let mut newer = header(PONKO_SWEEP_OPTIONS_VERSION + 1, full);
+    assert_eq!(unsafe { ponko_mesh_sweep_defaults(&mut newer) }, PonkoStatus::PONKO_INVALID_ARGUMENT);
+    assert!(!sweep(&newer));
+    // A struct_size too small for the version's fields.
+    let mut small = header(PONKO_SWEEP_OPTIONS_VERSION, 8);
+    assert_eq!(unsafe { ponko_mesh_sweep_defaults(&mut small) }, PonkoStatus::PONKO_INVALID_ARGUMENT);
+    assert!(!sweep(&small));
+    assert_eq!(
+        unsafe { ponko_mesh_sweep_defaults(std::ptr::null_mut()) },
+        PonkoStatus::PONKO_INVALID_ARGUMENT
+    );
+    // A good header is read as given: no UV scale means a degenerate sweep, defaults fix it.
+    let mut good = header(PONKO_SWEEP_OPTIONS_VERSION, full);
+    assert!(!sweep(&good), "an unfilled descriptor has uv_scale 0");
+    assert_eq!(unsafe { ponko_mesh_sweep_defaults(&mut good) }, PonkoStatus::PONKO_OK);
+    assert!(sweep(&good));
 }

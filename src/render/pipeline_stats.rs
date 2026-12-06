@@ -86,7 +86,10 @@ pub enum PipelineDiskCache {
 /// How far warming the render pipelines is
 /// (`Graphics::warm_render_pipelines_for` (with the `3d` feature)):
 /// pipeline variant sets built of those to build. For a loading bar.
+///
+/// New fields may be added in any release: read the ones you need.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PipelineWarmup {
     /// Variant sets built so far.
     pub built: usize,

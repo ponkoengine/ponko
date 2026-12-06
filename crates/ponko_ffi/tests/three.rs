@@ -926,7 +926,19 @@ unsafe extern "C" fn height_map(ctx: *mut PonkoCtx, user: *mut c_void) {
         ));
 
         // 17 x 17 texels a unit apart over (0, 0)..(16, 16).
-        let mut desc = ponko_terrain_height_map_desc(v2(0.0, 0.0), v2(16.0, 16.0), 17, 17);
+        let make = |texels_x, texels_z| {
+            let mut d: PonkoTerrainHeightMapDesc = std::mem::zeroed();
+            (d.struct_size, d.version) = (
+                size_of::<PonkoTerrainHeightMapDesc>() as u32,
+                PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION,
+            );
+            assert_eq!(
+                ponko_terrain_height_map_desc(v2(0.0, 0.0), v2(16.0, 16.0), texels_x, texels_z, &mut d),
+                PONKO_OK
+            );
+            d
+        };
+        let mut desc = make(17, 17);
         assert_eq!((desc.texels_x, desc.texels_z, desc.outside), (17, 17, 0.0));
         desc.outside = -3.0;
         assert_eq!(ponko_ctx_create_terrain_height_map(ctx, &desc), PONKO_OK);
@@ -1001,10 +1013,16 @@ unsafe extern "C" fn height_map(ctx: *mut PonkoCtx, user: *mut c_void) {
             null_mut(),
         ));
         errors.push(ponko_ctx_create_terrain_height_map(ctx, null()));
-        let flat = ponko_terrain_height_map_desc(v2(0.0, 0.0), v2(16.0, 16.0), 1, 17);
+        let flat = make(1, 17);
         errors.push(ponko_ctx_create_terrain_height_map(ctx, &flat));
         let error = std::ffi::CStr::from_ptr(ponko_last_error()).to_str().unwrap();
         assert!(error.contains("2 x 2"), "{error}");
+        // A header nobody set, or one from a newer header, is refused.
+        let mut unset = desc;
+        unset.version = 0;
+        errors.push(ponko_ctx_create_terrain_height_map(ctx, &unset));
+        unset.version = PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION + 1;
+        errors.push(ponko_ctx_create_terrain_height_map(ctx, &unset));
 
         // Freed, there is nothing to write to again; freeing twice is fine.
         assert_eq!(ponko_ctx_free_terrain_height_map(ctx), PONKO_OK);
@@ -1032,7 +1050,7 @@ fn the_terrain_height_map_is_made_written_and_cleared_from_c() {
         );
         ponko_world_free(world);
     }
-    assert_eq!(errors, vec![PONKO_INVALID_ARGUMENT; 7]);
+    assert_eq!(errors, vec![PONKO_INVALID_ARGUMENT; 9]);
 }
 
 unsafe extern "C" fn effects(ctx: *mut PonkoCtx, user: *mut c_void) {

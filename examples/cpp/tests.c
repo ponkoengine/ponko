@@ -817,7 +817,9 @@ static void ribbons_and_decals(void) {
 static void sweep_uses_world_distance_uvs(void) {
     const PonkoVec3 path[] = {{0, 0, 0}, {0, 0, 4}};
     const PonkoVec2 profile[] = {{-1, 0}, {1, 0}};
-    PonkoSweepOptions options = ponko_mesh_sweep_defaults();
+    PonkoSweepOptions options = {.struct_size = sizeof options, .version = PONKO_SWEEP_OPTIONS_VERSION};
+    CHECK(ponko_mesh_sweep_defaults(&options) == PONKO_OK);
+    CHECK(options.miter_limit == 4 && options.uv_scale == 1 && options.height == NULL);
     options.uv_scale = 0.5f;
     PonkoMeshData* mesh = ponko_mesh_data_sweep(path, 2, profile, 2, &options);
     CHECK(mesh);
@@ -826,6 +828,17 @@ static void sweep_uses_world_distance_uvs(void) {
     CHECK(view.vertex_count == 4 && view.index_count == 6);
     CHECK(view.normals[0].y == 1 && view.uvs[3].y == 2);
     ponko_mesh_data_free(mesh);
+    /* A version-1 caller's descriptor is read as it is; an unset or unknown header is refused. */
+    PonkoSweepOptions unset = {0};
+    CHECK(ponko_mesh_sweep_defaults(&unset) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_mesh_data_sweep(path, 2, profile, 2, &unset) == NULL);
+    PonkoSweepOptions newer = options;
+    newer.version = PONKO_SWEEP_OPTIONS_VERSION + 1;
+    CHECK(ponko_mesh_sweep_defaults(&newer) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_mesh_data_sweep(path, 2, profile, 2, &newer) == NULL);
+    PonkoSweepOptions small = options;
+    small.struct_size = 8;
+    CHECK(ponko_mesh_data_sweep(path, 2, profile, 2, &small) == NULL);
 }
 static void far_ground(PonkoCtx* ctx, void* user) {
     (void)user;
@@ -886,7 +899,14 @@ static void height_map_ground(PonkoCtx* ctx, void* user) {
     size_t written = 0;
     PonkoVec2 zero = {0, 0}, at = {2, 2};
     CHECK(ponko_ctx_write_terrain_heights(ctx, tile, at, false, zero, zero, &written) == PONKO_INVALID_ARGUMENT);
-    PonkoTerrainHeightMapDesc desc = ponko_terrain_height_map_desc(zero, (PonkoVec2){16, 16}, 17, 17);
+    PonkoTerrainHeightMapDesc desc = {.struct_size = sizeof desc, .version = PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION};
+    CHECK(ponko_terrain_height_map_desc(zero, (PonkoVec2){16, 16}, 17, 17, &desc) == PONKO_OK && desc.texels_z == 17);
+    PonkoTerrainHeightMapDesc unset = {0};
+    CHECK(ponko_terrain_height_map_desc(zero, (PonkoVec2){16, 16}, 17, 17, &unset) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_create_terrain_height_map(ctx, &unset) == PONKO_INVALID_ARGUMENT);
+    PonkoTerrainHeightMapDesc newer = desc;
+    newer.version = PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION + 1;
+    CHECK(ponko_ctx_create_terrain_height_map(ctx, &newer) == PONKO_INVALID_ARGUMENT);
     desc.outside = -3;
     CHECK(ponko_ctx_create_terrain_height_map(ctx, &desc) == PONKO_OK);
     CHECK(ponko_ctx_write_terrain_heights(ctx, tile, at, false, zero, zero, &written) == PONKO_OK && written == 25);

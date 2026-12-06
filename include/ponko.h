@@ -225,6 +225,8 @@
 
 #define PONKO_TEXTURE_DATA 1
 
+#define PONKO_SWEEP_OPTIONS_VERSION 1
+
 #define PONKO_SHADOW_FILTER_SHARP 1
 
 #define PONKO_SHADOW_FILTER_SOFT 2
@@ -236,6 +238,8 @@
 #define PONKO_SHADOW_FILTER_TENT5 5
 
 #define PONKO_SHADOW_FILTER_TENT7 6
+
+#define PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION 1
 
 #define PONKO_DECAL_NO_IMAGE UINT32_MAX
 
@@ -3043,6 +3047,8 @@ typedef struct PonkoTerrainMaterialDesc {
 typedef float (*PonkoSweepHeightFn)(float x, float z, void *user);
 
 typedef struct PonkoSweepOptions {
+  uint32_t struct_size;
+  uint32_t version;
   bool closed_path;
   bool closed_profile;
   bool cap_ends;
@@ -3206,6 +3212,8 @@ typedef struct PonkoGraphicsQuality {
 } PonkoGraphicsQuality;
 
 typedef struct PonkoTerrainHeightMapDesc {
+  uint32_t struct_size;
+  uint32_t version;
   struct PonkoVec2 corner;
   struct PonkoVec2 size;
   uint32_t texels_x;
@@ -8803,7 +8811,7 @@ struct PonkoMeshData *ponko_mesh_data_heightfield(const float *heights,
                                                   float size,
                                                   uint32_t step);
 
-struct PonkoSweepOptions ponko_mesh_sweep_defaults(void);
+enum PonkoStatus ponko_mesh_sweep_defaults(struct PonkoSweepOptions *out_options);
 
 struct PonkoMeshData *ponko_mesh_data_sweep(const struct PonkoVec3 *path,
                                             size_t path_count,
@@ -8993,10 +9001,11 @@ enum PonkoStatus ponko_heightfield_at(const struct PonkoHeightfield *ground,
                                       float *out_height,
                                       struct PonkoVec3 *out_normal);
 
-struct PonkoTerrainHeightMapDesc ponko_terrain_height_map_desc(struct PonkoVec2 corner,
-                                                               struct PonkoVec2 size,
-                                                               uint32_t texels_x,
-                                                               uint32_t texels_z);
+enum PonkoStatus ponko_terrain_height_map_desc(struct PonkoVec2 corner,
+                                               struct PonkoVec2 size,
+                                               uint32_t texels_x,
+                                               uint32_t texels_z,
+                                               struct PonkoTerrainHeightMapDesc *out_desc);
 
 enum PonkoStatus ponko_ctx_create_terrain_height_map(struct PonkoCtx *ctx,
                                                      const struct PonkoTerrainHeightMapDesc *desc);

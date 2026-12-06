@@ -40,7 +40,7 @@ def strip_comments(line):
 
 def struct_body(text, name):
     """The lines inside `pub struct <name> { ... }`, or None."""
-    match = re.search(rf'^pub struct {name}\s*\{{', text, re.M)
+    match = re.search(rf'^pub struct {name}(?:<[^>]*>)?\s*\{{', text, re.M)
     if not match:
         return None
     depth, body = 1, []

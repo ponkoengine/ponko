@@ -341,12 +341,16 @@ inline terrain_material_desc terrain_material_of(texture_array layers, texture_a
     return ponko_terrain_material_desc(layers, weights, corner, size);
 }
 /// What the terrain height map covers, for ctx::create_terrain_height_map (Rust
-/// `TerrainHeightMapDesc`); start from terrain_height_map_of.
+/// `TerrainHeightMapDesc`); start from terrain_height_map_of, which sets its versioned header.
 using terrain_height_map_desc = PonkoTerrainHeightMapDesc;
 /// A map of `texels_x` x `texels_z` heights over `size` world units from `corner` (x, z); it reads 0
 /// outside and where unwritten (set `outside` to change that).
 inline terrain_height_map_desc terrain_height_map_of(vec2 corner, vec2 size, uint32_t texels_x, uint32_t texels_z) {
-    return ponko_terrain_height_map_desc(corner, size, texels_x, texels_z);
+    terrain_height_map_desc x{};
+    x.struct_size = sizeof(terrain_height_map_desc);
+    x.version = PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION;
+    detail::check(ponko_terrain_height_map_desc(corner, size, texels_x, texels_z, &x));
+    return x;
 }
 /// A mesh on the GPU (Rust `Mesh`), from ctx::create_mesh or ctx::load_mesh. A copyable handle; free it with
 /// ctx::free_mesh. mesh_none draws nothing.
@@ -3298,8 +3302,13 @@ struct morph_target {
 class ctx;
 /// Set these fields to customize sampling, profile topology, UVs and terrain draping for mesh_data::sweep.
 struct sweep_options : PonkoSweepOptions {
-    /// Starts with the engine's default sweep settings.
-    sweep_options() : PonkoSweepOptions(ponko_mesh_sweep_defaults()) {}
+    /// Starts with the engine's default sweep settings: the header (`struct_size` and `version`) is
+    /// set and the fields hold the defaults of `ponko_mesh_sweep_defaults`.
+    sweep_options() : PonkoSweepOptions{} {
+        struct_size = sizeof(PonkoSweepOptions);
+        version = PONKO_SWEEP_OPTIONS_VERSION;
+        detail::check(ponko_mesh_sweep_defaults(this));
+    }
 };
 
 /// Triangles on the CPU (Rust `MeshData`), before ctx::create_mesh puts them on the GPU. Move-only; the

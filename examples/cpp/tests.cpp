@@ -449,6 +449,7 @@ static void three_d() {
         const std::vector<ponko::vec3> path{{1, 0, 1}, {1, 0, 3}};
         const std::vector<ponko::vec2> profile{{-0.5f, 0}, {0.5f, 0}};
         ponko::sweep_options sweep;
+        CHECK(sweep.struct_size == sizeof(PonkoSweepOptions) && sweep.version == PONKO_SWEEP_OPTIONS_VERSION);
         ponko::heightfield slope({0, 4, 0, 4}, 4);
         sweep.height_user = &slope;
         sweep.height = [](float x, float z, void* ground) {
@@ -459,6 +460,9 @@ static void three_d() {
         const auto road_view = road.view();
         CHECK(road_view.vertex_count == 4 && road_view.positions[0].y == 0.75f);
         throws([&] { ponko::mesh_data::sweep({}, profile); });
+        auto newer = sweep;
+        newer.version = PONKO_SWEEP_OPTIONS_VERSION + 1;
+        throws([&] { ponko::mesh_data::sweep(path, profile, newer); });
         throws([] { ponko::mesh_data::heightfield({0, 0, 0}, 1); });
         auto layers = ctx.create_texture_array(1, 1, std::vector<std::uint8_t>(8, 200), ponko::texture_kind::color);
         CHECK(layers.layers == 2);

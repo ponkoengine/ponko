@@ -1,0 +1,4 @@
+### Added
+
+- `SweepOptions` (mesh sweeps) is `#[non_exhaustive]` with `Default` and `with_*` builders, like `MaterialInputs`, so it can gain fields in a minor release: build it with `SweepOptions::default().with_smooth_path(true)`, not a struct literal. `FrameGenerationStats` and `PipelineWarmup` are `#[non_exhaustive]` too.
+- C and C++: `PonkoSweepOptions` (`PONKO_SWEEP_OPTIONS_VERSION`) and `PonkoTerrainHeightMapDesc` (`PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION`) are versioned descriptors that start with `struct_size` and `version`, so they can grow within ABI 2. Fill them with `ponko_mesh_sweep_defaults(&options)` and `ponko_terrain_height_map_desc(corner, size, x, z, &desc)` after setting the header; a header that is unset, newer than the library or too small fails with `PONKO_INVALID_ARGUMENT`. The C++ `sweep_options` and `terrain_height_map_of` set the header themselves.

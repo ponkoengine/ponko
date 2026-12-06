@@ -169,7 +169,10 @@ pub(crate) fn defines_function(source: &str, name: &str) -> bool {
 pub use shader_status::{ShaderDiagnostic, ShaderKind, ShaderOutcome, ShaderStatus};
 
 /// Frame generation's counts (`Graphics::frame_generation_stats`).
+///
+/// New fields may be added in any release: read the ones you need.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
 pub struct FrameGenerationStats {
     /// Frames drawn since frame generation was turned on.
     pub drawn: u64,

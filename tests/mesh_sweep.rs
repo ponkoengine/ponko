@@ -44,10 +44,8 @@ fn watertight_after_welding(mesh: &MeshData) {
 #[test]
 fn straight_strip_counts_and_uv_derivatives_match_profile_and_path_distance() {
     let path = [Vec3::ZERO, Vec3::Z, Vec3::Z * 4.0];
-    let options = SweepOptions {
-        uv_scale: 2.0,
-        ..Default::default()
-    };
+    let options = SweepOptions::default()
+        .with_uv_scale(2.0);
     let mesh = MeshData::sweep(&path, &STRIP, &options).unwrap();
     assert_eq!(mesh.positions.len(), 6);
     assert_eq!(mesh.indices.len(), 12);
@@ -81,10 +79,8 @@ fn straight_strip_counts_and_uv_derivatives_match_profile_and_path_distance() {
 #[test]
 fn tight_mitres_keep_the_profile_open_and_the_strip_facing_up() {
     let path = [Vec3::ZERO, Vec3::Z * 4.0, vec3(1., 0., 0.)];
-    let options = SweepOptions {
-        miter_limit: 1.5,
-        ..Default::default()
-    };
+    let options = SweepOptions::default()
+        .with_miter_limit(1.5);
     let mesh = MeshData::sweep(&path, &STRIP, &options).unwrap();
     let width = mesh.positions[2].distance(mesh.positions[3]);
     assert!((width - 0.75).abs() < 1e-5);
@@ -95,11 +91,9 @@ fn tight_mitres_keep_the_profile_open_and_the_strip_facing_up() {
 #[test]
 fn spline_passes_through_controls_with_bounded_steps_and_distance_uvs() {
     let path = [Vec3::ZERO, Vec3::Z * 4.0, vec3(4., 0., 7.)];
-    let options = SweepOptions {
-        smooth_path: true,
-        max_segment_length: Some(0.5),
-        ..Default::default()
-    };
+    let options = SweepOptions::default()
+        .with_smooth_path(true)
+        .with_max_segment_length(Some(0.5));
     let mesh = MeshData::sweep(&path, &STRIP, &options).unwrap();
     let centers: Vec<_> = mesh
         .positions
@@ -131,11 +125,9 @@ fn frames_transport_through_vertical_turns_and_close_a_spatial_loop() {
         vec3(3., 6., 0.),
         vec3(2., 2., -2.),
     ];
-    let options = SweepOptions {
-        closed_path: true,
-        closed_profile: true,
-        ..Default::default()
-    };
+    let options = SweepOptions::default()
+        .with_closed_path(true)
+        .with_closed_profile(true);
     let mesh = MeshData::sweep(&path, &SQUARE, &options).unwrap();
     assert_eq!(mesh.positions.len(), 30);
     assert_eq!(mesh.indices.len(), 120);
@@ -153,12 +145,10 @@ fn frames_transport_through_vertical_turns_and_close_a_spatial_loop() {
 fn concave_caps_seal_an_open_path_and_hard_edges_keep_separate_normals() {
     let profile = [vec2(0., 0.), vec2(2., 0.), vec2(2., 2.), vec2(1., 1.), vec2(0., 2.)];
     let path = [Vec3::ZERO, Vec3::Z * 4.];
-    let options = SweepOptions {
-        closed_profile: true,
-        cap_ends: true,
-        hard_edges: true,
-        ..Default::default()
-    };
+    let options = SweepOptions::default()
+        .with_closed_profile(true)
+        .with_cap_ends(true)
+        .with_hard_edges(true);
     let mesh = MeshData::sweep(&path, &profile, &options).unwrap();
     assert_eq!(mesh.positions.len(), 30);
     assert_eq!(mesh.indices.len(), 48);
@@ -174,12 +164,11 @@ fn concave_caps_seal_an_open_path_and_hard_edges_keep_separate_normals() {
 fn draping_samples_both_edges_of_each_ring_on_the_heightfield() {
     let field = Heightfield::new(&[1., 2., 3., 5., 2., 4., 5., 9., 7.], 8.);
     let path = [vec3(2., 8., 1.), vec3(3., -2., 4.), vec3(6., 0., 7.)];
-    let options = SweepOptions {
-        max_segment_length: Some(0.5),
-        height: Some(&|x, z| field.height_at(x, z)),
-        height_offset: 0.04,
-        ..Default::default()
-    };
+    let ground = |x, z| field.height_at(x, z);
+    let options = SweepOptions::default()
+        .with_max_segment_length(0.5)
+        .with_height(&ground)
+        .with_height_offset(0.04);
     let mesh = MeshData::sweep(&path, &STRIP, &options).unwrap();
     for p in &mesh.positions {
         assert!((p.y - field.height_at(p.x, p.z).unwrap() - 0.04).abs() < 1e-5);
@@ -189,11 +178,9 @@ fn draping_samples_both_edges_of_each_ring_on_the_heightfield() {
 
 #[test]
 fn chunks_share_positions_normals_and_global_texture_coordinates() {
-    let options = SweepOptions {
-        max_segment_length: Some(1.0),
-        second_uv: true,
-        ..Default::default()
-    };
+    let options = SweepOptions::default()
+        .with_max_segment_length(Some(1.0))
+        .with_second_uv(true);
     let path = [Vec3::ZERO, 10. * Vec3::Z];
     let chunks = MeshData::sweep_chunks(&path, &STRIP, &options, 3.0).unwrap();
     assert_eq!(chunks.len(), 4);
@@ -227,10 +214,8 @@ fn invalid_inputs_return_errors() {
     for profile in [&[][..], &[Vec2::ZERO], &[Vec2::X, Vec2::X]] {
         assert!(MeshData::sweep(&path, profile, &opts).is_err());
     }
-    let missing = SweepOptions {
-        height: Some(&|_, _| None),
-        ..opts
-    };
+    let nowhere = |_, _| None;
+    let missing = opts.with_height(&nowhere);
     assert!(MeshData::sweep(&path, &STRIP, &missing).is_err());
 }
 
@@ -238,10 +223,8 @@ fn invalid_inputs_return_errors() {
 fn banking_a_vertical_sweep_rotates_the_profile_without_flipping_it() {
     let path = [Vec3::ZERO, Vec3::Y * 3.0, Vec3::Y * 6.0];
     let plain = MeshData::sweep(&path, &STRIP, &SweepOptions::default()).unwrap();
-    let options = SweepOptions {
-        bank: std::f32::consts::FRAC_PI_2,
-        ..Default::default()
-    };
+    let options = SweepOptions::default()
+        .with_bank(std::f32::consts::FRAC_PI_2);
     let banked = MeshData::sweep(&path, &STRIP, &options).unwrap();
     let across = |mesh: &MeshData| (mesh.positions[1] - mesh.positions[0]).normalize();
     assert!(across(&plain).dot(across(&banked)).abs() < 1e-6);
@@ -260,11 +243,9 @@ fn a_profile_wider_than_the_inner_bend_returns_an_error_before_it_folds() {
 #[test]
 fn clockwise_and_counterclockwise_profiles_both_face_out() {
     let path = [Vec3::ZERO, Vec3::Z * 4.0];
-    let options = SweepOptions {
-        closed_profile: true,
-        cap_ends: true,
-        ..Default::default()
-    };
+    let options = SweepOptions::default()
+        .with_closed_profile(true)
+        .with_cap_ends(true);
     let mut reversed = SQUARE;
     reversed.reverse();
     for profile in [SQUARE, reversed] {
@@ -280,12 +261,10 @@ fn clockwise_and_counterclockwise_profiles_both_face_out() {
 #[test]
 fn a_closed_spline_keeps_the_seam_and_texture_distance_through_a_loop() {
     let path = [Vec3::ZERO, 4.0 * Vec3::Z, vec3(3.0, 3.0, 5.0), vec3(4.0, 1.0, 0.0)];
-    let options = SweepOptions {
-        closed_path: true,
-        closed_profile: true,
-        smooth_path: true,
-        ..Default::default()
-    };
+    let options = SweepOptions::default()
+        .with_closed_path(true)
+        .with_closed_profile(true)
+        .with_smooth_path(true);
     let mesh = MeshData::sweep(&path, &SQUARE, &options).unwrap();
     faces_agree_with_normals(&mesh);
     watertight_after_welding(&mesh);
@@ -296,4 +275,31 @@ fn a_closed_spline_keeps_the_seam_and_texture_distance_through_a_loop() {
         assert_eq!(mesh.uvs[column].x, mesh.uvs[seam + column].x);
         assert!(mesh.uvs[seam + column].y > 12.0);
     }
+}
+
+#[test]
+fn builders_set_exactly_the_field_they_name() {
+    let ground = |_, _| Some(0.0);
+    let built = SweepOptions::default()
+        .with_closed_path(true)
+        .with_closed_profile(true)
+        .with_cap_ends(true)
+        .with_smooth_path(true)
+        .with_max_segment_length(0.5)
+        .with_miter_limit(2.0)
+        .with_up(Vec3::X)
+        .with_bank(0.25)
+        .with_uv_scale(3.0)
+        .with_second_uv(true)
+        .with_hard_edges(true)
+        .with_height(&ground)
+        .with_height_offset(0.5);
+    assert!(built.closed_path && built.closed_profile && built.cap_ends && built.smooth_path);
+    assert_eq!(built.max_segment_length, Some(0.5));
+    assert_eq!((built.miter_limit, built.up, built.bank, built.uv_scale), (2.0, Vec3::X, 0.25, 3.0));
+    assert!(built.second_uv && built.hard_edges && built.height.is_some());
+    assert_eq!(built.height_offset, 0.5);
+    let plain = SweepOptions::default().with_max_segment_length(None);
+    assert_eq!(plain.max_segment_length, None);
+    assert_eq!(plain.miter_limit, SweepOptions::default().miter_limit);
 }
