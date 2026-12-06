@@ -25,8 +25,9 @@ fn main() {
                 ctx.quit();
             }
             // A day in a minute: from an hour before sunrise to an hour
-            // after sunset, then again.
-            let hours = 5.0 + (ctx.time.elapsed() as f32 * 0.25) % 15.0;
+            // after sunset, then again. It starts in the morning, so the
+            // first frames (and a page's preview of them) show daylight.
+            let hours = 5.0 + (3.0 + ctx.time.elapsed() as f32 * 0.25) % 15.0;
             ctx.scene3d.lighting.sun_direction = Sky::sun_direction_at(hours);
             if ctx.input.key_pressed(Key::Space) {
                 ctx.world.query::<&mut ReflectionRefresh>().for_each(|refresh| {

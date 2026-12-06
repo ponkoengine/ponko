@@ -320,6 +320,9 @@ backtrace = "0.3.76"
 # window's view.
 [target.'cfg(target_os = "macos")'.dependencies]
 accesskit_macos = { version = "0.27.2", optional = true }
+# Native panel modes. Reuse the CoreGraphics bindings that wgpu and winit build.
+objc2-core-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CFArray"] }
+objc2-core-graphics = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CGDirectDisplay", "CGDisplayConfiguration"] }
 # MetalFX upscaling (`Upscaler::MetalFxSpatial`, src/render/metalfx): its
 # classes are reached by name with Objective-C messages, so no MetalFX
 # binding crate is needed. The objc2 release wgpu's Metal backend already
@@ -474,7 +477,7 @@ navmesh = ["3d", "dep:navmesh-rs", "dep:libm"]
 default = ["audio", "window", "inspector", "gamepad", "image-jpeg"]
 # A window and GPU rendering (winit + wgpu). Off: `Game::run_headless` only,
 # for simulation servers and CI; drawing calls do nothing, `Game::run` panics.
-window = ["dep:arboard", "dep:wgpu", "dep:ash", "dep:winit", "dep:pollster", "dep:objc2-metal", "dep:objc2-quartz-core", "dep:windows", "dep:xkeysym", "dep:x11rb", "dep:wayland-client", "dep:wayland-backend", "dep:objc2_06", "dep:block2", "dep:objc2-core-foundation", "dep:objc2-foundation", "dep:objc2-ui-kit", "dep:jni"]
+window = ["dep:arboard", "dep:wgpu", "dep:ash", "dep:winit", "dep:pollster", "dep:objc2-metal", "dep:objc2-quartz-core", "dep:objc2-core-graphics", "dep:windows", "dep:xkeysym", "dep:x11rb", "dep:wayland-client", "dep:wayland-backend", "dep:objc2_06", "dep:block2", "dep:objc2-core-foundation", "dep:objc2-foundation", "dep:objc2-ui-kit", "dep:jni"]
 # Sound with kira. Off: the sound API stays and is silent (for servers).
 audio = [
     "dep:kira",
@@ -853,6 +856,10 @@ required-features = ["webrtc"]
 
 [[example]]
 name = "navmesh3d"
+required-features = ["navmesh"]
+
+[[example]]
+name = "navmesh3d_bake"
 required-features = ["navmesh"]
 
 [[example]]

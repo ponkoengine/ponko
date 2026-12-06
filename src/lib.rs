@@ -296,6 +296,8 @@ pub mod __fuzz {
     #[cfg(all(feature = "audio", feature = "video"))]
     pub use crate::audio::fuzz_webm_audio as webm_audio;
     pub use crate::control::fuzz_requests as control_requests;
+    #[cfg(feature = "navmesh")]
+    pub use crate::nav3d::fuzz_navmesh as navmesh;
     pub use crate::net::fuzz::{lockstep_packets, message_packets, replication_packets};
 }
 pub mod particles;

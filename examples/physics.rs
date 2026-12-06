@@ -131,6 +131,17 @@ fn nearest(ctx: &Ctx) -> Option<PointHit> {
 }
 // ANCHOR_END: shape_queries
 
+/// Shows the whole W x H box in any window: a browser page gives the
+/// game the size of its canvas, not the 1000 x 700 asked for.
+fn fit_to_window(ctx: &mut Ctx) {
+    let view = ctx.camera.viewport();
+    let zoom = (view.x / W).min(view.y / H);
+    if zoom > 0.0 {
+        ctx.camera.zoom = zoom;
+        ctx.camera.position = vec2(W, H) / 2.0 - view / (2.0 * zoom);
+    }
+}
+
 fn drop_things(ctx: &mut Ctx) {
     let at = ctx.mouse_world();
     if ctx.input.mouse_pressed(MouseButton::Left) {
@@ -262,6 +273,7 @@ fn main() {
         .physics(vec2(0.0, 980.0)) // pixels/s², y is down
         .sim_system(ring_the_bell)
         // ANCHOR_END: setup
+        .system(fit_to_window)
         .system(drop_things)
         .system(blast)
         .system(draw)

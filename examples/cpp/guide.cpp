@@ -3614,6 +3614,22 @@ static void navigation_guide() {
             settings.carving = true; // keep layers so carving obstacles can cut holes
             ctx.bake_navmesh(sources, settings);
             // ANCHOR_END: nav_bake
+            // ANCHOR: nav_save
+            // In a build step: the bake as bytes, for a file in assets/. They hold the bake only,
+            // not obstacles or carving.
+            std::vector<std::uint8_t> baked = ctx.navmesh_to_bytes();
+            // ANCHOR_END: nav_save
+            // ANCHOR: nav_load
+            // At start-up: use the file when it is the current one for this level, else bake.
+            try {
+                ctx.load_navmesh(baked); // or ctx.load_navmesh("village.nav"), from assets/
+                if (ctx.navmesh_inputs_hash() != sources.hash_inputs(settings)) {
+                    ctx.bake_navmesh(sources, settings); // stale: the level changed since the bake
+                }
+            } catch (const ponko::error&) {
+                ctx.bake_navmesh(sources, settings); // damaged, or from another version of Ponko
+            }
+            // ANCHOR_END: nav_load
             // ANCHOR: nav_query
             start = ctx.navmesh_sample_position({-8, 1, 0}, 2).value();
             auto corners = ctx.navmesh_find_path(start, destination);
@@ -5841,6 +5857,12 @@ int main() {
     ctx.set_camera_target(hero);
     // ANCHOR_END: camera_target
 }
+[[maybe_unused]] static void native_pixel_cap_guide(ponko::ctx& ctx) {
+    // ANCHOR: native_pixel_cap
+    ctx.window_set_cap_3d_to_native_pixels(true);
+    // ANCHOR_END: native_pixel_cap
+}
+
 [[maybe_unused]] static void restore_window_guide() {
     // ANCHOR: restore_window
     ponko::game("Space Crab", 1280, 720)
