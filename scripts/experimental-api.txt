@@ -26,7 +26,7 @@
 # An item path names a public item as api/ lists it; it covers everything
 # under it (a type's fields, methods and impls, a module's items).
 
-[hdr.md] no HDR display has been looked at, on any system
+[hdr.md] macOS scRGB was measured at the compositor, with in-person panel checks and live checks on other systems still pending
 ponko::render::HdrOutput                 the HDR output settings
 ponko::render::HdrStatus                 what the window did with them
 ponko::render::HdrEncoding               the surface encoding HdrStatus reports

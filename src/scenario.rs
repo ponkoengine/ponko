@@ -25,6 +25,7 @@ use crate::input::GamepadButton;
 use crate::input::ImeEvent;
 use crate::input::TouchPhase;
 use crate::input::{ControllerFamily, GamepadCapabilities, GamepadInfo};
+use crate::input::{Joystick, JoystickInfo};
 use crate::input::{Key, MouseButton};
 use crate::reflect::WorldReflect;
 use crate::time::Time;
@@ -291,6 +292,7 @@ pub struct InputScenario {
     /// What each `GamepadConnected` input step says about its pad, by step
     /// number (sorted); steps with no entry connect a generic pad.
     pad_info: Vec<(usize, GamepadInfo)>,
+    joystick_info: Vec<(usize, JoystickInfo)>,
     /// How many steps were added; the next step's number.
     steps: usize,
     duration: Option<u64>,
@@ -348,6 +350,19 @@ impl InputScenario {
     fn pad_info(&self, step: usize) -> Option<&GamepadInfo> {
         let at = self.pad_info.binary_search_by_key(&step, |e| e.0).ok()?;
         Some(&self.pad_info[at].1)
+    }
+
+    /// Connects a joystick with its name, IDs, kind and layout so bindings can match it.
+    pub fn connect_joystick(self, tick: u64, joystick: Joystick, info: JoystickInfo) -> Self {
+        let step = self.steps;
+        let mut scenario = self.at(tick, InputEvent::JoystickConnected(joystick));
+        scenario.joystick_info.push((step, info));
+        scenario
+    }
+
+    fn joystick_info(&self, step: usize) -> Option<&JoystickInfo> {
+        let at = self.joystick_info.binary_search_by_key(&step, |entry| entry.0).ok()?;
+        Some(&self.joystick_info[at].1)
     }
 
     /// Adds `check` at tick `tick`; it is evaluated after that tick's
@@ -632,6 +647,10 @@ impl InputScenario {
     /// `mouse_move` (`position`, window pixels as `[x, y]`), `mouse_wheel`
     /// (`delta`, lines as `[x, y]`) and `touch` (`id`, `phase` one of
     /// `started`, `moved`, `ended`, `cancelled`, and `position`).
+    /// Joystick steps are `joystick_connected` (optional `info`),
+    /// `joystick_disconnected`, `joystick_axis` (`axis`, `value`),
+    /// `joystick_button` (`button`, `down`) and `joystick_hat`
+    /// (`hat`, `direction` as `[x, y]`). Each has a numeric `joystick` slot.
     /// UI steps are `ui_click` (`node`) and `ui_type` (`node`, `text`), see
     /// [`click`](Self::click) and [`type_text`](Self::type_text).
     /// IME steps ([`ime`](Self::ime)) are `ime_enabled`, `ime_preedit`
@@ -701,6 +720,7 @@ impl InputScenario {
             match step.into_step() {
                 Step::Input(event) => scenario = scenario.at(tick, event),
                 Step::Connect(pad, info) => scenario = scenario.connect_gamepad(tick, pad, info),
+                Step::ConnectJoystick(joystick, info) => scenario = scenario.connect_joystick(tick, joystick, info),
                 Step::Ui(step) => scenario.push_ui(tick, step),
                 Step::Ime(event) => scenario = scenario.ime(tick, event),
                 Step::Safe(insets) => scenario = scenario.safe_insets(tick, insets),
@@ -740,11 +760,12 @@ impl InputScenario {
     /// ```
     pub fn to_json(&self) -> Value {
         let mut steps: Vec<(usize, StepWire)> = Vec::with_capacity(self.steps);
-        steps.extend(
-            self.inputs
-                .iter()
-                .map(|&(tick, n, event)| (n, StepWire::from_input(tick, event, self.pad_info(n)))),
-        );
+        steps.extend(self.inputs.iter().map(|&(tick, n, event)| {
+            (
+                n,
+                StepWire::from_input(tick, event, self.pad_info(n), self.joystick_info(n)),
+            )
+        }));
         steps.extend(
             self.checks
                 .iter()
@@ -1169,9 +1190,12 @@ impl Ctx {
             if tick > rel {
                 break;
             }
-            match (event, run.scenario.pad_info(step)) {
-                (InputEvent::GamepadConnected(pad), Some(info)) => {
+            match event {
+                InputEvent::GamepadConnected(pad) if let Some(info) = run.scenario.pad_info(step) => {
                     self.input.feed_gamepad_connected(pad, info.clone());
+                }
+                InputEvent::JoystickConnected(joystick) if let Some(info) = run.scenario.joystick_info(step) => {
+                    self.input.feed_joystick_connected(joystick, info.clone());
                 }
                 _ => self.input.feed(event),
             }
@@ -1321,6 +1345,9 @@ fn held_inputs(applied: &[(u64, usize, InputEvent)]) -> Vec<InputEvent> {
         (InputEvent::Mouse(x, _), InputEvent::Mouse(y, _)) => x == y,
         (InputEvent::GamepadButton(p, x, _), InputEvent::GamepadButton(q, y, _)) => p == q && x == y,
         (InputEvent::GamepadAxis(p, x, _), InputEvent::GamepadAxis(q, y, _)) => p == q && x == y,
+        (InputEvent::JoystickButton(p, x, _), InputEvent::JoystickButton(q, y, _))
+        | (InputEvent::JoystickAxis(p, x, _), InputEvent::JoystickAxis(q, y, _))
+        | (InputEvent::JoystickHat(p, x, _), InputEvent::JoystickHat(q, y, _)) => p == q && x == y,
         (InputEvent::Touch { id: a, .. }, InputEvent::Touch { id: b, .. }) => a == b,
         _ => false,
     };
@@ -1338,6 +1365,18 @@ fn held_inputs(applied: &[(u64, usize, InputEvent)]) -> Vec<InputEvent> {
                 InputEvent::GamepadButton(p, ..) | InputEvent::GamepadAxis(p, ..) => *p != pad,
                 _ => true,
             }),
+            InputEvent::JoystickDisconnected(joystick) => held.retain(|h| match h {
+                InputEvent::JoystickDisconnected(j)
+                | InputEvent::JoystickButton(j, ..)
+                | InputEvent::JoystickHat(j, ..)
+                | InputEvent::JoystickAxis(j, ..) => *j != joystick,
+                _ => true,
+            }),
+            InputEvent::JoystickConnected(joystick) => {
+                if !held.contains(&InputEvent::JoystickDisconnected(joystick)) {
+                    held.push(InputEvent::JoystickDisconnected(joystick));
+                }
+            }
             _ => {
                 held.retain(|h| !same_control(h, &event));
                 match event {
@@ -1345,6 +1384,15 @@ fn held_inputs(applied: &[(u64, usize, InputEvent)]) -> Vec<InputEvent> {
                     InputEvent::Mouse(b, true) => held.push(InputEvent::Mouse(b, false)),
                     InputEvent::GamepadButton(p, b, true) => held.push(InputEvent::GamepadButton(p, b, false)),
                     InputEvent::GamepadAxis(p, a, v) if v != 0.0 => held.push(InputEvent::GamepadAxis(p, a, 0.0)),
+                    InputEvent::JoystickButton(j, button, true) => {
+                        held.push(InputEvent::JoystickButton(j, button, false))
+                    }
+                    InputEvent::JoystickAxis(j, axis, value) if value != 0.0 => {
+                        held.push(InputEvent::JoystickAxis(j, axis, 0.0))
+                    }
+                    InputEvent::JoystickHat(j, hat, direction) if direction != glam::IVec2::ZERO => {
+                        held.push(InputEvent::JoystickHat(j, hat, glam::IVec2::ZERO))
+                    }
                     // A finger still down is lifted where it is, cancelled
                     // so that releasing it makes no tap or swipe.
                     InputEvent::Touch {
@@ -1564,6 +1612,7 @@ enum Step {
     Input(InputEvent),
     /// A pad connecting with its description.
     Connect(Gamepad, GamepadInfo),
+    ConnectJoystick(Joystick, JoystickInfo),
     Ui(UiStep),
     Ime(ImeEvent),
     Safe(SafeInsets),
@@ -1620,6 +1669,34 @@ enum StepWire {
         pad: Gamepad,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         info: Option<PadInfoWire>,
+    },
+    JoystickConnected {
+        tick: u64,
+        joystick: Joystick,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        info: Option<JoystickInfo>,
+    },
+    JoystickDisconnected {
+        tick: u64,
+        joystick: Joystick,
+    },
+    JoystickAxis {
+        tick: u64,
+        joystick: Joystick,
+        axis: usize,
+        value: f32,
+    },
+    JoystickButton {
+        tick: u64,
+        joystick: Joystick,
+        button: usize,
+        down: bool,
+    },
+    JoystickHat {
+        tick: u64,
+        joystick: Joystick,
+        hat: usize,
+        direction: [i32; 2],
     },
     GamepadMotion {
         tick: u64,
@@ -1805,6 +1882,11 @@ impl StepWire {
             | Self::FocusLost { tick }
             | Self::GamepadDisconnected { tick, .. }
             | Self::GamepadConnected { tick, .. }
+            | Self::JoystickConnected { tick, .. }
+            | Self::JoystickDisconnected { tick, .. }
+            | Self::JoystickAxis { tick, .. }
+            | Self::JoystickButton { tick, .. }
+            | Self::JoystickHat { tick, .. }
             | Self::GamepadMotion { tick, .. }
             | Self::GamepadTouchpad { tick, .. }
             | Self::MouseMove { tick, .. }
@@ -1837,6 +1919,27 @@ impl StepWire {
             Self::GamepadConnected {
                 pad, info: Some(info), ..
             } => Step::Connect(pad, info.into()),
+            Self::JoystickConnected {
+                joystick,
+                info: Some(info),
+                ..
+            } => Step::ConnectJoystick(joystick, info),
+            Self::JoystickConnected {
+                joystick, info: None, ..
+            } => Step::Input(InputEvent::JoystickConnected(joystick)),
+            Self::JoystickDisconnected { joystick, .. } => Step::Input(InputEvent::JoystickDisconnected(joystick)),
+            Self::JoystickAxis {
+                joystick, axis, value, ..
+            } => Step::Input(InputEvent::JoystickAxis(joystick, axis, value)),
+            Self::JoystickButton {
+                joystick, button, down, ..
+            } => Step::Input(InputEvent::JoystickButton(joystick, button, down)),
+            Self::JoystickHat {
+                joystick,
+                hat,
+                direction,
+                ..
+            } => Step::Input(InputEvent::JoystickHat(joystick, hat, direction.into())),
             Self::GamepadMotion { pad, gyro, accel, .. } => Step::Input(InputEvent::GamepadMotion(
                 pad,
                 crate::input::GamepadMotion {
@@ -1915,7 +2018,12 @@ impl StepWire {
         }
     }
 
-    fn from_input(tick: u64, event: InputEvent, info: Option<&GamepadInfo>) -> Self {
+    fn from_input(
+        tick: u64,
+        event: InputEvent,
+        info: Option<&GamepadInfo>,
+        joystick_info: Option<&JoystickInfo>,
+    ) -> Self {
         match event {
             InputEvent::Key(key, down) => Self::Key { tick, key, down },
             InputEvent::Mouse(button, down) => Self::Mouse { tick, button, down },
@@ -1932,6 +2040,30 @@ impl StepWire {
                 tick,
                 pad,
                 info: info.map(PadInfoWire::from),
+            },
+            InputEvent::JoystickConnected(joystick) => Self::JoystickConnected {
+                tick,
+                joystick,
+                info: joystick_info.cloned(),
+            },
+            InputEvent::JoystickDisconnected(joystick) => Self::JoystickDisconnected { tick, joystick },
+            InputEvent::JoystickAxis(joystick, axis, value) => Self::JoystickAxis {
+                tick,
+                joystick,
+                axis,
+                value,
+            },
+            InputEvent::JoystickButton(joystick, button, down) => Self::JoystickButton {
+                tick,
+                joystick,
+                button,
+                down,
+            },
+            InputEvent::JoystickHat(joystick, hat, direction) => Self::JoystickHat {
+                tick,
+                joystick,
+                hat,
+                direction: direction.into(),
             },
             InputEvent::GamepadMotion(pad, motion) => Self::GamepadMotion {
                 tick,

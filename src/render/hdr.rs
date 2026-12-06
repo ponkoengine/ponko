@@ -391,11 +391,9 @@ impl Graphics {
 
     /// Changes the HDR output settings from the next frame: paper white,
     /// peak and HDR10 metadata, and `enabled` switches the window between
-    /// HDR and SDR output while the game runs, with no restart and nothing
-    /// of the game made again. The first switch to HDR of a window opened
-    /// in SDR moves the frame into the HDR frame image (the renderer's
-    /// pipelines for the window's format are made again, once); from then
-    /// on switching costs a surface configuration.
+    /// HDR and SDR output while the game runs. Switching reconfigures the
+    /// surface and rebuilds the pipelines that target it. In SDR the
+    /// renderer releases the HDR frame image and output pass.
     /// [`hdr_status`](Self::hdr_status) says what the window does.
     /// ```
     /// use ponko::prelude::*;

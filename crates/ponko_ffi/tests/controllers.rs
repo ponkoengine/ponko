@@ -373,3 +373,62 @@ fn unsupported_touchpad_and_effects_have_defined_fallbacks() {
         assert!(down);
     });
 }
+
+#[test]
+fn raw_joystick_slots_drive_calibrated_native_actions_and_release_on_unplug() {
+    run_ctx(|ctx| unsafe {
+        let map = ponko_action_map_new();
+        let pedal = PonkoJoystickBinding {
+            source: PonkoJoystickBindingKind::PONKO_JOYSTICK_BIND_AXIS as u32,
+            index: 0,
+            range: PonkoJoystickAxisRange::PONKO_JOYSTICK_AXIS_UNIPOLAR as u32,
+            invert: true,
+            deadzone: 0.125,
+            saturation: 0.875,
+            ..Default::default()
+        };
+        ok(ponko_action_map_add_joystick_binding(map, c"pedal".as_ptr(), pedal));
+        ok(ponko_ctx_set_actions(ctx, map));
+        ponko_action_map_free(map);
+        ok(ponko_ctx_feed_input(ctx, 9, 3, 0, 0.0));
+        ok(ponko_ctx_feed_input(ctx, 11, 3, 0, 1.0));
+        ok(ponko_ctx_feed_input(ctx, 12, 3, 19, 1.0));
+        ok(ponko_ctx_feed_input(ctx, 13, 3, 0, 3.0));
+        let mut info = PonkoJoystickInfo::default();
+        ok(ponko_ctx_joystick_info(ctx, 3, &mut info));
+        assert!(info.connected && info.connected_this_frame);
+        let mut len = 42;
+        ok(ponko_ctx_joystick_name(ctx, 3, null_mut(), 0, &mut len));
+        assert_eq!(len, 0);
+        let mut axis = 0.0;
+        ok(ponko_ctx_joystick_axis(ctx, 3, 0, &mut axis));
+        assert_eq!(axis, 1.0);
+        ok(ponko_ctx_action_axis(ctx, c"pedal".as_ptr(), &mut axis));
+        assert_eq!(axis, 0.0);
+        ok(ponko_ctx_feed_input(ctx, 11, 3, 0, -0.75));
+        ok(ponko_ctx_action_axis(ctx, c"pedal".as_ptr(), &mut axis));
+        assert_eq!(axis, 1.0);
+        let mut button = PonkoJoystickButtonState::default();
+        ok(ponko_ctx_joystick_button(ctx, 3, 19, &mut button));
+        assert!(button.down && button.pressed);
+        let mut hat = PonkoJoystickHat::default();
+        ok(ponko_ctx_joystick_hat(ctx, 3, 0, &mut hat));
+        assert_eq!((hat.x, hat.y), (1, -1));
+        ok(ponko_ctx_set_force_feedback(
+            ctx,
+            3,
+            PonkoForceFeedback {
+                spring: 0.2,
+                waveform: PonkoForceWaveform::PONKO_FORCE_WAVE_TRIANGLE as u32,
+                strength: 0.1,
+                hz: 30.0,
+                ..Default::default()
+            },
+        ));
+        ok(ponko_ctx_feed_input(ctx, 10, 3, 0, 0.0));
+        ok(ponko_ctx_joystick_info(ctx, 3, &mut info));
+        assert!(!info.connected && info.disconnected_this_frame);
+        ok(ponko_ctx_joystick_button(ctx, 3, 19, &mut button));
+        assert!(!button.down && button.released);
+    });
+}

@@ -22,9 +22,10 @@ use crate::input::gamepad_extras::GamepadOutput;
 
 pub(crate) mod dualsense;
 use crate::input::{
-    ControllerFamily, DeviceKey, ForceFeedback, ForceFeedbackSupport, GamepadAxis, GamepadBackend, GamepadButton,
-    GamepadCapabilities, GamepadEvents, GamepadInfo, GamepadMotion, GamepadTouchpadFinger, JoystickInfo, JoystickKind,
-    MotorLevels, TriggerEffect, hat_from_bits,
+    ControllerFamily, DeviceKey, ExtendedForceFeedbackSupport, ForceFeedback, ForceFeedbackEffects,
+    ForceFeedbackSupport, ForceWaveform, GamepadAxis, GamepadBackend, GamepadButton, GamepadCapabilities,
+    GamepadEvents, GamepadInfo, GamepadMotion, GamepadTouchpadFinger, JoystickInfo, JoystickKind, MotorLevels,
+    TriggerEffect, hat_from_bits,
 };
 
 /// SDL's numbers for gamepad buttons, axes, types and sensors
@@ -88,6 +89,11 @@ pub(crate) mod raw {
     // spelled here.
     pub(crate) const HAPTIC_CONSTANT: u32 = 1 << 0;
     pub(crate) const HAPTIC_SINE: u32 = 1 << 1;
+    pub(crate) const HAPTIC_SQUARE: u32 = 1 << 2;
+    pub(crate) const HAPTIC_TRIANGLE: u32 = 1 << 3;
+    pub(crate) const HAPTIC_SAWTOOTHUP: u32 = 1 << 4;
+    pub(crate) const HAPTIC_SAWTOOTHDOWN: u32 = 1 << 5;
+    pub(crate) const HAPTIC_RAMP: u32 = 1 << 6;
     pub(crate) const HAPTIC_SPRING: u32 = 1 << 7;
     pub(crate) const HAPTIC_DAMPER: u32 = 1 << 8;
     pub(crate) const HAPTIC_FRICTION: u32 = 1 << 10;
@@ -133,6 +139,11 @@ pub(crate) struct OpenedJoystick {
     pub(crate) hats: usize,
     /// Its force-feedback effects (`raw::HAPTIC_*` bits), 0 for none.
     pub(crate) haptic: u32,
+    /// Whether a mapped gamepad has controls outside its mapped layout.
+    pub(crate) extra_inputs: bool,
+    pub(crate) axes_now: Vec<i16>,
+    pub(crate) buttons_now: Vec<bool>,
+    pub(crate) hats_now: Vec<u8>,
 }
 
 /// One force-feedback effect as plain numbers, SDL's ranges: what the
@@ -160,11 +171,21 @@ pub(crate) enum Effect {
         magnitude: i16,
         period_ms: u16,
     },
+    Periodic {
+        waveform: ForceWaveform,
+        magnitude: i16,
+        period_ms: u16,
+    },
+    Ramp {
+        start: i16,
+        end: i16,
+        duration_ms: u32,
+    },
 }
 
 /// The effects a joystick plays at once, one per slot:
-/// constant, spring, damper, friction, vibration.
-pub(crate) const EFFECT_SLOTS: usize = 5;
+/// constant, spring, damper, friction, periodic and ramp.
+pub(crate) const EFFECT_SLOTS: usize = 6;
 
 /// What SDL says about a pad when it is opened.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -224,6 +245,8 @@ pub(crate) trait PadSystem: Send + 'static {
     fn haptic_effect(&mut self, id: u32, slot: usize, effect: Option<Effect>);
     /// Sets the device's own centring spring, `0..=100`.
     fn haptic_autocenter(&mut self, id: u32, level: u8);
+    /// Sets the overall haptic gain in percent.
+    fn haptic_gain(&mut self, id: u32, level: u8);
 }
 
 /// Whether a device of SDL joystick type `kind` is read as a joystick even
@@ -265,30 +288,55 @@ pub(crate) fn support_of(haptic: u32) -> ForceFeedbackSupport {
     }
 }
 
+fn extended_support_of(haptic: u32) -> ExtendedForceFeedbackSupport {
+    let has = |bit| haptic & bit != 0;
+    ExtendedForceFeedbackSupport {
+        sine: has(raw::HAPTIC_SINE),
+        square: has(raw::HAPTIC_SQUARE),
+        triangle: has(raw::HAPTIC_TRIANGLE),
+        sawtooth_up: has(raw::HAPTIC_SAWTOOTHUP),
+        sawtooth_down: has(raw::HAPTIC_SAWTOOTHDOWN),
+        ramp: has(raw::HAPTIC_RAMP),
+        gain: has(raw::HAPTIC_GAIN),
+    }
+}
+
+fn force_level(value: f32) -> i16 {
+    (value * 32767.0).round() as i16
+}
+
+fn period_ms(hz: f32) -> u16 {
+    (1000.0 / hz).round().clamp(1.0, 65535.0) as u16
+}
+
 /// The SDL effects `ff` (clamped) plays in each slot on a joystick that
 /// supports `support`: `None` for an effect that is off or unsupported.
 pub(crate) fn effects_of(ff: &ForceFeedback, support: ForceFeedbackSupport) -> [Option<Effect>; EFFECT_SLOTS] {
-    let level = |v: f32| (v * 32767.0).round() as i16;
     let on = |supported: bool, v: f32| supported && v != 0.0;
     [
         on(support.constant, ff.constant).then(|| Effect::Constant {
-            level: level(ff.constant),
+            level: force_level(ff.constant),
         }),
         on(support.spring, ff.spring).then(|| Effect::Spring {
-            coeff: level(ff.spring),
-            center: level(ff.spring_center),
+            coeff: force_level(ff.spring),
+            center: force_level(ff.spring_center),
         }),
         on(support.damper, ff.damper).then(|| Effect::Damper {
-            coeff: level(ff.damper),
+            coeff: force_level(ff.damper),
         }),
         on(support.friction, ff.friction).then(|| Effect::Friction {
-            coeff: level(ff.friction),
+            coeff: force_level(ff.friction),
         }),
         (support.vibration && !ff.vibration.is_off()).then(|| Effect::Sine {
-            magnitude: level(ff.vibration.strength),
-            period_ms: (1000.0 / ff.vibration.hz).round().clamp(1.0, 65535.0) as u16,
+            magnitude: force_level(ff.vibration.strength),
+            period_ms: period_ms(ff.vibration.hz),
         }),
+        None,
     ]
+}
+
+fn normalize_axis(value: i16) -> f32 {
+    (f32::from(value) / 32767.0).clamp(-1.0, 1.0)
 }
 
 /// The longest effect SDL plays (`SDL_MAX_RUMBLE_DURATION_MS`).
@@ -382,6 +430,8 @@ struct Joy {
     id: u32,
     key: DeviceKey,
     support: ForceFeedbackSupport,
+    extended: ExtendedForceFeedbackSupport,
+    gain: Option<u8>,
     /// The effect last sent to each slot.
     sent: [Option<Effect>; EFFECT_SLOTS],
     /// The autocenter level last sent, if any.
@@ -438,10 +488,6 @@ impl<S: PadSystem> SdlGamepads<S> {
     fn added(&mut self, id: u32, events: &mut GamepadEvents<'_>) {
         if self.pads.iter().any(|p| p.id == id) {
             return;
-        }
-        let kind = self.system.joystick_type(id);
-        if joystick_first(kind) {
-            return; // read as a joystick (`joystick_added`)
         }
         let Some(opened) = self.system.open(id) else { return };
         let motion = (opened.gyro || opened.accel) && self.system.enable_motion(id, opened.gyro, opened.accel);
@@ -510,12 +556,17 @@ impl<S: PadSystem> SdlGamepads<S> {
             return;
         }
         let kind = self.system.joystick_type(id);
-        if !joystick_first(kind) && self.system.is_gamepad(id) {
-            return; // read as a gamepad (`added`)
+        let mapped = self.system.is_gamepad(id);
+        if mapped {
+            self.added(id, events);
         }
         let Some(opened) = self.system.open_joystick(id) else {
             return;
         };
+        if mapped && !joystick_first(kind) && !opened.extra_inputs {
+            self.system.close_joystick(id);
+            return;
+        }
         let support = support_of(opened.haptic);
         let mut info = JoystickInfo::new(opened.name)
             .kind(joystick_kind(opened.kind))
@@ -523,7 +574,7 @@ impl<S: PadSystem> SdlGamepads<S> {
             .force_feedback(support);
         info.vendor_id = (opened.vendor_id != 0).then_some(opened.vendor_id);
         info.product_id = (opened.product_id != 0).then_some(opened.product_id);
-        // Apart from the gamepads' identities: a device is one or the other.
+        // A mapped device can have both views, with independent slots.
         let key = self.key_for(format!("joystick/{}", opened.identity));
         if events.joystick_connected(key, info).is_none() {
             self.system.close_joystick(id);
@@ -532,10 +583,29 @@ impl<S: PadSystem> SdlGamepads<S> {
             }
             return;
         }
+        for (axis, value) in opened.axes_now.into_iter().enumerate() {
+            if value != 0 {
+                events.joystick_axis(key, axis, normalize_axis(value));
+            }
+        }
+        for (button, down) in opened.buttons_now.into_iter().enumerate() {
+            if down {
+                events.joystick_button(key, button, true);
+            }
+        }
+        for (hat, bits) in opened.hats_now.into_iter().enumerate() {
+            if bits != 0 {
+                events.joystick_hat(key, hat, hat_from_bits(bits));
+            }
+        }
+        let extended = extended_support_of(opened.haptic);
+        events.joystick_extended_force_feedback(key, extended);
         self.joysticks.push(Joy {
             id,
             key,
             support,
+            extended,
+            gain: None,
             sent: [None; EFFECT_SLOTS],
             autocenter: None,
         });
@@ -659,7 +729,7 @@ impl<S: PadSystem> GamepadBackend for SdlGamepads<S> {
                 PadEvent::JoyRemoved(id) => self.joystick_removed(id, events),
                 PadEvent::JoyAxis(id, axis, value) => {
                     if let (Some(key), Ok(axis)) = (self.joystick_key(id), usize::try_from(axis)) {
-                        events.joystick_axis(key, axis, (f32::from(value) / 32767.0).clamp(-1.0, 1.0));
+                        events.joystick_axis(key, axis, normalize_axis(value));
                     }
                 }
                 PadEvent::JoyButton(id, button, down) => {
@@ -719,11 +789,40 @@ impl<S: PadSystem> GamepadBackend for SdlGamepads<S> {
         }
     }
 
-    fn set_force_feedback(&mut self, device: DeviceKey, effects: ForceFeedback) {
+    fn set_force_feedback(&mut self, device: DeviceKey, base: ForceFeedback) {
+        self.set_force_feedback_effects(
+            device,
+            ForceFeedbackEffects {
+                base,
+                ..ForceFeedbackEffects::OFF
+            },
+        );
+    }
+
+    fn set_force_feedback_effects(&mut self, device: DeviceKey, effects: ForceFeedbackEffects) {
         let Some(joy) = self.joysticks.iter_mut().find(|j| j.key == device) else {
             return;
         };
-        let want = effects_of(&effects, joy.support);
+        let mut want = effects_of(&effects.base, joy.support);
+        if let Some(periodic) = effects.periodic.filter(|p| joy.extended.supports_waveform(p.waveform)) {
+            want[4] = Some(Effect::Periodic {
+                waveform: periodic.waveform,
+                magnitude: force_level(periodic.strength),
+                period_ms: period_ms(periodic.hz),
+            });
+        }
+        if let Some(ramp) = effects.ramp.filter(|_| joy.extended.ramp) {
+            want[5] = Some(Effect::Ramp {
+                start: force_level(ramp.start),
+                end: force_level(ramp.end),
+                duration_ms: ramp.duration_ms,
+            });
+        }
+        let gain = effects.gain.map(|gain| (gain * 100.0).round() as u8);
+        if joy.extended.gain && gain != joy.gain {
+            self.system.haptic_gain(joy.id, gain.unwrap_or(100));
+            joy.gain = gain;
+        }
         for (slot, effect) in want.into_iter().enumerate() {
             if effect != joy.sent[slot] {
                 joy.sent[slot] = effect;
@@ -732,11 +831,13 @@ impl<S: PadSystem> GamepadBackend for SdlGamepads<S> {
         }
         // The device's own spring: left alone until the game sets any
         // effect, and off while the game's spring plays.
-        if joy.support.autocenter && (joy.autocenter.is_some() || !effects.is_off()) {
-            let level = if effects.spring > 0.0 {
+        if joy.support.autocenter
+            && (joy.autocenter.is_some() || want.iter().any(Option::is_some) || effects.base.autocenter > 0.0)
+        {
+            let level = if want[1].is_some() {
                 0
             } else {
-                (effects.autocenter * 100.0).round() as u8
+                (effects.base.autocenter * 100.0).round() as u8
             };
             if joy.autocenter != Some(level) {
                 joy.autocenter = Some(level);
@@ -790,6 +891,7 @@ mod tests {
         joysticks: Vec<(u32, OpenedJoystick)>,
         present_joysticks: Vec<u32>,
         open_joysticks: Vec<u32>,
+        gains: Vec<(u32, u8)>,
         effects: Vec<(u32, usize, Option<Effect>)>,
         autocenter: Vec<(u32, u8)>,
     }
@@ -884,6 +986,9 @@ mod tests {
         fn haptic_autocenter(&mut self, id: u32, level: u8) {
             self.with(|s| s.autocenter.push((id, level)));
         }
+        fn haptic_gain(&mut self, id: u32, level: u8) {
+            self.with(|s| s.gains.push((id, level)));
+        }
     }
 
     /// A wheel with three pedals, a hat, 20 buttons and every effect.
@@ -902,18 +1007,21 @@ mod tests {
                 | raw::HAPTIC_DAMPER
                 | raw::HAPTIC_FRICTION
                 | raw::HAPTIC_SINE
+                | raw::HAPTIC_TRIANGLE
+                | raw::HAPTIC_RAMP
                 | raw::HAPTIC_GAIN
                 | raw::HAPTIC_AUTOCENTER,
+            ..OpenedJoystick::default()
         }
     }
 
     #[test]
-    fn a_wheel_is_a_joystick_even_with_a_gamepad_layout_and_its_inputs_arrive() {
+    fn a_mapped_wheel_stays_a_gamepad_and_its_raw_inputs_arrive() {
         let fake = Fake::default();
         fake.with(|s| {
-            // SDL has a gamepad layout for the wheel too: it stays a joystick.
+            // Both devices keep their mapped layout. The wheel also has raw controls.
             s.types = vec![(3, raw::JOYSTICK_WHEEL), (7, raw::JOYSTICK_GAMEPAD)];
-            s.gamepads = vec![3];
+            s.gamepads = vec![3, 7];
             s.joysticks = vec![(3, wheel()), (7, OpenedJoystick::default())];
             s.pads = vec![(3, xbox()), (7, dualsense())];
             s.present = vec![3, 7];
@@ -921,7 +1029,7 @@ mod tests {
         });
         let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::ONE);
         ctx.set_gamepad_backend(SdlGamepads::new(fake.clone()));
-        assert_eq!(ctx.input.gamepads().len(), 1, "the DualSense, not the wheel");
+        assert_eq!(ctx.input.gamepads().len(), 2, "the wheel and the DualSense");
         assert_eq!(ctx.input.joysticks().len(), 1, "the wheel, not the DualSense");
         let w = ctx.input.joysticks()[0];
         let info = ctx.input.joystick_info(w).unwrap().clone();
@@ -931,7 +1039,7 @@ mod tests {
         assert_eq!(info.vendor_id, Some(0x046d));
         assert!(info.force_feedback.constant && info.force_feedback.autocenter);
         assert_eq!(fake.with(|s| s.open_joysticks.clone()), [3]);
-        assert_eq!(fake.with(|s| s.open.clone()), [7]);
+        assert_eq!(fake.with(|s| s.open.clone()), [3, 7]);
 
         fake.send(PadEvent::JoyAxis(3, 0, -16384));
         fake.send(PadEvent::JoyAxis(3, 2, i16::MAX));
@@ -1055,6 +1163,90 @@ mod tests {
     }
 
     #[test]
+    fn extended_effects_update_and_stop_by_slot() {
+        use crate::input::{ForceRamp, PeriodicForce};
+        let fake = Fake::default();
+        fake.with(|s| {
+            s.joysticks = vec![(3, wheel())];
+            s.present_joysticks = vec![3];
+        });
+        let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::ONE);
+        ctx.set_gamepad_backend(SdlGamepads::new(fake.clone()));
+        let wheel = ctx.input.joysticks()[0];
+        let support = ctx.input.extended_force_feedback_support(wheel);
+        assert!(support.triangle && support.ramp && support.gain && !support.square);
+        let mut ff = ForceFeedbackEffects {
+            periodic: Some(PeriodicForce {
+                waveform: ForceWaveform::Triangle,
+                strength: 1.0,
+                hz: 20.0,
+            }),
+            ramp: Some(ForceRamp {
+                start: -1.0,
+                end: 1.0,
+                duration_ms: 500,
+            }),
+            gain: Some(0.25),
+            ..ForceFeedbackEffects::OFF
+        };
+        ctx.input.set_force_feedback_effects(wheel, ff);
+        frame(&mut ctx);
+        ff.periodic = Some(PeriodicForce {
+            waveform: ForceWaveform::Triangle,
+            strength: 0.5,
+            hz: 10.0,
+        });
+        ctx.input.set_force_feedback_effects(wheel, ff);
+        frame(&mut ctx);
+        ff.periodic = Some(PeriodicForce {
+            waveform: ForceWaveform::Square,
+            strength: 1.0,
+            hz: 20.0,
+        });
+        ctx.input.set_force_feedback_effects(wheel, ff);
+        frame(&mut ctx);
+        ctx.input.set_force_feedback_effects(wheel, ForceFeedbackEffects::OFF);
+        frame(&mut ctx);
+        fake.with(|s| {
+            assert_eq!(s.gains, [(3, 25), (3, 100)]);
+            assert_eq!(
+                s.effects,
+                [
+                    (
+                        3,
+                        4,
+                        Some(Effect::Periodic {
+                            waveform: ForceWaveform::Triangle,
+                            magnitude: 32767,
+                            period_ms: 50
+                        })
+                    ),
+                    (
+                        3,
+                        5,
+                        Some(Effect::Ramp {
+                            start: -32767,
+                            end: 32767,
+                            duration_ms: 500
+                        })
+                    ),
+                    (
+                        3,
+                        4,
+                        Some(Effect::Periodic {
+                            waveform: ForceWaveform::Triangle,
+                            magnitude: 16384,
+                            period_ms: 100
+                        })
+                    ),
+                    (3, 4, None),
+                    (3, 5, None),
+                ]
+            );
+        });
+    }
+
+    #[test]
     fn effects_a_joystick_lacks_are_left_out() {
         let support = ForceFeedbackSupport {
             constant: true,
@@ -1067,7 +1259,7 @@ mod tests {
         };
         assert_eq!(
             effects_of(&ff, support),
-            [Some(Effect::Constant { level: -32767 }), None, None, None, None]
+            [Some(Effect::Constant { level: -32767 }), None, None, None, None, None]
         );
         assert_eq!(effects_of(&ForceFeedback::OFF, support), [None; EFFECT_SLOTS]);
         let slow = effects_of(&ForceFeedback::OFF.vibration(1.0, 0.001), support_of(raw::HAPTIC_SINE));
