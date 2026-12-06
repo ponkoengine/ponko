@@ -101,7 +101,13 @@ fn spline_passes_through_controls_with_bounded_steps_and_distance_uvs() {
         ..Default::default()
     };
     let mesh = MeshData::sweep(&path, &STRIP, &options).unwrap();
-    let centers: Vec<_> = mesh.positions.chunks_exact(2).map(|p| (p[0] + p[1]) * 0.5).collect();
+    let centers: Vec<_> = mesh
+        .positions
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| (p[0] + p[1]) * 0.5)
+        .collect();
     for p in path {
         assert!(centers.iter().any(|c| c.distance(p) < 1e-5));
     }
@@ -135,9 +141,9 @@ fn frames_transport_through_vertical_turns_and_close_a_spatial_loop() {
     assert_eq!(mesh.indices.len(), 120);
     assert_eq!(&mesh.positions[..5], &mesh.positions[25..]);
     assert_eq!(&mesh.normals[..5], &mesh.normals[25..]);
-    for rows in mesh.positions.chunks_exact(5).collect::<Vec<_>>().windows(2) {
+    for rows in mesh.positions.as_chunks::<5>().0.windows(2) {
         let width = |row: &[Vec3]| (row[1] - row[0]).normalize();
-        assert!(width(rows[0]).dot(width(rows[1])) > -0.1);
+        assert!(width(&rows[0]).dot(width(&rows[1])) > -0.1);
     }
     watertight_after_welding(&mesh);
     faces_agree_with_normals(&mesh);
