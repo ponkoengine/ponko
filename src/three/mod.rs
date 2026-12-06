@@ -196,7 +196,7 @@ pub(crate) use skin::{MeshMorph, MeshSkin, SkinFrame};
 #[cfg(all(test, feature = "window"))]
 pub(crate) use skin::{SkinDraw, normalized as normalized_weights};
 pub(crate) use sky::SkyLight;
-pub use sky::{Sky, SkyShader};
+pub use sky::{LightShaftMode, Sky, SkyShader};
 #[cfg(feature = "window")]
 pub(crate) use sky_kit::CLOUD_SHADOW_TEXELS;
 pub use sky_kit::{CloudQuality, Clouds, DayNight, Moon, SkyKit};

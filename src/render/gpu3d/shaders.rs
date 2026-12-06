@@ -80,9 +80,9 @@ impl Shaders {
             &shadow_layout,
             "built-in",
             &for_samples(
-                &with_reflection_spread(
+                &for_slots(
                     compose_shader_storage("", features.decals, features.gi, features.storage),
-                    features.spread,
+                    features,
                 ),
                 samples,
                 float_depth,
@@ -354,10 +354,7 @@ impl Shaders {
     ) -> Option<String> {
         let (key, _) = self.cache.live().find(|(_, s)| Arc::ptr_eq(s, set))?;
         let drawn = super::vertex_motion::with_past(&key.module.source);
-        let source = with_reflection_spread(
-            compose(&drawn, self.features.decals, self.features.gi),
-            self.features.spread,
-        );
+        let source = for_slots(compose(&drawn, self.features.decals, self.features.gi), self.features);
         Some(for_samples(&source, self.samples, self.float_depth).into_owned())
     }
 
@@ -378,14 +375,12 @@ impl Shaders {
         // Checked as the game wrote it, so messages quote its own code;
         // drawn with its reads of the last frame (see `vertex_motion.rs`).
         let drawn = super::vertex_motion::with_past(user);
-        let spread = self.features.spread;
-        let source = with_reflection_spread(compose_storage(user, decals, gi, storage), spread);
+        let features = self.features;
+        let source = for_slots(compose_storage(user, decals, gi, storage), features);
         crate::render::diagnose(name, ShaderKind::Material, &variant, &source)?;
         let source = match drawn {
             std::borrow::Cow::Borrowed(_) => source,
-            std::borrow::Cow::Owned(ref code) => {
-                with_reflection_spread(compose_storage(code, decals, gi, storage), spread)
-            }
+            std::borrow::Cow::Owned(ref code) => for_slots(compose_storage(code, decals, gi, storage), features),
         };
         let past = super::vertex_motion::vertex_past(&drawn, &source);
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -934,6 +929,72 @@ pub(super) fn with_reflection_spread(source: String, spread: bool) -> String {
     out.extend(std::iter::repeat_n('\n', lines));
     out.push_str(&source[end..]);
     out
+}
+
+/// The first and last lines of the material shader's read of the light
+/// shafts' own pass (`mesh_main.wgsl`).
+const SHAFTS_BEGIN: &str = "// ---- light shaft image: begin ----";
+const SHAFTS_END: &str = "// ---- light shaft image: end ----";
+
+/// What a device without a texture slot for the light shafts' image reads
+/// instead: nothing, so the fog marches the shafts itself.
+const SHAFTS_FALLBACK: &str = "fn light_shaft_read(world: vec3<f32>) -> f32 { return -1.0; }";
+
+/// A material shader `source` for a device with (`shafts`) or without a
+/// texture slot for the light shafts' image (see
+/// `GpuLimits::light_shaft_pass`): without one, its binding and read are
+/// replaced by [`SHAFTS_FALLBACK`], and the materials march the shafts as
+/// with `LightShaftMode::InMaterial`. The lines don't move.
+pub(super) fn with_light_shafts(source: String, shafts: bool) -> String {
+    if shafts {
+        return source;
+    }
+    let (Some(begin), Some(end)) = (source.find(SHAFTS_BEGIN), source.find(SHAFTS_END)) else {
+        return source;
+    };
+    let end = end + SHAFTS_END.len();
+    let lines = source[begin..end].matches('\n').count();
+    let mut out = String::with_capacity(source.len());
+    out.push_str(&source[..begin]);
+    out.push_str(SHAFTS_FALLBACK);
+    out.extend(std::iter::repeat_n('\n', lines));
+    out.push_str(&source[end..]);
+    out
+}
+
+/// A material shader for this device's optional texture slots: the
+/// reflections' spread image and the light shafts' image.
+pub(super) fn for_slots(source: String, features: Features) -> String {
+    with_light_shafts(with_reflection_spread(source, features.spread), features.shafts)
+}
+
+/// Whether `device` has a texture slot for the light shafts' image in the
+/// material shaders, and so can run their own pass.
+pub(crate) fn supports_light_shaft_pass(device: &wgpu::Device) -> bool {
+    GpuLimits::of(device).light_shaft_pass()
+}
+
+/// The light shafts' own pass (see `shafts.wgsl`).
+pub(super) const SHAFTS: &str = include_str!("../shafts.wgsl");
+
+/// The light shafts' pass for blocks of `scale` x `scale` pixels, reading a
+/// depth of `samples` per pixel: the mesh prelude, then the pass.
+pub(super) fn compose_shaft_pass(scale: u32, samples: u32) -> String {
+    let pass = SHAFTS.replacen(
+        "const SHAFT_SCALE: i32 = 2;",
+        &format!("const SHAFT_SCALE: i32 = {scale};"),
+        1,
+    );
+    let pass = if samples > 1 {
+        pass
+    } else {
+        pass.replacen(
+            "var shaft_depth: texture_depth_multisampled_2d;",
+            "var shaft_depth: texture_depth_2d;",
+            1,
+        )
+    };
+    format!("{MESH_PRELUDE}\n{pass}")
 }
 
 /// Whether `device` has a texture slot for the reflections' spread image

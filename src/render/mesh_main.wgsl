@@ -558,6 +558,7 @@ fn opaque_color(in: VertexOut, front: bool, dp_x: vec3<f32>, dp_y: vec3<f32>) ->
         geometric = -geometric;
     }
     s = apply_decals(s, geometric, in.decal_layers, dp_x, dp_y);
+    shaft_pass_share = light_shaft_read(s.world);
     baked_entry = in.lightmap;
     baked_face = geometric;
     s.roughness = clamp(s.roughness, 0.03, 1.0);
@@ -596,6 +597,7 @@ fn fs_transparent_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @lo
 
 fn transparent_color(in: VertexOut, front: bool) -> vec4<f32> {
     let s = surface_at(in, front);
+    shaft_pass_share = light_shaft_read(s.world);
     baked_entry = in.lightmap;
     baked_face = select(-1.0, 1.0, front) * normalize(in.normal);
     if frame.fog_color.w > 0.0 && s.roughness < 0.7 {
@@ -843,6 +845,68 @@ fn reflection_spread(pixel: vec2<f32>, copied: f32) -> f32 {
     return textureLoad(reflection_spread_texture, min(vec2<i32>(pixel) / 2, size - 1), 0).r;
 }
 // ---- reflection spread image: end ----
+
+// The light shafts' share at `world` (see `fog_in_sun`), from their own
+// pass (`LightShaftMode::Half` and `Quarter`, see shafts.wgsl), or -1 where
+// this frame has none (its 1x1 stand-in is bound): the fog marches it.
+// Without a texture slot for the image, the engine replaces these lines
+// with a function that always returns -1.
+// ---- light shaft image: begin ----
+@group(2) @binding(4) var light_shaft_texture: texture_2d<u32>;
+fn light_shaft_read(world: vec3<f32>) -> f32 {
+    let size = vec2<i32>(textureDimensions(light_shaft_texture));
+    if size.x <= 1 || frame.fog.w <= 0.0 || frame.fog.x <= 0.0 {
+        return -1.0;
+    }
+    let ray = world - frame.camera.xyz;
+    let span = max(length(ray), 1e-6);
+    // The fog's optical depth up to `world`, and up to where the shadows
+    // end, as `fog_along` has them.
+    let k = frame.fog.z;
+    let start = frame.fog.x * exp(-(frame.camera.y - frame.fog.y) * k);
+    let rise = ray.y * k;
+    let optical = start * span * select((1.0 - exp(-rise)) / rise, 1.0, abs(rise) < 1e-4);
+    let q = min(span, frame.shadow.w);
+    let rise_q = rise * q / span;
+    let optical_q = start * q * select((1.0 - exp(-rise_q)) / rise_q, 1.0, abs(rise_q) < 1e-4);
+    // The four blocks around this pixel, each weighted by how near it is
+    // and how near its ray's end is to `world`. A block whose ray stops
+    // short of `world` (a nearer surface fills it) says nothing about it.
+    let clip = frame.view_proj * vec4<f32>(world, 1.0);
+    let pixel = (clip.xy / clip.w * vec2<f32>(0.5, -0.5) + 0.5) * frame.screen.xy;
+    let scale = round(frame.screen.x / f32(size.x));
+    let u = pixel / scale - 0.5;
+    let base = vec2<i32>(floor(u));
+    let f = u - floor(u);
+    var lit = 0.0;
+    var weight = 0.0;
+    for (var corner = 0; corner < 4; corner++) {
+        let o = vec2<i32>(corner & 1, corner >> 1u);
+        let texel = textureLoad(light_shaft_texture, clamp(base + o, vec2<i32>(0), size - 1), 0);
+        let last = unpack2x16float(texel.w);
+        let reach = min(last.y, frame.shadow.w);
+        if q > reach * 1.01 + 0.01 {
+            continue;
+        }
+        let near = select(1.0 - f, f, o == vec2<i32>(1));
+        let w = near.x * near.y / (1.0 + 4.0 * (reach - min(q, reach)) / max(q, 1e-3)) + 1e-6;
+        // The sunlit fog along its ray, at seven points: interpolated at q.
+        var at = array<f32, 8>(0.0, unpack2x16float(texel.x).x, unpack2x16float(texel.x).y,
+            unpack2x16float(texel.y).x, unpack2x16float(texel.y).y, unpack2x16float(texel.z).x,
+            unpack2x16float(texel.z).y, last.x);
+        let x = clamp(q / max(reach, 1e-6), 0.0, 1.0) * 7.0;
+        let i = min(u32(x), 6u);
+        lit += w * mix(at[i], at[i + 1u], x - f32(i));
+        weight += w;
+    }
+    if weight <= 0.0 {
+        return -1.0; // no block reaches it: march here
+    }
+    // Past the shadows, the fog is all in sun.
+    let beyond = max(exp(-optical_q) - exp(-optical), 0.0);
+    return clamp((lit / weight + beyond) / max(1.0 - exp(-optical), 1e-5), 0.0, 1.0);
+}
+// ---- light shaft image: end ----
 
 // The screen-space reflections at full-size pixel `pixel` of a surface of
 // `roughness` whose ray's cone spreads by `spread` (see ssr.wgsl):

@@ -949,6 +949,14 @@ impl Renderer3D {
                         .unwrap()
                         .draw(encoder, targets.ao.as_ref().unwrap(), time);
                 }
+                // The light shafts, once per block of pixels, for every
+                // surface drawn from here on to read (see `shafts.rs`).
+                if self.screen.shafts_run
+                    && let (Some(pass), Some(image)) = (&self.shaft_pass, &targets.shafts)
+                {
+                    passes::mark("light shafts");
+                    pass.record(encoder, image, &self.frame_bind_group, time("light shafts"));
+                }
             }
             Part::Opaque => {
                 {

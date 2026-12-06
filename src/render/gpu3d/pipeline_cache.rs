@@ -47,6 +47,9 @@ pub(crate) struct Features {
     /// The opaque pass reads the reflections' spread image itself (see
     /// `GpuLimits::reflection_spread`).
     pub spread: bool,
+    /// The materials read the light shafts' own pass (see
+    /// `GpuLimits::light_shaft_pass`).
+    pub shafts: bool,
 }
 
 /// Which shader module a set is built from: the game's code and the
@@ -347,6 +350,7 @@ mod tests {
                 gi: false,
                 storage: true,
                 spread: false,
+                shafts: false,
             },
         }
     }

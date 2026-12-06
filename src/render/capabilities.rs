@@ -750,6 +750,17 @@ impl GpuLimits {
     pub(crate) fn reflection_spread(&self) -> bool {
         self.max_sampled_textures_per_shader_stage > DECAL_SAMPLED_TEXTURES + u32::from(self.gi())
     }
+
+    /// Whether the light shafts' own pass can run (`LightShaftMode::Half`
+    /// and `Quarter`): the material shaders have a texture slot past the
+    /// reflections' spread image for its image (the 19th, or the 20th with
+    /// global illumination). Without one the materials march the shafts
+    /// themselves, as with `LightShaftMode::InMaterial`.
+    #[cfg(feature = "3d")]
+    pub(crate) fn light_shaft_pass(&self) -> bool {
+        self.reflection_spread()
+            && self.max_sampled_textures_per_shader_stage > DECAL_SAMPLED_TEXTURES + 1 + u32::from(self.gi())
+    }
 }
 
 /// Builds the report from what the device has: the inputs a GPU gives

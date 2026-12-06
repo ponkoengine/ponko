@@ -164,8 +164,24 @@ pub struct Sky {
     /// It needs fog, a `fog_sun_glow` and the sun's shadows, and reaches
     /// as far as they do. It costs 16 shadow map taps per pixel, and it is
     /// grainy without [`AntiAliasing::Taa`](crate::render::AntiAliasing::Taa) in
-    /// `ctx.scene3d.post`, which smooths it out.
+    /// `ctx.scene3d.post`, which smooths it out. Where they are marched is
+    /// [`light_shaft_mode`](Self::light_shaft_mode).
     pub light_shafts: f32,
+    /// Where the light shafts are marched: in every surface's own shader
+    /// ([`LightShaftMode::InMaterial`], the default), or once per pixel in
+    /// a pass of their own at half or quarter resolution, which the
+    /// surfaces then read. See [`LightShaftMode`] for what each costs.
+    /// Nothing changes while [`light_shafts`](Self::light_shafts) is 0.
+    ///
+    /// ```
+    /// use ponko::render::{LightShaftMode, Sky};
+    /// let mut sky = Sky::default();
+    /// assert_eq!(sky.light_shaft_mode, LightShaftMode::InMaterial);
+    /// sky.light_shafts = 1.0;
+    /// // Mist over a lake behind glass: march once per pixel, not per layer.
+    /// sky.light_shaft_mode = LightShaftMode::Half;
+    /// ```
+    pub light_shaft_mode: LightShaftMode,
     /// A sky of the game's own, in place of the atmosphere and the flat
     /// sky (see [`SkyShader`]): its light is the background, the fog's
     /// color and the reflections, and the ambient light unless
@@ -195,6 +211,76 @@ pub struct Sky {
     /// place of the atmosphere and the flat sky like a [`shader`](Self::shader),
     /// which wins if both are set. `None` (the default) costs nothing.
     pub kit: Option<crate::render::SkyKit>,
+}
+
+/// Where [`Sky::light_shafts`] are marched through the shadow map.
+///
+/// The shafts darken the fog's sun glow where the fog is in shadow, which
+/// takes a march along each view ray through the sun's shadow map.
+///
+/// - [`InMaterial`](Self::InMaterial), the default: every surface's own
+///   shader marches 16 steps when it applies the fog, and so does each
+///   see-through layer drawn over it (water, glass, decals). The cost is
+///   the pixels times the layers.
+/// - [`Half`](Self::Half) and [`Quarter`](Self::Quarter): a pass after the
+///   depth prepass marches 28 steps once per block of 2 x 2 (4 x 4) pixels,
+///   along the ray to the farthest surface in the block, and keeps how
+///   much sunlit fog lies along it at seven points. Each surface, a
+///   see-through layer as much as the solid one behind it, reads that at
+///   its own distance from the four blocks around it, leaving out the
+///   blocks whose rays stop short of it (a thin pole in front of a bright
+///   shaft keeps its own fog, and the shaft doesn't bleed over the pole).
+///   See-through layers then cost four texture reads each instead of a
+///   march. The blocks are coarser than pixels: soft shafts look the same,
+///   very thin shadows (a twig) can come out softer, and the grain is in
+///   blocks, which [`AntiAliasing::Taa`](crate::render::AntiAliasing::Taa)
+///   and the temporal upscalers smooth out like the in-material grain.
+///
+/// The pass is a full-screen draw into an image of 16 bytes per block (8 MB
+/// at half of 1920 x 1080... a quarter of that at quarter resolution),
+/// made only while the shafts are on in that mode, and nothing at all is
+/// made in [`InMaterial`](Self::InMaterial) or with the shafts off.
+///
+/// Where it can't run, the surfaces march as with `InMaterial`, the same
+/// picture: on WebGL2 and on GPUs with too few texture slots for the
+/// material shaders to read its image (fewer than 20 sampled textures per
+/// shader stage with global illumination's slot, 19 without), and in
+/// views that draw without the frame's depth: [`TargetCamera`]s, the
+/// sky behind everything, and held items (`d3::ViewModel`). Each window
+/// view (split screen) runs a pass of its own.
+///
+/// [`TargetCamera`]: crate::render::TargetCamera
+///
+/// Measured on an outdoor scene of fog over a lake behind three panes of
+/// glass (`examples/light_shafts.rs`), the shafts went from SHAFT_COST_TODO.
+///
+/// ```
+/// use ponko::render::LightShaftMode;
+/// assert_eq!(LightShaftMode::default(), LightShaftMode::InMaterial);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum LightShaftMode {
+    /// Marched in every surface's shader, each see-through layer too.
+    #[default]
+    InMaterial,
+    /// Marched in a pass of their own, one ray per 2 x 2 pixels.
+    Half,
+    /// Marched in a pass of their own, one ray per 4 x 4 pixels.
+    Quarter,
+}
+
+impl LightShaftMode {
+    /// The side of the block of pixels one ray of the pass stands for: 2
+    /// for [`Half`](Self::Half), 4 for [`Quarter`](Self::Quarter), `None`
+    /// in the materials.
+    pub(crate) fn pass_scale(self) -> Option<u32> {
+        match self {
+            LightShaftMode::InMaterial => None,
+            LightShaftMode::Half => Some(2),
+            LightShaftMode::Quarter => Some(4),
+        }
+    }
 }
 
 /// A sky shader: the game's own sky, made with
@@ -275,6 +361,7 @@ impl Default for Sky {
             fog_away_tint: Color::WHITE,
             fog_distance_glow: 1.0,
             light_shafts: 0.0,
+            light_shaft_mode: LightShaftMode::InMaterial,
             shader: None,
             shader_params: [Vec4::ZERO; 4],
             authored_ambient: false,

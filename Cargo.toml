@@ -782,6 +782,10 @@ name = "stylized_sky"
 required-features = ["3d"]
 
 [[example]]
+name = "light_shafts"
+required-features = ["3d"]
+
+[[example]]
 name = "sky_kit"
 required-features = ["3d"]
 

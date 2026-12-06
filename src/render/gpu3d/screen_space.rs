@@ -68,6 +68,15 @@ pub(super) struct ScreenSpace {
     /// (`Post::ssr_transparent`, with `ssr_on`): any transparent surface
     /// then draws in the split transparent pass, which reads the scene.
     pub(super) ssr_transparent: bool,
+    /// The light shafts' own pass (`LightShaftMode::Half`, `Quarter`): the
+    /// side of the block of pixels each of its rays stands for, while it is
+    /// on (and this device can run it); `None` while the shafts are off or
+    /// marched in the materials. The view's targets have its image then.
+    pub(super) shafts: Option<u32>,
+    /// Whether this frame records the pass: the shafts can show (fog, its
+    /// sun glow and the sun's shadows). Without it the image is left as it
+    /// was, and nothing reads it (see `light_shaft_read`).
+    pub(super) shafts_run: bool,
     /// Tests: no mip bias while upscaling (the negative control).
     #[cfg(test)]
     pub(super) mip_bias_off: bool,
@@ -118,6 +127,8 @@ impl ScreenSpace {
             ssr_on: false,
             ssr_thin: false,
             ssr_transparent: false,
+            shafts: None,
+            shafts_run: false,
         }
     }
 }
