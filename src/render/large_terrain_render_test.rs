@@ -1,0 +1,357 @@
+//! Large terrain drawn offscreen from a low camera looking along the
+//! ground: tiles of different levels meet without a crack, and without
+//! their skirts (the negative control) the cracks show. Skips without a GPU.
+use super::gpu::GpuTexture;
+use super::gpu3d::*;
+use crate::prelude::*;
+use crate::render::{Material, MaterialDesc, MeshData};
+use crate::terrain::{LargeTerrain, LargeTerrainDesc, TerrainRegion};
+use crate::three::{Frame3D, GpuMaterialDesc, Scene3D, SkinFrame, SkyLight};
+
+const SIZE: u32 = 256;
+
+/// An offscreen renderer with a 1x1 white texture, and a `Ctx` to fill.
+struct Rig {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    output: wgpu::Texture,
+    target: wgpu::TextureView,
+    textures: Vec<GpuTexture>,
+    renderer: Renderer3D,
+    ctx: Ctx,
+}
+
+impl Rig {
+    /// `None` without a GPU.
+    fn new() -> Option<Self> {
+        let gpu = crate::render::render_test_support::gpu_with(|_| Ok(wgpu::DeviceDescriptor::default()))?;
+        let (device, queue) = (gpu.device, gpu.queue);
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let white = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+        });
+        queue.write_texture(
+            white.as_image_copy(),
+            &[255; 4],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: None,
+            },
+            white.size(),
+        );
+        let sampler = device.create_sampler(&Default::default());
+        let view = white.create_view(&Default::default());
+        let textures = vec![GpuTexture {
+            texture: white.clone(),
+            nearest: false,
+            mips: None,
+            bind_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
+                ],
+            }),
+        }];
+        let output = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: SIZE,
+                height: SIZE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let target = output.create_view(&Default::default());
+        let renderer = Renderer3D::new(&device, &layout, output.format(), 0, &white, 4, true);
+        let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
+        ctx.scene3d.sky.atmosphere = false;
+        Some(Self {
+            device,
+            queue,
+            output,
+            target,
+            textures,
+            renderer,
+            ctx,
+        })
+    }
+
+    /// A material of `desc`, on the CPU and the GPU.
+    fn material(&mut self, desc: MaterialDesc) -> Material {
+        self.renderer
+            .create_material(&self.device, &GpuMaterialDesc::new(&desc), &self.textures);
+        self.ctx.gfx.create_material(desc)
+    }
+
+    /// The GPU half of a mesh the `Ctx` made (meshes are numbered in the
+    /// order they're made on both sides).
+    fn upload(&mut self, data: &MeshData, material: Material) {
+        self.renderer
+            .create_mesh(&self.device, data, &[(0..data.indices.len() as u32, material)], false);
+    }
+
+    /// Updates `terrain` from `eye` until it has everything it wants,
+    /// putting each mesh it makes on the GPU too.
+    fn settle(&mut self, terrain: &mut LargeTerrain, eye: Vec3, material: Material) {
+        for _ in 0..100_000 {
+            terrain.update_from(&mut self.ctx, eye);
+            assert_eq!(terrain.stats().frees, 0, "a freed mesh would renumber the GPU's meshes");
+            for data in std::mem::take(&mut terrain.uploaded) {
+                self.upload(&data, material);
+            }
+            if terrain.is_settled() {
+                return;
+            }
+            std::thread::yield_now();
+        }
+        panic!("the terrain didn't settle");
+    }
+
+    /// Draws the world and reads the pixels back (RGBA).
+    fn draw(&mut self) -> Vec<u8> {
+        let ctx = &mut self.ctx;
+        let mut frame = Frame3D::default();
+        frame.lod = ctx.scene3d.lod;
+        frame.collect(
+            &mut ctx.world,
+            &ctx.gfx.assets3d,
+            &SkinFrame::default(),
+            &ctx.scene3d.camera,
+            &ctx.scene3d.lighting,
+        );
+        let scene = Scene3D {
+            frame: &frame,
+            lighting: &ctx.scene3d.lighting,
+            sky: &ctx.scene3d.sky,
+            // Sunlight only: the fog glows with nothing else.
+            light: SkyLight {
+                sun: Vec3::splat(ctx.scene3d.lighting.sun_intensity),
+                sky: Vec3::ZERO,
+                ground: Vec3::ZERO,
+            },
+            camera: ctx.scene3d.camera.position,
+            post: &ctx.scene3d.post,
+            time: (0.0, 1.0 / 60.0),
+            occlusion: false,
+        };
+        self.renderer.prepare(
+            &self.device,
+            &self.queue,
+            &Prepare3D {
+                scene: &scene,
+                lut: None,
+                size: (SIZE, SIZE),
+            },
+        );
+        let buffers = self
+            .renderer
+            .draw(&self.device, &self.target, wgpu::Color::BLACK, &self.textures, None);
+        self.queue.submit(buffers);
+        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(SIZE * SIZE * 4),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            self.output.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(SIZE * 4),
+                    rows_per_image: None,
+                },
+            },
+            self.output.size(),
+        );
+        self.queue.submit([encoder.finish()]);
+        readback.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
+        self.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        readback.get_mapped_range(..).unwrap().to_vec()
+    }
+}
+
+/// Ridges at two scales: tiles of a coarser level miss the small ones,
+/// so the edges of neighbours at different levels don't line up.
+/// A loose screen error, so neighbours of different levels differ a lot.
+const ERROR: f32 = 12.0;
+
+fn height(x: f32, z: f32) -> f32 {
+    20.0 * (x / 37.0).sin() * (z / 29.0).cos() + 6.0 * (x / 9.1 + z / 7.3).sin()
+}
+
+/// Draws 2 km of terrain (levels down to 8 m apart) from just above the
+/// highest ridge, looking level along it; returns the crack pixels (background
+/// below ground in the same column), the ground pixels and the levels
+/// drawn. `None` without a GPU.
+fn cracks(skirts: bool) -> Option<(usize, usize, Vec<u32>)> {
+    let mut rig = Rig::new()?;
+    let ground = rig.material(MaterialDesc::color(Color::rgb(0.1, 0.85, 0.1)).with_roughness(1.0));
+    let desc = LargeTerrainDesc::new(Vec2::ZERO, 2048.0, 6)
+        .with_resolution(9)
+        .with_max_screen_error(ERROR)
+        .with_max_uploads(1000)
+        .with_shadows(false);
+    let mut terrain = LargeTerrain::new(desc, ground, |region: &TerrainRegion, out: &mut [f32]| {
+        let n = region.count();
+        for (k, h) in out.iter_mut().enumerate() {
+            let p = region.point(k % n, k / n);
+            *h = height(p.x, p.y);
+        }
+    });
+    terrain.skirts = skirts;
+    // Above the highest ridge, so the view reaches far along the ground.
+    let eye = vec3(300.0, 30.0, 300.0);
+    rig.settle(&mut terrain, eye, ground);
+    let mut levels: Vec<u32> = terrain.drawn_tiles().map(|t| t.level).collect();
+    levels.sort_unstable();
+    levels.dedup();
+    let views = seams(&terrain);
+    assert!(!views.is_empty(), "no tiles of different levels meet");
+
+    let scene = &mut rig.ctx.scene3d;
+    scene.lighting.shadows = false;
+    scene.lighting.sun_direction = vec3(0.3, -1.0, 0.2);
+    scene.sky.fog_density = 0.0;
+    let (mut crack, mut solid) = (0, 0);
+    for (k, &(middle, across)) in views.iter().enumerate() {
+        // From each side in turn, low and close, looking across the seam:
+        // where the far tile's edge is the higher, the gap faces this way.
+        for side in [-1.0f32, 1.0] {
+            let from = middle - across * side * 24.0;
+            let ground = height(from.x, from.z).max(height(middle.x, middle.z));
+            let camera = &mut rig.ctx.scene3d.camera;
+            camera.position = vec3(from.x, ground + 5.0, from.z);
+            camera.look_at(vec3(middle.x, height(middle.x, middle.z), middle.z) + across * side * 6.0);
+            let pixels = rig.draw();
+            if let Ok(dir) = std::env::var("PONKO_TEST_SHOTS") {
+                let path = format!("{dir}/large_terrain_skirts_{skirts}_{k}_{side}.png");
+                image::save_buffer(&path, &pixels, SIZE, SIZE, image::ExtendedColorType::Rgba8).unwrap();
+            }
+            let (c, g) = count_cracks(&pixels);
+            crack += c;
+            solid += g;
+        }
+    }
+    Some((crack, solid, levels))
+}
+
+/// Up to 4 places where drawn tiles of different levels meet: the
+/// middle of the finer tile's edge there (on the ground plane) and the
+/// way across, from the finer tile into the coarser.
+fn seams(terrain: &LargeTerrain) -> Vec<(Vec3, Vec3)> {
+    let tiles: Vec<(u32, Vec3, f32)> = terrain.drawn_tiles().map(|t| (t.level, t.corner, t.size)).collect();
+    let mut found = Vec::new();
+    for &(fine_level, f, fs) in &tiles {
+        for &(coarse_level, c, cs) in &tiles {
+            if fine_level <= coarse_level {
+                continue;
+            }
+            let along_z = f.z >= c.z && f.z + fs <= c.z + cs;
+            let along_x = f.x >= c.x && f.x + fs <= c.x + cs;
+            let half = fs * 0.5;
+            let seam = if along_z && f.x + fs == c.x {
+                Some((vec3(f.x + fs, 0.0, f.z + half), Vec3::X))
+            } else if along_z && c.x + cs == f.x {
+                Some((vec3(f.x, 0.0, f.z + half), Vec3::NEG_X))
+            } else if along_x && f.z + fs == c.z {
+                Some((vec3(f.x + half, 0.0, f.z + fs), Vec3::Z))
+            } else if along_x && c.z + cs == f.z {
+                Some((vec3(f.x + half, 0.0, f.z), Vec3::NEG_Z))
+            } else {
+                None
+            };
+            found.extend(seam);
+        }
+    }
+    found.sort_by(|a, b| (a.0.x, a.0.z).partial_cmp(&(b.0.x, b.0.z)).unwrap());
+    found.truncate(4);
+    found
+}
+
+/// Pixels of background with ground just above and just below them in the
+/// same column (a hole in the ground, not the sky), and the ground pixels.
+fn count_cracks(pixels: &[u8]) -> (usize, usize) {
+    let ground = |x: u32, y: u32| {
+        let i = ((y * SIZE + x) * 4) as usize;
+        let [r, g, b] = [0, 1, 2].map(|c| i32::from(pixels[i + c]));
+        g > r + 30 && g > b + 30
+    };
+    let (mut crack, mut solid) = (0, 0);
+    for x in 0..SIZE {
+        for y in 0..SIZE {
+            if ground(x, y) {
+                solid += 1;
+                continue;
+            }
+            let above = (y.saturating_sub(4)..y).any(|v| ground(x, v));
+            let below = (y + 1..(y + 5).min(SIZE)).any(|v| ground(x, v));
+            if above && below {
+                crack += 1;
+            }
+        }
+    }
+    (crack, solid)
+}
+
+#[test]
+fn tiles_of_different_levels_meet_without_cracks() {
+    let Some((crack, solid, levels)) = cracks(true) else {
+        return;
+    };
+    println!("with skirts: {crack} crack pixels, {solid} ground pixels, levels {levels:?}");
+    assert!(levels.len() >= 3, "the view crosses several levels: {levels:?}");
+    assert!(solid > 0);
+    assert_eq!(crack, 0, "background shows through the ground");
+    // The negative control: the same views without skirts have cracks.
+    let Some((open, _, _)) = cracks(false) else { return };
+    println!("without skirts: {open} crack pixels");
+    assert!(open > 0, "without skirts the seams should open");
+}
