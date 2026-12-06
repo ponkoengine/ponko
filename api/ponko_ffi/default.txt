@@ -6570,6 +6570,12 @@ pub const ponko_ffi::PONKO_SHADER_MATERIAL: u32
 pub const ponko_ffi::PONKO_SHADER_RELOADED: u32
 pub const ponko_ffi::PONKO_SHADER_RELOAD_FAILED: u32
 pub const ponko_ffi::PONKO_SHADER_SPRITE: u32
+pub const ponko_ffi::PONKO_SHADOW_FILTER_CONTACT_HARDENING: u32
+pub const ponko_ffi::PONKO_SHADOW_FILTER_SHARP: u32
+pub const ponko_ffi::PONKO_SHADOW_FILTER_SOFT: u32
+pub const ponko_ffi::PONKO_SHADOW_FILTER_SOFTEST: u32
+pub const ponko_ffi::PONKO_SHADOW_FILTER_TENT5: u32
+pub const ponko_ffi::PONKO_SHADOW_FILTER_TENT7: u32
 pub const ponko_ffi::PONKO_SINCE_LAST_RUN: u64
 pub const ponko_ffi::PONKO_SKY_KIT_VERSION: u32
 pub const ponko_ffi::PONKO_SLICE_LOADER_VERSION: u32

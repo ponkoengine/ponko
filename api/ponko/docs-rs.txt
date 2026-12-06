@@ -13657,6 +13657,8 @@ pub ponko::render::ShadowFilter::ContactHardening = 4
 pub ponko::render::ShadowFilter::Sharp = 1
 pub ponko::render::ShadowFilter::Soft = 2
 pub ponko::render::ShadowFilter::Softest = 3
+pub ponko::render::ShadowFilter::Tent5 = 5
+pub ponko::render::ShadowFilter::Tent7 = 6
 impl core::clone::Clone for ponko::render::ShadowFilter
 pub fn ponko::render::ShadowFilter::clone(&self) -> Self
 impl core::cmp::Eq for ponko::render::ShadowFilter
