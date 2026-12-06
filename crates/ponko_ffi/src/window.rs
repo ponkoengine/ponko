@@ -686,8 +686,9 @@ pub unsafe extern "C" fn ponko_ctx_window_properties_ex(
         })
     })
 }
-/// Sets whether the window's 3D view follows native panel density when the
-/// backing exceeds it. The setting is off by default and the UI always uses
+/// Sets whether the window's 3D view is drawn at the panel's density when the
+/// monitor is backed with more pixels than the panel has (a scaled display
+/// mode). The setting is off by default and the UI always uses
 /// the backing resolution.
 /// # Safety
 /// `ctx` must be null or a live context.

@@ -125,9 +125,9 @@ pub struct WindowSettings {
     /// as false.
     #[serde(default)]
     pub maximized: bool,
-    /// Reduce the 3D render scale when the window backing exceeds the
-    /// panel's native dimensions. The UI keeps its full backing resolution.
-    /// Defaults to false.
+    /// Reduce the 3D render scale when the monitor is backed with more pixels
+    /// than its panel has (a scaled display mode). The UI keeps its full
+    /// backing resolution. Defaults to false.
     #[serde(default)]
     pub cap_3d_to_native_pixels: bool,
 }
@@ -526,6 +526,12 @@ pub trait WindowBackend {
     fn current_monitor_native_size(&self) -> Option<UVec2> {
         self.monitor_native_size(self.state().monitor?)
     }
+    /// The size in physical pixels of the monitor currently hosting the
+    /// window: what a full-screen window is backed with. In a scaled macOS
+    /// mode it exceeds the panel size.
+    fn current_monitor_size(&self) -> Option<UVec2> {
+        Some(self.monitors().get(self.state().monitor?)?.size)
+    }
     /// Read text. Web returns None while permission/promise is pending.
     fn clipboard_read(&mut self) -> Result<Option<String>, Error>;
     /// Write text; web completion is asynchronous, polled by `clipboard_read`.
@@ -580,6 +586,8 @@ pub struct WindowService {
     settings: WindowSettings,
     #[cfg(all(feature = "3d", any(feature = "window", test)))]
     render_monitor_native_size: Option<UVec2>,
+    #[cfg(all(feature = "3d", any(feature = "window", test)))]
+    render_monitor_backing_size: Option<UVec2>,
     close: bool,
     last_focus: Option<bool>,
     last_minimized: Option<bool>,
@@ -614,6 +622,8 @@ impl WindowService {
             settings: WindowSettings::default(),
             #[cfg(all(feature = "3d", any(feature = "window", test)))]
             render_monitor_native_size: None,
+            #[cfg(all(feature = "3d", any(feature = "window", test)))]
+            render_monitor_backing_size: None,
             close: false,
             last_focus: Some(state.focused),
             last_minimized: Some(state.minimized),
@@ -657,10 +667,13 @@ impl WindowService {
         self.backend.monitor_native_size(monitor)
     }
 
-    /// Set whether the window reduces its 3D render scale when its backing
-    /// exceeds the panel's native dimensions. The engine multiplies the cap
-    /// into the authored render scale, leaving the UI at backing resolution.
-    /// Saved window settings retain this preference.
+    /// Set whether the window reduces its 3D render scale when its monitor is
+    /// backed with more pixels than the panel has (a scaled display mode on
+    /// macOS). The factor is the panel size over the monitor's backing size,
+    /// so a window of any size, full screen or not, draws its 3D view at the
+    /// panel's density. The engine multiplies it into the authored render
+    /// scale, leaving the UI at backing resolution. Saved window settings
+    /// retain this preference.
     pub fn set_cap_3d_to_native_pixels(&mut self, enabled: bool) {
         self.settings.cap_3d_to_native_pixels = enabled;
     }
@@ -668,8 +681,10 @@ impl WindowService {
     #[cfg(all(feature = "3d", any(feature = "window", test)))]
     pub(crate) fn refresh_render_monitor(&mut self) -> bool {
         let size = self.backend.current_monitor_native_size();
-        let changed = self.render_monitor_native_size != size;
+        let backing = self.backend.current_monitor_size();
+        let changed = self.render_monitor_native_size != size || self.render_monitor_backing_size != backing;
         self.render_monitor_native_size = size;
+        self.render_monitor_backing_size = backing;
         changed
     }
 
@@ -681,7 +696,11 @@ impl WindowService {
     #[cfg(all(feature = "3d", any(feature = "window", test)))]
     pub(crate) fn render_scale_cap(&self, backing: UVec2) -> f32 {
         if self.settings.cap_3d_to_native_pixels {
-            native_pixel_factor(backing, self.render_monitor_native_size)
+            // The panel against what the monitor is backed with, so a window
+            // of any size gets the density's factor. Without the monitor's
+            // size, the window's own backing stands in.
+            let reference = self.render_monitor_backing_size.unwrap_or(backing);
+            native_pixel_factor(reference, self.render_monitor_native_size)
         } else {
             1.0
         }
@@ -1704,13 +1723,23 @@ mod native_pixel_tests {
         }
 
         fn monitors(&self) -> Vec<Monitor> {
-            [UVec2::new(2880, 1920), UVec2::new(4320, 2880)]
-                .into_iter()
-                .map(|size| Monitor {
-                    size,
-                    ..Default::default()
-                })
-                .collect()
+            // Backed with 3600x2400 over a 2880x1920 panel, and a plain one.
+            [
+                (UVec2::new(3600, 2400), UVec2::new(2880, 1920)),
+                (UVec2::new(4320, 2880), UVec2::new(4320, 2880)),
+            ]
+            .into_iter()
+            .map(|(size, panel)| Monitor {
+                size,
+                modes: vec![VideoMode {
+                    width: panel.x,
+                    height: panel.y,
+                    refresh_millihertz: 60_000,
+                    bit_depth: 32,
+                }],
+                ..Default::default()
+            })
+            .collect()
         }
 
         fn request(&mut self, _: &WindowRequest) -> Result<(), Error> {
@@ -1735,7 +1764,8 @@ mod native_pixel_tests {
         assert_eq!(service.render_scale_cap(backing), 1.0);
         service.set_cap_3d_to_native_pixels(true);
         assert_eq!(service.render_scale_cap(backing), 0.8);
-        assert_eq!(service.render_scale_cap(UVec2::new(1440, 960)), 1.0);
+        // A smaller window on the same monitor is downsampled just as much.
+        assert_eq!(service.render_scale_cap(UVec2::new(1440, 960)), 0.8);
 
         monitor.set(Some(1));
         service.refresh_render_monitor();

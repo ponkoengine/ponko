@@ -290,9 +290,12 @@ ctx.window.set_cap_3d_to_native_pixels(true);
 </div>
 
 The engine updates the cap when the window resizes or moves to another
-monitor. It multiplies the panel-to-backing factor into the authored 3D render
-scale, so a scale of 1 draws at most at the panel's dimensions and lower scales
-still reduce the work. Scales above 1 supersample relative to that cap.
+monitor. The factor is the panel's size over what the monitor is backed with
+(0.84 for the example above), the same for a full-screen window and a small
+one, because the system downsamples both by that much. It is multiplied into
+the authored 3D render scale, so a scale of 1 draws at the panel's density and
+lower scales still reduce the work. On a monitor that is not in a scaled mode
+the factor is 1 and nothing changes. Scales above 1 supersample relative to that cap.
 The selected upscaler, including MetalFX or FSR where supported, brings the
 3D view up to the backing size. The UI draws at the full backing resolution.
 The log and performance HUD show the backing, panel and effective main 3D

@@ -7289,7 +7289,7 @@ public:
         detail::check(ponko_ctx_window_properties_ex(raw_, &d));
         return d;
     }
-    /// Reduces the 3D render scale when backing pixels exceed the native panel size.
+    /// Draws the 3D view at the panel's density when the monitor is backed with more pixels than the panel has.
     void window_set_cap_3d_to_native_pixels(bool enabled) {
         detail::check(ponko_ctx_window_set_cap_3d_to_native_pixels(raw_, enabled));
     }

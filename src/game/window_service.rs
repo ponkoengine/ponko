@@ -341,6 +341,10 @@ impl WindowBackend for Backend {
         });
         panel_size
     }
+    fn current_monitor_size(&self) -> Option<UVec2> {
+        let size = self.window.current_monitor()?.size();
+        Some(UVec2::new(size.width, size.height))
+    }
     fn clipboard_read(&mut self) -> Result<Option<String>, Error> {
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
         {
