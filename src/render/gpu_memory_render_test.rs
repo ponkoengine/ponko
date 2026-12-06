@@ -474,3 +474,133 @@ fn the_listing_names_the_render_targets_and_shadow_maps_the_renderer_made() {
     f.renderer.tally_memory(&mut t);
     assert!(t.finish_listed().1.is_empty());
 }
+
+/// What the system says about the card's memory moves with this process's
+/// allocations (the figure counts everything allocated on the device, so
+/// it is read in a process of its own, running only [`video_memory_child`]).
+#[test]
+fn video_memory_grows_when_a_texture_is_allocated_and_shrinks_when_it_is_freed() {
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "render::gpu_memory_render_test::video_memory_child",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    println!("{stdout}");
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stdout.contains("1 passed"), "the child ran: {stdout}");
+}
+
+/// The bytes of the texture [`video_memory_child`] allocates: 4096 x 4096
+/// texels of 16 bytes, within every device's default texture limit.
+const BIG: u64 = 4096 * 4096 * 16;
+
+/// The system's `used` after the GPU has finished and freed what was
+/// dropped: polls until it stops changing (the least it read), like
+/// [`settled_adapter_bytes`].
+fn settled_video_memory_used(gpu: &crate::render::render_test_support::TestGpu) -> Option<u64> {
+    let read = || {
+        gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        super::memory::video_memory(&gpu.device, &gpu.info).map(|m| m.used)
+    };
+    let mut last = read()?;
+    let mut least = last;
+    for _ in 0..20 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let now = read()?;
+        least = least.min(now);
+        if now == last {
+            break;
+        }
+        last = now;
+    }
+    Some(least)
+}
+
+/// Reads the system's figure on a real adapter: it is plausible
+/// (`used <= budget <= total`, none zero), `used` grows by about the size
+/// of a 256 MiB texture while one lives, and falls back when it is freed.
+/// Does nothing unless run as the child of the test above. Skips where the
+/// backend reports none (OpenGL, a Vulkan driver without
+/// `VK_EXT_memory_budget`).
+#[test]
+fn video_memory_child() {
+    if std::env::var_os(CHILD).is_none() {
+        return;
+    }
+    let Some(gpu) = crate::render::render_test_support::gpu() else {
+        return;
+    };
+    let Some(before) = super::memory::video_memory(&gpu.device, &gpu.info) else {
+        println!("skipped: no video memory figure on {:?}", gpu.info.backend);
+        return;
+    };
+    println!("{:?} {}: {before:?}", gpu.info.backend, gpu.info.name);
+    assert!(before.total > 0 && before.budget > 0, "{before:?}");
+    assert!(before.used <= before.budget, "{before:?}");
+    assert!(before.budget <= before.total, "{before:?}");
+    let before = settled_video_memory_used(&gpu).unwrap();
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("video memory probe"),
+        size: wgpu::Extent3d {
+            width: 4096,
+            height: 4096,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    // Clear it, so a driver that commits memory lazily has.
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: None,
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        ..Default::default()
+    }));
+    gpu.queue.submit([encoder.finish()]);
+    let during = settled_video_memory_used(&gpu).unwrap();
+    println!(
+        "before {before}, during {during}: {} MiB more",
+        during.saturating_sub(before) >> 20
+    );
+    // Within a tenth of the texture's size: the driver may round up or
+    // keep a little for itself, but not take less than the texture.
+    assert!(
+        during >= before + BIG - BIG / 10,
+        "a {} MiB texture was allocated: {before} before, {during} during",
+        BIG >> 20
+    );
+    drop(view);
+    texture.destroy();
+    drop(texture);
+    let after = settled_video_memory_used(&gpu).unwrap();
+    println!("after freeing: {after}");
+    assert!(
+        after + BIG / 2 <= during,
+        "the texture was freed: {during} during, {after} after"
+    );
+}
