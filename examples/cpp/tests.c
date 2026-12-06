@@ -3722,6 +3722,10 @@ static void window_setup(PonkoCtx* ctx, void* user) {
     PonkoWindowPropertiesEx props = {.struct_size = sizeof props, .version = PONKO_WINDOW_PROPERTIES_EX_VERSION};
     CHECK(ponko_ctx_window_properties_ex(ctx, &props) == PONKO_OK);
     seen->size = props.size;
+    CHECK(!props.cap_3d_to_native_pixels);
+    CHECK(ponko_ctx_window_set_cap_3d_to_native_pixels(ctx, true) == PONKO_OK);
+    CHECK(ponko_ctx_window_properties_ex(ctx, &props) == PONKO_OK && props.cap_3d_to_native_pixels);
+    CHECK(ponko_ctx_window_set_cap_3d_to_native_pixels(ctx, false) == PONKO_OK);
     if (seen->save) {
         CHECK(ponko_ctx_window_set_size(ctx, (PonkoVec2){1024, 768}) == PONKO_OK);
         CHECK(ponko_ctx_window_save_settings(ctx) == PONKO_OK);

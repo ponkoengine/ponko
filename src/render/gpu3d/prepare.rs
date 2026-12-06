@@ -499,7 +499,12 @@ impl Renderer3D {
             frame, lighting, post, ..
         } = scene;
         // The scene is drawn at `size` and scaled to the window's `window`.
-        let size = scaled_size(window, post.render_scale, device.limits().max_texture_dimension_2d);
+        let size = scaled_size_with_cap(
+            window,
+            post.render_scale,
+            device.limits().max_texture_dimension_2d,
+            self.window_render_scale_cap,
+        );
         let upscaled = size != window;
         let (near, far) = frame.camera_planes;
         self.generation_camera = crate::render::metalfx::CameraInput {

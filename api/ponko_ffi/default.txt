@@ -6451,6 +6451,8 @@ pub fn ponko_ffi::PonkoWindowModeEx::fmt(&self, &mut core::fmt::Formatter<'_>) -
 impl core::marker::Copy for ponko_ffi::PonkoWindowModeEx
 #[repr(C)] pub struct ponko_ffi::PonkoWindowMonitorEx
 pub ponko_ffi::PonkoWindowMonitorEx::height: u32
+pub ponko_ffi::PonkoWindowMonitorEx::native_height: u32
+pub ponko_ffi::PonkoWindowMonitorEx::native_width: u32
 pub ponko_ffi::PonkoWindowMonitorEx::position_x: i32
 pub ponko_ffi::PonkoWindowMonitorEx::position_y: i32
 pub ponko_ffi::PonkoWindowMonitorEx::refresh_millihertz: u32
@@ -6467,6 +6469,7 @@ pub fn ponko_ffi::PonkoWindowMonitorEx::fmt(&self, &mut core::fmt::Formatter<'_>
 impl core::marker::Copy for ponko_ffi::PonkoWindowMonitorEx
 #[repr(C)] pub struct ponko_ffi::PonkoWindowPropertiesEx
 pub ponko_ffi::PonkoWindowPropertiesEx::always_on_top: bool
+pub ponko_ffi::PonkoWindowPropertiesEx::cap_3d_to_native_pixels: bool
 pub ponko_ffi::PonkoWindowPropertiesEx::decorations: bool
 pub ponko_ffi::PonkoWindowPropertiesEx::has_max_size: bool
 pub ponko_ffi::PonkoWindowPropertiesEx::has_min_size: bool
@@ -7892,6 +7895,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_window_safe_insets(*mut ponko_ffi::PonkoCtx, *mut ponko_ffi::PonkoSafeInsets) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_window_save_settings(*mut ponko_ffi::PonkoCtx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_window_set_always_on_top(*mut ponko_ffi::PonkoCtx, bool) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_window_set_cap_3d_to_native_pixels(*mut ponko_ffi::PonkoCtx, bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_window_set_cursor_grab(*mut ponko_ffi::PonkoCtx, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_window_set_cursor_icon(*mut ponko_ffi::PonkoCtx, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_window_set_cursor_image_ex(*mut ponko_ffi::PonkoCtx, *const ponko_ffi::PonkoWindowImageEx) -> ponko_ffi::PonkoStatus

@@ -5846,6 +5846,12 @@ int main() {
     ctx.set_camera_target(hero);
     // ANCHOR_END: camera_target
 }
+[[maybe_unused]] static void native_pixel_cap_guide(ponko::ctx& ctx) {
+    // ANCHOR: native_pixel_cap
+    ctx.window_set_cap_3d_to_native_pixels(true);
+    // ANCHOR_END: native_pixel_cap
+}
+
 [[maybe_unused]] static void restore_window_guide() {
     // ANCHOR: restore_window
     ponko::game("Space Crab", 1280, 720)

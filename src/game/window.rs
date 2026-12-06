@@ -580,6 +580,8 @@ impl App<'_> {
         let benchmarking = self.ctx.perf.profiler.benchmarking();
         renderer.set_draw_hidden(benchmarking, benchmarking && !present);
         self.ctx.gfx.renderer = Some(renderer);
+        #[cfg(feature = "3d")]
+        self.ctx.window.refresh_render_monitor();
         // A crash report from here on (setup too) names the GPU.
         crate::crash::note_gpu(&mut self.ctx);
         self.ctx.set_window_size(Self::logical_window_size(&window));
@@ -986,7 +988,16 @@ impl ApplicationHandler<Ready> for App<'_> {
 
             WindowEvent::RedrawRequested => self.run_frame(event_loop),
 
+            #[cfg(feature = "3d")]
+            WindowEvent::Moved(_) => {
+                if self.ctx.window.refresh_render_monitor() {
+                    window.request_redraw();
+                }
+            }
+
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                #[cfg(feature = "3d")]
+                self.ctx.window.refresh_render_monitor();
                 let size = crate::window::surface_size(&window);
                 if let Some(renderer) = self.ctx.gfx.renderer.as_mut() {
                     renderer.resize(size.width, size.height);
