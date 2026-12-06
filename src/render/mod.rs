@@ -621,6 +621,8 @@ mod instance_cells_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod instance_cells_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod instance_emissive_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod known_content_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod material_layers_render_test;
@@ -707,6 +709,8 @@ mod water_kit_render_test;
 
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod decal_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod terrain_height_render_test;
 
 #[cfg(all(feature = "window", feature = "3d"))]
 mod environment;
@@ -745,15 +749,16 @@ pub use crate::three::bake_lighting_gpu;
 // Layers over a material's surface (glTF's material extensions).
 #[cfg(feature = "3d")]
 pub use crate::three::{
-    AmbientOcclusion, AntiAliasing, AutoExposure, BatchCulling, Blend, Compute, ComputePass, Crowd, CrowdAnimation,
-    CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, DepthOfField, Effect, EnvironmentMap, GlobalIllumination,
-    GpuBuffer, GraphicsQuality, Icon, IconPart, InstanceBatch, InstanceBatchOptions, InstanceLevel, Lighting,
-    LodFadeTime, LodGroup, LodHysteresis, LodLevel, LodPick, LodRenderer, LodSettings, LodShadow, MAX_CROWD_INSTANCES,
-    MAX_CROWD_LEVELS, Material, MaterialDesc, MaterialInputs, Mesh, MeshCost, MeshData, Model, ModelCamera, ModelLight,
-    ModelLightKind, ModelMaterial, ModelMaterials, ModelProjection, Post, PostVolume, Readback, ReceivesDecals,
-    RenderPasses, RenderTarget, SceneSettings, ScreenEffect, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky,
-    SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod, SweepOptions, TargetCamera,
-    TargetEffect, TextureMap, TextureTransform, TextureTransformOverrides, Tonemap,
+    AmbientOcclusion, AntiAliasing, AutoExposure, AutoExposureResponse, BatchCulling, Blend, Compute, ComputePass,
+    Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, DepthOfField, Effect, EnvironmentMap,
+    GlobalIllumination, GpuBuffer, GraphicsQuality, Icon, IconPart, InstanceBatch, InstanceBatchOptions, InstanceLevel,
+    Lighting, LodFadeTime, LodGroup, LodHysteresis, LodLevel, LodPick, LodRenderer, LodSettings, LodShadow,
+    MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, Material, MaterialDesc, MaterialInputs, Mesh, MeshCost, MeshData, Model,
+    ModelCamera, ModelEmissive, ModelLight, ModelLightKind, ModelMaterial, ModelMaterials, ModelProjection, Post,
+    PostVolume, Readback, ReceivesDecals, RenderPasses, RenderTarget, SceneSettings, ScreenEffect, Shader,
+    ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp,
+    StreamedLod, SweepOptions, TargetCamera, TargetEffect, TextureMap, TextureTransform, TextureTransformOverrides,
+    Tonemap,
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{

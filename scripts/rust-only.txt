@@ -85,6 +85,8 @@ Post::motion_blur                3d.md             # not bound yet; C and C++ pi
 Post::film_grain                 3d.md             # not bound yet; C and C++ pictures have no film grain (the default)
 Post::film_grain_response        3d.md             # not bound yet; as film_grain
 TargetCamera::cull_rect          3d.md             # not bound yet; C and C++ target cameras cull with their whole view (the default)
+TargetCamera::mesh_swaps         3d.md             # not bound yet; C and C++ target cameras draw every model with its own mesh (the default)
+TargetCamera::layer_reach        3d.md             # not bound yet; C and C++ target cameras draw models out to their far plane (the default)
 Material::fog_limit              3d.md             # not bound yet; C and C++ materials take the fog in full (the default)
 Icon::parts                      3d.md             # not bound yet; C and C++ icons draw one mesh
 SkeletonData::add_bone           skeleton2d.md     # C and C++ skeletons come from files (Ponko's format or a Spine export) through the assets

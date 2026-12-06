@@ -557,3 +557,71 @@ fn post_volumes_blend_by_where_the_camera_is_and_the_later_volume_wins() {
         assert_eq!(out.post.exposure, 0.0, "nothing written");
     }
 }
+
+/// Version 6 adds how auto exposure responds (`Post::auto_exposure_response`):
+/// the neutral band, the correction and the proportional speed reach the
+/// engine and come back, out of range they are refused, and an older caller
+/// neither reads nor changes them.
+#[test]
+fn the_auto_exposure_response_reaches_the_engine_in_version_6_and_older_callers_keep_it() {
+    run_ctx(|ctx| unsafe {
+        let mut p: PonkoPostEx = header(PONKO_POST_EX_VERSION);
+        assert_eq!(ponko_ctx_post_ex(ctx, &mut p), PONKO_OK);
+        assert_eq!(
+            (
+                p.auto_exposure_neutral_band,
+                p.auto_exposure_correction,
+                p.auto_exposure_proportional
+            ),
+            (0.0, 1.0, false),
+            "every difference corrected at a steady speed by default"
+        );
+        p.auto_exposure = true;
+        p.auto_exposure_neutral_band = 1.0;
+        p.auto_exposure_correction = 0.5;
+        p.auto_exposure_proportional = true;
+        assert_eq!(ponko_ctx_set_post_ex(ctx, &p), PONKO_OK, "{}", last_error());
+        let mut back: PonkoPostEx = header(PONKO_POST_EX_VERSION);
+        assert_eq!(ponko_ctx_post_ex(ctx, &mut back), PONKO_OK);
+        assert_eq!(
+            (
+                back.auto_exposure_neutral_band,
+                back.auto_exposure_correction,
+                back.auto_exposure_proportional
+            ),
+            (1.0, 0.5, true)
+        );
+
+        let refused: [fn(&mut PonkoPostEx); 4] = [
+            |w| w.auto_exposure_neutral_band = -0.5,
+            |w| w.auto_exposure_neutral_band = f32::INFINITY,
+            |w| w.auto_exposure_correction = 1.5,
+            |w| w.auto_exposure_correction = f32::NAN,
+        ];
+        for change in refused {
+            let mut wrong = back;
+            change(&mut wrong);
+            wrong.post.exposure = 1.5;
+            assert_eq!(ponko_ctx_set_post_ex(ctx, &wrong), PONKO_INVALID_ARGUMENT);
+            assert!(last_error().contains("auto_exposure"), "{}", last_error());
+        }
+        assert_eq!(ponko_ctx_post_ex(ctx, &mut back), PONKO_OK);
+        assert_eq!(back.post.exposure, p.post.exposure, "nothing changes when it fails");
+
+        let mut v5: PonkoPostEx = header(5);
+        assert_eq!(ponko_ctx_post_ex(ctx, &mut v5), PONKO_OK);
+        assert_eq!(v5.auto_exposure_correction, 0.0, "a field past version 5 isn't written");
+        v5.auto_exposure_correction = f32::NAN; // past its version: not read
+        assert_eq!(ponko_ctx_set_post_ex(ctx, &v5), PONKO_OK, "{}", last_error());
+        assert_eq!(ponko_ctx_post_ex(ctx, &mut back), PONKO_OK);
+        assert_eq!(
+            (
+                back.auto_exposure_neutral_band,
+                back.auto_exposure_correction,
+                back.auto_exposure_proportional
+            ),
+            (1.0, 0.5, true),
+            "nor read: they keep their values"
+        );
+    });
+}

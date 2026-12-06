@@ -253,7 +253,8 @@ impl Renderer3D {
         name: &str,
         user: &str,
     ) -> Result<(wgpu::ShaderModule, wgpu::RenderPipeline, Option<shader_checks::Verdict>), Box<ShaderDiagnostic>> {
-        let source = compose_effect(user);
+        // An effect has the frame group, so it reads the terrain height map where there is one.
+        let source = super::shaders::with_terrain_height(compose_effect(user), self.frame_sources.height);
         crate::render::diagnose(name, ShaderKind::Effect, EFFECT_VARIANT, &source)?;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let (module, pipeline) = build_effect(

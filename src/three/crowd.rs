@@ -453,6 +453,8 @@ impl CrowdRecord {
         let mut model = i.transform.to_cols_array_2d();
         model[0][3] = super::projected::receiver_mask(None);
         model[1][3] = 0.0;
+        // Its emissive strength: the material's, whatever the transform.
+        model[3][3] = 1.0;
         let blend = (i.blend.clamp(0.0, 1.0) * 65535.0).round() as u32;
         let speed = (i.speed.clamp(-127.0, 127.0) * 256.0).round() as i32 as i16 as u16;
         Self {

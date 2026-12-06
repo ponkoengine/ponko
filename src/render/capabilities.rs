@@ -49,11 +49,6 @@ pub struct GpuCapabilities {
     /// a batch can hold on each path.
     #[serde(default)]
     pub instance_batches: GpuBatchLimits,
-    /// The render scales (`Post::render_scale`) MetalFX's temporal scaler
-    /// supports on this device, while
-    /// [`GpuFeature::MetalFxTemporalUpscaling`] is available.
-    #[serde(default)]
-    pub metalfx_temporal_render_scale: Option<RenderScaleRange>,
 }
 
 /// The render scales an upscaler supports: `Post::render_scale` from `min`
@@ -310,7 +305,7 @@ pub enum GpuFeature {
     MetalFxSpatialUpscaling,
     /// Apple's MetalFX temporal scaler (`Upscaler::MetalFxTemporal`): macOS,
     /// on a GPU MetalFX supports; the render scales it takes are
-    /// [`GpuCapabilities::metalfx_temporal_render_scale`].
+    /// [`Graphics::metalfx_temporal_render_scale`](crate::gfx::Graphics::metalfx_temporal_render_scale).
     MetalFxTemporalUpscaling,
     /// Frame generation (`Graphics::set_frame_generation`): today MetalFX's
     /// frame interpolation, on macOS 26 or later, on a GPU it supports.
@@ -750,6 +745,37 @@ impl GpuLimits {
     pub(crate) fn reflection_spread(&self) -> bool {
         self.max_sampled_textures_per_shader_stage > DECAL_SAMPLED_TEXTURES + u32::from(self.gi())
     }
+
+    /// How many sampled textures one stage of the mesh pipelines reads with
+    /// the terrain height map in them: the 16 every device has room for,
+    /// then the decals', global illumination's and the reflections'
+    /// spread image's where they have theirs, then the height map (the
+    /// last of them).
+    #[cfg(feature = "3d")]
+    pub(crate) fn terrain_height_slots(&self) -> u32 {
+        DECAL_SAMPLED_TEXTURES - 1
+            + u32::from(self.decals())
+            + u32::from(self.gi())
+            + u32::from(self.reflection_spread())
+            + 1
+    }
+
+    /// Whether the mesh pipelines have a texture slot for the terrain height
+    /// map past all the others (see [`terrain_height_slots`](Self::terrain_height_slots)).
+    /// WebGL2's 16 have none.
+    ///
+    /// Material shaders that opt into extra images (`// ponko: material
+    /// inputs + textures`) read three more textures and are available
+    /// exactly when `used + 3` fit, `used` being what the frame group
+    /// already binds. A device with just that many (the height map's slot
+    /// plus two) would lose them to the height map, so it has no map: the
+    /// existing feature comes first. With one more slot both fit; with
+    /// fewer the opt-in was already unavailable.
+    #[cfg(feature = "3d")]
+    pub(crate) fn terrain_height(&self) -> bool {
+        let slots = self.terrain_height_slots();
+        self.max_sampled_textures_per_shader_stage >= slots && self.max_sampled_textures_per_shader_stage != slots + 2
+    }
 }
 
 /// Builds the report from what the device has: the inputs a GPU gives
@@ -878,7 +904,6 @@ pub(crate) fn report(
         limits,
         features,
         forced_tier: None,
-        metalfx_temporal_render_scale: None,
     }
 }
 
@@ -996,16 +1021,35 @@ pub(crate) fn of_device(info: &wgpu::AdapterInfo, device: &wgpu::Device, msaa: (
             GpuFeature::FrameGeneration,
             crate::render::metalfx::interpolation_support(device),
         );
-        // MetalFX states output-to-input factors; the render scale is the
-        // inverse.
         #[cfg(feature = "dlss")]
         caps.set_available(GpuFeature::DlssSuperResolution, crate::render::dlss::support(device));
-        caps.metalfx_temporal_render_scale = temporal.ok().map(|(low, high)| RenderScaleRange {
-            min: 1.0 / high.max(1.0),
-            max: 1.0 / low.max(1.0),
-        });
     }
     caps
+}
+
+/// The render scales MetalFX's temporal scaler takes on `device`; `None`
+/// where it can't run there (its `GpuFeature::MetalFxTemporalUpscaling`
+/// entry is then unavailable). Kept out of [`GpuCapabilities`], whose
+/// fields are fixed since 0.2.0, and read with
+/// `Graphics::metalfx_temporal_render_scale`.
+#[cfg(feature = "window")]
+pub(crate) fn metalfx_temporal_render_scale(device: &wgpu::Device) -> Option<RenderScaleRange> {
+    #[cfg(feature = "3d")]
+    {
+        // MetalFX states output-to-input factors; the render scale is the
+        // inverse.
+        crate::render::metalfx::temporal_support(device)
+            .ok()
+            .map(|(low, high)| RenderScaleRange {
+                min: 1.0 / high.max(1.0),
+                max: 1.0 / low.max(1.0),
+            })
+    }
+    #[cfg(not(feature = "3d"))]
+    {
+        let _ = device;
+        None
+    }
 }
 
 /// What the renderer does where MetalFX can't scale the frame.
@@ -1065,6 +1109,45 @@ mod tests {
 
     fn caps(limits: GpuLimits, timestamps: bool) -> GpuCapabilities {
         report(GpuAdapter::default(), limits, timestamps, (4, 4), true)
+    }
+
+    #[test]
+    fn the_terrain_height_map_needs_a_slot_past_every_other_texture() {
+        // It is the last of a stage's sampled textures: 16, the decals', the
+        // probes', the reflections' spread image, then its own. Only
+        // devices that offer 20 (the engine asks for up to 24) have it, but
+        // not one whose 22 are what the extra material images need.
+        for (limits, has) in [
+            (webgl2(), false),
+            (webgpu(16), false),
+            (webgpu(17), false),
+            (webgpu(18), false),
+            (webgpu(19), false),
+            (webgpu(20), true),
+            (webgpu(21), true),
+            // 22 is what the extra material images need without the map.
+            (webgpu(22), false),
+            (webgpu(23), true),
+            (webgpu(24), true),
+        ] {
+            assert_eq!(
+                limits.terrain_height(),
+                has,
+                "{} slots",
+                limits.max_sampled_textures_per_shader_stage
+            );
+        }
+        assert_eq!(webgpu(24).terrain_height_slots(), 20);
+        // Without compute shaders there are no probes: one slot fewer.
+        let no_compute = GpuLimits {
+            max_compute_workgroups_per_dimension: 0,
+            ..webgpu(24)
+        };
+        assert_eq!(no_compute.terrain_height_slots(), 19);
+        assert!(
+            !GpuTier::Desktop.minimum_limits().terrain_height(),
+            "not promised by a tier"
+        );
     }
 
     #[test]

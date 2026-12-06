@@ -885,7 +885,7 @@ pub unsafe extern "C" fn ponko_ctx_bake_navmesh_ex(
 // ---- lighting ---------------------------------------------------------------
 
 /// The version of `PonkoLightingEx` this header describes.
-pub const PONKO_LIGHTING_EX_VERSION: u32 = 1;
+pub const PONKO_LIGHTING_EX_VERSION: u32 = 2;
 
 /// The sun and the sky's light, in a layout that can grow (Rust
 /// `ctx.scene3d.lighting`): `PonkoLighting` plus the fields added since
@@ -893,13 +893,16 @@ pub const PONKO_LIGHTING_EX_VERSION: u32 = 1;
 /// `version` first), change it, and give it back with
 /// `ponko_ctx_set_lighting_ex`.
 ///
-/// Version 1: `lighting`, `shadow_sun_size`, `shadow_sun_step`.
+/// Version 1: `lighting`, `shadow_sun_size`, `shadow_sun_step`. Version 2
+/// adds `shadow_strength`; a version 1 caller leaves it as it is (1, unless
+/// Rust or a newer caller changed it).
 /// ```
 /// use ponko_ffi::*;
 /// let mut l: PonkoLightingEx = unsafe { std::mem::zeroed() };
 /// (l.struct_size, l.version) = (size_of::<PonkoLightingEx>() as u32, PONKO_LIGHTING_EX_VERSION);
 /// assert_eq!(unsafe { ponko_lighting_ex_defaults(&mut l) }, PonkoStatus::PONKO_OK);
 /// assert!((l.shadow_sun_size - 0.53).abs() < 1e-6);
+/// assert_eq!(l.shadow_strength, 1.0);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -922,6 +925,11 @@ pub struct PonkoLightingEx {
     /// (0: off, the default; 0.01 to 0.03 suits a day cycle). Lighting and
     /// the sky still use the exact direction.
     pub shadow_sun_step: f32,
+    /// How dark the sun's shadows are, 0 to 1: the share of the sun's light
+    /// a shadow takes away. At 1 (the default) no sunlight reaches a point
+    /// in shadow; at 0.8 a fifth of it still does. Point and spot light
+    /// shadows ignore it. Version 2.
+    pub shadow_strength: f32,
 }
 assert_header!(PonkoLightingEx);
 
@@ -931,6 +939,7 @@ impl Versioned for PonkoLightingEx {
     fn len_of(version: u32) -> Option<usize> {
         match version {
             1 => Some(end_of!(Self, shadow_sun_step: f32)),
+            2 => Some(end_of!(Self, shadow_strength: f32)),
             _ => None,
         }
     }
@@ -943,6 +952,7 @@ fn lighting_ex_of(l: &Lighting, sky: &Sky) -> PonkoLightingEx {
         lighting: lighting_to_c(l, sky),
         shadow_sun_size: l.shadow_sun_size,
         shadow_sun_step: l.shadow_sun_step,
+        shadow_strength: l.shadow_strength,
     }
 }
 
@@ -977,7 +987,8 @@ pub unsafe extern "C" fn ponko_ctx_lighting_ex(ctx: *mut PonkoCtx, out_lighting:
 }
 
 /// Changes the sun and sky light (the checks of `ponko_ctx_set_lighting`,
-/// plus `shadow_sun_size` 0 to 10 and `shadow_sun_step` 0 or more). Fields
+/// plus `shadow_sun_size` 0 to 10, `shadow_sun_step` 0 or more and
+/// `shadow_strength` 0 to 1). Fields
 /// newer than the caller's version keep their current values. Nothing
 /// changes when it fails.
 /// # Safety
@@ -1004,6 +1015,9 @@ pub unsafe extern "C" fn ponko_ctx_set_lighting_ex(
             if !(read.shadow_sun_step.is_finite() && read.shadow_sun_step >= 0.0) {
                 return Err(invalid("shadow_sun_step must be 0 or more"));
             }
+            if !(0.0..=1.0).contains(&read.shadow_strength) {
+                return Err(invalid("shadow_strength must be 0 to 1"));
+            }
             l = Some(read);
             Ok(())
         })
@@ -1021,6 +1035,7 @@ pub unsafe extern "C" fn ponko_ctx_set_lighting_ex(
         ctx_access(ctx, |c| {
             c.scene3d.lighting.shadow_sun_size = l.shadow_sun_size;
             c.scene3d.lighting.shadow_sun_step = l.shadow_sun_step;
+            c.scene3d.lighting.shadow_strength = l.shadow_strength;
             Ok(())
         })
     })
@@ -1096,6 +1111,10 @@ mod tests {
         );
         assert_eq!(PonkoMaterialDescEx::len_of(7), None);
         assert!(PonkoNavBakeSettingsEx::len_of(1).unwrap() <= size_of::<PonkoNavBakeSettingsEx>());
-        assert_eq!(PonkoLightingEx::len_of(2), None);
+        assert_eq!(
+            PonkoLightingEx::len_of(2),
+            Some(offset_of!(PonkoLightingEx, shadow_strength) + 4)
+        );
+        assert_eq!(PonkoLightingEx::len_of(3), None);
     }
 }

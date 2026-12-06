@@ -77,7 +77,7 @@ run; maintainers cover the broader matrix before merging.
 ### The list of checks
 
 Run the applicable checks from [scripts/checks.yml](../../scripts/checks.yml) with
-Python 3.10 or later, Git, and Bash. On Windows use Git for Windows and start
+Python 3.11 or later, Git, and Bash (`run-checks.py` refuses an older one). On Windows use Git for Windows and start
 from a Visual Studio Developer PowerShell with the C++ linker and SDK on
 `PATH`. Replace `python3` with `py -3` if needed. The runner uses the same
 Python interpreter for its steps. Install the required Rust toolchains and

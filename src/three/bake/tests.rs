@@ -883,6 +883,36 @@ fn a_world_bake_reads_its_materials_textures() {
 }
 
 #[test]
+fn a_world_bake_takes_each_copys_emissive_strength() {
+    crate::game::Game::new("world bake", 1, 1).run_headless(0, |ctx| {
+        ctx.gfx.keep_bake_sources(true);
+        let lamp = MaterialDesc {
+            emissive: crate::color::Color::rgb(1.0, 1.0, 1.0),
+            ..Default::default()
+        };
+        let lamp_material = ctx.gfx.create_material(lamp);
+        let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), lamp_material);
+        // A lit and a dark model, then a batch of a dark and a bright copy.
+        ctx.world
+            .spawn((Transform3D::default(), crate::render::Model::new(mesh)));
+        ctx.world.spawn((
+            Transform3D::default(),
+            crate::render::Model::new(mesh),
+            crate::render::ModelEmissive(0.0),
+        ));
+        let batch = ctx
+            .gfx
+            .create_instance_batch(mesh, &[glam::Mat4::IDENTITY; 2], Default::default());
+        ctx.gfx.set_instance_emissive(batch, 0, &[0.0, 2.0]);
+        let mut scene = LightBakeScene::new(&ctx.scene3d.lighting, &ctx.scene3d.sky);
+        scene.add_world(&mut ctx.world, &ctx.gfx).unwrap();
+        let mut glow: Vec<f32> = scene.models.iter().map(|m| m.parts[0].1.emissive.x).collect();
+        glow.sort_by(f32::total_cmp);
+        assert_eq!(glow, [0.0, 0.0, 1.0, 2.0]);
+    });
+}
+
+#[test]
 fn bakes_run_on_the_frame_pool_inside_their_scope() {
     // The scope the web's threaded build checks for (`threads.mjs`): it opens
     // inside the frame pool's runner, where the bake's parallel loops start.

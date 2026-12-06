@@ -17,6 +17,7 @@ struct Post Post src/three/post.rs PonkoPost,PonkoPostEx
 Post.ambient_occlusion      ao_enabled              # AmbientOcclusion's fields are the ao_* fields
 Post.split_toning           split_toning_shadows    # SplitToning's fields are the split_toning_* fields
 Post.depth_of_field         dof_enabled             # DepthOfField's fields are the dof_* fields
+Post.auto_exposure_response auto_exposure_neutral_band # AutoExposureResponse's fields are the auto_exposure_* fields (version 6)
 Post.motion_blur            -                       # not bound yet: C pictures have no motion blur
 Post.film_grain             -                       # not bound yet: C pictures have no film grain
 Post.film_grain_response    -                       # not bound yet: as film_grain
@@ -48,9 +49,11 @@ AutoExposure.brighten_speed auto_exposure_brighten_speed # same
 AutoExposure.darken_speed   auto_exposure_darken_speed # same
 AutoExposure.center_weight  auto_exposure_center_weight # same
 AutoExposure.mask           auto_exposure_mask      # with auto_exposure_has_mask
-AutoExposure.neutral_band   auto_exposure_neutral_band # prefixed in the flat C struct
-AutoExposure.correction     auto_exposure_correction # same
-AutoExposure.proportional   auto_exposure_proportional # same
+
+struct AutoExposureResponse AutoExposureResponse src/three/post.rs PonkoPostEx
+AutoExposureResponse.neutral_band auto_exposure_neutral_band # prefixed in the flat C struct (version 6)
+AutoExposureResponse.correction   auto_exposure_correction   # same
+AutoExposureResponse.proportional auto_exposure_proportional # same
 
 struct ParticleSettings ParticleSettings3D src/three/particles.rs PonkoParticleSettings3D,PonkoParticleSettings3DEx
 ParticleSettings.lifetime         lifetime_min           # a range is a _min and a _max field
@@ -71,6 +74,8 @@ TargetCamera.cull_box             has_cull_box           # has_cull_box, cull_bo
 TargetCamera.clear                has_clear              # has_clear and clear (version 3)
 TargetCamera.effects              ponko_ctx_set_target_camera_effects # a list: set and read apart, by camera index
 TargetCamera.cull_rect            -                      # not bound yet: C target cameras cull with their whole view
+TargetCamera.mesh_swaps           -                      # not bound yet: a list of mesh pairs; C target cameras draw every model as it is
+TargetCamera.layer_reach          -                      # not bound yet: C target cameras draw models out to their far plane
 
 struct Icon Icon src/three/icon.rs PonkoIcon
 Icon.materials                    ponko_ctx_render_icon  # the parts and materials arguments

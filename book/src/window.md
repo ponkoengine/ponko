@@ -58,6 +58,7 @@ The calls, all on `ctx.window`:
 | `set_title`, `set_size`, `set_position` | Title; logical client size (`Vec2`); physical desktop position (`IVec2`, can be negative) |
 | `set_resize_limits(min, max)` | Smallest and largest logical client size; `None` removes a limit |
 | `set_always_on_top`, `set_decorations` | Keep above other windows; show or hide the title bar and borders |
+| `request(WindowRequest::Settings(settings))` with `settings.maximized` | Maximize a windowed window (its normal size and position kept for when it is restored) or restore it; the fullscreen modes ignore it until the window is windowed again. `state().maximized` says whether the OS maximized it |
 | `set_icon(Some(WindowImage) or None)` | The window icon from RGBA8 pixels, or the default |
 | `set_cursor`, `set_cursor_visible`, `set_cursor_grab` | See [Cursor](#cursor) |
 | `clipboard_read`, `clipboard_write` | See [Clipboard](#clipboard) |
@@ -340,7 +341,9 @@ minimized only on change).
 C has a typed function for each call: `ponko_ctx_window_set_mode_ex` and
 `ponko_ctx_window_mode_ex` with the versioned `PonkoWindowModeEx`;
 `ponko_ctx_window_set_title`, `_set_size`, `_set_position`,
-`_set_resize_limits`, `_set_always_on_top`, `_set_decorations`; the icon and
+`_set_resize_limits`, `_set_always_on_top`, `_set_decorations`,
+`_set_maximized` (read back as `maximized` in `PonkoWindowPropertiesEx`
+version 3, and what the OS did in `PonkoWindowStateEx` version 2); the icon and
 custom cursor from a `PonkoWindowImageEx`; `ponko_ctx_window_set_cursor_icon`
 (a `PonkoCursorIcon`), `_set_cursor_visible` and `_set_cursor_grab`;
 `ponko_ctx_window_monitor_count`, `_monitor_ex`, `_monitor_name`,
