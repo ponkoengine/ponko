@@ -44,8 +44,7 @@ fn watertight_after_welding(mesh: &MeshData) {
 #[test]
 fn straight_strip_counts_and_uv_derivatives_match_profile_and_path_distance() {
     let path = [Vec3::ZERO, Vec3::Z, Vec3::Z * 4.0];
-    let options = SweepOptions::default()
-        .with_uv_scale(2.0);
+    let options = SweepOptions::default().with_uv_scale(2.0);
     let mesh = MeshData::sweep(&path, &STRIP, &options).unwrap();
     assert_eq!(mesh.positions.len(), 6);
     assert_eq!(mesh.indices.len(), 12);
@@ -79,8 +78,7 @@ fn straight_strip_counts_and_uv_derivatives_match_profile_and_path_distance() {
 #[test]
 fn tight_mitres_keep_the_profile_open_and_the_strip_facing_up() {
     let path = [Vec3::ZERO, Vec3::Z * 4.0, vec3(1., 0., 0.)];
-    let options = SweepOptions::default()
-        .with_miter_limit(1.5);
+    let options = SweepOptions::default().with_miter_limit(1.5);
     let mesh = MeshData::sweep(&path, &STRIP, &options).unwrap();
     let width = mesh.positions[2].distance(mesh.positions[3]);
     assert!((width - 0.75).abs() < 1e-5);
@@ -125,9 +123,7 @@ fn frames_transport_through_vertical_turns_and_close_a_spatial_loop() {
         vec3(3., 6., 0.),
         vec3(2., 2., -2.),
     ];
-    let options = SweepOptions::default()
-        .with_closed_path(true)
-        .with_closed_profile(true);
+    let options = SweepOptions::default().with_closed_path(true).with_closed_profile(true);
     let mesh = MeshData::sweep(&path, &SQUARE, &options).unwrap();
     assert_eq!(mesh.positions.len(), 30);
     assert_eq!(mesh.indices.len(), 120);
@@ -223,8 +219,7 @@ fn invalid_inputs_return_errors() {
 fn banking_a_vertical_sweep_rotates_the_profile_without_flipping_it() {
     let path = [Vec3::ZERO, Vec3::Y * 3.0, Vec3::Y * 6.0];
     let plain = MeshData::sweep(&path, &STRIP, &SweepOptions::default()).unwrap();
-    let options = SweepOptions::default()
-        .with_bank(std::f32::consts::FRAC_PI_2);
+    let options = SweepOptions::default().with_bank(std::f32::consts::FRAC_PI_2);
     let banked = MeshData::sweep(&path, &STRIP, &options).unwrap();
     let across = |mesh: &MeshData| (mesh.positions[1] - mesh.positions[0]).normalize();
     assert!(across(&plain).dot(across(&banked)).abs() < 1e-6);
@@ -243,9 +238,7 @@ fn a_profile_wider_than_the_inner_bend_returns_an_error_before_it_folds() {
 #[test]
 fn clockwise_and_counterclockwise_profiles_both_face_out() {
     let path = [Vec3::ZERO, Vec3::Z * 4.0];
-    let options = SweepOptions::default()
-        .with_closed_profile(true)
-        .with_cap_ends(true);
+    let options = SweepOptions::default().with_closed_profile(true).with_cap_ends(true);
     let mut reversed = SQUARE;
     reversed.reverse();
     for profile in [SQUARE, reversed] {
@@ -296,7 +289,10 @@ fn builders_set_exactly_the_field_they_name() {
         .with_height_offset(0.5);
     assert!(built.closed_path && built.closed_profile && built.cap_ends && built.smooth_path);
     assert_eq!(built.max_segment_length, Some(0.5));
-    assert_eq!((built.miter_limit, built.up, built.bank, built.uv_scale), (2.0, Vec3::X, 0.25, 3.0));
+    assert_eq!(
+        (built.miter_limit, built.up, built.bank, built.uv_scale),
+        (2.0, Vec3::X, 0.25, 3.0)
+    );
     assert!(built.second_uv && built.hard_edges && built.height.is_some());
     assert_eq!(built.height_offset, 0.5);
     let plain = SweepOptions::default().with_max_segment_length(None);

@@ -40,6 +40,12 @@ commit it is based on, such removals count as `unreleased items removed`.
 A field the tag's struct has, or a struct the tag doesn't have in that
 file, is still a break.
 
+More generally, a break this change adds is not a break of any release when
+the same crate, compared with the newest `v*` tag, breaks nothing: `main`
+stays additive after the tag, so only API that no release has can have
+changed (`unreleased API only`). The tag comparison runs only for a crate
+this change would otherwise fail, and a tool error is never excused.
+
 Experimental items (scripts/experimental-api.txt) are outside the promise: a
 crate whose every `Failed in:` line names a listed item (or a listed cargo
 feature) counts as `experimental`, not as a break, and the report says so.
@@ -508,13 +514,27 @@ def current_branch():
     return run(['git', 'branch', '--show-current'], capture_output=True, check=True).stdout.strip()
 
 
-def release_reader(base):
-    """released(path) for the newest `v*` tag reachable from `base`, or None without one."""
+def newest_tag(base):
+    """The newest `v*` tag reachable from `base`, or None without one."""
     tag = run(['git', 'describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', base],
               capture_output=True)
-    if tag.returncode != 0:
+    return tag.stdout.strip() if tag.returncode == 0 else None
+
+
+def breaks_no_release(result):
+    """Whether a check against the newest tag shows this crate breaks nothing a release had.
+
+    `check` returns 'break' for a break, 'error' when the tool could not run
+    (never excused), and 'ok', 'experimental' or a kind of growth otherwise.
+    """
+    return result not in ('break', 'error')
+
+
+def release_reader(base, tag=None):
+    """released(path) for the newest `v*` tag reachable from `base`, or None without one."""
+    tag = tag or newest_tag(base)
+    if tag is None:
         return None
-    tag = tag.stdout.strip()
     print(f'Fields added since {tag} may be removed: no release has them.')
 
     def released(path):
@@ -597,11 +617,22 @@ def main_run(args):
     if mode == 'main' and breaks and not errors:
         print(f'Breaks since the last release: {", ".join(breaks)}. Comparing with {base[:10]} '
               'to see which this change adds.')
-        released = release_reader(base)
+        tag = newest_tag(base)
+        released = release_reader(base, tag)
         for p in checked:
             if p['name'] in breaks:
                 results[p['name']]['new'] = check(p, 'minor', ['--baseline-rev', base], 'before this change',
                                                   released)
+                if results[p['name']]['new'] == 'break' and tag:
+                    # `main` stays additive after the tag, so a crate with no break against the
+                    # tag has none against any release, whatever this change did to what only
+                    # `main` has (a type added since the tag and made growable before the
+                    # next release, say).
+                    against_tag = check(p, 'minor', ['--baseline-rev', tag], f'against {tag}')
+                    if breaks_no_release(against_tag):
+                        print(f'{p["name"]}: differs from {base[:10]}, but nothing {tag} had is broken: '
+                              'only API that no release has changed. Not a break.')
+                        results[p['name']]['new'] = 'unreleased API only'
         errors += [n for n, r in results.items() if r.get('new') == 'error']
         new_breaks = [n for n, r in results.items() if r.get('new') == 'break']
     has_fragment = breaking_fragment(base)
@@ -636,6 +667,10 @@ def selftest():
     # No break: always fine. A tool error is never excused.
     assert ok('main', [], None, [], False, False)
     assert ok('release', [], None, [], False, False)
+    # A break this change adds is excused only when the newest tag shows none.
+    assert breaks_no_release('ok') and breaks_no_release('experimental')
+    assert breaks_no_release('C ABI growth') and breaks_no_release('C ABI growth + unreleased items removed')
+    assert not breaks_no_release('break') and not breaks_no_release('error')
     assert not ok('main', [], None, ['ponko'], True, True)
     # A release branch fails on any break, label and fragment or not.
     assert not ok('release', ['ponko'], None, [], True, True)

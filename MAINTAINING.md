@@ -174,6 +174,14 @@ before merging a change to public API.
   tag's struct doesn't have (it was added on `main` since) is reported as
   `unreleased items removed`: undoing an unreleased addition breaks no
   release user. A field the tagged struct has is still a break.
+- **Changing what no release had.** A break the change adds, compared with the
+  commit it is based on, that does not show against the newest `v*` tag is not
+  a break of any release: `main` stays additive after the tag, so a crate that
+  breaks nothing the tag had can only have changed API that no release has
+  (a type added since the tag and made `#[non_exhaustive]` or versioned before
+  the next release). The tool runs the tag comparison only for a crate whose
+  change it would otherwise fail, and reports `unreleased API only`. A tool
+  error is never excused.
 - **A baseline that was never published.** crates.io holds only what was
   published, so a release candidate tagged but not published (0.2.0-rc.1)
   is not the baseline. To compare with a tag, run the tool for one crate

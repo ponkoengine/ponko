@@ -409,7 +409,10 @@ fn sweep_uses_the_height_callback_and_rejects_bad_arrays() {
     let mut ground = 2.0f32;
     let mut options: PonkoSweepOptions = unsafe { std::mem::zeroed() };
     (options.struct_size, options.version) = (size_of::<PonkoSweepOptions>() as u32, PONKO_SWEEP_OPTIONS_VERSION);
-    assert_eq!(unsafe { ponko_mesh_sweep_defaults(&mut options) }, PonkoStatus::PONKO_OK);
+    assert_eq!(
+        unsafe { ponko_mesh_sweep_defaults(&mut options) },
+        PonkoStatus::PONKO_OK
+    );
     options.height = Some(height);
     options.height_user = (&mut ground as *mut f32).cast();
     options.height_offset = 0.25;
@@ -453,15 +456,24 @@ fn sweep_options_reject_an_unset_or_unknown_header() {
     let full = size_of::<PonkoSweepOptions>();
     // Version 0 is a header nobody set; the defaults call refuses it too.
     let mut unset = header(0, full);
-    assert_eq!(unsafe { ponko_mesh_sweep_defaults(&mut unset) }, PonkoStatus::PONKO_INVALID_ARGUMENT);
+    assert_eq!(
+        unsafe { ponko_mesh_sweep_defaults(&mut unset) },
+        PonkoStatus::PONKO_INVALID_ARGUMENT
+    );
     assert!(!sweep(&unset));
     // A version from a newer header than this library knows.
     let mut newer = header(PONKO_SWEEP_OPTIONS_VERSION + 1, full);
-    assert_eq!(unsafe { ponko_mesh_sweep_defaults(&mut newer) }, PonkoStatus::PONKO_INVALID_ARGUMENT);
+    assert_eq!(
+        unsafe { ponko_mesh_sweep_defaults(&mut newer) },
+        PonkoStatus::PONKO_INVALID_ARGUMENT
+    );
     assert!(!sweep(&newer));
     // A struct_size too small for the version's fields.
     let mut small = header(PONKO_SWEEP_OPTIONS_VERSION, 8);
-    assert_eq!(unsafe { ponko_mesh_sweep_defaults(&mut small) }, PonkoStatus::PONKO_INVALID_ARGUMENT);
+    assert_eq!(
+        unsafe { ponko_mesh_sweep_defaults(&mut small) },
+        PonkoStatus::PONKO_INVALID_ARGUMENT
+    );
     assert!(!sweep(&small));
     assert_eq!(
         unsafe { ponko_mesh_sweep_defaults(std::ptr::null_mut()) },
