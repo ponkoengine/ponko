@@ -22,6 +22,8 @@ pub(crate) mod blocks;
 pub(crate) mod capabilities;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod clouds;
+#[cfg(feature = "window")]
+mod compile_hold;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod debug_lines;
 #[cfg(feature = "dlss")]

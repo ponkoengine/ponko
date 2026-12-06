@@ -2010,6 +2010,13 @@ impl Renderer3D {
         self.shaders.cache.counters.take_frame()
     }
 
+    /// The variant sets built and shaders compiled since the last
+    /// [`take_pipelines_created`](Self::take_pipelines_created), without
+    /// taking them.
+    pub fn pipelines_created_pending(&self) -> usize {
+        self.shaders.cache.counters.pending_frame()
+    }
+
     /// The pipeline cache's counters and what it holds now.
     pub fn pipeline_stats(&self) -> crate::render::PipelineStats {
         self.shaders.cache.stats()
