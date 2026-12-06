@@ -33,6 +33,9 @@ mod carve;
 mod save;
 mod shape;
 
+#[cfg(fuzzing)]
+pub(crate) use save::fuzz_navmesh;
+
 static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
 
 /// World-space, counter-clockwise triangle soup; include walls and ceilings too.

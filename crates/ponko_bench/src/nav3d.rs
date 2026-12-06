@@ -1,6 +1,7 @@
 //! 3D navigation: agents walking across a baked navmesh (`step_navmesh3d`
 //! registered as a sim system), path following without crowd avoidance, and
-//! the cost of rebuilding one carved tile.
+//! the cost of rebuilding one carved tile, and of loading a baked navmesh from
+//! its file instead of baking it.
 use ponko::d3::NavAgent as NavAgent3D;
 use ponko::d3::NavMesh as NavMesh3D;
 use ponko::d3::NavObstacle;
@@ -98,6 +99,66 @@ pub fn carve(b: &mut Bench) {
                 nav.set_obstacles(&[*obstacle]);
                 let rebuilt = nav.update_carving(1).expect("carve");
                 assert!(rebuilt == 1 && !nav.carving_pending(), "one tile per move");
+            },
+        );
+    }
+}
+
+/// A village: a 160 m floor and a thousand 4 to 6 m houses on a grid.
+fn village() -> Vec<NavSource> {
+    let mut sources = vec![NavSource::from_mesh(&MeshData::plane(160.0), Transform3D::default())];
+    for i in 0..1000 {
+        let (x, z) = ((i % 32) as f32, (i / 32) as f32);
+        let at = vec3(x * 4.8 - 74.0, 2.0, z * 4.8 - 74.0);
+        let house = MeshData::cube(2.5 + (i % 3) as f32 * 0.5);
+        sources.push(NavSource::from_mesh(&house, Transform3D::at(at)));
+    }
+    sources
+}
+
+/// Baking the village against loading it from its saved bytes (reading the
+/// file is the game's own I/O and not counted), saving it and hashing its
+/// inputs, plain and with carving layers.
+pub fn save_load(b: &mut Bench) {
+    let sources = village();
+    for (suffix, carving) in [("", false), ("-carving", true)] {
+        let settings = NavBakeSettings {
+            carving,
+            ..Default::default()
+        };
+        b.run(
+            &format!("nav3d/bake-village{suffix}"),
+            3,
+            || (),
+            |_| {
+                std::hint::black_box(NavMesh3D::bake(&sources, settings).expect("bake"));
+            },
+        );
+        let nav = NavMesh3D::bake(&sources, settings).expect("bake");
+        let file = nav.to_bytes();
+        println!("nav3d/village{suffix}: {} bytes", file.len());
+        b.run(
+            &format!("nav3d/load-village{suffix}"),
+            20,
+            || (),
+            |_| {
+                std::hint::black_box(NavMesh3D::from_bytes(&file).expect("load"));
+            },
+        );
+        b.run(
+            &format!("nav3d/save-village{suffix}"),
+            20,
+            || (),
+            |_| {
+                std::hint::black_box(nav.to_bytes());
+            },
+        );
+        b.run(
+            &format!("nav3d/hash-village{suffix}"),
+            20,
+            || (),
+            |_| {
+                std::hint::black_box(NavMesh3D::hash_inputs(&sources, &settings));
             },
         );
     }

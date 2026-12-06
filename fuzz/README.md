@@ -31,6 +31,7 @@ in this table; `python3 scripts/check-fuzz-list.py` fails when one is missing.
 | `levels` | An LDtk project and a Tiled map (JSON and XML), loaded, merged into solid rectangles and spawned |
 | `cooked_texture` | A texture as `ponko cook` ships it (KTX2, DDS) or any image file, decoded for GPUs with and without block formats, and streamed |
 | `sound` | A sound file in any compiled format (WAV, AIFF, ADPCM, OGG Vorbis, FLAC, MP3): decoded whole, decoded in slices, streamed from memory, run through the desktop's streaming decoder (decoding and seeking, as Kira's decoder thread does) and played as the web streams it, which must refuse absurd headers and stop at the length limit |
+| `navmesh` | A baked 3D navmesh (`NavMesh3D::from_bytes`), as a file and as the body of a file with a good checksum (a fuzzer can't compute SHA-256), then queried, carved, walked on by agents with and without crowd avoidance and saved again |
 | `webm_audio` | The sound of a WebM file (feature `video`): the tracks a video reads first, then its soundtrack's header and a little of it played, with seeks and a loop, as a video plays it |
 
 The network targets reach the packet parsers behind a connected session
