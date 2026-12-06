@@ -601,6 +601,8 @@ mod instance_cells_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod instance_cells_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod instance_emissive_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod known_content_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod material_layers_render_test;
