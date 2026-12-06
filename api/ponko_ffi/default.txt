@@ -900,6 +900,19 @@ impl core::fmt::Debug for ponko_ffi::PonkoLayerBlend
 pub fn ponko_ffi::PonkoLayerBlend::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoLayerBlend
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoLayerBlend
+#[repr(u32)] pub enum ponko_ffi::PonkoLightShaftMode
+pub ponko_ffi::PonkoLightShaftMode::PONKO_LIGHT_SHAFT_MODE_HALF = 1
+pub ponko_ffi::PonkoLightShaftMode::PONKO_LIGHT_SHAFT_MODE_IN_MATERIAL = 0
+pub ponko_ffi::PonkoLightShaftMode::PONKO_LIGHT_SHAFT_MODE_QUARTER = 2
+impl core::clone::Clone for ponko_ffi::PonkoLightShaftMode
+pub fn ponko_ffi::PonkoLightShaftMode::clone(&self) -> Self
+impl core::cmp::Eq for ponko_ffi::PonkoLightShaftMode
+impl core::cmp::PartialEq for ponko_ffi::PonkoLightShaftMode
+pub fn ponko_ffi::PonkoLightShaftMode::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko_ffi::PonkoLightShaftMode
+pub fn ponko_ffi::PonkoLightShaftMode::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoLightShaftMode
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoLightShaftMode
 #[repr(C)] pub enum ponko_ffi::PonkoLobbyError
 pub ponko_ffi::PonkoLobbyError::PONKO_LOBBY_ALREADY_IN_ROOM = 3
 pub ponko_ffi::PonkoLobbyError::PONKO_LOBBY_ALREADY_QUEUED = 4
@@ -7186,6 +7199,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_light_bake_scene_add_lights(*mut ponko_ffi::PonkoCtx, *mut ponko_ffi::PonkoLightBakeScene) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_light_bake_scene_new(*mut ponko_ffi::PonkoCtx, *mut *mut ponko_ffi::PonkoLightBakeScene) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_light_gltf(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, ponko_ffi::PonkoTransform3D, f32, *mut u64, usize, *mut usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_light_shaft_mode(*mut ponko_ffi::PonkoCtx, *mut u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_lighting(*mut ponko_ffi::PonkoCtx, *mut ponko_ffi::PonkoLighting) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_lighting_ex(*mut ponko_ffi::PonkoCtx, *mut ponko_ffi::PonkoLightingEx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_live_counts(*mut ponko_ffi::PonkoCtx, *mut ponko_ffi::PonkoLiveCounts) -> ponko_ffi::PonkoStatus
@@ -7471,6 +7485,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_joint_pose(*mut ponko_ffi::PonkoCtx, u64, usize, *const ponko_ffi::PonkoTransform3D) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_key_labels(*mut ponko_ffi::PonkoCtx, *const ponko_ffi::PonkoKeyLabel, usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_later(*mut ponko_ffi::PonkoCtx, u64, *const ponko_ffi::PonkoValue) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_light_shaft_mode(*mut ponko_ffi::PonkoCtx, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_lighting(*mut ponko_ffi::PonkoCtx, *const ponko_ffi::PonkoLighting) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_lighting_ex(*mut ponko_ffi::PonkoCtx, *const ponko_ffi::PonkoLightingEx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_line3d(*mut ponko_ffi::PonkoCtx, u64, *const ponko_ffi::PonkoLine3D) -> ponko_ffi::PonkoStatus

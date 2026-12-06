@@ -13541,6 +13541,23 @@ impl core::hash::Hash for ponko::render::GraphicsQuality
 pub fn ponko::render::GraphicsQuality::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::render::GraphicsQuality
 impl core::marker::StructuralPartialEq for ponko::render::GraphicsQuality
+#[non_exhaustive] pub enum ponko::render::LightShaftMode
+pub ponko::render::LightShaftMode::Half
+pub ponko::render::LightShaftMode::InMaterial
+pub ponko::render::LightShaftMode::Quarter
+impl core::clone::Clone for ponko::render::LightShaftMode
+pub fn ponko::render::LightShaftMode::clone(&self) -> Self
+impl core::cmp::Eq for ponko::render::LightShaftMode
+impl core::cmp::PartialEq for ponko::render::LightShaftMode
+pub fn ponko::render::LightShaftMode::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::LightShaftMode
+pub fn ponko::render::LightShaftMode::default() -> Self
+impl core::fmt::Debug for ponko::render::LightShaftMode
+pub fn ponko::render::LightShaftMode::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::render::LightShaftMode
+pub fn ponko::render::LightShaftMode::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::render::LightShaftMode
+impl core::marker::StructuralPartialEq for ponko::render::LightShaftMode
 pub enum ponko::render::LodPick
 pub ponko::render::LodPick::Culled
 pub ponko::render::LodPick::Fade
@@ -15259,6 +15276,7 @@ pub ponko::render::Sky::fog_sun_glow: f32
 pub ponko::render::Sky::ground_color: ponko::color::Color
 pub ponko::render::Sky::haze: f32
 pub ponko::render::Sky::kit: core::option::Option<ponko::render::SkyKit>
+pub ponko::render::Sky::light_shaft_mode: ponko::render::LightShaftMode
 pub ponko::render::Sky::light_shafts: f32
 pub ponko::render::Sky::night_light: ponko::color::Color
 pub ponko::render::Sky::shader: core::option::Option<ponko::render::SkyShader>
