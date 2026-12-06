@@ -940,6 +940,9 @@ impl UiBuilder<'_> {
     /// assert_eq!(ui.paint(root).unwrap().background, Color::BLACK);
     /// ```
     pub fn background(self, color: Color) -> Self {
+        if let Some(n) = self.ui.node_mut(self.id) {
+            n.own_background = true;
+        }
         self.paint_with(|p| p.background = color)
     }
     /// Border color and thickness in logical units.
@@ -1172,7 +1175,9 @@ impl Ui {
         let id = self.add_child(parent, widget, UiLayout::auto());
         UiBuilder { ui: self, id }
     }
-    /// A detached panel, to fill with children and push as a screen.
+    /// A detached panel, to fill with children and push as a screen. Shown
+    /// as a HUD instead and filling the window, it draws no background unless
+    /// it is given one ([`Ui::show_hud`]).
     /// ```
     /// use ponko::prelude::*;
     /// let mut ui = ponko::ui::Ui::default();

@@ -374,24 +374,25 @@ through to the world), and it doesn't make `wants_pointer()` or
 above it as usual. `ui.hide_hud(root)` takes it down (its nodes stay) and
 `ui.is_hud(root)` tells whether it is up; assistive technology reads it,
 inert, under the screens. Anything the player clicks belongs on a screen.
-A root is a panel, painted in the theme's panel color: give a HUD's root
-that fills the window `.background(Color::TRANSPARENT)`, or it covers the
-game.
 
 ```rust
 # use ponko::prelude::*;
 # use ponko::ui::UiLayout;
 # fn build(ctx: &mut Ctx) {
-let corner = ctx
-    .ui
-    .root()
-    .layout(UiLayout::fill().padding(16.0))
-    .background(Color::TRANSPARENT)
-    .id();
+let corner = ctx.ui.root().layout(UiLayout::fill().padding(16.0)).id();
 ctx.ui.label(corner, "Coins: 0").name("hud.coins");
 ctx.ui.show_hud(corner);
 # }
 ```
+
+A root is a panel, painted in the theme's panel color, but a HUD lies over
+the game: a HUD root that fills the window (`UiLayout::fill()`, padding
+allowed) draws no background of its own, so the game shows around its
+labels. Its children draw as usual. Give it a background
+(`.background(color)` or `set_paint`) and it draws that one, the theme's
+own panel color included (`.background(ctx.ui.theme().panel)`), for a HUD
+that is meant to hide what is behind it. A smaller HUD root (a box in a
+corner) and every screen keep the theme's panel.
 
 C++: `tree.show_hud(root)`, `tree.hide_hud(root)` and `tree.is_hud(root)`;
 C: `ponko_ctx_ui_show_hud`, `ponko_ctx_ui_hide_hud` and `ponko_ctx_ui_is_hud`.

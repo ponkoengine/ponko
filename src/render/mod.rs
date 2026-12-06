@@ -624,6 +624,8 @@ mod gltf_sharing_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod hdr_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod hud_root_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod instance_cells_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod instance_cells_render_test;
