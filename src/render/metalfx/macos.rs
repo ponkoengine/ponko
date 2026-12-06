@@ -36,8 +36,8 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::sync::OnceLock;
 
 use objc2_06::rc::Retained;
-use objc2_06::{Message as _, msg_send};
 use objc2_06::runtime::{AnyClass, AnyObject, ProtocolObject};
+use objc2_06::{Message as _, msg_send};
 use objc2_metal::{
     MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTexture, MTLTextureDescriptor, MTLTextureType, MTLTextureUsage,
 };
@@ -1287,7 +1287,11 @@ mod tests {
         // Takes the snatch lock for writing: a guard still alive on this
         // thread would panic in a debug build and could deadlock in release.
         a.destroy();
-        assert_eq!((raw_a.width(), raw_a.height()), (8, 4), "the retained texture outlives wgpu's");
+        assert_eq!(
+            (raw_a.width(), raw_a.height()),
+            (8, 4),
+            "the retained texture outlives wgpu's"
+        );
         assert_eq!(raw_b.width(), 8);
         assert!(metal_texture(&a).is_none(), "a destroyed texture has no Metal object");
         // The negative control: two of wgpu's guards alive at once is what

@@ -431,7 +431,12 @@ pub(crate) fn gpu_with_surface(
             return None;
         }
     };
-    let (adapter, gpu) = open(&instance, Some(&surface), |_| Ok(wgpu::DeviceDescriptor::default()), |_| {})?;
+    let (adapter, gpu) = open(
+        &instance,
+        Some(&surface),
+        |_| Ok(wgpu::DeviceDescriptor::default()),
+        |_| {},
+    )?;
     Some(SurfaceGpu { surface, adapter, gpu })
 }
 
