@@ -32,7 +32,7 @@ ponko::d3::NodeCollider::ALL **keep**: every glTF collider shape, in the guide's
 ponko::d3::VIEW_MODEL_LAYER **keep**: the layer `ViewModel::default` draws on, so a game keeps its own layers off it
 ponko::d3::Vehicle::MAX_WHEELS **keep**: a documented limit callers check before adding wheels
 ponko::game::Systems::UPDATE_CAMERA_RIGS **keep**: names a built-in system so a game can order its own around it
-ponko::input::MAX_JOYSTICK_AXES **keep**: a documented limit of the joystick state
+ponko::input::MAX_JOYSTICK_AXES **keep**: the default synthetic layout when no axis count is supplied
 ponko::mods::MANIFEST **keep**: the manifest's file name, for mod tools that write one
 ponko::render::Crowd::NONE **keep**: the empty handle, like every other handle's `NONE`
 ponko::render::ReceivesDecals::ALL **keep**: the default (every decal), named for a game that sets it back

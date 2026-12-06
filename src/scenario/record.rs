@@ -2,7 +2,7 @@
 
 use super::InputScenario;
 use crate::actions::InputEvent;
-use crate::input::{Gamepad, GamepadInfo, ImeEvent, Input};
+use crate::input::{Gamepad, GamepadInfo, ImeEvent, Input, Joystick, JoystickInfo};
 
 /// An input recording in progress: [`Input::start_recording`].
 #[derive(Debug, Clone)]
@@ -26,6 +26,7 @@ enum Recorded {
     Ime(ImeEvent),
     /// A pad connecting, with its description.
     Connected(Gamepad, GamepadInfo),
+    JoystickConnected(Joystick, JoystickInfo),
 }
 
 impl Recording {
@@ -35,6 +36,10 @@ impl Recording {
         let replaces = match (self.pending.last(), &event) {
             (Some(Recorded::Input(InputEvent::MouseMove(_))), InputEvent::MouseMove(_)) => true,
             (Some(Recorded::Input(InputEvent::GamepadAxis(p, a, _))), InputEvent::GamepadAxis(q, b, _)) => {
+                p == q && a == b
+            }
+            (Some(Recorded::Input(InputEvent::JoystickAxis(p, a, _))), InputEvent::JoystickAxis(q, b, _))
+            | (Some(Recorded::Input(InputEvent::JoystickHat(p, a, _))), InputEvent::JoystickHat(q, b, _)) => {
                 p == q && a == b
             }
             (Some(Recorded::Input(InputEvent::GamepadMotion(p, _))), InputEvent::GamepadMotion(q, _)) => p == q,
@@ -62,6 +67,7 @@ impl Recording {
                 Recorded::Input(event) => scenario.at(tick, event),
                 Recorded::Ime(event) => scenario.ime(tick, event),
                 Recorded::Connected(pad, info) => scenario.connect_gamepad(tick, pad, info),
+                Recorded::JoystickConnected(joystick, info) => scenario.connect_joystick(tick, joystick, info),
             };
         }
         self.scenario = scenario;
@@ -74,7 +80,7 @@ impl Input {
     /// buttons, the pointer, the wheel, gamepad buttons and axes, gamepads
     /// connecting (with their [`GamepadInfo`], so a replay shows the same
     /// prompts) and disconnecting, gamepad motion (gyro and accelerometer),
-    /// focus loss and IME events, from the window, a backend or fed by
+    /// joystick connections, axes, buttons and hats, focus loss and IME events, from the window, a backend or fed by
     /// code, each at the simulation tick that first sees it. Replaying it
     /// ([`Game::run_headless_scenario`](crate::game::Game::run_headless_scenario),
     /// [`Ctx::start_scenario`](crate::ctx::Ctx::start_scenario)) feeds the
@@ -142,6 +148,28 @@ impl Input {
                 }
             }
         }
+        for &joystick in self.joysticks() {
+            if let (Some(info), Some(state)) = (self.joystick_info(joystick), self.joystick_state(joystick)) {
+                recording
+                    .pending
+                    .push(Recorded::JoystickConnected(joystick, info.clone()));
+                for (axis, &value) in state.axes.iter().enumerate() {
+                    if value != 0.0 {
+                        recording.push(InputEvent::JoystickAxis(joystick, axis, value));
+                    }
+                }
+                for (button, state) in state.buttons.iter().enumerate() {
+                    if state.down {
+                        recording.push(InputEvent::JoystickButton(joystick, button, true));
+                    }
+                }
+                for (hat, &direction) in state.hats.iter().enumerate() {
+                    if direction != glam::IVec2::ZERO {
+                        recording.push(InputEvent::JoystickHat(joystick, hat, direction));
+                    }
+                }
+            }
+        }
         self.scenarios.recording = Some(Box::new(recording));
     }
 
@@ -190,6 +218,14 @@ impl Input {
     pub(crate) fn record_connected(&mut self, pad: Gamepad, info: &GamepadInfo) {
         if let Some(recording) = self.scenarios.recording.as_deref_mut() {
             recording.pending.push(Recorded::Connected(pad, info.clone()));
+        }
+    }
+
+    pub(crate) fn record_joystick_connected(&mut self, joystick: Joystick, info: &JoystickInfo) {
+        if let Some(recording) = self.scenarios.recording.as_deref_mut() {
+            recording
+                .pending
+                .push(Recorded::JoystickConnected(joystick, info.clone()));
         }
     }
 

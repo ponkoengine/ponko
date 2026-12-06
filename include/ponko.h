@@ -133,6 +133,8 @@
 
 #define PONKO_MAX_GAMEPADS 8
 
+#define PONKO_MAX_JOYSTICKS 8
+
 #define PONKO_LEVEL_SHAPE_RECT 0
 
 #define PONKO_LEVEL_SHAPE_ELLIPSE 1
@@ -665,6 +667,83 @@ typedef enum PonkoModelLightKind {
   PONKO_MODEL_LIGHT_SPOT = 1,
   PONKO_MODEL_LIGHT_SUN = 2,
 } PonkoModelLightKind;
+
+enum PonkoJoystickKind
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  PONKO_JOYSTICK_UNKNOWN = 0,
+  PONKO_JOYSTICK_WHEEL = 1,
+  PONKO_JOYSTICK_FLIGHT_STICK = 2,
+  PONKO_JOYSTICK_THROTTLE = 3,
+  PONKO_JOYSTICK_ARCADE_STICK = 4,
+  PONKO_JOYSTICK_ARCADE_PAD = 5,
+  PONKO_JOYSTICK_DANCE_PAD = 6,
+  PONKO_JOYSTICK_GUITAR = 7,
+  PONKO_JOYSTICK_DRUM_KIT = 8,
+  PONKO_JOYSTICK_GAMEPAD = 9,
+};
+#ifndef __cplusplus
+typedef uint32_t PonkoJoystickKind;
+#endif // __cplusplus
+
+enum PonkoForceWaveform
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  PONKO_FORCE_WAVE_OFF = 0,
+  PONKO_FORCE_WAVE_SINE = 1,
+  PONKO_FORCE_WAVE_SQUARE = 2,
+  PONKO_FORCE_WAVE_TRIANGLE = 3,
+  PONKO_FORCE_WAVE_SAW_UP = 4,
+  PONKO_FORCE_WAVE_SAW_DOWN = 5,
+};
+#ifndef __cplusplus
+typedef uint32_t PonkoForceWaveform;
+#endif // __cplusplus
+
+enum PonkoJoystickBindingKind
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  PONKO_JOYSTICK_BIND_BUTTON = 0,
+  PONKO_JOYSTICK_BIND_HAT = 1,
+  PONKO_JOYSTICK_BIND_AXIS = 2,
+};
+#ifndef __cplusplus
+typedef uint32_t PonkoJoystickBindingKind;
+#endif // __cplusplus
+
+enum PonkoJoystickAxisRange
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  PONKO_JOYSTICK_AXIS_FULL = 0,
+  PONKO_JOYSTICK_AXIS_POSITIVE = 1,
+  PONKO_JOYSTICK_AXIS_NEGATIVE = 2,
+  PONKO_JOYSTICK_AXIS_UNIPOLAR = 3,
+};
+#ifndef __cplusplus
+typedef uint32_t PonkoJoystickAxisRange;
+#endif // __cplusplus
+
+enum PonkoJoystickHatDirection
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  PONKO_JOYSTICK_HAT_UP = 0,
+  PONKO_JOYSTICK_HAT_RIGHT = 1,
+  PONKO_JOYSTICK_HAT_DOWN = 2,
+  PONKO_JOYSTICK_HAT_LEFT = 3,
+};
+#ifndef __cplusplus
+typedef uint32_t PonkoJoystickHatDirection;
+#endif // __cplusplus
 
 enum PonkoTextAlign3D
 #ifdef __cplusplus
@@ -2185,6 +2264,68 @@ typedef struct PonkoHdrStatus {
   float max_content_light_nits;
   float max_frame_average_nits;
 } PonkoHdrStatus;
+
+typedef struct PonkoJoystickInfo {
+  bool connected;
+  bool connected_this_frame;
+  bool disconnected_this_frame;
+  uint32_t kind;
+  uint16_t vendor_id;
+  uint16_t product_id;
+  size_t axes;
+  size_t buttons;
+  size_t hats;
+  bool constant;
+  bool spring;
+  bool damper;
+  bool friction;
+  bool autocenter;
+  bool gain;
+  bool ramp;
+  uint32_t waveforms;
+} PonkoJoystickInfo;
+
+typedef struct PonkoJoystickButtonState {
+  bool down;
+  bool pressed;
+  bool released;
+} PonkoJoystickButtonState;
+
+typedef struct PonkoJoystickHat {
+  int32_t x;
+  int32_t y;
+} PonkoJoystickHat;
+
+typedef struct PonkoForceFeedback {
+  float constant;
+  float spring;
+  float spring_center;
+  float damper;
+  float friction;
+  float autocenter;
+  uint32_t waveform;
+  float strength;
+  float hz;
+  float ramp_start;
+  float ramp_end;
+  uint32_t ramp_ms;
+  bool set_gain;
+  float gain;
+} PonkoForceFeedback;
+
+typedef struct PonkoJoystickBinding {
+  uint32_t source;
+  bool match_ids;
+  uint32_t device_kind;
+  uint16_t vendor_id;
+  uint16_t product_id;
+  size_t index;
+  uint32_t direction;
+  uint32_t range;
+  bool invert;
+  float deadzone;
+  float saturation;
+} PonkoJoystickBinding;
 
 typedef struct PonkoLevelOptions {
   const char *const *prefab_classes;
@@ -6408,6 +6549,39 @@ enum PonkoStatus ponko_despawn_recursive(struct PonkoWorld *world, uint64_t e, s
 enum PonkoStatus ponko_ctx_despawn_recursive_later(struct PonkoCtx *ctx, uint64_t entity);
 
 enum PonkoStatus ponko_update_hierarchy(struct PonkoWorld *world);
+
+enum PonkoStatus ponko_ctx_joystick_info(struct PonkoCtx *ctx,
+                                         uint32_t slot,
+                                         struct PonkoJoystickInfo *info);
+
+enum PonkoStatus ponko_ctx_joystick_name(struct PonkoCtx *ctx,
+                                         uint32_t slot,
+                                         char *buffer,
+                                         size_t capacity,
+                                         size_t *out_len);
+
+enum PonkoStatus ponko_ctx_joystick_axis(struct PonkoCtx *ctx,
+                                         uint32_t slot,
+                                         size_t index,
+                                         float *value);
+
+enum PonkoStatus ponko_ctx_joystick_button(struct PonkoCtx *ctx,
+                                           uint32_t slot,
+                                           size_t index,
+                                           struct PonkoJoystickButtonState *value);
+
+enum PonkoStatus ponko_ctx_joystick_hat(struct PonkoCtx *ctx,
+                                        uint32_t slot,
+                                        size_t index,
+                                        struct PonkoJoystickHat *value);
+
+enum PonkoStatus ponko_ctx_set_force_feedback(struct PonkoCtx *ctx,
+                                              uint32_t slot,
+                                              struct PonkoForceFeedback request);
+
+enum PonkoStatus ponko_action_map_add_joystick_binding(struct PonkoActionMap *map,
+                                                       const char *name,
+                                                       struct PonkoJoystickBinding binding);
 
 enum PonkoStatus ponko_ctx_spawn_level(struct PonkoCtx *ctx,
                                        const char *path,

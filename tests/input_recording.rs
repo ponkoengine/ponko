@@ -416,3 +416,89 @@ fn gamepad_touchpad_contacts_and_capabilities_survive_recording_and_replay() {
         .run_headless_scenario(scenario, |_| {});
     report.assert_passed();
 }
+
+#[test]
+fn a_wheel_recording_restores_device_bindings_and_disconnect() {
+    use ponko::actions::{JoystickAxisRange, JoystickSelector};
+    use ponko::input::{FakeGamepads, JoystickInfo, JoystickKind};
+
+    let fake = FakeGamepads::new();
+    let device = fake.connect_joystick(
+        JoystickInfo::new("Wheel")
+            .kind(JoystickKind::Wheel)
+            .ids(2, 3)
+            .layout(1, 20, 1),
+    );
+    fake.set_joystick_axis(device, 0, -1.0);
+    fake.set_joystick_button(device, 19, true);
+    fake.set_joystick_hat(device, 0, glam::IVec2::new(1, -1));
+    let setup = |ctx: &mut Ctx| {
+        let mut map = ActionMap::default();
+        map.set(
+            "pedal",
+            Action::Axis(vec![AxisBinding::Joystick {
+                device: JoystickSelector::Usb {
+                    vendor_id: 2,
+                    product_id: 3,
+                },
+                axis: 0,
+                range: JoystickAxisRange::Unipolar,
+                invert: false,
+                deadzone: 0.125,
+                saturation: 0.875,
+            }]),
+        );
+        map.set(
+            "gear",
+            Action::Button(vec![ButtonBinding::Joystick {
+                device: JoystickSelector::Kind(JoystickKind::Wheel),
+                button: 19,
+            }]),
+        );
+        map.set(
+            "look up",
+            Action::Button(vec![ButtonBinding::JoystickHat {
+                device: JoystickSelector::Kind(JoystickKind::Wheel),
+                hat: 0,
+                direction: ponko::actions::HatDirection::Up,
+            }]),
+        );
+        ctx.input.set_actions(map);
+    };
+    let assert_input = |ctx: &mut Ctx| {
+        let tick = ctx.time.sim_tick();
+        let pedal = ctx.input.action_axis("pedal");
+        assert_eq!(pedal, if tick == 1 { 0.5 } else { 0.0 });
+        assert_eq!(ctx.input.action_down("gear"), tick < 2);
+        assert_eq!(ctx.input.action_down("look up"), tick < 2);
+        if tick == 2 {
+            assert!(ctx.input.action_released("gear"));
+            assert!(ctx.input.joysticks().is_empty());
+        } else {
+            let wheel = ctx.input.joysticks()[0];
+            assert_eq!(ctx.input.joystick_info(wheel).unwrap().name, "Wheel");
+        }
+    };
+    let mut live = Game::new("wheel", 1, 1)
+        .gamepad_backend(fake.clone())
+        .sim_system(assert_input)
+        .sim_system(move |ctx: &mut Ctx| match ctx.time.sim_tick() {
+            0 => fake.set_joystick_axis(device, 0, 0.0),
+            1 => fake.disconnect(device),
+            2 => {
+                let scenario = ctx.input.stop_recording();
+                ctx.world.insert_resource(Recorded(scenario));
+            }
+            _ => {}
+        })
+        .run_headless(3, |ctx| {
+            setup(ctx);
+            ctx.input.start_recording();
+        });
+    let recorded = live.remove_resource::<Recorded>().unwrap().0.unwrap().to_json();
+    let replay = InputScenario::from_value(&recorded).unwrap();
+    let (_, report) = Game::new("wheel replay", 1, 1)
+        .sim_system(assert_input)
+        .run_headless_scenario(replay, setup);
+    report.assert_passed();
+}

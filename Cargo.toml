@@ -694,6 +694,10 @@ name = "ui_access_window"
 harness = false
 
 [[example]]
+name = "joystick"
+required-features = ["gamepad-sdl"]
+
+[[example]]
 name = "physics"
 required-features = ["physics"]
 
