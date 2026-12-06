@@ -114,7 +114,7 @@ impl TerrainHeightMapDesc {
         self.size / Vec2::from_array(intervals)
     }
 
-    /// What the GPU image costs, in bytes.
+    /// What the GPU image costs, in bytes, saturating at `u64::MAX`.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -123,7 +123,8 @@ impl TerrainHeightMapDesc {
     /// ```
     #[must_use]
     pub fn bytes(&self) -> u64 {
-        u64::from(self.texels[0]) * u64::from(self.texels[1]) * 4
+        let texels = u64::from(self.texels[0]) * u64::from(self.texels[1]);
+        texels.saturating_mul(4)
     }
 
     /// Says what's wrong, if anything.
@@ -436,6 +437,12 @@ mod tests {
     fn spacing_of_a_descriptor_with_zero_texels_does_not_underflow() {
         let desc = TerrainHeightMapDesc::new(Vec2::ZERO, Vec2::ONE, [0, 0]);
         assert_eq!(desc.spacing(), Vec2::ONE);
+    }
+
+    #[test]
+    fn the_byte_estimate_saturates_for_an_unrepresentably_large_map() {
+        let desc = TerrainHeightMapDesc::new(Vec2::ZERO, Vec2::ONE, [u32::MAX; 2]);
+        assert_eq!(desc.bytes(), u64::MAX);
     }
 
     #[test]
