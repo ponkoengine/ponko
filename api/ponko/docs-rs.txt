@@ -14781,6 +14781,9 @@ impl ponko::render::MeshData
 pub fn ponko::render::MeshData::decal(&self, glam::f32::sse2::mat4::Mat4, f32) -> ponko::render::MeshData
 impl ponko::render::MeshData
 pub fn ponko::render::MeshData::generate_lightmap_uvs(&mut self, f32) -> u32
+impl ponko::render::MeshData
+pub fn ponko::render::MeshData::sweep(&[glam::f32::vec3::Vec3], &[glam::f32::vec2::Vec2], &ponko::render::SweepOptions<'_>) -> core::result::Result<Self, ponko::error::Error>
+pub fn ponko::render::MeshData::sweep_chunks(&[glam::f32::vec3::Vec3], &[glam::f32::vec2::Vec2], &ponko::render::SweepOptions<'_>, f32) -> core::result::Result<alloc::vec::Vec<Self>, ponko::error::Error>
 impl core::clone::Clone for ponko::render::MeshData
 pub fn ponko::render::MeshData::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::render::MeshData
@@ -15440,6 +15443,25 @@ impl core::fmt::Debug for ponko::render::StreamedLod
 pub fn ponko::render::StreamedLod::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::render::StreamedLod
 impl ponko_ecs::bundle::Component for ponko::render::StreamedLod
+pub struct ponko::render::SweepOptions<'a>
+pub ponko::render::SweepOptions::bank: f32
+pub ponko::render::SweepOptions::cap_ends: bool
+pub ponko::render::SweepOptions::closed_path: bool
+pub ponko::render::SweepOptions::closed_profile: bool
+pub ponko::render::SweepOptions::hard_edges: bool
+pub ponko::render::SweepOptions::height: core::option::Option<&'a dyn core::ops::function::Fn(f32, f32) -> core::option::Option<f32>>
+pub ponko::render::SweepOptions::height_offset: f32
+pub ponko::render::SweepOptions::max_segment_length: core::option::Option<f32>
+pub ponko::render::SweepOptions::miter_limit: f32
+pub ponko::render::SweepOptions::second_uv: bool
+pub ponko::render::SweepOptions::smooth_path: bool
+pub ponko::render::SweepOptions::up: glam::f32::vec3::Vec3
+pub ponko::render::SweepOptions::uv_scale: f32
+impl core::default::Default for ponko::render::SweepOptions<'_>
+pub fn ponko::render::SweepOptions<'_>::default() -> Self
+impl<'a> core::clone::Clone for ponko::render::SweepOptions<'a>
+pub fn ponko::render::SweepOptions<'a>::clone(&self) -> Self
+impl<'a> core::marker::Copy for ponko::render::SweepOptions<'a>
 #[non_exhaustive] pub struct ponko::render::TargetCamera
 pub ponko::render::TargetCamera::camera: ponko::d3::Camera
 pub ponko::render::TargetCamera::clear: core::option::Option<ponko::color::Color>
