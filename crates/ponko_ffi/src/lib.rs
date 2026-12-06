@@ -782,6 +782,10 @@ pub(crate) fn component(world: &World, id: u32) -> Result<(ComponentId, Kind), F
         // images outside the decal textures draw as flat color).
         Some(t) if t == TypeId::of::<ponko::d3::Decal>() => Kind::Plain,
         Some(t) if t == TypeId::of::<ponko::render::ReceivesDecals>() => Kind::Plain,
+        // repr(transparent) over an f32, layout checked against
+        // PonkoModelEmissive; any bits are valid (a negative or not finite
+        // strength draws as 0).
+        Some(t) if t == TypeId::of::<ponko::render::ModelEmissive>() => Kind::Plain,
         // repr(C), layout checked against PonkoTerrainTile; unknown meshes
         // draw nothing and every level index is clamped.
         Some(t) if t == TypeId::of::<ponko::terrain::TerrainTile>() => Kind::Plain,

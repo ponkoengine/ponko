@@ -74,6 +74,9 @@ impl Renderer {
     pub fn capabilities(&self) -> &super::GpuCapabilities {
         match *self {}
     }
+    pub fn metalfx_temporal_render_scale(&self) -> Option<super::RenderScaleRange> {
+        match *self {}
+    }
     pub fn display_wait_ms(&self) -> f32 {
         match *self {}
     }
@@ -192,6 +195,21 @@ impl Renderer {
         match *self {}
     }
     #[cfg(feature = "3d")]
+    pub fn create_terrain_height_map(
+        &mut self,
+        _desc: crate::three::TerrainHeightMapDesc,
+    ) -> Result<(), crate::error::Error> {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
+    pub fn free_terrain_height_map(&mut self) {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
+    pub fn write_terrain_heights(&mut self, _at: [u32; 2], _size: [u32; 2], _texels: &[f32]) {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
     pub fn check_material_inputs(&self, _desc: &crate::three::MaterialDesc) -> Result<(), crate::error::Error> {
         Ok(())
     }
@@ -266,6 +284,8 @@ impl Renderer {
     pub fn set_gpu_buffer_motion(&mut self, _: u32, _: bool) {}
     #[cfg(feature = "3d")]
     pub fn set_instance_batch(&mut self, _: u32, _: Option<&crate::three::instances::Batch>) {}
+    #[cfg(feature = "3d")]
+    pub fn write_instance_records(&mut self, _: u32, _: &crate::three::instances::Batch, _: &[u32]) {}
     #[cfg(feature = "3d")]
     pub fn set_crowd(&mut self, _: u32, _: Option<&crate::three::crowd::CrowdData>) {}
     pub fn set_mesh_gpu_buffer(&mut self, _: u32, _: u32, _: u32) {}

@@ -72,6 +72,7 @@ struct Frame {
     sky_params: array<vec4<f32>, 4>, // a sky shader's values (`Sky::shader_params`)
     sky_kit: array<vec4<f32>, 6>, // the sky kit's clouds, moon and cloud shadows (zero without it)
     fog_tint: array<vec4<f32>, 2>, // the height fog's tint toward the sun and away from it (rgb); [0].w: 1 when either isn't white
+    terrain_height: array<vec4<f32>, 2>, // the terrain height map: [0] corner x, corner z, 1 / width, 1 / depth (0 without a map); [1] steps along x, steps along z, the height outside, 0
 };
 
 struct MaterialData {
@@ -142,6 +143,52 @@ fn alpha_cutoff() -> f32 {
 @group(1) @binding(9) var custom_array1: texture_2d_array<f32>;
 @group(1) @binding(10) var custom_array2: texture_2d_array<f32>;
 // The opaque scene behind a transparent surface (see scene_color).
+// ---- terrain height map: begin ----
+// The ground's height, from the map the game made with
+// `Graphics::create_terrain_height_map` and wrote with `write_terrain_heights`.
+// 32-bit floats can't be filtered everywhere: the four texels around a point
+// are loaded and blended here. A texel holds its height minus the height
+// outside, so a texel never written reads as outside.
+@group(0) @binding(11) var terrain_height_texture: texture_2d<f32>;
+
+fn terrain_height_texel(texel: vec2<i32>) -> f32 {
+    let last = vec2<i32>(textureDimensions(terrain_height_texture)) - 1;
+    return textureLoad(terrain_height_texture, clamp(texel, vec2<i32>(0), last), 0).r + frame.terrain_height[1].z;
+}
+
+// Whether the map covers the world position (x, z): never without a map.
+fn terrain_height_covers(xz: vec2<f32>) -> bool {
+    let at = (xz - frame.terrain_height[0].xy) * frame.terrain_height[0].zw;
+    return frame.terrain_height[0].z > 0.0 && all(at >= vec2<f32>(0.0)) && all(at <= vec2<f32>(1.0));
+}
+
+// The ground's height at the world position (x, z): the map's texels
+// blended bilinearly; the height outside (default 0) beyond the map's
+// edge, and without a map.
+fn terrain_height(xz: vec2<f32>) -> f32 {
+    if !terrain_height_covers(xz) {
+        return frame.terrain_height[1].z;
+    }
+    let steps = frame.terrain_height[1].xy;
+    let grid = (xz - frame.terrain_height[0].xy) * frame.terrain_height[0].zw * steps;
+    let cell = min(floor(grid), steps - 1.0);
+    let at = vec2<i32>(cell);
+    let t = grid - cell;
+    let near = mix(terrain_height_texel(at), terrain_height_texel(at + vec2<i32>(1, 0)), t.x);
+    let far = mix(terrain_height_texel(at + vec2<i32>(0, 1)), terrain_height_texel(at + vec2<i32>(1, 1)), t.x);
+    return mix(near, far, t.y);
+}
+
+// Which way the ground faces at the world position (x, z), up the slope's
+// side: from the heights a texel to each side. Straight up outside the map.
+fn terrain_normal(xz: vec2<f32>) -> vec3<f32> {
+    let texel = 1.0 / max(frame.terrain_height[0].zw * frame.terrain_height[1].xy, vec2<f32>(1e-6));
+    let dx = terrain_height(xz + vec2<f32>(texel.x, 0.0)) - terrain_height(xz - vec2<f32>(texel.x, 0.0));
+    let dz = terrain_height(xz + vec2<f32>(0.0, texel.y)) - terrain_height(xz - vec2<f32>(0.0, texel.y));
+    return normalize(vec3<f32>(-dx / (2.0 * texel.x), 1.0, -dz / (2.0 * texel.y)));
+}
+// ---- terrain height map: end ----
+
 @group(2) @binding(0) var scene_color_texture: texture_2d<f32>;
 @group(2) @binding(1) var scene_depth_texture: texture_depth_multisampled_2d;
 
@@ -203,6 +250,17 @@ var<private> motion_past_items: bool;
 // `material.custom`) can pick the last frame's here.
 fn drawing_last_frame() -> bool {
     return motion_past_time;
+}
+
+// This model's own emissive strength: a `ModelEmissive` on its entity, or
+// the per-instance emissive of an instance batch or cell; 1 when the game
+// set none. The engine has already multiplied `emissive` (the material's
+// color and map) by it when `surface` runs; a shader that makes emission of
+// its own can multiply by it too, so one material lights some copies of a
+// mesh and leaves others dark. 1 outside a material's `surface`.
+var<private> ponko_instance_emissive_value: f32 = 1.0;
+fn ponko_instance_emissive() -> f32 {
+    return ponko_instance_emissive_value;
 }
 
 // `frame.time` as of the frame `vertex` is running for.

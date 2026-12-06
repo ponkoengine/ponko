@@ -301,6 +301,13 @@ pub(crate) struct Batching {
     /// replacement, to compare.
     #[cfg(test)]
     pub never_in_place: bool,
+    /// The records `write_instance_records` writes to a pool (kept, so
+    /// changing an instance every frame allocates nothing).
+    record_scratch: Vec<[f32; 4]>,
+    /// Tests: the (first instance, count) runs `write_instance_records`
+    /// wrote since the batching began, by batch row.
+    #[cfg(test)]
+    pub written_records: Vec<(u32, u32, u32)>,
 }
 
 /// The CPU path's cells of one mesh and level in one view, drawn together
@@ -1775,6 +1782,68 @@ impl Renderer3D {
         self.batching.order_stale = true;
     }
 
+    /// Writes the instances of batch row `id` at `changed` (positions in
+    /// `batch.instances`, ascending) where this batch keeps them: its
+    /// records in its pool on the GPU path, its vertices on the CPU path,
+    /// and the copy a see-through batch sorts. Nothing else of the batch is
+    /// uploaded again, and its cells, views and lists stay: only what the
+    /// instances look like changed (their emissive strength), not where
+    /// they are. Changed instances with up to `INSTANCE_BRIDGE` unchanged
+    /// ones between are written together.
+    pub fn write_instance_records(&mut self, queue: &wgpu::Queue, id: u32, batch: &Batch, changed: &[u32]) {
+        let Some(made) = self.static_batches.get_mut(id as usize).and_then(Option::as_mut) else {
+            return;
+        };
+        if made.count as usize != batch.instances.len() || made.route == Route::Dropped {
+            return;
+        }
+        let mut scratch = std::mem::take(&mut self.batching.record_scratch);
+        let mut i = 0;
+        while i < changed.len() {
+            let start = changed[i];
+            let mut end = start + 1;
+            i += 1;
+            while i < changed.len() && changed[i] <= end + INSTANCE_BRIDGE as u32 {
+                end = changed[i] + 1;
+                i += 1;
+            }
+            let instances = &batch.instances[start as usize..end as usize];
+            if let (Some(pooled), Some(culling)) = (&made.pooled, &self.static_culling) {
+                // A record: the model matrix, the tint, the bounding sphere
+                // (see `pool_block`).
+                scratch.clear();
+                for (instance, sphere) in instances.iter().zip(&batch.spheres[start as usize..end as usize]) {
+                    scratch.extend_from_slice(&instance.model);
+                    scratch.push(instance.color);
+                    scratch.push(*sphere);
+                }
+                queue.uploading(Upload::StaticBatches).write_buffer(
+                    &culling.pools[pooled.pool].records.buffer,
+                    pooled.records.0 + 16 + u64::from(start) * RECORD,
+                    bytemuck::cast_slice(&scratch),
+                );
+            } else if let Some(vertices) = &made.vertices {
+                queue.uploading(Upload::StaticBatches).write_buffer(
+                    vertices,
+                    u64::from(start) * VERTEX,
+                    bytemuck::cast_slice(instances),
+                );
+            } else if let (Some((at, _)), Some(shared)) = (made.shared_vertices, &self.batching.cell_vertices) {
+                queue.uploading(Upload::StaticBatches).write_buffer(
+                    &shared.arena.buffer,
+                    at + u64::from(start) * VERTEX,
+                    bytemuck::cast_slice(instances),
+                );
+            }
+            if let Some(blend) = made.blend.as_mut() {
+                blend.set(start as usize, instances);
+            }
+            #[cfg(test)]
+            self.batching.written_records.push((id, start, end - start));
+        }
+        self.batching.record_scratch = scratch;
+    }
+
     /// Remembers where a changed batch's shadows fell, before and after,
     /// for `flush_batch_shadows`.
     fn note_shadow_boxes(&mut self, before: Option<(Vec3, Vec3)>, after: Option<(Vec3, Vec3)>) {
@@ -2110,7 +2179,8 @@ impl Renderer3D {
                     &wgpu::util::BufferInitDescriptor {
                         label: Some("static instance vertices"),
                         contents: bytemuck::cast_slice(&batch.instances),
-                        usage: wgpu::BufferUsages::VERTEX,
+                        // Written again where one instance's emissive changes.
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                     },
                 ));
             } else {

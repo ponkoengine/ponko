@@ -1511,6 +1511,7 @@ impl Renderer3D {
             },
             sky_kit: self.kit_uniform(device, queue, (sun, camera, sky.stars), size, unjittered),
             fog_tint: fog_tint(sky),
+            terrain_height: self.terrain_height_uniform(),
         };
         if self.screen.ssr_transparent {
             // Reflections on transparent surfaces: their strength and reach.

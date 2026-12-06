@@ -22,6 +22,9 @@ pub(super) struct ShadowMaps {
     pub(super) mirrors: Vec<Mirror>,
     pub(super) stride: u64,
     pub(super) bind_group: wgpu::BindGroup,
+    /// What `bind_group` is made of, to make it again when the terrain
+    /// height map changes (the shadow passes' vertex hooks read it too).
+    pub(super) stand_ins: ShadowStandIns,
     /// Each cascade's layer of the shadow map, drawn into.
     pub(super) layers: Vec<wgpu::TextureView>,
     /// The sun's shadow map as made: its width and its layers (a 1x1 one
@@ -156,5 +159,76 @@ impl ShadowMaps {
             t.view(C::Atlases, "3d light shadow atlas", atlas);
         }
         t.view(C::Atlases, "light shadow stand-in", &self.no_light_shadow);
+    }
+}
+
+/// What the shadow passes' frame bind group holds besides the frame
+/// uniform: stand-ins for everything the shadow pass can't or needn't read
+/// (it draws into the shadow map, and lights nothing), and the terrain
+/// height map, which a material's `vertex` may read there as in the lit
+/// passes, so that moved geometry casts its shadow where it is drawn.
+pub(super) struct ShadowStandIns {
+    pub(super) layout: wgpu::BindGroupLayout,
+    pub(super) frames: wgpu::Buffer,
+    pub(super) no_shadow: wgpu::TextureView,
+    pub(super) no_shadow_sampler: wgpu::Sampler,
+    pub(super) no_sky: wgpu::TextureView,
+    pub(super) no_sky_sampler: wgpu::Sampler,
+    pub(super) lights: crate::render::lights::LightTextures,
+    pub(super) no_light_shadow: wgpu::TextureView,
+    /// Where the layout has global illumination's probes: their stand-in.
+    pub(super) no_gi: Option<wgpu::TextureView>,
+    /// Where it has the decal images: the stand-in, and their sampler.
+    pub(super) decals: Option<(wgpu::TextureView, wgpu::Sampler)>,
+    /// Where it has the terrain height map: its stand-in.
+    pub(super) height: Option<wgpu::TextureView>,
+}
+
+impl ShadowStandIns {
+    /// The shadow passes' bind group, with the terrain height map `height`
+    /// where the layout has one (`None`: the stand-in).
+    pub(super) fn bind_group(&self, device: &wgpu::Device, height: Option<&wgpu::TextureView>) -> wgpu::BindGroup {
+        let size = wgpu::BufferSize::new(size_of::<super::FrameUniform>() as u64);
+        let view = |binding, view| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(view),
+        };
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &self.frames,
+                    offset: 0,
+                    size,
+                }),
+            },
+            view(1, &self.no_shadow),
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(&self.no_shadow_sampler),
+            },
+            view(3, &self.no_sky),
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(&self.no_sky_sampler),
+            },
+            view(5, &self.lights.records_view),
+            view(6, &self.lights.indices_view),
+            view(7, &self.no_light_shadow),
+        ];
+        if let Some((image, sampler)) = &self.decals {
+            entries.extend(super::decal_entries(image, sampler));
+        }
+        if let Some(probes) = &self.no_gi {
+            entries.push(view(10, probes));
+        }
+        if let Some(stand_in) = &self.height {
+            entries.push(view(super::TERRAIN_HEIGHT_BINDING, height.unwrap_or(stand_in)));
+        }
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("3d shadow"),
+            layout: &self.layout,
+            entries: &entries,
+        })
     }
 }

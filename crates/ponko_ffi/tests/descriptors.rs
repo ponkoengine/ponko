@@ -812,3 +812,75 @@ fn collision_groups_reach_colliders_and_queries_through_versioned_descriptors() 
         "wall-only, then everything but the wall"
     );
 }
+
+// ---- lighting version 2: the shadows' strength ----------------------------------
+
+#[derive(Default)]
+struct StrengthSeen {
+    failures: Vec<String>,
+    default: f32,
+    read_back: f32,
+    after_refused: f32,
+    after_version_1: f32,
+    version_1_untouched: f32,
+}
+
+unsafe extern "C" fn shadow_strength(ctx: *mut PonkoCtx, user: *mut c_void) {
+    let seen = unsafe { &mut *user.cast::<StrengthSeen>() };
+    unsafe {
+        let mut l: PonkoLightingEx = header(PONKO_LIGHTING_EX_VERSION);
+        expect!(seen, ponko_ctx_lighting_ex(ctx, &mut l), PONKO_OK);
+        seen.default = l.shadow_strength;
+        l.shadow_strength = 0.8;
+        expect!(seen, ponko_ctx_set_lighting_ex(ctx, &l), PONKO_OK);
+        let mut back: PonkoLightingEx = header(PONKO_LIGHTING_EX_VERSION);
+        expect!(seen, ponko_ctx_lighting_ex(ctx, &mut back), PONKO_OK);
+        seen.read_back = back.shadow_strength;
+        // Out of 0 to 1 (or NaN): refused, nothing changes.
+        for wrong in [1.5, -0.1, f32::NAN] {
+            let mut bad = back;
+            bad.shadow_strength = wrong;
+            bad.shadow_sun_size = 3.0;
+            expect!(seen, ponko_ctx_set_lighting_ex(ctx, &bad), PONKO_INVALID_ARGUMENT);
+        }
+        expect!(seen, ponko_ctx_lighting_ex(ctx, &mut back), PONKO_OK);
+        seen.after_refused = back.shadow_strength;
+        // A version 1 caller (its struct ends before the field) neither
+        // reads nor changes it.
+        let mut v1: PonkoLightingEx = header(1);
+        v1.struct_size = offset_of!(PonkoLightingEx, shadow_strength) as u32;
+        v1.shadow_strength = 0.25;
+        expect!(seen, ponko_ctx_lighting_ex(ctx, &mut v1), PONKO_OK);
+        seen.version_1_untouched = v1.shadow_strength;
+        v1.shadow_strength = 0.0;
+        expect!(seen, ponko_ctx_set_lighting_ex(ctx, &v1), PONKO_OK);
+        expect!(seen, ponko_ctx_lighting_ex(ctx, &mut back), PONKO_OK);
+        seen.after_version_1 = back.shadow_strength;
+    }
+}
+
+/// Version 2 of `PonkoLightingEx` adds `shadow_strength` (Rust
+/// `Lighting::shadow_strength`): 1 by default, set and read back, refused
+/// outside 0 to 1, and kept as it is by a version 1 caller.
+#[test]
+fn shadow_strength_reaches_the_engine_in_version_2_and_older_callers_keep_it() {
+    let mut seen = StrengthSeen::default();
+    unsafe {
+        let mut d: PonkoLightingEx = header(PONKO_LIGHTING_EX_VERSION);
+        assert_eq!(ponko_lighting_ex_defaults(&mut d), PONKO_OK);
+        assert_eq!(d.shadow_strength, 1.0, "the default: shadows take all the sunlight");
+        let g = ponko_game_new(c"shadow-strength".as_ptr(), 64, 64);
+        let mut world = null_mut();
+        assert_eq!(
+            ponko_game_run_headless(g, 0, Some(shadow_strength), (&raw mut seen).cast(), &mut world),
+            PONKO_OK
+        );
+        ponko_world_free(world);
+    }
+    assert!(seen.failures.is_empty(), "{:#?}", seen.failures);
+    assert_eq!(seen.default, 1.0);
+    assert_eq!(seen.read_back, 0.8);
+    assert_eq!(seen.after_refused, 0.8, "a refused set changes nothing");
+    assert_eq!(seen.version_1_untouched, 0.25, "a field past version 1 isn't written");
+    assert_eq!(seen.after_version_1, 0.8, "nor read");
+}

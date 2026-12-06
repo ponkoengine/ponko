@@ -322,6 +322,9 @@ using receives_decals = PonkoReceivesDecals;
 /// Draws a model with its lightmap from the baked lighting set with
 /// ctx::set_baked_lighting (Rust `Lightmapped`): its index in the bake.
 using lightmapped = PonkoLightmapped;
+/// How strongly a model glows (Rust `ModelEmissive`): its materials' emission times `strength`, for this
+/// model alone (0 dark, 1 as the material says). Lit and unlit copies of one mesh and material.
+using model_emissive = PonkoModelEmissive;
 /// A square of heightfield terrain, drawn more coarsely further from the
 /// camera (Rust `TerrainTile`); made with ctx::create_terrain_tile.
 using terrain_tile = PonkoTerrainTile;
@@ -336,6 +339,14 @@ using terrain_material_desc = PonkoTerrainMaterialDesc;
 /// from `corner` (x, z); no normal maps, each layer repeating every 4 units.
 inline terrain_material_desc terrain_material_of(texture_array layers, texture_array weights, vec2 corner, vec2 size) {
     return ponko_terrain_material_desc(layers, weights, corner, size);
+}
+/// What the terrain height map covers, for ctx::create_terrain_height_map (Rust
+/// `TerrainHeightMapDesc`); start from terrain_height_map_of.
+using terrain_height_map_desc = PonkoTerrainHeightMapDesc;
+/// A map of `texels_x` x `texels_z` heights over `size` world units from `corner` (x, z); it reads 0
+/// outside and where unwritten (set `outside` to change that).
+inline terrain_height_map_desc terrain_height_map_of(vec2 corner, vec2 size, uint32_t texels_x, uint32_t texels_z) {
+    return ponko_terrain_height_map_desc(corner, size, texels_x, texels_z);
 }
 /// A mesh on the GPU (Rust `Mesh`), from ctx::create_mesh or ctx::load_mesh. A copyable handle; free it with
 /// ctx::free_mesh. mesh_none draws nothing.
@@ -1349,8 +1360,8 @@ using texture_transform_overrides = PonkoTextureTransformOverrides;
 using texture_map = PonkoTextureMap;
 /// Navmesh bake settings that can grow (PonkoNavBakeSettingsEx): `settings` is nav_bake_settings.
 using nav_bake_settings_ex = PonkoNavBakeSettingsEx;
-/// Lighting that can grow (PonkoLightingEx): `lighting` is ponko::lighting, plus shadow_sun_size and
-/// shadow_sun_step.
+/// Lighting that can grow (PonkoLightingEx): `lighting` is ponko::lighting, plus shadow_sun_size,
+/// shadow_sun_step and shadow_strength.
 using lighting_ex = PonkoLightingEx;
 /// A 2D collider that can grow (PonkoColliderEx): `collider`, its collision groups and polygon corners.
 using collider_ex = PonkoColliderEx;
@@ -2296,6 +2307,7 @@ protected:
         else if constexpr (std::is_same<T, decal3d>::value) status = ponko_decal3d_component(world, &id);
         else if constexpr (std::is_same<T, receives_decals>::value) status = ponko_receives_decals_component(world, &id);
         else if constexpr (std::is_same<T, lightmapped>::value) status = ponko_lightmapped_component(world, &id);
+        else if constexpr (std::is_same<T, model_emissive>::value) status = ponko_model_emissive_component(world, &id);
         else if constexpr (std::is_same<T, point_light2d>::value) status = ponko_point_light2d_component(world, &id);
         else if constexpr (std::is_same<T, spot_light2d>::value) status = ponko_spot_light2d_component(world, &id);
         else if constexpr (std::is_same<T, directional_light2d>::value) status = ponko_directional_light2d_component(world, &id);
@@ -5876,6 +5888,8 @@ public:
         if (!found) return std::nullopt;
         return n;
     }
+    /// The C handle, for the C API. Owned by this object.
+    const PonkoHeightfield* raw() const noexcept { return raw_.get(); }
 };
 
 /// A terrain tile's meshes at every detail level, built on the CPU (Rust
@@ -7389,6 +7403,10 @@ public:
     void window_set_always_on_top(bool value) { detail::check(ponko_ctx_window_set_always_on_top(raw_, value)); }
     /// Shows or hides the title bar and borders. Not on the web.
     void window_set_decorations(bool value) { detail::check(ponko_ctx_window_set_decorations(raw_, value)); }
+    /// Maximizes a windowed window (true) or restores it (false); the fullscreen modes ignore it until
+    /// the window is windowed again. window_properties().maximized reads the request back,
+    /// window_state().maximized what the OS did.
+    void window_set_maximized(bool value) { detail::check(ponko_ctx_window_set_maximized(raw_, value)); }
     /// Sets the window icon; no image restores the default. Not on the web.
     void window_set_icon(const window_image* image = nullptr) {
         if (!image) {
@@ -8869,6 +8887,26 @@ public:
     }
     /// Frees a cell: only its instances stop drawing. Freeing it again does nothing.
     void free_instance_cell(instance_cell cell) { detail::check(ponko_ctx_free_instance_cell(raw_, cell)); }
+    /// Sets how strongly instances of batch `b` glow (Rust `Graphics::set_instance_emissive`): `values[i]`
+    /// for the instance at `first + i`, in the order its matrices were given. Each multiplies its material's
+    /// emission: 0 dark, 1 (until set) as the material says. Only the changed instances upload again.
+    /// Throws ponko::error for a freed batch, a range past its instances or a negative strength.
+    void set_instance_emissive(instance_batch b, std::size_t first, const std::vector<float>& values) {
+        detail::check(ponko_ctx_set_instance_emissive(raw_, b, first, values.data(), values.size()));
+    }
+    /// The emissive strength of batch `b`'s instance at `index` (1 unless set). Throws ponko::error for a
+    /// freed batch or an index past its instances.
+    float instance_emissive(instance_batch b, std::size_t index) {
+        float v = 0.0f; detail::check(ponko_ctx_instance_emissive(raw_, b, index, &v)); return v;
+    }
+    /// set_instance_emissive for a cell's instances (Rust `Graphics::set_instance_cell_emissive`).
+    void set_instance_cell_emissive(instance_cell cell, std::size_t first, const std::vector<float>& values) {
+        detail::check(ponko_ctx_set_instance_cell_emissive(raw_, cell, first, values.data(), values.size()));
+    }
+    /// The emissive strength of a cell's instance at `index` (1 unless set).
+    float instance_cell_emissive(instance_cell cell, std::size_t index) {
+        float v = 0.0f; detail::check(ponko_ctx_instance_cell_emissive(raw_, cell, index, &v)); return v;
+    }
     /// A GPU buffer of `len` four-float elements, zeroed or filled from `data` (empty, or exactly `len`
     /// elements). Throws ponko::error otherwise.
     gpu_buffer create_gpu_buffer(uint32_t len, const std::vector<std::array<float, 4>>& data = {}) {
@@ -9068,6 +9106,34 @@ public:
     /// A material for terrain: ground layers blended by a weight map.
     material create_terrain_material(const terrain_material_desc& desc) {
         material m{}; detail::check(ponko_ctx_create_terrain_material(raw_, &desc, &m)); return m;
+    }
+    /// Makes the terrain height map `desc` describes, replacing the last one: custom material shaders read it as
+    /// `terrain_height(xz)` and `terrain_normal(xz)`. It reads `desc.outside` until written. Throws (kind
+    /// unsupported) where the device has no texture slot for it (WebGL2, a browser's WebGPU), naming the limit.
+    void create_terrain_height_map(const terrain_height_map_desc& desc) {
+        detail::check(ponko_ctx_create_terrain_height_map(raw_, &desc));
+    }
+    /// Frees the terrain height map; shaders read no ground again. Does nothing without one.
+    void free_terrain_height_map() { detail::check(ponko_ctx_free_terrain_height_map(raw_)); }
+    /// Writes `ground`, whose corner is at world (x, z) `corner`, into the terrain height map. Returns how many
+    /// texels were uploaded.
+    size_t write_terrain_heights(const heightfield& ground, vec2 corner) {
+        size_t n = 0;
+        detail::check(ponko_ctx_write_terrain_heights(raw_, ground.raw(), corner, false, vec2{}, vec2{}, &n));
+        return n;
+    }
+    /// As write_terrain_heights, but only the rectangle `min` to `max` (world x, z): the way to follow an edit.
+    size_t write_terrain_heights(const heightfield& ground, vec2 corner, vec2 min, vec2 max) {
+        size_t n = 0;
+        detail::check(ponko_ctx_write_terrain_heights(raw_, ground.raw(), corner, true, min, max, &n));
+        return n;
+    }
+    /// Makes the part of the terrain height map from `min` to `max` (world x, z) read `outside` again, as when a
+    /// tile streams out. Returns how many texels were uploaded.
+    size_t clear_terrain_heights(vec2 min, vec2 max) {
+        size_t n = 0;
+        detail::check(ponko_ctx_clear_terrain_heights(raw_, min, max, &n));
+        return n;
     }
     /// A terrain tile `size` wide from n x n heights (row after row along
     /// +Z, NaN for a hole) drawn with `m`; spawn it with a transform3d at
@@ -10176,15 +10242,15 @@ public:
     /// from 1024 to 8192. With gi_enabled, gi_extent and gi_spacing must be above
     /// zero, gi_probes_per_frame 1 to 16 and gi_intensity not negative.
     void set_lighting(const ponko::lighting& l) { detail::check(ponko_ctx_set_lighting(raw_, &l)); }
-    /// The lighting in its versioned form (lighting_ex): everything lighting() has, plus shadow_sun_size and
-    /// shadow_sun_step.
+    /// The lighting in its versioned form (lighting_ex): everything lighting() has, plus shadow_sun_size,
+    /// shadow_sun_step and shadow_strength.
     ponko::lighting_ex lighting_ex() const {
         ponko::lighting_ex l = lighting_ex_header();
         detail::check(ponko_ctx_lighting_ex(raw_, &l));
         return l;
     }
     /// Changes the lighting from its versioned form: the checks of set_lighting, plus shadow_sun_size 0 to 10
-    /// degrees and shadow_sun_step 0 or more. Nothing changes when it throws.
+    /// degrees, shadow_sun_step 0 or more and shadow_strength 0 to 1. Nothing changes when it throws.
     void set_lighting(const ponko::lighting_ex& l) { detail::check(ponko_ctx_set_lighting_ex(raw_, &l)); }
     /// Puts a material on the GPU from its versioned description (material_desc_ex).
     material create_material(const material_desc_ex& d) { material m{}; detail::check(ponko_ctx_create_material_ex(raw_, &d, &m)); return m; }

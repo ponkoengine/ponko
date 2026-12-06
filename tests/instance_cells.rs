@@ -233,3 +233,31 @@ fn a_mesh_live_cells_draw_stays_under_a_residency_budget_and_goes_with_them() {
         }),
     ]);
 }
+
+#[test]
+fn a_streamed_cells_emissive_strengths_reach_its_instances() {
+    Game::new("cells", 1, 1).run_headless(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let lamp = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        let street = ctx.gfx.create_instance_batch(lamp, &[], Default::default());
+        let data = InstanceCellData::new(vec![Mat4::IDENTITY; 3]).with_emissive(vec![1.0, 0.0, 2.0]);
+        let cell = ctx.gfx.stream_instance_cell(street, Job::spawn(move || data));
+        ctx.finish_uploads();
+        assert_eq!(ctx.gfx.instance_cell_state(cell), AssetState::Resident);
+        let got: Vec<_> = (0..4).map(|i| ctx.gfx.instance_cell_emissive(cell, i)).collect();
+        assert_eq!(got, [Some(1.0), Some(0.0), Some(2.0), None]);
+    });
+}
+
+#[test]
+#[should_panic(expected = "instance emissive strengths: 2 given for 3 instances; give one per instance, or none")]
+fn a_streamed_cell_with_the_wrong_number_of_emissive_strengths_panics() {
+    Game::new("cells", 1, 1).run_headless(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let lamp = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        let street = ctx.gfx.create_instance_batch(lamp, &[], Default::default());
+        let data = InstanceCellData::new(vec![Mat4::IDENTITY; 3]).with_emissive(vec![1.0, 0.0]);
+        ctx.gfx.stream_instance_cell(street, Job::spawn(move || data));
+        ctx.finish_uploads();
+    });
+}

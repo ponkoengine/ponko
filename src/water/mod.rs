@@ -1180,7 +1180,9 @@ fn spawn_spectrum(ctx: &mut Ctx, field: &spectrum::SpectrumField) -> Result<Spec
     let first = if ctx.gfx.computes_as_fragments() {
         Err(())
     } else {
-        ctx.gfx.try_create_compute("water spectrum", shaders::SPECTRUM).map_err(|_| ())
+        ctx.gfx
+            .try_create_compute("water spectrum", shaders::SPECTRUM)
+            .map_err(|_| ())
     };
     let Ok(first) = first else {
         return Ok(SpectrumParts {

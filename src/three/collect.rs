@@ -30,9 +30,11 @@ pub(crate) const MAX_SHADOW_VIEWS: usize = MAX_CASCADES + super::lights::MAX_LIG
 ///
 /// The model matrix is affine, so its fourth row is always (0, 0, 0, 1):
 /// its first slot holds the decal layers the model takes, its second
-/// the instance's crossfade (see [`Instance3D::with_fade`]) and its third
-/// the model's [`Lightmapped`](super::Lightmapped) entry plus one (0: none),
-/// which costs no more instance data.
+/// the instance's crossfade (see [`Instance3D::with_fade`]), its third
+/// the model's [`Lightmapped`](super::Lightmapped) entry plus one (0: none)
+/// and its fourth the instance's emissive strength (see
+/// [`Instance3D::emissive`]; 1, as an affine matrix has it, unless a game
+/// set one), which costs no more instance data.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct Instance3D {
@@ -54,6 +56,21 @@ impl Instance3D {
     /// The crossfade set by [`with_fade`](Self::with_fade).
     pub(crate) fn fade(&self) -> f32 {
         self.model[1][3]
+    }
+
+    /// What the shader multiplies the material's emissive color and map
+    /// by for this instance ([`ModelEmissive`](super::ModelEmissive), an
+    /// instance batch's per-instance emissive): the matrix's fourth column's
+    /// `w`, which an affine matrix has at 1, so an instance nobody set one
+    /// for glows as its material says.
+    pub(crate) fn emissive(&self) -> f32 {
+        self.model[3][3]
+    }
+
+    /// The same, with the emissive strength set (see [`emissive`](Self::emissive)).
+    pub(crate) fn with_emissive(mut self, emissive: f32) -> Self {
+        self.model[3][3] = emissive;
+        self
     }
 }
 
@@ -933,10 +950,10 @@ impl Frame3D {
                 Option<&ModelMaterial>,
                 Option<&ModelMaterials>,
                 Option<&crate::camera::RenderLayers>,
-                Option<&super::Lightmapped>,
+                (Option<&super::Lightmapped>, Option<&super::ModelEmissive>),
             )>()
             .for_each(
-                |(entity, t, g, decals, (hysteresis, fade_time), material, parts, layers, lightmap)| {
+                |(entity, t, g, decals, (hysteresis, fade_time), material, parts, layers, (lightmap, emissive))| {
                     // On none of the camera's layers: only its shadows are drawn.
                     let keep = if layers.copied().unwrap_or_default().0 & camera.layers.0 == 0 {
                         !1
@@ -1038,6 +1055,7 @@ impl Frame3D {
                             {
                                 let mut model = matrix.to_cols_array_2d();
                                 model[0][3] = receives;
+                                model[3][3] = emissive.map_or(1.0, super::ModelEmissive::strength);
                                 if let Some((first, level_0)) = lightmapped
                                     && drawn
                                     && ordinal < level_0

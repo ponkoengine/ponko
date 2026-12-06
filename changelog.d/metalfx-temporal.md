@@ -5,8 +5,8 @@
   motion, and the frames before, replacing the antialiasing. Elsewhere, on
   an unsupported GPU or outside its scale range, the engine's temporal
   upscaler takes over. `GpuFeature::MetalFxTemporalUpscaling` and
-  `GpuCapabilities::metalfx_temporal_render_scale` (`RenderScaleRange`)
-  report it. C: `PONKO_UPSCALER_METALFX_TEMPORAL`; C++:
+  `Graphics::metalfx_temporal_render_scale` (`RenderScaleRange`; in C, a
+  `metalfx_temporal_render_scale` key of the GPU report's JSON) report it. C: `PONKO_UPSCALER_METALFX_TEMPORAL`; C++:
   `ponko::upscaler::metalfx_temporal`.
 - A reactive mask for temporal upscalers: while one runs, the transparent
   pass starts from a copy of the opaque frame and a small pass after it

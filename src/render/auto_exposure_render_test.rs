@@ -347,12 +347,12 @@ fn the_neutral_band_and_the_correction_leave_part_of_the_difference() {
     let (_, full) = settle(&mut stage, false, 40);
     assert!((full - need).abs() < 0.05, "no band: {full} of {need}");
     // Within the band nothing moves.
-    stage.ctx.scene3d.post.auto_exposure.neutral_band = need + 1.0;
+    stage.ctx.scene3d.post.auto_exposure_response.neutral_band = need + 1.0;
     let (_, banded) = settle(&mut stage, false, 40);
     assert!(banded.abs() < 0.01, "inside the band: {banded}");
     // Past it, the correction's share of the excess.
-    let auto = &mut stage.ctx.scene3d.post.auto_exposure;
-    (auto.neutral_band, auto.correction) = (1.0, 0.5);
+    let response = &mut stage.ctx.scene3d.post.auto_exposure_response;
+    (response.neutral_band, response.correction) = (1.0, 0.5);
     let (_, part) = settle(&mut stage, false, 40);
     let expect = (need - 1.0) * 0.5;
     assert!(
@@ -360,7 +360,7 @@ fn the_neutral_band_and_the_correction_leave_part_of_the_difference() {
         "half the excess: {part}, expected {expect}"
     );
     assert!(
-        (stage.ctx.scene3d.post.auto_exposure.target(light(DARK)) - expect).abs() < 0.05,
+        (stage.ctx.scene3d.post.auto_exposure_target(light(DARK)) - expect).abs() < 0.05,
         "the CPU's target agrees"
     );
     stage.finish();
@@ -372,7 +372,8 @@ fn a_proportional_speed_moves_by_the_distance_still_to_go() {
         return;
     };
     let auto = &mut stage.ctx.scene3d.post.auto_exposure;
-    (auto.brighten_speed, auto.darken_speed, auto.proportional) = (1.0, 3.0, true);
+    (auto.brighten_speed, auto.darken_speed) = (1.0, 3.0);
+    stage.ctx.scene3d.post.auto_exposure_response.proportional = true;
     let (_, mut last) = settle(&mut stage, false, 1);
     let target = needs(BRIGHT);
     for frame in 0..20 {
@@ -386,7 +387,7 @@ fn a_proportional_speed_moves_by_the_distance_still_to_go() {
         last = now;
     }
     // The control: a steady speed moves less while far from the target.
-    stage.ctx.scene3d.post.auto_exposure.proportional = false;
+    stage.ctx.scene3d.post.auto_exposure_response.proportional = false;
     let (_, steady) = settle(&mut stage, false, 1);
     assert!((steady - (last + DT)).abs() < 1e-4, "steady: {last} -> {steady}");
     stage.finish();
