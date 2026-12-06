@@ -283,7 +283,7 @@ ctx.window.set_cap_3d_to_native_pixels(true);
 <div>
 
 ```cpp
-{{#include ../../examples/cpp/window.cpp:native_pixel_cap}}
+{{#include ../../examples/cpp/guide.cpp:native_pixel_cap}}
 ```
 
 </div>

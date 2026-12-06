@@ -40,12 +40,6 @@ void confirm_close(ponko::ctx& ctx, bool unsaved) {
 }
 // ANCHOR_END: window-events
 
-// ANCHOR: native_pixel_cap
-void native_pixel_cap(ponko::ctx& ctx) {
-    ctx.window_set_cap_3d_to_native_pixels(true);
-}
-// ANCHOR_END: native_pixel_cap
-
 void wrapper_calls(ponko::ctx& ctx) {
     options_menu(ctx);
     confirm_close(ctx, true);
@@ -66,7 +60,7 @@ void wrapper_calls(ponko::ctx& ctx) {
     assert(props.always_on_top && !props.decorations && props.has_position && props.position_x == -100);
     assert(props.has_min_size && props.min_size.x == 320);
     assert(!props.cap_3d_to_native_pixels);
-    native_pixel_cap(ctx);
+    ctx.window_set_cap_3d_to_native_pixels(true);
     assert(ctx.window_properties().cap_3d_to_native_pixels);
 
     ponko::window_image image;
