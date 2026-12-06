@@ -921,6 +921,14 @@ fn a_touch_spreads_rings_in_the_ripple_field() {
     let Some(mut rig) = Rig::new((64, 64), false) else {
         return;
     };
+    // This rig books the kit on a headless `Ctx`, which always makes the
+    // ripples' compute pass; a game's `Ctx` on a device without compute
+    // shaders (WebGL2, `PONKO_GPU_TIER=webgl2`) fails to make it and steps
+    // the ripples on the CPU instead, which `ripples.rs` checks against
+    // this pass.
+    if !support::needs(&rig.device, crate::render::GpuFeature::Compute) {
+        return;
+    }
     let e = rig.water(WaterDesc {
         underwater: false,
         ripple_area: 32.0,
@@ -1044,11 +1052,22 @@ fn a_game_without_water_draws_and_holds_exactly_what_it_did() {
         "the kit made nothing"
     );
     // The positive control: a lake with a mirror and ripples adds its
-    // compute pass, its view and their memory.
-    kit.water(WaterDesc::lake(Vec2::ZERO, vec2(8.0, 8.0), 0.0).with_reflection(WaterReflection::Planar));
+    // compute pass, its view and their memory. Without compute shaders
+    // (WebGL2, `PONKO_GPU_TIER=webgl2`) the ripples are the CPU's, which
+    // this rig can't book (see `a_touch_spreads_rings_in_the_ripple_field`),
+    // so the lake there has the mirror alone.
+    let computes = support::available(&kit.device, crate::render::GpuFeature::Compute);
+    kit.water(WaterDesc {
+        ripples: computes,
+        ..WaterDesc::lake(Vec2::ZERO, vec2(8.0, 8.0), 0.0).with_reflection(WaterReflection::Planar)
+    });
     kit.image(1);
     let (with, runs) = footprint(&kit);
-    assert_eq!(runs, [0, 0, 1, 1], "the ripple pass and the mirror's view");
+    if computes {
+        assert_eq!(runs, [0, 0, 1, 1], "the ripple pass and the mirror's view");
+    } else {
+        assert_eq!(runs, [0, 0, 0, 1], "the mirror's view");
+    }
     assert!(with != without.0, "and their memory");
     plain.finish();
     kit.finish();

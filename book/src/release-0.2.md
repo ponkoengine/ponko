@@ -69,7 +69,7 @@ code before and after.
 
 ## Every change, by area
 
-The [CHANGELOG](../../CHANGELOG.md) lists each of these 1465 changes under its area; the numbers count its entries.
+The [CHANGELOG](../../CHANGELOG.md) lists each of these 1466 changes under its area; the numbers count its entries.
 
 | Area | Breaking | Added | Changed | Fixed | Removed | Deprecated | Security |
 |---|---|---|---|---|---|---|---|
@@ -86,8 +86,8 @@ The [CHANGELOG](../../CHANGELOG.md) lists each of these 1465 changes under its a
 | Tools: editor, inspector and agents |  | 66 | 21 | 18 |  |  | 1 |
 | C and C++ | 1 | 46 | 6 | 4 |  |  |  |
 | Guide and examples |  | 25 | 23 | 11 |  |  |  |
-| Development and releases | 1 | 60 | 28 | 37 | 2 |  |  |
-| **All** | **57** | **846** | **328** | **214** | **2** | **10** | **8** |
+| Development and releases | 1 | 60 | 28 | 38 | 2 |  |  |
+| **All** | **57** | **846** | **328** | **215** | **2** | **10** | **8** |
 
 ## Breaking changes at a glance
 

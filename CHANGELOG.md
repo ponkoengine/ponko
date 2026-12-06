@@ -7046,6 +7046,14 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
   as a game's frame does, so it now draws (and passes) on the `baseline`
   and `webgl2` tiers, and the video memory test's probe texture fits a
   2048-texel limit.
+- The last three offscreen render tests that failed under
+  `PONKO_GPU_TIER=webgl2` on the 0.2 branch pass there: the water rig booked
+  the ripples' compute pass on a headless `Ctx` and then built it on a device
+  without compute shaders, where a game's `Ctx` takes the CPU's ripples
+  instead, and the mipmapped target test pushed a compute pass the tier
+  can't run. The ripple test skips without compute, the water-free test's
+  control uses a lake without ripples there, and the mipmap test skips only
+  its compute half.
 
 ### Security
 
