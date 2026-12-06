@@ -96,7 +96,9 @@ pub(crate) mod shadow_atlas;
 pub(crate) use shadow_atlas::{MAX_LIGHT_SHADOW_ATLAS, MIN_LIGHT_SHADOW_ATLAS};
 pub(crate) mod depth_sort;
 pub(crate) mod particles;
-pub use particles::{ParticleBlend3D, ParticleEmitter3D, ParticleSettings3D, ParticleShape3D};
+pub use particles::{
+    ParticleBlend3D, ParticleDirection3D, ParticleEmitter3D, ParticleSettings3D, ParticleShape3D, ParticleTurbulence3D,
+};
 mod decal;
 mod post;
 pub(crate) mod projected;
@@ -2165,6 +2167,8 @@ mod c_api_mirror {
             // Not in PonkoParticleSettings3D (its layout is frozen): it is the
             // `softness` of PonkoParticleSettings3DEx.
             softness: _,
+            direction: _,
+            turbulence: _,
         } = ParticleSettings3D::default();
         let texture = TextureArray {
             id: 0,

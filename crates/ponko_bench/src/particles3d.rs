@@ -6,10 +6,12 @@
 //! - `100k-10`: ten emitters of about 10,000 living particles each, from a
 //!   cone, with drag.
 //! - `100k-1`: one emitter of about 100,000 living particles (one thread).
+//! - `100k-1-random` and `100k-1-turbulence`: the same with every particle
+//!   starting in a random direction, and with turbulence on (scrolling).
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
-use ponko::d3::{ParticleEmitter, ParticleSettings, ParticleShape, Transform};
+use ponko::d3::{ParticleDirection, ParticleEmitter, ParticleSettings, ParticleShape, ParticleTurbulence, Transform};
 use ponko::prelude::*;
 
 use crate::{Bench, report};
@@ -23,29 +25,44 @@ const DT: f32 = 1.0 / 60.0;
 struct Times(Vec<Duration>, usize);
 
 /// About `live` particles at once: `live` per second living 0.5–1.5 s.
-fn settings(live: usize, seed: u64) -> ParticleSettings {
-    ParticleSettings::default()
+fn settings(live: usize, seed: u64, kind: Kind) -> ParticleSettings {
+    let base = ParticleSettings::default()
         .with_rate(live as f32)
         .with_lifetime(0.5, 1.5)
         .with_speed(1.0, 4.0)
         .with_shape(ParticleShape::Cone { angle: 0.6 })
         .with_drag(0.3)
         .with_max_particles(live * 3 / 2)
-        .with_seed(seed)
+        .with_seed(seed);
+    match kind {
+        Kind::Plain => base,
+        Kind::Random => base.with_direction(ParticleDirection::Random),
+        Kind::Turbulence => base.with_turbulence(ParticleTurbulence::new(1.0, 0.5).with_scroll(vec3(0.5, 0.0, 0.0))),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Plain,
+    Random,
+    Turbulence,
 }
 
 pub fn run(b: &mut Bench) {
-    for (name, emitters, per) in [
-        ("particles3d/100k-10", 10, 10_000),
-        ("particles3d/100k-1", 1, 100_000),
+    for (name, emitters, per, kind) in [
+        ("particles3d/100k-10", 10, 10_000, Kind::Plain),
+        ("particles3d/100k-1", 1, 100_000, Kind::Plain),
+        ("particles3d/100k-1-random", 1, 100_000, Kind::Random),
+        ("particles3d/100k-1-turbulence", 1, 100_000, Kind::Turbulence),
     ] {
         if b.skips(name) {
             continue;
         }
         let mut world = Game::new("particles bench", 1280, 720).run_headless(0, move |ctx| {
             for i in 0..emitters {
-                let s = settings(per, i as u64 + 1);
-                ctx.world.spawn((Transform::at(vec3(i as f32, 0.0, 0.0)), ParticleEmitter::new(s)));
+                let s = settings(per, i as u64 + 1, kind);
+                ctx.world
+                    .spawn((Transform::at(vec3(i as f32, 0.0, 0.0)), ParticleEmitter::new(s)));
             }
             let mut times = Vec::with_capacity(FRAMES);
             let mut live = 0;
