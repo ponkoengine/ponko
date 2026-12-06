@@ -3579,6 +3579,9 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
 - Web games expose their startup result through `ponko::web::on_startup` in
   Rust and `onPonkoStartup` in the generated JavaScript. Startup errors include
   the engine's error kind and message.
+- `web/smoke/safari.mjs`: plays the gallery's 3D pages in the Safari app on
+  a Mac, each with a cold shader cache, and checks that each draws and keeps
+  drawing (a windowed step of the `web-examples` check).
 
 **Tools: editor, inspector and agents**
 - `ponko_cli`, a new crate with the `ponko` command: `ponko new <path>
@@ -6531,6 +6534,14 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
   ("mapped GPU buffer is 0 bytes"). Safari there sometimes gives an empty
   range for a buffer made mapped, so on WebGPU new buffers are now made
   empty and filled through the queue. Native builds still map them.
+- Screen effects, target effects and target cameras now run when they are
+  the only content in a 3D scene, including on the WebGL2 tier.
+- A pass taken off `ctx.scene3d.passes` (a compute pass of either stage, a
+  screen or target effect, a target camera) no longer runs one more frame
+  when the scene has nothing else 3D in it (no meshes, particles, lines or
+  3D text). The frame
+  was skipped, so the renderer drew the last frame's lists again; a scene
+  that just emptied is now prepared once, empty, to take them back.
 
 **Animation**
 - A wall nearer than a hundredth of the near plane's distance beyond it no
@@ -6668,6 +6679,11 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
 - The water's CPU wave field kept its last moments by the time folded into
   the 200 s period but looked them up by the time asked, so after the first
   200 s of a game every query worked out its moment again.
+- A `d3::NavAgent` without avoidance no longer stands still when its route
+  crosses a navmesh tile border at a point that falls exactly on the seam,
+  for example a straight route along X or Z through a border, or one whose
+  corner or destination lies on it (#797). The route now steps to that point
+  on the polygon it is on. Routes that worked before are unchanged.
 
 **Networking**
 - The networking guide said `libsteam_api` was in `target/<profile>/` to
@@ -6781,6 +6797,14 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
 - Tests run startup on a thread with 512 KB of stack: the headless startup
   always, the whole windowed one on Windows as an opt-in check (it opens a
   window).
+- 3D games in Safari on WebGPU no longer freeze, or lose the device, right
+  after setup on a first visit. Safari compiles each pipeline in its GPU
+  process, and a frame shown while about 15 seconds of compiling was queued
+  ahead of it left the canvas stuck. Now, while the browser compiles, the
+  engine draws offscreen and holds frames back until the GPU reports the work
+  done. The console notes how long it waited. The upload timer also no longer
+  maps its staging buffers on a browser's WebGPU, so they can't come back
+  empty (`RangeError: Length out of range of buffer`).
 
 **Tools: editor, inspector and agents**
 - The editor's **Window → Assets panel** hid and showed nothing: the frame wrote back the layout it
@@ -7005,6 +7029,17 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
   `+simd128` in `RUSTFLAGS`: with the list's own `RUSTFLAGS` set, Cargo
   ignored `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS` and the feature
   refused to build.
+- The offscreen render tests pass under `PONKO_GPU_TIER=webgl2` again: the
+  ones that asserted what a compute-capable desktop device does (the
+  sky kit's volumetric clouds, crowds and instance cells on the GPU path,
+  TAA history, MetalFX's temporal scaler, the screen reflections the
+  allocation budget's control turns on, the water kit's GPU FFT, the CPU
+  route of instance batches and cells) skip with
+  the reason or expect the tier's own path. The split-screen spot light
+  test sizes the lights' shadow atlas within the device's largest texture
+  as a game's frame does, so it now draws (and passes) on the `baseline`
+  and `webgl2` tiers, and the video memory test's probe texture fits a
+  2048-texel limit.
 
 ### Security
 
