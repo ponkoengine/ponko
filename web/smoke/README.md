@@ -351,13 +351,20 @@ Each load is cold: a script first in the page moves every `0.5` and `1.0`
 literal in its shaders by a hair, with two random salts per load (about a
 million combinations), so no pipeline comes from Safari's compile cache.
 (A change that leaves the values alone, a comment or an unused constant, is
-dropped before the cache sees it.) The script posts frames, WebGPU
-submissions, pipelines and errors back to the runner each second. A page
-passes once its frames and submissions each went up by 100 within 5 seconds
-and it was still drawing `--settle` seconds later. It fails as
-`not-drawing` (nothing like that by `--timeout`), `stopped`, `blocked` (no
-report for 30 s), `page-error` (a page error, a panic, a `RangeError`, or
-the page's own error state), `device-lost`, `gpu-error` or `hidden`.
+dropped before the cache sees it.) The script reports submissions to the
+game canvas and samples its pixels between frames. A page passes once it
+has a game canvas, submits passes that store or resolve into 100 distinct
+canvas textures within 5 seconds after pipeline creation settles, and
+keeps drawing through `--settle`. Offscreen compile submissions cannot
+count toward that total. The latest canvas sample must pass the same
+flatness and brightness checks as the gallery runner, with up to 6 seconds
+to retry the readback. The report includes the canvas frame count and picture
+statistics.
+
+The runner reports `no-canvas` or `not-drawing` if startup exceeds
+`--timeout`. It can also fail as `stopped`, `picture`, `blocked` (no report
+for 30 s), `page-error` (a page error, panic, `RangeError`, or the page's
+own error state), `device-lost`, `gpu-error`, or `hidden`.
 
 | Option | Default | |
 |---|---|---|

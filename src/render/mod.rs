@@ -588,6 +588,8 @@ mod regression_sequence_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod regression_stage;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod removed_pass_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod render_target_frame_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod reverse_z_render_test;

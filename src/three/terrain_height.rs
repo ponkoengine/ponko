@@ -100,7 +100,8 @@ impl TerrainHeightMapDesc {
         outside: f32 => with_outside;
     }
 
-    /// The distance between neighbouring texels, along x and z.
+    /// The distance between neighbouring texels, along x and z. An axis
+    /// with fewer than two texels uses the whole axis size.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -109,10 +110,11 @@ impl TerrainHeightMapDesc {
     /// ```
     #[must_use]
     pub fn spacing(&self) -> Vec2 {
-        self.size / Vec2::new((self.texels[0] - 1).max(1) as f32, (self.texels[1] - 1).max(1) as f32)
+        let intervals = self.texels.map(|n| n.saturating_sub(1).max(1) as f32);
+        self.size / Vec2::from_array(intervals)
     }
 
-    /// What the GPU image costs, in bytes.
+    /// What the GPU image costs, in bytes, saturating at `u64::MAX`.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -121,7 +123,8 @@ impl TerrainHeightMapDesc {
     /// ```
     #[must_use]
     pub fn bytes(&self) -> u64 {
-        u64::from(self.texels[0]) * u64::from(self.texels[1]) * 4
+        let texels = u64::from(self.texels[0]) * u64::from(self.texels[1]);
+        texels.saturating_mul(4)
     }
 
     /// Says what's wrong, if anything.
@@ -428,6 +431,18 @@ mod tests {
         assert_eq!(d.spacing(), Vec2::ONE);
         let (at, size) = d.block(d.corner, d.corner + d.size, true).unwrap();
         assert_eq!((at, size), ([0, 0], [17, 9]));
+    }
+
+    #[test]
+    fn spacing_of_a_descriptor_with_zero_texels_does_not_underflow() {
+        let desc = TerrainHeightMapDesc::new(Vec2::ZERO, Vec2::ONE, [0, 0]);
+        assert_eq!(desc.spacing(), Vec2::ONE);
+    }
+
+    #[test]
+    fn the_byte_estimate_saturates_for_an_unrepresentably_large_map() {
+        let desc = TerrainHeightMapDesc::new(Vec2::ZERO, Vec2::ONE, [u32::MAX; 2]);
+        assert_eq!(desc.bytes(), u64::MAX);
     }
 
     #[test]

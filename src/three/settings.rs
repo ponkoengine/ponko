@@ -241,8 +241,9 @@ impl SceneSettings {
 /// [`scene_compute`](Self::scene_compute),
 /// [`target_effects`](Self::target_effects) and last
 /// [`effects`](Self::effects), before bloom and tone mapping. Each list runs
-/// in its own order; add, remove or reorder entries freely. At
-/// `ctx.scene3d.passes`.
+/// in its own order, even when its entries are the only content in the scene.
+/// Add, remove or reorder entries freely. An entry taken off stops running
+/// from the next frame on. At `ctx.scene3d.passes`.
 ///
 /// ```no_run
 /// # use ponko::prelude::*;
@@ -259,9 +260,8 @@ impl SceneSettings {
 /// its own pass every frame: a compute pass runs its shader once per texel
 /// of its target or element of its buffer, a screen or target effect is a
 /// full-screen pass, and a target camera draws the 3D world again into its
-/// target. Compute passes need compute shaders and buffer passes need
-/// storage buffers: on WebGL2 texture passes are rejected when made and
-/// buffer passes do nothing.
+/// target. On WebGL2, compatible texture compute passes run as fragment
+/// passes. Buffer compute passes need storage buffers and are skipped there.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
 pub struct RenderPasses {

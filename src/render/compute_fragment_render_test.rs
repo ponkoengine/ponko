@@ -55,7 +55,7 @@ fn compute(c: Cell) -> vec4<f32> {
 }";
 
 /// A device with WebGL2's limits: no compute shaders, no storage.
-fn webgl2() -> Option<TestGpu> {
+pub(super) fn webgl2() -> Option<TestGpu> {
     gpu_with(|_| {
         Ok(wgpu::DeviceDescriptor {
             required_limits: wgpu::Limits::downlevel_webgl2_defaults(),
@@ -65,7 +65,7 @@ fn webgl2() -> Option<TestGpu> {
 }
 
 /// A game on `gpu`'s offscreen renderer (as `readback_render_test`).
-fn game_on(gpu: TestGpu) -> Ctx {
+pub(super) fn game_on(gpu: TestGpu) -> Ctx {
     let mut ctx = Ctx::new(1.0 / 60.0, vec2(32.0, 32.0));
     ctx.audio.headless = true;
     ctx.scene3d.sky.atmosphere = false;
@@ -75,7 +75,7 @@ fn game_on(gpu: TestGpu) -> Ctx {
 }
 
 /// One frame.
-fn frame(ctx: &mut Ctx) {
+pub(super) fn frame(ctx: &mut Ctx) {
     ctx.begin_frame(FrameTiming {
         dt: 1.0 / 60.0,
         seconds: 1.0 / 60.0,
@@ -87,7 +87,7 @@ fn frame(ctx: &mut Ctx) {
 
 /// Reads all of `target` back (asked while its passes hold it, so it is the
 /// state they left).
-fn read_all(ctx: &mut Ctx, target: RenderTarget) -> Vec<Vec4> {
+pub(super) fn read_all(ctx: &mut Ctx, target: RenderTarget) -> Vec<Vec4> {
     let size = uvec2(target.width(), target.height());
     let read = ctx.gfx.read_render_target(target, UVec2::ZERO, size);
     ctx.render_frame();
@@ -104,6 +104,26 @@ fn read_all(ctx: &mut Ctx, target: RenderTarget) -> Vec<Vec4> {
         ctx.render_frame();
     }
     panic!("no answer in 30 frames");
+}
+
+#[test]
+fn a_fragment_compute_reload_reports_an_unsupported_buffer_replacement() {
+    let Some(gpu) = webgl2() else { return };
+    let mut ctx = game_on(gpu);
+    let target = ctx.gfx.create_render_target(2, 2);
+    let source = "fn compute(c: Cell) -> vec4<f32> { return vec4<f32>(0.5); }";
+    let compute = ctx.gfx.try_create_compute("reload test", source).unwrap();
+    ctx.scene3d.passes.compute.push(ComputePass::new(compute, target));
+    assert!(
+        read_all(&mut ctx, target)
+            .iter()
+            .all(|&pixel| pixel == Vec4::splat(0.5))
+    );
+
+    let replacement = "fn update(i: u32) { items[i] = vec4<f32>(1.0); }";
+    let result = ctx.gfx.reload_compute(compute.id, "reload test", replacement);
+    let err = result.expect_err("the GPU cannot run the replacement");
+    assert!(err.contains("storage buffers"), "{err}");
 }
 
 /// Runs the diffusion on `gpu`: the seeding frame, `STEPS` more, then the

@@ -12,8 +12,8 @@
 // of it (about 15 seconds) left the canvas stuck for good, and a buffer
 // mapped then came back empty (issue #701). Playwright's WebKit build
 // doesn't show this, so this check opens the pages in the Safari app itself
-// (`open -a Safari`), with a script first in each page that reports frames,
-// submissions and errors back to this program. Every shader is nudged by a
+// (`open -a Safari`), with a script first in each page that reports canvas
+// frames, picture statistics and errors back to this program. Every shader is nudged by a
 // hair per load (nudgeShader in safari-lib.mjs), so each load compiles cold,
 // as a player's first visit does; `--warm` leaves them alone.
 //
@@ -122,7 +122,13 @@ async function checkPage(entry, base, runs, args) {
     backend: null,
     ua: null,
     take(report) {
-      samples.push({ at: seconds(), counts: report.counts, gallery: report.gallery, visible: report.visible });
+      // The final poll sends the page away. Keep the report's counts and
+      // picture tied to the sample the verdict used.
+      if (run.done) return;
+      samples.push({
+        at: seconds(), counts: report.counts, gallery: report.gallery, visible: report.visible,
+        canvas: report.canvas, picture: report.picture,
+      });
       events.push(...(report.events ?? []));
       run.backend = report.backend ?? run.backend;
       run.ua = report.ua ?? run.ua;
@@ -194,6 +200,8 @@ async function main() {
         cold: args.cold,
         runningAtSeconds: verdict.runningAt ?? null,
         counts: last?.counts ?? null,
+        canvas: last?.canvas ?? false,
+        picture: last?.picture ?? null,
         outcome: { status, kind: verdict.kind, message: verdict.message },
         events,
       };

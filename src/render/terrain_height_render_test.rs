@@ -508,6 +508,38 @@ fn center(ctx: &mut Ctx, name: &str) -> [u8; 3] {
     [r, g, b]
 }
 
+#[test]
+fn the_normal_just_outside_a_raised_height_map_points_up() {
+    let Some(mut ctx) = with_map((64, 64), &hills()) else {
+        return;
+    };
+    let map = TerrainHeightMapDesc::new(Vec2::ZERO, Vec2::ONE, [2, 2]);
+    ctx.gfx.create_terrain_height_map(&map).unwrap();
+    ctx.gfx
+        .write_terrain_heights(&Heightfield::new(&[8.0; 4], 1.0), Vec2::ZERO)
+        .unwrap();
+    ctx.scene3d.camera.position = vec3(0.0, 0.0, 5.0);
+    ctx.scene3d.camera.look_at(Vec3::ZERO);
+    ctx.scene3d.post.tonemap = crate::render::Tonemap::None;
+    let shader = ctx.gfx.create_shader(
+        "outside normal",
+        "
+        fn surface(s: Surface) -> Surface {
+            var o = s;
+            o.albedo = vec3<f32>(terrain_normal(vec2<f32>(-0.25, 0.5)).y, 0.0, 0.0);
+            return o;
+        }",
+    );
+    let material = ctx.gfx.create_material(unlit(Color::WHITE).with_shader(shader));
+    let ball = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 16), material);
+    ctx.world.spawn((crate::d3::Transform::default(), Model::new(ball)));
+    let [red, _, _] = center(&mut ctx, "outside normal");
+    ctx.gfx.free_terrain_height_map();
+    let [up, _, _] = center(&mut ctx, "up normal");
+    assert!(up > 230, "the up normal is drawn: {up}");
+    assert!(red.abs_diff(up) <= 2, "outside normal: {red}, up: {up}");
+}
+
 /// The extra material images (`// ponko: material inputs + textures`) need
 /// three more slots than the frame group uses: a device with exactly that
 /// many (22 with decals, probes and reflections) keeps them, so the map yields

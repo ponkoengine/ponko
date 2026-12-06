@@ -30,6 +30,7 @@ import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 // Before playwright-core: it keeps the browser's own output for the report.
 import { browserLog } from "./browser-log.mjs";
+import { GAME_CANVAS, pixelStats } from "./canvas-lib.mjs";
 import { chromium, firefox, webkit } from "playwright-core";
 import {
   BrowserHang,
@@ -60,8 +61,7 @@ import {
   withDeadline,
 } from "./lib.mjs";
 
-// The canvas web/index.html gives the engine (its CANVAS_ID in src/web.rs).
-export const GAME_CANVAS = "canvas#ponko";
+export { GAME_CANVAS };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const LAUNCHERS = { chromium, firefox, webkit };
@@ -193,89 +193,44 @@ export async function probe(context, url, backend) {
   }
 }
 
+async function canvasStatsInPage(base64, selector, stats) {
+  let image;
+  if (base64) {
+    image = new Image();
+    image.src = `data:image/png;base64,${base64}`;
+    await image.decode();
+  } else {
+    image = document.querySelector(selector);
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const ctx = canvas.getContext("2d");
+  if (base64) {
+    ctx.drawImage(image, 0, 0);
+  } else {
+    // Copy inside an animation frame, in the same task as the game's own
+    // frame callback: a WebGPU canvas is only readable until its frame is
+    // presented.
+    await new Promise((ok) =>
+      requestAnimationFrame(() => {
+        ctx.drawImage(image, 0, 0);
+        ok();
+      }),
+    );
+  }
+  const { data } = ctx.getImageData(0, 0, image.width, image.height);
+  return stats(data, image.width, image.height);
+}
+
 /**
  * Counts colors and pixels unlike the most common one, inside the browser:
  * of a PNG screenshot, or (without one) of the game canvas copied with
  * drawImage, which also sees WebGPU canvases that headless screenshots miss.
  */
 export async function canvasStats(page, png) {
-  return page.evaluate(async ([base64, selector]) => {
-    let image;
-    if (base64) {
-      image = new Image();
-      image.src = `data:image/png;base64,${base64}`;
-      await image.decode();
-    } else {
-      image = document.querySelector(selector);
-    }
-    const canvas = document.createElement("canvas");
-    canvas.width = image.width;
-    canvas.height = image.height;
-    const ctx = canvas.getContext("2d");
-    if (base64) {
-      ctx.drawImage(image, 0, 0);
-    } else {
-      // Copy inside an animation frame, in the same task as the game's own
-      // frame callback: a WebGPU canvas is only readable until its frame is
-      // presented.
-      await new Promise((ok) =>
-        requestAnimationFrame(() => {
-          ctx.drawImage(image, 0, 0);
-          ok();
-        }),
-      );
-    }
-    const { data } = ctx.getImageData(0, 0, image.width, image.height);
-    const counts = new Map();
-    for (let i = 0; i < data.length; i += 4) {
-      const key = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    const pixels = data.length / 4;
-    let top = 0;
-    let common = 0;
-    for (const [key, count] of counts) {
-      if (count > top) [top, common] = [count, key];
-    }
-    // How much of the picture clearly differs from its most common color
-    // (antialiasing and dithering don't count), and how bright it is: a
-    // frame that is one flat color with a line of text, or nearly black,
-    // has drawn little of the game.
-    const [cr, cg, cb] = [(common >> 16) & 255, (common >> 8) & 255, common & 255];
-    const luma = new Uint32Array(256);
-    let apart = 0;
-    let colorful = 0;
-    let lumaSum = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
-      if (Math.abs(r - cr) + Math.abs(g - cg) + Math.abs(b - cb) > 32) {
-        apart++;
-        // Not grey: a sprite, a particle, a colored line, not white text.
-        if (Math.max(r, g, b) - Math.min(r, g, b) > 40) colorful++;
-      }
-      const y = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
-      luma[y]++;
-      lumaSum += y;
-    }
-    let brightest = 255;
-    for (let seen = 0, y = 255; y >= 0; y--) {
-      seen += luma[y];
-      if (seen >= pixels / 100) {
-        brightest = y;
-        break;
-      }
-    }
-    return {
-      width: image.width,
-      height: image.height,
-      colors: counts.size,
-      foreground: (pixels - top) / pixels,
-      spread: apart / pixels,
-      colorful: colorful / pixels,
-      luma: lumaSum / pixels / 255,
-      brightLuma: brightest / 255,
-    };
-  }, [png ? png.toString("base64") : null, GAME_CANVAS]);
+  const base64 = png ? png.toString("base64") : null;
+  return page.evaluate(`(${canvasStatsInPage})(${JSON.stringify(base64)}, ${JSON.stringify(GAME_CANVAS)}, ${pixelStats})`);
 }
 
 /** The fixture's `<html data-smoke>` state, or null before its first frame. */

@@ -1491,10 +1491,22 @@ impl Renderer3D {
         name: &str,
         user: &str,
     ) -> Result<(), Box<ShaderDiagnostic>> {
+        let i = id as usize;
+        if matches!(
+            self.compute_pipelines.get(i),
+            Some(Some(compute_fragment::PassPipeline::Fragment(_)))
+        ) && defines(user, "update")
+        {
+            return Err(rejected(
+                name,
+                ShaderKind::Compute,
+                COMPUTE_VARIANT,
+                "replacing a texture compute pass with a GPU buffer update needs storage buffers; this GPU has none",
+            ));
+        }
         let Some((pipeline, verdict)) = self.build_pass_pipeline(device, name, user)? else {
             return Ok(());
         };
-        let i = id as usize;
         if i >= self.compute_pipelines.len() {
             return Ok(());
         }
@@ -2581,8 +2593,8 @@ impl Renderer3D {
     }
 
     /// Whether this frame has anything to draw. A target camera always
-    /// draws (its render target is cleared even with nothing in sight),
-    /// and so do held items (`view_model.rs`) alone.
+    /// clears its target even with nothing in sight. Compute passes, effects
+    /// and held items (`view_model.rs`) can also run on their own.
     pub fn has_draws(&self) -> bool {
         self.static_batches.iter().any(Option::is_some)
             || !self.lists.views.is_empty()
@@ -2593,6 +2605,8 @@ impl Renderer3D {
             || self.debug_lines.as_ref().is_some_and(|l| l.count() > 0)
             || !self.lists.computes.is_empty()
             || !self.lists.scene_computes.is_empty()
+            || !self.effects.frame.is_empty()
+            || !self.effects.target_frame.is_empty()
     }
 
     #[cfg(test)]
