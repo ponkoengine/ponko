@@ -694,6 +694,10 @@ name = "ui_access_window"
 harness = false
 
 [[example]]
+name = "joystick"
+required-features = ["gamepad-sdl"]
+
+[[example]]
 name = "physics"
 required-features = ["physics"]
 
@@ -784,6 +788,10 @@ required-features = ["3d"]
 [[example]]
 name = "light_shafts"
 required-features = ["3d"]
+
+[[example]]
+name = "hdr_display"
+required-features = ["3d", "window"]
 
 [[example]]
 name = "sky_kit"

@@ -14,7 +14,9 @@ use glam::IVec2;
 
 use super::controller::{GamepadInfo, GamepadMotion, MotorLevels};
 use super::gamepad_extras::{GamepadOutput, GamepadTouchpadFinger, TriggerEffect};
-use super::joystick::{ForceFeedback, Joystick, JoystickInfo, MAX_JOYSTICKS};
+use super::joystick::{
+    ExtendedForceFeedbackSupport, ForceFeedback, ForceFeedbackEffects, Joystick, JoystickInfo, MAX_JOYSTICKS,
+};
 use super::{Gamepad, GamepadAxis, GamepadButton, Input, MAX_GAMEPADS};
 use crate::ctx::Ctx;
 
@@ -100,6 +102,13 @@ pub trait GamepadBackend: Send + 'static {
         let _ = (device, effects);
     }
 
+    /// Plays the complete effect request. Backends supporting only the
+    /// original effects can keep implementing [`Self::set_force_feedback`].
+    /// The backend stops its effects when a joystick disconnects.
+    fn set_force_feedback_effects(&mut self, device: DeviceKey, effects: ForceFeedbackEffects) {
+        self.set_force_feedback(device, effects.base);
+    }
+
     /// Sets the light bar's RGB channels. Black switches the light off.
     fn set_light(&mut self, device: DeviceKey, rgb: [u8; 3]) {
         let _ = (device, rgb);
@@ -123,6 +132,7 @@ pub struct GamepadEvents<'a> {
     slots: &'a mut Slots<MAX_GAMEPADS>,
     sent_output: &'a mut [GamepadOutput; MAX_GAMEPADS],
     joystick_slots: &'a mut Slots<MAX_JOYSTICKS>,
+    sent_force_feedback: &'a mut [ForceFeedbackEffects; MAX_JOYSTICKS],
 }
 
 impl GamepadEvents<'_> {
@@ -200,10 +210,18 @@ impl GamepadEvents<'_> {
         Some(joystick)
     }
 
+    /// Reports which extended force feedback settings the connected joystick supports.
+    pub fn joystick_extended_force_feedback(&mut self, device: DeviceKey, support: ExtendedForceFeedbackSupport) {
+        if let Some(joystick) = self.joystick(device) {
+            self.input.joysticks.extended_support[joystick.slot()] = support;
+        }
+    }
+
     /// Joystick `device` disconnected: its held buttons read as released
     /// this frame, and its slot waits for it to come back.
     pub fn joystick_disconnected(&mut self, device: DeviceKey) {
         if let Some(slot) = self.joystick_slots.release(device) {
+            self.sent_force_feedback[slot] = ForceFeedbackEffects::OFF;
             self.input.disconnect_joystick(Joystick(slot as u8));
         }
     }
@@ -293,7 +311,7 @@ pub(crate) struct GamepadDriver {
     sent_output: [GamepadOutput; MAX_GAMEPADS],
     joystick_slots: Slots<MAX_JOYSTICKS>,
     /// The force feedback last sent to each joystick.
-    sent_force_feedback: [ForceFeedback; MAX_JOYSTICKS],
+    sent_force_feedback: [ForceFeedbackEffects; MAX_JOYSTICKS],
 }
 
 impl std::fmt::Debug for GamepadDriver {
@@ -333,8 +351,8 @@ impl GamepadDriver {
         }
         for slot in 0..MAX_JOYSTICKS {
             if let Some(device) = self.joystick_slots.held[slot] {
-                if !self.sent_force_feedback[slot].is_off() {
-                    old.set_force_feedback(device, ForceFeedback::OFF);
+                if self.sent_force_feedback[slot] != ForceFeedbackEffects::OFF {
+                    old.set_force_feedback_effects(device, ForceFeedbackEffects::OFF);
                 }
                 input.disconnect_joystick(Joystick(slot as u8));
             }
@@ -343,7 +361,7 @@ impl GamepadDriver {
         self.sent = [MotorLevels::OFF; MAX_GAMEPADS];
         self.sent_output = Default::default();
         self.joystick_slots = Slots::default();
-        self.sent_force_feedback = [ForceFeedback::OFF; MAX_JOYSTICKS];
+        self.sent_force_feedback = [ForceFeedbackEffects::OFF; MAX_JOYSTICKS];
     }
 
     /// Once per frame: counts rumble down by `dt` real seconds, sends the
@@ -396,14 +414,14 @@ impl GamepadDriver {
     fn send_force_feedback(&mut self, input: &Input) {
         for slot in 0..MAX_JOYSTICKS {
             let Some(device) = self.joystick_slots.held[slot] else {
-                self.sent_force_feedback[slot] = ForceFeedback::OFF;
+                self.sent_force_feedback[slot] = ForceFeedbackEffects::OFF;
                 continue;
             };
             let want = input.joysticks.force_feedback[slot];
             if want != self.sent_force_feedback[slot] {
                 self.sent_force_feedback[slot] = want;
                 if let Some(mut backend) = self.backend() {
-                    backend.set_force_feedback(device, want);
+                    backend.set_force_feedback_effects(device, want);
                 }
             }
         }
@@ -417,6 +435,7 @@ impl GamepadDriver {
             slots: &mut self.slots,
             sent_output: &mut self.sent_output,
             joystick_slots: &mut self.joystick_slots,
+            sent_force_feedback: &mut self.sent_force_feedback,
         };
         backend.poll(&mut events);
     }
@@ -760,7 +779,12 @@ impl GamepadBackend for FakeGamepads {
                     events.joystick_connected(key, info);
                 }
                 FakeEvent::Disconnected(key, false) => events.disconnected(key),
-                FakeEvent::Disconnected(key, true) => events.joystick_disconnected(key),
+                FakeEvent::Disconnected(key, true) => {
+                    if !self.force_feedback(key).is_off() {
+                        self.set_force_feedback(key, ForceFeedback::OFF);
+                    }
+                    events.joystick_disconnected(key);
+                }
                 FakeEvent::Button(key, button, down) => events.button(key, button, down),
                 FakeEvent::Axis(key, axis, value) => events.axis(key, axis, value),
                 FakeEvent::Motion(key, motion) => events.motion(key, motion),
@@ -852,6 +876,32 @@ mod tests {
             ctx.input.joystick_down(Joystick(2), 0),
             "a new device takes a slot nobody waits for"
         );
+    }
+
+    #[test]
+    fn unplugging_stops_force_feedback_even_if_the_wheel_reconnects_in_the_same_poll() {
+        let fake = FakeGamepads::new();
+        let device = fake.connect_joystick(JoystickInfo::new("Wheel"));
+        let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::ONE);
+        ctx.set_gamepad_backend(fake.clone());
+        let wheel = ctx.input.joysticks()[0];
+        let request = ForceFeedback {
+            spring: 0.25,
+            ..ForceFeedback::OFF
+        };
+        ctx.input.set_force_feedback(wheel, request);
+        ctx.poll_gamepads(1.0 / 60.0);
+        assert_eq!(fake.force_feedback(device), request);
+
+        fake.disconnect(device);
+        fake.reconnect(device);
+        ctx.poll_gamepads(1.0 / 60.0);
+        assert_eq!(ctx.input.joysticks(), [wheel]);
+        assert!(fake.force_feedback(device).is_off());
+
+        ctx.input.set_force_feedback(wheel, request);
+        ctx.poll_gamepads(1.0 / 60.0);
+        assert_eq!(fake.force_feedback(device), request);
     }
 
     #[test]

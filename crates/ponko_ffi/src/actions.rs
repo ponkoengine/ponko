@@ -344,7 +344,9 @@ pub unsafe extern "C" fn ponko_ctx_actions(ctx: *mut PonkoCtx, map: *mut PonkoAc
 
 /// Feed manual input: kind 0 key, 1 mouse, 2 gamepad button, 3 gamepad axis,
 /// 4 focus lost, 5 gamepad disconnected, 8 gamepad connected (into `slot`,
-/// generic family). Digital value is 0 released, nonzero held.
+/// generic family), 9 joystick connected, 10 joystick disconnected, 11 joystick
+/// axis, 12 joystick button, 13 joystick hat (SDL bit mask: up 1, right 2,
+/// down 4, left 8). Digital value is 0 released, nonzero held.
 /// ```
 /// assert_ne!(unsafe { ponko_ffi::ponko_ctx_feed_input(std::ptr::null_mut(), 0, 0, 0, 1.0) } as u32, 0);
 /// ```
@@ -433,6 +435,15 @@ pub(crate) fn input_event(kind: u32, slot: u32, input: u32, value: f32) -> Resul
         4 => InputEvent::FocusLost,
         5 => InputEvent::GamepadDisconnected(pad(slot)?),
         8 => InputEvent::GamepadConnected(pad(slot)?),
+        9 => InputEvent::JoystickConnected(crate::joysticks::joystick(slot)?),
+        10 => InputEvent::JoystickDisconnected(crate::joysticks::joystick(slot)?),
+        11 => InputEvent::JoystickAxis(crate::joysticks::joystick(slot)?, input as usize, value),
+        12 => InputEvent::JoystickButton(crate::joysticks::joystick(slot)?, input as usize, value != 0.0),
+        13 if (0.0..=15.0).contains(&value) && value.fract() == 0.0 => InputEvent::JoystickHat(
+            crate::joysticks::joystick(slot)?,
+            input as usize,
+            ponko::input::hat_from_bits(value as u8),
+        ),
         _ => return Err(invalid("unknown input event kind")),
     })
 }

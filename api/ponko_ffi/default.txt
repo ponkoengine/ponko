@@ -473,6 +473,18 @@ impl core::fmt::Debug for ponko_ffi::PonkoFilterMode
 pub fn ponko_ffi::PonkoFilterMode::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoFilterMode
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoFilterMode
+#[repr(u32)] pub enum ponko_ffi::PonkoForceWaveform
+pub ponko_ffi::PonkoForceWaveform::PONKO_FORCE_WAVE_OFF = 0
+pub ponko_ffi::PonkoForceWaveform::PONKO_FORCE_WAVE_SAW_DOWN = 5
+pub ponko_ffi::PonkoForceWaveform::PONKO_FORCE_WAVE_SAW_UP = 4
+pub ponko_ffi::PonkoForceWaveform::PONKO_FORCE_WAVE_SINE = 1
+pub ponko_ffi::PonkoForceWaveform::PONKO_FORCE_WAVE_SQUARE = 2
+pub ponko_ffi::PonkoForceWaveform::PONKO_FORCE_WAVE_TRIANGLE = 3
+impl core::clone::Clone for ponko_ffi::PonkoForceWaveform
+pub fn ponko_ffi::PonkoForceWaveform::clone(&self) -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoForceWaveform
+pub fn ponko_ffi::PonkoForceWaveform::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoForceWaveform
 #[repr(C)] pub enum ponko_ffi::PonkoGamepadAxis
 pub ponko_ffi::PonkoGamepadAxis::PONKO_GAMEPAD_LEFT_STICK_X
 pub ponko_ffi::PonkoGamepadAxis::PONKO_GAMEPAD_LEFT_STICK_Y
@@ -771,6 +783,51 @@ impl core::fmt::Debug for ponko_ffi::PonkoJointMotionKind
 pub fn ponko_ffi::PonkoJointMotionKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoJointMotionKind
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoJointMotionKind
+#[repr(u32)] pub enum ponko_ffi::PonkoJoystickAxisRange
+pub ponko_ffi::PonkoJoystickAxisRange::PONKO_JOYSTICK_AXIS_FULL = 0
+pub ponko_ffi::PonkoJoystickAxisRange::PONKO_JOYSTICK_AXIS_NEGATIVE = 2
+pub ponko_ffi::PonkoJoystickAxisRange::PONKO_JOYSTICK_AXIS_POSITIVE = 1
+pub ponko_ffi::PonkoJoystickAxisRange::PONKO_JOYSTICK_AXIS_UNIPOLAR = 3
+impl core::clone::Clone for ponko_ffi::PonkoJoystickAxisRange
+pub fn ponko_ffi::PonkoJoystickAxisRange::clone(&self) -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoJoystickAxisRange
+pub fn ponko_ffi::PonkoJoystickAxisRange::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoJoystickAxisRange
+#[repr(u32)] pub enum ponko_ffi::PonkoJoystickBindingKind
+pub ponko_ffi::PonkoJoystickBindingKind::PONKO_JOYSTICK_BIND_AXIS = 2
+pub ponko_ffi::PonkoJoystickBindingKind::PONKO_JOYSTICK_BIND_BUTTON = 0
+pub ponko_ffi::PonkoJoystickBindingKind::PONKO_JOYSTICK_BIND_HAT = 1
+impl core::clone::Clone for ponko_ffi::PonkoJoystickBindingKind
+pub fn ponko_ffi::PonkoJoystickBindingKind::clone(&self) -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoJoystickBindingKind
+pub fn ponko_ffi::PonkoJoystickBindingKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoJoystickBindingKind
+#[repr(u32)] pub enum ponko_ffi::PonkoJoystickHatDirection
+pub ponko_ffi::PonkoJoystickHatDirection::PONKO_JOYSTICK_HAT_DOWN = 2
+pub ponko_ffi::PonkoJoystickHatDirection::PONKO_JOYSTICK_HAT_LEFT = 3
+pub ponko_ffi::PonkoJoystickHatDirection::PONKO_JOYSTICK_HAT_RIGHT = 1
+pub ponko_ffi::PonkoJoystickHatDirection::PONKO_JOYSTICK_HAT_UP = 0
+impl core::clone::Clone for ponko_ffi::PonkoJoystickHatDirection
+pub fn ponko_ffi::PonkoJoystickHatDirection::clone(&self) -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoJoystickHatDirection
+pub fn ponko_ffi::PonkoJoystickHatDirection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoJoystickHatDirection
+#[repr(u32)] pub enum ponko_ffi::PonkoJoystickKind
+pub ponko_ffi::PonkoJoystickKind::PONKO_JOYSTICK_ARCADE_PAD = 5
+pub ponko_ffi::PonkoJoystickKind::PONKO_JOYSTICK_ARCADE_STICK = 4
+pub ponko_ffi::PonkoJoystickKind::PONKO_JOYSTICK_DANCE_PAD = 6
+pub ponko_ffi::PonkoJoystickKind::PONKO_JOYSTICK_DRUM_KIT = 8
+pub ponko_ffi::PonkoJoystickKind::PONKO_JOYSTICK_FLIGHT_STICK = 2
+pub ponko_ffi::PonkoJoystickKind::PONKO_JOYSTICK_GAMEPAD = 9
+pub ponko_ffi::PonkoJoystickKind::PONKO_JOYSTICK_GUITAR = 7
+pub ponko_ffi::PonkoJoystickKind::PONKO_JOYSTICK_THROTTLE = 3
+pub ponko_ffi::PonkoJoystickKind::PONKO_JOYSTICK_UNKNOWN = 0
+pub ponko_ffi::PonkoJoystickKind::PONKO_JOYSTICK_WHEEL = 1
+impl core::clone::Clone for ponko_ffi::PonkoJoystickKind
+pub fn ponko_ffi::PonkoJoystickKind::clone(&self) -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoJoystickKind
+pub fn ponko_ffi::PonkoJoystickKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoJoystickKind
 #[repr(C)] pub enum ponko_ffi::PonkoKey
 pub ponko_ffi::PonkoKey::PONKO_KEY_A
 pub ponko_ffi::PonkoKey::PONKO_KEY_APOSTROPHE
@@ -2875,6 +2932,28 @@ impl core::fmt::Debug for ponko_ffi::PonkoFont
 pub fn ponko_ffi::PonkoFont::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoFont
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoFont
+#[repr(C)] pub struct ponko_ffi::PonkoForceFeedback
+pub ponko_ffi::PonkoForceFeedback::autocenter: f32
+pub ponko_ffi::PonkoForceFeedback::constant: f32
+pub ponko_ffi::PonkoForceFeedback::damper: f32
+pub ponko_ffi::PonkoForceFeedback::friction: f32
+pub ponko_ffi::PonkoForceFeedback::gain: f32
+pub ponko_ffi::PonkoForceFeedback::hz: f32
+pub ponko_ffi::PonkoForceFeedback::ramp_end: f32
+pub ponko_ffi::PonkoForceFeedback::ramp_ms: u32
+pub ponko_ffi::PonkoForceFeedback::ramp_start: f32
+pub ponko_ffi::PonkoForceFeedback::set_gain: bool
+pub ponko_ffi::PonkoForceFeedback::spring: f32
+pub ponko_ffi::PonkoForceFeedback::spring_center: f32
+pub ponko_ffi::PonkoForceFeedback::strength: f32
+pub ponko_ffi::PonkoForceFeedback::waveform: u32
+impl core::clone::Clone for ponko_ffi::PonkoForceFeedback
+pub fn ponko_ffi::PonkoForceFeedback::clone(&self) -> Self
+impl core::default::Default for ponko_ffi::PonkoForceFeedback
+pub fn ponko_ffi::PonkoForceFeedback::default() -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoForceFeedback
+pub fn ponko_ffi::PonkoForceFeedback::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoForceFeedback
 #[repr(C)] pub struct ponko_ffi::PonkoFrameStats
 pub ponko_ffi::PonkoFrameStats::avg_ms: f32
 pub ponko_ffi::PonkoFrameStats::display_wait_ms: f32
@@ -3397,6 +3476,71 @@ pub fn ponko_ffi::PonkoJointTrack::clone(&self) -> Self
 impl core::fmt::Debug for ponko_ffi::PonkoJointTrack
 pub fn ponko_ffi::PonkoJointTrack::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoJointTrack
+#[repr(C)] pub struct ponko_ffi::PonkoJoystickBinding
+pub ponko_ffi::PonkoJoystickBinding::deadzone: f32
+pub ponko_ffi::PonkoJoystickBinding::device_kind: u32
+pub ponko_ffi::PonkoJoystickBinding::direction: u32
+pub ponko_ffi::PonkoJoystickBinding::index: usize
+pub ponko_ffi::PonkoJoystickBinding::invert: bool
+pub ponko_ffi::PonkoJoystickBinding::match_ids: bool
+pub ponko_ffi::PonkoJoystickBinding::product_id: u16
+pub ponko_ffi::PonkoJoystickBinding::range: u32
+pub ponko_ffi::PonkoJoystickBinding::saturation: f32
+pub ponko_ffi::PonkoJoystickBinding::source: u32
+pub ponko_ffi::PonkoJoystickBinding::vendor_id: u16
+impl core::clone::Clone for ponko_ffi::PonkoJoystickBinding
+pub fn ponko_ffi::PonkoJoystickBinding::clone(&self) -> Self
+impl core::default::Default for ponko_ffi::PonkoJoystickBinding
+pub fn ponko_ffi::PonkoJoystickBinding::default() -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoJoystickBinding
+pub fn ponko_ffi::PonkoJoystickBinding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoJoystickBinding
+#[repr(C)] pub struct ponko_ffi::PonkoJoystickButtonState
+pub ponko_ffi::PonkoJoystickButtonState::down: bool
+pub ponko_ffi::PonkoJoystickButtonState::pressed: bool
+pub ponko_ffi::PonkoJoystickButtonState::released: bool
+impl core::clone::Clone for ponko_ffi::PonkoJoystickButtonState
+pub fn ponko_ffi::PonkoJoystickButtonState::clone(&self) -> Self
+impl core::default::Default for ponko_ffi::PonkoJoystickButtonState
+pub fn ponko_ffi::PonkoJoystickButtonState::default() -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoJoystickButtonState
+pub fn ponko_ffi::PonkoJoystickButtonState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoJoystickButtonState
+#[repr(C)] pub struct ponko_ffi::PonkoJoystickHat
+pub ponko_ffi::PonkoJoystickHat::x: i32
+pub ponko_ffi::PonkoJoystickHat::y: i32
+impl core::clone::Clone for ponko_ffi::PonkoJoystickHat
+pub fn ponko_ffi::PonkoJoystickHat::clone(&self) -> Self
+impl core::default::Default for ponko_ffi::PonkoJoystickHat
+pub fn ponko_ffi::PonkoJoystickHat::default() -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoJoystickHat
+pub fn ponko_ffi::PonkoJoystickHat::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoJoystickHat
+#[repr(C)] pub struct ponko_ffi::PonkoJoystickInfo
+pub ponko_ffi::PonkoJoystickInfo::autocenter: bool
+pub ponko_ffi::PonkoJoystickInfo::axes: usize
+pub ponko_ffi::PonkoJoystickInfo::buttons: usize
+pub ponko_ffi::PonkoJoystickInfo::connected: bool
+pub ponko_ffi::PonkoJoystickInfo::connected_this_frame: bool
+pub ponko_ffi::PonkoJoystickInfo::constant: bool
+pub ponko_ffi::PonkoJoystickInfo::damper: bool
+pub ponko_ffi::PonkoJoystickInfo::disconnected_this_frame: bool
+pub ponko_ffi::PonkoJoystickInfo::friction: bool
+pub ponko_ffi::PonkoJoystickInfo::gain: bool
+pub ponko_ffi::PonkoJoystickInfo::hats: usize
+pub ponko_ffi::PonkoJoystickInfo::kind: u32
+pub ponko_ffi::PonkoJoystickInfo::product_id: u16
+pub ponko_ffi::PonkoJoystickInfo::ramp: bool
+pub ponko_ffi::PonkoJoystickInfo::spring: bool
+pub ponko_ffi::PonkoJoystickInfo::vendor_id: u16
+pub ponko_ffi::PonkoJoystickInfo::waveforms: u32
+impl core::clone::Clone for ponko_ffi::PonkoJoystickInfo
+pub fn ponko_ffi::PonkoJoystickInfo::clone(&self) -> Self
+impl core::default::Default for ponko_ffi::PonkoJoystickInfo
+pub fn ponko_ffi::PonkoJoystickInfo::default() -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoJoystickInfo
+pub fn ponko_ffi::PonkoJoystickInfo::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoJoystickInfo
 #[repr(C)] pub struct ponko_ffi::PonkoKeyLabel
 pub ponko_ffi::PonkoKeyLabel::character: u32
 pub ponko_ffi::PonkoKeyLabel::key: u32
@@ -6672,6 +6816,7 @@ pub const ponko_ffi::PONKO_LIVE_COUNTS_EX_VERSION: u32
 pub const ponko_ffi::PONKO_LOOPBACK_LINK_VERSION: u32
 pub const ponko_ffi::PONKO_MATERIAL_DESC_EX_VERSION: u32
 pub const ponko_ffi::PONKO_MAX_GAMEPADS: u32
+pub const ponko_ffi::PONKO_MAX_JOYSTICKS: u32
 pub const ponko_ffi::PONKO_MESH_NONE: u32
 pub const ponko_ffi::PONKO_NAV_BAKE_SETTINGS_EX_VERSION: u32
 pub const ponko_ffi::PONKO_NAV_CROWD_STATS_VERSION: u32
@@ -6773,6 +6918,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_access_service(*mut ponko_ffi::PonkoAccess, u32, bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_access_write_component(*mut ponko_ffi::PonkoAccess, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_access_write_resource(*mut ponko_ffi::PonkoAccess, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_action_map_add_joystick_binding(*mut ponko_ffi::PonkoActionMap, *const core::ffi::primitives::c_char, ponko_ffi::PonkoJoystickBinding) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_action_map_count(*const ponko_ffi::PonkoActionMap, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_action_map_free(*mut ponko_ffi::PonkoActionMap)
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_action_map_get(*const ponko_ffi::PonkoActionMap, *const core::ffi::primitives::c_char, *mut u32, *mut ponko_ffi::PonkoActionBinding, usize, *mut usize) -> ponko_ffi::PonkoStatus
@@ -7288,6 +7434,11 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_joint_count(*mut ponko_ffi::PonkoCtx, u64, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_joint_matrix(*mut ponko_ffi::PonkoCtx, u64, usize, *mut f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_joint_pose(*mut ponko_ffi::PonkoCtx, u64, usize, *mut ponko_ffi::PonkoTransform3D) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_joystick_axis(*mut ponko_ffi::PonkoCtx, u32, usize, *mut f32) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_joystick_button(*mut ponko_ffi::PonkoCtx, u32, usize, *mut ponko_ffi::PonkoJoystickButtonState) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_joystick_hat(*mut ponko_ffi::PonkoCtx, u32, usize, *mut ponko_ffi::PonkoJoystickHat) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_joystick_info(*mut ponko_ffi::PonkoCtx, u32, *mut ponko_ffi::PonkoJoystickInfo) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_joystick_name(*mut ponko_ffi::PonkoCtx, u32, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_key_down(*mut ponko_ffi::PonkoCtx, u32, *mut bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_key_label(*mut ponko_ffi::PonkoCtx, u32, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_key_labels_changed(*mut ponko_ffi::PonkoCtx, *mut bool) -> ponko_ffi::PonkoStatus
@@ -7572,6 +7723,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_first_person_camera_rig(*mut ponko_ffi::PonkoCtx, *const ponko_ffi::PonkoFirstPersonCamera) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_follow_camera2d_rig(*mut ponko_ffi::PonkoCtx, *const ponko_ffi::PonkoFollowCamera2D) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_font_fallbacks(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoFont, *const ponko_ffi::PonkoFont, usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_force_feedback(*mut ponko_ffi::PonkoCtx, u32, ponko_ffi::PonkoForceFeedback) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_gamepad_family(*mut ponko_ffi::PonkoCtx, u32, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_gamepad_light(*mut ponko_ffi::PonkoCtx, u32, ponko_ffi::PonkoColor) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_gamepad_player_leds(*mut ponko_ffi::PonkoCtx, u32, i32) -> ponko_ffi::PonkoStatus
