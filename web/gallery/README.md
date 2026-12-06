@@ -67,7 +67,9 @@ file of baked light it writes first; `gamepad`: a controller, which the
 headless check can't plug in; `phone`: a phone's insets and keyboard;
 `dlss_probe`: NVIDIA's DLSS, which exists on Windows with Direct3D 12 only,
 so in a browser it builds but only prints "not available" to a console the
-page doesn't show), the
+page doesn't show; `light_shafts`: the scene the shafts' cost is measured
+on, seen through three glass panes fixed to the camera, a worst case for a
+benchmark and not a demonstration: `3d` shows the shafts), the
 smoke-test fixtures (`web_smoke`, `web_smoke_3d`, `web_editor_save`,
 `web_editor_unloaded`, `web_threads`, `web_threads_warning`, `web_spectrum`,
 `web_video`) and `bunnymark` (the same picture as `bunnymark_ecs`, which is

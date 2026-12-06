@@ -1213,6 +1213,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "3d")]
     #[test]
     fn the_light_shafts_image_takes_a_slot_after_the_height_map_and_never_the_material_images() {
         // After 16, the decals', the probes', the reflections' spread image
