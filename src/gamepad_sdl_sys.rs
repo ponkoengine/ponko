@@ -6,33 +6,74 @@ use std::ptr::NonNull;
 
 use sdl3_sys::events::{SDL_Event, SDL_EventType, SDL_PollEvent};
 use sdl3_sys::gamepad::{
-    SDL_CloseGamepad, SDL_Gamepad, SDL_GamepadHasSensor, SDL_GetGamepadGUIDForID, SDL_GetGamepadName,
-    SDL_GetGamepadProduct, SDL_GetGamepadProperties, SDL_GetGamepadSerial, SDL_GetGamepadTouchpadFinger,
-    SDL_GetGamepadType, SDL_GetGamepadVendor, SDL_GetGamepads, SDL_GetNumGamepadTouchpadFingers,
-    SDL_GetRealGamepadType, SDL_OpenGamepad, SDL_PROP_GAMEPAD_CAP_PLAYER_LED_BOOLEAN,
-    SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN,
+    SDL_CloseGamepad, SDL_GAMEPAD_BINDTYPE_AXIS, SDL_GAMEPAD_BINDTYPE_BUTTON, SDL_GAMEPAD_BINDTYPE_HAT, SDL_Gamepad,
+    SDL_GamepadHasSensor, SDL_GetGamepadBindings, SDL_GetGamepadGUIDForID, SDL_GetGamepadName, SDL_GetGamepadProduct,
+    SDL_GetGamepadProperties, SDL_GetGamepadSerial, SDL_GetGamepadTouchpadFinger, SDL_GetGamepadType,
+    SDL_GetGamepadVendor, SDL_GetGamepads, SDL_GetNumGamepadTouchpadFingers, SDL_GetRealGamepadType, SDL_OpenGamepad,
+    SDL_PROP_GAMEPAD_CAP_PLAYER_LED_BOOLEAN, SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN,
     SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, SDL_RumbleGamepad, SDL_RumbleGamepadTriggers, SDL_SendGamepadEffect,
     SDL_SetGamepadLED, SDL_SetGamepadPlayerIndex, SDL_SetGamepadSensorEnabled,
 };
 use sdl3_sys::haptic::{
-    SDL_CloseHaptic, SDL_CreateHapticEffect, SDL_GetHapticFeatures, SDL_HAPTIC_CONSTANT, SDL_HAPTIC_DAMPER,
-    SDL_HAPTIC_FRICTION, SDL_HAPTIC_INFINITY, SDL_HAPTIC_SINE, SDL_HAPTIC_SPRING, SDL_HAPTIC_STEERING_AXIS, SDL_Haptic,
-    SDL_HapticCondition, SDL_HapticConstant, SDL_HapticDirection, SDL_HapticEffect, SDL_HapticEffectID,
-    SDL_HapticPeriodic, SDL_IsJoystickHaptic, SDL_OpenHapticFromJoystick, SDL_RunHapticEffect, SDL_SetHapticAutocenter,
-    SDL_SetHapticGain, SDL_StopHapticEffect, SDL_UpdateHapticEffect,
+    SDL_CloseHaptic, SDL_CreateHapticEffect, SDL_DestroyHapticEffect, SDL_GetHapticFeatures, SDL_HAPTIC_CONSTANT,
+    SDL_HAPTIC_DAMPER, SDL_HAPTIC_FRICTION, SDL_HAPTIC_INFINITY, SDL_HAPTIC_RAMP, SDL_HAPTIC_SAWTOOTHDOWN,
+    SDL_HAPTIC_SAWTOOTHUP, SDL_HAPTIC_SINE, SDL_HAPTIC_SPRING, SDL_HAPTIC_SQUARE, SDL_HAPTIC_STEERING_AXIS,
+    SDL_HAPTIC_TRIANGLE, SDL_Haptic, SDL_HapticCondition, SDL_HapticConstant, SDL_HapticDirection, SDL_HapticEffect,
+    SDL_HapticEffectID, SDL_HapticEffectType, SDL_HapticPeriodic, SDL_HapticRamp, SDL_IsJoystickHaptic,
+    SDL_OpenHapticFromJoystick, SDL_RunHapticEffect, SDL_SetHapticAutocenter, SDL_SetHapticGain,
+    SDL_UpdateHapticEffect,
 };
 use sdl3_sys::init::{SDL_INIT_GAMEPAD, SDL_INIT_HAPTIC, SDL_InitSubSystem, SDL_QuitSubSystem};
 use sdl3_sys::joystick::{
-    SDL_CloseJoystick, SDL_GetJoystickGUID, SDL_GetJoystickName, SDL_GetJoystickProduct, SDL_GetJoystickSerial,
-    SDL_GetJoystickType, SDL_GetJoystickTypeForID, SDL_GetJoystickVendor, SDL_GetJoysticks, SDL_GetNumJoystickAxes,
-    SDL_GetNumJoystickButtons, SDL_GetNumJoystickHats, SDL_IsJoystickVirtual, SDL_Joystick, SDL_JoystickID,
-    SDL_OpenJoystick,
+    SDL_CloseJoystick, SDL_GetJoystickAxis, SDL_GetJoystickButton, SDL_GetJoystickGUID, SDL_GetJoystickHat,
+    SDL_GetJoystickName, SDL_GetJoystickProduct, SDL_GetJoystickSerial, SDL_GetJoystickType, SDL_GetJoystickTypeForID,
+    SDL_GetJoystickVendor, SDL_GetJoysticks, SDL_GetNumJoystickAxes, SDL_GetNumJoystickButtons, SDL_GetNumJoystickHats,
+    SDL_IsJoystickVirtual, SDL_Joystick, SDL_JoystickID, SDL_OpenJoystick,
 };
 use sdl3_sys::properties::SDL_GetBooleanProperty;
 use sdl3_sys::sensor::{SDL_SENSOR_ACCEL, SDL_SENSOR_GYRO};
 
 use crate::gamepad_sdl::{EFFECT_SLOTS, Effect, Opened, OpenedJoystick, PadEvent, PadSystem, dualsense, raw};
-use crate::input::{GamepadTouchpadFinger, TriggerEffect};
+use crate::input::joystick::INDEXED_CONTROLS;
+use crate::input::{ForceWaveform, GamepadTouchpadFinger, TriggerEffect};
+
+fn has_extra_inputs(pad: NonNull<SDL_Gamepad>, axes: usize, buttons: usize, hats: usize) -> bool {
+    let mut mapped_axes = [false; INDEXED_CONTROLS];
+    let mut mapped_buttons = [false; INDEXED_CONTROLS];
+    let mut mapped_hats = [false; INDEXED_CONTROLS];
+    let mark = |indices: &mut [bool], index: i32| {
+        if let Ok(index) = usize::try_from(index)
+            && let Some(mapped) = indices.get_mut(index)
+        {
+            *mapped = true;
+        }
+    };
+    // SAFETY: pad is live. SDL returns one allocation containing all the
+    // bindings and tags each input union with its active member.
+    unsafe {
+        let mut count = 0;
+        let bindings = SDL_GetGamepadBindings(pad.as_ptr(), &mut count);
+        if bindings.is_null() {
+            return false;
+        }
+        for &binding in std::slice::from_raw_parts(bindings, usize::try_from(count).unwrap_or(0)) {
+            let Some(binding) = binding.as_ref() else { continue };
+            match binding.input_type {
+                SDL_GAMEPAD_BINDTYPE_AXIS => mark(&mut mapped_axes, binding.input.axis.axis),
+                SDL_GAMEPAD_BINDTYPE_BUTTON => mark(&mut mapped_buttons, binding.input.button),
+                SDL_GAMEPAD_BINDTYPE_HAT => mark(&mut mapped_hats, binding.input.hat.hat),
+                _ => {}
+            }
+        }
+        sdl3_sys::stdinc::SDL_free(bindings.cast());
+    }
+    mapped_axes
+        .iter()
+        .take(axes)
+        .chain(mapped_buttons.iter().take(buttons))
+        .chain(mapped_hats.iter().take(hats))
+        .any(|mapped| !mapped)
+}
 
 fn send_dualsense_effect(pad: NonNull<SDL_Gamepad>, effect: dualsense::Payload) -> bool {
     // SAFETY: callers supply a live gamepad. SDL copies the bytes before returning.
@@ -45,7 +86,7 @@ struct OpenJoystick {
     id: u32,
     joystick: NonNull<SDL_Joystick>,
     haptic: Option<NonNull<SDL_Haptic>>,
-    effects: [Option<(SDL_HapticEffectID, bool)>; EFFECT_SLOTS],
+    effects: [Option<(SDL_HapticEffectID, SDL_HapticEffectType)>; EFFECT_SLOTS],
 }
 
 /// SDL's gamepad subsystem, and the pads and joysticks opened through it.
@@ -76,6 +117,16 @@ pub(crate) fn sdl_effect(effect: Effect) -> SDL_HapticEffect {
             ..SDL_HapticCondition::default()
         },
     };
+    let periodic = |kind, magnitude, period_ms| SDL_HapticEffect {
+        periodic: SDL_HapticPeriodic {
+            r#type: kind,
+            direction,
+            length: SDL_HAPTIC_INFINITY,
+            period: period_ms,
+            magnitude,
+            ..SDL_HapticPeriodic::default()
+        },
+    };
     match effect {
         Effect::Constant { level } => SDL_HapticEffect {
             constant: SDL_HapticConstant {
@@ -89,14 +140,34 @@ pub(crate) fn sdl_effect(effect: Effect) -> SDL_HapticEffect {
         Effect::Spring { coeff, center } => condition(SDL_HAPTIC_SPRING, coeff, center),
         Effect::Damper { coeff } => condition(SDL_HAPTIC_DAMPER, coeff, 0),
         Effect::Friction { coeff } => condition(SDL_HAPTIC_FRICTION, coeff, 0),
-        Effect::Sine { magnitude, period_ms } => SDL_HapticEffect {
-            periodic: SDL_HapticPeriodic {
-                r#type: SDL_HAPTIC_SINE,
+        Effect::Sine { magnitude, period_ms } => periodic(SDL_HAPTIC_SINE, magnitude, period_ms),
+        Effect::Periodic {
+            waveform,
+            magnitude,
+            period_ms,
+        } => periodic(
+            match waveform {
+                ForceWaveform::Sine => SDL_HAPTIC_SINE,
+                ForceWaveform::Square => SDL_HAPTIC_SQUARE,
+                ForceWaveform::Triangle => SDL_HAPTIC_TRIANGLE,
+                ForceWaveform::SawtoothUp => SDL_HAPTIC_SAWTOOTHUP,
+                ForceWaveform::SawtoothDown => SDL_HAPTIC_SAWTOOTHDOWN,
+            },
+            magnitude,
+            period_ms,
+        ),
+        Effect::Ramp {
+            start,
+            end,
+            duration_ms,
+        } => SDL_HapticEffect {
+            ramp: SDL_HapticRamp {
+                r#type: SDL_HAPTIC_RAMP,
                 direction,
-                length: SDL_HAPTIC_INFINITY,
-                period: period_ms,
-                magnitude,
-                ..SDL_HapticPeriodic::default()
+                length: duration_ms,
+                start,
+                end,
+                ..SDL_HapticRamp::default()
             },
         },
     }
@@ -428,7 +499,14 @@ impl PadSystem for Sdl {
                 identity.push('/');
                 identity.push_str(&serial);
             }
-            let haptic = if self.haptic && SDL_IsJoystickHaptic(j) {
+            let axes = count(SDL_GetNumJoystickAxes(j));
+            let buttons = count(SDL_GetNumJoystickButtons(j));
+            let hats = count(SDL_GetNumJoystickHats(j));
+            let kind = SDL_GetJoystickType(j).0;
+            let pad = self.open.iter().find(|(open, _)| *open == id).map(|(_, p)| *p);
+            let extra_inputs = pad.is_some_and(|p| has_extra_inputs(p, axes, buttons, hats));
+            let raw = pad.is_none() || extra_inputs || crate::gamepad_sdl::joystick_first(kind);
+            let haptic = if raw && self.haptic && SDL_IsJoystickHaptic(j) {
                 NonNull::new(SDL_OpenHapticFromJoystick(j))
             } else {
                 None
@@ -439,16 +517,27 @@ impl PadSystem for Sdl {
             {
                 SDL_SetHapticGain(h.as_ptr(), 100);
             }
+
             let opened = OpenedJoystick {
                 name: text(SDL_GetJoystickName(j)),
                 vendor_id: SDL_GetJoystickVendor(j),
                 product_id: SDL_GetJoystickProduct(j),
-                kind: SDL_GetJoystickType(j).0,
+                kind,
                 identity,
-                axes: count(SDL_GetNumJoystickAxes(j)),
-                buttons: count(SDL_GetNumJoystickButtons(j)),
-                hats: count(SDL_GetNumJoystickHats(j)),
+                axes,
+                buttons,
+                hats,
                 haptic: features,
+                extra_inputs,
+                axes_now: (0..axes.min(INDEXED_CONTROLS))
+                    .map(|i| SDL_GetJoystickAxis(j, i as i32))
+                    .collect(),
+                buttons_now: (0..buttons.min(INDEXED_CONTROLS))
+                    .map(|i| SDL_GetJoystickButton(j, i as i32))
+                    .collect(),
+                hats_now: (0..hats.min(INDEXED_CONTROLS))
+                    .map(|i| SDL_GetJoystickHat(j, i as i32))
+                    .collect(),
             };
             (opened, haptic)
         };
@@ -476,26 +565,29 @@ impl PadSystem for Sdl {
         // SAFETY: `h` is the open haptic device of an open joystick, and
         // the effect ids were made on it.
         unsafe {
-            match (effect, current.as_mut()) {
-                (None, Some((effect_id, playing))) => {
-                    if *playing {
-                        SDL_StopHapticEffect(h, *effect_id);
-                        *playing = false;
+            if let Some(effect) = effect {
+                let effect = sdl_effect(effect);
+                let kind = effect.r#type;
+                if let Some((id, old_kind)) = *current {
+                    if kind == old_kind
+                        && SDL_UpdateHapticEffect(h, id, &effect)
+                        && (kind != SDL_HAPTIC_RAMP || SDL_RunHapticEffect(h, id, 1))
+                    {
+                        return;
+                    }
+                    SDL_DestroyHapticEffect(h, id);
+                    *current = None;
+                }
+                let id = SDL_CreateHapticEffect(h, &effect);
+                if id.0 >= 0 {
+                    if SDL_RunHapticEffect(h, id, 1) {
+                        *current = Some((id, kind));
+                    } else {
+                        SDL_DestroyHapticEffect(h, id);
                     }
                 }
-                (None, None) => {}
-                (Some(effect), Some((effect_id, playing))) => {
-                    SDL_UpdateHapticEffect(h, *effect_id, &sdl_effect(effect));
-                    if !*playing {
-                        *playing = SDL_RunHapticEffect(h, *effect_id, 1);
-                    }
-                }
-                (Some(effect), None) => {
-                    let effect_id = SDL_CreateHapticEffect(h, &sdl_effect(effect));
-                    if effect_id.0 >= 0 {
-                        *current = Some((effect_id, SDL_RunHapticEffect(h, effect_id, 1)));
-                    }
-                }
+            } else if let Some((id, _)) = current.take() {
+                SDL_DestroyHapticEffect(h, id);
             }
         }
     }
@@ -504,6 +596,13 @@ impl PadSystem for Sdl {
         if let Some(h) = self.joystick(id).and_then(|j| j.haptic) {
             // SAFETY: `h` is the open haptic device of an open joystick.
             unsafe { SDL_SetHapticAutocenter(h.as_ptr(), std::ffi::c_int::from(level.min(100))) };
+        }
+    }
+
+    fn haptic_gain(&mut self, id: u32, level: u8) {
+        if let Some(h) = self.joystick(id).and_then(|j| j.haptic) {
+            // SAFETY: this haptic handle is live and the value is a percentage.
+            unsafe { SDL_SetHapticGain(h.as_ptr(), i32::from(level.min(100))) };
         }
     }
 }
@@ -586,6 +685,11 @@ mod tests {
         assert_eq!(SDL_JOYSTICK_TYPE_THROTTLE.0, raw::JOYSTICK_THROTTLE);
         assert_eq!(u32::from(SDL_HAPTIC_CONSTANT.0), raw::HAPTIC_CONSTANT);
         assert_eq!(u32::from(SDL_HAPTIC_SINE.0), raw::HAPTIC_SINE);
+        assert_eq!(u32::from(SDL_HAPTIC_SQUARE.0), raw::HAPTIC_SQUARE);
+        assert_eq!(u32::from(SDL_HAPTIC_TRIANGLE.0), raw::HAPTIC_TRIANGLE);
+        assert_eq!(u32::from(SDL_HAPTIC_SAWTOOTHUP.0), raw::HAPTIC_SAWTOOTHUP);
+        assert_eq!(u32::from(SDL_HAPTIC_SAWTOOTHDOWN.0), raw::HAPTIC_SAWTOOTHDOWN);
+        assert_eq!(u32::from(SDL_HAPTIC_RAMP.0), raw::HAPTIC_RAMP);
         assert_eq!(u32::from(SDL_HAPTIC_SPRING.0), raw::HAPTIC_SPRING);
         assert_eq!(u32::from(SDL_HAPTIC_DAMPER.0), raw::HAPTIC_DAMPER);
         assert_eq!(u32::from(SDL_HAPTIC_FRICTION.0), raw::HAPTIC_FRICTION);
@@ -800,14 +904,18 @@ mod tests {
             assert_eq!(info.vendor_id, Some(0x046d));
             assert!(!info.force_feedback.any(), "a virtual wheel has none");
 
-            SDL_SetJoystickVirtualAxis(joystick, 0, i16::MIN);
-            SDL_SetJoystickVirtualAxis(joystick, 2, i16::MAX);
+            assert!(SDL_SetJoystickVirtualAxis(joystick, 0, i16::MIN));
+            assert!(SDL_SetJoystickVirtualAxis(joystick, 1, -16384));
+            assert!(SDL_SetJoystickVirtualAxis(joystick, 2, i16::MAX));
+            assert!(SDL_SetJoystickVirtualAxis(joystick, 3, 8192));
             SDL_SetJoystickVirtualButton(joystick, 19, true);
             SDL_SetJoystickVirtualHat(joystick, 0, SDL_HAT_RIGHTDOWN);
             ctx.input.begin_frame(0.0);
             ctx.poll_gamepads(1.0 / 60.0);
             assert_eq!(ctx.input.joystick_axis(wheel, 0), -1.0);
+            assert!((ctx.input.joystick_axis(wheel, 1) + 0.5).abs() < 0.0001);
             assert_eq!(ctx.input.joystick_axis(wheel, 2), 1.0);
+            assert!((ctx.input.joystick_axis(wheel, 3) - 0.25).abs() < 0.0001);
             assert!(ctx.input.joystick_down(wheel, 19));
             assert_eq!(ctx.input.joystick_hat(wheel, 0), glam::IVec2::new(1, 1));
             ctx.input.set_force_feedback(
@@ -835,6 +943,7 @@ mod tests {
                 Some(crate::gamepad_sdl::Effect::Spring { coeff: 1, center: 0 }),
             );
             layer.haptic_effect(id.0, 1, None);
+            layer.haptic_gain(id.0, 50);
             layer.haptic_autocenter(id.0, 50);
             layer.close_joystick(id.0);
             drop(layer);

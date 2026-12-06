@@ -4526,7 +4526,33 @@ static void sprite_flips(void) {
     CHECK(ponko_world_free(w) == PONKO_OK);
 }
 
+static void joystick_setup(PonkoCtx* ctx, void* user) {
+    (void)user;
+    PonkoJoystickInfo info = {0};
+    PonkoJoystickHat hat = {0};
+    PonkoForceFeedback effects = {0};
+    CHECK(ponko_ctx_feed_input(ctx, 9, 0, 0, 0) == PONKO_OK);
+    CHECK(ponko_ctx_joystick_info(ctx, 0, &info) == PONKO_OK);
+    CHECK(info.connected && info.connected_this_frame);
+    CHECK(ponko_ctx_feed_input(ctx, 13, 0, 0, 3.0f) == PONKO_OK);
+    CHECK(ponko_ctx_joystick_hat(ctx, 0, 0, &hat) == PONKO_OK);
+    CHECK(hat.x == 1 && hat.y == -1);
+    effects.waveform = PONKO_FORCE_WAVE_TRIANGLE;
+    effects.strength = 0.1f;
+    effects.hz = 12.0f;
+    CHECK(ponko_ctx_set_force_feedback(ctx, 0, effects) == PONKO_OK);
+}
+
+static void joystick_input(void) {
+    PonkoGame* game = ponko_game_new("joystick", 1, 1);
+    CHECK(game != NULL);
+    PonkoWorld* world = NULL;
+    CHECK(ponko_game_run_headless(game, 0, joystick_setup, NULL, &world) == PONKO_OK);
+    CHECK(ponko_world_free(world) == PONKO_OK);
+}
+
 int main(void) {
+    joystick_input();
     sprite_flips();
     states();
     change_detection();

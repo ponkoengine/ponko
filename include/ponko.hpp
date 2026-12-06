@@ -6020,6 +6020,10 @@ public:
     /// Binds action `name` (replacing an action of that name). Throws ponko::error for an empty name or an
     /// invalid binding.
     void set(const char* name, const action& a) { detail::check(ponko_action_map_set(raw_, name, a.kind, a.bindings.data(), a.bindings.size())); }
+    /// Adds an indexed joystick source, creating a matching action if needed.
+    void add_joystick_binding(const char* name, PonkoJoystickBinding binding) {
+        detail::check(ponko_action_map_add_joystick_binding(raw_, name, binding));
+    }
     /// Removes action `name` (nothing if there is none).
     void remove(const char* name) { detail::check(ponko_action_map_remove(raw_, name)); }
     /// The number of actions (Rust `ActionMap::len`).
@@ -8157,6 +8161,38 @@ public:
     void stop_rumble(gamepad p) { detail::check(ponko_ctx_gamepad_stop_rumble(raw_, p.slot)); }
     /// The motor levels gamepad `p` is asked to play now.
     motor_levels rumble_levels(gamepad p) const { motor_levels m{}; detail::check(ponko_ctx_gamepad_rumble_levels(raw_, p.slot, &m)); return m; }
+    /// Reads a joystick slot's layout, capabilities, and connection edges.
+    PonkoJoystickInfo joystick_info(std::uint32_t slot) const {
+        PonkoJoystickInfo info{};
+        detail::check(ponko_ctx_joystick_info(raw_, slot, &info));
+        return info;
+    }
+    /// The system's name for an indexed joystick.
+    std::string joystick_name(std::uint32_t slot) const {
+        return detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_joystick_name(raw_, slot, b, c, n); });
+    }
+    /// The raw value of an indexed joystick axis.
+    float joystick_axis(std::uint32_t slot, std::size_t axis) const {
+        float value{};
+        detail::check(ponko_ctx_joystick_axis(raw_, slot, axis, &value));
+        return value;
+    }
+    /// An indexed joystick button and its edges.
+    PonkoJoystickButtonState joystick_button(std::uint32_t slot, std::size_t button) const {
+        PonkoJoystickButtonState value{};
+        detail::check(ponko_ctx_joystick_button(raw_, slot, button, &value));
+        return value;
+    }
+    /// An indexed hat's direction, positive right and down.
+    PonkoJoystickHat joystick_hat(std::uint32_t slot, std::size_t hat) const {
+        PonkoJoystickHat value{};
+        detail::check(ponko_ctx_joystick_hat(raw_, slot, hat, &value));
+        return value;
+    }
+    /// Sets directional force feedback. An empty request stops it.
+    void set_force_feedback(std::uint32_t slot, PonkoForceFeedback request) {
+        detail::check(ponko_ctx_set_force_feedback(raw_, slot, request));
+    }
     /// What gamepad `p` is (family, ids, capabilities); empty for a slot with no described pad.
     std::optional<ponko::gamepad_info> gamepad_info(gamepad p) const {
         ponko::gamepad_info i{}; bool connected = false;

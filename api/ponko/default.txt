@@ -167,6 +167,13 @@ pub ponko::actions::AxisBinding::Gamepad::pad: ponko::input::Gamepad
 pub ponko::actions::AxisBinding::Gesture
 pub ponko::actions::AxisBinding::Gesture::axis: ponko::input::GestureAxis
 pub ponko::actions::AxisBinding::Gesture::scale: f32
+pub ponko::actions::AxisBinding::Joystick
+pub ponko::actions::AxisBinding::Joystick::axis: usize
+pub ponko::actions::AxisBinding::Joystick::deadzone: f32
+pub ponko::actions::AxisBinding::Joystick::device: ponko::actions::JoystickSelector
+pub ponko::actions::AxisBinding::Joystick::invert: bool
+pub ponko::actions::AxisBinding::Joystick::range: ponko::actions::JoystickAxisRange
+pub ponko::actions::AxisBinding::Joystick::saturation: f32
 pub ponko::actions::AxisBinding::Keys
 pub ponko::actions::AxisBinding::Keys::negative: ponko::input::Key
 pub ponko::actions::AxisBinding::Keys::positive: ponko::input::Key
@@ -186,6 +193,13 @@ pub ponko::actions::ButtonBinding::Gamepad
 pub ponko::actions::ButtonBinding::Gamepad::button: ponko::input::GamepadButton
 pub ponko::actions::ButtonBinding::Gamepad::pad: ponko::input::Gamepad
 pub ponko::actions::ButtonBinding::Gesture(ponko::prelude::Gesture)
+pub ponko::actions::ButtonBinding::Joystick
+pub ponko::actions::ButtonBinding::Joystick::button: usize
+pub ponko::actions::ButtonBinding::Joystick::device: ponko::actions::JoystickSelector
+pub ponko::actions::ButtonBinding::JoystickHat
+pub ponko::actions::ButtonBinding::JoystickHat::device: ponko::actions::JoystickSelector
+pub ponko::actions::ButtonBinding::JoystickHat::direction: ponko::actions::HatDirection
+pub ponko::actions::ButtonBinding::JoystickHat::hat: usize
 pub ponko::actions::ButtonBinding::Key(ponko::input::Key)
 pub ponko::actions::ButtonBinding::Mouse(ponko::input::MouseButton)
 impl core::clone::Clone for ponko::actions::ButtonBinding
@@ -213,6 +227,24 @@ impl core::hash::Hash for ponko::actions::ButtonState
 pub fn ponko::actions::ButtonState::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::actions::ButtonState
 impl core::marker::StructuralPartialEq for ponko::actions::ButtonState
+#[non_exhaustive] pub enum ponko::actions::HatDirection
+pub ponko::actions::HatDirection::Down
+pub ponko::actions::HatDirection::Left
+pub ponko::actions::HatDirection::Right
+pub ponko::actions::HatDirection::Up
+impl core::clone::Clone for ponko::actions::HatDirection
+pub fn ponko::actions::HatDirection::clone(&self) -> Self
+impl core::cmp::Eq for ponko::actions::HatDirection
+impl core::cmp::PartialEq for ponko::actions::HatDirection
+pub fn ponko::actions::HatDirection::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::actions::HatDirection
+pub fn ponko::actions::HatDirection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::actions::HatDirection
+impl core::marker::StructuralPartialEq for ponko::actions::HatDirection
+impl serde_core::ser::Serialize for ponko::actions::HatDirection
+pub fn ponko::actions::HatDirection::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::HatDirection
+pub fn ponko::actions::HatDirection::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::actions::InputEvent
 pub ponko::actions::InputEvent::FocusLost
 pub ponko::actions::InputEvent::GamepadAxis(ponko::input::Gamepad, ponko::input::GamepadAxis, f32)
@@ -221,6 +253,11 @@ pub ponko::actions::InputEvent::GamepadConnected(ponko::input::Gamepad)
 pub ponko::actions::InputEvent::GamepadDisconnected(ponko::input::Gamepad)
 pub ponko::actions::InputEvent::GamepadMotion(ponko::input::Gamepad, ponko::input::GamepadMotion)
 pub ponko::actions::InputEvent::GamepadTouchpad(ponko::input::Gamepad, u8, ponko::input::GamepadTouchpadFinger)
+pub ponko::actions::InputEvent::JoystickAxis(ponko::input::Joystick, usize, f32)
+pub ponko::actions::InputEvent::JoystickButton(ponko::input::Joystick, usize, bool)
+pub ponko::actions::InputEvent::JoystickConnected(ponko::input::Joystick)
+pub ponko::actions::InputEvent::JoystickDisconnected(ponko::input::Joystick)
+pub ponko::actions::InputEvent::JoystickHat(ponko::input::Joystick, usize, glam::i32::ivec2::IVec2)
 pub ponko::actions::InputEvent::Key(ponko::input::Key, bool)
 pub ponko::actions::InputEvent::Mouse(ponko::input::MouseButton, bool)
 pub ponko::actions::InputEvent::MouseMove(glam::f32::vec2::Vec2)
@@ -248,6 +285,42 @@ impl core::fmt::Debug for ponko::actions::InputEvent
 pub fn ponko::actions::InputEvent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::actions::InputEvent
 impl core::marker::StructuralPartialEq for ponko::actions::InputEvent
+#[non_exhaustive] pub enum ponko::actions::JoystickAxisRange
+pub ponko::actions::JoystickAxisRange::Full
+pub ponko::actions::JoystickAxisRange::Negative
+pub ponko::actions::JoystickAxisRange::Positive
+pub ponko::actions::JoystickAxisRange::Unipolar
+impl core::clone::Clone for ponko::actions::JoystickAxisRange
+pub fn ponko::actions::JoystickAxisRange::clone(&self) -> Self
+impl core::cmp::Eq for ponko::actions::JoystickAxisRange
+impl core::cmp::PartialEq for ponko::actions::JoystickAxisRange
+pub fn ponko::actions::JoystickAxisRange::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::actions::JoystickAxisRange
+pub fn ponko::actions::JoystickAxisRange::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::actions::JoystickAxisRange
+impl core::marker::StructuralPartialEq for ponko::actions::JoystickAxisRange
+impl serde_core::ser::Serialize for ponko::actions::JoystickAxisRange
+pub fn ponko::actions::JoystickAxisRange::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::JoystickAxisRange
+pub fn ponko::actions::JoystickAxisRange::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+#[non_exhaustive] pub enum ponko::actions::JoystickSelector
+pub ponko::actions::JoystickSelector::Kind(ponko::input::JoystickKind)
+pub ponko::actions::JoystickSelector::Usb
+pub ponko::actions::JoystickSelector::Usb::product_id: u16
+pub ponko::actions::JoystickSelector::Usb::vendor_id: u16
+impl core::clone::Clone for ponko::actions::JoystickSelector
+pub fn ponko::actions::JoystickSelector::clone(&self) -> Self
+impl core::cmp::Eq for ponko::actions::JoystickSelector
+impl core::cmp::PartialEq for ponko::actions::JoystickSelector
+pub fn ponko::actions::JoystickSelector::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::actions::JoystickSelector
+pub fn ponko::actions::JoystickSelector::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::actions::JoystickSelector
+impl core::marker::StructuralPartialEq for ponko::actions::JoystickSelector
+impl serde_core::ser::Serialize for ponko::actions::JoystickSelector
+pub fn ponko::actions::JoystickSelector::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::JoystickSelector
+pub fn ponko::actions::JoystickSelector::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::actions::PressedInput
 pub ponko::actions::PressedInput::Axis(ponko::actions::AxisBinding)
 pub ponko::actions::PressedInput::Button(ponko::actions::ButtonBinding)
@@ -3073,6 +3146,21 @@ impl serde_core::ser::Serialize for ponko::input::ControllerFamily
 pub fn ponko::input::ControllerFamily::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::ControllerFamily
 pub fn ponko::input::ControllerFamily::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+#[non_exhaustive] pub enum ponko::input::ForceWaveform
+pub ponko::input::ForceWaveform::SawtoothDown
+pub ponko::input::ForceWaveform::SawtoothUp
+pub ponko::input::ForceWaveform::Sine
+pub ponko::input::ForceWaveform::Square
+pub ponko::input::ForceWaveform::Triangle
+impl core::clone::Clone for ponko::input::ForceWaveform
+pub fn ponko::input::ForceWaveform::clone(&self) -> Self
+impl core::cmp::Eq for ponko::input::ForceWaveform
+impl core::cmp::PartialEq for ponko::input::ForceWaveform
+pub fn ponko::input::ForceWaveform::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::input::ForceWaveform
+pub fn ponko::input::ForceWaveform::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::input::ForceWaveform
+impl core::marker::StructuralPartialEq for ponko::input::ForceWaveform
 #[non_exhaustive] pub enum ponko::input::GamepadAxis
 pub ponko::input::GamepadAxis::LeftStickX
 pub ponko::input::GamepadAxis::LeftStickY
@@ -3281,6 +3369,10 @@ impl core::hash::Hash for ponko::input::JoystickKind
 pub fn ponko::input::JoystickKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::JoystickKind
 impl core::marker::StructuralPartialEq for ponko::input::JoystickKind
+impl serde_core::ser::Serialize for ponko::input::JoystickKind
+pub fn ponko::input::JoystickKind::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::input::JoystickKind
+pub fn ponko::input::JoystickKind::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::input::Key
 pub ponko::input::Key::A
 pub ponko::input::Key::Apostrophe
@@ -3474,6 +3566,27 @@ impl core::hash::Hash for ponko::input::DeviceKey
 pub fn ponko::input::DeviceKey::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::DeviceKey
 impl core::marker::StructuralPartialEq for ponko::input::DeviceKey
+pub struct ponko::input::ExtendedForceFeedbackSupport
+pub ponko::input::ExtendedForceFeedbackSupport::gain: bool
+pub ponko::input::ExtendedForceFeedbackSupport::ramp: bool
+pub ponko::input::ExtendedForceFeedbackSupport::sawtooth_down: bool
+pub ponko::input::ExtendedForceFeedbackSupport::sawtooth_up: bool
+pub ponko::input::ExtendedForceFeedbackSupport::sine: bool
+pub ponko::input::ExtendedForceFeedbackSupport::square: bool
+pub ponko::input::ExtendedForceFeedbackSupport::triangle: bool
+impl ponko::input::ExtendedForceFeedbackSupport
+pub fn ponko::input::ExtendedForceFeedbackSupport::supports_waveform(self, ponko::input::ForceWaveform) -> bool
+impl core::clone::Clone for ponko::input::ExtendedForceFeedbackSupport
+pub fn ponko::input::ExtendedForceFeedbackSupport::clone(&self) -> Self
+impl core::cmp::Eq for ponko::input::ExtendedForceFeedbackSupport
+impl core::cmp::PartialEq for ponko::input::ExtendedForceFeedbackSupport
+pub fn ponko::input::ExtendedForceFeedbackSupport::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::input::ExtendedForceFeedbackSupport
+pub fn ponko::input::ExtendedForceFeedbackSupport::default() -> Self
+impl core::fmt::Debug for ponko::input::ExtendedForceFeedbackSupport
+pub fn ponko::input::ExtendedForceFeedbackSupport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::input::ExtendedForceFeedbackSupport
+impl core::marker::StructuralPartialEq for ponko::input::ExtendedForceFeedbackSupport
 pub struct ponko::input::FakeGamepads
 impl ponko::input::FakeGamepads
 pub fn ponko::input::FakeGamepads::connect(&self, ponko::input::GamepadInfo) -> ponko::input::DeviceKey
@@ -3501,6 +3614,7 @@ pub fn ponko::input::FakeGamepads::fmt(&self, &mut core::fmt::Formatter<'_>) -> 
 impl ponko::input::GamepadBackend for ponko::input::FakeGamepads
 pub fn ponko::input::FakeGamepads::poll(&mut self, &mut ponko::input::GamepadEvents<'_>)
 pub fn ponko::input::FakeGamepads::set_force_feedback(&mut self, ponko::input::DeviceKey, ponko::input::ForceFeedback)
+pub fn ponko::input::FakeGamepads::set_force_feedback_effects(&mut self, ponko::input::DeviceKey, ponko::input::ForceFeedbackEffects)
 pub fn ponko::input::FakeGamepads::set_light(&mut self, ponko::input::DeviceKey, [u8; 3])
 pub fn ponko::input::FakeGamepads::set_player_leds(&mut self, ponko::input::DeviceKey, core::option::Option<u8>)
 pub fn ponko::input::FakeGamepads::set_rumble(&mut self, ponko::input::DeviceKey, ponko::input::MotorLevels)
@@ -3528,6 +3642,23 @@ impl core::fmt::Debug for ponko::input::ForceFeedback
 pub fn ponko::input::ForceFeedback::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::input::ForceFeedback
 impl core::marker::StructuralPartialEq for ponko::input::ForceFeedback
+pub struct ponko::input::ForceFeedbackEffects
+pub ponko::input::ForceFeedbackEffects::base: ponko::input::ForceFeedback
+pub ponko::input::ForceFeedbackEffects::gain: core::option::Option<f32>
+pub ponko::input::ForceFeedbackEffects::periodic: core::option::Option<ponko::input::PeriodicForce>
+pub ponko::input::ForceFeedbackEffects::ramp: core::option::Option<ponko::input::ForceRamp>
+impl ponko::input::ForceFeedbackEffects
+pub const ponko::input::ForceFeedbackEffects::OFF: Self
+impl core::clone::Clone for ponko::input::ForceFeedbackEffects
+pub fn ponko::input::ForceFeedbackEffects::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::input::ForceFeedbackEffects
+pub fn ponko::input::ForceFeedbackEffects::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::input::ForceFeedbackEffects
+pub fn ponko::input::ForceFeedbackEffects::default() -> Self
+impl core::fmt::Debug for ponko::input::ForceFeedbackEffects
+pub fn ponko::input::ForceFeedbackEffects::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::input::ForceFeedbackEffects
+impl core::marker::StructuralPartialEq for ponko::input::ForceFeedbackEffects
 pub struct ponko::input::ForceFeedbackSupport
 pub ponko::input::ForceFeedbackSupport::autocenter: bool
 pub ponko::input::ForceFeedbackSupport::constant: bool
@@ -3548,6 +3679,22 @@ impl core::fmt::Debug for ponko::input::ForceFeedbackSupport
 pub fn ponko::input::ForceFeedbackSupport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::input::ForceFeedbackSupport
 impl core::marker::StructuralPartialEq for ponko::input::ForceFeedbackSupport
+impl serde_core::ser::Serialize for ponko::input::ForceFeedbackSupport
+pub fn ponko::input::ForceFeedbackSupport::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::input::ForceFeedbackSupport where ponko::input::ForceFeedbackSupport: core::default::Default
+pub fn ponko::input::ForceFeedbackSupport::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+pub struct ponko::input::ForceRamp
+pub ponko::input::ForceRamp::duration_ms: u32
+pub ponko::input::ForceRamp::end: f32
+pub ponko::input::ForceRamp::start: f32
+impl core::clone::Clone for ponko::input::ForceRamp
+pub fn ponko::input::ForceRamp::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::input::ForceRamp
+pub fn ponko::input::ForceRamp::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::input::ForceRamp
+pub fn ponko::input::ForceRamp::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::input::ForceRamp
+impl core::marker::StructuralPartialEq for ponko::input::ForceRamp
 pub struct ponko::input::Gamepad(_)
 impl ponko::input::Gamepad
 pub fn ponko::input::Gamepad::from_slot(usize) -> core::option::Option<ponko::input::Gamepad>
@@ -3601,6 +3748,7 @@ pub fn ponko::input::GamepadEvents<'_>::joystick_axis(&mut self, ponko::input::D
 pub fn ponko::input::GamepadEvents<'_>::joystick_button(&mut self, ponko::input::DeviceKey, usize, bool)
 pub fn ponko::input::GamepadEvents<'_>::joystick_connected(&mut self, ponko::input::DeviceKey, ponko::input::JoystickInfo) -> core::option::Option<ponko::input::Joystick>
 pub fn ponko::input::GamepadEvents<'_>::joystick_disconnected(&mut self, ponko::input::DeviceKey)
+pub fn ponko::input::GamepadEvents<'_>::joystick_extended_force_feedback(&mut self, ponko::input::DeviceKey, ponko::input::ExtendedForceFeedbackSupport)
 pub fn ponko::input::GamepadEvents<'_>::joystick_hat(&mut self, ponko::input::DeviceKey, usize, glam::i32::ivec2::IVec2)
 pub fn ponko::input::GamepadEvents<'_>::motion(&mut self, ponko::input::DeviceKey, ponko::input::GamepadMotion)
 pub fn ponko::input::GamepadEvents<'_>::touchpad_finger(&mut self, ponko::input::DeviceKey, u8, ponko::input::GamepadTouchpadFinger)
@@ -3809,6 +3957,8 @@ pub fn ponko::input::Input::injection_allowed(&self) -> bool
 pub fn ponko::input::Input::scenario_report<'w>(&self, &'w ponko_ecs::world::World) -> core::option::Option<&'w ponko::scenario::ScenarioReport>
 pub fn ponko::input::Input::start_scenario(&mut self, &mut ponko_ecs::world::World, &mut ponko::prelude::Time, ponko::scenario::InputScenario)
 impl ponko::input::Input
+pub fn ponko::input::Input::extended_force_feedback_support(&self, ponko::input::Joystick) -> ponko::input::ExtendedForceFeedbackSupport
+pub fn ponko::input::Input::feed_joystick_connected(&mut self, ponko::input::Joystick, ponko::input::JoystickInfo)
 pub fn ponko::input::Input::force_feedback(&self, ponko::input::Joystick) -> ponko::input::ForceFeedback
 pub fn ponko::input::Input::joystick_axis(&self, ponko::input::Joystick, usize) -> f32
 pub fn ponko::input::Input::joystick_down(&self, ponko::input::Joystick, usize) -> bool
@@ -3817,7 +3967,10 @@ pub fn ponko::input::Input::joystick_info(&self, ponko::input::Joystick) -> core
 pub fn ponko::input::Input::joystick_pressed(&self, ponko::input::Joystick, usize) -> bool
 pub fn ponko::input::Input::joystick_released(&self, ponko::input::Joystick, usize) -> bool
 pub fn ponko::input::Input::joysticks(&self) -> &[ponko::input::Joystick]
+pub fn ponko::input::Input::joysticks_connected(&self) -> impl core::iter::traits::iterator::Iterator<Item = ponko::input::Joystick> + '_
+pub fn ponko::input::Input::joysticks_disconnected(&self) -> impl core::iter::traits::iterator::Iterator<Item = ponko::input::Joystick> + '_
 pub fn ponko::input::Input::set_force_feedback(&mut self, ponko::input::Joystick, ponko::input::ForceFeedback)
+pub fn ponko::input::Input::set_force_feedback_effects(&mut self, ponko::input::Joystick, ponko::input::ForceFeedbackEffects)
 impl ponko::input::Input
 pub fn ponko::input::Input::gamepad_axis(&self, ponko::input::Gamepad, ponko::input::GamepadAxis) -> f32
 pub fn ponko::input::Input::gamepad_down(&self, ponko::input::Gamepad, ponko::input::GamepadButton) -> bool
@@ -3869,12 +4022,21 @@ impl core::cmp::PartialEq for ponko::input::Joystick
 pub fn ponko::input::Joystick::eq(&self, &Self) -> bool
 impl core::cmp::PartialOrd for ponko::input::Joystick
 pub fn ponko::input::Joystick::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+impl core::convert::From<ponko::input::Joystick> for u8
+pub fn u8::from(ponko::input::Joystick) -> Self
+impl core::convert::TryFrom<u8> for ponko::input::Joystick
+pub type ponko::input::Joystick::Error = &'static str
+pub fn ponko::input::Joystick::try_from(u8) -> core::result::Result<Self, Self::Error>
 impl core::fmt::Debug for ponko::input::Joystick
 pub fn ponko::input::Joystick::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::Joystick
 pub fn ponko::input::Joystick::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::Joystick
 impl core::marker::StructuralPartialEq for ponko::input::Joystick
+impl serde_core::ser::Serialize for ponko::input::Joystick
+pub fn ponko::input::Joystick::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::input::Joystick
+pub fn ponko::input::Joystick::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 pub struct ponko::input::JoystickInfo
 pub ponko::input::JoystickInfo::axes: usize
 pub ponko::input::JoystickInfo::buttons: usize
@@ -3899,6 +4061,10 @@ pub fn ponko::input::JoystickInfo::default() -> Self
 impl core::fmt::Debug for ponko::input::JoystickInfo
 pub fn ponko::input::JoystickInfo::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::input::JoystickInfo
+impl serde_core::ser::Serialize for ponko::input::JoystickInfo
+pub fn ponko::input::JoystickInfo::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::input::JoystickInfo where ponko::input::JoystickInfo: core::default::Default
+pub fn ponko::input::JoystickInfo::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 pub struct ponko::input::KeyLabels
 impl ponko::input::KeyLabels
 pub fn ponko::input::KeyLabels::from_layout(impl core::ops::function::FnMut(ponko::input::Key) -> core::option::Option<char>) -> Self
@@ -3936,6 +4102,18 @@ impl core::fmt::Debug for ponko::input::MotorLevels
 pub fn ponko::input::MotorLevels::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::input::MotorLevels
 impl core::marker::StructuralPartialEq for ponko::input::MotorLevels
+pub struct ponko::input::PeriodicForce
+pub ponko::input::PeriodicForce::hz: f32
+pub ponko::input::PeriodicForce::strength: f32
+pub ponko::input::PeriodicForce::waveform: ponko::input::ForceWaveform
+impl core::clone::Clone for ponko::input::PeriodicForce
+pub fn ponko::input::PeriodicForce::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::input::PeriodicForce
+pub fn ponko::input::PeriodicForce::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::input::PeriodicForce
+pub fn ponko::input::PeriodicForce::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::input::PeriodicForce
+impl core::marker::StructuralPartialEq for ponko::input::PeriodicForce
 pub struct ponko::input::Rumble
 pub ponko::input::Rumble::left_trigger: f32
 pub ponko::input::Rumble::right_trigger: f32
@@ -3993,6 +4171,7 @@ pub const ponko::input::MAX_PLAYERS: usize
 pub trait ponko::input::GamepadBackend: core::marker::Send + 'static
 pub fn ponko::input::GamepadBackend::poll(&mut self, &mut ponko::input::GamepadEvents<'_>)
 pub fn ponko::input::GamepadBackend::set_force_feedback(&mut self, ponko::input::DeviceKey, ponko::input::ForceFeedback)
+pub fn ponko::input::GamepadBackend::set_force_feedback_effects(&mut self, ponko::input::DeviceKey, ponko::input::ForceFeedbackEffects)
 pub fn ponko::input::GamepadBackend::set_light(&mut self, ponko::input::DeviceKey, [u8; 3])
 pub fn ponko::input::GamepadBackend::set_player_leds(&mut self, ponko::input::DeviceKey, core::option::Option<u8>)
 pub fn ponko::input::GamepadBackend::set_rumble(&mut self, ponko::input::DeviceKey, ponko::input::MotorLevels)
@@ -4000,6 +4179,7 @@ pub fn ponko::input::GamepadBackend::set_trigger_effects(&mut self, ponko::input
 impl ponko::input::GamepadBackend for ponko::input::FakeGamepads
 pub fn ponko::input::FakeGamepads::poll(&mut self, &mut ponko::input::GamepadEvents<'_>)
 pub fn ponko::input::FakeGamepads::set_force_feedback(&mut self, ponko::input::DeviceKey, ponko::input::ForceFeedback)
+pub fn ponko::input::FakeGamepads::set_force_feedback_effects(&mut self, ponko::input::DeviceKey, ponko::input::ForceFeedbackEffects)
 pub fn ponko::input::FakeGamepads::set_light(&mut self, ponko::input::DeviceKey, [u8; 3])
 pub fn ponko::input::FakeGamepads::set_player_leds(&mut self, ponko::input::DeviceKey, core::option::Option<u8>)
 pub fn ponko::input::FakeGamepads::set_rumble(&mut self, ponko::input::DeviceKey, ponko::input::MotorLevels)
@@ -6223,6 +6403,13 @@ pub ponko::prelude::actions::AxisBinding::Gamepad::pad: ponko::input::Gamepad
 pub ponko::prelude::actions::AxisBinding::Gesture
 pub ponko::prelude::actions::AxisBinding::Gesture::axis: ponko::input::GestureAxis
 pub ponko::prelude::actions::AxisBinding::Gesture::scale: f32
+pub ponko::prelude::actions::AxisBinding::Joystick
+pub ponko::prelude::actions::AxisBinding::Joystick::axis: usize
+pub ponko::prelude::actions::AxisBinding::Joystick::deadzone: f32
+pub ponko::prelude::actions::AxisBinding::Joystick::device: ponko::actions::JoystickSelector
+pub ponko::prelude::actions::AxisBinding::Joystick::invert: bool
+pub ponko::prelude::actions::AxisBinding::Joystick::range: ponko::actions::JoystickAxisRange
+pub ponko::prelude::actions::AxisBinding::Joystick::saturation: f32
 pub ponko::prelude::actions::AxisBinding::Keys
 pub ponko::prelude::actions::AxisBinding::Keys::negative: ponko::input::Key
 pub ponko::prelude::actions::AxisBinding::Keys::positive: ponko::input::Key
@@ -6242,6 +6429,13 @@ pub ponko::prelude::actions::ButtonBinding::Gamepad
 pub ponko::prelude::actions::ButtonBinding::Gamepad::button: ponko::input::GamepadButton
 pub ponko::prelude::actions::ButtonBinding::Gamepad::pad: ponko::input::Gamepad
 pub ponko::prelude::actions::ButtonBinding::Gesture(ponko::prelude::Gesture)
+pub ponko::prelude::actions::ButtonBinding::Joystick
+pub ponko::prelude::actions::ButtonBinding::Joystick::button: usize
+pub ponko::prelude::actions::ButtonBinding::Joystick::device: ponko::actions::JoystickSelector
+pub ponko::prelude::actions::ButtonBinding::JoystickHat
+pub ponko::prelude::actions::ButtonBinding::JoystickHat::device: ponko::actions::JoystickSelector
+pub ponko::prelude::actions::ButtonBinding::JoystickHat::direction: ponko::actions::HatDirection
+pub ponko::prelude::actions::ButtonBinding::JoystickHat::hat: usize
 pub ponko::prelude::actions::ButtonBinding::Key(ponko::input::Key)
 pub ponko::prelude::actions::ButtonBinding::Mouse(ponko::input::MouseButton)
 impl core::clone::Clone for ponko::actions::ButtonBinding
@@ -6269,6 +6463,24 @@ impl core::hash::Hash for ponko::actions::ButtonState
 pub fn ponko::actions::ButtonState::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::actions::ButtonState
 impl core::marker::StructuralPartialEq for ponko::actions::ButtonState
+#[non_exhaustive] pub enum ponko::prelude::actions::HatDirection
+pub ponko::prelude::actions::HatDirection::Down
+pub ponko::prelude::actions::HatDirection::Left
+pub ponko::prelude::actions::HatDirection::Right
+pub ponko::prelude::actions::HatDirection::Up
+impl core::clone::Clone for ponko::actions::HatDirection
+pub fn ponko::actions::HatDirection::clone(&self) -> Self
+impl core::cmp::Eq for ponko::actions::HatDirection
+impl core::cmp::PartialEq for ponko::actions::HatDirection
+pub fn ponko::actions::HatDirection::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::actions::HatDirection
+pub fn ponko::actions::HatDirection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::actions::HatDirection
+impl core::marker::StructuralPartialEq for ponko::actions::HatDirection
+impl serde_core::ser::Serialize for ponko::actions::HatDirection
+pub fn ponko::actions::HatDirection::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::HatDirection
+pub fn ponko::actions::HatDirection::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::actions::InputEvent
 pub ponko::prelude::actions::InputEvent::FocusLost
 pub ponko::prelude::actions::InputEvent::GamepadAxis(ponko::input::Gamepad, ponko::input::GamepadAxis, f32)
@@ -6277,6 +6489,11 @@ pub ponko::prelude::actions::InputEvent::GamepadConnected(ponko::input::Gamepad)
 pub ponko::prelude::actions::InputEvent::GamepadDisconnected(ponko::input::Gamepad)
 pub ponko::prelude::actions::InputEvent::GamepadMotion(ponko::input::Gamepad, ponko::input::GamepadMotion)
 pub ponko::prelude::actions::InputEvent::GamepadTouchpad(ponko::input::Gamepad, u8, ponko::input::GamepadTouchpadFinger)
+pub ponko::prelude::actions::InputEvent::JoystickAxis(ponko::input::Joystick, usize, f32)
+pub ponko::prelude::actions::InputEvent::JoystickButton(ponko::input::Joystick, usize, bool)
+pub ponko::prelude::actions::InputEvent::JoystickConnected(ponko::input::Joystick)
+pub ponko::prelude::actions::InputEvent::JoystickDisconnected(ponko::input::Joystick)
+pub ponko::prelude::actions::InputEvent::JoystickHat(ponko::input::Joystick, usize, glam::i32::ivec2::IVec2)
 pub ponko::prelude::actions::InputEvent::Key(ponko::input::Key, bool)
 pub ponko::prelude::actions::InputEvent::Mouse(ponko::input::MouseButton, bool)
 pub ponko::prelude::actions::InputEvent::MouseMove(glam::f32::vec2::Vec2)
@@ -6304,6 +6521,42 @@ impl core::fmt::Debug for ponko::actions::InputEvent
 pub fn ponko::actions::InputEvent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::actions::InputEvent
 impl core::marker::StructuralPartialEq for ponko::actions::InputEvent
+#[non_exhaustive] pub enum ponko::prelude::actions::JoystickAxisRange
+pub ponko::prelude::actions::JoystickAxisRange::Full
+pub ponko::prelude::actions::JoystickAxisRange::Negative
+pub ponko::prelude::actions::JoystickAxisRange::Positive
+pub ponko::prelude::actions::JoystickAxisRange::Unipolar
+impl core::clone::Clone for ponko::actions::JoystickAxisRange
+pub fn ponko::actions::JoystickAxisRange::clone(&self) -> Self
+impl core::cmp::Eq for ponko::actions::JoystickAxisRange
+impl core::cmp::PartialEq for ponko::actions::JoystickAxisRange
+pub fn ponko::actions::JoystickAxisRange::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::actions::JoystickAxisRange
+pub fn ponko::actions::JoystickAxisRange::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::actions::JoystickAxisRange
+impl core::marker::StructuralPartialEq for ponko::actions::JoystickAxisRange
+impl serde_core::ser::Serialize for ponko::actions::JoystickAxisRange
+pub fn ponko::actions::JoystickAxisRange::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::JoystickAxisRange
+pub fn ponko::actions::JoystickAxisRange::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+#[non_exhaustive] pub enum ponko::prelude::actions::JoystickSelector
+pub ponko::prelude::actions::JoystickSelector::Kind(ponko::input::JoystickKind)
+pub ponko::prelude::actions::JoystickSelector::Usb
+pub ponko::prelude::actions::JoystickSelector::Usb::product_id: u16
+pub ponko::prelude::actions::JoystickSelector::Usb::vendor_id: u16
+impl core::clone::Clone for ponko::actions::JoystickSelector
+pub fn ponko::actions::JoystickSelector::clone(&self) -> Self
+impl core::cmp::Eq for ponko::actions::JoystickSelector
+impl core::cmp::PartialEq for ponko::actions::JoystickSelector
+pub fn ponko::actions::JoystickSelector::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::actions::JoystickSelector
+pub fn ponko::actions::JoystickSelector::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::actions::JoystickSelector
+impl core::marker::StructuralPartialEq for ponko::actions::JoystickSelector
+impl serde_core::ser::Serialize for ponko::actions::JoystickSelector
+pub fn ponko::actions::JoystickSelector::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::actions::JoystickSelector
+pub fn ponko::actions::JoystickSelector::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum ponko::prelude::actions::PressedInput
 pub ponko::prelude::actions::PressedInput::Axis(ponko::actions::AxisBinding)
 pub ponko::prelude::actions::PressedInput::Button(ponko::actions::ButtonBinding)
@@ -6758,6 +7011,13 @@ pub ponko::prelude::AxisBinding::Gamepad::pad: ponko::input::Gamepad
 pub ponko::prelude::AxisBinding::Gesture
 pub ponko::prelude::AxisBinding::Gesture::axis: ponko::input::GestureAxis
 pub ponko::prelude::AxisBinding::Gesture::scale: f32
+pub ponko::prelude::AxisBinding::Joystick
+pub ponko::prelude::AxisBinding::Joystick::axis: usize
+pub ponko::prelude::AxisBinding::Joystick::deadzone: f32
+pub ponko::prelude::AxisBinding::Joystick::device: ponko::actions::JoystickSelector
+pub ponko::prelude::AxisBinding::Joystick::invert: bool
+pub ponko::prelude::AxisBinding::Joystick::range: ponko::actions::JoystickAxisRange
+pub ponko::prelude::AxisBinding::Joystick::saturation: f32
 pub ponko::prelude::AxisBinding::Keys
 pub ponko::prelude::AxisBinding::Keys::negative: ponko::input::Key
 pub ponko::prelude::AxisBinding::Keys::positive: ponko::input::Key
@@ -6777,6 +7037,13 @@ pub ponko::prelude::ButtonBinding::Gamepad
 pub ponko::prelude::ButtonBinding::Gamepad::button: ponko::input::GamepadButton
 pub ponko::prelude::ButtonBinding::Gamepad::pad: ponko::input::Gamepad
 pub ponko::prelude::ButtonBinding::Gesture(ponko::prelude::Gesture)
+pub ponko::prelude::ButtonBinding::Joystick
+pub ponko::prelude::ButtonBinding::Joystick::button: usize
+pub ponko::prelude::ButtonBinding::Joystick::device: ponko::actions::JoystickSelector
+pub ponko::prelude::ButtonBinding::JoystickHat
+pub ponko::prelude::ButtonBinding::JoystickHat::device: ponko::actions::JoystickSelector
+pub ponko::prelude::ButtonBinding::JoystickHat::direction: ponko::actions::HatDirection
+pub ponko::prelude::ButtonBinding::JoystickHat::hat: usize
 pub ponko::prelude::ButtonBinding::Key(ponko::input::Key)
 pub ponko::prelude::ButtonBinding::Mouse(ponko::input::MouseButton)
 impl core::clone::Clone for ponko::actions::ButtonBinding
@@ -9085,6 +9352,7 @@ impl ponko::scenario::InputScenario
 pub fn ponko::scenario::InputScenario::at(self, u64, ponko::actions::InputEvent) -> Self
 pub fn ponko::scenario::InputScenario::click(self, u64, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn ponko::scenario::InputScenario::connect_gamepad(self, u64, ponko::input::Gamepad, ponko::input::GamepadInfo) -> Self
+pub fn ponko::scenario::InputScenario::connect_joystick(self, u64, ponko::input::Joystick, ponko::input::JoystickInfo) -> Self
 pub fn ponko::scenario::InputScenario::duration(self, u64) -> Self
 pub fn ponko::scenario::InputScenario::expect(self, u64, ponko::scenario::ScenarioCheck) -> Self
 pub fn ponko::scenario::InputScenario::from_json(&str) -> core::result::Result<Self, ponko::scenario::ScenarioError>

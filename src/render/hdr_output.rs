@@ -150,9 +150,11 @@ pub(crate) struct Hdr {
     pub settings: HdrOutput,
     /// The HDR output the surface offered when the window opened.
     pub choice: Option<OutputChoice>,
-    /// The surface's SDR format, for SDR output through the pass.
+    /// The original format of the SDR surface.
     pub sdr_format: wgpu::TextureFormat,
-    /// Only when the window opened with HDR on and `choice` is some.
+    /// Whether the surface allows alternate views of its SDR format.
+    pub sdr_views_allowed: bool,
+    /// Allocated while drawing in HDR.
     pub pass: Option<HdrPass>,
     /// What the display reported last, and frames until it is asked again.
     pub display: DisplayReport,
@@ -170,11 +172,17 @@ pub(crate) const QUERY_EVERY: u32 = 120;
 
 impl Hdr {
     /// A window drawn the plain way: SDR, with what HDR would have taken.
-    pub fn plain(settings: HdrOutput, choice: Option<OutputChoice>, sdr_format: wgpu::TextureFormat) -> Self {
+    pub fn plain(
+        settings: HdrOutput,
+        choice: Option<OutputChoice>,
+        sdr_format: wgpu::TextureFormat,
+        sdr_views_allowed: bool,
+    ) -> Self {
         Self {
             settings,
             choice,
             sdr_format,
+            sdr_views_allowed,
             pass: None,
             display: DisplayReport::default(),
             frames_to_query: 0,
@@ -187,7 +195,11 @@ impl Hdr {
     /// draws it, the format the inspector draws in without HDR output.
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn overlay_format(&self) -> wgpu::TextureFormat {
-        self.sdr_format.add_srgb_suffix()
+        if super::srgb_output::needed(self.sdr_format, self.sdr_views_allowed) {
+            super::srgb_output::FRAME_FORMAT
+        } else {
+            self.sdr_format.add_srgb_suffix()
+        }
     }
 
     /// The HDR10 metadata the display should have now: while HDR is active
@@ -217,24 +229,29 @@ impl Hdr {
     }
 
     /// The surface's format, color space and view format for the output
-    /// as the settings are now (only while the pass exists).
+    /// as the settings are now.
     pub fn surface_target(&self) -> (wgpu::TextureFormat, wgpu::SurfaceColorSpace, wgpu::TextureFormat) {
         match self.choice.filter(|_| self.active()) {
             Some(c) => (c.format, c.color_space, c.format),
             None => (
                 self.sdr_format,
                 wgpu::SurfaceColorSpace::Auto,
-                self.sdr_format.add_srgb_suffix(),
+                if self.sdr_views_allowed {
+                    self.sdr_format.add_srgb_suffix()
+                } else {
+                    self.sdr_format
+                },
             ),
         }
     }
 
-    /// The output pass's settings for the window.
-    pub fn uniform(&self) -> OutputUniform {
-        match self.choice.filter(|_| self.active()) {
-            Some(c) => OutputUniform::new(&c, self.brightness().0),
-            None => OutputUniform::SDR,
-        }
+    /// The pass and settings used to present an HDR frame.
+    pub fn presentation(&mut self, overlaid: bool) -> Option<(&mut HdrPass, wgpu::TextureFormat, OutputUniform)> {
+        let pass = self.pass.as_mut()?;
+        let choice = self.choice?;
+        let paper = brightness(&self.settings, choice.relative, self.display).0;
+        let uniform = OutputUniform::new(&choice, paper).with_overlay(overlaid);
+        Some((pass, choice.format, uniform))
     }
 
     /// What the game reads back (`Graphics::hdr_status`).
@@ -702,7 +719,7 @@ mod tests {
     #[test]
     fn hdr_status_says_why_it_is_off() {
         let windows = choose_output(wgpu::Backend::Dx12, &dx12());
-        let plain = Hdr::plain(HdrOutput::on(), windows, F::Bgra8UnormSrgb);
+        let plain = Hdr::plain(HdrOutput::on(), windows, F::Bgra8UnormSrgb, true);
         let status = plain.status();
         assert!(status.available && !status.active);
         assert_eq!(status.reason, Some(HdrOffReason::NotRequested));
@@ -710,11 +727,11 @@ mod tests {
         let mut off = HdrOutput::on();
         off.enabled = false;
         assert_eq!(
-            Hdr::plain(off, windows, F::Bgra8UnormSrgb).status().reason,
+            Hdr::plain(off, windows, F::Bgra8UnormSrgb, true).status().reason,
             Some(HdrOffReason::Off),
             "off is off, whether or not the window ever was in HDR"
         );
-        let none = Hdr::plain(HdrOutput::on(), None, F::Bgra8UnormSrgb);
+        let none = Hdr::plain(HdrOutput::on(), None, F::Bgra8UnormSrgb, true);
         assert_eq!(none.status().reason, Some(HdrOffReason::Unsupported));
         assert_eq!(
             none.surface_target(),

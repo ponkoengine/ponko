@@ -490,61 +490,65 @@ and adaptive triggers. It does not route audio to the controller speaker,
 capture its microphone or send voice-coil waveforms.
 [DualSense USB descriptors and HID reports](https://github.com/nondebug/dualsense).
 
-## Wheels, pedals and joysticks
+## Wheels and joysticks
 
-Steering wheels, pedals, shifters, flight sticks, throttles and button
-boxes don't fit a gamepad's layout, so they are read as **joysticks**: by
-axis, button and hat number, in their own slots (`ctx.input.joysticks()`,
-up to `MAX_JOYSTICKS`). `joystick_info` says what each is
-(`JoystickKind::Wheel`, `FlightStick`, `Throttle`, ...), how many axes,
-buttons and hats it has, and which force-feedback effects it can play.
-Axes read `-1..=1` as the device reports them, with no dead zone: a pedal
-often rests at -1 and reads 1 pressed. Which axis is which differs between
-models (steering is usually axis 0), so a game offers a setup screen or
-picks a layout by `vendor_id` / `product_id`.
+Read the raw axes, buttons and hats of wheels, pedals, shifters, flight
+sticks, throttles and button boxes through `ctx.input.joysticks()`. SDL
+keeps the gamepad view of mapped devices and also exposes a joystick
+view for specialist devices and devices with unmapped controls. Use
+`joystick_info` for the name, kind, USB IDs and control counts, and
+`joysticks_connected` and `joysticks_disconnected` for hot-plug edges.
 
-Force feedback is a set of effects that play until changed:
-`set_force_feedback(joystick, ForceFeedback { .. })`, sent to the device
-only when it changes, the way rumble is. A constant push (a slide, the
-wind), a spring that pulls to a centre (the self-aligning pull at speed),
-a damper (weight), friction (grip), a vibration (the road, the engine) and
-the wheel's own centring spring, all at once:
+Raw axes report the device's signed values without a dead zone. A pedal
+often rests at -1 and reaches +1 when fully pressed. To drive the same
+action across device models, choose a `JoystickSelector` by kind or USB
+IDs and bind the actual axis index. Use `JoystickAxisRange::Unipolar`
+to map the entire travel of that pedal to 0..=1. The binding can invert
+the raw axis first, then apply a dead zone and saturation to the mapped
+travel.
 
 ```rust
-# use ponko::prelude::*;
-use ponko::input::{ForceFeedback, JoystickKind};
+use ponko::actions::{Action, ActionMap, AxisBinding, JoystickAxisRange, JoystickSelector};
+use ponko::input::JoystickKind;
 
-fn drive(ctx: &mut Ctx) {
-    let wheel = ctx.input.joysticks().iter().copied().find(|&j| {
-        ctx.input.joystick_info(j).is_some_and(|info| info.kind == JoystickKind::Wheel)
-    });
-    let Some(wheel) = wheel else { return };
-    let steer = ctx.input.joystick_axis(wheel, 0); // -1 left to 1 right
-    let throttle = (ctx.input.joystick_axis(wheel, 1) + 1.0) / 2.0; // rests at -1
-    let speed = 20.0_f32; // the car's, in m/s
-    ctx.input.set_force_feedback(
-        wheel,
-        ForceFeedback { spring: (speed / 40.0).min(1.0), damper: 0.2, ..ForceFeedback::OFF }
-            .vibration(0.05, 30.0),
-    );
-#     let _ = (steer, throttle);
-}
-# Game::new("t", 1, 1).sim_system(drive).run_headless(1, |_| {});
+let mut map = ActionMap::default();
+map.set("throttle", Action::Axis(vec![AxisBinding::Joystick {
+    device: JoystickSelector::Kind(JoystickKind::Wheel),
+    axis: 1,
+    range: JoystickAxisRange::Unipolar,
+    invert: false,
+    deadzone: 0.05,
+    saturation: 0.95,
+}]));
 ```
 
-Effects the device can't play are left out; `ForceFeedback::OFF` stops
-them all, and a joystick that disconnects forgets them.
+`ButtonBinding::Joystick` reads an indexed button and
+`ButtonBinding::JoystickHat` reads an indexed hat direction. Both parts
+of a diagonal are active. A scenario recording preserves joystick identity,
+layout and input. For scripted inputs, use `InputScenario::connect_joystick`
+with `InputEvent::JoystickAxis`, `JoystickButton`, `JoystickHat` and
+`JoystickDisconnected`. `FakeGamepads::connect_joystick` supplies live
+events to a test through the same event path.
 
-The SDL backend (`gamepad-sdl`, above) reads joysticks: wheels, flight
-sticks and throttles always (even when SDL also has a gamepad layout for
-them), and any other device SDL can't read as a gamepad. It plays force
-feedback through SDL's haptic API, on the steering axis: on Windows
-(DirectInput), Linux (evdev force feedback) and macOS (IOKit's force
-feedback), where the wheel's driver supports it. gilrs, the default, reads
-no joysticks. `FakeGamepads::connect_joystick` scripts one in tests.
+Use `set_force_feedback` for a constant push, spring with adjustable center,
+damper, friction, sine vibration and device autocenter. Use
+`set_force_feedback_effects` to also set gain, a one-shot ramp, or a sine,
+square, triangle or sawtooth wave. Query `joystick_info().force_feedback`
+and `extended_force_feedback_support` to see which requests the driver can
+play. Send `ForceFeedbackEffects::OFF` to clear the effects and reset gain.
+Disconnect and reconnect clears the game's force feedback request.
 
-Not yet: binding joystick axes and buttons in an `ActionMap`, recording
-them in input scenarios, joysticks on the web, and the C API (#525).
+| Platform and backend | Raw inputs | Directional force feedback |
+| --- | --- | --- |
+| Windows, SDL | Axes, buttons and hats | SDL/DirectInput, per device and driver |
+| Linux, SDL | Axes, buttons and hats | SDL/evdev, per device and device permissions |
+| macOS, SDL | Axes, buttons and hats | SDL's macOS haptic API, per device and driver |
+| Desktop, gilrs | Standard gamepad layout | Existing body-motor rumble on supported gamepads |
+| Web | Raw axes and buttons when the browser reports an empty mapping | No directional effects through the browser Gamepad API |
+
+Run `cargo run --features gamepad-sdl --example joystick` to print the
+raw indices and values and try low-strength effects. The monitor prints
+the key for each effect at startup. Release the key to stop that effect.
 
 ## From C and C++
 
@@ -569,3 +573,13 @@ yourself) and `InputScenario::connect_gamepad` are Rust-only; C and C++ scenario
 JSON, where a `gamepad_connected` step takes the same `info` object.
 Custom backends (`GamepadBackend`) and `FakeGamepads` are Rust-only: a
 native game uses the built-in backend, and its tests feed events.
+
+For raw controllers, C uses `ponko_ctx_joystick_info`,
+`ponko_ctx_joystick_name`, `ponko_ctx_joystick_axis`, `ponko_ctx_joystick_button`
+and `ponko_ctx_joystick_hat`. Read slot metadata and hot-plug flags from
+slots 0 through `PONKO_MAX_JOYSTICKS - 1`. Build the library with
+`cargo build -p ponko_ffi --features ponko/gamepad-sdl` to use SDL.
+Add sources with `ponko_action_map_add_joystick_binding` and use the action
+map's JSON to inspect maps containing joystick sources. Set effects with
+`ponko_ctx_set_force_feedback`. C++ exposes the same reads and effects on
+`ponko::ctx`, and `add_joystick_binding` on `ponko::action_map`.

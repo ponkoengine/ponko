@@ -58,7 +58,7 @@ Chapters: 21 proven, 63 tested, 7 experimental.
 | [Handles: freeing what you made](handles.md) | **tested** | none | a reference game that uses it |
 | [When something fails: reading the message](errors.md) | **tested** | none | a reference game that uses it |
 | [Window service](window.md) | **proven** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS), in a window | — |
-| [HDR displays](hdr.md) | **experimental** | none | no HDR display has been looked at on any system (the chapter's platform matrix) |
+| [HDR displays](hdr.md) | **experimental** | none | a person checking the image on the panel and live display checks on other systems |
 | [Input: keyboard, mouse, gamepads](input.md) | **tested** | Coin Dash and Ember Hop read keys, the mouse and gamepads, with scripted input | a recorded run with real devices: the smoke runs script their input |
 | [Named input actions](actions.md) | **proven** | Coin Dash and Ember Hop, packaged and played by the list of checks (recorded on macOS) (Coin Dash rebinds its controls) | — |
 | [Controllers: rumble, prompts, motion, players](controllers.md) | **tested** | none | real controllers: rumble, motion and prompts on a device are checked by hand |
