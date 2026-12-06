@@ -182,6 +182,9 @@ fn terrain_height(xz: vec2<f32>) -> f32 {
 // Which way the ground faces at the world position (x, z), up the slope's
 // side: from the heights a texel to each side. Straight up outside the map.
 fn terrain_normal(xz: vec2<f32>) -> vec3<f32> {
+    if !terrain_height_covers(xz) {
+        return vec3<f32>(0.0, 1.0, 0.0);
+    }
     let texel = 1.0 / max(frame.terrain_height[0].zw * frame.terrain_height[1].xy, vec2<f32>(1e-6));
     let dx = terrain_height(xz + vec2<f32>(texel.x, 0.0)) - terrain_height(xz - vec2<f32>(texel.x, 0.0));
     let dz = terrain_height(xz + vec2<f32>(0.0, texel.y)) - terrain_height(xz - vec2<f32>(0.0, texel.y));
