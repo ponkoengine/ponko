@@ -9,10 +9,12 @@
   sunrise, `physics` fits its 1000 x 700 box into any window (a browser
   page's canvas), `streaming` uploads the nearest finished tiles first and
   does more per frame when frames are slow, and `compute`'s readout fits a
-  narrow window.
+  narrow window. The `prefabs` example's carts come back on the left once
+  they roll out of the window, instead of leaving it empty after a few
+  seconds.
 
 ### Changed
 - The web gallery check (`web/smoke/gallery.mjs`) fails a page whose picture
-  is one flat color with a line of text on it, or nearly black (kind
+  is one flat color with grey text on it, or nearly black (kind
   `picture`), instead of passing it because it keeps drawing; it looks again
   for a few seconds first, so a fade-in doesn't fail.

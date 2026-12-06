@@ -16,14 +16,17 @@ export const MIN_PROGRESS_DRAWS = 10;
 export const PROGRESS_SECONDS = 15;
 
 // What a page's picture must hold, from canvasStats() in smoke.mjs: a
-// frame that is one flat color with a line of text on it (a 3D view that
-// didn't draw, a 2D scene off-screen), or nearly black, fails even though
-// the page keeps drawing. MIN_PICTURE_SPREAD is the share of the canvas
-// that must clearly differ from its most common color, MIN_BRIGHT_LUMA the
-// luminance (0 to 1) its brightest 1% must reach. A page that misses
-// either is looked at again for PICTURE_RETRY_SECONDS before it fails, so
-// a fade-in or a dark title card on the way to the game doesn't.
+// frame that is one flat color with grey text on it (a 3D view that didn't
+// draw, a 2D scene off-screen, an empty scene) fails even though the page
+// keeps drawing, and so does a nearly black one. Flat: less than
+// MIN_PICTURE_SPREAD of the canvas clearly differs from its most common
+// color, and less than MIN_PICTURE_COLORFUL of it is colored (not grey),
+// so a sparse scene (a few sprites, a burst of particles, a title in
+// color) passes. Nearly black: its brightest 1% is below MIN_BRIGHT_LUMA
+// (0 to 1). A page that misses is looked at again for
+// PICTURE_RETRY_SECONDS before it fails, so a fade-in doesn't fail it.
 export const MIN_PICTURE_SPREAD = 0.04;
+export const MIN_PICTURE_COLORFUL = 0.001;
 export const MIN_BRIGHT_LUMA = 0.06;
 export const PICTURE_RETRY_SECONDS = 6;
 
@@ -35,8 +38,11 @@ export const PICTURE_RETRY_SECONDS = 6;
 export function pictureProblem(stats) {
   if (!stats || typeof stats.spread !== "number") return null;
   const percent = (x) => `${(x * 100).toFixed(1)}%`;
-  if (stats.spread < MIN_PICTURE_SPREAD) {
-    return `the canvas is almost one flat color: ${percent(stats.spread)} of it differs from its most common color (at least ${percent(MIN_PICTURE_SPREAD)} must)`;
+  if (stats.spread < MIN_PICTURE_SPREAD && !(stats.colorful >= MIN_PICTURE_COLORFUL)) {
+    return (
+      `the canvas is almost one flat color: ${percent(stats.spread)} of it differs from its most common color ` +
+      `and ${percent(stats.colorful ?? 0)} is colored (at least ${percent(MIN_PICTURE_SPREAD)} or ${percent(MIN_PICTURE_COLORFUL)} must)`
+    );
   }
   if (stats.brightLuma < MIN_BRIGHT_LUMA) {
     return `the canvas is nearly black: its brightest 1% has luminance ${stats.brightLuma.toFixed(3)} (at least ${MIN_BRIGHT_LUMA} must)`;

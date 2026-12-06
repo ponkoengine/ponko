@@ -244,10 +244,15 @@ export async function canvasStats(page, png) {
     const [cr, cg, cb] = [(common >> 16) & 255, (common >> 8) & 255, common & 255];
     const luma = new Uint32Array(256);
     let apart = 0;
+    let colorful = 0;
     let lumaSum = 0;
     for (let i = 0; i < data.length; i += 4) {
       const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
-      if (Math.abs(r - cr) + Math.abs(g - cg) + Math.abs(b - cb) > 32) apart++;
+      if (Math.abs(r - cr) + Math.abs(g - cg) + Math.abs(b - cb) > 32) {
+        apart++;
+        // Not grey: a sprite, a particle, a colored line, not white text.
+        if (Math.max(r, g, b) - Math.min(r, g, b) > 40) colorful++;
+      }
       const y = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
       luma[y]++;
       lumaSum += y;
@@ -266,6 +271,7 @@ export async function canvasStats(page, png) {
       colors: counts.size,
       foreground: (pixels - top) / pixels,
       spread: apart / pixels,
+      colorful: colorful / pixels,
       luma: lumaSum / pixels / 255,
       brightLuma: brightest / 255,
     };

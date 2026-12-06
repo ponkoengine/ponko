@@ -786,6 +786,30 @@ fn the_prefab_example_rolls_carts_and_scraps_one_whole() {
     assert_eq!(world.len(), 10, "one cart and its four parts went");
 }
 
+/// The `prefabs` example keeps its carts in view: one that rolls off the
+/// right edge of the window comes back on the left, with its parts.
+#[test]
+fn the_prefab_examples_carts_come_back_on_the_left() {
+    let mut carts = Vec::new();
+    // The rightmost cart starts at 520 and the window is 800 wide: by tick
+    // 200 it has rolled 400 px, past the edge and the margin.
+    let world = prefab_example::game().run_headless(200, |ctx| {
+        carts = prefab_example::setup(ctx);
+    });
+    let last = *carts.last().unwrap();
+    let x = world.get::<Transform2D>(last).unwrap().position.x;
+    let width = 800.0;
+    assert!(
+        (-prefab_example::WRAP_MARGIN..=width + prefab_example::WRAP_MARGIN).contains(&x),
+        "back in the window: {x}"
+    );
+    assert!(x < 520.0, "it went round: {x}");
+    for part in &world.get::<PrefabParts>(last).unwrap().0 {
+        let at = world.get::<Transform2D>(*part).unwrap().position.x;
+        assert!((at - x).abs() < 40.0, "its parts came with it: {at} vs {x}");
+    }
+}
+
 #[cfg(feature = "physics3d")]
 #[test]
 fn a_joint_drive_without_a_force_limit_reads_back_unlimited() {
