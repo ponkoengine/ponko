@@ -3276,6 +3276,18 @@ static void render_descriptors_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_post_ex(ctx, &v3) == PONKO_OK && !v3.auto_exposure); /* not written */
     CHECK(ponko_ctx_set_post_ex(ctx, &v3) == PONKO_OK);
     CHECK(ponko_ctx_post_ex(ctx, &back) == PONKO_OK && back.auto_exposure && back.auto_exposure_compensation == .5f);
+    /* Version 6: how it responds. A band of a stop left alone, half the rest corrected, easing in. */
+    CHECK(back.auto_exposure_neutral_band == 0 && back.auto_exposure_correction == 1 && !back.auto_exposure_proportional);
+    post.auto_exposure_neutral_band = 1;
+    post.auto_exposure_correction = .5f;
+    post.auto_exposure_proportional = true;
+    CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_OK);
+    CHECK(ponko_ctx_post_ex(ctx, &back) == PONKO_OK && back.auto_exposure_correction == .5f && back.auto_exposure_proportional);
+    post.auto_exposure_correction = 2; /* above 1 */
+    CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_INVALID_ARGUMENT);
+    post.auto_exposure_correction = 1;
+    post.auto_exposure_neutral_band = 0;
+    post.auto_exposure_proportional = false;
     post.auto_exposure = false;
     CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_OK);
     /* Version 5: reflections on transparent surfaces; a version 4 caller leaves them as they are. */

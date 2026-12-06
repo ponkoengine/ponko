@@ -41,7 +41,7 @@ macro_rules! assert_header {
 // ---- post-processing --------------------------------------------------------
 
 /// The version of `PonkoPostEx` this header describes.
-pub const PONKO_POST_EX_VERSION: u32 = 5;
+pub const PONKO_POST_EX_VERSION: u32 = 6;
 
 /// What happens to the lit 3D frame on its way to the screen, in a layout
 /// that can grow (Rust `ctx.scene3d.post`): `PonkoPost` plus the fields it
@@ -58,6 +58,9 @@ pub const PONKO_POST_EX_VERSION: u32 = 5;
 /// `auto_exposure` and its `auto_exposure_*` settings; an older caller
 /// leaves them as they are (off, unless Rust or a newer caller turned it
 /// on). Version 5 adds `ssr_transparent`; an older caller leaves it as it is.
+/// Version 6 adds `auto_exposure_neutral_band`, `auto_exposure_correction`
+/// and `auto_exposure_proportional` (Rust `Post::auto_exposure_response`); an
+/// older caller leaves them as they are.
 /// ```
 /// use ponko_ffi::*;
 /// let mut p: PonkoPostEx = unsafe { std::mem::zeroed() };
@@ -69,6 +72,8 @@ pub const PONKO_POST_EX_VERSION: u32 = 5;
 /// assert!(!p.auto_exposure);
 /// assert_eq!((p.auto_exposure_min, p.auto_exposure_max), (-4.0, 4.0));
 /// assert!(!p.ssr_transparent);
+/// assert_eq!((p.auto_exposure_neutral_band, p.auto_exposure_correction), (0.0, 1.0));
+/// assert!(!p.auto_exposure_proportional);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -160,6 +165,18 @@ pub struct PonkoPostEx {
     /// Default false, in every preset too. Only matters where `post.ssr` is
     /// above 0.
     pub ssr_transparent: bool,
+    /// Version 6. How far, in stops, the picture may be from auto
+    /// exposure's target before the exposure moves at all: within it the
+    /// picture keeps its authored brightness, past it only the excess is
+    /// corrected (0 or more). Default 0.
+    pub auto_exposure_neutral_band: f32,
+    /// Version 6. The share of the excess past the neutral band that auto
+    /// exposure corrects, 0 to 1. Default 1.
+    pub auto_exposure_correction: f32,
+    /// Version 6. Auto exposure eases in: its speeds are stops a second per
+    /// stop it still has to go, fast after a big change and slow as it
+    /// settles. Default false: a steady speed.
+    pub auto_exposure_proportional: bool,
 }
 assert_header!(PonkoPostEx);
 
@@ -215,6 +232,7 @@ impl Versioned for PonkoPostEx {
             3 => Some(end_of!(Self, upscaler: u32)),
             4 => Some(end_of!(Self, auto_exposure_mask: PonkoTexture)),
             5 => Some(end_of!(Self, ssr_transparent: bool)),
+            6 => Some(end_of!(Self, auto_exposure_proportional: bool)),
             _ => None,
         }
     }
@@ -250,6 +268,9 @@ fn post_ex_of(p: &Post) -> PonkoPostEx {
             height: 0,
         }),
         ssr_transparent: p.ssr_transparent,
+        auto_exposure_neutral_band: p.auto_exposure_response.neutral_band,
+        auto_exposure_correction: p.auto_exposure_response.correction,
+        auto_exposure_proportional: p.auto_exposure_response.proportional,
     }
 }
 
@@ -302,6 +323,13 @@ fn post_of_ex(base: Post, ex: &PonkoPostEx) -> Result<Post, Failure> {
              auto_exposure_compensation finite, the speeds 0 or more and auto_exposure_center_weight 0 to 1",
         ));
     }
+    if !(ex.auto_exposure_neutral_band.is_finite() && ex.auto_exposure_neutral_band >= 0.0)
+        || !(0.0..=1.0).contains(&ex.auto_exposure_correction)
+    {
+        return Err(invalid(
+            "auto_exposure_neutral_band must be finite and 0 or more, auto_exposure_correction 0 to 1",
+        ));
+    }
     post.auto_exposure = AutoExposure {
         enabled: ex.auto_exposure,
         min: ex.auto_exposure_min,
@@ -311,9 +339,10 @@ fn post_of_ex(base: Post, ex: &PonkoPostEx) -> Result<Post, Failure> {
         darken_speed: ex.auto_exposure_darken_speed,
         center_weight: ex.auto_exposure_center_weight,
         mask: ex.auto_exposure_has_mask.then(|| texture_from_c(ex.auto_exposure_mask)),
-        // Not in the C descriptor yet: kept as Rust set them.
-        ..post.auto_exposure
     };
+    post.auto_exposure_response.neutral_band = ex.auto_exposure_neutral_band;
+    post.auto_exposure_response.correction = ex.auto_exposure_correction;
+    post.auto_exposure_response.proportional = ex.auto_exposure_proportional;
     post.split_toning = SplitToning {
         shadows,
         highlights,
@@ -363,7 +392,8 @@ pub unsafe extern "C" fn ponko_ctx_post_ex(ctx: *mut PonkoCtx, out_post: *mut Po
 /// balance -1 to 1, `dof_focus_distance` and `dof_focus_range` not negative,
 /// `dof_blur` 0 to 0.05, `msaa` 2 or 4, `upscaler` a `PonkoUpscaler`, and
 /// auto exposure's min finite and not above its max, its compensation
-/// finite, its speeds 0 or more and its center weight 0 to 1). Fields newer than the caller's
+/// finite, its speeds 0 or more, its center weight 0 to 1, its neutral band
+/// finite and 0 or more and its correction 0 to 1). Fields newer than the caller's
 /// version keep their current values. Nothing changes when it fails.
 /// # Safety
 /// `ctx` null or live; `post` null or a readable descriptor.

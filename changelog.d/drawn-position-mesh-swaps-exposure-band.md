@@ -7,6 +7,8 @@
 - `TargetCamera::mesh_swaps` (a camera draws another mesh, or none, in
   place of a model's) and `TargetCamera::layer_reach` (per-layer cull
   distance). Plain models only. Rust only for now.
-- `AutoExposure::neutral_band`, `correction` and `proportional`: a band the
-  exposure leaves alone, the share of the rest it corrects, and a speed
-  that grows with the distance to go. Rust only for now.
+- `Post::auto_exposure_response` (`AutoExposureResponse`: `neutral_band`,
+  `correction` and `proportional`): a band the exposure leaves alone, the
+  share of the rest it corrects, and a speed that grows with the distance
+  to go; `Post::auto_exposure_target` is the target with them. From C and
+  C++ they are `PonkoPostEx` version 6.
