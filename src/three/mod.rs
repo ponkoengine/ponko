@@ -88,6 +88,7 @@ mod material_variant;
 mod stencil;
 pub use stencil::{Stencil, StencilCompare, StencilFace, StencilOp};
 mod mesh;
+mod sweep;
 pub use lights::{LIGHT_SHADOW_ATLAS_SIZE, LIGHT_SHADOW_SIZE, MAX_LIGHT_SHADOW_VIEWS, PointLight3D, SpotLight3D};
 pub(crate) use lights::{MAX_LIGHT_SHADOW_RESOLUTION, MIN_LIGHT_SHADOW_RESOLUTION};
 #[cfg(feature = "window")]
@@ -197,6 +198,7 @@ pub use sky::{Sky, SkyShader};
 #[cfg(feature = "window")]
 pub(crate) use sky_kit::CLOUD_SHADOW_TEXELS;
 pub use sky_kit::{CloudQuality, Clouds, DayNight, Moon, SkyKit};
+pub use sweep::SweepOptions;
 pub use target::{RenderTarget, TargetCamera};
 pub use terrain::{Heightfield, TERRAIN_LODS, TerrainMaterialDesc, TerrainTile, TerrainTileData};
 pub use terrain_file::TerrainFile;
