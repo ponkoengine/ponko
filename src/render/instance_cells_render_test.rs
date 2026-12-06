@@ -235,8 +235,12 @@ fn streamed_cells_draw_what_one_batch_draws_in_every_view_on_both_paths() {
             .values()
             .map(|&c| cells.rig.ctx.gfx.instance_cell_row(c).unwrap())
             .collect();
+        // The CPU path is forced here; a device without compute culling
+        // (the GPU path skipped above, or `PONKO_GPU_TIER=webgl2`) routes
+        // every batch to the CPU for that reason first.
         let expected = match path {
             BatchPath::Gpu => Route::Gpu,
+            _ if !support::available(&cells.rig.gpu.device, GpuFeature::ComputeCulling) => Route::CpuNoCompute,
             _ => Route::CpuSmall,
         };
         assert!(

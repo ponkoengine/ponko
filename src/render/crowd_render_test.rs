@@ -16,8 +16,8 @@ use crate::d3::Transform as Transform3D;
 use crate::prelude::*;
 use crate::render::traffic;
 use crate::render::{
-    AntiAliasing, Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, MaterialDesc, Mesh,
-    MeshData, Model,
+    AntiAliasing, Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, GpuFeature, MaterialDesc,
+    Mesh, MeshData, Model,
 };
 use crate::three::GpuMaterialDesc;
 
@@ -245,6 +245,16 @@ fn check_like_the_model(setup: RigSetup, time: f32, influences: u8, blend: f32, 
 
 #[test]
 fn a_crowd_character_draws_where_the_skinned_model_does_on_the_gpu_path() {
+    // The GPU path needs compute culling; without it (WebGL2's limits,
+    // `PONKO_GPU_TIER=webgl2`) the crowd takes the CPU path, which shows
+    // the nearest baked frame and has its own test below.
+    let Some(probe) = BatchRig::new(RigSetup::default()) else {
+        return;
+    };
+    if !support::needs(&probe.gpu.device, GpuFeature::ComputeCulling) {
+        return;
+    }
+    drop(probe);
     // On a baked frame (0.5 s at 30 frames a second), between two (0.61 s),
     // with one influence a corner, and blended half way with a second clip.
     check_like_the_model(RigSetup::default(), 0.5, 4, 0.0, "on a baked frame");
@@ -1281,6 +1291,11 @@ fn jumpers_behind_a_low_wall(compute: bool, speed: f32, frames: u32) -> Option<(
         compute,
         ..Default::default()
     })?;
+    // `compute`: the GPU's culling, which a device without compute culling
+    // (`PONKO_GPU_TIER=webgl2`) doesn't run; `None`, a skip.
+    if compute && !support::needs(&rig.gpu.device, GpuFeature::ComputeCulling) {
+        return None;
+    }
     rig.dt = 0.1;
     // Closer than `kept_behind_a_low_wall`'s, so the depth grid's cells
     // are an eighth of a metre high where the figures stand.
@@ -1327,8 +1342,10 @@ fn jumpers_behind_a_low_wall(compute: bool, speed: f32, frames: u32) -> Option<(
 fn occlusion_culling_keeps_jumping_characters_only_while_their_frame_range_is_high() {
     for compute in [true, false] {
         // Held at 26 points of the jump: those near its top clear the wall.
+        // No GPU, or (the compute half) no compute culling: the other half
+        // still runs.
         let Some((all, kept)) = jumpers_behind_a_low_wall(compute, 0.0, 1) else {
-            return;
+            continue;
         };
         eprintln!("compute {compute}: 26 jumping behind the low wall, {all} in view, {kept} kept by occlusion culling");
         assert_eq!(all, 26, "compute {compute}: every character is in the camera's view");

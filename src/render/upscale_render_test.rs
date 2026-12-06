@@ -561,6 +561,12 @@ fn metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal
     let Some((probe, _)) = rig(Scene::Still, Method::Stretch(0.5), SIZE, false) else {
         return;
     };
+    // Both MetalFX's temporal scaler and the engine's, which stands in for
+    // it, run on TAA's jitter and motion (`rig` gives no temporal method a
+    // device without it, such as one on `PONKO_GPU_TIER=webgl2`'s limits).
+    if !support::needs(&probe.gpu.device, GpuFeature::TemporalAntialiasing) {
+        return;
+    }
     let supported = crate::render::metalfx::temporal_support(&probe.gpu.device)
         .is_ok_and(|(low, high)| (low - 1e-3..=high + 1e-3).contains(&2.0));
     drop(probe);

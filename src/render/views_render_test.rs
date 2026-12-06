@@ -21,6 +21,10 @@ use crate::three::{Camera3D, Scene3D, SkyLight, linear};
 pub(super) fn frame(stage: &mut Stage, windows: &mut WindowViews, shared_shadows: bool) -> Image {
     let ctx = &mut stage.ctx;
     ctx.place_cameras();
+    // As `Ctx::prepare_3d`: the shadow maps and the lights' atlas are sized
+    // within the device's largest texture (2048 on the webgl2 and baseline
+    // tiers; unset, a 4096 atlas is asked for and nothing is drawn).
+    ctx.gfx.frame3d.size_limit = stage.device.limits().max_texture_dimension_2d;
     let post = &ctx.scene3d.post;
     ctx.gfx.frame3d.motion.enabled = post.anti_aliasing == AntiAliasing::Taa;
     ctx.gfx.frame3d.lod = ctx.scene3d.lod;
@@ -463,6 +467,9 @@ fn every_view_goes_to_the_gpu_in_one_submission_with_its_own_lights() {
 #[test]
 fn each_view_keeps_its_own_temporal_history() {
     let Some(mut stage) = Stage::new() else { return };
+    if !needs(&stage.device, crate::render::GpuFeature::TemporalAntialiasing) {
+        return;
+    }
     let (red_box, green_box) = two_boxes(&mut stage);
     stage.ctx.scene3d.post.anti_aliasing = AntiAliasing::Taa;
     let (left, right) = (Viewport::split(2, 0), Viewport::split(2, 1));

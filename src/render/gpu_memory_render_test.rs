@@ -500,9 +500,14 @@ fn video_memory_grows_when_a_texture_is_allocated_and_shrinks_when_it_is_freed()
     assert!(stdout.contains("1 passed"), "the child ran: {stdout}");
 }
 
-/// The bytes of the texture [`video_memory_child`] allocates: 4096 x 4096
-/// texels of 16 bytes, within every device's default texture limit.
-const BIG: u64 = 4096 * 4096 * 16;
+/// The side of the texture [`video_memory_child`] allocates on `device`:
+/// 4096 texels, or the device's largest 2D texture where that is smaller
+/// (2048 on the `webgl2` and `baseline` tiers that `PONKO_GPU_TIER` forces).
+/// At 16 bytes a texel that is 256 MiB, or 64 MiB at 2048: either stands
+/// far above what the rest of the child allocates.
+fn probe_side(device: &wgpu::Device) -> u32 {
+    device.limits().max_texture_dimension_2d.min(4096)
+}
 
 /// The system's `used` after the GPU has finished and freed what was
 /// dropped: polls until it stops changing (the least it read), like
@@ -528,7 +533,8 @@ fn settled_video_memory_used(gpu: &crate::render::render_test_support::TestGpu) 
 
 /// Reads the system's figure on a real adapter: it is plausible
 /// (`used <= budget <= total`, none zero), `used` grows by about the size
-/// of a 256 MiB texture while one lives, and falls back when it is freed.
+/// of a 256 MiB texture (64 MiB on a device limited to
+/// 2048-texel textures) while one lives, and falls back when it is freed.
 /// Does nothing unless run as the child of the test above. Skips where the
 /// backend reports none (OpenGL, a Vulkan driver without
 /// `VK_EXT_memory_budget`).
@@ -549,11 +555,13 @@ fn video_memory_child() {
     assert!(before.used <= before.budget, "{before:?}");
     assert!(before.budget <= before.total, "{before:?}");
     let before = settled_video_memory_used(&gpu).unwrap();
+    let side = probe_side(&gpu.device);
+    let big = u64::from(side) * u64::from(side) * 16;
     let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("video memory probe"),
         size: wgpu::Extent3d {
-            width: 4096,
-            height: 4096,
+            width: side,
+            height: side,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
@@ -590,9 +598,9 @@ fn video_memory_child() {
     // Within a tenth of the texture's size: the driver may round up or
     // keep a little for itself, but not take less than the texture.
     assert!(
-        during >= before + BIG - BIG / 10,
+        during >= before + big - big / 10,
         "a {} MiB texture was allocated: {before} before, {during} during",
-        BIG >> 20
+        big >> 20
     );
     drop(view);
     texture.destroy();
@@ -600,7 +608,7 @@ fn video_memory_child() {
     let after = settled_video_memory_used(&gpu).unwrap();
     println!("after freeing: {after}");
     assert!(
-        after + BIG / 2 <= during,
+        after + big / 2 <= during,
         "the texture was freed: {during} during, {after} after"
     );
 }
