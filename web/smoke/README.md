@@ -328,6 +328,50 @@ demo that needs WebGPU on a page without it, say so instead of starting. The
 gallery's README has how to run it; `gallery-lib.test.mjs` tests its
 decisions.
 
+## Real Safari
+
+`safari.mjs` plays the 3D pages of a built gallery in the Safari app
+itself, on a Mac, with `open -a Safari`: Playwright's WebKit build runs the
+same pages without trouble but doesn't show what Safari does with a long
+compile. Safari compiles WebGPU pipelines in its GPU process, in order with
+the frames it shows, about a second each when cold. A frame shown while
+more than about 15 seconds of compiling was queued ahead of it left the
+canvas stuck for good, and a buffer mapped then came back empty (`RangeError:
+Length out of range of buffer`), issue #701. The engine now holds frames
+back while Safari compiles (`src/render/compile_hold.rs`).
+
+Each load is cold: a script first in the page moves every `0.5` and `1.0`
+literal in its shaders by a hair, with two random salts per load (about a
+million combinations), so no pipeline comes from Safari's compile cache.
+(A change that leaves the values alone, a comment or an unused constant, is
+dropped before the cache sees it.) The script posts frames, WebGPU
+submissions, pipelines and errors back to the runner each second. A page
+passes once its frames and submissions each went up by 100 within 5 seconds
+and it was still drawing `--settle` seconds later. It fails as
+`not-drawing` (nothing like that by `--timeout`), `stopped`, `blocked` (no
+report for 30 s), `page-error` (a page error, a panic, a `RangeError`, or
+the page's own error state), `device-lost`, `gpu-error` or `hidden`.
+
+| Option | Default | |
+|---|---|---|
+| `--dir` | `target/web/gallery` | a built gallery (`node web/gallery/build.mjs`) |
+| `--only <example,...>` | every example of kind `3d` | |
+| `--warm` | off | leaves the shaders alone, so Safari's cache applies |
+| `--timeout <s>`, `--settle <s>` | 150, 5 | per page |
+| `--out` | `target/web-smoke/safari` | `<example>/report.json` and `console.log` |
+| `--allow-unsupported` | off | pass, instead of exit 2, where there's no Safari |
+
+```sh
+node web/gallery/build.mjs --only 3d,water,shard_grove
+node web/smoke/safari.mjs --only 3d,water,shard_grove
+```
+
+Leave the Mac alone while it runs: Safari has to stay in front (a hidden
+page can't draw). Each page opens in a new tab, which goes blank when its
+check ends. It needs no `safaridriver` (whose `--enable` asks for an
+administrator's password). `safari.test.mjs` tests the nudge and the
+verdicts. The check list's `web-examples` job runs it as a windowed step.
+
 ## Threads
 
 `threads.mjs` checks a web build with threads (the guide's "Threads on the
