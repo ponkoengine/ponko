@@ -119,6 +119,11 @@ pub(crate) use gpu3d::{
     COMPUTE_VARIANT, EFFECT_VARIANT, FULL_MATERIAL_VARIANT, SKY_VARIANT, compose_compute, compose_effect,
     compose_shader, compose_sky,
 };
+
+#[cfg(all(feature = "window", feature = "3d"))]
+pub(crate) fn material_shader_stand_in(source: &str) -> &'static str {
+    gpu3d::material_input_rules::MaterialInputMode::of(source).directive()
+}
 /// Unstable benchmark drivers for `ponko_bench` (feature `bench-internals`).
 #[doc(hidden)]
 #[cfg(all(
@@ -690,6 +695,8 @@ mod decal_render_test;
 mod environment;
 
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod material_inputs_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod quality_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod render_options_render_test;
@@ -725,11 +732,11 @@ pub use crate::three::{
     CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, DepthOfField, Effect, EnvironmentMap, GlobalIllumination,
     GpuBuffer, GraphicsQuality, Icon, IconPart, InstanceBatch, InstanceBatchOptions, InstanceLevel, Lighting,
     LodFadeTime, LodGroup, LodHysteresis, LodLevel, LodPick, LodRenderer, LodSettings, LodShadow, MAX_CROWD_INSTANCES,
-    MAX_CROWD_LEVELS, Material, MaterialDesc, Mesh, MeshCost, MeshData, Model, ModelCamera, ModelLight, ModelLightKind,
-    ModelMaterial, ModelMaterials, ModelProjection, Post, PostVolume, Readback, ReceivesDecals, RenderPasses,
-    RenderTarget, SceneSettings, ScreenEffect, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader,
-    SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod, TargetCamera, TargetEffect, TextureMap,
-    TextureTransform, TextureTransformOverrides, Tonemap,
+    MAX_CROWD_LEVELS, Material, MaterialDesc, MaterialInputs, Mesh, MeshCost, MeshData, Model, ModelCamera, ModelLight,
+    ModelLightKind, ModelMaterial, ModelMaterials, ModelProjection, Post, PostVolume, Readback, ReceivesDecals,
+    RenderPasses, RenderTarget, SceneSettings, ScreenEffect, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky,
+    SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod, TargetCamera, TargetEffect,
+    TextureMap, TextureTransform, TextureTransformOverrides, Tonemap,
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{

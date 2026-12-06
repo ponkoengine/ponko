@@ -24,6 +24,8 @@
 
 use super::ShaderKind;
 
+#[path = "shaders/material_inputs.rs"]
+mod material_inputs;
 /// The engine's wording of validation errors, by the names in the source
 /// (a copy of `src/render/shader_diagnostics/names.rs`).
 #[path = "shaders/names.rs"]
@@ -141,9 +143,12 @@ pub fn compose(kind: ShaderKind, user: &str) -> (String, usize) {
         ShaderKind::Compute => COMPUTE,
         ShaderKind::Module | ShaderKind::Keep => return (user.to_string(), 0),
     };
-    let (before, after) = split(part);
+    let (mut before, after) = split(part);
     let mut after = after.to_string();
     if kind == ShaderKind::Material {
+        let inputs = material_inputs::MaterialInputMode::of(user);
+        before.push_str(inputs.uniforms());
+        before.push_str(inputs.textures());
         if defines(&code, "vertex") {
             after = after.replacen(DEFAULT_VERTEX, "", 1);
         }
@@ -222,6 +227,24 @@ mod tests {
             .join("../../assets/shaders")
             .join(name);
         std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn cook_validates_extended_material_inputs() {
+        let source = "
+            // ponko: material inputs + textures
+            fn surface(s: Surface) -> Surface {
+                var out = s;
+                out.albedo = (custom_extra[11] + custom_globals[15]
+                    + textureLoad(custom_texture2, vec2i(0), 0)
+                    + textureLoad(custom_texture3, vec2i(0), 0)
+                    + textureLoad(custom_array3, vec2i(0), 0, 0)).rgb;
+                return out;
+            }
+        ";
+        assert_eq!(validate("extended.wgsl", source, None), Ok(ShaderKind::Material));
+        let without_opt_in = source.replace("// ponko: material inputs + textures", "");
+        assert!(validate("extended.wgsl", &without_opt_in, None).is_err());
     }
 
     #[test]

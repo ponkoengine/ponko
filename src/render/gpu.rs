@@ -1764,6 +1764,19 @@ impl Renderer {
     }
 
     #[cfg(feature = "3d")]
+    pub fn check_material_inputs(&self, desc: &crate::three::MaterialDesc) -> Result<(), Error> {
+        if let Some(three) = &self.three {
+            three.check_material_inputs(desc)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "3d")]
+    pub fn set_material_globals(&mut self, values: [[f32; 4]; 16]) {
+        self.three().set_material_globals(values);
+    }
+
+    #[cfg(feature = "3d")]
     pub fn create_material(&mut self, id: u32, desc: &crate::three::GpuMaterialDesc) {
         self.material_mips(desc);
         let device = self.device.clone();
@@ -1926,6 +1939,11 @@ impl Renderer {
         for (map, linear) in desc.textures.iter().zip(linear) {
             if let Some(id) = *map {
                 self.ensure_mips(id, linear);
+            }
+        }
+        if let Some(inputs) = &desc.inputs {
+            for id in inputs.textures.into_iter().flatten() {
+                self.ensure_mips(id, false);
             }
         }
     }

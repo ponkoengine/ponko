@@ -943,7 +943,7 @@ const _: () = assert!(
     size_of::<PonkoTextureArray>() == size_of::<TextureArray>()
         && align_of::<PonkoTextureArray>() == align_of::<TextureArray>()
 );
-fn array_from_c(a: PonkoTextureArray) -> TextureArray {
+pub(crate) fn array_from_c(a: PonkoTextureArray) -> TextureArray {
     // SAFETY: both repr(C), four u32 in the same order (id, width, height,
     // layers); unknown ids are refused by `has_texture_array` or read as white.
     unsafe { std::mem::transmute(a) }

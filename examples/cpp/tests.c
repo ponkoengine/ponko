@@ -2935,6 +2935,20 @@ static void descriptors_setup(PonkoCtx* ctx, void* user) {
     d.version = 4;
     d.struct_size = offsetof(PonkoMaterialDescEx, texture_transform);
     CHECK(ponko_ctx_update_material_ex(ctx, m, &d) == PONKO_OK);
+    /* Version 6: the material and frame input blocks. */
+    d.version = PONKO_MATERIAL_DESC_EX_VERSION;
+    d.struct_size = sizeof d;
+    CHECK(ponko_material_desc_ex_defaults(&d) == PONKO_OK && !d.has_custom_inputs);
+    d.desc.has_shader = true;
+    CHECK(ponko_ctx_create_shader(ctx, "extra inputs",
+        "// ponko: material inputs\nfn surface(s: Surface) -> Surface { return s; }",
+        &d.desc.shader) == PONKO_OK);
+    d.has_custom_inputs = true;
+    d.custom_inputs.values[11][0] = 0.75f;
+    CHECK(ponko_ctx_update_material_ex(ctx, m, &d) == PONKO_OK);
+    PonkoMaterialGlobals globals = {0};
+    globals.values[15][0] = 0.4f;
+    CHECK(ponko_ctx_set_material_globals(ctx, &globals) == PONKO_OK);
     /* Retargeting between two humanoids, the second half the size. */
     static const char* const a[15] = {"Hips", "Spine", "Head", "LeftArm", "LeftForeArm", "LeftHand", "RightArm",
         "RightForeArm", "RightHand", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot"};

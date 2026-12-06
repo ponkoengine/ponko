@@ -15,8 +15,9 @@ use super::skinning;
 use crate::handle::{INDEX_MASK, write_slot};
 use crate::render::Material;
 use crate::render::gpu_textures::TextureTable;
+use crate::render::gpu3d::material_input_rules::MaterialInputMode;
 use crate::render::traffic::{Counted, NewBuffer, Upload};
-use crate::three::{GpuMaterialDesc, MaterialTextures, MeshData, linear};
+use crate::three::{GpuMaterialDesc, GpuMaterialInputs, MaterialTextures, MeshData, linear};
 
 /// Reserved by the handle allocator. Draw-state caches use u32::MAX for
 /// an unbound material, so this needs its own slot value.
@@ -31,6 +32,10 @@ pub(super) struct Resources {
     pub(super) refractors: usize,
     pub(super) material_ids: crate::handle::SlotLiveSet,
     pub(super) material_layout: wgpu::BindGroupLayout,
+    pub(super) input_material_layouts: [Option<wgpu::BindGroupLayout>; 2],
+    pub(super) globals_buffer: Option<wgpu::Buffer>,
+    pub(super) global_values: [[f32; 4]; 16],
+    pub(super) globals_dirty: bool,
     pub(super) material_sampler: wgpu::Sampler,
     /// The material sampler's anisotropic filtering: up to this many
     /// samples (1: off). See [`material_sampler`].
@@ -314,9 +319,9 @@ impl Resources {
             }
             let (maps, array_ids) = (material.bindings.maps, material.bindings.array_ids);
             let bindings = self.bindings_for(maps, array_ids, material.bindings.layer, textures);
-            let bind_group = self.material_bind_group(device, &material.buffer, &bindings);
+            let groups = self.material_bind_groups(device, &material.buffer, &bindings, material.extra.as_deref());
             let material = &mut self.materials[i];
-            material.bind_group = bind_group;
+            material.set_bind_groups(groups);
             material.bindings = bindings;
         }
     }
@@ -333,8 +338,9 @@ impl Resources {
         self.material_sampler = material_sampler(device, level);
         for i in 0..self.materials.len() {
             let material = &self.materials[i];
-            let bind_group = self.material_bind_group(device, &material.buffer, &material.bindings);
-            self.materials[i].bind_group = bind_group;
+            let groups =
+                self.material_bind_groups(device, &material.buffer, &material.bindings, material.extra.as_deref());
+            self.materials[i].set_bind_groups(groups);
         }
         if let Some(fallback) = &self.freed_material {
             let bind_group = self.material_bind_group(device, &fallback.buffer, &fallback.bindings);
@@ -382,7 +388,11 @@ impl Resources {
             let mut array_ids = material.bindings.array_ids;
             let mut layer = material.bindings.layer;
             let reads_texture = texture.is_some_and(|t| maps.contains(&Some(t)));
-            if !reads_texture && !array.is_some_and(|a| array_ids.contains(&Some(a))) {
+            let reads_extra = material.extra.as_ref().is_some_and(|extra| {
+                texture.is_some_and(|t| extra.texture_ids.contains(&Some(t)))
+                    || array.is_some_and(|a| extra.array_id == Some(a))
+            });
+            if !reads_texture && !reads_extra && !array.is_some_and(|a| array_ids.contains(&Some(a))) {
                 continue;
             }
             if reads_texture {
@@ -417,9 +427,26 @@ impl Resources {
                 }
             }
             let bindings = self.bindings_for(maps, array_ids, layer, textures);
-            let bind_group = self.material_bind_group(device, &material.buffer, &bindings);
+            let mut extra = material.extra.clone();
+            if let Some(extra) = &mut extra
+                && reads_extra
+            {
+                if let Some(texture) = texture {
+                    for id in &mut extra.texture_ids {
+                        if *id == Some(texture) {
+                            *id = None;
+                        }
+                    }
+                }
+                if array == extra.array_id {
+                    extra.array_id = None;
+                }
+                self.resolve_extra_images(extra, textures);
+            }
+            let groups = self.material_bind_groups(device, &material.buffer, &bindings, extra.as_deref());
             let material = &mut self.materials[i];
-            material.bind_group = bind_group;
+            material.extra = extra;
+            material.set_bind_groups(groups);
             material.bindings = bindings;
         }
     }
@@ -430,15 +457,71 @@ impl Resources {
     pub(super) fn texture_replaced(&mut self, device: &wgpu::Device, textures: &dyn TextureTable, texture: u32) {
         for i in 0..self.materials.len() {
             let material = &self.materials[i];
-            let (maps, array_ids) = (material.bindings.maps, material.bindings.array_ids);
-            if !maps.contains(&Some(texture)) {
+            if !material.reads_texture_id(texture) {
                 continue;
             }
+            let (maps, array_ids) = (material.bindings.maps, material.bindings.array_ids);
             let bindings = self.bindings_for(maps, array_ids, material.bindings.layer, textures);
-            let bind_group = self.material_bind_group(device, &material.buffer, &bindings);
+            let mut extra = material.extra.clone();
+            if let Some(extra) = &mut extra {
+                self.resolve_extra_images(extra, textures);
+            }
+            let groups = self.material_bind_groups(device, &material.buffer, &bindings, extra.as_deref());
             let material = &mut self.materials[i];
-            material.bind_group = bind_group;
+            material.extra = extra;
+            material.set_bind_groups(groups);
             material.bindings = bindings;
+        }
+    }
+
+    fn resolve_extra_images(&self, extra: &mut ExtraMaterial, textures: &dyn TextureTable) {
+        if extra.mode == MaterialInputMode::Textures {
+            extra.textures = Some(extra.texture_ids.map(|id| self.material_texture(id, textures).clone()));
+            extra.array = Some(self.material_slot_array(3, extra.array_id).clone());
+        }
+    }
+
+    fn extra_material(
+        &mut self,
+        device: &wgpu::Device,
+        mode: MaterialInputMode,
+        inputs: Option<&GpuMaterialInputs>,
+        textures: &dyn TextureTable,
+    ) -> Option<Box<ExtraMaterial>> {
+        mode.index()?;
+        if self.globals_buffer.is_none() {
+            self.globals_buffer = Some(material_buffer(device, bytemuck::bytes_of(&self.global_values)));
+            self.globals_dirty = false;
+        }
+        let values = inputs.map_or([[0.0; 4]; 12], |inputs| inputs.values);
+        let mut extra = Box::new(ExtraMaterial {
+            mode,
+            buffer: material_buffer(device, bytemuck::bytes_of(&values)),
+            texture_ids: inputs.map_or([None; 2], |inputs| inputs.textures),
+            array_id: inputs.and_then(|inputs| inputs.array),
+            textures: None,
+            array: None,
+            legacy: None,
+            dormant: None,
+        });
+        self.resolve_extra_images(&mut extra, textures);
+        Some(extra)
+    }
+
+    fn material_bind_groups(
+        &self,
+        device: &wgpu::Device,
+        buffer: &wgpu::Buffer,
+        bindings: &MaterialBindings,
+        extra: Option<&ExtraMaterial>,
+    ) -> (wgpu::BindGroup, Option<wgpu::BindGroup>) {
+        let legacy = self.material_bind_group(device, buffer, bindings);
+        match extra {
+            Some(extra) => (
+                self.build_material_bind_group(device, buffer, bindings, Some(extra)),
+                Some(legacy),
+            ),
+            None => (legacy, None),
         }
     }
 
@@ -469,6 +552,16 @@ impl Resources {
         device: &wgpu::Device,
         buffer: &wgpu::Buffer,
         bindings: &MaterialBindings,
+    ) -> wgpu::BindGroup {
+        self.build_material_bind_group(device, buffer, bindings, None)
+    }
+
+    fn build_material_bind_group(
+        &self,
+        device: &wgpu::Device,
+        buffer: &wgpu::Buffer,
+        bindings: &MaterialBindings,
+        extra: Option<&ExtraMaterial>,
     ) -> wgpu::BindGroup {
         // Normal and ORM maps hold data, not colors: read them without sRGB
         // decoding; so do a layered material's layer images of data.
@@ -513,44 +606,82 @@ impl Resources {
                 resource: wgpu::BindingResource::TextureView(view),
             });
         }
+        let mut layout = &self.material_layout;
+        let extra_views;
+        if let Some(extra) = extra {
+            if let Some(extended) = extra.mode.index().and_then(|i| self.input_material_layouts[i].as_ref()) {
+                layout = extended;
+            }
+            entries.push(wgpu::BindGroupEntry {
+                binding: 11,
+                resource: extra.buffer.as_entire_binding(),
+            });
+            if let Some(globals) = &self.globals_buffer {
+                entries.push(wgpu::BindGroupEntry {
+                    binding: 12,
+                    resource: globals.as_entire_binding(),
+                });
+            }
+            if let Some(textures) = &extra.textures {
+                extra_views = textures
+                    .each_ref()
+                    .map(|texture| texture.create_view(&Default::default()));
+                for (i, view) in extra_views.iter().enumerate() {
+                    entries.push(wgpu::BindGroupEntry {
+                        binding: 13 + i as u32,
+                        resource: wgpu::BindingResource::TextureView(view),
+                    });
+                }
+            }
+            if let Some(array) = &extra.array {
+                entries.push(wgpu::BindGroupEntry {
+                    binding: 15,
+                    resource: wgpu::BindingResource::TextureView(array),
+                });
+            }
+        }
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("3d material"),
-            layout: &self.material_layout,
+            layout,
             entries: &entries,
         })
     }
 
-    /// Makes a material in its assigned slot; `shaders`: how many material shaders
-    /// there are (one naming a later shader draws with the last).
+    /// Makes a material in its assigned slot with the chosen shader and input layout.
     pub(super) fn create_material_at(
         &mut self,
         device: &wgpu::Device,
         id: u32,
         desc: &GpuMaterialDesc,
         textures: &dyn TextureTable,
-        shaders: u32,
+        shader: (u32, MaterialInputMode),
     ) {
         self.refractors += usize::from(desc.refracts);
-        let material = self.build_material(device, desc, textures, shaders);
+        let material = self.build_material(device, desc, textures, shader);
         write_slot(&mut self.materials, id & INDEX_MASK, material);
         self.material_ids.insert(id);
     }
 
     fn build_material(
-        &self,
+        &mut self,
         device: &wgpu::Device,
         desc: &GpuMaterialDesc,
         textures: &dyn TextureTable,
-        shaders: u32,
+        (shader, mode): (u32, MaterialInputMode),
     ) -> GpuMaterial {
         let buffer = desc.with_uniform_bytes(|contents| material_buffer(device, contents));
         let bindings = self.material_bindings(desc, textures);
-        let bind_group = self.material_bind_group(device, &buffer, &bindings);
+        let mut extra = self.extra_material(device, mode, desc.inputs.as_ref(), textures);
+        let (bind_group, legacy) = self.material_bind_groups(device, &buffer, &bindings, extra.as_deref());
+        if let Some(extra) = &mut extra {
+            extra.legacy = legacy;
+        }
         GpuMaterial {
             buffer,
             bind_group,
             bindings,
-            shader: desc.shader.min(shaders - 1),
+            extra,
+            shader,
             transparent: desc.transparent,
             refracts: desc.refracts,
             cutout: desc.cutout,
@@ -586,12 +717,17 @@ impl Resources {
         id: u32,
         desc: &GpuMaterialDesc,
         textures: &dyn TextureTable,
-        shaders: u32,
+        (shader, mode): (u32, MaterialInputMode),
     ) -> bool {
         if !self.material_ids.contains(id) {
             return false;
         }
         let slot = (id & INDEX_MASK) as usize;
+        let old_mode = self.materials[slot]
+            .extra
+            .as_ref()
+            .map_or(MaterialInputMode::Legacy, |extra| extra.mode);
+        let new_extra = (old_mode != mode).then(|| self.extra_material(device, mode, desc.inputs.as_ref(), textures));
         let material = &self.materials[slot];
         self.refractors = self.refractors + usize::from(desc.refracts) - usize::from(material.refracts);
         let changed_blend = material.transparent != desc.transparent;
@@ -605,18 +741,46 @@ impl Resources {
                 Some(material_buffer(device, bytes))
             }
         });
-        if new_buffer.is_some() || !self.material_bindings_match(&material.bindings, desc, textures) {
+        let ids = desc.inputs.as_ref().map_or([None; 2], |inputs| inputs.textures);
+        let array = desc.inputs.as_ref().and_then(|inputs| inputs.array);
+        let mut images_changed = false;
+        if let Some(extra) = &material.extra
+            && old_mode == mode
+        {
+            let values = desc.inputs.as_ref().map_or([[0.0; 4]; 12], |inputs| inputs.values);
+            queue
+                .uploading(Upload::Materials)
+                .write_buffer(&extra.buffer, 0, bytemuck::bytes_of(&values));
+            images_changed = extra.texture_ids != ids || extra.array_id != array;
+        }
+        if new_buffer.is_some()
+            || old_mode != mode
+            || images_changed
+            || !self.material_bindings_match(&material.bindings, desc, textures)
+        {
             let bindings = self.material_bindings(desc, textures);
-            let bind_group =
-                self.material_bind_group(device, new_buffer.as_ref().unwrap_or(&material.buffer), &bindings);
+            let mut extra = new_extra.unwrap_or_else(|| material.extra.clone());
+            if let Some(extra) = &mut extra
+                && images_changed
+            {
+                extra.texture_ids = ids;
+                extra.array_id = array;
+                self.resolve_extra_images(extra, textures);
+            }
+            let groups = self.material_bind_groups(
+                device,
+                new_buffer.as_ref().unwrap_or(&material.buffer),
+                &bindings,
+                extra.as_deref(),
+            );
             let material = &mut self.materials[slot];
             if let Some(buffer) = new_buffer {
                 material.buffer = buffer;
             }
-            material.bind_group = bind_group;
+            material.extra = extra;
+            material.set_bind_groups(groups);
             material.bindings = bindings;
         }
-        let shader = desc.shader.min(shaders - 1);
         let material = &mut self.materials[slot];
         material.shader = shader;
         material.transparent = desc.transparent;
@@ -635,7 +799,7 @@ impl Resources {
         self.refractors -= usize::from(self.materials[(id & INDEX_MASK) as usize].refracts);
         if self.freed_material.is_none() {
             let default = GpuMaterialDesc::new(&crate::three::MaterialDesc::default());
-            self.freed_material = Some(self.build_material(device, &default, textures, 1));
+            self.freed_material = Some(self.build_material(device, &default, textures, (0, MaterialInputMode::Legacy)));
         }
         if let Some(fallback) = &self.freed_material {
             self.materials[(id & INDEX_MASK) as usize] = fallback.clone();
@@ -781,8 +945,17 @@ impl Resources {
                 t.view(C::Textures, "lightmaps", pages);
             }
         }
+        if let Some(globals) = &self.globals_buffer {
+            t.buffer(C::Other, "custom material globals", globals);
+        }
         for material in self.materials.iter().chain(&self.freed_material) {
             t.buffer(C::Other, "material uniforms", &material.buffer);
+            if let Some(extra) = &material.extra {
+                t.buffer(C::Other, "custom material uniforms", &extra.buffer);
+                for texture in extra.textures.iter().flatten() {
+                    t.texture(C::Textures, "custom material texture", texture);
+                }
+            }
             for texture in &material.bindings.textures {
                 t.texture(C::Textures, "material texture", texture);
             }
@@ -965,12 +1138,83 @@ pub(super) struct GpuMaterial {
     pub(super) buffer: wgpu::Buffer,
     pub(super) bind_group: wgpu::BindGroup,
     pub(super) bindings: MaterialBindings,
+    extra: Option<Box<ExtraMaterial>>,
     pub(super) shader: u32,
     pub(super) transparent: bool,
     pub(super) refracts: bool,
     /// Whether its depth passes cut out pixels by alpha ([`Blend::Cutout`]).
     pub(super) cutout: bool,
     pub(super) double_sided: bool,
+}
+
+#[derive(Clone)]
+struct ExtraMaterial {
+    mode: MaterialInputMode,
+    buffer: wgpu::Buffer,
+    texture_ids: [Option<u32>; 2],
+    array_id: Option<u32>,
+    textures: Option<[wgpu::Texture; 2]>,
+    array: Option<wgpu::TextureView>,
+    /// Screen effects, compute passes and the built-in shader use the
+    /// original group even when a material draws with the extended one.
+    legacy: Option<wgpu::BindGroup>,
+    /// An extended group temporarily replaced by the legacy group after a
+    /// rejected shader. Restored if a hot reload subsequently succeeds.
+    dormant: Option<wgpu::BindGroup>,
+}
+
+impl GpuMaterial {
+    fn set_bind_groups(&mut self, (active, legacy): (wgpu::BindGroup, Option<wgpu::BindGroup>)) {
+        self.bind_group = active;
+        if let Some(extra) = &mut self.extra {
+            extra.legacy = legacy;
+            if extra.dormant.take().is_some() {
+                self.use_legacy_inputs();
+            }
+        }
+    }
+
+    pub(super) fn base_bind_group(&self) -> &wgpu::BindGroup {
+        self.extra
+            .as_ref()
+            .and_then(|extra| extra.legacy.as_ref())
+            .unwrap_or(&self.bind_group)
+    }
+
+    pub(super) fn use_legacy_inputs(&mut self) {
+        if let Some(extra) = &mut self.extra
+            && extra.dormant.is_none()
+            && let Some(base) = &extra.legacy
+        {
+            extra.dormant = Some(std::mem::replace(&mut self.bind_group, base.clone()));
+        }
+    }
+
+    pub(super) fn restore_extra_inputs(&mut self) {
+        if let Some(active) = self.extra.as_mut().and_then(|extra| extra.dormant.take()) {
+            self.bind_group = active;
+        }
+    }
+
+    pub(super) fn drop_extra_inputs(&mut self) {
+        if let Some(extra) = self.extra.take()
+            && let Some(legacy) = extra.legacy
+        {
+            self.bind_group = legacy;
+        }
+    }
+
+    pub(super) fn texture_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.bindings
+            .maps
+            .iter()
+            .chain(self.extra.iter().flat_map(|extra| extra.texture_ids.iter()))
+            .filter_map(|id| *id)
+    }
+
+    pub(super) fn reads_texture_id(&self, id: u32) -> bool {
+        self.texture_ids().any(|bound| bound == id)
+    }
 }
 
 // Keep the resource identities as well as the requested handles: mip generation

@@ -1310,8 +1310,12 @@ inline bool report_crash(const char* message) {
 /// from version 2, masked_tint (the model's colour tints only where the vertex colour's alpha is 1); from
 /// version 3, `unlit` and `layers` (a material_layers, all off by default); from version 4,
 /// `transmission` (a material_transmission, off by default); from version 5,
-/// `texture_transform` and `texture_transform_overrides`.
+/// `texture_transform` and `texture_transform_overrides`; from version 6, optional custom shader inputs.
 using material_desc_ex = PonkoMaterialDescEx;
+/// Additional input vectors and images for a custom material shader.
+using material_inputs = PonkoMaterialInputs;
+/// Vectors shared by 3D shaders that opt into custom material inputs.
+using material_globals = PonkoMaterialGlobals;
 /// Layers over a material's surface (PonkoMaterialLayers, Rust `MaterialLayers`): clear coat, sheen,
 /// specular strength and color, index of refraction, anisotropy and iridescence, each map with its
 /// `has_*` flag. At most two distinct layer images per material, and only with the built-in shader.
@@ -10069,6 +10073,8 @@ public:
     material create_material(const material_desc_ex& d) { material m{}; detail::check(ponko_ctx_create_material_ex(raw_, &d, &m)); return m; }
     /// Changes a material from its versioned description.
     void update_material(material m, const material_desc_ex& d) { detail::check(ponko_ctx_update_material_ex(raw_, m, &d)); }
+    /// Replaces the shared custom shader vectors for the next 3D frame.
+    void set_material_globals(const material_globals& g) { detail::check(ponko_ctx_set_material_globals(raw_, &g)); }
     /// Bakes `sources` into the navmesh with versioned settings (nav_bake_settings_ex).
     void bake_navmesh(const nav_sources& sources, const nav_bake_settings_ex& settings) {
         detail::check(ponko_ctx_bake_navmesh_ex(raw_, sources.raw(), &settings));

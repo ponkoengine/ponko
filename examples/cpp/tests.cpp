@@ -4791,6 +4791,17 @@ static void versioned_descriptors_retargeting_and_prediction() {
         ctx.update_material(m, d);
         uv.uv1_mask = 1u << PONKO_TEXTURE_MAP_COUNT;
         throws_kind([&] { ctx.update_material(m, d); }, PONKO_ERROR_INVALID);
+        // A material can read both the per-material and the shared inputs.
+        d = ponko::material_desc_ex_of(ponko::material_of(ponko::colors::white));
+        d.desc.has_shader = true;
+        d.desc.shader = ctx.create_shader("extra inputs",
+            "// ponko: material inputs\nfn surface(s: Surface) -> Surface { return s; }");
+        d.has_custom_inputs = true;
+        d.custom_inputs.values[11][0] = 0.75f;
+        ctx.update_material(m, d);
+        ponko::material_globals globals{};
+        globals.values[15][0] = 0.4f;
+        ctx.set_material_globals(globals);
         // A collider and its groups in one call.
         auto world = ctx.world();
         auto e = world.spawn(ponko::transform_at({0, 0}), ponko::fixed_body());
