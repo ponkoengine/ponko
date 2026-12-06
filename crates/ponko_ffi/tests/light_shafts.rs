@@ -15,7 +15,7 @@ struct Seen {
 
 unsafe extern "C" fn modes(ctx: *mut PonkoCtx, user: *mut c_void) {
     let seen = unsafe { &mut *user.cast::<Seen>() };
-    let mut read = |seen: &mut Seen| {
+    let read = |seen: &mut Seen| {
         let mut mode = 99;
         assert_eq!(unsafe { ponko_ctx_light_shaft_mode(ctx, &mut mode) }, PONKO_OK);
         seen.modes.push(mode);
