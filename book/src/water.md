@@ -76,6 +76,50 @@ still). The shader slides two layers of surface detail downstream, each
 restarting every two seconds while the other shows, so the detail never
 stretches; floating bodies drift with the current too.
 
+### The sun's glint
+
+The sun's glint on the surface (the bright, broken pillar a low sun draws
+over wavy water) has two settings, a `WaterGlint`, fixed when the water is
+spawned with `Water::spawn_with_glint(ctx, desc, glint)` (`try_spawn_with_glint`
+returns the error; `Water::glint()` reads it back):
+
+| Field | Default | What it does |
+|---|---|---|
+| `strength` | `1.0` | the glint's strength. 1 is the look the water has always had, 0 removes the glint, a value in between softens it. Not negative |
+| `sharpness` | `600.0` | how tight the highlight is, as its exponent (held between 1 and 20000). Lower is wider and dimmer, higher is narrower and brighter: the peak goes with the exponent, so a wider glint spreads about the same light |
+
+`WaterGlint::new(strength, sharpness)` makes one, and `WaterGlint::default()`
+is the glint the water drew before the settings existed: `Water::spawn` uses
+it, so the picture of existing water doesn't change. Soften the pillar of a
+low sun by lowering the strength, and spread it by lowering the sharpness;
+both together:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::prelude::*;
+# use ponko::water::{Water, WaterDesc, WaterGlint};
+# Game::new("sea", 320, 180).run_headless(0, |ctx| {
+let sea = WaterDesc::sea(0.0, vec2(-0.8, 0.5), 1.2);
+let water = Water::spawn_with_glint(ctx, sea, WaterGlint::new(0.4, 300.0));
+# assert_eq!(ctx.world.get::<Water>(water).unwrap().glint(), WaterGlint::new(0.4, 300.0));
+# });
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:water_glint}}
+```
+
+</div>
+</div>
+
+The glint is drawn only while the sun is above the horizon, and only on
+the surface seen from above.
+
 ## Waves on the CPU
 
 The sea's `Waves` are evaluated by the shader and by the CPU from the
@@ -464,3 +508,8 @@ a spectrum is `PonkoWaterDesc` version 2: set `has_spectrum` and fill
 height)` starts with the engine's defaults (C++ `ponko::wave_spectrum`
 and `water_desc::with_spectrum`). A program built against version 1 keeps
 its Gerstner waves.
+
+Version 3 adds `glint` and `glint_sharpness`, the [sun's glint](#the-suns-glint)
+(the presets fill in the defaults, 1 and 600; `glint` must be finite and
+not negative, `glint_sharpness` finite and above 0). A program built
+against an older version gets the default glint.

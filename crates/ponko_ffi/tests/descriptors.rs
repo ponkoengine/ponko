@@ -346,6 +346,46 @@ unsafe extern "C" fn three_d(ctx: *mut PonkoCtx, user: *mut c_void) {
             ponko_ctx_update_material_ex(ctx, glass, &d),
             PONKO_INVALID_ARGUMENT
         );
+        // A v5 caller's shorter descriptor does not read or write the v6 tail.
+        expect!(seen, ponko_material_desc_ex_defaults(&mut d), PONKO_OK);
+        assert!(!d.has_custom_inputs);
+        let mut shader = PonkoShader::default();
+        expect!(
+            seen,
+            ponko_ctx_create_shader(
+                ctx,
+                c"custom inputs".as_ptr(),
+                c"// ponko: material inputs\nfn surface(s: Surface) -> Surface { return s; }".as_ptr(),
+                &mut shader,
+            ),
+            PONKO_OK
+        );
+        d.desc.has_shader = true;
+        d.desc.shader = shader;
+        d.has_custom_inputs = true;
+        d.custom_inputs.values[11] = [1.0, 2.0, 3.0, 4.0];
+        expect!(seen, ponko_ctx_update_material_ex(ctx, glass, &d), PONKO_OK);
+        d.custom_inputs.has_array = true;
+        d.custom_inputs.array.id = u32::MAX;
+        expect!(
+            seen,
+            ponko_ctx_update_material_ex(ctx, glass, &d),
+            PONKO_INVALID_ARGUMENT
+        );
+        d.version = 5;
+        d.struct_size = offset_of!(PonkoMaterialDescEx, has_custom_inputs) as u32;
+        expect!(seen, ponko_ctx_update_material_ex(ctx, glass, &d), PONKO_OK);
+        expect!(seen, ponko_material_desc_ex_defaults(&mut d), PONKO_OK);
+        assert!(d.has_custom_inputs && d.custom_inputs.has_array);
+        let mut globals = PonkoMaterialGlobals::default();
+        globals.values[15][3] = 8.0;
+        expect!(seen, ponko_ctx_set_material_globals(ctx, &globals), PONKO_OK);
+        expect!(
+            seen,
+            ponko_ctx_set_material_globals(ctx, null()),
+            PONKO_INVALID_ARGUMENT
+        );
+        d = header(PONKO_MATERIAL_DESC_EX_VERSION);
         // Version 5: author a second transform, reject invalid values and
         // unknown map bits, and keep accepting a version 4 descriptor.
         expect!(seen, ponko_material_desc_ex_defaults(&mut d), PONKO_OK);

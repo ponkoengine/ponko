@@ -410,7 +410,8 @@ to it. The full rule is in
 
 | Descriptor | Calls | What it adds to ABI 2 |
 |---|---|---|
-| `PonkoMaterialDescEx` | `ponko_ctx_create_material_ex`, `ponko_ctx_update_material_ex` | the stencil state, in the same description; `masked_tint` (version 2); `unlit` and `layers` (version 3: `PonkoMaterialLayers`); `transmission` (version 4: `PonkoMaterialTransmission`, glass and diffuse transmission); shared and per-map texture transforms (version 5) |
+| `PonkoMaterialDescEx` | `ponko_ctx_create_material_ex`, `ponko_ctx_update_material_ex` | the stencil state, in the same description; `masked_tint` (version 2); `unlit` and `layers` (version 3: `PonkoMaterialLayers`); `transmission` (version 4: `PonkoMaterialTransmission`, glass and diffuse transmission); shared and per-map texture transforms (version 5); custom material inputs (version 6) |
+| `PonkoMaterialGlobals` | `ponko_ctx_set_material_globals` | sixteen shared vectors for the 3D material shaders that opt in |
 | `PonkoNavBakeSettingsEx` | `ponko_ctx_bake_navmesh_ex` | nothing yet: the place new bake settings go |
 | `PonkoLightingEx` | `ponko_ctx_lighting_ex`, `ponko_ctx_set_lighting_ex` | `shadow_sun_size` (the sun's size for contact-hardening shadows) and `shadow_sun_step` |
 | `PonkoColliderEx` | `ponko_set_collider_ex`, `ponko_get_collider_ex` | a 2D collider's collision groups and polygon corners, in one call |
@@ -425,6 +426,7 @@ to it. The full rule is in
 | `PonkoCrashReports`, `PonkoTouchControlsDesc`, `PonkoSliceLoader` | `ponko_game_crash_reports`, `ponko_ctx_set_touch_controls_ex`, `ponko_asset_group_add_sliced` | new in this release: [crash report](crash-reports.md#c-and-c) settings and hook, touch controls with their [styles and places](touch.md#c-and-c), [sliced loaders](loading.md#sliced-loaders-from-c) |
 | `PonkoCrowdDesc`, `PonkoNavCrowdStats` | `ponko_ctx_create_crowd_ex`, `ponko_ctx_navmesh_crowd_stats` | new in this release: a crowd with [crossfading levels](crowds.md#c-and-c), the [navmesh crowd's counts](navigation3d.md#counting-the-crowds-work) |
 | `PonkoWaterDesc` version 2 | `ponko_ctx_spawn_water` | `has_spectrum` and `spectrum`: a [sea from a wave spectrum](water.md#from-c-and-c) |
+| `PonkoWaterDesc` version 3 | `ponko_ctx_spawn_water` | `glint` and `glint_sharpness`: the [sun's glint](water.md#the-suns-glint) of the surface |
 | `PonkoLoopbackLink` | `ponko_loopback_link_defaults`, `ponko_net_messages_loopback_link` | new in this release: an in-memory link that [loses and delays datagrams](replication.md#test-it), for native tests |
 | `PonkoBuoyancyDesc` | `ponko_buoyancy_desc_box`, `_sphere`, `_points`, `ponko_ctx_set_buoyancy`, `ponko_ctx_buoyancy` | new in this release: a [floating body's](water.md#from-c-and-c) sample points, the water's density, drag and the ripple switch |
 | `PonkoUploadStatsEx` | `ponko_ctx_upload_stats_ex` | the upload counters with the GPU's own time for [made textures](loading.md#c-and-c) (`gpu_created_ms`) and for the latest upload step (`gpu_upload_ms`) |

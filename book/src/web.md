@@ -293,6 +293,17 @@ let ms = start.elapsed().as_secs_f64() * 1000.0;
 # let _ = ms;
 ```
 
+**Safari may show a 3D game's first picture late on a first visit.**
+Safari compiles each WebGPU pipeline in its GPU process, about a second
+each the first time on an Apple Silicon Mac, and a 3D scene makes dozens
+in its first frame. Safari gives up on a frame that waits too long for
+those compiles (about 15 seconds), which used to leave the canvas stuck for
+good. So while Safari compiles, the engine draws those frames offscreen
+and waits to show anything until the GPU has finished, then plays on. The
+gallery's heaviest 3D pages wait up to about a minute on a first visit;
+Safari keeps the compiled shaders, so later visits start at once. The
+console says how long it waited (`ponko: held frames back ...`).
+
 **Settings come from the address, not the environment.** There are no
 environment variables in a browser. The inspector reads `?inspector=1`
 (on), `?inspector=open` (on and open) or `?inspector=0` instead of
@@ -496,7 +507,10 @@ when WebGPU is unsupported, when the browser or the engine is on a software
 renderer such as SwiftShader or a fallback adapter, or when the engine fell
 back to WebGL2; then it measures the [frame times](#frame-times). The 2D fixture's startup failure cases check both
 the callback's error and the message shown on the page. Each run leaves a
-report, a trace and a screenshot.
+report, a trace and a screenshot. `safari.mjs` plays the gallery's 3D
+pages in the Safari app itself on a Mac, each with a cold shader cache,
+and checks that each gets to drawing and keeps drawing: Playwright's
+WebKit build doesn't show the long first-visit compiles above.
 See its
 [README](../../web/smoke/README.md)
 for running it, adding a fixture for another example, and what runs where.

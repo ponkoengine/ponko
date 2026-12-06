@@ -19079,6 +19079,7 @@ pub fn ponko::water::Water::contains(&self, glam::f32::vec2::Vec2) -> bool
 pub fn ponko::water::Water::desc(&self) -> &ponko::water::WaterDesc
 pub fn ponko::water::Water::drawn_time(&self, &ponko::prelude::Time) -> f32
 pub fn ponko::water::Water::free(&mut self, &mut ponko::prelude::Ctx)
+pub fn ponko::water::Water::glint(&self) -> ponko::water::WaterGlint
 pub fn ponko::water::Water::height_at(&self, glam::f32::vec2::Vec2, f32) -> f32
 pub fn ponko::water::Water::is_under(&self, glam::f32::vec3::Vec3, f32) -> bool
 pub fn ponko::water::Water::material(&self) -> ponko::render::Material
@@ -19088,8 +19089,10 @@ pub fn ponko::water::Water::ripple_target(&self) -> core::option::Option<ponko::
 pub fn ponko::water::Water::sample(&self, glam::f32::vec2::Vec2, f32) -> ponko::water::WaveSample
 pub fn ponko::water::Water::shows_underwater(&self) -> bool
 pub fn ponko::water::Water::spawn(&mut ponko::prelude::Ctx, ponko::water::WaterDesc) -> ponko_ecs::entity::Entity
+pub fn ponko::water::Water::spawn_with_glint(&mut ponko::prelude::Ctx, ponko::water::WaterDesc, ponko::water::WaterGlint) -> ponko_ecs::entity::Entity
 pub fn ponko::water::Water::touch(&mut self, glam::f32::vec2::Vec2, f32, f32)
 pub fn ponko::water::Water::try_spawn(&mut ponko::prelude::Ctx, ponko::water::WaterDesc) -> core::result::Result<ponko_ecs::entity::Entity, ponko::error::Error>
+pub fn ponko::water::Water::try_spawn_with_glint(&mut ponko::prelude::Ctx, ponko::water::WaterDesc, ponko::water::WaterGlint) -> core::result::Result<ponko_ecs::entity::Entity, ponko::error::Error>
 pub fn ponko::water::Water::waiting_contacts(&self) -> usize
 impl core::fmt::Debug for ponko::water::Water
 pub fn ponko::water::Water::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -19130,6 +19133,21 @@ pub fn ponko::water::WaterDesc::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::water::WaterDesc
 pub fn ponko::water::WaterDesc::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::water::WaterDesc
+#[non_exhaustive] pub struct ponko::water::WaterGlint
+pub ponko::water::WaterGlint::sharpness: f32
+pub ponko::water::WaterGlint::strength: f32
+impl ponko::water::WaterGlint
+pub fn ponko::water::WaterGlint::new(f32, f32) -> Self
+impl core::clone::Clone for ponko::water::WaterGlint
+pub fn ponko::water::WaterGlint::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::water::WaterGlint
+pub fn ponko::water::WaterGlint::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::water::WaterGlint
+pub fn ponko::water::WaterGlint::default() -> Self
+impl core::fmt::Debug for ponko::water::WaterGlint
+pub fn ponko::water::WaterGlint::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::water::WaterGlint
+impl core::marker::StructuralPartialEq for ponko::water::WaterGlint
 pub struct ponko::water::WaterPlugin
 impl core::clone::Clone for ponko::water::WaterPlugin
 pub fn ponko::water::WaterPlugin::clone(&self) -> Self

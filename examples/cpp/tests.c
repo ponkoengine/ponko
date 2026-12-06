@@ -2965,6 +2965,20 @@ static void descriptors_setup(PonkoCtx* ctx, void* user) {
     d.version = 4;
     d.struct_size = offsetof(PonkoMaterialDescEx, texture_transform);
     CHECK(ponko_ctx_update_material_ex(ctx, m, &d) == PONKO_OK);
+    /* Version 6: the material and frame input blocks. */
+    d.version = PONKO_MATERIAL_DESC_EX_VERSION;
+    d.struct_size = sizeof d;
+    CHECK(ponko_material_desc_ex_defaults(&d) == PONKO_OK && !d.has_custom_inputs);
+    d.desc.has_shader = true;
+    CHECK(ponko_ctx_create_shader(ctx, "extra inputs",
+        "// ponko: material inputs\nfn surface(s: Surface) -> Surface { return s; }",
+        &d.desc.shader) == PONKO_OK);
+    d.has_custom_inputs = true;
+    d.custom_inputs.values[11][0] = 0.75f;
+    CHECK(ponko_ctx_update_material_ex(ctx, m, &d) == PONKO_OK);
+    PonkoMaterialGlobals globals = {0};
+    globals.values[15][0] = 0.4f;
+    CHECK(ponko_ctx_set_material_globals(ctx, &globals) == PONKO_OK);
     /* Retargeting between two humanoids, the second half the size. */
     static const char* const a[15] = {"Hips", "Spine", "Head", "LeftArm", "LeftForeArm", "LeftHand", "RightArm",
         "RightForeArm", "RightHand", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot"};
@@ -3788,6 +3802,25 @@ static void spectrum_setup(PonkoCtx* ctx, void* user) {
     uint64_t dry;
     CHECK(ponko_spawn(ponko_ctx_world(ctx), NULL, 0, &dry) == PONKO_OK);
     CHECK(ponko_ctx_water_drawn_time(ctx, dry, &drawn) == PONKO_NOT_FOUND);
+    /* Version 3: the sun's glint. The presets draw today's; a version 2 program keeps it. */
+    CHECK(sea.glint == 1 && sea.glint_sharpness == 600);
+    sea.glint = .4f;
+    sea.glint_sharpness = 300;
+    CHECK(ponko_ctx_spawn_water(ctx, &sea, &water) == PONKO_OK);
+    PonkoWaterDesc v2 = sea;
+    v2.struct_size = offsetof(PonkoWaterDesc, glint);
+    v2.version = 2;
+    v2.glint = -1; /* past a version 2 program's descriptor: not read */
+    CHECK(ponko_ctx_spawn_water(ctx, &v2, &water) == PONKO_OK);
+    sea.glint = -1;
+    CHECK(ponko_ctx_spawn_water(ctx, &sea, &water) == PONKO_INVALID_ARGUMENT);
+    sea.glint = NAN;
+    CHECK(ponko_ctx_spawn_water(ctx, &sea, &water) == PONKO_INVALID_ARGUMENT);
+    sea.glint = 0; /* no glint at all is fine */
+    CHECK(ponko_ctx_spawn_water(ctx, &sea, &water) == PONKO_OK);
+    sea.glint_sharpness = 0;
+    CHECK(ponko_ctx_spawn_water(ctx, &sea, &water) == PONKO_INVALID_ARGUMENT);
+    sea.glint_sharpness = 300;
     sea.spectrum.tile = 0;
     CHECK(ponko_ctx_spawn_water(ctx, &sea, &water) == PONKO_INVALID_ARGUMENT);
 }
