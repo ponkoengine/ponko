@@ -51,11 +51,12 @@ run() {
   if [ -n "$common" ] && [[ "$common" != "$repo"/* ]]; then
     mounts+=(-v "$common:$common")
   fi
-  local tty=()
-  [ -t 0 ] && [ -t 1 ] && tty=(-it)
-  docker run --rm ${tty[@]+"${tty[@]}"} --init --network host --shm-size 2g \
+  local extra=()
+  [ -t 0 ] && [ -t 1 ] && extra+=(-it)
+  [ -n "${CARGO_BUILD_JOBS:-}" ] && extra+=(-e CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS")
+  docker run --rm ${extra[@]+"${extra[@]}"} --init --network host --shm-size 2g \
     "${mounts[@]}" -w "$repo" \
-    -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-}" -e PONKO_LINUX_TEST_THREADS="$threads" \
+    -e CARGO_INCREMENTAL=0 -e PONKO_LINUX_TEST_THREADS="$threads" \
     "$image" "$@"
 }
 
