@@ -195,6 +195,21 @@ impl Renderer {
         match *self {}
     }
     #[cfg(feature = "3d")]
+    pub fn create_terrain_height_map(
+        &mut self,
+        _desc: crate::three::TerrainHeightMapDesc,
+    ) -> Result<(), crate::error::Error> {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
+    pub fn free_terrain_height_map(&mut self) {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
+    pub fn write_terrain_heights(&mut self, _at: [u32; 2], _size: [u32; 2], _texels: &[f32]) {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
     pub fn check_material_inputs(&self, _desc: &crate::three::MaterialDesc) -> Result<(), crate::error::Error> {
         Ok(())
     }

@@ -1841,6 +1841,38 @@ impl Renderer {
         renderer
     }
 
+    /// Makes the terrain height map (see `gpu3d/terrain_height.rs`).
+    ///
+    /// # Errors
+    ///
+    /// Where the device has no texture slot for it, or the image is wider than its textures go.
+    #[cfg(feature = "3d")]
+    pub fn create_terrain_height_map(
+        &mut self,
+        desc: crate::three::TerrainHeightMapDesc,
+    ) -> Result<(), crate::error::Error> {
+        let device = self.device.clone();
+        self.three().create_terrain_height_map(&device, desc)
+    }
+
+    /// Frees the terrain height map.
+    #[cfg(feature = "3d")]
+    pub fn free_terrain_height_map(&mut self) {
+        let device = self.device.clone();
+        if let Some(three) = &mut self.three {
+            three.free_terrain_height_map(&device);
+        }
+    }
+
+    /// Writes a block of the terrain height map's texels.
+    #[cfg(feature = "3d")]
+    pub fn write_terrain_heights(&mut self, at: [u32; 2], size: [u32; 2], texels: &[f32]) {
+        let queue = self.queue.clone();
+        if let Some(three) = &mut self.three {
+            three.write_terrain_heights(&queue, at, size, texels);
+        }
+    }
+
     #[cfg(feature = "3d")]
     pub fn check_material_inputs(&self, desc: &crate::three::MaterialDesc) -> Result<(), Error> {
         if let Some(three) = &self.three {

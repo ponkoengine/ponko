@@ -2624,6 +2624,33 @@ static void plant_trees(ponko::ctx& ctx, const std::vector<float>& heights, ponk
 }
 // ANCHOR_END: ground_height
 
+// ANCHOR: terrain_height
+/// Makes the ground readable by shaders: a map of 513 x 513 heights, one every
+/// half metre, over the 256 m square the tiles cover. Where nothing is
+/// written, a shader reads -2 (the sea).
+static void share_ground(ponko::ctx& ctx) {
+    auto map = ponko::terrain_height_map_of({0, 0}, {256, 256}, 513, 513);
+    map.outside = -2;
+    ctx.create_terrain_height_map(map);
+}
+
+/// A tile that loaded: its ground goes in, whole.
+static void ground_loaded(ponko::ctx& ctx, const ponko::heightfield& ground, ponko::vec2 corner) {
+    ctx.write_terrain_heights(ground, corner);
+}
+
+/// A crater dug in the tile: only the square around it is uploaded, not the map.
+static void ground_edited(ponko::ctx& ctx, const ponko::heightfield& ground, ponko::vec2 corner,
+                          ponko::vec2 centre, float radius) {
+    ctx.write_terrain_heights(ground, corner, {centre.x - radius, centre.y - radius}, {centre.x + radius, centre.y + radius});
+}
+
+/// A tile that streamed out: its square reads the sea again.
+static void ground_unloaded(ponko::ctx& ctx, ponko::vec2 corner, float size) {
+    ctx.clear_terrain_heights(corner, {corner.x + size, corner.y + size});
+}
+// ANCHOR_END: terrain_height
+
 // ANCHOR: streaming
 /// Ground that loads around the camera: tiles 128 m wide within 600 m,
 /// built on worker threads, freed past 800 m, and coarse far ground
@@ -2886,6 +2913,21 @@ static void the_ground_streams_in_and_out() {
         ctx.set_camera3d(camera);
         ground.update(ctx);
         if (ground.cells.to_drop().size() != first) { std::fprintf(stderr, "dropped %zu\n", ground.cells.to_drop().size()); std::abort(); }
+    });
+}
+
+static void the_guide_shares_the_ground_with_shaders_and_follows_edits() {
+    ponko::game("share", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        ponko::heightfield ground(std::vector<float>(65 * 65, 3.0f), 128);
+        try { ground_loaded(ctx, ground, {0, 0}); std::fprintf(stderr, "wrote without a map\n"); std::abort(); }
+        catch (const ponko::error&) {}
+        share_ground(ctx);
+        ground_loaded(ctx, ground, {0, 0});
+        ground_loaded(ctx, ground, {128, 0});
+        // A 10 m square is 21 texels a side, half a metre apart, both ends in.
+        if (ctx.write_terrain_heights(ground, {0, 0}, {55, 55}, {65, 65}) != 21 * 21) { std::fprintf(stderr, "region\n"); std::abort(); }
+        ground_edited(ctx, ground, {0, 0}, {60, 60}, 5);
+        ground_unloaded(ctx, {128, 0}, 128);
     });
 }
 
@@ -5563,6 +5605,7 @@ int main() {
     tiles_are_solid_only_near_the_player_and_the_car();
     the_ground_streams_in_and_out();
     the_trees_stand_on_the_ground();
+    the_guide_shares_the_ground_with_shaders_and_follows_edits();
     the_dive_adds_one_effect();
     the_beach_has_five_palms();
     storage_keeps_files_between_runs();

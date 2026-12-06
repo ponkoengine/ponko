@@ -1683,6 +1683,23 @@ static void streaming() {
     CHECK(std::abs(*slope.height_at(0.5f, 0.5f) - 1) < 1e-5f && slope.normal_at(0.5f, 0.5f)->x < 0);
     CHECK(!slope.height_at(2, 0.5f) && !slope.normal_at(-1, 0));
     throws([] { ponko::heightfield({0, 0, 0}, 1); });
+    ponko::game("height map", 64, 64).run_headless(0, [](ponko::ctx& ctx) {
+        ponko::heightfield tile({0, 1, 0, 1, 2, 1, 0, 1, 0}, 4);
+        throws_kind([&] { ctx.write_terrain_heights(tile, {2, 2}); }, PONKO_ERROR_INVALID);
+        auto desc = ponko::terrain_height_map_of({0, 0}, {16, 16}, 17, 17);
+        CHECK(desc.texels_x == 17 && desc.outside == 0);
+        desc.outside = -3;
+        ctx.create_terrain_height_map(desc);
+        CHECK(ctx.write_terrain_heights(tile, {2, 2}) == 25);
+        CHECK(ctx.write_terrain_heights(tile, {2, 2}, {2, 2}, {4, 4}) == 9);
+        CHECK(ctx.write_terrain_heights(tile, {2, 2}, {10, 10}, {12, 12}) == 0);
+        CHECK(ctx.clear_terrain_heights({0, 0}, {4, 4}) == 16);
+        throws([&] { ctx.clear_terrain_heights({4, 4}, {0, 0}); });
+        throws([&] { ctx.create_terrain_height_map(ponko::terrain_height_map_of({0, 0}, {16, 16}, 1, 17)); });
+        ctx.free_terrain_height_map();
+        ctx.free_terrain_height_map();
+        throws([&] { ctx.clear_terrain_heights({0, 0}, {1, 1}); });
+    });
     ponko::game("stream", 64, 64).run_headless(0, [](ponko::ctx& ctx) {
         auto ground = ctx.create_material(ponko::material_of(ponko::colors::white));
         // Built on another thread, uploaded on the game's.

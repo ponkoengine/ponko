@@ -897,6 +897,144 @@ fn terrain_tiles_are_made_and_spawned_from_c() {
     assert_eq!(errors, vec![PONKO_INVALID_ARGUMENT; 7]);
 }
 
+fn v2(x: f32, y: f32) -> PonkoVec2 {
+    PonkoVec2 { x, y }
+}
+
+unsafe extern "C" fn height_map(ctx: *mut PonkoCtx, user: *mut c_void) {
+    unsafe {
+        let errors = &mut *user.cast::<Vec<PonkoStatus>>();
+        let ground = ponko_heightfield_new([0.0f32, 1.0, 0.0, 1.0, 2.0, 1.0, 0.0, 1.0, 0.0].as_ptr(), 9, 4.0);
+        assert!(!ground.is_null());
+        let mut written = 0usize;
+
+        // Nothing to write into before the map is made.
+        errors.push(ponko_ctx_write_terrain_heights(
+            ctx,
+            ground,
+            v2(2.0, 2.0),
+            false,
+            v2(0.0, 0.0),
+            v2(0.0, 0.0),
+            &mut written,
+        ));
+        errors.push(ponko_ctx_clear_terrain_heights(
+            ctx,
+            v2(0.0, 0.0),
+            v2(1.0, 1.0),
+            null_mut(),
+        ));
+
+        // 17 x 17 texels a unit apart over (0, 0)..(16, 16).
+        let mut desc = ponko_terrain_height_map_desc(v2(0.0, 0.0), v2(16.0, 16.0), 17, 17);
+        assert_eq!((desc.texels_x, desc.texels_z, desc.outside), (17, 17, 0.0));
+        desc.outside = -3.0;
+        assert_eq!(ponko_ctx_create_terrain_height_map(ctx, &desc), PONKO_OK);
+
+        // The whole 4 x 4 tile at (2, 2) covers 5 x 5 texels, both ends included.
+        assert_eq!(
+            ponko_ctx_write_terrain_heights(
+                ctx,
+                ground,
+                v2(2.0, 2.0),
+                false,
+                v2(0.0, 0.0),
+                v2(0.0, 0.0),
+                &mut written
+            ),
+            PONKO_OK
+        );
+        assert_eq!(written, 25);
+        // An edit of its corner uploads only that rectangle: 3 x 3 texels.
+        assert_eq!(
+            ponko_ctx_write_terrain_heights(
+                ctx,
+                ground,
+                v2(2.0, 2.0),
+                true,
+                v2(2.0, 2.0),
+                v2(4.0, 4.0),
+                &mut written
+            ),
+            PONKO_OK
+        );
+        assert_eq!(written, 9);
+        // A rectangle off the tile uploads nothing; the count may be left out.
+        assert_eq!(
+            ponko_ctx_write_terrain_heights(
+                ctx,
+                ground,
+                v2(2.0, 2.0),
+                true,
+                v2(10.0, 10.0),
+                v2(12.0, 12.0),
+                &mut written
+            ),
+            PONKO_OK
+        );
+        assert_eq!(written, 0);
+        assert_eq!(
+            ponko_ctx_write_terrain_heights(ctx, ground, v2(2.0, 2.0), false, v2(0.0, 0.0), v2(0.0, 0.0), null_mut()),
+            PONKO_OK
+        );
+        // Clearing is half-open at the far side: 0..4 is 4 texels a side.
+        assert_eq!(
+            ponko_ctx_clear_terrain_heights(ctx, v2(0.0, 0.0), v2(4.0, 4.0), &mut written),
+            PONKO_OK
+        );
+        assert_eq!(written, 16);
+
+        // Bad input: a null heightfield, an inverted rectangle, a null or bad description.
+        errors.push(ponko_ctx_write_terrain_heights(
+            ctx,
+            null(),
+            v2(0.0, 0.0),
+            false,
+            v2(0.0, 0.0),
+            v2(0.0, 0.0),
+            null_mut(),
+        ));
+        errors.push(ponko_ctx_clear_terrain_heights(
+            ctx,
+            v2(4.0, 4.0),
+            v2(0.0, 0.0),
+            null_mut(),
+        ));
+        errors.push(ponko_ctx_create_terrain_height_map(ctx, null()));
+        let flat = ponko_terrain_height_map_desc(v2(0.0, 0.0), v2(16.0, 16.0), 1, 17);
+        errors.push(ponko_ctx_create_terrain_height_map(ctx, &flat));
+        let error = std::ffi::CStr::from_ptr(ponko_last_error()).to_str().unwrap();
+        assert!(error.contains("2 x 2"), "{error}");
+
+        // Freed, there is nothing to write to again; freeing twice is fine.
+        assert_eq!(ponko_ctx_free_terrain_height_map(ctx), PONKO_OK);
+        assert_eq!(ponko_ctx_free_terrain_height_map(ctx), PONKO_OK);
+        errors.push(ponko_ctx_clear_terrain_heights(
+            ctx,
+            v2(0.0, 0.0),
+            v2(1.0, 1.0),
+            null_mut(),
+        ));
+        ponko_heightfield_free(ground);
+    }
+}
+
+#[test]
+fn the_terrain_height_map_is_made_written_and_cleared_from_c() {
+    let mut errors: Vec<PonkoStatus> = Vec::new();
+    unsafe {
+        let g = ponko_game_new(c"height map".as_ptr(), 64, 64);
+        let mut world = null_mut();
+        let user = (&raw mut errors).cast();
+        assert_eq!(
+            ponko_game_run_headless(g, 1, Some(height_map), user, &mut world),
+            PONKO_OK
+        );
+        ponko_world_free(world);
+    }
+    assert_eq!(errors, vec![PONKO_INVALID_ARGUMENT; 7]);
+}
+
 unsafe extern "C" fn effects(ctx: *mut PonkoCtx, user: *mut c_void) {
     unsafe {
         let errors = &mut *user.cast::<Vec<PonkoStatus>>();

@@ -146,6 +146,7 @@ pub(crate) use icon::PendingIcon;
 pub use icon::{Icon, IconPart};
 mod terrain;
 pub(crate) mod terrain_file;
+mod terrain_height;
 pub use far_terrain::FarTerrain;
 mod texture_array;
 mod texture_transforms;
@@ -221,6 +222,7 @@ pub(crate) use terrain_file::{
     follow_files as follow_terrain_files, give_tiles as give_terrain_tiles, prepare_scene as prepare_scene_terrain,
     restore_tiles as restore_terrain_tiles,
 };
+pub use terrain_height::TerrainHeightMapDesc;
 pub use texture_array::{TextureArray, TextureKind};
 
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
@@ -1864,6 +1866,8 @@ pub(crate) struct Assets3D {
     pub loaded_effects: std::collections::HashMap<crate::assets::Origin, Effect>,
     /// The built-in terrain shader, once a terrain material needs it.
     pub terrain_shader: Option<Shader>,
+    /// The terrain height map the game made, if it did (see `terrain_height.rs`).
+    pub terrain_height: Option<TerrainHeightMapDesc>,
     /// Shaders loaded from files, by where they were found (file or asset source).
     pub loaded_shaders: std::collections::HashMap<crate::assets::Origin, Shader>,
     /// The material handed out for meshes without one.

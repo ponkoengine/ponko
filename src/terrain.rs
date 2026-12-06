@@ -10,7 +10,8 @@
 
 #![deny(missing_docs)]
 pub use crate::three::{
-    FarTerrain, Heightfield, TerrainFile, TerrainMaterialDesc, TerrainTile, TerrainTileData, TextureArray, TextureKind,
+    FarTerrain, Heightfield, TerrainFile, TerrainHeightMapDesc, TerrainMaterialDesc, TerrainTile, TerrainTileData,
+    TextureArray, TextureKind,
 };
 
 /// Moved: `ponko::streaming::CellStreamer`, next to the asset streaming it

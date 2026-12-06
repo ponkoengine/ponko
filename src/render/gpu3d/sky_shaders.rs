@@ -154,7 +154,8 @@ impl Renderer3D {
         user: &str,
         engine: &str,
     ) -> Result<SkyPipelines, Box<ShaderDiagnostic>> {
-        let source = compose_sky(user) + engine;
+        // The sky has no frame binding for the terrain height map: the helpers read nothing.
+        let source = super::shaders::with_terrain_height(compose_sky(user) + engine, false);
         crate::render::diagnose(name, ShaderKind::Sky, SKY_VARIANT, &source)?;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {

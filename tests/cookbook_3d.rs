@@ -1,5 +1,5 @@
-//! Cookbook, "In 3D": clicking a 3D object and walking a character with a
-//! third-person camera. Every recipe between `ANCHOR` lines is what
+//! Cookbook, "In 3D": clicking a 3D object, walking a character with a
+//! third-person camera and laying a layer on the terrain. Every recipe between `ANCHOR` lines is what
 //! `book/src/cookbook/three-d.md` shows, and each test runs it headless for a
 //! few ticks and checks that it did its job.
 #![cfg(feature = "physics3d")]
@@ -8,8 +8,9 @@
 use ponko::actions::InputEvent;
 use ponko::d3::*;
 use ponko::prelude::*;
-use ponko::render::{MaterialDesc, MeshData};
+use ponko::render::{Blend, MaterialDesc, MeshData};
 use ponko::scenario::InputScenario;
+use ponko::terrain::{Heightfield, TerrainHeightMapDesc};
 
 /// A cube you can see (a model) and click (a collider) at `at`.
 fn crate_at(ctx: &mut Ctx, at: Vec3) -> Entity {
@@ -174,4 +175,50 @@ fn the_hero_walks_where_the_camera_looks_and_the_camera_stays_behind() {
         camera.z > at.z + 2.0 && camera.y > 0.5,
         "behind and above the hero: {camera} (hero {at})"
     );
+}
+
+// ANCHOR: ground_layer
+/// Puddles in the dips of a 128 m tile: a flat sheet over it whose vertices
+/// stand on the terrain height map, drawn only where the ground is below 1 m
+/// and fading out over the next 0.3 m. `assets/shaders/ground_layer.wgsl`
+/// does the work; the engine keeps the map's texture, you write the ground
+/// into it (and again where it changes: see the guide's terrain chapter).
+fn lay_puddles(ctx: &mut Ctx, ground: &Heightfield, corner: Vec2) -> Result<Entity, Error> {
+    let map = TerrainHeightMapDesc::new(corner, Vec2::splat(128.0), [257, 257]);
+    ctx.gfx.create_terrain_height_map(&map)?; // an error where the GPU can't (WebGL2)
+    ctx.gfx.write_terrain_heights(ground, corner)?;
+
+    let shader = ctx.gfx.load_shader("shaders/ground_layer.wgsl");
+    let water = ctx.gfx.create_material(
+        MaterialDesc::color(Color::rgba(0.15, 0.3, 0.45, 0.8))
+            .with_roughness(0.05)
+            .with_blend(Blend::Transparent)
+            .with_shader(shader)
+            // float 3 cm above the ground, water line at 1 m, fade over 0.3 m
+            .with_custom([vec4(0.03, 1.0, 0.3, 0.0), Vec4::ZERO, Vec4::ZERO, Vec4::ZERO]),
+    );
+    // A flat grid a metre apart. The shader lifts it, so say where it reaches
+    // or it is culled by the flat sheet's bounds.
+    let sheet = ctx
+        .gfx
+        .create_mesh(&MeshData::heightfield(&vec![0.0; 129 * 129], 128.0, 1), water);
+    ctx.gfx.set_mesh_gpu_bounds(sheet, vec3(64.0, 0.0, 64.0), 150.0);
+    Ok(ctx
+        .world
+        .spawn((Transform::at(vec3(corner.x, 0.0, corner.y)), Model::new(sheet))))
+}
+// ANCHOR_END: ground_layer
+
+#[test]
+fn the_puddle_sheet_is_made_over_the_ground_and_asks_for_the_map() {
+    let mut world = Game::new("puddles", 64, 64).run_headless(1, |ctx| {
+        let mut dips = vec![2.0; 65 * 65];
+        dips[32 * 65 + 32] = 0.0;
+        let ground = Heightfield::new(&dips, 128.0);
+        let sheet = lay_puddles(ctx, &ground, vec2(-64.0, -64.0)).unwrap();
+        assert!(ctx.world.get::<Model>(sheet).is_some());
+        let map = ctx.gfx.terrain_height_map().unwrap();
+        assert_eq!((map.corner, map.texels), (vec2(-64.0, -64.0), [257, 257]));
+    });
+    assert_eq!(world.query::<&Model>().iter().count(), 1);
 }

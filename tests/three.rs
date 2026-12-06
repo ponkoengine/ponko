@@ -31,7 +31,9 @@ use ponko::render::{GpuFeature, GpuTier};
 use ponko::render::{LightBakeScene, LightBakeSettings, bake_lighting};
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
-use ponko::terrain::{FarTerrain, Heightfield, TerrainMaterialDesc, TerrainTile, TerrainTileData, TextureKind};
+use ponko::terrain::{
+    FarTerrain, Heightfield, TerrainHeightMapDesc, TerrainMaterialDesc, TerrainTile, TerrainTileData, TextureKind,
+};
 
 // ANCHOR: three_d
 /// Turns around its own Y axis, this many radians a second.
@@ -802,6 +804,61 @@ fn the_guide_trees_stand_on_the_ground() {
     let trees: Vec<Vec3> = world.query::<&Transform>().iter().map(|t| t.position).collect();
     assert_eq!(trees.len(), 19, "the tree at the corner is over the hole");
     assert!(trees.iter().all(|p| (p.y - 3.0).abs() < 1e-4 && p.x >= 128.0));
+}
+
+// ANCHOR: terrain_height
+/// Makes the ground readable by shaders: a map of 513 x 513 heights, one every
+/// half metre, over the 256 m square the tiles cover. Where nothing is
+/// written, a shader reads -2 (the sea).
+fn share_ground(ctx: &mut Ctx) -> Result<(), Error> {
+    let map = TerrainHeightMapDesc::new(vec2(0.0, 0.0), vec2(256.0, 256.0), [513, 513]).with_outside(-2.0);
+    ctx.gfx.create_terrain_height_map(&map)
+}
+
+/// A tile that loaded: its ground goes in, whole.
+fn ground_loaded(ctx: &mut Ctx, ground: &Heightfield, corner: Vec2) -> Result<(), Error> {
+    ctx.gfx.write_terrain_heights(ground, corner)?;
+    Ok(())
+}
+
+/// A crater dug in the tile: only the square around it is uploaded, not the map.
+fn ground_edited(ctx: &mut Ctx, ground: &Heightfield, corner: Vec2, centre: Vec2, radius: f32) -> Result<(), Error> {
+    let reach = Vec2::splat(radius);
+    ctx.gfx
+        .write_terrain_heights_in(ground, corner, centre - reach, centre + reach)?;
+    Ok(())
+}
+
+/// A tile that streamed out: its square reads the sea again.
+fn ground_unloaded(ctx: &mut Ctx, corner: Vec2, size: f32) -> Result<(), Error> {
+    ctx.gfx.clear_terrain_heights(corner, corner + Vec2::splat(size))?;
+    Ok(())
+}
+// ANCHOR_END: terrain_height
+
+#[test]
+fn the_guide_shares_the_ground_with_shaders_and_follows_edits() {
+    Game::new("t", 1, 1).run_headless(0, |ctx| {
+        // Nothing is made, and nothing can be written, until the game asks.
+        let ground = Heightfield::new(&vec![3.0; 65 * 65], 128.0);
+        assert!(ctx.gfx.terrain_height_map().is_none());
+        assert_eq!(
+            ground_loaded(ctx, &ground, vec2(0.0, 0.0)).unwrap_err().kind(),
+            ErrorKind::Invalid
+        );
+        share_ground(ctx).unwrap();
+        assert_eq!(ctx.gfx.terrain_height_map().unwrap().texels, [513, 513]);
+        ground_loaded(ctx, &ground, vec2(0.0, 0.0)).unwrap();
+        ground_loaded(ctx, &ground, vec2(128.0, 0.0)).unwrap();
+        // A 10 m square is 21 texels a side, half a metre apart, both ends in.
+        let uploaded = ctx
+            .gfx
+            .write_terrain_heights_in(&ground, vec2(0.0, 0.0), vec2(55.0, 55.0), vec2(65.0, 65.0))
+            .unwrap();
+        assert_eq!(uploaded, 21 * 21);
+        ground_edited(ctx, &ground, vec2(0.0, 0.0), vec2(60.0, 60.0), 5.0).unwrap();
+        ground_unloaded(ctx, vec2(128.0, 0.0), 128.0).unwrap();
+    });
 }
 
 // ANCHOR: terrain_material
