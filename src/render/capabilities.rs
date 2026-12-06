@@ -1144,6 +1144,9 @@ mod tests {
         report(GpuAdapter::default(), limits, timestamps, (4, 4), true)
     }
 
+    // The terrain height map is a 3D material input: `terrain_height` and
+    // `terrain_height_slots` only exist with the `3d` feature.
+    #[cfg(feature = "3d")]
     #[test]
     fn the_terrain_height_map_needs_a_slot_past_every_other_texture() {
         // It is the last of a stage's sampled textures: 16, the decals', the
