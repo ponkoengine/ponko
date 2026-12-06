@@ -106,6 +106,26 @@ pub(super) fn read_all(ctx: &mut Ctx, target: RenderTarget) -> Vec<Vec4> {
     panic!("no answer in 30 frames");
 }
 
+#[test]
+fn a_fragment_compute_reload_reports_an_unsupported_buffer_replacement() {
+    let Some(gpu) = webgl2() else { return };
+    let mut ctx = game_on(gpu);
+    let target = ctx.gfx.create_render_target(2, 2);
+    let source = "fn compute(c: Cell) -> vec4<f32> { return vec4<f32>(0.5); }";
+    let compute = ctx.gfx.try_create_compute("reload test", source).unwrap();
+    ctx.scene3d.passes.compute.push(ComputePass::new(compute, target));
+    assert!(
+        read_all(&mut ctx, target)
+            .iter()
+            .all(|&pixel| pixel == Vec4::splat(0.5))
+    );
+
+    let replacement = "fn update(i: u32) { items[i] = vec4<f32>(1.0); }";
+    let result = ctx.gfx.reload_compute(compute.id, "reload test", replacement);
+    let err = result.expect_err("the GPU cannot run the replacement");
+    assert!(err.contains("storage buffers"), "{err}");
+}
+
 /// Runs the diffusion on `gpu`: the seeding frame, `STEPS` more, then the
 /// target's texels.
 fn simulate(gpu: TestGpu) -> Vec<Vec4> {

@@ -1464,10 +1464,22 @@ impl Renderer3D {
         name: &str,
         user: &str,
     ) -> Result<(), Box<ShaderDiagnostic>> {
+        let i = id as usize;
+        if matches!(
+            self.compute_pipelines.get(i),
+            Some(Some(compute_fragment::PassPipeline::Fragment(_)))
+        ) && defines(user, "update")
+        {
+            return Err(rejected(
+                name,
+                ShaderKind::Compute,
+                COMPUTE_VARIANT,
+                "replacing a texture compute pass with a GPU buffer update needs storage buffers; this GPU has none",
+            ));
+        }
         let Some((pipeline, verdict)) = self.build_pass_pipeline(device, name, user)? else {
             return Ok(());
         };
-        let i = id as usize;
         if i >= self.compute_pipelines.len() {
             return Ok(());
         }
