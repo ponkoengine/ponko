@@ -572,8 +572,9 @@ pub struct Post {
     /// direction, then scaled to the window before sprites and UI, which stay
     /// at the window's resolution: below 1 is cheaper and softer, above 1
     /// (supersampling) sharper and costlier. From [`Post::MIN_RENDER_SCALE`]
-    /// to [`Post::MAX_RENDER_SCALE`]; anything else is clamped. Default 1
-    /// (no extra pass).
+    /// to [`Post::MAX_RENDER_SCALE`]; anything else is clamped. Default 1.
+    /// The window's [native pixel cap](crate::window::WindowService::set_cap_3d_to_native_pixels)
+    /// can reduce this scale further.
     pub render_scale: f32,
     /// How much the scaled image is sharpened, 0 to 1 (an adaptive
     /// contrast filter that only touches soft edges). Only used with a
@@ -866,9 +867,10 @@ impl Post {
         self.motion_blur.is_finite() && self.motion_blur > 0.0
     }
 
-    /// The size the 3D scene is drawn at in a window of `window` pixels:
-    /// scaled by [`render_scale`](Self::render_scale) (clamped; a NaN counts
-    /// as 1), at least 1 pixel and at most `limit` wide (0: no limit).
+    /// The size from [`render_scale`](Self::render_scale) alone for a
+    /// `window` of this size in pixels. The scale is clamped, NaN counts
+    /// as 1, and each side is at least 1 pixel. The renderer can reduce
+    /// the size further for the window's native pixel cap or GPU limits.
     ///
     /// ```
     /// use ponko::prelude::*;
