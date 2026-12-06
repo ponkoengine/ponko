@@ -3371,6 +3371,12 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. #[must_use]     pub fn heightfield(heights: &[f32], size: f32, step: usize) -> Self {         let n = (heights.len() as f64).sqrt() as usize;         assert!(",
     "site": "src/three/mesh.rs:258"
   },
+  "src/three/mod.rs:c61d12d670626ab3": {
+    "classification": "caller-contract",
+    "construction": "assert!( index < 12, \"custom_extra has twelve vectors (0..12); index {index} is out of range\" )",
+    "reason": "MaterialInputs::with_value: the message names the valid range 0..12 of custom_extra; documented under Panics and tested by material_inputs_have_twelve_values",
+    "site": "src/three/mod.rs:538"
+  },
   "src/three/occlusion.rs:df925eaea597bda2": {
     "classification": "invariant",
     "construction": "assert_eq!(depth.len(), (width * height) as usize)",
