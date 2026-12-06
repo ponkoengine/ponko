@@ -6,7 +6,7 @@
 use std::fmt::Write;
 
 use super::waves::{Waves, lit};
-use super::{WaterDesc, WaterReflection};
+use super::{WaterDesc, WaterGlint, WaterReflection};
 
 /// The contact ripple simulation, a compute pass over the ripple target:
 /// red is the height now, green the height one step ago (the wave
@@ -145,14 +145,22 @@ fn water_height(at: vec2<f32>, t: f32) -> f32 {{
     )
 }
 
-/// The surface material's shader for `desc`.
+/// The surface material's shader for `desc`, with the default glint (what
+/// the tests of the unchanged look use).
+#[cfg(test)]
 pub(crate) fn surface(desc: &WaterDesc, planar: bool, ripples: bool) -> String {
+    surface_with(desc, planar, ripples, WaterGlint::default())
+}
+
+/// The surface material's shader for `desc` and the sun's `glint`.
+pub(crate) fn surface_with(desc: &WaterDesc, planar: bool, ripples: bool, glint: WaterGlint) -> String {
     let spec = desc.quality.spec();
     let ssr = if desc.reflection == WaterReflection::ScreenSpace && !planar {
         spec.ssr_steps
     } else {
         0
     };
+    let (glint_power, glint_peak) = glint.terms();
     let corner = desc.center - desc.size * 0.5;
     let size = desc.size.max(glam::Vec2::splat(1e-3));
     let mut out = String::new();
@@ -164,6 +172,8 @@ pub(crate) fn surface(desc: &WaterDesc, planar: bool, ripples: bool) -> String {
     let _ = writeln!(out, "const WATER_RIPPLES: bool = {ripples};");
     let _ = writeln!(out, "const WATER_FLOW_MAP: bool = {};", desc.flow_map.is_some());
     let _ = writeln!(out, "const WATER_CREST_FOAM: bool = {};", !desc.waves.is_empty());
+    let _ = writeln!(out, "const WATER_GLINT_POWER: f32 = {};", lit(glint_power));
+    let _ = writeln!(out, "const WATER_GLINT_PEAK: f32 = {};", lit(glint_peak));
     let _ = writeln!(out, "const WATER_WAVE_REACH: f32 = {};", lit(desc.waves.max_height()));
     let _ = writeln!(
         out,

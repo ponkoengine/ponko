@@ -6295,6 +6295,8 @@ pub ponko_ffi::PonkoWaterDesc::flow_map_max_speed: f32
 pub ponko_ffi::PonkoWaterDesc::flow_map_width: u32
 pub ponko_ffi::PonkoWaterDesc::foam: f32
 pub ponko_ffi::PonkoWaterDesc::follow_camera: bool
+pub ponko_ffi::PonkoWaterDesc::glint: f32
+pub ponko_ffi::PonkoWaterDesc::glint_sharpness: f32
 pub ponko_ffi::PonkoWaterDesc::has_spectrum: bool
 pub ponko_ffi::PonkoWaterDesc::level: f32
 pub ponko_ffi::PonkoWaterDesc::quality: u32

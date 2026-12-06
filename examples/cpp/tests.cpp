@@ -5829,6 +5829,17 @@ static void native_parity_round5() {
         throws_invalid([&] { ctx.spawn_water(ponko::water_desc::sea(0, {12, 4}, 2).with_spectrum(spectrum)); }, "tile");
     });
 
+    // The sun's glint of the water (PonkoWaterDesc version 3).
+    ponko::game("c++ glint", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        auto lake = ponko::water_desc::lake({0, 0}, {20, 20}, 0);
+        CHECK(lake.glint == 1 && lake.glint_sharpness == 600);
+        lake.glint = 0.4f;
+        lake.glint_sharpness = 300;
+        ctx.spawn_water(lake);
+        lake.glint = -1;
+        throws_invalid([&] { ctx.spawn_water(lake); }, "glint");
+    });
+
     // Buoyancy from a descriptor: sea water, no ripples, points of its own.
     ponko::game("c++ raft", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         const ponko::entity raft = ctx.world().spawn();
