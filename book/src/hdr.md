@@ -1,11 +1,10 @@
 # HDR displays
 
-> **Maturity: [experimental](maturity.md).** Game: none. Tests: unit tests of
-> the choice logic and offscreen encoding tests (`hdr_render_test.rs`).
-> Platforms: the encoding was checked offscreen on Apple M-series (Metal); the
-> other backends by reading wgpu's code. Graphics: Metal offscreen; DirectX 12
-> and Vulkan only from source. Missing: no HDR display has been looked at on
-> any system (the chapter's platform matrix).
+> **Maturity: [experimental](maturity.md).** Game: none. Tests: format
+> selection, reference math and offscreen GPU rendering. Platforms: live
+> compositor capture on macOS, other backends reviewed in wgpu's source.
+> Graphics: Metal scRGB on Liquid Retina XDR. Missing: a person checking
+> the image on the panel and live display checks on other systems.
 
 On an HDR display a game can show highlights (the sun on metal, a fire, a
 lamp) several times brighter than white, while its UI stays at a comfortable
@@ -53,15 +52,12 @@ Game::new("Bright", 1280, 720)
 
 ## What the settings mean
 
-- **`enabled`**: output in HDR where the window's display system offers it.
-  While the game runs, switching it switches the window between SDR and
-  HDR output from the next frame, without a restart and without making
-  anything of the game again. The first switch to HDR of a window opened
-  in SDR moves its drawing into the frame image (below): the sprite
-  pipeline and the passes that end the 3D frame are made again for its
-  format, once; textures, meshes and the rest stay. After that a switch
-  only reconfigures the window's surface. Off, `hdr_status().reason` is
-  `Off`.
+- **`enabled`** selects HDR where the window's display system exposes it.
+  A live switch reconfigures the surface and rebuilds the pipelines that
+  target it. Textures and meshes stay loaded. Switching off releases the
+  HDR frame image and output pass and returns to the original SDR drawing
+  path. When the setting is off on an HDR-capable backend,
+  `hdr_status().reason` is `Off`.
 - **`paper_white_nits`** (default 200): how bright SDR white is: the UI,
   sprites, text, and the 3D frame up to near white. 80 to 400 is usual;
   players in bright rooms want more. On macOS and in browsers the system
@@ -90,14 +86,25 @@ is paper white, and one full-screen pass encodes it for the display:
 | Encoding | Image | Where | 1.0 is |
 |---|---|---|---|
 | scRGB (linear, BT.709) | 16-bit float | Windows (DX12, Vulkan), macOS (Metal EDR) | 80 nits on Windows, so paper white is written as `paper / 80`; the system's SDR white on macOS |
-| PQ (HDR10, BT.2020) | 10-bit | Windows and Vulkan without scRGB, macOS as a fallback | absolute nits: paper white is written as `paper_white_nits` |
-| Extended sRGB | 16-bit float | Browsers with an HDR canvas (WebGPU, `toneMapping: "extended"`) | the browser's SDR white |
+| PQ (HDR10, BT.2020) | 10-bit, or float on Vulkan where offered | Windows and Vulkan without scRGB, macOS as a fallback | absolute nits: paper white is written as `paper_white_nits` |
+| Extended sRGB | 16-bit float | Browsers with an HDR canvas (WebGPU, `toneMapping: "extended"`), Metal and Vulkan fallback | system SDR white on macOS and the web, 80 nits on the Vulkan path |
 
 The renderer picks the first the surface offers, in that order per backend
 (`hdr_output.rs`). wgpu 30 does the platform work from the configured color
 space: Metal's `wantsExtendedDynamicRangeContent` and the layer's color
 space, DXGI's `SetColorSpace1`, Vulkan's `VkColorSpaceKHR`, the canvas's
 `toneMapping`.
+
+- Metal exposes linear and nonlinear extended sRGB on `Rgba16Float`,
+  and PQ or HLG on `Rgba16Float` and `Rgb10a2Unorm` on current systems.
+  Ponko prefers linear, then nonlinear extended sRGB, then 10-bit PQ.
+- DX12 exposes scRGB on `Rgba16Float` and PQ on `Rgb10a2Unorm`.
+  Both can be configured independently of the current Windows HDR toggle.
+- Vulkan uses the format/color-space pairs returned by the driver.
+  Ponko tries float scRGB, 10-bit PQ, float PQ, then float extended sRGB.
+  A driver or compositor with SDR-only pairs yields the SDR path.
+- WebGPU exposes extended sRGB on browsers that provide an HDR canvas.
+  GLES and WebGL2 expose only SDR in wgpu.
 
 - **The 3D frame** keeps its tone mapper's look: below 80% of white the SDR
   curve, bit for bit; above it the highlights open up to the headroom,
@@ -116,10 +123,10 @@ space, DXGI's `SetColorSpace1`, Vulkan's `VkColorSpaceKHR`, the canvas's
   with HDR on against the SDR frame (`hdr_render_test.rs`); the largest
   difference is under a fifth of the tolerance (0.004 + 3%).
 - **Screenshots** of an HDR frame are SDR: what is brighter than white clips.
-- **Cost**: one full-screen pass and one 8-byte-per-pixel image (16 MB at
-  1920x1080), from the first time HDR is on. With the inspector open, one
-  more 4-byte-per-pixel image (8 MB). A window that never turns HDR on has
-  none of them.
+- **Cost** while HDR is active is one full-screen pass and one
+  8-byte-per-pixel image (16 MB at 1920×1080). Opening the inspector adds a
+  4-byte-per-pixel image (8 MB). Switching back to SDR releases these HDR
+  resources.
 
 ## HDR10 metadata
 
@@ -148,16 +155,40 @@ What was checked for this feature, and how. "Offscreen" means the engine's
 GPU tests (`src/render/hdr_render_test.rs`), which draw into float images on
 the test machine's GPU and compare against reference math; they need no HDR
 display and cannot show what a display does with the signal. "Source" means
-reading wgpu 30.0.1's backend code for what it reports and sets.
+reading the locked [wgpu 30.0.1 surface API] and wgpu-hal 30.0.2
+backends for what they report and set. The [upstream HDR surface change]
+describes the backend mappings.
 
-| Platform | Choice logic | Encoding math | Seen on an HDR display |
+[wgpu 30.0.1 surface API]: https://docs.rs/wgpu/30.0.1/wgpu/struct.SurfaceCapabilities.html
+[upstream HDR surface change]: https://github.com/gfx-rs/wgpu/pull/9658
+
+| Platform | Choice logic | Encoding math | Live display evidence |
 |---|---|---|---|
-| macOS (Metal EDR, scRGB) | unit test with the capabilities wgpu-hal's Metal backend reports (source) | offscreen, on Apple M-series (Metal) | no: needs a person |
+| macOS (Metal EDR, scRGB) | unit test with the Metal capabilities from wgpu-hal | offscreen, on Apple M-series (Metal) | window compositor capture on XDR, human panel check pending |
 | Windows (DX12, scRGB or PQ) | unit test with the DX12 backend's report (source) | offscreen (same shader; run on Metal) | no: needs a person |
 | Vulkan (Windows, Linux) | unit tests: scRGB, then PQ, then extended sRGB, or SDR when the driver exposes none | offscreen (same shader) | no: needs a person |
 | Web, WebGPU (extended sRGB canvas) | unit test with what wgpu's WebGPU backend reports (source) | offscreen (same shader) | no: needs a person; wasm not built for this |
 | Web, WebGL2; OpenGL | unit test: no HDR (wgpu reports sRGB only), status `Unsupported` | — | — |
 | iOS, Android | not checked | — | — |
+
+On macOS 27.2.1 (26B131), an Apple M4 Max drove a 1600×900 Metal drawable
+on the built-in 3456×2234 Liquid Retina XDR. The example switched from SDR
+to scRGB and back in the same window. After HDR settled, wgpu reported a
+display headroom of 16.0. ScreenCaptureKit's HDR window captures were
+sampled in extended linear sRGB, where 1.0 is SDR white. At the measured
+patches, values were:
+
+| Mode | UI white | 3D mid-tone (green) | 3D highlight |
+|---|---:|---:|---:|
+| Initial SDR | 1.000 | 0.02625 | 1.000 |
+| HDR, automatic | 1.000 | 0.02647 | 16.000 |
+| SDR after switching back | 1.000 | 0.02625 | 1.000 |
+
+The highlight also measured about 2.0 and 5.0 at manual peaks of 400
+and 1000 with reference white set to 200. Both engine PNGs clipped the
+highlight to white. The compositor capture gives signal ratios, while
+the panel's perceived brightness and the appearance of the transition
+still need an in-person check.
 
 Known gaps, from wgpu rather than the engine:
 
@@ -173,43 +204,41 @@ Known gaps, from wgpu rather than the engine:
 
 ## Needs a person with an HDR display
 
-The tests can't see a display. With an HDR monitor or laptop, HDR turned on in
-the system settings:
+Run the fixed comparison scene on the display you want to check, with HDR
+enabled in system settings where applicable.
 
-1. Run a 3D example with `Game::hdr_output(HdrOutput::on())` added (for
-   example the 3D tutorial's scene with a bright emissive or the sun in
-   view). Print `ctx.gfx.hdr_status()` once a second.
-   - Windows: HDR on in Settings, Display. Expect `active: true`,
-     `encoding: ScRgb`, `display_peak_nits` near the panel's rating.
-   - macOS (a MacBook Pro XDR or Pro Display XDR): expect `ScRgb` and
-     `display_headroom` above 1, falling as you raise the brightness.
-   - Chrome on an HDR display (WebGPU): expect `ExtendedSrgb`.
-2. Look at it: highlights (the sun's glint, emissives) must be clearly brighter
-   than the UI's white; the UI must look as bright as other SDR windows on the
-   desktop at the default paper white (raise `paper_white_nits` if it looks
-   dim on Windows, where it should match Windows's "SDR content brightness"
-   slider at about 200).
-3. Mid-tones (skin, grass, grey walls) must look the same as with HDR off:
-   switch `enabled` off and on with a key and compare.
-4. Move the window to an SDR monitor and back (Windows, macOS): the picture
-   must stay correct, the status's display values follow within two seconds.
-5. Set `peak_nits` to 400, then 1000: highlights get brighter, the UI doesn't.
-6. Take a screenshot (`ctx.gfx.queue_screenshot`) with HDR on: the PNG looks
-   like the SDR frame, highlights clipped.
-7. Turn HDR off in the system settings while the game runs: the game keeps
-   drawing (the system tone maps), no errors.
+```sh
+cargo run -p ponko --features 3d --example hdr_display
+```
 
-8. Switch HDR on from a game started with it off (a key calling
-   `set_hdr_output`): the window turns HDR without a flicker longer than a
-   frame, and back.
-9. Open the inspector (`` ` ``) with HDR on: its panels look as bright and
-   coloured as with HDR off.
-10. Windows with a PQ (HDR10) monitor, and macOS forced to PQ: the status
-    shows `metadata: Some(..)`; the monitor's info menu (where it has one)
-    shows the MaxCLL and MaxFALL the game set.
+The example starts in SDR. Add `-- --hdr` to test startup in HDR. The
+window shows a paper-white UI swatch at the top left, a 3D mid-tone on
+the left and a bright 3D highlight on the right. It periodically prints
+`HdrStatus` to the terminal.
 
-Report what you saw with the platform, display model and the status printout,
-so the matrix above can say who verified what.
+1. Press **H** to switch on HDR. On a Liquid Retina XDR, expect `ScRgb`
+   and `display_headroom` above 1. On Windows with HDR enabled and DX12,
+   expect `ScRgb` and check `display_peak_nits` against the display's
+   rating. On Linux, check what the Vulkan driver and compositor offer.
+   On an SDR-only surface, expect SDR with `Unsupported`.
+2. Compare the mid-tone and white swatch between modes. The highlight
+   should be clearly brighter than the UI with HDR active. Check that
+   the UI and the inspector (backtick) remain comfortable and consistent
+   with other SDR windows. Watch for flicker during the switch.
+3. Press **1** for 400 nits, **2** for 1000 nits and **0** for automatic
+   peak. Compare highlight brightness and check whether the UI holds its
+   brightness. The panel and compositor may cap the available range.
+4. Move the window to an SDR monitor and back, or change system HDR and
+   brightness settings while it runs. Check that the image stays correct
+   and that the reported headroom follows on platforms that report it.
+5. Press **S** to save `hdr-display-sdr.png`. The engine's PNG is SDR and
+   clips HDR highlights. Use a person looking at the panel to judge
+   brightness, color, and how the switches feel.
+
+This example picks the renderer's preferred format. For a separate PQ
+check, use a test build that selects the PQ pair first and inspect the
+monitor's HDR info, including the MaxCLL and MaxFALL where the monitor
+shows them. Report the OS, display, backend, status, and what you saw.
 
 ## C and C++
 

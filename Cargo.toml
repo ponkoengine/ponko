@@ -786,6 +786,10 @@ name = "light_shafts"
 required-features = ["3d"]
 
 [[example]]
+name = "hdr_display"
+required-features = ["3d", "window"]
+
+[[example]]
 name = "sky_kit"
 required-features = ["3d"]
 
