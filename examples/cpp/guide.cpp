@@ -1060,6 +1060,17 @@ static bool water_snippets() {
     return std::fabs(surface) < 1.2f && std::fabs(y - surface) < 0.6f && depth > 0.1f && depth < 0.95f;
 }
 
+[[maybe_unused]] static void water_glint_guide(ponko::ctx& ctx) {
+    // ANCHOR: water_glint
+    // A low sun over a wavy sea draws a tall pillar of glint: soften it
+    // and spread it over a wider patch of water.
+    auto sea = ponko::water_desc::sea(0, {-0.8f, 0.5f}, 1.2f);
+    sea.glint = 0.4f;            // 1 is the default look, 0 no glint
+    sea.glint_sharpness = 300;   // the exponent, 600 by default: lower is wider
+    ctx.spawn_water(sea);
+    // ANCHOR_END: water_glint
+}
+
 [[maybe_unused]] static void buoyancy_desc_guide(ponko::ctx& ctx, ponko::entity raft) {
     // ANCHOR: buoyancy_desc
     // A raft in sea water: denser than fresh, so it rides a little higher.

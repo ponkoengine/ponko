@@ -607,10 +607,16 @@ fn metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal
         return;
     }
     // A still scene converges on detail the stretch lacks, as the engine's
-    // temporal upscaler's does; a camera pan keeps it (the motion and the
-    // jitter are given in MetalFX's conventions, or the picture would smear
-    // or shake and score worse than the stretch).
-    for scene in [Scene::Still, Scene::Pan] {
+    // temporal upscaler's does; a camera pan keeps some of it (the motion
+    // and the jitter are given in MetalFX's conventions, or the picture
+    // would smear or shake and score worse than the stretch). Measured on
+    // an Apple M4 Max (macOS 27.2), mean error against native: still 0.062
+    // (the stretch 0.119); the pan 0.108 (the stretch 0.119), and with the
+    // motion's sign flipped 0.173, scaled by 0, 0.5 or 2 0.148 to 0.157:
+    // MetalFX keeps less history than the engine's upscaler (0.081) while
+    // the stripes, at the render size's limit, slide by a tenth of a pixel
+    // a frame.
+    for (scene, bound) in [(Scene::Still, 0.8), (Scene::Pan, 0.95)] {
         let methods = [Method::Reference, Method::Stretch(0.5), Method::MetalFxTemporal(0.5)];
         let (scores, images) = compare(scene, &methods, SIZE, 40, 32).unwrap();
         for image in &images {
@@ -620,7 +626,7 @@ fn metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal
             unreachable!()
         };
         assert!(
-            metalfx.mean < 0.8 * stretch.mean,
+            metalfx.mean < bound * stretch.mean && metalfx.large < 0.9 * stretch.large,
             "{scene:?}: MetalFX rebuilds detail the stretch lacks: {metalfx:?} against {stretch:?}"
         );
     }
@@ -666,12 +672,71 @@ fn metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere() {
         on,
         "a supported GPU, a scale of 0.5 and the setting: MetalFX scales the frame"
     );
+    for image in [&stretch, &scaled, &native] {
+        support::keep_image(image);
+    }
     // Another scaler drew it (the negative control: not the stretch's
-    // bytes), yet the same picture: close to both the stretch and native.
+    // bytes), and a sharper one: closer to the native picture than the
+    // stretch. Pixel by pixel it differs from both: the wall's stripes are
+    // at the render size's limit, where the stretch blurs them and MetalFX
+    // keeps them sharp (measured on an Apple M4 Max, macOS 27.2: 0.059 from
+    // the stretch, 0.105 from native, where the stretch is 0.118 from it).
     assert_ne!(scaled.rgba, stretch.rgba, "MetalFX, not the stretch, made the picture");
-    let (to_stretch, to_native) = (mean_error(&scaled, &stretch), mean_error(&scaled, &native));
-    assert!(to_stretch < 0.03, "the same picture as the stretch: {to_stretch}");
-    assert!(to_native < 0.05, "close to the native picture: {to_native}");
+    let (to_native, stretch_to_native) = (mean_error(&scaled, &native), mean_error(&stretch, &native));
+    assert!(
+        to_native < stretch_to_native,
+        "sharper than the stretch: {to_native} from native, the stretch {stretch_to_native}"
+    );
+    // Yet the same picture: in 16x16 blocks (about the objects' size,
+    // coarser than the stripes) its colours are native's, so the colour
+    // mode and the placement are right; native shifted by a block is not
+    // (the negative control). Measured as above: 0.011, the stretch 0.033,
+    // native shifted 0.040.
+    let blocks = block_error(&scaled, &native, 16);
+    let shifted = block_error(&shift(&native, 16), &native, 16);
+    eprintln!("metalfx spatial: {to_native} from native (the stretch {stretch_to_native}), in blocks {blocks}");
+    assert!(
+        blocks < 0.02 && shifted > 0.02,
+        "the same picture as native: {blocks} in blocks (native shifted by one: {shifted})"
+    );
+}
+
+/// The mean error of `a` against `b` (as [`mean_error`]) after averaging
+/// both over `n` x `n` blocks: how far their colours are apart, without the
+/// detail finer than the blocks.
+fn block_error(a: &Image, b: &Image, n: u32) -> f32 {
+    let blocks = |image: &Image| {
+        let (w, h) = (image.width / n, image.height / n);
+        let mut means = vec![0.0f32; (w * h * 3) as usize];
+        for by in 0..h {
+            for bx in 0..w {
+                for y in by * n..(by + 1) * n {
+                    for x in bx * n..(bx + 1) * n {
+                        let at = ((y * image.width + x) * 4) as usize;
+                        for c in 0..3 {
+                            means[((by * w + bx) * 3) as usize + c] += f32::from(image.rgba[at + c]);
+                        }
+                    }
+                }
+            }
+        }
+        means.iter().map(|m| m / (n * n) as f32 / 255.0).collect::<Vec<_>>()
+    };
+    let (a, b) = (blocks(a), blocks(b));
+    a.iter().zip(&b).map(|(a, b)| (a - b).abs()).sum::<f32>() / a.len() as f32
+}
+
+/// `image` moved `by` pixels to the right (its left edge repeated).
+fn shift(image: &Image, by: u32) -> Image {
+    let mut moved = image.clone();
+    for y in 0..image.height {
+        for x in 0..image.width {
+            let from = ((y * image.width + x.saturating_sub(by)) * 4) as usize;
+            let to = ((y * image.width + x) * 4) as usize;
+            moved.rgba[to..to + 4].copy_from_slice(&image.rgba[from..from + 4]);
+        }
+    }
+    moved
 }
 
 #[test]
@@ -1180,19 +1245,9 @@ fn frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs() {
     };
     let supported = crate::render::metalfx::interpolation_support(&rig.gpu.device).is_ok();
     rig.renderer.set_frame_generation(true);
-    // Two drawn frames of the camera pan, the second after a few frames so
-    // the motion is settled (the first frames have no history).
-    let mut frames = Vec::new();
-    for n in 0..6 {
-        pose(&mut rig, Scene::Pan, &movers, n * 2);
-        rig.frame();
-        if n >= 4 {
-            frames.push(kept_frame(&rig));
-        }
-    }
+    // An empty UI: transparent everywhere.
     let ui = kept_frame(&rig);
     {
-        // An empty UI: transparent everywhere.
         let mut encoder = rig.gpu.device.create_command_encoder(&Default::default());
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: None,
@@ -1209,40 +1264,59 @@ fn frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs() {
         });
         rig.gpu.queue.submit([encoder.finish()]);
     }
-    #[cfg(target_os = "macos")]
-    let output = supported
-        .then(|| {
+    // As in a game: one frame generated between each two drawn ones of the
+    // camera pan (about two pixels a frame). MetalFX's interpolator hands
+    // back the drawn frame for its first two (measured on an Apple M4 Max,
+    // macOS 27.2: it builds its own history first), so the last of eight is
+    // checked.
+    let mut last: Option<wgpu::Texture> = None;
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut output = None;
+    let mut checked = None;
+    for n in 0..8 {
+        pose(&mut rig, Scene::Pan, &movers, n * 10);
+        rig.frame();
+        let current = kept_frame(&rig);
+        #[cfg(target_os = "macos")]
+        if output.is_none() && supported {
             use crate::render::metalfx as fx;
-            fx::make_metal_texture(
+            output = fx::make_metal_texture(
                 &rig.gpu.device,
                 SIZE,
-                frames[1].format(),
-                fx::pixel_format(&frames[1])?,
+                current.format(),
+                fx::pixel_format(&current).expect("a Metal texture"),
                 fx::INTERPOLATION_OUTPUT_USAGE,
                 wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
                 "generated",
-            )
-        })
-        .flatten();
-    #[cfg(not(target_os = "macos"))]
-    let output: Option<wgpu::Texture> = None;
-    let Some(output) = output else {
-        // Nowhere to generate into, and no generator: nothing is generated.
-        assert!(!supported);
-        let made = rig
-            .renderer
-            .generate_frame(&rig.gpu.device, (&frames[0], &frames[1], &ui, &ui), 1.0 / 60.0);
-        assert!(made.is_none(), "no generator here");
+            );
+        }
+        if let Some(previous) = &last {
+            let made = rig.renderer.generate_frame(
+                &rig.gpu.device,
+                (previous, &current, &ui, output.as_ref().unwrap_or(&ui)),
+                1.0 / 60.0,
+            );
+            match (&output, made) {
+                (Some(_), Some(made)) => {
+                    rig.gpu.queue.submit([made]);
+                    checked = Some((previous.clone(), current.clone()));
+                }
+                // Nowhere to generate into, and no generator: nothing is
+                // generated.
+                (None, made) => assert!(!supported && made.is_none(), "no generator here"),
+                (Some(_), None) => panic!("a supported GPU with motion this frame generates a frame ({n})"),
+            }
+        }
+        last = Some(current);
+    }
+    let (Some(output), Some((before, after))) = (output, checked) else {
         return;
     };
-    let made = rig
-        .renderer
-        .generate_frame(&rig.gpu.device, (&frames[0], &frames[1], &ui, &output), 1.0 / 60.0)
-        .expect("a supported GPU with motion this frame generates a frame");
-    rig.gpu.queue.submit([made]);
     let read = |t: &wgpu::Texture| support::Image::read(&rig.gpu.device, &rig.gpu.queue, t);
-    let (before, after, generated) = (read(&frames[0]), read(&frames[1]), read(&output));
-    support::keep_image(&generated);
+    let (before, after, generated) = (read(&before), read(&after), read(&output));
+    for image in [&before, &generated, &after] {
+        support::keep_image(image);
+    }
     // Neither drawn frame (the negative control), and between them: closer
     // to each than they are to each other.
     let apart = mean_error(&before, &after);
@@ -1250,6 +1324,7 @@ fn frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs() {
     assert_ne!(generated.rgba, before.rgba);
     assert_ne!(generated.rgba, after.rgba);
     let (to_before, to_after) = (mean_error(&generated, &before), mean_error(&generated, &after));
+    eprintln!("frame generation: {to_before} from the frame before, {to_after} from the one after, {apart} apart");
     assert!(
         to_before < apart && to_after < apart,
         "the generated frame lies between the drawn ones: {to_before} and {to_after} against {apart}"

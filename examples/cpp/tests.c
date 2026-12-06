@@ -3792,6 +3792,25 @@ static void spectrum_setup(PonkoCtx* ctx, void* user) {
     uint64_t dry;
     CHECK(ponko_spawn(ponko_ctx_world(ctx), NULL, 0, &dry) == PONKO_OK);
     CHECK(ponko_ctx_water_drawn_time(ctx, dry, &drawn) == PONKO_NOT_FOUND);
+    /* Version 3: the sun's glint. The presets draw today's; a version 2 program keeps it. */
+    CHECK(sea.glint == 1 && sea.glint_sharpness == 600);
+    sea.glint = .4f;
+    sea.glint_sharpness = 300;
+    CHECK(ponko_ctx_spawn_water(ctx, &sea, &water) == PONKO_OK);
+    PonkoWaterDesc v2 = sea;
+    v2.struct_size = offsetof(PonkoWaterDesc, glint);
+    v2.version = 2;
+    v2.glint = -1; /* past a version 2 program's descriptor: not read */
+    CHECK(ponko_ctx_spawn_water(ctx, &v2, &water) == PONKO_OK);
+    sea.glint = -1;
+    CHECK(ponko_ctx_spawn_water(ctx, &sea, &water) == PONKO_INVALID_ARGUMENT);
+    sea.glint = NAN;
+    CHECK(ponko_ctx_spawn_water(ctx, &sea, &water) == PONKO_INVALID_ARGUMENT);
+    sea.glint = 0; /* no glint at all is fine */
+    CHECK(ponko_ctx_spawn_water(ctx, &sea, &water) == PONKO_OK);
+    sea.glint_sharpness = 0;
+    CHECK(ponko_ctx_spawn_water(ctx, &sea, &water) == PONKO_INVALID_ARGUMENT);
+    sea.glint_sharpness = 300;
     sea.spectrum.tile = 0;
     CHECK(ponko_ctx_spawn_water(ctx, &sea, &water) == PONKO_INVALID_ARGUMENT);
 }

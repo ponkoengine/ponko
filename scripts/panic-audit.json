@@ -3988,5 +3988,11 @@
     "construction": "panic!(\"{e}\")",
     "reason": "Water::spawn displays the checked GPU error; Water::try_spawn returns it instead.",
     "site": "src/water/mod.rs:516"
+  },
+  "src/water/mod.rs:c55f3d565778a9ba": {
+    "classification": "forwarded-error",
+    "construction": "panic!(\"{e}\")",
+    "reason": "Water::spawn_with_glint displays the checked GPU error; Water::try_spawn_with_glint returns it instead.",
+    "site": "src/water/mod.rs:656"
   }
 }

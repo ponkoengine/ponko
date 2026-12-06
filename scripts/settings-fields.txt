@@ -110,6 +110,10 @@ struct NavBakeSettings NavBakeSettings src/nav3d/mod.rs PonkoNavBakeSettings,Pon
 
 struct WaterDesc WaterDesc src/water/mod.rs PonkoWaterDesc
 
+struct WaterGlint WaterGlint src/water/mod.rs PonkoWaterDesc
+WaterGlint.strength  glint           # prefixed in the flat C struct, with the sharpness
+WaterGlint.sharpness glint_sharpness # same
+
 struct Wave Wave src/water/waves.rs PonkoWave
 
 struct WaveSpectrum WaveSpectrum src/water/spectrum.rs PonkoWaveSpectrum
