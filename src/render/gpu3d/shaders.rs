@@ -950,7 +950,7 @@ const SHAFTS_END: &str = "// ---- light shaft image: end ----";
 
 /// What a device without a texture slot for the light shafts' image reads
 /// instead: nothing, so the fog marches the shafts itself.
-const SHAFTS_FALLBACK: &str = "fn light_shaft_read(world: vec3<f32>, solid: bool) -> f32 { return -1.0; }";
+const SHAFTS_FALLBACK: &str = "fn ponko_light_shaft_read(world: vec3<f32>, solid: bool) -> f32 { return -1.0; }";
 
 /// A material shader `source` for a device with (`shafts`) or without a
 /// texture slot for the light shafts' image (see

@@ -405,9 +405,9 @@ fn fog_along(color: vec3<f32>, world: vec3<f32>, distance: bool) -> vec3<f32> {
 const SHAFT_STEPS: i32 = 16;
 // The share `fog_in_sun` returns for the point being shaded, read from the
 // light shafts' own pass (`LightShaftMode::Half` and `Quarter`) by the
-// material shaders that have its image (`light_shaft_read` in
+// material shaders that have its image (`ponko_light_shaft_read` in
 // mesh_main.wgsl); negative (everywhere else): marched here.
-var<private> shaft_pass_share: f32 = -1.0;
+var<private> ponko_shaft_pass_share: f32 = -1.0;
 // The least glow (in linear color) the shafts are marched for: below it,
 // darkening it to nothing changes the pixel by less than a display shows.
 const SHAFT_VISIBLE: f32 = 0.002;
@@ -424,9 +424,9 @@ fn fog_in_sun(world: vec3<f32>, optical: f32) -> f32 {
         return 1.0;
     }
     // Marched once per pixel by the shafts' own pass, where a material
-    // shader reads its image (see `shaft_pass_share`).
-    if shaft_pass_share >= 0.0 {
-        return shaft_pass_share;
+    // shader reads its image (see `ponko_shaft_pass_share`).
+    if ponko_shaft_pass_share >= 0.0 {
+        return ponko_shaft_pass_share;
     }
     let ray = world - frame.camera.xyz;
     let span = max(length(ray), 1e-6);

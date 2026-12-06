@@ -21,8 +21,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::crowds::compose_crowd;
 use super::material_input_rules::MaterialInputMode;
 use super::shaders::{
-    compose_compute, compose_compute_fragment, compose_effect, compose_shader_storage, with_reflection_spread,
-    with_terrain_height,
+    compose_compute, compose_compute_fragment, compose_effect, compose_shader_storage, with_light_shafts,
+    with_reflection_spread, with_terrain_height,
 };
 
 /// What makes a compute pass's code a buffer pass (`update`) while composing.
@@ -99,8 +99,9 @@ fn engine_names(composed: &str) -> BTreeSet<String> {
 
 /// Every composition of a game's shader `user`, by kind: each variant the
 /// engine compiles on some device (decals, global illumination, instance
-/// storage, the reflections' spread image and the terrain height map on or
-/// off; crowds; texture compute passes as fragment passes on WebGL2).
+/// storage, the reflections' spread image, the terrain height map and the
+/// light shafts' pass on or off; crowds; texture compute passes as fragment
+/// passes on WebGL2).
 pub(crate) fn compositions(user: &str) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     let both = [false, true];
@@ -108,10 +109,10 @@ pub(crate) fn compositions(user: &str) -> Vec<(&'static str, String)> {
         for gi in both {
             for storage in both {
                 for spread in both {
-                    for height in both {
+                    for (height, shafts) in [(false, false), (false, true), (true, false), (true, true)] {
                         let source = compose_shader_storage(user, decals, gi, storage);
                         let source = with_terrain_height(with_reflection_spread(source, spread), height);
-                        out.push(("material", source));
+                        out.push(("material", with_light_shafts(source, shafts)));
                     }
                 }
             }

@@ -5,7 +5,7 @@
 // the sunlight the fog scatters toward the camera is in sun, summed from
 // the camera to seven points along the ray, and how far the ray goes: a
 // surface anywhere along it (a solid one, or a see-through layer in front
-// of it) reads the sum at its own distance (`light_shaft_read` in
+// of it) reads the sum at its own distance (`ponko_light_shaft_read` in
 // mesh_main.wgsl). Steps and points are closer together near the camera,
 // where the see-through layers are (at (k/7)^2 of the ray for point k).
 //

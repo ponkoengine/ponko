@@ -11,6 +11,10 @@ drawn_position
 fog_keep
 fs_compute_texels
 instance_emissive
+light_shaft_read
+light_shaft_texture
+shaft_halves
+shaft_pass_share
 tent_below
 terrain_height
 terrain_height_covers

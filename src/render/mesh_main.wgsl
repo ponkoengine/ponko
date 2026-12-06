@@ -572,7 +572,7 @@ fn opaque_color(in: VertexOut, front: bool, dp_x: vec3<f32>, dp_y: vec3<f32>) ->
         geometric = -geometric;
     }
     s = apply_decals(s, geometric, in.decal_layers, dp_x, dp_y);
-    shaft_pass_share = light_shaft_read(s.world, true);
+    ponko_shaft_pass_share = ponko_light_shaft_read(s.world, true);
     baked_entry = in.lightmap;
     baked_face = geometric;
     s.roughness = clamp(s.roughness, 0.03, 1.0);
@@ -611,7 +611,7 @@ fn fs_transparent_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @lo
 
 fn transparent_color(in: VertexOut, front: bool) -> vec4<f32> {
     let s = surface_at(in, front);
-    shaft_pass_share = light_shaft_read(s.world, false);
+    ponko_shaft_pass_share = ponko_light_shaft_read(s.world, false);
     baked_entry = in.lightmap;
     baked_face = select(-1.0, 1.0, front) * normalize(in.normal);
     if frame.fog_color.w > 0.0 && s.roughness < 0.7 {
@@ -867,10 +867,10 @@ fn reflection_spread(pixel: vec2<f32>, copied: f32) -> f32 {
 // Without a texture slot for the image, the engine replaces these lines
 // with a function that always returns -1.
 // ---- light shaft image: begin ----
-@group(2) @binding(4) var light_shaft_texture: texture_2d<u32>;
+@group(2) @binding(4) var ponko_light_shaft_texture: texture_2d<u32>;
 // The two halves in `bits`, low first, decoded by hand: unpack2x16float
 // needs a capability GLSL ES 3.0 translation doesn't have.
-fn shaft_halves(bits: u32) -> vec2<f32> {
+fn ponko_shaft_halves(bits: u32) -> vec2<f32> {
     var out: vec2<f32>;
     for (var i = 0u; i < 2u; i++) {
         let h = (bits >> (16u * i)) & 0xFFFFu;
@@ -882,12 +882,12 @@ fn shaft_halves(bits: u32) -> vec2<f32> {
     }
     return out;
 }
-fn light_shaft_read(world: vec3<f32>, solid: bool) -> f32 {
+fn ponko_light_shaft_read(world: vec3<f32>, solid: bool) -> f32 {
     // No shafts or no fog: nothing to read (before touching the image).
     if frame.fog.w <= 0.0 || frame.fog.x <= 0.0 {
         return -1.0;
     }
-    let size = vec2<i32>(textureDimensions(light_shaft_texture));
+    let size = vec2<i32>(textureDimensions(ponko_light_shaft_texture));
     if size.x <= 1 {
         return -1.0;
     }
@@ -922,8 +922,8 @@ fn light_shaft_read(world: vec3<f32>, solid: bool) -> f32 {
     var weight_end = 0.0;
     for (var corner = 0; corner < 4; corner++) {
         let o = vec2<i32>(corner & 1, corner >> 1u);
-        let texel = textureLoad(light_shaft_texture, clamp(base + o, vec2<i32>(0), size - 1), 0);
-        let last = shaft_halves(texel.w);
+        let texel = textureLoad(ponko_light_shaft_texture, clamp(base + o, vec2<i32>(0), size - 1), 0);
+        let last = ponko_shaft_halves(texel.w);
         let reach = min(last.y, frame.shadow.w);
         if q > reach * 1.01 + 0.01 {
             continue;
@@ -932,9 +932,9 @@ fn light_shaft_read(world: vec3<f32>, solid: bool) -> f32 {
         let w = near.x * near.y / (1.0 + 4.0 * (reach - min(q, reach)) / max(q, 1e-3)) + 1e-6;
         // The sunlit fog along its ray, at seven points (at (k/7)^2 of
         // it, see shafts.wgsl): interpolated at q.
-        let ab = shaft_halves(texel.x);
-        let cd = shaft_halves(texel.y);
-        let ef = shaft_halves(texel.z);
+        let ab = ponko_shaft_halves(texel.x);
+        let cd = ponko_shaft_halves(texel.y);
+        let ef = ponko_shaft_halves(texel.z);
         var at = array<f32, 8>(0.0, ab.x, ab.y, cd.x, cd.y, ef.x, ef.y, last.x);
         // Linear between the two points around q, by distance.
         let share = clamp(q / max(reach, 1e-6), 0.0, 1.0);
