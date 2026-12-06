@@ -1151,12 +1151,6 @@
     "reason": "Internal invariant: self.sync_carving()?;         }         while count < budget {             let cache = self.cache.as_mut().expect(\"checked above\");",
     "site": "src/nav3d/carve.rs:545"
   },
-  "src/nav3d/carve.rs:e29051a735dc4066": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: self.polygons.clear();             for i in 0..self.mesh.max_tiles() as usize {                 if let Some(tile) = self.mesh.tile(i) {                     let base = self.mesh.poly_ref_base(i).unwrap();",
-    "site": "src/nav3d/carve.rs:558"
-  },
   "src/nav3d/mod.rs:685a01e2f4b2334f": {
     "classification": "invariant",
     "construction": ".expect(\"cached polygon reference\")",
@@ -1168,12 +1162,6 @@
     "construction": ".unwrap()",
     "reason": "Internal invariant: a.state.path.clear();             a.state.corner = 0;             a.state.velocity = 0.0;             if let Some(path) = nav.agent_route(t.position, a.destination.unwrap()) {",
     "site": "src/nav3d/mod.rs:948"
-  },
-  "src/nav3d/mod.rs:b0b9337edd1b941f": {
-    "classification": "invariant",
-    "construction": ".expect(\"resident tile has reference\")",
-    "reason": "Internal invariant: let Some(tile) = mesh.tile(i) else {                 continue;             };             let base = mesh.poly_ref_base(i).expect(\"resident tile has reference\");",
-    "site": "src/nav3d/mod.rs:448"
   },
   "src/net.rs:10707e515ae44b9c": {
     "classification": "invariant",
@@ -3257,6 +3245,12 @@
     "reason": "Internal invariant: };             let mut job = Some(job);             let done = self.take_decoded(&mut job);             let entry = self.assets3d.instance_cells.entries[slot].as_mut().expect(\"live\");",
     "site": "src/three/instance_cells.rs:434"
   },
+  "src/three/instance_cells.rs:7105e297e6e94f3d": {
+    "classification": "invariant",
+    "construction": ".expect(\"a live cell\")",
+    "reason": "upload_instance_cell is called only for a cell looked up live by its caller (add, replace, or the streaming step) just before",
+    "site": "src/three/instance_cells.rs:375"
+  },
   "src/three/instance_cells.rs:8379bff227b8d92c": {
     "classification": "invariant",
     "construction": ".expect(\"live\")",
@@ -3268,12 +3262,6 @@
     "construction": ".expect(\"a live cell's row\")",
     "reason": "Internal invariant: fn cell_row(&self, row: u32) -> &Batch {         self.assets3d.instance_batches[row as usize]             .as_ref()             .expect(\"a live cell's row\")",
     "site": "src/three/instance_cells.rs:298"
-  },
-  "src/three/instance_cells.rs:b237f9f99e9f5226": {
-    "classification": "invariant",
-    "construction": ".expect(\"a live cell\")",
-    "reason": "Internal invariant: /// Builds live `cell`'s row from its batch and hands it to the renderer.     fn upload_instance_cell(&mut self, cell: InstanceCell, transforms: &[Mat4], colors: &[Color]) {         let a = &mut self.assets3d;         let slot = a.instance_cells.slot(cell).expect(\"a live cell\");",
-    "site": "src/three/instance_cells.rs:304"
   },
   "src/three/instance_cells.rs:c807610564be5a97": {
     "classification": "invariant",
@@ -3305,11 +3293,29 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. .iter()             .enumerate()             .map(|(index, &m)| {                 assert!(",
     "site": "src/three/instances.rs:223"
   },
+  "src/three/instances.rs:17076fb14dbd170d": {
+    "classification": "caller-contract",
+    "construction": "assert!( emissive.iter().all(|e| e.is_finite() && *e >= 0.0), \"instance emissive strengths must be finite and >= 0 (0: dark, 1: the material's emissive)\" )",
+    "reason": "The message names the valid range and what 0 and 1 mean",
+    "site": "src/three/instances.rs:337"
+  },
+  "src/three/instances.rs:30be717cf6243dd8": {
+    "classification": "caller-contract",
+    "construction": "assert!( first .checked_add(emissive.len()) .is_some_and(|end| end <= self.order.len()), \"instance emissive: first {first} + {} values is past the {} instances; set the ones the batch or cell has\", emissive.len(), self.order.len() )",
+    "reason": "The message gives first, the count and the instance count, and says to set only the instances the batch or cell has",
+    "site": "src/three/instances.rs:348"
+  },
   "src/three/instances.rs:45cc499dc29134ba": {
     "classification": "invariant",
     "construction": ".unwrap()",
     "reason": "Internal invariant: });                 previous = Some(key);             }             let cell = batch.cells.last_mut().unwrap();",
     "site": "src/three/instances.rs:266"
+  },
+  "src/three/instances.rs:6121c6d83848e523": {
+    "classification": "caller-contract",
+    "construction": "assert!( options.cell_size.is_finite() && options.cell_size > 0.0, \"instance batch: cell_size must be finite and > 0; choose a positive cell size\" )",
+    "reason": "Unchanged check that moved lines: the message names the misuse and the fix (a positive cell size)",
+    "site": "src/three/instances.rs:235"
   },
   "src/three/instances.rs:6a18960d55b65321": {
     "classification": "caller-contract",
@@ -3347,11 +3353,11 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. ) -> InstanceBatch {         let bounds = self             .instance_level_bounds(levels)             .expect(\"instance level: mesh is freed or foreign; create a live mesh in this game\");",
     "site": "src/three/instances.rs:354"
   },
-  "src/three/instances.rs:d0fe56a3f770cd10": {
+  "src/three/instances.rs:d094a97d6809e9d7": {
     "classification": "caller-contract",
-    "construction": "assert!( options.cell_size.is_finite() && options.cell_size > 0.0, \"instance batch: cell_size must be finite and > 0; choose a positive cell size\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. colors.is_empty() || colors.len() == transforms.len(),             \"instance colors must be empty or match transform count\"         );         assert!(",
-    "site": "src/three/instances.rs:207"
+    "construction": "assert!( emissive.is_empty() || emissive.len() == transforms.len(), \"instance emissive strengths: {} given for {} instances; give one per instance, or none for 1 each\", emissive.len(), transforms.len() )",
+    "reason": "The message gives both counts and the fix: one strength per instance, or none",
+    "site": "src/three/instances.rs:228"
   },
   "src/three/instances.rs:f5bccb1961c805c7": {
     "classification": "caller-contract",

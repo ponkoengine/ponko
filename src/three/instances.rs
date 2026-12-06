@@ -227,7 +227,9 @@ impl Batch {
         );
         assert!(
             emissive.is_empty() || emissive.len() == transforms.len(),
-            "instance emissive strengths must be empty or match transform count"
+            "instance emissive strengths: {} given for {} instances; give one per instance, or none for 1 each",
+            emissive.len(),
+            transforms.len()
         );
         check_emissive(emissive);
         assert!(
