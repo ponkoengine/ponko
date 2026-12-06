@@ -800,6 +800,19 @@ static void ribbons_and_decals(void) {
     CHECK(ponko_mesh_data_decal(floor, NULL, 0.002f) == NULL);
     ponko_mesh_data_free(floor);
 }
+static void sweep_uses_world_distance_uvs(void) {
+    const PonkoVec3 path[] = {{0, 0, 0}, {0, 0, 4}};
+    const PonkoVec2 profile[] = {{-1, 0}, {1, 0}};
+    PonkoSweepOptions options = ponko_mesh_sweep_defaults();
+    options.uv_scale = 0.5f;
+    PonkoMeshData* mesh = ponko_mesh_data_sweep(path, 2, profile, 2, &options);
+    CHECK(mesh);
+    PonkoMeshView view;
+    CHECK(ponko_mesh_data_view(mesh, &view) == PONKO_OK);
+    CHECK(view.vertex_count == 4 && view.index_count == 6);
+    CHECK(view.normals[0].y == 1 && view.uvs[3].y == 2);
+    ponko_mesh_data_free(mesh);
+}
 static void far_ground(PonkoCtx* ctx, void* user) {
     (void)user;
     PonkoMaterial ground; CHECK(ponko_ctx_default_material(ctx, &ground) == PONKO_OK);
@@ -3295,6 +3308,26 @@ static void render_descriptors_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_post_ex(ctx, &back) == PONKO_OK && back.ssr_transparent);
     post.ssr_transparent = false;
     CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_OK);
+    /* Version 6: the adaptation controls are past the version 5 prefix. */
+    CHECK(back.auto_exposure_neutral_band == 0 && back.auto_exposure_correction == 1);
+    CHECK(!back.auto_exposure_proportional);
+    post.auto_exposure_neutral_band = .5f;
+    post.auto_exposure_correction = .75f;
+    post.auto_exposure_proportional = true;
+    CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_OK);
+    PonkoPostEx v5 = {.struct_size = offsetof(PonkoPostEx, ssr_transparent) + sizeof(bool), .version = 5};
+    CHECK(ponko_ctx_post_ex(ctx, &v5) == PONKO_OK && v5.auto_exposure_correction == 0);
+    v5.post.exposure = .25f;
+    CHECK(ponko_ctx_set_post_ex(ctx, &v5) == PONKO_OK);
+    CHECK(ponko_ctx_post_ex(ctx, &back) == PONKO_OK && back.post.exposure == .25f);
+    CHECK(back.auto_exposure_neutral_band == .5f && back.auto_exposure_correction == .75f);
+    CHECK(back.auto_exposure_proportional);
+    post.auto_exposure_neutral_band = INFINITY;
+    CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_INVALID_ARGUMENT);
+    post.auto_exposure_neutral_band = .5f;
+    post.auto_exposure_correction = 1.5f;
+    CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_post_ex(ctx, &back) == PONKO_OK && back.post.exposure == .25f);
     /* Two looks blended, and volumes by where the camera is. */
     PonkoPostEx day = {.struct_size = sizeof day, .version = PONKO_POST_EX_VERSION};
     PonkoPostEx cave = day, blended = day;
@@ -4401,6 +4434,7 @@ int main(void) {
     retained_ui();
     ui_panels();
     ribbons_and_decals();
+    sweep_uses_world_distance_uvs();
     lod_helpers();
     streamed_worlds();
     terrain_files();

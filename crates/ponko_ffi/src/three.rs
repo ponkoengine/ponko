@@ -38,6 +38,7 @@ use ponko::render::Shader;
 use ponko::render::ShadowFilter;
 use ponko::render::ShadowOnly;
 use ponko::render::Sky;
+use ponko::render::SweepOptions;
 use ponko::render::TargetCamera;
 use ponko::render::Tonemap;
 use ponko::terrain::TerrainMaterialDesc;
@@ -1308,6 +1309,132 @@ pub unsafe extern "C" fn ponko_mesh_data_heightfield(
     // SAFETY: the caller's contract: `count` floats at `heights`.
     let heights = unsafe { std::slice::from_raw_parts(heights, count) };
     boxed(MeshData::heightfield(heights, size, step as usize))
+}
+
+/// Samples a world XZ position for a draped mesh. Return NaN for missing terrain.
+pub type PonkoSweepHeightFn = Option<unsafe extern "C" fn(x: f32, z: f32, user: *mut std::ffi::c_void) -> f32>;
+
+/// Options for ponko_mesh_data_sweep. Start with ponko_mesh_sweep_defaults.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PonkoSweepOptions {
+    /// Connects the last path point to the first.
+    pub closed_path: bool,
+    /// Connects the last profile point to the first.
+    pub closed_profile: bool,
+    /// Seals both ends of an open path with a closed profile.
+    pub cap_ends: bool,
+    /// Uses an interpolating Catmull–Rom spline.
+    pub smooth_path: bool,
+    /// Spacing along the path (XZ when draped). Zero selects automatic spacing.
+    pub max_segment_length: f32,
+    /// Maximum stretch at a corner (at least one).
+    pub miter_limit: f32,
+    /// Initial up hint.
+    pub up: PonkoVec3,
+    /// Roll about the path in radians.
+    pub bank: f32,
+    /// Texture repeats per unit of centerline distance.
+    pub uv_scale: f32,
+    /// Writes a second set of UVs with normalized side V.
+    pub second_uv: bool,
+    /// Shades each profile edge separately.
+    pub hard_edges: bool,
+    /// Optional terrain height callback, invoked during mesh construction.
+    pub height: PonkoSweepHeightFn,
+    /// Caller-owned data passed to the height callback.
+    pub height_user: *mut std::ffi::c_void,
+    /// Vertical lift when draping.
+    pub height_offset: f32,
+}
+
+/// Returns the defaults for ponko_mesh_data_sweep by value.
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_mesh_sweep_defaults() -> PonkoSweepOptions {
+    let opts = SweepOptions::default();
+    PonkoSweepOptions {
+        closed_path: opts.closed_path,
+        closed_profile: opts.closed_profile,
+        cap_ends: opts.cap_ends,
+        smooth_path: opts.smooth_path,
+        max_segment_length: 0.0,
+        miter_limit: opts.miter_limit,
+        up: to_c(opts.up),
+        bank: opts.bank,
+        uv_scale: opts.uv_scale,
+        second_uv: opts.second_uv,
+        hard_edges: opts.hard_edges,
+        height: None,
+        height_user: std::ptr::null_mut(),
+        height_offset: opts.height_offset,
+    }
+}
+
+/// Sweeps a 2D profile along a 3D path. Pass null options for defaults.
+/// The result is null on failure; the last error describes the invalid sweep.
+///
+/// Ownership: free the returned mesh data with ponko_mesh_data_free. The
+/// height callback and its user data are borrowed for the call and never retained.
+///
+/// # Safety
+/// Non-null path and profile point to arrays of the stated lengths. Options
+/// is null or points to a live options struct. A height callback must accept
+/// its user data synchronously and must not unwind through the C boundary.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_mesh_data_sweep(
+    path: *const PonkoVec3,
+    path_count: usize,
+    profile: *const PonkoVec2,
+    profile_count: usize,
+    options: *const PonkoSweepOptions,
+) -> *mut PonkoMeshData {
+    let mut result = std::ptr::null_mut();
+    boundary(|| {
+        if path.is_null()
+            || profile.is_null()
+            || path_count < 2
+            || profile_count < 2
+            || path_count > isize::MAX as usize / std::mem::size_of::<Vec3>()
+            || profile_count > isize::MAX as usize / std::mem::size_of::<Vec2>()
+        {
+            return Err(invalid(
+                "mesh sweep needs path and profile arrays with at least two points",
+            ));
+        }
+        // SAFETY: the caller supplies readable arrays, and PonkoVec2 and
+        // PonkoVec3 have the same layouts as Vec2 and Vec3.
+        let path = unsafe { std::slice::from_raw_parts(path.cast::<Vec3>(), path_count) };
+        let profile = unsafe { std::slice::from_raw_parts(profile.cast::<Vec2>(), profile_count) };
+        // SAFETY: a non-null options pointer is valid for this call.
+        let opts = unsafe { options.as_ref() }
+            .copied()
+            .unwrap_or_else(|| ponko_mesh_sweep_defaults());
+        let sample = opts.height.map(|callback| {
+            move |x, z| {
+                // SAFETY: the caller provides a callback and matching user data.
+                let y = unsafe { callback(x, z, opts.height_user) };
+                y.is_finite().then_some(y)
+            }
+        });
+        let options = SweepOptions {
+            closed_path: opts.closed_path,
+            closed_profile: opts.closed_profile,
+            cap_ends: opts.cap_ends,
+            smooth_path: opts.smooth_path,
+            max_segment_length: (opts.max_segment_length != 0.0).then_some(opts.max_segment_length),
+            miter_limit: opts.miter_limit,
+            up: to_c(opts.up),
+            bank: opts.bank,
+            uv_scale: opts.uv_scale,
+            second_uv: opts.second_uv,
+            hard_edges: opts.hard_edges,
+            height: sample.as_ref().map(|f| f as &dyn Fn(f32, f32) -> Option<f32>),
+            height_offset: opts.height_offset,
+        };
+        result = boxed(MeshData::sweep(path, profile, &options).map_err(invalid_owned)?);
+        Ok(())
+    });
+    result
 }
 
 /// Gives mesh data one color per corner (Rust `MeshData::colors`),

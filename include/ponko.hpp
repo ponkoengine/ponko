@@ -1348,7 +1348,8 @@ using query_filter_ex = PonkoQueryFilterEx;
 /// set it with `static_cast<std::uint32_t>(...)`) and, from version 4, auto exposure (auto_exposure,
 /// auto_exposure_min and _max in stops, _compensation, _brighten_speed and _darken_speed in stops a
 /// second, _center_weight, and a metering mask in _has_mask and _mask) and, from version 5,
-/// screen-space reflections on transparent surfaces (ssr_transparent: off by default and in every preset).
+/// screen-space reflections on transparent surfaces (`ssr_transparent`). Version 6 adds
+/// `auto_exposure_neutral_band`, `auto_exposure_correction`, and `auto_exposure_proportional`.
 using post_ex = PonkoPostEx;
 /// HDR display output settings that can grow (PonkoHdrOutput): enabled, paper_white_nits, peak_nits
 /// (0: the display's) and, from version 2, the HDR10 metadata max_content_light_nits and
@@ -3258,6 +3259,12 @@ struct morph_target {
 };
 
 class ctx;
+/// Set these fields to customize sampling, profile topology, UVs and terrain draping for mesh_data::sweep.
+struct sweep_options : PonkoSweepOptions {
+    /// Starts with the engine's default sweep settings.
+    sweep_options() : PonkoSweepOptions(ponko_mesh_sweep_defaults()) {}
+};
+
 /// Triangles on the CPU (Rust `MeshData`), before ctx::create_mesh puts them on the GPU. Move-only; the
 /// destructor frees them.
 class mesh_data {
@@ -3288,6 +3295,12 @@ public:
     /// edges. Throws unless the heights are a square grid of at least 2 x 2.
     static mesh_data heightfield(const std::vector<float>& heights, float size, std::uint32_t step = 1) {
         return mesh_data(ponko_mesh_data_heightfield(heights.data(), heights.size(), size, step));
+    }
+    /// Sweeps a profile along a path in world units. The returned mesh owns its CPU data.
+    /// A height callback and its user data are borrowed for the call. Throws on invalid input.
+    static mesh_data sweep(const std::vector<vec3>& path, const std::vector<vec2>& profile,
+                           const sweep_options& options = {}) {
+        return mesh_data(ponko_mesh_data_sweep(path.data(), path.size(), profile.data(), profile.size(), &options));
     }
     ~mesh_data() { ponko_mesh_data_free(raw_); }
     /// Takes `o`'s triangles; `o` is left empty.
@@ -10149,7 +10162,8 @@ public:
     /// Changes the post-processing from its versioned form: the checks of set_post, plus split toning tints
     /// finite and its balance -1 to 1, dof_focus_distance and dof_focus_range not negative, dof_blur 0 to
     /// 0.05, msaa 2 or 4, and auto exposure's min, max and compensation finite with min not above max, its
-    /// speeds not negative (infinity jumps) and its center weight 0 to 1. Nothing changes when it throws.
+    /// speeds not negative (infinity jumps), its center weight and correction 0 to 1, and its neutral
+    /// band finite and non-negative. Nothing changes when it throws.
     void set_post(const ponko::post_ex& p) { detail::check(ponko_ctx_set_post_ex(raw_, &p)); }
     /// The HDR output settings (Rust `ctx.gfx.hdr_output()`).
     /// Unstable: experimental (the guide's "HDR displays"); may change in any release.
