@@ -511,10 +511,12 @@ pub struct PonkoLighting {
     /// How often the far shadow cascades are drawn again, in frames, 1 to 8
     /// (1: every frame). Default 2.
     pub shadow_refresh: u32,
-    /// How soft the sun's shadow edges are, 1 (one lookup per pixel, the
-    /// cheapest) to 3 (nine, the softest), or 4: contact-hardening, sharp
-    /// where a shadow meets its caster and softer further from it (the
-    /// sun's size for it is `PonkoLightingEx::shadow_sun_size`). Default 3.
+    /// How soft the sun's shadow edges are, one of the
+    /// `PONKO_SHADOW_FILTER_` values: 1 (one lookup per pixel, the
+    /// cheapest) to 3 (nine), 4: contact-hardening, sharp where a shadow
+    /// meets its caster and softer further from it (the sun's size for it
+    /// is `PonkoLightingEx::shadow_sun_size`), or the tents 5 (5x5, nine
+    /// lookups) and 6 (7x7, 16 lookups, the softest fixed width). Default 3.
     pub shadow_filter: u32,
     /// Whether `equator_color` is used: the ambient light then goes from
     /// `ground_color` below through `equator_color` on the horizon to
@@ -2519,7 +2521,7 @@ pub(crate) fn lighting_to_c(l: &ponko::render::Lighting, sky: &Sky) -> PonkoLigh
 }
 
 /// Changes the sun and sky light. Intensities and the shadow distance
-/// can't be negative; `shadow_cascades` is 1 to 4, `shadow_refresh` 1 to 8, `shadow_filter` 1 to 4; the shadow resolutions
+/// can't be negative; `shadow_cascades` is 1 to 4, `shadow_refresh` 1 to 8, `shadow_filter` 1 to 6; the shadow resolutions
 /// and `light_shadow_views` must be in their ranges (see `PonkoLighting`).
 /// With `gi_enabled`, `gi_extent` and `gi_spacing` must be above zero,
 /// `gi_probes_per_frame` 1 to 16 and `gi_intensity` not negative.
@@ -2923,8 +2925,10 @@ pub struct PonkoGraphicsQuality {
     pub anti_aliasing: u32,
     /// How often the far shadow cascades are drawn again, in frames, 1 to 8.
     pub shadow_refresh: u32,
-    /// How soft the sun's shadow edges are, 1 (one lookup) to 3 (nine), or 4
-    /// (contact-hardening; the high and ultra presets).
+    /// How soft the sun's shadow edges are, one of the
+    /// `PONKO_SHADOW_FILTER_` values: 1 (one lookup) to 3 (nine), 4
+    /// (contact-hardening; the high and ultra presets), 5 (5x5 tent) or 6
+    /// (7x7 tent).
     pub shadow_filter: u32,
     /// Screen-space reflections' strength, 0 (off) to 1.
     pub ssr: f32,
@@ -2970,17 +2974,37 @@ fn light_atlas_ok(size: u32) -> bool {
     (1024..=8192).contains(&size) && size.is_power_of_two()
 }
 
-/// The sun shadow filter for C's 1 (sharp) to 3 (softest), or 4
-/// (contact-hardening).
+/// The sun shadow filter for C's `PONKO_SHADOW_FILTER_` values: 1 (sharp)
+/// to 3 (softest of the first three), 4 (contact-hardening), 5 and 6 (the
+/// 5x5 and 7x7 tents).
 fn shadow_filter_from_c(filter: u32) -> Result<ShadowFilter, crate::Failure> {
     match filter {
-        1 => Ok(ShadowFilter::Sharp),
-        2 => Ok(ShadowFilter::Soft),
-        3 => Ok(ShadowFilter::Softest),
-        4 => Ok(ShadowFilter::ContactHardening),
-        _ => Err(invalid("shadow_filter must be 1 to 4")),
+        PONKO_SHADOW_FILTER_SHARP => Ok(ShadowFilter::Sharp),
+        PONKO_SHADOW_FILTER_SOFT => Ok(ShadowFilter::Soft),
+        PONKO_SHADOW_FILTER_SOFTEST => Ok(ShadowFilter::Softest),
+        PONKO_SHADOW_FILTER_CONTACT_HARDENING => Ok(ShadowFilter::ContactHardening),
+        PONKO_SHADOW_FILTER_TENT5 => Ok(ShadowFilter::Tent5),
+        PONKO_SHADOW_FILTER_TENT7 => Ok(ShadowFilter::Tent7),
+        _ => Err(invalid("shadow_filter must be 1 to 6")),
     }
 }
+
+/// `PonkoLighting::shadow_filter` (and `PonkoGraphicsQuality`'s): one
+/// bilinear lookup per pixel (Rust `ShadowFilter::Sharp`).
+pub const PONKO_SHADOW_FILTER_SHARP: u32 = 1;
+/// Four lookups (`ShadowFilter::Soft`).
+pub const PONKO_SHADOW_FILTER_SOFT: u32 = 2;
+/// Nine lookups a texel apart (`ShadowFilter::Softest`), the default.
+pub const PONKO_SHADOW_FILTER_SOFTEST: u32 = 3;
+/// Contact-hardening (`ShadowFilter::ContactHardening`): sharp where a
+/// shadow meets its caster, softer further from it.
+pub const PONKO_SHADOW_FILTER_CONTACT_HARDENING: u32 = 4;
+/// A 5x5 tent in nine lookups (`ShadowFilter::Tent5`): an edge 2.8 texels
+/// wide from 10 % to 90 %.
+pub const PONKO_SHADOW_FILTER_TENT5: u32 = 5;
+/// A 7x7 tent in 16 lookups (`ShadowFilter::Tent7`): an edge 3.9 texels
+/// wide, the softest fixed width.
+pub const PONKO_SHADOW_FILTER_TENT7: u32 = 6;
 
 /// Checks every field of a C quality struct against its range and, only
 /// when all are valid, writes them into `settings`' lighting and post.

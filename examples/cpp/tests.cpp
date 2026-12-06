@@ -4746,6 +4746,13 @@ static void versioned_descriptors_retargeting_and_prediction() {
         l.shadow_sun_size = 50.0f;
         throws_kind([&] { ctx.set_lighting(l); }, PONKO_ERROR_INVALID);
         CHECK(ctx.lighting_ex().shadow_sun_size == 2.0f);
+        // The 5x5 and 7x7 tent shadow filters.
+        auto tent = ctx.lighting();
+        tent.shadow_filter = ponko::shadow_filter_tent7;
+        ctx.set_lighting(tent);
+        CHECK(ctx.lighting().shadow_filter == ponko::shadow_filter_tent7 && ponko::shadow_filter_tent5 == 5u);
+        tent.shadow_filter = ponko::shadow_filter_tent7 + 1;
+        throws_kind([&] { ctx.set_lighting(tent); }, PONKO_ERROR_INVALID);
         // A material with a stencil, from one description.
         auto d = ponko::material_desc_ex_of(ponko::material_of(ponko::colors::white));
         d.has_stencil = true;

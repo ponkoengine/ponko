@@ -635,6 +635,8 @@ mod static_batch_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod static_batch_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod shadow_filter_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod sun_penumbra_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod target_effect_render_test;

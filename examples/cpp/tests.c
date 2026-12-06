@@ -2874,6 +2874,16 @@ static void descriptors_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_set_lighting_ex(ctx, &l) == PONKO_INVALID_ARGUMENT);
     PonkoLightingEx unset = {0};
     CHECK(ponko_ctx_lighting_ex(ctx, &unset) == PONKO_INVALID_ARGUMENT);
+    /* The 5x5 and 7x7 tent shadow filters. */
+    PonkoLighting tent;
+    CHECK(ponko_ctx_lighting(ctx, &tent) == PONKO_OK);
+    tent.shadow_filter = PONKO_SHADOW_FILTER_TENT7;
+    CHECK(ponko_ctx_set_lighting(ctx, &tent) == PONKO_OK);
+    CHECK(ponko_ctx_lighting(ctx, &tent) == PONKO_OK && tent.shadow_filter == PONKO_SHADOW_FILTER_TENT7);
+    tent.shadow_filter = PONKO_SHADOW_FILTER_TENT5;
+    CHECK(ponko_ctx_set_lighting(ctx, &tent) == PONKO_OK);
+    tent.shadow_filter = PONKO_SHADOW_FILTER_TENT7 + 1;
+    CHECK(ponko_ctx_set_lighting(ctx, &tent) == PONKO_INVALID_ARGUMENT);
     /* A material with a stencil in one description. */
     PonkoMaterialDescEx d = {.struct_size = sizeof d, .version = PONKO_MATERIAL_DESC_EX_VERSION};
     CHECK(ponko_material_desc_ex_defaults(&d) == PONKO_OK && d.desc.roughness == .6f);

@@ -487,6 +487,17 @@ using target_camera = PonkoTargetCamera;
 /// light, the gi_ fields); read and change it with ctx::lighting /
 /// ctx::set_lighting.
 using lighting = PonkoLighting;
+/// The sun shadow filters, for lighting::shadow_filter and graphics_quality::shadow_filter (Rust
+/// `ShadowFilter`): one lookup per pixel, four, nine, contact-hardening, a 5x5 tent (nine lookups) and a
+/// 7x7 tent (16, the softest fixed width).
+///@{
+inline constexpr std::uint32_t shadow_filter_sharp = PONKO_SHADOW_FILTER_SHARP;
+inline constexpr std::uint32_t shadow_filter_soft = PONKO_SHADOW_FILTER_SOFT;
+inline constexpr std::uint32_t shadow_filter_softest = PONKO_SHADOW_FILTER_SOFTEST;
+inline constexpr std::uint32_t shadow_filter_contact_hardening = PONKO_SHADOW_FILTER_CONTACT_HARDENING;
+inline constexpr std::uint32_t shadow_filter_tent5 = PONKO_SHADOW_FILTER_TENT5;
+inline constexpr std::uint32_t shadow_filter_tent7 = PONKO_SHADOW_FILTER_TENT7;
+///@}
 /// Post-processing of the 3D frame (Rust `Post`); read and change it with
 /// ctx::sky / ctx::set_sky: the sky behind the 3D world and the fog.
 using sky = PonkoSky;
@@ -10050,7 +10061,7 @@ public:
     /// The sun, sky light, shadows and global illumination.
     ponko::lighting lighting() const { ponko::lighting l{}; detail::check(ponko_ctx_lighting(raw_, &l)); return l; }
     /// Intensities and the shadow distance can't be negative; shadow_cascades is 1 to 4,
-    /// shadow_refresh 1 to 8, shadow_filter 1 to 4; shadow_resolution is 256 to 4096, light_shadow_resolution
+    /// shadow_refresh 1 to 8, shadow_filter 1 to 6; shadow_resolution is 256 to 4096, light_shadow_resolution
     /// 128 to 2048, light_shadow_views 0 to 24 and light_shadow_atlas a power of two
     /// from 1024 to 8192. With gi_enabled, gi_extent and gi_spacing must be above
     /// zero, gi_probes_per_frame 1 to 16 and gi_intensity not negative.
