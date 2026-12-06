@@ -80,7 +80,7 @@ fn walk(ctx: &mut Ctx) {
     let (z, direction) = (w.z, w.direction);
     let camera = &mut ctx.scene3d.camera;
     camera.position = vec3(0.0, 1.7, z);
-    camera.look_at(vec3(0.0, 1.5, z - 10.0 * direction));
+    camera.look_at(vec3(0.0, 1.5, z + 10.0 * direction)); // the way it walks
 }
 
 /// Every frame, after the camera moved: the look where the camera is.
