@@ -188,6 +188,17 @@ fn drawing_last_frame() -> bool {
     return motion_past_time;
 }
 
+// This model's own emissive strength: a `ModelEmissive` on its entity, or
+// the per-instance emissive of an instance batch or cell; 1 when the game
+// set none. The engine has already multiplied `emissive` (the material's
+// color and map) by it when `surface` runs; a shader that makes emission of
+// its own can multiply by it too, so one material lights some copies of a
+// mesh and leaves others dark. 1 outside a material's `surface`.
+var<private> ponko_instance_emissive_value: f32 = 1.0;
+fn ponko_instance_emissive() -> f32 {
+    return ponko_instance_emissive_value;
+}
+
 // `frame.time` as of the frame `vertex` is running for.
 fn motion_frame_time() -> vec4<f32> {
     if motion_past_time {

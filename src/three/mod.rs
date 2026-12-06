@@ -843,6 +843,53 @@ pub struct Model {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Component)]
 pub struct ShadowMesh(pub Option<Mesh>);
 
+/// How strongly a [`Model`] glows: its materials' [`emissive`](MaterialDesc::emissive)
+/// color and [`emissive_map`](MaterialDesc::emissive_map) are multiplied by
+/// it, for this model alone. 0 is dark, 1 glows as the material says (as a
+/// model without the component does), more is brighter; a negative or not
+/// finite strength draws as 0. So copies of one mesh with one material can be
+/// lit and unlit (a lamp switched on, a window lit at night) without a
+/// material each, and drawn together. Instance batches set theirs per
+/// instance instead ([`Graphics::set_instance_emissive`](crate::gfx::Graphics::set_instance_emissive)).
+///
+/// It works on plain, skinned and [`LodGroup`] models. The emission lights
+/// bloom and global illumination as the material's does and casts no shadow;
+/// a material shader's `surface` gets `emissive` already multiplied and reads
+/// the strength with `ponko_instance_emissive()`. Changing it uploads only
+/// that model's instance.
+///
+/// ```
+/// # use ponko::prelude::*;
+/// # use ponko::render::{MaterialDesc, MeshData, Model, ModelEmissive};
+/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+///     let bulb = MaterialDesc { emissive: Color::rgb(1.0, 0.9, 0.6), ..Default::default() };
+///     let lamp = ctx.gfx.create_mesh(&MeshData::cube(0.3), ctx.gfx.create_material(bulb));
+///     // The same lamp twice: one on, one off.
+///     ctx.world.spawn((ponko::d3::Transform::default(), Model::new(lamp)));
+///     let off = ctx.world.spawn((ponko::d3::Transform::default(), Model::new(lamp), ModelEmissive(0.0)));
+///     // Switch it on.
+///     ctx.world.insert(off, ModelEmissive(1.0));
+/// });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Component)]
+#[repr(transparent)] // shared with C/C++ (`float`)
+pub struct ModelEmissive(pub f32);
+
+impl Default for ModelEmissive {
+    /// 1: as the material says.
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+impl ModelEmissive {
+    /// What the shader multiplies by: the strength, or 0 for a negative or
+    /// not finite one.
+    pub(crate) fn strength(&self) -> f32 {
+        if self.0.is_finite() { self.0.max(0.0) } else { 0.0 }
+    }
+}
+
 /// Draws the entity's [`Model`] only into the shadow maps: no camera sees
 /// it (the main one or a [`TargetCamera`]), but its shadow falls as usual.
 /// For a first-person character whose body would fill the view from inside
@@ -1719,6 +1766,10 @@ pub(crate) struct Assets3D {
     pub(crate) readbacks: readback::Readbacks,
     pub instance_batches: Vec<Option<instances::Batch>>,
     pub instance_batch_revision: u64,
+    /// Scratch for `Graphics::set_instance_emissive`: the instances whose
+    /// emissive strength changed (kept, so setting it every frame doesn't
+    /// allocate).
+    pub(crate) emissive_changed: Vec<u32>,
     /// Crowds (`Graphics::create_crowd`), by id; `None` once freed.
     pub crowds: Vec<Option<crowd::CrowdData>>,
     /// Instance cells: their handles, and which rows of `instance_batches` they have.

@@ -737,13 +737,14 @@ impl SkinFrame {
                 &Skeleton,
                 Option<&MorphWeights>,
                 Option<&super::ReceivesDecals>,
+                Option<&super::ModelEmissive>,
                 Option<&ModelMaterial>,
                 Option<&ModelMaterials>,
             )>()
-            .for_each(|(e, t, m, s, w, r, material, parts)| {
+            .for_each(|(e, t, m, s, w, r, emissive, material, parts)| {
                 // Unskinned meshes go with the next query, skeleton or not.
                 if assets.skin(m.mesh.id).is_some() {
-                    add(out, assets, e, placed(t), m, Some(s), w, r, (material, parts));
+                    add(out, assets, e, placed(t), m, Some(s), w, (r, emissive), (material, parts));
                 }
             });
         // Meshes that change shape but don't bend: one identity matrix.
@@ -759,13 +760,14 @@ impl SkinFrame {
                     &Model,
                     Option<&MorphWeights>,
                     Option<&super::ReceivesDecals>,
+                    Option<&super::ModelEmissive>,
                     Option<&ModelMaterial>,
                     Option<&ModelMaterials>,
                 )>()
                 .filter::<Without<SkinOf>>()
-                .for_each(|(e, t, m, w, r, material, parts)| {
+                .for_each(|(e, t, m, w, r, emissive, material, parts)| {
                     if assets.skin(m.mesh.id).is_none() && assets.morph(m.mesh.id).is_some() {
-                        add(out, assets, e, placed(t), m, None, w, r, (material, parts));
+                        add(out, assets, e, placed(t), m, None, w, (r, emissive), (material, parts));
                     }
                 });
         }
@@ -781,10 +783,11 @@ impl SkinFrame {
                 &Skeleton,
                 Option<&MorphWeights>,
                 Option<&super::ReceivesDecals>,
+                Option<&super::ModelEmissive>,
                 Option<&ModelMaterial>,
                 Option<&ModelMaterials>,
             )>()
-            .for_each(|(e, t, g, s, w, r, material, parts)| {
+            .for_each(|(e, t, g, s, w, r, emissive, material, parts)| {
                 let first = out.draws.len() as u32;
                 let mut ordinal = 0;
                 for level in &g.levels {
@@ -804,7 +807,7 @@ impl SkinFrame {
                             let matrix = t.matrix() * renderer.offset.matrix();
                             let scale = t.scale.abs().max_element() * renderer.offset.scale.abs().max_element();
                             let before = out.draws.len();
-                            add(out, assets, e, (matrix, scale), &model, Some(s), w, r, overrides);
+                            add(out, assets, e, (matrix, scale), &model, Some(s), w, (r, emissive), overrides);
                             if let Some(d) = out.draws.get_mut(before) {
                                 d.lod = ordinal;
                             }
@@ -832,7 +835,7 @@ impl SkinFrame {
                     m,
                     Some(s),
                     world.get::<MorphWeights>(*e),
-                    world.get::<super::ReceivesDecals>(*e),
+                    (world.get::<super::ReceivesDecals>(*e), world.get::<super::ModelEmissive>(*e)),
                     (world.get::<ModelMaterial>(*e), world.get::<ModelMaterials>(*e)),
                 );
             }
@@ -965,7 +968,7 @@ fn add(
     m: &Model,
     s: Option<&Skeleton>,
     w: Option<&MorphWeights>,
-    receives: Option<&super::ReceivesDecals>,
+    (receives, emissive): (Option<&super::ReceivesDecals>, Option<&super::ModelEmissive>),
     (material, parts): (Option<&ModelMaterial>, Option<&ModelMaterials>),
 ) {
     let Some(mesh_bounds) = assets.live_bounds(m.mesh.id) else {
@@ -1021,6 +1024,7 @@ fn add(
     };
     let mut model = matrix.to_cols_array_2d();
     model[0][3] = super::projected::receiver_mask(receives);
+    model[3][3] = emissive.map_or(1.0, super::ModelEmissive::strength);
     out.draws.push(SkinDraw {
         mesh: m.mesh.slot(),
         instance: Instance3D {

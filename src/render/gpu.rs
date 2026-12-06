@@ -2018,6 +2018,11 @@ impl Renderer {
         self.three().set_instance_batch(&device, &queue, id, batch);
     }
     #[cfg(feature = "3d")]
+    pub fn write_instance_records(&mut self, id: u32, batch: &crate::three::instances::Batch, changed: &[u32]) {
+        let queue = self.queue.clone();
+        self.three().write_instance_records(&queue, id, batch, changed);
+    }
+    #[cfg(feature = "3d")]
     pub fn set_crowd(&mut self, id: u32, crowd: Option<&crate::three::crowd::CrowdData>) {
         let (device, queue) = (self.device.clone(), self.queue.clone());
         self.three().set_crowd(&device, &queue, id, crowd);

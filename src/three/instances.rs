@@ -165,6 +165,11 @@ pub(crate) struct Batch {
     pub max: Vec3,
     pub options: InstanceBatchOptions,
     pub instances: Vec<Instance3D>,
+    /// Where each instance went in `instances`, in the order the game gave
+    /// them (sorted by cell there), for setting one by its index (see
+    /// [`Graphics::set_instance_emissive`]). Engine side only: 4 bytes an
+    /// instance, nothing on the GPU.
+    pub order: Vec<u32>,
     /// Each instance's bounding sphere in the world. Shared with the
     /// renderer's copy of a batch of distance levels on the CPU path, which
     /// reads it only while global illumination is on (nothing is copied).
@@ -200,15 +205,18 @@ impl Batch {
             }],
             transforms,
             &[],
+            &[],
             options,
             bounds,
             true,
         )
     }
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn levels(
         levels: &[InstanceLevel],
         transforms: &[Mat4],
         colors: &[Color],
+        emissive: &[f32],
         options: InstanceBatchOptions,
         bounds: (Vec3, f32),
         legacy_distance: bool,
@@ -217,6 +225,11 @@ impl Batch {
             colors.is_empty() || colors.len() == transforms.len(),
             "instance colors must be empty or match transform count"
         );
+        assert!(
+            emissive.is_empty() || emissive.len() == transforms.len(),
+            "instance emissive strengths must be empty or match transform count"
+        );
+        check_emissive(emissive);
         assert!(
             options.cell_size.is_finite() && options.cell_size > 0.0,
             "instance batch: cell_size must be finite and > 0; choose a positive cell size"
@@ -246,6 +259,8 @@ impl Batch {
                     center,
                     radius,
                     colors.get(index).copied().unwrap_or(options.tint),
+                    emissive.get(index).copied().unwrap_or(1.0),
+                    index as u32,
                 )
             })
             .collect();
@@ -257,6 +272,7 @@ impl Batch {
             max: Vec3::splat(f32::NEG_INFINITY),
             options,
             instances: Vec::with_capacity(sorted.len()),
+            order: vec![0; sorted.len()],
             spheres: Default::default(),
             cells: Vec::new(),
             suspended: false,
@@ -268,7 +284,8 @@ impl Batch {
         };
         let mut spheres = Vec::with_capacity(sorted.len());
         let mut previous = None;
-        for (key, matrix, center, radius, color) in sorted {
+        for (key, matrix, center, radius, color, emissive, index) in sorted {
+            batch.order[index as usize] = batch.instances.len() as u32;
             if previous != Some(key) || batch.cells.last().is_some_and(|c| c.count == 256) {
                 batch.cells.push(Cell {
                     min: center - radius,
@@ -299,16 +316,58 @@ impl Batch {
             cell.reach = cell.reach.max(reach);
             let mut model = matrix.to_cols_array_2d();
             model[0][3] = super::projected::receiver_mask(None);
-            batch.instances.push(Instance3D {
-                model,
-                color: super::linear(color),
-            });
+            batch.instances.push(
+                Instance3D {
+                    model,
+                    color: super::linear(color),
+                }
+                .with_emissive(emissive),
+            );
             spheres.push(center.extend(radius).to_array());
         }
         batch.spheres = std::sync::Arc::new(spheres);
         batch
     }
 }
+/// Panics for an emissive strength a shader can't take: one that is not
+/// finite or is below zero.
+pub(crate) fn check_emissive(emissive: &[f32]) {
+    assert!(
+        emissive.iter().all(|e| e.is_finite() && *e >= 0.0),
+        "instance emissive strengths must be finite and >= 0 (0: dark, 1: the material's emissive)"
+    );
+}
+
+impl Batch {
+    /// Sets the emissive strengths of the instances the game gave from
+    /// `first` on (in its order) to `emissive`, and lists where the ones that
+    /// changed are in `instances` in `changed`, ascending.
+    pub(crate) fn set_emissive(&mut self, first: usize, emissive: &[f32], changed: &mut Vec<u32>) {
+        assert!(
+            first.checked_add(emissive.len()).is_some_and(|end| end <= self.order.len()),
+            "instance emissive: first {first} + {} values is past the {} instances; set the ones the batch or cell has",
+            emissive.len(),
+            self.order.len()
+        );
+        check_emissive(emissive);
+        changed.clear();
+        for (&at, &value) in self.order[first..].iter().zip(emissive) {
+            let instance = &mut self.instances[at as usize];
+            if instance.emissive().to_bits() != value.to_bits() {
+                *instance = instance.with_emissive(value);
+                changed.push(at);
+            }
+        }
+        changed.sort_unstable();
+    }
+
+    /// The emissive strength of the instance the game gave at `index`.
+    pub(crate) fn emissive(&self, index: usize) -> Option<f32> {
+        let at = *self.order.get(index)?;
+        Some(self.instances[at as usize].emissive())
+    }
+}
+
 impl Graphics {
     /// Uploads transforms once; the mesh retains its normal materials.
     /// See [`InstanceBatch`] for an example. Empty batches are valid. For
@@ -375,7 +434,7 @@ impl Graphics {
         let bounds = self
             .instance_level_bounds(levels)
             .expect("instance level: mesh is freed or foreign; create a live mesh in this game");
-        let batch = Batch::levels(levels, transforms, colors, options, bounds, false);
+        let batch = Batch::levels(levels, transforms, colors, &[], options, bounds, false);
         let id = self.assets3d.instance_batches.len() as u32;
         if let Some(r) = self.renderer.as_mut() {
             r.set_instance_batch(id, Some(&batch));
@@ -506,6 +565,7 @@ impl Graphics {
             &old.levels,
             transforms,
             colors,
+            &[],
             old.options,
             bounds,
             old.legacy_distance,
@@ -520,6 +580,93 @@ impl Graphics {
         self.assets3d.instance_batch_revision = self.assets3d.instance_batch_revision.wrapping_add(1);
         true
     }
+    /// Sets how strongly instances of `batch` glow: `emissive[i]` for the
+    /// instance at index `first + i`, in the order the transforms were given
+    /// when the batch was made or last updated. Each copy multiplies its
+    /// material's [`emissive`](crate::render::MaterialDesc::emissive) color
+    /// and [`emissive_map`](crate::render::MaterialDesc::emissive_map) by
+    /// it: 0 is dark, 1 (every instance's strength until set) glows as the
+    /// material says, and more is brighter. So one mesh and one material
+    /// draw lit and unlit copies (windows lit in some houses, street lamps
+    /// that come on at dusk) in the batch's draws, with no more of them.
+    ///
+    /// Only the instances whose strength changed are uploaded again, each
+    /// as one record where it is: setting one copy uploads one instance, not
+    /// the batch. It costs no more instance data than a batch without it.
+    /// Emission lights the picture's bloom and global illumination as a
+    /// material's does, and casts no shadow. A material shader's `surface`
+    /// gets `emissive` already multiplied, and reads the strength with
+    /// `ponko_instance_emissive()`.
+    ///
+    /// Replacing the transforms ([`update_instance_batch`](Self::update_instance_batch),
+    /// [`update_instance_batch_colors`](Self::update_instance_batch_colors))
+    /// sets every strength back to 1. The batch's [instance cells](crate::render::InstanceCell)
+    /// have their own ([`set_instance_cell_emissive`](Self::set_instance_cell_emissive)).
+    /// Returns false for a freed batch.
+    ///
+    /// # Panics
+    ///
+    /// If `first + emissive.len()` is more than the batch's instances, or a
+    /// strength is negative or not finite.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     // A window that glows warm where it is lit.
+    ///     let glass = MaterialDesc { emissive: Color::rgb(1.0, 0.8, 0.4), ..Default::default() };
+    ///     let window = ctx.gfx.create_mesh(&MeshData::cube(1.0), ctx.gfx.create_material(glass));
+    ///     let at: Vec<Mat4> = (0..4).map(|i| Mat4::from_translation(vec3(i as f32 * 3.0, 0.0, 0.0))).collect();
+    ///     let windows = ctx.gfx.create_instance_batch(window, &at, InstanceBatchOptions::default());
+    ///     // Dusk: the first two are lit, the others dark.
+    ///     assert!(ctx.gfx.set_instance_emissive(windows, 0, &[1.0, 1.0, 0.0, 0.0]));
+    ///     // Later, the last one comes on too: only it is uploaded again.
+    ///     assert!(ctx.gfx.set_instance_emissive(windows, 3, &[1.0]));
+    ///     assert_eq!(ctx.gfx.instance_emissive(windows, 2), Some(0.0));
+    /// });
+    /// ```
+    pub fn set_instance_emissive(&mut self, batch: InstanceBatch, first: usize, emissive: &[f32]) -> bool {
+        match self.assets3d.instance_batches.get(batch.id as usize) {
+            Some(Some(b)) if b.parent.is_none() => self.set_row_emissive(batch.id, first, emissive),
+            _ => false,
+        }
+    }
+
+    /// The emissive strength of `batch`'s instance at `index` (in the order
+    /// its transforms were given), as
+    /// [`set_instance_emissive`](Self::set_instance_emissive) set it: 1
+    /// unless set. `None` for a freed batch or an index past its instances.
+    #[must_use]
+    pub fn instance_emissive(&self, batch: InstanceBatch, index: usize) -> Option<f32> {
+        match self.assets3d.instance_batches.get(batch.id as usize) {
+            Some(Some(b)) if b.parent.is_none() => b.emissive(index),
+            _ => None,
+        }
+    }
+
+    /// Sets the emissive strengths of `row` of `instance_batches` (a batch,
+    /// or an instance cell's row) from `first` on, and writes the instances
+    /// that changed to the renderer. False for a freed row.
+    pub(crate) fn set_row_emissive(&mut self, row: u32, first: usize, emissive: &[f32]) -> bool {
+        let mut changed = std::mem::take(&mut self.assets3d.emissive_changed);
+        let Some(Some(batch)) = self.assets3d.instance_batches.get_mut(row as usize) else {
+            self.assets3d.emissive_changed = changed;
+            return false;
+        };
+        batch.set_emissive(first, emissive, &mut changed);
+        if !changed.is_empty() {
+            // A suspended batch is handed over whole when it comes back.
+            if !batch.suspended
+                && let Some(r) = self.renderer.as_mut()
+            {
+                r.write_instance_records(row, batch, &changed);
+            }
+            self.assets3d.instance_batch_revision = self.assets3d.instance_batch_revision.wrapping_add(1);
+        }
+        self.assets3d.emissive_changed = changed;
+        true
+    }
+
     /// Frees instance batch `id`: the engine side of [`Graphics::free`](crate::gfx::Graphics::free).
     pub(crate) fn free_instance_batch_id(&mut self, id: u32) {
         let batch = InstanceBatch { id };
@@ -746,6 +893,7 @@ mod level_tests {
             &levels,
             &[transform],
             &[Color::RED],
+            &[],
             Default::default(),
             (Vec3::new(10.0, 0.0, 0.0), 2.0),
             false,
