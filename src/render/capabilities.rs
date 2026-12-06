@@ -809,6 +809,33 @@ impl GpuLimits {
         let slots = self.terrain_height_slots();
         self.max_sampled_textures_per_shader_stage >= slots && self.max_sampled_textures_per_shader_stage != slots + 2
     }
+
+    /// How many sampled textures one stage of the mesh pipelines reads with
+    /// the light shafts' image in them: everything before it (see
+    /// [`terrain_height_slots`](Self::terrain_height_slots); the height
+    /// map's slot only where it has one), then the shafts' image.
+    #[cfg(feature = "3d")]
+    pub(crate) fn light_shaft_slots(&self) -> u32 {
+        self.terrain_height_slots() - 1 + u32::from(self.terrain_height()) + 1
+    }
+
+    /// Whether the light shafts' own pass can run (`LightShaftMode::Half`
+    /// and `Quarter`): the material shaders have a texture slot for its
+    /// image past all the others (see
+    /// [`light_shaft_slots`](Self::light_shaft_slots); with decals, global
+    /// illumination, the reflections' spread and the terrain height map
+    /// the 21st). As with the height map, a device where it would take the
+    /// slots of the material inputs' three extra images (just the shafts'
+    /// slot plus two) has none: the existing features come first. Without
+    /// one the materials march the shafts themselves, as with
+    /// `LightShaftMode::InMaterial`.
+    #[cfg(feature = "3d")]
+    pub(crate) fn light_shaft_pass(&self) -> bool {
+        let slots = self.light_shaft_slots();
+        self.reflection_spread()
+            && self.max_sampled_textures_per_shader_stage >= slots
+            && self.max_sampled_textures_per_shader_stage != slots + 2
+    }
 }
 
 /// Builds the report from what the device has: the inputs a GPU gives
@@ -1144,6 +1171,9 @@ mod tests {
         report(GpuAdapter::default(), limits, timestamps, (4, 4), true)
     }
 
+    // The terrain height map is a 3D material input: `terrain_height` and
+    // `terrain_height_slots` only exist with the `3d` feature.
+    #[cfg(feature = "3d")]
     #[test]
     fn the_terrain_height_map_needs_a_slot_past_every_other_texture() {
         // It is the last of a stage's sampled textures: 16, the decals', the
@@ -1180,6 +1210,37 @@ mod tests {
         assert!(
             !GpuTier::Desktop.minimum_limits().terrain_height(),
             "not promised by a tier"
+        );
+    }
+
+    #[test]
+    fn the_light_shafts_image_takes_a_slot_after_the_height_map_and_never_the_material_images() {
+        // After 16, the decals', the probes', the reflections' spread image
+        // and the height map's where it has one; never where the extra
+        // material images would lose a slot they have (22 and 23).
+        for (limits, has) in [
+            (webgl2(), false),
+            (webgpu(16), false),
+            (webgpu(18), false),
+            (webgpu(19), false),
+            (webgpu(20), false),
+            (webgpu(21), true),
+            (webgpu(22), false),
+            (webgpu(23), false),
+            (webgpu(24), true),
+        ] {
+            let n = limits.max_sampled_textures_per_shader_stage;
+            assert_eq!(limits.light_shaft_pass(), has, "{n} slots");
+            if has {
+                // With the material images' three, if they fit before.
+                let before = limits.light_shaft_slots() - 1;
+                assert!(before + 3 > n || limits.light_shaft_slots() + 3 <= n, "{n} slots");
+            }
+        }
+        assert_eq!(webgpu(24).light_shaft_slots(), 21);
+        assert!(
+            !GpuTier::Desktop.minimum_limits().light_shaft_pass(),
+            "not promised by a tier: the materials march there"
         );
     }
 

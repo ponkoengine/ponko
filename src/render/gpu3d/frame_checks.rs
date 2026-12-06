@@ -107,6 +107,7 @@ fn declared(resource: Resource, output: wgpu::TextureFormat, samples: u32) -> (O
         Format::Velocity => Some(crate::render::taa::VELOCITY_FORMAT),
         Format::Occlusion => Some(wgpu::TextureFormat::Rg8Unorm),
         Format::Reactive => Some(super::reactive::FORMAT),
+        Format::Shafts => Some(super::shafts::SHAFT_FORMAT),
         Format::Screen => Some(crate::render::ssr::SCREEN_FORMAT),
         Format::Spread => Some(crate::render::ssr::SPREAD_FORMAT),
         Format::Hits => Some(crate::render::ssr::HITS_FORMAT),
@@ -241,6 +242,8 @@ impl Renderer3D {
             Features::MOTION_KEPT.only_if(self.screen.motion_kept && targets.velocity.is_some()),
             Features::VIEW_MODEL_MOTION.only_if(self.view_model_motion() && targets.velocity.is_some()),
             Features::AO.only_if(self.screen.ao_enabled),
+            Features::LIGHT_SHAFTS
+                .only_if(self.screen.shafts_run && self.shaft_pass.is_some() && targets.shafts.is_some()),
             Features::SSR.only_if(self.screen.ssr.is_some() && targets.ssr.is_some()),
             Features::SSR_SPREAD
                 .only_if(self.screen.ssr.is_some() && targets.ssr.is_some() && self.no_spread.is_some()),
@@ -363,6 +366,7 @@ impl Renderer3D {
                 .and_then(|s| s.coarse_depth())
                 .map(|coarse| view(Resource::ReflectionCoarseDepth, coarse)),
             targets.ao.as_ref().map(|a| view(Resource::AoRaw, a.images().0)),
+            targets.shafts.as_ref().map(|s| view(Resource::LightShafts, &s.view)),
             // Without temporal accumulation the history is a stand-in.
             targets
                 .ao

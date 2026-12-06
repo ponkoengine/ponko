@@ -47,6 +47,9 @@ pub(crate) struct Features {
     /// The opaque pass reads the reflections' spread image itself (see
     /// `GpuLimits::reflection_spread`).
     pub spread: bool,
+    /// The materials read the light shafts' own pass (see
+    /// `GpuLimits::light_shaft_pass`).
+    pub shafts: bool,
     /// The terrain height map's binding is in the frame bind groups (see
     /// `GpuLimits::terrain_height`); without, `ponko_terrain_height()` reads 0.
     pub height: bool,
@@ -356,6 +359,7 @@ mod tests {
                 gi: false,
                 storage: true,
                 spread: false,
+                shafts: false,
                 height: true,
             },
         }

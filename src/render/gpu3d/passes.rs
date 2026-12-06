@@ -134,6 +134,9 @@ pub(crate) enum Resource {
     /// How much each pixel changed under see-through surfaces: a temporal
     /// upscaler trusts its history less there (see `reactive.rs`).
     ReactiveMask,
+    /// The light shafts' own pass's image (`LightShaftMode::Half` and
+    /// `Quarter`): the sunlit fog along each block's ray.
+    LightShafts,
     /// Ambient occlusion before it is denoised.
     AoRaw,
     /// Temporal ambient occlusion's accumulated image.
@@ -244,6 +247,8 @@ pub(crate) enum Format {
     Output,
     /// The reactive mask's one 8-bit channel.
     Reactive,
+    /// The light shafts' image: four 32-bit unsigned channels.
+    Shafts,
     /// Decided by the game or by another module: not checked.
     Any,
 }
@@ -270,7 +275,7 @@ pub(crate) struct Desc {
 
 impl Resource {
     /// Every resource, in declaration order.
-    pub(crate) const ALL: [Resource; 60] = {
+    pub(crate) const ALL: [Resource; 61] = {
         use Resource::*;
         [
             VisibleDraws,
@@ -308,6 +313,7 @@ impl Resource {
             VelocityColor,
             Velocity,
             ReactiveMask,
+            LightShafts,
             AoRaw,
             AoHistory,
             AmbientOcclusion,
@@ -389,6 +395,7 @@ impl Resource {
             // Kept: a frame where nothing moved reads the zeros of the last.
             Resource::Velocity => desc("motion vectors", Persistent, F::Velocity, One),
             Resource::ReactiveMask => desc("reactive mask", Frame, F::Reactive, One),
+            Resource::LightShafts => desc("light shafts", Frame, F::Shafts, One),
             Resource::AoRaw => desc("raw ambient occlusion", Frame, F::Occlusion, One),
             Resource::AoHistory => desc("ambient occlusion history", Persistent, F::Hdr, One),
             Resource::AmbientOcclusion => desc("ambient occlusion", Frame, F::Occlusion, One),
@@ -577,6 +584,10 @@ features! {
     /// pass runs (with its scene copy, the opaque frame) and a step after
     /// it compares the frame with that copy.
     REACTIVE_MASK = 57, "reactive mask";
+    /// The light shafts are marched in a pass of their own after the depth
+    /// prepass (`LightShaftMode::Half` and `Quarter`), whose image every
+    /// lit surface reads.
+    LIGHT_SHAFTS = 58, "light shafts";
 }
 
 impl Features {
@@ -1209,7 +1220,8 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
     },
     Pass {
         name: "3d depth prepass",
-        after: &["3d prelude"],
+        // The light shafts' pass at its end marches the sun's shadows.
+        after: &["3d prelude", "3d shadows"],
         when: When::ALWAYS,
         steps: &[
             // With reflections, it also writes each pixel's normal and
@@ -1346,6 +1358,17 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
                     u(ReflectionSpread, A::Sample).on(F::SSR),
                 ],
             ),
+            // After the depth is complete: the sunlit fog along each
+            // block's ray, read by every lit surface drawn after it.
+            step(
+                "light shafts",
+                on(F::LIGHT_SHAFTS),
+                &[
+                    u(SceneDepth, A::SampleMs),
+                    u(SunShadowMap, A::Sample),
+                    u(LightShafts, A::Color),
+                ],
+            ),
         ],
     },
     Pass {
@@ -1370,6 +1393,7 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
                     u(AmbientOcclusion, A::Sample).on(F::AO).off(F::SSR),
                     u(ScreenImage, A::Sample).on(F::SSR),
                     u(ReflectionSpread, A::Sample).on(F::SSR_SPREAD),
+                    u(LightShafts, A::Sample).on(F::LIGHT_SHAFTS),
                     u(SceneDepth, A::DepthLoad),
                     // The lit frame: resolved from the multisampled color, or
                     // drawn directly with one sample; into temporal
@@ -1443,6 +1467,7 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
                     u(GiProbes, A::Sample),
                     u(SceneCopy, A::Sample),
                     u(RefractionMips, A::Sample).on(F::REFRACTION_MIPS),
+                    u(LightShafts, A::Sample).on(F::LIGHT_SHAFTS),
                     // Read-only depth: the shaders sample it at the same
                     // time (or, with the depth copy, the copy).
                     u(SceneDepth, A::DepthRead),

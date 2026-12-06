@@ -2125,6 +2125,15 @@ static void sunbeams(ponko::ctx& ctx) {
 }
 // ANCHOR_END: light_shafts
 
+// ANCHOR: light_shaft_pass
+/// The same beams, marched once per block of 2 x 2 pixels in a pass of
+/// their own instead of in every surface and every pane of glass.
+static void cheaper_sunbeams(ponko::ctx& ctx) {
+    sunbeams(ctx);
+    ctx.set_light_shaft_mode(ponko::light_shaft_mode::half);
+}
+// ANCHOR_END: light_shaft_pass
+
 // ANCHOR: post
 /// A warm, glowing evening look.
 static void golden_hour(ponko::ctx& ctx) {
@@ -2743,6 +2752,8 @@ static void the_village_has_five_spinning_houses() {
         misty_morning(ctx);
         far_haze(ctx);
         sunbeams(ctx);
+        cheaper_sunbeams(ctx);
+        if (ctx.light_shaft_mode() != ponko::light_shaft_mode::half) { std::fprintf(stderr, "light shaft mode\n"); std::abort(); }
         auto tuft = ctx.create_mesh(ponko::mesh_data::cube(0.1f), ctx.default_material());
         plant_meadow(ctx, tuft);
         yard(ctx, tuft, tuft, tuft, tuft, tuft);

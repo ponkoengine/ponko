@@ -1620,6 +1620,19 @@ enum PonkoTextureMap
 typedef uint32_t PonkoTextureMap;
 #endif // __cplusplus
 
+enum PonkoLightShaftMode
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  PONKO_LIGHT_SHAFT_MODE_IN_MATERIAL = 0,
+  PONKO_LIGHT_SHAFT_MODE_HALF = 1,
+  PONKO_LIGHT_SHAFT_MODE_QUARTER = 2,
+};
+#ifndef __cplusplus
+typedef uint32_t PonkoLightShaftMode;
+#endif // __cplusplus
+
 typedef struct PonkoAccess PonkoAccess;
 
 typedef struct PonkoActionMap PonkoActionMap;
@@ -11753,6 +11766,10 @@ enum PonkoStatus ponko_day_night_moon_phase(const struct PonkoDayNight *day, flo
 enum PonkoStatus ponko_ctx_apply_day_night(struct PonkoCtx *ctx, const struct PonkoDayNight *day);
 
 enum PonkoStatus ponko_ctx_update_day_night(struct PonkoCtx *ctx, struct PonkoDayNight *day);
+
+enum PonkoStatus ponko_ctx_set_light_shaft_mode(struct PonkoCtx *ctx, uint32_t mode);
+
+enum PonkoStatus ponko_ctx_light_shaft_mode(struct PonkoCtx *ctx, uint32_t *out_mode);
 
 enum PonkoStatus ponko_ctx_load_video(struct PonkoCtx *ctx,
                                       const char *path,

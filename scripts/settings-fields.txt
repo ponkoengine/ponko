@@ -98,6 +98,7 @@ Sky.shader                        rust-only:SkyShader    # sky shaders have no C
 Sky.shader_params                 rust-only:SkyShader    # same
 Sky.authored_ambient              rust-only:SkyShader    # same
 Sky.kit                           ponko_ctx_set_sky_kit  # PonkoSkyKit, a versioned descriptor of its own
+Sky.light_shaft_mode              ponko_ctx_set_light_shaft_mode  # PonkoSky is frozen in ABI 2: calls of their own
 Sky.fog_distance_glow             -                      # not bound yet: C distance fog glows in full
 Sky.fog_sun_tint                  -                      # not bound yet: C height fog keeps its plain color
 Sky.fog_away_tint                 -                      # not bound yet: C height fog keeps its plain color

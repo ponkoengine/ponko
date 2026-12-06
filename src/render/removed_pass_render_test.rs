@@ -179,6 +179,84 @@ fn window_red(ctx: &mut Ctx) -> f32 {
     f32::from(window.pixel(window.width / 2, window.height / 2)[0])
 }
 
+#[test]
+fn a_screen_effect_draws_without_models_or_compute_passes() {
+    let Some(gpu) = gpu() else { return };
+    let mut ctx = game_on(gpu);
+    ctx.gfx.clear_color = Color::BLACK;
+    let effect = ctx.gfx.create_effect("show", SHOW_X);
+    let material = show(&mut ctx, 1.0);
+    assert!(window_red(&mut ctx) < 10.0, "the background starts black");
+    ctx.scene3d
+        .passes
+        .effects
+        .push(ScreenEffect::new(effect).with_material(material));
+    let red = window_red(&mut ctx);
+    eprintln!("screen effect alone: red {red}");
+    assert!(red > 100.0, "the effect colors the empty scene");
+    ctx.scene3d.passes.effects.clear();
+    assert!(
+        window_red(&mut ctx) < 10.0,
+        "removing the effect restores the background"
+    );
+}
+
+#[test]
+fn a_target_effect_writes_without_other_3d_content() {
+    let Some(gpu) = gpu() else { return };
+    let mut ctx = game_on(gpu);
+    let target = ctx.gfx.create_render_target(4, 4);
+    assert!(all_equal(&reds(&mut ctx, target), 0.0), "the target starts empty");
+    let effect = ctx.gfx.create_effect("show", SHOW_X);
+    let material = show(&mut ctx, 1.0);
+    ctx.scene3d
+        .passes
+        .target_effects
+        .push(TargetEffect::new(effect, target).with_material(material));
+    let written = reds(&mut ctx, target);
+    eprintln!("target effect alone: {written:?}");
+    assert!(all_equal(&written, 1.0), "the effect colors the target");
+}
+
+#[test]
+fn a_target_camera_clears_without_other_3d_content() {
+    let Some(gpu) = gpu() else { return };
+    let mut ctx = game_on(gpu);
+    let target = ctx.gfx.create_render_target(4, 4);
+    assert!(all_equal(&reds(&mut ctx, target), 0.0), "the target starts empty");
+    let mut camera = TargetCamera::new(ctx.scene3d.camera, target);
+    camera.clear = Some(Color::rgb(1.0, 0.0, 0.0));
+    ctx.scene3d.passes.target_cameras.push(camera);
+    let cleared = reds(&mut ctx, target);
+    eprintln!("target camera alone: {cleared:?}");
+    assert!(cleared.iter().all(|&r| r > 0.5), "the camera clears the target");
+}
+
+#[test]
+fn an_empty_3d_scene_skips_prepare_after_clearing_the_previous_frame() {
+    let Some(gpu) = gpu() else { return };
+    let mut ctx = game_on(gpu);
+    let target = ctx.gfx.create_render_target(4, 4);
+
+    // Preparation always writes the device limit into the frame, even when
+    // it prepares an empty frame. Reset it before each probe.
+    let prepared = |ctx: &mut Ctx| {
+        ctx.gfx.frame3d.size_limit = 0;
+        frame(ctx);
+        ctx.gfx.frame3d.size_limit != 0
+    };
+    assert!(!prepared(&mut ctx), "an initially empty scene skips prepare");
+    ctx.scene3d
+        .passes
+        .target_cameras
+        .push(TargetCamera::new(ctx.scene3d.camera, target));
+    assert!(prepared(&mut ctx), "a pass-only scene needs preparation");
+    ctx.scene3d.passes.target_cameras.clear();
+    assert!(prepared(&mut ctx), "the renderer clears the previous frame once");
+    assert!(!prepared(&mut ctx), "the now empty scene skips prepare");
+    assert!(!prepared(&mut ctx), "subsequent empty frames also skip prepare");
+}
+
 /// The share of the window that isn't the black background.
 fn lit(ctx: &mut Ctx) -> f32 {
     let window = window(ctx);

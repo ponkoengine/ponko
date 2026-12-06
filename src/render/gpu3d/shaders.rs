@@ -943,6 +943,37 @@ pub(super) fn with_reflection_spread(source: String, spread: bool) -> String {
     out
 }
 
+/// The first and last lines of the material shader's read of the light
+/// shafts' own pass (`mesh_main.wgsl`).
+const SHAFTS_BEGIN: &str = "// ---- light shaft image: begin ----";
+const SHAFTS_END: &str = "// ---- light shaft image: end ----";
+
+/// What a device without a texture slot for the light shafts' image reads
+/// instead: nothing, so the fog marches the shafts itself.
+const SHAFTS_FALLBACK: &str = "fn light_shaft_read(world: vec3<f32>, solid: bool) -> f32 { return -1.0; }";
+
+/// A material shader `source` for a device with (`shafts`) or without a
+/// texture slot for the light shafts' image (see
+/// `GpuLimits::light_shaft_pass`): without one, its binding and read are
+/// replaced by [`SHAFTS_FALLBACK`], and the materials march the shafts as
+/// with `LightShaftMode::InMaterial`. The lines don't move.
+pub(super) fn with_light_shafts(source: String, shafts: bool) -> String {
+    if shafts {
+        return source;
+    }
+    let (Some(begin), Some(end)) = (source.find(SHAFTS_BEGIN), source.find(SHAFTS_END)) else {
+        return source;
+    };
+    let end = end + SHAFTS_END.len();
+    let lines = source[begin..end].matches('\n').count();
+    let mut out = String::with_capacity(source.len());
+    out.push_str(&source[..begin]);
+    out.push_str(SHAFTS_FALLBACK);
+    out.extend(std::iter::repeat_n('\n', lines));
+    out.push_str(&source[end..]);
+    out
+}
+
 /// The first and last lines of the terrain height map's helpers
 /// (`mesh.wgsl`).
 const HEIGHT_BEGIN: &str = "// ---- terrain height map: begin ----";
@@ -977,10 +1008,40 @@ pub(super) fn with_terrain_height(source: String, height: bool) -> String {
     out
 }
 
+/// Whether `device` has a texture slot for the light shafts' image in the
+/// material shaders, and so can run their own pass.
+pub(crate) fn supports_light_shaft_pass(device: &wgpu::Device) -> bool {
+    GpuLimits::of(device).light_shaft_pass()
+}
+
+/// The light shafts' own pass (see `shafts.wgsl`).
+pub(super) const SHAFTS: &str = include_str!("../shafts.wgsl");
+
+/// The light shafts' pass for blocks of `scale` x `scale` pixels, reading a
+/// depth of `samples` per pixel: the mesh prelude, then the pass.
+pub(super) fn compose_shaft_pass(scale: u32, samples: u32) -> String {
+    let pass = SHAFTS.replacen(
+        "const SHAFT_SCALE: i32 = 2;",
+        &format!("const SHAFT_SCALE: i32 = {scale};"),
+        1,
+    );
+    let pass = if samples > 1 {
+        pass
+    } else {
+        pass.replacen(
+            "var shaft_depth: texture_depth_multisampled_2d;",
+            "var shaft_depth: texture_depth_2d;",
+            1,
+        )
+    };
+    format!("{MESH_PRELUDE}\n{pass}")
+}
+
 /// A material shader `source` with the parts this device has no slot for
 /// replaced by what reads nothing.
 pub(super) fn with_device_parts(source: String, features: Features) -> String {
-    with_terrain_height(with_reflection_spread(source, features.spread), features.height)
+    let source = with_terrain_height(with_reflection_spread(source, features.spread), features.height);
+    with_light_shafts(source, features.shafts)
 }
 
 /// Whether `device` has a texture slot for the reflections' spread image

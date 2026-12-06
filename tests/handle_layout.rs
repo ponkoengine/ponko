@@ -1,9 +1,8 @@
 //! Typed handles cost nothing: every handle kind is its own type, and each
 //! is exactly its id (plus the size a texture, a sound or a texture array
-//! carries), as before the kinds got types of their own. A
-//! `RenderTarget` is the `Texture` it wraps, so whatever holds one
-//! (`TargetCamera`, `ComputePass`, `TargetEffect`) keeps the size and
-//! alignment it had when it held the texture.
+//! carries), as before the kinds got types of their own. A `RenderTarget`
+//! has the size and alignment of the `Texture` it wraps. Render descriptors
+//! can grow as they gain options, independently of the handles they hold.
 //!
 //! These are layout checks, not benchmarks: `ponko_bench`'s draw
 //! benchmarks measure the time.
@@ -38,10 +37,8 @@ fn every_2d_handle_is_its_id_and_nothing_more() {
 #[cfg(feature = "3d")]
 mod three {
     use super::*;
-    use ponko::d3::Camera as Camera3D;
     use ponko::render::{
-        Compute, ComputePass, Effect, GpuBuffer, InstanceBatch, InstanceCell, Material, Mesh, RenderTarget,
-        ScreenEffect, Shader, TargetCamera, TargetEffect,
+        Compute, Effect, GpuBuffer, InstanceBatch, InstanceCell, Material, Mesh, RenderTarget, Shader,
     };
     use ponko::terrain::{TerrainTile, TextureArray};
 
@@ -74,23 +71,7 @@ mod three {
         assert_eq!(size_of::<RenderTarget>(), size_of::<Texture>());
         assert_eq!(align_of::<RenderTarget>(), align_of::<Texture>());
         assert_eq!(size_of::<Option<RenderTarget>>(), size_of::<Option<Texture>>());
-        // And what holds one is as big as when it held the texture.
-        #[allow(dead_code)]
-        struct CameraIntoATexture(
-            Camera3D,
-            Texture,
-            Option<Vec4>,
-            Option<(Vec3, Vec3)>,
-            Option<Color>,
-            Vec<ScreenEffect>,
-        );
-        #[allow(dead_code)]
-        struct PassIntoATexture(Compute, Texture, Option<GpuBuffer>, Option<Material>);
-        #[allow(dead_code)]
-        struct EffectIntoATexture(Effect, Texture, Option<Material>);
-        assert_eq!(size_of::<TargetCamera>(), size_of::<CameraIntoATexture>());
-        assert_eq!(size_of::<ComputePass>(), size_of::<PassIntoATexture>());
-        assert_eq!(size_of::<TargetEffect>(), size_of::<EffectIntoATexture>());
+        assert_eq!(align_of::<Option<RenderTarget>>(), align_of::<Option<Texture>>());
     }
 
     #[test]

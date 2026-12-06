@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import vm from "node:vm";
 import { UsageError } from "./lib.mjs";
 import { BLOCKED_SECONDS, nudgeShader, pageScript, pageVerdict, parseSafariArgs, runningSince, select3dExamples } from "./safari-lib.mjs";
 
 const opts = { timeout: 150, settle: 5 };
-// One report a second: `fps` frames and submissions a second from `from` (seconds) on.
-function reports(seconds, { fps = 60, from = 0, gallery = "running", visible = true } = {}) {
+const goodPicture = { spread: 0.48, colorful: 0.3, brightLuma: 0.8 };
+// One report a second, with `fps` canvas frames a second from `from` on.
+function reports(seconds, { fps = 60, from = 0, gallery = "running", visible = true, canvas = true, picture = goodPicture } = {}) {
   const out = [];
   for (let at = 1; at <= seconds; at++) {
     const n = Math.max(0, at - from) * fps;
-    out.push({ at, counts: { frames: n + 2, submits: n + 1, pipelines: 48 }, gallery, visible });
+    out.push({ at, counts: { frames: n + 2, submits: n + 1, canvasFrames: n, pipelines: 48 }, gallery, visible, canvas, picture });
   }
   return out;
 }
@@ -49,6 +51,139 @@ test("the page script embeds a working nudge and its run id", () => {
   assert.doesNotThrow(() => new Function(script));
 });
 
+test("animation callbacks and empty submissions without a canvas cannot pass", async () => {
+  // The reviewer's simulated page from issue #839.
+  let time = 0;
+  let flush;
+  const samples = [];
+  class GPUQueue { submit() {} }
+  const context = {
+    GPUAdapter: class {}, GPUDevice: class {}, GPUQueue,
+    document: { documentElement: { dataset: { backend: "webgpu" } }, visibilityState: "visible", querySelector: () => null },
+    navigator: { userAgent: "test" },
+    performance: { now: () => time * 1000 },
+    requestAnimationFrame: (cb) => cb(0),
+    addEventListener() {},
+    setInterval: (cb) => { flush = cb; },
+    fetch(_url, { body }) {
+      samples.push({ at: time, ...JSON.parse(body) });
+      return { json: () => ({}) };
+    },
+  };
+  context.window = context;
+  vm.runInNewContext(pageScript({ run: "no canvas", cold: false }), context);
+  const queue = new GPUQueue();
+  for (; time <= 10; time++) {
+    for (let frame = 0; frame < 60; frame++) {
+      context.requestAnimationFrame(() => queue.submit([]));
+    }
+    await flush();
+  }
+  const verdict = pageVerdict(samples, [], time, opts);
+  assert.notEqual(verdict.status, "pass", verdict.message);
+  assert.equal(pageVerdict(samples, [], time, { ...opts, timeout: 10 }).kind, "no-canvas");
+});
+
+test("a canvas is required even if frames and a picture were reported earlier", () => {
+  const samples = reports(10);
+  samples.at(-1).canvas = false;
+  assert.notEqual(pageVerdict(samples, [], 10, opts).status, "pass");
+});
+
+test("the page reports a frame only when submitted commands write a new game canvas texture", async () => {
+  const samples = [];
+  let flush;
+  const canvas = { width: 2, height: 1, isConnected: true, matches: (selector) => selector === "canvas#ponko" };
+  class GPUTexture { createView() { return {}; } }
+  class GPUCanvasContext {
+    canvas = canvas;
+    texture = new GPUTexture();
+    getCurrentTexture() { return this.texture; }
+  }
+  class GPUCommandEncoder {
+    beginRenderPass() { return { end() {} }; }
+    finish() { return {}; }
+  }
+  class GPUQueue { submit() {} }
+  const copy = {
+    canvas: {},
+    drawImage() {},
+    getImageData: () => ({ data: new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 255]) }),
+  };
+  const context = {
+    GPUTexture, GPUCanvasContext, GPUCommandEncoder, GPUQueue,
+    document: {
+      documentElement: { dataset: { backend: "webgpu" } }, visibilityState: "visible",
+      querySelector: () => canvas, createElement: () => ({ getContext: () => copy }),
+    },
+    navigator: { userAgent: "test" }, performance: { now: () => 0 },
+    requestAnimationFrame: (cb) => cb(0), addEventListener() {},
+    setInterval: (cb) => { flush = cb; },
+    fetch(_url, { body }) {
+      samples.push(JSON.parse(body));
+      return { json: () => ({}) };
+    },
+  };
+  context.window = context;
+  vm.runInNewContext(pageScript({ run: "canvas", cold: false }), context);
+  const surface = new GPUCanvasContext();
+  const queue = new GPUQueue();
+  const record = (view) => {
+    const encoder = new GPUCommandEncoder();
+    encoder.beginRenderPass({ colorAttachments: [{ view, storeOp: "store" }] }).end();
+    return encoder.finish();
+  };
+  const view = surface.getCurrentTexture().createView();
+  record(view); // This canvas pass is never submitted.
+  queue.submit([record(new GPUTexture().createView())]);
+  await flush();
+  assert.equal(samples[0].counts.canvasFrames, 0);
+  for (let frame = 0; frame < 100; frame++) {
+    surface.texture = new GPUTexture();
+    queue.submit([record(surface.getCurrentTexture().createView())]);
+    queue.submit([record(surface.getCurrentTexture().createView())]);
+  }
+  await flush();
+  assert.equal(samples[1].counts.canvasFrames, 100);
+  assert.equal(samples[1].picture.spread, 0.5);
+  await flush();
+  assert.equal(samples[2].picture, null);
+});
+
+test("submissions during the compile hold cannot start the settling period", () => {
+  const samples = reports(12);
+  for (const sample of samples) sample.counts.canvasFrames = Math.max(0, sample.at - 8) * 60;
+  assert.equal(pageVerdict(samples.slice(0, 8), [], 8, opts).status, "wait");
+  assert.equal(pageVerdict(samples, [], 12, opts).status, "wait");
+  assert.equal(pageVerdict(samples, [], 12, opts).runningAt, 10);
+});
+
+test("new pipelines restart the settling period even if earlier frames reached the canvas", () => {
+  const samples = reports(10);
+  for (const sample of samples.slice(5)) sample.counts.pipelines++;
+  assert.equal(pageVerdict(samples, [], 10, opts).status, "wait");
+  assert.equal(pageVerdict(samples, [], 10, opts).runningAt, 8);
+});
+
+test("offscreen submissions after the last canvas frame cannot keep the page running", () => {
+  const samples = reports(10);
+  for (const sample of samples.slice(4)) sample.counts.canvasFrames = 240;
+  assert.equal(pageVerdict(samples, [], 10, opts).kind, "stopped");
+});
+
+for (const [name, picture, message] of [
+  ["flat", { spread: 0.01, colorful: 0, brightLuma: 0.4 }, /flat color/],
+  ["nearly black", { spread: 0.5, colorful: 0, brightLuma: 0.03 }, /nearly black/],
+  ["missing", null, /read.*pixels/],
+]) {
+  test(`a ${name} picture after settling cannot pass`, () => {
+    const samples = reports(15, { picture });
+    const verdict = pageVerdict(samples, [], 15, opts);
+    assert.equal(verdict.kind, "picture");
+    assert.match(verdict.message, message);
+  });
+}
+
 test("a page that draws after a long compile passes once it kept drawing", () => {
   const samples = reports(70, { from: 55 });
   assert.equal(runningSince(samples), 57);
@@ -60,16 +195,16 @@ test("a page that draws after a long compile passes once it kept drawing", () =>
 
 test("a page whose canvas froze after its first frames fails when the time is up", () => {
   // Issue #701 on Safari: three frames, then nothing, while the page goes on reporting.
-  const samples = reports(150, { fps: 0 }).map((s) => ({ ...s, counts: { frames: 3, submits: 6, pipelines: 48 } }));
+  const samples = reports(150, { fps: 0 }).map((s) => ({ ...s, counts: { frames: 3, submits: 6, canvasFrames: 3, pipelines: 48 } }));
   assert.equal(pageVerdict(samples, [], 100, opts).status, "wait");
   const verdict = pageVerdict(samples, [], 151, opts);
   assert.equal(verdict.status, "fail");
   assert.equal(verdict.kind, "not-drawing");
-  assert.match(verdict.message, /3 frames, 6 submissions, 48 pipelines/);
+  assert.match(verdict.message, /3 canvas frames, 3 callbacks, 6 submissions, 48 pipelines/);
 });
 
 test("a page that drew and then stopped fails", () => {
-  const samples = reports(10).concat(reports(10).map((s) => ({ ...s, at: s.at + 10, counts: { frames: 602, submits: 601, pipelines: 48 } })));
+  const samples = reports(10).concat(reports(10).map((s) => ({ ...s, at: s.at + 10, counts: { frames: 602, submits: 601, canvasFrames: 600, pipelines: 48 } })));
   const verdict = pageVerdict(samples, [], 20, opts);
   assert.equal(verdict.kind, "stopped");
 });

@@ -506,8 +506,13 @@ impl Renderer3D {
         window: (u32, u32),
     ) -> FrameView {
         let &Scene3D {
-            frame, lighting, post, ..
+            frame,
+            lighting,
+            post,
+            sky,
+            ..
         } = scene;
+        self.prepare_shaft_pass(device, sky);
         // The scene is drawn at `size` and scaled to the window's `window`.
         let size = scaled_size_with_cap(
             window,
@@ -687,6 +692,28 @@ impl Renderer3D {
             contact,
             planes,
             delta_time: scene.time.1,
+        }
+    }
+
+    /// Part of step 1: whether the light shafts get their own pass this
+    /// frame (see `shafts.rs`), and its pipeline, made when first needed.
+    fn prepare_shaft_pass(&mut self, device: &wgpu::Device, sky: &crate::render::Sky) {
+        self.screen.shafts = sky
+            .light_shaft_mode
+            .pass_scale()
+            .filter(|_| shaft_pass_wanted(sky, self.no_shafts.is_some()));
+        if let Some(scale) = self.screen.shafts
+            && self
+                .shaft_pass
+                .as_ref()
+                .is_none_or(|p| p.scale != scale || p.samples != self.samples)
+        {
+            self.shaft_pass = Some(super::shafts::ShaftPass::new(
+                device,
+                &self.frame_sources.layout,
+                scale,
+                self.samples,
+            ));
         }
     }
 
@@ -950,6 +977,7 @@ impl Renderer3D {
             target,
             self.scene_depth_sampler.as_ref(),
             self.no_spread.as_ref(),
+            self.no_shafts.as_ref(),
         ));
     }
 
@@ -1237,10 +1265,11 @@ impl Renderer3D {
             // A target camera clears its render target even with nothing
             // in sight, instead of leaving its last picture there.
             && frame.views.is_empty()
-            // Compute passes run in a frame with nothing else to draw
-            // (a simulation read back on the CPU, a texture for 2D).
+            // Custom passes can run without any geometry.
             && frame.computes.is_empty()
             && frame.scene_computes.is_empty()
+            && self.effects.frame.is_empty()
+            && self.effects.target_frame.is_empty()
         {
             self.too_many = false;
             return false;
@@ -1424,6 +1453,15 @@ impl Renderer3D {
         }
         let past_time = self.history.time.unwrap_or(time);
         let (time_seconds, time_fraction) = super::frame::split_elapsed(time.0, past_time.0);
+        // The shafts' own pass runs whenever a material could reach for
+        // them: `fog_along` marches only with fog, a sun glow, shafts and
+        // the sun's shadows; with any missing, nothing reads its image.
+        let shafts = sky.light_shafts.clamp(0.0, 1.0);
+        self.screen.shafts_run = self.screen.shafts.is_some()
+            && shafts > 0.0
+            && sky.fog_density > 0.0
+            && sky.fog_sun_glow > 0.0
+            && frame.cascades > 0;
         let mut uniform = FrameUniform {
             time_seconds,
             time_fraction,
@@ -1490,7 +1528,7 @@ impl Renderer3D {
                 sky.fog_density.max(0.0),
                 sky.fog_height,
                 1.0 / sky.fog_falloff.max(1e-3),
-                sky.light_shafts.clamp(0.0, 1.0),
+                shafts,
             ],
             fog_color: scaled(sky.fog_color, 1.0),
             night: scaled(sky.night_light, 1.0),
@@ -1860,6 +1898,14 @@ fn fog_tint(sky: &crate::render::Sky) -> [[f32; 4]; 2] {
     tints
 }
 
+/// Whether the light shafts' own pass is worth having this frame: the
+/// shafts are on (`Sky::light_shafts` above 0, a finite number), and the
+/// device has a texture slot for its image (`slot`). The mode is the
+/// caller's; this doesn't look at it.
+pub(super) fn shaft_pass_wanted(sky: &crate::render::Sky, slot: bool) -> bool {
+    slot && sky.light_shafts.is_finite() && sky.light_shafts > 0.0
+}
+
 #[cfg(test)]
 mod fog_tint_tests {
     use super::fog_tint;
@@ -1880,6 +1926,23 @@ mod fog_tint_tests {
         assert_eq!(away, [1.0, 1.0, 1.0, 1.0]);
         sky.fog_sun_tint = Color::rgb(f32::NAN, 1.0, 1.0);
         assert!(fog_tint(&sky)[0][0].is_finite(), "a NaN counts as white");
+    }
+
+    #[test]
+    fn the_shaft_pass_needs_shafts_and_a_texture_slot() {
+        let mut sky = crate::render::Sky::default();
+        assert!(
+            !super::shaft_pass_wanted(&sky, true),
+            "no shafts: no pass, nothing made"
+        );
+        sky.light_shafts = 1.0;
+        assert!(super::shaft_pass_wanted(&sky, true));
+        assert!(
+            !super::shaft_pass_wanted(&sky, false),
+            "WebGL2 and small GPUs have no slot: the materials march"
+        );
+        sky.light_shafts = f32::NAN;
+        assert!(!super::shaft_pass_wanted(&sky, true));
     }
 
     #[test]

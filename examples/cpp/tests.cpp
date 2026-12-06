@@ -621,6 +621,12 @@ static void three_d() {
         sky.light_shafts = 1;
         ctx.set_sky(sky);
         CHECK(ctx.sky().light_shafts == 1);
+        CHECK(ctx.light_shaft_mode() == ponko::light_shaft_mode::in_material);
+        ctx.set_light_shaft_mode(ponko::light_shaft_mode::quarter);
+        CHECK(ctx.light_shaft_mode() == ponko::light_shaft_mode::quarter);
+        throws([&] { ctx.set_light_shaft_mode(static_cast<ponko::light_shaft_mode>(7)); });
+        CHECK(ctx.light_shaft_mode() == ponko::light_shaft_mode::quarter);
+        ctx.set_light_shaft_mode(ponko::light_shaft_mode::in_material);
         sky.light_shafts = 0;
         sky.sun_size = 0;
         throws([&] { ctx.set_sky(sky); });

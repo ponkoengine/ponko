@@ -463,9 +463,14 @@ impl Renderer3D {
 
     /// Whether solid surfaces go through the depth prepass too: on GPUs
     /// that need it, and for the passes that read the complete depth
-    /// before the opaque pass (GTAO, screen-space reflections).
+    /// before the opaque pass (GTAO, screen-space reflections, the light
+    /// shafts' own pass).
     pub(super) fn full_prepass(&self) -> bool {
-        self.solid_prepass || self.screen.ao_enabled || self.screen.ssr_on || self.screen.velocity_on
+        self.solid_prepass
+            || self.screen.ao_enabled
+            || self.screen.ssr_on
+            || self.screen.velocity_on
+            || self.screen.shafts.is_some()
     }
 
     /// Draws the frame's passes (see the module docs) and leaves the tone
@@ -1012,6 +1017,14 @@ impl Renderer3D {
                         .as_ref()
                         .unwrap()
                         .draw(encoder, targets.ao.as_ref().unwrap(), time);
+                }
+                // The light shafts, once per block of pixels, for every
+                // surface drawn from here on to read (see `shafts.rs`).
+                if self.screen.shafts_run
+                    && let (Some(pass), Some(image)) = (&self.shaft_pass, &targets.shafts)
+                {
+                    passes::mark("light shafts");
+                    pass.record(encoder, image, &self.frame_bind_group, time("light shafts"));
                 }
             }
             Part::Opaque => {

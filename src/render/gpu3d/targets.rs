@@ -351,6 +351,7 @@ impl Renderer3D {
                 || t.velocity.is_some() != self.screen.velocity_on
                 || t.reactive.is_some() != self.screen.reactive_on
                 || t.depth_copy.is_some() != self.depth_copy.is_some()
+                || t.shafts.as_ref().map(|s| s.scale) != self.screen.shafts
                 || t.post.stale(&self.post, upscaled)
         })
     }
@@ -401,6 +402,7 @@ impl Renderer3D {
             targets.depth_copy.as_ref().map_or(&targets.depth_read, |c| &c.view),
             self.scene_depth_sampler.as_ref(),
             self.no_spread.as_ref(),
+            targets.shafts.as_ref().map(|s| &s.view).or(self.no_shafts.as_ref()),
         );
         let maker = self
             .render_targets
@@ -473,6 +475,14 @@ impl Renderer3D {
         // Where the transparent pass can't sample the depth it tests
         // against (the GL backend), it samples a copy.
         let depth_copy = self.depth_copy.as_ref().map(|c| c.target(device, &depth_read, size));
+        // The light shafts' own image, while their pass is on: every
+        // surface drawn after the prepass reads it.
+        let shafts = self
+            .shaft_pass
+            .as_ref()
+            .filter(|p| self.screen.shafts == Some(p.scale))
+            .map(|p| p.targets(device, size, &depth_read));
+        let shaft_view = shafts.as_ref().map(|s| &s.view).or(self.no_shafts.as_ref());
         let scene = scene_bind_group(
             device,
             &self.scene_layout,
@@ -480,6 +490,7 @@ impl Renderer3D {
             depth_copy.as_ref().map_or(&depth_read, |c| &c.view),
             self.scene_depth_sampler.as_ref(),
             self.no_spread.as_ref(),
+            shaft_view,
         );
         let scene_of_hdr = scene_bind_group(
             device,
@@ -488,6 +499,7 @@ impl Renderer3D {
             &depth_read,
             self.scene_depth_sampler.as_ref(),
             self.no_spread.as_ref(),
+            self.no_shafts.as_ref(),
         );
         let velocity = self
             .screen
@@ -533,17 +545,20 @@ impl Renderer3D {
         });
         // The opaque pass reads both from its scene color slot (see `ssr.rs`).
         let screen = ssr.as_ref().map(|s| &s.screen).or(ao.as_ref().map(|a| &a.output));
-        let opaque_scene = screen.map(|screen| {
+        // With the light shafts' pass, the opaque pass reads its image too
+        // (and, without either of those, the black stand-in for them).
+        let opaque_scene = (screen.is_some() || shafts.is_some()).then(|| {
             scene_bind_group(
                 device,
                 &self.scene_layout,
-                screen,
+                screen.unwrap_or(&self.no_scene_color),
                 &self.dummy_depth,
                 self.scene_depth_sampler.as_ref(),
                 // The reflections' spread, where the opaque pass reads it.
                 self.no_spread
                     .as_ref()
                     .map(|stand_in| ssr.as_ref().map_or(stand_in, |s| s.spread().1)),
+                shaft_view,
             )
         });
         let post = self.post.targets(device, size, upscaled, &hdr, &scene_view);
@@ -570,6 +585,7 @@ impl Renderer3D {
             ao,
             ssr,
             opaque_scene,
+            shafts,
             taa,
             velocity,
             reactive,
@@ -596,9 +612,11 @@ pub(super) struct Targets {
     pub(super) samples: u32,
     pub(super) ao: Option<crate::render::screen::AoTargets>,
     pub(super) ssr: Option<crate::render::ssr::SsrTargets>,
-    /// With GTAO or screen-space reflections: what the opaque pass reads
-    /// them by (its scene bind group).
+    /// With GTAO, screen-space reflections or the light shafts' pass: what
+    /// the opaque pass reads them by (its scene bind group).
     pub(super) opaque_scene: Option<wgpu::BindGroup>,
+    /// With the light shafts' own pass: its image (see `shafts.rs`).
+    pub(super) shafts: Option<super::shafts::ShaftTargets>,
     /// With temporal antialiasing: the lit frame's image, history and motion.
     pub(super) taa: Option<crate::render::taa::TaaTargets>,
     pub(super) velocity: Option<crate::render::taa::VelocityTargets>,
@@ -876,6 +894,7 @@ impl ViewEffects {
         target: &ViewTarget,
         depth_sampler: Option<&wgpu::Sampler>,
         spread: Option<&wgpu::TextureView>,
+        shafts: Option<&wgpu::TextureView>,
     ) -> Self {
         let scratch = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("3d target camera effect scratch"),
@@ -893,7 +912,7 @@ impl ViewEffects {
             view_formats: &[],
         });
         let scratch_view = scratch.create_view(&Default::default());
-        let of = |color| scene_bind_group(device, layout, color, &target.depth_read, depth_sampler, spread);
+        let of = |color| scene_bind_group(device, layout, color, &target.depth_read, depth_sampler, spread, shafts);
         Self {
             of_image: of(&target.resolve),
             of_scratch: of(&scratch_view),
@@ -1067,6 +1086,7 @@ pub(in crate::render) fn scene_bind_group(
     depth: &wgpu::TextureView,
     depth_sampler: Option<&wgpu::Sampler>,
     spread: Option<&wgpu::TextureView>,
+    shafts: Option<&wgpu::TextureView>,
 ) -> wgpu::BindGroup {
     let mut entries = vec![
         wgpu::BindGroupEntry {
@@ -1091,6 +1111,14 @@ pub(in crate::render) fn scene_bind_group(
         entries.push(wgpu::BindGroupEntry {
             binding: 3,
             resource: wgpu::BindingResource::TextureView(spread),
+        });
+    }
+    // With a texture slot for it: the light shafts' image, or its stand-in
+    // (see `GpuLimits::light_shaft_pass`).
+    if let Some(shafts) = shafts {
+        entries.push(wgpu::BindGroupEntry {
+            binding: 4,
+            resource: wgpu::BindingResource::TextureView(shafts),
         });
     }
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1160,6 +1188,9 @@ impl Targets {
         }
         if let Some(ssr) = &self.ssr {
             ssr.tally_memory(t);
+        }
+        if let Some(shafts) = &self.shafts {
+            t.view(C::FrameTargets, "light shafts", &shafts.view);
         }
         self.post.tally_memory(t);
     }

@@ -117,6 +117,7 @@ mod shader_checks;
 mod shaders;
 mod shadow_cache;
 mod shadows;
+mod shafts;
 mod sky_shaders;
 mod terrain_height;
 pub(crate) use sky_shaders::{SKY_VARIANT, compose_sky};
@@ -328,6 +329,14 @@ pub(crate) struct Renderer3D {
     /// `GpuLimits::reflection_spread`): its stand-in, for every scene bind
     /// group but the opaque pass's with reflections.
     no_spread: Option<wgpu::TextureView>,
+    /// With a texture slot for the light shafts' image (see
+    /// `GpuLimits::light_shaft_pass`): its 1x1 stand-in, for every scene
+    /// bind group of a frame without the pass, which the materials take for
+    /// "march the shafts here".
+    no_shafts: Option<wgpu::TextureView>,
+    /// The light shafts' own pass (`LightShaftMode::Half` and `Quarter`),
+    /// made the first frame one is on (see `shafts.rs`).
+    shaft_pass: Option<shafts::ShaftPass>,
     no_decal_view: wgpu::TextureView,
     /// The physical sky: made into `sky_view` each frame, then drawn behind
     /// everything. Only with an atmosphere.
@@ -571,6 +580,9 @@ impl Renderer3D {
         // The opaque pass reads the reflections' spread image itself (see
         // `ssr.rs`) where there's a texture slot for it.
         let spread = shaders::supports_reflection_spread(device);
+        // And the light shafts' image, where there is a slot past that and
+        // the depth is read as depth (not on the GL backend).
+        let shafts_slot = spread && !float_depth && shaders::supports_light_shaft_pass(device);
         // The terrain height map, where a texture slot is left for it.
         let height = GpuLimits::of(device).terrain_height();
         let frame_bindings = frame_entries(all_stages, false, decals, gi, height);
@@ -659,6 +671,16 @@ impl Renderer3D {
             visibility: all_stages,
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        }))
+        .chain(shafts_slot.then_some(wgpu::BindGroupLayoutEntry {
+            binding: 4,
+            visibility: all_stages,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Uint,
                 view_dimension: wgpu::TextureViewDimension::D2,
                 multisampled: false,
             },
@@ -767,6 +789,7 @@ impl Renderer3D {
             .map(|layout| layout.as_ref().map(|l| l.material.clone()));
         // Passes that can't see the scene bind a 1x1 stand-in (black, far),
         // and so does any but the opaque pass for the reflections' spread.
+        let no_shafts = shafts_slot.then(|| shafts::stand_in(device));
         let (no_scene, no_scene_color, dummy_depth, no_spread) = {
             let tiny = |label, format, samples, usage| {
                 device
@@ -809,6 +832,7 @@ impl Renderer3D {
                     &depth,
                     scene_depth_sampler.as_ref(),
                     no_spread.as_ref(),
+                    no_shafts.as_ref(),
                 ),
                 color,
                 depth,
@@ -825,6 +849,7 @@ impl Renderer3D {
                 gi,
                 storage: storage_supported,
                 spread,
+                shafts: shafts_slot,
                 height,
             },
             samples,
@@ -1195,6 +1220,8 @@ impl Renderer3D {
             no_gi,
             dummy_depth,
             no_spread,
+            no_shafts,
+            shaft_pass: None,
             frame_buffer,
             sky_view,
             sky_texture,
@@ -1857,6 +1884,16 @@ impl Renderer3D {
         if let Some(map) = &self.terrain_height {
             t.texture(C::Textures, "terrain height map", map.texture());
         }
+        if let Some(view) = &self.no_shafts {
+            t.view(C::Other, "light shafts stand-in", view);
+        }
+    }
+
+    /// Whether the light shafts' own pass runs this frame, with its image
+    /// made (tests).
+    #[cfg(test)]
+    pub(crate) fn light_shaft_pass_on(&self) -> bool {
+        self.screen.shafts_run && self.shaft_pass.is_some() && self.targets.as_ref().is_some_and(|t| t.shafts.is_some())
     }
 
     /// Frees mesh `id`'s GPU memory; it draws nothing from now on.
@@ -2558,8 +2595,8 @@ impl Renderer3D {
     }
 
     /// Whether this frame has anything to draw. A target camera always
-    /// draws (its render target is cleared even with nothing in sight),
-    /// and so do held items (`view_model.rs`) alone.
+    /// clears its target even with nothing in sight. Compute passes, effects
+    /// and held items (`view_model.rs`) can also run on their own.
     pub fn has_draws(&self) -> bool {
         self.static_batches.iter().any(Option::is_some)
             || !self.lists.views.is_empty()
@@ -2570,6 +2607,8 @@ impl Renderer3D {
             || self.debug_lines.as_ref().is_some_and(|l| l.count() > 0)
             || !self.lists.computes.is_empty()
             || !self.lists.scene_computes.is_empty()
+            || !self.effects.frame.is_empty()
+            || !self.effects.target_frame.is_empty()
     }
 
     #[cfg(test)]
