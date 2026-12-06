@@ -20,15 +20,23 @@ fn frame(material: Option<&str>, sky: Option<&str>) -> Option<image::RgbaImage> 
     ctx.scene3d.lighting.shadows = false;
     ctx.gfx.clear_color = Color::BLACK;
     if let Some(sky) = sky {
-        let shader = ctx.gfx.try_create_sky_shader("own names sky", sky).expect("the sky shader compiles");
+        let shader = ctx
+            .gfx
+            .try_create_sky_shader("own names sky", sky)
+            .expect("the sky shader compiles");
         ctx.scene3d.sky.shader = Some(shader);
     }
     let mut desc = MaterialDesc::color(Color::rgb(1.0, 0.0, 0.0));
     desc.unlit = true;
-    desc.shader = material.map(|s| ctx.gfx.try_create_shader("own names", s).expect("the material shader compiles"));
+    desc.shader = material.map(|s| {
+        ctx.gfx
+            .try_create_shader("own names", s)
+            .expect("the material shader compiles")
+    });
     let material = ctx.gfx.create_material(desc);
     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
-    ctx.world.spawn((crate::d3::Transform::at(vec3(0.0, 0.0, -5.0)), Model::new(mesh)));
+    ctx.world
+        .spawn((crate::d3::Transform::at(vec3(0.0, 0.0, -5.0)), Model::new(mesh)));
     let mut camera = ctx.scene3d.camera;
     camera.position = Vec3::ZERO;
     camera.look_at(vec3(0.0, 0.0, -5.0));
@@ -75,13 +83,25 @@ fn game_shaders_with_helpers_named_like_the_engines_compile_and_draw() {
     let middle = |shot: &image::RgbaImage| shot.get_pixel(SIZE.0 / 2, SIZE.1 / 2).0;
     let corner = |shot: &image::RgbaImage| shot.get_pixel(1, 1).0;
     assert!(red(middle(&plain)), "the box without a shader: {:?}", middle(&plain));
-    assert!(!green(corner(&plain)), "the background without a sky shader: {:?}", corner(&plain));
+    assert!(
+        !green(corner(&plain)),
+        "the background without a sky shader: {:?}",
+        corner(&plain)
+    );
 
     let material = game_shader("material", &names);
     let sky = game_shader("sky", &names);
     let drawn = frame(Some(&material), Some(&sky)).expect("the GPU was there a moment ago");
-    assert!(green(middle(&drawn)), "the box, from the game's own helpers: {:?}", middle(&drawn));
-    assert!(green(corner(&drawn)), "the sky, from the game's own helpers: {:?}", corner(&drawn));
+    assert!(
+        green(middle(&drawn)),
+        "the box, from the game's own helpers: {:?}",
+        middle(&drawn)
+    );
+    assert!(
+        green(corner(&drawn)),
+        "the sky, from the game's own helpers: {:?}",
+        corner(&drawn)
+    );
 }
 
 /// Every other kind of game shader built the same way compiles on this
@@ -102,7 +122,13 @@ fn every_kind_of_game_shader_with_helpers_named_like_the_engines_compiles() {
         .try_create_sprite_shader("own names sprite", &game_shader("sprite", &names))
         .expect("a sprite shader");
     // A buffer pass needs compute shaders (not on the webgl2 tier).
-    let compute = ctx.gfx.renderer.as_ref().unwrap().capabilities().available(crate::render::GpuFeature::Compute);
+    let compute = ctx
+        .gfx
+        .renderer
+        .as_ref()
+        .unwrap()
+        .capabilities()
+        .available(crate::render::GpuFeature::Compute);
     if compute {
         ctx.gfx
             .try_create_compute("own names update", &game_shader("update", &names))

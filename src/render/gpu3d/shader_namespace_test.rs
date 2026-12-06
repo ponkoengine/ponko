@@ -21,8 +21,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::crowds::compose_crowd;
 use super::material_input_rules::MaterialInputMode;
 use super::shaders::{
-    compose_compute, compose_compute_fragment, compose_effect, compose_shader_storage,
-    with_reflection_spread, with_terrain_height,
+    compose_compute, compose_compute_fragment, compose_effect, compose_shader_storage, with_reflection_spread,
+    with_terrain_height,
 };
 
 /// What makes a compute pass's code a buffer pass (`update`) while composing.
@@ -254,7 +254,13 @@ pub(crate) fn game_shader(kind: &str, names: &BTreeSet<String>) -> String {
 #[test]
 fn game_shaders_may_declare_the_names_the_engine_gave_back() {
     let names = names_games_may_declare();
-    for name in ["terrain_height", "terrain_normal", "instance_emissive", "tent_below", "drawn_position"] {
+    for name in [
+        "terrain_height",
+        "terrain_normal",
+        "instance_emissive",
+        "tent_below",
+        "drawn_position",
+    ] {
         assert!(names.contains(name), "{name} is among the names checked");
     }
     let mut failures = Vec::new();
@@ -281,6 +287,26 @@ fn game_shaders_may_declare_the_names_the_engine_gave_back() {
             failures.push(format!("buffer compute pass: {e}"));
         }
     }
+    // Each name on its own (a compiler stops at the first redefinition, so
+    // this names every one that clashes), up to its first failing variant.
+    for name in &names {
+        let one = BTreeSet::from([name.clone()]);
+        for kind in KINDS {
+            let user = game_shader(kind, &one);
+            let clash = crate::render::shader_rules::check(kind, &user)
+                .map(|(_, m)| m)
+                .or_else(|| {
+                    compositions(&user)
+                        .into_iter()
+                        .filter(|(k, source)| *k == kind && !source.contains(UPDATE_STUB))
+                        .find_map(|(_, source)| super::shaders::check_shader(kind, &source).err())
+                });
+            if let Some(e) = clash {
+                let first = e.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().to_string();
+                failures.push(format!("{kind} shader with its own `{name}`: {first}"));
+            }
+        }
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
@@ -301,9 +327,14 @@ fn the_scanner_finds_every_kind_of_module_scope_declaration() {
 fn the_engine_adds_only_reserved_names_to_game_shaders() {
     let rc1 = rc1_names();
     let mut found = Vec::new();
-    for (source, by_kind) in [("the engine", engine_names_by_kind()), ("ponko cook", cook_names_by_kind())] {
+    for (source, by_kind) in [
+        ("the engine", engine_names_by_kind()),
+        ("ponko cook", cook_names_by_kind()),
+    ] {
         for (kind, names) in &by_kind {
-            let before = rc1.get(*kind).unwrap_or_else(|| panic!("the fixture has a [{kind}] section"));
+            let before = rc1
+                .get(*kind)
+                .unwrap_or_else(|| panic!("the fixture has a [{kind}] section"));
             for name in unreserved_additions(names, before) {
                 found.push(format!("{source}, {kind} shaders: {name}"));
             }
@@ -341,7 +372,10 @@ fn the_engine_and_the_cook_put_the_same_names_in_scope() {
     let cook = cook_names_by_kind();
     for (kind, names) in &cook {
         let missing: Vec<&String> = names.difference(&engine[kind]).collect();
-        assert!(missing.is_empty(), "{kind}: the cook declares {missing:?} the engine doesn't");
+        assert!(
+            missing.is_empty(),
+            "{kind}: the cook declares {missing:?} the engine doesn't"
+        );
     }
     for (kind, names) in &engine {
         let missing: Vec<&String> = names.difference(&cook[kind]).collect();

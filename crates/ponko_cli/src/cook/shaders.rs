@@ -424,7 +424,11 @@ mod tests {
             .iter()
             .map(|n| format!("fn {n}(x: f32) -> f32 {{ return x * 0.5; }}\n"))
             .collect();
-        let sum = names.iter().map(|n| format!("{n}(0.1)")).collect::<Vec<_>>().join(" + ");
+        let sum = names
+            .iter()
+            .map(|n| format!("{n}(0.1)"))
+            .collect::<Vec<_>>()
+            .join(" + ");
         for (hook, kind) in [
             (
                 format!("fn surface(s: Surface) -> Surface {{ var o = s; o.albedo = vec3<f32>({sum}); return o; }}"),
@@ -434,10 +438,22 @@ mod tests {
                 format!("fn fragment(p: SpritePixel) -> vec4<f32> {{ return vec4<f32>({sum}); }}"),
                 ShaderKind::Sprite,
             ),
-            (format!("fn sky(dir: vec3<f32>) -> vec3<f32> {{ return vec3<f32>({sum}); }}"), ShaderKind::Sky),
-            (format!("fn effect(p: Pixel) -> vec3<f32> {{ return vec3<f32>({sum}); }}"), ShaderKind::Effect),
-            (format!("fn compute(c: Cell) -> vec4<f32> {{ return vec4<f32>({sum}); }}"), ShaderKind::Compute),
-            (format!("fn update(i: u32) {{ items[i] = vec4<f32>({sum}); }}"), ShaderKind::Compute),
+            (
+                format!("fn sky(dir: vec3<f32>) -> vec3<f32> {{ return vec3<f32>({sum}); }}"),
+                ShaderKind::Sky,
+            ),
+            (
+                format!("fn effect(p: Pixel) -> vec3<f32> {{ return vec3<f32>({sum}); }}"),
+                ShaderKind::Effect,
+            ),
+            (
+                format!("fn compute(c: Cell) -> vec4<f32> {{ return vec4<f32>({sum}); }}"),
+                ShaderKind::Compute,
+            ),
+            (
+                format!("fn update(i: u32) {{ items[i] = vec4<f32>({sum}); }}"),
+                ShaderKind::Compute,
+            ),
         ] {
             let source = format!("{helpers}{hook}\n");
             assert_eq!(validate("own.wgsl", &source, None), Ok(kind), "{hook}");

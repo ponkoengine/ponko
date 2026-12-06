@@ -593,7 +593,8 @@ fn effects_compute_passes_and_sky_shaders_may_call_the_helpers_and_read_nothing(
         ctx.gfx.terrain_height_map().is_some(),
         "the map is made: the slot is there"
     );
-    let effect = "fn effect(p: Pixel) -> vec3<f32> { return p.color + vec3<f32>(ponko_terrain_height(vec2<f32>(0.0))); }";
+    let effect =
+        "fn effect(p: Pixel) -> vec3<f32> { return p.color + vec3<f32>(ponko_terrain_height(vec2<f32>(0.0))); }";
     ctx.gfx.try_create_effect("height effect", effect).expect("an effect");
     let compute = "fn compute(c: Cell) -> vec4<f32> { return vec4<f32>(ponko_terrain_height(vec2<f32>(0.0))); }";
     ctx.gfx

@@ -133,7 +133,14 @@ pub(super) fn build_fragment_compute(
         label: Some(name),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
-    super::shaders::effect_pipeline(device, layout, name, &module, "ponko_vs_compute_texels", "ponko_fs_compute_texels")
+    super::shaders::effect_pipeline(
+        device,
+        layout,
+        name,
+        &module,
+        "ponko_vs_compute_texels",
+        "ponko_fs_compute_texels",
+    )
 }
 
 /// Whether a texture compute pass can run as a fragment pass on a target
