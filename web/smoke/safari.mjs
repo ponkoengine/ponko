@@ -122,6 +122,9 @@ async function checkPage(entry, base, runs, args) {
     backend: null,
     ua: null,
     take(report) {
+      // The final poll sends the page away. Keep the report's counts and
+      // picture tied to the sample the verdict used.
+      if (run.done) return;
       samples.push({
         at: seconds(), counts: report.counts, gallery: report.gallery, visible: report.visible,
         canvas: report.canvas, picture: report.picture,
