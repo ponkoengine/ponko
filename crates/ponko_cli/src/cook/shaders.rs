@@ -234,6 +234,29 @@ mod tests {
         std::fs::read_to_string(path).unwrap()
     }
 
+    /// The engine's test of the same name (`src/render/shader_diagnostics.rs`)
+    /// reads the same files: both accept `accept-*` and reject `reject-*`.
+    #[test]
+    fn engine_and_cook_judge_material_input_shaders_alike() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/shaders/material-inputs");
+        let mut checked = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "wgsl") {
+                continue;
+            }
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let verdict = validate(&name, &std::fs::read_to_string(&path).unwrap(), None);
+            assert_eq!(
+                verdict.is_ok(),
+                name.starts_with("accept-"),
+                "{name}: the cook says {verdict:?}"
+            );
+            checked += 1;
+        }
+        assert!(checked >= 8, "the corpus is in {}", dir.display());
+    }
+
     #[test]
     fn cook_validates_extended_material_inputs() {
         let source = "

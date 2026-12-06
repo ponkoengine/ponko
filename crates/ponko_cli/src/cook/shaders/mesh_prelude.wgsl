@@ -34,7 +34,7 @@ struct Frame {
     caster_view_proj: mat4x4<f32>,
     camera: vec4<f32>,     // xyz: camera position; w: 0 in shadow maps, else 1
     sun_dir: vec4<f32>,    // xyz: unit vector towards the sun; w: contact-hardening shadow edge width per unit of distance (0: off)
-    sun_color: vec4<f32>,  // rgb: linear color times intensity
+    sun_color: vec4<f32>,  // rgb: linear color times intensity; w: shadow strength (0 to 1)
     sky: vec4<f32>,        // rgb: linear, times ambient intensity
     ground: vec4<f32>,
     shadow: vec4<f32>,     // cascades (0: no shadows), texel size in uv, normal offset in texels, fade distance
@@ -890,6 +890,8 @@ fn sunlight(world: vec3<f32>, n: vec3<f32>) -> f32 {
             break;
         }
     }
+    // A shadow takes away `Lighting::shadow_strength` of the sun.
+    lit = mix(1.0, lit, frame.sun_color.w);
     return mix(lit, 1.0, fade) * clouds;
 }
 

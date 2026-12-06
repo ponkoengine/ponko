@@ -488,8 +488,26 @@ pub enum Blend {
     Additive = 3,
 }
 
-/// Additional inputs for a 3D material shader that opts into custom inputs.
+/// Additional inputs for a 3D material shader that opts into custom inputs
+/// ([`MaterialDesc::custom_inputs`]).
+///
+/// A shader whose first nonempty line is `// ponko: material inputs` reads
+/// [`values`](Self::values) as `custom_extra[0..12]` and the shared vectors
+/// of [`Graphics::set_material_globals`](crate::gfx::Graphics::set_material_globals)
+/// as `custom_globals[0..16]`; `// ponko: material inputs + textures` also
+/// gives it `custom_texture2`, `custom_texture3` and `custom_array3`.
+/// Materials whose shader has neither line draw exactly as before, at the
+/// same cost.
+///
+/// ```
+/// # use ponko::prelude::*;
+/// let inputs = ponko::render::MaterialInputs::default().with_value(0, vec4(0.75, 0.0, 0.0, 0.0));
+/// assert_eq!(inputs.values[0].x, 0.75);
+/// ```
+///
+/// New fields may be added in any release: start from [`Default`].
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[non_exhaustive]
 pub struct MaterialInputs {
     /// Twelve additional vectors, read as `custom_extra[0]` through `[11]`.
     pub values: [Vec4; 12],
@@ -497,6 +515,31 @@ pub struct MaterialInputs {
     pub textures: [Option<Texture>; 2],
     /// `custom_array3`. An empty slot reads a one-layer white array.
     pub array: Option<TextureArray>,
+}
+
+impl MaterialInputs {
+    with_fields! {
+        /// Sets all twelve [`values`](Self::values).
+        values: [Vec4; 12] => with_values;
+        /// Sets [`textures`](Self::textures): `custom_texture2` and `custom_texture3`.
+        textures: [Option<Texture>; 2] => with_textures;
+        /// Sets [`array`](Self::array): `custom_array3`.
+        array: Option<TextureArray> => with_array;
+    }
+
+    /// Sets `custom_extra[index]`.
+    ///
+    /// # Panics
+    /// If `index` is 12 or more.
+    #[must_use]
+    pub fn with_value(mut self, index: usize, value: Vec4) -> Self {
+        assert!(
+            index < 12,
+            "custom_extra has twelve vectors (0..12); index {index} is out of range"
+        );
+        self.values[index] = value;
+        self
+    }
 }
 
 /// What a [`Material`] is made from.
@@ -563,8 +606,13 @@ pub struct MaterialDesc {
     /// `custom_array2` there (`texture_2d_array<f32>`), each read as its
     /// [`TextureKind`] says.
     pub custom_arrays: [Option<TextureArray>; 3],
-    /// Additional inputs for a shader with `// ponko: material inputs`.
-    /// Use `// ponko: material inputs + textures` to read the extra images.
+    /// Twelve more vectors and three more images for a shader whose first
+    /// nonempty line is `// ponko: material inputs` (or
+    /// `// ponko: material inputs + textures` for the images); see
+    /// [`MaterialInputs`]. `None` (the default): they read zero and white.
+    /// Setting it without a custom shader, or (on a GPU) with a shader
+    /// without that line, is an
+    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid).
     pub custom_inputs: Option<MaterialInputs>,
     /// Stencil test and writes; `None` (the default) is none. See
     /// [`Stencil`] for when they happen and the drawing order they keep.

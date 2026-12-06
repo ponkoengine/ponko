@@ -146,40 +146,85 @@ fn material_inputs_read_all_extra_values_images_and_shared_vectors() {
     expect_pixel(&mut ctx, true);
 }
 
+/// WebGL2 and wgpu's downlevel tier have 16 sampled textures per stage:
+/// the texture opt-in is refused with a `Limit` naming it, and the
+/// uniforms-only opt-in draws.
 #[test]
-fn material_inputs_report_the_texture_limit_but_uniforms_draw_at_webgl2_limits() {
-    let Some(gpu) = support::gpu_adjusted(
-        |_| Ok(wgpu::DeviceDescriptor::default()),
-        |descriptor| descriptor.required_limits = wgpu::Limits::downlevel_webgl2_defaults(),
-    ) else {
+fn material_inputs_report_the_texture_limit_but_uniforms_draw_on_downlevel_tiers() {
+    for (tier, limits) in [
+        ("webgl2", wgpu::Limits::downlevel_webgl2_defaults()),
+        ("downlevel", wgpu::Limits::downlevel_defaults()),
+    ] {
+        let Some(gpu) = support::gpu_adjusted(
+            |_| Ok(wgpu::DeviceDescriptor::default()),
+            |descriptor| descriptor.required_limits = limits.clone(),
+        ) else {
+            return;
+        };
+        let limit = gpu.device.limits().max_sampled_textures_per_shader_stage;
+        let mut ctx = game(gpu);
+        let needs_textures = ctx.gfx.try_create_shader("extra image slots", FULL).unwrap();
+        let error = ctx
+            .gfx
+            .try_create_material(MaterialDesc::default().with_shader(needs_textures))
+            .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Limit, "{tier}");
+        let message = error.to_string();
+        assert!(
+            message.contains("max_sampled_textures_per_shader_stage >= ")
+                && message.contains(&format!("device limit is {limit}")),
+            "{tier}: {message}"
+        );
+
+        let uniforms = ctx.gfx.create_shader("extra uniform slots", UNIFORMS);
+        let inputs = MaterialInputs::default().with_value(11, vec4(1.0, 2.0, 3.0, 4.0));
+        let material = ctx
+            .gfx
+            .create_material(MaterialDesc::default().with_shader(uniforms).with_custom_inputs(inputs));
+        show_material(&mut ctx, material);
+        // Negative control: the shared vectors are still zero.
+        expect_pixel(&mut ctx, false);
+        let mut globals = [Vec4::ZERO; 16];
+        globals[15] = vec4(5.0, 6.0, 7.0, 8.0);
+        ctx.gfx.set_material_globals(globals);
+        expect_pixel(&mut ctx, true);
+    }
+}
+
+/// A material whose shader doesn't opt in uploads nothing more per frame:
+/// setting the shared vectors with no opted-in material sends no bytes,
+/// and an opted-in material's first frame does (the positive control).
+#[test]
+fn materials_without_the_directive_upload_nothing_for_the_inputs() {
+    let Some(gpu) = support::gpu() else {
         return;
     };
     let mut ctx = game(gpu);
-    let needs_textures = ctx.gfx.try_create_shader("extra image slots", FULL).unwrap();
-    let error = ctx
-        .gfx
-        .try_create_material(MaterialDesc::default().with_shader(needs_textures))
-        .unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Limit);
-    assert!(
-        error
-            .to_string()
-            .contains("max_sampled_textures_per_shader_stage >= 19; device limit is 16"),
-        "{error}"
+    let legacy = ctx.gfx.create_shader(
+        "no directive",
+        "fn surface(s: Surface) -> Surface { var out = s; out.albedo = material.custom[0].rgb; return out; }",
     );
-
-    let uniforms = ctx.gfx.create_shader("extra uniform slots", UNIFORMS);
-    let mut inputs = MaterialInputs::default();
-    inputs.values[11] = vec4(1.0, 2.0, 3.0, 4.0);
-    let material = ctx.gfx.create_material(
-        MaterialDesc::default()
-            .with_shader(uniforms)
-            .with_custom_inputs(Some(inputs)),
-    );
+    let material = ctx.gfx.create_material(MaterialDesc::default().with_shader(legacy));
     show_material(&mut ctx, material);
-    expect_pixel(&mut ctx, false);
-    let mut globals = [Vec4::ZERO; 16];
-    globals[15] = vec4(5.0, 6.0, 7.0, 8.0);
-    ctx.gfx.set_material_globals(globals);
-    expect_pixel(&mut ctx, true);
+    let frame_bytes = |ctx: &mut Ctx| {
+        assert!(ctx.render_frame().drew());
+        let uploads = ctx.gfx.renderer.as_ref().unwrap().stats().uploads;
+        uploads.uniforms + uploads.materials
+    };
+    frame_bytes(&mut ctx);
+    let steady = frame_bytes(&mut ctx);
+    ctx.gfx.set_material_globals([Vec4::ONE; 16]);
+    assert_eq!(frame_bytes(&mut ctx), steady, "no material reads the shared vectors");
+
+    let opted = ctx.gfx.create_shader("directive", UNIFORMS);
+    let material = ctx.gfx.create_material(MaterialDesc::default().with_shader(opted));
+    show_material(&mut ctx, material);
+    frame_bytes(&mut ctx);
+    let steady = frame_bytes(&mut ctx);
+    ctx.gfx.set_material_globals([Vec4::ZERO; 16]);
+    assert_eq!(
+        frame_bytes(&mut ctx),
+        steady + 256,
+        "an opted-in material's shared vectors are uploaded when they change"
+    );
 }

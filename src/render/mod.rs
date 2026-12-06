@@ -545,6 +545,8 @@ mod lod_motion_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod lod_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod material_inputs_bench;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod mesh_shader_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod mesh_shader_proto;

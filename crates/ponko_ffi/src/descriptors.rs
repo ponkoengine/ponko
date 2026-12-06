@@ -704,11 +704,14 @@ fn material_ex(c: &ponko::prelude::Ctx, d: &PonkoMaterialDescEx) -> Result<ponko
         .with_texture_transform(d.texture_transform.to_rust());
     if d.has_custom_inputs {
         let inputs = &d.custom_inputs;
-        desc.custom_inputs = Some(MaterialInputs {
-            values: inputs.values.map(ponko::prelude::Vec4::from_array),
-            textures: std::array::from_fn(|i| inputs.has_textures[i].then(|| texture_from_c(inputs.textures[i]))),
-            array: inputs.has_array.then(|| array_from_c(inputs.array)),
-        });
+        desc.custom_inputs = Some(
+            MaterialInputs::default()
+                .with_values(inputs.values.map(ponko::prelude::Vec4::from_array))
+                .with_textures(std::array::from_fn(|i| {
+                    inputs.has_textures[i].then(|| texture_from_c(inputs.textures[i]))
+                }))
+                .with_array(inputs.has_array.then(|| array_from_c(inputs.array))),
+        );
     }
     let overrides = &d.texture_transform_overrides;
     if (overrides.transform_mask | overrides.uv1_mask) >> PONKO_TEXTURE_MAP_COUNT != 0 {
