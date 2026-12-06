@@ -409,7 +409,7 @@ impl Shaders {
         );
         pipelines.inputs = inputs;
         pipelines.reads_scene = reads_scene(user);
-        pipelines.moves_vertices = defines(user, "vertex") || defines(user, "drawn_position");
+        pipelines.moves_vertices = defines(user, "vertex") || defines(user, "ponko_drawn_position");
         if self.warm_variants {
             pipelines.warm();
         }
@@ -951,9 +951,9 @@ const HEIGHT_END: &str = "// ---- terrain height map: end ----";
 /// What a device without a texture slot for the terrain height map has
 /// instead: no ground, so every height is the one outside the map (0), and no
 /// point is covered.
-const HEIGHT_FALLBACK: &str = "fn terrain_height_covers(xz: vec2<f32>) -> bool { return false; } \
-fn terrain_height(xz: vec2<f32>) -> f32 { return 0.0; } \
-fn terrain_normal(xz: vec2<f32>) -> vec3<f32> { return vec3<f32>(0.0, 1.0, 0.0); }";
+const HEIGHT_FALLBACK: &str = "fn ponko_terrain_height_covers(xz: vec2<f32>) -> bool { return false; } \
+fn ponko_terrain_height(xz: vec2<f32>) -> f32 { return 0.0; } \
+fn ponko_terrain_normal(xz: vec2<f32>) -> vec3<f32> { return vec3<f32>(0.0, 1.0, 0.0); }";
 
 /// A material shader `source` for a device with (`height`) or without a
 /// texture slot for the terrain height map (see `GpuLimits::terrain_height`):
@@ -1118,8 +1118,8 @@ pub(super) fn compose_material(user: &str, decals: bool, gi: bool) -> String {
     if !defines(user, "surface") {
         source.push_str("fn surface(s: Surface) -> Surface { return s; }\n");
     }
-    if !defines(user, "drawn_position") {
-        source.push_str("fn drawn_position(v: Vertex) -> vec3<f32> { return v.position; }\n");
+    if !defines(user, "ponko_drawn_position") {
+        source.push_str("fn ponko_drawn_position(v: Vertex) -> vec3<f32> { return v.position; }\n");
     }
     source.push_str(&MESH_MAIN.replace("// STATIC_INSTANCE_HELPER", include_str!("instance_vertex.wgsl")));
     source

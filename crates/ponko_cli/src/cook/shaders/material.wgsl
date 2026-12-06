@@ -348,7 +348,7 @@ fn baked_light(world: vec3<f32>, n: vec3<f32>, uv1: vec2<f32>) -> vec4<f32> {
 // ---- the engine's entry points ----
 fn vertex(v: Vertex) -> Vertex { return v; }
 fn surface(s: Surface) -> Surface { return s; }
-fn drawn_position(v: Vertex) -> vec3<f32> { return v.position; }
+fn ponko_drawn_position(v: Vertex) -> vec3<f32> { return v.position; }
 // The entry points of every material shader (see mesh.wgsl).
 
 struct VertexIn {
@@ -440,7 +440,7 @@ fn instance_lightmap(in: VertexIn) -> f32 {
 
 // The model's emissive strength (1 unless the game set one), from the
 // matrix's spare fourth slot of its last row.
-fn instance_emissive(in: VertexIn) -> f32 {
+fn ponko_instance_emissive_of(in: VertexIn) -> f32 {
     return static_instance(in).m3.w;
 }
 
@@ -463,7 +463,7 @@ fn vs_main(input: VertexIn) -> VertexOut {
     let v = world_vertex(in);
     var out: VertexOut;
     out.decal_layers = instance_decal_layers(in);
-    out.clip = frame.view_proj * vec4<f32>(drawn_position(v), 1.0);
+    out.clip = frame.view_proj * vec4<f32>(ponko_drawn_position(v), 1.0);
     out.world = v.position;
     out.normal = v.normal;
     // The multi-UV build interpolates the two input coordinate sets.
@@ -474,7 +474,7 @@ fn vs_main(input: VertexIn) -> VertexOut {
     out.origin = v.origin;
     out.fade = in.m1.w;
     out.lightmap = instance_lightmap(in);
-    out.emissive = instance_emissive(in);
+    out.emissive = ponko_instance_emissive_of(in);
     return out;
 }
 
@@ -981,13 +981,13 @@ fn transparent_color(in: VertexOut, front: bool) -> vec4<f32> {
         }
         let alpha = select(1.0, s.alpha, coverage == 1u || coverage == 3u);
         if coverage == 3u {
-            return additive_color(shade(s) + specular_transmission(s), s.world, alpha);
+            return ponko_additive_color(shade(s) + specular_transmission(s), s.world, alpha);
         }
         let lit = fog(shade(s), s.world) + specular_transmission(s);
         return vec4<f32>(lit * alpha, alpha);
     }
     if material.layer_info.w == 3u {
-        return additive_color(shade(s), s.world, s.alpha);
+        return ponko_additive_color(shade(s), s.world, s.alpha);
     }
     return vec4<f32>(fog(shade(s), s.world) * s.alpha, s.alpha);
 }
@@ -996,7 +996,7 @@ fn transparent_color(in: VertexOut, front: bool) -> vec4<f32> {
 // pass's premultiplied blending (source + destination * (1 - source alpha))
 // an alpha of 0 keeps the destination whole. Fog dims the light with
 // distance (what fog leaves of it) without adding its own color.
-fn additive_color(lit: vec3<f32>, world: vec3<f32>, alpha: f32) -> vec4<f32> {
+fn ponko_additive_color(lit: vec3<f32>, world: vec3<f32>, alpha: f32) -> vec4<f32> {
     let through_fog = fog(lit, world) - fog(vec3<f32>(0.0), world);
     return vec4<f32>(max(through_fog, vec3<f32>(0.0)) * alpha, 0.0);
 }
@@ -1144,8 +1144,8 @@ fn vs_velocity(in: VelocityIn) -> VelocityOut {
     let before = world_vertex_before(b);
     var out: VelocityOut;
     // Drawn where `vs_main` draws it; the last frame's point is where it was
-    // (what the history shows there), as `drawn_position` keeps it on screen.
-    let drawn = drawn_position(now);
+    // (what the history shows there), as `ponko_drawn_position` keeps it on screen.
+    let drawn = ponko_drawn_position(now);
     out.clip = frame.view_proj * vec4<f32>(drawn, 1.0);
     out.rigid = frame.reprojection * vec4<f32>(drawn, 1.0);
     out.before = frame.previous_view_proj * vec4<f32>(before.position, 1.0);
@@ -1174,8 +1174,8 @@ fn vs_velocity_still(input: VertexIn) -> VelocityOut {
     let before = world_vertex_before(in);
     var out: VelocityOut;
     // Drawn where `vs_main` draws it; the last frame's point is where it was
-    // (what the history shows there), as `drawn_position` keeps it on screen.
-    let drawn = drawn_position(now);
+    // (what the history shows there), as `ponko_drawn_position` keeps it on screen.
+    let drawn = ponko_drawn_position(now);
     out.clip = frame.view_proj * vec4<f32>(drawn, 1.0);
     out.rigid = frame.reprojection * vec4<f32>(drawn, 1.0);
     out.before = frame.previous_view_proj * vec4<f32>(before.position, 1.0);

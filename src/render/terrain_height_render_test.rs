@@ -85,7 +85,7 @@ fn frame(ctx: &mut Ctx, name: &str) -> image::RgbaImage {
 /// A layer whose vertex stage stands each vertex on the ground.
 const STANDS: &str = "fn vertex(v: Vertex) -> Vertex {
     var o = v;
-    o.position.y = terrain_height(v.position.xz);
+    o.position.y = ponko_terrain_height(v.position.xz);
     return o;
 }";
 
@@ -93,7 +93,7 @@ const STANDS: &str = "fn vertex(v: Vertex) -> Vertex {
 /// above `LEVEL`: red above, blue not.
 const ABOVE: &str = "fn surface(s: Surface) -> Surface {
     var o = s;
-    o.albedo = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), terrain_height(s.world.xz) > 10.0);
+    o.albedo = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), ponko_terrain_height(s.world.xz) > 10.0);
     return o;
 }";
 
@@ -463,7 +463,7 @@ const WITH_IMAGES: &str = "// ponko: material inputs + textures
 fn surface(s: Surface) -> Surface {
     var o = s;
     let white = textureLoad(custom_texture2, vec2<i32>(0), 0).r > 0.9;
-    o.albedo = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), white && abs(terrain_height(vec2<f32>(0.0)) - 5.0) < 0.01);
+    o.albedo = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), white && abs(ponko_terrain_height(vec2<f32>(0.0)) - 5.0) < 0.01);
     o.unlit = true;
     return o;
 }";
@@ -526,7 +526,7 @@ fn the_normal_just_outside_a_raised_height_map_points_up() {
         "
         fn surface(s: Surface) -> Surface {
             var o = s;
-            o.albedo = vec3<f32>(terrain_normal(vec2<f32>(-0.25, 0.5)).y, 0.0, 0.0);
+            o.albedo = vec3<f32>(ponko_terrain_normal(vec2<f32>(-0.25, 0.5)).y, 0.0, 0.0);
             return o;
         }",
     );
@@ -593,13 +593,13 @@ fn effects_compute_passes_and_sky_shaders_may_call_the_helpers_and_read_nothing(
         ctx.gfx.terrain_height_map().is_some(),
         "the map is made: the slot is there"
     );
-    let effect = "fn effect(p: Pixel) -> vec3<f32> { return p.color + vec3<f32>(terrain_height(vec2<f32>(0.0))); }";
+    let effect = "fn effect(p: Pixel) -> vec3<f32> { return p.color + vec3<f32>(ponko_terrain_height(vec2<f32>(0.0))); }";
     ctx.gfx.try_create_effect("height effect", effect).expect("an effect");
-    let compute = "fn compute(c: Cell) -> vec4<f32> { return vec4<f32>(terrain_height(vec2<f32>(0.0))); }";
+    let compute = "fn compute(c: Cell) -> vec4<f32> { return vec4<f32>(ponko_terrain_height(vec2<f32>(0.0))); }";
     ctx.gfx
         .try_create_compute("height compute", compute)
         .expect("a compute pass");
-    let sky = "fn sky(dir: vec3<f32>) -> vec3<f32> { return vec3<f32>(terrain_height(dir.xz), 0.0, 0.0); }";
+    let sky = "fn sky(dir: vec3<f32>) -> vec3<f32> { return vec3<f32>(ponko_terrain_height(dir.xz), 0.0, 0.0); }";
     ctx.gfx.try_create_sky_shader("height sky", sky).expect("a sky shader");
 }
 
@@ -737,7 +737,7 @@ const SUN_MASK: &str = "fn surface(s: Surface) -> Surface {
 /// height where the model is.
 const LIFTED: &str = "fn vertex(v: Vertex) -> Vertex {
     var o = v;
-    o.position.y += terrain_height(v.origin.xz);
+    o.position.y += ponko_terrain_height(v.origin.xz);
     return o;
 }";
 

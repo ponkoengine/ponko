@@ -8,7 +8,7 @@ use crate::error::{Error, ErrorKind};
 use crate::gfx::Graphics;
 
 /// A rectangle of the world whose ground height a material shader can read:
-/// `terrain_height(xz)`, `terrain_normal(xz)` and `terrain_height_covers(xz)`
+/// `ponko_terrain_height(xz)`, `ponko_terrain_normal(xz)` and `ponko_terrain_height_covers(xz)`
 /// in the vertex and the fragment stage, fed by what the game writes with
 /// [`Graphics::write_terrain_heights`]. Made with
 /// [`Graphics::create_terrain_height_map`]. For a fine snow layer that follows the
@@ -202,7 +202,7 @@ impl TerrainHeightMapDesc {
 
 impl Graphics {
     /// Makes the terrain height map `desc` describes, which material shaders
-    /// read as `terrain_height(xz)` (see [`TerrainHeightMapDesc`]); one
+    /// read as `ponko_terrain_height(xz)` (see [`TerrainHeightMapDesc`]); one
     /// map at a time, so this replaces the last (its texels start over at
     /// [`outside`](TerrainHeightMapDesc::outside): write the tiles again).
     /// Nothing is made or uploaded until a game calls this.

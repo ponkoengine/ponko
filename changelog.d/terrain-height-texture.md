@@ -2,8 +2,8 @@
 ### Added
 - Terrain height for custom materials. `Graphics::create_terrain_height_map(&TerrainHeightMapDesc)` makes an
   `R32Float` image of the ground's height over a rectangle of the world, and material shaders read it in
-  the vertex and the fragment stage as `terrain_height(xz)`, `terrain_normal(xz)` and
-  `terrain_height_covers(xz)`: a layer that stands on the terrain, puddles, snow, grass roots, a
+  the vertex and the fragment stage as `ponko_terrain_height(xz)`, `ponko_terrain_normal(xz)` and
+  `ponko_terrain_height_covers(xz)`: a layer that stands on the terrain, puddles, snow, grass roots, a
   decal-like sheet. `write_terrain_heights(&Heightfield, corner)` fills it from a tile,
   `write_terrain_heights_in` follows an edit and `clear_terrain_heights` drops a tile that streamed out;
   each uploads only the texels of the block it covers. A game that never asks has no texture and

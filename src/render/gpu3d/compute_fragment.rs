@@ -32,7 +32,7 @@ use super::HDR_FORMAT;
 pub(super) enum PassPipeline {
     /// `cs_compute` (texture and buffer passes).
     Compute(wgpu::ComputePipeline),
-    /// `fs_compute_texels` over a scratch target (texture passes only).
+    /// `ponko_fs_compute_texels` over a scratch target (texture passes only).
     Fragment(wgpu::RenderPipeline),
 }
 
@@ -133,7 +133,7 @@ pub(super) fn build_fragment_compute(
         label: Some(name),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
-    super::shaders::effect_pipeline(device, layout, name, &module, "vs_compute_texels", "fs_compute_texels")
+    super::shaders::effect_pipeline(device, layout, name, &module, "ponko_vs_compute_texels", "ponko_fs_compute_texels")
 }
 
 /// Whether a texture compute pass can run as a fragment pass on a target

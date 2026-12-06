@@ -1,12 +1,12 @@
 //! The tent filters' weights (`ShadowFilter::Tent5` and `Tent7`), as the
-//! mesh shader's `cascade_tent` folds them into bilinear lookups, checked
+//! mesh shader's `ponko_cascade_tent` folds them into bilinear lookups, checked
 //! against the analytic tent: each texel's weight is the tent's area over
 //! that texel, and a straight shadow edge comes out as the tent's integral.
 //! `tent_lookups` is the shader's arithmetic, line for line, in Rust; the
 //! GPU tests (`shadow_filter_render_test.rs`) measure what the shader draws.
 use super::{ShadowFilter, TENT5_RADIUS, TENT7_RADIUS};
 
-/// The shader's `tent_below`: the share of a tent `r` texels in radius left
+/// The shader's `ponko_tent_below`: the share of a tent `r` texels in radius left
 /// of `x`.
 fn tent_below(x: f32, r: f32) -> f32 {
     let t = x.clamp(-r, r);
@@ -17,7 +17,7 @@ fn tent_below(x: f32, r: f32) -> f32 {
     }
 }
 
-/// One axis of the shader's `cascade_tent` for a point `f` (0 to 1) past
+/// One axis of the shader's `ponko_cascade_tent` for a point `f` (0 to 1) past
 /// the center of texel 0: each lookup's position in texels (from texel 0's
 /// center; a bilinear lookup between texels `floor(p)` and `floor(p) + 1`)
 /// and weight.

@@ -375,7 +375,9 @@ What a sprite shader can use:
 It returns a color with straight alpha (premultiplied for
 `BlendMode::Premultiplied`) and may `discard`. Every binding is the
 engine's, so a sprite shader declares no `@group`/`@binding` and no entry
-points; it works with every blend mode.
+points; it works with every blend mode. Names that start with `ponko_` are
+the engine's (see [Names the engine reserves](3d.md#names-the-engine-reserves)):
+give your own helpers any other name.
 
 Loaded sprite shaders hot reload like textures. One that doesn't compile is
 an error with the line in your file (`dissolve.wgsl:6:12: error: ...`), also

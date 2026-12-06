@@ -48,7 +48,7 @@ pub(crate) struct Features {
     /// `GpuLimits::reflection_spread`).
     pub spread: bool,
     /// The terrain height map's binding is in the frame bind groups (see
-    /// `GpuLimits::terrain_height`); without, `terrain_height()` reads 0.
+    /// `GpuLimits::terrain_height`); without, `ponko_terrain_height()` reads 0.
     pub height: bool,
 }
 

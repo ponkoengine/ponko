@@ -315,7 +315,7 @@ impl FarTerrain {
     /// Grows each of its meshes' culling bounds to also hold the world
     /// sphere at `center` with `radius` (meshes made from now on: call it
     /// before the first update). For a ground material whose shader draws
-    /// the far ground elsewhere than it is (`drawn_position`, sliding it
+    /// the far ground elsewhere than it is (`ponko_drawn_position`, sliding it
     /// inside a short far plane): a sphere over the whole world keeps every
     /// mesh from being culled by distance.
     ///

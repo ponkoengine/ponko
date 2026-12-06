@@ -646,7 +646,7 @@ pub struct MaterialDesc {
     /// the fog: a sea drawn to the horizon keeps its line, a card meant as
     /// part of the sky takes none (0). Applies to custom shaders too, and
     /// one can set it per pixel: its `surface` may assign the private
-    /// `fog_keep` (the share the fog leaves, `1 - fog_limit`, 0 to 1).
+    /// `ponko_fog_keep` (the share the fog leaves, `1 - fog_limit`, 0 to 1).
     pub fog_limit: f32,
     /// Layers over the surface: clear coat, sheen, specular strength and
     /// color, index of refraction, anisotropy, iridescence. Default none;
