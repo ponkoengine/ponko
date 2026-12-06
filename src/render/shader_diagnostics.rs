@@ -749,3 +749,64 @@ mod texel_portability_tests {
         assert!(message.contains("`@group`"), "{message}");
     }
 }
+
+/// The engine and `ponko cook` accept and reject the same material shaders
+/// with custom inputs: the cook's test of the same name reads the same
+/// files. The engine once took its own input declarations for the game's
+/// (they sat after the game's marker), so it refused shaders that cooked.
+#[cfg(all(test, feature = "3d"))]
+mod material_inputs_agreement {
+    use super::*;
+
+    fn corpus() -> Vec<(String, String)> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shaders/material-inputs");
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|e| e == "wgsl"))
+            .map(|path| {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                (name, std::fs::read_to_string(&path).unwrap())
+            })
+            .collect();
+        files.sort();
+        assert!(files.len() >= 8, "the corpus is in {}", dir.display());
+        files
+    }
+
+    #[test]
+    fn engine_and_cook_judge_material_input_shaders_alike() {
+        for (name, source) in corpus() {
+            let composed = crate::render::compose_shader(&source);
+            let verdict = diagnose(
+                &name,
+                ShaderKind::Material,
+                crate::render::FULL_MATERIAL_VARIANT,
+                &composed,
+            );
+            assert_eq!(
+                verdict.is_ok(),
+                name.starts_with("accept-"),
+                "{name}: the engine says {:?}",
+                verdict.err().map(|d| d.message)
+            );
+        }
+    }
+
+    /// The contract rules see exactly the game's text: the engine's input
+    /// declarations stay before the game's marker in every mode.
+    #[test]
+    fn the_game_range_holds_only_the_games_code() {
+        for (name, source) in corpus() {
+            let composed = crate::render::compose_shader(&source);
+            let range = game_range(&composed).expect("a material has the game's marker");
+            let game = &composed[range];
+            let first = source.lines().find(|line| !line.trim().is_empty()).unwrap();
+            assert_eq!(game.lines().find(|line| !line.trim().is_empty()), Some(first), "{name}");
+            assert!(
+                !game.contains("custom_extra: array") && !game.contains("var custom_texture2"),
+                "{name}"
+            );
+        }
+    }
+}

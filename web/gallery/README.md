@@ -55,14 +55,19 @@ its required features, and sits on one line.
 Every example with a window that shows something on its own or with a
 mouse and keyboard is listed. Left out: those without a picture (`headless`,
 `ecs`, `action_map`, `net_messages`, `net_replication`, `net_prediction`,
-`navmesh3d`, `ffi_bench`, `validation_bundle`; `audio3d` and `audio_mixer`
-are sounds with an empty scene; `window` draws nothing), those that need
+`navmesh3d`, `ffi_bench`, `validation_bundle`; `navmesh3d_bake` prints how
+long a bake took and reads and writes a `.nav` file with `std::fs`, which a
+browser doesn't have; `audio3d` and `audio_mixer` are sounds with an empty
+scene; `window` draws nothing), those that need
 something a gallery page doesn't give them (`lockstep`: a second player over
 the network; `net_arena`: a server; `net_webrtc`: a peer; `hotpatch`: a
 running `dx`; `scene_viewer`: a scene file named in the environment;
 `video_player`: a video file named on the command line; `bake_lighting`: a
 file of baked light it writes first; `gamepad`: a controller, which the
-headless check can't plug in; `phone`: a phone's insets and keyboard), the
+headless check can't plug in; `phone`: a phone's insets and keyboard;
+`dlss_probe`: NVIDIA's DLSS, which exists on Windows with Direct3D 12 only,
+so in a browser it builds but only prints "not available" to a console the
+page doesn't show), the
 smoke-test fixtures (`web_smoke`, `web_smoke_3d`, `web_editor_save`,
 `web_editor_unloaded`, `web_threads`, `web_threads_warning`, `web_spectrum`,
 `web_video`) and `bunnymark` (the same picture as `bunnymark_ecs`, which is

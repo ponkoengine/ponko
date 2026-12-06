@@ -369,8 +369,8 @@ struct Shared {
     /// Whether this frame's grid is on.
     grid_on: bool,
     draw_layout: wgpu::BindGroupLayout,
-    layout: wgpu::PipelineLayout,
-    shadow_layout: wgpu::PipelineLayout,
+    layouts: (wgpu::PipelineLayout, wgpu::PipelineLayout),
+    input_layouts: [Option<(wgpu::PipelineLayout, wgpu::PipelineLayout)>; 2],
     /// A zero-stride instance buffer for vertex slot 1 (the records come
     /// from storage).
     marker: wgpu::Buffer,
@@ -909,20 +909,30 @@ impl Renderer3D {
                 uniform(4, vertex, true),
             ],
         });
-        let pipeline_layout = |label, frame: &wgpu::BindGroupLayout| {
+        let pipeline_layout = |label, frame: &wgpu::BindGroupLayout, material: &wgpu::BindGroupLayout| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: &[
                     Some(frame),
-                    Some(&self.resources.material_layout),
+                    Some(material),
                     Some(&self.scene_layout),
                     Some(&draw_layout),
                 ],
                 immediate_size: 0,
             })
         };
-        let layout = pipeline_layout("crowd pipeline layout", &self.frame_sources.layout);
-        let shadow_layout = pipeline_layout("crowd shadow pipeline layout", &self.crowds.shadow_frame);
+        let layouts_for = |material: &wgpu::BindGroupLayout| {
+            (
+                pipeline_layout("crowd pipeline layout", &self.frame_sources.layout, material),
+                pipeline_layout("crowd shadow pipeline layout", &self.crowds.shadow_frame, material),
+            )
+        };
+        let layouts = layouts_for(&self.resources.material_layout);
+        let input_layouts = self
+            .resources
+            .input_material_layouts
+            .each_ref()
+            .map(|layout| layout.as_ref().map(layouts_for));
         let marker = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some("crowd instance marker"),
             size: size_of::<Instance3D>() as u64,
@@ -941,8 +951,8 @@ impl Renderer3D {
             grid_scratch: Vec::new(),
             grid_on: false,
             draw_layout,
-            layout,
-            shadow_layout,
+            layouts,
+            input_layouts,
             marker,
             storage_align: limits.min_storage_buffer_offset_alignment,
             uniform_align: limits.min_uniform_buffer_offset_alignment,
@@ -1266,10 +1276,15 @@ impl Renderer3D {
             label: Some("crowd material"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
+        let (layout, shadow_layout) = set
+            .inputs
+            .index()
+            .and_then(|i| shared.input_layouts[i].as_ref())
+            .unwrap_or(&shared.layouts);
         let builder = super::shaders::SideBuilder {
             module,
-            layout: shared.layout.clone(),
-            shadow_layout: shared.shadow_layout.clone(),
+            layout: layout.clone(),
+            shadow_layout: shadow_layout.clone(),
             crowd: true,
             ..set.builder.clone()
         };

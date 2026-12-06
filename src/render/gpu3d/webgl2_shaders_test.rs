@@ -27,6 +27,20 @@ fn surface(s: Surface) -> Surface {
     return out;
 }";
 
+const MATERIAL_INPUTS: &str = "
+    // ponko: material inputs
+    fn vertex(v: Vertex) -> Vertex {
+        var out = v;
+        out.position += custom_globals[15].xyz;
+        return out;
+    }
+    fn surface(s: Surface) -> Surface {
+        var out = s;
+        out.albedo *= custom_extra[11].rgb * custom_globals[0].rgb;
+        return out;
+    }
+";
+
 /// A game's shader that loads the scene depth itself, as the book allows.
 const DIRECT_LOAD: &str = "
 fn surface(s: Surface) -> Surface {
@@ -114,6 +128,7 @@ pub(super) const WEBGL2: glsl::Version = glsl::Version::Embedded {
 fn webgl2_shaders() -> Vec<(&'static str, String)> {
     vec![
         ("built-in material", webgl2_material("")),
+        ("custom material uniforms", webgl2_material(MATERIAL_INPUTS)),
         ("layered transmission", webgl2_material(crate::three::LAYERED_SHADER)),
         ("scene-reading material", webgl2_material(SCENE_READER)),
         ("material loading the depth", webgl2_material(DIRECT_LOAD)),

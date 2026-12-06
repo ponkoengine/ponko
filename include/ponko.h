@@ -263,7 +263,7 @@
 
 #define PONKO_QUERY_FILTER_EX_VERSION 1
 
-#define PONKO_MATERIAL_DESC_EX_VERSION 5
+#define PONKO_MATERIAL_DESC_EX_VERSION 6
 
 #define PONKO_TEXTURE_MAP_COUNT 21
 
@@ -273,7 +273,7 @@
 
 #define PONKO_POST_EX_VERSION 6
 
-#define PONKO_PARTICLE_SETTINGS3D_EX_VERSION 1
+#define PONKO_PARTICLE_SETTINGS3D_EX_VERSION 2
 
 #define PONKO_CAMERA3D_EX_VERSION 2
 
@@ -1081,6 +1081,13 @@ typedef enum PonkoParticleSpace3D {
   PONKO_PARTICLES_WORLD,
   PONKO_PARTICLES_LOCAL,
 } PonkoParticleSpace3D;
+
+typedef enum PonkoParticleDirection3D {
+  PONKO_PARTICLE_DIRECTION_SHAPE = 0,
+  PONKO_PARTICLE_DIRECTION_AXIS = 1,
+  PONKO_PARTICLE_DIRECTION_RANDOM = 2,
+  PONKO_PARTICLE_DIRECTION_OUTWARD = 3,
+} PonkoParticleDirection3D;
 
 typedef enum PonkoParticleShape2D {
   PONKO_PARTICLES2D_POINT,
@@ -3714,6 +3721,10 @@ typedef struct PonkoQueryFilterEx {
   bool sensors;
 } PonkoQueryFilterEx;
 
+typedef struct PonkoMaterialGlobals {
+  float values[16][4];
+} PonkoMaterialGlobals;
+
 typedef struct PonkoMaterialLayers {
   float clearcoat;
   float clearcoat_roughness;
@@ -3787,6 +3798,14 @@ typedef struct PonkoTextureTransformOverrides {
   struct PonkoTextureTransform transforms[PONKO_TEXTURE_MAP_COUNT];
 } PonkoTextureTransformOverrides;
 
+typedef struct PonkoMaterialInputs {
+  float values[12][4];
+  bool has_textures[2];
+  struct PonkoTexture textures[2];
+  bool has_array;
+  struct PonkoTextureArray array;
+} PonkoMaterialInputs;
+
 typedef struct PonkoMaterialDescEx {
   uint32_t struct_size;
   uint32_t version;
@@ -3799,6 +3818,8 @@ typedef struct PonkoMaterialDescEx {
   struct PonkoMaterialTransmission transmission;
   struct PonkoTextureTransform texture_transform;
   struct PonkoTextureTransformOverrides texture_transform_overrides;
+  bool has_custom_inputs;
+  struct PonkoMaterialInputs custom_inputs;
 } PonkoMaterialDescEx;
 
 typedef struct PonkoNavBakeSettingsEx {
@@ -3856,6 +3877,11 @@ typedef struct PonkoParticleSettings3DEx {
   uint32_t version;
   struct PonkoParticleSettings3D settings;
   float softness;
+  uint32_t direction;
+  struct PonkoVec3 direction_axis;
+  float turbulence_strength;
+  float turbulence_frequency;
+  struct PonkoVec3 turbulence_scroll;
 } PonkoParticleSettings3DEx;
 
 typedef struct PonkoCamera3DEx {
@@ -6940,6 +6966,25 @@ enum PonkoStatus ponko_ctx_set_particle_emitter3d(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_particle_burst(struct PonkoCtx *ctx,
                                           uint64_t entity_bits,
                                           uint32_t count);
+
+enum PonkoStatus ponko_ctx_particle_set_rate(struct PonkoCtx *ctx,
+                                             uint64_t entity_bits,
+                                             float rate);
+
+enum PonkoStatus ponko_ctx_particle_set_gravity(struct PonkoCtx *ctx,
+                                                uint64_t entity_bits,
+                                                struct PonkoVec3 gravity);
+
+enum PonkoStatus ponko_ctx_particle_set_color_keys(struct PonkoCtx *ctx,
+                                                   uint64_t entity_bits,
+                                                   const struct PonkoParticleColorKey *color_keys,
+                                                   size_t key_count);
+
+enum PonkoStatus ponko_ctx_particle_set_turbulence(struct PonkoCtx *ctx,
+                                                   uint64_t entity_bits,
+                                                   float strength,
+                                                   float frequency,
+                                                   struct PonkoVec3 scroll);
 
 enum PonkoStatus ponko_ctx_particle_live_count(struct PonkoCtx *ctx,
                                                uint64_t entity_bits,
@@ -10741,6 +10786,9 @@ enum PonkoStatus ponko_ctx_penetrations3d_ex(struct PonkoCtx *ctx,
                                              struct PonkoPenetration3D *out_penetrations,
                                              size_t capacity,
                                              size_t *out_count);
+
+enum PonkoStatus ponko_ctx_set_material_globals(struct PonkoCtx *ctx,
+                                                const struct PonkoMaterialGlobals *globals);
 
 enum PonkoStatus ponko_material_desc_ex_defaults(struct PonkoMaterialDescEx *desc);
 

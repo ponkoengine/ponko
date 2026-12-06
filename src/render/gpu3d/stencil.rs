@@ -65,7 +65,10 @@ struct StencilSet {
 
 /// A set of unbuilt stencil pipelines.
 fn unbuilt() -> Arc<[OnceLock<Option<wgpu::RenderPipeline>>; SLOTS]> {
-    Arc::new(std::array::from_fn(|_| OnceLock::new()))
+    // wgpu objects aren't `Send` on wasm (one thread): the `Arc` only shares them.
+    #[allow(clippy::arc_with_non_send_sync)]
+    let pipelines = Arc::new(std::array::from_fn(|_| OnceLock::new()));
+    pipelines
 }
 
 impl StencilSet {

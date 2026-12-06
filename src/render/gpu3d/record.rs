@@ -383,7 +383,7 @@ impl Renderer3D {
                 });
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, &self.frame_bind_group, &[]);
-                pass.set_bind_group(1, &self.resources.material(material).bind_group, &[]);
+                pass.set_bind_group(1, self.resources.material(material).base_bind_group(), &[]);
                 pass.set_bind_group(2, scene, &[]);
                 pass.set_bind_group(3, &buffer.write, &[]);
                 pass.dispatch_workgroups(buffer.len.div_ceil(64), 1, 1);
@@ -405,7 +405,7 @@ impl Renderer3D {
                         });
                         pass.set_pipeline(pipeline);
                         pass.set_bind_group(0, &self.frame_bind_group, &[]);
-                        pass.set_bind_group(1, &self.resources.material(material).bind_group, &[]);
+                        pass.set_bind_group(1, self.resources.material(material).base_bind_group(), &[]);
                         pass.set_bind_group(2, scene, &[]);
                         pass.set_bind_group(3, &state.group, &[]);
                         let size = state.target.size();
@@ -425,7 +425,7 @@ impl Renderer3D {
                         let mut pass = texel_pass(encoder, "3d compute as fragments", &views.scratch_view, time(steps.timer));
                         pass.set_pipeline(pipeline);
                         pass.set_bind_group(0, &fragment.frame_group, &[]);
-                        pass.set_bind_group(1, &self.resources.material(material).bind_group, &[]);
+                        pass.set_bind_group(1, self.resources.material(material).base_bind_group(), &[]);
                         pass.set_bind_group(2, scene, &[]);
                         pass.set_bind_group(3, &state.group, &[]);
                         pass.draw(0..3, 0..1);
@@ -1524,7 +1524,7 @@ impl Renderer3D {
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &target.frame_bind_group, &[]);
-            pass.set_bind_group(1, &self.resources.material(material).bind_group, &[]);
+            pass.set_bind_group(1, self.resources.material(material).base_bind_group(), &[]);
             pass.set_bind_group(2, source, &[]);
             if let Some(dummy) = self.resources.storage_dummy.as_ref() {
                 pass.set_bind_group(3, dummy, &[]);

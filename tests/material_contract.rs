@@ -164,3 +164,36 @@ fn skinned_gpu_buffers_explain_how_to_draw_a_pose() {
         ctx.gfx.set_mesh_gpu_buffer(mesh, buffer, 1);
     });
 }
+
+/// Custom material inputs (`// ponko: material inputs`): a shader with the
+/// directive compiles without a GPU, and inputs without a custom shader
+/// are refused.
+#[test]
+fn custom_material_inputs_need_a_custom_shader() {
+    Game::new("material inputs", 1, 1).run_headless(0, |ctx| {
+        let inputs = ponko::render::MaterialInputs::default().with_value(11, vec4(1.0, 2.0, 3.0, 4.0));
+        let err = ctx
+            .gfx
+            .try_create_material(MaterialDesc::default().with_custom_inputs(inputs))
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::Invalid);
+        assert!(err.message().contains("require a custom shader"), "{err}");
+        let shader = ctx
+            .gfx
+            .try_create_shader(
+                "inputs.wgsl",
+                "// ponko: material inputs\nfn surface(s: Surface) -> Surface { var o = s; o.albedo = custom_extra[11].rgb + custom_globals[0].rgb; return o; }",
+            )
+            .unwrap();
+        ctx.gfx
+            .try_create_material(MaterialDesc::default().with_shader(shader).with_custom_inputs(inputs))
+            .unwrap();
+        ctx.gfx.set_material_globals([Vec4::ONE; 16]);
+    });
+}
+
+#[test]
+#[should_panic(expected = "custom_extra has twelve vectors (0..12); index 12 is out of range")]
+fn material_inputs_have_twelve_values() {
+    let _ = ponko::render::MaterialInputs::default().with_value(12, Vec4::ONE);
+}

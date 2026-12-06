@@ -254,3 +254,102 @@ fn emitters_take_settings_bursts_and_removal_from_c() {
     }
     assert!(run.done);
 }
+
+/// Changes to a live emitter: rate, gravity, colors and turbulence are checked
+/// like the settings are, and a refused change leaves the emitter as it was.
+unsafe extern "C" fn live_setup(ctx: *mut PonkoCtx, user: *mut c_void) {
+    unsafe {
+        let run = &mut *user.cast::<Run>();
+        let e = spawn_at(ctx);
+        let nothing = v3(0.0, 0.0, 0.0);
+        let gradient = [
+            PonkoParticleColorKey {
+                t: 0.0,
+                color: PonkoColor {
+                    r: 1.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 1.0,
+                },
+            },
+            PonkoParticleColorKey {
+                t: 1.0,
+                color: PonkoColor {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 1.0,
+                    a: 0.0,
+                },
+            },
+        ];
+        // No emitter yet: every call names the missing one.
+        assert_eq!(ponko_ctx_particle_set_rate(ctx, e, 5.0), BAD);
+        assert_eq!(ponko_ctx_particle_set_gravity(ctx, e, nothing), BAD);
+        assert_eq!(ponko_ctx_particle_set_color_keys(ctx, e, gradient.as_ptr(), 2), BAD);
+        assert_eq!(ponko_ctx_particle_set_turbulence(ctx, e, 1.0, 1.0, nothing), BAD);
+
+        let defaults = ponko_particle_settings3d_default();
+        assert_eq!(ponko_ctx_set_particle_emitter3d(ctx, e, &defaults), OK);
+        assert_eq!(ponko_ctx_particle_set_rate(ctx, e, 250.0), OK);
+        assert_eq!(ponko_ctx_particle_set_rate(ctx, e, 0.0), OK, "bursts only");
+        assert_eq!(ponko_ctx_particle_set_gravity(ctx, e, v3(0.0, -0.5, 0.0)), OK);
+        assert_eq!(ponko_ctx_particle_set_color_keys(ctx, e, gradient.as_ptr(), 2), OK);
+        assert_eq!(
+            ponko_ctx_particle_set_color_keys(ctx, e, std::ptr::null(), 0),
+            OK,
+            "no keys: the default colors"
+        );
+        assert_eq!(
+            ponko_ctx_particle_set_turbulence(ctx, e, 1.5, 0.5, v3(1.0, 0.0, 0.0)),
+            OK
+        );
+        assert_eq!(ponko_ctx_particle_set_turbulence(ctx, e, 0.0, 1.0, nothing), OK, "off");
+        assert_eq!(live(ctx, e), Ok(0));
+
+        // Refused: not a number, negative, or keys the engine would panic on.
+        for rate in [-1.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(ponko_ctx_particle_set_rate(ctx, e, rate), BAD, "rate {rate}");
+        }
+        assert_eq!(ponko_ctx_particle_set_gravity(ctx, e, v3(f32::NAN, 0.0, 0.0)), BAD);
+        assert_eq!(ponko_ctx_particle_set_gravity(ctx, e, v3(0.0, f32::INFINITY, 0.0)), BAD);
+        assert_eq!(ponko_ctx_particle_set_color_keys(ctx, e, std::ptr::null(), 2), BAD);
+        let backwards = [gradient[1], gradient[0]];
+        assert_eq!(ponko_ctx_particle_set_color_keys(ctx, e, backwards.as_ptr(), 2), BAD);
+        for (strength, frequency, scroll) in [
+            (-1.0, 1.0, nothing),
+            (1.0, -1.0, nothing),
+            (f32::NAN, 1.0, nothing),
+            (1.0, f32::INFINITY, nothing),
+            (1.0, 1.0, v3(0.0, f32::NAN, 0.0)),
+        ] {
+            assert_eq!(
+                ponko_ctx_particle_set_turbulence(ctx, e, strength, frequency, scroll),
+                BAD,
+                "{strength} {frequency}"
+            );
+        }
+        // Wrong entity, no context.
+        assert_eq!(ponko_ctx_particle_set_rate(ctx, 12345, 1.0), BAD);
+        assert_eq!(ponko_ctx_particle_set_rate(null_mut(), e, 1.0), BAD);
+        assert_eq!(ponko_ctx_particle_set_gravity(null_mut(), e, nothing), BAD);
+        assert_eq!(
+            ponko_ctx_particle_set_color_keys(null_mut(), e, gradient.as_ptr(), 2),
+            BAD
+        );
+        assert_eq!(ponko_ctx_particle_set_turbulence(null_mut(), e, 1.0, 1.0, nothing), BAD);
+        run.done = true;
+    }
+}
+
+#[test]
+fn a_live_emitters_rate_gravity_colors_and_turbulence_change_from_c() {
+    let mut run = Run { done: false };
+    unsafe {
+        let g = ponko_game_new(c"particles".as_ptr(), 1, 1);
+        let mut world = null_mut();
+        let user = (&raw mut run).cast();
+        assert_eq!(ponko_game_run_headless(g, 5, Some(live_setup), user, &mut world), OK);
+        ponko_world_free(world);
+    }
+    assert!(run.done);
+}

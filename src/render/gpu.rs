@@ -187,6 +187,10 @@ pub(crate) struct Renderer {
     stats: RenderStats,
     /// Pipelines the last frame made and their ms (`RenderDetail::pipelines_created`).
     frame_pipelines: (usize, f32),
+    /// In a browser on WebGPU: frames held back while its GPU process
+    /// compiles the pipelines a frame made (see `compile_hold.rs`); `None`
+    /// elsewhere.
+    compile_hold: Option<super::compile_hold::CompileHold>,
     /// The 3D pass, made when the game first creates a mesh or material.
     /// Boxed: it is tens of kilobytes, and the renderer is moved through
     /// the windowed startup's stack frames (see `game/window.rs`).
@@ -521,6 +525,32 @@ impl Renderer {
         if always {
             self.surface_event(super::surface_lifecycle::SurfaceEvent::Occluded(true));
         }
+    }
+
+    /// Whether this frame waits for the browser's GPU process to compile
+    /// what earlier frames made (see `compile_hold.rs`): a held frame is
+    /// neither prepared nor drawn. Always `false` off WebGPU in a browser.
+    fn compile_holding(&mut self) -> bool {
+        let Some(hold) = &mut self.compile_hold else {
+            return false;
+        };
+        let (waiting, held) = hold.holding();
+        if let Some(line) = held.and_then(super::compile_hold::held_line) {
+            #[cfg(target_arch = "wasm32")]
+            web_sys::console::info_1(&wasm_bindgen::JsValue::from_str(&line));
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = line;
+        }
+        waiting
+    }
+
+    /// Pipelines the 3D renderer built or compiled since the last frame
+    /// took their count (`take_pipelines_created`).
+    fn pipelines_made_pending(&self) -> usize {
+        #[cfg(feature = "3d")]
+        return self.three.as_ref().map_or(0, |three| three.pipelines_created_pending());
+        #[cfg(not(feature = "3d"))]
+        0
     }
 
     /// A view of the offscreen stand-in for the window, made at its size.
@@ -1156,6 +1186,7 @@ impl Renderer {
         image_view_formats: &'static [wgpu::TextureFormat],
         #[cfg(feature = "3d")] settings: Render3DSettings,
     ) -> Self {
+        let compile_hold = (device.adapter_info().backend == wgpu::Backend::BrowserWebGpu).then(Default::default);
         // The sRGB view where the window's format is sRGB or it may be
         // viewed as sRGB; else its own format.
         let srgb = config.format.add_srgb_suffix();
@@ -1315,6 +1346,7 @@ impl Renderer {
             hidden_in_flight: std::collections::VecDeque::with_capacity(4),
             stats: RenderStats::default(),
             frame_pipelines: (0, 0.0),
+            compile_hold,
             #[cfg(feature = "3d")]
             three: None,
             #[cfg(feature = "3d")]
@@ -1794,6 +1826,19 @@ impl Renderer {
     }
 
     #[cfg(feature = "3d")]
+    pub fn check_material_inputs(&self, desc: &crate::three::MaterialDesc) -> Result<(), Error> {
+        if let Some(three) = &self.three {
+            three.check_material_inputs(desc)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "3d")]
+    pub fn set_material_globals(&mut self, values: [[f32; 4]; 16]) {
+        self.three().set_material_globals(values);
+    }
+
+    #[cfg(feature = "3d")]
     pub fn create_material(&mut self, id: u32, desc: &crate::three::GpuMaterialDesc) {
         self.material_mips(desc);
         let device = self.device.clone();
@@ -1963,6 +2008,11 @@ impl Renderer {
         for (map, linear) in desc.textures.iter().zip(linear) {
             if let Some(id) = *map {
                 self.ensure_mips(id, linear);
+            }
+        }
+        if let Some(inputs) = &desc.inputs {
+            for id in inputs.textures.into_iter().flatten() {
+                self.ensure_mips(id, false);
             }
         }
     }
@@ -2194,6 +2244,9 @@ impl Renderer {
     /// `collect_ms`: how long collecting the models took, counted in `cpu_ms`.
     #[cfg(feature = "3d")]
     pub fn prepare_3d(&mut self, scene: &crate::three::Scene3D<'_>, collect_ms: f32) {
+        if self.compile_holding() {
+            return;
+        }
         let start = web_time::Instant::now();
         self.drop_stale_targets();
         let size = (self.config.width, self.config.height);
@@ -2231,6 +2284,9 @@ impl Renderer {
         views: impl ExactSizeIterator<Item = (crate::three::Scene3D<'a>, crate::camera::Viewport, Color)>,
         collect_ms: f32,
     ) {
+        if self.compile_holding() {
+            return;
+        }
         let start = web_time::Instant::now();
         self.drop_stale_targets();
         if !main.0.frame.debug_lines.is_empty() || main.0.frame.window_views.iter().any(|f| !f.debug_lines.is_empty()) {
@@ -3266,6 +3322,22 @@ impl Renderer {
             }
             self.send_hdr_metadata();
         }
+        // In a browser on WebGPU: no frame while its GPU process compiles
+        // what an earlier frame made, and a frame that may make pipelines
+        // is drawn offscreen, not presented (see `compile_hold.rs`).
+        if self.compile_holding() {
+            return FrameStatus::Skipped;
+        }
+        let made = self.pipelines_made_pending();
+        #[cfg(feature = "3d")]
+        let has_3d = self.three.is_some();
+        #[cfg(not(feature = "3d"))]
+        let has_3d = false;
+        let compile_offscreen = !self.lifecycle.suspended()
+            && self
+                .compile_hold
+                .as_mut()
+                .is_some_and(|hold| hold.offscreen(made, has_3d));
         // `None` when the window can't be drawn to right now; a requested
         // screenshot is still drawn (offscreen), so it never waits on the
         // window being visible.
@@ -3320,7 +3392,7 @@ impl Renderer {
             self.present_drawn_frame(true);
         }
         // Paced: the generated image's drawable is taken later.
-        let acquired = if paced || own_frame || self.only_hidden || self.lifecycle.suspended() {
+        let acquired = if paced || own_frame || compile_offscreen || self.only_hidden || self.lifecycle.suspended() {
             wgpu::CurrentSurfaceTexture::Occluded
         } else {
             self.window_surface
@@ -3342,6 +3414,7 @@ impl Renderer {
                 (Some(t), FrameStatus::Presented)
             }
             wgpu::CurrentSurfaceTexture::Occluded if paced || own_frame => (None, FrameStatus::Presented),
+            wgpu::CurrentSurfaceTexture::Occluded if compile_offscreen => (None, FrameStatus::Offscreen),
             wgpu::CurrentSurfaceTexture::Occluded => {
                 self.surface_event(super::surface_lifecycle::SurfaceEvent::Occluded(true));
                 (None, FrameStatus::Occluded)
@@ -3367,13 +3440,13 @@ impl Renderer {
             }
         };
         if !super::surface_lifecycle::SurfaceLifecycle::draw(
-            frame.is_some() || paced || own_frame,
+            frame.is_some() || paced || own_frame || compile_offscreen,
             capture,
             self.draw_hidden,
         ) {
             return status;
         }
-        let hidden = frame.is_none() && !paced && !own_frame && self.draw_hidden;
+        let hidden = frame.is_none() && !paced && !own_frame && (self.draw_hidden || compile_offscreen);
         let status = if hidden { FrameStatus::Offscreen } else { status };
         let mut hidden_view = hidden.then(|| self.hidden_view());
         if hidden {
@@ -3913,6 +3986,18 @@ impl Renderer {
         SUBMIT.end(submit);
         if hidden {
             self.hidden_in_flight.push_back(submitted);
+        }
+        // A frame that made pipelines: the next ones wait until the browser
+        // has compiled them (see `compile_hold.rs`). The offscreen stand-in
+        // for the window goes, unless the game draws hidden frames anyway.
+        let made_now = self.pipelines_made_pending();
+        if let Some(hold) = &mut self.compile_hold
+            && (compile_offscreen || made_now > 0)
+        {
+            hold.hold(&self.queue);
+            if compile_offscreen && !self.draw_hidden {
+                self.hidden_target = None;
+            }
         }
         // With 3D views, the main 3D frame was submitted (and its occlusion
         // readback started) when they were drawn.
