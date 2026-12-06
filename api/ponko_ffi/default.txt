@@ -5373,6 +5373,20 @@ impl core::fmt::Debug for ponko_ffi::PonkoTerrainCollider
 pub fn ponko_ffi::PonkoTerrainCollider::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoTerrainCollider
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoTerrainCollider
+#[repr(C)] pub struct ponko_ffi::PonkoTerrainHeightMapDesc
+pub ponko_ffi::PonkoTerrainHeightMapDesc::corner: ponko_ffi::PonkoVec2
+pub ponko_ffi::PonkoTerrainHeightMapDesc::outside: f32
+pub ponko_ffi::PonkoTerrainHeightMapDesc::size: ponko_ffi::PonkoVec2
+pub ponko_ffi::PonkoTerrainHeightMapDesc::texels_x: u32
+pub ponko_ffi::PonkoTerrainHeightMapDesc::texels_z: u32
+impl core::clone::Clone for ponko_ffi::PonkoTerrainHeightMapDesc
+pub fn ponko_ffi::PonkoTerrainHeightMapDesc::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko_ffi::PonkoTerrainHeightMapDesc
+pub fn ponko_ffi::PonkoTerrainHeightMapDesc::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko_ffi::PonkoTerrainHeightMapDesc
+pub fn ponko_ffi::PonkoTerrainHeightMapDesc::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoTerrainHeightMapDesc
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoTerrainHeightMapDesc
 #[repr(C)] pub struct ponko_ffi::PonkoTerrainMaterialDesc
 pub ponko_ffi::PonkoTerrainMaterialDesc::has_normals: bool
 pub ponko_ffi::PonkoTerrainMaterialDesc::layer_size: [f32; 8]
@@ -7075,6 +7089,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_clear_environment(*mut ponko_ffi::PonkoCtx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_clear_morph_weights(*mut ponko_ffi::PonkoCtx, u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_clear_source_image_limits(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_clear_terrain_heights(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec2, ponko_ffi::PonkoVec2, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_clear_trail3d(*mut ponko_ffi::PonkoCtx, u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_clear_ui_pointer_ray(*mut ponko_ffi::PonkoCtx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_clipboard_read(*mut ponko_ffi::PonkoCtx, *mut core::ffi::primitives::c_char, usize, *mut usize, *mut bool) -> ponko_ffi::PonkoStatus
@@ -7109,6 +7124,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_create_sound(*mut ponko_ffi::PonkoCtx, u32, *const f32, usize, *mut ponko_ffi::PonkoSound) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_create_sprite_material(*mut ponko_ffi::PonkoCtx, *const ponko_ffi::PonkoSpriteMaterialDesc, *mut ponko_ffi::PonkoSpriteMaterial) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_create_sprite_shader(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *const core::ffi::primitives::c_char, *mut ponko_ffi::PonkoSpriteShader) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_create_terrain_height_map(*mut ponko_ffi::PonkoCtx, *const ponko_ffi::PonkoTerrainHeightMapDesc) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_create_terrain_material(*mut ponko_ffi::PonkoCtx, *const ponko_ffi::PonkoTerrainMaterialDesc, *mut ponko_ffi::PonkoMaterial) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_create_terrain_tile(*mut ponko_ffi::PonkoCtx, *const f32, usize, f32, ponko_ffi::PonkoMaterial, *mut ponko_ffi::PonkoTerrainTile) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_create_texture(*mut ponko_ffi::PonkoCtx, u32, u32, *const u8, usize, *mut ponko_ffi::PonkoTexture) -> ponko_ffi::PonkoStatus
@@ -7202,6 +7218,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_free_instance_cell(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoInstanceCell) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_free_mesh(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoMesh) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_free_player(*mut ponko_ffi::PonkoCtx, *mut u32, *mut bool) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_free_terrain_height_map(*mut ponko_ffi::PonkoCtx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_free_terrain_tile(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoTerrainTile) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_free_video(*mut ponko_ffi::PonkoCtx, *mut ponko_ffi::PonkoVideo) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_gamepad_at(*mut ponko_ffi::PonkoCtx, u32, *mut u32) -> ponko_ffi::PonkoStatus
@@ -8007,6 +8024,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_world_to_screen3d(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec3, *mut bool, *mut ponko_ffi::PonkoVec2) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_write_animated_morphs(*mut ponko_ffi::PonkoCtx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_write_gpu_buffer(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoGpuBuffer, u32, *const [f32; 4], usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_write_terrain_heights(*mut ponko_ffi::PonkoCtx, *const ponko_ffi::PonkoHeightfield, ponko_ffi::PonkoVec2, bool, ponko_ffi::PonkoVec2, ponko_ffi::PonkoVec2, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub c fn ponko_ffi::ponko_damp(f32, f32, f32, f32) -> f32
 #[no_mangle] pub c fn ponko_ffi::ponko_damp_angle(f32, f32, f32, f32) -> f32
 #[no_mangle] pub c fn ponko_ffi::ponko_damp_vec2(ponko_ffi::PonkoVec2, ponko_ffi::PonkoVec2, f32, f32) -> ponko_ffi::PonkoVec2
@@ -8488,6 +8506,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_target_camera_ex_from(*const ponko_ffi::PonkoTargetCamera, *mut ponko_ffi::PonkoTargetCameraEx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub c fn ponko_ffi::ponko_terrain_collider(ponko_ffi::PonkoCollisionMesh) -> ponko_ffi::PonkoTerrainCollider
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_terrain_collider_component(*mut ponko_ffi::PonkoWorld, *mut u32) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub c fn ponko_ffi::ponko_terrain_height_map_desc(ponko_ffi::PonkoVec2, ponko_ffi::PonkoVec2, u32, u32) -> ponko_ffi::PonkoTerrainHeightMapDesc
 #[no_mangle] pub c fn ponko_ffi::ponko_terrain_material_desc(ponko_ffi::PonkoTextureArray, ponko_ffi::PonkoTextureArray, ponko_ffi::PonkoVec2, ponko_ffi::PonkoVec2) -> ponko_ffi::PonkoTerrainMaterialDesc
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_terrain_tile_component(*mut ponko_ffi::PonkoWorld, *mut u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_terrain_tile_data_free(*mut ponko_ffi::PonkoTerrainTileData)

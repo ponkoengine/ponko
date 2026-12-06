@@ -5235,6 +5235,13 @@ impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::bake_reflection_probe(&mut self, &mut ponko_ecs::world::World, ponko_ecs::entity::Entity) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::gfx::Graphics::refresh_reflection_probe(&mut self, &mut ponko_ecs::world::World, ponko_ecs::entity::Entity) -> core::result::Result<(), ponko::error::Error>
 impl ponko::gfx::Graphics
+pub fn ponko::gfx::Graphics::clear_terrain_heights(&mut self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2) -> core::result::Result<usize, ponko::error::Error>
+pub fn ponko::gfx::Graphics::create_terrain_height_map(&mut self, &ponko::terrain::TerrainHeightMapDesc) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::gfx::Graphics::free_terrain_height_map(&mut self)
+pub fn ponko::gfx::Graphics::terrain_height_map(&self) -> core::option::Option<ponko::terrain::TerrainHeightMapDesc>
+pub fn ponko::gfx::Graphics::write_terrain_heights(&mut self, &ponko::terrain::Heightfield, glam::f32::vec2::Vec2) -> core::result::Result<usize, ponko::error::Error>
+pub fn ponko::gfx::Graphics::write_terrain_heights_in(&mut self, &ponko::terrain::Heightfield, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2) -> core::result::Result<usize, ponko::error::Error>
+impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::create_compute(&mut self, &str, &str) -> ponko::render::Compute
 pub fn ponko::gfx::Graphics::load_compute(&mut self, &str) -> ponko::render::Compute
 pub fn ponko::gfx::Graphics::try_create_compute(&mut self, &str, &str) -> core::result::Result<ponko::render::Compute, ponko::error::Error>
@@ -17511,6 +17518,24 @@ impl serde_core::ser::Serialize for ponko::terrain::TerrainFile
 pub fn ponko::terrain::TerrainFile::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::terrain::TerrainFile
 pub fn ponko::terrain::TerrainFile::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+#[non_exhaustive] pub struct ponko::terrain::TerrainHeightMapDesc
+pub ponko::terrain::TerrainHeightMapDesc::corner: glam::f32::vec2::Vec2
+pub ponko::terrain::TerrainHeightMapDesc::outside: f32
+pub ponko::terrain::TerrainHeightMapDesc::size: glam::f32::vec2::Vec2
+pub ponko::terrain::TerrainHeightMapDesc::texels: [u32; 2]
+impl ponko::terrain::TerrainHeightMapDesc
+pub fn ponko::terrain::TerrainHeightMapDesc::bytes(&self) -> u64
+pub fn ponko::terrain::TerrainHeightMapDesc::new(glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, [u32; 2]) -> Self
+pub fn ponko::terrain::TerrainHeightMapDesc::spacing(&self) -> glam::f32::vec2::Vec2
+pub fn ponko::terrain::TerrainHeightMapDesc::with_outside(self, f32) -> Self
+impl core::clone::Clone for ponko::terrain::TerrainHeightMapDesc
+pub fn ponko::terrain::TerrainHeightMapDesc::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::terrain::TerrainHeightMapDesc
+pub fn ponko::terrain::TerrainHeightMapDesc::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::terrain::TerrainHeightMapDesc
+pub fn ponko::terrain::TerrainHeightMapDesc::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::terrain::TerrainHeightMapDesc
+impl core::marker::StructuralPartialEq for ponko::terrain::TerrainHeightMapDesc
 #[non_exhaustive] pub struct ponko::terrain::TerrainMaterialDesc
 pub ponko::terrain::TerrainMaterialDesc::layer_size: [f32; 8]
 pub ponko::terrain::TerrainMaterialDesc::layers: ponko::terrain::TextureArray
