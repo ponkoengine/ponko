@@ -42,9 +42,13 @@ const TILE: f32 = 256.0;
 /// Tiles within this distance load; beyond `KEEP` they're freed.
 const LOAD: f32 = 1400.0;
 const KEEP: f32 = 1700.0;
-/// How many tile jobs start, and finished tiles upload, per frame.
+/// How many tile jobs start, and finished tiles upload, per frame at 60
+/// frames a second; a slower frame does more of each, up to `CATCH_UP`
+/// times as many, so a slow machine (or a busy browser) doesn't fly past
+/// the tiles it hasn't loaded yet.
 const STARTS: usize = 4;
 const UPLOADS: usize = 2;
+const CATCH_UP: f32 = 8.0;
 
 fn noise(x: f32, z: f32) -> f32 {
     let hash = |i: i32, j: i32| {
@@ -143,6 +147,8 @@ fn main() {
 fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCounts>) -> ConfiguredGame {
     let mut cells = ponko::streaming::CellStreamer::new(TILE, LOAD, KEEP);
     let mut tiles: HashMap<(i32, i32), Tile> = HashMap::new();
+    // Finished tiles waiting for the GPU, nearest first (kept between frames).
+    let mut ready: Vec<(f32, (i32, i32))> = Vec::new();
     let mut ground: Option<Material> = None;
     let (mut yaw, mut speed, mut altitude) = (0.4f32, if bench { 600.0f32 } else { 120.0 }, 90.0f32);
     // The streaming's cost on the game's thread, for BENCH.
@@ -198,8 +204,11 @@ fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCou
             ctx.scene3d.camera.position = at;
             ctx.scene3d.camera.rotation = rotation * Quat::from_rotation_x(-0.22);
 
+            // This frame's share of the work: more for a longer frame.
+            let frames = (dt * 60.0).clamp(1.0, CATCH_UP);
+            let (starts, upload_budget) = ((STARTS as f32 * frames) as usize, (UPLOADS as f32 * frames) as usize);
             // Which tiles to start and drop.
-            cells.update(at, STARTS);
+            cells.update(at, starts);
             for &cell in cells.to_load() {
                 let corner = cells.corner(cell);
                 tiles.insert(cell, Tile::Building(ponko::streaming::Job::spawn(move || tile_data(corner))));
@@ -224,11 +233,20 @@ fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCou
                 p.builds + p.compiles
             };
             let made_at_start = *made_at_start.get_or_insert_with(|| made(ctx));
-            let mut uploads = 0;
+            // The nearest finished tiles first: the ones in front of the
+            // camera, not wherever the map's order puts them.
+            ready.clear();
             for (&cell, tile) in tiles.iter_mut() {
-                if uploads == UPLOADS {
-                    break;
+                if let Tile::Building(job) = tile
+                    && job.is_done()
+                {
+                    let middle = cells.corner(cell) + vec3(TILE / 2.0, 0.0, TILE / 2.0);
+                    ready.push((vec2(middle.x, middle.z).distance_squared(vec2(at.x, at.z)), cell));
                 }
+            }
+            ready.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            for &(_, cell) in ready.iter().take(upload_budget) {
+                let Some(tile) = tiles.get_mut(&cell) else { continue };
                 if let Tile::Building(job) = tile
                     && let Some(data) = job.take()
                 {
@@ -239,7 +257,6 @@ fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCou
                     upload_time += took;
                     worst_upload = worst_upload.max(took);
                     uploaded += 1;
-                    uploads += 1;
                     *tile = Tile::Live(entity, made);
                 }
             }

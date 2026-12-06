@@ -574,7 +574,7 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
             PonkoGraphicsQuality { anti_aliasing: 4, ..q },
             PonkoGraphicsQuality { shadow_refresh: 0, ..q },
             PonkoGraphicsQuality { shadow_filter: 0, ..q },
-            PonkoGraphicsQuality { shadow_filter: 5, ..q },
+            PonkoGraphicsQuality { shadow_filter: 7, ..q },
             PonkoGraphicsQuality { ssr: 2.0, ..q },
             PonkoGraphicsQuality {
                 shadow_distance: f32::NAN,
@@ -623,12 +623,46 @@ unsafe extern "C" fn setup(ctx: *mut PonkoCtx, user: *mut c_void) {
                 ..light
             },
             PonkoLighting {
-                shadow_filter: 5,
+                shadow_filter: 7,
                 ..light
             },
         ] {
             assert_eq!(ponko_ctx_set_lighting(ctx, &bad), PONKO_INVALID_ARGUMENT);
         }
+        // The tent filters (5x5 and 7x7) go through and come back, in the
+        // lighting and in the quality settings.
+        for filter in [PONKO_SHADOW_FILTER_TENT5, PONKO_SHADOW_FILTER_TENT7] {
+            let tent = PonkoLighting {
+                shadow_filter: filter,
+                ..light
+            };
+            assert_eq!(ponko_ctx_set_lighting(ctx, &tent), PONKO_OK);
+            let mut back = std::mem::zeroed::<PonkoLighting>();
+            assert_eq!(ponko_ctx_lighting(ctx, &mut back), PONKO_OK);
+            assert_eq!(back.shadow_filter, filter);
+            let tent = PonkoGraphicsQuality {
+                shadow_filter: filter,
+                ..before
+            };
+            assert_eq!(ponko_ctx_set_graphics_quality(ctx, &tent), PONKO_OK);
+            let mut back = std::mem::zeroed::<PonkoGraphicsQuality>();
+            assert_eq!(ponko_ctx_graphics_quality(ctx, &mut back), PONKO_OK);
+            assert_eq!(back.shadow_filter, filter);
+            assert_eq!(ponko_ctx_set_graphics_quality(ctx, &before), PONKO_OK);
+        }
+        assert_eq!(ponko_ctx_set_lighting(ctx, &light), PONKO_OK);
+        assert_eq!(
+            [
+                PONKO_SHADOW_FILTER_SHARP,
+                PONKO_SHADOW_FILTER_SOFT,
+                PONKO_SHADOW_FILTER_SOFTEST,
+                PONKO_SHADOW_FILTER_CONTACT_HARDENING,
+                PONKO_SHADOW_FILTER_TENT5,
+                PONKO_SHADOW_FILTER_TENT7,
+            ],
+            [1, 2, 3, 4, 5, 6],
+            "the C values are Rust's discriminants"
+        );
         // Back to the defaults for the rest of the test.
         assert_eq!(ponko_ctx_set_post(ctx, &post), PONKO_OK);
         ids.errors
