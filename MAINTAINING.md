@@ -161,9 +161,14 @@ before merging a change to public API.
   Rust breaks: a versioned descriptor (a struct whose first fields are
   `struct_size` and `version`) gaining fields at its end, and a `#[repr(C)]`
   enum gaining values after its last one. When every `ponko_ffi` failure is
-  one of these, the crate is reported as `C ABI growth`. A field added
-  anywhere else in a descriptor, a field added to any other struct, a value
-  inserted before the last, or a removal is still a break.
+  one of these, the crate is reported as `C ABI growth`. Both are compared
+  with the crate's source in the baseline (the crates.io release's `v*` tag,
+  or the commit the change is based on): old enum values keep their numbers,
+  old descriptor fields their place and type, and the descriptor's
+  `impl Versioned` still reads every older version exactly as before, plus a
+  new one. A field added anywhere else in a descriptor, a field added to any
+  other struct, a value inserted before the last, a renumbered value, a
+  version the descriptor no longer reads, or a removal is still a break.
 - **Removing what no release had** isn't a break either. Compared with the
   commit a change is based on, a removed struct field that the newest `v*`
   tag's struct doesn't have (it was added on `main` since) is reported as
