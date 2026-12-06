@@ -4197,6 +4197,7 @@ pub fn ponko::gfx::Graphics::load_system_font(&mut self, &str) -> ponko::text::F
 pub fn ponko::gfx::Graphics::load_texture(&mut self, &str) -> ponko::texture::Texture
 pub fn ponko::gfx::Graphics::measure_text(&mut self, &str, f32) -> glam::f32::vec2::Vec2
 pub fn ponko::gfx::Graphics::measure_text_ex(&mut self, &str, ponko::text::Font, f32) -> glam::f32::vec2::Vec2
+pub fn ponko::gfx::Graphics::metalfx_temporal_render_scale(&self) -> core::option::Option<ponko::render::RenderScaleRange>
 pub fn ponko::gfx::Graphics::present_rate(&self) -> core::option::Option<f32>
 pub fn ponko::gfx::Graphics::present_support(&self) -> ponko::gfx::PresentSupport
 pub fn ponko::gfx::Graphics::presented_intervals_ms(&mut self) -> alloc::vec::Vec<f32>
@@ -4316,6 +4317,7 @@ pub fn ponko::gfx::Graphics::pipeline_manifest(&self) -> ponko::render::Pipeline
 pub fn ponko::gfx::Graphics::reset_motion(&mut self, ponko_ecs::entity::Entity)
 pub fn ponko::gfx::Graphics::reset_temporal_history(&mut self)
 pub fn ponko::gfx::Graphics::save_pipeline_cache(&self) -> core::io::error::Result<usize>
+pub fn ponko::gfx::Graphics::set_material_globals(&mut self, [glam::f32::sse2::vec4::Vec4; 16])
 pub fn ponko::gfx::Graphics::set_mesh_shadows(&mut self, ponko::render::Mesh, bool)
 pub fn ponko::gfx::Graphics::try_create_material(&mut self, ponko::render::MaterialDesc) -> core::result::Result<ponko::render::Material, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_mesh(&mut self, &ponko::render::MeshData, ponko::render::Material) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
@@ -11465,14 +11467,11 @@ pub struct ponko::render::AutoExposure
 pub ponko::render::AutoExposure::brighten_speed: f32
 pub ponko::render::AutoExposure::center_weight: f32
 pub ponko::render::AutoExposure::compensation: f32
-pub ponko::render::AutoExposure::correction: f32
 pub ponko::render::AutoExposure::darken_speed: f32
 pub ponko::render::AutoExposure::enabled: bool
 pub ponko::render::AutoExposure::mask: core::option::Option<ponko::texture::Texture>
 pub ponko::render::AutoExposure::max: f32
 pub ponko::render::AutoExposure::min: f32
-pub ponko::render::AutoExposure::neutral_band: f32
-pub ponko::render::AutoExposure::proportional: bool
 impl ponko::render::AutoExposure
 pub fn ponko::render::AutoExposure::target(&self, f32) -> f32
 impl core::clone::Clone for ponko::render::AutoExposure
@@ -11485,6 +11484,20 @@ impl core::fmt::Debug for ponko::render::AutoExposure
 pub fn ponko::render::AutoExposure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::AutoExposure
 impl core::marker::StructuralPartialEq for ponko::render::AutoExposure
+#[non_exhaustive] pub struct ponko::render::AutoExposureResponse
+pub ponko::render::AutoExposureResponse::correction: f32
+pub ponko::render::AutoExposureResponse::neutral_band: f32
+pub ponko::render::AutoExposureResponse::proportional: bool
+impl core::clone::Clone for ponko::render::AutoExposureResponse
+pub fn ponko::render::AutoExposureResponse::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::AutoExposureResponse
+pub fn ponko::render::AutoExposureResponse::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::AutoExposureResponse
+pub fn ponko::render::AutoExposureResponse::default() -> Self
+impl core::fmt::Debug for ponko::render::AutoExposureResponse
+pub fn ponko::render::AutoExposureResponse::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::AutoExposureResponse
+impl core::marker::StructuralPartialEq for ponko::render::AutoExposureResponse
 #[non_exhaustive] pub struct ponko::render::BakeModel
 pub ponko::render::BakeModel::albedo: ponko::color::Color
 pub ponko::render::BakeModel::double_sided: bool
@@ -11878,7 +11891,6 @@ pub ponko::render::GpuCapabilities::features: alloc::vec::Vec<ponko::render::Gpu
 pub ponko::render::GpuCapabilities::forced_tier: core::option::Option<ponko::render::GpuTier>
 pub ponko::render::GpuCapabilities::instance_batches: ponko::render::GpuBatchLimits
 pub ponko::render::GpuCapabilities::limits: ponko::render::GpuLimits
-pub ponko::render::GpuCapabilities::metalfx_temporal_render_scale: core::option::Option<ponko::render::RenderScaleRange>
 pub ponko::render::GpuCapabilities::tier: ponko::render::GpuTier
 impl ponko::render::GpuCapabilities
 pub fn ponko::render::GpuCapabilities::available(&self, ponko::render::GpuFeature) -> bool
@@ -12322,6 +12334,7 @@ pub ponko::render::MaterialDesc::blend: ponko::render::Blend
 pub ponko::render::MaterialDesc::color: ponko::color::Color
 pub ponko::render::MaterialDesc::custom: [glam::f32::sse2::vec4::Vec4; 4]
 pub ponko::render::MaterialDesc::custom_arrays: [core::option::Option<ponko::terrain::TextureArray>; 3]
+pub ponko::render::MaterialDesc::custom_inputs: core::option::Option<ponko::render::MaterialInputs>
 pub ponko::render::MaterialDesc::custom_textures: [core::option::Option<ponko::texture::Texture>; 2]
 pub ponko::render::MaterialDesc::double_sided: bool
 pub ponko::render::MaterialDesc::emissive: ponko::color::Color
@@ -12348,6 +12361,7 @@ pub fn ponko::render::MaterialDesc::with_blend(self, ponko::render::Blend) -> Se
 pub fn ponko::render::MaterialDesc::with_color(self, ponko::color::Color) -> Self
 pub fn ponko::render::MaterialDesc::with_custom(self, [glam::f32::sse2::vec4::Vec4; 4]) -> Self
 pub fn ponko::render::MaterialDesc::with_custom_arrays(self, [core::option::Option<ponko::terrain::TextureArray>; 3]) -> Self
+pub fn ponko::render::MaterialDesc::with_custom_inputs(self, impl core::convert::Into<core::option::Option<ponko::render::MaterialInputs>>) -> Self
 pub fn ponko::render::MaterialDesc::with_custom_textures(self, [core::option::Option<ponko::texture::Texture>; 2]) -> Self
 pub fn ponko::render::MaterialDesc::with_double_sided(self, bool) -> Self
 pub fn ponko::render::MaterialDesc::with_emissive(self, ponko::color::Color) -> Self
@@ -12375,6 +12389,25 @@ impl core::fmt::Debug for ponko::render::MaterialDesc
 pub fn ponko::render::MaterialDesc::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::MaterialDesc
 impl core::marker::StructuralPartialEq for ponko::render::MaterialDesc
+#[non_exhaustive] pub struct ponko::render::MaterialInputs
+pub ponko::render::MaterialInputs::array: core::option::Option<ponko::terrain::TextureArray>
+pub ponko::render::MaterialInputs::textures: [core::option::Option<ponko::texture::Texture>; 2]
+pub ponko::render::MaterialInputs::values: [glam::f32::sse2::vec4::Vec4; 12]
+impl ponko::render::MaterialInputs
+pub fn ponko::render::MaterialInputs::with_array(self, impl core::convert::Into<core::option::Option<ponko::terrain::TextureArray>>) -> Self
+pub fn ponko::render::MaterialInputs::with_textures(self, [core::option::Option<ponko::texture::Texture>; 2]) -> Self
+pub fn ponko::render::MaterialInputs::with_value(self, usize, glam::f32::sse2::vec4::Vec4) -> Self
+pub fn ponko::render::MaterialInputs::with_values(self, [glam::f32::sse2::vec4::Vec4; 12]) -> Self
+impl core::clone::Clone for ponko::render::MaterialInputs
+pub fn ponko::render::MaterialInputs::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::MaterialInputs
+pub fn ponko::render::MaterialInputs::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::MaterialInputs
+pub fn ponko::render::MaterialInputs::default() -> Self
+impl core::fmt::Debug for ponko::render::MaterialInputs
+pub fn ponko::render::MaterialInputs::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::MaterialInputs
+impl core::marker::StructuralPartialEq for ponko::render::MaterialInputs
 #[non_exhaustive] pub struct ponko::render::MaterialLayers
 pub ponko::render::MaterialLayers::anisotropy: f32
 pub ponko::render::MaterialLayers::anisotropy_map: core::option::Option<ponko::texture::Texture>
@@ -12667,6 +12700,7 @@ pub ponko::render::Post::anti_aliasing: ponko::render::AntiAliasing
 pub ponko::render::Post::ao_half_resolution: bool
 pub ponko::render::Post::ao_temporal: bool
 pub ponko::render::Post::auto_exposure: ponko::render::AutoExposure
+pub ponko::render::Post::auto_exposure_response: ponko::render::AutoExposureResponse
 pub ponko::render::Post::bloom: f32
 pub ponko::render::Post::bloom_threshold: f32
 pub ponko::render::Post::chromatic_aberration: f32
@@ -12699,6 +12733,7 @@ impl ponko::render::Post
 pub const ponko::render::Post::MAX_MOTION_BLUR: f32
 pub const ponko::render::Post::MAX_RENDER_SCALE: f32
 pub const ponko::render::Post::MIN_RENDER_SCALE: f32
+pub fn ponko::render::Post::auto_exposure_target(&self, f32) -> f32
 pub fn ponko::render::Post::lerp(&self, &ponko::render::Post, f32) -> ponko::render::Post
 pub fn ponko::render::Post::neutral_lut(u32) -> (u32, u32, alloc::vec::Vec<u8>)
 pub fn ponko::render::Post::render_size(&self, (u32, u32)) -> (u32, u32)

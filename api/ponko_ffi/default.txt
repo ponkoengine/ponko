@@ -3774,7 +3774,9 @@ pub fn ponko_ffi::PonkoMaterialDesc::fmt(&self, &mut core::fmt::Formatter<'_>) -
 impl core::marker::Copy for ponko_ffi::PonkoMaterialDesc
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoMaterialDesc
 #[repr(C)] pub struct ponko_ffi::PonkoMaterialDescEx
+pub ponko_ffi::PonkoMaterialDescEx::custom_inputs: ponko_ffi::PonkoMaterialInputs
 pub ponko_ffi::PonkoMaterialDescEx::desc: ponko_ffi::PonkoMaterialDesc
+pub ponko_ffi::PonkoMaterialDescEx::has_custom_inputs: bool
 pub ponko_ffi::PonkoMaterialDescEx::has_stencil: bool
 pub ponko_ffi::PonkoMaterialDescEx::layers: ponko_ffi::PonkoMaterialLayers
 pub ponko_ffi::PonkoMaterialDescEx::masked_tint: bool
@@ -3793,6 +3795,34 @@ impl core::fmt::Debug for ponko_ffi::PonkoMaterialDescEx
 pub fn ponko_ffi::PonkoMaterialDescEx::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoMaterialDescEx
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoMaterialDescEx
+#[repr(C)] pub struct ponko_ffi::PonkoMaterialGlobals
+pub ponko_ffi::PonkoMaterialGlobals::values: [[f32; 4]; 16]
+impl core::clone::Clone for ponko_ffi::PonkoMaterialGlobals
+pub fn ponko_ffi::PonkoMaterialGlobals::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko_ffi::PonkoMaterialGlobals
+pub fn ponko_ffi::PonkoMaterialGlobals::eq(&self, &Self) -> bool
+impl core::default::Default for ponko_ffi::PonkoMaterialGlobals
+pub fn ponko_ffi::PonkoMaterialGlobals::default() -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoMaterialGlobals
+pub fn ponko_ffi::PonkoMaterialGlobals::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoMaterialGlobals
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoMaterialGlobals
+#[repr(C)] pub struct ponko_ffi::PonkoMaterialInputs
+pub ponko_ffi::PonkoMaterialInputs::array: ponko_ffi::PonkoTextureArray
+pub ponko_ffi::PonkoMaterialInputs::has_array: bool
+pub ponko_ffi::PonkoMaterialInputs::has_textures: [bool; 2]
+pub ponko_ffi::PonkoMaterialInputs::textures: [ponko_ffi::PonkoTexture; 2]
+pub ponko_ffi::PonkoMaterialInputs::values: [[f32; 4]; 12]
+impl core::clone::Clone for ponko_ffi::PonkoMaterialInputs
+pub fn ponko_ffi::PonkoMaterialInputs::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko_ffi::PonkoMaterialInputs
+pub fn ponko_ffi::PonkoMaterialInputs::eq(&self, &Self) -> bool
+impl core::default::Default for ponko_ffi::PonkoMaterialInputs
+pub fn ponko_ffi::PonkoMaterialInputs::default() -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoMaterialInputs
+pub fn ponko_ffi::PonkoMaterialInputs::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoMaterialInputs
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoMaterialInputs
 #[repr(C)] pub struct ponko_ffi::PonkoMaterialLayers
 pub ponko_ffi::PonkoMaterialLayers::anisotropy: f32
 pub ponko_ffi::PonkoMaterialLayers::anisotropy_map: ponko_ffi::PonkoTexture
@@ -7533,6 +7563,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_lod_group(*mut ponko_ffi::PonkoCtx, u64, f32, ponko_ffi::PonkoVec3, *const ponko_ffi::PonkoLodLevel, usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_lod_hysteresis(*mut ponko_ffi::PonkoCtx, u64, f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_lod_settings(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoLodSettings) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_material_globals(*mut ponko_ffi::PonkoCtx, *const ponko_ffi::PonkoMaterialGlobals) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_mesh_gpu_bounds(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoMesh, ponko_ffi::PonkoVec3, f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_mesh_gpu_buffer(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoMesh, ponko_ffi::PonkoGpuBuffer, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_set_mesh_shadows(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoMesh, bool) -> ponko_ffi::PonkoStatus
