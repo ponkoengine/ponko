@@ -100,7 +100,8 @@ impl TerrainHeightMapDesc {
         outside: f32 => with_outside;
     }
 
-    /// The distance between neighbouring texels, along x and z.
+    /// The distance between neighbouring texels, along x and z. An axis
+    /// with fewer than two texels uses the whole axis size.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -109,7 +110,8 @@ impl TerrainHeightMapDesc {
     /// ```
     #[must_use]
     pub fn spacing(&self) -> Vec2 {
-        self.size / Vec2::new((self.texels[0] - 1).max(1) as f32, (self.texels[1] - 1).max(1) as f32)
+        let intervals = self.texels.map(|n| n.saturating_sub(1).max(1) as f32);
+        self.size / Vec2::from_array(intervals)
     }
 
     /// What the GPU image costs, in bytes.
@@ -428,6 +430,12 @@ mod tests {
         assert_eq!(d.spacing(), Vec2::ONE);
         let (at, size) = d.block(d.corner, d.corner + d.size, true).unwrap();
         assert_eq!((at, size), ([0, 0], [17, 9]));
+    }
+
+    #[test]
+    fn spacing_of_a_descriptor_with_zero_texels_does_not_underflow() {
+        let desc = TerrainHeightMapDesc::new(Vec2::ZERO, Vec2::ONE, [0, 0]);
+        assert_eq!(desc.spacing(), Vec2::ONE);
     }
 
     #[test]
