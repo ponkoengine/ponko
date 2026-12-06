@@ -558,7 +558,7 @@ fn opaque_color(in: VertexOut, front: bool, dp_x: vec3<f32>, dp_y: vec3<f32>) ->
         geometric = -geometric;
     }
     s = apply_decals(s, geometric, in.decal_layers, dp_x, dp_y);
-    shaft_pass_share = light_shaft_read(s.world);
+    shaft_pass_share = light_shaft_read(s.world, true);
     baked_entry = in.lightmap;
     baked_face = geometric;
     s.roughness = clamp(s.roughness, 0.03, 1.0);
@@ -597,7 +597,7 @@ fn fs_transparent_fade(in: VertexOut, @builtin(front_facing) front: bool) -> @lo
 
 fn transparent_color(in: VertexOut, front: bool) -> vec4<f32> {
     let s = surface_at(in, front);
-    shaft_pass_share = light_shaft_read(s.world);
+    shaft_pass_share = light_shaft_read(s.world, false);
     baked_entry = in.lightmap;
     baked_face = select(-1.0, 1.0, front) * normalize(in.normal);
     if frame.fog_color.w > 0.0 && s.roughness < 0.7 {
@@ -847,13 +847,14 @@ fn reflection_spread(pixel: vec2<f32>, copied: f32) -> f32 {
 // ---- reflection spread image: end ----
 
 // The light shafts' share at `world` (see `fog_in_sun`), from their own
-// pass (`LightShaftMode::Half` and `Quarter`, see shafts.wgsl), or -1 where
-// this frame has none (its 1x1 stand-in is bound): the fog marches it.
+// pass (`LightShaftMode::Half` and `Quarter`, see shafts.wgsl), on a
+// `solid` surface or a see-through one, or -1 where this frame has none
+// (its 1x1 stand-in is bound) or it says too little: the fog marches it.
 // Without a texture slot for the image, the engine replaces these lines
 // with a function that always returns -1.
 // ---- light shaft image: begin ----
 @group(2) @binding(4) var light_shaft_texture: texture_2d<u32>;
-fn light_shaft_read(world: vec3<f32>) -> f32 {
+fn light_shaft_read(world: vec3<f32>, solid: bool) -> f32 {
     let size = vec2<i32>(textureDimensions(light_shaft_texture));
     if size.x <= 1 || frame.fog.w <= 0.0 || frame.fog.x <= 0.0 {
         return -1.0;
@@ -872,6 +873,11 @@ fn light_shaft_read(world: vec3<f32>) -> f32 {
     // The four blocks around this pixel, each weighted by how near it is
     // and how near its ray's end is to `world`. A block whose ray stops
     // short of `world` (a nearer surface fills it) says nothing about it.
+    // A block whose ray ends near `world` says the most: a solid surface
+    // reads only those, and marches itself where there are none (a thin
+    // object in front of a far one, at the edges of what is in front);
+    // a see-through layer, in front of the surfaces the rays end at,
+    // reads the sum part of the way along them.
     let clip = frame.view_proj * vec4<f32>(world, 1.0);
     let pixel = (clip.xy / clip.w * vec2<f32>(0.5, -0.5) + 0.5) * frame.screen.xy;
     let scale = round(frame.screen.x / f32(size.x));
@@ -880,6 +886,8 @@ fn light_shaft_read(world: vec3<f32>) -> f32 {
     let f = u - floor(u);
     var lit = 0.0;
     var weight = 0.0;
+    var lit_end = 0.0;
+    var weight_end = 0.0;
     for (var corner = 0; corner < 4; corner++) {
         let o = vec2<i32>(corner & 1, corner >> 1u);
         let texel = textureLoad(light_shaft_texture, clamp(base + o, vec2<i32>(0), size - 1), 0);
@@ -890,17 +898,32 @@ fn light_shaft_read(world: vec3<f32>) -> f32 {
         }
         let near = select(1.0 - f, f, o == vec2<i32>(1));
         let w = near.x * near.y / (1.0 + 4.0 * (reach - min(q, reach)) / max(q, 1e-3)) + 1e-6;
-        // The sunlit fog along its ray, at seven points: interpolated at q.
+        // The sunlit fog along its ray, at seven points (at (k/7)^2 of
+        // it, see shafts.wgsl): interpolated at q.
         var at = array<f32, 8>(0.0, unpack2x16float(texel.x).x, unpack2x16float(texel.x).y,
             unpack2x16float(texel.y).x, unpack2x16float(texel.y).y, unpack2x16float(texel.z).x,
             unpack2x16float(texel.z).y, last.x);
-        let x = clamp(q / max(reach, 1e-6), 0.0, 1.0) * 7.0;
-        let i = min(u32(x), 6u);
-        lit += w * mix(at[i], at[i + 1u], x - f32(i));
+        // Linear between the two points around q, by distance.
+        let share = clamp(q / max(reach, 1e-6), 0.0, 1.0);
+        let i = min(u32(sqrt(share) * 7.0), 6u);
+        let d0 = f32(i * i) / 49.0;
+        let d1 = f32((i + 1u) * (i + 1u)) / 49.0;
+        let sum = mix(at[i], at[i + 1u], clamp((share - d0) / (d1 - d0), 0.0, 1.0));
+        lit += w * sum;
         weight += w;
+        if reach <= q * 1.25 + 0.01 {
+            lit_end += w * sum;
+            weight_end += w;
+        }
+    }
+    if weight_end > 0.0 {
+        lit = lit_end;
+        weight = weight_end;
+    } else if solid {
+        weight = 0.0;
     }
     if weight <= 0.0 {
-        return -1.0; // no block reaches it: march here
+        return -1.0; // no block says enough about it: march here
     }
     // Past the shadows, the fog is all in sun.
     let beyond = max(exp(-optical_q) - exp(-optical), 0.0);

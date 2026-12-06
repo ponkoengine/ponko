@@ -3,13 +3,14 @@
 // marched through the sun's shadow map from the camera to the farthest
 // surface in the block (the shadows' reach at most). It keeps how much of
 // the sunlight the fog scatters toward the camera is in sun, summed from
-// the camera to seven evenly spaced points along the ray, and how far the
-// ray goes: a surface anywhere along it (a solid one, or a see-through
-// layer in front of it) reads the sum at its own distance
-// (`light_shaft_read` in mesh_main.wgsl).
+// the camera to seven points along the ray, and how far the ray goes: a
+// surface anywhere along it (a solid one, or a see-through layer in front
+// of it) reads the sum at its own distance (`light_shaft_read` in
+// mesh_main.wgsl). Steps and points are closer together near the camera,
+// where the see-through layers are (at (k/7)^2 of the ray for point k).
 //
-// Out: four u32, eight halves: the sums at 1/7 to 7/7 of the ray, then
-// its length (world units, at most 60000; the sky's is that).
+// Out: four u32, eight halves: the sums at points 1 to 7, then the ray's
+// length (world units, at most 60000; the sky's is that).
 
 @group(1) @binding(0) var shaft_depth: texture_depth_multisampled_2d;
 
@@ -34,16 +35,22 @@ fn vs_shafts(@builtin(vertex_index) i: u32) -> ShaftVertex {
 fn fs_shafts(in: ShaftVertex) -> @location(0) vec4<u32> {
     let block = vec2<i32>(in.at.xy);
     let size = vec2<i32>(textureDimensions(shaft_depth));
-    // The farthest surface in the block (reverse-Z: the least depth).
-    var z = 1.0;
+    // The farthest surface in the block (reverse-Z: the least depth), and
+    // the pixel it is in: its ray passes nothing nearer, where the ray
+    // through the block's center may run through a thin object in front.
+    var z = 2.0;
+    var far = block * SHAFT_SCALE;
     for (var y = 0; y < SHAFT_SCALE; y++) {
         for (var x = 0; x < SHAFT_SCALE; x++) {
             let p = min(block * SHAFT_SCALE + vec2<i32>(x, y), size - 1);
-            z = min(z, textureLoad(shaft_depth, p, 0));
+            let d = textureLoad(shaft_depth, p, 0);
+            if d < z {
+                z = d;
+                far = p;
+            }
         }
     }
-    // The ray through the block's center.
-    let uv = (vec2<f32>(block) + 0.5) * f32(SHAFT_SCALE) / vec2<f32>(size);
+    let uv = (vec2<f32>(far) + 0.5) / vec2<f32>(size);
     let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
     let near_h = frame.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
     let dir = normalize(near_h.xyz / near_h.w - frame.camera.xyz);
@@ -54,7 +61,6 @@ fn fs_shafts(in: ShaftVertex) -> @location(0) vec4<u32> {
     }
     let reach = min(span, frame.shadow.w);
     let count = i32(frame.shadow.x);
-    let dt = reach / f32(SHAFT_PASS_STEPS);
     // A different offset each block, and each frame while the frame is
     // jittered (temporal antialiasing, the temporal upscalers average it
     // away); without that, the same each frame, so a still picture holds.
@@ -75,7 +81,10 @@ fn fs_shafts(in: ShaftVertex) -> @location(0) vec4<u32> {
     var lit = 0.0;
     var kept: array<f32, 7>;
     for (var i = 0; i < SHAFT_PASS_STEPS; i++) {
-        let f = (f32(i) + noise) / f32(SHAFT_PASS_STEPS);
+        // Step i stands for the ray from (i/n)^2 to ((i+1)/n)^2 of it.
+        let n = f32(SHAFT_PASS_STEPS);
+        let f = (f32(i) + noise) * (f32(i) + noise) / (n * n);
+        let dt = reach * f32(2 * i + 1) / (n * n);
         let p = frame.camera.xyz + (end - frame.camera.xyz) * f;
         let thick = frame.fog.x * exp(min(-(p.y - frame.fog.y) * frame.fog.z, 20.0)) * dt;
         let scattered = through * (1.0 - exp(-thick));

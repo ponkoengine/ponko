@@ -399,9 +399,14 @@ impl Renderer3D {
 
     /// Whether solid surfaces go through the depth prepass too: on GPUs
     /// that need it, and for the passes that read the complete depth
-    /// before the opaque pass (GTAO, screen-space reflections).
+    /// before the opaque pass (GTAO, screen-space reflections, the light
+    /// shafts' own pass).
     pub(super) fn full_prepass(&self) -> bool {
-        self.solid_prepass || self.screen.ao_enabled || self.screen.ssr_on || self.screen.velocity_on
+        self.solid_prepass
+            || self.screen.ao_enabled
+            || self.screen.ssr_on
+            || self.screen.velocity_on
+            || self.screen.shafts.is_some()
     }
 
     /// Draws the frame's passes (see the module docs) and leaves the tone

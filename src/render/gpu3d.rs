@@ -1809,6 +1809,13 @@ impl Renderer3D {
         }
     }
 
+    /// Whether the light shafts' own pass runs this frame, with its image
+    /// made (tests).
+    #[cfg(test)]
+    pub(crate) fn light_shaft_pass_on(&self) -> bool {
+        self.screen.shafts_run && self.shaft_pass.is_some() && self.targets.as_ref().is_some_and(|t| t.shafts.is_some())
+    }
+
     /// Frees mesh `id`'s GPU memory; it draws nothing from now on.
     pub fn free_mesh(&mut self, id: u32) {
         self.shadow_cache.invalidate();
