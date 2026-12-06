@@ -241,11 +241,10 @@ fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCou
                     && job.is_done()
                 {
                     let middle = cells.corner(cell) + vec3(TILE / 2.0, 0.0, TILE / 2.0);
-                    ready.push((middle.xz().distance_squared(at.xz()), cell));
+                    ready.push((vec2(middle.x, middle.z).distance_squared(vec2(at.x, at.z)), cell));
                 }
             }
             ready.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            let mut uploads = 0;
             for &(_, cell) in ready.iter().take(upload_budget) {
                 let Some(tile) = tiles.get_mut(&cell) else { continue };
                 if let Tile::Building(job) = tile
@@ -258,7 +257,6 @@ fn streaming(game: Game, bench: bool, shot: Option<String>, soak: Option<TileCou
                     upload_time += took;
                     worst_upload = worst_upload.max(took);
                     uploaded += 1;
-                    uploads += 1;
                     *tile = Tile::Live(entity, made);
                 }
             }
