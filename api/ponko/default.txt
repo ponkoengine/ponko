@@ -6106,6 +6106,7 @@ pub fn ponko::perf::SystemTiming::fmt(&self, &mut core::fmt::Formatter<'_>) -> c
 impl core::marker::StructuralPartialEq for ponko::perf::SystemTiming
 #[non_exhaustive] pub struct ponko::perf::VideoMemory
 pub ponko::perf::VideoMemory::budget: u64
+pub ponko::perf::VideoMemory::shared: bool
 pub ponko::perf::VideoMemory::total: u64
 pub ponko::perf::VideoMemory::used: u64
 impl core::clone::Clone for ponko::perf::VideoMemory
@@ -12009,6 +12010,7 @@ impl ponko::window::WindowBackend for ponko::window::HeadlessWindow
 pub fn ponko::window::HeadlessWindow::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::HeadlessWindow::current_monitor_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::HeadlessWindow::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
@@ -12205,6 +12207,7 @@ pub trait ponko::window::WindowBackend
 pub fn ponko::window::WindowBackend::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::WindowBackend::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::WindowBackend::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::WindowBackend::current_monitor_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::WindowBackend::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::WindowBackend::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::WindowBackend::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
@@ -12213,6 +12216,7 @@ impl ponko::window::WindowBackend for ponko::window::HeadlessWindow
 pub fn ponko::window::HeadlessWindow::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::HeadlessWindow::current_monitor_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::HeadlessWindow::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>

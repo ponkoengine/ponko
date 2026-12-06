@@ -7215,6 +7215,8 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_json(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, u64, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_mesh(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *mut ponko_ffi::PonkoMesh) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_mesh_data(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *mut *mut ponko_ffi::PonkoMeshData) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_navmesh(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_navmesh_bytes(*mut ponko_ffi::PonkoCtx, *const core::ffi::c_void, usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_reflection_probe(*mut ponko_ffi::PonkoCtx, u64, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_resource_json(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_scene(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
@@ -7273,7 +7275,9 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_nav_view(*mut ponko_ffi::PonkoCtx, *mut ponko_ffi::PonkoNavView) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_crowd_stats(*mut ponko_ffi::PonkoCtx, *mut ponko_ffi::PonkoNavCrowdStats) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_find_path(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec3, ponko_ffi::PonkoVec3, *mut ponko_ffi::PonkoVec3, usize, *mut usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_inputs_hash(*mut ponko_ffi::PonkoCtx, *mut u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_sample_position(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec3, f32, *mut ponko_ffi::PonkoVec3, *mut bool) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_to_bytes(*mut ponko_ffi::PonkoCtx, *mut u8, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_update_carving(*mut ponko_ffi::PonkoCtx, usize, *mut usize, *mut bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_net_desync(*mut ponko_ffi::PonkoCtx, *mut bool, *mut u64, *mut u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_net_entity(*mut ponko_ffi::PonkoCtx, u32, *mut u64) -> ponko_ffi::PonkoStatus
@@ -8214,6 +8218,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_bake_settings_ex_defaults(*mut ponko_ffi::PonkoNavBakeSettingsEx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_costs(*mut ponko_ffi::PonkoNavGrid, *mut *mut u8, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_free(*mut ponko_ffi::PonkoNavGrid)
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_hash_inputs(*const ponko_ffi::PonkoNavSources, *const ponko_ffi::PonkoNavBakeSettings, *mut u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub c fn ponko_ffi::ponko_nav_new(u32, u32, f32) -> *mut ponko_ffi::PonkoNavGrid
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_set_origin(*mut ponko_ffi::PonkoNavGrid, ponko_ffi::PonkoVec2) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_sources_add_mesh(*mut ponko_ffi::PonkoNavSources, *const ponko_ffi::PonkoMeshData, ponko_ffi::PonkoTransform3D) -> ponko_ffi::PonkoStatus

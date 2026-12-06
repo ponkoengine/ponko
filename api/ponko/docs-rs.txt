@@ -3627,6 +3627,12 @@ pub fn ponko::d3::NavMesh::find_path(&self, glam::f32::vec3::Vec3, glam::f32::ve
 pub fn ponko::d3::NavMesh::sample_position(&self, glam::f32::vec3::Vec3, f32) -> core::option::Option<glam::f32::vec3::Vec3>
 pub fn ponko::d3::NavMesh::set_obstacles(&mut self, &[ponko::d3::NavObstacle])
 pub fn ponko::d3::NavMesh::update_carving(&mut self, usize) -> core::result::Result<usize, ponko::nav::NavBakeError>
+impl ponko::d3::NavMesh
+pub fn ponko::d3::NavMesh::from_bytes(&[u8]) -> core::result::Result<Self, ponko::error::Error>
+pub fn ponko::d3::NavMesh::hash_inputs(&[ponko::nav::NavSource], &ponko::nav::NavBakeSettings) -> u64
+pub fn ponko::d3::NavMesh::inputs_hash(&self) -> u64
+pub fn ponko::d3::NavMesh::load(&ponko::prelude::Ctx, &str) -> core::result::Result<Self, ponko::error::Error>
+pub fn ponko::d3::NavMesh::to_bytes(&self) -> alloc::vec::Vec<u8>
 #[non_exhaustive] pub struct ponko::d3::NavObstacle
 pub ponko::d3::NavObstacle::carve: bool
 pub ponko::d3::NavObstacle::center: glam::f32::vec3::Vec3
@@ -9122,6 +9128,7 @@ pub fn ponko::perf::SystemTiming::fmt(&self, &mut core::fmt::Formatter<'_>) -> c
 impl core::marker::StructuralPartialEq for ponko::perf::SystemTiming
 #[non_exhaustive] pub struct ponko::perf::VideoMemory
 pub ponko::perf::VideoMemory::budget: u64
+pub ponko::perf::VideoMemory::shared: bool
 pub ponko::perf::VideoMemory::total: u64
 pub ponko::perf::VideoMemory::used: u64
 impl core::clone::Clone for ponko::perf::VideoMemory
@@ -10680,6 +10687,12 @@ pub fn ponko::d3::NavMesh::find_path(&self, glam::f32::vec3::Vec3, glam::f32::ve
 pub fn ponko::d3::NavMesh::sample_position(&self, glam::f32::vec3::Vec3, f32) -> core::option::Option<glam::f32::vec3::Vec3>
 pub fn ponko::d3::NavMesh::set_obstacles(&mut self, &[ponko::d3::NavObstacle])
 pub fn ponko::d3::NavMesh::update_carving(&mut self, usize) -> core::result::Result<usize, ponko::nav::NavBakeError>
+impl ponko::d3::NavMesh
+pub fn ponko::d3::NavMesh::from_bytes(&[u8]) -> core::result::Result<Self, ponko::error::Error>
+pub fn ponko::d3::NavMesh::hash_inputs(&[ponko::nav::NavSource], &ponko::nav::NavBakeSettings) -> u64
+pub fn ponko::d3::NavMesh::inputs_hash(&self) -> u64
+pub fn ponko::d3::NavMesh::load(&ponko::prelude::Ctx, &str) -> core::result::Result<Self, ponko::error::Error>
+pub fn ponko::d3::NavMesh::to_bytes(&self) -> alloc::vec::Vec<u8>
 #[non_exhaustive] pub struct ponko::prelude::d3::NavObstacle
 pub ponko::prelude::d3::NavObstacle::carve: bool
 pub ponko::prelude::d3::NavObstacle::center: glam::f32::vec3::Vec3
@@ -19311,6 +19324,7 @@ impl ponko::window::WindowBackend for ponko::window::HeadlessWindow
 pub fn ponko::window::HeadlessWindow::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::HeadlessWindow::current_monitor_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::HeadlessWindow::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
@@ -19507,6 +19521,7 @@ pub trait ponko::window::WindowBackend
 pub fn ponko::window::WindowBackend::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::WindowBackend::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::WindowBackend::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::WindowBackend::current_monitor_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::WindowBackend::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::WindowBackend::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::WindowBackend::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
@@ -19515,6 +19530,7 @@ impl ponko::window::WindowBackend for ponko::window::HeadlessWindow
 pub fn ponko::window::HeadlessWindow::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::HeadlessWindow::current_monitor_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::HeadlessWindow::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
