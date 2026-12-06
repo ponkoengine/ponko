@@ -2621,6 +2621,9 @@ impl Ctx {
         let empty = self.gfx.assets3d.bounds.is_empty()
             && self.scene3d.passes.compute.is_empty()
             && self.scene3d.passes.scene_compute.is_empty()
+            && self.scene3d.passes.effects.is_empty()
+            && self.scene3d.passes.target_effects.is_empty()
+            && self.scene3d.passes.target_cameras.is_empty()
             && self.gfx.frame3d.particles.runs.is_empty()
             && self.gfx.frame3d.particles.strips.runs.is_empty()
             && self.world.query::<&super::ParticleEmitter3D>().count() == 0

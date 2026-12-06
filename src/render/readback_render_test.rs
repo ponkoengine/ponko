@@ -138,7 +138,7 @@ fn a_render_target_reads_back_a_rectangle_of_its_texels() {
 }
 
 #[test]
-fn with_webgl2_limits_a_buffer_read_fails_and_a_target_read_works() {
+fn with_webgl2_limits_a_lone_buffer_pass_is_skipped_and_a_target_read_works() {
     let Some(gpu) = gpu_with(|_| {
         Ok(wgpu::DeviceDescriptor {
             required_limits: wgpu::Limits::downlevel_webgl2_defaults(),
@@ -150,6 +150,11 @@ fn with_webgl2_limits_a_buffer_read_fails_and_a_target_read_works() {
     let mut ctx = game_on(gpu);
     let start = [Vec4::new(1.0, 2.0, 3.0, 4.0); 4];
     let buffer = ctx.gfx.create_gpu_buffer(4, &start);
+    let fill = ctx
+        .gfx
+        .try_create_compute("fill", "fn update(i: u32) { items[i] = vec4<f32>(1.0); }")
+        .expect("making a buffer compute shader works on WebGL2");
+    ctx.scene3d.passes.compute.push(ComputePass::for_buffer(fill, buffer));
     let target = ctx.gfx.create_render_target(4, 4);
     let read = ctx.gfx.read_gpu_buffer(buffer, 0..4);
     let texels = ctx.gfx.read_render_target(target, uvec2(1, 1), uvec2(2, 2));

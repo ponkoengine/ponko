@@ -241,9 +241,9 @@ impl SceneSettings {
 /// [`scene_compute`](Self::scene_compute),
 /// [`target_effects`](Self::target_effects) and last
 /// [`effects`](Self::effects), before bloom and tone mapping. Each list runs
-/// in its own order; add, remove or reorder entries freely: an entry taken
-/// off doesn't run again from the next frame on, whatever else the scene
-/// holds. At `ctx.scene3d.passes`.
+/// in its own order, even when its entries are the only content in the scene.
+/// Add, remove or reorder entries freely. An entry taken off stops running
+/// from the next frame on. At `ctx.scene3d.passes`.
 ///
 /// ```no_run
 /// # use ponko::prelude::*;
