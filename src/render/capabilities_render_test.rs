@@ -549,7 +549,7 @@ fn forced_tiers_report_their_tier_and_cache_distinct_pipelines() {
             profile.name
         );
         // A tier guarantees what its floor has.
-        for g in GpuFeature::ALL {
+        for &g in GpuFeature::all() {
             assert!(
                 !tier.report().available(g) || r.available(g),
                 "{}: {g:?} is guaranteed at {tier}",
