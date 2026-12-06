@@ -2894,6 +2894,16 @@ static void descriptors_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_set_lighting_ex(ctx, &l) == PONKO_INVALID_ARGUMENT);
     PonkoLightingEx unset = {0};
     CHECK(ponko_ctx_lighting_ex(ctx, &unset) == PONKO_INVALID_ARGUMENT);
+    /* The 5x5 and 7x7 tent shadow filters. */
+    PonkoLighting tent;
+    CHECK(ponko_ctx_lighting(ctx, &tent) == PONKO_OK);
+    tent.shadow_filter = PONKO_SHADOW_FILTER_TENT7;
+    CHECK(ponko_ctx_set_lighting(ctx, &tent) == PONKO_OK);
+    CHECK(ponko_ctx_lighting(ctx, &tent) == PONKO_OK && tent.shadow_filter == PONKO_SHADOW_FILTER_TENT7);
+    tent.shadow_filter = PONKO_SHADOW_FILTER_TENT5;
+    CHECK(ponko_ctx_set_lighting(ctx, &tent) == PONKO_OK);
+    tent.shadow_filter = PONKO_SHADOW_FILTER_TENT7 + 1;
+    CHECK(ponko_ctx_set_lighting(ctx, &tent) == PONKO_INVALID_ARGUMENT);
     /* A material with a stencil in one description. */
     PonkoMaterialDescEx d = {.struct_size = sizeof d, .version = PONKO_MATERIAL_DESC_EX_VERSION};
     CHECK(ponko_material_desc_ex_defaults(&d) == PONKO_OK && d.desc.roughness == .6f);
@@ -3301,6 +3311,26 @@ static void render_descriptors_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_post_ex(ctx, &back) == PONKO_OK && back.ssr_transparent);
     post.ssr_transparent = false;
     CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_OK);
+    /* Version 6: the adaptation controls are past the version 5 prefix. */
+    CHECK(back.auto_exposure_neutral_band == 0 && back.auto_exposure_correction == 1);
+    CHECK(!back.auto_exposure_proportional);
+    post.auto_exposure_neutral_band = .5f;
+    post.auto_exposure_correction = .75f;
+    post.auto_exposure_proportional = true;
+    CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_OK);
+    PonkoPostEx v5 = {.struct_size = offsetof(PonkoPostEx, ssr_transparent) + sizeof(bool), .version = 5};
+    CHECK(ponko_ctx_post_ex(ctx, &v5) == PONKO_OK && v5.auto_exposure_correction == 0);
+    v5.post.exposure = .25f;
+    CHECK(ponko_ctx_set_post_ex(ctx, &v5) == PONKO_OK);
+    CHECK(ponko_ctx_post_ex(ctx, &back) == PONKO_OK && back.post.exposure == .25f);
+    CHECK(back.auto_exposure_neutral_band == .5f && back.auto_exposure_correction == .75f);
+    CHECK(back.auto_exposure_proportional);
+    post.auto_exposure_neutral_band = INFINITY;
+    CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_INVALID_ARGUMENT);
+    post.auto_exposure_neutral_band = .5f;
+    post.auto_exposure_correction = 1.5f;
+    CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_post_ex(ctx, &back) == PONKO_OK && back.post.exposure == .25f);
     /* Two looks blended, and volumes by where the camera is. */
     PonkoPostEx day = {.struct_size = sizeof day, .version = PONKO_POST_EX_VERSION};
     PonkoPostEx cave = day, blended = day;
@@ -3837,6 +3867,54 @@ static void crowd_count_read(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_navmesh_crowd_stats(ctx, stats) == PONKO_OK);
 }
 
+/* A baked navmesh saved to bytes, loaded over another one, and told stale by its hash. */
+static unsigned nav_save_corners(PonkoCtx* ctx) {
+    PonkoVec3 corners[32];
+    size_t len = 0;
+    CHECK(ponko_ctx_navmesh_find_path(ctx, (PonkoVec3){-7, 0, 0}, (PonkoVec3){7, 0, 0}, corners, 32, &len) == PONKO_OK);
+    return (unsigned)len;
+}
+static PonkoNavSources* nav_save_sources(float floor_size) {
+    PonkoNavSources* sources = ponko_nav_sources_new();
+    PonkoMeshData* floor = ponko_mesh_data_plane(floor_size);
+    CHECK(ponko_nav_sources_add_mesh(sources, floor, ponko_transform3d_at((PonkoVec3){0, 0, 0})) == PONKO_OK);
+    ponko_mesh_data_free(floor);
+    PonkoMeshData* box = ponko_mesh_data_cube(4);
+    CHECK(ponko_nav_sources_add_mesh(sources, box, ponko_transform3d_at((PonkoVec3){0, 2, 0})) == PONKO_OK);
+    ponko_mesh_data_free(box);
+    return sources;
+}
+static void nav_save_setup(PonkoCtx* ctx, void* user) {
+    (void)user;
+    size_t len = 0;
+    CHECK(ponko_ctx_navmesh_to_bytes(ctx, NULL, 0, &len) == PONKO_NOT_FOUND); /* nothing baked yet */
+    PonkoNavSources* level = nav_save_sources(20);
+    CHECK(ponko_ctx_bake_navmesh(ctx, level, NULL) == PONKO_OK);
+    unsigned baked = nav_save_corners(ctx);
+    CHECK(baked >= 3); /* around the box */
+    CHECK(ponko_ctx_navmesh_to_bytes(ctx, NULL, 0, &len) == PONKO_OK && len > 100);
+    uint8_t* bytes = malloc(len);
+    CHECK(ponko_ctx_navmesh_to_bytes(ctx, bytes, len, &len) == PONKO_OK);
+    uint64_t wanted = 0, have = 0;
+    CHECK(ponko_nav_hash_inputs(level, NULL, &wanted) == PONKO_OK);
+
+    PonkoNavSources* other = nav_save_sources(40);
+    CHECK(ponko_ctx_bake_navmesh(ctx, other, NULL) == PONKO_OK);
+    CHECK(ponko_ctx_navmesh_inputs_hash(ctx, &have) == PONKO_OK && have != wanted); /* the file would be stale for it */
+    CHECK(ponko_ctx_load_navmesh_bytes(ctx, bytes, len) == PONKO_OK);
+    CHECK(ponko_ctx_navmesh_inputs_hash(ctx, &have) == PONKO_OK && have == wanted);
+    CHECK(nav_save_corners(ctx) == baked);
+
+    bytes[8] = 0; /* another format version: refused by name, the navmesh stays */
+    CHECK(ponko_ctx_load_navmesh_bytes(ctx, bytes, len) == PONKO_INVALID_ARGUMENT);
+    CHECK(strstr(ponko_last_error(), "format version") != NULL);
+    CHECK(nav_save_corners(ctx) == baked);
+    CHECK(ponko_ctx_load_navmesh(ctx, "missing.nav") == PONKO_NOT_FOUND);
+    free(bytes);
+    ponko_nav_sources_free(level);
+    ponko_nav_sources_free(other);
+}
+
 /* Allocations on this thread, and a scope that counts the ones made inside it. */
 static void alloc_count_setup(PonkoCtx* ctx, void* user) {
     (void)user;
@@ -3951,6 +4029,10 @@ static void native_parity_round5(void) {
     CHECK(ponko_game_run_headless(game, 10, crowd_count_setup, NULL, &w) == PONKO_OK);
     CHECK(ponko_world_free(w) == PONKO_OK);
     CHECK(crowd_stats.steps == 10 && crowd_stats.agent_steps == 30 && crowd_stats.work > 0);
+
+    game = ponko_game_new("nav save", 1, 1);
+    CHECK(ponko_game_run_headless(game, 0, nav_save_setup, NULL, &w) == PONKO_OK);
+    CHECK(ponko_world_free(w) == PONKO_OK);
 
     game = ponko_game_new("allocs", 1, 1);
     CHECK(ponko_game_run_headless(game, 0, alloc_count_setup, NULL, &w) == PONKO_OK);

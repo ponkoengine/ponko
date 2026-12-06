@@ -856,6 +856,10 @@ name = "navmesh3d"
 required-features = ["navmesh"]
 
 [[example]]
+name = "navmesh3d_bake"
+required-features = ["navmesh"]
+
+[[example]]
 name = "particles"
 required-features = ["3d"]
 

@@ -31,6 +31,7 @@ in this table; `python3 scripts/check-fuzz-list.py` fails when one is missing.
 | `levels` | An LDtk project and a Tiled map (JSON and XML), loaded, merged into solid rectangles and spawned |
 | `cooked_texture` | A texture as `ponko cook` ships it (KTX2, DDS) or any image file, decoded for GPUs with and without block formats, and streamed |
 | `sound` | A sound file in any compiled format (WAV, AIFF, ADPCM, OGG Vorbis, FLAC, MP3): decoded whole, decoded in slices, streamed from memory, run through the desktop's streaming decoder (decoding and seeking, as Kira's decoder thread does) and played as the web streams it, which must refuse absurd headers and stop at the length limit |
+| `navmesh` | A baked 3D navmesh (`NavMesh3D::from_bytes`), as a file and as the body of a file with a good checksum (a fuzzer can't compute SHA-256), then queried, carved, walked on by agents with and without crowd avoidance and saved again |
 | `webm_audio` | The sound of a WebM file (feature `video`): the tracks a video reads first, then its soundtrack's header and a little of it played, with seeks and a loop, as a video plays it |
 
 The network targets reach the packet parsers behind a connected session
@@ -39,9 +40,10 @@ through `ponko::__fuzz`, which only exists in builds with `--cfg fuzzing`
 entry points on every `cargo test`. Their input is a list of datagrams,
 each `[flags][length: u16 LE][bytes]`; the flags pick the receiving peer,
 the sender or channel, and whether to write a valid header first (see that
-file). `control` and `cooked_texture` use `ponko::__fuzz` too (the
-dispatcher and the texture decoders are internal), with unit tests in
-`src/control.rs` and `src/assets.rs`. The `control` target runs in a
+file). `control`, `cooked_texture` and `navmesh` use `ponko::__fuzz` too (the
+dispatcher, the texture decoders and the sealed body of a navmesh file are
+internal), with unit tests in `src/control.rs`, `src/assets.rs` and
+`src/nav3d/save.rs`. The `control` target runs in a
 temporary folder of its own, since requests may write files below the
 folder the game runs in.
 

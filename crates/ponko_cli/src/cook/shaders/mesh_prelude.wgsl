@@ -34,7 +34,7 @@ struct Frame {
     caster_view_proj: mat4x4<f32>,
     camera: vec4<f32>,     // xyz: camera position; w: 0 in shadow maps, else 1
     sun_dir: vec4<f32>,    // xyz: unit vector towards the sun; w: contact-hardening shadow edge width per unit of distance (0: off)
-    sun_color: vec4<f32>,  // rgb: linear color times intensity
+    sun_color: vec4<f32>,  // rgb: linear color times intensity; w: shadow strength (0 to 1)
     sky: vec4<f32>,        // rgb: linear, times ambient intensity
     ground: vec4<f32>,
     shadow: vec4<f32>,     // cascades (0: no shadows), texel size in uv, normal offset in texels, fade distance
@@ -724,11 +724,15 @@ fn cascade_coords(i: i32, world: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
 
 // How much light cascade `i` lets through at `c` (from `cascade_coords`),
 // softened by `Lighting::shadow_filter`: one bilinear lookup (2x2 texels),
-// four half a texel apart (3x3), or nine a texel apart (4x4).
+// four half a texel apart (3x3), nine a texel apart (4x4), or a 5x5 or 7x7
+// tent (`cascade_tent`). Contact-hardening (4) filters as `Softest` here.
 fn cascade_light(i: i32, c: vec4<f32>) -> f32 {
     let soft = frame.light_shadow.w;
     if soft < 1.5 {
         return textureSampleCompareLevel(shadow_map, shadow_sampler, c.xy, i, c.z);
+    }
+    if soft > 4.5 {
+        return cascade_tent(i, c, select(3, 4, soft > 5.5));
     }
     if soft < 2.5 {
         var four = 0.0;
@@ -748,6 +752,68 @@ fn cascade_light(i: i32, c: vec4<f32>) -> f32 {
         }
     }
     return lit / 9.0;
+}
+
+// The share of a tent `r` texels in radius (its area 1) left of `x`.
+fn tent_below(x: f32, r: f32) -> f32 {
+    let t = clamp(x, -r, r);
+    if t < 0.0 {
+        return (t + r) * (t + r) / (2.0 * r * r);
+    }
+    return 1.0 - (r - t) * (r - t) / (2.0 * r * r);
+}
+
+// Cascade `i`'s light at `c` through a tent `pairs - 0.5` texels in radius
+// (`ShadowFilter::Tent5`: 3 pairs, `Tent7`: 4): each texel's lookup weighted
+// by the tent's area over that texel, both ways. Along each axis the tent
+// covers `2 * pairs` texels; each pair of neighbors is one bilinear lookup
+// between them, placed so the hardware's blend gives their weights' ratio,
+// and weighted by their sum: 9 lookups for 5x5, 16 for 7x7.
+fn cascade_tent(i: i32, c: vec4<f32>, pairs: i32) -> f32 {
+    let r = f32(pairs) - 0.5;
+    // In texels, with the texels' centers on whole numbers.
+    let u = c.xy / frame.shadow.y - 0.5;
+    let base = floor(u);
+    let f = u - base;
+    var at_x: array<f32, 4>;
+    var at_y: array<f32, 4>;
+    var w_x: array<f32, 4>;
+    var w_y: array<f32, 4>;
+    for (var p = 0; p < pairs; p++) {
+        // The pair's first texel, from the one at `base`.
+        let k = vec2<f32>(f32(2 * p + 1 - pairs));
+        let lo = vec2<f32>(tent_below(k.x - 0.5 - f.x, r), tent_below(k.y - 0.5 - f.y, r));
+        let mid = vec2<f32>(tent_below(k.x + 0.5 - f.x, r), tent_below(k.y + 0.5 - f.y, r));
+        let hi = vec2<f32>(tent_below(k.x + 1.5 - f.x, r), tent_below(k.y + 1.5 - f.y, r));
+        let w = hi - lo;
+        let t = (hi - mid) / max(w, vec2<f32>(1e-6));
+        let at = (base + k + t + 0.5) * frame.shadow.y;
+        at_x[p] = at.x;
+        at_y[p] = at.y;
+        w_x[p] = w.x;
+        w_y[p] = w.y;
+    }
+    var lit = 0.0;
+    for (var y = 0; y < pairs; y++) {
+        for (var x = 0; x < pairs; x++) {
+            let at = vec2<f32>(at_x[x], at_y[y]);
+            lit += w_x[x] * w_y[y] * textureSampleCompareLevel(shadow_map, shadow_sampler, at, i, c.z);
+        }
+    }
+    return lit;
+}
+
+// How many texels past the point the sun filter's lookups reach: one for
+// the fixed filters up to `Softest`, the tent's half width for the tents.
+fn cascade_reach() -> f32 {
+    let soft = frame.light_shadow.w;
+    if soft > 5.5 {
+        return 4.0;
+    }
+    if soft > 4.5 {
+        return 3.0;
+    }
+    return 1.0;
 }
 
 // ---- contact-hardening sun shadows: begin ----
@@ -828,7 +894,7 @@ fn contact_search(i: i32) -> f32 {
 
 // Whether the sun's shadows are contact-hardening this frame.
 fn contact_hardening() -> bool {
-    return frame.light_shadow.w > 3.5 && frame.sun_dir.w > 0.0;
+    return frame.light_shadow.w > 3.5 && frame.light_shadow.w < 4.5 && frame.sun_dir.w > 0.0;
 }
 
 // How the contact-hardening lookups turn at `world`: by a different angle
@@ -874,9 +940,10 @@ fn sunlight(world: vec3<f32>, n: vec3<f32>) -> f32 {
     var lit = 1.0;
     for (var i = 0; i < count; i++) {
         let c = cascade_coords(i, world, n);
-        // The 3x3 filter reaches one texel further out than the point;
-        // contact-hardening lookups as far as they search, and a texel.
-        var inside = 1.0 - 2.0 * frame.shadow.y;
+        // The 3x3 filter reaches one texel further out than the point, the
+        // tents up to four; contact-hardening lookups as far as they
+        // search, and a texel.
+        var inside = 1.0 - 2.0 * cascade_reach() * frame.shadow.y;
         if contact {
             let m = frame.sun_view_proj[i];
             inside -= contact_search(i) * length(vec3<f32>(m[0].x, m[1].x, m[2].x));
@@ -890,6 +957,8 @@ fn sunlight(world: vec3<f32>, n: vec3<f32>) -> f32 {
             break;
         }
     }
+    // A shadow takes away `Lighting::shadow_strength` of the sun.
+    lit = mix(1.0, lit, frame.sun_color.w);
     return mix(lit, 1.0, fade) * clouds;
 }
 

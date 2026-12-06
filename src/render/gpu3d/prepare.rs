@@ -1440,11 +1440,12 @@ impl Renderer3D {
             sky: ambient(light.sky),
             ground: ambient(light.ground),
             // The shadow lookup moves out along the normal by 1.5 texels,
-            // against acne on surfaces facing away from the sun.
+            // against acne on surfaces facing away from the sun (by the
+            // kernel's radius with the tent filters).
             shadow: [
                 frame.cascades as f32,
                 1.0 / frame.shadow_size.max(1) as f32,
-                1.5,
+                lighting.shadow_filter.normal_offset(),
                 lighting.shadow_distance,
             ],
             cascade_texel: frame.cascade_texel,
@@ -1666,7 +1667,7 @@ impl Renderer3D {
             theirs.jitter = [0.0; 4];
             let size = crate::render::gi::VIEW_SIZE as f32;
             theirs.screen = [size, size, 1.0 / size, 1.0 / size];
-            theirs.shadow = [1.0, 1.0 / GI_SHADOW_SIZE as f32, 1.5, f32::MAX];
+            theirs.shadow = [1.0, 1.0 / GI_SHADOW_SIZE as f32, uniform.shadow[2], f32::MAX];
             theirs.sun_view_proj[0] = g.sun_view_proj.to_cols_array_2d();
             theirs.cascade_texel[0] = g.sun_texel;
             theirs.sky_kit[5][0] = 0.0;

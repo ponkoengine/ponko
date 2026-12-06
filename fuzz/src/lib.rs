@@ -309,6 +309,17 @@ pub fn cooked_texture(data: &[u8]) {
     ponko::__fuzz::texture(data);
 }
 
+/// A baked 3D navmesh file (`NavMesh3D::from_bytes`), read as it is and as
+/// the body of a file with a good checksum, which a fuzzer could not make;
+/// one that loads is queried, carved, walked on by agents and saved, and its
+/// saved file must load again.
+pub fn navmesh(data: &[u8]) {
+    quiet_caught_panics();
+    if let Some(saved_loads) = ponko::__fuzz::navmesh(data) {
+        assert!(saved_loads, "a navmesh that loaded must load again after a save");
+    }
+}
+
 /// A sound file in any format the engine plays (WAV, AIFF, ADPCM, OGG
 /// Vorbis, FLAC, MP3): decoded whole, in slices, streamed from memory,
 /// run through the desktop's streaming decoder (the one Kira's decoder
