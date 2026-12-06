@@ -2446,13 +2446,29 @@ mod render_test {
                 );
             }
         }
+        // The control needs screen-space reflections, which a device on
+        // `PONKO_GPU_TIER=webgl2`'s limits doesn't draw: there the thin
+        // objects' passes never run and both counts are the same.
+        let reflects = std::cell::Cell::new(true);
         let thin = |on: bool| {
-            let tweak = |bench: &mut SceneBench| bench.ctx.scene3d.post.ssr_thin_objects = on;
+            let tweak = |bench: &mut SceneBench| {
+                reflects.set(
+                    bench
+                        .capabilities
+                        .available(crate::render::GpuFeature::ScreenSpaceReflections),
+                );
+                bench.ctx.scene3d.post.ssr_thin_objects = on;
+            };
             let (_, mut counts) =
                 allocations_per_frame(SceneKind::SingleMaterial, 0.004, tweak).expect("the GPU that drew the first");
             median(&mut counts)
         };
-        let (on, off) = (thin(true), thin(false));
+        let on = thin(true);
+        if !reflects.get() {
+            support::skip("the control needs ScreenSpaceReflections, which this device lacks");
+            return;
+        }
+        let off = thin(false);
         eprintln!("single-material: {on} allocations a frame with thin objects in reflections, {off} without");
         assert!(
             off < on,

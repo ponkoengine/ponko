@@ -235,7 +235,18 @@ fn a_paused_or_sped_up_sea_is_drawn_on_the_simulations_clock() {
                 "{tier:?} {when}: drawn at {t} s, frame clock {} s: off {now:?} m (at the frame's time: {frame_clock:?} m)",
                 ctx.time.elapsed()
             );
-            assert_eq!(on_gpu, tier.is_none());
+            // The GPU's FFT where the device has compute shaders: not on
+            // WebGL2's limits, whether this test asks for them or
+            // `PONKO_GPU_TIER=webgl2` forces them on the whole run.
+            let computes = ctx
+                .gfx
+                .gpu_capabilities()
+                .is_some_and(|c| c.available(crate::render::GpuFeature::Compute));
+            assert!(tier.is_none() || !computes, "{tier:?}: WebGL2's limits have no compute");
+            assert_eq!(
+                on_gpu, computes,
+                "{tier:?} {when}: the FFT runs on the GPU where it computes"
+            );
             // The GPU's half-float FFT (as `the_gpu_fft_works_out_the_field_the_cpu_does`),
             // or the upload's blend of two steps (a few mm) and half floats.
             assert!(

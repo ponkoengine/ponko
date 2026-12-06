@@ -342,6 +342,14 @@ impl Renderer3D {
         self.clouds.as_deref_mut().map(|c| c.full_march = on).is_some()
     }
 
+    /// Whether this renderer's device marches the kit's volumetric clouds
+    /// (for tests): not a WebGL2-class device, which draws the flat layer
+    /// (also when `PONKO_GPU_TIER=webgl2` forces WebGL2's limits).
+    #[cfg(test)]
+    pub(crate) fn marches_clouds(device: &wgpu::Device) -> bool {
+        volumetric_clouds(device)
+    }
+
     /// The size of the cloud trace drawn last frame (for tests).
     #[cfg(test)]
     pub(crate) fn cloud_trace_size(&self) -> Option<(u32, u32)> {

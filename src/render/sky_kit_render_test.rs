@@ -129,6 +129,18 @@ fn luma_spread(image: &Image, x: std::ops::Range<u32>, y: std::ops::Range<u32>) 
     (sum / n).sqrt()
 }
 
+/// Whether `stage`'s device marches the volumetric clouds; if not (a
+/// WebGL2-class device, or `PONKO_GPU_TIER=webgl2`), logs a skip and the
+/// caller returns: such a device draws the flat layer
+/// (`webgl2_class_gpus_get_the_flat_cloud_layer` tests it).
+fn marches_clouds(stage: &Stage) -> bool {
+    if super::gpu3d::Renderer3D::marches_clouds(&stage.device) {
+        return true;
+    }
+    skip("needs the volumetric clouds, which a WebGL2-class device draws as the flat layer");
+    false
+}
+
 fn features() -> FrameFeatures {
     last_features().expect("the frame was checked")
 }
@@ -140,6 +152,9 @@ fn features() -> FrameFeatures {
 /// `toward` from `eye`.
 fn time_of_day(name: &str, hour: f32, eye: Vec3, (toward, pitch): (Vec3, f32), scene: &str, check: impl Fn(&Image)) {
     let Some(mut stage) = stage(WIDE, None) else { return };
+    if !marches_clouds(&stage) {
+        return;
+    }
     set_time(&mut stage, hour, SkyKit::default());
     look(&mut stage, eye, toward, pitch);
     let image = stage.settled(SETTLE);
@@ -220,6 +235,10 @@ fn sky_kit_at_dusk_matches_reference() {
 fn sky_kit_at_night_matches_reference() {
     // Eleven at night, a waning gibbous moon rising in the east.
     let Some(mut stage) = stage(WIDE, None) else { return };
+    // The reference's clouds are the marched ones.
+    if !marches_clouds(&stage) {
+        return;
+    }
     let mut day = DayNight::new(23.0);
     day.first_phase = 0.6;
     stage.ctx.scene3d.sky.kit = Some({
@@ -281,11 +300,18 @@ fn sky_kit_costs_nothing_until_it_is_turned_on() {
         !stage.renderer.kit_made(),
         "nothing of the kit is made before it is turned on"
     );
-    // Turned on: the passes run.
+    // Turned on: the passes run (the cloud march where the device marches
+    // clouds; a WebGL2-class device draws the flat layer in the sky pass).
     set_time(&mut stage, 10.0, SkyKit::default());
     stage.settled(3);
     let f = features();
-    assert!(f.contains(FrameFeatures::CLOUDS) && f.contains(FrameFeatures::CLOUD_SHADOWS));
+    let marched = super::gpu3d::Renderer3D::marches_clouds(&stage.device);
+    assert_eq!(
+        f.contains(FrameFeatures::CLOUDS),
+        marched,
+        "the clouds are marched: {marched}"
+    );
+    assert!(f.contains(FrameFeatures::CLOUD_SHADOWS));
     assert!(stage.renderer.kit_made());
     // And off again: none of them, and the picture is the plain sky's.
     (stage.ctx.scene3d.lighting, stage.ctx.scene3d.sky) = (lighting, sky);
@@ -535,6 +561,9 @@ fn resolved_clouds_hold_still_from_frame_to_frame() {
 #[test]
 fn interleaved_presets_march_a_quarter_and_settle_on_the_same_clouds() {
     let Some(mut stage) = stage((96, 64), None) else { return };
+    if !marches_clouds(&stage) {
+        return;
+    }
     set_time(&mut stage, 15.0, SkyKit::default());
     look(&mut stage, vec3(0.0, 2.0, 0.0), -Vec3::Z, 30.0);
     // The default preset is interleaved: its trace is a quarter of the
