@@ -5323,8 +5323,10 @@ pub ponko_ffi::PonkoSweepOptions::max_segment_length: f32
 pub ponko_ffi::PonkoSweepOptions::miter_limit: f32
 pub ponko_ffi::PonkoSweepOptions::second_uv: bool
 pub ponko_ffi::PonkoSweepOptions::smooth_path: bool
+pub ponko_ffi::PonkoSweepOptions::struct_size: u32
 pub ponko_ffi::PonkoSweepOptions::up: ponko_ffi::PonkoVec3
 pub ponko_ffi::PonkoSweepOptions::uv_scale: f32
+pub ponko_ffi::PonkoSweepOptions::version: u32
 impl core::clone::Clone for ponko_ffi::PonkoSweepOptions
 pub fn ponko_ffi::PonkoSweepOptions::clone(&self) -> Self
 impl core::marker::Copy for ponko_ffi::PonkoSweepOptions
@@ -5390,8 +5392,10 @@ impl core::marker::StructuralPartialEq for ponko_ffi::PonkoTerrainCollider
 pub ponko_ffi::PonkoTerrainHeightMapDesc::corner: ponko_ffi::PonkoVec2
 pub ponko_ffi::PonkoTerrainHeightMapDesc::outside: f32
 pub ponko_ffi::PonkoTerrainHeightMapDesc::size: ponko_ffi::PonkoVec2
+pub ponko_ffi::PonkoTerrainHeightMapDesc::struct_size: u32
 pub ponko_ffi::PonkoTerrainHeightMapDesc::texels_x: u32
 pub ponko_ffi::PonkoTerrainHeightMapDesc::texels_z: u32
+pub ponko_ffi::PonkoTerrainHeightMapDesc::version: u32
 impl core::clone::Clone for ponko_ffi::PonkoTerrainHeightMapDesc
 pub fn ponko_ffi::PonkoTerrainHeightMapDesc::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko_ffi::PonkoTerrainHeightMapDesc
@@ -6706,6 +6710,7 @@ pub const ponko_ffi::PONKO_SOUND_STARTED_VERSION: u32
 pub const ponko_ffi::PONKO_STEAM_TEXT_CANCELLED: u32
 pub const ponko_ffi::PONKO_STEAM_TEXT_NONE: u32
 pub const ponko_ffi::PONKO_STEAM_TEXT_SUBMITTED: u32
+pub const ponko_ffi::PONKO_SWEEP_OPTIONS_VERSION: u32
 pub const ponko_ffi::PONKO_SYSTEM_ANIMATE_SPRITES: u32
 pub const ponko_ffi::PONKO_SYSTEM_DRAW_PARTICLES: u32
 pub const ponko_ffi::PONKO_SYSTEM_DRAW_SPRITES: u32
@@ -6721,6 +6726,7 @@ pub const ponko_ffi::PONKO_SYSTEM_UPDATE_AUDIO3D: u32
 pub const ponko_ffi::PONKO_SYSTEM_UPDATE_PARTICLES: u32
 pub const ponko_ffi::PONKO_SYSTEM_UPDATE_SKELETONS2D: u32
 pub const ponko_ffi::PONKO_TARGET_CAMERA_EX_VERSION: u32
+pub const ponko_ffi::PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION: u32
 pub const ponko_ffi::PONKO_TERRAIN_LAYERS: usize
 pub const ponko_ffi::PONKO_TERRAIN_LODS: usize
 pub const ponko_ffi::PONKO_TEXTURE_COLOR: u32
@@ -8306,7 +8312,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub c fn ponko_ffi::ponko_mesh_data_sphere(f32, u32) -> *mut ponko_ffi::PonkoMeshData
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_mesh_data_sweep(*const ponko_ffi::PonkoVec3, usize, *const ponko_ffi::PonkoVec2, usize, *const ponko_ffi::PonkoSweepOptions) -> *mut ponko_ffi::PonkoMeshData
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_mesh_data_view(*const ponko_ffi::PonkoMeshData, *mut ponko_ffi::PonkoMeshView) -> ponko_ffi::PonkoStatus
-#[no_mangle] pub c fn ponko_ffi::ponko_mesh_sweep_defaults() -> ponko_ffi::PonkoSweepOptions
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_mesh_sweep_defaults(*mut ponko_ffi::PonkoSweepOptions) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub c fn ponko_ffi::ponko_model(ponko_ffi::PonkoMesh) -> ponko_ffi::PonkoModel
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_model_component(*mut ponko_ffi::PonkoWorld, *mut u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_model_emissive_component(*mut ponko_ffi::PonkoWorld, *mut u32) -> ponko_ffi::PonkoStatus
@@ -8521,7 +8527,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_target_camera_ex_from(*const ponko_ffi::PonkoTargetCamera, *mut ponko_ffi::PonkoTargetCameraEx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub c fn ponko_ffi::ponko_terrain_collider(ponko_ffi::PonkoCollisionMesh) -> ponko_ffi::PonkoTerrainCollider
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_terrain_collider_component(*mut ponko_ffi::PonkoWorld, *mut u32) -> ponko_ffi::PonkoStatus
-#[no_mangle] pub c fn ponko_ffi::ponko_terrain_height_map_desc(ponko_ffi::PonkoVec2, ponko_ffi::PonkoVec2, u32, u32) -> ponko_ffi::PonkoTerrainHeightMapDesc
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_terrain_height_map_desc(ponko_ffi::PonkoVec2, ponko_ffi::PonkoVec2, u32, u32, *mut ponko_ffi::PonkoTerrainHeightMapDesc) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub c fn ponko_ffi::ponko_terrain_material_desc(ponko_ffi::PonkoTextureArray, ponko_ffi::PonkoTextureArray, ponko_ffi::PonkoVec2, ponko_ffi::PonkoVec2) -> ponko_ffi::PonkoTerrainMaterialDesc
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_terrain_tile_component(*mut ponko_ffi::PonkoWorld, *mut u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_terrain_tile_data_free(*mut ponko_ffi::PonkoTerrainTileData)

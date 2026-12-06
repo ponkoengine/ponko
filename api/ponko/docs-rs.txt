@@ -14305,7 +14305,7 @@ impl core::clone::Clone for ponko::render::EnvironmentMap
 pub fn ponko::render::EnvironmentMap::clone(&self) -> Self
 impl core::fmt::Debug for ponko::render::EnvironmentMap
 pub fn ponko::render::EnvironmentMap::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct ponko::render::FrameGenerationStats
+#[non_exhaustive] pub struct ponko::render::FrameGenerationStats
 pub ponko::render::FrameGenerationStats::drawn: u64
 pub ponko::render::FrameGenerationStats::generating: bool
 pub ponko::render::FrameGenerationStats::generation_gpu_ms: f32
@@ -15203,7 +15203,7 @@ impl core::fmt::Debug for ponko::render::PipelineStats
 pub fn ponko::render::PipelineStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::PipelineStats
 impl core::marker::StructuralPartialEq for ponko::render::PipelineStats
-pub struct ponko::render::PipelineWarmup
+#[non_exhaustive] pub struct ponko::render::PipelineWarmup
 pub ponko::render::PipelineWarmup::built: usize
 pub ponko::render::PipelineWarmup::total: usize
 impl ponko::render::PipelineWarmup
@@ -15778,7 +15778,7 @@ impl core::fmt::Debug for ponko::render::StreamedLod
 pub fn ponko::render::StreamedLod::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::render::StreamedLod
 impl ponko_ecs::bundle::Component for ponko::render::StreamedLod
-pub struct ponko::render::SweepOptions<'a>
+#[non_exhaustive] pub struct ponko::render::SweepOptions<'a>
 pub ponko::render::SweepOptions::bank: f32
 pub ponko::render::SweepOptions::cap_ends: bool
 pub ponko::render::SweepOptions::closed_path: bool
@@ -15792,6 +15792,20 @@ pub ponko::render::SweepOptions::second_uv: bool
 pub ponko::render::SweepOptions::smooth_path: bool
 pub ponko::render::SweepOptions::up: glam::f32::vec3::Vec3
 pub ponko::render::SweepOptions::uv_scale: f32
+impl<'a> ponko::render::SweepOptions<'a>
+pub fn ponko::render::SweepOptions<'a>::with_bank(self, f32) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_cap_ends(self, bool) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_closed_path(self, bool) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_closed_profile(self, bool) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_hard_edges(self, bool) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_height(self, &'a dyn core::ops::function::Fn(f32, f32) -> core::option::Option<f32>) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_height_offset(self, f32) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_max_segment_length(self, impl core::convert::Into<core::option::Option<f32>>) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_miter_limit(self, f32) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_second_uv(self, bool) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_smooth_path(self, bool) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_up(self, glam::f32::vec3::Vec3) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_uv_scale(self, f32) -> Self
 impl core::default::Default for ponko::render::SweepOptions<'_>
 pub fn ponko::render::SweepOptions<'_>::default() -> Self
 impl<'a> core::clone::Clone for ponko::render::SweepOptions<'a>

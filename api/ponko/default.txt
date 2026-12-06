@@ -8656,7 +8656,7 @@ impl core::fmt::Debug for ponko::render::ShaderOutcome
 pub fn ponko::render::ShaderOutcome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::ShaderOutcome
 impl core::marker::StructuralPartialEq for ponko::render::ShaderOutcome
-pub struct ponko::render::FrameGenerationStats
+#[non_exhaustive] pub struct ponko::render::FrameGenerationStats
 pub ponko::render::FrameGenerationStats::drawn: u64
 pub ponko::render::FrameGenerationStats::generating: bool
 pub ponko::render::FrameGenerationStats::generation_gpu_ms: f32
@@ -8874,7 +8874,7 @@ impl core::fmt::Debug for ponko::render::PipelineStats
 pub fn ponko::render::PipelineStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::PipelineStats
 impl core::marker::StructuralPartialEq for ponko::render::PipelineStats
-pub struct ponko::render::PipelineWarmup
+#[non_exhaustive] pub struct ponko::render::PipelineWarmup
 pub ponko::render::PipelineWarmup::built: usize
 pub ponko::render::PipelineWarmup::total: usize
 impl ponko::render::PipelineWarmup
