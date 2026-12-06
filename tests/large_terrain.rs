@@ -249,6 +249,50 @@ fn clearing_frees_every_tile() {
     });
 }
 
+// ANCHOR: large_terrain
+/// A world 256 km across, heights down to 2 m apart, from one function.
+fn ridges(x: f32, z: f32) -> f32 {
+    (x * 0.0003).sin() * (z * 0.00025).cos() * 600.0 + (x * 0.01 + z * 0.013).sin() * 15.0
+}
+
+fn make_world(ctx: &mut Ctx) -> LargeTerrain {
+    let levels = LargeTerrainDesc::levels_for(256_000.0, 65, 2.0); // 12
+    let desc = LargeTerrainDesc::new(vec2(-128_000.0, -128_000.0), 256_000.0, levels);
+    let ground = ctx.gfx.default_material();
+    // On worker threads: fill the region's heights.
+    LargeTerrain::new(desc, ground, |region: &TerrainRegion, out: &mut [f32]| {
+        let n = region.count();
+        for (k, h) in out.iter_mut().enumerate() {
+            let p = region.point(k % n, k / n);
+            *h = ridges(p.x, p.y);
+        }
+    })
+}
+
+/// Every frame: the tiles follow the camera.
+fn fly(ctx: &mut Ctx, world: &mut LargeTerrain) {
+    world.update(ctx);
+}
+// ANCHOR_END: large_terrain
+
+#[test]
+fn the_guide_world_streams_around_the_camera() {
+    Game::new("t", 640, 360).run_headless(0, |ctx| {
+        let mut world = make_world(ctx);
+        assert_eq!(world.desc().levels, 12);
+        ctx.scene3d.camera.position = vec3(0.0, 700.0, 0.0);
+        for _ in 0..100_000 {
+            fly(ctx, &mut world);
+            if world.is_settled() {
+                break;
+            }
+            std::thread::yield_now();
+        }
+        assert!(world.is_settled() && world.stats().drawn > 0);
+        assert!(world.height_at(0.0, 0.0).is_some());
+    });
+}
+
 #[test]
 #[should_panic(expected = "one more than a power of two")]
 fn a_resolution_off_the_powers_of_two_is_refused() {

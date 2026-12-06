@@ -754,6 +754,10 @@ name = "streaming"
 required-features = ["3d"]
 
 [[example]]
+name = "large_terrain"
+required-features = ["3d"]
+
+[[example]]
 name = "scene_viewer"
 required-features = ["3d"]
 

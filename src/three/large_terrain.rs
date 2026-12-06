@@ -41,7 +41,7 @@ pub const LARGE_TERRAIN_MAX_LEVELS: u32 = 24;
 /// 65 heights per tile side, at most 2 pixels of screen error, 8 tiles
 /// building at once and 4 uploaded a frame, with shadows. A loaded tile
 /// keeps its heights on the CPU (`resolution²` floats, 17 KB at 65) and a
-/// mesh of `resolution²` corners plus its skirt on the GPU (about 210 KB at
+/// mesh of `resolution²` corners plus its skirt on the GPU (about 300 KB at
 /// 65). How many tiles are loaded depends on the screen error and the
 /// camera's height, not on the world's size: see
 /// [`LargeTerrain::stats`].
