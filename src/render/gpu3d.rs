@@ -171,7 +171,7 @@ use crate::three::gi::GI_SHADOW_SIZE;
 use crate::three::motion::MovedInstance;
 use crate::three::{
     FADED, GpuMaterialDesc, INSTANCE_BRIDGE, Instance3D, MAX_CASCADES, MAX_LIGHT_SHADOW_VIEWS, MAX_SHADOW_VIEWS,
-    MeshData, linear, scaled_size, shadow_views,
+    MeshData, linear, scaled_size_with_cap, shadow_views,
 };
 use crate::three::{Frame3D, MaterialOverride, Scene3D};
 use crate::three::{ShaderDiagnostic, ShaderKind};
@@ -470,6 +470,8 @@ pub(crate) struct Renderer3D {
     /// main frame does for every view (skinning, compute passes, shadow
     /// maps, target cameras, probes) are skipped.
     extra: bool,
+    /// Window-wide display factor, shared by split-screen views.
+    pub(super) window_render_scale_cap: f32,
     /// The platform upscaler (`Upscaler::MetalFxSpatial`, see
     /// `metalfx.rs`): the main frame's only, made when first on.
     platform_upscale: crate::render::metalfx::PlatformUpscale,
@@ -1142,6 +1144,7 @@ impl Renderer3D {
             extra_views: Vec::new(),
             view_model: None,
             extra: false,
+            window_render_scale_cap: 1.0,
             platform_upscale: Default::default(),
             reactive_pass: None,
             fsr: Default::default(),
@@ -2213,8 +2216,7 @@ impl Renderer3D {
         self.resources.anisotropy
     }
 
-    /// The size the scene is drawn at (test hook).
-    #[cfg(test)]
+    /// The effective size of the main 3D view.
     pub(super) fn scene_size(&self) -> Option<(u32, u32)> {
         self.targets.as_ref().map(|t| t.size)
     }

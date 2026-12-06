@@ -64,6 +64,8 @@ mod gltf_scene;
 mod ik;
 pub(crate) mod instances;
 mod retarget;
+#[cfg(test)]
+mod shadow_tent_test;
 pub use instances::{BatchCulling, InstanceBatch, InstanceBatchOptions, InstanceLevel};
 pub(crate) mod crowd;
 pub use crowd::{
@@ -88,6 +90,7 @@ mod material_variant;
 mod stencil;
 pub use stencil::{Stencil, StencilCompare, StencilFace, StencilOp};
 mod mesh;
+mod sweep;
 pub use lights::{LIGHT_SHADOW_ATLAS_SIZE, LIGHT_SHADOW_SIZE, MAX_LIGHT_SHADOW_VIEWS, PointLight3D, SpotLight3D};
 pub(crate) use lights::{MAX_LIGHT_SHADOW_RESOLUTION, MIN_LIGHT_SHADOW_RESOLUTION};
 #[cfg(feature = "window")]
@@ -182,7 +185,7 @@ pub use post::Upscaler;
 pub use post::{AmbientOcclusion, AntiAliasing, AutoExposure, DepthOfField, Post, PostVolume, SplitToning, Tonemap};
 pub(crate) use post::{MAX_RENDER_SCALE, MIN_RENDER_SCALE};
 #[cfg(feature = "window")]
-pub(crate) use post::{PostUniform, scaled_size};
+pub(crate) use post::{PostUniform, scaled_size_with_cap};
 pub use quality::GraphicsQuality;
 pub use readback::Readback;
 pub use settings::{RenderPasses, SceneSettings};
@@ -197,6 +200,7 @@ pub use sky::{Sky, SkyShader};
 #[cfg(feature = "window")]
 pub(crate) use sky_kit::CLOUD_SHADOW_TEXELS;
 pub use sky_kit::{CloudQuality, Clouds, DayNight, Moon, SkyKit};
+pub use sweep::SweepOptions;
 pub use target::{RenderTarget, TargetCamera};
 pub use terrain::{Heightfield, TERRAIN_LODS, TerrainMaterialDesc, TerrainTile, TerrainTileData};
 pub use terrain_file::TerrainFile;
@@ -1518,6 +1522,12 @@ pub(crate) const MAX_SHADOW_SUN_SIZE: f32 = 10.0;
 /// How soft the sun's shadow edges are ([`Lighting::shadow_filter`]): how
 /// many lookups each lit pixel takes in the shadow map. Each step costs about
 /// as much as the lookups it adds, on every lit pixel.
+///
+/// The fixed-width filters, softest last, with their edge's width from 10 %
+/// to 90 % in shadow map texels, across a straight edge along a row of
+/// texels: [`Sharp`](Self::Sharp) (one lookup, 0.8), [`Soft`](Self::Soft)
+/// (4, 1.6), [`Softest`](Self::Softest) (9, 2.4), [`Tent5`](Self::Tent5)
+/// (9, 2.8) and [`Tent7`](Self::Tent7) (16, 3.9).
 /// ```
 /// use ponko::render::{Lighting, ShadowFilter};
 /// assert_eq!(Lighting::default().shadow_filter, ShadowFilter::Softest);
@@ -1534,7 +1544,8 @@ pub enum ShadowFilter {
     Sharp = 1,
     /// Four lookups (3x3 texels).
     Soft = 2,
-    /// Nine lookups (4x4 texels): the softest of the fixed-width edges.
+    /// Nine lookups (4x4 texels), the softest of the first three; see
+    /// [`Tent5`](Self::Tent5) and [`Tent7`](Self::Tent7) for softer.
     #[default]
     Softest = 3,
     /// Contact-hardening shadows (as "PCSS" elsewhere): sharp where a
@@ -1553,7 +1564,38 @@ pub enum ShadowFilter {
     /// [`Softest`](Self::Softest): its shading language can't read the
     /// shadow map's depths.
     ContactHardening = 4,
+    /// A 5x5 tent: the shadow map's yes-or-no answers weighted by a tent
+    /// 2.5 texels in radius, integrated over each texel, in nine lookups
+    /// (as other engines' "medium" soft shadows). Its edge is 2.8 texels
+    /// wide from 10 % to 90 %, a little wider than
+    /// [`Softest`](Self::Softest)'s 2.4. The lookup moves out along the
+    /// surface's normal by 2.5 texels instead of 1.5, against acne from the
+    /// wider kernel.
+    Tent5 = 5,
+    /// A 7x7 tent: the same with a tent 3.5 texels in radius, in 16 lookups
+    /// (as other engines' "high" soft shadows), the softest fixed-width
+    /// edge: 3.9 texels wide from 10 % to 90 %. The lookup moves out
+    /// along the normal by 3.5 texels.
+    Tent7 = 6,
 }
+
+impl ShadowFilter {
+    /// How far, in shadow map texels, the sun shadow lookup moves out along
+    /// the surface's normal with this filter: the kernel's radius for the
+    /// tents (as other engines scale it), 1.5 for the others.
+    pub(crate) fn normal_offset(self) -> f32 {
+        match self {
+            Self::Tent5 => TENT5_RADIUS,
+            Self::Tent7 => TENT7_RADIUS,
+            _ => 1.5,
+        }
+    }
+}
+
+/// [`ShadowFilter::Tent5`]'s tent radius, in shadow map texels.
+pub(crate) const TENT5_RADIUS: f32 = 2.5;
+/// [`ShadowFilter::Tent7`]'s tent radius, in shadow map texels.
+pub(crate) const TENT7_RADIUS: f32 = 3.5;
 
 /// This frame's 3D scene, as the renderer gets it.
 #[derive(Clone, Copy)]

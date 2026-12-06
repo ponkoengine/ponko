@@ -41,7 +41,7 @@ macro_rules! assert_header {
 // ---- post-processing --------------------------------------------------------
 
 /// The version of `PonkoPostEx` this header describes.
-pub const PONKO_POST_EX_VERSION: u32 = 5;
+pub const PONKO_POST_EX_VERSION: u32 = 6;
 
 /// What happens to the lit 3D frame on its way to the screen, in a layout
 /// that can grow (Rust `ctx.scene3d.post`): `PonkoPost` plus the fields it
@@ -57,7 +57,9 @@ pub const PONKO_POST_EX_VERSION: u32 = 5;
 /// `PonkoUpscaler`); an older caller leaves it as it is. Version 4 adds
 /// `auto_exposure` and its `auto_exposure_*` settings; an older caller
 /// leaves them as they are (off, unless Rust or a newer caller turned it
-/// on). Version 5 adds `ssr_transparent`; an older caller leaves it as it is.
+/// on). Version 5 adds `ssr_transparent`. Version 6 adds the auto exposure
+/// neutral band, correction and proportional speed. Older callers leave
+/// these fields as they are.
 /// ```
 /// use ponko_ffi::*;
 /// let mut p: PonkoPostEx = unsafe { std::mem::zeroed() };
@@ -160,6 +162,15 @@ pub struct PonkoPostEx {
     /// Default false, in every preset too. Only matters where `post.ssr` is
     /// above 0.
     pub ssr_transparent: bool,
+    /// Version 6. The metered difference in stops that auto exposure leaves
+    /// alone. Finite and non-negative, default 0.
+    pub auto_exposure_neutral_band: f32,
+    /// Share of the difference past the neutral band to correct, 0 to 1.
+    /// Default 1.
+    pub auto_exposure_correction: f32,
+    /// Scale the adaptation speeds by the number of stops still to go,
+    /// with a 0.05-stop floor. Default false.
+    pub auto_exposure_proportional: bool,
 }
 assert_header!(PonkoPostEx);
 
@@ -215,6 +226,7 @@ impl Versioned for PonkoPostEx {
             3 => Some(end_of!(Self, upscaler: u32)),
             4 => Some(end_of!(Self, auto_exposure_mask: PonkoTexture)),
             5 => Some(end_of!(Self, ssr_transparent: bool)),
+            6 => Some(end_of!(Self, auto_exposure_proportional: bool)),
             _ => None,
         }
     }
@@ -250,6 +262,9 @@ fn post_ex_of(p: &Post) -> PonkoPostEx {
             height: 0,
         }),
         ssr_transparent: p.ssr_transparent,
+        auto_exposure_neutral_band: p.auto_exposure.neutral_band,
+        auto_exposure_correction: p.auto_exposure.correction,
+        auto_exposure_proportional: p.auto_exposure.proportional,
     }
 }
 
@@ -311,9 +326,18 @@ fn post_of_ex(base: Post, ex: &PonkoPostEx) -> Result<Post, Failure> {
         darken_speed: ex.auto_exposure_darken_speed,
         center_weight: ex.auto_exposure_center_weight,
         mask: ex.auto_exposure_has_mask.then(|| texture_from_c(ex.auto_exposure_mask)),
-        // Not in the C descriptor yet: kept as Rust set them.
         ..post.auto_exposure
     };
+    if ex.version >= 6 {
+        if !non_negative(ex.auto_exposure_neutral_band) || !(0.0..=1.0).contains(&ex.auto_exposure_correction) {
+            return Err(invalid(
+                "auto_exposure_neutral_band must be finite and non-negative and auto_exposure_correction 0 to 1",
+            ));
+        }
+        post.auto_exposure.neutral_band = ex.auto_exposure_neutral_band;
+        post.auto_exposure.correction = ex.auto_exposure_correction;
+        post.auto_exposure.proportional = ex.auto_exposure_proportional;
+    }
     post.split_toning = SplitToning {
         shadows,
         highlights,
@@ -363,8 +387,9 @@ pub unsafe extern "C" fn ponko_ctx_post_ex(ctx: *mut PonkoCtx, out_post: *mut Po
 /// balance -1 to 1, `dof_focus_distance` and `dof_focus_range` not negative,
 /// `dof_blur` 0 to 0.05, `msaa` 2 or 4, `upscaler` a `PonkoUpscaler`, and
 /// auto exposure's min finite and not above its max, its compensation
-/// finite, its speeds 0 or more and its center weight 0 to 1). Fields newer than the caller's
-/// version keep their current values. Nothing changes when it fails.
+/// finite, its speeds 0 or more, its center weight and correction 0 to 1,
+/// and its neutral band finite and non-negative). Fields newer than the
+/// caller's version keep their current values. Nothing changes when it fails.
 /// # Safety
 /// `ctx` null or live; `post` null or a readable descriptor.
 /// ```
@@ -1186,7 +1211,11 @@ mod tests {
             PonkoPostEx::len_of(5),
             Some(offset_of!(PonkoPostEx, ssr_transparent) + 1)
         );
-        assert_eq!(PonkoPostEx::len_of(6), None);
+        assert_eq!(
+            PonkoPostEx::len_of(6),
+            Some(offset_of!(PonkoPostEx, auto_exposure_proportional) + 1)
+        );
+        assert_eq!(PonkoPostEx::len_of(7), None);
     }
 
     /// A descriptor with its header set for version 1.

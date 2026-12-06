@@ -95,6 +95,10 @@ fn direct_calls_preserve_other_settings_and_report_observed_mode_and_monitor() {
     assert_eq!(f.borrow().requests.len(), 9);
     let settings: WindowSettings = serde_json::from_slice(&serde_json::to_vec(w.settings()).unwrap()).unwrap();
     assert_eq!(&settings, w.settings());
+    let mut settings_file = serde_json::to_value(w.settings()).unwrap();
+    settings_file.as_object_mut().unwrap().remove("cap_3d_to_native_pixels");
+    let older: WindowSettings = serde_json::from_value(settings_file).unwrap();
+    assert!(!older.cap_3d_to_native_pixels);
 }
 #[test]
 fn invalid_sizes_bounds_images_and_hotspots_fail_without_mutating_backend() {
@@ -230,6 +234,7 @@ fn restore_window_settings_starts_with_the_saved_choice_before_setup() {
         ctx.window.set_size(Vec2::new(1024.0, 768.0)).unwrap();
         ctx.window.set_position(IVec2::new(30, 40)).unwrap();
         ctx.window.set_decorations(false).unwrap();
+        ctx.window.set_cap_3d_to_native_pixels(true);
         ctx.window.save_settings(&mut ctx.storage).unwrap();
     });
     Game::new("new title", 800, 600)
@@ -241,6 +246,7 @@ fn restore_window_settings_starts_with_the_saved_choice_before_setup() {
             assert_eq!(s.size, Vec2::new(1024.0, 768.0));
             assert_eq!(s.position, Some(IVec2::new(30, 40)));
             assert!(!s.decorations);
+            assert!(s.cap_3d_to_native_pixels);
             // The player's saved windowed choice wins over `fullscreen(true)`;
             // the title stays the game's.
             assert_eq!(s.mode, WindowMode::Windowed);

@@ -619,6 +619,8 @@ mod see_through_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod shadow_cache_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod shadow_filter_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod shafts_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod single_sample_render_test;
@@ -730,8 +732,8 @@ pub use crate::three::{
     MAX_CROWD_LEVELS, Material, MaterialDesc, Mesh, MeshCost, MeshData, Model, ModelCamera, ModelLight, ModelLightKind,
     ModelMaterial, ModelMaterials, ModelProjection, Post, PostVolume, Readback, ReceivesDecals, RenderPasses,
     RenderTarget, SceneSettings, ScreenEffect, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader,
-    SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod, TargetCamera, TargetEffect, TextureMap,
-    TextureTransform, TextureTransformOverrides, Tonemap,
+    SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod, SweepOptions, TargetCamera,
+    TargetEffect, TextureMap, TextureTransform, TextureTransformOverrides, Tonemap,
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{

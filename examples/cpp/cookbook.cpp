@@ -1348,6 +1348,7 @@ static void build_hud(ponko::ctx& ctx) {
     namespace u = ponko::ui;
     auto ui = ctx.ui_retained();
     const auto corner = ui.add_panel(u::none, u::fill().padding(16));
+    ui.set_paint(corner, u::paint().background(ponko::colors::transparent)); // the game shows around the label
     const auto label = ui.add_label(corner, "Score: 0");
     ui.set_name(label, "hud.score");
     ui.show_hud(corner); // always shown, never takes clicks

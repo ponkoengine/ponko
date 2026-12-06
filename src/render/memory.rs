@@ -352,15 +352,27 @@ pub(crate) fn adapter_bytes(device: &wgpu::Device) -> (Option<u64>, &'static str
 
 /// What the system says about the GPU's own memory for this process
 /// (see [`VideoMemory`](crate::perf::VideoMemory)): DXGI on Windows, for
-/// whichever backend wgpu runs on, else `None`.
-pub(crate) fn video_memory(info: &wgpu::AdapterInfo) -> Option<crate::perf::VideoMemory> {
+/// whichever backend wgpu runs on; Metal's working set on Apple platforms;
+/// `VK_EXT_memory_budget` on the Vulkan backend (on Windows when DXGI
+/// doesn't know the adapter); else `None`.
+pub(crate) fn video_memory(device: &wgpu::Device, info: &wgpu::AdapterInfo) -> Option<crate::perf::VideoMemory> {
+    let _ = (device, info);
     #[cfg(windows)]
-    return dxgi_video_memory(info.vendor, info.device);
-    #[cfg(not(windows))]
-    {
-        let _ = info;
-        None
+    if let Some(memory) = dxgi_video_memory(info.vendor, info.device) {
+        return Some(crate::perf::VideoMemory {
+            shared: info.device_type == wgpu::DeviceType::IntegratedGpu,
+            ..memory
+        });
     }
+    #[cfg(target_vendor = "apple")]
+    if info.backend == wgpu::Backend::Metal {
+        return metal_video_memory(device);
+    }
+    #[cfg(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd"))]
+    if info.backend == wgpu::Backend::Vulkan {
+        return vulkan_video_memory(device, info.device_type == wgpu::DeviceType::IntegratedGpu);
+    }
+    None
 }
 
 /// `QueryVideoMemoryInfo` (the local segment: the GPU's own memory) of the
@@ -392,6 +404,8 @@ fn dxgi_video_memory(vendor: u32, device: u32) -> Option<crate::perf::VideoMemor
                 total: desc.DedicatedVideoMemory as u64,
                 budget: info.Budget,
                 used: info.CurrentUsage,
+                // The caller knows from wgpu whether the adapter is integrated.
+                shared: false,
             });
         }
         None
@@ -409,6 +423,171 @@ fn metal_allocated_bytes(device: &wgpu::Device) -> Option<u64> {
         let hal = device.as_hal::<wgpu::hal::api::Metal>()?;
         Some(hal.raw_device().currentAllocatedSize() as u64)
     }
+}
+
+/// The figures of a Metal device as [`metal_video_memory`] reads them.
+#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MetalFigures {
+    /// `recommendedMaxWorkingSetSize`.
+    working_set: u64,
+    /// `currentAllocatedSize`.
+    allocated: u64,
+    /// `hasUnifiedMemory`.
+    unified: bool,
+    /// The computer's memory (`hw.memsize`), where it is known.
+    system_memory: Option<u64>,
+}
+
+/// [`VideoMemory`](crate::perf::VideoMemory) from a Metal device's figures.
+/// The budget is the recommended working set, beyond which Metal says the
+/// device is likely overcommitted, and `used` what the device has allocated.
+/// With unified memory there is no card to measure: `total` is the
+/// computer's memory (never less than the budget) and `shared` is set.
+/// Metal has no call for a discrete card's size, so `total` is then the
+/// working set too.
+#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+fn metal_video_memory_from(f: MetalFigures) -> crate::perf::VideoMemory {
+    let total = match (f.unified, f.system_memory) {
+        (true, Some(system)) => system.max(f.working_set),
+        _ => f.working_set,
+    };
+    crate::perf::VideoMemory {
+        total,
+        budget: f.working_set,
+        used: f.allocated,
+        shared: f.unified,
+    }
+}
+
+/// The Metal device's own figures, on the Metal backend: the recommended
+/// working set and the allocated size (the same property
+/// [`adapter_bytes`] reads), and whether the memory is unified.
+#[cfg(target_vendor = "apple")]
+fn metal_video_memory(device: &wgpu::Device) -> Option<crate::perf::VideoMemory> {
+    use objc2_metal::MTLDevice as _;
+    // SAFETY: only reads properties of the Metal device behind wgpu's; the
+    // guard is dropped before wgpu is used again, and nothing of wgpu's
+    // state is touched.
+    let (working_set, allocated, unified) = unsafe {
+        let hal = device.as_hal::<wgpu::hal::api::Metal>()?;
+        let raw = hal.raw_device();
+        (
+            raw.recommendedMaxWorkingSetSize(),
+            raw.currentAllocatedSize() as u64,
+            raw.hasUnifiedMemory(),
+        )
+    };
+    if working_set == 0 {
+        return None;
+    }
+    Some(metal_video_memory_from(MetalFigures {
+        working_set,
+        allocated,
+        unified,
+        system_memory: physical_memory(),
+    }))
+}
+
+/// The computer's memory in bytes (`hw.memsize`).
+#[cfg(target_vendor = "apple")]
+fn physical_memory() -> Option<u64> {
+    let mut bytes = 0u64;
+    let mut len = std::mem::size_of::<u64>();
+    // SAFETY: the name is a NUL-terminated string; `bytes` and `len` are
+    // live and `len` is the size of `bytes`, which is all the call writes.
+    let status = unsafe {
+        libc::sysctlbyname(
+            c"hw.memsize".as_ptr(),
+            (&mut bytes as *mut u64).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    (status == 0 && len == std::mem::size_of::<u64>() && bytes > 0).then_some(bytes)
+}
+
+/// One of a Vulkan device's memory heaps with the figures of
+/// `VK_EXT_memory_budget`.
+#[cfg_attr(
+    not(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd", test)),
+    allow(dead_code)
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct VulkanHeap {
+    size: u64,
+    budget: u64,
+    usage: u64,
+    device_local: bool,
+}
+
+/// [`VideoMemory`](crate::perf::VideoMemory) from a Vulkan device's heaps:
+/// the largest device-local one (a driver may list a small second
+/// device-local heap that is a window onto the same memory, so adding them
+/// would count that twice). `None` when there is none, or when the budget
+/// is zero, which is what a driver that doesn't fill the struct in leaves.
+/// The budget never exceeds the heap's size.
+#[cfg_attr(
+    not(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd", test)),
+    allow(dead_code)
+)]
+fn vulkan_video_memory_from(heaps: &[VulkanHeap], shared: bool) -> Option<crate::perf::VideoMemory> {
+    let heap = heaps.iter().filter(|h| h.device_local).max_by_key(|h| h.size)?;
+    if heap.size == 0 || heap.budget == 0 {
+        return None;
+    }
+    Some(crate::perf::VideoMemory {
+        total: heap.size,
+        budget: heap.budget.min(heap.size),
+        used: heap.usage,
+        shared,
+    })
+}
+
+/// `VK_EXT_memory_budget`'s heap budgets and usage of the Vulkan device
+/// wgpu opened, as [`VulkanHeap`]s. `None` when the extension isn't
+/// enabled on the device (wgpu enables it where the driver has it, except
+/// where it keeps it off), because the figures are only valid then.
+#[cfg(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd"))]
+fn vulkan_video_memory(device: &wgpu::Device, shared: bool) -> Option<crate::perf::VideoMemory> {
+    use ash::{ext, khr, vk};
+    // SAFETY: only reads the memory properties of the physical device behind
+    // wgpu's, through its instance's loaded entry points (the core call on
+    // Vulkan 1.1 and later, else the `VK_KHR_get_physical_device_properties2`
+    // one, when the instance has that extension); the guard is dropped
+    // before wgpu is used again, and nothing of wgpu's state is touched.
+    let heaps = unsafe {
+        let hal = device.as_hal::<wgpu::hal::api::Vulkan>()?;
+        if !hal.enabled_device_extensions().contains(&ext::memory_budget::NAME) {
+            return None;
+        }
+        let shared_instance = hal.shared_instance();
+        let instance = shared_instance.raw_instance();
+        let mut budget = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+        let mut props = vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut budget);
+        if shared_instance.instance_api_version() >= vk::API_VERSION_1_1 {
+            instance.get_physical_device_memory_properties2(hal.raw_physical_device(), &mut props);
+        } else if shared_instance
+            .extensions()
+            .contains(&khr::get_physical_device_properties2::NAME)
+        {
+            khr::get_physical_device_properties2::Instance::new(shared_instance.entry(), instance)
+                .get_physical_device_memory_properties2(hal.raw_physical_device(), &mut props);
+        } else {
+            return None;
+        }
+        let memory = props.memory_properties;
+        (0..memory.memory_heap_count as usize)
+            .map(|i| VulkanHeap {
+                size: memory.memory_heaps[i].size,
+                budget: budget.heap_budget[i],
+                usage: budget.heap_usage[i],
+                device_local: memory.memory_heaps[i].flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL),
+            })
+            .collect::<Vec<_>>()
+    };
+    vulkan_video_memory_from(&heaps, shared)
 }
 
 #[cfg(test)]
@@ -435,6 +614,111 @@ mod tests {
         assert!(memory.budget > 0, "{memory:?}");
         // No adapter has these ids.
         assert_eq!(dxgi_video_memory(0xFFFF, 0xFFFF), None);
+    }
+
+    fn heap(size: u64, budget: u64, usage: u64, device_local: bool) -> VulkanHeap {
+        VulkanHeap {
+            size,
+            budget,
+            usage,
+            device_local,
+        }
+    }
+
+    #[test]
+    fn a_discrete_cards_budget_comes_from_its_device_local_heap_not_from_system_memory() {
+        let heaps = [
+            heap(8 << 30, 7 << 30, 2 << 30, true),
+            heap(32 << 30, 30 << 30, 1 << 30, false),
+        ];
+        let m = vulkan_video_memory_from(&heaps, false).unwrap();
+        assert_eq!(
+            (m.total, m.budget, m.used, m.shared),
+            (8 << 30, 7 << 30, 2 << 30, false)
+        );
+    }
+
+    #[test]
+    fn a_second_small_device_local_heap_is_not_counted_twice() {
+        // Some drivers list a window onto the same memory (the part the CPU
+        // can map) as a second device-local heap.
+        let heaps = [
+            heap(256 << 20, 200 << 20, 10 << 20, true),
+            heap(8 << 30, 7 << 30, 2 << 30, true),
+            heap(32 << 30, 30 << 30, 1 << 30, false),
+        ];
+        let m = vulkan_video_memory_from(&heaps, false).unwrap();
+        assert_eq!((m.total, m.budget, m.used), (8 << 30, 7 << 30, 2 << 30));
+    }
+
+    #[test]
+    fn an_integrated_gpu_is_marked_shared_and_its_budget_never_exceeds_the_heap() {
+        // A driver may report a budget past the heap's size.
+        let m = vulkan_video_memory_from(&[heap(16 << 30, 20 << 30, 1 << 30, true)], true).unwrap();
+        assert!(m.shared);
+        assert_eq!((m.total, m.budget), (16 << 30, 16 << 30));
+    }
+
+    #[test]
+    fn vulkan_gives_nothing_without_a_device_local_heap_or_a_budget() {
+        assert_eq!(vulkan_video_memory_from(&[], false), None);
+        assert_eq!(
+            vulkan_video_memory_from(&[heap(1 << 30, 1 << 30, 0, false)], false),
+            None
+        );
+        // Zeroes are what a driver that ignores the struct leaves.
+        assert_eq!(vulkan_video_memory_from(&[heap(1 << 30, 0, 0, true)], false), None);
+        assert_eq!(vulkan_video_memory_from(&[heap(0, 0, 0, true)], false), None);
+    }
+
+    #[test]
+    fn metal_unified_memory_is_the_computers_memory_with_the_working_set_as_budget() {
+        let figures = MetalFigures {
+            working_set: 18 << 30,
+            allocated: 3 << 30,
+            unified: true,
+            system_memory: Some(24 << 30),
+        };
+        let m = metal_video_memory_from(figures);
+        assert_eq!(
+            (m.total, m.budget, m.used, m.shared),
+            (24 << 30, 18 << 30, 3 << 30, true)
+        );
+        // Without the computer's memory, or with less than the working set
+        // (it can't be), the total never falls below the budget.
+        let m = metal_video_memory_from(MetalFigures {
+            system_memory: None,
+            ..figures
+        });
+        assert_eq!((m.total, m.budget), (18 << 30, 18 << 30));
+        let m = metal_video_memory_from(MetalFigures {
+            system_memory: Some(1 << 30),
+            ..figures
+        });
+        assert_eq!(m.total, 18 << 30);
+    }
+
+    #[test]
+    fn metal_discrete_memory_has_the_working_set_for_its_size_and_is_not_shared() {
+        let m = metal_video_memory_from(MetalFigures {
+            working_set: 4 << 30,
+            allocated: 1 << 30,
+            unified: false,
+            system_memory: Some(32 << 30),
+        });
+        assert_eq!(
+            (m.total, m.budget, m.used, m.shared),
+            (4 << 30, 4 << 30, 1 << 30, false)
+        );
+    }
+
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn the_computers_memory_is_read_from_the_system() {
+        let bytes = physical_memory().expect("hw.memsize");
+        // No Apple computer that runs this has less than 1 GiB.
+        assert!(bytes >= 1 << 30, "{bytes}");
+        assert_eq!(bytes % (1 << 20), 0, "a whole number of MiB: {bytes}");
     }
 
     #[test]

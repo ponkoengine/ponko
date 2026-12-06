@@ -12,6 +12,10 @@
 //!   size; `UPSCALER=bilinear|temporal|metalfx-spatial|metalfx-temporal`
 //!   picks how it is brought up to the window (`temporal` turns TAA on;
 //!   the MetalFX ones are macOS only). U cycles the upscalers.
+//! - `FRAME_GENERATION=1` shows a generated frame between each two drawn
+//!   ones where the GPU can (MetalFX, macOS 26 or later); with
+//!   `BENCH_SECONDS` the JSON also says how many frames were drawn and
+//!   shown, and what generating one cost the GPU.
 
 #[cfg(feature = "3d")]
 use ponko::d3::*;
@@ -112,6 +116,13 @@ fn bench(ctx: &mut Ctx) {
         ctx.gfx.save_screenshot(path);
     }
     if done {
+        if ctx.gfx.frame_generation() {
+            let g = ctx.gfx.frame_generation_stats();
+            println!(
+                "{{\"frame_generation\":{{\"drawn\":{},\"shown\":{},\"generating\":{},\"generation_gpu_ms\":{:.3}}}}}",
+                g.drawn, g.shown, g.generating, g.generation_gpu_ms
+            );
+        }
         let n = frames as f64;
         println!(
             "{{\"engine\":\"ponko\",\"frames\":{frames},\"fps\":{:.3},\"frame_ms\":{:.3},\"render_cpu_ms\":{:.3},\"busy_ms\":{:.3},\"gpu_ms\":{:.3}}}",
@@ -177,6 +188,9 @@ fn main() {
         ctx.scene3d.lighting.sun_direction = vec3(-0.8, -0.6, -0.4); // late afternoon: long shadows
         if let Some(scale) = std::env::var("RENDER_SCALE").ok().and_then(|s| s.parse().ok()) {
             ctx.scene3d.pin_render_scale(scale);
+        }
+        if std::env::var_os("FRAME_GENERATION").is_some() {
+            ctx.gfx.set_frame_generation(true);
         }
         if let Ok(name) = std::env::var("UPSCALER") {
             let upscaler = match name.as_str() {

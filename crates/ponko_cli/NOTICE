@@ -18,6 +18,22 @@ tables (src/render/smaa/), adapted from the smaa-rs crate:
   smaa-rs: Copyright (c) 2018 Jonathan Behrens. MIT license; see
   src/render/smaa/LICENSE.
 
+The `ponko` crate contains a WGSL port of the shaders of AMD FidelityFX
+Super Resolution 3.1 (src/render/fsr/), the FSR 3.1.6 upscaler of AMD's
+FSR SDK 2.4.0 (https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK):
+
+  AMD FidelityFX Super Resolution 3.1: Copyright (C) Advanced Micro
+  Devices, Inc. All rights reserved. MIT license (the SDK's
+  Kits/FidelityFX/docs/license.md lists these shader files under it); the
+  full notice is in the header of src/render/fsr/common.wgsl. No AMD
+  library or binary is included, linked or loaded.
+
+Platform upscalers the engine calls but does not include:
+
+  Apple MetalFX (Upscaler::MetalFxSpatial, Upscaler::MetalFxTemporal,
+  frame interpolation): a system framework of macOS, opened at run time
+  from the operating system. No Apple code or header is included.
+
 Libraries that Ponko depends on are under their own licenses. The C library
 archives of each release list them, with their license texts, in
 THIRD-PARTY-NOTICES.txt.

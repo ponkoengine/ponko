@@ -324,9 +324,16 @@ so far in Chromium 159 (headless shell) on an Apple Silicon Mac.
 `gallery.mjs` checks the [web gallery](../gallery/README.md) the same way,
 for pages whose examples publish no state: every page must start its game,
 keep drawing, survive a click and show a canvas that isn't blank, or, for a
-demo that needs WebGPU on a page without it, say so instead of starting. The
-gallery's README has how to run it; `gallery-lib.test.mjs` tests its
-decisions.
+demo that needs WebGPU on a page without it, say so instead of starting.
+Drawing isn't enough: the picture must not be one flat color with grey text
+on it (a 3D view that didn't draw, a 2D scene off-screen, an empty scene):
+at least 4% of the canvas must clearly differ from its most common color, or
+at least 0.1% of it be colored, so a few sprites or a burst of particles
+pass. Nor may it be nearly black (its brightest 1% must reach luminance
+0.06). A page that misses
+either is looked at again for 6 seconds before it fails (kind `picture`), so
+a fade-in doesn't fail it. The gallery's README has how to run it;
+`gallery-lib.test.mjs` tests its decisions.
 
 ## Real Safari
 
@@ -644,7 +651,7 @@ Each run writes to its `--out` folder:
   time, the state before and after the progress check, canvas statistics, every
   request with its status, console messages, page errors and the outcome
   (`kind`: `pass`, `asset`, `panic`, `page-error`, `stall`, `startup-timeout`,
-  `input`, `state`, `blank`, `backend`, `launch`, `unsupported`,
+  `input`, `state`, `blank`, `picture` (the gallery), `backend`, `launch`, `unsupported`,
   `browser-hang`, `browser-crash`, ...) with the `step` the run was on.
 - `console.log`: the page's console.
 - `browser.log`: the browser's own output (its process's stdout and stderr,
