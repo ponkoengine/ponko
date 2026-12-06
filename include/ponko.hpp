@@ -5318,7 +5318,7 @@ public:
     void set_fade_as_group(id node, bool on = true) { detail::check(ponko_ctx_ui_set_fade_as_group(raw_, target_, node, on)); }
     /// Whether `node` fades as one image.
     bool fades_as_group(id node) const { bool on = false; detail::check(ponko_ctx_ui_fades_as_group(raw_, target_, node, &on)); return on; }
-    /// Shows the tree under `root` as a HUD: drawn below every screen, never closed by Escape, never takes input.
+    /// Shows the tree under `root` as a HUD: drawn below every screen, never closed by Escape, never takes input. A root that fills the window (`ui::fill()`) draws no background unless given a paint (`set_paint`), so the game shows around it.
     void show_hud(id root) { detail::check(ponko_ctx_ui_show_hud(raw_, target_, root)); }
     /// Takes a HUD off the screen; its nodes stay.
     void hide_hud(id root) { detail::check(ponko_ctx_ui_hide_hud(raw_, target_, root)); }

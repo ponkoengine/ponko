@@ -4388,7 +4388,7 @@ static void safe_area_hud(ponko::ctx& ctx) {
     namespace u = ponko::ui;
     auto ui = ctx.ui_retained();
     auto backdrop = ui.add_panel(u::none, u::fill());       // reaches under the notch
-    ui.set_paint(backdrop, ui.resolved_paint(backdrop));    // painted: a full-window HUD root is see-through without one
+    ui.set_paint(backdrop, u::paint(ui.resolved_paint(backdrop))); // painted: a full-window HUD root is see-through without one
     ui.show_hud(backdrop);
     auto hud = ui.add_panel(u::none, u::fill());
     ui.set_inside_safe_area(hud);                           // laid out in what the player sees
