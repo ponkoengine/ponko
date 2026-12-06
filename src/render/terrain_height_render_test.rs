@@ -461,3 +461,73 @@ fn the_map_is_counted_in_the_gpu_memory_report_once_made() {
     let map = map.expect("the image is listed");
     assert_eq!(map.bytes, desc().bytes(), "193 x 193 texels of 4 bytes");
 }
+
+/// A floor that shows how much sun reaches it (1 lit, 0 in shadow), unlit.
+const SUN_MASK: &str = "fn surface(s: Surface) -> Surface {
+    var o = s;
+    o.unlit = true;
+    o.albedo = vec3<f32>(0.0);
+    o.emissive = vec3<f32>(sunlight(s.world, s.normal));
+    return o;
+}";
+
+/// A block under the floor that its vertex stage lifts by the ground's
+/// height where the model is.
+const LIFTED: &str = "fn vertex(v: Vertex) -> Vertex {
+    var o = v;
+    o.position.y += terrain_height(v.origin.xz);
+    return o;
+}";
+
+#[test]
+fn geometry_the_vertex_stage_lifts_casts_its_shadow_where_it_is_drawn() {
+    let Some(mut ctx) = offscreen_ctx_with_slots((128, 128), SLOTS) else {
+        return;
+    };
+    plain(&mut ctx);
+    let lighting = &mut ctx.scene3d.lighting;
+    lighting.sun_direction = vec3(1.0, -1.0, 0.0);
+    lighting.shadows = true;
+    // 6 m of ground under a 16 m square around the origin.
+    let map = TerrainHeightMapDesc::new(vec2(-8.0, -8.0), Vec2::splat(16.0), [17, 17]);
+    ctx.gfx.create_terrain_height_map(&map).unwrap();
+    let hill = Heightfield::new(&[6.0; 17 * 17], 16.0);
+    ctx.gfx.write_terrain_heights(&hill, vec2(-8.0, -8.0)).unwrap();
+
+    let mask = ctx.gfx.create_shader("sun mask", SUN_MASK);
+    let mut desc = MaterialDesc::color(Color::WHITE);
+    desc.shader = Some(mask);
+    let floor_material = ctx.gfx.create_material(desc);
+    let floor = ctx.gfx.create_mesh(&MeshData::plane(60.0), floor_material);
+    ctx.world
+        .spawn((crate::d3::Transform::at(Vec3::ZERO), Model::new(floor)));
+    let lift = ctx.gfx.create_shader("lifted", LIFTED);
+    let mut desc = MaterialDesc::color(Color::WHITE);
+    desc.shader = Some(lift);
+    let block_material = ctx.gfx.create_material(desc);
+    let block = ctx.gfx.create_mesh(&MeshData::cube(3.0), block_material);
+    // Under the floor, where it casts nothing; lifted 6 m it is above it.
+    ctx.world
+        .spawn((crate::d3::Transform::at(vec3(0.0, -3.0, 0.0)), Model::new(block)));
+
+    let mut camera = ctx.scene3d.camera;
+    camera.position = vec3(3.0, 18.0, -1.0);
+    camera.look_at(vec3(3.0, 0.0, 0.0));
+    camera.far = 200.0;
+    ctx.scene3d.camera = camera;
+    // The block's shadow covers x 0 to 6 on the floor; the block itself, from
+    // above, only x -1.5 to 1.5: the floor at x 4 is lit or shadowed, unhidden.
+    let at = camera.world_to_screen(vec3(4.0, 0.0, 0.0)).expect("on screen");
+    let sample = |shot: &image::RgbaImage| shot.get_pixel(at.x as u32, at.y as u32).0[0];
+    ctx.render_frame();
+    let shadowed = sample(&frame(&mut ctx, "shadow"));
+    // The control: without the map the block stays under the floor.
+    ctx.gfx.free_terrain_height_map();
+    let lit = sample(&frame(&mut ctx, "no shadow"));
+    eprintln!("terrain height map: floor at the shadow's place: {shadowed} with the map, {lit} without");
+    assert!(lit > 200, "the floor is lit when nothing is above it: {lit}");
+    assert!(
+        shadowed < 60,
+        "the block lifted by the map shades the floor: {shadowed}"
+    );
+}

@@ -1090,6 +1090,40 @@ mod tests {
     }
 
     #[test]
+    fn the_terrain_height_map_needs_a_slot_past_every_other_texture() {
+        // It is the last of a stage's sampled textures: 16, the decals', the
+        // probes', the reflections' spread image, then its own. Only
+        // devices that offer 20 (the engine asks for up to 24) have it.
+        for (limits, has) in [
+            (webgl2(), false),
+            (webgpu(16), false),
+            (webgpu(17), false),
+            (webgpu(18), false),
+            (webgpu(19), false),
+            (webgpu(20), true),
+            (webgpu(24), true),
+        ] {
+            assert_eq!(
+                limits.terrain_height(),
+                has,
+                "{} slots",
+                limits.max_sampled_textures_per_shader_stage
+            );
+        }
+        assert_eq!(webgpu(24).terrain_height_slots(), 20);
+        // Without compute shaders there are no probes: one slot fewer.
+        let no_compute = GpuLimits {
+            max_compute_workgroups_per_dimension: 0,
+            ..webgpu(24)
+        };
+        assert_eq!(no_compute.terrain_height_slots(), 19);
+        assert!(
+            !GpuTier::Desktop.minimum_limits().terrain_height(),
+            "not promised by a tier"
+        );
+    }
+
+    #[test]
     fn every_feature_is_reported_once_in_order() {
         let r = caps(webgpu(16), false);
         let order: Vec<_> = r.features.iter().map(|f| f.feature).collect();

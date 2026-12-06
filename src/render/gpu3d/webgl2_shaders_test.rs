@@ -309,3 +309,45 @@ fn baked_lighting_fits_in_webgl2s_sixteen_texture_units() {
     );
     assert!(with <= 16, "WebGL2 has 16 texture units in a fragment shader: {with}");
 }
+
+/// A material that reads the terrain height map in both stages.
+const GROUND_READER: &str = "
+fn vertex(v: Vertex) -> Vertex {
+    var o = v;
+    o.position.y = terrain_height(v.position.xz) + terrain_normal(v.position.xz).y * 0.0;
+    return o;
+}
+fn surface(s: Surface) -> Surface {
+    var o = s;
+    o.albedo = vec3<f32>(select(0.0, 1.0, terrain_height_covers(s.world.xz)), terrain_height(s.world.xz) * 0.01, 0.0);
+    return o;
+}";
+
+#[test]
+fn the_terrain_height_helpers_translate_to_glsl_es_300() {
+    // The helpers read the map with `texelFetch`: no sampler, so a 32-bit
+    // float texture needs no filtering extension.
+    let on = webgl2_material(GROUND_READER);
+    let stages = translate("ground reader", &on, WEBGL2).unwrap();
+    let reads = |s: &&String| s.contains("_group_0_binding_11") && s.contains("texelFetch");
+    // Some vertex stage and some fragment stage read it (the depth prepass of a
+    // solid surface has no fragment shader that reads the ground).
+    let (vertex, fragment): (Vec<&String>, Vec<&String>) = stages.iter().partition(|s| s.contains("gl_Position"));
+    assert!(vertex.iter().any(reads), "the vertex stage reads the map");
+    assert!(fragment.iter().any(reads), "the fragment stage reads the map");
+    // Without a slot for it (WebGL2's 16 have none) the helpers read nothing
+    // and the binding is gone, and the shader is still valid.
+    let off = for_samples(
+        &with_terrain_height(compose_shader_storage(GROUND_READER, false, false, false), false),
+        1,
+        true,
+    )
+    .into_owned();
+    assert!(!off.contains("terrain_height_texture"));
+    for stage in translate("ground reader without the map", &off, WEBGL2).unwrap() {
+        assert!(
+            !stage.contains("_group_0_binding_11"),
+            "nothing is read without the map"
+        );
+    }
+}
