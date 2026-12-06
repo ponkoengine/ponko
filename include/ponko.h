@@ -2980,6 +2980,12 @@ typedef struct PonkoMaterialDesc {
   struct PonkoTextureArray custom_arrays[3];
 } PonkoMaterialDesc;
 
+typedef struct PonkoDVec3 {
+  double x;
+  double y;
+  double z;
+} PonkoDVec3;
+
 typedef struct PonkoCell {
   int32_t x;
   int32_t z;
@@ -8579,6 +8585,17 @@ enum PonkoStatus ponko_ctx_update_material_with_stencil(struct PonkoCtx *ctx,
                                                         const struct PonkoMaterialDesc *desc,
                                                         const struct PonkoStencil *stencil);
 
+enum PonkoStatus ponko_ctx_world_origin(struct PonkoCtx *ctx,
+                                        struct PonkoDVec3 *out_origin,
+                                        uint64_t *out_shifts);
+
+enum PonkoStatus ponko_ctx_shift_origin(struct PonkoCtx *ctx, struct PonkoVec3 delta);
+
+enum PonkoStatus ponko_ctx_keep_origin_near(struct PonkoCtx *ctx,
+                                            struct PonkoVec3 focus,
+                                            float radius,
+                                            struct PonkoVec3 *out_shift);
+
 enum PonkoStatus ponko_game_app_id(struct PonkoGame *game, const char *app_id);
 
 enum PonkoStatus ponko_game_data_dir(struct PonkoGame *game, const char *dir);
@@ -8640,6 +8657,12 @@ enum PonkoStatus ponko_cells_is_loaded(struct PonkoCellStreamer *cells,
                                        struct PonkoCell cell,
                                        bool *out_loaded,
                                        size_t *out_count);
+
+enum PonkoStatus ponko_cells_set_origin(struct PonkoCellStreamer *cells, struct PonkoDVec3 origin);
+
+enum PonkoStatus ponko_cells_corner(struct PonkoCellStreamer *cells,
+                                    struct PonkoCell cell,
+                                    struct PonkoVec3 *out_corner);
 
 enum PonkoStatus ponko_cells_clear(struct PonkoCellStreamer *cells);
 

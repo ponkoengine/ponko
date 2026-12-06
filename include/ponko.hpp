@@ -5873,8 +5873,15 @@ public:
         bool loaded = false; std::size_t n = 0;
         detail::check(ponko_cells_is_loaded(raw_.get(), cell{0, 0}, &loaded, &n)); return n;
     }
-    /// Where a cell starts: its corner with the lowest X and Z, at height 0.
-    vec3 corner(cell c) const noexcept { return {float(c.x) * cell_size_, 0.0f, float(c.z) * cell_size_}; }
+    /// Where a cell starts, in local coordinates: its corner with the lowest X and Z, at height 0.
+    vec3 corner(cell c) const noexcept {
+        vec3 at{float(c.x) * cell_size_, 0.0f, float(c.z) * cell_size_};
+        (void)ponko_cells_corner(raw_.get(), c, &at);
+        return at;
+    }
+    /// Where the game's coordinates sit in the world (ctx::world_origin), in a
+    /// game that shifts the origin: cells then stay on one absolute grid.
+    void set_origin(PonkoDVec3 origin) { detail::check(ponko_cells_set_origin(raw_.get(), origin)); }
     /// Forgets every cell, as if none were loaded.
     void clear() { detail::check(ponko_cells_clear(raw_.get())); }
 };
@@ -10168,6 +10175,23 @@ public:
     void set_camera3d(const ponko::camera3d_ex& c) { detail::check(ponko_ctx_set_camera3d_ex(raw_, &c)); }
     /// Turns the 3D camera to look at `target`, +Y up.
     void camera3d_look_at(vec3 target) { detail::check(ponko_ctx_camera3d_look_at(raw_, target)); }
+    /// Where local zero is in the world, in doubles (Rust `Ctx::world_origin`).
+    PonkoDVec3 world_origin() const { PonkoDVec3 o{}; detail::check(ponko_ctx_world_origin(raw_, &o, nullptr)); return o; }
+    /// How many times the origin has moved: positions you keep yourself
+    /// move when it changes.
+    std::uint64_t world_origin_shifts() const {
+        PonkoDVec3 o{}; std::uint64_t n = 0; detail::check(ponko_ctx_world_origin(raw_, &o, &n)); return n;
+    }
+    /// Moves local zero by `delta`: every 3D position the engine holds
+    /// becomes `position - delta` at once (Rust `Ctx::shift_origin`).
+    void shift_origin(vec3 delta) { detail::check(ponko_ctx_shift_origin(raw_, delta)); }
+    /// Keeps `focus` within `radius` of local zero, shifting by whole steps
+    /// once it is farther; the shift, if there was one (Rust `Ctx::keep_origin_near`).
+    std::optional<vec3> keep_origin_near(vec3 focus, float radius) {
+        vec3 shift{}; detail::check(ponko_ctx_keep_origin_near(raw_, focus, radius, &shift));
+        if (shift.x == 0.0f && shift.y == 0.0f && shift.z == 0.0f) return std::nullopt;
+        return shift;
+    }
     /// Skip models hidden behind what was drawn a frame or two before (off by default).
     void set_occlusion_culling(bool on) { detail::check(ponko_ctx_set_occlusion_culling(raw_, on)); }
     /// Whether occlusion culling is on (see set_occlusion_culling).

@@ -109,6 +109,15 @@ impl InstanceCellData {
         self
     }
 
+    /// The same instances with the world moved by `-delta`.
+    pub(crate) fn shift_origin(&mut self, delta: glam::Vec3) {
+        if delta != glam::Vec3::ZERO {
+            for t in &mut self.transforms {
+                t.w_axis -= delta.extend(0.0);
+            }
+        }
+    }
+
     /// How many instances.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -133,6 +142,9 @@ pub(crate) struct Entry {
     /// waiting for the budget.
     job: std::sync::Mutex<Option<Job<InstanceCellData>>>,
     ready: Option<InstanceCellData>,
+    /// How far the origin moved while the job was building the instances:
+    /// they are moved by `-shift` when they come.
+    shift: glam::Vec3,
     state: AssetState,
 }
 
@@ -153,6 +165,18 @@ impl InstanceCells {
 
     fn entry(&self, cell: InstanceCell) -> Option<&Entry> {
         self.entries[self.slot(cell)?].as_ref()
+    }
+
+    /// Moves the instances of cells not uploaded yet by `-delta`: those
+    /// built already now, those still being built when they come.
+    pub(crate) fn shift_pending(&mut self, delta: glam::Vec3) {
+        for entry in self.entries.iter_mut().flatten() {
+            if let Some(data) = &mut entry.ready {
+                data.shift_origin(delta);
+            } else if entry.row.is_none() || entry.job.get_mut().is_ok_and(|j| j.is_some()) {
+                entry.shift += delta;
+            }
+        }
     }
 
     /// How many cells are live.
@@ -357,6 +381,7 @@ impl Graphics {
             row: None,
             job: std::sync::Mutex::new(None),
             ready: None,
+            shift: glam::Vec3::ZERO,
             state: AssetState::Uploading,
         });
         parent.members.push(cell);
@@ -419,6 +444,7 @@ impl Graphics {
         entry.row = Some(row);
         *entry.job.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         entry.ready = None;
+        entry.shift = glam::Vec3::ZERO;
         entry.state = AssetState::Resident;
     }
 
@@ -512,7 +538,8 @@ impl Graphics {
             *entry.job.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner) = job;
             match done {
                 None => return Step::NotReady,
-                Some(data) => {
+                Some(mut data) => {
+                    data.shift_origin(std::mem::take(&mut entry.shift));
                     entry.ready = Some(data);
                     entry.state = AssetState::Uploading;
                 }

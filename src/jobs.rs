@@ -287,6 +287,8 @@ pub struct CellStreamer {
     to_drop: Vec<(i32, i32)>,
     /// Cells in reach and not yet loaded, with their distances.
     wanted: Vec<(f32, (i32, i32))>,
+    /// The absolute position of local zero (see [`CellStreamer::set_origin`]).
+    origin: glam::DVec2,
 }
 
 #[cfg(feature = "3d")]
@@ -322,6 +324,54 @@ impl CellStreamer {
             to_load: Vec::new(),
             to_drop: Vec::new(),
             wanted: Vec::new(),
+            origin: glam::DVec2::ZERO,
+        }
+    }
+
+    /// Where the game's coordinates sit in the world: give it
+    /// [`ctx.world_origin().position()`](crate::origin::WorldOrigin::position)
+    /// in a game that shifts the origin ([`Ctx::shift_origin`](crate::prelude::Ctx::shift_origin)).
+    /// Cells then stay on one absolute grid, so cell `(i, j)` names the same
+    /// place before and after a shift (nothing is dropped and loaded again),
+    /// while [`update`](Self::update) and [`corner`](Self::corner) keep
+    /// taking and giving the game's local coordinates. Only x and z count.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::math::DVec3;
+    /// let mut cells = ponko::streaming::CellStreamer::new(256.0, 300.0, 400.0);
+    /// cells.update(vec3(9000.0, 0.0, 0.0), 100);
+    /// let before: Vec<_> = { let mut v: Vec<_> = cells.loaded().collect(); v.sort(); v };
+    /// // The game shifts its coordinates by 8192 along x.
+    /// cells.set_origin(DVec3::new(8192.0, 0.0, 0.0));
+    /// cells.update(vec3(808.0, 0.0, 0.0), 100);
+    /// assert!(cells.to_load().is_empty() && cells.to_drop().is_empty(), "the same cells");
+    /// assert_eq!(cells.corner(before[0]).x, before[0].0 as f32 * 256.0 - 8192.0);
+    /// ```
+    pub fn set_origin(&mut self, origin: glam::DVec3) {
+        self.origin = glam::DVec2::new(origin.x, origin.z);
+    }
+
+    /// The corner of `cell` in local coordinates (x, z), for cells `size`
+    /// wide and local zero at `origin`.
+    fn local_corner(origin: glam::DVec2, size: f32, (x, z): (i32, i32)) -> Vec2 {
+        if origin == glam::DVec2::ZERO {
+            Vec2::new(x as f32, z as f32) * size
+        } else {
+            (glam::DVec2::new(f64::from(x), f64::from(z)) * f64::from(size) - origin).as_vec2()
+        }
+    }
+
+    /// The cell holding local point `at` (x, z).
+    fn cell_at(&self, at: Vec2) -> (i32, i32) {
+        if self.origin == glam::DVec2::ZERO {
+            (
+                (at.x / self.cell_size).floor() as i32,
+                (at.y / self.cell_size).floor() as i32,
+            )
+        } else {
+            let abs = (at.as_dvec2() + self.origin) / f64::from(self.cell_size);
+            (abs.x.floor() as i32, abs.y.floor() as i32)
         }
     }
 
@@ -342,11 +392,13 @@ impl CellStreamer {
     pub fn update(&mut self, at: Vec3, max_new: usize) {
         let at = Vec2::new(at.x, at.z);
         let size = self.cell_size;
+        let origin = self.origin;
         // How far `at` is from the nearest point of a cell.
-        let away = |(x, z): (i32, i32)| {
-            let min = Vec2::new(x as f32, z as f32) * size;
+        let away = |cell: (i32, i32)| {
+            let min = Self::local_corner(origin, size, cell);
             (at.clamp(min, min + size) - at).length()
         };
+        let (cx, cz) = self.cell_at(at);
         self.to_drop.clear();
         let keep = self.keep_radius;
         let dropped = &mut self.to_drop;
@@ -360,7 +412,6 @@ impl CellStreamer {
         self.to_drop.sort_unstable();
         self.wanted.clear();
         let reach = (self.load_radius / size).ceil() as i32 + 1;
-        let (cx, cz) = ((at.x / size).floor() as i32, (at.y / size).floor() as i32);
         for z in cz - reach..=cz + reach {
             for x in cx - reach..=cx + reach {
                 let d = away((x, z));
@@ -452,8 +503,9 @@ impl CellStreamer {
     /// assert_eq!(cells.corner((2, -1)), vec3(512.0, 0.0, -256.0));
     /// ```
     #[must_use]
-    pub fn corner(&self, (x, z): (i32, i32)) -> Vec3 {
-        Vec3::new(x as f32 * self.cell_size, 0.0, z as f32 * self.cell_size)
+    pub fn corner(&self, cell: (i32, i32)) -> Vec3 {
+        let c = Self::local_corner(self.origin, self.cell_size, cell);
+        Vec3::new(c.x, 0.0, c.y)
     }
 
     /// Forgets every cell, as if none were loaded (after a teleport that

@@ -87,6 +87,7 @@ pub(crate) use frame_checks::{depth_after_opaque, last_features};
 #[cfg(test)]
 pub(crate) use passes::Features as FrameFeatures;
 pub(in crate::render) use passes::mark as mark_step;
+mod origin_shift;
 mod pipeline_cache;
 mod post;
 mod prepare;

@@ -123,6 +123,20 @@ impl Default for OrbitCamera {
 }
 
 impl OrbitCamera {
+    /// Moves the points it holds by `-delta` (see `Ctx::shift_origin`, which
+    /// calls it for the rig resource).
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        for p in [
+            &mut self.target,
+            &mut self.current_target,
+            &mut self.current,
+            &mut self.last_target,
+            &mut self.last_goal,
+        ] {
+            *p -= delta;
+        }
+    }
+
     /// Circling `target` at `distance`, looking down a little.
     ///
     /// ```
@@ -499,6 +513,13 @@ impl Default for ThirdPersonCamera {
 }
 
 impl ThirdPersonCamera {
+    /// Moves the points it holds by `-delta` (see `Ctx::shift_origin`, which
+    /// calls it for the rig resource).
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        self.current_pivot -= delta;
+        self.last_pivot -= delta;
+    }
+
     /// Turns by mouse motion `delta` (right and down positive) times the
     /// [`sensitivity`](Self::sensitivity).
     ///

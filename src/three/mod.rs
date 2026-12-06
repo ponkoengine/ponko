@@ -123,6 +123,7 @@ mod resident;
 mod retained;
 #[cfg(test)]
 pub(crate) use retained::SERIAL;
+mod origin_shift;
 mod sliced_mesh;
 mod streamed;
 pub(crate) use streamed::LoadedFile;

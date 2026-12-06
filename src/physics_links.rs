@@ -118,6 +118,12 @@ impl<T> LinkTable<T> {
         self.items.iter()
     }
 
+    /// Every link, mutably, in no particular order.
+    #[cfg_attr(not(feature = "physics3d"), allow(dead_code))] // only 3D physics uses it
+    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.items.iter_mut()
+    }
+
     /// Puts `e`'s link in. Whatever link had `e`'s index is replaced and
     /// returned (a recycled index whose old entity is gone).
     pub(crate) fn insert(&mut self, e: Entity, link: T) -> Option<T> {

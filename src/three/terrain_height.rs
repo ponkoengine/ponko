@@ -1,7 +1,7 @@
 //! [`TerrainHeightMapDesc`]: the ground's height as an image a custom
 //! material's shader reads, for a layer that has to stand on the terrain.
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 
 use super::Heightfield;
 use crate::error::{Error, ErrorKind};
@@ -76,6 +76,12 @@ pub struct TerrainHeightMapDesc {
 }
 
 impl TerrainHeightMapDesc {
+    /// The same map with the world moved by `-delta` (see `Ctx::shift_origin`).
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        self.corner -= Vec2::new(delta.x, delta.z);
+        self.outside -= delta.y;
+    }
+
     /// A map of `texels` heights over `size` world units from `corner`;
     /// everything outside and unwritten reads 0.
     ///
