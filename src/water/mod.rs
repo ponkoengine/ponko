@@ -28,7 +28,7 @@
 //! - **Reflection**: the sky, a march over the depth buffer
 //!   ([`WaterReflection::ScreenSpace`]) or a mirrored camera
 //!   ([`WaterReflection::Planar`]), mixed in by Fresnel, plus the sun's
-//!   glint.
+//!   glint ([`WaterGlint`] sets its strength and width).
 //! - **Foam** where the water is shallow (the shoreline, from the scene's
 //!   depth) and on squeezed crests.
 //! - **Flow**: a current ([`WaterDesc::flow`]) or a [`FlowMap`] moves the
@@ -273,6 +273,82 @@ fn decode(b: u8) -> f32 {
 /// `v` as the texture will hold it.
 fn quantize(v: Vec2, max: f32) -> Vec2 {
     Vec2::new(decode(encode(v.x / max)), decode(encode(v.y / max))) * max
+}
+
+/// The strength and the width of the sun's glint on a water body (the
+/// bright, broken pillar a low sun draws over wavy water). The default is
+/// the look the water has always had. Give one to
+/// [`Water::spawn_with_glint`]; the shader is made from it when the water
+/// is spawned.
+///
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::water::{Water, WaterDesc, WaterGlint};
+/// # Game::new("sea", 320, 180).run_headless(0, |ctx| {
+/// // A softer, wider glint for a low sun over a sea.
+/// let glint = WaterGlint::new(0.4, 300.0);
+/// let sea = Water::spawn_with_glint(ctx, WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.2), glint);
+/// assert_eq!(ctx.world.get::<Water>(sea).unwrap().glint(), glint);
+/// # });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct WaterGlint {
+    /// How strong the glint is: 1 is the default look, 0 removes it, a
+    /// lower value softens it. Not negative (a negative value is 0, one
+    /// that isn't finite is 1).
+    pub strength: f32,
+    /// How tight the glint is: the exponent of its highlight, 600 by
+    /// default. A lower value spreads the same light over a wider patch of
+    /// surface, so the glint gets wider and its peak dimmer; a higher one
+    /// narrows it and brightens its peak. Held between 1 and 20000 (one
+    /// that isn't finite is 600).
+    pub sharpness: f32,
+}
+
+impl Default for WaterGlint {
+    /// The glint the water has always had: strength 1, sharpness 600.
+    fn default() -> Self {
+        Self {
+            strength: 1.0,
+            sharpness: Self::SHARPNESS,
+        }
+    }
+}
+
+impl WaterGlint {
+    /// The default [`sharpness`](Self::sharpness).
+    const SHARPNESS: f32 = 600.0;
+    /// The glint's peak brightness at the default strength and sharpness,
+    /// as a multiple of the sun's light.
+    const PEAK: f32 = 60.0;
+
+    /// A glint of `strength` (1 the default look, 0 none) and `sharpness`
+    /// (the exponent of its highlight, 600 by default: lower is wider and
+    /// dimmer, higher narrower and brighter).
+    #[must_use]
+    pub fn new(strength: f32, sharpness: f32) -> Self {
+        Self { strength, sharpness }
+    }
+
+    /// The exponent and the peak brightness as the shader gets them. A
+    /// value that isn't finite is the default, a negative strength is 0 and
+    /// the exponent is held between 1 and 20000. The peak goes with the
+    /// exponent over the default (a normalized highlight), so a wider glint
+    /// spreads about the same light and is dimmer in the middle.
+    pub(crate) fn terms(self) -> (f32, f32) {
+        let power = if self.sharpness.is_finite() {
+            self.sharpness.clamp(1.0, 20000.0)
+        } else {
+            Self::SHARPNESS
+        };
+        let strength = if self.strength.is_finite() {
+            self.strength.max(0.0)
+        } else {
+            1.0
+        };
+        (power, Self::PEAK * strength * (power / Self::SHARPNESS))
+    }
 }
 
 /// Everything about one body of water. Start from [`WaterDesc::lake`],
@@ -523,6 +599,8 @@ const MAX_WAITING_CONTACTS: usize = 64;
 #[derive(Debug, Component)]
 pub struct Water {
     desc: WaterDesc,
+    /// The glint its shader was made with.
+    glint: WaterGlint,
     pub(crate) parts: WaterParts,
     /// The surface material as last given to the GPU.
     surface: MaterialDesc,
@@ -569,6 +647,15 @@ impl Water {
         Self::try_spawn(ctx, desc).unwrap_or_else(|e| panic!("{e}"))
     }
 
+    /// [`spawn`](Self::spawn) with the sun's glint set by `glint`.
+    ///
+    /// # Panics
+    ///
+    /// As [`spawn`](Self::spawn).
+    pub fn spawn_with_glint(ctx: &mut Ctx, desc: WaterDesc, glint: WaterGlint) -> Entity {
+        Self::try_spawn_with_glint(ctx, desc, glint).unwrap_or_else(|e| panic!("{e}"))
+    }
+
     /// [`spawn`](Self::spawn) with errors as values.
     ///
     /// # Errors
@@ -577,6 +664,19 @@ impl Water {
     /// GPU without compute shaders (WebGL2) the ripples are left out
     /// instead of failing.
     pub fn try_spawn(ctx: &mut Ctx, desc: WaterDesc) -> Result<Entity, crate::error::Error> {
+        Self::try_spawn_with_glint(ctx, desc, WaterGlint::default())
+    }
+
+    /// [`spawn_with_glint`](Self::spawn_with_glint) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// As [`try_spawn`](Self::try_spawn).
+    pub fn try_spawn_with_glint(
+        ctx: &mut Ctx,
+        desc: WaterDesc,
+        glint: WaterGlint,
+    ) -> Result<Entity, crate::error::Error> {
         let spec = desc.quality.spec();
         let flow = match &desc.flow_map {
             Some(map) => {
@@ -616,7 +716,7 @@ impl Water {
         let has_ripples = ripples.is_some();
         let shader = ctx.gfx.try_create_shader(
             "water surface",
-            &shaders::surface(&desc, reflection.is_some(), has_ripples),
+            &shaders::surface_with(&desc, reflection.is_some(), has_ripples, glint),
         )?;
         let mut surface = surface_material(&desc, shader, reflection, ripples.map(|r| r.target), flow);
         surface.texture = spectrum.map(|s| s.field.texture());
@@ -666,7 +766,8 @@ impl Water {
             spectrum,
         };
         let at = mesh_position(&desc, ctx.scene3d.camera.position);
-        let water = Water::from_parts(desc, parts, surface);
+        let mut water = Water::from_parts(desc, parts, surface);
+        water.glint = glint;
         Ok(ctx.world.spawn((Transform3D::at(at), Model::new(mesh), water)))
     }
 
@@ -679,6 +780,7 @@ impl Water {
             .map(|r| ripples::CpuRipples::new(r.target.width()));
         Self {
             desc,
+            glint: WaterGlint::default(),
             parts,
             surface,
             contacts: Vec::with_capacity(MAX_WAITING_CONTACTS),
@@ -696,6 +798,13 @@ impl Water {
     #[must_use]
     pub fn desc(&self) -> &WaterDesc {
         &self.desc
+    }
+
+    /// The sun's glint its shader was made with (the default one for water
+    /// spawned by [`spawn`](Self::spawn)).
+    #[must_use]
+    pub fn glint(&self) -> WaterGlint {
+        self.glint
     }
 
     /// Its surface material (a custom shader on the engine's hooks):
@@ -1351,5 +1460,51 @@ pub(crate) fn ripple_material(desc: &WaterDesc, contacts: &[Vec4]) -> MaterialDe
     MaterialDesc {
         custom,
         ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_glint_is_the_one_the_shader_always_drew() {
+        assert_eq!(WaterGlint::default(), WaterGlint::new(1.0, 600.0));
+        assert_eq!(
+            WaterGlint::default().terms(),
+            (600.0, 60.0),
+            "the old exponent and strength"
+        );
+        for desc in [
+            WaterDesc::lake(Vec2::ZERO, Vec2::ONE, 0.0),
+            WaterDesc::river(Vec2::ZERO, Vec2::ONE, 0.0, Vec2::X),
+            WaterDesc::sea(0.0, Vec2::X, 1.0),
+        ] {
+            let source = shaders::surface(&desc, false, false);
+            assert!(source.contains("const WATER_GLINT_POWER: f32 = 600.0;"));
+            assert!(source.contains("const WATER_GLINT_PEAK: f32 = 60.0;"));
+        }
+    }
+
+    #[test]
+    fn a_wider_glint_spreads_the_same_light_over_a_lower_peak() {
+        let (power, peak) = WaterGlint::new(1.0, 150.0).terms();
+        assert_eq!((power, peak), (150.0, 15.0));
+        // Light in the highlight goes as peak / exponent: the same.
+        assert_eq!(peak / power, 60.0 / 600.0);
+        assert_eq!(
+            WaterGlint::new(0.5, 1200.0).terms(),
+            (1200.0, 60.0),
+            "half the strength, twice the exponent"
+        );
+    }
+
+    #[test]
+    fn odd_glint_values_are_held_to_what_the_shader_can_take() {
+        assert_eq!(WaterGlint::new(0.0, 600.0).terms().1, 0.0, "no glint");
+        assert_eq!(WaterGlint::new(-3.0, 600.0).terms().1, 0.0, "not negative");
+        assert_eq!(WaterGlint::new(f32::NAN, f32::NAN).terms(), (600.0, 60.0));
+        assert_eq!(WaterGlint::new(1.0, 0.0).terms().0, 1.0);
+        assert_eq!(WaterGlint::new(1.0, 1e9).terms().0, 20000.0);
     }
 }

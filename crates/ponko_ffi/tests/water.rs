@@ -257,6 +257,33 @@ unsafe extern "C" fn refuse(ctx: *mut PonkoCtx, _: *mut c_void) {
             PONKO_INVALID_ARGUMENT,
             "no max speed"
         );
+        for bad in [-0.5, f32::NAN, f32::INFINITY] {
+            d = good;
+            d.glint = bad;
+            assert_eq!(
+                ponko_ctx_spawn_water(ctx, &d, &mut e),
+                PONKO_INVALID_ARGUMENT,
+                "glint {bad}"
+            );
+        }
+        for bad in [0.0, -600.0, f32::NAN, f32::INFINITY] {
+            d = good;
+            d.glint_sharpness = bad;
+            assert_eq!(
+                ponko_ctx_spawn_water(ctx, &d, &mut e),
+                PONKO_INVALID_ARGUMENT,
+                "glint_sharpness {bad}"
+            );
+        }
+        d = good;
+        d.glint = 0.0;
+        assert_eq!(ponko_ctx_spawn_water(ctx, &d, &mut e), PONKO_OK, "no glint is allowed");
+        // A descriptor of version 2 ends before the glint: what is there is not read.
+        d = good;
+        d.glint = -1.0;
+        (d.version, d.struct_size) = (2, std::mem::offset_of!(PonkoWaterDesc, glint) as u32);
+        assert_eq!(ponko_ctx_spawn_water(ctx, &d, &mut e), PONKO_OK, "a version 2 program");
+        e = u64::MAX; // the refusals below leave it alone
         d = good;
         d.version = PONKO_WATER_DESC_VERSION + 1;
         assert_eq!(
@@ -268,6 +295,25 @@ unsafe extern "C" fn refuse(ctx: *mut PonkoCtx, _: *mut c_void) {
         assert_eq!(e, u64::MAX, "nothing was spawned");
         assert_eq!(ponko_ctx_spawn_water(ctx, &good, &mut e), PONKO_OK);
         assert_ne!(e, u64::MAX);
+    }
+}
+
+#[test]
+fn the_presets_draw_the_glint_the_water_always_had() {
+    let mut presets = [blank(), blank(), blank()];
+    unsafe {
+        assert_eq!(
+            ponko_water_desc_lake(&mut presets[0], v2(0.0, 0.0), v2(8.0, 8.0), 0.0),
+            PONKO_OK
+        );
+        assert_eq!(
+            ponko_water_desc_river(&mut presets[1], v2(0.0, 0.0), v2(8.0, 8.0), 0.0, v2(1.0, 0.0)),
+            PONKO_OK
+        );
+        assert_eq!(ponko_water_desc_sea(&mut presets[2], 0.0, v2(1.0, 0.0), 1.0), PONKO_OK);
+    }
+    for d in presets {
+        assert_eq!((d.glint, d.glint_sharpness), (1.0, 600.0));
     }
 }
 

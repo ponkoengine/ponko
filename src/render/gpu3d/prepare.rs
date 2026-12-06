@@ -93,6 +93,16 @@ impl Renderer3D {
 
     /// The steps of [`prepare`](Self::prepare).
     fn prepare_frame(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, input: &Prepare3D<'_>) {
+        if let Some(globals) = &self.resources.globals_buffer
+            && std::mem::take(&mut self.resources.globals_dirty)
+        {
+            queue.uploading(Upload::Uniforms).write_buffer(
+                globals,
+                0,
+                bytemuck::bytes_of(&self.resources.global_values),
+            );
+            self.shadow_cache.invalidate();
+        }
         self.resources.mesh_arena.flush(device, queue);
         self.prepare_stencil(device);
         let &Prepare3D {

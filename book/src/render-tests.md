@@ -172,7 +172,9 @@ are tested on one character-like bar; a real imported character is not.
   `PONKO_GPU_TIER` and honour `PONKO_REQUIRE_GPU`. This holds for a GPU
   test anywhere, also one in a `mod tests` beside the code it checks; a
   test reads every source file and fails on a device opened another way. A test that needs a feature calls `needs(&device, feature)`
-  and returns when it says no.
+  and returns when it says no. A test of code that draws into a window's
+  surface (a bare `CAMetalLayer`, say) opens it with `gpu_with_surface`,
+  which picks an adapter that can present to that surface.
 - **Assert what must hold on any GPU first.** "The floor behind the box is
   in shadow", "the near box hides the far one", "the reflection is red".
   Give each a negative control that shows the assertion can fail (shadows
@@ -407,8 +409,16 @@ them. The list of checks (`scripts/checks.yml`) describes these lanes:
 | Windows unit shards | Software rasteriser (WARP, DirectX 12) | Fails (`PONKO_REQUIRE_GPU=1`) |
 | Windows GPU tiers (`baseline`, `webgl2`) | The same, with forced limits | Fails, and the check makes sure devices were opened on the tier |
 | Linux, macOS | Whatever the machine has | Tests skip with a logged reason |
+| macOS, Metal objects through wgpu (feature tests) | The Mac's GPU, debug build | Fails (`PONKO_REQUIRE_GPU=1`) |
 
-Windows is the lane where the render tests are required to run. When an
+Windows is the lane where the render tests are required to run. The macOS
+lane runs the code that reaches wgpu's Metal objects (MetalFX, paced
+presentation, HDR metadata, the video memory figures) in a debug build:
+only there does wgpu check that no two of its `as_hal` guards hold the
+device's lock at once, a mistake that a release build turns into a rare
+deadlock. Code that only runs on one platform has these tests as its only
+run before release; run them on that platform before the pull request is
+merged, not only a release build of a game. When an
 image comparison fails in any lane, `target/render-test-output` holds the
 frame and the difference image; attach them to the pull request. The
 "Margins of the image comparisons" step of those lanes prints the

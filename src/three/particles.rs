@@ -34,6 +34,126 @@ pub enum ParticleShape3D {
         half_extents: Vec3,
     },
 }
+/// Which way particles start moving, independent of the [`ParticleShape3D`]
+/// they spawn from. Directions are in the entity's coordinates (turned into
+/// the world's with the entity's rotation in world space), like the shape's.
+/// ```
+/// use ponko::prelude::*;
+/// // Dust that starts anywhere in a room and drifts any way.
+/// let settings = ponko::d3::ParticleSettings::default()
+///     .with_shape(ponko::d3::ParticleShape::Box { half_extents: Vec3::splat(5.0) })
+///     .with_direction(ponko::d3::ParticleDirection::Random);
+/// # let _ = settings;
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
+pub enum ParticleDirection3D {
+    /// The shape's own direction: +Y for a point or box, outward from the
+    /// centre for a sphere, inside the cone for a cone.
+    #[default]
+    Shape,
+    /// Every particle along this axis (any length but zero: it is
+    /// normalized), for example `Vec3::NEG_Y` for snow.
+    Axis(Vec3),
+    /// Any direction, every one equally likely.
+    Random,
+    /// Away from the entity's origin, through the spot the particle spawned
+    /// at. A particle that spawns at the origin itself (a point or cone
+    /// shape) takes the shape's direction, so `Outward` changes nothing
+    /// there.
+    Outward,
+}
+
+/// A wander that bends the particles' paths: a smooth noise field, fixed in
+/// space, moves each particle sideways as it passes through, so particles
+/// that start together drift apart and none fly dead straight. Off by
+/// default (`strength` 0: no cost, no change).
+///
+/// The field is a vector gradient noise (components in -1..=1) of the
+/// particle's position (in world space for world-space particles, in the
+/// entity's for local ones), which makes a particle's extra velocity at most
+/// `strength` along each axis: after `t` seconds it is at most
+/// `strength * t` off along each axis from where it would have been. The
+/// emitter's seed picks the field, so equal seeds give equal particles.
+/// ```
+/// use ponko::prelude::*;
+/// let wander = ponko::d3::ParticleTurbulence::new(0.5, 0.8).with_scroll(Vec3::new(0.3, 0.0, 0.0));
+/// let settings = ponko::d3::ParticleSettings::default().with_turbulence(wander);
+/// assert_eq!(settings.turbulence.strength, 0.5);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct ParticleTurbulence3D {
+    /// The fastest the field moves a particle, in units per second along
+    /// each axis. 0 (the default) switches turbulence off. Not negative.
+    pub strength: f32,
+    /// How finely the field varies, in features per world unit: 1 changes
+    /// over about a unit, 0.1 over about ten. 0 makes the field the same
+    /// everywhere. Not negative. Default 1.
+    pub frequency: f32,
+    /// How fast the field drifts through space, in world units per second
+    /// (a wind the pattern rides on). Zero (the default) keeps it still; it
+    /// then still bends paths, but the same spot always pushes the same way.
+    pub scroll: Vec3,
+}
+impl Default for ParticleTurbulence3D {
+    fn default() -> Self {
+        Self {
+            strength: 0.0,
+            frequency: 1.0,
+            scroll: Vec3::ZERO,
+        }
+    }
+}
+impl ParticleTurbulence3D {
+    /// Turbulence of `strength` (units per second) over features about
+    /// `1 / frequency` units wide, with a still field.
+    ///
+    /// ```
+    /// let t = ponko::d3::ParticleTurbulence::new(2.0, 0.5);
+    /// assert_eq!((t.strength, t.frequency), (2.0, 0.5));
+    /// ```
+    #[must_use]
+    pub fn new(strength: f32, frequency: f32) -> Self {
+        Self {
+            strength,
+            frequency,
+            ..Self::default()
+        }
+    }
+
+    /// Sets [`scroll`](Self::scroll): world units per second the field drifts.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let t = ponko::d3::ParticleTurbulence::new(1.0, 1.0).with_scroll(Vec3::X);
+    /// assert_eq!(t.scroll, Vec3::X);
+    /// ```
+    #[must_use]
+    pub fn with_scroll(mut self, scroll: Vec3) -> Self {
+        self.scroll = scroll;
+        self
+    }
+
+    /// The same, with every number made usable: non-finite counts as 0 and
+    /// negative strength and frequency as 0.
+    fn sanitized(self) -> Self {
+        let clean = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+        Self {
+            strength: clean(self.strength),
+            frequency: clean(self.frequency),
+            scroll: finite_vec(self.scroll),
+        }
+    }
+}
+/// `v` with every non-finite component replaced by 0.
+fn finite_vec(v: Vec3) -> Vec3 {
+    Vec3::new(
+        if v.x.is_finite() { v.x } else { 0.0 },
+        if v.y.is_finite() { v.y } else { 0.0 },
+        if v.z.is_finite() { v.z } else { 0.0 },
+    )
+}
 /// Particle compositing, always depth tested with depth writes disabled.
 /// ```
 /// use ponko::prelude::*;
@@ -55,7 +175,13 @@ pub enum ParticleBlend3D {
     /// any order, but glass in front of it still dims it).
     Additive,
 }
-/// Settings copied into an emitter. Change settings by creating a new emitter.
+/// Settings copied into an emitter. Most are fixed once it is made: make a new
+/// emitter to change them. The ones that follow a game's weather and time of
+/// day change on a live emitter with [`ParticleEmitter3D::set_rate`],
+/// [`set_gravity`](ParticleEmitter3D::set_gravity),
+/// [`set_color_over_life`](ParticleEmitter3D::set_color_over_life) and
+/// [`set_turbulence`](ParticleEmitter3D::set_turbulence), keeping its living
+/// particles and its place in the emission.
 /// All numeric inputs must be finite; ranges must be ordered and nonnegative
 /// (rotation may be negative). Invalid settings panic in `ParticleEmitter3D::new`.
 ///
@@ -128,6 +254,11 @@ pub struct ParticleSettings3D {
     /// costs a copy of the frame (the transparent pass). Target cameras
     /// draw particles without it.
     pub softness: f32,
+    /// Which way particles start, apart from where ([`shape`](Self::shape)).
+    /// The default, [`ParticleDirection3D::Shape`], is the shape's own.
+    pub direction: ParticleDirection3D,
+    /// Noise that bends the particles' paths. Off by default.
+    pub turbulence: ParticleTurbulence3D,
 }
 impl Default for ParticleSettings3D {
     fn default() -> Self {
@@ -152,6 +283,12 @@ impl Default for ParticleSettings3D {
             space: ParticleSpace3D::World,
             seed: 1,
             softness: 0.0,
+            direction: ParticleDirection3D::Shape,
+            turbulence: ParticleTurbulence3D {
+                strength: 0.0,
+                frequency: 1.0,
+                scroll: Vec3::ZERO,
+            },
         }
     }
 }
@@ -188,6 +325,10 @@ impl ParticleSettings3D {
         /// Sets [`softness`](Self::softness): world units over which
         /// particles fade in front of the scene.
         softness: f32 => with_softness;
+        /// Sets [`direction`](Self::direction), which way particles start.
+        direction: ParticleDirection3D => with_direction;
+        /// Sets [`turbulence`](Self::turbulence), the noise that bends paths.
+        turbulence: ParticleTurbulence3D => with_turbulence;
     }
 
     /// Sets [`lifetime`](Self::lifetime): seconds, from `min` to `max`.
@@ -272,6 +413,8 @@ pub struct ParticleEmitter3D {
     particles: Vec<Particle>,
     rng: Rng,
     emission: Emission,
+    /// Seconds simulated: where the turbulence field has scrolled to.
+    clock: f64,
 }
 impl Clone for ParticleEmitter3D {
     fn clone(&self) -> Self {
@@ -282,6 +425,7 @@ impl Clone for ParticleEmitter3D {
             particles,
             rng: self.rng.clone(),
             emission: self.emission.clone(),
+            clock: self.clock,
         }
     }
 }
@@ -298,8 +442,10 @@ impl ParticleEmitter3D {
     ///
     /// For invalid settings: a non-finite number, an unordered range, a
     /// lifetime that is not positive, a negative speed, size, rate or drag, a
-    /// duration that is not positive, a non-finite shape, or a sprite-sheet
-    /// grid with a zero side.
+    /// duration that is not positive, a non-finite shape, a direction axis
+    /// that is zero or not finite, turbulence with a non-finite or negative
+    /// strength or frequency or a non-finite scroll, or a sprite-sheet grid
+    /// with a zero side.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -313,6 +459,7 @@ impl ParticleEmitter3D {
             particles: Vec::with_capacity(s.max_particles),
             rng: Rng::new(s.seed),
             emission: Emission::new(s.burst, s.max_particles),
+            clock: 0.0,
             settings,
         }
     }
@@ -336,6 +483,20 @@ impl ParticleEmitter3D {
         if !finite {
             return Err(format!("particle {what} must be finite; replace NaN or infinity"));
         }
+        if let ParticleDirection3D::Axis(axis) = s.direction
+            && !(axis.is_finite() && axis != Vec3::ZERO)
+        {
+            return Err("particle direction axis must be finite and not zero; \
+                        use ParticleDirection::Shape for the shape's own direction"
+                .into());
+        }
+        let t = &s.turbulence;
+        if !(t.strength.is_finite() && t.strength >= 0.0 && t.frequency.is_finite() && t.frequency >= 0.0) {
+            return Err("particle turbulence strength and frequency must be finite and not negative".into());
+        }
+        if !t.scroll.is_finite() {
+            return Err("particle turbulence scroll must be finite; replace NaN or infinity".into());
+        }
         Ok(())
     }
 
@@ -349,6 +510,7 @@ impl ParticleEmitter3D {
         self.particles.extend(old.particles.drain(..).take(max));
         self.emission = old.emission.clone();
         self.rng = old.rng.clone();
+        self.clock = old.clock;
     }
 
     /// Queues particles for the next frame, capped at the pool size; works after a one-shot ends.
@@ -380,16 +542,90 @@ impl ParticleEmitter3D {
         &self.settings
     }
 
+    /// Changes [`rate`](ParticleSettings3D::rate) on the live emitter, for an
+    /// effect that follows the weather or the time of day. The particles
+    /// alive stay, and the emission goes on from where it was: no burst, no
+    /// gap, nothing reallocated. A negative or non-finite rate counts as 0
+    /// (bursts only).
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut e = ponko::d3::ParticleEmitter::default();
+    /// e.set_rate(250.0);
+    /// assert_eq!(e.settings().rate, 250.0);
+    /// e.set_rate(-1.0);
+    /// assert_eq!(e.settings().rate, 0.0);
+    /// ```
+    pub fn set_rate(&mut self, rate: f32) {
+        self.settings.rate = if rate.is_finite() { rate.max(0.0) } else { 0.0 };
+    }
+
+    /// Changes [`gravity`](ParticleSettings3D::gravity) on the live emitter:
+    /// the particles alive feel it from the next frame on. A non-finite
+    /// component counts as 0.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut e = ponko::d3::ParticleEmitter::default();
+    /// e.set_gravity(Vec3::new(0.0, -0.5, 0.0));
+    /// assert_eq!(e.settings().gravity.y, -0.5);
+    /// ```
+    pub fn set_gravity(&mut self, gravity: Vec3) {
+        self.settings.gravity = finite_vec(gravity);
+    }
+
+    /// Changes [`color_over_life`](ParticleSettings3D::color_over_life) on
+    /// the live emitter: the particles alive take the new colors at their
+    /// current age, from the next frame drawn.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::particles::ParticleGradient;
+    /// let mut e = ponko::d3::ParticleEmitter::default();
+    /// e.set_color_over_life(ParticleGradient::new(vec![(0.0, Color::WHITE), (1.0, Color::BLACK)]));
+    /// assert_eq!(e.settings().color_over_life.keys().len(), 2);
+    /// ```
+    pub fn set_color_over_life(&mut self, gradient: ParticleGradient) {
+        self.settings.color_over_life = gradient;
+    }
+
+    /// Changes [`turbulence`](ParticleSettings3D::turbulence) on the live
+    /// emitter (gusts, a calm after the storm). A negative or non-finite
+    /// strength or frequency counts as 0, a non-finite scroll component as 0.
+    /// ```
+    /// use ponko::prelude::*;
+    /// let mut e = ponko::d3::ParticleEmitter::default();
+    /// e.set_turbulence(ponko::d3::ParticleTurbulence::new(1.5, 0.5));
+    /// assert_eq!(e.settings().turbulence.strength, 1.5);
+    /// ```
+    pub fn set_turbulence(&mut self, turbulence: ParticleTurbulence3D) {
+        self.settings.turbulence = turbulence.sanitized();
+    }
+
     pub(crate) fn update(&mut self, dt: f32, transform: &Transform3D) {
         if !dt.is_finite() || dt < 0.0 {
             return;
         }
         let s = &self.settings;
         advance(&mut self.particles, dt, s.gravity, s.drag);
+        self.clock += f64::from(dt);
+        if s.turbulence.strength > 0.0 {
+            let field = Field::new(s.turbulence, self.clock, s.seed);
+            let push = s.turbulence.strength * dt;
+            for p in &mut self.particles {
+                p.position += field.sample(p.position) * push;
+            }
+        }
         let free = s.max_particles - self.particles.len();
         let count = self.emission.take(dt, s.rate, s.duration, s.looping, free);
         for _ in 0..count {
-            let (position, direction) = spawn_shape(s.shape, &mut self.rng);
+            let (position, shape_direction) = spawn_shape(s.shape, &mut self.rng);
+            let direction = match s.direction {
+                ParticleDirection3D::Axis(axis) => axis.normalize_or(Vec3::Y),
+                ParticleDirection3D::Random => {
+                    let y = self.rng.range(-1.0, 1.0);
+                    unit_vector(&mut self.rng, y)
+                }
+                ParticleDirection3D::Outward if position.length_squared() > 1e-12 => position.normalize(),
+                _ => shape_direction,
+            };
             let velocity = direction * self.rng.range(s.speed.0, s.speed.1);
             let (position, velocity) = if s.space == ParticleSpace3D::World {
                 (
@@ -410,22 +646,126 @@ impl ParticleEmitter3D {
         }
     }
 }
+/// A direction of length 1 with the given `y` (the angle around Y random).
+fn unit_vector(rng: &mut Rng, y: f32) -> Vec3 {
+    let angle = rng.angle();
+    let r = (1.0 - y * y).max(0.0).sqrt();
+    Vec3::new(angle.cos() * r, y, angle.sin() * r)
+}
+
+/// The turbulence field of one frame: what [`ParticleTurbulence3D`]
+/// describes, as gradient noise on an integer lattice, three components out
+/// of one lattice cell.
+struct Field {
+    frequency: f32,
+    /// The scroll so far, split into whole lattice cells and the remainder
+    /// (so the field stays exact however long the emitter has run).
+    cells: [i32; 3],
+    rest: Vec3,
+    salt: u32,
+}
+impl Field {
+    fn new(t: ParticleTurbulence3D, clock: f64, seed: u64) -> Self {
+        // The pattern rides along `scroll`: its lattice position moves against it.
+        let offset = |v: f32| -f64::from(v) * f64::from(t.frequency) * clock;
+        let (x, y, z) = (offset(t.scroll.x), offset(t.scroll.y), offset(t.scroll.z));
+        let (fx, fy, fz) = (x.floor(), y.floor(), z.floor());
+        Self {
+            frequency: t.frequency,
+            cells: [fx as i64 as i32, fy as i64 as i32, fz as i64 as i32],
+            rest: Vec3::new((x - fx) as f32, (y - fy) as f32, (z - fz) as f32),
+            salt: (seed ^ seed >> 32) as u32,
+        }
+    }
+
+    /// The field at `position`: each component in -1..=1.
+    fn sample(&self, position: Vec3) -> Vec3 {
+        let q = position * self.frequency + self.rest;
+        let (i, f) = (q.floor(), q - q.floor());
+        let base = [
+            (i.x as i32).wrapping_add(self.cells[0]),
+            (i.y as i32).wrapping_add(self.cells[1]),
+            (i.z as i32).wrapping_add(self.cells[2]),
+        ];
+        let fade = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+        let (u, v, w) = (fade(f.x), fade(f.y), fade(f.z));
+        let mut out = [0.0f32; 3];
+        let mut corners = [[0.0f32; 3]; 8];
+        for (n, corner) in corners.iter_mut().enumerate() {
+            let (dx, dy, dz) = ((n & 1) as i32, (n >> 1 & 1) as i32, (n >> 2 & 1) as i32);
+            let h = lattice_hash(
+                base[0].wrapping_add(dx),
+                base[1].wrapping_add(dy),
+                base[2].wrapping_add(dz),
+                self.salt,
+            );
+            let (x, y, z) = (f.x - dx as f32, f.y - dy as f32, f.z - dz as f32);
+            for (k, c) in corner.iter_mut().enumerate() {
+                *c = gradient(h >> (k * 4), x, y, z);
+            }
+        }
+        for (k, o) in out.iter_mut().enumerate() {
+            let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
+            let x0 = lerp(corners[0][k], corners[1][k], u);
+            let x1 = lerp(corners[2][k], corners[3][k], u);
+            let x2 = lerp(corners[4][k], corners[5][k], u);
+            let x3 = lerp(corners[6][k], corners[7][k], u);
+            *o = lerp(lerp(x0, x1, v), lerp(x2, x3, v), w).clamp(-1.0, 1.0);
+        }
+        Vec3::from(out)
+    }
+}
+/// A well-mixed 32-bit value for one lattice corner.
+#[inline]
+fn lattice_hash(x: i32, y: i32, z: i32, salt: u32) -> u32 {
+    let mut h = salt
+        ^ (x as u32).wrapping_mul(0x8da6_b343)
+        ^ (y as u32).wrapping_mul(0xd816_3841)
+        ^ (z as u32).wrapping_mul(0xcb1a_b31f);
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7feb_352d);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846c_a68b);
+    h ^ h >> 16
+}
+/// Perlin's improved noise gradients: the 12 edge directions of a cube, four
+/// of them twice to fill 16 (picked by four bits of the corner's hash).
+const GRADIENTS: [[f32; 3]; 16] = [
+    [1.0, 1.0, 0.0],
+    [-1.0, 1.0, 0.0],
+    [1.0, -1.0, 0.0],
+    [-1.0, -1.0, 0.0],
+    [1.0, 0.0, 1.0],
+    [-1.0, 0.0, 1.0],
+    [1.0, 0.0, -1.0],
+    [-1.0, 0.0, -1.0],
+    [0.0, 1.0, 1.0],
+    [0.0, -1.0, 1.0],
+    [0.0, 1.0, -1.0],
+    [0.0, -1.0, -1.0],
+    [1.0, 1.0, 0.0],
+    [0.0, -1.0, 1.0],
+    [-1.0, 1.0, 0.0],
+    [0.0, -1.0, -1.0],
+];
+/// The gradient picked by the low four bits of `h`, dotted with the offset `(x, y, z)`.
+#[inline]
+fn gradient(h: u32, x: f32, y: f32, z: f32) -> f32 {
+    let g = &GRADIENTS[(h & 15) as usize];
+    g[0] * x + g[1] * y + g[2] * z
+}
+
 fn spawn_shape(shape: ParticleShape3D, rng: &mut Rng) -> (Vec3, Vec3) {
-    let direction = |rng: &mut Rng, y: f32| {
-        let angle = rng.angle();
-        let r = (1.0 - y * y).max(0.0).sqrt();
-        Vec3::new(angle.cos() * r, y, angle.sin() * r)
-    };
     match shape {
         ParticleShape3D::Point => (Vec3::ZERO, Vec3::Y),
         ParticleShape3D::Sphere { radius } => {
             let y = rng.range(-1.0, 1.0);
-            let d = direction(rng, y);
+            let d = unit_vector(rng, y);
             (d * radius.max(0.0) * rng.f32().cbrt(), d)
         }
         ParticleShape3D::Cone { angle } => {
             let y = rng.range(angle.clamp(0.0, std::f32::consts::PI).cos(), 1.0);
-            (Vec3::ZERO, direction(rng, y))
+            (Vec3::ZERO, unit_vector(rng, y))
         }
         ParticleShape3D::Box { half_extents } => (
             Vec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0)) * half_extents.abs(),
@@ -935,5 +1275,538 @@ mod tests {
         frame.collect(&mut world, &camera);
         let ((), allocations) = crate::three::lights::tests::count_allocations(|| frame.collect(&mut world, &camera));
         assert_eq!(allocations, 0, "a second frame of the same particles allocates nothing");
+    }
+
+    // ---- directions, turbulence and a live emitter's rate -------------------
+
+    /// The directions of `n` particles just spawned from `settings`, with
+    /// nothing else moving them: speed 1, no gravity.
+    fn start_directions(settings: ParticleSettings3D, n: usize, at: &Transform3D) -> Vec<(Vec3, Vec3)> {
+        let mut e = ParticleEmitter3D::new(ParticleSettings3D {
+            rate: 0.0,
+            burst: n,
+            max_particles: n,
+            speed: (1.0, 1.0),
+            gravity: Vec3::ZERO,
+            drag: 0.0,
+            lifetime: (10.0, 10.0),
+            ..settings
+        });
+        e.update(0.0, at);
+        assert_eq!(e.live_count(), n);
+        e.particles.iter().map(|p| (p.position, p.velocity)).collect()
+    }
+
+    /// Whether directions point every way alike: their mean is near zero and
+    /// each octant and each band of heights holds its share.
+    fn looks_uniform(dirs: &[Vec3]) -> bool {
+        let n = dirs.len() as f32;
+        let mean = dirs.iter().copied().sum::<Vec3>() / n;
+        let octant = |sx: f32, sy: f32, sz: f32| {
+            dirs.iter()
+                .filter(|d| d.x * sx > 0.0 && d.y * sy > 0.0 && d.z * sz > 0.0)
+                .count() as f32
+                / n
+        };
+        let octants_even = [-1.0, 1.0].iter().all(|&x| {
+            [-1.0, 1.0]
+                .iter()
+                .all(|&y| [-1.0, 1.0].iter().all(|&z| (octant(x, y, z) - 0.125).abs() < 0.02))
+        });
+        let high = dirs.iter().filter(|d| d.y > 0.5).count() as f32 / n;
+        mean.length() < 0.04 && octants_even && (high - 0.25).abs() < 0.03
+    }
+
+    const BOX: ParticleShape3D = ParticleShape3D::Box {
+        half_extents: Vec3::new(2.0, 1.0, 3.0),
+    };
+
+    #[test]
+    fn random_direction_starts_particles_every_way_alike() {
+        let at = Transform3D::default();
+        let random = ParticleSettings3D::default()
+            .with_shape(BOX)
+            .with_direction(ParticleDirection3D::Random);
+        let dirs: Vec<Vec3> = start_directions(random, 8000, &at).iter().map(|d| d.1).collect();
+        assert!(dirs.iter().all(|d| (d.length() - 1.0).abs() < 1e-4));
+        assert!(looks_uniform(&dirs), "random directions are uniform");
+        // Negative control: the same statistic rejects what the shapes did
+        // before (a box and a point all go up, a cone leans up).
+        for (name, shape) in [
+            ("box", BOX),
+            ("point", ParticleShape3D::Point),
+            ("cone", ParticleShape3D::Cone { angle: 1.0 }),
+        ] {
+            let shaped: Vec<Vec3> = start_directions(ParticleSettings3D::default().with_shape(shape), 8000, &at)
+                .iter()
+                .map(|d| d.1)
+                .collect();
+            assert!(!looks_uniform(&shaped), "the {name}'s own directions are not uniform");
+        }
+    }
+
+    #[test]
+    fn axis_direction_starts_every_particle_along_the_axis_whatever_its_length() {
+        let at = Transform3D::default();
+        let along = |direction| {
+            start_directions(
+                ParticleSettings3D::default().with_shape(BOX).with_direction(direction),
+                500,
+                &at,
+            )
+        };
+        for (_, v) in along(ParticleDirection3D::Axis(Vec3::new(0.0, -7.0, 0.0))) {
+            assert!((v - Vec3::NEG_Y).length() < 1e-5, "{v}");
+        }
+        // Negative control: the box's own direction is +Y.
+        for (_, v) in along(ParticleDirection3D::Shape) {
+            assert_eq!(v, Vec3::Y);
+        }
+        // The axis is the entity's: turned with it in world space.
+        let turned = Transform3D {
+            rotation: glam::Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
+            ..Default::default()
+        };
+        let moved = start_directions(
+            ParticleSettings3D::default().with_direction(ParticleDirection3D::Axis(Vec3::X)),
+            10,
+            &turned,
+        );
+        assert!(moved.iter().all(|(_, v)| (*v - Vec3::Y).length() < 1e-5));
+    }
+
+    #[test]
+    fn outward_direction_leaves_the_centre_through_the_spawn_point() {
+        let at = Transform3D::default();
+        let settings = ParticleSettings3D::default().with_shape(BOX);
+        for (position, velocity) in
+            start_directions(settings.clone().with_direction(ParticleDirection3D::Outward), 2000, &at)
+        {
+            assert!((velocity.length() - 1.0).abs() < 1e-4);
+            assert!(
+                (velocity - position.normalize()).length() < 1e-4,
+                "{position} {velocity}"
+            );
+        }
+        // Negative control: without it the box's particles all go up, so
+        // most do not leave along the line from the centre.
+        let off = start_directions(settings, 2000, &at)
+            .iter()
+            .filter(|(p, v)| (*v - p.normalize()).length() > 0.1)
+            .count();
+        assert!(off > 1500, "{off}");
+        // A particle at the centre has no outward: the shape's direction.
+        let point = start_directions(
+            ParticleSettings3D::default().with_direction(ParticleDirection3D::Outward),
+            10,
+            &at,
+        );
+        assert!(point.iter().all(|(_, v)| *v == Vec3::Y));
+    }
+
+    #[test]
+    fn the_default_direction_and_turbulence_change_nothing_from_before() {
+        // A hash of every particle's numbers after 70 frames of each shape in
+        // both spaces, from a transform that moves, turns and scales, taken
+        // from the engine before directions and turbulence existed.
+        const BEFORE: u64 = 459_871_957_231_516_590;
+        assert_eq!(simulation_hash(ParticleSettings3D::default()), BEFORE);
+        // Strength 0 is off whatever else it says.
+        let off = ParticleTurbulence3D::new(0.0, 7.0).with_scroll(Vec3::new(3.0, 1.0, 2.0));
+        assert_eq!(
+            simulation_hash(ParticleSettings3D::default().with_turbulence(off)),
+            BEFORE
+        );
+        assert_eq!(
+            simulation_hash(ParticleSettings3D::default().with_direction(ParticleDirection3D::Shape)),
+            BEFORE
+        );
+        // Negative control: the hash does notice turbulence and directions.
+        let on = ParticleTurbulence3D::new(1.0, 1.0);
+        assert_ne!(
+            simulation_hash(ParticleSettings3D::default().with_turbulence(on)),
+            BEFORE
+        );
+        assert_ne!(
+            simulation_hash(ParticleSettings3D::default().with_direction(ParticleDirection3D::Random)),
+            BEFORE
+        );
+    }
+
+    /// FNV-1a of every living particle's numbers after a fixed run of each
+    /// shape in each space, `base` giving the settings they share.
+    fn simulation_hash(base: ParticleSettings3D) -> u64 {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        let mut feed = |v: f32| {
+            hash ^= u64::from(v.to_bits());
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        };
+        let shapes = [
+            ParticleShape3D::Point,
+            ParticleShape3D::Sphere { radius: 1.5 },
+            ParticleShape3D::Cone { angle: 0.7 },
+            ParticleShape3D::Box {
+                half_extents: Vec3::new(1.0, 2.0, 3.0),
+            },
+        ];
+        let turned = Transform3D {
+            position: Vec3::new(1.0, 2.0, 3.0),
+            rotation: glam::Quat::from_rotation_z(0.9),
+            scale: Vec3::new(1.0, 2.0, 0.5),
+        };
+        for (i, shape) in shapes.into_iter().enumerate() {
+            for local in [false, true] {
+                let mut e = ParticleEmitter3D::new(ParticleSettings3D {
+                    rate: 90.0,
+                    burst: 5,
+                    shape,
+                    drag: 0.4,
+                    speed: (0.5, 3.0),
+                    rotation: (-1.0, 1.0),
+                    space: if local {
+                        ParticleSpace3D::Local
+                    } else {
+                        ParticleSpace3D::World
+                    },
+                    seed: 11 + i as u64,
+                    ..base.clone()
+                });
+                for _ in 0..70 {
+                    e.update(1.0 / 60.0, &turned);
+                }
+                for p in &e.particles {
+                    for v in [
+                        p.position.x,
+                        p.position.y,
+                        p.position.z,
+                        p.velocity.x,
+                        p.velocity.y,
+                        p.velocity.z,
+                        p.age,
+                        p.lifetime,
+                        p.size,
+                        p.rotation,
+                    ] {
+                        feed(v);
+                    }
+                }
+                feed(e.particles.len() as f32);
+            }
+        }
+        hash
+    }
+
+    /// Two emitters of the same seed, one with `turbulence`, run side by side.
+    fn straight_and_bent(turbulence: ParticleTurbulence3D, frames: usize) -> (ParticleEmitter3D, ParticleEmitter3D) {
+        let settings = ParticleSettings3D {
+            rate: 120.0,
+            lifetime: (0.5, 1.5),
+            speed: (0.5, 2.0),
+            shape: ParticleShape3D::Cone { angle: 0.4 },
+            gravity: Vec3::ZERO,
+            seed: 5,
+            ..Default::default()
+        };
+        let mut straight = ParticleEmitter3D::new(settings.clone());
+        let mut bent = ParticleEmitter3D::new(settings.with_turbulence(turbulence));
+        for _ in 0..frames {
+            straight.update(1.0 / 60.0, &Transform3D::default());
+            bent.update(1.0 / 60.0, &Transform3D::default());
+        }
+        (straight, bent)
+    }
+
+    #[test]
+    fn turbulence_bends_particles_off_their_straight_path_by_a_bounded_amount() {
+        let strength = 0.8;
+        let (straight, bent) = straight_and_bent(ParticleTurbulence3D::new(strength, 0.7), 90);
+        assert_eq!(straight.live_count(), bent.live_count(), "the same particles live");
+        assert!(bent.live_count() > 50);
+        let mut worst = 0.0f32;
+        let mut mean = 0.0;
+        for (a, b) in straight.particles.iter().zip(&bent.particles) {
+            assert_eq!(a.age, b.age);
+            let off = (b.position - a.position).abs();
+            // At most `strength` of extra speed along each axis since birth.
+            let bound = strength * a.age + 1e-4;
+            assert!(off.max_element() <= bound, "off {off} after {} s", a.age);
+            worst = worst.max(off.max_element() / bound);
+            mean += off.length() / bent.live_count() as f32;
+        }
+        assert!(mean > 0.05, "the particles do bend: {mean}");
+        assert!(worst > 0.3, "some bend a good part of what is allowed: {worst}");
+        // Negative control: without turbulence the path is exactly straight.
+        let (straight, unbent) = straight_and_bent(ParticleTurbulence3D::new(0.0, 0.7), 90);
+        assert_eq!(straight.particles, unbent.particles);
+    }
+
+    #[test]
+    fn turbulence_field_is_smooth_bounded_and_looks_like_noise() {
+        let field = Field::new(ParticleTurbulence3D::new(1.0, 1.0), 0.0, 3);
+        let mut sum = Vec3::ZERO;
+        let mut sum_sq = Vec3::ZERO;
+        let mut n = 0.0;
+        let mut steepest = 0.0f32;
+        for x in 0..20 {
+            for y in 0..20 {
+                for z in 0..20 {
+                    let p = Vec3::new(x as f32, y as f32, z as f32) * 0.37 + Vec3::splat(0.11);
+                    let v = field.sample(p);
+                    assert!(v.abs().max_element() <= 1.0, "{v}");
+                    sum += v;
+                    sum_sq += v * v;
+                    n += 1.0;
+                    // Neighbours a hair apart are a hair apart (smooth).
+                    let w = field.sample(p + Vec3::splat(1e-3));
+                    steepest = steepest.max((w - v).abs().max_element());
+                }
+            }
+        }
+        let mean = sum / n;
+        let spread = (sum_sq / n - mean * mean).max(Vec3::ZERO).powf(0.5);
+        assert!(mean.abs().max_element() < 0.05, "centred: {mean}");
+        assert!(spread.min_element() > 0.15, "not flat: {spread}");
+        assert!(steepest < 0.02, "smooth: {steepest}");
+        // Negative control for "smooth": white noise jumps between neighbours.
+        let mut rng = Rng::new(1);
+        assert!((0..100).any(|_| (rng.range(-1.0, 1.0) - rng.range(-1.0, 1.0)).abs() > 0.5));
+    }
+
+    #[test]
+    fn turbulence_field_scrolls_along_its_scroll_and_depends_on_the_seed() {
+        let at = |scroll: Vec3, seconds: f64, seed: u64| {
+            Field::new(ParticleTurbulence3D::new(1.0, 0.8).with_scroll(scroll), seconds, seed)
+        };
+        let scroll = Vec3::new(1.5, -0.5, 0.25);
+        let p = Vec3::new(2.3, -1.7, 0.4);
+        // The pattern rides the scroll: what was at `p` is at `p + scroll * t` later.
+        let now = at(scroll, 0.0, 9).sample(p);
+        let later = at(scroll, 3.0, 9).sample(p + scroll * 3.0);
+        assert!((now - later).length() < 1e-3, "{now} {later}");
+        // It moved: the same spot changes, and a still field does not.
+        assert!((at(scroll, 3.0, 9).sample(p) - now).length() > 0.05);
+        assert_eq!(at(Vec3::ZERO, 3.0, 9).sample(p), at(Vec3::ZERO, 0.0, 9).sample(p));
+        // Another seed, another field; the same seed, the same.
+        assert_ne!(at(scroll, 0.0, 10).sample(p), now);
+        assert_eq!(at(scroll, 0.0, 9).sample(p), now);
+        // Long runs stay exact: a day in, the field is as smooth as at the start.
+        let day = at(scroll, 86_400.0, 9);
+        let (a, b) = (day.sample(p), day.sample(p + Vec3::splat(1e-3)));
+        assert!((a - b).abs().max_element() < 0.02);
+    }
+
+    #[test]
+    fn turbulence_and_directions_repeat_with_a_seed() {
+        let settings = ParticleSettings3D::default()
+            .with_shape(BOX)
+            .with_direction(ParticleDirection3D::Random)
+            .with_turbulence(ParticleTurbulence3D::new(1.0, 0.5).with_scroll(Vec3::X));
+        let run = |seed: u64| {
+            let mut e = ParticleEmitter3D::new(settings.clone().with_seed(seed));
+            for _ in 0..40 {
+                e.update(0.05, &Transform3D::default());
+            }
+            e.particles
+        };
+        assert_eq!(run(4), run(4));
+        assert_ne!(run(4), run(5));
+    }
+
+    #[test]
+    fn simulating_with_turbulence_and_random_directions_allocates_nothing_in_steady_state() {
+        let mut e = ParticleEmitter3D::new(
+            ParticleSettings3D::default()
+                .with_rate(500.0)
+                .with_lifetime(0.2, 0.4)
+                .with_max_particles(400)
+                .with_shape(BOX)
+                .with_direction(ParticleDirection3D::Random)
+                .with_turbulence(ParticleTurbulence3D::new(1.0, 0.5).with_scroll(Vec3::X)),
+        );
+        let at = Transform3D::default();
+        for _ in 0..60 {
+            e.update(1.0 / 60.0, &at);
+        }
+        assert!(e.live_count() > 100);
+        let ((), allocations) = crate::three::lights::tests::count_allocations(|| {
+            for _ in 0..60 {
+                e.update(1.0 / 60.0, &at);
+            }
+        });
+        assert_eq!(allocations, 0);
+    }
+
+    #[test]
+    fn a_live_emitters_rate_changes_without_a_burst_or_a_gap() {
+        let at = Transform3D::default();
+        let mut e = ParticleEmitter3D::new(ParticleSettings3D {
+            rate: 16.0,
+            lifetime: (100.0, 100.0),
+            max_particles: 1000,
+            ..Default::default()
+        });
+        let pool = (e.particles.as_ptr(), e.particles.capacity());
+        // 128 frames of 1/128 s (exact in floating point) make a second.
+        let step = |e: &mut ParticleEmitter3D| {
+            let before = e.live_count();
+            e.update(1.0 / 128.0, &at);
+            e.live_count() - before
+        };
+        // Spawned per frame, over a second at 16/s and a second at 64/s.
+        let mut slow = Vec::new();
+        let mut fast = Vec::new();
+        for _ in 0..128 {
+            slow.push(step(&mut e));
+        }
+        e.set_rate(64.0);
+        for _ in 0..128 {
+            fast.push(step(&mut e));
+        }
+        assert_eq!(slow.iter().sum::<usize>(), 16);
+        assert_eq!(fast.iter().sum::<usize>(), 64, "the new rate from the first frame on");
+        assert!(slow.iter().chain(&fast).all(|&n| n <= 1), "no burst");
+        // No gap: one particle every other frame at 64/s, never two frames
+        // without one.
+        let mut dry = 0;
+        for &n in &fast {
+            dry = if n == 0 { dry + 1 } else { 0 };
+            assert!(dry <= 1, "a gap in the new rate's emission");
+        }
+        assert_eq!((e.particles.as_ptr(), e.particles.capacity()), pool, "no reallocation");
+    }
+
+    #[test]
+    fn a_rate_change_keeps_the_emitters_place_in_the_emission() {
+        let at = Transform3D::default();
+        let mut e = ParticleEmitter3D::new(ParticleSettings3D {
+            rate: 8.0,
+            lifetime: (100.0, 100.0),
+            ..Default::default()
+        });
+        // Half a particle's worth at 8/s (1/16 s), then the other half at
+        // 16/s (1/32 s): exactly one. A rebuilt emitter would lose the half.
+        e.update(0.0625, &at);
+        assert_eq!(e.live_count(), 0);
+        e.set_rate(16.0);
+        e.update(0.03125, &at);
+        assert_eq!(e.live_count(), 1);
+        // Negative control: an emitter made anew at 16/s has no half to add.
+        let mut remade = ParticleEmitter3D::new(ParticleSettings3D {
+            rate: 16.0,
+            ..Default::default()
+        });
+        remade.update(0.03125, &at);
+        assert_eq!(remade.live_count(), 0);
+        // Rate 0 pauses without a debt: back up, nothing comes at once.
+        e.set_rate(0.0);
+        e.update(5.0, &at);
+        assert_eq!(e.live_count(), 1);
+        e.set_rate(16.0);
+        e.update(0.03125, &at);
+        assert_eq!(e.live_count(), 1, "half a particle owed");
+        e.update(0.03125, &at);
+        assert_eq!(e.live_count(), 2);
+    }
+
+    #[test]
+    fn live_setters_make_bad_numbers_harmless_and_allocate_nothing() {
+        let at = Transform3D::default();
+        let mut e = emitter();
+        e.update(0.5, &at);
+        let live = e.live_count();
+        let gradient = ParticleGradient::new(vec![(0.0, Color::BLACK), (1.0, Color::WHITE)]);
+        let turbulence = ParticleTurbulence3D::new(1.0, 2.0);
+        let ((), allocations) = crate::three::lights::tests::count_allocations(|| {
+            e.set_rate(30.0);
+            e.set_gravity(Vec3::new(0.0, -1.0, 0.0));
+            e.set_turbulence(turbulence);
+            e.update(0.001, &at);
+        });
+        assert_eq!(allocations, 0);
+        e.set_color_over_life(gradient.clone());
+        assert_eq!(e.settings().color_over_life, gradient);
+        assert_eq!((e.settings().rate, e.settings().gravity.y), (30.0, -1.0));
+        assert_eq!(e.settings().turbulence.strength, 1.0);
+        assert!(e.live_count() >= live, "the living stay");
+        for bad in [-5.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            e.set_rate(bad);
+            assert_eq!(e.settings().rate, 0.0, "{bad}");
+        }
+        e.set_gravity(Vec3::new(f32::NAN, 2.0, f32::INFINITY));
+        assert_eq!(e.settings().gravity, Vec3::new(0.0, 2.0, 0.0));
+        e.set_turbulence(ParticleTurbulence3D::new(f32::NAN, -1.0).with_scroll(Vec3::new(f32::NAN, 1.0, 0.0)));
+        let t = e.settings().turbulence;
+        assert_eq!(
+            (t.strength, t.frequency, t.scroll),
+            (0.0, 0.0, Vec3::new(0.0, 1.0, 0.0))
+        );
+        e.update(0.1, &at);
+        assert!(
+            e.particles
+                .iter()
+                .all(|p| p.position.is_finite() && p.velocity.is_finite())
+        );
+    }
+
+    #[test]
+    fn live_gravity_and_colors_reach_the_particles_already_alive() {
+        let at = Transform3D::default();
+        let mut e = ParticleEmitter3D::new(ParticleSettings3D {
+            rate: 0.0,
+            burst: 1,
+            speed: (0.0, 0.0),
+            lifetime: (10.0, 10.0),
+            ..Default::default()
+        });
+        e.update(0.0, &at);
+        e.update(0.5, &at);
+        let falling = e.particles[0].velocity.y;
+        assert!(falling < -4.0, "{falling}");
+        e.set_gravity(Vec3::ZERO);
+        e.update(0.5, &at);
+        assert_eq!(e.particles[0].velocity.y, falling, "gravity is off from now on");
+        e.set_gravity(Vec3::new(0.0, 4.0, 0.0));
+        e.update(0.5, &at);
+        assert_eq!(e.particles[0].velocity.y, falling + 2.0);
+        // The colors: drawn with the new gradient at the same age.
+        let mut world = World::new();
+        let mut camera = Camera3D::new(glam::Vec2::splat(64.0));
+        camera.position = Vec3::ZERO;
+        let id = world.spawn((Transform3D::default(), e));
+        let mut frame = ParticleFrame::default();
+        frame.collect(&mut world, &camera);
+        let before = frame.instances[0].color;
+        world
+            .get_mut::<ParticleEmitter3D>(id)
+            .expect("the emitter")
+            .set_color_over_life(ParticleGradient::new(vec![(0.0, Color::rgb(1.0, 0.0, 0.0))]));
+        frame.collect(&mut world, &camera);
+        let after = frame.instances[0].color;
+        assert_ne!(before, after);
+        assert_eq!(after, linear(Color::rgb(1.0, 0.0, 0.0)));
+    }
+
+    #[test]
+    #[should_panic(expected = "direction axis")]
+    fn a_zero_direction_axis_is_rejected() {
+        ParticleEmitter3D::new(ParticleSettings3D::default().with_direction(ParticleDirection3D::Axis(Vec3::ZERO)));
+    }
+
+    #[test]
+    #[should_panic(expected = "turbulence strength and frequency")]
+    fn negative_turbulence_is_rejected() {
+        ParticleEmitter3D::new(ParticleSettings3D::default().with_turbulence(ParticleTurbulence3D::new(-1.0, 1.0)));
+    }
+
+    #[test]
+    #[should_panic(expected = "turbulence scroll")]
+    fn a_non_finite_turbulence_scroll_is_rejected() {
+        ParticleEmitter3D::new(
+            ParticleSettings3D::default().with_turbulence(ParticleTurbulence3D::new(1.0, 1.0).with_scroll(Vec3::new(
+                f32::NAN,
+                0.0,
+                0.0,
+            ))),
+        );
     }
 }

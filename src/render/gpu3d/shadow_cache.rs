@@ -508,11 +508,8 @@ impl Renderer3D {
         shader.vertex_volatile
             || (m.cutout && shader.surface_volatile)
             || ((shader.vertex || m.cutout)
-                && m.bindings
-                    .maps
-                    .iter()
-                    .flatten()
-                    .any(|t| self.render_targets.textures.iter().any(|&(id, _)| id == *t)))
+                && m.texture_ids()
+                    .any(|t| self.render_targets.textures.iter().any(|&(id, _)| id == t)))
     }
 
     /// Whether a built-in cutout material reads texture `id`'s alpha for
@@ -538,7 +535,7 @@ impl Renderer3D {
             // Built-in cutouts read only base alpha. Normal/ORM/emissive
             // maps cannot affect it. Custom functions may read any map.
             let reads = if shader.vertex || (m.cutout && shader.surface) {
-                m.bindings.maps.contains(&Some(id))
+                m.reads_texture_id(id)
             } else {
                 m.cutout && alpha_changed && m.bindings.maps[0] == Some(id)
             };

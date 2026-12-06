@@ -14,7 +14,8 @@ use crate::prelude::*;
 use crate::render::{FrameStatus, GpuTier, MaterialDesc, Model, TargetCamera, Tonemap};
 use crate::time::FrameTiming;
 use crate::water::{
-    SpectrumParts, Water, WaterDesc, WaterQuality, WaterReflection, WaveSpectrum, Waves, shaders, water_mesh,
+    SpectrumParts, Water, WaterDesc, WaterGlint, WaterQuality, WaterReflection, WaveSpectrum, Waves, shaders,
+    water_mesh,
 };
 
 /// A game context whose renderer draws offscreen, on a device with
@@ -467,6 +468,101 @@ fn far_wave_crests_stay_lit_from_above() {
         "the underside at grazing angles is dark: {dark_below}"
     );
     assert!(dark_above < 0.002, "dark patches on the far sea: {dark_above}");
+}
+
+/// A lake under a low sun, seen looking towards it (the glint is on the
+/// water about 8 m ahead), with the glint settings `glint` (strength, sharpness;
+/// `None`: spawned without any, as before), after three frames.
+fn glint_image(glint: Option<(f32, f32)>, name: &str) -> Option<Image> {
+    let mut ctx = offscreen((192, 192), None, false)?;
+    // The sun is 17 degrees up, in front of the camera.
+    ctx.scene3d.lighting.sun_direction = vec3(0.0, -0.3, -1.0);
+    ctx.scene3d.lighting.sun_intensity = 0.05;
+    ctx.scene3d.camera.position = vec3(0.0, 2.5, 0.0);
+    ctx.scene3d.camera.look_at(vec3(0.0, 0.0, 40.0));
+    let lake = WaterDesc {
+        ripples: false,
+        underwater: false,
+        ..WaterDesc::lake(vec2(0.0, 20.0), vec2(80.0, 80.0), 0.0).with_reflection(WaterReflection::Sky)
+    };
+    match glint {
+        Some((strength, sharpness)) => {
+            let e = Water::spawn_with_glint(&mut ctx, lake, WaterGlint::new(strength, sharpness));
+            assert_eq!(
+                ctx.world.get::<Water>(e).unwrap().glint(),
+                WaterGlint::new(strength, sharpness)
+            );
+        }
+        None => {
+            Water::spawn(&mut ctx, lake);
+        }
+    }
+    for _ in 0..2 {
+        frame(&mut ctx);
+    }
+    Some(image(&mut ctx, name))
+}
+
+/// How much light the sun's glint adds in `image`: the luma over the same
+/// scene without it (`bare`), summed over the pixels it brightens, the
+/// brightest of them, and how many it brightens by more than 12 of 255.
+fn glint_light(image: &Image, bare: &Image) -> (f32, f32, usize) {
+    let (mut total, mut peak, mut wide) = (0.0f32, 0.0f32, 0usize);
+    for y in 0..image.height {
+        for x in 0..image.width {
+            let more = (luma(mean_color(image, x, y, 0)) - luma(mean_color(bare, x, y, 0))).max(0.0);
+            total += more;
+            peak = peak.max(more);
+            wide += usize::from(more > 12.0);
+        }
+    }
+    (total, peak, wide)
+}
+
+#[test]
+fn the_suns_glint_follows_its_strength_and_its_width() {
+    let Some(bare) = glint_image(Some((0.0, 600.0)), "no glint") else {
+        return;
+    };
+    let (Some(plain), Some(default)) = (glint_image(None, "plain"), glint_image(Some((1.0, 600.0)), "default")) else {
+        return;
+    };
+    let (Some(soft), Some(wide), Some(narrow)) = (
+        glint_image(Some((0.25, 600.0)), "a quarter of the strength"),
+        glint_image(Some((1.0, 150.0)), "a wider glint"),
+        glint_image(Some((1.0, 2400.0)), "a narrower glint"),
+    ) else {
+        return;
+    };
+    let (full, soft_light, wide_light, narrow_light) = (
+        glint_light(&default, &bare),
+        glint_light(&soft, &bare),
+        glint_light(&wide, &bare),
+        glint_light(&narrow, &bare),
+    );
+    eprintln!(
+        "glint light (total, peak, pixels over 12): default {full:?}, quarter strength {soft_light:?}, \
+         wider {wide_light:?}, narrower {narrow_light:?}"
+    );
+    // The control: the explicit defaults are the water as it always was.
+    assert_eq!(
+        glint_light(&plain, &default),
+        (0.0, 0.0, 0),
+        "the default glint draws the picture a water spawned without one does"
+    );
+    assert!(full.1 > 40.0 && full.2 >= 4, "the default glint is there: {full:?}");
+    assert!(
+        soft_light.0 < full.0 * 0.5 && soft_light.1 < full.1 * 0.5,
+        "a quarter of the strength gives about a quarter of the light: {soft_light:?} vs {full:?}"
+    );
+    assert!(
+        wide_light.2 > full.2 + full.2 / 2 && wide_light.1 < full.1 * 0.6,
+        "a lower exponent is a wider, dimmer glint: {wide_light:?} vs {full:?}"
+    );
+    assert!(
+        narrow_light.2 < full.2 && narrow_light.1 > wide_light.1,
+        "a higher exponent is a narrower glint: {narrow_light:?} vs {full:?}"
+    );
 }
 
 /// A lake with ripples, on a device with `tier`'s limits; touched in the

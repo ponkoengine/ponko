@@ -2750,6 +2750,22 @@ static void particles3d() {
         throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().lifetime(0, 1)); });
         throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().lifetime(2, 1)); });
         throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().max_particles(0)); });
+        // Directions and turbulence, then changes to the live emitter.
+        auto dust = ponko::particle_settings()
+                        .box({4, 1, 4})
+                        .direction(ponko::particle_direction::random)
+                        .turbulence(0.3f, 0.5f, {0.2f, 0, 0});
+        ctx.set_particle_emitter3d(e, dust);
+        ctx.set_particle_emitter3d(e, ponko::particle_settings().direction_along({0, -1, 0}).turbulence(0));
+        ctx.set_particle_emitter3d(e, ponko::particle_settings().direction(ponko::particle_direction::outward));
+        throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().direction_along({0, 0, 0})); });
+        throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().turbulence(-1)); });
+        ctx.particle_set_rate(e, 120);
+        ctx.particle_set_gravity(e, {0, -0.4f, 0});
+        ctx.particle_set_color_over_life(e, {{0, {1, 1, 1, 1}}, {1, {1, 1, 1, 0}}});
+        ctx.particle_set_turbulence(e, 0.8f, 0.4f, {1, 0, 0});
+        throws([&] { ctx.particle_set_rate(e, -1); });
+        throws([&] { ctx.particle_set_turbulence(e, 1, -1); });
         ctx.remove_particle_emitter3d(e);
         throws([&] { ctx.particle_burst(e, 1); });
     });
@@ -4863,6 +4879,17 @@ static void versioned_descriptors_retargeting_and_prediction() {
         ctx.update_material(m, d);
         uv.uv1_mask = 1u << PONKO_TEXTURE_MAP_COUNT;
         throws_kind([&] { ctx.update_material(m, d); }, PONKO_ERROR_INVALID);
+        // A material can read both the per-material and the shared inputs.
+        d = ponko::material_desc_ex_of(ponko::material_of(ponko::colors::white));
+        d.desc.has_shader = true;
+        d.desc.shader = ctx.create_shader("extra inputs",
+            "// ponko: material inputs\nfn surface(s: Surface) -> Surface { return s; }");
+        d.has_custom_inputs = true;
+        d.custom_inputs.values[11][0] = 0.75f;
+        ctx.update_material(m, d);
+        ponko::material_globals globals{};
+        globals.values[15][0] = 0.4f;
+        ctx.set_material_globals(globals);
         // A collider and its groups in one call.
         auto world = ctx.world();
         auto e = world.spawn(ponko::transform_at({0, 0}), ponko::fixed_body());
@@ -5886,6 +5913,17 @@ static void native_parity_round5() {
         throws([&] { ctx.water_drawn_time(dry); });
         spectrum.tile = 0;
         throws_invalid([&] { ctx.spawn_water(ponko::water_desc::sea(0, {12, 4}, 2).with_spectrum(spectrum)); }, "tile");
+    });
+
+    // The sun's glint of the water (PonkoWaterDesc version 3).
+    ponko::game("c++ glint", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        auto lake = ponko::water_desc::lake({0, 0}, {20, 20}, 0);
+        CHECK(lake.glint == 1 && lake.glint_sharpness == 600);
+        lake.glint = 0.4f;
+        lake.glint_sharpness = 300;
+        ctx.spawn_water(lake);
+        lake.glint = -1;
+        throws_invalid([&] { ctx.spawn_water(lake); }, "glint");
     });
 
     // Buoyancy from a descriptor: sea water, no ripples, points of its own.

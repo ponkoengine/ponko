@@ -60,6 +60,7 @@ ParticleSettings.rotation         rotation_min           # same
 ParticleSettings.sheet            sheet_columns          # columns and rows
 ParticleSettings.size_over_life   size_keys              # a pointer and a count
 ParticleSettings.color_over_life  color_keys             # same
+ParticleSettings.turbulence       turbulence_strength    # ParticleTurbulence's fields are the turbulence_* fields
 
 struct Camera Camera3D src/three/mod.rs PonkoCamera3D,PonkoCamera3DEx
 Camera.rect                ponko_ctx_set_camera3d_view  # PonkoView3D.rect, with the camera and its layers
@@ -104,6 +105,10 @@ Material.fog_limit          -  # not bound yet: C materials take the fog in full
 struct NavBakeSettings NavBakeSettings src/nav3d/mod.rs PonkoNavBakeSettings,PonkoNavBakeSettingsEx
 
 struct WaterDesc WaterDesc src/water/mod.rs PonkoWaterDesc
+
+struct WaterGlint WaterGlint src/water/mod.rs PonkoWaterDesc
+WaterGlint.strength  glint           # prefixed in the flat C struct, with the sharpness
+WaterGlint.sharpness glint_sharpness # same
 
 struct Wave Wave src/water/waves.rs PonkoWave
 

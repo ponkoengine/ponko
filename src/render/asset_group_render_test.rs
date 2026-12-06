@@ -366,6 +366,21 @@ fn red_square() -> Vec<u8> {
 #[cfg(feature = "3d")]
 #[test]
 fn mesh_buffer_and_made_texture_uploads_are_timed_on_the_gpu_where_it_has_timestamps_and_still_draw() {
+    timed_mesh_and_texture_uploads_draw();
+}
+
+/// As a browser's WebGPU does it (issue #701): the timer's staging buffers
+/// written through the queue instead of mapped at creation.
+#[cfg(feature = "3d")]
+#[test]
+fn timed_uploads_staged_through_the_queue_still_draw() {
+    crate::render::upload_timer::stage_through_queue_in_tests(true);
+    timed_mesh_and_texture_uploads_draw();
+    crate::render::upload_timer::stage_through_queue_in_tests(false);
+}
+
+#[cfg(feature = "3d")]
+fn timed_mesh_and_texture_uploads_draw() {
     use crate::render::upload_timer::take_timed;
     use crate::streaming::{AssetState, ResidencyKind};
     let Some(mut ctx) = timed_ctx() else {

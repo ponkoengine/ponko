@@ -24,6 +24,8 @@
 
 use super::ShaderKind;
 
+#[path = "shaders/material_inputs.rs"]
+mod material_inputs;
 /// The engine's wording of validation errors, by the names in the source
 /// (a copy of `src/render/shader_diagnostics/names.rs`).
 #[path = "shaders/names.rs"]
@@ -141,9 +143,17 @@ pub fn compose(kind: ShaderKind, user: &str) -> (String, usize) {
         ShaderKind::Compute => COMPUTE,
         ShaderKind::Module | ShaderKind::Keep => return (user.to_string(), 0),
     };
-    let (before, after) = split(part);
+    let (mut before, after) = split(part);
     let mut after = after.to_string();
     if kind == ShaderKind::Material {
+        let inputs = material_inputs::MaterialInputMode::of(user);
+        let marker = material_inputs::MATERIAL_USER_MARKER;
+        if let Some(prelude) = before.strip_suffix(marker) {
+            before.truncate(prelude.len());
+            before.push_str(inputs.uniforms());
+            before.push_str(inputs.textures());
+            before.push_str(marker);
+        }
         if defines(&code, "vertex") {
             after = after.replacen(DEFAULT_VERTEX, "", 1);
         }
@@ -222,6 +232,47 @@ mod tests {
             .join("../../assets/shaders")
             .join(name);
         std::fs::read_to_string(path).unwrap()
+    }
+
+    /// The engine's test of the same name (`src/render/shader_diagnostics.rs`)
+    /// reads the same files: both accept `accept-*` and reject `reject-*`.
+    #[test]
+    fn engine_and_cook_judge_material_input_shaders_alike() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/shaders/material-inputs");
+        let mut checked = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "wgsl") {
+                continue;
+            }
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let verdict = validate(&name, &std::fs::read_to_string(&path).unwrap(), None);
+            assert_eq!(
+                verdict.is_ok(),
+                name.starts_with("accept-"),
+                "{name}: the cook says {verdict:?}"
+            );
+            checked += 1;
+        }
+        assert!(checked >= 8, "the corpus is in {}", dir.display());
+    }
+
+    #[test]
+    fn cook_validates_extended_material_inputs() {
+        let source = "
+            // ponko: material inputs + textures
+            fn surface(s: Surface) -> Surface {
+                var out = s;
+                out.albedo = (custom_extra[11] + custom_globals[15]
+                    + textureLoad(custom_texture2, vec2i(0), 0)
+                    + textureLoad(custom_texture3, vec2i(0), 0)
+                    + textureLoad(custom_array3, vec2i(0), 0, 0)).rgb;
+                return out;
+            }
+        ";
+        assert_eq!(validate("extended.wgsl", source, None), Ok(ShaderKind::Material));
+        let without_opt_in = source.replace("// ponko: material inputs + textures", "");
+        assert!(validate("extended.wgsl", &without_opt_in, None).is_err());
     }
 
     #[test]

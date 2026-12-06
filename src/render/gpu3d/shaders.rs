@@ -23,6 +23,7 @@ use super::{
 };
 use super::{Instancing, PipelineRole, ShaderVariant, Sides};
 use crate::render::capabilities::GpuLimits;
+use crate::render::gpu3d::material_input_rules::{MATERIAL_USER_MARKER, MaterialInputMode};
 use crate::render::taa;
 use crate::three::motion::MovedInstance;
 use crate::three::{Instance3D, ShaderDiagnostic, ShaderKind};
@@ -35,6 +36,8 @@ pub(super) struct Shaders {
     /// shadow pass (which can't read the shadow map it draws into).
     pub(super) layout: wgpu::PipelineLayout,
     pub(super) shadow_layout: wgpu::PipelineLayout,
+    pub(super) input_layouts: [Option<super::material_inputs::InputLayouts>; 2],
+    pub(super) requested_inputs: std::collections::HashMap<u32, MaterialInputMode>,
     /// Each shader's pipelines; 0 is the built-in shader. Shaders with the
     /// same code share one set (see `pipeline_cache.rs`).
     pub(super) sets: Vec<Arc<ShaderPipelines>>,
@@ -107,6 +110,8 @@ impl Shaders {
         Self {
             layout,
             shadow_layout,
+            input_layouts: Default::default(),
+            requested_inputs: Default::default(),
             sets: vec![builtin],
             cache,
             warm_variants: false,
@@ -163,6 +168,7 @@ impl Shaders {
                 builder,
                 counters: cache.counters.clone(),
                 in_use: true,
+                inputs: old.inputs,
                 reads_scene: old.reads_scene,
                 moves_vertices: old.moves_vertices,
             };
@@ -388,11 +394,14 @@ impl Shaders {
             }
         };
         let past = super::vertex_motion::vertex_past(&drawn, &source);
+        let inputs = MaterialInputMode::of(user);
+        let layouts = inputs.index().and_then(|i| self.input_layouts[i].as_ref());
+        let (layout, shadow_layout) = layouts.map_or((&self.layout, &self.shadow_layout), |l| (&l.main, &l.shadow));
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let mut pipelines = build_pipelines(
             device,
-            &self.layout,
-            &self.shadow_layout,
+            layout,
+            shadow_layout,
             name,
             &for_samples(&source, self.samples, self.float_depth),
             self.samples,
@@ -402,6 +411,7 @@ impl Shaders {
             past,
             self.disk_cache.clone(),
         );
+        pipelines.inputs = inputs;
         pipelines.reads_scene = reads_scene(user);
         pipelines.moves_vertices = defines(user, "vertex") || defines(user, "drawn_position");
         if self.warm_variants {
@@ -686,6 +696,7 @@ pub(super) struct ShaderPipelines {
     /// Whether it reads the scene behind it (`scene_color`, `scene_position`,
     /// `scene_distance`): its transparent surfaces then need a copy of it.
     pub(super) reads_scene: bool,
+    pub(super) inputs: MaterialInputMode,
     /// Whether the game's code has a `vertex` function, which can move a
     /// model's corners anywhere: its see-through models are never moved
     /// in the draw order (see `draw_order.rs`).
@@ -1055,7 +1066,10 @@ pub(super) fn compose_material(user: &str, decals: bool, gi: bool) -> String {
     source.push_str(decal_code);
     source.push_str(gi_code);
     source.push_str(baked_code);
-    source.push_str("\n// ---- the game's shader ----\n");
+    let inputs = MaterialInputMode::of(user);
+    source.push_str(inputs.uniforms());
+    source.push_str(inputs.textures());
+    source.push_str(MATERIAL_USER_MARKER);
     source.push_str(user);
     source.push_str("\n// ---- the engine's entry points ----\n");
     if !defines(user, "vertex") {
@@ -1312,6 +1326,7 @@ pub(super) fn build_pipelines(
         counters: counters.clone(),
         in_use: false,
         reads_scene: false,
+        inputs: MaterialInputMode::Legacy,
         moves_vertices: false,
     }
 }
