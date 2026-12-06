@@ -38,6 +38,7 @@ use ponko::render::Shader;
 use ponko::render::ShadowFilter;
 use ponko::render::ShadowOnly;
 use ponko::render::Sky;
+use ponko::render::SweepOptions;
 use ponko::render::TargetCamera;
 use ponko::render::Tonemap;
 use ponko::terrain::TerrainMaterialDesc;
@@ -511,10 +512,12 @@ pub struct PonkoLighting {
     /// How often the far shadow cascades are drawn again, in frames, 1 to 8
     /// (1: every frame). Default 2.
     pub shadow_refresh: u32,
-    /// How soft the sun's shadow edges are, 1 (one lookup per pixel, the
-    /// cheapest) to 3 (nine, the softest), or 4: contact-hardening, sharp
-    /// where a shadow meets its caster and softer further from it (the
-    /// sun's size for it is `PonkoLightingEx::shadow_sun_size`). Default 3.
+    /// How soft the sun's shadow edges are, one of the
+    /// `PONKO_SHADOW_FILTER_` values: 1 (one lookup per pixel, the
+    /// cheapest) to 3 (nine), 4: contact-hardening, sharp where a shadow
+    /// meets its caster and softer further from it (the sun's size for it
+    /// is `PonkoLightingEx::shadow_sun_size`), or the tents 5 (5x5, nine
+    /// lookups) and 6 (7x7, 16 lookups, the softest fixed width). Default 3.
     pub shadow_filter: u32,
     /// Whether `equator_color` is used: the ambient light then goes from
     /// `ground_color` below through `equator_color` on the horizon to
@@ -1308,6 +1311,132 @@ pub unsafe extern "C" fn ponko_mesh_data_heightfield(
     // SAFETY: the caller's contract: `count` floats at `heights`.
     let heights = unsafe { std::slice::from_raw_parts(heights, count) };
     boxed(MeshData::heightfield(heights, size, step as usize))
+}
+
+/// Samples a world XZ position for a draped mesh. Return NaN for missing terrain.
+pub type PonkoSweepHeightFn = Option<unsafe extern "C" fn(x: f32, z: f32, user: *mut std::ffi::c_void) -> f32>;
+
+/// Options for ponko_mesh_data_sweep. Start with ponko_mesh_sweep_defaults.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PonkoSweepOptions {
+    /// Connects the last path point to the first.
+    pub closed_path: bool,
+    /// Connects the last profile point to the first.
+    pub closed_profile: bool,
+    /// Seals both ends of an open path with a closed profile.
+    pub cap_ends: bool,
+    /// Uses an interpolating Catmull–Rom spline.
+    pub smooth_path: bool,
+    /// Spacing along the path (XZ when draped). Zero selects automatic spacing.
+    pub max_segment_length: f32,
+    /// Maximum stretch at a corner (at least one).
+    pub miter_limit: f32,
+    /// Initial up hint.
+    pub up: PonkoVec3,
+    /// Roll about the path in radians.
+    pub bank: f32,
+    /// Texture repeats per unit of centerline distance.
+    pub uv_scale: f32,
+    /// Writes a second set of UVs with normalized side V.
+    pub second_uv: bool,
+    /// Shades each profile edge separately.
+    pub hard_edges: bool,
+    /// Optional terrain height callback, invoked during mesh construction.
+    pub height: PonkoSweepHeightFn,
+    /// Caller-owned data passed to the height callback.
+    pub height_user: *mut std::ffi::c_void,
+    /// Vertical lift when draping.
+    pub height_offset: f32,
+}
+
+/// Returns the defaults for ponko_mesh_data_sweep by value.
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_mesh_sweep_defaults() -> PonkoSweepOptions {
+    let opts = SweepOptions::default();
+    PonkoSweepOptions {
+        closed_path: opts.closed_path,
+        closed_profile: opts.closed_profile,
+        cap_ends: opts.cap_ends,
+        smooth_path: opts.smooth_path,
+        max_segment_length: 0.0,
+        miter_limit: opts.miter_limit,
+        up: to_c(opts.up),
+        bank: opts.bank,
+        uv_scale: opts.uv_scale,
+        second_uv: opts.second_uv,
+        hard_edges: opts.hard_edges,
+        height: None,
+        height_user: std::ptr::null_mut(),
+        height_offset: opts.height_offset,
+    }
+}
+
+/// Sweeps a 2D profile along a 3D path. Pass null options for defaults.
+/// The result is null on failure; the last error describes the invalid sweep.
+///
+/// Ownership: free the returned mesh data with ponko_mesh_data_free. The
+/// height callback and its user data are borrowed for the call and never retained.
+///
+/// # Safety
+/// Non-null path and profile point to arrays of the stated lengths. Options
+/// is null or points to a live options struct. A height callback must accept
+/// its user data synchronously and must not unwind through the C boundary.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_mesh_data_sweep(
+    path: *const PonkoVec3,
+    path_count: usize,
+    profile: *const PonkoVec2,
+    profile_count: usize,
+    options: *const PonkoSweepOptions,
+) -> *mut PonkoMeshData {
+    let mut result = std::ptr::null_mut();
+    boundary(|| {
+        if path.is_null()
+            || profile.is_null()
+            || path_count < 2
+            || profile_count < 2
+            || path_count > isize::MAX as usize / std::mem::size_of::<Vec3>()
+            || profile_count > isize::MAX as usize / std::mem::size_of::<Vec2>()
+        {
+            return Err(invalid(
+                "mesh sweep needs path and profile arrays with at least two points",
+            ));
+        }
+        // SAFETY: the caller supplies readable arrays, and PonkoVec2 and
+        // PonkoVec3 have the same layouts as Vec2 and Vec3.
+        let path = unsafe { std::slice::from_raw_parts(path.cast::<Vec3>(), path_count) };
+        let profile = unsafe { std::slice::from_raw_parts(profile.cast::<Vec2>(), profile_count) };
+        // SAFETY: a non-null options pointer is valid for this call.
+        let opts = unsafe { options.as_ref() }
+            .copied()
+            .unwrap_or_else(|| ponko_mesh_sweep_defaults());
+        let sample = opts.height.map(|callback| {
+            move |x, z| {
+                // SAFETY: the caller provides a callback and matching user data.
+                let y = unsafe { callback(x, z, opts.height_user) };
+                y.is_finite().then_some(y)
+            }
+        });
+        let options = SweepOptions {
+            closed_path: opts.closed_path,
+            closed_profile: opts.closed_profile,
+            cap_ends: opts.cap_ends,
+            smooth_path: opts.smooth_path,
+            max_segment_length: (opts.max_segment_length != 0.0).then_some(opts.max_segment_length),
+            miter_limit: opts.miter_limit,
+            up: to_c(opts.up),
+            bank: opts.bank,
+            uv_scale: opts.uv_scale,
+            second_uv: opts.second_uv,
+            hard_edges: opts.hard_edges,
+            height: sample.as_ref().map(|f| f as &dyn Fn(f32, f32) -> Option<f32>),
+            height_offset: opts.height_offset,
+        };
+        result = boxed(MeshData::sweep(path, profile, &options).map_err(invalid_owned)?);
+        Ok(())
+    });
+    result
 }
 
 /// Gives mesh data one color per corner (Rust `MeshData::colors`),
@@ -2519,7 +2648,7 @@ pub(crate) fn lighting_to_c(l: &ponko::render::Lighting, sky: &Sky) -> PonkoLigh
 }
 
 /// Changes the sun and sky light. Intensities and the shadow distance
-/// can't be negative; `shadow_cascades` is 1 to 4, `shadow_refresh` 1 to 8, `shadow_filter` 1 to 4; the shadow resolutions
+/// can't be negative; `shadow_cascades` is 1 to 4, `shadow_refresh` 1 to 8, `shadow_filter` 1 to 6; the shadow resolutions
 /// and `light_shadow_views` must be in their ranges (see `PonkoLighting`).
 /// With `gi_enabled`, `gi_extent` and `gi_spacing` must be above zero,
 /// `gi_probes_per_frame` 1 to 16 and `gi_intensity` not negative.
@@ -2923,8 +3052,10 @@ pub struct PonkoGraphicsQuality {
     pub anti_aliasing: u32,
     /// How often the far shadow cascades are drawn again, in frames, 1 to 8.
     pub shadow_refresh: u32,
-    /// How soft the sun's shadow edges are, 1 (one lookup) to 3 (nine), or 4
-    /// (contact-hardening; the high and ultra presets).
+    /// How soft the sun's shadow edges are, one of the
+    /// `PONKO_SHADOW_FILTER_` values: 1 (one lookup) to 3 (nine), 4
+    /// (contact-hardening; the high and ultra presets), 5 (5x5 tent) or 6
+    /// (7x7 tent).
     pub shadow_filter: u32,
     /// Screen-space reflections' strength, 0 (off) to 1.
     pub ssr: f32,
@@ -2970,17 +3101,37 @@ fn light_atlas_ok(size: u32) -> bool {
     (1024..=8192).contains(&size) && size.is_power_of_two()
 }
 
-/// The sun shadow filter for C's 1 (sharp) to 3 (softest), or 4
-/// (contact-hardening).
+/// The sun shadow filter for C's `PONKO_SHADOW_FILTER_` values: 1 (sharp)
+/// to 3 (softest of the first three), 4 (contact-hardening), 5 and 6 (the
+/// 5x5 and 7x7 tents).
 fn shadow_filter_from_c(filter: u32) -> Result<ShadowFilter, crate::Failure> {
     match filter {
-        1 => Ok(ShadowFilter::Sharp),
-        2 => Ok(ShadowFilter::Soft),
-        3 => Ok(ShadowFilter::Softest),
-        4 => Ok(ShadowFilter::ContactHardening),
-        _ => Err(invalid("shadow_filter must be 1 to 4")),
+        PONKO_SHADOW_FILTER_SHARP => Ok(ShadowFilter::Sharp),
+        PONKO_SHADOW_FILTER_SOFT => Ok(ShadowFilter::Soft),
+        PONKO_SHADOW_FILTER_SOFTEST => Ok(ShadowFilter::Softest),
+        PONKO_SHADOW_FILTER_CONTACT_HARDENING => Ok(ShadowFilter::ContactHardening),
+        PONKO_SHADOW_FILTER_TENT5 => Ok(ShadowFilter::Tent5),
+        PONKO_SHADOW_FILTER_TENT7 => Ok(ShadowFilter::Tent7),
+        _ => Err(invalid("shadow_filter must be 1 to 6")),
     }
 }
+
+/// `PonkoLighting::shadow_filter` (and `PonkoGraphicsQuality`'s): one
+/// bilinear lookup per pixel (Rust `ShadowFilter::Sharp`).
+pub const PONKO_SHADOW_FILTER_SHARP: u32 = 1;
+/// Four lookups (`ShadowFilter::Soft`).
+pub const PONKO_SHADOW_FILTER_SOFT: u32 = 2;
+/// Nine lookups a texel apart (`ShadowFilter::Softest`), the default.
+pub const PONKO_SHADOW_FILTER_SOFTEST: u32 = 3;
+/// Contact-hardening (`ShadowFilter::ContactHardening`): sharp where a
+/// shadow meets its caster, softer further from it.
+pub const PONKO_SHADOW_FILTER_CONTACT_HARDENING: u32 = 4;
+/// A 5x5 tent in nine lookups (`ShadowFilter::Tent5`): an edge 2.8 texels
+/// wide from 10 % to 90 %.
+pub const PONKO_SHADOW_FILTER_TENT5: u32 = 5;
+/// A 7x7 tent in 16 lookups (`ShadowFilter::Tent7`): an edge 3.9 texels
+/// wide, the softest fixed width.
+pub const PONKO_SHADOW_FILTER_TENT7: u32 = 6;
 
 /// Checks every field of a C quality struct against its range and, only
 /// when all are valid, writes them into `settings`' lighting and post.

@@ -76,18 +76,23 @@ impl TileGrid {
 
 /// One cached heightfield layer: the walkable floor of one tile at one height
 /// band, stored with the raw codec.
-struct CachedLayer {
-    tx: i32,
-    ty: i32,
-    tlayer: i32,
-    min: Vec3,
-    max: Vec3,
-    data: Vec<u8>,
+pub(super) struct CachedLayer {
+    pub(super) tx: i32,
+    pub(super) ty: i32,
+    pub(super) tlayer: i32,
+    pub(super) min: Vec3,
+    pub(super) max: Vec3,
+    pub(super) data: Vec<u8>,
+    /// Once carving has rebuilt the layer's tile: the tile as the bake made
+    /// it (`None` inside: the bake made no tile), kept so a saved navmesh holds
+    /// the bake and not the carved state. `None` outside: not rebuilt yet, the
+    /// mesh's tile is the baked one.
+    pub(super) baked: Option<Option<Vec<u8>>>,
 }
 
 /// What a layer rebuild needs from the bake.
-#[derive(Clone, Copy)]
-struct LayerParams {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct LayerParams {
     cs: f32,
     ch: f32,
     agent_radius: f32,
@@ -99,6 +104,23 @@ struct LayerParams {
     max_error: f32,
     detail_sample_dist: f32,
     detail_sample_error: f32,
+}
+impl LayerParams {
+    /// What the bake of `s` rebuilds layers with. Settings alone decide it, so
+    /// a loaded navmesh rebuilds exactly as the baked one did.
+    pub(super) fn from_settings(s: &NavBakeSettings) -> Self {
+        Self {
+            cs: s.cell_size,
+            ch: s.cell_height,
+            agent_radius: s.agent_radius,
+            agent_height: s.agent_height,
+            max_climb: s.max_climb,
+            climb: (s.max_climb / s.cell_height).floor() as i32,
+            max_error: 1.3,
+            detail_sample_dist: s.cell_size * 6.0,
+            detail_sample_error: s.cell_height,
+        }
+    }
 }
 
 /// Every tile's heightfield layers, kept so carving can rebuild a tile from
@@ -122,6 +144,29 @@ pub(super) struct LayerCache {
 }
 
 impl LayerCache {
+    /// A cache of `layers` for a navmesh baked with `s`, nothing queued.
+    pub(super) fn new(s: &NavBakeSettings, layers: Vec<CachedLayer>) -> Self {
+        let count = layers.len();
+        Self {
+            layers,
+            queue: Vec::new(),
+            head: 0,
+            queued: vec![false; count],
+            params: LayerParams::from_settings(s),
+            ws: Workspace::with_limits(Limits {
+                max_bytes: TILE_WORKING_BYTES,
+                max_work: TILE_WORK,
+                ..Limits::default()
+            }),
+            touching: Vec::new(),
+        }
+    }
+
+    /// The layers, in the order the bake made them.
+    pub(super) fn layers(&self) -> &[CachedLayer] {
+        &self.layers
+    }
+
     /// Whether layer rebuilds are queued.
     pub(super) fn pending(&self) -> bool {
         self.head < self.queue.len()
@@ -159,7 +204,7 @@ impl LayerCache {
             }
         }
         let data = build_tile(&mut self.ws, &self.params, &l.data, &self.touching)?;
-        replace_tile(mesh, l, data)?;
+        replace_tile(mesh, &mut self.layers[i], data, true)?;
         self.queued[i] = false;
         self.head += 1;
         if self.head == self.queue.len() {
@@ -170,10 +215,21 @@ impl LayerCache {
     }
 }
 
-/// Swaps the navmesh tile of `layer` for freshly built data (none: no polygons).
-fn replace_tile(mesh: &mut detour::NavMesh, layer: &CachedLayer, data: Option<Vec<u8>>) -> Result<(), NavBakeError> {
-    if let Some(k) = mesh.tile_index_at(layer.tx, layer.ty, layer.tlayer) {
-        mesh.remove_tile(mesh.tile_ref(k)).map_err(error)?;
+/// Swaps the navmesh tile of `layer` for freshly built data (none: no
+/// polygons). With `rebuild`, the first swap keeps the tile it replaces as
+/// the layer's `baked` tile.
+fn replace_tile(
+    mesh: &mut detour::NavMesh,
+    layer: &mut CachedLayer,
+    data: Option<Vec<u8>>,
+    rebuild: bool,
+) -> Result<(), NavBakeError> {
+    let old = match mesh.tile_index_at(layer.tx, layer.ty, layer.tlayer) {
+        Some(k) => Some(mesh.remove_tile(mesh.tile_ref(k)).map_err(error)?),
+        None => None,
+    };
+    if rebuild && layer.baked.is_none() {
+        layer.baked = Some(old);
     }
     if let Some(data) = data {
         mesh.add_tile(data).map_err(error)?;
@@ -404,21 +460,12 @@ fn tile_bins(
 pub(super) fn bake_layers(
     verts: &[f32],
     tris: &[i32],
+    settings: &NavBakeSettings,
     config: &bake::BakeConfig,
     layout: detour::NavMeshParams,
 ) -> Result<(detour::NavMesh, LayerCache), NavBakeError> {
     let c = config.recast;
-    let params = LayerParams {
-        cs: c.cs,
-        ch: c.ch,
-        agent_radius: config.walkable_radius,
-        agent_height: config.walkable_height,
-        max_climb: config.walkable_climb,
-        climb: c.walkable_climb,
-        max_error: 1.3,
-        detail_sample_dist: c.detail_sample_dist,
-        detail_sample_error: c.detail_sample_max_error,
-    };
+    let params = LayerParams::from_settings(settings);
     let mut mesh = detour::NavMesh::new(&detour::NavMeshParams {
         max_tiles: layout.max_tiles * 4,
         ..layout
@@ -499,32 +546,22 @@ pub(super) fn bake_layers(
                 let data =
                     tilecache::build_layer(&mut ws, &tilecache::RawCompressor, &h, &l.heights, &l.areas, &l.cons)
                         .map_err(error)?;
-                let layer = CachedLayer {
+                let mut layer = CachedLayer {
                     tx: x,
                     ty: z,
                     tlayer: i as i32,
                     min: Vec3::from_array(l.bmin),
                     max: Vec3::from_array(l.bmax),
                     data,
+                    baked: None,
                 };
-                replace_tile(&mut mesh, &layer, build_tile(&mut tile_ws, &params, &layer.data, &[])?)?;
+                let tile = build_tile(&mut tile_ws, &params, &layer.data, &[])?;
+                replace_tile(&mut mesh, &mut layer, tile, false)?;
                 layers.push(layer);
             }
         }
     }
-    let count = layers.len();
-    Ok((
-        mesh,
-        LayerCache {
-            layers,
-            queue: Vec::new(),
-            head: 0,
-            queued: vec![false; count],
-            params,
-            ws: tile_ws,
-            touching: Vec::new(),
-        },
-    ))
+    Ok((mesh, LayerCache::new(settings, layers)))
 }
 
 impl NavState {
@@ -615,27 +652,7 @@ impl NavState {
         let recover = self.carve_failed;
         self.carve_failed = false;
         if count > 0 || recover {
-            self.polygons.clear();
-            for i in 0..self.mesh.max_tiles() as usize {
-                if let Some(tile) = self.mesh.tile(i) {
-                    let base = self.mesh.poly_ref_base(i).unwrap();
-                    for (j, p) in tile.polys.iter().enumerate() {
-                        let mut min = Vec3::splat(f32::INFINITY);
-                        let mut max = Vec3::splat(f32::NEG_INFINITY);
-                        for &v in &p.verts[..p.vert_count as usize] {
-                            let at = v as usize * 3;
-                            let v = Vec3::from_slice(&tile.verts[at..at + 3]);
-                            min = min.min(v);
-                            max = max.max(v);
-                        }
-                        self.polygons.push(PolygonBounds {
-                            reference: base | j as detour::PolyRef,
-                            min,
-                            max,
-                        });
-                    }
-                }
-            }
+            collect_polygon_bounds(&self.mesh, &mut self.polygons);
             self.apply_obstacles();
         }
         Ok(count)

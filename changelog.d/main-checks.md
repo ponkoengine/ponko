@@ -1,14 +1,8 @@
 ### Added
 - C and C++: `PonkoLightingEx` version 2 has `shadow_strength`;
-  `PonkoPostEx` version 6 has auto exposure's response
-  (`auto_exposure_neutral_band`, `auto_exposure_correction`,
-  `auto_exposure_proportional`); `PonkoWindowPropertiesEx` and
-  `PonkoWindowStateEx` version 2 have `maximized`, set with
-  `ponko_ctx_window_set_maximized` (C++ `ctx.window_set_maximized`).
-- C and C++: `PonkoGpuFeature` has the five features added since
-  0.2.0-rc.1 (`PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING`,
-  `..._METALFX_TEMPORAL_UPSCALING`, `..._FRAME_GENERATION`,
-  `..._FSR_UPSCALING`, `..._DLSS_SUPER_RESOLUTION`; C++ `gpu_feature::...`).
+  `PonkoWindowPropertiesEx` version 3 and `PonkoWindowStateEx` version 2
+  have `maximized`, set with `ponko_ctx_window_set_maximized` (C++
+  `ctx.window_set_maximized`).
 - `Post::auto_exposure_target`: auto exposure's target with the post
   settings' response.
 - A `clippy-desktop` job in `scripts/checks.yml` lints the code only macOS

@@ -487,6 +487,17 @@ using target_camera = PonkoTargetCamera;
 /// light, the gi_ fields); read and change it with ctx::lighting /
 /// ctx::set_lighting.
 using lighting = PonkoLighting;
+/// The sun shadow filters, for lighting::shadow_filter and graphics_quality::shadow_filter (Rust
+/// `ShadowFilter`): one lookup per pixel, four, nine, contact-hardening, a 5x5 tent (nine lookups) and a
+/// 7x7 tent (16, the softest fixed width).
+///@{
+inline constexpr std::uint32_t shadow_filter_sharp = PONKO_SHADOW_FILTER_SHARP;
+inline constexpr std::uint32_t shadow_filter_soft = PONKO_SHADOW_FILTER_SOFT;
+inline constexpr std::uint32_t shadow_filter_softest = PONKO_SHADOW_FILTER_SOFTEST;
+inline constexpr std::uint32_t shadow_filter_contact_hardening = PONKO_SHADOW_FILTER_CONTACT_HARDENING;
+inline constexpr std::uint32_t shadow_filter_tent5 = PONKO_SHADOW_FILTER_TENT5;
+inline constexpr std::uint32_t shadow_filter_tent7 = PONKO_SHADOW_FILTER_TENT7;
+///@}
 /// Post-processing of the 3D frame (Rust `Post`); read and change it with
 /// ctx::sky / ctx::set_sky: the sky behind the 3D world and the fog.
 using sky = PonkoSky;
@@ -516,7 +527,10 @@ enum class gpu_feature : uint32_t {
     timestamps = 0, compute = 1, storage_buffers = 2, compute_culling = 3, gpu_skinning = 4,
     occlusion_culling = 5, temporal_antialiasing = 6, ambient_occlusion = 7, contact_shadows = 8,
     screen_space_reflections = 9, global_illumination = 10, decals = 11, multisampling = 12,
-    metalfx_spatial_upscaling = 13, metalfx_temporal_upscaling = 14, frame_generation = 15, fsr_upscaling = 16,
+    metalfx_spatial_upscaling = 13,
+    metalfx_temporal_upscaling = 14,
+    frame_generation = 15,
+    fsr_upscaling = 16,
     dlss_super_resolution = 17
 };
 /// How HDR light maps to the screen (`post::tonemap`).
@@ -1346,9 +1360,8 @@ using query_filter_ex = PonkoQueryFilterEx;
 /// set it with `static_cast<std::uint32_t>(...)`) and, from version 4, auto exposure (auto_exposure,
 /// auto_exposure_min and _max in stops, _compensation, _brighten_speed and _darken_speed in stops a
 /// second, _center_weight, and a metering mask in _has_mask and _mask) and, from version 5,
-/// screen-space reflections on transparent surfaces (ssr_transparent: off by default and in every preset)
-/// and, from version 6, how auto exposure responds (auto_exposure_neutral_band in stops,
-/// auto_exposure_correction 0 to 1 and auto_exposure_proportional).
+/// screen-space reflections on transparent surfaces (`ssr_transparent`). Version 6 adds
+/// `auto_exposure_neutral_band`, `auto_exposure_correction`, and `auto_exposure_proportional`.
 using post_ex = PonkoPostEx;
 /// HDR display output settings that can grow (PonkoHdrOutput): enabled, paper_white_nits, peak_nits
 /// (0: the display's) and, from version 2, the HDR10 metadata max_content_light_nits and
@@ -1813,7 +1826,8 @@ inline std::string gpu_tier_report(gpu_tier t) {
 inline plural_category plural(const char* language, double count) {
     PonkoPluralCategory c{}; detail::check(ponko_plural_category(language, count, &c)); return plural_category(c);
 }
-/// Whether every GPU of tier `t` has feature `f`. Needs no GPU.
+/// Whether feature `f` is available at tier `t`'s minimum capabilities. Needs no GPU.
+/// Use ctx::gpu_has() for features that require a real device query.
 inline bool gpu_tier_has(gpu_tier t, gpu_feature f) {
     bool on = false; detail::check(ponko_gpu_tier_feature(uint32_t(t), uint32_t(f), &on)); return on;
 }
@@ -3258,6 +3272,12 @@ struct morph_target {
 };
 
 class ctx;
+/// Set these fields to customize sampling, profile topology, UVs and terrain draping for mesh_data::sweep.
+struct sweep_options : PonkoSweepOptions {
+    /// Starts with the engine's default sweep settings.
+    sweep_options() : PonkoSweepOptions(ponko_mesh_sweep_defaults()) {}
+};
+
 /// Triangles on the CPU (Rust `MeshData`), before ctx::create_mesh puts them on the GPU. Move-only; the
 /// destructor frees them.
 class mesh_data {
@@ -3288,6 +3308,12 @@ public:
     /// edges. Throws unless the heights are a square grid of at least 2 x 2.
     static mesh_data heightfield(const std::vector<float>& heights, float size, std::uint32_t step = 1) {
         return mesh_data(ponko_mesh_data_heightfield(heights.data(), heights.size(), size, step));
+    }
+    /// Sweeps a profile along a path in world units. The returned mesh owns its CPU data.
+    /// A height callback and its user data are borrowed for the call. Throws on invalid input.
+    static mesh_data sweep(const std::vector<vec3>& path, const std::vector<vec2>& profile,
+                           const sweep_options& options = {}) {
+        return mesh_data(ponko_mesh_data_sweep(path.data(), path.size(), profile.data(), profile.size(), &options));
     }
     ~mesh_data() { ponko_mesh_data_free(raw_); }
     /// Takes `o`'s triangles; `o` is left empty.
@@ -4109,6 +4135,14 @@ public:
     nav_sources& add_mesh(const mesh_data& data, const transform3d& t) {
         detail::check(ponko_nav_sources_add_mesh(raw_, data.raw(), t));
         return *this;
+    }
+    /// A hash of what a bake is made from: these triangles in order, `settings` and the baker itself
+    /// (Rust `NavMesh::hash_inputs`). Compare it with ctx::navmesh_inputs_hash() of a loaded navmesh to
+    /// know whether its file still matches the level. Stable across platforms; not cryptographic.
+    std::uint64_t hash_inputs(const nav_bake_settings& settings = nav_bake_defaults()) const {
+        std::uint64_t h = 0;
+        detail::check(ponko_nav_hash_inputs(raw_, &settings, &h));
+        return h;
     }
     /// The C sources, for the C API. Owned by this object.
     const PonkoNavSources* raw() const noexcept { return raw_; }
@@ -7293,6 +7327,10 @@ public:
         detail::check(ponko_ctx_window_properties_ex(raw_, &d));
         return d;
     }
+    /// Draws the 3D view at the panel's density when the monitor is backed with more pixels than the panel has.
+    void window_set_cap_3d_to_native_pixels(bool enabled) {
+        detail::check(ponko_ctx_window_set_cap_3d_to_native_pixels(raw_, enabled));
+    }
     /// The requested title.
     std::string window_title() const {
         return detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_window_title(raw_, b, c, n); });
@@ -7341,7 +7379,7 @@ public:
         detail::check(ponko_ctx_window_monitor_count(raw_, &n));
         return n;
     }
-    /// A connected monitor's origin, size, DPI scale and refresh. Throws if it is gone.
+    /// A connected monitor's origin, backing and native panel sizes, DPI scale and refresh. Throws if it is gone.
     window_monitor window_monitor_info(std::uint32_t index) const {
         auto d = detail::window_desc<PonkoWindowMonitorEx>(PONKO_WINDOW_MONITOR_EX_VERSION, ponko_window_monitor_ex_defaults);
         detail::check(ponko_ctx_window_monitor_ex(raw_, index, &d));
@@ -9189,6 +9227,28 @@ public:
     void bake_navmesh(const nav_sources& sources, const nav_bake_settings& settings = nav_bake_defaults()) {
         detail::check(ponko_ctx_bake_navmesh(raw_, sources.raw(), &settings));
     }
+    /// The baked navmesh as bytes for a file (Rust `NavMesh::to_bytes`). It holds the bake only: obstacles
+    /// and carving are not in it. Throws ponko::error with no navmesh.
+    std::vector<std::uint8_t> navmesh_to_bytes() const {
+        std::size_t n = 0; detail::check(ponko_ctx_navmesh_to_bytes(raw_, nullptr, 0, &n));
+        std::vector<std::uint8_t> bytes(n);
+        detail::check(ponko_ctx_navmesh_to_bytes(raw_, bytes.data(), bytes.size(), &n));
+        return bytes;
+    }
+    /// Makes the navmesh saved in `bytes` this context's navmesh instead of baking one (agents replan).
+    /// Throws ponko::error for bytes that aren't a navmesh file, are from another version of Ponko, or are
+    /// damaged; the old navmesh stays then, so catch it and bake_navmesh() again.
+    void load_navmesh(const std::vector<std::uint8_t>& bytes) {
+        detail::check(ponko_ctx_load_navmesh_bytes(raw_, bytes.data(), bytes.size()));
+    }
+    /// Loads a saved navmesh from `assets/` or an added asset source (Rust `NavMesh::load`). Throws
+    /// ponko::error: not_found for a missing file, invalid_argument for one that can't be used.
+    void load_navmesh(const char* path) { detail::check(ponko_ctx_load_navmesh(raw_, path)); }
+    /// The hash of what the navmesh was baked from (a loaded one: of what its file's was); compare it
+    /// with nav_sources::hash_inputs() to tell a stale file. Throws ponko::error with no navmesh.
+    std::uint64_t navmesh_inputs_hash() const {
+        std::uint64_t h = 0; detail::check(ponko_ctx_navmesh_inputs_hash(raw_, &h)); return h;
+    }
     /// The nearest walkable point within `max_distance`, or std::nullopt.
     std::optional<vec3> navmesh_sample_position(vec3 point, float max_distance) {
         vec3 p{}; bool found = false;
@@ -10058,7 +10118,7 @@ public:
     /// The sun, sky light, shadows and global illumination.
     ponko::lighting lighting() const { ponko::lighting l{}; detail::check(ponko_ctx_lighting(raw_, &l)); return l; }
     /// Intensities and the shadow distance can't be negative; shadow_cascades is 1 to 4,
-    /// shadow_refresh 1 to 8, shadow_filter 1 to 4; shadow_resolution is 256 to 4096, light_shadow_resolution
+    /// shadow_refresh 1 to 8, shadow_filter 1 to 6; shadow_resolution is 256 to 4096, light_shadow_resolution
     /// 128 to 2048, light_shadow_views 0 to 24 and light_shadow_atlas a power of two
     /// from 1024 to 8192. With gi_enabled, gi_extent and gi_spacing must be above
     /// zero, gi_probes_per_frame 1 to 16 and gi_intensity not negative.
@@ -10151,7 +10211,8 @@ public:
     /// Changes the post-processing from its versioned form: the checks of set_post, plus split toning tints
     /// finite and its balance -1 to 1, dof_focus_distance and dof_focus_range not negative, dof_blur 0 to
     /// 0.05, msaa 2 or 4, and auto exposure's min, max and compensation finite with min not above max, its
-    /// speeds not negative (infinity jumps) and its center weight 0 to 1. Nothing changes when it throws.
+    /// speeds not negative (infinity jumps), its center weight and correction 0 to 1, and its neutral
+    /// band finite and non-negative. Nothing changes when it throws.
     void set_post(const ponko::post_ex& p) { detail::check(ponko_ctx_set_post_ex(raw_, &p)); }
     /// The HDR output settings (Rust `ctx.gfx.hdr_output()`).
     /// Unstable: experimental (the guide's "HDR displays"); may change in any release.

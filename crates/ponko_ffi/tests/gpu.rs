@@ -31,7 +31,7 @@ fn tier_reports_are_json_with_their_tier_and_fallbacks() {
         assert_eq!(r["tier"], *name);
         assert_eq!(r["forced_tier"], serde_json::Value::Null);
         let features = r["features"].as_array().unwrap();
-        assert_eq!(features.len(), 13);
+        assert_eq!(features.len(), ponko::render::GpuFeature::ALL.len());
         for f in features {
             let available = f["available"].as_bool().unwrap();
             assert_eq!(f["fallback"].is_null(), available, "{f}");
@@ -39,8 +39,12 @@ fn tier_reports_are_json_with_their_tier_and_fallbacks() {
         }
     }
     let webgl2 = tier_report(0);
-    let taa = &webgl2["features"][PonkoGpuFeature::PONKO_GPU_FEATURE_TEMPORAL_ANTIALIASING as usize];
-    assert_eq!(taa["feature"], "temporal_antialiasing");
+    let taa = webgl2["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["feature"] == "temporal_antialiasing")
+        .unwrap();
     assert_eq!(taa["fallback"], "FXAA instead of TAA");
     assert_eq!(webgl2["limits"]["max_compute_workgroups_per_dimension"], 0);
 }
@@ -72,8 +76,20 @@ fn tier_features_match_the_documented_table() {
     ] {
         assert!(!has(1, f) && has(2, f), "{f:?}");
     }
-    // Timestamps depend on the device at every tier.
-    assert!(!has(2, PONKO_GPU_FEATURE_TIMESTAMPS));
+    assert!(!has(0, PONKO_GPU_FEATURE_FSR_UPSCALING));
+    assert!(has(1, PONKO_GPU_FEATURE_FSR_UPSCALING));
+    // These features need a real device report at every tier.
+    for f in [
+        PONKO_GPU_FEATURE_TIMESTAMPS,
+        PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING,
+        PONKO_GPU_FEATURE_METALFX_TEMPORAL_UPSCALING,
+        PONKO_GPU_FEATURE_FRAME_GENERATION,
+        PONKO_GPU_FEATURE_DLSS_SUPER_RESOLUTION,
+    ] {
+        for tier in 0..=2 {
+            assert!(!has(tier, f), "{f:?} at tier {tier}");
+        }
+    }
 }
 
 #[test]
@@ -82,7 +98,10 @@ fn bad_tiers_features_and_outputs_are_refused() {
     let mut len = 0usize;
     unsafe {
         assert_eq!(ponko_gpu_tier_feature(3, 0, &mut on), PONKO_INVALID_ARGUMENT);
-        assert_eq!(ponko_gpu_tier_feature(0, 13, &mut on), PONKO_INVALID_ARGUMENT);
+        for bad_id in [18, u32::MAX] {
+            assert_eq!(ponko_gpu_tier_feature(0, bad_id, &mut on), PONKO_INVALID_ARGUMENT);
+            assert_eq!(ponko_ctx_gpu_feature(null(), bad_id, &mut on), PONKO_INVALID_ARGUMENT);
+        }
         assert_eq!(ponko_gpu_tier_feature(0, 0, null_mut()), PONKO_INVALID_ARGUMENT);
         assert_eq!(
             ponko_gpu_tier_report(7, null_mut(), 0, &mut len),

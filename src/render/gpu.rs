@@ -4,6 +4,8 @@ use crate::render::traffic::{self, Counted, MAX_WRITES, NewBuffer, Upload};
 use std::sync::Arc;
 
 use glam::Mat4;
+#[cfg(feature = "3d")]
+use glam::UVec2;
 use winit::window::Window;
 
 use super::batch::{self, DrawList, PanelDraw, SpriteInstance};
@@ -57,6 +59,25 @@ struct Render3DSettings {
 /// display).
 #[cfg(all(feature = "3d", target_os = "macos"))]
 type AdaptiveRange = (Option<winit::monitor::MonitorHandle>, Option<(f64, f64)>);
+#[cfg(feature = "3d")]
+pub(crate) struct WindowRenderSizes {
+    backing: UVec2,
+    panel: Option<UVec2>,
+    scene: (u32, u32),
+}
+
+#[cfg(feature = "3d")]
+impl std::fmt::Display for WindowRenderSizes {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "Backing {}x{}  Panel ", self.backing.x, self.backing.y)?;
+        if let Some(panel) = self.panel {
+            write!(out, "{}x{}", panel.x, panel.y)?;
+        } else {
+            out.write_str("unknown")?;
+        }
+        write!(out, "  3D {}x{}", self.scene.0, self.scene.1)
+    }
+}
 
 pub(crate) struct Renderer {
     window_surface: Option<WindowSurface>,
@@ -71,6 +92,10 @@ pub(crate) struct Renderer {
     /// of the change.
     #[cfg(feature = "3d")]
     targets_stale: bool,
+    #[cfg(feature = "3d")]
+    window_render_scale_cap: f32,
+    #[cfg(feature = "3d")]
+    logged_window: Option<(UVec2, Option<UVec2>, bool)>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
@@ -1252,6 +1277,10 @@ impl Renderer {
             lifecycle: Default::default(),
             #[cfg(feature = "3d")]
             targets_stale: false,
+            #[cfg(feature = "3d")]
+            window_render_scale_cap: 1.0,
+            #[cfg(feature = "3d")]
+            logged_window: None,
             device,
             queue,
             config,
@@ -2142,6 +2171,34 @@ impl Renderer {
         }
     }
 
+    #[cfg(feature = "3d")]
+    pub(crate) fn follow_window_render_scale(&mut self, window: &crate::window::WindowService) {
+        self.window_render_scale_cap = window.render_scale_cap(UVec2::new(self.config.width, self.config.height));
+    }
+
+    #[cfg(feature = "3d")]
+    pub(crate) fn window_render_sizes(&self, window: &crate::window::WindowService) -> Option<WindowRenderSizes> {
+        Some(WindowRenderSizes {
+            backing: UVec2::new(self.config.width, self.config.height),
+            panel: window.render_monitor_native_size(),
+            scene: self.three.as_ref()?.scene_size()?,
+        })
+    }
+
+    #[cfg(feature = "3d")]
+    pub(crate) fn log_window_render_sizes(&mut self, window: &crate::window::WindowService) {
+        let Some(sizes) = self.window_render_sizes(window) else {
+            return;
+        };
+        // Log display and preference changes. The HUD follows every 3D size,
+        // including changes in render scale from automatic quality.
+        let key = (sizes.backing, sizes.panel, window.settings().cap_3d_to_native_pixels);
+        if self.logged_window != Some(key) {
+            self.logged_window = Some(key);
+            eprintln!("ponko: {sizes}");
+        }
+    }
+
     /// Uploads the frame's 3D models, camera and light for the next `render`.
     /// `collect_ms`: how long collecting the models took, counted in `cpu_ms`.
     #[cfg(feature = "3d")]
@@ -2159,6 +2216,7 @@ impl Renderer {
         }
         let generating = self.frame_gen.asked && self.frame_gen.supported(&self.device);
         if let Some(three) = &mut self.three {
+            three.window_render_scale_cap = self.window_render_scale_cap;
             three.set_frame_generation(generating);
             three.set_hdr_headroom(self.hdr.tonemap_headroom());
             let lut = lut.map(|t| (t.id, t.height()));
@@ -2191,6 +2249,7 @@ impl Renderer {
             self.views.frame3d.clear();
             return;
         };
+        three.window_render_scale_cap = self.window_render_scale_cap;
         three.set_hdr_headroom(self.hdr.tonemap_headroom());
         if let Some(timer) = &mut self.timer {
             timer.collect(&self.device);
@@ -2284,7 +2343,7 @@ impl Renderer {
     /// What the system says about this GPU's own memory for the game (see
     /// `memory::video_memory`). Asks the system each call.
     pub fn video_memory(&self) -> Option<crate::perf::VideoMemory> {
-        super::memory::video_memory(&self.device.adapter_info())
+        super::memory::video_memory(&self.device, &self.device.adapter_info())
     }
 
     /// [`gpu_memory`](Self::gpu_memory), and with `list`, every texture and
@@ -4513,5 +4572,22 @@ mod stored_layer_tests {
             &[a, b],
             "two layers are an array already"
         );
+    }
+}
+
+#[cfg(all(test, feature = "3d"))]
+mod window_render_sizes_tests {
+    use super::*;
+
+    #[test]
+    fn sizes_line_names_backing_panel_and_3d_view() {
+        let mut sizes = WindowRenderSizes {
+            backing: UVec2::new(3600, 2338),
+            panel: Some(UVec2::new(3024, 1964)),
+            scene: (3024, 1964),
+        };
+        assert_eq!(sizes.to_string(), "Backing 3600x2338  Panel 3024x1964  3D 3024x1964");
+        sizes.panel = None;
+        assert_eq!(sizes.to_string(), "Backing 3600x2338  Panel unknown  3D 3024x1964");
     }
 }

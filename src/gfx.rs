@@ -322,9 +322,15 @@ impl Graphics {
     /// warns when the chosen quality won't fit (compare an estimate built
     /// from [`gpu_memory`](Self::gpu_memory) against `budget`).
     ///
-    /// Windows only for now (DXGI, whichever backend draws); `None`
-    /// elsewhere, headless, and when the system doesn't say. It asks the
-    /// system each call: a few times a second at most, not every frame.
+    /// Where it comes from: DXGI on Windows (whichever backend draws);
+    /// Metal's recommended working set and allocated size on macOS and iOS;
+    /// `VK_EXT_memory_budget` on the Vulkan backend elsewhere, so `None` on
+    /// a Vulkan driver without that extension (or one wgpu keeps it off on,
+    /// such as Mesa's RADV for now). `None` too on OpenGL, WebGPU and
+    /// WebGL, headless, and when the system doesn't say.
+    /// [`VideoMemory::shared`](crate::perf::VideoMemory::shared) says
+    /// whether the GPU has memory of its own. It asks the system each call:
+    /// a few times a second at most, not every frame.
     ///
     /// ```
     /// # use ponko::prelude::*;

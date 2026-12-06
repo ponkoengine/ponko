@@ -67,6 +67,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [vehicle](vehicle.rs) | A box car on raycast wheels | `physics3d` |
 | [water](water/) | A lake, a river and a sea, with crates floating on them | `physics3d` |
 | [navmesh3d](navmesh3d.rs) | Paths on a 3D navigation mesh, without a window | `navmesh` |
+| [navmesh3d_bake](navmesh3d_bake.rs) | A navigation mesh baked ahead of time into a file, loaded at start-up (baked again when the file is stale), without a window | `navmesh` |
 
 ## UI
 

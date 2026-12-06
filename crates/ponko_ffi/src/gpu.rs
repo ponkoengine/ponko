@@ -31,8 +31,9 @@ pub enum PonkoGpuTier {
     PONKO_GPU_TIER_DESKTOP = 2,
 }
 
-/// A renderer feature that depends on the GPU (Rust `GpuFeature`), in the
-/// report's order.
+/// A renderer feature that depends on the GPU (Rust `GpuFeature`).
+/// These ABI IDs are stable and new values are appended. The JSON report
+/// identifies features by name.
 /// ```
 /// assert_eq!(ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_MULTISAMPLING as u32, 12);
 /// ```
@@ -92,10 +93,28 @@ fn tier(value: u32) -> Result<GpuTier, crate::Failure> {
 }
 
 fn feature(value: u32) -> Result<GpuFeature, crate::Failure> {
-    GpuFeature::ALL
-        .get(value as usize)
-        .copied()
-        .ok_or_else(|| invalid("feature must be a PonkoGpuFeature (0 to 17)"))
+    // These are ABI IDs, independent of the order of the Rust enum and report.
+    Ok(match value {
+        0 => GpuFeature::Timestamps,
+        1 => GpuFeature::Compute,
+        2 => GpuFeature::StorageBuffers,
+        3 => GpuFeature::ComputeCulling,
+        4 => GpuFeature::GpuSkinning,
+        5 => GpuFeature::OcclusionCulling,
+        6 => GpuFeature::TemporalAntialiasing,
+        7 => GpuFeature::AmbientOcclusion,
+        8 => GpuFeature::ContactShadows,
+        9 => GpuFeature::ScreenSpaceReflections,
+        10 => GpuFeature::GlobalIllumination,
+        11 => GpuFeature::Decals,
+        12 => GpuFeature::Multisampling,
+        13 => GpuFeature::MetalFxSpatialUpscaling,
+        14 => GpuFeature::MetalFxTemporalUpscaling,
+        15 => GpuFeature::FrameGeneration,
+        16 => GpuFeature::FsrUpscaling,
+        17 => GpuFeature::DlssSuperResolution,
+        _ => return Err(invalid("feature must be a PonkoGpuFeature (0 to 17)")),
+    })
 }
 
 /// Runs `f` on the context's report: `PONKO_NOT_FOUND` before a GPU opens
@@ -239,8 +258,9 @@ pub unsafe extern "C" fn ponko_gpu_tier_report(
     })
 }
 
-/// Whether every GPU of `tier` has `feature` (Rust
-/// `!GpuTier::unavailable_features().contains(..)`). Needs no GPU.
+/// Whether `feature` is available at `tier`'s minimum capabilities (Rust
+/// `GpuTier::report().available(..)`). Needs no GPU. For features that
+/// require a real device query, use `ponko_ctx_gpu_feature`.
 /// ```
 /// let mut on = true;
 /// let s = unsafe { ponko_ffi::ponko_gpu_tier_feature(0, 6, &mut on) };
@@ -306,8 +326,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn c_enums_follow_the_rust_order() {
-        use PonkoGpuFeature::*;
+    fn c_tier_ids_match_rust_tiers() {
         use PonkoGpuTier::*;
         let tiers = [
             (PONKO_GPU_TIER_WEBGL2, GpuTier::WebGl2),
@@ -319,6 +338,12 @@ mod tests {
             assert_eq!(c as u32, rust as u32, "{c:?}");
             assert_eq!(tier(c as u32).ok(), Some(rust), "{c:?}");
         }
+        assert!(tier(tiers.len() as u32).is_err());
+    }
+
+    #[test]
+    fn c_feature_ids_keep_their_meaning_and_cover_all_rust_features() {
+        use PonkoGpuFeature::*;
         let features = [
             (PONKO_GPU_FEATURE_TIMESTAMPS, GpuFeature::Timestamps),
             (PONKO_GPU_FEATURE_COMPUTE, GpuFeature::Compute),
@@ -351,13 +376,17 @@ mod tests {
             (PONKO_GPU_FEATURE_FSR_UPSCALING, GpuFeature::FsrUpscaling),
             (PONKO_GPU_FEATURE_DLSS_SUPER_RESOLUTION, GpuFeature::DlssSuperResolution),
         ];
-        assert_eq!(features.len(), GpuFeature::ALL.len(), "one C value per Rust feature");
-        for (i, (c, rust)) in features.into_iter().enumerate() {
-            assert_eq!(c as usize, i, "{c:?} in report order");
+        for (id, (c, rust)) in features.into_iter().enumerate() {
+            assert_eq!(c as usize, id, "{c:?} ABI ID");
             assert_eq!(feature(c as u32).ok(), Some(rust), "{c:?}");
         }
+        for rust in GpuFeature::ALL {
+            assert!(
+                features.iter().any(|&(_, mapped)| mapped == rust),
+                "decide whether the C ABI exposes {rust:?}"
+            );
+        }
         assert!(feature(features.len() as u32).is_err());
-        assert!(tier(tiers.len() as u32).is_err());
     }
 
     #[test]

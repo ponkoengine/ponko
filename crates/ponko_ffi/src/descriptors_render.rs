@@ -323,13 +323,6 @@ fn post_of_ex(base: Post, ex: &PonkoPostEx) -> Result<Post, Failure> {
              auto_exposure_compensation finite, the speeds 0 or more and auto_exposure_center_weight 0 to 1",
         ));
     }
-    if !(ex.auto_exposure_neutral_band.is_finite() && ex.auto_exposure_neutral_band >= 0.0)
-        || !(0.0..=1.0).contains(&ex.auto_exposure_correction)
-    {
-        return Err(invalid(
-            "auto_exposure_neutral_band must be finite and 0 or more, auto_exposure_correction 0 to 1",
-        ));
-    }
     post.auto_exposure = AutoExposure {
         enabled: ex.auto_exposure,
         min: ex.auto_exposure_min,
@@ -340,9 +333,16 @@ fn post_of_ex(base: Post, ex: &PonkoPostEx) -> Result<Post, Failure> {
         center_weight: ex.auto_exposure_center_weight,
         mask: ex.auto_exposure_has_mask.then(|| texture_from_c(ex.auto_exposure_mask)),
     };
-    post.auto_exposure_response.neutral_band = ex.auto_exposure_neutral_band;
-    post.auto_exposure_response.correction = ex.auto_exposure_correction;
-    post.auto_exposure_response.proportional = ex.auto_exposure_proportional;
+    if ex.version >= 6 {
+        if !non_negative(ex.auto_exposure_neutral_band) || !(0.0..=1.0).contains(&ex.auto_exposure_correction) {
+            return Err(invalid(
+                "auto_exposure_neutral_band must be finite and non-negative and auto_exposure_correction 0 to 1",
+            ));
+        }
+        post.auto_exposure_response.neutral_band = ex.auto_exposure_neutral_band;
+        post.auto_exposure_response.correction = ex.auto_exposure_correction;
+        post.auto_exposure_response.proportional = ex.auto_exposure_proportional;
+    }
     post.split_toning = SplitToning {
         shadows,
         highlights,
@@ -392,9 +392,9 @@ pub unsafe extern "C" fn ponko_ctx_post_ex(ctx: *mut PonkoCtx, out_post: *mut Po
 /// balance -1 to 1, `dof_focus_distance` and `dof_focus_range` not negative,
 /// `dof_blur` 0 to 0.05, `msaa` 2 or 4, `upscaler` a `PonkoUpscaler`, and
 /// auto exposure's min finite and not above its max, its compensation
-/// finite, its speeds 0 or more, its center weight 0 to 1, its neutral band
-/// finite and 0 or more and its correction 0 to 1). Fields newer than the caller's
-/// version keep their current values. Nothing changes when it fails.
+/// finite, its speeds 0 or more, its center weight and correction 0 to 1,
+/// and its neutral band finite and non-negative). Fields newer than the
+/// caller's version keep their current values. Nothing changes when it fails.
 /// # Safety
 /// `ctx` null or live; `post` null or a readable descriptor.
 /// ```
@@ -1216,7 +1216,11 @@ mod tests {
             PonkoPostEx::len_of(5),
             Some(offset_of!(PonkoPostEx, ssr_transparent) + 1)
         );
-        assert_eq!(PonkoPostEx::len_of(6), None);
+        assert_eq!(
+            PonkoPostEx::len_of(6),
+            Some(offset_of!(PonkoPostEx, auto_exposure_proportional) + 1)
+        );
+        assert_eq!(PonkoPostEx::len_of(7), None);
     }
 
     /// A descriptor with its header set for version 1.

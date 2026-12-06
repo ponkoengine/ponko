@@ -109,3 +109,4 @@ Color::lerp                      drawing.md        # same: mix the four floats y
 Material::texture_transform      3d.md             # not bound yet: a file's texture transforms (and their animation) play from C; PonkoMaterialDescEx will carry it
 Material::alpha_cutoff           3d.md             # not bound yet: C cutout materials cut at the file's alphaCutoff, or at 0.5
 AnimationClip::with_property_tracks  3d.md         # not bound yet: clips loaded from files play their visibility and material tracks from C; C can't build or read them
+MeshData::sweep_chunks            3d.md             # Native callers build one mesh with ponko_mesh_data_sweep

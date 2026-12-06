@@ -59,6 +59,9 @@ void wrapper_calls(ponko::ctx& ctx) {
     auto props = ctx.window_properties();
     assert(props.always_on_top && !props.decorations && props.has_position && props.position_x == -100);
     assert(props.has_min_size && props.min_size.x == 320);
+    assert(!props.cap_3d_to_native_pixels);
+    ctx.window_set_cap_3d_to_native_pixels(true);
+    assert(ctx.window_properties().cap_3d_to_native_pixels);
     assert(!props.maximized);
     ctx.window_set_maximized(true);
     assert(ctx.window_properties().maximized);
