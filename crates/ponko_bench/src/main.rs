@@ -30,6 +30,7 @@ mod net;
 mod own;
 mod par_archetypes;
 mod particles2d;
+mod particles3d;
 mod physics;
 mod physics3d;
 mod query_cache;
@@ -316,6 +317,7 @@ fn main() {
     sparse_set::run(&mut b);
     sprites::run(&mut b);
     particles2d::run(&mut b);
+    particles3d::run(&mut b);
     debug_draw::run(&mut b);
     skeleton2d::run(&mut b);
     #[cfg(feature = "audio")]

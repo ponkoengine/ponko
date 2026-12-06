@@ -2580,6 +2580,22 @@ impl Ctx {
         }
     }
 
+    /// One frame of 3D particle simulation without a GPU, for `ponko_bench`:
+    /// advances every emitter by `dt` as `update_particles` does (on all
+    /// cores) and returns the particles alive. Unstable (`bench-internals`).
+    #[doc(hidden)]
+    #[cfg(feature = "bench-internals")]
+    pub fn bench_particle3d_frame(&mut self, dt: f32) -> usize {
+        self.world
+            .query::<(&mut super::ParticleEmitter3D, &super::Transform3D)>()
+            .par_for_each(|(emitter, transform)| emitter.update(dt, transform));
+        let mut live = 0;
+        self.world
+            .query::<&super::ParticleEmitter3D>()
+            .for_each(|emitter| live += emitter.live_count());
+        live
+    }
+
     /// Advances every animator not in manual mode by this frame's time. The
     /// game runs it after the frame systems, so draw systems (and the
     /// renderer) see this frame's pose.
