@@ -287,6 +287,7 @@ fn main() {
     gltf_scenes::run(&mut b);
     nav3d::run(&mut b);
     nav3d::carve(&mut b);
+    nav3d::save_load(&mut b);
     extraction::run(&mut b);
     net::run(&mut b);
     rollback::run(&mut b);

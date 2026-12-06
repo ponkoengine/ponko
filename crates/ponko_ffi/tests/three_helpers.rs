@@ -398,3 +398,35 @@ fn writing_animated_morphs_applies_the_pose_of_a_clips_morph_track_to_the_model(
         seen.written_again
     );
 }
+
+#[test]
+fn sweep_uses_the_height_callback_and_rejects_bad_arrays() {
+    unsafe extern "C" fn height(x: f32, _z: f32, data: *mut c_void) -> f32 {
+        x + unsafe { *data.cast::<f32>() }
+    }
+    let path = [v3(2.0, 0.0, 1.0), v3(2.0, 0.0, 4.0)];
+    let profile = [PonkoVec2 { x: -0.5, y: 0.0 }, PonkoVec2 { x: 0.5, y: 0.0 }];
+    let mut ground = 2.0f32;
+    let mut options = ponko_mesh_sweep_defaults();
+    options.height = Some(height);
+    options.height_user = (&mut ground as *mut f32).cast();
+    options.height_offset = 0.25;
+    unsafe {
+        let d = ponko_mesh_data_sweep(path.as_ptr(), path.len(), profile.as_ptr(), profile.len(), &options);
+        assert!(!d.is_null());
+        let v = view(d);
+        assert_eq!((v.vertex_count, v.index_count), (4, 6));
+        for p in positions(&v) {
+            assert_eq!(p.y, p.x + 2.25);
+        }
+        ponko_mesh_data_free(d);
+        let plain = ponko_mesh_data_sweep(path.as_ptr(), path.len(), profile.as_ptr(), profile.len(), null());
+        assert!(!plain.is_null());
+        ponko_mesh_data_free(plain);
+        assert!(ponko_mesh_data_sweep(null(), 2, profile.as_ptr(), 2, null()).is_null());
+        assert!(ponko_mesh_data_sweep(path.as_ptr(), 2, profile.as_ptr(), 1, null()).is_null());
+        assert!(ponko_mesh_data_sweep(path.as_ptr(), 2, null(), 2, null()).is_null());
+        options.uv_scale = 0.0;
+        assert!(ponko_mesh_data_sweep(path.as_ptr(), 2, profile.as_ptr(), 2, &options).is_null());
+    }
+}

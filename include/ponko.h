@@ -225,6 +225,18 @@
 
 #define PONKO_TEXTURE_DATA 1
 
+#define PONKO_SHADOW_FILTER_SHARP 1
+
+#define PONKO_SHADOW_FILTER_SOFT 2
+
+#define PONKO_SHADOW_FILTER_SOFTEST 3
+
+#define PONKO_SHADOW_FILTER_CONTACT_HARDENING 4
+
+#define PONKO_SHADOW_FILTER_TENT5 5
+
+#define PONKO_SHADOW_FILTER_TENT7 6
+
 #define PONKO_DECAL_NO_IMAGE UINT32_MAX
 
 #define PONKO_CROWD_DESC_VERSION 1
@@ -259,7 +271,7 @@
 
 #define PONKO_LIGHTING_EX_VERSION 1
 
-#define PONKO_POST_EX_VERSION 5
+#define PONKO_POST_EX_VERSION 6
 
 #define PONKO_PARTICLE_SETTINGS3D_EX_VERSION 2
 
@@ -333,11 +345,11 @@
 
 #define PONKO_WINDOW_MODE_EX_VERSION 1
 
-#define PONKO_WINDOW_PROPERTIES_EX_VERSION 1
+#define PONKO_WINDOW_PROPERTIES_EX_VERSION 2
 
 #define PONKO_WINDOW_IMAGE_EX_VERSION 1
 
-#define PONKO_WINDOW_MONITOR_EX_VERSION 1
+#define PONKO_WINDOW_MONITOR_EX_VERSION 2
 
 #define PONKO_WINDOW_STATE_EX_VERSION 1
 
@@ -1206,6 +1218,11 @@ typedef enum PonkoGpuFeature {
   PONKO_GPU_FEATURE_GLOBAL_ILLUMINATION = 10,
   PONKO_GPU_FEATURE_DECALS = 11,
   PONKO_GPU_FEATURE_MULTISAMPLING = 12,
+  PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING = 13,
+  PONKO_GPU_FEATURE_METALFX_TEMPORAL_UPSCALING = 14,
+  PONKO_GPU_FEATURE_FRAME_GENERATION = 15,
+  PONKO_GPU_FEATURE_FSR_UPSCALING = 16,
+  PONKO_GPU_FEATURE_DLSS_SUPER_RESOLUTION = 17,
 } PonkoGpuFeature;
 
 enum PonkoScenarioStatus
@@ -3010,6 +3027,25 @@ typedef struct PonkoTerrainMaterialDesc {
   float roughness;
 } PonkoTerrainMaterialDesc;
 
+typedef float (*PonkoSweepHeightFn)(float x, float z, void *user);
+
+typedef struct PonkoSweepOptions {
+  bool closed_path;
+  bool closed_profile;
+  bool cap_ends;
+  bool smooth_path;
+  float max_segment_length;
+  float miter_limit;
+  struct PonkoVec3 up;
+  float bank;
+  float uv_scale;
+  bool second_uv;
+  bool hard_edges;
+  PonkoSweepHeightFn height;
+  void *height_user;
+  float height_offset;
+} PonkoSweepOptions;
+
 typedef struct PonkoMeshView {
   const struct PonkoVec3 *positions;
   const struct PonkoVec3 *normals;
@@ -3810,6 +3846,9 @@ typedef struct PonkoPostEx {
   bool auto_exposure_has_mask;
   struct PonkoTexture auto_exposure_mask;
   bool ssr_transparent;
+  float auto_exposure_neutral_band;
+  float auto_exposure_correction;
+  bool auto_exposure_proportional;
 } PonkoPostEx;
 
 typedef struct PonkoPostVolume {
@@ -4453,6 +4492,7 @@ typedef struct PonkoWindowPropertiesEx {
   bool has_max_size;
   bool always_on_top;
   bool decorations;
+  bool cap_3d_to_native_pixels;
 } PonkoWindowPropertiesEx;
 
 typedef struct PonkoWindowImageEx {
@@ -4475,6 +4515,8 @@ typedef struct PonkoWindowMonitorEx {
   uint32_t height;
   float scale_factor;
   uint32_t refresh_millihertz;
+  uint32_t native_width;
+  uint32_t native_height;
 } PonkoWindowMonitorEx;
 
 typedef struct PonkoWindowStateEx {
@@ -6806,6 +6848,21 @@ enum PonkoStatus ponko_ctx_bake_navmesh(struct PonkoCtx *ctx,
                                         const struct PonkoNavSources *sources_,
                                         const struct PonkoNavBakeSettings *settings);
 
+enum PonkoStatus ponko_ctx_navmesh_to_bytes(struct PonkoCtx *ctx,
+                                            uint8_t *buffer,
+                                            size_t capacity,
+                                            size_t *out_len);
+
+enum PonkoStatus ponko_ctx_load_navmesh_bytes(struct PonkoCtx *ctx, const void *data, size_t size);
+
+enum PonkoStatus ponko_ctx_load_navmesh(struct PonkoCtx *ctx, const char *path);
+
+enum PonkoStatus ponko_nav_hash_inputs(const struct PonkoNavSources *sources_,
+                                       const struct PonkoNavBakeSettings *settings,
+                                       uint64_t *out_hash);
+
+enum PonkoStatus ponko_ctx_navmesh_inputs_hash(struct PonkoCtx *ctx, uint64_t *out_hash);
+
 enum PonkoStatus ponko_ctx_navmesh_sample_position(struct PonkoCtx *ctx,
                                                    struct PonkoVec3 point,
                                                    float max_distance,
@@ -8701,6 +8758,14 @@ struct PonkoMeshData *ponko_mesh_data_heightfield(const float *heights,
                                                   size_t count,
                                                   float size,
                                                   uint32_t step);
+
+struct PonkoSweepOptions ponko_mesh_sweep_defaults(void);
+
+struct PonkoMeshData *ponko_mesh_data_sweep(const struct PonkoVec3 *path,
+                                            size_t path_count,
+                                            const struct PonkoVec2 *profile,
+                                            size_t profile_count,
+                                            const struct PonkoSweepOptions *options);
 
 enum PonkoStatus ponko_mesh_data_set_colors(struct PonkoMeshData *data,
                                             const struct PonkoColor *colors,
@@ -11750,6 +11815,8 @@ enum PonkoStatus ponko_ctx_window_set_mode_ex(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_ctx_window_properties_ex(struct PonkoCtx *ctx,
                                                 struct PonkoWindowPropertiesEx *desc);
+
+enum PonkoStatus ponko_ctx_window_set_cap_3d_to_native_pixels(struct PonkoCtx *ctx, bool enabled);
 
 enum PonkoStatus ponko_ctx_window_set_title(struct PonkoCtx *ctx, const char *value);
 

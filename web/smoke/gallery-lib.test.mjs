@@ -3,10 +3,14 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+  MIN_BRIGHT_LUMA,
+  MIN_PICTURE_COLORFUL,
+  MIN_PICTURE_SPREAD,
   checkWebgpuMessage,
   expectedBackend,
   expectedPage,
   parseGalleryArgs,
+  pictureProblem,
   selectExamples,
   webglErrorOf,
 } from "./gallery-lib.mjs";
@@ -69,3 +73,34 @@ test("a WebGL error the browser logs fails the page; its performance notes don't
   assert.equal(webglErrorOf(undefined), null);
 });
 
+
+test("a picture that is one flat color with grey text on it fails", () => {
+  // A 3D view that didn't draw: the clear color and the HUD's white text.
+  assert.match(pictureProblem({ spread: 0.001, colorful: 0, brightLuma: 0.14 }), /almost one flat color/);
+  // A 2D scene off-screen: a grey wall's edge, the text and a thin red line.
+  assert.match(pictureProblem({ spread: 0.028, colorful: 0.00003, brightLuma: 0.33 }), /flat color/);
+  // An empty scene.
+  assert.match(pictureProblem({ spread: 0, colorful: 0, brightLuma: 0.11 }), /flat color/);
+});
+
+test("a sparse scene in color passes: a few sprites, a burst of particles, a title", () => {
+  assert.equal(pictureProblem({ spread: 0.003, colorful: 0.0027, brightLuma: 0.5 }), null, "particles");
+  assert.equal(pictureProblem({ spread: 0.014, colorful: 0.0064, brightLuma: 0.9 }), null, "a title screen");
+  assert.equal(pictureProblem({ spread: 0.078, colorful: 0.013, brightLuma: 0.6 }), null, "2D bodies in a box");
+  assert.equal(pictureProblem({ spread: 0.08, colorful: 0, brightLuma: 0.3 }), null, "a grey UI");
+});
+
+test("a nearly black picture fails, a dark one with bright details doesn't", () => {
+  assert.match(pictureProblem({ spread: 0.6, colorful: 0.1, brightLuma: 0.03 }), /nearly black/);
+  // Night with stars.
+  assert.equal(pictureProblem({ spread: 0.58, colorful: 0.2, brightLuma: 0.106 }), null);
+});
+
+test("a picture of the game passes, and stats from an older runner aren't judged", () => {
+  assert.equal(pictureProblem({ spread: 0.48, colorful: 0.3, brightLuma: 0.8 }), null);
+  const bounds = { spread: 0, colorful: MIN_PICTURE_COLORFUL, brightLuma: MIN_BRIGHT_LUMA };
+  assert.equal(pictureProblem(bounds), null, "the bounds pass");
+  assert.equal(pictureProblem({ ...bounds, colorful: 0, spread: MIN_PICTURE_SPREAD }), null);
+  assert.equal(pictureProblem({ colors: 40, foreground: 0.5 }), null);
+  assert.equal(pictureProblem(null), null);
+});

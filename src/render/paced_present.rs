@@ -98,13 +98,18 @@ impl PacedPresent {
     ) -> Option<Drawable> {
         // SAFETY: the layer is wgpu's Metal surface's own, locked for this
         // call; `nextDrawable` hands out a drawable wgpu doesn't track, which
-        // is presented (or dropped) by this module only. The texture is
-        // wrapped with the layer's format and size (the surface's
-        // configuration) and lives no longer than the drawable.
-        unsafe {
+        // is presented (or dropped) by this module only. The surface's guard
+        // ends with this block, before wgpu is called again (as in
+        // `metalfx::macos`: no hal guard is held across a wgpu call).
+        let drawable = unsafe {
             let hal = surface.as_hal::<Metal>()?;
-            let drawable = objc2_06::rc::autoreleasepool(|_| hal.render_layer().lock().nextDrawable())?;
-            let raw: Retained<ProtocolObject<dyn MTLTexture>> = drawable.texture();
+            objc2_06::rc::autoreleasepool(|_| hal.render_layer().lock().nextDrawable())?
+        };
+        let raw: Retained<ProtocolObject<dyn MTLTexture>> = drawable.texture();
+        // SAFETY: the drawable's texture is wrapped with the layer's format
+        // and size (the surface's configuration) and lives no longer than
+        // the drawable.
+        unsafe {
             let hal_texture = wgpu::hal::metal::Device::texture_from_raw(
                 raw,
                 format,
@@ -198,28 +203,26 @@ mod tests {
     #[cfg(feature = "3d")]
     #[test]
     fn a_drawable_from_the_layer_is_drawn_into_and_presented() {
+        use crate::render::render_test_support::{SurfaceGpu, TestGpu, gpu_with_surface};
         use objc2_quartz_core::CAMetalLayer;
-        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-        descriptor.backends = wgpu::Backends::METAL;
-        crate::render::render_test_support::take_gpu_place();
-        let instance = wgpu::Instance::new(descriptor);
+        // Declared first, so it is dropped after the surface made on it.
         let layer = CAMetalLayer::new();
-        // SAFETY: the layer outlives the surface (dropped at the end).
-        let surface = unsafe {
-            instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(
-                std::ptr::from_ref::<CAMetalLayer>(&layer).cast_mut().cast(),
-            ))
-        }
-        .expect("a surface on a CAMetalLayer");
-        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        })) else {
-            crate::render::render_test_support::no_gpu(format_args!("no Metal adapter for a CAMetalLayer"));
+        let Some(SurfaceGpu {
+            surface,
+            adapter,
+            gpu: TestGpu { device, queue, .. },
+        }) = gpu_with_surface(|instance| {
+            // SAFETY: the layer outlives the surface (see above).
+            unsafe {
+                instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(
+                    std::ptr::from_ref::<CAMetalLayer>(&layer).cast_mut().cast(),
+                ))
+            }
+            .map_err(|e| format!("no surface on a CAMetalLayer ({e}): the Metal backend is needed"))
+        })
+        else {
             return;
         };
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
         let config = surface
             .get_default_config(&adapter, 16, 16)
             .expect("the layer takes a configuration");
@@ -282,9 +285,11 @@ mod tests {
     #[test]
     fn the_drawn_image_waits_half_a_frame_less_half_a_refresh() {
         let refresh = 1.0 / 120.0;
-        // At half the display's rate or faster: no wait beyond vsync's.
-        assert_eq!(super::drawn_wait(1.0 / 60.0, refresh), 0.0);
-        assert_eq!(super::drawn_wait(1.0 / 90.0, refresh), 0.0);
+        // At half the display's rate or faster: no wait beyond vsync's (less
+        // than a refresh, so the next one shows it anyway).
+        assert!((super::drawn_wait(1.0 / 60.0, refresh) - refresh * 0.5).abs() < 1e-9);
+        assert!(super::drawn_wait(1.0 / 90.0, refresh) < refresh);
+        assert_eq!(super::drawn_wait(1.0 / 120.0, refresh), 0.0);
         // At 30: a refresh and a half, so it lands two refreshes after the
         // generated one, evenly between the drawn frames.
         let w = super::drawn_wait(1.0 / 30.0, refresh);

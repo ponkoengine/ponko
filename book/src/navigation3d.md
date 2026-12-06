@@ -184,6 +184,108 @@ blocks the whole mesh (a carving one stops navigation until it is corrected).
 Shapes and turns are Rust-only for now: the C and C++ obstacle calls make
 unturned boxes, as before.
 
+## Baking ahead of time
+
+A big level costs a bake at every start, before any agent can path: 1.7 s for
+the example's village of a thousand houses. `NavMesh::to_bytes()` keeps the
+bake in a file and `NavMesh::from_bytes(&bytes)` (or `NavMesh::load(ctx, path)`,
+from `assets/` or an added asset source, with the path in its error) brings it
+back without baking: the same polygons, so every `find_path`, `sample_position`
+and agent route answers exactly as the baked mesh did, and a mesh baked with
+`carving` carves exactly as it did. Bake in a tool or a build step, as the
+`navmesh3d_bake` example does
+(`cargo run --release --features navmesh --example navmesh3d_bake -- bake village.nav`),
+and put the file with the game's assets; `ponko cook` is not the place for it,
+since it turns one asset file into another and a navmesh is made from
+colliders and settings in your code.
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../examples/navmesh3d_bake.rs:save}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:nav_save}}
+```
+
+</div>
+</div>
+
+**What the file holds.** The bake, and nothing a game did to it afterwards:
+the tiles, the settings, the layout and (with `carving`) the cached layers.
+Obstacles, carving and the crowd are runtime state. A mesh that has been carved
+saves as it was baked, and a loaded mesh starts with no obstacles; the
+simulation step sets them again from the world's `NavObstacle` components, as
+it does after a bake.
+
+**Stale files.** A file made from other geometry or other settings still loads
+(it is a valid navmesh, just not this level's), so ask:
+`NavMesh::hash_inputs(&sources, &settings)` hashes the settings, every
+triangle in order and the baker's own revision; a mesh remembers the hash of
+what it was baked from (`nav.inputs_hash()`) and a loaded one reports the
+file's. Equal hashes mean the file is what a bake of these inputs by this
+version of Ponko would make. The hash is stable across platforms and runs and
+costs a pass over the triangles (0.1 ms for 12,000); it tells inputs apart, it
+does not resist anyone matching it on purpose. Bake again when it differs:
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../examples/navmesh3d_bake.rs:load_or_bake}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:nav_load}}
+```
+
+</div>
+</div>
+
+**Versions and damage.** A file starts with the magic `PONKONAV` and a format
+version, and ends with a SHA-256 of everything before it. A file of another
+version is refused by name (`navmesh file: it is format version 0, made by an
+older version of Ponko, and this one reads version 1; bake it again`) before
+its body is read, so an old file is never misread; one that is cut short or
+has a flipped bit fails the checksum. Every error is an `ErrorKind::Decode`
+error and the fix is the same: bake again. The loader is safe on bytes it
+did not make (a download, a mod): it checks every count against the bytes
+left before it allocates, every tile goes through the backend's tile
+validation and every cached layer is decoded and compared with its entry, so
+nothing in a file can make it panic or allocate more than a small multiple of
+the file's size. The `navmesh` fuzz target (`fuzz/`) feeds it both whole files
+and the bodies of files with a good checksum.
+
+**Measured.** A village of 1,000 houses on a 160 m floor (`ponko_bench`,
+`cargo run --release -p ponko_bench -- nav3d/`, Apple M4 Max, macOS 27.2,
+rustc 1.100, with other builds running: load average about 45; medians):
+
+| | Bake | Load | Save | Hash the inputs | File |
+|---|---|---|---|---|---|
+| plain | 287 ms | 3.7 ms | 5.1 ms | 0.12 ms | 1.3 MB |
+| with `carving` | 345 ms | 21 ms | 19 ms | 0.11 ms | 4.8 MB |
+
+Loading is 77 times faster than baking for the plain mesh and 17 times for a
+carving one (whose layers are in the file and are checked as they load).
+A bigger village scales the same way: the example's 1,000-house village
+on a 400 m floor bakes in 1.7 s and is ready from its file, including reading
+it and hashing the inputs, in 14 to 18 ms.
+
+C and C++: `ponko_ctx_navmesh_to_bytes`, `ponko_ctx_load_navmesh_bytes`,
+`ponko_ctx_load_navmesh`, `ponko_nav_hash_inputs` and
+`ponko_ctx_navmesh_inputs_hash` (C++: `ctx.navmesh_to_bytes()`,
+`ctx.load_navmesh(bytes)` or `ctx.load_navmesh(path)`,
+`sources.hash_inputs(settings)`, `ctx.navmesh_inputs_hash()`). A load that
+fails leaves the navmesh the context had.
+
 ## Crowd avoidance
 
 Set `d3::NavAgent::avoidance` to opt into the backend's DetourCrowd manager.

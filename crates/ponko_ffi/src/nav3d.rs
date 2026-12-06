@@ -15,7 +15,7 @@ use crate::ctx::{ctx_access, out};
 use crate::game::{build, ok};
 use crate::three::{PonkoMeshData, PonkoTransform3D, PonkoVec3, transform_from_c};
 use crate::types::to_c;
-use crate::{Failure, PonkoCtx, PonkoGame, PonkoStatus, boundary, error, invalid, invalid_owned};
+use crate::{Failure, PonkoCtx, PonkoGame, PonkoStatus, boundary, engine_error, error, invalid, invalid_owned};
 
 /// Walkable geometry to bake, from `ponko_nav_sources_new`. Free it with
 /// `ponko_nav_sources_free`.
@@ -212,6 +212,150 @@ pub unsafe extern "C" fn ponko_ctx_bake_navmesh(
             Ok(())
         })
     })
+}
+
+/// Writes the context's baked navmesh as bytes for a file (Rust
+/// `NavMesh3D::to_bytes`): `out_len` gets their length, and if `capacity`
+/// holds them they are written to `buffer`. Call with capacity 0 first to
+/// learn the length. The file holds the bake only: obstacles and carving are
+/// not in it (a carved mesh saves as it was baked). `PONKO_NOT_FOUND` when
+/// nothing is baked.
+///
+/// Ownership: `buffer` and `out_len` are the caller's, written during the
+/// call only.
+/// ```
+/// let mut len = 0usize;
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_navmesh_to_bytes(std::ptr::null_mut(), std::ptr::null_mut(), 0, &mut len) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `buffer` writable for `capacity` bytes (or null with
+/// capacity 0); `out_len` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_navmesh_to_bytes(
+    ctx: *mut PonkoCtx,
+    buffer: *mut u8,
+    capacity: usize,
+    out_len: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            if out_len.is_null() || (buffer.is_null() && capacity != 0) {
+                return Err(invalid("output is null"));
+            }
+            let bytes = navmesh(c)?.to_bytes();
+            out_len.write(bytes.len());
+            if bytes.len() <= capacity {
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), buffer, bytes.len());
+            }
+            Ok(())
+        })
+    })
+}
+
+/// Makes the navmesh saved in `data` (`ponko_ctx_navmesh_to_bytes`' bytes)
+/// this context's navmesh instead of baking one, replacing any old one
+/// (agents replan). Bytes that aren't a navmesh file, are from another
+/// version of Ponko (the error names both versions), are damaged or cut short
+/// are `PONKO_INVALID_ARGUMENT` and leave the old navmesh as it was
+/// (`ponko_last_error` says why): bake again then. Compare
+/// `ponko_ctx_navmesh_inputs_hash` with `ponko_nav_hash_inputs` of the level's
+/// sources to know whether the file is stale.
+///
+/// Ownership: `data` is read during the call only; the mesh is copied.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_load_navmesh_bytes(std::ptr::null_mut(), c"no".as_ptr().cast(), 2) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `data` readable for `size` bytes (or null with size 0).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_load_navmesh_bytes(
+    ctx: *mut PonkoCtx,
+    data: *const std::ffi::c_void,
+    size: usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            if data.is_null() && size > 0 {
+                return Err(invalid("data is null"));
+            }
+            let bytes = if size == 0 {
+                &[][..]
+            } else {
+                std::slice::from_raw_parts(data.cast::<u8>(), size)
+            };
+            let nav = NavMesh3D::from_bytes(bytes).map_err(engine_error)?;
+            c.world.insert_resource(nav);
+            Ok(())
+        })
+    })
+}
+
+/// Loads a navmesh saved with `ponko_ctx_navmesh_to_bytes` from an added
+/// asset source or the `assets/` folder and makes it this context's navmesh
+/// (Rust `NavMesh3D::load`). A missing file is `PONKO_NOT_FOUND`; one that
+/// can't be used `PONKO_INVALID_ARGUMENT` (`ponko_last_error` names it); the
+/// old navmesh stays as it was then.
+///
+/// Ownership: `path` is read during the call only.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_load_navmesh(std::ptr::null_mut(), c"village.nav".as_ptr()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `path` a C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_load_navmesh(ctx: *mut PonkoCtx, path: *const std::ffi::c_char) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let path = crate::ctx::text(path)?;
+            let nav = NavMesh3D::load(c, path).map_err(engine_error)?;
+            c.world.insert_resource(nav);
+            Ok(())
+        })
+    })
+}
+
+/// A hash of what a bake is made from (Rust `NavMesh3D::hash_inputs`): the
+/// settings (`settings` may be null for the defaults), every triangle of
+/// `sources` in order, and the baker itself. Compare it with
+/// `ponko_ctx_navmesh_inputs_hash` of a loaded navmesh to know whether the
+/// file still matches the level. Stable across platforms; not cryptographic.
+///
+/// Ownership: `sources` and `settings` are read during the call only;
+/// `out_hash` is the caller's.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_nav_hash_inputs(std::ptr::null(), std::ptr::null(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `sources` null or live; `settings` null or readable; `out_hash` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_nav_hash_inputs(
+    sources_: *const PonkoNavSources,
+    settings: *const PonkoNavBakeSettings,
+    out_hash: *mut u64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let s = sources_.as_ref().ok_or_else(|| invalid("sources is null"))?;
+        let settings = settings.as_ref().map_or_else(NavBakeSettings::default, settings_from_c);
+        out(out_hash, NavMesh3D::hash_inputs(&s.0, &settings))
+    })
+}
+
+/// The hash of what this context's navmesh was baked from (Rust
+/// `NavMesh3D::inputs_hash`); a loaded navmesh reports the file's.
+/// `PONKO_NOT_FOUND` when nothing is baked.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_navmesh_inputs_hash(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `out_hash` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_navmesh_inputs_hash(ctx: *mut PonkoCtx, out_hash: *mut u64) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { ctx_access(ctx, |c| out(out_hash, navmesh(c)?.inputs_hash())) })
 }
 
 /// The nearest walkable point within `max_distance` of `point`;

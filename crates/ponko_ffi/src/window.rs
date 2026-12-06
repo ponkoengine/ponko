@@ -243,7 +243,7 @@ pub unsafe extern "C" fn ponko_window_mode_ex_defaults(desc: *mut PonkoWindowMod
     boundary(|| unsafe { write_desc(desc, &PonkoWindowModeEx::default()) })
 }
 /// Current PonkoWindowPropertiesEx descriptor version.
-pub const PONKO_WINDOW_PROPERTIES_EX_VERSION: u32 = 1;
+pub const PONKO_WINDOW_PROPERTIES_EX_VERSION: u32 = 2;
 /// Versioned window properties descriptor. Initialize size/version, then defaults.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -272,19 +272,25 @@ pub struct PonkoWindowPropertiesEx {
     pub always_on_top: bool,
     /// Requested desktop decorations.
     pub decorations: bool,
+    /// Cap the window's 3D render scale at native panel density (version 2).
+    pub cap_3d_to_native_pixels: bool,
 }
 impl Versioned for PonkoWindowPropertiesEx {
     const NAME: &'static str = "PonkoWindowPropertiesEx";
-    const VERSION: u32 = 1;
+    const VERSION: u32 = PONKO_WINDOW_PROPERTIES_EX_VERSION;
     fn len_of(v: u32) -> Option<usize> {
-        (v == 1).then_some(offset_of!(Self, decorations) + size_of::<bool>())
+        match v {
+            1 => Some(offset_of!(Self, decorations) + size_of::<bool>()),
+            2 => Some(offset_of!(Self, cap_3d_to_native_pixels) + size_of::<bool>()),
+            _ => None,
+        }
     }
 }
 impl Default for PonkoWindowPropertiesEx {
     fn default() -> Self {
         Self {
             struct_size: size_of::<Self>() as u32,
-            version: 1,
+            version: Self::VERSION,
             size: crate::PonkoVec2 { x: 800.0, y: 600.0 },
             position_x: Default::default(),
             position_y: Default::default(),
@@ -295,6 +301,7 @@ impl Default for PonkoWindowPropertiesEx {
             has_max_size: Default::default(),
             always_on_top: Default::default(),
             decorations: true,
+            cap_3d_to_native_pixels: false,
         }
     }
 }
@@ -363,7 +370,7 @@ pub unsafe extern "C" fn ponko_window_image_ex_defaults(desc: *mut PonkoWindowIm
     boundary(|| unsafe { write_desc(desc, &PonkoWindowImageEx::default()) })
 }
 /// Current PonkoWindowMonitorEx descriptor version.
-pub const PONKO_WINDOW_MONITOR_EX_VERSION: u32 = 1;
+pub const PONKO_WINDOW_MONITOR_EX_VERSION: u32 = 2;
 /// Versioned window monitor descriptor. Initialize size/version, then defaults.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -384,25 +391,35 @@ pub struct PonkoWindowMonitorEx {
     pub scale_factor: f32,
     /// Current refresh, or zero if unavailable.
     pub refresh_millihertz: u32,
+    /// Native panel width, or zero if unavailable (version 2).
+    pub native_width: u32,
+    /// Native panel height, or zero if unavailable (version 2).
+    pub native_height: u32,
 }
 impl Versioned for PonkoWindowMonitorEx {
     const NAME: &'static str = "PonkoWindowMonitorEx";
-    const VERSION: u32 = 1;
+    const VERSION: u32 = PONKO_WINDOW_MONITOR_EX_VERSION;
     fn len_of(v: u32) -> Option<usize> {
-        (v == 1).then_some(offset_of!(Self, refresh_millihertz) + size_of::<u32>())
+        match v {
+            1 => Some(offset_of!(Self, refresh_millihertz) + size_of::<u32>()),
+            2 => Some(offset_of!(Self, native_height) + size_of::<u32>()),
+            _ => None,
+        }
     }
 }
 impl Default for PonkoWindowMonitorEx {
     fn default() -> Self {
         Self {
             struct_size: size_of::<Self>() as u32,
-            version: 1,
+            version: Self::VERSION,
             position_x: Default::default(),
             position_y: Default::default(),
             width: Default::default(),
             height: Default::default(),
             scale_factor: 1.0,
             refresh_millihertz: Default::default(),
+            native_width: 0,
+            native_height: 0,
         }
     }
 }
@@ -662,12 +679,33 @@ pub unsafe extern "C" fn ponko_ctx_window_properties_ex(
                 has_max_size: v.max_size.is_some(),
                 always_on_top: v.always_on_top,
                 decorations: v.decorations,
+                cap_3d_to_native_pixels: v.cap_3d_to_native_pixels,
                 ..Default::default()
             };
             write_desc(desc, &d)
         })
     })
 }
+/// Sets whether the window's 3D view is drawn at the panel's density when the
+/// monitor is backed with more pixels than the panel has (a scaled display
+/// mode). The setting is off by default and the UI always uses
+/// the backing resolution.
+/// # Safety
+/// `ctx` must be null or a live context.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_window_set_cap_3d_to_native_pixels(
+    ctx: *mut PonkoCtx,
+    enabled: bool,
+) -> PonkoStatus {
+    // SAFETY: ctx_access checks null and the caller guarantees a live context otherwise.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.window.set_cap_3d_to_native_pixels(enabled);
+            Ok(())
+        })
+    })
+}
+
 /// Sets the window title (copied UTF-8). On the web the document title is left alone.
 /// # Safety
 /// Contexts must be null or live outside queries. Descriptor headers must be initialized;
@@ -1193,6 +1231,7 @@ pub unsafe extern "C" fn ponko_ctx_window_monitor_ex(
             let m = monitors
                 .get(index as usize)
                 .ok_or_else(|| window_error(monitor_gone()))?;
+            let panel = c.window.monitor_native_size(index as usize).unwrap_or_default();
             write_desc(
                 desc,
                 &PonkoWindowMonitorEx {
@@ -1202,6 +1241,8 @@ pub unsafe extern "C" fn ponko_ctx_window_monitor_ex(
                     height: m.size.y,
                     scale_factor: m.scale_factor,
                     refresh_millihertz: m.refresh_millihertz.unwrap_or(0),
+                    native_width: panel.x,
+                    native_height: panel.y,
                     ..Default::default()
                 },
             )
@@ -1471,6 +1512,13 @@ mod tests {
                     (m.position_x, m.width, m.scale_factor, m.refresh_millihertz),
                     (-1920, 1920, 1.5, 144_000)
                 );
+                assert_eq!((m.native_width, m.native_height), (1920, 1080));
+                m.version = 1;
+                m.struct_size = offset_of!(PonkoWindowMonitorEx, native_width) as u32;
+                m.native_width = 1;
+                m.native_height = 2;
+                assert_eq!(ponko_ctx_window_monitor_ex(c, 0, &mut m), PonkoStatus::PONKO_OK);
+                assert_eq!((m.native_width, m.native_height), (1, 2));
                 let mut name = [0 as c_char; 16];
                 let mut len = 0;
                 assert_eq!(
@@ -1521,6 +1569,27 @@ mod tests {
                     ponko_ctx_window_set_mode_ex(c, &mode),
                     PonkoStatus::PONKO_INVALID_ARGUMENT
                 );
+            });
+        });
+    }
+
+    #[test]
+    fn native_pixel_cap_is_opt_in_and_the_v1_properties_prefix_still_works() {
+        run(|ctx, _| {
+            crate::ctx::with_ctx(ctx, |c| unsafe {
+                let mut p = PonkoWindowPropertiesEx::default();
+                assert_eq!(ponko_ctx_window_properties_ex(c, &mut p), PonkoStatus::PONKO_OK);
+                assert!(!p.cap_3d_to_native_pixels);
+                assert_eq!(
+                    ponko_ctx_window_set_cap_3d_to_native_pixels(c, true),
+                    PonkoStatus::PONKO_OK
+                );
+                p.version = 1;
+                assert_eq!(ponko_ctx_window_properties_ex(c, &mut p), PonkoStatus::PONKO_OK);
+                assert!(!p.cap_3d_to_native_pixels);
+                p.version = PONKO_WINDOW_PROPERTIES_EX_VERSION;
+                assert_eq!(ponko_ctx_window_properties_ex(c, &mut p), PonkoStatus::PONKO_OK);
+                assert!(p.cap_3d_to_native_pixels);
             });
         });
     }

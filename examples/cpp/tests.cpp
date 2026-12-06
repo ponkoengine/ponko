@@ -446,6 +446,19 @@ static void three_d() {
         CHECK(tile.lod_distance == 16 && tile.lods[0].id != tile.lods[3].id);
         ctx.world().spawn(ponko::transform3d_at({0, 0, 0}), tile);
         throws([&] { ctx.create_terrain_tile(std::vector<float>(80, 0.0f), 16, stone); });
+        const std::vector<ponko::vec3> path{{1, 0, 1}, {1, 0, 3}};
+        const std::vector<ponko::vec2> profile{{-0.5f, 0}, {0.5f, 0}};
+        ponko::sweep_options sweep;
+        ponko::heightfield slope({0, 4, 0, 4}, 4);
+        sweep.height_user = &slope;
+        sweep.height = [](float x, float z, void* ground) {
+            return static_cast<const ponko::heightfield*>(ground)->height_at(x, z).value_or(std::numeric_limits<float>::quiet_NaN());
+        };
+        sweep.height_offset = 0.25f;
+        const auto road = ponko::mesh_data::sweep(path, profile, sweep);
+        const auto road_view = road.view();
+        CHECK(road_view.vertex_count == 4 && road_view.positions[0].y == 0.75f);
+        throws([&] { ponko::mesh_data::sweep({}, profile); });
         throws([] { ponko::mesh_data::heightfield({0, 0, 0}, 1); });
         auto layers = ctx.create_texture_array(1, 1, std::vector<std::uint8_t>(8, 200), ponko::texture_kind::color);
         CHECK(layers.layers == 2);
@@ -687,6 +700,14 @@ static void three_d() {
         CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::webgl2, ponko::gpu_feature::screen_space_reflections));
         CHECK(ponko::gpu_tier_has(ponko::gpu_tier::baseline, ponko::gpu_feature::compute_culling));
         CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::baseline, ponko::gpu_feature::gpu_skinning));
+        CHECK(!ctx.gpu_has(ponko::gpu_feature::metalfx_spatial_upscaling));
+        CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::metalfx_spatial_upscaling));
+        CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::metalfx_temporal_upscaling));
+        CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::frame_generation));
+        CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::webgl2, ponko::gpu_feature::fsr_upscaling));
+        CHECK(ponko::gpu_tier_has(ponko::gpu_tier::baseline, ponko::gpu_feature::fsr_upscaling));
+        CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::dlss_super_resolution));
+        throws([&] { ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature(18)); });
         CHECK(ponko::graphics_quality_level(ponko::graphics_quality_for_tier(ponko::gpu_tier::baseline)) == ponko::quality_level::medium);
         CHECK(ponko::graphics_quality_for_tier(ponko::gpu_tier::webgl2).anti_aliasing == uint32_t(ponko::anti_aliasing::fxaa));
         throws([&] { ponko::gpu_tier_has(ponko::gpu_tier(7), ponko::gpu_feature::compute); });
@@ -2629,6 +2650,50 @@ static void navigation_carving() {
             ctx.set_nav_carve_obstacle(box, {0, 1, 0}, {0.5f, 1, 2});
         });
     CHECK(cut && restored);
+}
+
+// A baked navmesh saved and loaded: the same answers, carving included, and a stale file told by its hash.
+static void navigation_save_load() {
+    ponko::game("save", 1, 1).run_headless(0, [&](ponko::ctx& ctx) {
+        ponko::nav_sources sources;
+        sources.add_mesh(ponko::mesh_data::plane(20), ponko::transform3d_at({0, 0, 0}));
+        sources.add_mesh(ponko::mesh_data::cube(4), ponko::transform3d_at({0, 2, 0}));
+        auto settings = ponko::nav_bake_defaults();
+        settings.carving = true;
+        ctx.bake_navmesh(sources, settings);
+        const auto baked = ctx.navmesh_find_path({-7, 0, 0}, {7, 0, 0});
+        CHECK(baked.size() >= 3);
+        const auto bytes = ctx.navmesh_to_bytes();
+        CHECK(ctx.navmesh_inputs_hash() == sources.hash_inputs(settings));
+
+        // Over another navmesh: the file's own comes back.
+        ponko::nav_sources other;
+        other.add_mesh(ponko::mesh_data::plane(40), ponko::transform3d_at({0, 0, 0}));
+        ctx.bake_navmesh(other);
+        CHECK(ctx.navmesh_find_path({-7, 0, 0}, {7, 0, 0}).size() == 2);
+        ctx.load_navmesh(bytes);
+        const auto loaded = ctx.navmesh_find_path({-7, 0, 0}, {7, 0, 0});
+        CHECK(loaded.size() == baked.size());
+        for (std::size_t i = 0; i < loaded.size(); ++i) {
+            CHECK(loaded[i].x == baked[i].x && loaded[i].y == baked[i].y && loaded[i].z == baked[i].z);
+        }
+        CHECK(ctx.navmesh_inputs_hash() == sources.hash_inputs(settings));
+        CHECK(ctx.navmesh_inputs_hash() != other.hash_inputs(settings));
+
+        // It still carves: a box on the line closes it.
+        ctx.set_nav_carve_obstacle(ctx.world().spawn(), {0, 1, 6}, {1, 1, 1});
+
+        // A damaged file throws, and the navmesh stays.
+        auto damaged = bytes;
+        damaged[damaged.size() / 2] ^= 1;
+        bool refused = false;
+        try { ctx.load_navmesh(damaged); } catch (const ponko::error&) { refused = true; }
+        CHECK(refused);
+        CHECK(ctx.navmesh_find_path({-7, 0, 0}, {7, 0, 0}).size() == baked.size());
+        bool missing = false;
+        try { ctx.load_navmesh("missing.nav"); } catch (const ponko::error&) { missing = true; }
+        CHECK(missing);
+    });
 }
 
 // A 20 m floor with a wall across the middle, open at one end: the agent walks around.
@@ -4762,6 +4827,13 @@ static void versioned_descriptors_retargeting_and_prediction() {
         l.shadow_sun_size = 50.0f;
         throws_kind([&] { ctx.set_lighting(l); }, PONKO_ERROR_INVALID);
         CHECK(ctx.lighting_ex().shadow_sun_size == 2.0f);
+        // The 5x5 and 7x7 tent shadow filters.
+        auto tent = ctx.lighting();
+        tent.shadow_filter = ponko::shadow_filter_tent7;
+        ctx.set_lighting(tent);
+        CHECK(ctx.lighting().shadow_filter == ponko::shadow_filter_tent7 && ponko::shadow_filter_tent5 == 5u);
+        tent.shadow_filter = ponko::shadow_filter_tent7 + 1;
+        throws_kind([&] { ctx.set_lighting(tent); }, PONKO_ERROR_INVALID);
         // A material with a stencil, from one description.
         auto d = ponko::material_desc_ex_of(ponko::material_of(ponko::colors::white));
         d.has_stencil = true;
@@ -5181,8 +5253,14 @@ static void versioned_render_descriptors() {
         CHECK(!p.auto_exposure && p.auto_exposure_brighten_speed == 1 && p.auto_exposure_darken_speed == 3);
         p.auto_exposure = true;
         p.auto_exposure_center_weight = 1;
+        p.auto_exposure_neutral_band = .5f;
+        p.auto_exposure_correction = .75f;
+        p.auto_exposure_proportional = true;
         ctx.set_post(p);
-        CHECK(ctx.post_ex().auto_exposure && ctx.post_ex().auto_exposure_center_weight == 1);
+        auto adapted = ctx.post_ex();
+        CHECK(adapted.auto_exposure && adapted.auto_exposure_center_weight == 1);
+        CHECK(adapted.auto_exposure_neutral_band == .5f && adapted.auto_exposure_correction == .75f);
+        CHECK(adapted.auto_exposure_proportional);
         p.auto_exposure_max = -5;
         throws_kind([&] { ctx.set_post(p); }, PONKO_ERROR_INVALID);
         CHECK(ctx.post_ex().auto_exposure_max == 4);
@@ -6171,6 +6249,7 @@ int main() {
     replication();
     navigation();
     navigation_carving();
+    navigation_save_load();
     particles3d();
     particles2d();
     ragdolls();

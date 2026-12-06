@@ -13657,6 +13657,8 @@ pub ponko::render::ShadowFilter::ContactHardening = 4
 pub ponko::render::ShadowFilter::Sharp = 1
 pub ponko::render::ShadowFilter::Soft = 2
 pub ponko::render::ShadowFilter::Softest = 3
+pub ponko::render::ShadowFilter::Tent5 = 5
+pub ponko::render::ShadowFilter::Tent7 = 6
 impl core::clone::Clone for ponko::render::ShadowFilter
 pub fn ponko::render::ShadowFilter::clone(&self) -> Self
 impl core::cmp::Eq for ponko::render::ShadowFilter
@@ -14779,6 +14781,9 @@ impl ponko::render::MeshData
 pub fn ponko::render::MeshData::decal(&self, glam::f32::sse2::mat4::Mat4, f32) -> ponko::render::MeshData
 impl ponko::render::MeshData
 pub fn ponko::render::MeshData::generate_lightmap_uvs(&mut self, f32) -> u32
+impl ponko::render::MeshData
+pub fn ponko::render::MeshData::sweep(&[glam::f32::vec3::Vec3], &[glam::f32::vec2::Vec2], &ponko::render::SweepOptions<'_>) -> core::result::Result<Self, ponko::error::Error>
+pub fn ponko::render::MeshData::sweep_chunks(&[glam::f32::vec3::Vec3], &[glam::f32::vec2::Vec2], &ponko::render::SweepOptions<'_>, f32) -> core::result::Result<alloc::vec::Vec<Self>, ponko::error::Error>
 impl core::clone::Clone for ponko::render::MeshData
 pub fn ponko::render::MeshData::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::render::MeshData
@@ -15438,6 +15443,25 @@ impl core::fmt::Debug for ponko::render::StreamedLod
 pub fn ponko::render::StreamedLod::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::render::StreamedLod
 impl ponko_ecs::bundle::Component for ponko::render::StreamedLod
+pub struct ponko::render::SweepOptions<'a>
+pub ponko::render::SweepOptions::bank: f32
+pub ponko::render::SweepOptions::cap_ends: bool
+pub ponko::render::SweepOptions::closed_path: bool
+pub ponko::render::SweepOptions::closed_profile: bool
+pub ponko::render::SweepOptions::hard_edges: bool
+pub ponko::render::SweepOptions::height: core::option::Option<&'a dyn core::ops::function::Fn(f32, f32) -> core::option::Option<f32>>
+pub ponko::render::SweepOptions::height_offset: f32
+pub ponko::render::SweepOptions::max_segment_length: core::option::Option<f32>
+pub ponko::render::SweepOptions::miter_limit: f32
+pub ponko::render::SweepOptions::second_uv: bool
+pub ponko::render::SweepOptions::smooth_path: bool
+pub ponko::render::SweepOptions::up: glam::f32::vec3::Vec3
+pub ponko::render::SweepOptions::uv_scale: f32
+impl core::default::Default for ponko::render::SweepOptions<'_>
+pub fn ponko::render::SweepOptions<'_>::default() -> Self
+impl<'a> core::clone::Clone for ponko::render::SweepOptions<'a>
+pub fn ponko::render::SweepOptions<'a>::clone(&self) -> Self
+impl<'a> core::marker::Copy for ponko::render::SweepOptions<'a>
 #[non_exhaustive] pub struct ponko::render::TargetCamera
 pub ponko::render::TargetCamera::camera: ponko::d3::Camera
 pub ponko::render::TargetCamera::clear: core::option::Option<ponko::color::Color>
@@ -19081,6 +19105,8 @@ pub fn ponko::window::HeadlessWindow::default() -> Self
 impl ponko::window::WindowBackend for ponko::window::HeadlessWindow
 pub fn ponko::window::HeadlessWindow::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::window::HeadlessWindow::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::HeadlessWindow::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::HeadlessWindow::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::state(&self) -> ponko::window::WindowState
@@ -19175,10 +19201,12 @@ pub fn ponko::window::WindowService::feed_event(&mut self, &ponko::window::Windo
 pub fn ponko::window::WindowService::feed_keyboard_inset(&mut self, f32)
 pub fn ponko::window::WindowService::feed_safe_insets(&mut self, ponko::window::SafeInsets)
 pub fn ponko::window::WindowService::keyboard_inset(&self) -> f32
+pub fn ponko::window::WindowService::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::WindowService::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::WindowService::request(&mut self, ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::WindowService::safe_area(&self) -> ponko::camera::Rect
 pub fn ponko::window::WindowService::safe_insets(&self) -> ponko::window::SafeInsets
+pub fn ponko::window::WindowService::set_cap_3d_to_native_pixels(&mut self, bool)
 pub fn ponko::window::WindowService::settings(&self) -> &ponko::window::WindowSettings
 pub fn ponko::window::WindowService::state(&self) -> ponko::window::WindowState
 pub fn ponko::window::WindowService::suspended(&self) -> bool
@@ -19204,6 +19232,7 @@ impl core::default::Default for ponko::window::WindowService
 pub fn ponko::window::WindowService::default() -> Self
 #[non_exhaustive] pub struct ponko::window::WindowSettings
 pub ponko::window::WindowSettings::always_on_top: bool
+pub ponko::window::WindowSettings::cap_3d_to_native_pixels: bool
 pub ponko::window::WindowSettings::decorations: bool
 pub ponko::window::WindowSettings::max_size: core::option::Option<glam::f32::vec2::Vec2>
 pub ponko::window::WindowSettings::min_size: core::option::Option<glam::f32::vec2::Vec2>
@@ -19247,12 +19276,16 @@ pub fn ponko::window::WindowState::deserialize<__D>(__D) -> core::result::Result
 pub trait ponko::window::WindowBackend
 pub fn ponko::window::WindowBackend::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::WindowBackend::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::window::WindowBackend::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::WindowBackend::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::WindowBackend::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::WindowBackend::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::WindowBackend::state(&self) -> ponko::window::WindowState
 impl ponko::window::WindowBackend for ponko::window::HeadlessWindow
 pub fn ponko::window::HeadlessWindow::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::window::HeadlessWindow::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::HeadlessWindow::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::HeadlessWindow::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::state(&self) -> ponko::window::WindowState

@@ -374,12 +374,20 @@ through to the world), and it doesn't make `wants_pointer()` or
 above it as usual. `ui.hide_hud(root)` takes it down (its nodes stay) and
 `ui.is_hud(root)` tells whether it is up; assistive technology reads it,
 inert, under the screens. Anything the player clicks belongs on a screen.
+A root is a panel, painted in the theme's panel color: give a HUD's root
+that fills the window `.background(Color::TRANSPARENT)`, or it covers the
+game.
 
 ```rust
 # use ponko::prelude::*;
 # use ponko::ui::UiLayout;
 # fn build(ctx: &mut Ctx) {
-let corner = ctx.ui.root().layout(UiLayout::fill().padding(16.0)).id();
+let corner = ctx
+    .ui
+    .root()
+    .layout(UiLayout::fill().padding(16.0))
+    .background(Color::TRANSPARENT)
+    .id();
 ctx.ui.label(corner, "Coins: 0").name("hud.coins");
 ctx.ui.show_hud(corner);
 # }
