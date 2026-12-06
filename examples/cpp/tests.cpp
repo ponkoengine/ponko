@@ -1689,6 +1689,23 @@ static void streaming() {
     CHECK(std::abs(*slope.height_at(0.5f, 0.5f) - 1) < 1e-5f && slope.normal_at(0.5f, 0.5f)->x < 0);
     CHECK(!slope.height_at(2, 0.5f) && !slope.normal_at(-1, 0));
     throws([] { ponko::heightfield({0, 0, 0}, 1); });
+    ponko::game("height map", 64, 64).run_headless(0, [](ponko::ctx& ctx) {
+        ponko::heightfield tile({0, 1, 0, 1, 2, 1, 0, 1, 0}, 4);
+        throws_kind([&] { ctx.write_terrain_heights(tile, {2, 2}); }, PONKO_ERROR_INVALID);
+        auto desc = ponko::terrain_height_map_of({0, 0}, {16, 16}, 17, 17);
+        CHECK(desc.texels_x == 17 && desc.outside == 0);
+        desc.outside = -3;
+        ctx.create_terrain_height_map(desc);
+        CHECK(ctx.write_terrain_heights(tile, {2, 2}) == 25);
+        CHECK(ctx.write_terrain_heights(tile, {2, 2}, {2, 2}, {4, 4}) == 9);
+        CHECK(ctx.write_terrain_heights(tile, {2, 2}, {10, 10}, {12, 12}) == 0);
+        CHECK(ctx.clear_terrain_heights({0, 0}, {4, 4}) == 16);
+        throws([&] { ctx.clear_terrain_heights({4, 4}, {0, 0}); });
+        throws([&] { ctx.create_terrain_height_map(ponko::terrain_height_map_of({0, 0}, {16, 16}, 1, 17)); });
+        ctx.free_terrain_height_map();
+        ctx.free_terrain_height_map();
+        throws([&] { ctx.clear_terrain_heights({0, 0}, {1, 1}); });
+    });
     ponko::game("stream", 64, 64).run_headless(0, [](ponko::ctx& ctx) {
         auto ground = ctx.create_material(ponko::material_of(ponko::colors::white));
         // Built on another thread, uploaded on the game's.
@@ -2756,6 +2773,22 @@ static void particles3d() {
         throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().lifetime(0, 1)); });
         throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().lifetime(2, 1)); });
         throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().max_particles(0)); });
+        // Directions and turbulence, then changes to the live emitter.
+        auto dust = ponko::particle_settings()
+                        .box({4, 1, 4})
+                        .direction(ponko::particle_direction::random)
+                        .turbulence(0.3f, 0.5f, {0.2f, 0, 0});
+        ctx.set_particle_emitter3d(e, dust);
+        ctx.set_particle_emitter3d(e, ponko::particle_settings().direction_along({0, -1, 0}).turbulence(0));
+        ctx.set_particle_emitter3d(e, ponko::particle_settings().direction(ponko::particle_direction::outward));
+        throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().direction_along({0, 0, 0})); });
+        throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().turbulence(-1)); });
+        ctx.particle_set_rate(e, 120);
+        ctx.particle_set_gravity(e, {0, -0.4f, 0});
+        ctx.particle_set_color_over_life(e, {{0, {1, 1, 1, 1}}, {1, {1, 1, 1, 0}}});
+        ctx.particle_set_turbulence(e, 0.8f, 0.4f, {1, 0, 0});
+        throws([&] { ctx.particle_set_rate(e, -1); });
+        throws([&] { ctx.particle_set_turbulence(e, 1, -1); });
         ctx.remove_particle_emitter3d(e);
         throws([&] { ctx.particle_burst(e, 1); });
     });
@@ -4869,6 +4902,17 @@ static void versioned_descriptors_retargeting_and_prediction() {
         ctx.update_material(m, d);
         uv.uv1_mask = 1u << PONKO_TEXTURE_MAP_COUNT;
         throws_kind([&] { ctx.update_material(m, d); }, PONKO_ERROR_INVALID);
+        // A material can read both the per-material and the shared inputs.
+        d = ponko::material_desc_ex_of(ponko::material_of(ponko::colors::white));
+        d.desc.has_shader = true;
+        d.desc.shader = ctx.create_shader("extra inputs",
+            "// ponko: material inputs\nfn surface(s: Surface) -> Surface { return s; }");
+        d.has_custom_inputs = true;
+        d.custom_inputs.values[11][0] = 0.75f;
+        ctx.update_material(m, d);
+        ponko::material_globals globals{};
+        globals.values[15][0] = 0.4f;
+        ctx.set_material_globals(globals);
         // A collider and its groups in one call.
         auto world = ctx.world();
         auto e = world.spawn(ponko::transform_at({0, 0}), ponko::fixed_body());

@@ -2,7 +2,9 @@
 // vec4<f32>` run once per texel of a render target, each frame, reading
 // the target as it was. The engine builds each one from the mesh prelude
 // (frame and material bindings and helpers), this file's first part, the
-// game's shader and this file's second part (`compute_main.wgsl`).
+// game's shader and this file's second part: `compute_main.wgsl` where the
+// GPU has compute shaders, `compute_fragment_main.wgsl` where it hasn't
+// (WebGL2), which runs `compute` as a fragment shader over the target.
 
 // One texel of the target, as `compute` gets it.
 struct Cell {
@@ -13,7 +15,6 @@ struct Cell {
 };
 
 @group(3) @binding(0) var state_in: texture_2d<f32>;
-@group(3) @binding(1) var state_out: texture_storage_2d<rgba16float, write>;
 
 // What texel `pixel` holds now, clamped to the edges (for neighbours).
 fn cell_at(pixel: vec2<i32>) -> vec4<f32> {

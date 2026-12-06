@@ -227,6 +227,13 @@ static void setup(PonkoCtx* ctx, void* user) {
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, PONKO_GPU_FEATURE_DLSS_SUPER_RESOLUTION, &on) == PONKO_OK && !on);
         CHECK(ponko_ctx_gpu_feature(ctx, PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING, &on) == PONKO_NOT_FOUND);
         CHECK(ponko_gpu_tier_feature(PONKO_GPU_TIER_DESKTOP, 18, &on) == PONKO_INVALID_ARGUMENT);
+        CHECK(ponko_gpu_tier_report(PONKO_GPU_TIER_DESKTOP, NULL, 0, &len) == PONKO_OK);
+        {
+            char report[16384];
+            CHECK(len < sizeof report);
+            CHECK(ponko_gpu_tier_report(PONKO_GPU_TIER_DESKTOP, report, sizeof report, &len) == PONKO_OK);
+            CHECK(strstr(report, "\"fsr_upscaling\"") != NULL);
+        }
         CHECK(ponko_graphics_quality_for_tier(PONKO_GPU_TIER_WEBGL2, &web) == PONKO_OK);
         CHECK(web.anti_aliasing == 1 && !web.ambient_occlusion && web.ssr == 0 && !web.gi && web.shadow_cascades == 2);
         CHECK(ponko_graphics_quality_for_tier(PONKO_GPU_TIER_DESKTOP, &web) == PONKO_OK);
@@ -872,11 +879,32 @@ static void terrain_files(void) {
     CHECK(ponko_world_free(w) == PONKO_OK);
 }
 
+static void height_map_ground(PonkoCtx* ctx, void* user) {
+    (void)user;
+    const float heights[9] = {0, 1, 0, 1, 2, 1, 0, 1, 0};
+    PonkoHeightfield* tile = ponko_heightfield_new(heights, 9, 4); CHECK(tile);
+    size_t written = 0;
+    PonkoVec2 zero = {0, 0}, at = {2, 2};
+    CHECK(ponko_ctx_write_terrain_heights(ctx, tile, at, false, zero, zero, &written) == PONKO_INVALID_ARGUMENT);
+    PonkoTerrainHeightMapDesc desc = ponko_terrain_height_map_desc(zero, (PonkoVec2){16, 16}, 17, 17);
+    desc.outside = -3;
+    CHECK(ponko_ctx_create_terrain_height_map(ctx, &desc) == PONKO_OK);
+    CHECK(ponko_ctx_write_terrain_heights(ctx, tile, at, false, zero, zero, &written) == PONKO_OK && written == 25);
+    CHECK(ponko_ctx_write_terrain_heights(ctx, tile, at, true, at, (PonkoVec2){4, 4}, &written) == PONKO_OK && written == 9);
+    CHECK(ponko_ctx_clear_terrain_heights(ctx, zero, (PonkoVec2){4, 4}, &written) == PONKO_OK && written == 16);
+    CHECK(ponko_ctx_clear_terrain_heights(ctx, (PonkoVec2){4, 4}, zero, NULL) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_free_terrain_height_map(ctx) == PONKO_OK);
+    ponko_heightfield_free(tile);
+}
+
 static void streamed_worlds(void) {
     PonkoGame* game = ponko_game_new("far", 1, 1); CHECK(game);
     CHECK(ponko_game_physics3d(game, (PonkoVec3){0, -9.81f, 0}) == PONKO_OK);
     PonkoWorld* w = NULL;
     CHECK(ponko_game_run_headless(game, 0, far_ground, NULL, &w) == PONKO_OK);
+    CHECK(ponko_world_free(w) == PONKO_OK);
+    game = ponko_game_new("height map", 1, 1); CHECK(game);
+    CHECK(ponko_game_run_headless(game, 0, height_map_ground, NULL, &w) == PONKO_OK);
     CHECK(ponko_world_free(w) == PONKO_OK);
     float flat[4] = {0, 0, 0, 0};
     PonkoMaterial none = {0};
@@ -2890,6 +2918,13 @@ static void descriptors_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_set_lighting_ex(ctx, &l) == PONKO_OK);
     PonkoLightingEx back = {.struct_size = sizeof back, .version = PONKO_LIGHTING_EX_VERSION};
     CHECK(ponko_ctx_lighting_ex(ctx, &back) == PONKO_OK && back.shadow_sun_size == 1.5f);
+    /* Version 2: how dark the sun's shadows are, 0 to 1 (1 by default). */
+    CHECK(back.shadow_strength == 1.0f);
+    back.shadow_strength = 0.75f;
+    CHECK(ponko_ctx_set_lighting_ex(ctx, &back) == PONKO_OK);
+    CHECK(ponko_ctx_lighting_ex(ctx, &l) == PONKO_OK && l.shadow_strength == 0.75f);
+    back.shadow_strength = 2;
+    CHECK(ponko_ctx_set_lighting_ex(ctx, &back) == PONKO_INVALID_ARGUMENT);
     l.shadow_sun_size = 20;
     CHECK(ponko_ctx_set_lighting_ex(ctx, &l) == PONKO_INVALID_ARGUMENT);
     PonkoLightingEx unset = {0};
@@ -2965,6 +3000,20 @@ static void descriptors_setup(PonkoCtx* ctx, void* user) {
     d.version = 4;
     d.struct_size = offsetof(PonkoMaterialDescEx, texture_transform);
     CHECK(ponko_ctx_update_material_ex(ctx, m, &d) == PONKO_OK);
+    /* Version 6: the material and frame input blocks. */
+    d.version = PONKO_MATERIAL_DESC_EX_VERSION;
+    d.struct_size = sizeof d;
+    CHECK(ponko_material_desc_ex_defaults(&d) == PONKO_OK && !d.has_custom_inputs);
+    d.desc.has_shader = true;
+    CHECK(ponko_ctx_create_shader(ctx, "extra inputs",
+        "// ponko: material inputs\nfn surface(s: Surface) -> Surface { return s; }",
+        &d.desc.shader) == PONKO_OK);
+    d.has_custom_inputs = true;
+    d.custom_inputs.values[11][0] = 0.75f;
+    CHECK(ponko_ctx_update_material_ex(ctx, m, &d) == PONKO_OK);
+    PonkoMaterialGlobals globals = {0};
+    globals.values[15][0] = 0.4f;
+    CHECK(ponko_ctx_set_material_globals(ctx, &globals) == PONKO_OK);
     /* Retargeting between two humanoids, the second half the size. */
     static const char* const a[15] = {"Hips", "Spine", "Head", "LeftArm", "LeftForeArm", "LeftHand", "RightArm",
         "RightForeArm", "RightHand", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot"};
@@ -3299,6 +3348,18 @@ static void render_descriptors_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_post_ex(ctx, &v3) == PONKO_OK && !v3.auto_exposure); /* not written */
     CHECK(ponko_ctx_set_post_ex(ctx, &v3) == PONKO_OK);
     CHECK(ponko_ctx_post_ex(ctx, &back) == PONKO_OK && back.auto_exposure && back.auto_exposure_compensation == .5f);
+    /* Version 6: how it responds. A band of a stop left alone, half the rest corrected, easing in. */
+    CHECK(back.auto_exposure_neutral_band == 0 && back.auto_exposure_correction == 1 && !back.auto_exposure_proportional);
+    post.auto_exposure_neutral_band = 1;
+    post.auto_exposure_correction = .5f;
+    post.auto_exposure_proportional = true;
+    CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_OK);
+    CHECK(ponko_ctx_post_ex(ctx, &back) == PONKO_OK && back.auto_exposure_correction == .5f && back.auto_exposure_proportional);
+    post.auto_exposure_correction = 2; /* above 1 */
+    CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_INVALID_ARGUMENT);
+    post.auto_exposure_correction = 1;
+    post.auto_exposure_neutral_band = 0;
+    post.auto_exposure_proportional = false;
     post.auto_exposure = false;
     CHECK(ponko_ctx_set_post_ex(ctx, &post) == PONKO_OK);
     /* Version 5: reflections on transparent surfaces; a version 4 caller leaves them as they are. */
@@ -3358,6 +3419,28 @@ static void render_descriptors_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_set_particle_emitter3d_ex(ctx, smoke, &particles) == PONKO_OK);
     particles.softness = -1;
     CHECK(ponko_ctx_set_particle_emitter3d_ex(ctx, smoke, &particles) == PONKO_INVALID_ARGUMENT);
+    particles.softness = 1.5f;
+    /* Version 2: directions and turbulence, then live changes. */
+    CHECK(particles.direction == PONKO_PARTICLE_DIRECTION_SHAPE && particles.turbulence_strength == 0 &&
+          particles.turbulence_frequency == 1);
+    particles.direction = PONKO_PARTICLE_DIRECTION_AXIS;
+    particles.direction_axis = (PonkoVec3){0, 0, 0};
+    CHECK(ponko_ctx_set_particle_emitter3d_ex(ctx, smoke, &particles) == PONKO_INVALID_ARGUMENT);
+    particles.direction_axis = (PonkoVec3){0, -1, 0};
+    particles.turbulence_strength = 0.5f;
+    particles.turbulence_scroll = (PonkoVec3){1, 0, 0};
+    CHECK(ponko_ctx_set_particle_emitter3d_ex(ctx, smoke, &particles) == PONKO_OK);
+    particles.turbulence_strength = -1;
+    CHECK(ponko_ctx_set_particle_emitter3d_ex(ctx, smoke, &particles) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_particle_set_rate(ctx, smoke, 120) == PONKO_OK);
+    CHECK(ponko_ctx_particle_set_rate(ctx, smoke, -1) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_particle_set_gravity(ctx, smoke, (PonkoVec3){0, -0.4f, 0}) == PONKO_OK);
+    PonkoParticleColorKey fade[2] = {{0, {1, 1, 1, 1}}, {1, {1, 1, 1, 0}}};
+    CHECK(ponko_ctx_particle_set_color_keys(ctx, smoke, fade, 2) == PONKO_OK);
+    CHECK(ponko_ctx_particle_set_turbulence(ctx, smoke, 0.8f, 0.4f, (PonkoVec3){1, 0, 0}) == PONKO_OK);
+    CHECK(ponko_ctx_particle_set_turbulence(ctx, smoke, 0.8f, -1, (PonkoVec3){0, 0, 0}) == PONKO_INVALID_ARGUMENT);
+    particles.turbulence_strength = 0;
+    particles.direction = PONKO_PARTICLE_DIRECTION_SHAPE;
     /* The camera, and a monitor that shows the room without the smoke. */
     PonkoCamera3DEx camera = {.struct_size = sizeof camera, .version = PONKO_CAMERA3D_EX_VERSION};
     CHECK(ponko_ctx_camera3d_ex(ctx, &camera) == PONKO_OK && camera.particles && !camera.occlusion_culling);

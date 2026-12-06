@@ -2358,7 +2358,7 @@ mod render_test {
         assert!(!capabilities["adapter"]["name"].as_str().unwrap().is_empty());
         assert!(!capabilities["adapter"]["backend"].as_str().unwrap().is_empty());
         let features = capabilities["features"].as_array().unwrap();
-        assert_eq!(features.len(), crate::render::GpuFeature::ALL.len());
+        assert_eq!(features.len(), crate::render::GpuFeature::all().len());
         for feature in features {
             // A missing feature says why and what stands in.
             if feature["available"] == false {

@@ -20,6 +20,19 @@ the last release on crates.io. What a break means depends on the branch:
              break: the label promises a migration note, and the tool does
              not see every break (behaviour, defaults).
 
+Versioned C descriptors grow by design (STABILITY.md, "Versioned
+descriptors"), and `ponko_ffi`'s versions cover its C ABI, not its Rust API:
+a `ponko_ffi` struct that starts with `struct_size` and `version` and gains
+fields only at its end, and a `#[repr(C)]` enum that gains values only after
+its last one, are `C ABI growth`, not a break. A field or value added
+anywhere else, or to any other type, is still a break.
+
+A change that removes a struct field the last release never had (one added
+on `main` since the newest `v*` tag) breaks no release: compared with the
+commit it is based on, such removals count as `unreleased items removed`.
+A field the tag's struct has, or a struct the tag doesn't have in that
+file, is still a break.
+
 Experimental items (scripts/experimental-api.txt) are outside the promise: a
 crate whose every `Failed in:` line names a listed item (or a listed cargo
 feature) counts as `experimental`, not as a break, and the report says so.
@@ -159,6 +172,126 @@ def outcome(returncode, output, classify):
     return 'experimental' if experimental and not covered else 'break'
 
 
+# `field PonkoLightingEx.shadow_strength in /path/descriptors.rs:851`
+ADDED_FIELD = re.compile(r'^field (\w+)\.(\w+) in (\S+?):\d+$')
+GROWS = 'constructible_struct_adds_field'
+# `variant PonkoUpscaler:PONKO_UPSCALER_FSR in /path/descriptors_render.rs:201`
+ADDED_VALUE = re.compile(r'^variant (\w+):(\w+) in (\S+?):\d+$')
+GAINS = 'enum_variant_added'
+# `field neutral_band of struct AutoExposure, previously in file
+# /repo/target/semver-checks/git-<rev>/<hash>/src/three/post.rs:421`
+MISSING_FIELD = re.compile(r'^field (\w+) of struct (\w+), previously in file (\S+?):\d+$')
+REMOVES = 'struct_pub_field_missing'
+CLONE_PATH = re.compile(r'/target/semver-checks/git-[0-9a-f]+/[0-9a-f]+/(.+)$')
+
+
+def struct_fields(source, name):
+    """The field names of `pub struct name { ... }` in Rust source, in order, or None."""
+    match = re.search(rf'pub struct {re.escape(name)}\s*\{{(.*?)\n\}}', source, re.S)
+    if not match:
+        return None
+    return re.findall(r'^\s*pub (\w+)\s*:', match.group(1), re.M)
+
+
+def c_enum_values(source, name):
+    """The variant names of `#[repr(C)] pub enum name { ... }`, in order, or None."""
+    match = re.search(rf'#\[repr\(C\)\][^{{}}]*?pub enum {re.escape(name)}\s*\{{(.*?)\n\}}', source, re.S)
+    if not match:
+        return None
+    return re.findall(r'^\s*(\w+)\s*(?:=[^,]*)?,', match.group(1), re.M)
+
+
+def c_enum_growth(failures, read):
+    """The failures that are C enums gaining values after their last one.
+
+    failures: [(lint, line)]; read(path) returns a file's text. An enum
+    counts when it is `#[repr(C)]` and the values the tool reports added are
+    exactly its last ones: old values keep their numbers, so C code built
+    against the old header is unchanged.
+    """
+    added = {}
+    for lint, line in failures:
+        match = ADDED_VALUE.match(line) if lint == GAINS else None
+        if match:
+            enum, value, path = match.groups()
+            added.setdefault((enum, path), set()).add(value)
+    growing = set()
+    for (enum, path), values in added.items():
+        try:
+            names = c_enum_values(read(path), enum)
+        except OSError:
+            names = None
+        if names and len(names) > len(values) and set(names[-len(values):]) == values:
+            growing.add(enum)
+    return [(lint, line) for lint, line in failures
+            if lint == GAINS and (m := ADDED_VALUE.match(line)) and m.group(1) in growing]
+
+
+def descriptor_growth(failures, read):
+    """The failures that are versioned descriptors growing at their end.
+
+    failures: [(lint, line)]; read(path) returns a file's text. A struct
+    counts when its first fields are `struct_size` and `version` (a versioned
+    descriptor) and the fields the tool reports added are exactly its last
+    ones: STABILITY.md lets a descriptor grow there, with a new version.
+    """
+    added = {}
+    for lint, line in failures:
+        match = ADDED_FIELD.match(line) if lint == GROWS else None
+        if match:
+            struct, field, path = match.groups()
+            added.setdefault((struct, path), set()).add(field)
+    growing = set()
+    for (struct, path), fields in added.items():
+        try:
+            names = struct_fields(read(path), struct)
+        except OSError:
+            names = None
+        if names and names[:2] == ['struct_size', 'version'] and len(names) > len(fields) + 2 \
+                and set(names[-len(fields):]) == fields:
+            growing.add(struct)
+    return [(lint, line) for lint, line in failures
+            if lint == GROWS and (m := ADDED_FIELD.match(line)) and m.group(1) in growing]
+
+
+def unreleased_removals(failures, released):
+    """The failures that remove a struct field the last release never had.
+
+    failures: [(lint, line)]; released(path) returns a repository file's text
+    at the last release tag, or None. A removal counts only when the tag's
+    file has the struct and the struct lacks the field.
+    """
+    found = []
+    for lint, line in failures:
+        match = MISSING_FIELD.match(line) if lint == REMOVES else None
+        path = match and CLONE_PATH.search(match.group(3))
+        if not path:
+            continue
+        source = released(path.group(1))
+        fields = struct_fields(source, match.group(2)) if source is not None else None
+        if fields is not None and match.group(1) not in fields:
+            found.append((lint, line))
+    return found
+
+
+def allowing(classify, allowed):
+    """classify, with the failures allowed(covered) returns moved out of the covered ones."""
+    def run_it(output):
+        covered, experimental = classify(output)
+        moved = allowed(covered)
+        return [f for f in covered if f not in moved], experimental + moved
+    return run_it
+
+
+def ffi_classifier(classify, read):
+    """classify for `ponko_ffi`: C ABI growth moves out of the covered failures."""
+    def run_it(output):
+        covered, experimental = classify(output)
+        growth = descriptor_growth(covered, read) + c_enum_growth(covered, read)
+        return [f for f in covered if f not in growth], experimental + growth, growth
+    return run_it
+
+
 # Side effects: cargo, git and gh.
 
 def run(cmd, **kw):
@@ -200,8 +333,12 @@ def experimental_classifier():
 CLASSIFY = None
 
 
-def check(package, release_type, baseline, label):
-    """Run the tool on one package: 'ok', 'break', 'experimental', 'unpublished' or 'error'."""
+def check(package, release_type, baseline, label, released=None):
+    """Run the tool on one package: 'ok', 'break', 'experimental', 'unpublished' or 'error'.
+
+    released(path): a file's text at the last release tag, given when the
+    baseline is the commit the change is based on (see unreleased_removals).
+    """
     global CLASSIFY
     if CLASSIFY is None:
         CLASSIFY = experimental_classifier()
@@ -211,7 +348,29 @@ def check(package, release_type, baseline, label):
     done = run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     print(done.stdout, end='')
     package['output'] = done.stdout
-    result = outcome(done.returncode, done.stdout, CLASSIFY)
+    classify, growth = CLASSIFY, []
+    if package['name'] == 'ponko_ffi':
+        ffi = ffi_classifier(CLASSIFY, lambda path: Path(path).read_text(encoding='utf-8'))
+        growth = ffi(done.stdout)[2]
+        classify = lambda output: ffi(output)[:2]
+    removals = []
+    if released is not None:
+        removals = unreleased_removals(classify(done.stdout)[0], released)
+        classify = allowing(classify, lambda covered: unreleased_removals(covered, released))
+    result = outcome(done.returncode, done.stdout, classify)
+    kinds = []
+    if result == 'experimental' and growth:
+        grown = sorted({re.split(r'[.:]', line.split()[1])[0] for _, line in growth})
+        print(f'{package["name"]}: C descriptors and enums grew at their end ({", ".join(grown)}), '
+              'as STABILITY.md allows: not a break.')
+        kinds.append('C ABI growth')
+    if result == 'experimental' and removals:
+        gone = sorted({'.'.join(MISSING_FIELD.match(line).group(2, 1)) for _, line in removals})
+        print(f'{package["name"]}: removes fields the last release never had ({", ".join(gone)}): '
+              'not a break of any release.')
+        kinds.append('unreleased items removed')
+    if kinds:
+        return ' + '.join(kinds)
     if result == 'experimental':
         print(f'{package["name"]}: every failure is an experimental item (scripts/experimental-api.txt): '
               'not a break.')
@@ -223,6 +382,21 @@ def check(package, release_type, baseline, label):
 
 def current_branch():
     return run(['git', 'branch', '--show-current'], capture_output=True, check=True).stdout.strip()
+
+
+def release_reader(base):
+    """released(path) for the newest `v*` tag reachable from `base`, or None without one."""
+    tag = run(['git', 'describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', base],
+              capture_output=True)
+    if tag.returncode != 0:
+        return None
+    tag = tag.stdout.strip()
+    print(f'Fields added since {tag} may be removed: no release has them.')
+
+    def released(path):
+        shown = run(['git', 'show', f'{tag}:{path}'], capture_output=True)
+        return shown.stdout if shown.returncode == 0 else None
+    return released
 
 
 def base_commit(target):
@@ -299,9 +473,11 @@ def main_run(args):
     if mode == 'main' and breaks and not errors:
         print(f'Breaks since the last release: {", ".join(breaks)}. Comparing with {base[:10]} '
               'to see which this change adds.')
+        released = release_reader(base)
         for p in checked:
             if p['name'] in breaks:
-                results[p['name']]['new'] = check(p, 'minor', ['--baseline-rev', base], 'before this change')
+                results[p['name']]['new'] = check(p, 'minor', ['--baseline-rev', base], 'before this change',
+                                                  released)
         errors += [n for n, r in results.items() if r.get('new') == 'error']
         new_breaks = [n for n, r in results.items() if r.get('new') == 'break']
     has_fragment = breaking_fragment(base)
@@ -370,6 +546,52 @@ def selftest():
     sample = 'Failed in:\n  struct ponko::render::HdrOutput, previously in file src/x.rs:1\n'
     assert classify(sample)[1] and not classify(sample)[0], 'HdrOutput is on the list'
     assert classify(sample.replace('HdrOutput', 'Camera'))[0], 'a covered type is a break'
+    # Versioned descriptors may grow at their end; nothing else may.
+    source = {
+        'd.rs': 'pub struct PonkoThingEx {\n    pub struct_size: u32,\n    pub version: u32,\n'
+                '    pub a: f32,\n    pub b: bool,\n    pub c: f32,\n}\n'
+                'pub struct PonkoPlain {\n    pub a: f32,\n    pub b: f32,\n}\n',
+    }
+    read = lambda path: source[path]
+    at_end = [(GROWS, 'field PonkoThingEx.b in d.rs:6'), (GROWS, 'field PonkoThingEx.c in d.rs:7')]
+    assert descriptor_growth(at_end, read) == at_end
+    assert descriptor_growth([(GROWS, 'field PonkoThingEx.c in d.rs:7')], read)
+    assert not descriptor_growth([(GROWS, 'field PonkoThingEx.b in d.rs:6')], read), 'not the last field'
+    assert not descriptor_growth([(GROWS, 'field PonkoPlain.b in d.rs:10')], read), 'no header'
+    assert not descriptor_growth([('struct_pub_field_missing', 'field PonkoThingEx.c in d.rs:7')], read)
+    everything = [(GROWS, f'field PonkoThingEx.{f} in d.rs:1') for f in 'abc']
+    assert not descriptor_growth(everything, read), 'a descriptor of only new fields is not growth'
+    ffi = ffi_classifier(lambda output: (at_end + [('enum_missing', 'enum PonkoGone')], []), read)
+    covered, allowed, growth = ffi('')
+    assert covered == [('enum_missing', 'enum PonkoGone')] and growth == at_end and allowed == at_end
+    assert outcome(BREAK_EXIT, '', lambda o: ffi(o)[:2]) == 'break', 'growth beside a real break'
+    only_growth = ffi_classifier(lambda output: (at_end, []), read)
+    assert outcome(BREAK_EXIT, '', lambda o: only_growth(o)[:2]) == 'experimental'
+    # A C enum may gain values after its last one; nothing else may.
+    source['e.rs'] = ('/// Doc.\n#[repr(C)]\n#[derive(Clone, Copy)]\npub enum PonkoKind {\n    /// A.\n'
+                      '    PONKO_KIND_A = 0,\n    PONKO_KIND_B = 1,\n    PONKO_KIND_C = 2,\n}\n'
+                      'pub enum RustKind {\n    A,\n    B,\n}\n')
+    assert c_enum_values(source['e.rs'], 'PonkoKind') == ['PONKO_KIND_A', 'PONKO_KIND_B', 'PONKO_KIND_C']
+    last_two = [(GAINS, 'variant PonkoKind:PONKO_KIND_B in e.rs:7'), (GAINS, 'variant PonkoKind:PONKO_KIND_C in e.rs:8')]
+    assert c_enum_growth(last_two, read) == last_two
+    assert not c_enum_growth([(GAINS, 'variant PonkoKind:PONKO_KIND_B in e.rs:7')], read), 'not the last value'
+    assert not c_enum_growth([(GAINS, 'variant RustKind:B in e.rs:12')], read), 'not repr(C)'
+    assert ffi_classifier(lambda output: (last_two, []), read)('')[0] == []
+    # Removing a field no release had is not a break; removing a released one is.
+    tag = {'src/p.rs': 'pub struct Auto {\n    pub on: bool,\n    pub speed: f32,\n}\n'}
+    released = lambda path: tag.get(path)
+    gone = lambda field, struct='Auto', path='src/p.rs': (
+        REMOVES, f'field {field} of struct {struct}, previously in file '
+                 f'/repo/target/semver-checks/git-ab12/cd34/{path}:3')
+    assert unreleased_removals([gone('band'), gone('correction')], released) == [gone('band'), gone('correction')]
+    assert not unreleased_removals([gone('speed')], released), 'the release has it'
+    assert not unreleased_removals([gone('band', 'Other')], released), 'no such struct at the tag'
+    assert not unreleased_removals([gone('band', path='src/q.rs')], released), 'no such file at the tag'
+    assert not unreleased_removals([(REMOVES, 'field band of struct Auto, previously in file /x/p.rs:3')], released)
+    mixed = allowing(lambda output: ([gone('band'), gone('speed')], []),
+                     lambda covered: unreleased_removals(covered, released))
+    assert mixed('') == ([gone('speed')], [gone('band')])
+    assert outcome(BREAK_EXIT, '', mixed) == 'break'
     print('semver-checks.py: self-test passed')
 
 

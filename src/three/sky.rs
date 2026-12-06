@@ -245,9 +245,10 @@ pub struct Sky {
 /// the shafts off.
 ///
 /// Where it can't run, the surfaces march as with `InMaterial`, the same
-/// picture: on WebGL2 and on GPUs with too few texture slots for the
-/// material shaders to read its image (fewer than 20 sampled textures per
-/// shader stage with global illumination's slot, 19 without), and in
+/// picture: on WebGL2 and on GPUs whose material shaders have no texture
+/// slot left for its image after the decals', global illumination's, the
+/// reflections' and the terrain height map's (it is the 21st; the engine
+/// asks for 24 where the GPU has them), and in
 /// views that draw without the frame's depth: [`TargetCamera`]s, the
 /// sky behind everything, and held items (`d3::ViewModel`). Each window
 /// view (split screen) runs a pass of its own.

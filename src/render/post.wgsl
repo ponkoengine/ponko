@@ -429,13 +429,28 @@ fn fs_tonemap(in: Full) -> @location(0) vec4<f32> {
         texel = lens_sample(in.uv);
         bloom_uv = distort(in.uv);
     }
-    // Alpha is 1 where models were drawn and 0 on the background, which
-    // keeps the game's clear color as it is (averaged at the edges).
-    var c = texel.rgb * exposure();
+    var glow = vec3<f32>(0.0);
     if post.mode.z != 0u {
-        c += textureSampleLevel(bloom, linear_clamp, bloom_uv, 0.0).rgb * post.grade.y;
+        glow = textureSampleLevel(bloom, linear_clamp, bloom_uv, 0.0).rgb * post.grade.y;
     }
-    c = max(white_balance(c), vec3<f32>(0.0));
+    let c = grade(texel.rgb * exposure() + glow, in.uv, in.at.xy);
+    // Alpha is 1 where models were drawn and 0 on the background, which
+    // keeps the game's clear color as it is (averaged at the edges). Bloom
+    // is light on the screen, not part of the grading: its halo lands on
+    // the background as on a black model (#823), and adds nothing where it
+    // doesn't reach.
+    var back = texel.rgb;
+    if texel.a < 1.0 && any(glow > vec3<f32>(0.0)) {
+        back += max(grade(glow, in.uv, in.at.xy) - grade(vec3<f32>(0.0), in.uv, in.at.xy), vec3<f32>(0.0));
+    }
+    return vec4<f32>(mix(back, c, texel.a), 1.0);
+}
+
+// Exposed light `c_in` to the output: white balance, contrast, saturation,
+// tone mapping (or HDR output), split toning, the lookup table, vignette
+// and film grain, for the pixel at `uv` (`at` in pixels).
+fn grade(c_in: vec3<f32>, uv: vec2<f32>, at: vec2<f32>) -> vec3<f32> {
+    var c = max(white_balance(c_in), vec3<f32>(0.0));
     // Contrast around middle grey, in stops.
     c = 0.18 * pow(c / 0.18 + 1e-6, vec3<f32>(post.grade.z));
     c = max(mix(vec3<f32>(luma(c)), c, post.grade.w), vec3<f32>(0.0));
@@ -463,12 +478,12 @@ fn fs_tonemap(in: Full) -> @location(0) vec4<f32> {
             c = expand_highlights(c, post.camera.z);
         }
     }
-    let from_center = (in.uv - 0.5) * 2.0;
+    let from_center = (uv - 0.5) * 2.0;
     c *= 1.0 - post.balance.w * smoothstep(0.4, 1.4, dot(from_center, from_center));
     if post.grain.x > 0.0 {
-        c = film_grain(c, in.at.xy);
+        c = film_grain(c, at);
     }
-    return vec4<f32>(mix(texel.rgb, c, texel.a), 1.0);
+    return c;
 }
 
 // ---- Film grain ----

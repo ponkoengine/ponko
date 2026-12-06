@@ -3,9 +3,10 @@
 > **Maturity: [tested](../maturity.md).** Game: none. Tests:
 > `tests/cookbook_3d.rs` runs every recipe. Platforms: Linux, macOS and
 > Windows, headless (the workspace tests in the list of checks). Graphics: not
-> involved.
+> involved. The ground-layer recipe's shader is also drawn by a GPU test
+> (`src/render/terrain_height_render_test.rs`, skipped without a GPU).
 
-Clicking a 3D object and walking a character with a third-person camera, with 3D physics (`Game::physics3d`).
+Clicking a 3D object, walking a character with a third-person camera, with 3D physics (`Game::physics3d`), and laying a layer on the terrain.
 
 ## Click a 3D object
 
@@ -48,3 +49,32 @@ Walk relative to the camera, which follows from behind and comes in front of wal
 
 </div>
 </div>
+
+## Lay a layer on the ground
+
+A sheet of puddles that lies in the dips of the terrain: a flat grid of vertices whose shader stands each one on the ground (`terrain_height`), faces it the way the ground faces (`terrain_normal`) and fades the layer out above the water line. The ground comes from a terrain height map you write the tiles into (see [Terrain height in a shader](../3d.md#terrain-height-in-a-shader)). The same shader serves snow, wet sand, or a decal that hugs the hills.
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../../tests/cookbook_3d.rs:ground_layer}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../../examples/cpp/cookbook.cpp:ground_layer}}
+```
+
+</div>
+</div>
+
+The shader is `assets/shaders/ground_layer.wgsl`:
+
+```wgsl
+{{#include ../../../assets/shaders/ground_layer.wgsl}}
+```
+
+It needs a map made (an error where the GPU can't, which includes a browser): without one the layer lies flat at the height outside the map (0) and shows everywhere. Edit the ground and write the changed rectangle again with `write_terrain_heights_in`, and the puddles follow.

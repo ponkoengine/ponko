@@ -561,6 +561,9 @@ struct Source<'a> {
     /// Its [`Lightmapped`](super::Lightmapped) entry plus one, 0 without
     /// (the shader reads it from the model matrix's spare third slot).
     lightmap: f32,
+    /// Its [`ModelEmissive`](super::ModelEmissive) strength, 1 without (the
+    /// shader reads it from the model matrix's spare fourth slot).
+    emissive: f32,
     /// Its [`ShadowMesh`]: [`OWN_SHADOW`] without one, [`NO_SHADOW`] for
     /// `ShadowMesh(None)`.
     shadow: u32,
@@ -582,8 +585,8 @@ struct Source<'a> {
 }
 
 /// What a model's instance is made from: rotation, position, scale, tint,
-/// decal layers.
-const KEPT: usize = 16;
+/// decal layers, lightmap entry, emissive strength.
+const KEPT: usize = 17;
 
 const OWN_SHADOW: u32 = u32::MAX;
 const NO_SHADOW: u32 = u32::MAX - 1;
@@ -600,6 +603,7 @@ type ModelItem<'a> = (
     Option<&'a ShadowOnly>,
     Option<&'a crate::camera::RenderLayers>,
     Option<&'a super::Lightmapped>,
+    Option<&'a super::ModelEmissive>,
 );
 
 impl<'a> Source<'a> {
@@ -616,6 +620,7 @@ impl<'a> Source<'a> {
         shadow_only: Option<&ShadowOnly>,
         (layers, culler): (Option<&crate::camera::RenderLayers>, &Culler<'_>),
         lightmap: Option<&super::Lightmapped>,
+        emissive: Option<&super::ModelEmissive>,
     ) -> Self {
         let bits = layers.copied().unwrap_or_default().0;
         let swap = culler.swap(model.mesh.id);
@@ -624,6 +629,7 @@ impl<'a> Source<'a> {
             model,
             receives: super::projected::receiver_mask(receives),
             lightmap: lightmap_slot(lightmap),
+            emissive: emissive.map_or(1.0, super::ModelEmissive::strength),
             shadow: match shadow {
                 None => OWN_SHADOW,
                 Some(ShadowMesh(None)) => NO_SHADOW,
@@ -680,6 +686,7 @@ impl<'a> Source<'a> {
             c.a,
             self.receives,
             self.lightmap,
+            self.emissive,
         ]
     }
 
@@ -704,7 +711,25 @@ impl<'a> Source<'a> {
         ];
         let join = |a: u32, b: u32| u64::from(a) | u64::from(b) << 32;
         let pair = |a: f32, b: f32| join(a.to_bits(), b.to_bits());
-        let [qx, qy, qz, qw, px, py, pz, sx, sy, sz, r, g, b, a, receives, lightmap] = self.kept();
+        let [
+            qx,
+            qy,
+            qz,
+            qw,
+            px,
+            py,
+            pz,
+            sx,
+            sy,
+            sz,
+            r,
+            g,
+            b,
+            a,
+            receives,
+            lightmap,
+            emissive,
+        ] = self.kept();
         let words = [
             pair(qx, qy),
             pair(qz, qw),
@@ -713,7 +738,7 @@ impl<'a> Source<'a> {
             pair(sy, sz),
             pair(r, g),
             pair(b, a),
-            join(receives.to_bits(), self.mesh()),
+            join(receives.to_bits(), self.mesh()) ^ u64::from(emissive.to_bits()).rotate_left(41),
             join(self.shadow, self.material) ^ u64::from(lightmap.to_bits()).rotate_left(23),
             // The part list by its content (most models have none).
             u64::from(self.skeleton)
@@ -739,6 +764,7 @@ impl<'a> Source<'a> {
         let mut model = self.transform.matrix().to_cols_array_2d();
         model[0][3] = self.receives;
         model[2][3] = self.lightmap;
+        model[3][3] = self.emissive;
         Instance3D {
             model,
             color: linear(self.model.color),
@@ -753,10 +779,29 @@ pub(crate) fn lightmap_slot(lightmap: Option<&super::Lightmapped>) -> f32 {
 }
 
 /// The model as the GPU reads it, from what was kept to make its instance
-/// (see [`Source::kept`]). The matrix's fourth row is always (0, 0, 0, 1): its first
-/// slot holds the decal layers the model takes.
+/// (see [`Source::kept`]). The matrix's fourth row would be (0, 0, 0, 1): its
+/// first slot holds the decal layers the model takes, its third the lightmap
+/// entry and its fourth the emissive strength.
 fn instance_of(kept: [f32; KEPT]) -> Instance3D {
-    let [qx, qy, qz, qw, px, py, pz, sx, sy, sz, r, g, b, a, receives, lightmap] = kept;
+    let [
+        qx,
+        qy,
+        qz,
+        qw,
+        px,
+        py,
+        pz,
+        sx,
+        sy,
+        sz,
+        r,
+        g,
+        b,
+        a,
+        receives,
+        lightmap,
+        emissive,
+    ] = kept;
     let transform = Transform3D {
         rotation: Quat::from_xyzw(qx, qy, qz, qw),
         position: Vec3::new(px, py, pz),
@@ -765,6 +810,7 @@ fn instance_of(kept: [f32; KEPT]) -> Instance3D {
     let mut model = transform.matrix().to_cols_array_2d();
     model[0][3] = receives;
     model[2][3] = lightmap;
+    model[3][3] = emissive;
     Instance3D {
         model,
         color: linear(crate::color::Color { r, g, b, a }),
@@ -1096,6 +1142,7 @@ type ModelChanged = Or<(
     )>,
     Changed<crate::camera::RenderLayers>,
     Changed<super::Lightmapped>,
+    Changed<super::ModelEmissive>,
 )>;
 
 /// Turns on change tracking for every component a model is collected from.
@@ -1110,6 +1157,7 @@ fn track_model_changes(world: &mut World) {
     world.track_changes::<ShadowOnly>();
     world.track_changes::<crate::camera::RenderLayers>();
     world.track_changes::<super::Lightmapped>();
+    world.track_changes::<super::ModelEmissive>();
     world.track_changes::<SkinOf>();
 }
 
@@ -1126,6 +1174,7 @@ fn removed_models(world: &World, since: Tick, out: &mut Vec<ponko_ecs::Entity>) 
     out.extend_from_slice(world.removed_since::<ShadowOnly>(since));
     out.extend_from_slice(world.removed_since::<crate::camera::RenderLayers>(since));
     out.extend_from_slice(world.removed_since::<super::Lightmapped>(since));
+    out.extend_from_slice(world.removed_since::<super::ModelEmissive>(since));
     out.extend_from_slice(world.removed_since::<SkinOf>(since));
 }
 
@@ -1205,7 +1254,9 @@ impl Pass<'_> {
     /// `Tracked::results`.
     fn check(
         &self,
-        (entity, t, m, shadow, skeleton, receives, material, parts, shadow_only, layers, lightmap): ModelItem<'_>,
+        (entity, t, m, shadow, skeleton, receives, material, parts, shadow_only, layers, lightmap, emissive): ModelItem<
+            '_,
+        >,
     ) -> u32 {
         let source = Source::of(
             t,
@@ -1218,6 +1269,7 @@ impl Pass<'_> {
             shadow_only,
             (layers, self.culler),
             lightmap,
+            emissive,
         );
         let find = || {
             let bits = entity.to_bits();
@@ -1735,7 +1787,20 @@ impl Tracked {
         let mut models = world.query::<ModelItem<'_>>().filter::<Without<SkinOf>>();
         if !rush {
             models.for_each(
-                |(entity, t, m, shadow, skeleton, receives, material, parts, shadow_only, layers, lightmap)| {
+                |(
+                    entity,
+                    t,
+                    m,
+                    shadow,
+                    skeleton,
+                    receives,
+                    material,
+                    parts,
+                    shadow_only,
+                    layers,
+                    lightmap,
+                    emissive,
+                )| {
                     let k = match self.find(entity) {
                         Some(k) => {
                             found += 1;
@@ -1757,6 +1822,7 @@ impl Tracked {
                         shadow_only,
                         (layers, culler),
                         lightmap,
+                        emissive,
                     );
                     self.settle(k, source, &frame, &mut tally, lists, arena, motion);
                 },
@@ -1773,7 +1839,7 @@ impl Tracked {
         let mut now = std::mem::take(&mut self.fresh_drawn);
         now.clear();
         models.for_each(
-            |(entity, t, m, shadow, skeleton, receives, material, parts, shadow_only, layers, lightmap)| {
+            |(entity, t, m, shadow, skeleton, receives, material, parts, shadow_only, layers, lightmap, emissive)| {
                 let source = Source::of(
                     t,
                     m,
@@ -1785,6 +1851,7 @@ impl Tracked {
                     shadow_only,
                     (layers, culler),
                     lightmap,
+                    emissive,
                 );
                 if sampled(entity) {
                     new += self.rush_sampled(entity, source, &frame, &mut tally, &mut now, lists, arena, motion);

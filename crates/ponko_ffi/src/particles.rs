@@ -7,6 +7,7 @@ use ponko::d3::ParticleBlend as ParticleBlend3D;
 use ponko::d3::ParticleEmitter as ParticleEmitter3D;
 use ponko::d3::ParticleSettings as ParticleSettings3D;
 use ponko::d3::ParticleShape as ParticleShape3D;
+use ponko::d3::ParticleTurbulence;
 use ponko::particles::ParticleSpace as ParticleSpace3D;
 use ponko::{
     particles::ParticleCurve,
@@ -398,6 +399,121 @@ pub unsafe extern "C" fn ponko_ctx_particle_burst(ctx: *mut PonkoCtx, entity_bit
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
             emitter(c, entity_bits)?.burst(count as usize);
+            Ok(())
+        })
+    })
+}
+
+/// Changes the rate of `entity`'s live emitter (particles per second, 0 or
+/// more, finite), for an effect that follows the weather or the time of day.
+/// The particles alive stay and the emission goes on from where it was: no
+/// burst, no gap, nothing reallocated.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_particle_set_rate(std::ptr::null_mut(), 0, 20.0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_particle_set_rate(ctx: *mut PonkoCtx, entity_bits: u64, rate: f32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            if !(rate.is_finite() && rate >= 0.0) {
+                return Err(invalid("particle rate must be finite and not negative"));
+            }
+            emitter(c, entity_bits)?.set_rate(rate);
+            Ok(())
+        })
+    })
+}
+
+/// Changes the gravity of `entity`'s live emitter (an acceleration, finite):
+/// the particles alive feel it from the next frame on.
+/// ```
+/// let g = ponko_ffi::PonkoVec3 { x: 0.0, y: -1.0, z: 0.0 };
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_particle_set_gravity(std::ptr::null_mut(), 0, g) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_particle_set_gravity(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    gravity: PonkoVec3,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            if !finite(&[gravity.x, gravity.y, gravity.z]) {
+                return Err(invalid("particle gravity must be finite"));
+            }
+            emitter(c, entity_bits)?.set_gravity(to_c::<_, Vec3>(gravity));
+            Ok(())
+        })
+    })
+}
+
+/// Changes the tint over lifetime of `entity`'s live emitter: the particles
+/// alive take the new colors at their current age. Key times are in 0..=1
+/// and increasing; no keys (null with a count of 0) restores the default
+/// (white, fading out). The keys are only read during the call.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_particle_set_color_keys(std::ptr::null_mut(), 0, std::ptr::null(), 0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `color_keys` null or `key_count` keys.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_particle_set_color_keys(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    color_keys: *const PonkoParticleColorKey,
+    key_count: usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let list = keys(color_keys, key_count, "color_keys")?;
+            let gradient = gradient_from_c(list)?.unwrap_or_default();
+            emitter(c, entity_bits)?.set_color_over_life(gradient);
+            Ok(())
+        })
+    })
+}
+
+/// Changes the turbulence of `entity`'s live emitter (Rust
+/// `ParticleSettings3D::turbulence`): `strength`, the fastest the noise
+/// moves a particle in units per second along each axis (0 switches it
+/// off), `frequency`, features per world unit, and `scroll`, how fast the
+/// pattern drifts in world units per second. All finite; strength and
+/// frequency not negative.
+/// ```
+/// let s = ponko_ffi::PonkoVec3 { x: 0.0, y: 0.0, z: 0.0 };
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_particle_set_turbulence(std::ptr::null_mut(), 0, 1.0, 1.0, s) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_particle_set_turbulence(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    strength: f32,
+    frequency: f32,
+    scroll: PonkoVec3,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            if !(finite(&[strength, frequency, scroll.x, scroll.y, scroll.z]) && strength >= 0.0 && frequency >= 0.0) {
+                return Err(invalid(
+                    "particle turbulence must be finite, with strength and frequency not negative",
+                ));
+            }
+            emitter(c, entity_bits)?.set_turbulence(ParticleTurbulence::new(strength, frequency).with_scroll(to_c::<
+                _,
+                Vec3,
+            >(
+                scroll
+            )));
             Ok(())
         })
     })

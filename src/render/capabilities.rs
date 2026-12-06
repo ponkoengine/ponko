@@ -49,11 +49,6 @@ pub struct GpuCapabilities {
     /// a batch can hold on each path.
     #[serde(default)]
     pub instance_batches: GpuBatchLimits,
-    /// The render scales (`Post::render_scale`) MetalFX's temporal scaler
-    /// supports on this device, while
-    /// [`GpuFeature::MetalFxTemporalUpscaling`] is available.
-    #[serde(default)]
-    pub metalfx_temporal_render_scale: Option<RenderScaleRange>,
 }
 
 /// The render scales an upscaler supports: `Post::render_scale` from `min`
@@ -270,7 +265,7 @@ const BATCH_VERTEX_BYTES: u64 = 80;
 ///
 /// ```
 /// use ponko::render::GpuFeature;
-/// assert!(GpuFeature::ALL.contains(&GpuFeature::ScreenSpaceReflections));
+/// assert!(GpuFeature::all().contains(&GpuFeature::ScreenSpaceReflections));
 /// assert!(GpuFeature::Decals.is_3d());
 /// assert!(!GpuFeature::Compute.is_3d());
 /// ```
@@ -310,7 +305,7 @@ pub enum GpuFeature {
     MetalFxSpatialUpscaling,
     /// Apple's MetalFX temporal scaler (`Upscaler::MetalFxTemporal`): macOS,
     /// on a GPU MetalFX supports; the render scales it takes are
-    /// [`GpuCapabilities::metalfx_temporal_render_scale`].
+    /// [`Graphics::metalfx_temporal_render_scale`](crate::gfx::Graphics::metalfx_temporal_render_scale).
     MetalFxTemporalUpscaling,
     /// Frame generation (`Graphics::set_frame_generation`): today MetalFX's
     /// frame interpolation, on macOS 26 or later, on a GPU it supports.
@@ -325,8 +320,14 @@ pub enum GpuFeature {
 }
 
 impl GpuFeature {
-    /// Every feature, in declaration order (the report's order).
-    pub const ALL: [GpuFeature; 18] = [
+    /// The thirteen features `v0.2.0` had, in declaration order. It is
+    /// frozen: features added since are not in it, so it is not "every
+    /// feature". Use [`GpuFeature::all`].
+    #[deprecated(
+        since = "0.2.1",
+        note = "frozen at the 13 features of 0.2.0; use `GpuFeature::all()`, which lists every feature"
+    )]
+    pub const ALL: [GpuFeature; 13] = [
         GpuFeature::Timestamps,
         GpuFeature::Compute,
         GpuFeature::StorageBuffers,
@@ -340,19 +341,46 @@ impl GpuFeature {
         GpuFeature::GlobalIllumination,
         GpuFeature::Decals,
         GpuFeature::Multisampling,
-        GpuFeature::MetalFxSpatialUpscaling,
-        GpuFeature::MetalFxTemporalUpscaling,
-        GpuFeature::FrameGeneration,
-        GpuFeature::FsrUpscaling,
-        GpuFeature::DlssSuperResolution,
     ];
+
+    /// Every feature, in declaration order (the report's order). A slice, so
+    /// that a release can add features without changing its type.
+    ///
+    /// ```
+    /// use ponko::render::GpuFeature;
+    /// assert!(GpuFeature::all().contains(&GpuFeature::ScreenSpaceReflections));
+    /// ```
+    #[must_use]
+    pub fn all() -> &'static [GpuFeature] {
+        const EVERY: [GpuFeature; 18] = [
+            GpuFeature::Timestamps,
+            GpuFeature::Compute,
+            GpuFeature::StorageBuffers,
+            GpuFeature::ComputeCulling,
+            GpuFeature::GpuSkinning,
+            GpuFeature::OcclusionCulling,
+            GpuFeature::TemporalAntialiasing,
+            GpuFeature::AmbientOcclusion,
+            GpuFeature::ContactShadows,
+            GpuFeature::ScreenSpaceReflections,
+            GpuFeature::GlobalIllumination,
+            GpuFeature::Decals,
+            GpuFeature::Multisampling,
+            GpuFeature::MetalFxSpatialUpscaling,
+            GpuFeature::MetalFxTemporalUpscaling,
+            GpuFeature::FrameGeneration,
+            GpuFeature::FsrUpscaling,
+            GpuFeature::DlssSuperResolution,
+        ];
+        &EVERY
+    }
 
     /// Whether the feature belongs to the 3D renderer (the `3d` Cargo feature).
     ///
     /// ```
     /// use ponko::render::GpuFeature;
-    /// let only_3d: Vec<_> = GpuFeature::ALL.iter().filter(|f| f.is_3d()).collect();
-    /// assert_eq!(only_3d.len(), GpuFeature::ALL.len() - 2);
+    /// let only_3d: Vec<_> = GpuFeature::all().iter().filter(|f| f.is_3d()).collect();
+    /// assert_eq!(only_3d.len(), GpuFeature::all().len() - 2);
     /// ```
     #[must_use]
     pub fn is_3d(self) -> bool {
@@ -751,15 +779,62 @@ impl GpuLimits {
         self.max_sampled_textures_per_shader_stage > DECAL_SAMPLED_TEXTURES + u32::from(self.gi())
     }
 
+    /// How many sampled textures one stage of the mesh pipelines reads with
+    /// the terrain height map in them: the 16 every device has room for,
+    /// then the decals', global illumination's and the reflections'
+    /// spread image's where they have theirs, then the height map (the
+    /// last of them).
+    #[cfg(feature = "3d")]
+    pub(crate) fn terrain_height_slots(&self) -> u32 {
+        DECAL_SAMPLED_TEXTURES - 1
+            + u32::from(self.decals())
+            + u32::from(self.gi())
+            + u32::from(self.reflection_spread())
+            + 1
+    }
+
+    /// Whether the mesh pipelines have a texture slot for the terrain height
+    /// map past all the others (see [`terrain_height_slots`](Self::terrain_height_slots)).
+    /// WebGL2's 16 have none.
+    ///
+    /// Material shaders that opt into extra images (`// ponko: material
+    /// inputs + textures`) read three more textures and are available
+    /// exactly when `used + 3` fit, `used` being what the frame group
+    /// already binds. A device with just that many (the height map's slot
+    /// plus two) would lose them to the height map, so it has no map: the
+    /// existing feature comes first. With one more slot both fit; with
+    /// fewer the opt-in was already unavailable.
+    #[cfg(feature = "3d")]
+    pub(crate) fn terrain_height(&self) -> bool {
+        let slots = self.terrain_height_slots();
+        self.max_sampled_textures_per_shader_stage >= slots && self.max_sampled_textures_per_shader_stage != slots + 2
+    }
+
+    /// How many sampled textures one stage of the mesh pipelines reads with
+    /// the light shafts' image in them: everything before it (see
+    /// [`terrain_height_slots`](Self::terrain_height_slots); the height
+    /// map's slot only where it has one), then the shafts' image.
+    #[cfg(feature = "3d")]
+    pub(crate) fn light_shaft_slots(&self) -> u32 {
+        self.terrain_height_slots() - 1 + u32::from(self.terrain_height()) + 1
+    }
+
     /// Whether the light shafts' own pass can run (`LightShaftMode::Half`
-    /// and `Quarter`): the material shaders have a texture slot past the
-    /// reflections' spread image for its image (the 19th, or the 20th with
-    /// global illumination). Without one the materials march the shafts
-    /// themselves, as with `LightShaftMode::InMaterial`.
+    /// and `Quarter`): the material shaders have a texture slot for its
+    /// image past all the others (see
+    /// [`light_shaft_slots`](Self::light_shaft_slots); with decals, global
+    /// illumination, the reflections' spread and the terrain height map
+    /// the 21st). As with the height map, a device where it would take the
+    /// slots of the material inputs' three extra images (just the shafts'
+    /// slot plus two) has none: the existing features come first. Without
+    /// one the materials march the shafts themselves, as with
+    /// `LightShaftMode::InMaterial`.
     #[cfg(feature = "3d")]
     pub(crate) fn light_shaft_pass(&self) -> bool {
+        let slots = self.light_shaft_slots();
         self.reflection_spread()
-            && self.max_sampled_textures_per_shader_stage > DECAL_SAMPLED_TEXTURES + 1 + u32::from(self.gi())
+            && self.max_sampled_textures_per_shader_stage >= slots
+            && self.max_sampled_textures_per_shader_stage != slots + 2
     }
 }
 
@@ -774,7 +849,7 @@ pub(crate) fn report(
     three: bool,
 ) -> GpuCapabilities {
     let no_compute = "the device has no compute shaders or storage textures (max_compute_workgroups_per_dimension or max_storage_textures_per_shader_stage is 0, as on WebGL2)";
-    let features = GpuFeature::ALL
+    let features = GpuFeature::all()
         .iter()
         .map(|&feature| {
             let (available, fallback, reason): (bool, String, String) = if feature.is_3d() && !three {
@@ -788,7 +863,7 @@ pub(crate) fn report(
                     ),
                     GpuFeature::Compute => (
                         limits.compute(),
-                        "compute passes and the effects that need them are skipped (see the other entries)".into(),
+                        "texture compute passes run as fragment passes, with the same results; buffer compute passes and the effects that need compute shaders are skipped (see the other entries)".into(),
                         no_compute.into(),
                     ),
                     GpuFeature::StorageBuffers => (
@@ -889,7 +964,6 @@ pub(crate) fn report(
         limits,
         features,
         forced_tier: None,
-        metalfx_temporal_render_scale: None,
     }
 }
 
@@ -1007,16 +1081,35 @@ pub(crate) fn of_device(info: &wgpu::AdapterInfo, device: &wgpu::Device, msaa: (
             GpuFeature::FrameGeneration,
             crate::render::metalfx::interpolation_support(device),
         );
-        // MetalFX states output-to-input factors; the render scale is the
-        // inverse.
         #[cfg(feature = "dlss")]
         caps.set_available(GpuFeature::DlssSuperResolution, crate::render::dlss::support(device));
-        caps.metalfx_temporal_render_scale = temporal.ok().map(|(low, high)| RenderScaleRange {
-            min: 1.0 / high.max(1.0),
-            max: 1.0 / low.max(1.0),
-        });
     }
     caps
+}
+
+/// The render scales MetalFX's temporal scaler takes on `device`; `None`
+/// where it can't run there (its `GpuFeature::MetalFxTemporalUpscaling`
+/// entry is then unavailable). Kept out of [`GpuCapabilities`], whose
+/// fields are fixed since 0.2.0, and read with
+/// `Graphics::metalfx_temporal_render_scale`.
+#[cfg(feature = "window")]
+pub(crate) fn metalfx_temporal_render_scale(device: &wgpu::Device) -> Option<RenderScaleRange> {
+    #[cfg(feature = "3d")]
+    {
+        // MetalFX states output-to-input factors; the render scale is the
+        // inverse.
+        crate::render::metalfx::temporal_support(device)
+            .ok()
+            .map(|(low, high)| RenderScaleRange {
+                min: 1.0 / high.max(1.0),
+                max: 1.0 / low.max(1.0),
+            })
+    }
+    #[cfg(not(feature = "3d"))]
+    {
+        let _ = device;
+        None
+    }
 }
 
 /// What the renderer does where MetalFX can't scale the frame.
@@ -1079,10 +1172,139 @@ mod tests {
     }
 
     #[test]
+    fn the_terrain_height_map_needs_a_slot_past_every_other_texture() {
+        // It is the last of a stage's sampled textures: 16, the decals', the
+        // probes', the reflections' spread image, then its own. Only
+        // devices that offer 20 (the engine asks for up to 24) have it, but
+        // not one whose 22 are what the extra material images need.
+        for (limits, has) in [
+            (webgl2(), false),
+            (webgpu(16), false),
+            (webgpu(17), false),
+            (webgpu(18), false),
+            (webgpu(19), false),
+            (webgpu(20), true),
+            (webgpu(21), true),
+            // 22 is what the extra material images need without the map.
+            (webgpu(22), false),
+            (webgpu(23), true),
+            (webgpu(24), true),
+        ] {
+            assert_eq!(
+                limits.terrain_height(),
+                has,
+                "{} slots",
+                limits.max_sampled_textures_per_shader_stage
+            );
+        }
+        assert_eq!(webgpu(24).terrain_height_slots(), 20);
+        // Without compute shaders there are no probes: one slot fewer.
+        let no_compute = GpuLimits {
+            max_compute_workgroups_per_dimension: 0,
+            ..webgpu(24)
+        };
+        assert_eq!(no_compute.terrain_height_slots(), 19);
+        assert!(
+            !GpuTier::Desktop.minimum_limits().terrain_height(),
+            "not promised by a tier"
+        );
+    }
+
+    #[test]
+    fn the_light_shafts_image_takes_a_slot_after_the_height_map_and_never_the_material_images() {
+        // After 16, the decals', the probes', the reflections' spread image
+        // and the height map's where it has one; never where the extra
+        // material images would lose a slot they have (22 and 23).
+        for (limits, has) in [
+            (webgl2(), false),
+            (webgpu(16), false),
+            (webgpu(18), false),
+            (webgpu(19), false),
+            (webgpu(20), false),
+            (webgpu(21), true),
+            (webgpu(22), false),
+            (webgpu(23), false),
+            (webgpu(24), true),
+        ] {
+            let n = limits.max_sampled_textures_per_shader_stage;
+            assert_eq!(limits.light_shaft_pass(), has, "{n} slots");
+            if has {
+                // With the material images' three, if they fit before.
+                let before = limits.light_shaft_slots() - 1;
+                assert!(before + 3 > n || limits.light_shaft_slots() + 3 <= n, "{n} slots");
+            }
+        }
+        assert_eq!(webgpu(24).light_shaft_slots(), 21);
+        assert!(
+            !GpuTier::Desktop.minimum_limits().light_shaft_pass(),
+            "not promised by a tier: the materials march there"
+        );
+    }
+
+    #[test]
     fn every_feature_is_reported_once_in_order() {
         let r = caps(webgpu(16), false);
         let order: Vec<_> = r.features.iter().map(|f| f.feature).collect();
-        assert_eq!(order, GpuFeature::ALL);
+        assert_eq!(order, GpuFeature::all());
+    }
+
+    /// A number for every variant, by an exhaustive match: adding a variant
+    /// stops this from compiling until the match, `VARIANT_COUNT` and
+    /// `GpuFeature::all()` all know it.
+    fn variant_number(f: GpuFeature) -> usize {
+        match f {
+            GpuFeature::Timestamps => 0,
+            GpuFeature::Compute => 1,
+            GpuFeature::StorageBuffers => 2,
+            GpuFeature::ComputeCulling => 3,
+            GpuFeature::GpuSkinning => 4,
+            GpuFeature::OcclusionCulling => 5,
+            GpuFeature::TemporalAntialiasing => 6,
+            GpuFeature::AmbientOcclusion => 7,
+            GpuFeature::ContactShadows => 8,
+            GpuFeature::ScreenSpaceReflections => 9,
+            GpuFeature::GlobalIllumination => 10,
+            GpuFeature::Decals => 11,
+            GpuFeature::Multisampling => 12,
+            GpuFeature::MetalFxSpatialUpscaling => 13,
+            GpuFeature::MetalFxTemporalUpscaling => 14,
+            GpuFeature::FrameGeneration => 15,
+            GpuFeature::FsrUpscaling => 16,
+            GpuFeature::DlssSuperResolution => 17,
+        }
+    }
+    const VARIANT_COUNT: usize = 18;
+
+    #[test]
+    fn all_lists_every_variant_once_in_declaration_order() {
+        let numbers: Vec<usize> = GpuFeature::all().iter().map(|&f| variant_number(f)).collect();
+        assert_eq!(
+            numbers,
+            (0..VARIANT_COUNT).collect::<Vec<_>>(),
+            "a GpuFeature variant is missing from, repeated in or out of order in GpuFeature::all()"
+        );
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn the_deprecated_all_const_stays_the_thirteen_features_of_rc1() {
+        let rc1: [GpuFeature; 13] = [
+            GpuFeature::Timestamps,
+            GpuFeature::Compute,
+            GpuFeature::StorageBuffers,
+            GpuFeature::ComputeCulling,
+            GpuFeature::GpuSkinning,
+            GpuFeature::OcclusionCulling,
+            GpuFeature::TemporalAntialiasing,
+            GpuFeature::AmbientOcclusion,
+            GpuFeature::ContactShadows,
+            GpuFeature::ScreenSpaceReflections,
+            GpuFeature::GlobalIllumination,
+            GpuFeature::Decals,
+            GpuFeature::Multisampling,
+        ];
+        assert_eq!(GpuFeature::ALL, rc1);
+        assert_eq!(&GpuFeature::all()[..13], &rc1[..]);
     }
 
     #[test]
@@ -1122,7 +1344,7 @@ mod tests {
     #[test]
     fn default_texture_slots_leave_out_decals_and_gi_only() {
         let r = caps(webgpu(16), true);
-        for f in GpuFeature::ALL.into_iter().filter(|f| !f.is_platform()) {
+        for f in GpuFeature::all().iter().copied().filter(|f| !f.is_platform()) {
             let expected = !matches!(f, GpuFeature::Decals | GpuFeature::GlobalIllumination);
             assert_eq!(r.available(f), expected, "{f:?}");
         }
@@ -1215,7 +1437,7 @@ mod tests {
     #[test]
     fn without_the_3d_renderer_its_features_are_off() {
         let r = report(GpuAdapter::default(), webgpu(24), true, (4, 4), false);
-        for f in GpuFeature::ALL {
+        for &f in GpuFeature::all() {
             assert_eq!(r.available(f), !f.is_3d(), "{f:?}");
         }
     }
@@ -1261,14 +1483,16 @@ mod tests {
         use GpuFeature as F;
         // Without the `3d` Cargo feature, every 3D feature is off as well.
         let expect = |documented: &[F]| -> Vec<F> {
-            GpuFeature::ALL
-                .into_iter()
+            GpuFeature::all()
+                .iter()
+                .copied()
                 .filter(|f| !f.is_platform())
                 .filter(|f| documented.contains(f) || (f.is_3d() && !cfg!(feature = "3d")))
                 .collect()
         };
-        let all_but_msaa: Vec<F> = GpuFeature::ALL
-            .into_iter()
+        let all_but_msaa: Vec<F> = GpuFeature::all()
+            .iter()
+            .copied()
             .filter(|f| *f != F::Multisampling && !f.is_platform())
             .collect();
         assert_eq!(GpuTier::WebGl2.unavailable_features(), expect(&all_but_msaa));
@@ -1283,7 +1507,7 @@ mod tests {
     fn higher_tiers_never_lose_a_feature() {
         for w in GpuTier::ALL.windows(2) {
             let (lo, hi) = (w[0].report(), w[1].report());
-            for f in GpuFeature::ALL {
+            for &f in GpuFeature::all() {
                 assert!(!lo.available(f) || hi.available(f), "{f:?} from {} to {}", w[0], w[1]);
             }
         }
@@ -1416,7 +1640,7 @@ mod tests {
         for (label, value) in limits {
             table += &format!("| {label} | {} | {} |\n", value(&webgpu.limits), value(&webgl2.limits));
         }
-        for feature in GpuFeature::ALL.into_iter().filter(|f| !f.is_platform()) {
+        for feature in GpuFeature::all().iter().copied().filter(|f| !f.is_platform()) {
             table += &format!(
                 "| `{}` | {} | {} |\n",
                 name(feature),

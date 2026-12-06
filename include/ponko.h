@@ -263,17 +263,17 @@
 
 #define PONKO_QUERY_FILTER_EX_VERSION 1
 
-#define PONKO_MATERIAL_DESC_EX_VERSION 5
+#define PONKO_MATERIAL_DESC_EX_VERSION 6
 
 #define PONKO_TEXTURE_MAP_COUNT 21
 
 #define PONKO_NAV_BAKE_SETTINGS_EX_VERSION 1
 
-#define PONKO_LIGHTING_EX_VERSION 1
+#define PONKO_LIGHTING_EX_VERSION 2
 
 #define PONKO_POST_EX_VERSION 6
 
-#define PONKO_PARTICLE_SETTINGS3D_EX_VERSION 1
+#define PONKO_PARTICLE_SETTINGS3D_EX_VERSION 2
 
 #define PONKO_CAMERA3D_EX_VERSION 2
 
@@ -345,13 +345,13 @@
 
 #define PONKO_WINDOW_MODE_EX_VERSION 1
 
-#define PONKO_WINDOW_PROPERTIES_EX_VERSION 2
+#define PONKO_WINDOW_PROPERTIES_EX_VERSION 3
 
 #define PONKO_WINDOW_IMAGE_EX_VERSION 1
 
 #define PONKO_WINDOW_MONITOR_EX_VERSION 2
 
-#define PONKO_WINDOW_STATE_EX_VERSION 1
+#define PONKO_WINDOW_STATE_EX_VERSION 2
 
 #define PONKO_WINDOW_EVENT_EX_VERSION 1
 
@@ -1081,6 +1081,13 @@ typedef enum PonkoParticleSpace3D {
   PONKO_PARTICLES_WORLD,
   PONKO_PARTICLES_LOCAL,
 } PonkoParticleSpace3D;
+
+typedef enum PonkoParticleDirection3D {
+  PONKO_PARTICLE_DIRECTION_SHAPE = 0,
+  PONKO_PARTICLE_DIRECTION_AXIS = 1,
+  PONKO_PARTICLE_DIRECTION_RANDOM = 2,
+  PONKO_PARTICLE_DIRECTION_OUTWARD = 3,
+} PonkoParticleDirection3D;
 
 typedef enum PonkoParticleShape2D {
   PONKO_PARTICLES2D_POINT,
@@ -3198,6 +3205,14 @@ typedef struct PonkoGraphicsQuality {
   bool gi;
 } PonkoGraphicsQuality;
 
+typedef struct PonkoTerrainHeightMapDesc {
+  struct PonkoVec2 corner;
+  struct PonkoVec2 size;
+  uint32_t texels_x;
+  uint32_t texels_z;
+  float outside;
+} PonkoTerrainHeightMapDesc;
+
 typedef struct PonkoReflectionProbe3D {
   struct PonkoVec3 size;
   float blend_distance;
@@ -3727,6 +3742,10 @@ typedef struct PonkoQueryFilterEx {
   bool sensors;
 } PonkoQueryFilterEx;
 
+typedef struct PonkoMaterialGlobals {
+  float values[16][4];
+} PonkoMaterialGlobals;
+
 typedef struct PonkoMaterialLayers {
   float clearcoat;
   float clearcoat_roughness;
@@ -3800,6 +3819,14 @@ typedef struct PonkoTextureTransformOverrides {
   struct PonkoTextureTransform transforms[PONKO_TEXTURE_MAP_COUNT];
 } PonkoTextureTransformOverrides;
 
+typedef struct PonkoMaterialInputs {
+  float values[12][4];
+  bool has_textures[2];
+  struct PonkoTexture textures[2];
+  bool has_array;
+  struct PonkoTextureArray array;
+} PonkoMaterialInputs;
+
 typedef struct PonkoMaterialDescEx {
   uint32_t struct_size;
   uint32_t version;
@@ -3812,6 +3839,8 @@ typedef struct PonkoMaterialDescEx {
   struct PonkoMaterialTransmission transmission;
   struct PonkoTextureTransform texture_transform;
   struct PonkoTextureTransformOverrides texture_transform_overrides;
+  bool has_custom_inputs;
+  struct PonkoMaterialInputs custom_inputs;
 } PonkoMaterialDescEx;
 
 typedef struct PonkoNavBakeSettingsEx {
@@ -3826,6 +3855,7 @@ typedef struct PonkoLightingEx {
   struct PonkoLighting lighting;
   float shadow_sun_size;
   float shadow_sun_step;
+  float shadow_strength;
 } PonkoLightingEx;
 
 typedef struct PonkoPostEx {
@@ -3869,6 +3899,11 @@ typedef struct PonkoParticleSettings3DEx {
   uint32_t version;
   struct PonkoParticleSettings3D settings;
   float softness;
+  uint32_t direction;
+  struct PonkoVec3 direction_axis;
+  float turbulence_strength;
+  float turbulence_frequency;
+  struct PonkoVec3 turbulence_scroll;
 } PonkoParticleSettings3DEx;
 
 typedef struct PonkoCamera3DEx {
@@ -4496,6 +4531,7 @@ typedef struct PonkoWindowPropertiesEx {
   bool always_on_top;
   bool decorations;
   bool cap_3d_to_native_pixels;
+  bool maximized;
 } PonkoWindowPropertiesEx;
 
 typedef struct PonkoWindowImageEx {
@@ -4531,6 +4567,7 @@ typedef struct PonkoWindowStateEx {
   bool focused;
   bool minimized;
   uint32_t monitor;
+  bool maximized;
 } PonkoWindowStateEx;
 
 typedef struct PonkoWindowEventEx {
@@ -4570,6 +4607,10 @@ typedef struct PonkoVelocity {
 typedef struct PonkoReceivesDecals {
   uint32_t layers;
 } PonkoReceivesDecals;
+
+typedef struct PonkoModelEmissive {
+  float strength;
+} PonkoModelEmissive;
 
 typedef struct PonkoVelocity3D {
   struct PonkoVec3 linear;
@@ -6954,6 +6995,25 @@ enum PonkoStatus ponko_ctx_particle_burst(struct PonkoCtx *ctx,
                                           uint64_t entity_bits,
                                           uint32_t count);
 
+enum PonkoStatus ponko_ctx_particle_set_rate(struct PonkoCtx *ctx,
+                                             uint64_t entity_bits,
+                                             float rate);
+
+enum PonkoStatus ponko_ctx_particle_set_gravity(struct PonkoCtx *ctx,
+                                                uint64_t entity_bits,
+                                                struct PonkoVec3 gravity);
+
+enum PonkoStatus ponko_ctx_particle_set_color_keys(struct PonkoCtx *ctx,
+                                                   uint64_t entity_bits,
+                                                   const struct PonkoParticleColorKey *color_keys,
+                                                   size_t key_count);
+
+enum PonkoStatus ponko_ctx_particle_set_turbulence(struct PonkoCtx *ctx,
+                                                   uint64_t entity_bits,
+                                                   float strength,
+                                                   float frequency,
+                                                   struct PonkoVec3 scroll);
+
 enum PonkoStatus ponko_ctx_particle_live_count(struct PonkoCtx *ctx,
                                                uint64_t entity_bits,
                                                uint32_t *out_count);
@@ -8933,6 +8993,29 @@ enum PonkoStatus ponko_heightfield_at(const struct PonkoHeightfield *ground,
                                       float *out_height,
                                       struct PonkoVec3 *out_normal);
 
+struct PonkoTerrainHeightMapDesc ponko_terrain_height_map_desc(struct PonkoVec2 corner,
+                                                               struct PonkoVec2 size,
+                                                               uint32_t texels_x,
+                                                               uint32_t texels_z);
+
+enum PonkoStatus ponko_ctx_create_terrain_height_map(struct PonkoCtx *ctx,
+                                                     const struct PonkoTerrainHeightMapDesc *desc);
+
+enum PonkoStatus ponko_ctx_free_terrain_height_map(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_write_terrain_heights(struct PonkoCtx *ctx,
+                                                 const struct PonkoHeightfield *ground,
+                                                 struct PonkoVec2 corner,
+                                                 bool has_area,
+                                                 struct PonkoVec2 area_min,
+                                                 struct PonkoVec2 area_max,
+                                                 size_t *out_texels);
+
+enum PonkoStatus ponko_ctx_clear_terrain_heights(struct PonkoCtx *ctx,
+                                                 struct PonkoVec2 min,
+                                                 struct PonkoVec2 max,
+                                                 size_t *out_texels);
+
 enum PonkoStatus ponko_ctx_set_shadow_mesh(struct PonkoCtx *ctx,
                                            uint64_t entity,
                                            struct PonkoMesh mesh,
@@ -8982,6 +9065,8 @@ struct PonkoDecal3D ponko_decal3d_default(void);
 enum PonkoStatus ponko_decal3d_component(struct PonkoWorld *world, uint32_t *out_id);
 
 enum PonkoStatus ponko_receives_decals_component(struct PonkoWorld *world, uint32_t *out_id);
+
+enum PonkoStatus ponko_model_emissive_component(struct PonkoWorld *world, uint32_t *out_id);
 
 enum PonkoStatus ponko_world_set_shadow_only(struct PonkoWorld *world,
                                              uint64_t entity,
@@ -9131,6 +9216,28 @@ enum PonkoStatus ponko_ctx_instance_cell_len(struct PonkoCtx *ctx,
                                              size_t *output);
 
 enum PonkoStatus ponko_ctx_free_instance_cell(struct PonkoCtx *ctx, struct PonkoInstanceCell cell);
+
+enum PonkoStatus ponko_ctx_set_instance_emissive(struct PonkoCtx *ctx,
+                                                 struct PonkoInstanceBatch batch,
+                                                 size_t first,
+                                                 const float *values,
+                                                 size_t count);
+
+enum PonkoStatus ponko_ctx_instance_emissive(struct PonkoCtx *ctx,
+                                             struct PonkoInstanceBatch batch,
+                                             size_t index,
+                                             float *output);
+
+enum PonkoStatus ponko_ctx_set_instance_cell_emissive(struct PonkoCtx *ctx,
+                                                      struct PonkoInstanceCell cell,
+                                                      size_t first,
+                                                      const float *values,
+                                                      size_t count);
+
+enum PonkoStatus ponko_ctx_instance_cell_emissive(struct PonkoCtx *ctx,
+                                                  struct PonkoInstanceCell cell,
+                                                  size_t index,
+                                                  float *output);
 
 struct PonkoCrowdInstance ponko_crowd_instance_at(struct PonkoVec3 position);
 
@@ -10755,6 +10862,9 @@ enum PonkoStatus ponko_ctx_penetrations3d_ex(struct PonkoCtx *ctx,
                                              size_t capacity,
                                              size_t *out_count);
 
+enum PonkoStatus ponko_ctx_set_material_globals(struct PonkoCtx *ctx,
+                                                const struct PonkoMaterialGlobals *globals);
+
 enum PonkoStatus ponko_material_desc_ex_defaults(struct PonkoMaterialDescEx *desc);
 
 enum PonkoStatus ponko_ctx_create_material_ex(struct PonkoCtx *ctx,
@@ -11817,6 +11927,8 @@ enum PonkoStatus ponko_ctx_window_set_resize_limits(struct PonkoCtx *ctx,
                                                     const struct PonkoVec2 *max);
 
 enum PonkoStatus ponko_ctx_window_set_always_on_top(struct PonkoCtx *ctx, bool value);
+
+enum PonkoStatus ponko_ctx_window_set_maximized(struct PonkoCtx *ctx, bool value);
 
 enum PonkoStatus ponko_ctx_window_set_decorations(struct PonkoCtx *ctx, bool value);
 

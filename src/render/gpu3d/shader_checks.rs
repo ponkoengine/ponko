@@ -81,8 +81,8 @@ pub(super) enum Swap {
         old: Option<(wgpu::ShaderModule, wgpu::RenderPipeline)>,
     },
     Compute {
-        new: wgpu::ComputePipeline,
-        old: Option<(Option<wgpu::ComputePipeline>, bool)>,
+        new: super::compute_fragment::PassPipeline,
+        old: Option<(Option<super::compute_fragment::PassPipeline>, bool)>,
     },
 }
 
@@ -247,6 +247,18 @@ impl Renderer3D {
                     _ => (&builtin.0, builtin.1),
                 };
                 *slot = pipelines.clone();
+                if new.inputs != crate::render::gpu3d::material_input_rules::MaterialInputMode::Legacy {
+                    for material in &mut self.resources.materials {
+                        if material.shader as usize == i {
+                            if pipelines.inputs == crate::render::gpu3d::material_input_rules::MaterialInputMode::Legacy
+                            {
+                                material.use_legacy_inputs();
+                            } else {
+                                material.restore_extra_inputs();
+                            }
+                        }
+                    }
+                }
                 self.shadow_cache.shaders[i] = shadow;
             }
         }

@@ -84,6 +84,15 @@ class CheckRunnerTests(unittest.TestCase):
     def plan(self, system, **changes):
         return runner.plan_checks(self.inventory, system, options(**changes))
 
+    def test_an_interpreter_older_than_the_minimum_is_refused_with_how_to_run_it(self):
+        problem = runner.interpreter_problem((3, 9, 6, "final", 0), "/usr/bin/python3")
+        self.assertIn("needs Python 3.11 or newer", problem)
+        self.assertIn("/usr/bin/python3 is Python 3.9.6", problem)
+        self.assertIn("python3.13 scripts/run-checks.py", problem)
+        self.assertIsNotNone(runner.interpreter_problem((3, 10, 12, "final", 0), "python3"))
+        self.assertIsNone(runner.interpreter_problem((3, 11, 0, "final", 0), "python3"))
+        self.assertIsNone(runner.interpreter_problem((4, 0, 0, "final", 0), "python3"))
+
     def test_each_platform_selects_its_matrix_lane(self):
         for system in ("Linux", "macOS", "Windows"):
             with self.subTest(system=system):

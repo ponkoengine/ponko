@@ -50,6 +50,9 @@ pub(crate) struct Features {
     /// The materials read the light shafts' own pass (see
     /// `GpuLimits::light_shaft_pass`).
     pub shafts: bool,
+    /// The terrain height map's binding is in the frame bind groups (see
+    /// `GpuLimits::terrain_height`); without, `terrain_height()` reads 0.
+    pub height: bool,
 }
 
 /// Which shader module a set is built from: the game's code and the
@@ -167,6 +170,12 @@ impl Counters {
         self.compile_ns.fetch_add(ns, Ordering::Relaxed);
         self.slowest_compile_ns.fetch_max(ns, Ordering::Relaxed);
         self.last_compile_ns.store(ns, Ordering::Relaxed);
+    }
+
+    /// The variant sets built and shaders compiled since the last
+    /// [`take_frame`](Self::take_frame), left for it.
+    pub fn pending_frame(&self) -> usize {
+        usize::try_from(self.frame_created.load(Ordering::Relaxed)).unwrap_or(usize::MAX)
     }
 
     /// The variant sets built and shaders compiled since the last call,
@@ -351,6 +360,7 @@ mod tests {
                 storage: true,
                 spread: false,
                 shafts: false,
+                height: true,
             },
         }
     }

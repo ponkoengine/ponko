@@ -64,11 +64,15 @@ test("every example is in the gallery or named in the README with why it isn't",
   assert.deepEqual(unexplained, [], "add each to examples.json, or name it in the README's \"Which examples are in\" with the reason");
 });
 
-test("the gallery has 2D examples, a 3D scene and a demo that needs WebGPU", () => {
+test("the gallery has 2D examples, a 3D scene and a compute simulation that runs on WebGL2 too", () => {
   const entries = parseManifest(manifestText);
   assert.ok(entries.some((e) => e.kind === "2d"));
   assert.ok(entries.some((e) => e.kind === "3d" && e.webgpu === "optional"), "a 3D scene that runs on WebGL2 too");
-  assert.ok(entries.some((e) => e.webgpu === "required"));
+  // Texture compute passes run as fragment passes without WebGPU: the
+  // check holds the compute demo to moving there.
+  const compute = entries.find((e) => e.example === "compute");
+  assert.equal(compute?.webgpu, "optional");
+  assert.ok(compute?.moves, "the compute demo says what moves, so the check sees it simulate");
 });
 
 test("examples.json keeps one example per line, so adding one is a one-line change", () => {
@@ -87,6 +91,8 @@ test("a manifest with a missing, unknown or bad field is refused with the exampl
   assert.throws(() => parse([entry({ webgpu: "maybe" })]), /"webgpu" must be one of optional, required/);
   assert.throws(() => parse([entry({ kind: "4d" })]), /"kind" must be one of 2d, 3d/);
   assert.throws(() => parse([entry({ features: "3d" })]), /"features" must be a list/);
+  assert.throws(() => parse([entry({ moves: "" })]), /"moves" must say what moves/);
+  assert.equal(parse([entry({ moves: "the ripples" })])[0].moves, "the ripples");
   assert.throws(() => parse([entry(), entry()]), /battle: is listed twice/);
   assert.throws(() => parse([entry({ example: "../x" })]), /may only hold/);
   assert.throws(() => parseManifest("{}"), ManifestError);

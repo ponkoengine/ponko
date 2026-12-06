@@ -90,6 +90,10 @@ pub(super) struct FrameUniform {
     /// The height fog's tint toward the sun ([0]) and away from it ([1]), linear
     /// rgb; [0].w: 1 when either isn't white (`Sky::fog_sun_tint`).
     pub(super) fog_tint: [[f32; 4]; 2],
+    /// The terrain height map (see `terrain_height.rs`): [0] the corner's x
+    /// and z, then 1 / width and 1 / depth (all zero without a map); [1] the
+    /// steps along x and z (texels - 1), the height outside the map, 0.
+    pub(super) terrain_height: [[f32; 4]; 2],
 }
 
 /// Splits elapsed time before rounding the subsecond part to shader precision.
@@ -211,6 +215,7 @@ mod tests {
             sky_params,
             sky_kit,
             fog_tint,
+            terrain_height,
         );
         let names: Vec<&str> = rust.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, declared_fields(), "every field of FrameUniform is listed here");

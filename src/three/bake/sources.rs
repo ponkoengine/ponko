@@ -70,7 +70,7 @@ impl BakeSources {
         &self,
         id: u32,
         matrix: Mat4,
-        tint: Color,
+        (tint, emissive): (Color, f32),
         own: Option<Material>,
         parts: Option<&ModelMaterials>,
     ) -> Option<BakeModel> {
@@ -82,6 +82,9 @@ impl BakeSources {
             let material = listed.or(own).unwrap_or(*material);
             let desc = self.materials.get(&material.id).copied().unwrap_or_default();
             let mut part = PartMaterial::of(&desc, tint);
+            // The copy's own emissive strength (`ModelEmissive`, a batch's
+            // per instance), as the renderer multiplies it in.
+            part.emissive *= emissive;
             part.map = desc.texture.and_then(|t| self.textures.get(&t.id)).cloned();
             model = model.with_part(range.clone(), part);
         }
@@ -255,13 +258,17 @@ impl LightBakeScene {
                 Option<&ModelMaterial>,
                 Option<&ModelMaterials>,
                 Option<&Unbaked>,
+                Option<&super::super::ModelEmissive>,
             )>()
             .iter()
-            .filter(|(_, _, m, _, _, unbaked)| unbaked.is_none() && assets.skin(m.mesh.id).is_none())
-            .map(|(e, t, m, own, parts, _)| (e, t.matrix(), *m, own.map(|o| o.0), parts.cloned()))
+            .filter(|(_, _, m, _, _, unbaked, _)| unbaked.is_none() && assets.skin(m.mesh.id).is_none())
+            .map(|(e, t, m, own, parts, _, emissive)| {
+                let emissive = emissive.map_or(1.0, super::super::ModelEmissive::strength);
+                (e, t.matrix(), *m, own.map(|o| o.0), parts.cloned(), emissive)
+            })
             .collect();
-        for (entity, matrix, model, own, parts) in models {
-            match sources.model(model.mesh.id, matrix, model.color, own, parts.as_ref()) {
+        for (entity, matrix, model, own, parts, emissive) in models {
+            match sources.model(model.mesh.id, matrix, (model.color, emissive), own, parts.as_ref()) {
                 Some(m) => {
                     let lightmapped = m.lightmapped;
                     let index = self.add(m);
@@ -280,12 +287,16 @@ impl LightBakeScene {
                 Option<&ModelMaterial>,
                 Option<&ModelMaterials>,
                 Option<&Unbaked>,
+                Option<&super::super::ModelEmissive>,
             )>()
             .iter()
             .filter(|g| g.5.is_none())
-            .map(|(e, t, g, own, parts, _)| (e, t.matrix(), g.clone(), own.map(|o| o.0), parts.cloned()))
+            .map(|(e, t, g, own, parts, _, emissive)| {
+                let emissive = emissive.map_or(1.0, super::super::ModelEmissive::strength);
+                (e, t.matrix(), g.clone(), own.map(|o| o.0), parts.cloned(), emissive)
+            })
             .collect();
-        for (entity, matrix, group, own, parts) in groups {
+        for (entity, matrix, group, own, parts, emissive) in groups {
             let Some(level) = group.levels.first() else { continue };
             let mut first = None;
             let mut any_lightmap = false;
@@ -294,7 +305,7 @@ impl LightBakeScene {
                 let model = if assets.skin(r.mesh.id).is_some() {
                     None
                 } else {
-                    sources.model(r.mesh.id, at, r.color, own, parts.as_ref())
+                    sources.model(r.mesh.id, at, (r.color, emissive), own, parts.as_ref())
                 };
                 // A renderer whose mesh wasn't kept keeps its place in the
                 // entries (renderer k reads entry first + k) with nothing.
@@ -319,6 +330,7 @@ impl LightBakeScene {
             }
             let Some(level) = batch.levels.first() else { continue };
             for instance in &batch.instances {
+                let emissive = instance.emissive();
                 let mut matrix = Mat4::from_cols_array_2d(&instance.model);
                 // The spare slots of its last row carry other things.
                 matrix.x_axis.w = 0.0;
@@ -326,7 +338,7 @@ impl LightBakeScene {
                 matrix.z_axis.w = 0.0;
                 matrix.w_axis.w = 1.0;
                 let tint = batch.options.tint;
-                if let Some(model) = sources.model(level.mesh.id, matrix, tint, None, None) {
+                if let Some(model) = sources.model(level.mesh.id, matrix, (tint, emissive), None, None) {
                     self.add(model.with_lightmapped(false));
                 }
             }

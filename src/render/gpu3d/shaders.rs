@@ -23,6 +23,7 @@ use super::{
 };
 use super::{Instancing, PipelineRole, ShaderVariant, Sides};
 use crate::render::capabilities::GpuLimits;
+use crate::render::gpu3d::material_input_rules::{MATERIAL_USER_MARKER, MaterialInputMode};
 use crate::render::taa;
 use crate::three::motion::MovedInstance;
 use crate::three::{Instance3D, ShaderDiagnostic, ShaderKind};
@@ -35,6 +36,8 @@ pub(super) struct Shaders {
     /// shadow pass (which can't read the shadow map it draws into).
     pub(super) layout: wgpu::PipelineLayout,
     pub(super) shadow_layout: wgpu::PipelineLayout,
+    pub(super) input_layouts: [Option<super::material_inputs::InputLayouts>; 2],
+    pub(super) requested_inputs: std::collections::HashMap<u32, MaterialInputMode>,
     /// Each shader's pipelines; 0 is the built-in shader. Shaders with the
     /// same code share one set (see `pipeline_cache.rs`).
     pub(super) sets: Vec<Arc<ShaderPipelines>>,
@@ -80,7 +83,7 @@ impl Shaders {
             &shadow_layout,
             "built-in",
             &for_samples(
-                &for_slots(
+                &with_device_parts(
                     compose_shader_storage("", features.decals, features.gi, features.storage),
                     features,
                 ),
@@ -107,6 +110,8 @@ impl Shaders {
         Self {
             layout,
             shadow_layout,
+            input_layouts: Default::default(),
+            requested_inputs: Default::default(),
             sets: vec![builtin],
             cache,
             warm_variants: false,
@@ -163,6 +168,7 @@ impl Shaders {
                 builder,
                 counters: cache.counters.clone(),
                 in_use: true,
+                inputs: old.inputs,
                 reads_scene: old.reads_scene,
                 moves_vertices: old.moves_vertices,
             };
@@ -354,7 +360,7 @@ impl Shaders {
     ) -> Option<String> {
         let (key, _) = self.cache.live().find(|(_, s)| Arc::ptr_eq(s, set))?;
         let drawn = super::vertex_motion::with_past(&key.module.source);
-        let source = for_slots(compose(&drawn, self.features.decals, self.features.gi), self.features);
+        let source = with_device_parts(compose(&drawn, self.features.decals, self.features.gi), self.features);
         Some(for_samples(&source, self.samples, self.float_depth).into_owned())
     }
 
@@ -375,19 +381,23 @@ impl Shaders {
         // Checked as the game wrote it, so messages quote its own code;
         // drawn with its reads of the last frame (see `vertex_motion.rs`).
         let drawn = super::vertex_motion::with_past(user);
-        let features = self.features;
-        let source = for_slots(compose_storage(user, decals, gi, storage), features);
+        let source = with_device_parts(compose_storage(user, decals, gi, storage), self.features);
         crate::render::diagnose(name, ShaderKind::Material, &variant, &source)?;
         let source = match drawn {
             std::borrow::Cow::Borrowed(_) => source,
-            std::borrow::Cow::Owned(ref code) => for_slots(compose_storage(code, decals, gi, storage), features),
+            std::borrow::Cow::Owned(ref code) => {
+                with_device_parts(compose_storage(code, decals, gi, storage), self.features)
+            }
         };
         let past = super::vertex_motion::vertex_past(&drawn, &source);
+        let inputs = MaterialInputMode::of(user);
+        let layouts = inputs.index().and_then(|i| self.input_layouts[i].as_ref());
+        let (layout, shadow_layout) = layouts.map_or((&self.layout, &self.shadow_layout), |l| (&l.main, &l.shadow));
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let mut pipelines = build_pipelines(
             device,
-            &self.layout,
-            &self.shadow_layout,
+            layout,
+            shadow_layout,
             name,
             &for_samples(&source, self.samples, self.float_depth),
             self.samples,
@@ -397,6 +407,7 @@ impl Shaders {
             past,
             self.disk_cache.clone(),
         );
+        pipelines.inputs = inputs;
         pipelines.reads_scene = reads_scene(user);
         pipelines.moves_vertices = defines(user, "vertex") || defines(user, "drawn_position");
         if self.warm_variants {
@@ -681,6 +692,7 @@ pub(super) struct ShaderPipelines {
     /// Whether it reads the scene behind it (`scene_color`, `scene_position`,
     /// `scene_distance`): its transparent surfaces then need a copy of it.
     pub(super) reads_scene: bool,
+    pub(super) inputs: MaterialInputMode,
     /// Whether the game's code has a `vertex` function, which can move a
     /// model's corners anywhere: its see-through models are never moved
     /// in the draw order (see `draw_order.rs`).
@@ -962,10 +974,38 @@ pub(super) fn with_light_shafts(source: String, shafts: bool) -> String {
     out
 }
 
-/// A material shader for this device's optional texture slots: the
-/// reflections' spread image and the light shafts' image.
-pub(super) fn for_slots(source: String, features: Features) -> String {
-    with_light_shafts(with_reflection_spread(source, features.spread), features.shafts)
+/// The first and last lines of the terrain height map's helpers
+/// (`mesh.wgsl`).
+const HEIGHT_BEGIN: &str = "// ---- terrain height map: begin ----";
+const HEIGHT_END: &str = "// ---- terrain height map: end ----";
+
+/// What a device without a texture slot for the terrain height map has
+/// instead: no ground, so every height is the one outside the map (0), and no
+/// point is covered.
+const HEIGHT_FALLBACK: &str = "fn terrain_height_covers(xz: vec2<f32>) -> bool { return false; } \
+fn terrain_height(xz: vec2<f32>) -> f32 { return 0.0; } \
+fn terrain_normal(xz: vec2<f32>) -> vec3<f32> { return vec3<f32>(0.0, 1.0, 0.0); }";
+
+/// A material shader `source` for a device with (`height`) or without a
+/// texture slot for the terrain height map (see `GpuLimits::terrain_height`):
+/// without one, its binding and helpers are replaced by [`HEIGHT_FALLBACK`],
+/// which reads nothing. The lines don't move, so error messages point at the
+/// same lines.
+pub(super) fn with_terrain_height(source: String, height: bool) -> String {
+    if height {
+        return source;
+    }
+    let (Some(begin), Some(end)) = (source.find(HEIGHT_BEGIN), source.find(HEIGHT_END)) else {
+        return source;
+    };
+    let end = end + HEIGHT_END.len();
+    let lines = source[begin..end].matches('\n').count();
+    let mut out = String::with_capacity(source.len());
+    out.push_str(&source[..begin]);
+    out.push_str(HEIGHT_FALLBACK);
+    out.extend(std::iter::repeat_n('\n', lines));
+    out.push_str(&source[end..]);
+    out
 }
 
 /// Whether `device` has a texture slot for the light shafts' image in the
@@ -995,6 +1035,13 @@ pub(super) fn compose_shaft_pass(scale: u32, samples: u32) -> String {
         )
     };
     format!("{MESH_PRELUDE}\n{pass}")
+}
+
+/// A material shader `source` with the parts this device has no slot for
+/// replaced by what reads nothing.
+pub(super) fn with_device_parts(source: String, features: Features) -> String {
+    let source = with_terrain_height(with_reflection_spread(source, features.spread), features.height);
+    with_light_shafts(source, features.shafts)
 }
 
 /// Whether `device` has a texture slot for the reflections' spread image
@@ -1053,6 +1100,10 @@ pub(super) const EFFECT_MAIN: &str = include_str!("../effect_main.wgsl");
 pub(super) const COMPUTE_PRELUDE: &str = include_str!("../compute.wgsl");
 
 pub(super) const COMPUTE_MAIN: &str = include_str!("../compute_main.wgsl");
+
+/// A texture compute pass's entry points where the GPU has no compute
+/// shaders (see `compute_fragment.rs`).
+pub(super) const COMPUTE_FRAGMENT_MAIN: &str = include_str!("../compute_fragment_main.wgsl");
 
 /// Whether WGSL `source` defines a function called `name`.
 pub(super) fn defines(source: &str, name: &str) -> bool {
@@ -1116,7 +1167,10 @@ pub(super) fn compose_material(user: &str, decals: bool, gi: bool) -> String {
     source.push_str(decal_code);
     source.push_str(gi_code);
     source.push_str(baked_code);
-    source.push_str("\n// ---- the game's shader ----\n");
+    let inputs = MaterialInputMode::of(user);
+    source.push_str(inputs.uniforms());
+    source.push_str(inputs.textures());
+    source.push_str(MATERIAL_USER_MARKER);
     source.push_str(user);
     source.push_str("\n// ---- the engine's entry points ----\n");
     if !defines(user, "vertex") {
@@ -1185,6 +1239,22 @@ pub(crate) fn compose_compute(user: &str) -> String {
     } else {
         source.push_str(COMPUTE_MAIN);
     }
+    source
+}
+
+/// A whole texture compute pass shader as a fragment shader (GPUs without
+/// compute shaders, see `compute_fragment.rs`): the same prelude and game
+/// code as [`compose_compute`], with fragment entry points.
+pub(crate) fn compose_compute_fragment(user: &str) -> String {
+    let mut source = String::with_capacity(
+        MESH_PRELUDE.len() + COMPUTE_PRELUDE.len() + user.len() + COMPUTE_FRAGMENT_MAIN.len() + 100,
+    );
+    source.push_str(MESH_PRELUDE);
+    source.push_str(COMPUTE_PRELUDE);
+    source.push_str("\n// ---- the game's compute pass ----\n");
+    source.push_str(user);
+    source.push_str("\n// ---- the engine's entry points ----\n");
+    source.push_str(COMPUTE_FRAGMENT_MAIN);
     source
 }
 
@@ -1373,6 +1443,7 @@ pub(super) fn build_pipelines(
         counters: counters.clone(),
         in_use: false,
         reads_scene: false,
+        inputs: MaterialInputMode::Legacy,
         moves_vertices: false,
     }
 }

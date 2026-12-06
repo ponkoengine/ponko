@@ -30,6 +30,10 @@ fn parts() -> Vec<(&'static str, String)> {
     let update = "\nfn update(i: u32) {}\n";
     vec![
         ("mesh_prelude.wgsl", MESH_PRELUDE.to_string()),
+        (
+            "material_inputs.rs",
+            include_str!("material_input_rules.rs").to_string(),
+        ),
         ("material.wgsl", part(&compose_material(MARK, true, true), "")),
         (
             "sprite.wgsl",

@@ -22,6 +22,8 @@ pub(crate) mod blocks;
 pub(crate) mod capabilities;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod clouds;
+#[cfg(feature = "window")]
+mod compile_hold;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod debug_lines;
 #[cfg(feature = "dlss")]
@@ -119,6 +121,11 @@ pub(crate) use gpu3d::{
     COMPUTE_VARIANT, EFFECT_VARIANT, FULL_MATERIAL_VARIANT, SKY_VARIANT, compose_compute, compose_effect,
     compose_shader, compose_sky,
 };
+
+#[cfg(all(feature = "window", feature = "3d"))]
+pub(crate) fn material_shader_stand_in(source: &str) -> &'static str {
+    gpu3d::material_input_rules::MaterialInputMode::of(source).directive()
+}
 /// Unstable benchmark drivers for `ponko_bench` (feature `bench-internals`).
 #[doc(hidden)]
 #[cfg(all(
@@ -148,8 +155,17 @@ pub use pipeline_stats::{PipelineDiskCache, PipelineManifest, PipelineStats, Pip
 /// (`Graphics::set_anisotropic_filtering`).
 #[cfg(feature = "3d")]
 pub(crate) const DEFAULT_ANISOTROPY: u16 = 8;
+#[cfg(all(feature = "window", feature = "3d"))]
+pub(crate) use shader_diagnostics::require_texel_portable;
 #[cfg(feature = "window")]
 pub(crate) use shader_diagnostics::{diagnose, without_location};
+/// Whether game shader `source` defines function `name` (comments aside).
+#[cfg(all(feature = "window", feature = "3d"))]
+pub(crate) fn defines_function(source: &str, name: &str) -> bool {
+    shader_diagnostics::contract_tokens(source)
+        .windows(3)
+        .any(|t| t[0].0 == "fn" && t[1].0 == name && t[2].0 == "(")
+}
 pub use shader_status::{ShaderDiagnostic, ShaderKind, ShaderOutcome, ShaderStatus};
 
 /// Frame generation's counts (`Graphics::frame_generation_stats`).
@@ -488,11 +504,15 @@ mod auto_exposure_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod baked_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod bloom_halo_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod buffer_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "compressed-textures"))]
 mod compressed_bench;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "compressed-textures"))]
 mod compressed_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod compute_fragment_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod contact_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
@@ -539,6 +559,8 @@ mod lights_bench;
 mod lod_motion_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod lod_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod material_inputs_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod mesh_shader_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
@@ -600,6 +622,8 @@ mod hdr_render_test;
 mod instance_cells_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod instance_cells_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod instance_emissive_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod known_content_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
@@ -687,10 +711,14 @@ mod water_kit_render_test;
 
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod decal_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod terrain_height_render_test;
 
 #[cfg(all(feature = "window", feature = "3d"))]
 mod environment;
 
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod material_inputs_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod quality_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
@@ -723,15 +751,16 @@ pub use crate::three::bake_lighting_gpu;
 // Layers over a material's surface (glTF's material extensions).
 #[cfg(feature = "3d")]
 pub use crate::three::{
-    AmbientOcclusion, AntiAliasing, AutoExposure, BatchCulling, Blend, Compute, ComputePass, Crowd, CrowdAnimation,
-    CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, DepthOfField, Effect, EnvironmentMap, GlobalIllumination,
-    GpuBuffer, GraphicsQuality, Icon, IconPart, InstanceBatch, InstanceBatchOptions, InstanceLevel, LightShaftMode,
-    Lighting, LodFadeTime, LodGroup, LodHysteresis, LodLevel, LodPick, LodRenderer, LodSettings, LodShadow,
-    MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, Material, MaterialDesc, Mesh, MeshCost, MeshData, Model, ModelCamera,
-    ModelLight, ModelLightKind, ModelMaterial, ModelMaterials, ModelProjection, Post, PostVolume, Readback,
-    ReceivesDecals, RenderPasses, RenderTarget, SceneSettings, ScreenEffect, Shader, ShadowFilter, ShadowMesh,
-    ShadowOnly, Sky, SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod,
-    SweepOptions, TargetCamera, TargetEffect, TextureMap, TextureTransform, TextureTransformOverrides, Tonemap,
+    AmbientOcclusion, AntiAliasing, AutoExposure, AutoExposureResponse, BatchCulling, Blend, Compute, ComputePass,
+    Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, DepthOfField, Effect, EnvironmentMap,
+    GlobalIllumination, GpuBuffer, GraphicsQuality, Icon, IconPart, InstanceBatch, InstanceBatchOptions, InstanceLevel,
+    LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis, LodLevel, LodPick, LodRenderer, LodSettings,
+    LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, Material, MaterialDesc, MaterialInputs, Mesh, MeshCost, MeshData,
+    Model, ModelCamera, ModelEmissive, ModelLight, ModelLightKind, ModelMaterial, ModelMaterials, ModelProjection,
+    Post, PostVolume, Readback, ReceivesDecals, RenderPasses, RenderTarget, SceneSettings, ScreenEffect, Shader,
+    ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp,
+    StreamedLod, SweepOptions, TargetCamera, TargetEffect, TextureMap, TextureTransform, TextureTransformOverrides,
+    Tonemap,
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{

@@ -2633,6 +2633,33 @@ static void plant_trees(ponko::ctx& ctx, const std::vector<float>& heights, ponk
 }
 // ANCHOR_END: ground_height
 
+// ANCHOR: terrain_height
+/// Makes the ground readable by shaders: a map of 513 x 513 heights, one every
+/// half metre, over the 256 m square the tiles cover. Where nothing is
+/// written, a shader reads -2 (the sea).
+static void share_ground(ponko::ctx& ctx) {
+    auto map = ponko::terrain_height_map_of({0, 0}, {256, 256}, 513, 513);
+    map.outside = -2;
+    ctx.create_terrain_height_map(map);
+}
+
+/// A tile that loaded: its ground goes in, whole.
+static void ground_loaded(ponko::ctx& ctx, const ponko::heightfield& ground, ponko::vec2 corner) {
+    ctx.write_terrain_heights(ground, corner);
+}
+
+/// A crater dug in the tile: only the square around it is uploaded, not the map.
+static void ground_edited(ponko::ctx& ctx, const ponko::heightfield& ground, ponko::vec2 corner,
+                          ponko::vec2 centre, float radius) {
+    ctx.write_terrain_heights(ground, corner, {centre.x - radius, centre.y - radius}, {centre.x + radius, centre.y + radius});
+}
+
+/// A tile that streamed out: its square reads the sea again.
+static void ground_unloaded(ponko::ctx& ctx, ponko::vec2 corner, float size) {
+    ctx.clear_terrain_heights(corner, {corner.x + size, corner.y + size});
+}
+// ANCHOR_END: terrain_height
+
 // ANCHOR: streaming
 /// Ground that loads around the camera: tiles 128 m wide within 600 m,
 /// built on worker threads, freed past 800 m, and coarse far ground
@@ -2897,6 +2924,21 @@ static void the_ground_streams_in_and_out() {
         ctx.set_camera3d(camera);
         ground.update(ctx);
         if (ground.cells.to_drop().size() != first) { std::fprintf(stderr, "dropped %zu\n", ground.cells.to_drop().size()); std::abort(); }
+    });
+}
+
+static void the_guide_shares_the_ground_with_shaders_and_follows_edits() {
+    ponko::game("share", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        ponko::heightfield ground(std::vector<float>(65 * 65, 3.0f), 128);
+        try { ground_loaded(ctx, ground, {0, 0}); std::fprintf(stderr, "wrote without a map\n"); std::abort(); }
+        catch (const ponko::error&) {}
+        share_ground(ctx);
+        ground_loaded(ctx, ground, {0, 0});
+        ground_loaded(ctx, ground, {128, 0});
+        // A 10 m square is 21 texels a side, half a metre apart, both ends in.
+        if (ctx.write_terrain_heights(ground, {0, 0}, {55, 55}, {65, 65}) != 21 * 21) { std::fprintf(stderr, "region\n"); std::abort(); }
+        ground_edited(ctx, ground, {0, 0}, {60, 60}, 5);
+        ground_unloaded(ctx, {128, 0}, 128);
     });
 }
 
@@ -3509,6 +3551,24 @@ static void campfire(ponko::ctx& ctx) {
     auto smoke = ponko::particle_settings().rate(20).softness(1.5f);
     ctx.set_particle_emitter3d(ctx.world().spawn(ponko::transform3d_at({0, 0, 0})), smoke);
     // ANCHOR_END: soft_particles
+    // ANCHOR: ambient_particles
+    auto dust = ponko::particle_settings()
+                    .rate(30)
+                    .box({8, 3, 8})                                    // start anywhere in a room
+                    .direction(ponko::particle_direction::random)      // and drift any way
+                    .speed(0.05f, 0.2f)
+                    .lifetime(4, 8)
+                    .gravity({0, 0, 0})
+                    .turbulence(0.3f, 0.4f, {0.2f, 0, 0})              // bent paths, a slow wind
+                    .max_particles(400);
+    auto motes = ctx.world().spawn(ponko::transform3d_at({0, 2, 0}));
+    ctx.set_particle_emitter3d(motes, dust);
+    // Later, as the weather changes: the particles stay, no burst, no gap.
+    ctx.particle_set_rate(motes, 120);
+    ctx.particle_set_gravity(motes, {0, -0.4f, 0});
+    ctx.particle_set_color_over_life(motes, {{0, {1, 1, 1, 0}}, {0.2f, {1, 1, 1, 0.6f}}, {1, {1, 1, 1, 0}}});
+    ctx.particle_set_turbulence(motes, 0.8f, 0.4f, {1.0f, 0, 0}); // a gust
+    // ANCHOR_END: ambient_particles
 }
 
 static void sparks2d(ponko::ctx& ctx) {
@@ -4469,6 +4529,29 @@ void leveled_instances(ponko::ctx& ctx, ponko::mesh near_mesh, ponko::mesh far_m
     ctx.free_instance_batch(batch);
 }
 // ANCHOR_END: instance_levels
+
+// ANCHOR: instance_emissive
+void street_lamps(ponko::ctx& ctx) {
+    // One lamp mesh and one material that glows warm.
+    auto bulb = ponko::material_of({0.2f, 0.2f, 0.2f, 1});
+    bulb.emissive = {1.0f, 0.8f, 0.5f, 1};
+    auto lamp = ctx.create_mesh(ponko::mesh_data::cube(0.4f), ctx.create_material(bulb));
+    std::vector<std::array<float,16>> street;
+    for (int i = 0; i < 8; ++i) street.push_back({1,0,0,0, 0,1,0,0, 0,0,1,0, i * 12.0f,4,0,1});
+    auto lamps = ctx.create_instance_batch(lamp, street, {32.0f, INFINITY, true, ponko::colors::white});
+    // Daytime: every lamp off. Each copy's strength multiplies the
+    // material's emission: 0 dark, 1 as the material says.
+    ctx.set_instance_emissive(lamps, 0, std::vector<float>(8, 0.0f));
+    // Dusk: they come on, except the broken fourth one.
+    ctx.set_instance_emissive(lamps, 0, {1, 1, 1, 0, 1, 1, 1, 1});
+    // Later only the fourth is repaired: one instance is uploaded again.
+    ctx.set_instance_emissive(lamps, 3, {1});
+    // A lamp that is an entity of its own does the same with model_emissive.
+    auto porch = ctx.world().spawn(ponko::transform3d_at({0, 2, 6}), ponko::model_of(lamp), ponko::model_emissive{0});
+    ctx.world().set(porch, ponko::model_emissive{1});
+    ctx.free_instance_batch(lamps);
+}
+// ANCHOR_END: instance_emissive
 
 // ANCHOR: handles
 void stream_out(ponko::ctx& ctx) {
@@ -5533,6 +5616,7 @@ int main() {
     tiles_are_solid_only_near_the_player_and_the_car();
     the_ground_streams_in_and_out();
     the_trees_stand_on_the_ground();
+    the_guide_shares_the_ground_with_shaders_and_follows_edits();
     the_dive_adds_one_effect();
     the_beach_has_five_palms();
     storage_keeps_files_between_runs();

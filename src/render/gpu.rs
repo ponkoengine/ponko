@@ -54,6 +54,11 @@ struct Render3DSettings {
     tiled: bool,
 }
 
+/// macOS: the display a variable refresh range was read for, and the range
+/// (the shortest and longest frame time in seconds; `None` on a fixed-rate
+/// display).
+#[cfg(all(feature = "3d", target_os = "macos"))]
+type AdaptiveRange = (Option<winit::monitor::MonitorHandle>, Option<(f64, f64)>);
 #[cfg(feature = "3d")]
 pub(crate) struct WindowRenderSizes {
     backing: UVec2,
@@ -174,6 +179,9 @@ pub(crate) struct Renderer {
     upload_timer: Option<super::upload_timer::UploadTimer>,
     /// What this GPU can do and the fallbacks used (fixed once opened).
     capabilities: super::GpuCapabilities,
+    /// The render scales MetalFX's temporal scaler takes on this GPU
+    /// (fixed once opened).
+    metalfx_temporal_render_scale: Option<super::RenderScaleRange>,
     /// Draw frames the window can't take into `hidden_target` instead of
     /// skipping them (benchmarks).
     draw_hidden: bool,
@@ -187,6 +195,10 @@ pub(crate) struct Renderer {
     stats: RenderStats,
     /// Pipelines the last frame made and their ms (`RenderDetail::pipelines_created`).
     frame_pipelines: (usize, f32),
+    /// In a browser on WebGPU: frames held back while its GPU process
+    /// compiles the pipelines a frame made (see `compile_hold.rs`); `None`
+    /// elsewhere.
+    compile_hold: Option<super::compile_hold::CompileHold>,
     /// The 3D pass, made when the game first creates a mesh or material.
     /// Boxed: it is tens of kilobytes, and the renderer is moved through
     /// the windowed startup's stack frames (see `game/window.rs`).
@@ -229,7 +241,7 @@ pub(crate) struct Renderer {
     /// variable refresh range (seconds; `None` on a fixed-rate display),
     /// and the display it was read for.
     #[cfg(all(feature = "3d", target_os = "macos"))]
-    adaptive_range: Option<(Option<winit::monitor::MonitorHandle>, Option<(f64, f64)>)>,
+    adaptive_range: Option<AdaptiveRange>,
     /// macOS, adaptive vsync: how long this frame stays on screen at least
     /// (seconds).
     #[cfg(all(feature = "3d", target_os = "macos"))]
@@ -523,6 +535,32 @@ impl Renderer {
         }
     }
 
+    /// Whether this frame waits for the browser's GPU process to compile
+    /// what earlier frames made (see `compile_hold.rs`): a held frame is
+    /// neither prepared nor drawn. Always `false` off WebGPU in a browser.
+    fn compile_holding(&mut self) -> bool {
+        let Some(hold) = &mut self.compile_hold else {
+            return false;
+        };
+        let (waiting, held) = hold.holding();
+        if let Some(line) = held.and_then(super::compile_hold::held_line) {
+            #[cfg(target_arch = "wasm32")]
+            web_sys::console::info_1(&wasm_bindgen::JsValue::from_str(&line));
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = line;
+        }
+        waiting
+    }
+
+    /// Pipelines the 3D renderer built or compiled since the last frame
+    /// took their count (`take_pipelines_created`).
+    fn pipelines_made_pending(&self) -> usize {
+        #[cfg(feature = "3d")]
+        return self.three.as_ref().map_or(0, |three| three.pipelines_created_pending());
+        #[cfg(not(feature = "3d"))]
+        0
+    }
+
     /// A view of the offscreen stand-in for the window, made at its size.
     fn hidden_view(&mut self) -> wgpu::TextureView {
         let (width, height) = (self.config.width, self.config.height);
@@ -635,6 +673,12 @@ impl Renderer {
     /// What this GPU can do, and what the renderer does where it can't.
     pub fn capabilities(&self) -> &super::GpuCapabilities {
         &self.capabilities
+    }
+
+    /// The render scales MetalFX's temporal scaler takes on this GPU;
+    /// `None` where it can't run.
+    pub fn metalfx_temporal_render_scale(&self) -> Option<super::RenderScaleRange> {
+        self.metalfx_temporal_render_scale
     }
 
     /// Read the last collected GPU quality sample before scene preparation.
@@ -1170,6 +1214,8 @@ impl Renderer {
         image_view_formats: &'static [wgpu::TextureFormat],
         #[cfg(feature = "3d")] settings: Render3DSettings,
     ) -> Self {
+        let metalfx_temporal_render_scale = super::capabilities::metalfx_temporal_render_scale(&device);
+        let compile_hold = (device.adapter_info().backend == wgpu::Backend::BrowserWebGpu).then(Default::default);
         // The sRGB view where the window's format is sRGB or it may be
         // viewed as sRGB; else its own format.
         let srgb = config.format.add_srgb_suffix();
@@ -1322,6 +1368,7 @@ impl Renderer {
             device_lost: Default::default(),
             gpu_timing_pinned: false,
             upload_timer,
+            metalfx_temporal_render_scale,
             capabilities,
             draw_hidden: false,
             only_hidden: false,
@@ -1329,6 +1376,7 @@ impl Renderer {
             hidden_in_flight: std::collections::VecDeque::with_capacity(4),
             stats: RenderStats::default(),
             frame_pipelines: (0, 0.0),
+            compile_hold,
             #[cfg(feature = "3d")]
             three: None,
             #[cfg(feature = "3d")]
@@ -1807,6 +1855,51 @@ impl Renderer {
         renderer
     }
 
+    /// Makes the terrain height map (see `gpu3d/terrain_height.rs`).
+    ///
+    /// # Errors
+    ///
+    /// Where the device has no texture slot for it, or the image is wider than its textures go.
+    #[cfg(feature = "3d")]
+    pub fn create_terrain_height_map(
+        &mut self,
+        desc: crate::three::TerrainHeightMapDesc,
+    ) -> Result<(), crate::error::Error> {
+        let device = self.device.clone();
+        self.three().create_terrain_height_map(&device, desc)
+    }
+
+    /// Frees the terrain height map.
+    #[cfg(feature = "3d")]
+    pub fn free_terrain_height_map(&mut self) {
+        let device = self.device.clone();
+        if let Some(three) = &mut self.three {
+            three.free_terrain_height_map(&device);
+        }
+    }
+
+    /// Writes a block of the terrain height map's texels.
+    #[cfg(feature = "3d")]
+    pub fn write_terrain_heights(&mut self, at: [u32; 2], size: [u32; 2], texels: &[f32]) {
+        let queue = self.queue.clone();
+        if let Some(three) = &mut self.three {
+            three.write_terrain_heights(&queue, at, size, texels);
+        }
+    }
+
+    #[cfg(feature = "3d")]
+    pub fn check_material_inputs(&self, desc: &crate::three::MaterialDesc) -> Result<(), Error> {
+        if let Some(three) = &self.three {
+            three.check_material_inputs(desc)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "3d")]
+    pub fn set_material_globals(&mut self, values: [[f32; 4]; 16]) {
+        self.three().set_material_globals(values);
+    }
+
     #[cfg(feature = "3d")]
     pub fn create_material(&mut self, id: u32, desc: &crate::three::GpuMaterialDesc) {
         self.material_mips(desc);
@@ -1888,6 +1981,13 @@ impl Renderer {
     #[cfg(feature = "3d")]
     pub fn supports_gi(&self) -> bool {
         super::gpu3d::supports_gi(&self.device)
+    }
+
+    /// Whether texture compute passes run as fragment passes here: the GPU
+    /// has no compute shaders (WebGL2; see `gpu3d/compute_fragment.rs`).
+    #[cfg(feature = "3d")]
+    pub fn computes_as_fragments(&self) -> bool {
+        !super::gpu3d::can_compute(&self.device)
     }
 
     /// The largest texture array this GPU takes: width and height, and layers.
@@ -1972,6 +2072,11 @@ impl Renderer {
                 self.ensure_mips(id, linear);
             }
         }
+        if let Some(inputs) = &desc.inputs {
+            for id in inputs.textures.into_iter().flatten() {
+                self.ensure_mips(id, false);
+            }
+        }
     }
 
     #[cfg(feature = "3d")]
@@ -2030,6 +2135,11 @@ impl Renderer {
     pub fn set_instance_batch(&mut self, id: u32, batch: Option<&crate::three::instances::Batch>) {
         let (device, queue) = (self.device.clone(), self.queue.clone());
         self.three().set_instance_batch(&device, &queue, id, batch);
+    }
+    #[cfg(feature = "3d")]
+    pub fn write_instance_records(&mut self, id: u32, batch: &crate::three::instances::Batch, changed: &[u32]) {
+        let queue = self.queue.clone();
+        self.three().write_instance_records(&queue, id, batch, changed);
     }
     #[cfg(feature = "3d")]
     pub fn set_crowd(&mut self, id: u32, crowd: Option<&crate::three::crowd::CrowdData>) {
@@ -2201,6 +2311,9 @@ impl Renderer {
     /// `collect_ms`: how long collecting the models took, counted in `cpu_ms`.
     #[cfg(feature = "3d")]
     pub fn prepare_3d(&mut self, scene: &crate::three::Scene3D<'_>, collect_ms: f32) {
+        if self.compile_holding() {
+            return;
+        }
         let start = web_time::Instant::now();
         self.drop_stale_targets();
         let size = (self.config.width, self.config.height);
@@ -2238,6 +2351,9 @@ impl Renderer {
         views: impl ExactSizeIterator<Item = (crate::three::Scene3D<'a>, crate::camera::Viewport, Color)>,
         collect_ms: f32,
     ) {
+        if self.compile_holding() {
+            return;
+        }
         let start = web_time::Instant::now();
         self.drop_stale_targets();
         if !main.0.frame.debug_lines.is_empty() || main.0.frame.window_views.iter().any(|f| !f.debug_lines.is_empty()) {
@@ -3273,6 +3389,22 @@ impl Renderer {
             }
             self.send_hdr_metadata();
         }
+        // In a browser on WebGPU: no frame while its GPU process compiles
+        // what an earlier frame made, and a frame that may make pipelines
+        // is drawn offscreen, not presented (see `compile_hold.rs`).
+        if self.compile_holding() {
+            return FrameStatus::Skipped;
+        }
+        let made = self.pipelines_made_pending();
+        #[cfg(feature = "3d")]
+        let has_3d = self.three.is_some();
+        #[cfg(not(feature = "3d"))]
+        let has_3d = false;
+        let compile_offscreen = !self.lifecycle.suspended()
+            && self
+                .compile_hold
+                .as_mut()
+                .is_some_and(|hold| hold.offscreen(made, has_3d));
         // `None` when the window can't be drawn to right now; a requested
         // screenshot is still drawn (offscreen), so it never waits on the
         // window being visible.
@@ -3327,7 +3459,7 @@ impl Renderer {
             self.present_drawn_frame(true);
         }
         // Paced: the generated image's drawable is taken later.
-        let acquired = if paced || own_frame || self.only_hidden || self.lifecycle.suspended() {
+        let acquired = if paced || own_frame || compile_offscreen || self.only_hidden || self.lifecycle.suspended() {
             wgpu::CurrentSurfaceTexture::Occluded
         } else {
             self.window_surface
@@ -3349,6 +3481,7 @@ impl Renderer {
                 (Some(t), FrameStatus::Presented)
             }
             wgpu::CurrentSurfaceTexture::Occluded if paced || own_frame => (None, FrameStatus::Presented),
+            wgpu::CurrentSurfaceTexture::Occluded if compile_offscreen => (None, FrameStatus::Offscreen),
             wgpu::CurrentSurfaceTexture::Occluded => {
                 self.surface_event(super::surface_lifecycle::SurfaceEvent::Occluded(true));
                 (None, FrameStatus::Occluded)
@@ -3374,13 +3507,13 @@ impl Renderer {
             }
         };
         if !super::surface_lifecycle::SurfaceLifecycle::draw(
-            frame.is_some() || paced || own_frame,
+            frame.is_some() || paced || own_frame || compile_offscreen,
             capture,
             self.draw_hidden,
         ) {
             return status;
         }
-        let hidden = frame.is_none() && !paced && !own_frame && self.draw_hidden;
+        let hidden = frame.is_none() && !paced && !own_frame && (self.draw_hidden || compile_offscreen);
         let status = if hidden { FrameStatus::Offscreen } else { status };
         let mut hidden_view = hidden.then(|| self.hidden_view());
         if hidden {
@@ -3920,6 +4053,18 @@ impl Renderer {
         SUBMIT.end(submit);
         if hidden {
             self.hidden_in_flight.push_back(submitted);
+        }
+        // A frame that made pipelines: the next ones wait until the browser
+        // has compiled them (see `compile_hold.rs`). The offscreen stand-in
+        // for the window goes, unless the game draws hidden frames anyway.
+        let made_now = self.pipelines_made_pending();
+        if let Some(hold) = &mut self.compile_hold
+            && (compile_offscreen || made_now > 0)
+        {
+            hold.hold(&self.queue);
+            if compile_offscreen && !self.draw_hidden {
+                self.hidden_target = None;
+            }
         }
         // With 3D views, the main 3D frame was submitted (and its occlusion
         // readback started) when they were drawn.

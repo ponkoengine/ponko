@@ -2398,3 +2398,152 @@ fn a_glowing_panel_lights_a_closed_room_through_the_probes() {
     assert!(dark <= 6, "negative control: nothing lights the roof directly: {dark}");
     assert!(lit > 60, "the panel's light bounces onto the roof: {lit}");
 }
+
+/// How a [`lamp_room`]'s two lamps are made: one lit, one dark.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Lamps {
+    /// Two models of two materials: the lamp's and one without emission.
+    Materials,
+    /// Two models of the lamp's material, the dark one with `ModelEmissive(0)`.
+    Models,
+    /// One batch of the two on this path, the dark one's strength 0.
+    Batch(BatchPath),
+    /// A cell each, of one batch on this path.
+    Cells(BatchPath),
+}
+
+/// A closed white room in the dark (no sun, sky, ambient or lights) with
+/// two lamps on its floor, west and east: the west one lit, the east one
+/// dark, made as `lamps` says. Returns how bright the roof is above each
+/// (the sum of red, green and blue) after the probes settled; `gi` off,
+/// the roof takes no light at all.
+fn lamp_room(lamps: Lamps, gi: bool) -> Option<[i32; 2]> {
+    let mut rig = Rig::new(true)?;
+    let white = rig.mesh(&MeshData::cube(1.0), MaterialDesc::color(Color::WHITE));
+    let glowing = MaterialDesc {
+        color: Color::BLACK,
+        emissive: Color::rgb(1.0, 0.6, 0.2),
+        ..Default::default()
+    };
+    let lamp = rig.mesh(&MeshData::cube(1.0), glowing);
+    let (inner, outer) = (3.5, 3.9);
+    let walls = [
+        (white, vec3(-outer, -0.9, -outer), vec3(outer, -0.5, outer)), // floor
+        (white, vec3(-outer, 3.5, -outer), vec3(outer, 3.9, outer)),   // roof
+        (white, vec3(-outer, -0.5, -outer), vec3(-inner, 3.5, outer)), // west
+        (white, vec3(inner, -0.5, -outer), vec3(outer, 3.5, outer)),   // east
+        (white, vec3(-inner, -0.5, -outer), vec3(inner, 3.5, -inner)), // north
+        (white, vec3(-inner, -0.5, inner), vec3(inner, 3.5, outer)),   // south
+    ];
+    rig.blocks(&walls, Build::Models);
+    let at = [vec3(-2.5, 0.0, 0.0), vec3(2.5, 0.0, 0.0)];
+    let size = vec3(1.4, 1.0, 1.4);
+    let transforms = at.map(|p| Mat4::from_scale_rotation_translation(size, Quat::IDENTITY, p));
+    let place = |p: Vec3| Transform3D {
+        position: p,
+        scale: size,
+        ..Default::default()
+    };
+    match lamps {
+        Lamps::Materials => {
+            let unlit = rig.mesh(
+                &MeshData::cube(1.0),
+                MaterialDesc {
+                    emissive: Color::BLACK,
+                    ..glowing
+                },
+            );
+            rig.ctx.world.spawn((place(at[0]), Model::new(lamp)));
+            rig.ctx.world.spawn((place(at[1]), Model::new(unlit)));
+        }
+        Lamps::Models => {
+            rig.ctx.world.spawn((place(at[0]), Model::new(lamp)));
+            rig.ctx
+                .world
+                .spawn((place(at[1]), Model::new(lamp), crate::render::ModelEmissive(0.0)));
+        }
+        Lamps::Batch(path) => {
+            rig.renderer.batching.path = path;
+            let batch = rig.ctx.gfx.create_instance_batch(lamp, &transforms, Default::default());
+            rig.sync_row(batch.id);
+            assert!(rig.ctx.gfx.set_instance_emissive(batch, 1, &[0.0]));
+            rig.write_emissive(batch.id);
+        }
+        Lamps::Cells(path) => {
+            rig.renderer.batching.path = path;
+            let batch = rig.ctx.gfx.create_instance_batch(lamp, &[], Default::default());
+            rig.sync_row(batch.id);
+            rig.add_cell(batch, transforms[0]);
+            let east = rig.add_cell(batch, transforms[1]);
+            assert!(rig.ctx.gfx.set_instance_cell_emissive(east, 0, &[0.0]));
+            rig.write_emissive(rig.ctx.gfx.instance_cell_row(east).unwrap());
+        }
+    }
+    let lighting = &mut rig.ctx.scene3d.lighting;
+    lighting.sun_intensity = 0.0;
+    lighting.ambient_intensity = 0.0;
+    rig.ctx.scene3d.sky.sky_color = Color::BLACK;
+    rig.ctx.scene3d.sky.ground_color = Color::BLACK;
+    rig.ctx.scene3d.post.bloom = 0.0;
+    lighting.gi = GlobalIllumination {
+        enabled: gi,
+        extent: vec3(12.0, 6.0, 12.0),
+        spacing: 1.0,
+        probes_per_frame: crate::render::GlobalIllumination::MAX_PROBES_PER_FRAME,
+        intensity: 1.0,
+    };
+    // Below the roof's middle, looking up: the lamps are out of sight.
+    rig.ctx.scene3d.camera.position = vec3(0.0, 0.0, 2.5);
+    rig.ctx.scene3d.camera.look_at(vec3(0.0, 3.5, 0.0));
+    let pixels = rig.draw(if gi { 80 } else { 1 });
+    let roof = |x: f32| rig.at(&pixels, vec3(x, 3.5, 0.0)).iter().sum::<i32>();
+    Some([roof(-1.8), roof(1.8)])
+}
+
+impl Rig {
+    /// Hands the instances the last emissive change changed to the
+    /// renderer, as `Graphics` does.
+    fn write_emissive(&mut self, row: u32) {
+        let assets = &self.ctx.gfx.assets3d;
+        let batch = assets.instance_batches[row as usize].as_ref().expect("live");
+        self.renderer
+            .write_instance_records(&self.queue, row, batch, &assets.emissive_changed);
+    }
+}
+
+#[test]
+fn emissive_copies_light_the_room_as_an_emissive_material_does() {
+    let Some(reference) = lamp_room(Lamps::Materials, true) else {
+        return;
+    };
+    let Some(unlit) = lamp_room(Lamps::Materials, false) else {
+        return;
+    };
+    eprintln!("roof above the lit and the dark lamp: {reference:?}, {unlit:?} without bounced light");
+    // The lamps light the roof only by bounced light.
+    assert!(unlit.iter().all(|&r| r <= 6), "no direct light on the roof: {unlit:?}");
+    // Positive control: the lit material's lamp lights the roof above it
+    // more than the dark one's.
+    assert!(
+        reference[0] > 40 && reference[0] > reference[1] + 15,
+        "the lit lamp lights the roof above it: {reference:?}"
+    );
+    for lamps in [
+        Lamps::Models,
+        Lamps::Batch(BatchPath::Cpu),
+        Lamps::Batch(BatchPath::Gpu),
+        Lamps::Cells(BatchPath::Cpu),
+        Lamps::Cells(BatchPath::Gpu),
+    ] {
+        let Some(roof) = lamp_room(lamps, true) else {
+            return;
+        };
+        eprintln!("{lamps:?}: roof {roof:?}");
+        for k in 0..2 {
+            assert!(
+                (roof[k] - reference[k]).abs() <= 12,
+                "{lamps:?}: lit and dark copies light the roof as two materials do: {roof:?} vs {reference:?}"
+            );
+        }
+    }
+}

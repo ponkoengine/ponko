@@ -4,11 +4,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   MIN_BRIGHT_LUMA,
+  MIN_MOVING,
   MIN_PICTURE_COLORFUL,
   MIN_PICTURE_SPREAD,
   checkWebgpuMessage,
   expectedBackend,
   expectedPage,
+  motionProblem,
   parseGalleryArgs,
   pictureProblem,
   selectExamples,
@@ -17,7 +19,7 @@ import {
 
 const withWebgpu = { webgpu: { canvas: true }, webgl2: { renderer: "x" } };
 const withoutWebgpu = { webgpu: null, webgl2: { renderer: "x" } };
-const needs = { example: "compute", webgpu: "required" };
+const needs = { example: "needs_webgpu", webgpu: "required" };
 const either = { example: "battle", webgpu: "optional" };
 
 test("a demo that needs WebGPU must show its message where the page has none", () => {
@@ -103,4 +105,13 @@ test("a picture of the game passes, and stats from an older runner aren't judged
   assert.equal(pictureProblem({ ...bounds, colorful: 0, spread: MIN_PICTURE_SPREAD }), null);
   assert.equal(pictureProblem({ colors: 40, foreground: 0.5 }), null);
   assert.equal(pictureProblem(null), null);
+});
+
+test("a demo that moves by itself must change its picture", () => {
+  assert.equal(motionProblem(0.3, "the simulated ripples"), null);
+  assert.equal(motionProblem(MIN_MOVING, "the simulated ripples"), null);
+  const still = motionProblem(0, "the simulated ripples");
+  assert.match(still, /didn't move by itself/);
+  assert.match(still, /the simulated ripples/);
+  assert.notEqual(motionProblem(MIN_MOVING / 2, "x"), null);
 });

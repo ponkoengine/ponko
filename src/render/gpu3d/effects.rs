@@ -126,7 +126,7 @@ impl Effects {
             });
             pass.set_pipeline(self.target_pipelines[effect as usize].as_ref().unwrap());
             pass.set_bind_group(0, ctx.frame, &[]);
-            pass.set_bind_group(1, &ctx.resources.material(material).bind_group, &[]);
+            pass.set_bind_group(1, ctx.resources.material(material).base_bind_group(), &[]);
             pass.set_bind_group(2, &ctx.targets.scene_of_hdr, &[]);
             if let Some(dummy) = ctx.storage_dummy {
                 pass.set_bind_group(3, dummy, &[]);
@@ -173,7 +173,7 @@ impl Effects {
                     .expect("listed effect has a pipeline"),
             );
             pass.set_bind_group(0, ctx.frame, &[]);
-            pass.set_bind_group(1, &ctx.resources.material(material).bind_group, &[]);
+            pass.set_bind_group(1, ctx.resources.material(material).base_bind_group(), &[]);
             pass.set_bind_group(2, source, &[]);
             if let Some(dummy) = ctx.storage_dummy {
                 pass.set_bind_group(3, dummy, &[]);
@@ -253,7 +253,8 @@ impl Renderer3D {
         name: &str,
         user: &str,
     ) -> Result<(wgpu::ShaderModule, wgpu::RenderPipeline, Option<shader_checks::Verdict>), Box<ShaderDiagnostic>> {
-        let source = compose_effect(user);
+        // An effect has the frame group, so it reads the terrain height map where there is one.
+        let source = super::shaders::with_terrain_height(compose_effect(user), self.frame_sources.height);
         crate::render::diagnose(name, ShaderKind::Effect, EFFECT_VARIANT, &source)?;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let (module, pipeline) = build_effect(

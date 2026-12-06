@@ -7,6 +7,7 @@ use std::ffi::c_char;
 use ponko::render::GpuCapabilities;
 use ponko::render::GpuFeature;
 use ponko::render::GpuTier;
+use ponko::render::RenderScaleRange;
 
 use crate::ctx::{ctx_access, out};
 use crate::perf::write_text;
@@ -66,15 +67,21 @@ pub enum PonkoGpuFeature {
     PONKO_GPU_FEATURE_DECALS = 11,
     /// The game's multisampling count for the 3D frame.
     PONKO_GPU_FEATURE_MULTISAMPLING = 12,
-    /// Apple's MetalFX spatial upscaler on supported macOS devices.
+    /// Apple's MetalFX spatial scaler (`PONKO_UPSCALER_METALFX_SPATIAL`):
+    /// macOS, on a GPU MetalFX supports.
     PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING = 13,
-    /// Apple's MetalFX temporal upscaler on supported macOS devices.
+    /// Apple's MetalFX temporal scaler (`PONKO_UPSCALER_METALFX_TEMPORAL`):
+    /// macOS, on a GPU MetalFX supports; the render scales it takes are the
+    /// report's `metalfx_temporal_render_scale`.
     PONKO_GPU_FEATURE_METALFX_TEMPORAL_UPSCALING = 14,
-    /// Frame generation through MetalFX on supported macOS 26+ devices.
+    /// Frame generation: today MetalFX's frame interpolation, on macOS 26 or
+    /// later, on a GPU it supports.
     PONKO_GPU_FEATURE_FRAME_GENERATION = 15,
-    /// AMD FSR 3.1 temporal upscaling on GPUs with compute shaders.
+    /// AMD FSR 3.1's temporal upscaler (`PONKO_UPSCALER_FSR`): every GPU
+    /// with compute shaders.
     PONKO_GPU_FEATURE_FSR_UPSCALING = 16,
-    /// Experimental NVIDIA DLSS Super Resolution capability detection.
+    /// NVIDIA DLSS Super Resolution could run here (Rust cargo feature
+    /// `dlss`, experimental). Only detected.
     PONKO_GPU_FEATURE_DLSS_SUPER_RESOLUTION = 17,
 }
 
@@ -124,6 +131,20 @@ unsafe fn with_caps<R>(ctx: *const PonkoCtx, f: impl FnOnce(&GpuCapabilities) ->
     }
 }
 
+/// `caps` as JSON with `metalfx_temporal_render_scale` appended: the C
+/// report keeps the key it has had since MetalFX's temporal scaler came,
+/// while the Rust struct stays as it was in 0.2.0.
+fn report_json(caps: &GpuCapabilities, metalfx_temporal_render_scale: Option<RenderScaleRange>) -> String {
+    let mut json = serde_json::to_string(caps).expect("the report serializes");
+    // The report is an object: open it again at its closing brace.
+    debug_assert!(json.ends_with('}'));
+    json.pop();
+    json.push_str(",\"metalfx_temporal_render_scale\":");
+    json.push_str(&serde_json::to_string(&metalfx_temporal_render_scale).expect("the range serializes"));
+    json.push('}');
+    json
+}
+
 /// Writes `json` to `buffer` like the other text calls: the length to
 /// `out_len`, the text NUL-terminated when it fits.
 unsafe fn json_out(
@@ -144,8 +165,10 @@ unsafe fn json_out(
 }
 
 /// The GPU report as JSON (Rust `ctx.gfx.gpu_capabilities()`): the adapter, its
-/// limits, `tier`, `forced_tier`, and one `{feature, available, fallback,
-/// reason}` entry per feature. Writes its length to `out_len` and, when
+/// limits, `tier`, `forced_tier`, `instance_batches`, one `{feature,
+/// available, fallback, reason}` entry per feature, and
+/// `metalfx_temporal_render_scale` (`{min, max}` or null; Rust
+/// `ctx.gfx.metalfx_temporal_render_scale()`). Writes its length to `out_len` and, when
 /// `capacity` is larger, the NUL-terminated text to `buffer` (call with a
 /// null buffer and capacity 0 to size it). `PONKO_NOT_FOUND` before a GPU
 /// opens (headless runs, before the window).
@@ -166,7 +189,13 @@ pub unsafe extern "C" fn ponko_ctx_gpu_capabilities(
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
-        let json = with_caps(ctx, |caps| serde_json::to_string(caps).expect("the report serializes"))?;
+        let json = ctx_access(ctx, |c| {
+            let caps = c
+                .gfx
+                .gpu_capabilities()
+                .ok_or_else(|| error(PONKO_NOT_FOUND, "no GPU is open (headless, or before the window)"))?;
+            Ok(report_json(caps, c.gfx.metalfx_temporal_render_scale()))
+        })?;
         json_out(buffer, capacity, out_len, &json)
     })
 }
@@ -351,12 +380,29 @@ mod tests {
             assert_eq!(c as usize, id, "{c:?} ABI ID");
             assert_eq!(feature(c as u32).ok(), Some(rust), "{c:?}");
         }
-        for rust in GpuFeature::ALL {
+        for &rust in GpuFeature::all() {
             assert!(
                 features.iter().any(|&(_, mapped)| mapped == rust),
                 "decide whether the C ABI exposes {rust:?}"
             );
         }
         assert!(feature(features.len() as u32).is_err());
+    }
+
+    #[test]
+    fn the_c_report_carries_the_metalfx_temporal_render_scale_after_the_rust_fields() {
+        let caps = GpuTier::Desktop.report();
+        let range = RenderScaleRange { min: 0.5, max: 1.0 };
+        for (scale, expected) in [
+            (Some(range), serde_json::json!({"min": 0.5, "max": 1.0})),
+            (None, serde_json::Value::Null),
+        ] {
+            let json: serde_json::Value = serde_json::from_str(&report_json(&caps, scale)).unwrap();
+            assert_eq!(json["metalfx_temporal_render_scale"], expected);
+            let rust: serde_json::Value = serde_json::to_value(&caps).unwrap();
+            for (key, value) in rust.as_object().unwrap() {
+                assert_eq!(&json[key], value, "{key} as in the Rust report");
+            }
+        }
     }
 }

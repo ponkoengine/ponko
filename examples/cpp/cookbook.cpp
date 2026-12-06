@@ -1636,6 +1636,45 @@ static void clicking_marks_what_the_pointer_is_over() {
     check(chosen == std::vector<ponko::entity>{right}, "click_3d: clicking marked the cube under the pointer, not the other");
 }
 
+// ANCHOR: ground_layer
+// Puddles in the dips of a 128 m tile: a flat sheet over it whose vertices
+// stand on the terrain height map, drawn only where the ground is below 1 m
+// and fading out over the next 0.3 m. assets/shaders/ground_layer.wgsl does
+// the work; the engine keeps the map's texture, you write the ground into it
+// (and again where it changes: see the guide's terrain chapter).
+static ponko::entity lay_puddles(ponko::ctx& ctx, const ponko::heightfield& ground, ponko::vec2 corner) {
+    ctx.create_terrain_height_map(ponko::terrain_height_map_of(corner, {128, 128}, 257, 257)); // throws where the GPU can't (WebGL2)
+    ctx.write_terrain_heights(ground, corner);
+
+    auto look = ponko::material_of(ponko::rgba(0.15f, 0.3f, 0.45f, 0.8f));
+    look.roughness = 0.05f;
+    look.blend = uint32_t(ponko::blend::transparent);
+    look.has_shader = true;
+    look.shader = ctx.load_shader("shaders/ground_layer.wgsl");
+    look.custom[0] = 0.03f; // float 3 cm above the ground
+    look.custom[1] = 1.0f;  // water line at 1 m
+    look.custom[2] = 0.3f;  // fade over 0.3 m
+    auto water = ctx.create_material(look);
+    // A flat grid a metre apart. The shader lifts it, so say where it reaches
+    // or it is culled by the flat sheet's bounds.
+    auto sheet = ctx.create_mesh(ponko::mesh_data::heightfield(std::vector<float>(129 * 129, 0.0f), 128, 1), water);
+    ctx.set_mesh_gpu_bounds(sheet, {64, 0, 64}, 150);
+    return ctx.world().spawn(ponko::transform3d_at({corner.x, 0, corner.y}), ponko::model_of(sheet));
+}
+// ANCHOR_END: ground_layer
+
+static void the_puddle_sheet_is_made_over_the_ground_and_asks_for_the_map() {
+    int models = 0;
+    auto world = ponko::game("puddles", 64, 64).run_headless(1, [&](ponko::ctx& ctx) {
+        std::vector<float> dips(65 * 65, 2.0f);
+        dips[32 * 65 + 32] = 0.0f;
+        ponko::heightfield ground(dips, 128);
+        lay_puddles(ctx, ground, {-64, -64});
+    });
+    world.each([&](const ponko::model&) { ++models; });
+    check(models == 1, "ground_layer: one puddle sheet");
+}
+
 // ANCHOR: walk_3d
 // A frame system, with the `move` action bound as in the first recipe: walk
 // relative to the camera, which follows from behind and comes in front of walls.
@@ -1848,6 +1887,7 @@ int main() {
     a_ray_through_the_pointer_finds_the_cube_under_it_and_nothing_in_the_sky();
     clicking_marks_what_the_pointer_is_over();
     the_hero_walks_where_the_camera_looks_and_the_camera_stays_behind();
+    the_puddle_sheet_is_made_over_the_ground_and_asks_for_the_map();
     three_crabs_from_one_prefab_file_share_a_speed_and_differ_in_heading();
     walking_two_hundred_pixels_takes_five_steps();
     the_cookbook_console_runs_a_native_command();

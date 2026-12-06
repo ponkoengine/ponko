@@ -24,14 +24,14 @@
 
 use std::mem::{offset_of, size_of};
 
-use ponko::render::{Lighting, MaterialLayers, Sky, TextureMap, TextureTransform};
+use ponko::render::{Lighting, MaterialInputs, MaterialLayers, Sky, TextureMap, TextureTransform};
 
 use crate::ctx::{ctx_access, out};
 use crate::nav3d::{PonkoNavBakeSettings, PonkoNavSources, ponko_ctx_bake_navmesh, ponko_nav_bake_settings_default};
 use crate::stencil::{PonkoStencil, ponko_stencil_default, stencil_from_c};
 use crate::three::{
-    PonkoLighting, PonkoMaterial, PonkoMaterialDesc, lighting_to_c, material_from_c, ponko_ctx_set_lighting,
-    ponko_material_desc,
+    PonkoLighting, PonkoMaterial, PonkoMaterialDesc, PonkoTextureArray, array_from_c, lighting_to_c, material_from_c,
+    ponko_ctx_set_lighting, ponko_material_desc,
 };
 use crate::types::{PonkoColor, PonkoTexture, texture_from_c, texture_to_c, to_c};
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, invalid, invalid_owned};
@@ -140,7 +140,7 @@ macro_rules! assert_header {
 // ---- material ---------------------------------------------------------------
 
 /// The version of `PonkoMaterialDescEx` this header describes.
-pub const PONKO_MATERIAL_DESC_EX_VERSION: u32 = 5;
+pub const PONKO_MATERIAL_DESC_EX_VERSION: u32 = 6;
 
 /// Layers over a material's surface (Rust `MaterialLayers`): clear coat,
 /// sheen, specular strength and color, index of refraction, anisotropy and
@@ -533,6 +533,7 @@ impl PonkoTextureTransformOverrides {
 /// Version 1: `desc`, `has_stencil`, `stencil`. Version 2 adds
 /// `masked_tint`, version 3 `unlit` and `layers`, version 4 `transmission`.
 /// Version 5 adds the shared texture transform and per-map overrides.
+/// Version 6 adds the optional custom shader inputs.
 /// ```
 /// use ponko_ffi::*;
 /// let mut d = PonkoMaterialDescEx { struct_size: size_of::<PonkoMaterialDescEx>() as u32, version: PONKO_MATERIAL_DESC_EX_VERSION, ..unsafe { std::mem::zeroed() } };
@@ -569,8 +570,73 @@ pub struct PonkoMaterialDescEx {
     pub texture_transform: PonkoTextureTransform,
     /// Version 5: independent transforms and coordinate sets.
     pub texture_transform_overrides: PonkoTextureTransformOverrides,
+    /// Version 6: whether to use the extra material inputs.
+    pub has_custom_inputs: bool,
+    /// Version 6: extra values and images for an opt-in shader.
+    pub custom_inputs: PonkoMaterialInputs,
 }
 assert_header!(PonkoMaterialDescEx);
+
+/// Additional material inputs for a shader with the custom material inputs directive.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PonkoMaterialInputs {
+    /// Twelve additional vectors, read as `custom_extra[0]` through `[11]`.
+    pub values: [[f32; 4]; 12],
+    /// Whether each of the two extra textures is used.
+    pub has_textures: [bool; 2],
+    /// `custom_texture2` and `custom_texture3`. An empty slot reads white.
+    pub textures: [PonkoTexture; 2],
+    /// Whether the extra array is used.
+    pub has_array: bool,
+    /// `custom_array3`. An empty slot reads a one-layer white array.
+    pub array: PonkoTextureArray,
+}
+
+impl Default for PonkoMaterialInputs {
+    fn default() -> Self {
+        Self {
+            values: [[0.0; 4]; 12],
+            has_textures: [false; 2],
+            textures: [PonkoTexture {
+                id: 0,
+                width: 0,
+                height: 0,
+            }; 2],
+            has_array: false,
+            array: PonkoTextureArray::default(),
+        }
+    }
+}
+
+/// Sixteen shared vectors for the 3D shaders that opt in to custom material inputs.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PonkoMaterialGlobals {
+    /// `custom_globals[0]` through `[15]` in the shader. Defaults to zero.
+    pub values: [[f32; 4]; 16],
+}
+
+/// Replaces the shared custom shader vectors for the next 3D frame.
+///
+/// # Safety
+/// `ctx` must be null or live and `globals` must be null or point to a readable
+/// `PonkoMaterialGlobals` for the duration of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_material_globals(
+    ctx: *mut PonkoCtx,
+    globals: *const PonkoMaterialGlobals,
+) -> PonkoStatus {
+    // SAFETY: both pointers are covered by the caller contract, with nulls checked.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let globals = globals.as_ref().ok_or_else(|| invalid("material globals are null"))?;
+            c.gfx
+                .set_material_globals(globals.values.map(ponko::prelude::Vec4::from_array));
+            Ok(())
+        })
+    })
+}
 
 impl Versioned for PonkoMaterialDescEx {
     const NAME: &'static str = "PonkoMaterialDescEx";
@@ -582,6 +648,7 @@ impl Versioned for PonkoMaterialDescEx {
             3 => Some(end_of!(Self, layers: PonkoMaterialLayers)),
             4 => Some(end_of!(Self, transmission: PonkoMaterialTransmission)),
             5 => Some(end_of!(Self, texture_transform_overrides: PonkoTextureTransformOverrides)),
+            6 => Some(end_of!(Self, custom_inputs: PonkoMaterialInputs)),
             _ => None,
         }
     }
@@ -605,6 +672,8 @@ fn material_defaults() -> PonkoMaterialDescEx {
         transmission: transmission_to_c(&ponko::render::Transmission::NONE),
         texture_transform: PonkoTextureTransform::IDENTITY,
         texture_transform_overrides: PonkoTextureTransformOverrides::NONE,
+        has_custom_inputs: false,
+        custom_inputs: Default::default(),
     }
 }
 
@@ -633,6 +702,17 @@ fn material_ex(c: &ponko::prelude::Ctx, d: &PonkoMaterialDescEx) -> Result<ponko
         .with_unlit(d.unlit)
         .with_layers(layers_from_c(&d.layers).with_transmission(transmission_from_c(&d.transmission)))
         .with_texture_transform(d.texture_transform.to_rust());
+    if d.has_custom_inputs {
+        let inputs = &d.custom_inputs;
+        desc.custom_inputs = Some(
+            MaterialInputs::default()
+                .with_values(inputs.values.map(ponko::prelude::Vec4::from_array))
+                .with_textures(std::array::from_fn(|i| {
+                    inputs.has_textures[i].then(|| texture_from_c(inputs.textures[i]))
+                }))
+                .with_array(inputs.has_array.then(|| array_from_c(inputs.array))),
+        );
+    }
     let overrides = &d.texture_transform_overrides;
     if (overrides.transform_mask | overrides.uv1_mask) >> PONKO_TEXTURE_MAP_COUNT != 0 {
         return Err(invalid("texture transform overrides contain an unknown map bit"));
@@ -653,7 +733,8 @@ fn material_ex(c: &ponko::prelude::Ctx, d: &PonkoMaterialDescEx) -> Result<ponko
 /// Puts a material on the GPU, from a versioned description (as
 /// `ponko_ctx_create_material`, plus a stencil state with `has_stencil`,
 /// from version 2 `masked_tint`, from version 3 `unlit` and `layers`, from
-/// version 4 `transmission`, and from version 5 texture transforms). Layers out of range, with a
+/// version 4 `transmission`, from version 5 texture transforms and from version 6
+/// custom shader inputs). Layers out of range, with a
 /// custom shader or reading more than two images are refused with
 /// `PONKO_INVALID_ARGUMENT`.
 /// # Safety
@@ -804,7 +885,7 @@ pub unsafe extern "C" fn ponko_ctx_bake_navmesh_ex(
 // ---- lighting ---------------------------------------------------------------
 
 /// The version of `PonkoLightingEx` this header describes.
-pub const PONKO_LIGHTING_EX_VERSION: u32 = 1;
+pub const PONKO_LIGHTING_EX_VERSION: u32 = 2;
 
 /// The sun and the sky's light, in a layout that can grow (Rust
 /// `ctx.scene3d.lighting`): `PonkoLighting` plus the fields added since
@@ -812,13 +893,16 @@ pub const PONKO_LIGHTING_EX_VERSION: u32 = 1;
 /// `version` first), change it, and give it back with
 /// `ponko_ctx_set_lighting_ex`.
 ///
-/// Version 1: `lighting`, `shadow_sun_size`, `shadow_sun_step`.
+/// Version 1: `lighting`, `shadow_sun_size`, `shadow_sun_step`. Version 2
+/// adds `shadow_strength`; a version 1 caller leaves it as it is (1, unless
+/// Rust or a newer caller changed it).
 /// ```
 /// use ponko_ffi::*;
 /// let mut l: PonkoLightingEx = unsafe { std::mem::zeroed() };
 /// (l.struct_size, l.version) = (size_of::<PonkoLightingEx>() as u32, PONKO_LIGHTING_EX_VERSION);
 /// assert_eq!(unsafe { ponko_lighting_ex_defaults(&mut l) }, PonkoStatus::PONKO_OK);
 /// assert!((l.shadow_sun_size - 0.53).abs() < 1e-6);
+/// assert_eq!(l.shadow_strength, 1.0);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -841,6 +925,11 @@ pub struct PonkoLightingEx {
     /// (0: off, the default; 0.01 to 0.03 suits a day cycle). Lighting and
     /// the sky still use the exact direction.
     pub shadow_sun_step: f32,
+    /// How dark the sun's shadows are, 0 to 1: the share of the sun's light
+    /// a shadow takes away. At 1 (the default) no sunlight reaches a point
+    /// in shadow; at 0.8 a fifth of it still does. Point and spot light
+    /// shadows ignore it. Version 2.
+    pub shadow_strength: f32,
 }
 assert_header!(PonkoLightingEx);
 
@@ -850,6 +939,7 @@ impl Versioned for PonkoLightingEx {
     fn len_of(version: u32) -> Option<usize> {
         match version {
             1 => Some(end_of!(Self, shadow_sun_step: f32)),
+            2 => Some(end_of!(Self, shadow_strength: f32)),
             _ => None,
         }
     }
@@ -862,6 +952,7 @@ fn lighting_ex_of(l: &Lighting, sky: &Sky) -> PonkoLightingEx {
         lighting: lighting_to_c(l, sky),
         shadow_sun_size: l.shadow_sun_size,
         shadow_sun_step: l.shadow_sun_step,
+        shadow_strength: l.shadow_strength,
     }
 }
 
@@ -896,7 +987,8 @@ pub unsafe extern "C" fn ponko_ctx_lighting_ex(ctx: *mut PonkoCtx, out_lighting:
 }
 
 /// Changes the sun and sky light (the checks of `ponko_ctx_set_lighting`,
-/// plus `shadow_sun_size` 0 to 10 and `shadow_sun_step` 0 or more). Fields
+/// plus `shadow_sun_size` 0 to 10, `shadow_sun_step` 0 or more and
+/// `shadow_strength` 0 to 1). Fields
 /// newer than the caller's version keep their current values. Nothing
 /// changes when it fails.
 /// # Safety
@@ -923,6 +1015,9 @@ pub unsafe extern "C" fn ponko_ctx_set_lighting_ex(
             if !(read.shadow_sun_step.is_finite() && read.shadow_sun_step >= 0.0) {
                 return Err(invalid("shadow_sun_step must be 0 or more"));
             }
+            if !(0.0..=1.0).contains(&read.shadow_strength) {
+                return Err(invalid("shadow_strength must be 0 to 1"));
+            }
             l = Some(read);
             Ok(())
         })
@@ -940,6 +1035,7 @@ pub unsafe extern "C" fn ponko_ctx_set_lighting_ex(
         ctx_access(ctx, |c| {
             c.scene3d.lighting.shadow_sun_size = l.shadow_sun_size;
             c.scene3d.lighting.shadow_sun_step = l.shadow_sun_step;
+            c.scene3d.lighting.shadow_strength = l.shadow_strength;
             Ok(())
         })
     })
@@ -1009,8 +1105,16 @@ mod tests {
                     + size_of::<PonkoTextureTransformOverrides>()
             )
         );
-        assert_eq!(PonkoMaterialDescEx::len_of(6), None);
+        assert_eq!(
+            PonkoMaterialDescEx::len_of(6),
+            Some(offset_of!(PonkoMaterialDescEx, custom_inputs) + size_of::<PonkoMaterialInputs>())
+        );
+        assert_eq!(PonkoMaterialDescEx::len_of(7), None);
         assert!(PonkoNavBakeSettingsEx::len_of(1).unwrap() <= size_of::<PonkoNavBakeSettingsEx>());
-        assert_eq!(PonkoLightingEx::len_of(2), None);
+        assert_eq!(
+            PonkoLightingEx::len_of(2),
+            Some(offset_of!(PonkoLightingEx, shadow_strength) + 4)
+        );
+        assert_eq!(PonkoLightingEx::len_of(3), None);
     }
 }

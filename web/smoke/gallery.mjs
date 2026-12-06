@@ -25,11 +25,13 @@ import { EXIT, UsageError, launchConfig, launchFailureKind, summaryMarkdown, sum
 import {
   GALLERY_USAGE,
   MIN_PROGRESS_DRAWS,
+  MOVING_SECONDS,
   PICTURE_RETRY_SECONDS,
   PROGRESS_SECONDS,
   checkWebgpuMessage,
   expectedBackend,
   expectedPage,
+  motionProblem,
   parseGalleryArgs,
   pictureProblem,
   selectExamples,
@@ -101,6 +103,53 @@ async function checkIndex(browser, url, examples) {
   } finally {
     await context.close();
   }
+}
+
+/**
+ * The fraction of the canvas's pixels that changed since the last call on
+ * this page (0 the first time): from the PNG screenshot `png`, or with null
+ * a copy of the canvas (a WebGPU canvas the screenshot misses). A pixel
+ * changed when a channel moved by more than 8 of 255 (not dithering).
+ */
+async function changedFraction(page, png) {
+  return page.evaluate(
+    async ([base64, selector]) => {
+      let image;
+      if (base64) {
+        image = new Image();
+        image.src = `data:image/png;base64,${base64}`;
+        await image.decode();
+      } else {
+        image = document.querySelector(selector);
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext("2d");
+      if (base64) {
+        ctx.drawImage(image, 0, 0);
+      } else {
+        await new Promise((ok) =>
+          requestAnimationFrame(() => {
+            ctx.drawImage(image, 0, 0);
+            ok();
+          }),
+        );
+      }
+      const { data } = ctx.getImageData(0, 0, image.width, image.height);
+      const last = window.__galleryLastPixels;
+      window.__galleryLastPixels = data;
+      if (!last || last.length !== data.length) return 0;
+      let changed = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (Math.abs(data[i] - last[i]) > 8 || Math.abs(data[i + 1] - last[i + 1]) > 8 || Math.abs(data[i + 2] - last[i + 2]) > 8) {
+          changed += 1;
+        }
+      }
+      return changed / (data.length / 4);
+    },
+    [png ? png.toString("base64") : null, GAME_CANVAS],
+  );
 }
 
 /** Opens one example's page and checks it; fills `report` and returns its outcome. */
@@ -228,10 +277,25 @@ async function checkExample(browser, url, entry, args, caps, report) {
     }
     if (problem) throw new Failure("picture", `${problem} after ${PICTURE_RETRY_SECONDS}s more; see canvas.png`);
     const { spread, brightLuma } = picture(report.canvas);
+    // Motion: a demo that moves by itself changes its picture with no input.
+    let moved = "";
+    if (entry.moves) {
+      const readback = Boolean(report.canvas.readback && !blank(report.canvas.readback));
+      const grab = async () => (readback ? null : await page.screenshot({ clip: box, timeout: 60_000 }));
+      await changedFraction(page, await grab());
+      await sleep(MOVING_SECONDS * 1000);
+      failure = appFailure(await pageState(page));
+      if (failure) throw failure;
+      const changed = await changedFraction(page, await grab());
+      report.moving = { changed, seconds: MOVING_SECONDS, moves: entry.moves };
+      const still = motionProblem(changed, entry.moves);
+      if (still) throw new Failure("still", still);
+      moved = `; ${(changed * 100).toFixed(1)}% of it moved in ${MOVING_SECONDS}s`;
+    }
     return {
       status: EXIT.pass,
       kind: "pass",
-      message: `ran on ${report.backend} (${state.draws} draws; picture: ${(spread * 100).toFixed(0)}% spread, bright ${brightLuma.toFixed(2)})`,
+      message: `ran on ${report.backend} (${state.draws} draws; picture: ${(spread * 100).toFixed(0)}% spread, bright ${brightLuma.toFixed(2)}${moved})`,
     };
   } catch (e) {
     const screenshot = context.pages()[0];

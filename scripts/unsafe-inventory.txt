@@ -167,6 +167,16 @@ src/render/metalfx/macos.rs | temporal_support | src/render/upscale_render_test.
 src/render/metalfx/macos.rs | with_device | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
 src/render/memory.rs | metal_allocated_bytes | src/render/gpu_memory_render_test.rs::adapter_figure_child | gpu
 src/render/memory.rs | dxgi_video_memory | src/render/memory.rs::dxgi_reports_the_video_memory_of_a_real_adapter | windows
+# DLSS detection (feature `dlss`, experimental): NGX started, asked and shut
+# down on the Direct3D 12 device behind wgpu's. Windows only, and only with
+# NVIDIA's DLSS SDK in PONKO_DLSS_SDK (the engine has none of it), so it runs
+# on a Windows test machine with the SDK, by hand: `cargo test -p ponko
+# --features dlss --lib -- dlss` (on Direct3D 12, the default adapter there,
+# or WGPU_BACKEND=dx12). Without an NVIDIA RTX GPU NGX doesn't start, so the
+# block of ngx_query that reads NGX's capability parameters runs only on an
+# RTX GPU, which no test machine of this project has yet.
+src/render/dlss.rs | support | src/render/dlss.rs::asking_for_dlss_answers_without_crashing | windows
+src/render/dlss.rs | ngx_query | src/render/dlss.rs::asking_for_dlss_answers_without_crashing | windows
 src/render/memory.rs | metal_video_memory | src/render/gpu_memory_render_test.rs::video_memory_child | gpu
 src/render/memory.rs | physical_memory | src/render/memory.rs::the_computers_memory_is_read_from_the_system | macos
 src/render/memory.rs | vulkan_video_memory | src/render/gpu_memory_render_test.rs::video_memory_child | gpu

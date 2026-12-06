@@ -57,9 +57,10 @@ pub const PONKO_POST_EX_VERSION: u32 = 6;
 /// `PonkoUpscaler`); an older caller leaves it as it is. Version 4 adds
 /// `auto_exposure` and its `auto_exposure_*` settings; an older caller
 /// leaves them as they are (off, unless Rust or a newer caller turned it
-/// on). Version 5 adds `ssr_transparent`. Version 6 adds the auto exposure
-/// neutral band, correction and proportional speed. Older callers leave
-/// these fields as they are.
+/// on). Version 5 adds `ssr_transparent`; an older caller leaves it as it is.
+/// Version 6 adds `auto_exposure_neutral_band`, `auto_exposure_correction`
+/// and `auto_exposure_proportional` (Rust `Post::auto_exposure_response`); an
+/// older caller leaves them as they are.
 /// ```
 /// use ponko_ffi::*;
 /// let mut p: PonkoPostEx = unsafe { std::mem::zeroed() };
@@ -71,6 +72,8 @@ pub const PONKO_POST_EX_VERSION: u32 = 6;
 /// assert!(!p.auto_exposure);
 /// assert_eq!((p.auto_exposure_min, p.auto_exposure_max), (-4.0, 4.0));
 /// assert!(!p.ssr_transparent);
+/// assert_eq!((p.auto_exposure_neutral_band, p.auto_exposure_correction), (0.0, 1.0));
+/// assert!(!p.auto_exposure_proportional);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -162,14 +165,17 @@ pub struct PonkoPostEx {
     /// Default false, in every preset too. Only matters where `post.ssr` is
     /// above 0.
     pub ssr_transparent: bool,
-    /// Version 6. The metered difference in stops that auto exposure leaves
-    /// alone. Finite and non-negative, default 0.
+    /// Version 6. How far, in stops, the picture may be from auto
+    /// exposure's target before the exposure moves at all: within it the
+    /// picture keeps its authored brightness, past it only the excess is
+    /// corrected (0 or more). Default 0.
     pub auto_exposure_neutral_band: f32,
-    /// Share of the difference past the neutral band to correct, 0 to 1.
-    /// Default 1.
+    /// Version 6. The share of the excess past the neutral band that auto
+    /// exposure corrects, 0 to 1. Default 1.
     pub auto_exposure_correction: f32,
-    /// Scale the adaptation speeds by the number of stops still to go,
-    /// with a 0.05-stop floor. Default false.
+    /// Version 6. Auto exposure eases in: its speeds are stops a second per
+    /// stop it still has to go, fast after a big change and slow as it
+    /// settles. Default false: a steady speed.
     pub auto_exposure_proportional: bool,
 }
 assert_header!(PonkoPostEx);
@@ -262,9 +268,9 @@ fn post_ex_of(p: &Post) -> PonkoPostEx {
             height: 0,
         }),
         ssr_transparent: p.ssr_transparent,
-        auto_exposure_neutral_band: p.auto_exposure.neutral_band,
-        auto_exposure_correction: p.auto_exposure.correction,
-        auto_exposure_proportional: p.auto_exposure.proportional,
+        auto_exposure_neutral_band: p.auto_exposure_response.neutral_band,
+        auto_exposure_correction: p.auto_exposure_response.correction,
+        auto_exposure_proportional: p.auto_exposure_response.proportional,
     }
 }
 
@@ -326,7 +332,6 @@ fn post_of_ex(base: Post, ex: &PonkoPostEx) -> Result<Post, Failure> {
         darken_speed: ex.auto_exposure_darken_speed,
         center_weight: ex.auto_exposure_center_weight,
         mask: ex.auto_exposure_has_mask.then(|| texture_from_c(ex.auto_exposure_mask)),
-        ..post.auto_exposure
     };
     if ex.version >= 6 {
         if !non_negative(ex.auto_exposure_neutral_band) || !(0.0..=1.0).contains(&ex.auto_exposure_correction) {
@@ -334,9 +339,9 @@ fn post_of_ex(base: Post, ex: &PonkoPostEx) -> Result<Post, Failure> {
                 "auto_exposure_neutral_band must be finite and non-negative and auto_exposure_correction 0 to 1",
             ));
         }
-        post.auto_exposure.neutral_band = ex.auto_exposure_neutral_band;
-        post.auto_exposure.correction = ex.auto_exposure_correction;
-        post.auto_exposure.proportional = ex.auto_exposure_proportional;
+        post.auto_exposure_response.neutral_band = ex.auto_exposure_neutral_band;
+        post.auto_exposure_response.correction = ex.auto_exposure_correction;
+        post.auto_exposure_response.proportional = ex.auto_exposure_proportional;
     }
     post.split_toning = SplitToning {
         shadows,
@@ -531,7 +536,7 @@ pub unsafe extern "C" fn ponko_post_blend_volumes(
 // ---- particles --------------------------------------------------------------
 
 /// The version of `PonkoParticleSettings3DEx` this header describes.
-pub const PONKO_PARTICLE_SETTINGS3D_EX_VERSION: u32 = 1;
+pub const PONKO_PARTICLE_SETTINGS3D_EX_VERSION: u32 = 2;
 
 /// A 3D emitter's settings, in a layout that can grow (Rust
 /// `ParticleSettings3D`): `PonkoParticleSettings3D` plus the fields added
@@ -540,13 +545,16 @@ pub const PONKO_PARTICLE_SETTINGS3D_EX_VERSION: u32 = 1;
 /// `ponko_ctx_set_particle_emitter3d_ex`. The key pointers inside `settings`
 /// are only read during that call.
 ///
-/// Version 1: `settings`, `softness`.
+/// Version 1: `settings`, `softness`. Version 2 adds the start direction
+/// (`direction`, `direction_axis`) and the turbulence (`turbulence_strength`,
+/// `turbulence_frequency`, `turbulence_scroll`).
 /// ```
 /// use ponko_ffi::*;
 /// let mut s: PonkoParticleSettings3DEx = unsafe { std::mem::zeroed() };
 /// (s.struct_size, s.version) = (size_of::<PonkoParticleSettings3DEx>() as u32, PONKO_PARTICLE_SETTINGS3D_EX_VERSION);
 /// assert_eq!(unsafe { ponko_particle_settings3d_ex_defaults(&mut s) }, PonkoStatus::PONKO_OK);
 /// assert_eq!((s.settings.max_particles, s.softness), (1024, 0.0));
+/// assert_eq!((s.direction, s.turbulence_strength, s.turbulence_frequency), (0, 0.0, 1.0));
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -563,8 +571,48 @@ pub struct PonkoParticleSettings3DEx {
     /// the scene's depth, which costs a copy of the frame. Target cameras
     /// draw particles without it.
     pub softness: f32,
+    /// Version 2. Which way particles start, apart from where: a
+    /// `PonkoParticleDirection3D` (Rust `ParticleSettings3D::direction`).
+    /// Default `PONKO_PARTICLE_DIRECTION_SHAPE`, the shape's own. Another
+    /// value fails with `PONKO_INVALID_ARGUMENT`.
+    pub direction: u32,
+    /// Version 2. The axis of `PONKO_PARTICLE_DIRECTION_AXIS`: finite, not
+    /// zero, any length (it is normalized). Default (0, 1, 0). Ignored for
+    /// the other directions.
+    pub direction_axis: PonkoVec3,
+    /// Version 2. Turbulence (Rust `ParticleSettings3D::turbulence`): the
+    /// fastest the noise moves a particle, in units per second along each
+    /// axis. Default 0: off. Finite, not negative.
+    pub turbulence_strength: f32,
+    /// Version 2. How finely the turbulence varies, in features per world
+    /// unit (1: over about a unit). Default 1. Finite, not negative.
+    pub turbulence_frequency: f32,
+    /// Version 2. How fast the turbulence pattern drifts, in world units per
+    /// second. Default (0, 0, 0). Finite.
+    pub turbulence_scroll: PonkoVec3,
 }
 assert_header!(PonkoParticleSettings3DEx);
+
+/// Which way particles start (`PonkoParticleSettings3DEx::direction`, Rust
+/// `ParticleDirection`). Passed as a `uint32_t`.
+/// ```
+/// assert_eq!(ponko_ffi::PonkoParticleDirection3D::PONKO_PARTICLE_DIRECTION_RANDOM as u32, 2);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(non_camel_case_types)]
+pub enum PonkoParticleDirection3D {
+    /// The shape's own direction (the default): +Y for a point or box,
+    /// outward for a sphere, inside the cone for a cone.
+    PONKO_PARTICLE_DIRECTION_SHAPE = 0,
+    /// Every particle along `direction_axis`.
+    PONKO_PARTICLE_DIRECTION_AXIS = 1,
+    /// Any direction, every one equally likely.
+    PONKO_PARTICLE_DIRECTION_RANDOM = 2,
+    /// Away from the entity's origin through the spawn point (the shape's
+    /// direction for a particle that spawns at the origin).
+    PONKO_PARTICLE_DIRECTION_OUTWARD = 3,
+}
 
 impl Versioned for PonkoParticleSettings3DEx {
     const NAME: &'static str = "PonkoParticleSettings3DEx";
@@ -572,6 +620,7 @@ impl Versioned for PonkoParticleSettings3DEx {
     fn len_of(version: u32) -> Option<usize> {
         match version {
             1 => Some(end_of!(Self, softness: f32)),
+            2 => Some(end_of!(Self, turbulence_scroll: PonkoVec3)),
             _ => None,
         }
     }
@@ -583,12 +632,17 @@ fn particles_defaults() -> PonkoParticleSettings3DEx {
         version: PONKO_PARTICLE_SETTINGS3D_EX_VERSION,
         settings: crate::ponko_particle_settings3d_default(),
         softness: 0.0,
+        direction: PonkoParticleDirection3D::PONKO_PARTICLE_DIRECTION_SHAPE as u32,
+        direction_axis: PonkoVec3 { x: 0.0, y: 1.0, z: 0.0 },
+        turbulence_strength: 0.0,
+        turbulence_frequency: 1.0,
+        turbulence_scroll: PonkoVec3 { x: 0.0, y: 0.0, z: 0.0 },
     }
 }
 
 /// Fills the fields of `settings`' version with the default emitter (as
-/// `ponko_particle_settings3d_default`, soft particles off). `struct_size`
-/// and `version` must be set first.
+/// `ponko_particle_settings3d_default`, soft particles off, the shape's own
+/// direction, no turbulence). `struct_size` and `version` must be set first.
 /// # Safety
 /// `settings` null or a writable descriptor with its header set.
 #[unsafe(no_mangle)]
@@ -602,7 +656,9 @@ pub unsafe extern "C" fn ponko_particle_settings3d_ex_defaults(
 /// Gives `entity` (which needs a 3D transform to draw) a new particle
 /// emitter from versioned settings, replacing any it had along with its
 /// living particles (as `ponko_ctx_set_particle_emitter3d`, plus
-/// `softness`, 0 or more).
+/// `softness`, 0 or more, and from version 2 the start direction and the
+/// turbulence). A caller of version 1 gets the shape's direction and no
+/// turbulence.
 /// # Safety
 /// `ctx` null or live; `settings` null or a readable descriptor, its key
 /// pointers as documented.
@@ -624,7 +680,35 @@ pub unsafe extern "C" fn ponko_ctx_set_particle_emitter3d_ex(
             if !(d.softness.is_finite() && d.softness >= 0.0) {
                 return Err(invalid("particle softness must be 0 or more"));
             }
-            let s = settings_from_c(&d.settings)?.with_softness(d.softness);
+            let direction = match d.direction {
+                0 => ponko::d3::ParticleDirection::Shape,
+                1 => {
+                    let axis: Vec3 = to_c(d.direction_axis);
+                    if !(axis.is_finite() && axis != Vec3::ZERO) {
+                        return Err(invalid("particle direction axis must be finite and not zero"));
+                    }
+                    ponko::d3::ParticleDirection::Axis(axis)
+                }
+                2 => ponko::d3::ParticleDirection::Random,
+                3 => ponko::d3::ParticleDirection::Outward,
+                _ => return Err(invalid("particle direction is not a PonkoParticleDirection3D")),
+            };
+            let scroll: Vec3 = to_c(d.turbulence_scroll);
+            let (strength, frequency) = (d.turbulence_strength, d.turbulence_frequency);
+            if !(strength.is_finite()
+                && strength >= 0.0
+                && frequency.is_finite()
+                && frequency >= 0.0
+                && scroll.is_finite())
+            {
+                return Err(invalid(
+                    "particle turbulence must be finite, with strength and frequency not negative",
+                ));
+            }
+            let s = settings_from_c(&d.settings)?
+                .with_softness(d.softness)
+                .with_direction(direction)
+                .with_turbulence(ponko::d3::ParticleTurbulence::new(strength, frequency).with_scroll(scroll));
             c.world.insert(e, ponko::d3::ParticleEmitter::new(s));
             Ok(())
         })
@@ -1173,6 +1257,10 @@ mod tests {
             Some(offset_of!(PonkoParticleSettings3DEx, softness) + 4)
         );
         assert_eq!(
+            PonkoParticleSettings3DEx::len_of(2),
+            Some(offset_of!(PonkoParticleSettings3DEx, turbulence_scroll) + 12)
+        );
+        assert_eq!(
             PonkoCamera3DEx::len_of(1),
             Some(offset_of!(PonkoCamera3DEx, particles) + 1)
         );
@@ -1229,6 +1317,150 @@ mod tests {
             words.add(1).write(version);
         }
         d
+    }
+
+    #[test]
+    fn particle_direction_and_turbulence_reach_the_engine_and_a_version_1_caller_gets_the_defaults() {
+        use crate::PonkoStatus::{PONKO_INVALID_ARGUMENT as BAD, PONKO_OK as OK};
+        use crate::ctx::with_ctx;
+        use ponko::d3::{ParticleDirection, ParticleEmitter, Transform};
+        use ponko::prelude::Game;
+
+        Game::new("particle descriptors", 8, 8).run_headless(0, |ctx| {
+            let [bent, old, plain, lively] = [(); 4].map(|()| ctx.world.spawn((Transform::default(),)));
+            with_ctx(ctx, |c| {
+                // SAFETY: `c` is live for this closure; every descriptor is a local.
+                unsafe {
+                    let mut d: PonkoParticleSettings3DEx = header(PONKO_PARTICLE_SETTINGS3D_EX_VERSION);
+                    assert_eq!(ponko_particle_settings3d_ex_defaults(&mut d), OK);
+                    assert_eq!(
+                        (d.direction, d.turbulence_strength, d.turbulence_frequency),
+                        (
+                            PonkoParticleDirection3D::PONKO_PARTICLE_DIRECTION_SHAPE as u32,
+                            0.0,
+                            1.0
+                        )
+                    );
+                    d.direction = PonkoParticleDirection3D::PONKO_PARTICLE_DIRECTION_AXIS as u32;
+                    d.direction_axis = PonkoVec3 {
+                        x: 0.0,
+                        y: -3.0,
+                        z: 0.0,
+                    };
+                    d.turbulence_strength = 0.5;
+                    d.turbulence_frequency = 2.0;
+                    d.turbulence_scroll = PonkoVec3 { x: 1.0, y: 0.0, z: 0.0 };
+                    assert_eq!(ponko_ctx_set_particle_emitter3d_ex(c, bent.to_bits(), &d), OK);
+                    // A version 1 caller's struct ends at softness: the rest is its own memory.
+                    let mut v1 = d;
+                    v1.version = 1;
+                    v1.struct_size = (offset_of!(PonkoParticleSettings3DEx, softness) + 4) as u32;
+                    assert_eq!(ponko_ctx_set_particle_emitter3d_ex(c, old.to_bits(), &v1), OK);
+                    // The refusals leave the emitter alone.
+                    let mut bad = d;
+                    for (what, change) in [
+                        (
+                            "unknown direction",
+                            (|b: &mut PonkoParticleSettings3DEx| b.direction = 9) as fn(&mut _),
+                        ),
+                        ("zero axis", |b| b.direction_axis = PonkoVec3 { x: 0.0, y: 0.0, z: 0.0 }),
+                        ("NaN axis", |b| b.direction_axis.x = f32::NAN),
+                        ("negative strength", |b| b.turbulence_strength = -1.0),
+                        ("NaN frequency", |b| b.turbulence_frequency = f32::NAN),
+                        ("negative frequency", |b| b.turbulence_frequency = -1.0),
+                        ("infinite scroll", |b| b.turbulence_scroll.z = f32::INFINITY),
+                    ] {
+                        bad = d;
+                        change(&mut bad);
+                        assert_eq!(
+                            ponko_ctx_set_particle_emitter3d_ex(c, plain.to_bits(), &bad),
+                            BAD,
+                            "{what}"
+                        );
+                    }
+                    let _ = bad;
+                    // The axis is only read for the axis direction.
+                    let mut random = d;
+                    random.direction = PonkoParticleDirection3D::PONKO_PARTICLE_DIRECTION_RANDOM as u32;
+                    random.direction_axis = PonkoVec3 { x: 0.0, y: 0.0, z: 0.0 };
+                    assert_eq!(ponko_ctx_set_particle_emitter3d_ex(c, plain.to_bits(), &random), OK);
+                    // The live calls change the emitter they name, and nothing else of it.
+                    assert_eq!(ponko_ctx_set_particle_emitter3d_ex(c, lively.to_bits(), &d), OK);
+                    let keys = [
+                        crate::PonkoParticleColorKey {
+                            t: 0.0,
+                            color: crate::PonkoColor {
+                                r: 1.0,
+                                g: 0.0,
+                                b: 0.0,
+                                a: 1.0,
+                            },
+                        },
+                        crate::PonkoParticleColorKey {
+                            t: 0.5,
+                            color: crate::PonkoColor {
+                                r: 0.0,
+                                g: 1.0,
+                                b: 0.0,
+                                a: 1.0,
+                            },
+                        },
+                    ];
+                    assert_eq!(crate::ponko_ctx_particle_set_rate(c, lively.to_bits(), 250.0), OK);
+                    let down = PonkoVec3 {
+                        x: 0.0,
+                        y: -0.5,
+                        z: 0.0,
+                    };
+                    assert_eq!(crate::ponko_ctx_particle_set_gravity(c, lively.to_bits(), down), OK);
+                    assert_eq!(
+                        crate::ponko_ctx_particle_set_color_keys(c, lively.to_bits(), keys.as_ptr(), 2),
+                        OK
+                    );
+                    let wind = PonkoVec3 { x: 0.0, y: 0.0, z: 2.0 };
+                    assert_eq!(
+                        crate::ponko_ctx_particle_set_turbulence(c, lively.to_bits(), 3.0, 0.25, wind),
+                        OK
+                    );
+                }
+            });
+            let live = ctx
+                .world
+                .get::<ParticleEmitter>(lively)
+                .expect("an emitter")
+                .settings()
+                .clone();
+            assert_eq!((live.rate, live.gravity), (250.0, Vec3::new(0.0, -0.5, 0.0)));
+            assert_eq!(live.color_over_life.keys().len(), 2);
+            let t = live.turbulence;
+            assert_eq!(
+                (t.strength, t.frequency, t.scroll),
+                (3.0, 0.25, Vec3::new(0.0, 0.0, 2.0))
+            );
+            assert_eq!(
+                live.direction,
+                ParticleDirection::Axis(Vec3::new(0.0, -3.0, 0.0)),
+                "the rest stays"
+            );
+            assert_eq!(
+                ctx.world
+                    .get::<ParticleEmitter>(old)
+                    .expect("an emitter")
+                    .settings()
+                    .rate,
+                10.0
+            );
+            let settings = |e| ctx.world.get::<ParticleEmitter>(e).map(|e| e.settings().clone());
+            let s = settings(bent).expect("an emitter");
+            assert_eq!(s.direction, ParticleDirection::Axis(Vec3::new(0.0, -3.0, 0.0)));
+            let t = s.turbulence;
+            assert_eq!((t.strength, t.frequency, t.scroll), (0.5, 2.0, Vec3::X));
+            let s = settings(old).expect("an emitter");
+            assert_eq!(s.direction, ParticleDirection::Shape, "version 1 has no direction");
+            assert_eq!(s.turbulence.strength, 0.0, "and no turbulence");
+            let s = settings(plain).expect("an emitter");
+            assert_eq!(s.direction, ParticleDirection::Random, "the last good set stands");
+        });
     }
 
     #[test]

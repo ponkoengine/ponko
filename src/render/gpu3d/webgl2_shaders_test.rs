@@ -27,6 +27,20 @@ fn surface(s: Surface) -> Surface {
     return out;
 }";
 
+const MATERIAL_INPUTS: &str = "
+    // ponko: material inputs
+    fn vertex(v: Vertex) -> Vertex {
+        var out = v;
+        out.position += custom_globals[15].xyz;
+        return out;
+    }
+    fn surface(s: Surface) -> Surface {
+        var out = s;
+        out.albedo *= custom_extra[11].rgb * custom_globals[0].rgb;
+        return out;
+    }
+";
+
 /// A game's shader that loads the scene depth itself, as the book allows.
 const DIRECT_LOAD: &str = "
 fn surface(s: Surface) -> Surface {
@@ -36,6 +50,30 @@ fn surface(s: Surface) -> Surface {
     let d = textureLoad( scene_depth_texture , clamp(vec2<i32>(s.screen), vec2<i32>(0), size - 1), 0 );
     out.alpha = select(1.0, 0.5, d >= 1.0);
     return out;
+}";
+
+/// The `compute` example's wave simulation (neighbours, the material's
+/// values, the cell's position).
+const RIPPLES: &str = "
+fn compute(c: Cell) -> vec4<f32> {
+    let around = cell_at(c.pixel + vec2<i32>(1, 0)).x + cell_at(c.pixel - vec2<i32>(1, 0)).x
+        + cell_at(c.pixel + vec2<i32>(0, 1)).x + cell_at(c.pixel - vec2<i32>(0, 1)).x;
+    var height = (around * 0.5 - c.value.y) * 0.985;
+    let drop = material.custom[0];
+    let r = distance(c.uv, drop.xy) * f32(c.size.x);
+    if drop.z > 0.0 && r < 3.0 {
+        height -= drop.z * (1.0 - r / 3.0);
+    }
+    return vec4<f32>(height, c.value.x, 0.0, 0.0);
+}";
+
+/// The `scene_compute` example's light meter: a scene compute pass reading
+/// the lit frame and its depth.
+const SCENE_METER: &str = "
+fn compute(c: Cell) -> vec4<f32> {
+    let now = dot(scene_color(frame.screen.xy * 0.5), vec3<f32>(0.2126, 0.7152, 0.0722));
+    let far = scene_distance(frame.screen.xy * 0.5) + scene_position(frame.screen.xy * 0.5).y * 0.0;
+    return vec4<f32>(mix(c.value.r, now, 0.05), far, 0.0, 1.0);
 }";
 
 /// A screen effect that reads every depth-derived field of `Pixel`.
@@ -90,6 +128,7 @@ pub(super) const WEBGL2: glsl::Version = glsl::Version::Embedded {
 fn webgl2_shaders() -> Vec<(&'static str, String)> {
     vec![
         ("built-in material", webgl2_material("")),
+        ("custom material uniforms", webgl2_material(MATERIAL_INPUTS)),
         ("layered transmission", webgl2_material(crate::three::LAYERED_SHADER)),
         ("scene-reading material", webgl2_material(SCENE_READER)),
         ("material loading the depth", webgl2_material(DIRECT_LOAD)),
@@ -135,6 +174,16 @@ fn webgl2_shaders() -> Vec<(&'static str, String)> {
         ("mipmaps", crate::render::mips::SHADER.to_string()),
         // The post chain, auto exposure's meter and adaptation included.
         ("post", include_str!("../post.wgsl").to_string()),
+        // Texture compute passes run as fragment passes, and the copy back.
+        (
+            "compute pass as fragments",
+            for_samples(&compose_compute_fragment(RIPPLES), 1, true).into_owned(),
+        ),
+        (
+            "scene compute pass as fragments",
+            for_samples(&compose_compute_fragment(SCENE_METER), 1, true).into_owned(),
+        ),
+        ("compute copy back", include_str!("../compute_copy.wgsl").to_string()),
     ]
 }
 
@@ -308,4 +357,46 @@ fn baked_lighting_fits_in_webgl2s_sixteen_texture_units() {
             .any(|s| s.contains("custom_array2") || s.contains("_group_1_binding_10"))
     );
     assert!(with <= 16, "WebGL2 has 16 texture units in a fragment shader: {with}");
+}
+
+/// A material that reads the terrain height map in both stages.
+const GROUND_READER: &str = "
+fn vertex(v: Vertex) -> Vertex {
+    var o = v;
+    o.position.y = terrain_height(v.position.xz) + terrain_normal(v.position.xz).y * 0.0;
+    return o;
+}
+fn surface(s: Surface) -> Surface {
+    var o = s;
+    o.albedo = vec3<f32>(select(0.0, 1.0, terrain_height_covers(s.world.xz)), terrain_height(s.world.xz) * 0.01, 0.0);
+    return o;
+}";
+
+#[test]
+fn the_terrain_height_helpers_translate_to_glsl_es_300() {
+    // The helpers read the map with `texelFetch`: no sampler, so a 32-bit
+    // float texture needs no filtering extension.
+    let on = webgl2_material(GROUND_READER);
+    let stages = translate("ground reader", &on, WEBGL2).unwrap();
+    let reads = |s: &&String| s.contains("_group_0_binding_11") && s.contains("texelFetch");
+    // Some vertex stage and some fragment stage read it (the depth prepass of a
+    // solid surface has no fragment shader that reads the ground).
+    let (vertex, fragment): (Vec<&String>, Vec<&String>) = stages.iter().partition(|s| s.contains("gl_Position"));
+    assert!(vertex.iter().any(reads), "the vertex stage reads the map");
+    assert!(fragment.iter().any(reads), "the fragment stage reads the map");
+    // Without a slot for it (WebGL2's 16 have none) the helpers read nothing
+    // and the binding is gone, and the shader is still valid.
+    let off = for_samples(
+        &with_terrain_height(compose_shader_storage(GROUND_READER, false, false, false), false),
+        1,
+        true,
+    )
+    .into_owned();
+    assert!(!off.contains("terrain_height_texture"));
+    for stage in translate("ground reader without the map", &off, WEBGL2).unwrap() {
+        assert!(
+            !stage.contains("_group_0_binding_11"),
+            "nothing is read without the map"
+        );
+    }
 }

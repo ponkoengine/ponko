@@ -946,7 +946,7 @@ const _: () = assert!(
     size_of::<PonkoTextureArray>() == size_of::<TextureArray>()
         && align_of::<PonkoTextureArray>() == align_of::<TextureArray>()
 );
-fn array_from_c(a: PonkoTextureArray) -> TextureArray {
+pub(crate) fn array_from_c(a: PonkoTextureArray) -> TextureArray {
     // SAFETY: both repr(C), four u32 in the same order (id, width, height,
     // layers); unknown ids are refused by `has_texture_array` or read as white.
     unsafe { std::mem::transmute(a) }
@@ -3463,6 +3463,185 @@ pub unsafe extern "C" fn ponko_heightfield_at(
     })
 }
 
+/// What a terrain height map covers (Rust `TerrainHeightMapDesc`): `texels`
+/// heights along x and z over `size` world units from `corner`. Start from
+/// `ponko_terrain_height_map_desc`.
+/// ```
+/// let d = ponko_ffi::ponko_terrain_height_map_desc(ponko_ffi::PonkoVec2 { x: -8.0, y: 0.0 }, ponko_ffi::PonkoVec2 { x: 16.0, y: 16.0 }, 17, 17);
+/// assert_eq!((d.texels_x, d.outside), (17, 0.0));
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PonkoTerrainHeightMapDesc {
+    /// The world position (x, z) of the first texel.
+    pub corner: PonkoVec2,
+    /// How far the map reaches along x and z: its last texel is at `corner + size`.
+    pub size: PonkoVec2,
+    /// How many heights along x, at least 2.
+    pub texels_x: u32,
+    /// How many heights along z, at least 2.
+    pub texels_z: u32,
+    /// The height read beyond the map and where nothing is written.
+    pub outside: f32,
+}
+
+/// A terrain height map description with the defaults (Rust
+/// `TerrainHeightMapDesc::new`): `texels_x` x `texels_z` heights over `size`
+/// world units from `corner`, reading 0 outside and where unwritten.
+/// ```
+/// let d = ponko_ffi::ponko_terrain_height_map_desc(Default::default(), ponko_ffi::PonkoVec2 { x: 1.0, y: 1.0 }, 2, 2);
+/// assert_eq!(d.outside, 0.0);
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn ponko_terrain_height_map_desc(
+    corner: PonkoVec2,
+    size: PonkoVec2,
+    texels_x: u32,
+    texels_z: u32,
+) -> PonkoTerrainHeightMapDesc {
+    PonkoTerrainHeightMapDesc {
+        corner,
+        size,
+        texels_x,
+        texels_z,
+        outside: 0.0,
+    }
+}
+
+/// An engine error from the height map calls: `PONKO_UNSUPPORTED` where the
+/// device has no texture slot for the map (see Rust `TerrainHeightMapDesc`),
+/// else invalid argument; the kind is in `ponko_last_error_kind`.
+fn height_map_error(e: ponko::prelude::Error) -> crate::Failure {
+    let unsupported = e.kind() == ponko::prelude::ErrorKind::Unsupported;
+    let mut failure = invalid_owned(e);
+    if unsupported {
+        failure.0 = PonkoStatus::PONKO_UNSUPPORTED;
+    }
+    failure
+}
+
+/// Makes the terrain height map `desc` describes (Rust
+/// `Graphics::create_terrain_height_map`), replacing the last one: custom
+/// material shaders then read it as `terrain_height(xz)` and
+/// `terrain_normal(xz)`. It reads `desc.outside` until written. Without a
+/// texture slot to spare (WebGL2, a browser's WebGPU) it is
+/// `PONKO_UNSUPPORTED` naming the limit.
+/// # Safety
+/// `ctx` null or live; `desc` readable.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_create_terrain_height_map(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_create_terrain_height_map(
+    ctx: *mut PonkoCtx,
+    desc: *const PonkoTerrainHeightMapDesc,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let Some(d) = desc.as_ref() else {
+                return Err(invalid("description is null"));
+            };
+            let rust =
+                ponko::terrain::TerrainHeightMapDesc::new(to_c(d.corner), to_c(d.size), [d.texels_x, d.texels_z])
+                    .with_outside(d.outside);
+            c.gfx.create_terrain_height_map(&rust).map_err(height_map_error)
+        })
+    })
+}
+
+/// Frees the terrain height map (Rust `Graphics::free_terrain_height_map`):
+/// shaders read no ground again. Without one, nothing happens.
+/// # Safety
+/// `ctx` null or live.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_free_terrain_height_map(std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_free_terrain_height_map(ctx: *mut PonkoCtx) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.gfx.free_terrain_height_map();
+            Ok(())
+        })
+    })
+}
+
+/// Writes a heightfield's ground into the terrain height map (Rust
+/// `Graphics::write_terrain_heights`, or `write_terrain_heights_in` with
+/// `has_area`): `corner` is the world position (x, z) of the heightfield's
+/// corner; with `has_area`, only the rectangle `area_min` to `area_max`
+/// (world x, z) is uploaded, the way to follow an edit. `out_texels` (may be
+/// null) receives how many texels were uploaded.
+/// # Safety
+/// `ctx` null or live; `ground` null or live; `out_texels` null or writable.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_write_terrain_heights(std::ptr::null_mut(), std::ptr::null(), Default::default(), false, Default::default(), Default::default(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_write_terrain_heights(
+    ctx: *mut PonkoCtx,
+    ground: *const PonkoHeightfield,
+    corner: PonkoVec2,
+    has_area: bool,
+    area_min: PonkoVec2,
+    area_max: PonkoVec2,
+    out_texels: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let Some(ground) = ground.as_ref() else {
+                return Err(invalid("heightfield is null"));
+            };
+            let corner: Vec2 = to_c(corner);
+            let written = if has_area {
+                c.gfx
+                    .write_terrain_heights_in(&ground.0, corner, to_c(area_min), to_c(area_max))
+            } else {
+                c.gfx.write_terrain_heights(&ground.0, corner)
+            }
+            .map_err(height_map_error)?;
+            if !out_texels.is_null() {
+                out_texels.write(written);
+            }
+            Ok(())
+        })
+    })
+}
+
+/// Makes the part of the terrain height map from `min` to `max` (world x, z)
+/// read `outside` again (Rust `Graphics::clear_terrain_heights`): the way to
+/// drop a tile that streamed out. `out_texels` (may be null) receives how
+/// many texels were uploaded.
+/// # Safety
+/// `ctx` null or live; `out_texels` null or writable.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_clear_terrain_heights(std::ptr::null_mut(), Default::default(), Default::default(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_clear_terrain_heights(
+    ctx: *mut PonkoCtx,
+    min: PonkoVec2,
+    max: PonkoVec2,
+    out_texels: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let written = c
+                .gfx
+                .clear_terrain_heights(to_c(min), to_c(max))
+                .map_err(height_map_error)?;
+            if !out_texels.is_null() {
+                out_texels.write(written);
+            }
+            Ok(())
+        })
+    })
+}
+
 /// Gives `entity` a different shadow than its model's (Rust `ShadowMesh`):
 /// `mesh` is drawn into the shadow maps instead, or with `casts` false, the
 /// entity casts none. An entity with a shadow mesh and no `PonkoModel`
@@ -3920,6 +4099,37 @@ same_layout!(PonkoReceivesDecals, ReceivesDecals);
 pub unsafe extern "C" fn ponko_receives_decals_component(world: *mut PonkoWorld, out_id: *mut u32) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     unsafe { builtin::<ReceivesDecals>(world, out_id) }
+}
+
+/// How strongly a model glows (Rust `ModelEmissive`): its materials'
+/// emissive color and map are multiplied by `strength` for this model
+/// alone; 0 dark, 1 (as a model without the component) as the material
+/// says, more brighter. A negative or not finite strength draws as 0.
+/// Copies of one mesh and material can so be lit and unlit.
+/// ```
+/// assert_eq!(std::mem::size_of::<ponko_ffi::PonkoModelEmissive>(), 4);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PonkoModelEmissive {
+    /// The strength the material's emission is multiplied by.
+    pub strength: f32,
+}
+same_layout!(PonkoModelEmissive, ponko::render::ModelEmissive);
+
+/// Register the model emissive strength component (`PonkoModelEmissive`)
+/// for insertion and queries.
+/// # Safety
+/// Live world and writable output.
+/// ```
+/// use ponko_ffi::*;
+/// let w = ponko_world_new();
+/// unsafe { let mut id = 0; assert_eq!(ponko_model_emissive_component(w, &mut id), PonkoStatus::PONKO_OK); ponko_world_free(w); }
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_model_emissive_component(world: *mut PonkoWorld, out_id: *mut u32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { builtin::<ponko::render::ModelEmissive>(world, out_id) }
 }
 
 /// Whether only the shadow maps draw `entity`'s model (Rust `ShadowOnly`):

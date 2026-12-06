@@ -4,7 +4,7 @@ use crate::ctx::{ctx_access, out, text};
 use crate::descriptors::{Versioned, read_desc, write_desc};
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, engine_error, invalid};
 use ponko::math::{IVec2, UVec2, Vec2};
-use ponko::window::{Cursor, CursorGrab, CursorIcon, VideoMode, WindowEvent, WindowImage, WindowMode};
+use ponko::window::{Cursor, CursorGrab, CursorIcon, VideoMode, WindowEvent, WindowImage, WindowMode, WindowRequest};
 use std::{
     ffi::c_char,
     mem::{offset_of, size_of},
@@ -243,8 +243,12 @@ pub unsafe extern "C" fn ponko_window_mode_ex_defaults(desc: *mut PonkoWindowMod
     boundary(|| unsafe { write_desc(desc, &PonkoWindowModeEx::default()) })
 }
 /// Current PonkoWindowPropertiesEx descriptor version.
-pub const PONKO_WINDOW_PROPERTIES_EX_VERSION: u32 = 2;
+pub const PONKO_WINDOW_PROPERTIES_EX_VERSION: u32 = 3;
 /// Versioned window properties descriptor. Initialize size/version, then defaults.
+///
+/// Version 1: the size, position, resize limits, `always_on_top` and
+/// `decorations`. Version 2 adds `cap_3d_to_native_pixels`; version 3 adds
+/// `maximized`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct PonkoWindowPropertiesEx {
@@ -274,6 +278,10 @@ pub struct PonkoWindowPropertiesEx {
     pub decorations: bool,
     /// Cap the window's 3D render scale at native panel density (version 2).
     pub cap_3d_to_native_pixels: bool,
+    /// Whether a windowed window is to be maximized (Rust
+    /// `WindowSettings::maximized`; set with `ponko_ctx_window_set_maximized`).
+    /// Version 3.
+    pub maximized: bool,
 }
 impl Versioned for PonkoWindowPropertiesEx {
     const NAME: &'static str = "PonkoWindowPropertiesEx";
@@ -282,6 +290,7 @@ impl Versioned for PonkoWindowPropertiesEx {
         match v {
             1 => Some(offset_of!(Self, decorations) + size_of::<bool>()),
             2 => Some(offset_of!(Self, cap_3d_to_native_pixels) + size_of::<bool>()),
+            3 => Some(offset_of!(Self, maximized) + size_of::<bool>()),
             _ => None,
         }
     }
@@ -302,6 +311,7 @@ impl Default for PonkoWindowPropertiesEx {
             always_on_top: Default::default(),
             decorations: true,
             cap_3d_to_native_pixels: false,
+            maximized: false,
         }
     }
 }
@@ -434,8 +444,11 @@ pub unsafe extern "C" fn ponko_window_monitor_ex_defaults(desc: *mut PonkoWindow
     boundary(|| unsafe { write_desc(desc, &PonkoWindowMonitorEx::default()) })
 }
 /// Current PonkoWindowStateEx descriptor version.
-pub const PONKO_WINDOW_STATE_EX_VERSION: u32 = 1;
+pub const PONKO_WINDOW_STATE_EX_VERSION: u32 = 2;
 /// Versioned window state descriptor. Initialize size/version, then defaults.
+///
+/// Version 1: the size, scale factor, focus, `minimized` and `monitor`.
+/// Version 2 adds `maximized`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct PonkoWindowStateEx {
@@ -455,25 +468,32 @@ pub struct PonkoWindowStateEx {
     pub minimized: bool,
     /// Current monitor index, or PONKO_WINDOW_NO_MONITOR.
     pub monitor: u32,
+    /// Whether the OS reports the window maximized. Version 2.
+    pub maximized: bool,
 }
 impl Versioned for PonkoWindowStateEx {
     const NAME: &'static str = "PonkoWindowStateEx";
-    const VERSION: u32 = 1;
+    const VERSION: u32 = PONKO_WINDOW_STATE_EX_VERSION;
     fn len_of(v: u32) -> Option<usize> {
-        (v == 1).then_some(offset_of!(Self, monitor) + size_of::<u32>())
+        match v {
+            1 => Some(offset_of!(Self, monitor) + size_of::<u32>()),
+            2 => Some(offset_of!(Self, maximized) + size_of::<bool>()),
+            _ => None,
+        }
     }
 }
 impl Default for PonkoWindowStateEx {
     fn default() -> Self {
         Self {
             struct_size: size_of::<Self>() as u32,
-            version: 1,
+            version: PONKO_WINDOW_STATE_EX_VERSION,
             width: Default::default(),
             height: Default::default(),
             scale_factor: 1.0,
             focused: Default::default(),
             minimized: Default::default(),
             monitor: PONKO_WINDOW_NO_MONITOR,
+            maximized: false,
         }
     }
 }
@@ -680,6 +700,7 @@ pub unsafe extern "C" fn ponko_ctx_window_properties_ex(
                 always_on_top: v.always_on_top,
                 decorations: v.decorations,
                 cap_3d_to_native_pixels: v.cap_3d_to_native_pixels,
+                maximized: v.maximized,
                 ..Default::default()
             };
             write_desc(desc, &d)
@@ -770,6 +791,32 @@ pub unsafe extern "C" fn ponko_ctx_window_set_resize_limits(
 pub unsafe extern "C" fn ponko_ctx_window_set_always_on_top(ctx: *mut PonkoCtx, value: bool) -> PonkoStatus {
     // SAFETY: all pointer use follows the caller contract; inputs are checked before mutation.
     boundary(|| unsafe { ctx_access(ctx, |c| c.window.set_always_on_top(value).map_err(window_error)) })
+}
+/// Maximizes a windowed window (true), its normal size and position kept
+/// for when it is restored, or restores it (false). Rust: the `maximized` of
+/// `WindowSettings`, requested with them. The fullscreen modes ignore it until
+/// the window is windowed again. Read the request back with
+/// `ponko_ctx_window_properties_ex` (version 3) and what the OS did with
+/// `ponko_ctx_window_state_ex` (version 2). A browser page has no maximized
+/// state: there it is only recorded.
+/// # Safety
+/// Contexts must be null or live outside queries. No pointer is retained.
+/// ```
+/// let s = unsafe { ponko_ffi::ponko_ctx_window_set_maximized(std::ptr::null_mut(), true) };
+/// assert_eq!(s, ponko_ffi::PonkoStatus::PONKO_INVALID_ARGUMENT);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_window_set_maximized(ctx: *mut PonkoCtx, value: bool) -> PonkoStatus {
+    // SAFETY: all pointer use follows the caller contract; inputs are checked before mutation.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let mut settings = c.window.settings().clone();
+            settings.maximized = value;
+            c.window
+                .request(WindowRequest::Settings(settings))
+                .map_err(window_error)
+        })
+    })
 }
 /// Shows or hides the title bar and borders. PONKO_UNSUPPORTED on the web.
 /// # Safety
@@ -1325,6 +1372,7 @@ pub unsafe extern "C" fn ponko_ctx_window_state_ex(ctx: *mut PonkoCtx, desc: *mu
                     focused: v.focused,
                     minimized: v.minimized,
                     monitor: v.monitor.map_or(PONKO_WINDOW_NO_MONITOR, |i| i as u32),
+                    maximized: v.maximized,
                     ..Default::default()
                 },
             )
@@ -1570,6 +1618,46 @@ mod tests {
                     PonkoStatus::PONKO_INVALID_ARGUMENT
                 );
             });
+        });
+    }
+
+    /// `ponko_ctx_window_set_maximized` requests `WindowSettings::maximized`
+    /// (with the other settings unchanged), the properties read the request
+    /// back and the state reads what the OS reports; version 1 callers of
+    /// both descriptors get neither field written.
+    #[test]
+    fn maximized_is_requested_read_back_and_left_alone_for_version_1_callers() {
+        run(|ctx, fake| {
+            crate::ctx::with_ctx(ctx, |c| unsafe {
+                assert_eq!(ponko_ctx_window_set_decorations(c, false), PonkoStatus::PONKO_OK);
+                assert_eq!(ponko_ctx_window_set_maximized(c, true), PonkoStatus::PONKO_OK);
+                let mut p = PonkoWindowPropertiesEx::default();
+                assert_eq!(ponko_ctx_window_properties_ex(c, &mut p), PonkoStatus::PONKO_OK);
+                assert!(p.maximized, "the request is read back");
+                assert!(!p.decorations, "the other settings are kept");
+                let mut v1 = PonkoWindowPropertiesEx {
+                    version: 1,
+                    ..Default::default()
+                };
+                assert_eq!(ponko_ctx_window_properties_ex(c, &mut v1), PonkoStatus::PONKO_OK);
+                assert!(!v1.maximized, "a field past version 1 isn't written");
+
+                fake.borrow_mut().state.maximized = true;
+                let mut state = PonkoWindowStateEx::default();
+                assert_eq!(ponko_ctx_window_state_ex(c, &mut state), PonkoStatus::PONKO_OK);
+                assert!(state.maximized);
+                let mut v1 = PonkoWindowStateEx {
+                    version: 1,
+                    ..Default::default()
+                };
+                assert_eq!(ponko_ctx_window_state_ex(c, &mut v1), PonkoStatus::PONKO_OK);
+                assert!(!v1.maximized, "a field past version 1 isn't written");
+
+                assert_eq!(ponko_ctx_window_set_maximized(c, false), PonkoStatus::PONKO_OK);
+                assert_eq!(ponko_ctx_window_properties_ex(c, &mut p), PonkoStatus::PONKO_OK);
+                assert!(!p.maximized);
+            });
+            assert!(!ctx.window.settings().maximized, "Rust sees the same settings");
         });
     }
 

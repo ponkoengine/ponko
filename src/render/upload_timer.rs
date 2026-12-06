@@ -79,6 +79,12 @@ pub(crate) struct UploadTimer {
     /// open until [`collect`](Self::collect).
     created: Option<usize>,
     next: usize,
+    /// Fill the staging buffers mapped at creation (`false` in a browser on
+    /// WebGPU: there the queue writes them, as `create_buffer_init` does,
+    /// see `traffic.rs`; Safari maps a buffer with a round trip to its GPU
+    /// process that gives up after about 15 seconds while that process
+    /// compiles shaders, and the game then stops on an empty mapping).
+    map_staging: bool,
     /// The right to hold `queries`; declared last, so they are dropped first.
     _lease: super::query_sets::Lease,
 }
@@ -141,6 +147,7 @@ impl UploadTimer {
             current: None,
             created: None,
             next: 0,
+            map_staging: maps_staging(device),
             _lease: lease,
         })
     }
@@ -229,29 +236,32 @@ impl UploadTimer {
         let Some(rows) = Rows::of(texture, &layout, size, data.len()) else {
             return false;
         };
-        let staging = self.device.new_buffer(&wgpu::BufferDescriptor {
-            label: Some("timed texture upload"),
-            size: rows.padded * u64::from(rows.count) * u64::from(size.depth_or_array_layers),
-            usage: wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: true,
-        });
-        {
-            let Ok(mut mapped) = staging.get_mapped_range_mut(..) else {
-                return false;
-            };
+        let staging_size = rows.padded * u64::from(rows.count) * u64::from(size.depth_or_array_layers);
+        let staging = self.staging("timed texture upload", staging_size);
+        // Each row of `data` at its padded place in the staging buffer.
+        let fill = |put: &mut dyn FnMut(std::ops::Range<usize>, &[u8])| {
             let mut at = 0usize;
             for layer in 0..u64::from(size.depth_or_array_layers) {
                 for row in 0..u64::from(rows.count) {
                     let from = (layout.offset + (layer * u64::from(rows.per_image) + row) * rows.stride) as usize;
-                    let to = at + rows.bytes as usize;
-                    mapped
-                        .slice(at..to)
-                        .copy_from_slice(&data[from..from + rows.bytes as usize]);
+                    put(at..at + rows.bytes as usize, &data[from..from + rows.bytes as usize]);
                     at += rows.padded as usize;
                 }
             }
+        };
+        if self.map_staging {
+            {
+                let Ok(mut mapped) = staging.get_mapped_range_mut(..) else {
+                    return false;
+                };
+                fill(&mut |to, bytes| mapped.slice(to).copy_from_slice(bytes));
+            }
+            staging.unmap();
+        } else {
+            let mut padded = vec![0u8; staging_size as usize];
+            fill(&mut |to, bytes| padded[to].copy_from_slice(bytes));
+            self.queue.write_buffer(&staging, 0, &padded);
         }
-        staging.unmap();
         let texture = wgpu::TexelCopyTextureInfo {
             texture: texture.texture,
             mip_level: texture.mip_level,
@@ -290,25 +300,39 @@ impl UploadTimer {
         if self.slots[i].pairs >= PAIRS || size == 0 || !size.is_multiple_of(align) || !offset.is_multiple_of(align) {
             return false;
         }
-        let staging = self.device.new_buffer(&wgpu::BufferDescriptor {
-            label: Some("timed buffer upload"),
-            size,
-            usage: wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: true,
-        });
-        {
-            let Ok(mut mapped) = staging.get_mapped_range_mut(..) else {
-                return false;
-            };
-            mapped.slice(0..data.len()).copy_from_slice(data);
+        let staging = self.staging("timed buffer upload", size);
+        if self.map_staging {
+            {
+                let Ok(mut mapped) = staging.get_mapped_range_mut(..) else {
+                    return false;
+                };
+                mapped.slice(0..data.len()).copy_from_slice(data);
+            }
+            staging.unmap();
+        } else {
+            self.queue.write_buffer(&staging, 0, data);
         }
-        staging.unmap();
         self.timed_copy(i, "timed buffer upload", |encoder| {
             encoder.copy_buffer_to_buffer(&staging, 0, buffer, offset, size);
         });
         #[cfg(test)]
         TIMED.with(|t| t.set([t.get()[0], t.get()[1] + 1]));
         true
+    }
+
+    /// A staging buffer of `size` bytes for a timed copy: mapped, to be
+    /// filled and unmapped, where `map_staging` says so; else to be written through the queue.
+    fn staging(&self, label: &str, size: u64) -> wgpu::Buffer {
+        self.device.new_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size,
+            usage: if self.map_staging {
+                wgpu::BufferUsages::COPY_SRC
+            } else {
+                wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST
+            },
+            mapped_at_creation: self.map_staging,
+        })
     }
 
     /// Records what `copy` records between two timestamps of slot `i`, and
@@ -484,6 +508,29 @@ pub(crate) fn write_buffer(buffer: &wgpu::Buffer, offset: u64, data: &[u8]) -> b
 thread_local! {
     /// Copies timed on this thread: textures, buffers.
     static TIMED: std::cell::Cell<[u32; 2]> = const { std::cell::Cell::new([0; 2]) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Timers made on this thread write their staging buffers through the
+    /// queue, as in a browser on WebGPU.
+    static STAGE_THROUGH_QUEUE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Timers made on this thread from now on stage their copies through the
+/// queue (`on`), as in a browser on WebGPU, or map their staging buffers.
+#[cfg(all(test, feature = "3d"))]
+pub(crate) fn stage_through_queue_in_tests(on: bool) {
+    STAGE_THROUGH_QUEUE.with(|s| s.set(on));
+}
+
+/// Whether a timer for `device` maps its staging buffers at creation.
+fn maps_staging(device: &wgpu::Device) -> bool {
+    #[cfg(test)]
+    if STAGE_THROUGH_QUEUE.with(std::cell::Cell::get) {
+        return false;
+    }
+    device.adapter_info().backend != wgpu::Backend::BrowserWebGpu
 }
 
 /// The texture and buffer copies timed on this thread since the last call.
