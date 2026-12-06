@@ -17,7 +17,7 @@ use ponko::render::RenderTarget;
 #[cfg(feature = "3d")]
 use ponko::render::{
     AmbientOcclusion, AntiAliasing, BakeModel, BakedLighting, CloudQuality, ComputePass, DayNight, GlobalIllumination,
-    GpuBuffer, GraphicsQuality, InstanceBatchOptions, InstanceLevel, LodGroup, LodHysteresis, LodLevel, LodPick,
+    GpuBuffer, GraphicsQuality, InstanceBatchOptions, InstanceLevel, LightShaftMode, LodGroup, LodHysteresis, LodLevel, LodPick,
     LodRenderer, LodShadow, Material, MaterialDesc, Mesh, MeshData, Model, ModelMaterial, Post, ScreenEffect, Sky,
     SkyKit, TargetCamera, TargetEffect, Tonemap,
 };
@@ -203,6 +203,15 @@ fn sunbeams(ctx: &mut Ctx) {
 }
 // ANCHOR_END: light_shafts
 
+// ANCHOR: light_shaft_pass
+/// The same beams, marched once per block of 2 x 2 pixels in a pass of
+/// their own instead of in every surface and every pane of glass.
+fn cheaper_sunbeams(ctx: &mut Ctx) {
+    sunbeams(ctx);
+    ctx.scene3d.sky.light_shaft_mode = LightShaftMode::Half;
+}
+// ANCHOR_END: light_shaft_pass
+
 // ANCHOR: sky_shader
 /// A painted evening sky of the game's own: a gradient whose two colours
 /// the game sets, with fog that takes them on.
@@ -382,6 +391,13 @@ fn sky_settings_stay_as_set() {
         assert_eq!(ctx.scene3d.sky.light_shafts, 0.0, "no light shafts by default");
         sunbeams(ctx);
         assert_eq!(ctx.scene3d.sky.light_shafts, 1.0);
+        assert_eq!(
+            ctx.scene3d.sky.light_shaft_mode,
+            LightShaftMode::InMaterial,
+            "marched in the materials by default"
+        );
+        cheaper_sunbeams(ctx);
+        assert_eq!(ctx.scene3d.sky.light_shaft_mode, LightShaftMode::Half);
         let to_sun = -ctx.scene3d.lighting.sun_direction;
         assert!(to_sun.x > 0.0 && to_sun.y > 0.0, "morning: low in the east");
     });

@@ -605,6 +605,14 @@ enum class text_align3d : uint32_t { left = 0, center = 1, right = 2 };
 /// Which strings are shaped (Rust `TextShaping`), for ctx::set_text_shaping: `automatic` shapes every
 /// non-ASCII string and keeps ASCII on the per-character fast path; `always` shapes ASCII too (ligatures).
 enum class text_shaping : uint32_t { automatic = PONKO_TEXT_SHAPING_AUTO, always = PONKO_TEXT_SHAPING_ALWAYS };
+/// Where the light shafts are marched (Rust `LightShaftMode`), for ctx::set_light_shaft_mode: `in_material` (the
+/// default) in every surface and see-through layer; `half` and `quarter` once per block of 2 x 2 or 4 x 4 pixels, in a
+/// pass of their own the materials read.
+enum class light_shaft_mode : uint32_t {
+    in_material = PONKO_LIGHT_SHAFT_MODE_IN_MATERIAL,
+    half = PONKO_LIGHT_SHAFT_MODE_HALF,
+    quarter = PONKO_LIGHT_SHAFT_MODE_QUARTER,
+};
 /// The form of a word that goes with a number (Rust `PluralCategory`), by the Unicode CLDR's plural
 /// categories: English has `one` and `other`, Arabic all six. See ponko::plural.
 enum class plural_category : uint32_t {
@@ -10143,6 +10151,17 @@ public:
     /// sun_size and fog_falloff must be above 0; fog_sun_focus is 0 to under 1;
     /// light_shafts is 0 to 1.
     void set_sky(const ponko::sky& s) { detail::check(ponko_ctx_set_sky(raw_, &s)); }
+    /// Sets where the light shafts are marched (Rust `sky.light_shaft_mode`). Without the texture slots for their own
+    /// pass (WebGL2, the baseline tier) and in target cameras, the materials march them as with `in_material`.
+    void set_light_shaft_mode(ponko::light_shaft_mode mode) {
+        detail::check(ponko_ctx_set_light_shaft_mode(raw_, static_cast<std::uint32_t>(mode)));
+    }
+    /// Where the light shafts are marched; light_shaft_mode::in_material unless set.
+    ponko::light_shaft_mode light_shaft_mode() const {
+        std::uint32_t m = 0;
+        detail::check(ponko_ctx_light_shaft_mode(raw_, &m));
+        return static_cast<ponko::light_shaft_mode>(m);
+    }
     /// Sets up the lighting of a glTF preview from the file at `path` (Rust `SceneSettings::light_gltf`): its
     /// point, spot and directional lights placed at `at` with exposure `ev100` (lux and candela are multiplied by
     /// `1 / (1.2 * 2^ev100)`; a non-finite `ev100` is 0, the rest is limited to +-32), the hue-preserving tone

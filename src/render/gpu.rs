@@ -665,10 +665,6 @@ impl Renderer {
         ))
     }
 
-    /// Tests: mip level `level` of texture `id` (a render target's: linear
-    /// RGBA16F), read back, with its width and height; `None` past its
-    /// last level.
-    #[cfg(all(test, feature = "3d"))]
     /// Whether the 3D renderer runs the light shafts' own pass this frame
     /// (tests).
     #[cfg(all(test, feature = "3d"))]
@@ -683,6 +679,10 @@ impl Renderer {
         self.three.as_ref().is_some_and(|t| t.transparent_split())
     }
 
+    /// Tests: mip level `level` of texture `id` (a render target's: linear
+    /// RGBA16F), read back, with its width and height; `None` past its
+    /// last level.
+    #[cfg(all(test, feature = "3d"))]
     pub(super) fn read_texture_level(&self, id: u32, level: u32) -> Option<(Vec<u8>, u32, u32)> {
         let texture = &self.textures.get(id)?.texture;
         (level < texture.mip_level_count())

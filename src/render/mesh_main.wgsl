@@ -855,8 +855,12 @@ fn reflection_spread(pixel: vec2<f32>, copied: f32) -> f32 {
 // ---- light shaft image: begin ----
 @group(2) @binding(4) var light_shaft_texture: texture_2d<u32>;
 fn light_shaft_read(world: vec3<f32>, solid: bool) -> f32 {
+    // No shafts or no fog: nothing to read (before touching the image).
+    if frame.fog.w <= 0.0 || frame.fog.x <= 0.0 {
+        return -1.0;
+    }
     let size = vec2<i32>(textureDimensions(light_shaft_texture));
-    if size.x <= 1 || frame.fog.w <= 0.0 || frame.fog.x <= 0.0 {
+    if size.x <= 1 {
         return -1.0;
     }
     let ray = world - frame.camera.xyz;

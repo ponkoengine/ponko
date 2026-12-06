@@ -179,6 +179,8 @@ mod replication_raw;
 mod scenario_touch;
 mod scene_lighting;
 mod sky_kit;
+// Where the light shafts are marched (#736).
+mod light_shafts;
 mod video;
 // Native API parity, round 5 (gl#157): crash reports and sliced loaders.
 mod crash;
@@ -198,6 +200,7 @@ pub use debug::*;
 pub use image_limits::*;
 pub use ime::*;
 pub use key_labels::*;
+pub use light_shafts::*;
 pub use lightmap_bake::*;
 pub use locale::*;
 pub use nav_view::*;

@@ -1220,7 +1220,8 @@ pub(crate) const FRAME_PASSES: [Pass; 8] = [
     },
     Pass {
         name: "3d depth prepass",
-        after: &["3d prelude"],
+        // The light shafts' pass at its end marches the sun's shadows.
+        after: &["3d prelude", "3d shadows"],
         when: When::ALWAYS,
         steps: &[
             // With reflections, it also writes each pixel's normal and

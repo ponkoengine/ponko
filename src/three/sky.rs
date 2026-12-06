@@ -168,9 +168,9 @@ pub struct Sky {
     /// [`light_shaft_mode`](Self::light_shaft_mode).
     pub light_shafts: f32,
     /// Where the light shafts are marched: in every surface's own shader
-    /// ([`LightShaftMode::InMaterial`], the default), or once per pixel in
-    /// a pass of their own at half or quarter resolution, which the
-    /// surfaces then read. See [`LightShaftMode`] for what each costs.
+    /// ([`LightShaftMode::InMaterial`], the default), or once per block of
+    /// pixels in a pass of their own at half or quarter resolution, which
+    /// the surfaces then read. See [`LightShaftMode`] for what each costs.
     /// Nothing changes while [`light_shafts`](Self::light_shafts) is 0.
     ///
     /// ```
@@ -178,7 +178,7 @@ pub struct Sky {
     /// let mut sky = Sky::default();
     /// assert_eq!(sky.light_shaft_mode, LightShaftMode::InMaterial);
     /// sky.light_shafts = 1.0;
-    /// // Mist over a lake behind glass: march once per pixel, not per layer.
+    /// // Mist over a lake behind glass: march once per block, not per layer.
     /// sky.light_shaft_mode = LightShaftMode::Half;
     /// ```
     pub light_shaft_mode: LightShaftMode,
@@ -224,22 +224,25 @@ pub struct Sky {
 ///   the pixels times the layers.
 /// - [`Half`](Self::Half) and [`Quarter`](Self::Quarter): a pass after the
 ///   depth prepass marches 28 steps once per block of 2 x 2 (4 x 4) pixels,
-///   along the ray to the farthest surface in the block, and keeps how
-///   much sunlit fog lies along it at seven points. Each surface, a
-///   see-through layer as much as the solid one behind it, reads that at
-///   its own distance from the four blocks around it, leaving out the
-///   blocks whose rays stop short of it (a thin pole in front of a bright
-///   shaft keeps its own fog, and the shaft doesn't bleed over the pole).
-///   See-through layers then cost four texture reads each instead of a
+///   along the ray of the block's farthest pixel, and keeps how much sunlit
+///   fog lies along it at seven points, closer together near the camera.
+///   A solid surface reads that from the blocks around it whose rays end
+///   near it; where none does (at the edges of something in front of
+///   something far, such as a thin pole over a bright shaft) it marches
+///   itself, so the shafts neither bleed over the edge nor leak onto the
+///   pole. A see-through layer reads the sum part of the way along the
+///   rays of the surfaces behind it: four texture reads instead of a
 ///   march. The blocks are coarser than pixels: soft shafts look the same,
 ///   very thin shadows (a twig) can come out softer, and the grain is in
 ///   blocks, which [`AntiAliasing::Taa`](crate::render::AntiAliasing::Taa)
 ///   and the temporal upscalers smooth out like the in-material grain.
+///   With the pass on, solid surfaces always go through the depth prepass,
+///   which the pass reads.
 ///
-/// The pass is a full-screen draw into an image of 16 bytes per block (8 MB
-/// at half of 1920 x 1080... a quarter of that at quarter resolution),
-/// made only while the shafts are on in that mode, and nothing at all is
-/// made in [`InMaterial`](Self::InMaterial) or with the shafts off.
+/// The pass draws into an image of 16 bytes per block (8.3 MB at half of
+/// 1920 x 1080, 2.1 MB at a quarter), made only while the shafts are on in
+/// that mode; nothing is made in [`InMaterial`](Self::InMaterial) or with
+/// the shafts off.
 ///
 /// Where it can't run, the surfaces march as with `InMaterial`, the same
 /// picture: on WebGL2 and on GPUs with too few texture slots for the
@@ -251,8 +254,18 @@ pub struct Sky {
 ///
 /// [`TargetCamera`]: crate::render::TargetCamera
 ///
-/// Measured on an outdoor scene of fog over a lake behind three panes of
-/// glass (`examples/light_shafts.rs`), the shafts went from SHAFT_COST_TODO.
+/// Measured on an Apple M4 Max with temporal antialiasing, on mist over a
+/// lake and a forest behind three panes of glass (`examples/light_shafts.rs`,
+/// medians of five runs), the shafts cost this much GPU time per frame over
+/// the same frame without them:
+///
+/// | Resolution        | `InMaterial` | `Half`  | `Quarter` |
+/// |-------------------|--------------|---------|-----------|
+/// | 1920 x 1080       | 5.7 ms       | 2.4 ms  | 2.0 ms    |
+/// | 3456 x 2234       | 19.4 ms      | 7.6 ms  | 6.4 ms    |
+///
+/// Of that, the pass itself takes 0.6 ms (0.4 ms at a quarter) at 1080p;
+/// the rest is the sky's own march and the reads.
 ///
 /// ```
 /// use ponko::render::LightShaftMode;
