@@ -154,6 +154,9 @@ pub(crate) struct Renderer {
     upload_timer: Option<super::upload_timer::UploadTimer>,
     /// What this GPU can do and the fallbacks used (fixed once opened).
     capabilities: super::GpuCapabilities,
+    /// The render scales MetalFX's temporal scaler takes on this GPU
+    /// (fixed once opened).
+    metalfx_temporal_render_scale: Option<super::RenderScaleRange>,
     /// Draw frames the window can't take into `hidden_target` instead of
     /// skipping them (benchmarks).
     draw_hidden: bool,
@@ -615,6 +618,12 @@ impl Renderer {
     /// What this GPU can do, and what the renderer does where it can't.
     pub fn capabilities(&self) -> &super::GpuCapabilities {
         &self.capabilities
+    }
+
+    /// The render scales MetalFX's temporal scaler takes on this GPU;
+    /// `None` where it can't run.
+    pub fn metalfx_temporal_render_scale(&self) -> Option<super::RenderScaleRange> {
+        self.metalfx_temporal_render_scale
     }
 
     /// Read the last collected GPU quality sample before scene preparation.
@@ -1136,6 +1145,7 @@ impl Renderer {
         image_view_formats: &'static [wgpu::TextureFormat],
         #[cfg(feature = "3d")] settings: Render3DSettings,
     ) -> Self {
+        let metalfx_temporal_render_scale = super::capabilities::metalfx_temporal_render_scale(&device);
         // The sRGB view where the window's format is sRGB or it may be
         // viewed as sRGB; else its own format.
         let srgb = config.format.add_srgb_suffix();
@@ -1284,6 +1294,7 @@ impl Renderer {
             device_lost: Default::default(),
             gpu_timing_pinned: false,
             upload_timer,
+            metalfx_temporal_render_scale,
             capabilities,
             draw_hidden: false,
             only_hidden: false,

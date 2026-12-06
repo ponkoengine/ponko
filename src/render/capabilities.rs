@@ -49,11 +49,6 @@ pub struct GpuCapabilities {
     /// a batch can hold on each path.
     #[serde(default)]
     pub instance_batches: GpuBatchLimits,
-    /// The render scales (`Post::render_scale`) MetalFX's temporal scaler
-    /// supports on this device, while
-    /// [`GpuFeature::MetalFxTemporalUpscaling`] is available.
-    #[serde(default)]
-    pub metalfx_temporal_render_scale: Option<RenderScaleRange>,
 }
 
 /// The render scales an upscaler supports: `Post::render_scale` from `min`
@@ -310,7 +305,7 @@ pub enum GpuFeature {
     MetalFxSpatialUpscaling,
     /// Apple's MetalFX temporal scaler (`Upscaler::MetalFxTemporal`): macOS,
     /// on a GPU MetalFX supports; the render scales it takes are
-    /// [`GpuCapabilities::metalfx_temporal_render_scale`].
+    /// [`Graphics::metalfx_temporal_render_scale`](crate::gfx::Graphics::metalfx_temporal_render_scale).
     MetalFxTemporalUpscaling,
     /// Frame generation (`Graphics::set_frame_generation`): today MetalFX's
     /// frame interpolation, on macOS 26 or later, on a GPU it supports.
@@ -878,7 +873,6 @@ pub(crate) fn report(
         limits,
         features,
         forced_tier: None,
-        metalfx_temporal_render_scale: None,
     }
 }
 
@@ -996,16 +990,35 @@ pub(crate) fn of_device(info: &wgpu::AdapterInfo, device: &wgpu::Device, msaa: (
             GpuFeature::FrameGeneration,
             crate::render::metalfx::interpolation_support(device),
         );
-        // MetalFX states output-to-input factors; the render scale is the
-        // inverse.
         #[cfg(feature = "dlss")]
         caps.set_available(GpuFeature::DlssSuperResolution, crate::render::dlss::support(device));
-        caps.metalfx_temporal_render_scale = temporal.ok().map(|(low, high)| RenderScaleRange {
-            min: 1.0 / high.max(1.0),
-            max: 1.0 / low.max(1.0),
-        });
     }
     caps
+}
+
+/// The render scales MetalFX's temporal scaler takes on `device`; `None`
+/// where it can't run there (its `GpuFeature::MetalFxTemporalUpscaling`
+/// entry is then unavailable). Kept out of [`GpuCapabilities`], whose
+/// fields are fixed since 0.2.0, and read with
+/// `Graphics::metalfx_temporal_render_scale`.
+#[cfg(feature = "window")]
+pub(crate) fn metalfx_temporal_render_scale(device: &wgpu::Device) -> Option<RenderScaleRange> {
+    #[cfg(feature = "3d")]
+    {
+        // MetalFX states output-to-input factors; the render scale is the
+        // inverse.
+        crate::render::metalfx::temporal_support(device)
+            .ok()
+            .map(|(low, high)| RenderScaleRange {
+                min: 1.0 / high.max(1.0),
+                max: 1.0 / low.max(1.0),
+            })
+    }
+    #[cfg(not(feature = "3d"))]
+    {
+        let _ = device;
+        None
+    }
 }
 
 /// What the renderer does where MetalFX can't scale the frame.

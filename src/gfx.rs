@@ -1766,6 +1766,31 @@ impl Graphics {
         self.renderer.as_ref().map(Renderer::capabilities)
     }
 
+    /// The render scales (`Post::render_scale`) Apple's MetalFX temporal
+    /// scaler (`Upscaler::MetalFxTemporal`) takes on this GPU: on Apple
+    /// silicon MetalFX states 1x to 3x, so 0.33 to 1. `None` where it can't
+    /// run (another platform, a GPU MetalFX doesn't support, a build
+    /// without the `3d` feature), in headless runs and before the window
+    /// opens; [`GpuFeature::MetalFxTemporalUpscaling`](crate::render::GpuFeature::MetalFxTemporalUpscaling)
+    /// in [`gpu_capabilities`](Self::gpu_capabilities) says why.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// // Whether half the window's resolution can be handed to MetalFX.
+    /// fn half_fits(ctx: &Ctx) -> bool {
+    ///     ctx.gfx.metalfx_temporal_render_scale().is_some_and(|r| r.contains(0.5))
+    /// }
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     assert!(!half_fits(ctx));
+    ///     // No GPU is opened without a window.
+    ///     assert!(ctx.gfx.metalfx_temporal_render_scale().is_none());
+    /// });
+    /// ```
+    #[must_use]
+    pub fn metalfx_temporal_render_scale(&self) -> Option<crate::render::RenderScaleRange> {
+        self.renderer.as_ref().and_then(Renderer::metalfx_temporal_render_scale)
+    }
+
     /// Engine side: forget queued draws (headless runs never render).
     pub(crate) fn discard_draws(&mut self) {
         self.draw_list.clear();

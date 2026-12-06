@@ -563,6 +563,22 @@ fn metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal
     };
     let supported = crate::render::metalfx::temporal_support(&probe.gpu.device)
         .is_ok_and(|(low, high)| (low - 1e-3..=high + 1e-3).contains(&2.0));
+    // What a game reads (`Graphics::metalfx_temporal_render_scale`) is the
+    // device's answer, as render scales, and agrees with the feature entry.
+    let range = crate::render::capabilities::metalfx_temporal_render_scale(&probe.gpu.device);
+    let report = crate::render::capabilities::of_device(&probe.gpu.info, &probe.gpu.device, (1, 1));
+    assert_eq!(
+        range.is_some(),
+        report.available(GpuFeature::MetalFxTemporalUpscaling),
+        "{range:?}"
+    );
+    if let Some(range) = range {
+        assert!(
+            range.min > 0.0 && range.min <= range.max && range.max <= 1.0,
+            "{range:?}"
+        );
+    }
+    assert_eq!(supported, range.is_some_and(|r| r.contains(0.5)), "{range:?}");
     drop(probe);
     if !supported {
         // The engine's temporal upscaler stands in, byte for byte (FXAA,

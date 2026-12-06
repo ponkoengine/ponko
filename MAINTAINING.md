@@ -156,6 +156,18 @@ before merging a change to public API.
   features) is reported as `experimental`, not as a break, on any branch: they
   are outside the promise (STABILITY.md, "Unstable"). A name the tool prints
   that a covered item shares (a short type name) never excuses a failure.
+- **C ABI growth** doesn't count either. `ponko_ffi`'s promise is its C ABI
+  (STABILITY.md), and the C ABI grows in two ways that the tool reports as
+  Rust breaks: a versioned descriptor (a struct whose first fields are
+  `struct_size` and `version`) gaining fields at its end, and a `#[repr(C)]`
+  enum gaining values after its last one. When every `ponko_ffi` failure is
+  one of these, the crate is reported as `C ABI growth`. A field added
+  anywhere else in a descriptor, a field added to any other struct, a value
+  inserted before the last, or a removal is still a break.
+- **A baseline that was never published.** crates.io holds only what was
+  published, so a release candidate tagged but not published (0.2.0-rc.1)
+  is not the baseline. To compare with a tag, run the tool for one crate
+  with `--baseline-rev <tag>` (the command at the end of this section).
 - **What fails.** On a `release-*` branch (patch releases) and on a pull request
   into one, every break fails the check. On `main`, breaks pile up until the next
   minor release, so the comparison with crates.io only reports them. What

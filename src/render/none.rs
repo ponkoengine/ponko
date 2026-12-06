@@ -74,6 +74,9 @@ impl Renderer {
     pub fn capabilities(&self) -> &super::GpuCapabilities {
         match *self {}
     }
+    pub fn metalfx_temporal_render_scale(&self) -> Option<super::RenderScaleRange> {
+        match *self {}
+    }
     pub fn display_wait_ms(&self) -> f32 {
         match *self {}
     }

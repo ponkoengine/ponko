@@ -7,6 +7,7 @@ use std::ffi::c_char;
 use ponko::render::GpuCapabilities;
 use ponko::render::GpuFeature;
 use ponko::render::GpuTier;
+use ponko::render::RenderScaleRange;
 
 use crate::ctx::{ctx_access, out};
 use crate::perf::write_text;
@@ -65,6 +66,22 @@ pub enum PonkoGpuFeature {
     PONKO_GPU_FEATURE_DECALS = 11,
     /// The game's multisampling count for the 3D frame.
     PONKO_GPU_FEATURE_MULTISAMPLING = 12,
+    /// Apple's MetalFX spatial scaler (`PONKO_UPSCALER_METALFX_SPATIAL`):
+    /// macOS, on a GPU MetalFX supports.
+    PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING = 13,
+    /// Apple's MetalFX temporal scaler (`PONKO_UPSCALER_METALFX_TEMPORAL`):
+    /// macOS, on a GPU MetalFX supports; the render scales it takes are the
+    /// report's `metalfx_temporal_render_scale`.
+    PONKO_GPU_FEATURE_METALFX_TEMPORAL_UPSCALING = 14,
+    /// Frame generation: today MetalFX's frame interpolation, on macOS 26 or
+    /// later, on a GPU it supports.
+    PONKO_GPU_FEATURE_FRAME_GENERATION = 15,
+    /// AMD FSR 3.1's temporal upscaler (`PONKO_UPSCALER_FSR`): every GPU
+    /// with compute shaders.
+    PONKO_GPU_FEATURE_FSR_UPSCALING = 16,
+    /// NVIDIA DLSS Super Resolution could run here (Rust cargo feature
+    /// `dlss`, experimental). Only detected.
+    PONKO_GPU_FEATURE_DLSS_SUPER_RESOLUTION = 17,
 }
 
 fn tier(value: u32) -> Result<GpuTier, crate::Failure> {
@@ -78,7 +95,7 @@ fn feature(value: u32) -> Result<GpuFeature, crate::Failure> {
     GpuFeature::ALL
         .get(value as usize)
         .copied()
-        .ok_or_else(|| invalid("feature must be a PonkoGpuFeature (0 to 12)"))
+        .ok_or_else(|| invalid("feature must be a PonkoGpuFeature (0 to 17)"))
 }
 
 /// Runs `f` on the context's report: `PONKO_NOT_FOUND` before a GPU opens
@@ -93,6 +110,20 @@ unsafe fn with_caps<R>(ctx: *const PonkoCtx, f: impl FnOnce(&GpuCapabilities) ->
                 .ok_or_else(|| error(PONKO_NOT_FOUND, "no GPU is open (headless, or before the window)"))
         })
     }
+}
+
+/// `caps` as JSON with `metalfx_temporal_render_scale` appended: the C
+/// report keeps the key it has had since MetalFX's temporal scaler came,
+/// while the Rust struct stays as it was in 0.2.0.
+fn report_json(caps: &GpuCapabilities, metalfx_temporal_render_scale: Option<RenderScaleRange>) -> String {
+    let mut json = serde_json::to_string(caps).expect("the report serializes");
+    // The report is an object: open it again at its closing brace.
+    debug_assert!(json.ends_with('}'));
+    json.pop();
+    json.push_str(",\"metalfx_temporal_render_scale\":");
+    json.push_str(&serde_json::to_string(&metalfx_temporal_render_scale).expect("the range serializes"));
+    json.push('}');
+    json
 }
 
 /// Writes `json` to `buffer` like the other text calls: the length to
@@ -115,8 +146,10 @@ unsafe fn json_out(
 }
 
 /// The GPU report as JSON (Rust `ctx.gfx.gpu_capabilities()`): the adapter, its
-/// limits, `tier`, `forced_tier`, and one `{feature, available, fallback,
-/// reason}` entry per feature. Writes its length to `out_len` and, when
+/// limits, `tier`, `forced_tier`, `instance_batches`, one `{feature,
+/// available, fallback, reason}` entry per feature, and
+/// `metalfx_temporal_render_scale` (`{min, max}` or null; Rust
+/// `ctx.gfx.metalfx_temporal_render_scale()`). Writes its length to `out_len` and, when
 /// `capacity` is larger, the NUL-terminated text to `buffer` (call with a
 /// null buffer and capacity 0 to size it). `PONKO_NOT_FOUND` before a GPU
 /// opens (headless runs, before the window).
@@ -137,7 +170,13 @@ pub unsafe extern "C" fn ponko_ctx_gpu_capabilities(
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
-        let json = with_caps(ctx, |caps| serde_json::to_string(caps).expect("the report serializes"))?;
+        let json = ctx_access(ctx, |c| {
+            let caps = c
+                .gfx
+                .gpu_capabilities()
+                .ok_or_else(|| error(PONKO_NOT_FOUND, "no GPU is open (headless, or before the window)"))?;
+            Ok(report_json(caps, c.gfx.metalfx_temporal_render_scale()))
+        })?;
         json_out(buffer, capacity, out_len, &json)
     })
 }
@@ -300,6 +339,17 @@ mod tests {
             (PONKO_GPU_FEATURE_GLOBAL_ILLUMINATION, GpuFeature::GlobalIllumination),
             (PONKO_GPU_FEATURE_DECALS, GpuFeature::Decals),
             (PONKO_GPU_FEATURE_MULTISAMPLING, GpuFeature::Multisampling),
+            (
+                PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING,
+                GpuFeature::MetalFxSpatialUpscaling,
+            ),
+            (
+                PONKO_GPU_FEATURE_METALFX_TEMPORAL_UPSCALING,
+                GpuFeature::MetalFxTemporalUpscaling,
+            ),
+            (PONKO_GPU_FEATURE_FRAME_GENERATION, GpuFeature::FrameGeneration),
+            (PONKO_GPU_FEATURE_FSR_UPSCALING, GpuFeature::FsrUpscaling),
+            (PONKO_GPU_FEATURE_DLSS_SUPER_RESOLUTION, GpuFeature::DlssSuperResolution),
         ];
         assert_eq!(features.len(), GpuFeature::ALL.len(), "one C value per Rust feature");
         for (i, (c, rust)) in features.into_iter().enumerate() {
@@ -308,5 +358,22 @@ mod tests {
         }
         assert!(feature(features.len() as u32).is_err());
         assert!(tier(tiers.len() as u32).is_err());
+    }
+
+    #[test]
+    fn the_c_report_carries_the_metalfx_temporal_render_scale_after_the_rust_fields() {
+        let caps = GpuTier::Desktop.report();
+        let range = RenderScaleRange { min: 0.5, max: 1.0 };
+        for (scale, expected) in [
+            (Some(range), serde_json::json!({"min": 0.5, "max": 1.0})),
+            (None, serde_json::Value::Null),
+        ] {
+            let json: serde_json::Value = serde_json::from_str(&report_json(&caps, scale)).unwrap();
+            assert_eq!(json["metalfx_temporal_render_scale"], expected);
+            let rust: serde_json::Value = serde_json::to_value(&caps).unwrap();
+            for (key, value) in rust.as_object().unwrap() {
+                assert_eq!(&json[key], value, "{key} as in the Rust report");
+            }
+        }
     }
 }
