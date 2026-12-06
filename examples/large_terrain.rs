@@ -210,6 +210,19 @@ fn report(stats: &Bench, terrain: &LargeTerrain, step: f32, ctx: &Ctx) {
     let uploads: u32 = updates.iter().map(|u| u.1).sum();
     let most_uploads = updates.iter().map(|u| u.1).max().unwrap_or(0);
     let worst_update = stats.updates.get(worst_at).copied().unwrap_or_default();
+    // Frames that uploaded tiles against those that didn't (the uploads'
+    // GPU work lands in the frame's render).
+    let mean = |pick: &dyn Fn(u32) -> bool| {
+        let picked: Vec<f32> = frames
+            .iter()
+            .zip(&updates[1.min(updates.len())..])
+            .filter(|(_, u)| pick(u.1))
+            .map(|(ms, _)| *ms)
+            .collect();
+        (picked.iter().sum::<f32>() / picked.len().max(1) as f32, picked.len())
+    };
+    let (with, with_n) = mean(&|n| n > 0);
+    let (without, without_n) = mean(&|n| n == 0);
     let t = terrain.stats();
     let mb = |b: u64| b as f64 / (1 << 20) as f64;
     println!(
@@ -236,6 +249,7 @@ fn report(stats: &Bench, terrain: &LargeTerrain, step: f32, ctx: &Ctx) {
         update_ms.last().copied().unwrap_or(0.0),
         uploads as f32 / updates.len().max(1) as f32
     );
+    println!("mean frame ms: {with:.2} with uploads ({with_n} frames), {without:.2} without ({without_n} frames)");
     println!(
         "memory: {} tiles loaded now ({} drawn, finest level {}), at most {}; CPU {:.1} MB now, at most {:.1}; GPU {:.1} MB now, at most {:.1}",
         t.loaded,
