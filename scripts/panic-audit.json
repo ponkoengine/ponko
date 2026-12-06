@@ -3371,6 +3371,12 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. InstanceBatch { id }     }     fn check_static_instance_mesh(&self, mesh: Mesh) {         assert!(",
     "site": "src/three/instances.rs:365"
   },
+  "src/three/large_terrain.rs:8db6eddf378eaa5b": {
+    "classification": "forwarded-error",
+    "construction": "panic!(\"ponko: LargeTerrain::new: {e}\")",
+    "reason": "LargeTerrain::new re-raises try_new's Error, whose message names the field that doesn't fit and its valid range; documented under Panics, tested by a_resolution_off_the_powers_of_two_is_refused",
+    "site": "src/three/large_terrain.rs:472"
+  },
   "src/three/mesh.rs:3f3805eab5ed719e": {
     "classification": "caller-contract",
     "construction": "assert!(step > 0, \"heightfield: step must be at least 1\")",
