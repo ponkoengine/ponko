@@ -3254,6 +3254,12 @@ struct morph_target {
 };
 
 class ctx;
+/// Set these fields to customize sampling, profile topology, UVs and terrain draping for mesh_data::sweep.
+struct sweep_options : PonkoSweepOptions {
+    /// Starts with the engine's default sweep settings.
+    sweep_options() : PonkoSweepOptions(ponko_mesh_sweep_defaults()) {}
+};
+
 /// Triangles on the CPU (Rust `MeshData`), before ctx::create_mesh puts them on the GPU. Move-only; the
 /// destructor frees them.
 class mesh_data {
@@ -3284,6 +3290,12 @@ public:
     /// edges. Throws unless the heights are a square grid of at least 2 x 2.
     static mesh_data heightfield(const std::vector<float>& heights, float size, std::uint32_t step = 1) {
         return mesh_data(ponko_mesh_data_heightfield(heights.data(), heights.size(), size, step));
+    }
+    /// Sweeps a profile along a path in world units. The returned mesh owns its CPU data.
+    /// A height callback and its user data are borrowed for the call. Throws on invalid input.
+    static mesh_data sweep(const std::vector<vec3>& path, const std::vector<vec2>& profile,
+                           const sweep_options& options = {}) {
+        return mesh_data(ponko_mesh_data_sweep(path.data(), path.size(), profile.data(), profile.size(), &options));
     }
     ~mesh_data() { ponko_mesh_data_free(raw_); }
     /// Takes `o`'s triangles; `o` is left empty.
