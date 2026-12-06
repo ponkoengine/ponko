@@ -115,7 +115,10 @@ fn lit_and_dark_copies(setup: RigSetup, path: BatchPath, route: Route) {
     // As made: both copies glow as their material says.
     let image = rig.image();
     let both = [LEFT, RIGHT].map(|p| brightness(&rig, &image, p, 0));
-    assert!(both.iter().all(|&b| b > 60.0), "{route:?}: both glow by default: {both:?}");
+    assert!(
+        both.iter().all(|&b| b > 60.0),
+        "{route:?}: both glow by default: {both:?}"
+    );
     let draws = rig.frame().changes.draws;
     // The right one off: one instance, one record uploaded.
     let bytes = set_batch(&mut rig, batch, 1, &[0.0]);
@@ -189,8 +192,14 @@ fn cells_draw_lit_and_dark_copies_and_upload_only_the_changed_one() {
         let batch = rig.batch(mesh, &[], Default::default());
         // Two cells: one brings its strengths, as a streamed cell's data
         // does; the other is set after it is uploaded.
-        let left = rig.ctx.gfx.add_instance_cell(batch, &[Mat4::from_translation(LEFT)], &[]);
-        let right = rig.ctx.gfx.add_instance_cell(batch, &[Mat4::from_translation(RIGHT)], &[]);
+        let left = rig
+            .ctx
+            .gfx
+            .add_instance_cell(batch, &[Mat4::from_translation(LEFT)], &[]);
+        let right = rig
+            .ctx
+            .gfx
+            .add_instance_cell(batch, &[Mat4::from_translation(RIGHT)], &[]);
         for cell in [left, right] {
             let row = rig.ctx.gfx.instance_cell_row(cell).expect("uploaded");
             let data = rig.ctx.gfx.assets3d.instance_batches[row as usize].as_ref();
@@ -217,7 +226,10 @@ fn a_streamed_cell_brings_its_emissive_strengths() {
     let batch = rig.batch(mesh, &[], Default::default());
     let data = crate::render::InstanceCellData::new(vec![Mat4::from_translation(LEFT), Mat4::from_translation(RIGHT)])
         .with_emissive(vec![1.0, 0.0]);
-    let cell = rig.ctx.gfx.stream_instance_cell(batch, crate::streaming::Job::spawn(move || data));
+    let cell = rig
+        .ctx
+        .gfx
+        .stream_instance_cell(batch, crate::streaming::Job::spawn(move || data));
     rig.ctx.finish_uploads();
     let row = rig.ctx.gfx.instance_cell_row(cell).expect("uploaded");
     let data = rig.ctx.gfx.assets3d.instance_batches[row as usize].as_ref();
@@ -298,11 +310,7 @@ fn a_lit_copys_glow_blooms_as_a_materials_does_and_a_dark_ones_does_not() {
         return;
     };
     let differ = |a: &support::Image, b: &support::Image| {
-        a.rgba
-            .iter()
-            .zip(&b.rgba)
-            .filter(|(x, y)| x.abs_diff(**y) > 2)
-            .count()
+        a.rgba.iter().zip(&b.rgba).filter(|(x, y)| x.abs_diff(**y) > 2).count()
     };
     // Positive control: bloom changes the picture of a glowing copy.
     let bloom = differ(&plain, &batch);
@@ -314,7 +322,10 @@ fn a_lit_copys_glow_blooms_as_a_materials_does_and_a_dark_ones_does_not() {
     // Negative control: two dark copies bloom nothing.
     let none = differ(&dark_plain, &dark);
     assert!(none == 0, "dark copies: bloom changes {none} channels");
-    assert!(dark.rgba.chunks(4).all(|p| p[..3] == [0, 0, 0]), "dark copies draw black");
+    assert!(
+        dark.rgba.chunks(4).all(|p| p[..3] == [0, 0, 0]),
+        "dark copies draw black"
+    );
 }
 
 #[test]
@@ -349,3 +360,40 @@ fn emission_casts_no_shadow_and_shadows_are_unchanged() {
     }
 }
 
+/// A material shader that adds a green glow of its own, as strong as the
+/// copy's emissive strength, to the (already multiplied) material's.
+const OWN_GLOW: &str = "
+fn surface(s: Surface) -> Surface {
+    var o = s;
+    o.emissive = s.emissive + vec3<f32>(0.0, 0.8, 0.0) * ponko_instance_emissive();
+    return o;
+}
+";
+
+#[test]
+fn a_material_shader_reads_each_copys_emissive_strength() {
+    let Some((mut rig, _)) = dark_rig(RigSetup::default(), BatchPath::Cpu) else {
+        return;
+    };
+    let shader = rig.ctx.gfx.create_shader("own glow", OWN_GLOW);
+    rig.renderer
+        .create_shader(&rig.gpu.device, "own glow", OWN_GLOW)
+        .expect("compiles");
+    let mesh = rig.mesh(
+        &MeshData::cube(1.0),
+        MaterialDesc {
+            shader: Some(shader),
+            ..lamp_material()
+        },
+    );
+    let transforms = [Mat4::from_translation(LEFT), Mat4::from_translation(RIGHT)];
+    let batch = rig.batch(mesh, &transforms, Default::default());
+    set_batch(&mut rig, batch, 1, &[0.0]);
+    let image = rig.image();
+    // Off, neither the material's glow nor the shader's own shows.
+    assert_left_lit("a material shader", &rig, &image);
+    let c = rig.ctx.scene3d.camera.view_proj() * LEFT.extend(1.0);
+    let (x, y) = ((c.x / c.w * 0.5 + 0.5) * 128.0, (0.5 - c.y / c.w * 0.5) * 128.0);
+    let lit = image.pixel(x as u32, y as u32);
+    assert!(lit[1] > 200, "the shader's own green glows on the lit copy: {lit:?}");
+}

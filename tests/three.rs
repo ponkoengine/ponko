@@ -18,8 +18,8 @@ use ponko::render::RenderTarget;
 use ponko::render::{
     AmbientOcclusion, AntiAliasing, BakeModel, BakedLighting, CloudQuality, ComputePass, DayNight, GlobalIllumination,
     GpuBuffer, GraphicsQuality, InstanceBatchOptions, InstanceLevel, LodGroup, LodHysteresis, LodLevel, LodPick,
-    LodRenderer, LodShadow, Material, MaterialDesc, Mesh, MeshData, Model, ModelMaterial, Post, ScreenEffect, Sky,
-    SkyKit, TargetCamera, TargetEffect, Tonemap,
+    LodRenderer, LodShadow, Material, MaterialDesc, Mesh, MeshData, Model, ModelEmissive, ModelMaterial, Post,
+    ScreenEffect, Sky, SkyKit, TargetCamera, TargetEffect, Tonemap,
 };
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
@@ -2347,6 +2347,94 @@ fn leveled_instances(ctx: &mut Ctx, near: Mesh, far: Mesh) {
     ctx.gfx.free(batch);
 }
 // ANCHOR_END: instance_levels
+
+// ANCHOR: instance_emissive
+fn street_lamps(ctx: &mut Ctx) {
+    // One lamp mesh and one material that glows warm.
+    let bulb = MaterialDesc::color(Color::rgb(0.2, 0.2, 0.2)).with_emissive(Color::rgb(1.0, 0.8, 0.5));
+    let bulb_material = ctx.gfx.create_material(bulb);
+    let lamp = ctx.gfx.create_mesh(&MeshData::cube(0.4), bulb_material);
+    let street: Vec<Mat4> = (0..8)
+        .map(|i| Mat4::from_translation(vec3(i as f32 * 12.0, 4.0, 0.0)))
+        .collect();
+    let lamps = ctx
+        .gfx
+        .create_instance_batch(lamp, &street, InstanceBatchOptions::default());
+    // Daytime: every lamp off. Each copy's strength multiplies the
+    // material's emission: 0 dark, 1 as the material says.
+    ctx.gfx.set_instance_emissive(lamps, 0, &[0.0; 8]);
+    // Dusk: they come on, except the broken fourth one.
+    ctx.gfx
+        .set_instance_emissive(lamps, 0, &[1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
+    // Later only the fourth is repaired: one instance is uploaded again.
+    ctx.gfx.set_instance_emissive(lamps, 3, &[1.0]);
+    assert_eq!(ctx.gfx.instance_emissive(lamps, 3), Some(1.0));
+    // A lamp that is an entity of its own does the same with ModelEmissive.
+    let porch = ctx
+        .world
+        .spawn((Transform::at(vec3(0.0, 2.0, 6.0)), Model::new(lamp), ModelEmissive(0.0)));
+    ctx.world.insert(porch, ModelEmissive(1.0));
+}
+// ANCHOR_END: instance_emissive
+
+#[test]
+fn instance_and_model_emissive_set_each_copys_glow() {
+    Game::new("lamps", 1, 1).run_headless(1, |ctx| {
+        street_lamps(ctx);
+    });
+}
+
+#[test]
+#[should_panic(expected = "instance emissive: first 7 + 2 values is past the 8 instances")]
+fn instance_emissive_past_the_instances_panics() {
+    Game::new("lamps", 1, 1).run_headless(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        let batch = ctx
+            .gfx
+            .create_instance_batch(mesh, &[Mat4::IDENTITY; 8], InstanceBatchOptions::default());
+        ctx.gfx.set_instance_emissive(batch, 7, &[1.0, 1.0]);
+    });
+}
+
+#[test]
+#[should_panic(expected = "instance emissive strengths must be finite and >= 0")]
+fn negative_instance_emissive_panics() {
+    Game::new("lamps", 1, 1).run_headless(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        let batch = ctx
+            .gfx
+            .create_instance_batch(mesh, &[Mat4::IDENTITY], InstanceBatchOptions::default());
+        ctx.gfx.set_instance_emissive(batch, 0, &[-1.0]);
+    });
+}
+
+#[test]
+fn instance_emissive_follows_the_given_order_and_resets_with_new_transforms() {
+    Game::new("lamps", 1, 1).run_headless(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        // Out of cell order: far apart, the last first.
+        let at = [vec3(200.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0), vec3(100.0, 0.0, 0.0)].map(Mat4::from_translation);
+        let batch = ctx
+            .gfx
+            .create_instance_batch(mesh, &at, InstanceBatchOptions::default());
+        assert!(ctx.gfx.set_instance_emissive(batch, 0, &[0.5, 0.0, 2.0]));
+        let got: Vec<_> = (0..3).map(|i| ctx.gfx.instance_emissive(batch, i)).collect();
+        assert_eq!(got, [Some(0.5), Some(0.0), Some(2.0)]);
+        assert_eq!(ctx.gfx.instance_emissive(batch, 3), None);
+        assert!(ctx.gfx.update_instance_batch(batch, &at));
+        assert_eq!(
+            ctx.gfx.instance_emissive(batch, 0),
+            Some(1.0),
+            "new transforms: back to 1"
+        );
+        ctx.gfx.free(batch);
+        assert!(!ctx.gfx.set_instance_emissive(batch, 0, &[1.0]), "freed");
+        assert_eq!(ctx.gfx.instance_emissive(batch, 0), None);
+    });
+}
 
 #[test]
 fn multilevel_batches_keep_handle_lifecycle_without_entities() {

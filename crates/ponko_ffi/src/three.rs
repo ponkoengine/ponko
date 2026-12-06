@@ -3922,6 +3922,37 @@ pub unsafe extern "C" fn ponko_receives_decals_component(world: *mut PonkoWorld,
     unsafe { builtin::<ReceivesDecals>(world, out_id) }
 }
 
+/// How strongly a model glows (Rust `ModelEmissive`): its materials'
+/// emissive color and map are multiplied by `strength` for this model
+/// alone; 0 dark, 1 (as a model without the component) as the material
+/// says, more brighter. A negative or not finite strength draws as 0.
+/// Copies of one mesh and material can so be lit and unlit.
+/// ```
+/// assert_eq!(std::mem::size_of::<ponko_ffi::PonkoModelEmissive>(), 4);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PonkoModelEmissive {
+    /// The strength the material's emission is multiplied by.
+    pub strength: f32,
+}
+same_layout!(PonkoModelEmissive, ponko::render::ModelEmissive);
+
+/// Register the model emissive strength component (`PonkoModelEmissive`)
+/// for insertion and queries.
+/// # Safety
+/// Live world and writable output.
+/// ```
+/// use ponko_ffi::*;
+/// let w = ponko_world_new();
+/// unsafe { let mut id = 0; assert_eq!(ponko_model_emissive_component(w, &mut id), PonkoStatus::PONKO_OK); ponko_world_free(w); }
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_model_emissive_component(world: *mut PonkoWorld, out_id: *mut u32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { builtin::<ponko::render::ModelEmissive>(world, out_id) }
+}
+
 /// Whether only the shadow maps draw `entity`'s model (Rust `ShadowOnly`):
 /// true hides it from every camera while its shadow still falls, false
 /// shows it again. Saves and scene files keep it. `PONKO_NOT_FOUND` for a

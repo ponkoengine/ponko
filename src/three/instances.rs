@@ -344,7 +344,9 @@ impl Batch {
     /// changed are in `instances` in `changed`, ascending.
     pub(crate) fn set_emissive(&mut self, first: usize, emissive: &[f32], changed: &mut Vec<u32>) {
         assert!(
-            first.checked_add(emissive.len()).is_some_and(|end| end <= self.order.len()),
+            first
+                .checked_add(emissive.len())
+                .is_some_and(|end| end <= self.order.len()),
             "instance emissive: first {first} + {} values is past the {} instances; set the ones the batch or cell has",
             emissive.len(),
             self.order.len()
@@ -614,8 +616,9 @@ impl Graphics {
     /// # use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
     /// Game::new("t", 1, 1).run_headless(0, |ctx| {
     ///     // A window that glows warm where it is lit.
-    ///     let glass = MaterialDesc { emissive: Color::rgb(1.0, 0.8, 0.4), ..Default::default() };
-    ///     let window = ctx.gfx.create_mesh(&MeshData::cube(1.0), ctx.gfx.create_material(glass));
+    ///     let glass = MaterialDesc::default().with_emissive(Color::rgb(1.0, 0.8, 0.4));
+    ///     let glass_material = ctx.gfx.create_material(glass);
+    ///     let window = ctx.gfx.create_mesh(&MeshData::cube(1.0), glass_material);
     ///     let at: Vec<Mat4> = (0..4).map(|i| Mat4::from_translation(vec3(i as f32 * 3.0, 0.0, 0.0))).collect();
     ///     let windows = ctx.gfx.create_instance_batch(window, &at, InstanceBatchOptions::default());
     ///     // Dusk: the first two are lit, the others dark.

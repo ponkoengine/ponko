@@ -862,8 +862,9 @@ pub struct ShadowMesh(pub Option<Mesh>);
 /// # use ponko::prelude::*;
 /// # use ponko::render::{MaterialDesc, MeshData, Model, ModelEmissive};
 /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-///     let bulb = MaterialDesc { emissive: Color::rgb(1.0, 0.9, 0.6), ..Default::default() };
-///     let lamp = ctx.gfx.create_mesh(&MeshData::cube(0.3), ctx.gfx.create_material(bulb));
+///     let bulb = MaterialDesc::default().with_emissive(Color::rgb(1.0, 0.9, 0.6));
+///     let bulb_material = ctx.gfx.create_material(bulb);
+///     let lamp = ctx.gfx.create_mesh(&MeshData::cube(0.3), bulb_material);
 ///     // The same lamp twice: one on, one off.
 ///     ctx.world.spawn((ponko::d3::Transform::default(), Model::new(lamp)));
 ///     let off = ctx.world.spawn((ponko::d3::Transform::default(), Model::new(lamp), ModelEmissive(0.0)));

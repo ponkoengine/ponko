@@ -322,6 +322,9 @@ using receives_decals = PonkoReceivesDecals;
 /// Draws a model with its lightmap from the baked lighting set with
 /// ctx::set_baked_lighting (Rust `Lightmapped`): its index in the bake.
 using lightmapped = PonkoLightmapped;
+/// How strongly a model glows (Rust `ModelEmissive`): its materials' emission times `strength`, for this
+/// model alone (0 dark, 1 as the material says). Lit and unlit copies of one mesh and material.
+using model_emissive = PonkoModelEmissive;
 /// A square of heightfield terrain, drawn more coarsely further from the
 /// camera (Rust `TerrainTile`); made with ctx::create_terrain_tile.
 using terrain_tile = PonkoTerrainTile;
@@ -2292,6 +2295,7 @@ protected:
         else if constexpr (std::is_same<T, decal3d>::value) status = ponko_decal3d_component(world, &id);
         else if constexpr (std::is_same<T, receives_decals>::value) status = ponko_receives_decals_component(world, &id);
         else if constexpr (std::is_same<T, lightmapped>::value) status = ponko_lightmapped_component(world, &id);
+        else if constexpr (std::is_same<T, model_emissive>::value) status = ponko_model_emissive_component(world, &id);
         else if constexpr (std::is_same<T, point_light2d>::value) status = ponko_point_light2d_component(world, &id);
         else if constexpr (std::is_same<T, spot_light2d>::value) status = ponko_spot_light2d_component(world, &id);
         else if constexpr (std::is_same<T, directional_light2d>::value) status = ponko_directional_light2d_component(world, &id);
@@ -8829,6 +8833,26 @@ public:
     }
     /// Frees a cell: only its instances stop drawing. Freeing it again does nothing.
     void free_instance_cell(instance_cell cell) { detail::check(ponko_ctx_free_instance_cell(raw_, cell)); }
+    /// Sets how strongly instances of batch `b` glow (Rust `Graphics::set_instance_emissive`): `values[i]`
+    /// for the instance at `first + i`, in the order its matrices were given. Each multiplies its material's
+    /// emission: 0 dark, 1 (until set) as the material says. Only the changed instances upload again.
+    /// Throws ponko::error for a freed batch, a range past its instances or a negative strength.
+    void set_instance_emissive(instance_batch b, std::size_t first, const std::vector<float>& values) {
+        detail::check(ponko_ctx_set_instance_emissive(raw_, b, first, values.data(), values.size()));
+    }
+    /// The emissive strength of batch `b`'s instance at `index` (1 unless set). Throws ponko::error for a
+    /// freed batch or an index past its instances.
+    float instance_emissive(instance_batch b, std::size_t index) {
+        float v = 0.0f; detail::check(ponko_ctx_instance_emissive(raw_, b, index, &v)); return v;
+    }
+    /// set_instance_emissive for a cell's instances (Rust `Graphics::set_instance_cell_emissive`).
+    void set_instance_cell_emissive(instance_cell cell, std::size_t first, const std::vector<float>& values) {
+        detail::check(ponko_ctx_set_instance_cell_emissive(raw_, cell, first, values.data(), values.size()));
+    }
+    /// The emissive strength of a cell's instance at `index` (1 unless set).
+    float instance_cell_emissive(instance_cell cell, std::size_t index) {
+        float v = 0.0f; detail::check(ponko_ctx_instance_cell_emissive(raw_, cell, index, &v)); return v;
+    }
     /// A GPU buffer of `len` four-float elements, zeroed or filled from `data` (empty, or exactly `len`
     /// elements). Throws ponko::error otherwise.
     gpu_buffer create_gpu_buffer(uint32_t len, const std::vector<std::array<float, 4>>& data = {}) {

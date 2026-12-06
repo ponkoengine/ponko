@@ -276,8 +276,9 @@ impl Graphics {
     /// use ponko::prelude::*;
     /// use ponko::render::{MaterialDesc, MeshData};
     /// Game::new("cells", 1, 1).run_headless(0, |ctx| {
-    ///     let lamp = MaterialDesc { emissive: Color::rgb(1.0, 0.9, 0.6), ..Default::default() };
-    ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), ctx.gfx.create_material(lamp));
+    ///     let lamp = MaterialDesc::default().with_emissive(Color::rgb(1.0, 0.9, 0.6));
+    ///     let lamp_material = ctx.gfx.create_material(lamp);
+    ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), lamp_material);
     ///     let lamps = ctx.gfx.create_instance_batch(mesh, &[], Default::default());
     ///     let street = ctx.gfx.add_instance_cell(lamps, &[Mat4::IDENTITY; 3], &[]);
     ///     // Night: the middle lamp is broken.
@@ -300,7 +301,11 @@ impl Graphics {
     #[must_use]
     pub fn instance_cell_emissive(&self, cell: InstanceCell, index: usize) -> Option<f32> {
         let row = self.assets3d.instance_cells.entry(cell)?.row?;
-        self.assets3d.instance_batches.get(row as usize)?.as_ref()?.emissive(index)
+        self.assets3d
+            .instance_batches
+            .get(row as usize)?
+            .as_ref()?
+            .emissive(index)
     }
 
     /// How many instances `cell` draws (0 while a streamed one is being

@@ -744,7 +744,17 @@ impl SkinFrame {
             .for_each(|(e, t, m, s, w, r, emissive, material, parts)| {
                 // Unskinned meshes go with the next query, skeleton or not.
                 if assets.skin(m.mesh.id).is_some() {
-                    add(out, assets, e, placed(t), m, Some(s), w, (r, emissive), (material, parts));
+                    add(
+                        out,
+                        assets,
+                        e,
+                        placed(t),
+                        m,
+                        Some(s),
+                        w,
+                        (r, emissive),
+                        (material, parts),
+                    );
                 }
             });
         // Meshes that change shape but don't bend: one identity matrix.
@@ -807,7 +817,17 @@ impl SkinFrame {
                             let matrix = t.matrix() * renderer.offset.matrix();
                             let scale = t.scale.abs().max_element() * renderer.offset.scale.abs().max_element();
                             let before = out.draws.len();
-                            add(out, assets, e, (matrix, scale), &model, Some(s), w, (r, emissive), overrides);
+                            add(
+                                out,
+                                assets,
+                                e,
+                                (matrix, scale),
+                                &model,
+                                Some(s),
+                                w,
+                                (r, emissive),
+                                overrides,
+                            );
                             if let Some(d) = out.draws.get_mut(before) {
                                 d.lod = ordinal;
                             }
@@ -835,7 +855,10 @@ impl SkinFrame {
                     m,
                     Some(s),
                     world.get::<MorphWeights>(*e),
-                    (world.get::<super::ReceivesDecals>(*e), world.get::<super::ModelEmissive>(*e)),
+                    (
+                        world.get::<super::ReceivesDecals>(*e),
+                        world.get::<super::ModelEmissive>(*e),
+                    ),
                     (world.get::<ModelMaterial>(*e), world.get::<ModelMaterials>(*e)),
                 );
             }

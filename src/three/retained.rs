@@ -711,7 +711,25 @@ impl<'a> Source<'a> {
         ];
         let join = |a: u32, b: u32| u64::from(a) | u64::from(b) << 32;
         let pair = |a: f32, b: f32| join(a.to_bits(), b.to_bits());
-        let [qx, qy, qz, qw, px, py, pz, sx, sy, sz, r, g, b, a, receives, lightmap, emissive] = self.kept();
+        let [
+            qx,
+            qy,
+            qz,
+            qw,
+            px,
+            py,
+            pz,
+            sx,
+            sy,
+            sz,
+            r,
+            g,
+            b,
+            a,
+            receives,
+            lightmap,
+            emissive,
+        ] = self.kept();
         let words = [
             pair(qx, qy),
             pair(qz, qw),
@@ -765,7 +783,25 @@ pub(crate) fn lightmap_slot(lightmap: Option<&super::Lightmapped>) -> f32 {
 /// first slot holds the decal layers the model takes, its third the lightmap
 /// entry and its fourth the emissive strength.
 fn instance_of(kept: [f32; KEPT]) -> Instance3D {
-    let [qx, qy, qz, qw, px, py, pz, sx, sy, sz, r, g, b, a, receives, lightmap, emissive] = kept;
+    let [
+        qx,
+        qy,
+        qz,
+        qw,
+        px,
+        py,
+        pz,
+        sx,
+        sy,
+        sz,
+        r,
+        g,
+        b,
+        a,
+        receives,
+        lightmap,
+        emissive,
+    ] = kept;
     let transform = Transform3D {
         rotation: Quat::from_xyzw(qx, qy, qz, qw),
         position: Vec3::new(px, py, pz),
@@ -1218,7 +1254,9 @@ impl Pass<'_> {
     /// `Tracked::results`.
     fn check(
         &self,
-        (entity, t, m, shadow, skeleton, receives, material, parts, shadow_only, layers, lightmap, emissive): ModelItem<'_>,
+        (entity, t, m, shadow, skeleton, receives, material, parts, shadow_only, layers, lightmap, emissive): ModelItem<
+            '_,
+        >,
     ) -> u32 {
         let source = Source::of(
             t,
@@ -1749,7 +1787,20 @@ impl Tracked {
         let mut models = world.query::<ModelItem<'_>>().filter::<Without<SkinOf>>();
         if !rush {
             models.for_each(
-                |(entity, t, m, shadow, skeleton, receives, material, parts, shadow_only, layers, lightmap, emissive)| {
+                |(
+                    entity,
+                    t,
+                    m,
+                    shadow,
+                    skeleton,
+                    receives,
+                    material,
+                    parts,
+                    shadow_only,
+                    layers,
+                    lightmap,
+                    emissive,
+                )| {
                     let k = match self.find(entity) {
                         Some(k) => {
                             found += 1;
