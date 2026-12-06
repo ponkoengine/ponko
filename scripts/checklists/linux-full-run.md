@@ -4,6 +4,8 @@ Issue [#500](https://github.com/ponkoengine/ponko/issues/500): no recorded run o
 
 Read [the conventions](README.md#conventions) first.
 
+The parts a container can do (the list, the `render::` tests on software drivers, the games in Xvfb and headless Wayland, a package on another distribution) run with one command, `scripts/linux-container.sh`: see "Linux in a container" in `book/src/contributing.md`. They don't replace the runs below on real desktops.
+
 ## What is needed
 
 - **Two machines** (or one machine and two disks): one with a **Mesa driver** (Intel or AMD) and one with the **NVIDIA driver**.

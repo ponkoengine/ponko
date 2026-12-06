@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# wayland-run [--screenshot FILE --after SECONDS] <command...>
+#
+# Runs one program as the only window of a headless Wayland compositor
+# (cage on wlroots' headless backend, drawn with the pixman renderer), with
+# no X server visible to it, so it must use Wayland. With --screenshot,
+# takes a picture with grim after SECONDS and stops the program.
+set -eu
+shot=""; after=10
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --screenshot) shot=$2; shift 2 ;;
+    --after) after=$2; shift 2 ;;
+    *) break ;;
+  esac
+done
+
+export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
+export WLR_HEADLESS_OUTPUTS=1
+unset DISPLAY
+before=$(ls "$XDG_RUNTIME_DIR" 2>/dev/null | grep '^wayland-[0-9]*$' || true)
+cage -d -- env -u DISPLAY WINIT_UNIX_BACKEND=wayland "$@" &
+cage_pid=$!
+if [ -z "$shot" ]; then
+  wait "$cage_pid"
+  exit $?
+fi
+sleep "$after"
+socket=$(ls "$XDG_RUNTIME_DIR" | grep '^wayland-[0-9]*$' | grep -vxF "$before" | head -n1 || true)
+status=0
+if [ -n "$socket" ] && kill -0 "$cage_pid" 2>/dev/null; then
+  WAYLAND_DISPLAY=$socket grim "$shot" || status=$?
+else
+  echo "wayland-run: the program or the compositor ended before the screenshot" >&2
+  status=1
+fi
+kill "$cage_pid" 2>/dev/null || true
+wait "$cage_pid" 2>/dev/null || true
+exit $status

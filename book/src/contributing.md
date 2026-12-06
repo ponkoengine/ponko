@@ -117,6 +117,42 @@ means a check failed, and exit code 2 means a usage error or zero checks ran.
 The [integration instructions](../../AGENTS.md#integration-checks) describe when
 maintainers need additional checks.
 
+### Linux in a container
+
+Without a Linux machine, `scripts/linux-container.sh` runs the Linux side of
+the list in a container: Debian 13 with Mesa's software drivers (lavapipe for
+Vulkan, llvmpipe for OpenGL), Xvfb for X11 windows, cage on a headless
+backend for Wayland windows, PipeWire with a null sink for sound, and the
+toolchains and tools the list asks for. It needs Docker; on a Mac, colima
+works (`brew install colima docker docker-buildx`, then for example
+`colima start --cpu 8 --memory 20 --disk 120`). One command does the whole run:
+
+```sh
+scripts/linux-container.sh              # build the image, then everything below
+scripts/linux-container.sh checks       # run-checks.py --include-windowed, and its record
+scripts/linux-container.sh render       # the render:: tests on Vulkan and on OpenGL, and their record
+scripts/linux-container.sh games        # the three reference games on X11 and Wayland, screenshots,
+                                        # the walk-throughs, the default-features build, ponko package
+scripts/linux-container.sh other-distro # that package played on Fedora
+scripts/linux-container.sh shell        # a shell in the same container
+```
+
+The checkout is mounted at its own path; Linux build output stays in a Docker
+volume over `target/` (the shared folder is slow), and the reports land in
+`target/linux-container/` on the host. The first run builds everything and
+takes hours on a laptop; later runs reuse the volume. Set
+`PONKO_LINUX_TEST_THREADS` (default 4) for the GPU tests.
+
+A container is not a desktop. It shows that the engine builds and its tests
+pass on Linux, that the renderer works on a conforming Vulkan and OpenGL
+driver, and that the games open windows on X11 and Wayland and play. It
+cannot show a hardware driver (NVIDIA, or Mesa on an Intel or AMD card),
+GNOME or KDE sessions, HiDPI scaling, fullscreen modes on a real monitor, a
+gamepad, or sound a person hears; those stay on the
+[Linux checklists](../../scripts/checklists/linux-full-run.md). Software
+drivers are also slow: a timeout there is not a bug until it fails on
+hardware too. The runs so far are in [Check results: Linux](check-results/linux.md).
+
 ### Checks that need a person
 
 Some checks need a real machine, display or device. [scripts/checklists/](../../scripts/checklists/README.md)
@@ -488,6 +524,7 @@ machine, and records what ran there, on what hardware and toolchain, and what
 passed, failed, was skipped or needs a person. The records:
 
 - [macOS](check-results/macos.md)
+- [Linux](check-results/linux.md), in a container with software drivers
 
 ## Tests on a busy machine
 
