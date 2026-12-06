@@ -93,12 +93,16 @@ export function pageScript({ run, cold }) {
   for (const level of ["error", "warn", "info", "log"]) {
     const original = console[level].bind(console);
     console[level] = (...args) => {
-      try { note(level, args.map((a) => (a instanceof Error ? a.stack || a.message : String(a))).join(" ")); } catch {}
+      try { note(level, args.map(described).join(" ")); } catch {}
       original(...args);
     };
   }
-  addEventListener("error", (e) => note("pageerror", e.error && e.error.stack ? e.error.stack : e.message));
-  addEventListener("unhandledrejection", (e) => note("pageerror", e.reason && e.reason.stack ? e.reason.stack : e.reason));
+  // Safari's stack has no message line: the message first, then the stack.
+  function described(a) {
+    return a instanceof Error ? a.name + ": " + a.message + (a.stack ? "\\n" + a.stack : "") : String(a);
+  }
+  addEventListener("error", (e) => note("pageerror", e.error ? described(e.error) : e.message));
+  addEventListener("unhandledrejection", (e) => note("pageerror", described(e.reason)));
   const raf = requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (cb) => raf((ts) => { counts.frames++; cb(ts); });
   if (window.GPUAdapter) {
