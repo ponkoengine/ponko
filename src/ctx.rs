@@ -568,6 +568,8 @@ impl Ctx {
         let every = self.gpu_timing_every();
         if let Some(renderer) = self.gfx.renderer.as_mut() {
             renderer.set_gpu_timing_every(every);
+            #[cfg(all(feature = "3d", feature = "window"))]
+            renderer.follow_window_render_scale(&self.window);
         }
         self.follow_msaa();
         #[cfg(feature = "3d")]
@@ -617,6 +619,12 @@ impl Ctx {
             .settle_icons(!matches!(status, FrameStatus::Occluded | FrameStatus::Skipped));
         self.perf.last_render_stats = self.gfx.renderer.as_ref().map(Renderer::stats).unwrap_or_default();
         self.perf.last_render_detail = self.gfx.renderer.as_ref().map(Renderer::detail);
+        #[cfg(all(feature = "3d", feature = "window"))]
+        if status.drew()
+            && let Some(renderer) = &mut self.gfx.renderer
+        {
+            renderer.log_window_render_sizes(&self.window);
+        }
         if self.gfx.renderer.is_some() && status.drew() {
             self.perf.push_render_frame(self.time.frame());
         }
@@ -1472,6 +1480,16 @@ impl Ctx {
         }
         let mut text = std::mem::take(self.perf.profiler.hud_text_mut());
         let base = text.len();
+        #[cfg(all(feature = "3d", feature = "window"))]
+        if let Some(sizes) = self
+            .gfx
+            .renderer
+            .as_ref()
+            .and_then(|r| r.window_render_sizes(&self.window))
+        {
+            use std::fmt::Write as _;
+            let _ = write!(text, "\n{sizes}");
+        }
         text.push_str(&self.perf.state.hud_extra);
         let lines = text.lines().count() as f32;
         let (size, pad) = (14.0, 8.0);

@@ -7289,6 +7289,10 @@ public:
         detail::check(ponko_ctx_window_properties_ex(raw_, &d));
         return d;
     }
+    /// Reduces the 3D render scale when backing pixels exceed the native panel size.
+    void window_set_cap_3d_to_native_pixels(bool enabled) {
+        detail::check(ponko_ctx_window_set_cap_3d_to_native_pixels(raw_, enabled));
+    }
     /// The requested title.
     std::string window_title() const {
         return detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_window_title(raw_, b, c, n); });
@@ -7333,7 +7337,7 @@ public:
         detail::check(ponko_ctx_window_monitor_count(raw_, &n));
         return n;
     }
-    /// A connected monitor's origin, size, DPI scale and refresh. Throws if it is gone.
+    /// A connected monitor's origin, backing and native panel sizes, DPI scale and refresh. Throws if it is gone.
     window_monitor window_monitor_info(std::uint32_t index) const {
         auto d = detail::window_desc<PonkoWindowMonitorEx>(PONKO_WINDOW_MONITOR_EX_VERSION, ponko_window_monitor_ex_defaults);
         detail::check(ponko_ctx_window_monitor_ex(raw_, index, &d));

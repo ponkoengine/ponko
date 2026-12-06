@@ -125,6 +125,11 @@ pub struct WindowSettings {
     /// as false.
     #[serde(default)]
     pub maximized: bool,
+    /// Reduce the 3D render scale when the window backing exceeds the
+    /// panel's native dimensions. The UI keeps its full backing resolution.
+    /// Defaults to false.
+    #[serde(default)]
+    pub cap_3d_to_native_pixels: bool,
 }
 impl Default for WindowSettings {
     fn default() -> Self {
@@ -138,6 +143,7 @@ impl Default for WindowSettings {
             always_on_top: false,
             decorations: true,
             maximized: false,
+            cap_3d_to_native_pixels: false,
         }
     }
 }
@@ -506,11 +512,45 @@ pub trait WindowBackend {
     fn state(&self) -> WindowState;
     /// Enumerate connected displays.
     fn monitors(&self) -> Vec<Monitor>;
+    /// The panel size at a monitor index. The default infers it from the
+    /// largest exclusive mode, or the reported display size.
+    fn monitor_native_size(&self, monitor: usize) -> Option<UVec2> {
+        let monitors = self.monitors();
+        let monitor = monitors.get(monitor)?;
+        inferred_native_size(
+            monitor.modes.iter().map(|mode| UVec2::new(mode.width, mode.height)),
+            monitor.size,
+        )
+    }
+    /// The panel size of the monitor currently hosting the window.
+    fn current_monitor_native_size(&self) -> Option<UVec2> {
+        self.monitor_native_size(self.state().monitor?)
+    }
     /// Read text. Web returns None while permission/promise is pending.
     fn clipboard_read(&mut self) -> Result<Option<String>, Error>;
     /// Write text; web completion is asynchronous, polled by `clipboard_read`.
     fn clipboard_write(&mut self, text: &str) -> Result<(), Error>;
 }
+pub(crate) fn inferred_native_size(modes: impl Iterator<Item = UVec2>, size: UVec2) -> Option<UVec2> {
+    modes
+        .filter(|size| size.min_element() > 0)
+        .max_by_key(|size| u64::from(size.x) * u64::from(size.y))
+        .or_else(|| (size.min_element() > 0).then_some(size))
+}
+
+#[cfg(all(feature = "3d", any(feature = "window", test)))]
+fn native_pixel_factor(backing: UVec2, panel: Option<UVec2>) -> f32 {
+    let Some(panel) = panel.filter(|size| size.min_element() > 0) else {
+        return 1.0;
+    };
+    if backing.min_element() == 0 {
+        return 1.0;
+    }
+    (panel.x as f32 / backing.x as f32)
+        .min(panel.y as f32 / backing.y as f32)
+        .min(1.0)
+}
+
 /// An inert backend: no OS calls, no window dependencies, no stored clipboard.
 #[derive(Default)]
 #[non_exhaustive]
@@ -538,6 +578,8 @@ impl WindowBackend for HeadlessWindow {
 pub struct WindowService {
     backend: Box<dyn WindowBackend>,
     settings: WindowSettings,
+    #[cfg(all(feature = "3d", any(feature = "window", test)))]
+    render_monitor_native_size: Option<UVec2>,
     close: bool,
     last_focus: Option<bool>,
     last_minimized: Option<bool>,
@@ -570,6 +612,8 @@ impl WindowService {
         Self {
             backend: Box::new(backend),
             settings: WindowSettings::default(),
+            #[cfg(all(feature = "3d", any(feature = "window", test)))]
+            render_monitor_native_size: None,
             close: false,
             last_focus: Some(state.focused),
             last_minimized: Some(state.minimized),
@@ -604,6 +648,45 @@ impl WindowService {
     pub fn monitors(&self) -> Vec<Monitor> {
         self.backend.monitors()
     }
+    /// Native panel dimensions in physical pixels for a connected monitor.
+    /// macOS uses the native display-mode flag when available. Elsewhere,
+    /// and on macOS if no mode is flagged, the size is inferred from the
+    /// largest advertised video mode or the monitor size. Returns `None`
+    /// if the monitor is unavailable or the platform gives no dimensions.
+    pub fn monitor_native_size(&self, monitor: usize) -> Option<UVec2> {
+        self.backend.monitor_native_size(monitor)
+    }
+
+    /// Set whether the window reduces its 3D render scale when its backing
+    /// exceeds the panel's native dimensions. The engine multiplies the cap
+    /// into the authored render scale, leaving the UI at backing resolution.
+    /// Saved window settings retain this preference.
+    pub fn set_cap_3d_to_native_pixels(&mut self, enabled: bool) {
+        self.settings.cap_3d_to_native_pixels = enabled;
+    }
+
+    #[cfg(all(feature = "3d", any(feature = "window", test)))]
+    pub(crate) fn refresh_render_monitor(&mut self) -> bool {
+        let size = self.backend.current_monitor_native_size();
+        let changed = self.render_monitor_native_size != size;
+        self.render_monitor_native_size = size;
+        changed
+    }
+
+    #[cfg(all(feature = "3d", feature = "window"))]
+    pub(crate) fn render_monitor_native_size(&self) -> Option<UVec2> {
+        self.render_monitor_native_size
+    }
+
+    #[cfg(all(feature = "3d", any(feature = "window", test)))]
+    pub(crate) fn render_scale_cap(&self, backing: UVec2) -> f32 {
+        if self.settings.cap_3d_to_native_pixels {
+            native_pixel_factor(backing, self.render_monitor_native_size)
+        } else {
+            1.0
+        }
+    }
+
     /// Apply a request. Invalid images, dimensions and bounds never reach the backend.
     pub fn request(&mut self, request: WindowRequest) -> Result<(), Error> {
         validate_request(&request)?;
@@ -1578,5 +1661,75 @@ mod startup_tests {
             startup_settings(defaults(), Ok(s), &[]).mode,
             WindowMode::Borderless(None)
         );
+    }
+}
+
+#[cfg(all(test, feature = "3d"))]
+mod native_pixel_tests {
+    use super::*;
+    use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn native_pixel_factor_preserves_aspect_and_never_upsamples() {
+        let panel = UVec2::new(3024, 1964);
+        assert_eq!(native_pixel_factor(UVec2::new(3600, 2338), Some(panel)), 0.84);
+        assert_eq!(native_pixel_factor(UVec2::new(3000, 2455), Some(panel)), 0.8);
+        assert_eq!(native_pixel_factor(UVec2::new(1920, 1080), Some(panel)), 1.0);
+        assert_eq!(native_pixel_factor(UVec2::new(3600, 0), Some(panel)), 1.0);
+        assert_eq!(native_pixel_factor(UVec2::new(3600, 2338), None), 1.0);
+        assert_eq!(native_pixel_factor(UVec2::new(3600, 2338), Some(UVec2::ZERO)), 1.0);
+    }
+
+    struct TwoMonitors(Rc<Cell<Option<usize>>>);
+
+    impl WindowBackend for TwoMonitors {
+        fn state(&self) -> WindowState {
+            WindowState {
+                physical_size: UVec2::new(3600, 2400),
+                monitor: self.0.get(),
+                ..Default::default()
+            }
+        }
+
+        fn monitors(&self) -> Vec<Monitor> {
+            [UVec2::new(2880, 1920), UVec2::new(4320, 2880)]
+                .into_iter()
+                .map(|size| Monitor {
+                    size,
+                    ..Default::default()
+                })
+                .collect()
+        }
+
+        fn request(&mut self, _: &WindowRequest) -> Result<(), Error> {
+            Ok(())
+        }
+        fn clipboard_read(&mut self) -> Result<Option<String>, Error> {
+            Ok(None)
+        }
+        fn clipboard_write(&mut self, _: &str) -> Result<(), Error> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn moving_between_monitors_updates_the_cap_without_a_resize() {
+        let monitor = Rc::new(Cell::new(Some(0)));
+        let mut service = WindowService::with_backend(TwoMonitors(monitor.clone()));
+        let backing = service.state().physical_size;
+        service.refresh_render_monitor();
+        assert_eq!(service.render_scale_cap(backing), 1.0);
+        service.set_cap_3d_to_native_pixels(true);
+        assert_eq!(service.render_scale_cap(backing), 0.8);
+        assert_eq!(service.render_scale_cap(UVec2::new(1440, 960)), 1.0);
+
+        monitor.set(Some(1));
+        service.refresh_render_monitor();
+        assert_eq!(service.state().physical_size, backing);
+        assert_eq!(service.render_scale_cap(backing), 1.0);
+
+        monitor.set(None);
+        service.refresh_render_monitor();
+        assert_eq!(service.render_scale_cap(backing), 1.0);
     }
 }

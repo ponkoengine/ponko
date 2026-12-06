@@ -182,7 +182,7 @@ pub use post::Upscaler;
 pub use post::{AmbientOcclusion, AntiAliasing, AutoExposure, DepthOfField, Post, PostVolume, SplitToning, Tonemap};
 pub(crate) use post::{MAX_RENDER_SCALE, MIN_RENDER_SCALE};
 #[cfg(feature = "window")]
-pub(crate) use post::{PostUniform, scaled_size};
+pub(crate) use post::{PostUniform, scaled_size_with_cap};
 pub use quality::GraphicsQuality;
 pub use readback::Readback;
 pub use settings::{RenderPasses, SceneSettings};

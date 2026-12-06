@@ -683,6 +683,15 @@ fn changing_the_scale_or_the_upscaler_at_runtime_remakes_its_images() {
     rig.ctx.scene3d.post.render_scale = 1.0;
     step(&mut rig, 3);
     assert!(!rig.renderer.upscales_temporally() && !rig.renderer.scales_output());
+
+    rig.renderer.window_render_scale_cap = 0.75;
+    let image = step(&mut rig, 4);
+    assert!(rig.renderer.upscales_temporally());
+    assert_eq!(rig.renderer.scene_size(), Some((72, 48)));
+    assert_eq!((image.width, image.height), (96, 64));
+    rig.ctx.scene3d.post.render_scale = 0.75;
+    step(&mut rig, 5);
+    assert_eq!(rig.renderer.scene_size(), Some((54, 36)));
 }
 
 /// Where the evaluation writes its images and table.

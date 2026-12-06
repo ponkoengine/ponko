@@ -333,11 +333,11 @@
 
 #define PONKO_WINDOW_MODE_EX_VERSION 1
 
-#define PONKO_WINDOW_PROPERTIES_EX_VERSION 1
+#define PONKO_WINDOW_PROPERTIES_EX_VERSION 2
 
 #define PONKO_WINDOW_IMAGE_EX_VERSION 1
 
-#define PONKO_WINDOW_MONITOR_EX_VERSION 1
+#define PONKO_WINDOW_MONITOR_EX_VERSION 2
 
 #define PONKO_WINDOW_STATE_EX_VERSION 1
 
@@ -4441,6 +4441,7 @@ typedef struct PonkoWindowPropertiesEx {
   bool has_max_size;
   bool always_on_top;
   bool decorations;
+  bool cap_3d_to_native_pixels;
 } PonkoWindowPropertiesEx;
 
 typedef struct PonkoWindowImageEx {
@@ -4463,6 +4464,8 @@ typedef struct PonkoWindowMonitorEx {
   uint32_t height;
   float scale_factor;
   uint32_t refresh_millihertz;
+  uint32_t native_width;
+  uint32_t native_height;
 } PonkoWindowMonitorEx;
 
 typedef struct PonkoWindowStateEx {
@@ -11719,6 +11722,8 @@ enum PonkoStatus ponko_ctx_window_set_mode_ex(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_ctx_window_properties_ex(struct PonkoCtx *ctx,
                                                 struct PonkoWindowPropertiesEx *desc);
+
+enum PonkoStatus ponko_ctx_window_set_cap_3d_to_native_pixels(struct PonkoCtx *ctx, bool enabled);
 
 enum PonkoStatus ponko_ctx_window_set_title(struct PonkoCtx *ctx, const char *value);
 

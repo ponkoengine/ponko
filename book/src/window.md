@@ -259,44 +259,50 @@ that looks like 1800 x 1169 points backs a full-screen window with about
 than the screen can show. In a GPU-bound frame that is close to 40% more GPU
 time, and none of it is visible.
 
-`state().physical_size` is the backing size. The panel's own size is the
-largest of the monitor's `modes`: macOS lists modes at one pixel per point (the
-panel's native one among them) and never lists the scaled backing sizes. Other
-platforms list the display's own modes, and there the surface is never larger
-than the largest one. A game can cap its 3D view at the panel's pixels with the
-render scale, which leaves the UI at the backing resolution so text stays sharp:
+`ctx.window.state().physical_size` gives the backing size.
+`ctx.window.monitor_native_size(index)` gives the panel dimensions in physical
+pixels. macOS reads the native display-mode flag. When no native mode is
+reported, the engine infers the panel size from the largest advertised video
+mode or the reported display size. The query returns `None` if no size is
+available.
+
+Enable the cap during setup or from your video options menu. It is off by
+default, and saved window settings retain the player's choice.
+
+<div class="lang-pair">
+<div>
 
 ```rust
 # use ponko::prelude::*;
-/// The render scale that draws the 3D view at most at the panel's pixels.
-fn panel_cap(ctx: &Ctx) -> f32 {
-    let state = ctx.window.state();
-    let monitors = ctx.window.monitors();
-    let Some(monitor) = state.monitor.and_then(|i| monitors.get(i)) else {
-        return 1.0;
-    };
-    let panel = monitor
-        .modes
-        .iter()
-        .map(|m| (m.width, m.height))
-        .max_by_key(|&(w, h)| u64::from(w) * u64::from(h))
-        .unwrap_or((monitor.size.x, monitor.size.y));
-    let surface = state.physical_size.max(UVec2::ONE);
-    (panel.0 as f32 / surface.x as f32)
-        .min(panel.1 as f32 / surface.y as f32)
-        .min(1.0)
-}
-# fn apply(ctx: &mut Ctx, user_scale: f32) {
-// Multiply it into the player's own render scale; work it out again when the
-// surface changes size (going full screen).
-let cap = panel_cap(ctx);
-ctx.scene3d.pin_render_scale(user_scale * cap);
+# fn video_options(ctx: &mut Ctx) {
+ctx.window.set_cap_3d_to_native_pixels(true);
 # }
 ```
 
-`monitors()` asks the OS, which can take tens of milliseconds. Call it when the
-surface size changes, not every frame. Players who want the supersampling can
-be given a setting to turn the cap off.
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/window.cpp:native_pixel_cap}}
+```
+
+</div>
+</div>
+
+The engine updates the cap when the window resizes or moves to another
+monitor. It multiplies the panel-to-backing factor into the authored 3D render
+scale, so a scale of 1 draws at most at the panel's dimensions and lower scales
+still reduce the work. Scales above 1 supersample relative to that cap.
+The selected upscaler, including MetalFX or FSR where supported, brings the
+3D view up to the backing size. The UI draws at the full backing resolution.
+The log and performance HUD show the backing, panel and effective main 3D
+view sizes.
+
+In C, call `ponko_ctx_window_set_cap_3d_to_native_pixels(ctx, true)`.
+`PonkoWindowPropertiesEx::cap_3d_to_native_pixels` reports the setting, and
+`PonkoWindowMonitorEx::native_width` and `native_height` report the panel
+size. C++ exposes those fields through `window_properties()` and
+`window_monitor_info(index)`.
 
 ## On the web
 

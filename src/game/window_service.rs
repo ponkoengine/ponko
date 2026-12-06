@@ -6,7 +6,7 @@ use crate::window::{unsupported, validate_web};
 use glam::{IVec2, UVec2};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 use winit::{
-    dpi::{LogicalSize, PhysicalPosition},
+    dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     monitor::MonitorHandle,
     window::{CursorGrabMode, Fullscreen, Window, WindowLevel},
 };
@@ -15,6 +15,7 @@ pub(super) type CursorQueue = Rc<RefCell<Option<winit::window::CustomCursorSourc
 pub(super) struct Backend {
     pub(super) window: Arc<Window>,
     pub(super) cursor: CursorQueue,
+    render_monitor: RefCell<Option<RenderMonitor>>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     clipboard: Option<arboard::Clipboard>,
     #[cfg(target_arch = "wasm32")]
@@ -22,11 +23,18 @@ pub(super) struct Backend {
     #[cfg(target_arch = "wasm32")]
     pending: bool,
 }
+struct RenderMonitor {
+    handle: MonitorHandle,
+    display_size: PhysicalSize<u32>,
+    panel_size: Option<UVec2>,
+}
+
 impl Backend {
     pub(super) fn new(window: Arc<Window>, cursor: CursorQueue) -> Self {
         Self {
             window,
             cursor,
+            render_monitor: RefCell::default(),
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             clipboard: None,
             #[cfg(target_arch = "wasm32")]
@@ -100,6 +108,63 @@ pub(super) fn first_window_attributes(
             WindowLevel::Normal
         })
 }
+#[cfg(not(target_arch = "wasm32"))]
+fn panel_size(monitor: &MonitorHandle) -> Option<UVec2> {
+    #[cfg(target_os = "macos")]
+    {
+        use winit::platform::macos::MonitorHandleExtMacOS;
+        if let Some(size) = macos_panel_size(monitor.native_id()) {
+            return Some(size);
+        }
+    }
+    let size = monitor.size();
+    inferred_native_size(
+        monitor
+            .video_modes()
+            .map(|mode| UVec2::new(mode.size().width, mode.size().height)),
+        UVec2::new(size.width, size.height),
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn macos_panel_size(display: u32) -> Option<UVec2> {
+    use objc2_core_foundation::{CFArray, CFRetained};
+    use objc2_core_graphics::{CGDisplayCopyAllDisplayModes, CGDisplayMode, CGDisplayRotation};
+
+    // IOKit/graphics/IOGraphicsTypes.h: kDisplayModeNativeFlag.
+    const NATIVE: u32 = 0x0200_0000;
+    // SAFETY: null options request the default list, which CoreGraphics
+    // returns as an immutable array of CGDisplayMode objects.
+    let modes = unsafe {
+        let modes = CGDisplayCopyAllDisplayModes(display, None)?;
+        CFRetained::cast_unchecked::<CFArray<CGDisplayMode>>(modes)
+    };
+    let size = modes
+        .iter()
+        .filter(|mode| CGDisplayMode::io_flags(Some(mode)) & NATIVE != 0)
+        .map(|mode| {
+            let mode = Some(&*mode);
+            UVec2::new(
+                CGDisplayMode::pixel_width(mode) as u32,
+                CGDisplayMode::pixel_height(mode) as u32,
+            )
+        })
+        .find(|size| size.min_element() > 0)?;
+    // Mode dimensions are in panel orientation, while the surface follows
+    // the desktop orientation (which may be rotated by a quarter turn).
+    let rotation = CGDisplayRotation(display).abs();
+    Some(if rotation == 90.0 || rotation == 270.0 {
+        UVec2::new(size.y, size.x)
+    } else {
+        size
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn panel_size(_: &MonitorHandle) -> Option<UVec2> {
+    None // Browser screen dimensions describe the desktop, without panel modes.
+}
+
 fn video(v: &winit::monitor::VideoModeHandle) -> VideoMode {
     VideoMode {
         width: v.size().width,
@@ -210,7 +275,7 @@ impl WindowBackend for Backend {
                         ))
                     })?;
             }
-            WindowRequest::RefreshMonitors => { /* Queries enumerate live winit handles. */ }
+            WindowRequest::RefreshMonitors => *self.render_monitor.get_mut() = None,
         }
         Ok(())
     }
@@ -251,6 +316,30 @@ impl WindowBackend for Backend {
             .available_monitors()
             .map(|m| monitor_info(&m, primary.as_ref()))
             .collect()
+    }
+    fn monitor_native_size(&self, monitor: usize) -> Option<UVec2> {
+        panel_size(&self.window.available_monitors().nth(monitor)?)
+    }
+    fn current_monitor_native_size(&self) -> Option<UVec2> {
+        let mut cached = self.render_monitor.borrow_mut();
+        let Some(monitor) = self.window.current_monitor() else {
+            *cached = None;
+            return None;
+        };
+        let display_size = monitor.size();
+        if let Some(previous) = cached.as_ref()
+            && previous.handle == monitor
+            && previous.display_size == display_size
+        {
+            return previous.panel_size;
+        }
+        let panel_size = panel_size(&monitor);
+        *cached = Some(RenderMonitor {
+            handle: monitor,
+            display_size,
+            panel_size,
+        });
+        panel_size
     }
     fn clipboard_read(&mut self) -> Result<Option<String>, Error> {
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
@@ -365,6 +454,17 @@ fn clipboard_error(e: arboard::Error) -> Error {
 mod tests {
     use super::*;
     use winit::dpi::{Position, Size};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_modes_can_be_queried_without_opening_a_window() {
+        let display = objc2_core_graphics::CGMainDisplayID();
+        if display != 0
+            && let Some(size) = macos_panel_size(display)
+        {
+            assert!(size.min_element() > 0);
+        }
+    }
 
     #[test]
     fn first_window_is_created_with_the_restored_settings_and_shown_as_is() {

@@ -11870,6 +11870,8 @@ pub fn ponko::window::HeadlessWindow::default() -> Self
 impl ponko::window::WindowBackend for ponko::window::HeadlessWindow
 pub fn ponko::window::HeadlessWindow::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::window::HeadlessWindow::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::HeadlessWindow::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::HeadlessWindow::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::state(&self) -> ponko::window::WindowState
@@ -11964,10 +11966,12 @@ pub fn ponko::window::WindowService::feed_event(&mut self, &ponko::window::Windo
 pub fn ponko::window::WindowService::feed_keyboard_inset(&mut self, f32)
 pub fn ponko::window::WindowService::feed_safe_insets(&mut self, ponko::window::SafeInsets)
 pub fn ponko::window::WindowService::keyboard_inset(&self) -> f32
+pub fn ponko::window::WindowService::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::WindowService::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::WindowService::request(&mut self, ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::WindowService::safe_area(&self) -> ponko::camera::Rect
 pub fn ponko::window::WindowService::safe_insets(&self) -> ponko::window::SafeInsets
+pub fn ponko::window::WindowService::set_cap_3d_to_native_pixels(&mut self, bool)
 pub fn ponko::window::WindowService::settings(&self) -> &ponko::window::WindowSettings
 pub fn ponko::window::WindowService::state(&self) -> ponko::window::WindowState
 pub fn ponko::window::WindowService::suspended(&self) -> bool
@@ -11993,6 +11997,7 @@ impl core::default::Default for ponko::window::WindowService
 pub fn ponko::window::WindowService::default() -> Self
 #[non_exhaustive] pub struct ponko::window::WindowSettings
 pub ponko::window::WindowSettings::always_on_top: bool
+pub ponko::window::WindowSettings::cap_3d_to_native_pixels: bool
 pub ponko::window::WindowSettings::decorations: bool
 pub ponko::window::WindowSettings::max_size: core::option::Option<glam::f32::vec2::Vec2>
 pub ponko::window::WindowSettings::min_size: core::option::Option<glam::f32::vec2::Vec2>
@@ -12036,12 +12041,16 @@ pub fn ponko::window::WindowState::deserialize<__D>(__D) -> core::result::Result
 pub trait ponko::window::WindowBackend
 pub fn ponko::window::WindowBackend::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::WindowBackend::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::window::WindowBackend::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::WindowBackend::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::WindowBackend::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::WindowBackend::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::WindowBackend::state(&self) -> ponko::window::WindowState
 impl ponko::window::WindowBackend for ponko::window::HeadlessWindow
 pub fn ponko::window::HeadlessWindow::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::window::HeadlessWindow::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::HeadlessWindow::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::HeadlessWindow::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::state(&self) -> ponko::window::WindowState

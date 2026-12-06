@@ -1182,13 +1182,18 @@ impl PostVolume {
 /// `window` scaled by `scale` (clamped to the allowed range), at least 1 and
 /// at most `limit` pixels per side (0: no limit).
 pub(crate) fn scaled_size(window: (u32, u32), scale: f32, limit: u32) -> (u32, u32) {
+    scaled_size_with_cap(window, scale, limit, 1.0)
+}
+
+/// Apply the display factor after clamping the authored render scale.
+pub(crate) fn scaled_size_with_cap(window: (u32, u32), scale: f32, limit: u32, cap: f32) -> (u32, u32) {
     let scale = if scale.is_nan() {
         1.0
     } else {
         scale.clamp(MIN_RENDER_SCALE, MAX_RENDER_SCALE)
     };
     let limit = if limit == 0 { u32::MAX } else { limit };
-    let side = |v: u32| ((v as f32 * scale).round() as u32).clamp(1, limit.max(1));
+    let side = |v: u32| ((v as f32 * (scale * cap)).round() as u32).clamp(1, limit.max(1));
     (side(window.0), side(window.1))
 }
 
@@ -1464,6 +1469,16 @@ mod tests {
                 assert_eq!(ctx.scene3d.post.msaa, samples);
             }
         });
+    }
+
+    #[test]
+    fn display_factor_multiplies_the_clamped_authored_scale() {
+        let backing = (3600, 2338);
+        assert_eq!(scaled_size_with_cap(backing, 1.0, 0, 0.84), (3024, 1964));
+        assert_eq!(scaled_size_with_cap(backing, f32::NAN, 0, 0.84), (3024, 1964));
+        assert_eq!(scaled_size_with_cap(backing, 0.5, 0, 0.84), (1512, 982));
+        assert_eq!(scaled_size_with_cap(backing, 0.25, 0, 0.84), (756, 491));
+        assert_eq!(scaled_size_with_cap(backing, 1.0, 2000, 0.84), (2000, 1964));
     }
 
     #[test]
