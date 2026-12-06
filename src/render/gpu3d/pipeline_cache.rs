@@ -157,6 +157,12 @@ impl Counters {
         self.last_compile_ns.store(ns, Ordering::Relaxed);
     }
 
+    /// The variant sets built while drawing since the renderer last took
+    /// them (`frame_misses`), left for it.
+    pub fn pending_frame(&self) -> usize {
+        usize::try_from(self.frame_misses.load(Ordering::Relaxed)).unwrap_or(usize::MAX)
+    }
+
     /// `sets` built variant sets were thrown away.
     pub fn invalidated(&self, sets: u64) {
         self.invalidated.fetch_add(sets, Ordering::Relaxed);

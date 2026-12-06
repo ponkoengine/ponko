@@ -1903,6 +1903,13 @@ impl Renderer3D {
         self.shaders.cache.counters.frame_misses.swap(0, Ordering::Relaxed) as usize
     }
 
+    /// The variant sets built while drawing since the last
+    /// [`take_pipelines_built`](Self::take_pipelines_built), without
+    /// taking them.
+    pub fn pipelines_created_pending(&self) -> usize {
+        self.shaders.cache.counters.pending_frame()
+    }
+
     /// The pipeline cache's counters and what it holds now.
     pub fn pipeline_stats(&self) -> crate::render::PipelineStats {
         self.shaders.cache.stats()
