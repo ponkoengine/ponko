@@ -380,7 +380,7 @@ mod tests {
             assert_eq!(c as usize, id, "{c:?} ABI ID");
             assert_eq!(feature(c as u32).ok(), Some(rust), "{c:?}");
         }
-        for rust in GpuFeature::ALL {
+        for &rust in GpuFeature::all() {
             assert!(
                 features.iter().any(|&(_, mapped)| mapped == rust),
                 "decide whether the C ABI exposes {rust:?}"

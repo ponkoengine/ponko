@@ -31,7 +31,7 @@ fn tier_reports_are_json_with_their_tier_and_fallbacks() {
         assert_eq!(r["tier"], *name);
         assert_eq!(r["forced_tier"], serde_json::Value::Null);
         let features = r["features"].as_array().unwrap();
-        assert_eq!(features.len(), ponko::render::GpuFeature::ALL.len());
+        assert_eq!(features.len(), ponko::render::GpuFeature::all().len());
         for f in features {
             let available = f["available"].as_bool().unwrap();
             assert_eq!(f["fallback"].is_null(), available, "{f}");

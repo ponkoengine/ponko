@@ -265,7 +265,7 @@ const BATCH_VERTEX_BYTES: u64 = 80;
 ///
 /// ```
 /// use ponko::render::GpuFeature;
-/// assert!(GpuFeature::ALL.contains(&GpuFeature::ScreenSpaceReflections));
+/// assert!(GpuFeature::all().contains(&GpuFeature::ScreenSpaceReflections));
 /// assert!(GpuFeature::Decals.is_3d());
 /// assert!(!GpuFeature::Compute.is_3d());
 /// ```
@@ -320,8 +320,14 @@ pub enum GpuFeature {
 }
 
 impl GpuFeature {
-    /// Every feature, in declaration order (the report's order).
-    pub const ALL: [GpuFeature; 18] = [
+    /// The thirteen features `v0.2.0` had, in declaration order. It is
+    /// frozen: features added since are not in it, so it is not "every
+    /// feature". Use [`GpuFeature::all`].
+    #[deprecated(
+        since = "0.2.1",
+        note = "frozen at the 13 features of 0.2.0; use `GpuFeature::all()`, which lists every feature"
+    )]
+    pub const ALL: [GpuFeature; 13] = [
         GpuFeature::Timestamps,
         GpuFeature::Compute,
         GpuFeature::StorageBuffers,
@@ -335,19 +341,46 @@ impl GpuFeature {
         GpuFeature::GlobalIllumination,
         GpuFeature::Decals,
         GpuFeature::Multisampling,
-        GpuFeature::MetalFxSpatialUpscaling,
-        GpuFeature::MetalFxTemporalUpscaling,
-        GpuFeature::FrameGeneration,
-        GpuFeature::FsrUpscaling,
-        GpuFeature::DlssSuperResolution,
     ];
+
+    /// Every feature, in declaration order (the report's order). A slice, so
+    /// that a release can add features without changing its type.
+    ///
+    /// ```
+    /// use ponko::render::GpuFeature;
+    /// assert!(GpuFeature::all().contains(&GpuFeature::ScreenSpaceReflections));
+    /// ```
+    #[must_use]
+    pub fn all() -> &'static [GpuFeature] {
+        const EVERY: [GpuFeature; 18] = [
+            GpuFeature::Timestamps,
+            GpuFeature::Compute,
+            GpuFeature::StorageBuffers,
+            GpuFeature::ComputeCulling,
+            GpuFeature::GpuSkinning,
+            GpuFeature::OcclusionCulling,
+            GpuFeature::TemporalAntialiasing,
+            GpuFeature::AmbientOcclusion,
+            GpuFeature::ContactShadows,
+            GpuFeature::ScreenSpaceReflections,
+            GpuFeature::GlobalIllumination,
+            GpuFeature::Decals,
+            GpuFeature::Multisampling,
+            GpuFeature::MetalFxSpatialUpscaling,
+            GpuFeature::MetalFxTemporalUpscaling,
+            GpuFeature::FrameGeneration,
+            GpuFeature::FsrUpscaling,
+            GpuFeature::DlssSuperResolution,
+        ];
+        &EVERY
+    }
 
     /// Whether the feature belongs to the 3D renderer (the `3d` Cargo feature).
     ///
     /// ```
     /// use ponko::render::GpuFeature;
-    /// let only_3d: Vec<_> = GpuFeature::ALL.iter().filter(|f| f.is_3d()).collect();
-    /// assert_eq!(only_3d.len(), GpuFeature::ALL.len() - 2);
+    /// let only_3d: Vec<_> = GpuFeature::all().iter().filter(|f| f.is_3d()).collect();
+    /// assert_eq!(only_3d.len(), GpuFeature::all().len() - 2);
     /// ```
     #[must_use]
     pub fn is_3d(self) -> bool {
@@ -789,7 +822,7 @@ pub(crate) fn report(
     three: bool,
 ) -> GpuCapabilities {
     let no_compute = "the device has no compute shaders or storage textures (max_compute_workgroups_per_dimension or max_storage_textures_per_shader_stage is 0, as on WebGL2)";
-    let features = GpuFeature::ALL
+    let features = GpuFeature::all()
         .iter()
         .map(|&feature| {
             let (available, fallback, reason): (bool, String, String) = if feature.is_3d() && !three {
@@ -1154,7 +1187,66 @@ mod tests {
     fn every_feature_is_reported_once_in_order() {
         let r = caps(webgpu(16), false);
         let order: Vec<_> = r.features.iter().map(|f| f.feature).collect();
-        assert_eq!(order, GpuFeature::ALL);
+        assert_eq!(order, GpuFeature::all());
+    }
+
+    /// A number for every variant, by an exhaustive match: adding a variant
+    /// stops this from compiling until the match, `VARIANT_COUNT` and
+    /// `GpuFeature::all()` all know it.
+    fn variant_number(f: GpuFeature) -> usize {
+        match f {
+            GpuFeature::Timestamps => 0,
+            GpuFeature::Compute => 1,
+            GpuFeature::StorageBuffers => 2,
+            GpuFeature::ComputeCulling => 3,
+            GpuFeature::GpuSkinning => 4,
+            GpuFeature::OcclusionCulling => 5,
+            GpuFeature::TemporalAntialiasing => 6,
+            GpuFeature::AmbientOcclusion => 7,
+            GpuFeature::ContactShadows => 8,
+            GpuFeature::ScreenSpaceReflections => 9,
+            GpuFeature::GlobalIllumination => 10,
+            GpuFeature::Decals => 11,
+            GpuFeature::Multisampling => 12,
+            GpuFeature::MetalFxSpatialUpscaling => 13,
+            GpuFeature::MetalFxTemporalUpscaling => 14,
+            GpuFeature::FrameGeneration => 15,
+            GpuFeature::FsrUpscaling => 16,
+            GpuFeature::DlssSuperResolution => 17,
+        }
+    }
+    const VARIANT_COUNT: usize = 18;
+
+    #[test]
+    fn all_lists_every_variant_once_in_declaration_order() {
+        let numbers: Vec<usize> = GpuFeature::all().iter().map(|&f| variant_number(f)).collect();
+        assert_eq!(
+            numbers,
+            (0..VARIANT_COUNT).collect::<Vec<_>>(),
+            "a GpuFeature variant is missing from, repeated in or out of order in GpuFeature::all()"
+        );
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn the_deprecated_all_const_stays_the_thirteen_features_of_rc1() {
+        let rc1: [GpuFeature; 13] = [
+            GpuFeature::Timestamps,
+            GpuFeature::Compute,
+            GpuFeature::StorageBuffers,
+            GpuFeature::ComputeCulling,
+            GpuFeature::GpuSkinning,
+            GpuFeature::OcclusionCulling,
+            GpuFeature::TemporalAntialiasing,
+            GpuFeature::AmbientOcclusion,
+            GpuFeature::ContactShadows,
+            GpuFeature::ScreenSpaceReflections,
+            GpuFeature::GlobalIllumination,
+            GpuFeature::Decals,
+            GpuFeature::Multisampling,
+        ];
+        assert_eq!(GpuFeature::ALL, rc1);
+        assert_eq!(&GpuFeature::all()[..13], &rc1[..]);
     }
 
     #[test]
@@ -1194,7 +1286,7 @@ mod tests {
     #[test]
     fn default_texture_slots_leave_out_decals_and_gi_only() {
         let r = caps(webgpu(16), true);
-        for f in GpuFeature::ALL.into_iter().filter(|f| !f.is_platform()) {
+        for f in GpuFeature::all().iter().copied().filter(|f| !f.is_platform()) {
             let expected = !matches!(f, GpuFeature::Decals | GpuFeature::GlobalIllumination);
             assert_eq!(r.available(f), expected, "{f:?}");
         }
@@ -1287,7 +1379,7 @@ mod tests {
     #[test]
     fn without_the_3d_renderer_its_features_are_off() {
         let r = report(GpuAdapter::default(), webgpu(24), true, (4, 4), false);
-        for f in GpuFeature::ALL {
+        for &f in GpuFeature::all() {
             assert_eq!(r.available(f), !f.is_3d(), "{f:?}");
         }
     }
@@ -1333,14 +1425,16 @@ mod tests {
         use GpuFeature as F;
         // Without the `3d` Cargo feature, every 3D feature is off as well.
         let expect = |documented: &[F]| -> Vec<F> {
-            GpuFeature::ALL
-                .into_iter()
+            GpuFeature::all()
+                .iter()
+                .copied()
                 .filter(|f| !f.is_platform())
                 .filter(|f| documented.contains(f) || (f.is_3d() && !cfg!(feature = "3d")))
                 .collect()
         };
-        let all_but_msaa: Vec<F> = GpuFeature::ALL
-            .into_iter()
+        let all_but_msaa: Vec<F> = GpuFeature::all()
+            .iter()
+            .copied()
             .filter(|f| *f != F::Multisampling && !f.is_platform())
             .collect();
         assert_eq!(GpuTier::WebGl2.unavailable_features(), expect(&all_but_msaa));
@@ -1355,7 +1449,7 @@ mod tests {
     fn higher_tiers_never_lose_a_feature() {
         for w in GpuTier::ALL.windows(2) {
             let (lo, hi) = (w[0].report(), w[1].report());
-            for f in GpuFeature::ALL {
+            for &f in GpuFeature::all() {
                 assert!(!lo.available(f) || hi.available(f), "{f:?} from {} to {}", w[0], w[1]);
             }
         }
@@ -1488,7 +1582,7 @@ mod tests {
         for (label, value) in limits {
             table += &format!("| {label} | {} | {} |\n", value(&webgpu.limits), value(&webgl2.limits));
         }
-        for feature in GpuFeature::ALL.into_iter().filter(|f| !f.is_platform()) {
+        for feature in GpuFeature::all().iter().copied().filter(|f| !f.is_platform()) {
             table += &format!(
                 "| `{}` | {} | {} |\n",
                 name(feature),
