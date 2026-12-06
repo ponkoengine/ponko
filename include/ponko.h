@@ -3185,6 +3185,14 @@ typedef struct PonkoGraphicsQuality {
   bool gi;
 } PonkoGraphicsQuality;
 
+typedef struct PonkoTerrainHeightMapDesc {
+  struct PonkoVec2 corner;
+  struct PonkoVec2 size;
+  uint32_t texels_x;
+  uint32_t texels_z;
+  float outside;
+} PonkoTerrainHeightMapDesc;
+
 typedef struct PonkoReflectionProbe3D {
   struct PonkoVec3 size;
   float blend_distance;
@@ -8917,6 +8925,29 @@ enum PonkoStatus ponko_heightfield_at(const struct PonkoHeightfield *ground,
                                       bool *out_found,
                                       float *out_height,
                                       struct PonkoVec3 *out_normal);
+
+struct PonkoTerrainHeightMapDesc ponko_terrain_height_map_desc(struct PonkoVec2 corner,
+                                                               struct PonkoVec2 size,
+                                                               uint32_t texels_x,
+                                                               uint32_t texels_z);
+
+enum PonkoStatus ponko_ctx_create_terrain_height_map(struct PonkoCtx *ctx,
+                                                     const struct PonkoTerrainHeightMapDesc *desc);
+
+enum PonkoStatus ponko_ctx_free_terrain_height_map(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_write_terrain_heights(struct PonkoCtx *ctx,
+                                                 const struct PonkoHeightfield *ground,
+                                                 struct PonkoVec2 corner,
+                                                 bool has_area,
+                                                 struct PonkoVec2 area_min,
+                                                 struct PonkoVec2 area_max,
+                                                 size_t *out_texels);
+
+enum PonkoStatus ponko_ctx_clear_terrain_heights(struct PonkoCtx *ctx,
+                                                 struct PonkoVec2 min,
+                                                 struct PonkoVec2 max,
+                                                 size_t *out_texels);
 
 enum PonkoStatus ponko_ctx_set_shadow_mesh(struct PonkoCtx *ctx,
                                            uint64_t entity,

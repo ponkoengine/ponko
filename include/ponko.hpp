@@ -337,6 +337,14 @@ using terrain_material_desc = PonkoTerrainMaterialDesc;
 inline terrain_material_desc terrain_material_of(texture_array layers, texture_array weights, vec2 corner, vec2 size) {
     return ponko_terrain_material_desc(layers, weights, corner, size);
 }
+/// What the terrain height map covers, for ctx::create_terrain_height_map (Rust
+/// `TerrainHeightMapDesc`); start from terrain_height_map_of.
+using terrain_height_map_desc = PonkoTerrainHeightMapDesc;
+/// A map of `texels_x` x `texels_z` heights over `size` world units from `corner` (x, z); it reads 0
+/// outside and where unwritten (set `outside` to change that).
+inline terrain_height_map_desc terrain_height_map_of(vec2 corner, vec2 size, uint32_t texels_x, uint32_t texels_z) {
+    return ponko_terrain_height_map_desc(corner, size, texels_x, texels_z);
+}
 /// A mesh on the GPU (Rust `Mesh`), from ctx::create_mesh or ctx::load_mesh. A copyable handle; free it with
 /// ctx::free_mesh. mesh_none draws nothing.
 using mesh = PonkoMesh;
@@ -5836,6 +5844,8 @@ public:
         if (!found) return std::nullopt;
         return n;
     }
+    /// The C handle, for the C API. Owned by this object.
+    const PonkoHeightfield* raw() const noexcept { return raw_.get(); }
 };
 
 /// A terrain tile's meshes at every detail level, built on the CPU (Rust
@@ -9028,6 +9038,34 @@ public:
     /// A material for terrain: ground layers blended by a weight map.
     material create_terrain_material(const terrain_material_desc& desc) {
         material m{}; detail::check(ponko_ctx_create_terrain_material(raw_, &desc, &m)); return m;
+    }
+    /// Makes the terrain height map `desc` describes, replacing the last one: custom material shaders read it as
+    /// `terrain_height(xz)` and `terrain_normal(xz)`. It reads `desc.outside` until written. Throws (kind
+    /// unsupported) where the device has no texture slot for it (WebGL2, a browser's WebGPU), naming the limit.
+    void create_terrain_height_map(const terrain_height_map_desc& desc) {
+        detail::check(ponko_ctx_create_terrain_height_map(raw_, &desc));
+    }
+    /// Frees the terrain height map; shaders read no ground again. Does nothing without one.
+    void free_terrain_height_map() { detail::check(ponko_ctx_free_terrain_height_map(raw_)); }
+    /// Writes `ground`, whose corner is at world (x, z) `corner`, into the terrain height map. Returns how many
+    /// texels were uploaded.
+    size_t write_terrain_heights(const heightfield& ground, vec2 corner) {
+        size_t n = 0;
+        detail::check(ponko_ctx_write_terrain_heights(raw_, ground.raw(), corner, false, vec2{}, vec2{}, &n));
+        return n;
+    }
+    /// As write_terrain_heights, but only the rectangle `min` to `max` (world x, z): the way to follow an edit.
+    size_t write_terrain_heights(const heightfield& ground, vec2 corner, vec2 min, vec2 max) {
+        size_t n = 0;
+        detail::check(ponko_ctx_write_terrain_heights(raw_, ground.raw(), corner, true, min, max, &n));
+        return n;
+    }
+    /// Makes the part of the terrain height map from `min` to `max` (world x, z) read `outside` again, as when a
+    /// tile streams out. Returns how many texels were uploaded.
+    size_t clear_terrain_heights(vec2 min, vec2 max) {
+        size_t n = 0;
+        detail::check(ponko_ctx_clear_terrain_heights(raw_, min, max, &n));
+        return n;
     }
     /// A terrain tile `size` wide from n x n heights (row after row along
     /// +Z, NaN for a hole) drawn with `m`; spawn it with a transform3d at

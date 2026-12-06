@@ -872,11 +872,32 @@ static void terrain_files(void) {
     CHECK(ponko_world_free(w) == PONKO_OK);
 }
 
+static void height_map_ground(PonkoCtx* ctx, void* user) {
+    (void)user;
+    const float heights[9] = {0, 1, 0, 1, 2, 1, 0, 1, 0};
+    PonkoHeightfield* tile = ponko_heightfield_new(heights, 9, 4); CHECK(tile);
+    size_t written = 0;
+    PonkoVec2 zero = {0, 0}, at = {2, 2};
+    CHECK(ponko_ctx_write_terrain_heights(ctx, tile, at, false, zero, zero, &written) == PONKO_INVALID_ARGUMENT);
+    PonkoTerrainHeightMapDesc desc = ponko_terrain_height_map_desc(zero, (PonkoVec2){16, 16}, 17, 17);
+    desc.outside = -3;
+    CHECK(ponko_ctx_create_terrain_height_map(ctx, &desc) == PONKO_OK);
+    CHECK(ponko_ctx_write_terrain_heights(ctx, tile, at, false, zero, zero, &written) == PONKO_OK && written == 25);
+    CHECK(ponko_ctx_write_terrain_heights(ctx, tile, at, true, at, (PonkoVec2){4, 4}, &written) == PONKO_OK && written == 9);
+    CHECK(ponko_ctx_clear_terrain_heights(ctx, zero, (PonkoVec2){4, 4}, &written) == PONKO_OK && written == 16);
+    CHECK(ponko_ctx_clear_terrain_heights(ctx, (PonkoVec2){4, 4}, zero, NULL) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_free_terrain_height_map(ctx) == PONKO_OK);
+    ponko_heightfield_free(tile);
+}
+
 static void streamed_worlds(void) {
     PonkoGame* game = ponko_game_new("far", 1, 1); CHECK(game);
     CHECK(ponko_game_physics3d(game, (PonkoVec3){0, -9.81f, 0}) == PONKO_OK);
     PonkoWorld* w = NULL;
     CHECK(ponko_game_run_headless(game, 0, far_ground, NULL, &w) == PONKO_OK);
+    CHECK(ponko_world_free(w) == PONKO_OK);
+    game = ponko_game_new("height map", 1, 1); CHECK(game);
+    CHECK(ponko_game_run_headless(game, 0, height_map_ground, NULL, &w) == PONKO_OK);
     CHECK(ponko_world_free(w) == PONKO_OK);
     float flat[4] = {0, 0, 0, 0};
     PonkoMaterial none = {0};
