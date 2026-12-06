@@ -700,6 +700,14 @@ static void three_d() {
         CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::webgl2, ponko::gpu_feature::screen_space_reflections));
         CHECK(ponko::gpu_tier_has(ponko::gpu_tier::baseline, ponko::gpu_feature::compute_culling));
         CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::baseline, ponko::gpu_feature::gpu_skinning));
+        CHECK(!ctx.gpu_has(ponko::gpu_feature::metalfx_spatial_upscaling));
+        CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::metalfx_spatial_upscaling));
+        CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::metalfx_temporal_upscaling));
+        CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::frame_generation));
+        CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::webgl2, ponko::gpu_feature::fsr_upscaling));
+        CHECK(ponko::gpu_tier_has(ponko::gpu_tier::baseline, ponko::gpu_feature::fsr_upscaling));
+        CHECK(!ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature::dlss_super_resolution));
+        throws([&] { ponko::gpu_tier_has(ponko::gpu_tier::desktop, ponko::gpu_feature(18)); });
         CHECK(ponko::graphics_quality_level(ponko::graphics_quality_for_tier(ponko::gpu_tier::baseline)) == ponko::quality_level::medium);
         CHECK(ponko::graphics_quality_for_tier(ponko::gpu_tier::webgl2).anti_aliasing == uint32_t(ponko::anti_aliasing::fxaa));
         throws([&] { ponko::gpu_tier_has(ponko::gpu_tier(7), ponko::gpu_feature::compute); });
