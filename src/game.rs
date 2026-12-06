@@ -1,9 +1,11 @@
 //! [`Game`]: window creation and the main loop.
 //!
-//! **Maturity: proven**, from the guide chapter `systems.md`. Game: Coin Dash and Ember Hop,
+//! **Maturity: tested**, from the guide chapter `systems.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played on Linux, macOS and Windows. Tests: `tests/system_registration.rs`,
 //! `tests/phases.rs`, `tests/schedule_barriers.rs`. Platforms: Linux, macOS and Windows, headless
-//! (the workspace tests in the list of checks). Graphics: not involved.
+//! (the workspace tests in the list of checks). Graphics: not involved. Missing: a run on Linux and
+//! Windows recorded under `check-results/` for this release (#500, #528); the level is tested until
+//! it lands (#474).
 #![deny(missing_docs)]
 
 use std::time::Duration;

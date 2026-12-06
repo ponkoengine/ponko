@@ -1,12 +1,14 @@
 # Ember Hop: a platformer, start to finish
 
-> **Maturity: [proven](maturity.md).** Game: Ember Hop itself, packaged and
+> **Maturity: [tested](maturity.md).** Game: Ember Hop itself, packaged and
 > played on Linux, macOS and Windows. Tests: `tests/ember_hop.rs`, and its
 > walk-through from the package. Platforms: Linux, macOS and Windows, headless
 > (the workspace tests in the list of checks); the package also in a window.
 > Graphics: the packaged games run in a window on Linux (software Vulkan under
 > Xvfb), macOS and Windows (DirectX 12, WARP when there is no GPU); Coin Dash
 > also runs in headless Chromium and WebKit on WebGL2.
+> Missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 [`examples/ember_hop`](../../examples/ember_hop)
 is the engine's second reference game. [Coin Dash](packaging.md) is a

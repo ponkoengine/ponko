@@ -32,16 +32,16 @@ uses it; [which runs are recorded](#where-the-checks-have-run)), **tested**
 
 | Area | Ponko today and direction | Bevy | Unity |
 |---|---|---|---|
-| Primary language and API | Rust `Game`/`Ctx` (**proven**); C ABI and C++17 wrapper (**tested**) | Rust, ECS-oriented `App` and systems | C# gameplay API; native engine |
+| Primary language and API | Rust `Game`/`Ctx` (**tested**); C ABI and C++17 wrapper (**tested**) | Rust, ECS-oriented `App` and systems | C# gameplay API; native engine |
 | Architectural philosophy | Integrated defaults; modular internals with gradual boundary improvements planned | Modular plugins with standard defaults | Integrated editor and modular packages |
-| ECS and scheduling | Archetype ECS (**proven**), parallel queries; opt-in parallel scheduling of systems that declare their access (**tested**) | ECS with automatic scheduling of compatible systems in parallel | GameObjects and optional high-performance Entities/DOTS |
-| Rendering | Custom wgpu renderer: 2D **proven**, 3D **tested**; ongoing maintenance and capability work | Extensible 2D/3D renderer and render graph | Multiple render pipelines and extensive graphics tooling |
+| ECS and scheduling | Archetype ECS (**tested**), parallel queries; opt-in parallel scheduling of systems that declare their access (**tested**) | ECS with automatic scheduling of compatible systems in parallel | GameObjects and optional high-performance Entities/DOTS |
+| Rendering | Custom wgpu renderer: 2D and 3D **tested**; ongoing maintenance and capability work | Extensible 2D/3D renderer and render graph | Multiple render pipelines and extensive graphics tooling |
 | Workflow and editor | Code-first; optional runtime inspector, editor and external asset tools (**tested**) | Code-first; no large editor required | Primarily visual-editor-centered, with code and CLI workflows |
 | AI-assisted development | MCP for launch, state, stepping, screenshots and diagnostics (**tested**) | Remote protocol can support external tools and agents | Official Assistant and CLI MCP integration |
 | Inspection and debugging | Reflected components, runtime inspector, logs, traces and profiling (**tested**) | Remote ECS inspection and mutation, diagnostics | Editor inspection, debugging and profiling tools |
-| Headless simulation | Fixed-tick runs without a window or GPU; optional dependencies (**proven**) | Headless applications supported | Dedicated Server and batch workflows |
+| Headless simulation | Fixed-tick runs without a window or GPU; optional dependencies (**tested**) | Headless applications supported | Dedicated Server and batch workflows |
 | Networking | Built-in lockstep, rollback, replication and message APIs (**tested**, on loopback); WebRTC **experimental**; application-specific validation required | Ecosystem networking integrations | Official multiplayer packages and services |
-| Extensibility | Gameplay systems (**proven**), WGSL materials and compute (**tested**); narrower rendering boundaries planned | Plugins, systems, shaders and render extensions | Packages, scripting, native plugins and render extensions |
+| Extensibility | Gameplay systems (**tested**), WGSL materials and compute (**tested**); narrower rendering boundaries planned | Plugins, systems, shaders and render extensions | Packages, scripting, native plugins and render extensions |
 | Ecosystem maturity | Smaller contributor base and integration surface; verify your game's requirements | Larger Rust ecosystem and community | Much broader platform, asset, tooling and shipped-game experience |
 
 Choose Ponko when its `Game`/`Ctx` model, integrated simulation tools, C++ API,
@@ -144,13 +144,15 @@ Each feature's level is at the top of its guide chapter, and the
 [maturity levels](book/src/maturity.md) page lists them all.
 
 - **Proven** (a reference game that the list of checks plays on Linux, macOS
-  and Windows uses it; the [runs recorded so far](#where-the-checks-have-run)
-  are fewer than that): the ECS, systems, game states, the fixed-step clock,
-  events, 2D drawing, sprite sheets and Tiled tilemaps, text and the camera,
-  retained UI, named input actions, 2D physics (`physics`), scenes and
-  prefabs, saves, localization, headless runs and packaging.
+  and Windows uses it): nothing in 0.2.0. The reference games Coin Dash and
+  Ember Hop use the ECS, systems, game states, the fixed-step clock, events,
+  2D drawing, sprite sheets and Tiled tilemaps, text and the camera, retained
+  UI, named input actions, 2D physics (`physics`), scenes and prefabs, saves,
+  localization, headless runs and packaging, but only the macOS run of the
+  list is [recorded](#where-the-checks-have-run), so those are **tested**
+  until the Linux and Windows records land (#474).
 - **Tested** (automated tests in the list of checks; no reference game on all
-  three systems yet): 3D (`3d`: PBR meshes, glTF, animation, custom WGSL
+  three systems recorded yet): the features above, and 3D (`3d`: PBR meshes, glTF, animation, custom WGSL
   materials, shadows, clustered lights, terrain, water, post effects), 3D
   physics and navigation meshes, sound, input devices, controllers and touch,
   networking (lockstep, rollback, replication, servers and lobbies, on

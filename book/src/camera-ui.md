@@ -1,6 +1,6 @@
 # Camera, text and UI
 
-> **Maturity: [proven](maturity.md).** Game: Coin Dash and Ember Hop, packaged
+> **Maturity: [tested](maturity.md).** Game: Coin Dash and Ember Hop, packaged
 > and played on Linux, macOS and Windows (Ember Hop's following camera, both
 > games' text). Tests: `tests/camera_rigs.rs`, `tests/ui.rs`,
 > `text_shaping_render_test.rs`. Platforms: Linux, macOS and Windows, headless
@@ -10,6 +10,8 @@
 > Chromium and WebKit on WebGL2; offscreen render tests, required on Windows
 > (DirectX 12 on the WARP software adapter) and run on Linux and macOS only
 > where a GPU is found.
+> Missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 Big worlds need a camera, and games need words on screen. Everything here is
 drawn with sprites, so it batches with the rest of the frame.
@@ -401,7 +403,7 @@ Hebrew run right to left. Those need the **`text-shaping`** cargo feature
 (on by default in the C library):
 
 ```toml
-ponko = { version = "0.2.0-rc.1", features = ["text-shaping"] }
+ponko = { version = "0.2", features = ["text-shaping"] }
 ```
 
 With it, every string that isn't plain ASCII goes through

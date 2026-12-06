@@ -1,10 +1,12 @@
 # Systems and the frame
 
-> **Maturity: [proven](maturity.md).** Game: Coin Dash and Ember Hop, packaged
+> **Maturity: [tested](maturity.md).** Game: Coin Dash and Ember Hop, packaged
 > and played on Linux, macOS and Windows. Tests:
 > `tests/system_registration.rs`, `tests/phases.rs`,
 > `tests/schedule_barriers.rs`. Platforms: Linux, macOS and Windows, headless
 > (the workspace tests in the list of checks). Graphics: not involved.
+> Missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 A **system** is a function `fn(&mut Ctx)` (or a closure); in C++, anything
 callable as `void(ponko::ctx&)`, with an optional name for timings and tools.

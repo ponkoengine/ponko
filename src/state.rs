@@ -1,9 +1,10 @@
 //! Game states and run conditions: title, loading, playing, paused.
 //!
-//! **Maturity: proven**, from the guide chapter `states.md`. Game: Coin Dash and Ember Hop,
+//! **Maturity: tested**, from the guide chapter `states.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played on Linux, macOS and Windows (title, play, pause and end screens). Tests:
 //! `tests/states.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
-//! list of checks). Graphics: not involved.
+//! list of checks). Graphics: not involved. Missing: a run on Linux and Windows recorded under
+//! `check-results/` for this release (#500, #528); the level is tested until it lands (#474).
 //!
 //! # Design
 //!

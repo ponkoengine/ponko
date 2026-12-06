@@ -7,6 +7,8 @@ it to 0.x; [STABILITY.md](STABILITY.md) says what that covers.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
 Ponko 0.2 grows the engine from "a fast 2D and 3D core" into one you can
 ship a whole game with. It adds the tools around the code (an editor, an
 asset cooker, packaging, crash reports), the systems most games need
@@ -7934,6 +7936,7 @@ macOS and Windows attached to the GitHub release. Everything below is new.
 - C API (`ponko_ffi`) with a generated header, and a header-only C++17
   wrapper (`include/crabby.hpp`) covering nearly the whole engine.
 
-[Unreleased]: https://github.com/ponkoengine/ponko/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ponkoengine/ponko/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ponkoengine/ponko/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ponkoengine/ponko/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/ponkoengine/ponko/releases/tag/v0.0.1

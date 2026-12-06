@@ -1,11 +1,13 @@
 //! Window requests and observed state, available even without a display.
 //!
-//! **Maturity: proven**, from the guide chapter `window.md`. Game: Coin Dash and Ember Hop,
+//! **Maturity: tested**, from the guide chapter `window.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played on Linux, macOS and Windows, in a window. Tests: `tests/window_service.rs`.
 //! Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks); the
 //! packaged games also open a real window on each. Graphics: the packaged games run in a window on
 //! Linux (software Vulkan under Xvfb), macOS and Windows (DirectX 12, WARP when there is no GPU);
-//! Coin Dash also runs in headless Chromium and WebKit on WebGL2.
+//! Coin Dash also runs in headless Chromium and WebKit on WebGL2. Missing: a run on Linux and
+//! Windows recorded under `check-results/` for this release (#500, #528); the level is tested until
+//! it lands (#474).
 #![deny(missing_docs)]
 use crate::{
     error::{Error, ErrorKind},

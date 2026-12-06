@@ -1,10 +1,12 @@
 # Headless runs and testing
 
-> **Maturity: [proven](maturity.md).** Game: Coin Dash and Ember Hop, packaged
+> **Maturity: [tested](maturity.md).** Game: Coin Dash and Ember Hop, packaged
 > and played on Linux, macOS and Windows, headless from their packages. Tests:
 > `tests/headless.rs`, `tests/headless_frames.rs`, `tests/input_scenario.rs`.
 > Platforms: Linux, macOS and Windows, headless (the workspace tests in the
 > list of checks). Graphics: not involved.
+> Missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 `run_headless(ticks)` after [`Game::setup`](getting-started.md#setup-on-the-builder),
 or `Game::run_headless(ticks, setup)` in one call (C++: `ponko::game::run_headless`,
@@ -351,7 +353,7 @@ and wgpu. Turn the `window` feature off and keep the rest:
 ```toml
 # Cargo.toml
 [dependencies]
-ponko = { version = "0.2.0-rc.1", default-features = false, features = ["audio"] }
+ponko = { version = "0.2", default-features = false, features = ["audio"] }
 ```
 
 </div>
