@@ -25,7 +25,9 @@
   report's JSON keeps its `metalfx_temporal_render_scale` key.
 - `scripts/semver-checks.py` counts `ponko_ffi`'s versioned descriptors
   growing at their end and C enums gaining values after their last one as
-  C ABI growth, not as breaks (MAINTAINING.md, "Semver checks").
+  C ABI growth, not as breaks, and removing a struct field that the last
+  release tag never had as no break of any release (MAINTAINING.md,
+  "Semver checks").
 - `scripts/run-checks.py` refuses a Python older than 3.11 and says how to
   run it; the scripts need 3.11 (`tomllib`), not 3.10 as the guide said.
 

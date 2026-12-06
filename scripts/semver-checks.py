@@ -27,6 +27,12 @@ fields only at its end, and a `#[repr(C)]` enum that gains values only after
 its last one, are `C ABI growth`, not a break. A field or value added
 anywhere else, or to any other type, is still a break.
 
+A change that removes a struct field the last release never had (one added
+on `main` since the newest `v*` tag) breaks no release: compared with the
+commit it is based on, such removals count as `unreleased items removed`.
+A field the tag's struct has, or a struct the tag doesn't have in that
+file, is still a break.
+
 Experimental items (scripts/experimental-api.txt) are outside the promise: a
 crate whose every `Failed in:` line names a listed item (or a listed cargo
 feature) counts as `experimental`, not as a break, and the report says so.
@@ -172,6 +178,11 @@ GROWS = 'constructible_struct_adds_field'
 # `variant PonkoUpscaler:PONKO_UPSCALER_FSR in /path/descriptors_render.rs:201`
 ADDED_VALUE = re.compile(r'^variant (\w+):(\w+) in (\S+?):\d+$')
 GAINS = 'enum_variant_added'
+# `field neutral_band of struct AutoExposure, previously in file
+# /repo/target/semver-checks/git-<rev>/<hash>/src/three/post.rs:421`
+MISSING_FIELD = re.compile(r'^field (\w+) of struct (\w+), previously in file (\S+?):\d+$')
+REMOVES = 'struct_pub_field_missing'
+CLONE_PATH = re.compile(r'/target/semver-checks/git-[0-9a-f]+/[0-9a-f]+/(.+)$')
 
 
 def struct_fields(source, name):
@@ -243,6 +254,35 @@ def descriptor_growth(failures, read):
             if lint == GROWS and (m := ADDED_FIELD.match(line)) and m.group(1) in growing]
 
 
+def unreleased_removals(failures, released):
+    """The failures that remove a struct field the last release never had.
+
+    failures: [(lint, line)]; released(path) returns a repository file's text
+    at the last release tag, or None. A removal counts only when the tag's
+    file has the struct and the struct lacks the field.
+    """
+    found = []
+    for lint, line in failures:
+        match = MISSING_FIELD.match(line) if lint == REMOVES else None
+        path = match and CLONE_PATH.search(match.group(3))
+        if not path:
+            continue
+        source = released(path.group(1))
+        fields = struct_fields(source, match.group(2)) if source is not None else None
+        if fields is not None and match.group(1) not in fields:
+            found.append((lint, line))
+    return found
+
+
+def allowing(classify, allowed):
+    """classify, with the failures allowed(covered) returns moved out of the covered ones."""
+    def run_it(output):
+        covered, experimental = classify(output)
+        moved = allowed(covered)
+        return [f for f in covered if f not in moved], experimental + moved
+    return run_it
+
+
 def ffi_classifier(classify, read):
     """classify for `ponko_ffi`: C ABI growth moves out of the covered failures."""
     def run_it(output):
@@ -293,8 +333,12 @@ def experimental_classifier():
 CLASSIFY = None
 
 
-def check(package, release_type, baseline, label):
-    """Run the tool on one package: 'ok', 'break', 'experimental', 'unpublished' or 'error'."""
+def check(package, release_type, baseline, label, released=None):
+    """Run the tool on one package: 'ok', 'break', 'experimental', 'unpublished' or 'error'.
+
+    released(path): a file's text at the last release tag, given when the
+    baseline is the commit the change is based on (see unreleased_removals).
+    """
     global CLASSIFY
     if CLASSIFY is None:
         CLASSIFY = experimental_classifier()
@@ -309,12 +353,24 @@ def check(package, release_type, baseline, label):
         ffi = ffi_classifier(CLASSIFY, lambda path: Path(path).read_text(encoding='utf-8'))
         growth = ffi(done.stdout)[2]
         classify = lambda output: ffi(output)[:2]
+    removals = []
+    if released is not None:
+        removals = unreleased_removals(classify(done.stdout)[0], released)
+        classify = allowing(classify, lambda covered: unreleased_removals(covered, released))
     result = outcome(done.returncode, done.stdout, classify)
+    kinds = []
     if result == 'experimental' and growth:
         grown = sorted({re.split(r'[.:]', line.split()[1])[0] for _, line in growth})
         print(f'{package["name"]}: C descriptors and enums grew at their end ({", ".join(grown)}), '
               'as STABILITY.md allows: not a break.')
-        return 'C ABI growth'
+        kinds.append('C ABI growth')
+    if result == 'experimental' and removals:
+        gone = sorted({'.'.join(MISSING_FIELD.match(line).group(2, 1)) for _, line in removals})
+        print(f'{package["name"]}: removes fields the last release never had ({", ".join(gone)}): '
+              'not a break of any release.')
+        kinds.append('unreleased items removed')
+    if kinds:
+        return ' + '.join(kinds)
     if result == 'experimental':
         print(f'{package["name"]}: every failure is an experimental item (scripts/experimental-api.txt): '
               'not a break.')
@@ -326,6 +382,21 @@ def check(package, release_type, baseline, label):
 
 def current_branch():
     return run(['git', 'branch', '--show-current'], capture_output=True, check=True).stdout.strip()
+
+
+def release_reader(base):
+    """released(path) for the newest `v*` tag reachable from `base`, or None without one."""
+    tag = run(['git', 'describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', base],
+              capture_output=True)
+    if tag.returncode != 0:
+        return None
+    tag = tag.stdout.strip()
+    print(f'Fields added since {tag} may be removed: no release has them.')
+
+    def released(path):
+        shown = run(['git', 'show', f'{tag}:{path}'], capture_output=True)
+        return shown.stdout if shown.returncode == 0 else None
+    return released
 
 
 def base_commit(target):
@@ -402,9 +473,11 @@ def main_run(args):
     if mode == 'main' and breaks and not errors:
         print(f'Breaks since the last release: {", ".join(breaks)}. Comparing with {base[:10]} '
               'to see which this change adds.')
+        released = release_reader(base)
         for p in checked:
             if p['name'] in breaks:
-                results[p['name']]['new'] = check(p, 'minor', ['--baseline-rev', base], 'before this change')
+                results[p['name']]['new'] = check(p, 'minor', ['--baseline-rev', base], 'before this change',
+                                                  released)
         errors += [n for n, r in results.items() if r.get('new') == 'error']
         new_breaks = [n for n, r in results.items() if r.get('new') == 'break']
     has_fragment = breaking_fragment(base)
@@ -504,6 +577,21 @@ def selftest():
     assert not c_enum_growth([(GAINS, 'variant PonkoKind:PONKO_KIND_B in e.rs:7')], read), 'not the last value'
     assert not c_enum_growth([(GAINS, 'variant RustKind:B in e.rs:12')], read), 'not repr(C)'
     assert ffi_classifier(lambda output: (last_two, []), read)('')[0] == []
+    # Removing a field no release had is not a break; removing a released one is.
+    tag = {'src/p.rs': 'pub struct Auto {\n    pub on: bool,\n    pub speed: f32,\n}\n'}
+    released = lambda path: tag.get(path)
+    gone = lambda field, struct='Auto', path='src/p.rs': (
+        REMOVES, f'field {field} of struct {struct}, previously in file '
+                 f'/repo/target/semver-checks/git-ab12/cd34/{path}:3')
+    assert unreleased_removals([gone('band'), gone('correction')], released) == [gone('band'), gone('correction')]
+    assert not unreleased_removals([gone('speed')], released), 'the release has it'
+    assert not unreleased_removals([gone('band', 'Other')], released), 'no such struct at the tag'
+    assert not unreleased_removals([gone('band', path='src/q.rs')], released), 'no such file at the tag'
+    assert not unreleased_removals([(REMOVES, 'field band of struct Auto, previously in file /x/p.rs:3')], released)
+    mixed = allowing(lambda output: ([gone('band'), gone('speed')], []),
+                     lambda covered: unreleased_removals(covered, released))
+    assert mixed('') == ([gone('speed')], [gone('band')])
+    assert outcome(BREAK_EXIT, '', mixed) == 'break'
     print('semver-checks.py: self-test passed')
 
 

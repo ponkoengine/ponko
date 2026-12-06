@@ -164,6 +164,11 @@ before merging a change to public API.
   one of these, the crate is reported as `C ABI growth`. A field added
   anywhere else in a descriptor, a field added to any other struct, a value
   inserted before the last, or a removal is still a break.
+- **Removing what no release had** isn't a break either. Compared with the
+  commit a change is based on, a removed struct field that the newest `v*`
+  tag's struct doesn't have (it was added on `main` since) is reported as
+  `unreleased items removed`: undoing an unreleased addition breaks no
+  release user. A field the tagged struct has is still a break.
 - **A baseline that was never published.** crates.io holds only what was
   published, so a release candidate tagged but not published (0.2.0-rc.1)
   is not the baseline. To compare with a tag, run the tool for one crate
