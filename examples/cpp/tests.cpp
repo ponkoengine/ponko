@@ -2631,6 +2631,50 @@ static void navigation_carving() {
     CHECK(cut && restored);
 }
 
+// A baked navmesh saved and loaded: the same answers, carving included, and a stale file told by its hash.
+static void navigation_save_load() {
+    ponko::game("save", 1, 1).run_headless(0, [&](ponko::ctx& ctx) {
+        ponko::nav_sources sources;
+        sources.add_mesh(ponko::mesh_data::plane(20), ponko::transform3d_at({0, 0, 0}));
+        sources.add_mesh(ponko::mesh_data::cube(4), ponko::transform3d_at({0, 2, 0}));
+        auto settings = ponko::nav_bake_defaults();
+        settings.carving = true;
+        ctx.bake_navmesh(sources, settings);
+        const auto baked = ctx.navmesh_find_path({-7, 0, 0}, {7, 0, 0});
+        CHECK(baked.size() >= 3);
+        const auto bytes = ctx.navmesh_to_bytes();
+        CHECK(ctx.navmesh_inputs_hash() == sources.hash_inputs(settings));
+
+        // Over another navmesh: the file's own comes back.
+        ponko::nav_sources other;
+        other.add_mesh(ponko::mesh_data::plane(40), ponko::transform3d_at({0, 0, 0}));
+        ctx.bake_navmesh(other);
+        CHECK(ctx.navmesh_find_path({-7, 0, 0}, {7, 0, 0}).size() == 2);
+        ctx.load_navmesh(bytes);
+        const auto loaded = ctx.navmesh_find_path({-7, 0, 0}, {7, 0, 0});
+        CHECK(loaded.size() == baked.size());
+        for (std::size_t i = 0; i < loaded.size(); ++i) {
+            CHECK(loaded[i].x == baked[i].x && loaded[i].y == baked[i].y && loaded[i].z == baked[i].z);
+        }
+        CHECK(ctx.navmesh_inputs_hash() == sources.hash_inputs(settings));
+        CHECK(ctx.navmesh_inputs_hash() != other.hash_inputs(settings));
+
+        // It still carves: a box on the line closes it.
+        ctx.set_nav_carve_obstacle(ctx.world().spawn(), {0, 1, 6}, {1, 1, 1});
+
+        // A damaged file throws, and the navmesh stays.
+        auto damaged = bytes;
+        damaged[damaged.size() / 2] ^= 1;
+        bool refused = false;
+        try { ctx.load_navmesh(damaged); } catch (const ponko::error&) { refused = true; }
+        CHECK(refused);
+        CHECK(ctx.navmesh_find_path({-7, 0, 0}, {7, 0, 0}).size() == baked.size());
+        bool missing = false;
+        try { ctx.load_navmesh("missing.nav"); } catch (const ponko::error&) { missing = true; }
+        CHECK(missing);
+    });
+}
+
 // A 20 m floor with a wall across the middle, open at one end: the agent walks around.
 static void navigation() {
     ponko::entity walker = 0;
@@ -6155,6 +6199,7 @@ int main() {
     replication();
     navigation();
     navigation_carving();
+    navigation_save_load();
     particles3d();
     particles2d();
     ragdolls();

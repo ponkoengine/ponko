@@ -52,7 +52,12 @@ fn points() -> Vec<Vec3> {
             points.push(vec3(i as f32 * 5.0 - 20.0, 0.0, j as f32 * 5.0 - 20.0));
         }
     }
-    points.extend([vec3(10.0, 2.0, 10.0), vec3(12.0, 2.0, 8.0), vec3(100.0, 0.0, 0.0), vec3(0.0, 40.0, 0.0)]);
+    points.extend([
+        vec3(10.0, 2.0, 10.0),
+        vec3(12.0, 2.0, 8.0),
+        vec3(100.0, 0.0, 0.0),
+        vec3(0.0, 40.0, 0.0),
+    ]);
     points
 }
 
@@ -76,7 +81,10 @@ fn a_loaded_navmesh_answers_every_query_as_the_baked_one_does() {
     let baked = bake(false);
     let loaded = NavMesh::from_bytes(&baked.to_bytes()).unwrap();
     let (a, b) = (answers(&baked), answers(&loaded));
-    assert!(a.iter().filter(|p| p.is_some()).count() > 100, "the queries find something");
+    assert!(
+        a.iter().filter(|p| p.is_some()).count() > 100,
+        "the queries find something"
+    );
     assert!(a.iter().any(Option::is_none), "and fail somewhere");
     assert_eq!(a, b);
 }
@@ -85,7 +93,11 @@ fn a_loaded_navmesh_answers_every_query_as_the_baked_one_does() {
 fn a_loaded_navmesh_saves_the_same_bytes_again() {
     for carving in [false, true] {
         let bytes = bake(carving).to_bytes();
-        assert_eq!(NavMesh::from_bytes(&bytes).unwrap().to_bytes(), bytes, "carving {carving}");
+        assert_eq!(
+            NavMesh::from_bytes(&bytes).unwrap().to_bytes(),
+            bytes,
+            "carving {carving}"
+        );
     }
 }
 
@@ -171,7 +183,8 @@ fn agents_walk_a_loaded_navmesh_exactly_as_they_walk_the_baked_one() {
             .sim_system(ponko::systems::step_navmesh3d)
             .setup(move |ctx| {
                 ctx.world.insert_resource(nav);
-                ctx.world.spawn((NavObstacle::new(vec3(0.0, 1.0, 0.0), vec3(1.0, 1.0, 6.0)),));
+                ctx.world
+                    .spawn((NavObstacle::new(vec3(0.0, 1.0, 0.0), vec3(1.0, 1.0, 6.0)),));
                 for i in 0..8 {
                     let start = vec3(-18.0 + i as f32, 0.0, -16.0);
                     let agent = NavAgent {
@@ -240,14 +253,38 @@ fn the_inputs_hash_changes_with_any_geometry_or_setting_and_with_nothing_else() 
     assert_ne!(base, hash(&sources[1..], &settings));
     // Every setting.
     let changed = [
-        NavBakeSettings { agent_radius: 0.31, ..settings },
-        NavBakeSettings { agent_height: 1.9, ..settings },
-        NavBakeSettings { max_climb: 0.5, ..settings },
-        NavBakeSettings { max_slope: 40.0, ..settings },
-        NavBakeSettings { cell_size: 0.25, ..settings },
-        NavBakeSettings { cell_height: 0.12, ..settings },
-        NavBakeSettings { tile_size: 48, ..settings },
-        NavBakeSettings { carving: true, ..settings },
+        NavBakeSettings {
+            agent_radius: 0.31,
+            ..settings
+        },
+        NavBakeSettings {
+            agent_height: 1.9,
+            ..settings
+        },
+        NavBakeSettings {
+            max_climb: 0.5,
+            ..settings
+        },
+        NavBakeSettings {
+            max_slope: 40.0,
+            ..settings
+        },
+        NavBakeSettings {
+            cell_size: 0.25,
+            ..settings
+        },
+        NavBakeSettings {
+            cell_height: 0.12,
+            ..settings
+        },
+        NavBakeSettings {
+            tile_size: 48,
+            ..settings
+        },
+        NavBakeSettings {
+            carving: true,
+            ..settings
+        },
     ];
     for (i, s) in changed.iter().enumerate() {
         assert_ne!(base, hash(&sources, s), "setting {i}");

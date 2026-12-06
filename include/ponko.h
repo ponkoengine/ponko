@@ -6794,6 +6794,21 @@ enum PonkoStatus ponko_ctx_bake_navmesh(struct PonkoCtx *ctx,
                                         const struct PonkoNavSources *sources_,
                                         const struct PonkoNavBakeSettings *settings);
 
+enum PonkoStatus ponko_ctx_navmesh_to_bytes(struct PonkoCtx *ctx,
+                                            uint8_t *buffer,
+                                            size_t capacity,
+                                            size_t *out_len);
+
+enum PonkoStatus ponko_ctx_load_navmesh_bytes(struct PonkoCtx *ctx, const void *data, size_t size);
+
+enum PonkoStatus ponko_ctx_load_navmesh(struct PonkoCtx *ctx, const char *path);
+
+enum PonkoStatus ponko_nav_hash_inputs(const struct PonkoNavSources *sources_,
+                                       const struct PonkoNavBakeSettings *settings,
+                                       uint64_t *out_hash);
+
+enum PonkoStatus ponko_ctx_navmesh_inputs_hash(struct PonkoCtx *ctx, uint64_t *out_hash);
+
 enum PonkoStatus ponko_ctx_navmesh_sample_position(struct PonkoCtx *ctx,
                                                    struct PonkoVec3 point,
                                                    float max_distance,

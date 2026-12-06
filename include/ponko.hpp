@@ -4106,6 +4106,14 @@ public:
         detail::check(ponko_nav_sources_add_mesh(raw_, data.raw(), t));
         return *this;
     }
+    /// A hash of what a bake is made from: these triangles in order, `settings` and the baker itself
+    /// (Rust `NavMesh::hash_inputs`). Compare it with ctx::navmesh_inputs_hash() of a loaded navmesh to
+    /// know whether its file still matches the level. Stable across platforms; not cryptographic.
+    std::uint64_t hash_inputs(const nav_bake_settings& settings = nav_bake_defaults()) const {
+        std::uint64_t h = 0;
+        detail::check(ponko_nav_hash_inputs(raw_, &settings, &h));
+        return h;
+    }
     /// The C sources, for the C API. Owned by this object.
     const PonkoNavSources* raw() const noexcept { return raw_; }
 };
@@ -9180,6 +9188,28 @@ public:
     /// Bakes `sources` into this context's navmesh (agents replan). Throws with the reason on bad geometry.
     void bake_navmesh(const nav_sources& sources, const nav_bake_settings& settings = nav_bake_defaults()) {
         detail::check(ponko_ctx_bake_navmesh(raw_, sources.raw(), &settings));
+    }
+    /// The baked navmesh as bytes for a file (Rust `NavMesh::to_bytes`). It holds the bake only: obstacles
+    /// and carving are not in it. Throws ponko::error with no navmesh.
+    std::vector<std::uint8_t> navmesh_to_bytes() const {
+        std::size_t n = 0; detail::check(ponko_ctx_navmesh_to_bytes(raw_, nullptr, 0, &n));
+        std::vector<std::uint8_t> bytes(n);
+        detail::check(ponko_ctx_navmesh_to_bytes(raw_, bytes.data(), bytes.size(), &n));
+        return bytes;
+    }
+    /// Makes the navmesh saved in `bytes` this context's navmesh instead of baking one (agents replan).
+    /// Throws ponko::error for bytes that aren't a navmesh file, are from another version of Ponko, or are
+    /// damaged; the old navmesh stays then, so catch it and bake_navmesh() again.
+    void load_navmesh(const std::vector<std::uint8_t>& bytes) {
+        detail::check(ponko_ctx_load_navmesh_bytes(raw_, bytes.data(), bytes.size()));
+    }
+    /// Loads a saved navmesh from `assets/` or an added asset source (Rust `NavMesh::load`). Throws
+    /// ponko::error: not_found for a missing file, invalid_argument for one that can't be used.
+    void load_navmesh(const char* path) { detail::check(ponko_ctx_load_navmesh(raw_, path)); }
+    /// The hash of what the navmesh was baked from (a loaded one: of what its file's was); compare it
+    /// with nav_sources::hash_inputs() to tell a stale file. Throws ponko::error with no navmesh.
+    std::uint64_t navmesh_inputs_hash() const {
+        std::uint64_t h = 0; detail::check(ponko_ctx_navmesh_inputs_hash(raw_, &h)); return h;
     }
     /// The nearest walkable point within `max_distance`, or std::nullopt.
     std::optional<vec3> navmesh_sample_position(vec3 point, float max_distance) {

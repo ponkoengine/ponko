@@ -34,7 +34,8 @@ mod save;
 mod shape;
 
 #[cfg(fuzzing)]
-pub(crate) use save::fuzz_navmesh;
+#[doc(hidden)]
+pub use save::fuzz_navmesh;
 
 static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
 
@@ -523,7 +524,12 @@ impl NavState {
                 None,
             )
         };
-        Ok(Self::assemble(mesh, settings, cache, NavMesh3D::hash_inputs(sources, &settings)))
+        Ok(Self::assemble(
+            mesh,
+            settings,
+            cache,
+            NavMesh3D::hash_inputs(sources, &settings),
+        ))
     }
 
     /// The state of a navmesh whose tiles are in place and nothing has run

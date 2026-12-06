@@ -311,10 +311,7 @@ impl NavState {
                 .iter()
                 .filter_map(|l| match &l.baked {
                     Some(baked) => baked.as_deref(),
-                    None => self
-                        .mesh
-                        .tile_index_at(l.tx, l.ty, l.tlayer)
-                        .and_then(in_mesh),
+                    None => self.mesh.tile_index_at(l.tx, l.ty, l.tlayer).and_then(in_mesh),
                 })
                 .collect(),
         }
@@ -332,7 +329,14 @@ impl NavState {
         out.put_u32(VERSION);
         out.extend_from_slice(&self.input_hash.to_le_bytes());
         let s = &self.settings;
-        for v in [s.agent_radius, s.agent_height, s.max_climb, s.max_slope, s.cell_size, s.cell_height] {
+        for v in [
+            s.agent_radius,
+            s.agent_height,
+            s.max_climb,
+            s.max_slope,
+            s.cell_size,
+            s.cell_height,
+        ] {
             out.put_f32(v);
         }
         out.put_u32(s.tile_size);
@@ -384,7 +388,10 @@ impl NavState {
         if content_hash(body) != checksum {
             return Err(bad("its checksum doesn't match: the file is damaged or cut short"));
         }
-        let mut r = Reader { bytes: body, at: head.at };
+        let mut r = Reader {
+            bytes: body,
+            at: head.at,
+        };
         let input_hash = r.u64()?;
         let settings = NavBakeSettings {
             agent_radius: r.f32()?,
@@ -602,7 +609,12 @@ mod tests {
 
     #[test]
     fn what_is_not_a_navmesh_file_is_refused() {
-        for bytes in [&b""[..], b"PONKONA", b"PONKOLIT\x02\0\0\0 and some more bytes", &[0; 100]] {
+        for bytes in [
+            &b""[..],
+            b"PONKONA",
+            b"PONKOLIT\x02\0\0\0 and some more bytes",
+            &[0; 100],
+        ] {
             let message = refused(bytes);
             assert!(message.contains("not a navmesh file"), "{message}");
         }
@@ -630,7 +642,10 @@ mod tests {
             let body = body(&file);
             let step = if carving { 13 } else { 5 };
             for cut in (0..body.len()).step_by(step).chain([body.len() - 1]) {
-                assert!(NavMesh3D::from_bytes(&seal(&body[..cut])).is_err(), "carving {carving}, cut {cut}");
+                assert!(
+                    NavMesh3D::from_bytes(&seal(&body[..cut])).is_err(),
+                    "carving {carving}, cut {cut}"
+                );
             }
             assert!(NavMesh3D::from_bytes(&seal(body)).is_ok());
         }
@@ -663,7 +678,10 @@ mod tests {
         let file = file(true);
         let body = body(&file);
         // The layer count follows the tiles: find it by walking them.
-        let mut r = Reader { bytes: body, at: TILE_COUNT_AT };
+        let mut r = Reader {
+            bytes: body,
+            at: TILE_COUNT_AT,
+        };
         for _ in 0..r.u32().unwrap() {
             r.blob().unwrap();
         }
@@ -674,7 +692,10 @@ mod tests {
         // Layers in a mesh baked without carving are refused too.
         let plain = self::file(false);
         let plain = body_of(&plain);
-        let mut r = Reader { bytes: &plain, at: TILE_COUNT_AT };
+        let mut r = Reader {
+            bytes: &plain,
+            at: TILE_COUNT_AT,
+        };
         for _ in 0..r.u32().unwrap() {
             r.blob().unwrap();
         }
@@ -721,7 +742,10 @@ mod tests {
             let mut hostile = body(&file).to_vec();
             hostile[at..at + 4].copy_from_slice(&value);
             let message = refused(&seal(&hostile));
-            assert!(message.contains("settings") || message.contains("carving"), "{at}: {message}");
+            assert!(
+                message.contains("settings") || message.contains("carving"),
+                "{at}: {message}"
+            );
         }
     }
 
@@ -735,7 +759,10 @@ mod tests {
         let message = refused(&seal(&hostile));
         assert!(message.contains("tile 0"), "{message}");
         // Two tiles at one place.
-        let mut r = Reader { bytes: body(&file), at: TILE_COUNT_AT };
+        let mut r = Reader {
+            bytes: body(&file),
+            at: TILE_COUNT_AT,
+        };
         let count = r.u32().unwrap();
         let first = r.blob().unwrap().to_vec();
         let mut twice = body(&file)[..TILE_COUNT_AT].to_vec();
@@ -751,7 +778,10 @@ mod tests {
     fn a_layer_that_is_not_its_entry_is_refused() {
         let file = file(true);
         let body = body(&file);
-        let mut r = Reader { bytes: body, at: TILE_COUNT_AT };
+        let mut r = Reader {
+            bytes: body,
+            at: TILE_COUNT_AT,
+        };
         for _ in 0..r.u32().unwrap() {
             r.blob().unwrap();
         }

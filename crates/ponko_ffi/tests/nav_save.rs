@@ -21,7 +21,10 @@ unsafe fn sources(size: f32) -> *mut PonkoNavSources {
             (ponko_mesh_data_plane(size), v3(0.0, 0.0, 0.0)),
             (ponko_mesh_data_cube(4.0), v3(0.0, 2.0, 0.0)),
         ] {
-            assert_eq!(ponko_nav_sources_add_mesh(sources, mesh, ponko_transform3d_at(at)), PONKO_OK);
+            assert_eq!(
+                ponko_nav_sources_add_mesh(sources, mesh, ponko_transform3d_at(at)),
+                PONKO_OK
+            );
             ponko_mesh_data_free(mesh);
         }
         sources
@@ -38,7 +41,10 @@ unsafe fn path(ctx: *mut PonkoCtx) -> Vec<[u32; 3]> {
             ponko_ctx_navmesh_find_path(ctx, from, to, corners.as_mut_ptr(), corners.len(), &mut len),
             PONKO_OK
         );
-        corners[..len].iter().map(|p| [p.x, p.y, p.z].map(f32::to_bits)).collect()
+        corners[..len]
+            .iter()
+            .map(|p| [p.x, p.y, p.z].map(f32::to_bits))
+            .collect()
     }
 }
 
@@ -57,7 +63,10 @@ unsafe fn saved(ctx: *mut PonkoCtx) -> Vec<u8> {
         );
         assert_eq!(again, len);
         assert!(small.iter().all(|&b| b == 7));
-        assert_eq!(ponko_ctx_navmesh_to_bytes(ctx, bytes.as_mut_ptr(), len, &mut again), PONKO_OK);
+        assert_eq!(
+            ponko_ctx_navmesh_to_bytes(ctx, bytes.as_mut_ptr(), len, &mut again),
+            PONKO_OK
+        );
         bytes
     }
 }
@@ -67,7 +76,10 @@ fn a_navmesh_saved_from_c_loads_back_and_answers_the_same() {
     run_ctx(|ctx| unsafe {
         // Nothing baked: nothing to save or compare.
         let mut len = 0;
-        assert_eq!(ponko_ctx_navmesh_to_bytes(ctx, null_mut(), 0, &mut len), PONKO_NOT_FOUND);
+        assert_eq!(
+            ponko_ctx_navmesh_to_bytes(ctx, null_mut(), 0, &mut len),
+            PONKO_NOT_FOUND
+        );
         let mut hash = 0;
         assert_eq!(ponko_ctx_navmesh_inputs_hash(ctx, &mut hash), PONKO_NOT_FOUND);
 
@@ -138,13 +150,22 @@ fn a_file_that_cannot_be_used_is_refused_with_its_reason_and_leaves_the_navmesh(
         );
         assert_eq!(load(&[]), PONKO_INVALID_ARGUMENT);
         assert_eq!(ponko_ctx_load_navmesh_bytes(ctx, null(), 5), PONKO_INVALID_ARGUMENT);
-        assert_eq!(ponko_ctx_load_navmesh_bytes(null_mut(), bytes.as_ptr().cast(), bytes.len()), PONKO_INVALID_ARGUMENT);
+        assert_eq!(
+            ponko_ctx_load_navmesh_bytes(null_mut(), bytes.as_ptr().cast(), bytes.len()),
+            PONKO_INVALID_ARGUMENT
+        );
         assert_eq!(path(ctx), before, "the navmesh it had is still there");
 
         // Output arguments are checked.
         let mut len = 0;
-        assert_eq!(ponko_ctx_navmesh_to_bytes(ctx, null_mut(), 5, &mut len), PONKO_INVALID_ARGUMENT);
-        assert_eq!(ponko_ctx_navmesh_to_bytes(ctx, null_mut(), 0, null_mut()), PONKO_INVALID_ARGUMENT);
+        assert_eq!(
+            ponko_ctx_navmesh_to_bytes(ctx, null_mut(), 5, &mut len),
+            PONKO_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            ponko_ctx_navmesh_to_bytes(ctx, null_mut(), 0, null_mut()),
+            PONKO_INVALID_ARGUMENT
+        );
         assert_eq!(ponko_ctx_navmesh_inputs_hash(ctx, null_mut()), PONKO_INVALID_ARGUMENT);
         assert_eq!(ponko_nav_hash_inputs(null(), null(), &mut 0), PONKO_INVALID_ARGUMENT);
         let level = sources(5.0);
@@ -178,13 +199,25 @@ fn a_navmesh_loads_from_an_asset_source_by_path() {
         let other = sources(40.0);
         assert_eq!(ponko_ctx_bake_navmesh(ctx, other, null()), PONKO_OK);
         ponko_nav_sources_free(other);
-        assert_eq!(ponko_ctx_load_navmesh(ctx, c"village.nav".as_ptr()), PONKO_OK, "{}", last_error());
+        assert_eq!(
+            ponko_ctx_load_navmesh(ctx, c"village.nav".as_ptr()),
+            PONKO_OK,
+            "{}",
+            last_error()
+        );
         assert_eq!(path(ctx), expected);
         assert_eq!(ponko_ctx_load_navmesh(ctx, c"missing.nav".as_ptr()), PONKO_NOT_FOUND);
         assert_eq!(ponko_ctx_load_navmesh(ctx, c"bad.nav".as_ptr()), PONKO_INVALID_ARGUMENT);
-        assert!(last_error().contains("bad.nav") || last_error().contains("navmesh file"), "{}", last_error());
+        assert!(
+            last_error().contains("bad.nav") || last_error().contains("navmesh file"),
+            "{}",
+            last_error()
+        );
         assert_eq!(ponko_ctx_load_navmesh(ctx, null()), PONKO_INVALID_ARGUMENT);
-        assert_eq!(ponko_ctx_load_navmesh(null_mut(), c"village.nav".as_ptr()), PONKO_INVALID_ARGUMENT);
+        assert_eq!(
+            ponko_ctx_load_navmesh(null_mut(), c"village.nav".as_ptr()),
+            PONKO_INVALID_ARGUMENT
+        );
         assert_eq!(path(ctx), expected, "failed loads leave it");
     });
 }
