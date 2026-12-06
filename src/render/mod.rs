@@ -617,6 +617,8 @@ mod see_through_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod shadow_cache_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod shadow_filter_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod shafts_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod single_sample_render_test;
@@ -634,8 +636,6 @@ mod ssr_render_test;
 mod static_batch_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod static_batch_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
-mod shadow_filter_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod sun_penumbra_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]

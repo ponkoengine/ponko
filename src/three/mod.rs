@@ -61,11 +61,11 @@ pub(crate) mod gltf;
 mod gltf_ext;
 mod gltf_props;
 mod gltf_scene;
-#[cfg(test)]
-mod shadow_tent_test;
 mod ik;
 pub(crate) mod instances;
 mod retarget;
+#[cfg(test)]
+mod shadow_tent_test;
 pub use instances::{BatchCulling, InstanceBatch, InstanceBatchOptions, InstanceLevel};
 pub(crate) mod crowd;
 pub use crowd::{

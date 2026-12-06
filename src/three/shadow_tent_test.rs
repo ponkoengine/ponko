@@ -68,12 +68,19 @@ fn analytic_weight(k: i32, f: f64, r: f64) -> f64 {
 }
 
 /// The filters' radii and lookup pairs per axis.
-const TENTS: [(ShadowFilter, f32, i32); 2] = [(ShadowFilter::Tent5, TENT5_RADIUS, 3), (ShadowFilter::Tent7, TENT7_RADIUS, 4)];
+const TENTS: [(ShadowFilter, f32, i32); 2] = [
+    (ShadowFilter::Tent5, TENT5_RADIUS, 3),
+    (ShadowFilter::Tent7, TENT7_RADIUS, 4),
+];
 
 #[test]
 fn tent_lookups_weight_each_texel_by_the_tents_area_over_it() {
     for (filter, r, pairs) in TENTS {
-        assert_eq!(r, pairs as f32 - 0.5, "{filter:?}'s radius is its pairs' less half a texel");
+        assert_eq!(
+            r,
+            pairs as f32 - 0.5,
+            "{filter:?}'s radius is its pairs' less half a texel"
+        );
         // A lookup per pair both ways: 9 for 5x5, 16 for 7x7.
         assert_eq!(pairs * pairs, if filter == ShadowFilter::Tent5 { 9 } else { 16 });
         let reach = pairs - 1;
@@ -88,7 +95,10 @@ fn tent_lookups_weight_each_texel_by_the_tents_area_over_it() {
             }
             let weights = texel_weights(&lookups, reach);
             let total: f64 = weights.iter().sum();
-            assert!((total - 1.0).abs() < 1e-5, "{filter:?} at {f}: the weights add up to 1, {total}");
+            assert!(
+                (total - 1.0).abs() < 1e-5,
+                "{filter:?} at {f}: the weights add up to 1, {total}"
+            );
             for (i, &w) in weights.iter().enumerate() {
                 let k = i as i32 - reach;
                 let exact = analytic_weight(k, f64::from(f), f64::from(r));
@@ -140,7 +150,10 @@ fn a_tent_filtered_edge_is_as_wide_as_the_tent_makes_it() {
         }
         let width = end.unwrap() - start.unwrap();
         let exact = 2.0 * (1.0 - 0.2f32.sqrt()) * r;
-        assert!((width - exact).abs() < 0.01, "{filter:?}: {width} texels, analytically {exact}");
+        assert!(
+            (width - exact).abs() < 0.01,
+            "{filter:?}: {width} texels, analytically {exact}"
+        );
         let normal = 2.56 * (r * r / 6.0).sqrt();
         assert!(
             (width / normal - 1.0).abs() < 0.07,

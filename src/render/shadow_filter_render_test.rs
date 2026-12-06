@@ -220,7 +220,10 @@ fn the_tent_filters_draw_the_same_on_the_gl_backends_shaders() {
         let gl_edge = measure(&mut gl);
         gl.finish();
         let native = edge_of(filter).unwrap();
-        eprintln!("{filter:?}: {:.2} texels on GL's shaders, {:.2} natively", gl_edge.texels, native.texels);
+        eprintln!(
+            "{filter:?}: {:.2} texels on GL's shaders, {:.2} natively",
+            gl_edge.texels, native.texels
+        );
         assert!(
             (gl_edge.texels - native.texels).abs() < 0.1,
             "{filter:?} as wide on GL's shaders: {gl_edge:?} vs {native:?}"
