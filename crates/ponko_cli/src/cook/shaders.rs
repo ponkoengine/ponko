@@ -147,8 +147,13 @@ pub fn compose(kind: ShaderKind, user: &str) -> (String, usize) {
     let mut after = after.to_string();
     if kind == ShaderKind::Material {
         let inputs = material_inputs::MaterialInputMode::of(user);
-        before.push_str(inputs.uniforms());
-        before.push_str(inputs.textures());
+        let marker = material_inputs::MATERIAL_USER_MARKER;
+        if let Some(prelude) = before.strip_suffix(marker) {
+            before.truncate(prelude.len());
+            before.push_str(inputs.uniforms());
+            before.push_str(inputs.textures());
+            before.push_str(marker);
+        }
         if defines(&code, "vertex") {
             after = after.replacen(DEFAULT_VERTEX, "", 1);
         }

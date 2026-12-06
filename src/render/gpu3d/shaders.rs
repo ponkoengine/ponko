@@ -23,7 +23,7 @@ use super::{
 };
 use super::{Instancing, PipelineRole, ShaderVariant, Sides};
 use crate::render::capabilities::GpuLimits;
-use crate::render::gpu3d::material_input_rules::MaterialInputMode;
+use crate::render::gpu3d::material_input_rules::{MATERIAL_USER_MARKER, MaterialInputMode};
 use crate::render::taa;
 use crate::three::motion::MovedInstance;
 use crate::three::{Instance3D, ShaderDiagnostic, ShaderKind};
@@ -1066,10 +1066,10 @@ pub(super) fn compose_material(user: &str, decals: bool, gi: bool) -> String {
     source.push_str(decal_code);
     source.push_str(gi_code);
     source.push_str(baked_code);
-    source.push_str("\n// ---- the game's shader ----\n");
     let inputs = MaterialInputMode::of(user);
     source.push_str(inputs.uniforms());
     source.push_str(inputs.textures());
+    source.push_str(MATERIAL_USER_MARKER);
     source.push_str(user);
     source.push_str("\n// ---- the engine's entry points ----\n");
     if !defines(user, "vertex") {

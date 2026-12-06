@@ -1,5 +1,8 @@
 //! Opt-in input layout and WGSL declarations shared by the engine and shader cooker.
 
+/// Delimits the start of the game's text for the shader contract and diagnostics.
+pub(crate) const MATERIAL_USER_MARKER: &str = "\n// ---- the game's shader ----\n";
+
 /// The optional layout explicitly declared by a material shader.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum MaterialInputMode {
