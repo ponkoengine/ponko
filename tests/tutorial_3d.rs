@@ -187,3 +187,25 @@ fn the_panel_opens_on_play_again_so_enter_starts_over() {
         .run_headless_scenario(scenario);
     report.assert_passed();
 }
+
+#[test]
+fn the_hud_covers_only_its_counter_and_the_yard_shows_around_it() {
+    let (_world, report) = game()
+        .setup(|ctx| {
+            let count = ctx.world.resource::<HudUi>().count;
+            let corner = ctx.ui.parent(count).expect("the counter sits in the HUD's corner");
+            assert!(ctx.ui.is_hud(corner));
+            // The corner fills the window: an opaque panel there hides the
+            // whole 3D view (a plain root is one, as the control shows).
+            let plain = ctx.ui.root().id();
+            assert_eq!(ctx.ui.paint(plain).unwrap().background.a, 1.0);
+            ctx.ui.remove(plain);
+            assert_eq!(
+                ctx.ui.paint(corner).unwrap().background.a,
+                0.0,
+                "the HUD's corner must be see-through"
+            );
+        })
+        .run_headless_scenario(InputScenario::new().duration(1));
+    report.assert_passed();
+}

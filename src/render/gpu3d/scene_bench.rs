@@ -533,14 +533,16 @@ impl SceneBench {
             };
         }
         // The sun shadow filter, for comparing filters on one scene: 1
-        // (sharp) to 4 (contact-hardening).
+        // (sharp) to 4 (contact-hardening), 5 and 6 (the 5x5 and 7x7 tents).
         if let Ok(filter) = std::env::var("PONKO_RENDER_SHADOW_FILTER") {
             bench.ctx.scene3d.lighting.shadow_filter = match filter.trim() {
                 "1" => ShadowFilter::Sharp,
                 "2" => ShadowFilter::Soft,
                 "3" => ShadowFilter::Softest,
                 "4" => ShadowFilter::ContactHardening,
-                other => return Err(format!("PONKO_RENDER_SHADOW_FILTER={other} is not 1, 2, 3 or 4")),
+                "5" => ShadowFilter::Tent5,
+                "6" => ShadowFilter::Tent7,
+                other => return Err(format!("PONKO_RENDER_SHADOW_FILTER={other} is not 1 to 6")),
             };
         }
         // `PONKO_RENDER_VIEWS=2` or `4`: split screen, each camera circling

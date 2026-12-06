@@ -866,6 +866,19 @@ jobs:
       - name: Tests, experimental DLSS detection
         if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: cargo test -p ponko --no-fail-fast --features dlss --lib -- dlss capabilities
+      # The code that reaches wgpu's Metal objects through `as_hal` (MetalFX
+      # upscaling and frame generation, paced presentation, HDR metadata, the
+      # video memory figures), in a debug build on a Mac's GPU: only a debug
+      # build of wgpu panics when two of its guards hold the device's snatch
+      # lock at once (a release build can deadlock instead), and these tests
+      # are the only runs of that code. Merged after release builds alone
+      # had run it, MetalFX did exactly that (#800). Every Mac has a Metal
+      # GPU, so a skip fails here.
+      - name: Tests, Metal objects reached through wgpu, debug build (macOS)
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        env:
+          PONKO_REQUIRE_GPU: 1
+        run: cargo test -p ponko --no-fail-fast --features 3d --lib -- metalfx upscale_render_test paced_present hdr_metadata gpu_memory_render_test
       # The screen-reader adapters (opt-in). Every OS: the UI's semantics as
       # AccessKit data, the adapter's own logic, and that the feature builds.
       # macOS: an `NSView` is asked what a screen reader asks, on the main

@@ -89,10 +89,12 @@ fn main() {
                 centre = answer.map_or(centre, |texels| texels[0].x);
                 probe = None;
             }
+            // Smaller on a narrow window (a phone's page), so it fits.
+            let size = (ctx.camera.viewport().x / 15.0).clamp(12.0, 24.0);
             ctx.gfx.draw_text(
                 &format!("height at the centre: {centre:+.3}"),
-                vec2(16.0, 16.0),
-                24.0,
+                Vec2::splat(size * 2.0 / 3.0),
+                size,
                 Color::WHITE,
             );
             if ctx.time.frame() == 120

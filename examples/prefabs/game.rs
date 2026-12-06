@@ -24,12 +24,21 @@ pub fn setup(ctx: &mut Ctx) -> Vec<Entity> {
         .collect()
 }
 
-/// Rolls every cart (each root with prefab parts) to the right. Wheels,
-/// drivers and hats follow by their attachments.
+/// How far past the window's edge a cart rolls before it comes back on the
+/// other side: wide enough for the whole cart.
+pub const WRAP_MARGIN: f32 = 60.0;
+
+/// Rolls every cart (each root with prefab parts) to the right, and back in
+/// on the left once it has left the window, so the demo keeps showing them.
+/// Wheels, drivers and hats follow by their attachments.
 pub fn roll(ctx: &mut Ctx) {
-    ctx.world
-        .query::<(&mut Transform, &PrefabParts)>()
-        .for_each(|(t, _)| t.position.x += SPEED);
+    let width = ctx.camera.viewport().x;
+    ctx.world.query::<(&mut Transform, &PrefabParts)>().for_each(|(t, _)| {
+        t.position.x += SPEED;
+        if t.position.x > width + WRAP_MARGIN {
+            t.position.x -= width + 2.0 * WRAP_MARGIN;
+        }
+    });
 }
 
 /// At [`SCRAP_AT`], despawns the leftmost cart and everything that came
