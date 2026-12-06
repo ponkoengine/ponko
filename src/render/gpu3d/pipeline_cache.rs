@@ -47,6 +47,9 @@ pub(crate) struct Features {
     /// The opaque pass reads the reflections' spread image itself (see
     /// `GpuLimits::reflection_spread`).
     pub spread: bool,
+    /// The terrain height map's binding is in the frame bind groups (see
+    /// `GpuLimits::terrain_height`); without, `terrain_height()` reads 0.
+    pub height: bool,
 }
 
 /// Which shader module a set is built from: the game's code and the
@@ -347,6 +350,7 @@ mod tests {
                 gi: false,
                 storage: true,
                 spread: false,
+                height: true,
             },
         }
     }

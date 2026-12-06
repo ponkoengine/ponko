@@ -80,9 +80,9 @@ impl Shaders {
             &shadow_layout,
             "built-in",
             &for_samples(
-                &with_reflection_spread(
+                &with_device_parts(
                     compose_shader_storage("", features.decals, features.gi, features.storage),
-                    features.spread,
+                    features,
                 ),
                 samples,
                 float_depth,
@@ -354,10 +354,7 @@ impl Shaders {
     ) -> Option<String> {
         let (key, _) = self.cache.live().find(|(_, s)| Arc::ptr_eq(s, set))?;
         let drawn = super::vertex_motion::with_past(&key.module.source);
-        let source = with_reflection_spread(
-            compose(&drawn, self.features.decals, self.features.gi),
-            self.features.spread,
-        );
+        let source = with_device_parts(compose(&drawn, self.features.decals, self.features.gi), self.features);
         Some(for_samples(&source, self.samples, self.float_depth).into_owned())
     }
 
@@ -378,13 +375,12 @@ impl Shaders {
         // Checked as the game wrote it, so messages quote its own code;
         // drawn with its reads of the last frame (see `vertex_motion.rs`).
         let drawn = super::vertex_motion::with_past(user);
-        let spread = self.features.spread;
-        let source = with_reflection_spread(compose_storage(user, decals, gi, storage), spread);
+        let source = with_device_parts(compose_storage(user, decals, gi, storage), self.features);
         crate::render::diagnose(name, ShaderKind::Material, &variant, &source)?;
         let source = match drawn {
             std::borrow::Cow::Borrowed(_) => source,
             std::borrow::Cow::Owned(ref code) => {
-                with_reflection_spread(compose_storage(code, decals, gi, storage), spread)
+                with_device_parts(compose_storage(code, decals, gi, storage), self.features)
             }
         };
         let past = super::vertex_motion::vertex_past(&drawn, &source);
@@ -934,6 +930,46 @@ pub(super) fn with_reflection_spread(source: String, spread: bool) -> String {
     out.extend(std::iter::repeat_n('\n', lines));
     out.push_str(&source[end..]);
     out
+}
+
+/// The first and last lines of the terrain height map's helpers
+/// (`mesh.wgsl`).
+const HEIGHT_BEGIN: &str = "// ---- terrain height map: begin ----";
+const HEIGHT_END: &str = "// ---- terrain height map: end ----";
+
+/// What a device without a texture slot for the terrain height map has
+/// instead: no ground, so every height is the one outside the map (0), and no
+/// point is covered.
+const HEIGHT_FALLBACK: &str = "fn terrain_height_covers(xz: vec2<f32>) -> bool { return false; } \
+fn terrain_height(xz: vec2<f32>) -> f32 { return 0.0; } \
+fn terrain_normal(xz: vec2<f32>) -> vec3<f32> { return vec3<f32>(0.0, 1.0, 0.0); }";
+
+/// A material shader `source` for a device with (`height`) or without a
+/// texture slot for the terrain height map (see `GpuLimits::terrain_height`):
+/// without one, its binding and helpers are replaced by [`HEIGHT_FALLBACK`],
+/// which reads nothing. The lines don't move, so error messages point at the
+/// same lines.
+pub(super) fn with_terrain_height(source: String, height: bool) -> String {
+    if height {
+        return source;
+    }
+    let (Some(begin), Some(end)) = (source.find(HEIGHT_BEGIN), source.find(HEIGHT_END)) else {
+        return source;
+    };
+    let end = end + HEIGHT_END.len();
+    let lines = source[begin..end].matches('\n').count();
+    let mut out = String::with_capacity(source.len());
+    out.push_str(&source[..begin]);
+    out.push_str(HEIGHT_FALLBACK);
+    out.extend(std::iter::repeat_n('\n', lines));
+    out.push_str(&source[end..]);
+    out
+}
+
+/// A material shader `source` with the parts this device has no slot for
+/// replaced by what reads nothing.
+pub(super) fn with_device_parts(source: String, features: Features) -> String {
+    with_terrain_height(with_reflection_spread(source, features.spread), features.height)
 }
 
 /// Whether `device` has a texture slot for the reflections' spread image

@@ -639,6 +639,11 @@ pub(super) struct FrameSources {
     /// `supports_gi`), and their atlas: a stand-in while it's off.
     pub(super) gi: bool,
     pub(super) gi_view: wgpu::TextureView,
+    /// Whether the layout has the terrain height map (see
+    /// `GpuLimits::terrain_height`), and its image: a stand-in until the
+    /// game makes one.
+    pub(super) height: bool,
+    pub(super) height_view: wgpu::TextureView,
 }
 
 impl FrameSources {
@@ -703,6 +708,12 @@ impl FrameSources {
                 resource: wgpu::BindingResource::TextureView(&self.gi_view),
             });
         }
+        if self.height {
+            entries.push(wgpu::BindGroupEntry {
+                binding: TERRAIN_HEIGHT_BINDING,
+                resource: wgpu::BindingResource::TextureView(&self.height_view),
+            });
+        }
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("3d frame"),
             layout: &self.layout,
@@ -710,6 +721,9 @@ impl FrameSources {
         })
     }
 }
+
+/// Where the terrain height map is in a frame bind group (group 0).
+pub(super) const TERRAIN_HEIGHT_BINDING: u32 = 11;
 
 /// The decal images' bindings in a frame bind group.
 pub(super) fn decal_entries<'a>(
@@ -819,6 +833,7 @@ pub(super) fn frame_entries(
     per_cascade: bool,
     decals: bool,
     gi: bool,
+    height: bool,
 ) -> Vec<wgpu::BindGroupLayoutEntry> {
     let mut entries = vec![
         wgpu::BindGroupLayoutEntry {
@@ -926,6 +941,24 @@ pub(super) fn frame_entries(
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        });
+    }
+    if height {
+        // The terrain height map (see `terrain_height.rs`): the last of the
+        // mesh pipelines' sampled textures (see `GpuLimits::terrain_height`).
+        // Read with `textureLoad`, so not filtered (32-bit floats aren't on
+        // every device), and in the vertex stage too, where a custom
+        // material places geometry on the ground. Not in compute passes,
+        // which would go over WebGPU's 16 sampled textures per stage.
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: TERRAIN_HEIGHT_BINDING,
+            visibility: stages - wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
                 view_dimension: wgpu::TextureViewDimension::D2,
                 multisampled: false,
             },

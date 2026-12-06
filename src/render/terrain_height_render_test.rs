@@ -1,0 +1,463 @@
+//! The terrain height map, through a game's own frame with the offscreen
+//! renderer (they skip without a GPU, and where the device or the forced
+//! tier has no sampled texture slot left for the map): custom materials read
+//! `terrain_height` in the fragment and the vertex stage, a layer placed by
+//! the vertex stage stands on the drawn terrain across it and after an edit,
+//! a region write uploads that region only, heights outside the map read the
+//! height outside, and a device without the slot gets an error naming the
+//! limit.
+//!
+//! Tolerances, stated once: the layer's silhouette is compared with the
+//! terrain's, column by column, in pixels of a 320 x 200 frame at about
+//! 75 m, where a pixel is 0.4 m: [`SILHOUETTE_TOLERANCE`] (measured: 0 px). The fragment test
+//! classifies the ground at the height [`LEVEL`] and checks every pixel
+//! whose true ground is more than [`LEVEL_TOLERANCE`] metres from it.
+use super::render_test_support::{offscreen_ctx, offscreen_ctx_with_slots};
+use super::traffic;
+use crate::ctx::Ctx;
+use crate::prelude::*;
+use crate::render::{Material, MaterialDesc, MeshData, Model};
+use crate::terrain::{Heightfield, TerrainHeightMapDesc};
+
+/// Tile heights along a side, a tile's width in metres, and so how far apart
+/// the heights are: 1 m.
+const N: usize = 65;
+const SIZE: f32 = 64.0;
+/// The slots the terrain height map takes on a device: see
+/// `GpuLimits::terrain_height_slots` (20 where the device has all of them).
+const SLOTS: u32 = 20;
+/// How many pixels a layer's silhouette may be off the terrain's, in a column.
+const SILHOUETTE_TOLERANCE: i32 = 1;
+/// The height the fragment test classifies at, and how close to it the
+/// classification may differ from the CPU's.
+const LEVEL: f32 = 10.0;
+const LEVEL_TOLERANCE: f32 = 0.15;
+/// The tile's corner in the world: not at the origin, so a mix-up of the map's
+/// corner and the tile's shows.
+const CORNER: Vec2 = Vec2::new(-20.0, 8.0);
+
+/// Hills 0 to 20 m high.
+fn hills() -> Vec<f32> {
+    (0..N * N)
+        .map(|i| {
+            let (x, z) = ((i % N) as f32, (i / N) as f32);
+            10.0 + 10.0 * (x * 0.2).sin() * (z * 0.16).cos()
+        })
+        .collect()
+}
+
+/// A 192 x 192 m map, 1 m apart, with the tile in its middle.
+fn desc() -> TerrainHeightMapDesc {
+    TerrainHeightMapDesc::new(CORNER - Vec2::splat(64.0), Vec2::splat(192.0), [193, 193])
+}
+
+fn plain(ctx: &mut Ctx) {
+    ctx.scene3d.sky.atmosphere = false;
+    ctx.scene3d.lighting.shadows = false;
+    ctx.scene3d.sky.fog_end = 1.0e6;
+    ctx.scene3d.sky.fog_start = 1.0e6;
+    ctx.gfx.clear_color = Color::BLACK;
+}
+
+fn unlit(color: Color) -> MaterialDesc {
+    let mut desc = MaterialDesc::color(color);
+    desc.unlit = true;
+    desc
+}
+
+/// The frame's pixels.
+fn frame(ctx: &mut Ctx, name: &str) -> image::RgbaImage {
+    let path = std::env::temp_dir().join(format!(
+        "ponko-terrain-height-{name}-{}-{:?}.png",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    ctx.gfx.queue_screenshot(path.clone(), 0, None);
+    assert_eq!(ctx.render_frame(), crate::render::FrameStatus::Offscreen);
+    let shot = image::open(&path).expect("the frame was captured").to_rgba8();
+    if let Some(dir) = std::env::var_os("TERRAIN_HEIGHT_KEEP") {
+        let _ = std::fs::copy(&path, std::path::Path::new(&dir).join(format!("{name}.png")));
+    }
+    let _ = std::fs::remove_file(&path);
+    shot
+}
+
+/// A layer whose vertex stage stands each vertex on the ground.
+const STANDS: &str = "fn vertex(v: Vertex) -> Vertex {
+    var o = v;
+    o.position.y = terrain_height(v.position.xz);
+    return o;
+}";
+
+/// A flat sheet at the level, coloured by whether the ground under it is
+/// above `LEVEL`: red above, blue not.
+const ABOVE: &str = "fn surface(s: Surface) -> Surface {
+    var o = s;
+    o.albedo = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), terrain_height(s.world.xz) > 10.0);
+    return o;
+}";
+
+/// A tile, as a game spawns one; its levels all the finest, so what's drawn is the grid.
+fn spawn_tile(ctx: &mut Ctx, heights: &[f32], material: Material) -> (Entity, crate::terrain::TerrainTile) {
+    let tile = ctx
+        .gfx
+        .create_terrain_tile(heights, SIZE, material)
+        .with_lod_distance(1.0e6);
+    let entity = ctx
+        .world
+        .spawn((crate::d3::Transform::at(vec3(CORNER.x, 0.0, CORNER.y)), tile));
+    (entity, tile)
+}
+
+/// A flat grid of vertices over a tile's footprint, which `STANDS` moves up.
+fn spawn_layer(ctx: &mut Ctx, shader_source: &str, color: Color) -> Entity {
+    let shader = ctx.gfx.create_shader("layer", shader_source);
+    let mut desc = unlit(color);
+    desc.shader = Some(shader);
+    let material = ctx.gfx.create_material(desc);
+    let mesh = ctx
+        .gfx
+        .create_mesh(&MeshData::heightfield(&vec![0.0; N * N], SIZE, 1), material);
+    ctx.world.spawn((
+        crate::d3::Transform::at(vec3(CORNER.x, 0.0, CORNER.y)),
+        Model::new(mesh),
+    ))
+}
+
+const FRAME: (u32, u32) = (320, 200);
+
+fn side_camera(ctx: &mut Ctx) {
+    let mut camera = ctx.scene3d.camera;
+    camera.position = vec3(CORNER.x + 32.0, 34.0, CORNER.y - 46.0);
+    camera.look_at(vec3(CORNER.x + 32.0, 8.0, CORNER.y + 32.0));
+    camera.far = 400.0;
+    ctx.scene3d.camera = camera;
+}
+
+/// For each column, the row of the topmost lit pixel (`None`: black).
+fn silhouette(shot: &image::RgbaImage) -> Vec<Option<u32>> {
+    (0..shot.width())
+        .map(|x| (0..shot.height()).find(|&y| shot.get_pixel(x, y).0[..3].iter().any(|&c| c > 100)))
+        .collect()
+}
+
+/// How many columns at each end of a silhouette are left out of a
+/// comparison: a tile's skirt (the short wall that hides cracks between
+/// tiles) rises past the ground there, seen edge-on from the side.
+const SKIRT_COLUMNS: usize = 14;
+
+/// The biggest difference in rows between two silhouettes over the columns
+/// both cover (but the skirt's), and how many columns that is.
+fn compare(a: &[Option<u32>], b: &[Option<u32>]) -> (i32, usize) {
+    let both: Vec<usize> = (0..a.len().min(b.len()))
+        .filter(|&x| a[x].is_some() && b[x].is_some())
+        .collect();
+    let kept = both
+        .get(SKIRT_COLUMNS..both.len().saturating_sub(SKIRT_COLUMNS))
+        .unwrap_or(&[]);
+    let worst = kept
+        .iter()
+        .map(|&x| (a[x].unwrap_or(0) as i32 - b[x].unwrap_or(0) as i32).abs())
+        .max()
+        .unwrap_or(0);
+    (worst, kept.len())
+}
+
+/// A game with the map made, the tile of `heights` written into it, and the
+/// scene lit plainly; `None` where the test skips.
+fn with_map(size: (u32, u32), heights: &[f32]) -> Option<Ctx> {
+    let mut ctx = offscreen_ctx_with_slots(size, SLOTS)?;
+    plain(&mut ctx);
+    ctx.gfx
+        .create_terrain_height_map(&desc())
+        .expect("a map on this device");
+    ctx.gfx
+        .write_terrain_heights(&Heightfield::new(heights, SIZE), CORNER)
+        .unwrap();
+    Some(ctx)
+}
+
+#[test]
+fn a_layer_placed_in_the_vertex_stage_stands_on_the_terrain_across_it() {
+    let heights = hills();
+    let Some(mut ctx) = with_map(FRAME, &heights) else {
+        return;
+    };
+    side_camera(&mut ctx);
+    let ground = ctx.gfx.create_material(unlit(Color::hex(0x20FF20)));
+    let (tile, _) = spawn_tile(&mut ctx, &heights, ground);
+    ctx.render_frame();
+    let terrain = silhouette(&frame(&mut ctx, "tile"));
+    ctx.world.despawn(tile);
+
+    let layer = spawn_layer(&mut ctx, STANDS, Color::hex(0xFF2020));
+    let stands = silhouette(&frame(&mut ctx, "layer"));
+    let (worst, columns) = compare(&terrain, &stands);
+    eprintln!("terrain height map: layer vs terrain silhouette: worst {worst} px over {columns} columns");
+    assert!(columns > 150, "both cover most of the frame: {columns}");
+    assert!(
+        worst <= SILHOUETTE_TOLERANCE,
+        "the layer is {worst} px off the terrain (tolerance {SILHOUETTE_TOLERANCE})"
+    );
+
+    // The control: the same layer once the map is gone reads no ground, so it
+    // lies flat, nowhere near the hills.
+    ctx.gfx.free_terrain_height_map();
+    let flat = silhouette(&frame(&mut ctx, "flat"));
+    let (flat_worst, _) = compare(&terrain, &flat);
+    eprintln!("terrain height map: control (no map): worst {flat_worst} px");
+    assert!(
+        flat_worst > 5 * SILHOUETTE_TOLERANCE,
+        "the control must differ from the terrain by far more than the tolerance: {flat_worst} px"
+    );
+    ctx.world.despawn(layer);
+}
+
+#[test]
+fn a_layer_follows_an_edit_written_to_the_map_and_only_that_part_is_uploaded() {
+    let mut heights = hills();
+    let Some(mut ctx) = with_map(FRAME, &heights) else {
+        return;
+    };
+    side_camera(&mut ctx);
+    let layer = spawn_layer(&mut ctx, STANDS, Color::hex(0xFF2020));
+    ctx.render_frame();
+    let before = silhouette(&frame(&mut ctx, "before"));
+    ctx.world.despawn(layer);
+
+    // A brush pushes the ground up 12 m in a 9 x 9 block of heights
+    // (x 40..48, z 24..32 from the tile's corner).
+    for z in 24..=32 {
+        for x in 40..=48 {
+            heights[z * N + x] += 12.0;
+        }
+    }
+    let edited = Heightfield::new(&heights, SIZE);
+    let ground = ctx.gfx.create_material(unlit(Color::hex(0x20FF20)));
+    let (tile, _) = spawn_tile(&mut ctx, &heights, ground);
+    ctx.render_frame();
+    let wanted = silhouette(&frame(&mut ctx, "edited tile"));
+    ctx.world.despawn(tile);
+    let (changed, _) = compare(&before, &wanted);
+    assert!(changed > 5 * SILHOUETTE_TOLERANCE, "the edit must show: {changed} px");
+
+    // The control: the map not yet written, the layer shows the old ground.
+    let layer = spawn_layer(&mut ctx, STANDS, Color::hex(0xFF2020));
+    let stale = silhouette(&frame(&mut ctx, "stale"));
+    let (stale_worst, _) = compare(&wanted, &stale);
+    assert!(
+        stale_worst > 5 * SILHOUETTE_TOLERANCE,
+        "without the write the layer must not follow the edit: {stale_worst} px"
+    );
+
+    // Written: the texels of the block, one more on each side (the triangles
+    // beside the block are changed too), and no others.
+    traffic::take();
+    let (min, max) = (CORNER + vec2(39.0, 23.0), CORNER + vec2(49.0, 33.0));
+    let texels = ctx.gfx.write_terrain_heights_in(&edited, CORNER, min, max).unwrap();
+    let uploaded = traffic::take();
+    assert_eq!(texels, 11 * 11);
+    assert_eq!(
+        uploaded.textures,
+        4 * 11 * 11,
+        "484 bytes of texels, not the 148 KiB of the map: {uploaded:?}"
+    );
+    let followed = silhouette(&frame(&mut ctx, "followed"));
+    let (worst, columns) = compare(&wanted, &followed);
+    eprintln!("terrain height map: after an edit, layer vs edited terrain: worst {worst} px over {columns} columns");
+    assert!(
+        worst <= SILHOUETTE_TOLERANCE,
+        "after the edit the layer is {worst} px off the terrain"
+    );
+    ctx.world.despawn(layer);
+}
+
+/// A sheet of `ABOVE` over the map, seen from straight above: where is it red
+/// and where blue, against what the CPU says the ground is.
+fn classify(ctx: &mut Ctx, ground: &Heightfield, name: &str) -> (usize, usize, usize) {
+    let mut camera = ctx.scene3d.camera;
+    camera.position = vec3(CORNER.x + 32.0, 150.0, CORNER.y + 32.0 - 1.0);
+    camera.look_at(vec3(CORNER.x + 32.0, 0.0, CORNER.y + 32.0));
+    camera.far = 400.0;
+    ctx.scene3d.camera = camera;
+    let shot = frame(ctx, name);
+    let (mut red, mut blue, mut wrong) = (0, 0, 0);
+    for y in 0..shot.height() {
+        for x in 0..shot.width() {
+            let [r, g, b, _] = shot.get_pixel(x, y).0;
+            let seen_red = r > 150 && b < 100 && g < 100;
+            let seen_blue = b > 150 && r < 100 && g < 100;
+            let Some(at) = ctx
+                .scene3d
+                .camera
+                .screen_to_ground(vec2(x as f32 + 0.5, y as f32 + 0.5), 0.0)
+            else {
+                continue;
+            };
+            let local = Vec2::new(at.x, at.z) - CORNER;
+            // Not on the sheet's edge, where a pixel is part black.
+            if local.x < 2.0 || local.y < 2.0 || local.x > SIZE - 2.0 || local.y > SIZE - 2.0 {
+                continue;
+            }
+            let truth = ground.height_at(local.x, local.y).unwrap_or(f32::NAN);
+            if truth.is_nan() || (truth - LEVEL).abs() < LEVEL_TOLERANCE {
+                continue;
+            }
+            let above = truth > LEVEL;
+            red += usize::from(seen_red);
+            blue += usize::from(seen_blue);
+            wrong += usize::from((above && !seen_red) || (!above && !seen_blue));
+        }
+    }
+    (red, blue, wrong)
+}
+
+#[test]
+fn the_fragment_stage_reads_the_same_ground() {
+    let heights = hills();
+    let Some(mut ctx) = with_map((160, 160), &heights) else {
+        return;
+    };
+    let ground = Heightfield::new(&heights, SIZE);
+    let sheet = spawn_layer(&mut ctx, ABOVE, Color::WHITE);
+    // The sheet is the tile's footprint, flat at 0.
+    ctx.render_frame();
+    let (red, blue, wrong) = classify(&mut ctx, &ground, "above");
+    eprintln!("terrain height map: fragment stage: {red} red, {blue} blue, {wrong} wrong");
+    assert!(
+        red > 1000 && blue > 1000,
+        "both sides of the level show: {red} red, {blue} blue"
+    );
+    assert_eq!(
+        wrong, 0,
+        "every pixel more than {LEVEL_TOLERANCE} m from the level agrees with the CPU"
+    );
+
+    // The control: with no map every height reads 0, below the level.
+    ctx.gfx.free_terrain_height_map();
+    let (red, _, wrong) = classify(&mut ctx, &ground, "no map");
+    assert_eq!(red, 0, "nothing is above the level without a map");
+    assert!(wrong > 1000, "the control must disagree with the CPU: {wrong}");
+    ctx.world.despawn(sheet);
+}
+
+#[test]
+fn heights_outside_the_map_read_the_height_outside() {
+    // A map over a quarter of the sheet; outside it reads 12 m (above the level).
+    let heights = hills();
+    let Some(mut ctx) = offscreen_ctx_with_slots((160, 160), SLOTS) else {
+        return;
+    };
+    plain(&mut ctx);
+    let map = TerrainHeightMapDesc::new(CORNER, Vec2::splat(SIZE / 2.0), [33, 33]).with_outside(12.0);
+    ctx.gfx.create_terrain_height_map(&map).unwrap();
+    // Written: the tile's near quarter; the rest of the map and all outside it is unwritten.
+    let ground = Heightfield::new(&heights, SIZE);
+    ctx.gfx.write_terrain_heights(&ground, CORNER).unwrap();
+    let sheet = spawn_layer(&mut ctx, ABOVE, Color::WHITE);
+    ctx.render_frame();
+    let mut camera = ctx.scene3d.camera;
+    camera.position = vec3(CORNER.x + 32.0, 150.0, CORNER.y + 31.0);
+    camera.look_at(vec3(CORNER.x + 32.0, 0.0, CORNER.y + 32.0));
+    ctx.scene3d.camera = camera;
+    let shot = frame(&mut ctx, "outside");
+    let mut outside_red = 0;
+    let mut outside = 0;
+    for y in 0..shot.height() {
+        for x in 0..shot.width() {
+            let Some(at) = camera.screen_to_ground(vec2(x as f32 + 0.5, y as f32 + 0.5), 0.0) else {
+                continue;
+            };
+            let local = Vec2::new(at.x, at.z) - CORNER;
+            // Inside the sheet, beyond the map's far edges (and a texel's worth of margin).
+            if (2.0..SIZE - 2.0).contains(&local.x)
+                && (2.0..SIZE - 2.0).contains(&local.y)
+                && (local.x > SIZE / 2.0 + 1.0 || local.y > SIZE / 2.0 + 1.0)
+            {
+                outside += 1;
+                let [r, g, b, _] = shot.get_pixel(x, y).0;
+                outside_red += usize::from(r > 150 && b < 100 && g < 100);
+            }
+        }
+    }
+    assert!(outside > 1500, "most of the sheet is beyond the map: {outside}");
+    assert_eq!(
+        outside_red, outside,
+        "beyond the map every height is the 12 m outside, above the level"
+    );
+
+    // The control: with the height outside at 0, the same pixels are blue.
+    let map = map.with_outside(0.0);
+    ctx.gfx.create_terrain_height_map(&map).unwrap();
+    let shot = frame(&mut ctx, "outside zero");
+    let red = shot
+        .pixels()
+        .filter(|p| p.0[0] > 150 && p.0[1] < 100 && p.0[2] < 100)
+        .count();
+    assert_eq!(
+        red, 0,
+        "with outside 0, and nothing written, no height is above the level"
+    );
+    ctx.world.despawn(sheet);
+}
+
+#[test]
+fn a_device_without_the_slot_says_which_limit_and_the_helpers_read_nothing() {
+    // The default device has 16 sampled textures per stage, as WebGL2 does.
+    let Some(mut ctx) = offscreen_ctx((64, 64)) else { return };
+    let Some(limits) = ctx.gfx.gpu_capabilities().map(|c| c.limits) else {
+        return;
+    };
+    if limits.max_sampled_textures_per_shader_stage >= SLOTS {
+        super::render_test_support::skip("this device has the slot even at the default limits");
+        return;
+    }
+    let err = ctx.gfx.create_terrain_height_map(&desc()).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Unsupported);
+    assert!(
+        err.to_string().contains("max_sampled_textures_per_shader_stage"),
+        "the error names the limit: {err}"
+    );
+    assert!(ctx.gfx.terrain_height_map().is_none(), "nothing was made");
+    // A shader that calls the helpers still builds and reads 0.
+    plain(&mut ctx);
+    let sheet = spawn_layer(&mut ctx, ABOVE, Color::WHITE);
+    ctx.render_frame();
+    ctx.world.despawn(sheet);
+}
+
+#[test]
+fn a_game_that_never_asks_has_no_map_and_uploads_no_heights() {
+    let Some(mut ctx) = offscreen_ctx_with_slots((64, 64), SLOTS) else {
+        return;
+    };
+    plain(&mut ctx);
+    let ground = ctx.gfx.create_material(unlit(Color::hex(0x20FF20)));
+    spawn_tile(&mut ctx, &hills(), ground);
+    ctx.render_frame();
+    traffic::take();
+    ctx.render_frame();
+    let still = traffic::take();
+    assert!(ctx.gfx.terrain_height_map().is_none());
+    assert_eq!(still.textures, 0, "a settled frame uploads no texels: {still:?}");
+    assert!(
+        !listed(&ctx).iter().any(|a| a.label == "terrain height map"),
+        "no image is allocated for a map nobody made"
+    );
+}
+
+/// Every allocation the renderer counts.
+fn listed(ctx: &Ctx) -> Vec<super::memory::GpuAllocation> {
+    ctx.gfx.renderer.as_ref().expect("a renderer").gpu_memory_listed(true).1
+}
+
+#[test]
+fn the_map_is_counted_in_the_gpu_memory_report_once_made() {
+    let heights = hills();
+    let Some(ctx) = with_map((64, 64), &heights) else {
+        return;
+    };
+    let map = listed(&ctx).into_iter().find(|a| a.label == "terrain height map");
+    let map = map.expect("the image is listed");
+    assert_eq!(map.bytes, desc().bytes(), "193 x 193 texels of 4 bytes");
+}

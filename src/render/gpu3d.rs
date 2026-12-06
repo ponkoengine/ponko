@@ -113,6 +113,7 @@ mod shaders;
 mod shadow_cache;
 mod shadows;
 mod sky_shaders;
+mod terrain_height;
 pub(crate) use sky_shaders::{SKY_VARIANT, compose_sky};
 #[cfg(test)]
 pub(in crate::render) mod sky_render_test;
@@ -406,6 +407,8 @@ pub(crate) struct Renderer3D {
     frame_sources: FrameSources,
     /// The decal texture array the frame bind groups hold (`None`: the stand-in).
     decal_array: Option<u32>,
+    /// The terrain height map the game made, if it did (see `terrain_height.rs`).
+    terrain_height: Option<terrain_height::TerrainHeightGpu>,
 
     // ---- This frame: written by `prepare`, read by `draw` ----
     /// This frame's draw lists (see `lists.rs`).
@@ -558,14 +561,16 @@ impl Renderer3D {
         // The opaque pass reads the reflections' spread image itself (see
         // `ssr.rs`) where there's a texture slot for it.
         let spread = shaders::supports_reflection_spread(device);
-        let frame_bindings = frame_entries(all_stages, false, decals, gi);
+        // The terrain height map, where a texture slot is left for it.
+        let height = GpuLimits::of(device).terrain_height();
+        let frame_bindings = frame_entries(all_stages, false, decals, gi, height);
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("3d frame layout"),
             entries: &frame_bindings,
         });
         let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("3d shadow layout"),
-            entries: &frame_entries(all_stages, true, decals, gi),
+            entries: &frame_entries(all_stages, true, decals, gi, height),
         });
         let material_texture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
@@ -781,6 +786,7 @@ impl Renderer3D {
                 gi,
                 storage: storage_supported,
                 spread,
+                height,
             },
             samples,
             float_depth,
@@ -969,6 +975,11 @@ impl Renderer3D {
         let frame_sources = FrameSources {
             gi,
             gi_view: no_gi.clone(),
+            // Never read until the game makes a map: the probes' stand-in
+            // (zeros, which `terrain_height` treats as no map), so a game
+            // that never asks allocates nothing for it.
+            height,
+            height_view: no_gi.clone(),
             layout: frame_layout,
             shadow_view,
             light_shadow_view: no_light_shadow.clone(),
@@ -1050,59 +1061,20 @@ impl Renderer3D {
             compare: Some(wgpu::CompareFunction::LessEqual),
             ..Default::default()
         });
-        let no_lights = LightTextures::new(device);
-        let mut shadow_entries = vec![
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &shadow_frames,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(size_of::<FrameUniform>() as u64),
-                }),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(&no_shadow),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Sampler(&no_shadow_sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: wgpu::BindingResource::TextureView(&no_sky),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
-                resource: wgpu::BindingResource::Sampler(&no_sky_sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: 5,
-                resource: wgpu::BindingResource::TextureView(&no_lights.records_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 6,
-                resource: wgpu::BindingResource::TextureView(&no_lights.indices_view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 7,
-                resource: wgpu::BindingResource::TextureView(&no_light_shadow),
-            },
-        ];
-        if decals {
-            shadow_entries.extend(decal_entries(&frame_sources.decal_view, &frame_sources.decal_sampler));
-        }
-        if gi {
-            shadow_entries.push(wgpu::BindGroupEntry {
-                binding: 10,
-                resource: wgpu::BindingResource::TextureView(&no_gi),
-            });
-        }
-        let shadow_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("3d shadow"),
-            layout: &shadow_layout,
-            entries: &shadow_entries,
-        });
+        let shadow_stand_ins = shadows::ShadowStandIns {
+            layout: shadow_layout.clone(),
+            frames: shadow_frames.clone(),
+            no_shadow,
+            no_shadow_sampler,
+            no_sky,
+            no_sky_sampler,
+            lights: LightTextures::new(device),
+            no_light_shadow: no_light_shadow.clone(),
+            no_gi: gi.then(|| no_gi.clone()),
+            decals: decals.then(|| (frame_sources.decal_view.clone(), frame_sources.decal_sampler.clone())),
+            height: height.then(|| no_gi.clone()),
+        };
+        let shadow_bind_group = shadow_stand_ins.bind_group(device, None);
         let capacity = 1024;
         Self {
             texture_layout: texture_layout.clone(),
@@ -1189,6 +1161,7 @@ impl Renderer3D {
             lights,
             frame_sources,
             decal_array: None,
+            terrain_height: None,
             no_decal_view,
             render_targets: RenderTargets::default(),
             compute_pipelines: Vec::new(),
@@ -1213,6 +1186,7 @@ impl Renderer3D {
                 mirrors: (0..=MAX_SHADOW_VIEWS).map(|_| Mirror::default()).collect(),
                 stride: shadow_stride,
                 bind_group: shadow_bind_group,
+                stand_ins: shadow_stand_ins,
                 layers: shadow_layers,
                 dims: (1, 1),
                 #[cfg(test)]
@@ -1776,6 +1750,9 @@ impl Renderer3D {
         }
         if let Some(view) = &self.no_spread {
             t.view(C::Other, "reflection spread stand-in", view);
+        }
+        if let Some(map) = &self.terrain_height {
+            t.texture(C::Textures, "terrain height map", map.texture());
         }
     }
 
@@ -2684,11 +2661,11 @@ mod tests {
     fn shadow_passes_bind_everything_a_material_shader_reads() {
         let user = "fn surface(s: Surface) -> Surface { var o = s; o.emissive = sky_radiance(s.normal) * sunlight(s.world, s.normal); return o; }";
         let module = wgpu::naga::front::wgsl::parse_str(&compose_shader(user)).unwrap();
-        let shadow: Vec<u32> = frame_entries(wgpu::ShaderStages::VERTEX_FRAGMENT, true, true, true)
+        let shadow: Vec<u32> = frame_entries(wgpu::ShaderStages::VERTEX_FRAGMENT, true, true, true, true)
             .iter()
             .map(|e| e.binding)
             .collect();
-        let frame: Vec<u32> = frame_entries(wgpu::ShaderStages::VERTEX_FRAGMENT, false, true, true)
+        let frame: Vec<u32> = frame_entries(wgpu::ShaderStages::VERTEX_FRAGMENT, false, true, true, true)
             .iter()
             .map(|e| e.binding)
             .collect();

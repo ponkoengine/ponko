@@ -750,6 +750,28 @@ impl GpuLimits {
     pub(crate) fn reflection_spread(&self) -> bool {
         self.max_sampled_textures_per_shader_stage > DECAL_SAMPLED_TEXTURES + u32::from(self.gi())
     }
+
+    /// How many sampled textures one stage of the mesh pipelines reads with
+    /// the terrain height map in them: the 16 every device has room for,
+    /// then the decals', global illumination's and the reflections'
+    /// spread image's where they have theirs, then the height map (the
+    /// last of them).
+    #[cfg(feature = "3d")]
+    pub(crate) fn terrain_height_slots(&self) -> u32 {
+        DECAL_SAMPLED_TEXTURES - 1
+            + u32::from(self.decals())
+            + u32::from(self.gi())
+            + u32::from(self.reflection_spread())
+            + 1
+    }
+
+    /// Whether the mesh pipelines have a texture slot for the terrain height
+    /// map past all the others (see [`terrain_height_slots`](Self::terrain_height_slots)).
+    /// WebGL2's 16 have none.
+    #[cfg(feature = "3d")]
+    pub(crate) fn terrain_height(&self) -> bool {
+        self.max_sampled_textures_per_shader_stage >= self.terrain_height_slots()
+    }
 }
 
 /// Builds the report from what the device has: the inputs a GPU gives
