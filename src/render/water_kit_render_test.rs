@@ -239,7 +239,10 @@ fn a_paused_or_sped_up_sea_is_drawn_on_the_simulations_clock() {
             // The GPU's FFT where the device has compute shaders: not on
             // WebGL2's limits, whether this test asks for them or
             // `PONKO_GPU_TIER=webgl2` forces them on the whole run.
-            let computes = !ctx.gfx.renderer.as_ref().unwrap().computes_as_fragments();
+            let computes = ctx
+                .gfx
+                .gpu_capabilities()
+                .is_some_and(|c| c.available(crate::render::GpuFeature::Compute));
             assert!(tier.is_none() || !computes, "{tier:?}: WebGL2's limits have no compute");
             assert_eq!(
                 on_gpu, computes,
