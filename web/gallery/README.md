@@ -44,6 +44,7 @@ Add a line to [`examples.json`](examples.json), where the index should show it:
 | `webgpu` | `optional`: runs with WebGPU, or WebGL2 where the browser has no WebGPU. `required`: needs WebGPU; without it the page says so and what to try, instead of starting the game. |
 | `shows` | What it demonstrates, one or two sentences. |
 | `controls` | How to play with it. |
+| `moves` | What moves by itself, with no input (optional). The browser check then requires the picture to change over two seconds: a page that draws but whose simulation doesn't run fails. |
 
 Then build it (`--only my_example`) and check it in a headless browser (below).
 `node --test web/gallery` checks the manifest: every example exists, asks for
@@ -68,9 +69,10 @@ smoke-test fixtures (`web_smoke`, `web_smoke_3d`, `web_editor_save`,
 listed). `lockstep`, `net_arena` and the fixtures still run in a browser:
 `web/smoke` checks each (its [README](../smoke/README.md)).
 
-`webgpu: required` is set where WebGL2 can't show the demo:
-`compute` and `scene_compute` are about compute passes, which WebGL2 lacks.
-The demos that read the scene depth (`terrain`, `shaders`, `target_effect`)
+`webgpu: required` is for a demo WebGL2 can't show; none is marked so now.
+`compute` and `scene_compute` run their texture compute passes on WebGL2 as
+fragment passes (see the book's compute section), and `compute` says what
+`moves`, so the WebGL2 check sees its ripples simulate. The demos that read the scene depth (`terrain`, `shaders`, `target_effect`)
 run on WebGL2 through the renderer's GL path for it (see the book's shader
 section), and the gallery check runs them there.
 
@@ -109,7 +111,8 @@ example; `node --test web/gallery` refuses a picture that names no example.
 [`web/smoke/gallery.mjs`](../smoke/gallery.mjs) opens the built gallery in a
 headless browser (no window): the index must link every example, and each
 page must start its game, keep drawing (draw calls or WebGPU submissions go
-on), survive a click and show a canvas that isn't blank, with no panic, page
+on), survive a click and show a canvas that isn't blank (and, for a demo
+that says what `moves`, a picture that changes by itself), with no panic, page
 error, WebGL error the browser logged (a refused call: the draw drew nothing,
 even where the canvas isn't quite blank) or failed request; a `required` demo
 without WebGPU must show its message instead. With the runner set up as in

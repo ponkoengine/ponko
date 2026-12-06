@@ -40,14 +40,14 @@ export const GALLERY_URL = parseGalleryUrl(readFileSync(join(ROOT, "GALLERY_URL"
 export const KINDS = { "2d": "2D", "3d": "3D" };
 export const WEBGPU = ["optional", "required"];
 
-const KEYS = ["example", "title", "kind", "features", "webgpu", "shows", "controls"];
+const KEYS = ["example", "title", "kind", "features", "webgpu", "shows", "controls", "moves"];
 const REQUIRED = ["example", "title", "kind", "webgpu", "shows", "controls"];
 
 export class ManifestError extends Error {}
 
 /**
  * Parses examples.json: an array with one object per example, in the order
- * of the index page. Every field but `features` is required; unknown fields,
+ * of the index page. Every field but `features` and `moves` is required; unknown fields,
  * duplicates and bad values are refused with the example's name.
  */
 export function parseManifest(text) {
@@ -76,6 +76,9 @@ export function parseManifest(text) {
     seen.add(entry.example);
     if (!(entry.kind in KINDS)) fail(`"kind" must be one of ${Object.keys(KINDS).join(", ")}`);
     if (!WEBGPU.includes(entry.webgpu)) fail(`"webgpu" must be one of ${WEBGPU.join(", ")}`);
+    if (entry.moves !== undefined && (typeof entry.moves !== "string" || !entry.moves.trim())) {
+      fail('"moves" must say what moves by itself (text)');
+    }
     const features = entry.features ?? [];
     if (!Array.isArray(features) || !features.every((f) => typeof f === "string" && /^[\w-]+$/.test(f))) {
       fail('"features" must be a list of Cargo feature names');
