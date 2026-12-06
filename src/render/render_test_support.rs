@@ -3,7 +3,8 @@
 //!
 //! # Conventions
 //!
-//! - **Adapters.** Get the device with [`gpu`] or [`gpu_with`], never by
+//! - **Adapters.** Get the device with [`gpu`] or [`gpu_with`] (or
+//!   [`gpu_with_surface`], for a test that draws into a surface), never by
 //!   calling `request_adapter` directly (GPU tests inside other modules too). When no adapter or device exists the
 //!   test returns early and logs `render test SKIPPED [<test>]: <reason>`;
 //!   when it runs it logs `render test ran [<test>] on <adapter> (<backend>,
@@ -398,11 +399,64 @@ pub(super) fn gpu_adjusted(
     adjust: impl FnOnce(&mut wgpu::DeviceDescriptor<'static>),
 ) -> Option<TestGpu> {
     take_gpu_place();
-    // Like the engine's own instance, it follows wgpu's environment
-    // variables: `WGPU_BACKEND=dx12` (or `vulkan`, `metal`, `gl`) picks the
-    // backend, `WGPU_VALIDATION_INDIRECT_CALL=0` and the like set its flags.
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let adapter = match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())) {
+    open(&test_instance(), None, describe, adjust).map(|(_, gpu)| gpu)
+}
+
+/// A device opened with an adapter that can present to a surface, the
+/// adapter, and the surface.
+pub(crate) struct SurfaceGpu {
+    /// The surface `gpu_with_surface` was given to make (dropped first).
+    pub surface: wgpu::Surface<'static>,
+    /// The adapter, for the surface's capabilities and configuration.
+    pub adapter: wgpu::Adapter,
+    pub gpu: TestGpu,
+}
+
+/// A device with default limits (and the forced tier, if any) on an adapter
+/// compatible with the surface `make_surface` makes on the test's instance:
+/// for a test of code that draws into a window's surface, such as one on a
+/// bare `CAMetalLayer`. A surface the instance can't make (another backend
+/// was picked with `WGPU_BACKEND`) is a capability skip with the reason
+/// `make_surface` gives; a missing adapter or device is reported as for
+/// [`gpu`]. Whatever the surface draws from (the layer) must outlive it.
+pub(crate) fn gpu_with_surface(
+    make_surface: impl FnOnce(&wgpu::Instance) -> Result<wgpu::Surface<'static>, String>,
+) -> Option<SurfaceGpu> {
+    take_gpu_place();
+    let instance = test_instance();
+    let surface = match make_surface(&instance) {
+        Ok(surface) => surface,
+        Err(reason) => {
+            skip(reason);
+            return None;
+        }
+    };
+    let (adapter, gpu) = open(&instance, Some(&surface), |_| Ok(wgpu::DeviceDescriptor::default()), |_| {})?;
+    Some(SurfaceGpu { surface, adapter, gpu })
+}
+
+/// The instance the helpers open adapters on. Like the engine's own
+/// instance, it follows wgpu's environment variables: `WGPU_BACKEND=dx12`
+/// (or `vulkan`, `metal`, `gl`) picks the backend,
+/// `WGPU_VALIDATION_INDIRECT_CALL=0` and the like set its flags.
+fn test_instance() -> wgpu::Instance {
+    wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
+}
+
+/// The adapter (compatible with `surface`, if one is given) and a device on
+/// it, from the descriptor `describe` picks, with the forced tier applied
+/// and then `adjust`; logged as run, or reported as a skip or missing GPU.
+fn open(
+    instance: &wgpu::Instance,
+    surface: Option<&wgpu::Surface<'_>>,
+    describe: impl FnOnce(&wgpu::Adapter) -> Result<wgpu::DeviceDescriptor<'static>, String>,
+    adjust: impl FnOnce(&mut wgpu::DeviceDescriptor<'static>),
+) -> Option<(wgpu::Adapter, TestGpu)> {
+    let options = wgpu::RequestAdapterOptions {
+        compatible_surface: surface,
+        ..Default::default()
+    };
+    let adapter = match pollster::block_on(instance.request_adapter(&options)) {
         Ok(adapter) => adapter,
         Err(e) => {
             no_gpu(format_args!("no GPU adapter ({e})"));
@@ -438,7 +492,7 @@ pub(super) fn gpu_adjusted(
         ),
         None => eprintln!("render test ran [{}] on {}", test_name(), describe_adapter(&info)),
     }
-    Some(TestGpu { info, device, queue })
+    Some((adapter, TestGpu { info, device, queue }))
 }
 
 /// Game context with the production renderer drawing to a texture, no window.
