@@ -109,6 +109,13 @@ fn lit_and_dark_copies(setup: RigSetup, path: BatchPath, route: Route) {
     let Some((mut rig, mesh)) = dark_rig(setup, path) else {
         return;
     };
+    // A forced CPU path on a device without compute culling (as one on
+    // `PONKO_GPU_TIER=webgl2`'s limits) is routed there for that reason.
+    let route = if route == Route::CpuSmall && !support::available(&rig.gpu.device, GpuFeature::ComputeCulling) {
+        Route::CpuNoCompute
+    } else {
+        route
+    };
     let transforms = [Mat4::from_translation(LEFT), Mat4::from_translation(RIGHT)];
     let batch = rig.batch(mesh, &transforms, Default::default());
     assert_eq!(rig.renderer.batch_route(batch.id), Some(route));
