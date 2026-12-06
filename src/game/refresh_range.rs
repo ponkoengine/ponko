@@ -59,7 +59,7 @@ pub(crate) fn from_edid(edid: &[u8]) -> Option<RefreshRange> {
         return None;
     }
     // CTA-861 extensions: AMD's FreeSync block, the HDMI Forum's VRR range.
-    for ext in edid[128..].chunks_exact(128) {
+    for ext in edid[128..].as_chunks::<128>().0 {
         if let Some(range) = cta_range(ext) {
             return Some(range);
         }
@@ -72,7 +72,7 @@ pub(crate) fn from_edid(edid: &[u8]) -> Option<RefreshRange> {
     if !(v14 && digital && continuous) {
         return None;
     }
-    edid[0x36..0x7e].chunks_exact(18).find_map(|d| {
+    edid[0x36..0x7e].as_chunks::<18>().0.iter().find_map(|d| {
         if d[..4] != [0, 0, 0, 0xfd] || d[10] != 0x01 {
             return None;
         }
