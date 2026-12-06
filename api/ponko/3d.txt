@@ -2697,6 +2697,21 @@ impl core::fmt::Debug for ponko::d3::ParticleBlend
 pub fn ponko::d3::ParticleBlend::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::d3::ParticleBlend
 impl core::marker::StructuralPartialEq for ponko::d3::ParticleBlend
+#[non_exhaustive] pub enum ponko::d3::ParticleDirection
+pub ponko::d3::ParticleDirection::Axis(glam::f32::vec3::Vec3)
+pub ponko::d3::ParticleDirection::Outward
+pub ponko::d3::ParticleDirection::Random
+pub ponko::d3::ParticleDirection::Shape
+impl core::clone::Clone for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::default() -> Self
+impl core::fmt::Debug for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::d3::ParticleDirection
+impl core::marker::StructuralPartialEq for ponko::d3::ParticleDirection
 #[non_exhaustive] pub enum ponko::d3::ParticleShape
 pub ponko::d3::ParticleShape::Box
 pub ponko::d3::ParticleShape::Box::half_extents: glam::f32::vec3::Vec3
@@ -3041,6 +3056,10 @@ impl ponko::d3::ParticleEmitter
 pub fn ponko::d3::ParticleEmitter::burst(&mut self, usize)
 pub fn ponko::d3::ParticleEmitter::live_count(&self) -> usize
 pub fn ponko::d3::ParticleEmitter::new(ponko::d3::ParticleSettings) -> Self
+pub fn ponko::d3::ParticleEmitter::set_color_over_life(&mut self, ponko::particles::ParticleGradient)
+pub fn ponko::d3::ParticleEmitter::set_gravity(&mut self, glam::f32::vec3::Vec3)
+pub fn ponko::d3::ParticleEmitter::set_rate(&mut self, f32)
+pub fn ponko::d3::ParticleEmitter::set_turbulence(&mut self, ponko::d3::ParticleTurbulence)
 pub fn ponko::d3::ParticleEmitter::settings(&self) -> &ponko::d3::ParticleSettings
 impl core::clone::Clone for ponko::d3::ParticleEmitter
 pub fn ponko::d3::ParticleEmitter::clone(&self) -> Self
@@ -3053,6 +3072,7 @@ impl ponko_ecs::bundle::Component for ponko::d3::ParticleEmitter
 pub ponko::d3::ParticleSettings::blend: ponko::d3::ParticleBlend
 pub ponko::d3::ParticleSettings::burst: usize
 pub ponko::d3::ParticleSettings::color_over_life: ponko::particles::ParticleGradient
+pub ponko::d3::ParticleSettings::direction: ponko::d3::ParticleDirection
 pub ponko::d3::ParticleSettings::drag: f32
 pub ponko::d3::ParticleSettings::duration: f32
 pub ponko::d3::ParticleSettings::gravity: glam::f32::vec3::Vec3
@@ -3070,10 +3090,12 @@ pub ponko::d3::ParticleSettings::softness: f32
 pub ponko::d3::ParticleSettings::space: ponko::particles::ParticleSpace
 pub ponko::d3::ParticleSettings::speed: (f32, f32)
 pub ponko::d3::ParticleSettings::texture: core::option::Option<ponko::texture::Texture>
+pub ponko::d3::ParticleSettings::turbulence: ponko::d3::ParticleTurbulence
 impl ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::with_blend(self, ponko::d3::ParticleBlend) -> Self
 pub fn ponko::d3::ParticleSettings::with_burst(self, usize) -> Self
 pub fn ponko::d3::ParticleSettings::with_color_over_life(self, ponko::particles::ParticleGradient) -> Self
+pub fn ponko::d3::ParticleSettings::with_direction(self, ponko::d3::ParticleDirection) -> Self
 pub fn ponko::d3::ParticleSettings::with_drag(self, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_duration(self, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_gravity(self, glam::f32::vec3::Vec3) -> Self
@@ -3091,12 +3113,30 @@ pub fn ponko::d3::ParticleSettings::with_softness(self, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_space(self, ponko::particles::ParticleSpace) -> Self
 pub fn ponko::d3::ParticleSettings::with_speed(self, f32, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_texture(self, impl core::convert::Into<core::option::Option<ponko::texture::Texture>>) -> Self
+pub fn ponko::d3::ParticleSettings::with_turbulence(self, ponko::d3::ParticleTurbulence) -> Self
 impl core::clone::Clone for ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::clone(&self) -> Self
 impl core::default::Default for ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::default() -> Self
 impl core::fmt::Debug for ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct ponko::d3::ParticleTurbulence
+pub ponko::d3::ParticleTurbulence::frequency: f32
+pub ponko::d3::ParticleTurbulence::scroll: glam::f32::vec3::Vec3
+pub ponko::d3::ParticleTurbulence::strength: f32
+impl ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::new(f32, f32) -> Self
+pub fn ponko::d3::ParticleTurbulence::with_scroll(self, glam::f32::vec3::Vec3) -> Self
+impl core::clone::Clone for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::default() -> Self
+impl core::fmt::Debug for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::d3::ParticleTurbulence
+impl core::marker::StructuralPartialEq for ponko::d3::ParticleTurbulence
 #[repr(C)] pub struct ponko::d3::PointLight
 pub ponko::d3::PointLight::color: ponko::color::Color
 pub ponko::d3::PointLight::intensity: f32
@@ -3947,6 +3987,7 @@ pub fn ponko::game::ConfiguredGame::data_dir(self, impl core::convert::Into<std:
 pub fn ponko::game::ConfiguredGame::debug_draw(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::debug_toggle(self, impl core::convert::Into<alloc::string::String>, bool) -> Self
 pub fn ponko::game::ConfiguredGame::developer_console(self, bool) -> Self
+pub fn ponko::game::ConfiguredGame::first_window(self, impl core::ops::function::Fn(&[ponko::window::Monitor], ponko::window::WindowSettings) -> ponko::window::WindowSettings + 'static) -> Self
 pub fn ponko::game::ConfiguredGame::fixed_hz(self, u32) -> Self
 pub fn ponko::game::ConfiguredGame::fullscreen(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::gamepad_backend(self, impl ponko::input::GamepadBackend) -> Self
@@ -4007,6 +4048,7 @@ pub fn ponko::game::Game::data_dir(self, impl core::convert::Into<std::path::Pat
 pub fn ponko::game::Game::debug_draw(self, bool) -> Self
 pub fn ponko::game::Game::debug_toggle(self, impl core::convert::Into<alloc::string::String>, bool) -> Self
 pub fn ponko::game::Game::developer_console(self, bool) -> Self
+pub fn ponko::game::Game::first_window(self, impl core::ops::function::Fn(&[ponko::window::Monitor], ponko::window::WindowSettings) -> ponko::window::WindowSettings + 'static) -> Self
 pub fn ponko::game::Game::fixed_hz(self, u32) -> Self
 pub fn ponko::game::Game::fullscreen(self, bool) -> Self
 pub fn ponko::game::Game::gamepad_backend(self, impl ponko::input::GamepadBackend) -> Self
@@ -4133,6 +4175,60 @@ pub fn ponko::water::WaterPlugin::try_setup(&self, &mut ponko::prelude::Ctx) -> 
 pub mod ponko::gfx
 pub struct ponko::gfx::Graphics
 impl ponko::gfx::Graphics
+pub fn ponko::gfx::Graphics::adaptive_vsync(&self) -> bool
+pub fn ponko::gfx::Graphics::anisotropic_filtering(&self) -> u32
+pub fn ponko::gfx::Graphics::clear(&mut self, ponko::color::Color)
+pub fn ponko::gfx::Graphics::create_texture(&mut self, u32, u32, &[u8]) -> ponko::texture::Texture
+pub fn ponko::gfx::Graphics::draw(&mut self, ponko::texture::Texture, glam::f32::vec2::Vec2)
+pub fn ponko::gfx::Graphics::draw_circle(&mut self, glam::f32::vec2::Vec2, f32, ponko::color::Color)
+pub fn ponko::gfx::Graphics::draw_ex(&mut self, ponko::texture::Texture, glam::f32::vec2::Vec2, ponko::texture::DrawParams)
+pub fn ponko::gfx::Graphics::draw_line(&mut self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, f32, ponko::color::Color)
+pub fn ponko::gfx::Graphics::draw_rect(&mut self, ponko::camera::Rect, ponko::color::Color)
+pub fn ponko::gfx::Graphics::draw_text(&mut self, &str, glam::f32::vec2::Vec2, f32, ponko::color::Color)
+pub fn ponko::gfx::Graphics::draw_text_ex(&mut self, &str, glam::f32::vec2::Vec2, ponko::text::TextParams)
+pub fn ponko::gfx::Graphics::font_fallbacks(&self, ponko::text::Font) -> &[ponko::text::Font]
+pub fn ponko::gfx::Graphics::frame_generation(&self) -> bool
+pub fn ponko::gfx::Graphics::frame_generation_stats(&mut self) -> ponko::render::FrameGenerationStats
+pub fn ponko::gfx::Graphics::gpu_capabilities(&self) -> core::option::Option<&ponko::render::GpuCapabilities>
+pub fn ponko::gfx::Graphics::gpu_memory(&self) -> core::option::Option<ponko::perf::GpuMemory>
+pub fn ponko::gfx::Graphics::italic_slant(&self) -> f32
+pub fn ponko::gfx::Graphics::load_font(&mut self, &str) -> ponko::text::Font
+pub fn ponko::gfx::Graphics::load_system_font(&mut self, &str) -> ponko::text::Font
+pub fn ponko::gfx::Graphics::load_texture(&mut self, &str) -> ponko::texture::Texture
+pub fn ponko::gfx::Graphics::measure_text(&mut self, &str, f32) -> glam::f32::vec2::Vec2
+pub fn ponko::gfx::Graphics::measure_text_ex(&mut self, &str, ponko::text::Font, f32) -> glam::f32::vec2::Vec2
+pub fn ponko::gfx::Graphics::present_rate(&self) -> core::option::Option<f32>
+pub fn ponko::gfx::Graphics::present_support(&self) -> ponko::gfx::PresentSupport
+pub fn ponko::gfx::Graphics::presented_intervals_ms(&mut self) -> alloc::vec::Vec<f32>
+pub fn ponko::gfx::Graphics::save_generated_frame(&mut self, impl core::convert::Into<std::path::PathBuf>)
+pub fn ponko::gfx::Graphics::save_screenshot(&mut self, impl core::convert::Into<std::path::PathBuf>)
+pub fn ponko::gfx::Graphics::set_adaptive_vsync(&mut self, bool)
+pub fn ponko::gfx::Graphics::set_anisotropic_filtering(&mut self, u32)
+pub fn ponko::gfx::Graphics::set_font_fallbacks(&mut self, ponko::text::Font, &[ponko::text::Font])
+pub fn ponko::gfx::Graphics::set_frame_generation(&mut self, bool)
+pub fn ponko::gfx::Graphics::set_italic_slant(&mut self, f32)
+pub fn ponko::gfx::Graphics::set_layers(&mut self, ponko::camera::RenderLayers)
+pub fn ponko::gfx::Graphics::set_present_rate(&mut self, core::option::Option<f32>)
+pub fn ponko::gfx::Graphics::set_system_font_fallback(&mut self, bool) -> bool
+pub fn ponko::gfx::Graphics::set_text_shaping(&mut self, ponko::text::TextShaping)
+pub fn ponko::gfx::Graphics::set_texture_filter(&mut self, ponko::texture::Texture, ponko::texture::TextureFilter)
+pub fn ponko::gfx::Graphics::set_texture_mip_limit(&mut self, u32)
+pub fn ponko::gfx::Graphics::set_vsync(&mut self, bool)
+pub fn ponko::gfx::Graphics::sprite_count(&self) -> usize
+pub fn ponko::gfx::Graphics::text_image(&mut self, &str, ponko::text::Font, f32, ponko::color::Color) -> ponko::text::TextImage
+pub fn ponko::gfx::Graphics::text_shaping(&self) -> ponko::text::TextShaping
+pub fn ponko::gfx::Graphics::texture_mip_limit(&self) -> u32
+pub fn ponko::gfx::Graphics::try_decode_texture(&mut self, &[u8], &str, ponko::assets::ImageLimits) -> core::result::Result<ponko::texture::Texture, ponko::error::Error>
+pub fn ponko::gfx::Graphics::try_load_font(&mut self, &str) -> core::result::Result<ponko::text::Font, ponko::error::Error>
+pub fn ponko::gfx::Graphics::try_load_system_font(&mut self, &str) -> core::result::Result<ponko::text::Font, ponko::error::Error>
+pub fn ponko::gfx::Graphics::try_load_texture(&mut self, &str) -> core::result::Result<ponko::texture::Texture, ponko::error::Error>
+pub fn ponko::gfx::Graphics::try_update_texture(&mut self, ponko::texture::Texture, &[u8]) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::gfx::Graphics::try_update_texture_region(&mut self, ponko::texture::Texture, u32, u32, u32, u32, &[u8]) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::gfx::Graphics::update_texture(&mut self, ponko::texture::Texture, &[u8])
+pub fn ponko::gfx::Graphics::update_texture_region(&mut self, ponko::texture::Texture, u32, u32, u32, u32, &[u8])
+pub fn ponko::gfx::Graphics::video_memory(&self) -> core::option::Option<ponko::perf::VideoMemory>
+pub fn ponko::gfx::Graphics::vsync(&self) -> bool
+impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::add_instance_cell(&mut self, ponko::render::InstanceBatch, &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color]) -> ponko::render::InstanceCell
 pub fn ponko::gfx::Graphics::instance_cell_len(&self, ponko::render::InstanceCell) -> core::option::Option<usize>
 pub fn ponko::gfx::Graphics::instance_cell_state(&self, ponko::render::InstanceCell) -> ponko::streaming::AssetState
@@ -4159,43 +4255,6 @@ pub fn ponko::gfx::Graphics::visit_asset_handles(&self, ponko::inventory::AssetC
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::bake_reflection_probe(&mut self, &mut ponko_ecs::world::World, ponko_ecs::entity::Entity) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::gfx::Graphics::refresh_reflection_probe(&mut self, &mut ponko_ecs::world::World, ponko_ecs::entity::Entity) -> core::result::Result<(), ponko::error::Error>
-impl ponko::gfx::Graphics
-pub fn ponko::gfx::Graphics::clear(&mut self, ponko::color::Color)
-pub fn ponko::gfx::Graphics::create_texture(&mut self, u32, u32, &[u8]) -> ponko::texture::Texture
-pub fn ponko::gfx::Graphics::draw(&mut self, ponko::texture::Texture, glam::f32::vec2::Vec2)
-pub fn ponko::gfx::Graphics::draw_circle(&mut self, glam::f32::vec2::Vec2, f32, ponko::color::Color)
-pub fn ponko::gfx::Graphics::draw_ex(&mut self, ponko::texture::Texture, glam::f32::vec2::Vec2, ponko::texture::DrawParams)
-pub fn ponko::gfx::Graphics::draw_line(&mut self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, f32, ponko::color::Color)
-pub fn ponko::gfx::Graphics::draw_rect(&mut self, ponko::camera::Rect, ponko::color::Color)
-pub fn ponko::gfx::Graphics::draw_text(&mut self, &str, glam::f32::vec2::Vec2, f32, ponko::color::Color)
-pub fn ponko::gfx::Graphics::draw_text_ex(&mut self, &str, glam::f32::vec2::Vec2, ponko::text::TextParams)
-pub fn ponko::gfx::Graphics::font_fallbacks(&self, ponko::text::Font) -> &[ponko::text::Font]
-pub fn ponko::gfx::Graphics::gpu_capabilities(&self) -> core::option::Option<&ponko::render::GpuCapabilities>
-pub fn ponko::gfx::Graphics::gpu_memory(&self) -> core::option::Option<ponko::perf::GpuMemory>
-pub fn ponko::gfx::Graphics::load_font(&mut self, &str) -> ponko::text::Font
-pub fn ponko::gfx::Graphics::load_system_font(&mut self, &str) -> ponko::text::Font
-pub fn ponko::gfx::Graphics::load_texture(&mut self, &str) -> ponko::texture::Texture
-pub fn ponko::gfx::Graphics::measure_text(&mut self, &str, f32) -> glam::f32::vec2::Vec2
-pub fn ponko::gfx::Graphics::measure_text_ex(&mut self, &str, ponko::text::Font, f32) -> glam::f32::vec2::Vec2
-pub fn ponko::gfx::Graphics::save_screenshot(&mut self, impl core::convert::Into<std::path::PathBuf>)
-pub fn ponko::gfx::Graphics::set_font_fallbacks(&mut self, ponko::text::Font, &[ponko::text::Font])
-pub fn ponko::gfx::Graphics::set_layers(&mut self, ponko::camera::RenderLayers)
-pub fn ponko::gfx::Graphics::set_system_font_fallback(&mut self, bool) -> bool
-pub fn ponko::gfx::Graphics::set_text_shaping(&mut self, ponko::text::TextShaping)
-pub fn ponko::gfx::Graphics::set_texture_filter(&mut self, ponko::texture::Texture, ponko::texture::TextureFilter)
-pub fn ponko::gfx::Graphics::set_texture_mip_limit(&mut self, u32)
-pub fn ponko::gfx::Graphics::sprite_count(&self) -> usize
-pub fn ponko::gfx::Graphics::text_shaping(&self) -> ponko::text::TextShaping
-pub fn ponko::gfx::Graphics::texture_mip_limit(&self) -> u32
-pub fn ponko::gfx::Graphics::try_decode_texture(&mut self, &[u8], &str, ponko::assets::ImageLimits) -> core::result::Result<ponko::texture::Texture, ponko::error::Error>
-pub fn ponko::gfx::Graphics::try_load_font(&mut self, &str) -> core::result::Result<ponko::text::Font, ponko::error::Error>
-pub fn ponko::gfx::Graphics::try_load_system_font(&mut self, &str) -> core::result::Result<ponko::text::Font, ponko::error::Error>
-pub fn ponko::gfx::Graphics::try_load_texture(&mut self, &str) -> core::result::Result<ponko::texture::Texture, ponko::error::Error>
-pub fn ponko::gfx::Graphics::try_update_texture(&mut self, ponko::texture::Texture, &[u8]) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::gfx::Graphics::try_update_texture_region(&mut self, ponko::texture::Texture, u32, u32, u32, u32, &[u8]) -> core::result::Result<(), ponko::error::Error>
-pub fn ponko::gfx::Graphics::update_texture(&mut self, ponko::texture::Texture, &[u8])
-pub fn ponko::gfx::Graphics::update_texture_region(&mut self, ponko::texture::Texture, u32, u32, u32, u32, &[u8])
-pub fn ponko::gfx::Graphics::video_memory(&self) -> core::option::Option<ponko::perf::VideoMemory>
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::create_compute(&mut self, &str, &str) -> ponko::render::Compute
 pub fn ponko::gfx::Graphics::load_compute(&mut self, &str) -> ponko::render::Compute
@@ -4248,8 +4307,11 @@ pub fn ponko::gfx::Graphics::mesh_costs_into(&self, &mut alloc::vec::Vec<ponko::
 pub fn ponko::gfx::Graphics::mesh_shadows(&self, ponko::render::Mesh) -> bool
 pub fn ponko::gfx::Graphics::models_drawn(&self) -> usize
 pub fn ponko::gfx::Graphics::morph_target(&self, ponko::render::Mesh, &str) -> core::option::Option<usize>
+pub fn ponko::gfx::Graphics::open_pipeline_cache(&mut self, impl core::convert::AsRef<std::path::Path>) -> ponko::render::PipelineDiskCache
+pub fn ponko::gfx::Graphics::pipeline_manifest(&self) -> ponko::render::PipelineManifest
 pub fn ponko::gfx::Graphics::reset_motion(&mut self, ponko_ecs::entity::Entity)
 pub fn ponko::gfx::Graphics::reset_temporal_history(&mut self)
+pub fn ponko::gfx::Graphics::save_pipeline_cache(&self) -> core::io::error::Result<usize>
 pub fn ponko::gfx::Graphics::set_mesh_shadows(&mut self, ponko::render::Mesh, bool)
 pub fn ponko::gfx::Graphics::try_create_material(&mut self, ponko::render::MaterialDesc) -> core::result::Result<ponko::render::Material, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_mesh(&mut self, &ponko::render::MeshData, ponko::render::Material) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
@@ -4267,6 +4329,8 @@ pub fn ponko::gfx::Graphics::try_update_material(&mut self, ponko::render::Mater
 pub fn ponko::gfx::Graphics::unload_mesh(&mut self, &str) -> bool
 pub fn ponko::gfx::Graphics::update_material(&mut self, ponko::render::Material, ponko::render::MaterialDesc)
 pub fn ponko::gfx::Graphics::warm_render_pipelines(&mut self)
+pub fn ponko::gfx::Graphics::warm_render_pipelines_for(&mut self, core::time::Duration) -> ponko::render::PipelineWarmup
+pub fn ponko::gfx::Graphics::warm_render_pipelines_from(&mut self, &ponko::render::PipelineManifest, core::time::Duration) -> ponko::render::PipelineWarmup
 pub fn ponko::gfx::Graphics::write_animated_morphs(&mut self, &mut ponko_ecs::world::World)
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::create_mipmapped_render_target(&mut self, u32, u32) -> ponko::render::RenderTarget
@@ -4353,6 +4417,21 @@ pub fn ponko::gfx::Graphics::stream_mesh(&mut self, &str) -> core::option::Optio
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::try_load_environment(&self, &str) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_load_environment_cube(&self, [&str; 6]) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
+#[non_exhaustive] pub struct ponko::gfx::PresentSupport
+pub ponko::gfx::PresentSupport::adaptive: bool
+pub ponko::gfx::PresentSupport::immediate: bool
+pub ponko::gfx::PresentSupport::mailbox: bool
+impl core::clone::Clone for ponko::gfx::PresentSupport
+pub fn ponko::gfx::PresentSupport::clone(&self) -> Self
+impl core::cmp::Eq for ponko::gfx::PresentSupport
+impl core::cmp::PartialEq for ponko::gfx::PresentSupport
+pub fn ponko::gfx::PresentSupport::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::gfx::PresentSupport
+pub fn ponko::gfx::PresentSupport::default() -> Self
+impl core::fmt::Debug for ponko::gfx::PresentSupport
+pub fn ponko::gfx::PresentSupport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::gfx::PresentSupport
+impl core::marker::StructuralPartialEq for ponko::gfx::PresentSupport
 pub mod ponko::handle
 #[non_exhaustive] pub struct ponko::handle::LiveCounts
 pub ponko::handle::LiveCounts::collision_meshes: usize
@@ -7612,6 +7691,7 @@ pub fn ponko::perf::SystemTiming::fmt(&self, &mut core::fmt::Formatter<'_>) -> c
 impl core::marker::StructuralPartialEq for ponko::perf::SystemTiming
 #[non_exhaustive] pub struct ponko::perf::VideoMemory
 pub ponko::perf::VideoMemory::budget: u64
+pub ponko::perf::VideoMemory::shared: bool
 pub ponko::perf::VideoMemory::total: u64
 pub ponko::perf::VideoMemory::used: u64
 impl core::clone::Clone for ponko::perf::VideoMemory
@@ -8256,6 +8336,21 @@ impl core::fmt::Debug for ponko::d3::ParticleBlend
 pub fn ponko::d3::ParticleBlend::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::d3::ParticleBlend
 impl core::marker::StructuralPartialEq for ponko::d3::ParticleBlend
+#[non_exhaustive] pub enum ponko::prelude::d3::ParticleDirection
+pub ponko::prelude::d3::ParticleDirection::Axis(glam::f32::vec3::Vec3)
+pub ponko::prelude::d3::ParticleDirection::Outward
+pub ponko::prelude::d3::ParticleDirection::Random
+pub ponko::prelude::d3::ParticleDirection::Shape
+impl core::clone::Clone for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::default() -> Self
+impl core::fmt::Debug for ponko::d3::ParticleDirection
+pub fn ponko::d3::ParticleDirection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::d3::ParticleDirection
+impl core::marker::StructuralPartialEq for ponko::d3::ParticleDirection
 #[non_exhaustive] pub enum ponko::prelude::d3::ParticleShape
 pub ponko::prelude::d3::ParticleShape::Box
 pub ponko::prelude::d3::ParticleShape::Box::half_extents: glam::f32::vec3::Vec3
@@ -8600,6 +8695,10 @@ impl ponko::d3::ParticleEmitter
 pub fn ponko::d3::ParticleEmitter::burst(&mut self, usize)
 pub fn ponko::d3::ParticleEmitter::live_count(&self) -> usize
 pub fn ponko::d3::ParticleEmitter::new(ponko::d3::ParticleSettings) -> Self
+pub fn ponko::d3::ParticleEmitter::set_color_over_life(&mut self, ponko::particles::ParticleGradient)
+pub fn ponko::d3::ParticleEmitter::set_gravity(&mut self, glam::f32::vec3::Vec3)
+pub fn ponko::d3::ParticleEmitter::set_rate(&mut self, f32)
+pub fn ponko::d3::ParticleEmitter::set_turbulence(&mut self, ponko::d3::ParticleTurbulence)
 pub fn ponko::d3::ParticleEmitter::settings(&self) -> &ponko::d3::ParticleSettings
 impl core::clone::Clone for ponko::d3::ParticleEmitter
 pub fn ponko::d3::ParticleEmitter::clone(&self) -> Self
@@ -8612,6 +8711,7 @@ impl ponko_ecs::bundle::Component for ponko::d3::ParticleEmitter
 pub ponko::prelude::d3::ParticleSettings::blend: ponko::d3::ParticleBlend
 pub ponko::prelude::d3::ParticleSettings::burst: usize
 pub ponko::prelude::d3::ParticleSettings::color_over_life: ponko::particles::ParticleGradient
+pub ponko::prelude::d3::ParticleSettings::direction: ponko::d3::ParticleDirection
 pub ponko::prelude::d3::ParticleSettings::drag: f32
 pub ponko::prelude::d3::ParticleSettings::duration: f32
 pub ponko::prelude::d3::ParticleSettings::gravity: glam::f32::vec3::Vec3
@@ -8629,10 +8729,12 @@ pub ponko::prelude::d3::ParticleSettings::softness: f32
 pub ponko::prelude::d3::ParticleSettings::space: ponko::particles::ParticleSpace
 pub ponko::prelude::d3::ParticleSettings::speed: (f32, f32)
 pub ponko::prelude::d3::ParticleSettings::texture: core::option::Option<ponko::texture::Texture>
+pub ponko::prelude::d3::ParticleSettings::turbulence: ponko::d3::ParticleTurbulence
 impl ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::with_blend(self, ponko::d3::ParticleBlend) -> Self
 pub fn ponko::d3::ParticleSettings::with_burst(self, usize) -> Self
 pub fn ponko::d3::ParticleSettings::with_color_over_life(self, ponko::particles::ParticleGradient) -> Self
+pub fn ponko::d3::ParticleSettings::with_direction(self, ponko::d3::ParticleDirection) -> Self
 pub fn ponko::d3::ParticleSettings::with_drag(self, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_duration(self, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_gravity(self, glam::f32::vec3::Vec3) -> Self
@@ -8650,12 +8752,30 @@ pub fn ponko::d3::ParticleSettings::with_softness(self, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_space(self, ponko::particles::ParticleSpace) -> Self
 pub fn ponko::d3::ParticleSettings::with_speed(self, f32, f32) -> Self
 pub fn ponko::d3::ParticleSettings::with_texture(self, impl core::convert::Into<core::option::Option<ponko::texture::Texture>>) -> Self
+pub fn ponko::d3::ParticleSettings::with_turbulence(self, ponko::d3::ParticleTurbulence) -> Self
 impl core::clone::Clone for ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::clone(&self) -> Self
 impl core::default::Default for ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::default() -> Self
 impl core::fmt::Debug for ponko::d3::ParticleSettings
 pub fn ponko::d3::ParticleSettings::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct ponko::prelude::d3::ParticleTurbulence
+pub ponko::prelude::d3::ParticleTurbulence::frequency: f32
+pub ponko::prelude::d3::ParticleTurbulence::scroll: glam::f32::vec3::Vec3
+pub ponko::prelude::d3::ParticleTurbulence::strength: f32
+impl ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::new(f32, f32) -> Self
+pub fn ponko::d3::ParticleTurbulence::with_scroll(self, glam::f32::vec3::Vec3) -> Self
+impl core::clone::Clone for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::default() -> Self
+impl core::fmt::Debug for ponko::d3::ParticleTurbulence
+pub fn ponko::d3::ParticleTurbulence::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::d3::ParticleTurbulence
+impl core::marker::StructuralPartialEq for ponko::d3::ParticleTurbulence
 #[repr(C)] pub struct ponko::prelude::d3::PointLight
 pub ponko::prelude::d3::PointLight::color: ponko::color::Color
 pub ponko::prelude::d3::PointLight::intensity: f32
@@ -9645,6 +9765,7 @@ pub fn ponko::game::ConfiguredGame::data_dir(self, impl core::convert::Into<std:
 pub fn ponko::game::ConfiguredGame::debug_draw(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::debug_toggle(self, impl core::convert::Into<alloc::string::String>, bool) -> Self
 pub fn ponko::game::ConfiguredGame::developer_console(self, bool) -> Self
+pub fn ponko::game::ConfiguredGame::first_window(self, impl core::ops::function::Fn(&[ponko::window::Monitor], ponko::window::WindowSettings) -> ponko::window::WindowSettings + 'static) -> Self
 pub fn ponko::game::ConfiguredGame::fixed_hz(self, u32) -> Self
 pub fn ponko::game::ConfiguredGame::fullscreen(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::gamepad_backend(self, impl ponko::input::GamepadBackend) -> Self
@@ -9877,6 +9998,7 @@ pub fn ponko::game::Game::data_dir(self, impl core::convert::Into<std::path::Pat
 pub fn ponko::game::Game::debug_draw(self, bool) -> Self
 pub fn ponko::game::Game::debug_toggle(self, impl core::convert::Into<alloc::string::String>, bool) -> Self
 pub fn ponko::game::Game::developer_console(self, bool) -> Self
+pub fn ponko::game::Game::first_window(self, impl core::ops::function::Fn(&[ponko::window::Monitor], ponko::window::WindowSettings) -> ponko::window::WindowSettings + 'static) -> Self
 pub fn ponko::game::Game::fixed_hz(self, u32) -> Self
 pub fn ponko::game::Game::fullscreen(self, bool) -> Self
 pub fn ponko::game::Game::gamepad_backend(self, impl ponko::input::GamepadBackend) -> Self
@@ -10154,11 +10276,13 @@ pub const ponko::game::Systems::UPDATE_SKELETONS2D: ponko::game::SystemId
 #[non_exhaustive] pub struct ponko::prelude::TextParams
 pub ponko::prelude::TextParams::color: ponko::color::Color
 pub ponko::prelude::TextParams::font: ponko::text::Font
+pub ponko::prelude::TextParams::italic: bool
 pub ponko::prelude::TextParams::size: f32
 pub ponko::prelude::TextParams::z: f32
 impl ponko::text::TextParams
 pub fn ponko::text::TextParams::with_color(self, ponko::color::Color) -> Self
 pub fn ponko::text::TextParams::with_font(self, ponko::text::Font) -> Self
+pub fn ponko::text::TextParams::with_italic(self, bool) -> Self
 pub fn ponko::text::TextParams::with_size(self, f32) -> Self
 pub fn ponko::text::TextParams::with_z(self, f32) -> Self
 impl core::clone::Clone for ponko::text::TextParams
@@ -10250,6 +10374,7 @@ pub fn ponko::prelude::Ui::hit_test(&self, glam::f32::vec2::Vec2) -> core::optio
 pub fn ponko::prelude::Ui::inside_safe_area(&self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::is_hud(&self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::is_initial_focus(&self, ponko::prelude::UiId) -> bool
+pub fn ponko::prelude::Ui::is_italic(&self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::is_screen(&self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::is_shown(&self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::layout(&mut self, glam::f32::vec2::Vec2)
@@ -10272,6 +10397,7 @@ pub fn ponko::prelude::Ui::set_enabled(&mut self, ponko::prelude::UiId, bool)
 pub fn ponko::prelude::Ui::set_focus(&mut self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::set_initial_focus(&mut self, ponko::prelude::UiId, bool)
 pub fn ponko::prelude::Ui::set_inside_safe_area(&mut self, ponko::prelude::UiId, bool)
+pub fn ponko::prelude::Ui::set_italic(&mut self, ponko::prelude::UiId, bool)
 pub fn ponko::prelude::Ui::set_label_fit(&mut self, ponko::prelude::UiId, core::option::Option<f32>)
 pub fn ponko::prelude::Ui::set_label_vertical_center(&mut self, ponko::prelude::UiId, bool)
 pub fn ponko::prelude::Ui::set_layout(&mut self, ponko::prelude::UiId, ponko::prelude::UiLayout)
@@ -10904,6 +11030,7 @@ pub fn ponko::render::BatchCulling::hash<__H: core::hash::Hasher>(&self, &mut __
 impl core::marker::Copy for ponko::render::BatchCulling
 impl core::marker::StructuralPartialEq for ponko::render::BatchCulling
 #[non_exhaustive] #[repr(u32)] pub enum ponko::render::Blend
+pub ponko::render::Blend::Additive = 3
 pub ponko::render::Blend::Cutout = 2
 pub ponko::render::Blend::Opaque = 0
 pub ponko::render::Blend::Transparent = 1
@@ -10970,8 +11097,13 @@ pub ponko::render::GpuFeature::Compute
 pub ponko::render::GpuFeature::ComputeCulling
 pub ponko::render::GpuFeature::ContactShadows
 pub ponko::render::GpuFeature::Decals
+pub ponko::render::GpuFeature::DlssSuperResolution
+pub ponko::render::GpuFeature::FrameGeneration
+pub ponko::render::GpuFeature::FsrUpscaling
 pub ponko::render::GpuFeature::GlobalIllumination
 pub ponko::render::GpuFeature::GpuSkinning
+pub ponko::render::GpuFeature::MetalFxSpatialUpscaling
+pub ponko::render::GpuFeature::MetalFxTemporalUpscaling
 pub ponko::render::GpuFeature::Multisampling
 pub ponko::render::GpuFeature::OcclusionCulling
 pub ponko::render::GpuFeature::ScreenSpaceReflections
@@ -10979,8 +11111,9 @@ pub ponko::render::GpuFeature::StorageBuffers
 pub ponko::render::GpuFeature::TemporalAntialiasing
 pub ponko::render::GpuFeature::Timestamps
 impl ponko::render::GpuFeature
-pub const ponko::render::GpuFeature::ALL: [ponko::render::GpuFeature; 13]
+pub const ponko::render::GpuFeature::ALL: [ponko::render::GpuFeature; 18]
 pub fn ponko::render::GpuFeature::is_3d(self) -> bool
+pub fn ponko::render::GpuFeature::is_platform(self) -> bool
 impl core::clone::Clone for ponko::render::GpuFeature
 pub fn ponko::render::GpuFeature::clone(&self) -> Self
 impl core::cmp::Eq for ponko::render::GpuFeature
@@ -11112,6 +11245,18 @@ impl core::fmt::Debug for ponko::render::ModelProjection
 pub fn ponko::render::ModelProjection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::ModelProjection
 impl core::marker::StructuralPartialEq for ponko::render::ModelProjection
+#[non_exhaustive] pub enum ponko::render::PipelineDiskCache
+pub ponko::render::PipelineDiskCache::Empty
+pub ponko::render::PipelineDiskCache::Loaded(usize)
+pub ponko::render::PipelineDiskCache::Unsupported
+impl core::clone::Clone for ponko::render::PipelineDiskCache
+pub fn ponko::render::PipelineDiskCache::clone(&self) -> Self
+impl core::cmp::Eq for ponko::render::PipelineDiskCache
+impl core::cmp::PartialEq for ponko::render::PipelineDiskCache
+pub fn ponko::render::PipelineDiskCache::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::render::PipelineDiskCache
+pub fn ponko::render::PipelineDiskCache::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::render::PipelineDiskCache
 #[non_exhaustive] pub enum ponko::render::QualityAutotuneReason
 pub ponko::render::QualityAutotuneReason::BoundsOrPinned
 pub ponko::render::QualityAutotuneReason::Cooldown
@@ -11281,6 +11426,9 @@ impl core::marker::Copy for ponko::render::Tonemap
 impl core::marker::StructuralPartialEq for ponko::render::Tonemap
 #[non_exhaustive] #[repr(u32)] pub enum ponko::render::Upscaler
 pub ponko::render::Upscaler::Bilinear = 0
+pub ponko::render::Upscaler::Fsr = 4
+pub ponko::render::Upscaler::MetalFxSpatial = 2
+pub ponko::render::Upscaler::MetalFxTemporal = 3
 pub ponko::render::Upscaler::Temporal = 1
 impl core::clone::Clone for ponko::render::Upscaler
 pub fn ponko::render::Upscaler::clone(&self) -> Self
@@ -11313,11 +11461,14 @@ pub struct ponko::render::AutoExposure
 pub ponko::render::AutoExposure::brighten_speed: f32
 pub ponko::render::AutoExposure::center_weight: f32
 pub ponko::render::AutoExposure::compensation: f32
+pub ponko::render::AutoExposure::correction: f32
 pub ponko::render::AutoExposure::darken_speed: f32
 pub ponko::render::AutoExposure::enabled: bool
 pub ponko::render::AutoExposure::mask: core::option::Option<ponko::texture::Texture>
 pub ponko::render::AutoExposure::max: f32
 pub ponko::render::AutoExposure::min: f32
+pub ponko::render::AutoExposure::neutral_band: f32
+pub ponko::render::AutoExposure::proportional: bool
 impl ponko::render::AutoExposure
 pub fn ponko::render::AutoExposure::target(&self, f32) -> f32
 impl core::clone::Clone for ponko::render::AutoExposure
@@ -11611,6 +11762,21 @@ impl core::clone::Clone for ponko::render::EnvironmentMap
 pub fn ponko::render::EnvironmentMap::clone(&self) -> Self
 impl core::fmt::Debug for ponko::render::EnvironmentMap
 pub fn ponko::render::EnvironmentMap::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ponko::render::FrameGenerationStats
+pub ponko::render::FrameGenerationStats::drawn: u64
+pub ponko::render::FrameGenerationStats::generating: bool
+pub ponko::render::FrameGenerationStats::generation_gpu_ms: f32
+pub ponko::render::FrameGenerationStats::shown: u64
+pub ponko::render::FrameGenerationStats::shown_intervals_ms: alloc::vec::Vec<f32>
+impl core::clone::Clone for ponko::render::FrameGenerationStats
+pub fn ponko::render::FrameGenerationStats::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::FrameGenerationStats
+pub fn ponko::render::FrameGenerationStats::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::FrameGenerationStats
+pub fn ponko::render::FrameGenerationStats::default() -> Self
+impl core::fmt::Debug for ponko::render::FrameGenerationStats
+pub fn ponko::render::FrameGenerationStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::render::FrameGenerationStats
 pub struct ponko::render::GlobalIllumination
 pub ponko::render::GlobalIllumination::enabled: bool
 pub ponko::render::GlobalIllumination::extent: glam::f32::vec3::Vec3
@@ -11708,6 +11874,7 @@ pub ponko::render::GpuCapabilities::features: alloc::vec::Vec<ponko::render::Gpu
 pub ponko::render::GpuCapabilities::forced_tier: core::option::Option<ponko::render::GpuTier>
 pub ponko::render::GpuCapabilities::instance_batches: ponko::render::GpuBatchLimits
 pub ponko::render::GpuCapabilities::limits: ponko::render::GpuLimits
+pub ponko::render::GpuCapabilities::metalfx_temporal_render_scale: core::option::Option<ponko::render::RenderScaleRange>
 pub ponko::render::GpuCapabilities::tier: ponko::render::GpuTier
 impl ponko::render::GpuCapabilities
 pub fn ponko::render::GpuCapabilities::available(&self, ponko::render::GpuFeature) -> bool
@@ -11799,6 +11966,7 @@ pub ponko::render::Icon::exposure: f32
 pub ponko::render::Icon::fov_y: f32
 pub ponko::render::Icon::from: glam::f32::vec3::Vec3
 pub ponko::render::Icon::materials: core::option::Option<ponko::render::ModelMaterials>
+pub ponko::render::Icon::parts: alloc::vec::Vec<ponko::render::IconPart>
 pub ponko::render::Icon::size: u32
 impl ponko::render::Icon
 pub fn ponko::render::Icon::new(u32) -> Self
@@ -11807,6 +11975,7 @@ pub fn ponko::render::Icon::with_color(self, ponko::color::Color) -> Self
 pub fn ponko::render::Icon::with_exposure(self, f32) -> Self
 pub fn ponko::render::Icon::with_from(self, glam::f32::vec3::Vec3) -> Self
 pub fn ponko::render::Icon::with_materials(self, ponko::render::ModelMaterials) -> Self
+pub fn ponko::render::Icon::with_part(self, ponko::render::IconPart) -> Self
 impl core::clone::Clone for ponko::render::Icon
 pub fn ponko::render::Icon::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::render::Icon
@@ -11816,6 +11985,21 @@ pub fn ponko::render::Icon::default() -> Self
 impl core::fmt::Debug for ponko::render::Icon
 pub fn ponko::render::Icon::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::render::Icon
+#[non_exhaustive] pub struct ponko::render::IconPart
+pub ponko::render::IconPart::color: ponko::color::Color
+pub ponko::render::IconPart::materials: core::option::Option<ponko::render::ModelMaterials>
+pub ponko::render::IconPart::mesh: ponko::render::Mesh
+pub ponko::render::IconPart::transform: ponko::d3::Transform
+impl ponko::render::IconPart
+pub fn ponko::render::IconPart::new(ponko::render::Mesh, ponko::d3::Transform) -> Self
+pub fn ponko::render::IconPart::with_materials(self, ponko::render::ModelMaterials) -> Self
+impl core::clone::Clone for ponko::render::IconPart
+pub fn ponko::render::IconPart::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::IconPart
+pub fn ponko::render::IconPart::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::render::IconPart
+pub fn ponko::render::IconPart::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::render::IconPart
 #[repr(C)] pub struct ponko::render::InstanceBatch
 impl core::clone::Clone for ponko::render::InstanceBatch
 pub fn ponko::render::InstanceBatch::clone(&self) -> Self
@@ -11970,6 +12154,7 @@ pub ponko::render::Lighting::shadow_lag: bool
 pub ponko::render::Lighting::shadow_refresh: u32
 pub ponko::render::Lighting::shadow_resolution: u32
 pub ponko::render::Lighting::shadow_splits: core::option::Option<[f32; 3]>
+pub ponko::render::Lighting::shadow_strength: f32
 pub ponko::render::Lighting::shadow_sun_size: f32
 pub ponko::render::Lighting::shadow_sun_step: f32
 pub ponko::render::Lighting::shadows: bool
@@ -12136,6 +12321,7 @@ pub ponko::render::MaterialDesc::custom_textures: [core::option::Option<ponko::t
 pub ponko::render::MaterialDesc::double_sided: bool
 pub ponko::render::MaterialDesc::emissive: ponko::color::Color
 pub ponko::render::MaterialDesc::emissive_map: core::option::Option<ponko::texture::Texture>
+pub ponko::render::MaterialDesc::fog_limit: f32
 pub ponko::render::MaterialDesc::layers: ponko::render::MaterialLayers
 pub ponko::render::MaterialDesc::masked_tint: bool
 pub ponko::render::MaterialDesc::metallic: f32
@@ -12396,6 +12582,23 @@ impl core::fmt::Debug for ponko::render::Moon
 pub fn ponko::render::Moon::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::Moon
 impl core::marker::StructuralPartialEq for ponko::render::Moon
+pub struct ponko::render::PipelineManifest
+impl ponko::render::PipelineManifest
+pub fn ponko::render::PipelineManifest::from_text(&str) -> core::option::Option<Self>
+pub fn ponko::render::PipelineManifest::is_empty(&self) -> bool
+pub fn ponko::render::PipelineManifest::len(&self) -> usize
+pub fn ponko::render::PipelineManifest::merge(&mut self, &ponko::render::PipelineManifest)
+pub fn ponko::render::PipelineManifest::to_text(&self) -> alloc::string::String
+impl core::clone::Clone for ponko::render::PipelineManifest
+pub fn ponko::render::PipelineManifest::clone(&self) -> Self
+impl core::cmp::Eq for ponko::render::PipelineManifest
+impl core::cmp::PartialEq for ponko::render::PipelineManifest
+pub fn ponko::render::PipelineManifest::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::PipelineManifest
+pub fn ponko::render::PipelineManifest::default() -> Self
+impl core::fmt::Debug for ponko::render::PipelineManifest
+pub fn ponko::render::PipelineManifest::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::render::PipelineManifest
 #[non_exhaustive] pub struct ponko::render::PipelineStats
 pub ponko::render::PipelineStats::build_ms: f32
 pub ponko::render::PipelineStats::builds: u64
@@ -12424,6 +12627,23 @@ impl core::fmt::Debug for ponko::render::PipelineStats
 pub fn ponko::render::PipelineStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::PipelineStats
 impl core::marker::StructuralPartialEq for ponko::render::PipelineStats
+pub struct ponko::render::PipelineWarmup
+pub ponko::render::PipelineWarmup::built: usize
+pub ponko::render::PipelineWarmup::total: usize
+impl ponko::render::PipelineWarmup
+pub fn ponko::render::PipelineWarmup::done(&self) -> bool
+pub fn ponko::render::PipelineWarmup::fraction(&self) -> f32
+impl core::clone::Clone for ponko::render::PipelineWarmup
+pub fn ponko::render::PipelineWarmup::clone(&self) -> Self
+impl core::cmp::Eq for ponko::render::PipelineWarmup
+impl core::cmp::PartialEq for ponko::render::PipelineWarmup
+pub fn ponko::render::PipelineWarmup::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::PipelineWarmup
+pub fn ponko::render::PipelineWarmup::default() -> Self
+impl core::fmt::Debug for ponko::render::PipelineWarmup
+pub fn ponko::render::PipelineWarmup::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::PipelineWarmup
+impl core::marker::StructuralPartialEq for ponko::render::PipelineWarmup
 #[non_exhaustive] pub struct ponko::render::Post
 pub ponko::render::Post::ambient_occlusion: ponko::render::AmbientOcclusion
 pub ponko::render::Post::anti_aliasing: ponko::render::AntiAliasing
@@ -12437,9 +12657,12 @@ pub ponko::render::Post::contact_shadows: f32
 pub ponko::render::Post::contrast: f32
 pub ponko::render::Post::depth_of_field: ponko::render::DepthOfField
 pub ponko::render::Post::exposure: f32
+pub ponko::render::Post::film_grain: f32
+pub ponko::render::Post::film_grain_response: f32
 pub ponko::render::Post::lens_distortion: f32
 pub ponko::render::Post::lens_scale: f32
 pub ponko::render::Post::lut: core::option::Option<ponko::texture::Texture>
+pub ponko::render::Post::motion_blur: f32
 pub ponko::render::Post::msaa: u32
 pub ponko::render::Post::render_scale: f32
 pub ponko::render::Post::saturation: f32
@@ -12456,6 +12679,7 @@ pub ponko::render::Post::tonemap: ponko::render::Tonemap
 pub ponko::render::Post::upscaler: ponko::render::Upscaler
 pub ponko::render::Post::vignette: f32
 impl ponko::render::Post
+pub const ponko::render::Post::MAX_MOTION_BLUR: f32
 pub const ponko::render::Post::MAX_RENDER_SCALE: f32
 pub const ponko::render::Post::MIN_RENDER_SCALE: f32
 pub fn ponko::render::Post::lerp(&self, &ponko::render::Post, f32) -> ponko::render::Post
@@ -12581,6 +12805,24 @@ pub fn ponko::render::RenderPasses::default() -> Self
 impl core::fmt::Debug for ponko::render::RenderPasses
 pub fn ponko::render::RenderPasses::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::render::RenderPasses
+pub struct ponko::render::RenderScaleRange
+pub ponko::render::RenderScaleRange::max: f32
+pub ponko::render::RenderScaleRange::min: f32
+impl ponko::render::RenderScaleRange
+pub fn ponko::render::RenderScaleRange::contains(self, f32) -> bool
+impl core::clone::Clone for ponko::render::RenderScaleRange
+pub fn ponko::render::RenderScaleRange::clone(&self) -> Self
+impl core::cmp::Eq for ponko::render::RenderScaleRange
+impl core::cmp::PartialEq for ponko::render::RenderScaleRange
+pub fn ponko::render::RenderScaleRange::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::render::RenderScaleRange
+pub fn ponko::render::RenderScaleRange::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::RenderScaleRange
+impl core::marker::StructuralPartialEq for ponko::render::RenderScaleRange
+impl serde_core::ser::Serialize for ponko::render::RenderScaleRange
+pub fn ponko::render::RenderScaleRange::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::render::RenderScaleRange
+pub fn ponko::render::RenderScaleRange::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 pub struct ponko::render::RenderStats
 pub ponko::render::RenderStats::collect_ms: f32
 pub ponko::render::RenderStats::cpu_ms: f32
@@ -12759,14 +13001,17 @@ pub fn ponko::render::ShadowOnly::deserialize<__D>(__D) -> core::result::Result<
 pub ponko::render::Sky::atmosphere: bool
 pub ponko::render::Sky::authored_ambient: bool
 pub ponko::render::Sky::equator_color: core::option::Option<ponko::color::Color>
+pub ponko::render::Sky::fog_away_tint: ponko::color::Color
 pub ponko::render::Sky::fog_color: ponko::color::Color
 pub ponko::render::Sky::fog_density: f32
+pub ponko::render::Sky::fog_distance_glow: f32
 pub ponko::render::Sky::fog_end: f32
 pub ponko::render::Sky::fog_falloff: f32
 pub ponko::render::Sky::fog_height: f32
 pub ponko::render::Sky::fog_start: f32
 pub ponko::render::Sky::fog_sun_focus: f32
 pub ponko::render::Sky::fog_sun_glow: f32
+pub ponko::render::Sky::fog_sun_tint: ponko::color::Color
 pub ponko::render::Sky::ground_color: ponko::color::Color
 pub ponko::render::Sky::haze: f32
 pub ponko::render::Sky::kit: core::option::Option<ponko::render::SkyKit>
@@ -12978,15 +13223,21 @@ pub ponko::render::TargetCamera::camera: ponko::d3::Camera
 pub ponko::render::TargetCamera::clear: core::option::Option<ponko::color::Color>
 pub ponko::render::TargetCamera::clip_plane: core::option::Option<glam::f32::sse2::vec4::Vec4>
 pub ponko::render::TargetCamera::cull_box: core::option::Option<(glam::f32::vec3::Vec3, glam::f32::vec3::Vec3)>
+pub ponko::render::TargetCamera::cull_rect: core::option::Option<(glam::f32::vec2::Vec2, glam::f32::vec2::Vec2)>
 pub ponko::render::TargetCamera::effects: alloc::vec::Vec<ponko::render::ScreenEffect>
+pub ponko::render::TargetCamera::layer_reach: core::option::Option<(ponko::camera::RenderLayers, f32)>
+pub ponko::render::TargetCamera::mesh_swaps: alloc::vec::Vec<(ponko::render::Mesh, core::option::Option<ponko::render::Mesh>)>
 pub ponko::render::TargetCamera::target: ponko::render::RenderTarget
 impl ponko::render::TargetCamera
 pub fn ponko::render::TargetCamera::new(ponko::d3::Camera, ponko::render::RenderTarget) -> Self
 pub fn ponko::render::TargetCamera::reflection(ponko::d3::Camera, ponko::render::RenderTarget, f32) -> Self
 pub fn ponko::render::TargetCamera::with_clear(self, ponko::color::Color) -> Self
 pub fn ponko::render::TargetCamera::with_cull_box(self, glam::f32::vec3::Vec3, glam::f32::vec3::Vec3) -> Self
+pub fn ponko::render::TargetCamera::with_cull_rect(self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2) -> Self
 pub fn ponko::render::TargetCamera::with_debug_draw(self, bool) -> Self
 pub fn ponko::render::TargetCamera::with_effect(self, ponko::render::ScreenEffect) -> Self
+pub fn ponko::render::TargetCamera::with_layer_reach(self, ponko::camera::RenderLayers, f32) -> Self
+pub fn ponko::render::TargetCamera::with_mesh_swaps(self, impl core::iter::traits::collect::IntoIterator<Item = (ponko::render::Mesh, core::option::Option<ponko::render::Mesh>)>) -> Self
 pub fn ponko::render::TargetCamera::with_particles(self, bool) -> Self
 impl core::clone::Clone for ponko::render::TargetCamera
 pub fn ponko::render::TargetCamera::clone(&self) -> Self
@@ -14558,8 +14809,11 @@ impl ponko::terrain::FarTerrain
 pub fn ponko::terrain::FarTerrain::clear(&mut self, &mut ponko::prelude::Ctx)
 pub fn ponko::terrain::FarTerrain::cut(&mut self, (i32, i32))
 pub fn ponko::terrain::FarTerrain::is_cut(&self, (i32, i32)) -> bool
+pub fn ponko::terrain::FarTerrain::layers(&self) -> ponko::camera::RenderLayers
 pub fn ponko::terrain::FarTerrain::mesh_count(&self) -> usize
 pub fn ponko::terrain::FarTerrain::new(&[f32], usize, glam::f32::vec2::Vec2, f32, f32, ponko::render::Material) -> Self
+pub fn ponko::terrain::FarTerrain::set_cull_sphere(&mut self, glam::f32::vec3::Vec3, f32)
+pub fn ponko::terrain::FarTerrain::set_layers(&mut self, &mut ponko::prelude::Ctx, ponko::camera::RenderLayers)
 pub fn ponko::terrain::FarTerrain::uncut(&mut self, (i32, i32))
 pub fn ponko::terrain::FarTerrain::update(&mut self, &mut ponko::prelude::Ctx)
 impl core::clone::Clone for ponko::terrain::FarTerrain
@@ -14710,14 +14964,30 @@ impl core::marker::StructuralPartialEq for ponko::text::Font
 impl ponko::handle::GfxHandle for ponko::text::Font
 impl ponko::handle::Handle for ponko::text::Font
 pub const ponko::text::Font::NONE: Self
+#[non_exhaustive] pub struct ponko::text::TextImage
+pub ponko::text::TextImage::height: u32
+pub ponko::text::TextImage::rgba: alloc::vec::Vec<u8>
+pub ponko::text::TextImage::width: u32
+impl core::clone::Clone for ponko::text::TextImage
+pub fn ponko::text::TextImage::clone(&self) -> Self
+impl core::cmp::Eq for ponko::text::TextImage
+impl core::cmp::PartialEq for ponko::text::TextImage
+pub fn ponko::text::TextImage::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::text::TextImage
+pub fn ponko::text::TextImage::default() -> Self
+impl core::fmt::Debug for ponko::text::TextImage
+pub fn ponko::text::TextImage::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::text::TextImage
 #[non_exhaustive] pub struct ponko::text::TextParams
 pub ponko::text::TextParams::color: ponko::color::Color
 pub ponko::text::TextParams::font: ponko::text::Font
+pub ponko::text::TextParams::italic: bool
 pub ponko::text::TextParams::size: f32
 pub ponko::text::TextParams::z: f32
 impl ponko::text::TextParams
 pub fn ponko::text::TextParams::with_color(self, ponko::color::Color) -> Self
 pub fn ponko::text::TextParams::with_font(self, ponko::text::Font) -> Self
+pub fn ponko::text::TextParams::with_italic(self, bool) -> Self
 pub fn ponko::text::TextParams::with_size(self, f32) -> Self
 pub fn ponko::text::TextParams::with_z(self, f32) -> Self
 impl core::clone::Clone for ponko::text::TextParams
@@ -15537,6 +15807,7 @@ pub fn ponko::prelude::Ui::hit_test(&self, glam::f32::vec2::Vec2) -> core::optio
 pub fn ponko::prelude::Ui::inside_safe_area(&self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::is_hud(&self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::is_initial_focus(&self, ponko::prelude::UiId) -> bool
+pub fn ponko::prelude::Ui::is_italic(&self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::is_screen(&self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::is_shown(&self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::layout(&mut self, glam::f32::vec2::Vec2)
@@ -15559,6 +15830,7 @@ pub fn ponko::prelude::Ui::set_enabled(&mut self, ponko::prelude::UiId, bool)
 pub fn ponko::prelude::Ui::set_focus(&mut self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::set_initial_focus(&mut self, ponko::prelude::UiId, bool)
 pub fn ponko::prelude::Ui::set_inside_safe_area(&mut self, ponko::prelude::UiId, bool)
+pub fn ponko::prelude::Ui::set_italic(&mut self, ponko::prelude::UiId, bool)
 pub fn ponko::prelude::Ui::set_label_fit(&mut self, ponko::prelude::UiId, core::option::Option<f32>)
 pub fn ponko::prelude::Ui::set_label_vertical_center(&mut self, ponko::prelude::UiId, bool)
 pub fn ponko::prelude::Ui::set_layout(&mut self, ponko::prelude::UiId, ponko::prelude::UiLayout)
@@ -15768,6 +16040,7 @@ pub fn ponko::ui::UiBuilder<'_>::font(self, ponko::text::Font) -> Self
 pub fn ponko::ui::UiBuilder<'_>::id(self) -> ponko::prelude::UiId
 pub fn ponko::ui::UiBuilder<'_>::ime_allowed(self, bool) -> Self
 pub fn ponko::ui::UiBuilder<'_>::inside_safe_area(self) -> Self
+pub fn ponko::ui::UiBuilder<'_>::italic(self) -> Self
 pub fn ponko::ui::UiBuilder<'_>::label_fit(self, f32) -> Self
 pub fn ponko::ui::UiBuilder<'_>::label_vertical_center(self, bool) -> Self
 pub fn ponko::ui::UiBuilder<'_>::layout(self, ponko::prelude::UiLayout) -> Self
@@ -16446,6 +16719,7 @@ impl ponko::window::WindowBackend for ponko::window::HeadlessWindow
 pub fn ponko::window::HeadlessWindow::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::HeadlessWindow::current_monitor_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::HeadlessWindow::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
@@ -16454,9 +16728,11 @@ pub fn ponko::window::HeadlessWindow::state(&self) -> ponko::window::WindowState
 pub ponko::window::Monitor::modes: alloc::vec::Vec<ponko::window::VideoMode>
 pub ponko::window::Monitor::name: core::option::Option<alloc::string::String>
 pub ponko::window::Monitor::position: glam::i32::ivec2::IVec2
+pub ponko::window::Monitor::primary: bool
 pub ponko::window::Monitor::refresh_millihertz: core::option::Option<u32>
 pub ponko::window::Monitor::scale_factor: f32
 pub ponko::window::Monitor::size: glam::u32::uvec2::UVec2
+pub ponko::window::Monitor::variable_refresh: core::option::Option<ponko::window::RefreshRange>
 impl core::clone::Clone for ponko::window::Monitor
 pub fn ponko::window::Monitor::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::window::Monitor
@@ -16470,6 +16746,24 @@ impl serde_core::ser::Serialize for ponko::window::Monitor
 pub fn ponko::window::Monitor::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::window::Monitor
 pub fn ponko::window::Monitor::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+pub struct ponko::window::RefreshRange
+pub ponko::window::RefreshRange::max_millihertz: u32
+pub ponko::window::RefreshRange::min_millihertz: u32
+impl ponko::window::RefreshRange
+pub fn ponko::window::RefreshRange::frame_cap_hz(&self) -> f32
+impl core::clone::Clone for ponko::window::RefreshRange
+pub fn ponko::window::RefreshRange::clone(&self) -> Self
+impl core::cmp::Eq for ponko::window::RefreshRange
+impl core::cmp::PartialEq for ponko::window::RefreshRange
+pub fn ponko::window::RefreshRange::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::window::RefreshRange
+pub fn ponko::window::RefreshRange::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::window::RefreshRange
+impl core::marker::StructuralPartialEq for ponko::window::RefreshRange
+impl serde_core::ser::Serialize for ponko::window::RefreshRange
+pub fn ponko::window::RefreshRange::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::window::RefreshRange
+pub fn ponko::window::RefreshRange::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 pub struct ponko::window::SafeInsets
 pub ponko::window::SafeInsets::bottom: f32
 pub ponko::window::SafeInsets::left: f32
@@ -16575,11 +16869,14 @@ pub ponko::window::WindowSettings::always_on_top: bool
 pub ponko::window::WindowSettings::cap_3d_to_native_pixels: bool
 pub ponko::window::WindowSettings::decorations: bool
 pub ponko::window::WindowSettings::max_size: core::option::Option<glam::f32::vec2::Vec2>
+pub ponko::window::WindowSettings::maximized: bool
 pub ponko::window::WindowSettings::min_size: core::option::Option<glam::f32::vec2::Vec2>
 pub ponko::window::WindowSettings::mode: ponko::window::WindowMode
 pub ponko::window::WindowSettings::position: core::option::Option<glam::i32::ivec2::IVec2>
 pub ponko::window::WindowSettings::size: glam::f32::vec2::Vec2
 pub ponko::window::WindowSettings::title: alloc::string::String
+impl ponko::window::WindowSettings
+pub fn ponko::window::WindowSettings::borderless_window(self, &ponko::window::Monitor, glam::u32::uvec2::UVec2) -> Self
 impl core::clone::Clone for ponko::window::WindowSettings
 pub fn ponko::window::WindowSettings::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::window::WindowSettings
@@ -16595,10 +16892,12 @@ impl<'de> serde_core::de::Deserialize<'de> for ponko::window::WindowSettings
 pub fn ponko::window::WindowSettings::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub struct ponko::window::WindowState
 pub ponko::window::WindowState::focused: bool
+pub ponko::window::WindowState::maximized: bool
 pub ponko::window::WindowState::minimized: bool
 pub ponko::window::WindowState::mode: ponko::window::WindowMode
 pub ponko::window::WindowState::monitor: core::option::Option<usize>
 pub ponko::window::WindowState::physical_size: glam::u32::uvec2::UVec2
+pub ponko::window::WindowState::position: core::option::Option<glam::i32::ivec2::IVec2>
 pub ponko::window::WindowState::scale_factor: f32
 impl core::clone::Clone for ponko::window::WindowState
 pub fn ponko::window::WindowState::clone(&self) -> Self
@@ -16617,6 +16916,7 @@ pub trait ponko::window::WindowBackend
 pub fn ponko::window::WindowBackend::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::WindowBackend::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::WindowBackend::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::WindowBackend::current_monitor_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::WindowBackend::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::WindowBackend::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::WindowBackend::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>
@@ -16625,6 +16925,7 @@ impl ponko::window::WindowBackend for ponko::window::HeadlessWindow
 pub fn ponko::window::HeadlessWindow::clipboard_read(&mut self) -> core::result::Result<core::option::Option<alloc::string::String>, ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::clipboard_write(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::window::HeadlessWindow::current_monitor_native_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
+pub fn ponko::window::HeadlessWindow::current_monitor_size(&self) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitor_native_size(&self, usize) -> core::option::Option<glam::u32::uvec2::UVec2>
 pub fn ponko::window::HeadlessWindow::monitors(&self) -> alloc::vec::Vec<ponko::window::Monitor>
 pub fn ponko::window::HeadlessWindow::request(&mut self, &ponko::window::WindowRequest) -> core::result::Result<(), ponko::error::Error>

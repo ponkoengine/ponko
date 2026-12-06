@@ -571,8 +571,13 @@ pub ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_COMPUTE = 1
 pub ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_COMPUTE_CULLING = 3
 pub ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_CONTACT_SHADOWS = 8
 pub ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_DECALS = 11
+pub ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_DLSS_SUPER_RESOLUTION = 17
+pub ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_FRAME_GENERATION = 15
+pub ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_FSR_UPSCALING = 16
 pub ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_GLOBAL_ILLUMINATION = 10
 pub ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_GPU_SKINNING = 4
+pub ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING = 13
+pub ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_METALFX_TEMPORAL_UPSCALING = 14
 pub ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_MULTISAMPLING = 12
 pub ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_OCCLUSION_CULLING = 5
 pub ponko_ffi::PonkoGpuFeature::PONKO_GPU_FEATURE_SCREEN_SPACE_REFLECTIONS = 9
@@ -1043,6 +1048,20 @@ impl core::fmt::Debug for ponko_ffi::PonkoParticleBlend3D
 pub fn ponko_ffi::PonkoParticleBlend3D::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoParticleBlend3D
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoParticleBlend3D
+#[repr(C)] pub enum ponko_ffi::PonkoParticleDirection3D
+pub ponko_ffi::PonkoParticleDirection3D::PONKO_PARTICLE_DIRECTION_AXIS = 1
+pub ponko_ffi::PonkoParticleDirection3D::PONKO_PARTICLE_DIRECTION_OUTWARD = 3
+pub ponko_ffi::PonkoParticleDirection3D::PONKO_PARTICLE_DIRECTION_RANDOM = 2
+pub ponko_ffi::PonkoParticleDirection3D::PONKO_PARTICLE_DIRECTION_SHAPE = 0
+impl core::clone::Clone for ponko_ffi::PonkoParticleDirection3D
+pub fn ponko_ffi::PonkoParticleDirection3D::clone(&self) -> Self
+impl core::cmp::Eq for ponko_ffi::PonkoParticleDirection3D
+impl core::cmp::PartialEq for ponko_ffi::PonkoParticleDirection3D
+pub fn ponko_ffi::PonkoParticleDirection3D::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko_ffi::PonkoParticleDirection3D
+pub fn ponko_ffi::PonkoParticleDirection3D::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoParticleDirection3D
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoParticleDirection3D
 #[repr(C)] pub enum ponko_ffi::PonkoParticleShape2D
 pub ponko_ffi::PonkoParticleShape2D::PONKO_PARTICLES2D_CIRCLE
 pub ponko_ffi::PonkoParticleShape2D::PONKO_PARTICLES2D_CONE
@@ -1806,6 +1825,9 @@ impl core::marker::Copy for ponko_ffi::PonkoUiTrackKind
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoUiTrackKind
 #[repr(C)] pub enum ponko_ffi::PonkoUpscaler
 pub ponko_ffi::PonkoUpscaler::PONKO_UPSCALER_BILINEAR = 0
+pub ponko_ffi::PonkoUpscaler::PONKO_UPSCALER_FSR = 4
+pub ponko_ffi::PonkoUpscaler::PONKO_UPSCALER_METALFX_SPATIAL = 2
+pub ponko_ffi::PonkoUpscaler::PONKO_UPSCALER_METALFX_TEMPORAL = 3
 pub ponko_ffi::PonkoUpscaler::PONKO_UPSCALER_TEMPORAL = 1
 impl core::clone::Clone for ponko_ffi::PonkoUpscaler
 pub fn ponko_ffi::PonkoUpscaler::clone(&self) -> Self
@@ -4188,9 +4210,14 @@ impl core::fmt::Debug for ponko_ffi::PonkoParticleSettings3D
 pub fn ponko_ffi::PonkoParticleSettings3D::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoParticleSettings3D
 #[repr(C)] pub struct ponko_ffi::PonkoParticleSettings3DEx
+pub ponko_ffi::PonkoParticleSettings3DEx::direction: u32
+pub ponko_ffi::PonkoParticleSettings3DEx::direction_axis: ponko_ffi::PonkoVec3
 pub ponko_ffi::PonkoParticleSettings3DEx::settings: ponko_ffi::PonkoParticleSettings3D
 pub ponko_ffi::PonkoParticleSettings3DEx::softness: f32
 pub ponko_ffi::PonkoParticleSettings3DEx::struct_size: u32
+pub ponko_ffi::PonkoParticleSettings3DEx::turbulence_frequency: f32
+pub ponko_ffi::PonkoParticleSettings3DEx::turbulence_scroll: ponko_ffi::PonkoVec3
+pub ponko_ffi::PonkoParticleSettings3DEx::turbulence_strength: f32
 pub ponko_ffi::PonkoParticleSettings3DEx::version: u32
 impl core::clone::Clone for ponko_ffi::PonkoParticleSettings3DEx
 pub fn ponko_ffi::PonkoParticleSettings3DEx::clone(&self) -> Self
@@ -4370,11 +4397,14 @@ pub ponko_ffi::PonkoPostEx::auto_exposure: bool
 pub ponko_ffi::PonkoPostEx::auto_exposure_brighten_speed: f32
 pub ponko_ffi::PonkoPostEx::auto_exposure_center_weight: f32
 pub ponko_ffi::PonkoPostEx::auto_exposure_compensation: f32
+pub ponko_ffi::PonkoPostEx::auto_exposure_correction: f32
 pub ponko_ffi::PonkoPostEx::auto_exposure_darken_speed: f32
 pub ponko_ffi::PonkoPostEx::auto_exposure_has_mask: bool
 pub ponko_ffi::PonkoPostEx::auto_exposure_mask: ponko_ffi::PonkoTexture
 pub ponko_ffi::PonkoPostEx::auto_exposure_max: f32
 pub ponko_ffi::PonkoPostEx::auto_exposure_min: f32
+pub ponko_ffi::PonkoPostEx::auto_exposure_neutral_band: f32
+pub ponko_ffi::PonkoPostEx::auto_exposure_proportional: bool
 pub ponko_ffi::PonkoPostEx::dof_blur: f32
 pub ponko_ffi::PonkoPostEx::dof_enabled: bool
 pub ponko_ffi::PonkoPostEx::dof_focus_distance: f32
@@ -7201,6 +7231,8 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_json(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, u64, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_mesh(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *mut ponko_ffi::PonkoMesh) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_mesh_data(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *mut *mut ponko_ffi::PonkoMeshData) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_navmesh(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_navmesh_bytes(*mut ponko_ffi::PonkoCtx, *const core::ffi::c_void, usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_reflection_probe(*mut ponko_ffi::PonkoCtx, u64, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_resource_json(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_scene(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
@@ -7259,7 +7291,9 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_nav_view(*mut ponko_ffi::PonkoCtx, *mut ponko_ffi::PonkoNavView) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_crowd_stats(*mut ponko_ffi::PonkoCtx, *mut ponko_ffi::PonkoNavCrowdStats) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_find_path(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec3, ponko_ffi::PonkoVec3, *mut ponko_ffi::PonkoVec3, usize, *mut usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_inputs_hash(*mut ponko_ffi::PonkoCtx, *mut u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_sample_position(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec3, f32, *mut ponko_ffi::PonkoVec3, *mut bool) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_to_bytes(*mut ponko_ffi::PonkoCtx, *mut u8, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_navmesh_update_carving(*mut ponko_ffi::PonkoCtx, usize, *mut usize, *mut bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_net_desync(*mut ponko_ffi::PonkoCtx, *mut bool, *mut u64, *mut u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_net_entity(*mut ponko_ffi::PonkoCtx, u32, *mut u64) -> ponko_ffi::PonkoStatus
@@ -7293,6 +7327,10 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_burst2d(*mut ponko_ffi::PonkoCtx, u64, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_live_count(*mut ponko_ffi::PonkoCtx, u64, *mut u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_live_count2d(*mut ponko_ffi::PonkoCtx, u64, *mut u32) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_set_color_keys(*mut ponko_ffi::PonkoCtx, u64, *const ponko_ffi::PonkoParticleColorKey, usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_set_gravity(*mut ponko_ffi::PonkoCtx, u64, ponko_ffi::PonkoVec3) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_set_rate(*mut ponko_ffi::PonkoCtx, u64, f32) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_set_turbulence(*mut ponko_ffi::PonkoCtx, u64, f32, f32, ponko_ffi::PonkoVec3) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_particle_update2d(*mut ponko_ffi::PonkoCtx, u64, f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_pause(*mut ponko_ffi::PonkoCtx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_pause_audio_bus(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoAudioBus, bool) -> ponko_ffi::PonkoStatus
@@ -8199,6 +8237,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_bake_settings_ex_defaults(*mut ponko_ffi::PonkoNavBakeSettingsEx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_costs(*mut ponko_ffi::PonkoNavGrid, *mut *mut u8, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_free(*mut ponko_ffi::PonkoNavGrid)
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_hash_inputs(*const ponko_ffi::PonkoNavSources, *const ponko_ffi::PonkoNavBakeSettings, *mut u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub c fn ponko_ffi::ponko_nav_new(u32, u32, f32) -> *mut ponko_ffi::PonkoNavGrid
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_set_origin(*mut ponko_ffi::PonkoNavGrid, ponko_ffi::PonkoVec2) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_nav_sources_add_mesh(*mut ponko_ffi::PonkoNavSources, *const ponko_ffi::PonkoMeshData, ponko_ffi::PonkoTransform3D) -> ponko_ffi::PonkoStatus
