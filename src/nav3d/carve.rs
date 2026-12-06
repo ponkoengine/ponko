@@ -646,7 +646,14 @@ impl NavState {
             if !cache.pending() {
                 break;
             }
-            cache.rebuild_next(&mut self.mesh, &self.carved)?;
+            if let Err(e) = cache.rebuild_next(&mut self.mesh, &self.carved) {
+                // Earlier rebuilds of this call, or this one before it
+                // failed, may have swapped tiles: the polygon cache must
+                // follow the mesh, or the next obstacle change flags
+                // references that no longer exist.
+                collect_polygon_bounds(&self.mesh, &mut self.polygons);
+                return Err(e);
+            }
             count += 1;
         }
         let recover = self.carve_failed;

@@ -814,4 +814,59 @@ mod tests {
             }
         }
     }
+
+    /// Where layer `k`'s compressed data lies in a body.
+    fn layer_data(body: &[u8], k: usize) -> std::ops::Range<usize> {
+        let u32_at = |at: usize| u32::from_le_bytes(body[at..at + 4].try_into().unwrap()) as usize;
+        let mut at = TILE_COUNT_AT;
+        let tiles = u32_at(at);
+        at += 4;
+        for _ in 0..tiles {
+            at += 4 + u32_at(at);
+        }
+        assert!(k < u32_at(at), "the file has layer {k}");
+        at += 4;
+        for _ in 0..k {
+            at += LAYER_ENTRY;
+            at += u32_at(at - 4);
+        }
+        at += LAYER_ENTRY;
+        at..at + u32_at(at - 4)
+    }
+
+    #[test]
+    fn a_carving_rebuild_that_fails_leaves_the_obstacles_settable() {
+        use super::super::NavObstacle3D;
+        // A loaded carving bake whose fourth layer has a damaged end (under a
+        // good checksum, as a file a mod ships could be): it decodes, but a
+        // carving rebuild of it fails, after the rebuild loop has started
+        // swapping tiles.
+        let file = file(true);
+        let mut hostile = body(&file).to_vec();
+        let damaged = layer_data(&hostile, 3);
+        hostile[damaged.end - 16] = 0;
+        let mut nav = NavMesh3D::from_bytes(&seal(&hostile)).expect("the damaged layer still decodes");
+        let state = nav.state.as_ref().unwrap();
+        let step = (state.polygons.len() / 5).max(1);
+        let points: Vec<Vec3> = state
+            .polygons
+            .iter()
+            .step_by(step)
+            .take(6)
+            .map(|p| (p.min + p.max) * 0.5)
+            .collect();
+        let mut carving = NavObstacle3D::new(points[0], Vec3::ONE);
+        carving.carve = true;
+        let blocking = NavObstacle3D::new(*points.last().unwrap(), Vec3::ONE);
+        nav.set_obstacles(&[carving, blocking]);
+        assert!(
+            nav.update_carving(16).is_err(),
+            "the damage makes a rebuild fail (otherwise this test checks nothing)"
+        );
+        // Blocking obstacles flag the cached polygons: they must still be the
+        // mesh's, not those of tiles the failed update swapped out.
+        nav.set_obstacles(&[blocking]);
+        nav.set_obstacles(&[]);
+        assert!(nav.find_path(points[0], points[1]).is_some() || nav.sample_position(points[0], 4.0).is_some());
+    }
 }
