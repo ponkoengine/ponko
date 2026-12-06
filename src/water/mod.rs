@@ -693,10 +693,15 @@ impl Water {
         } else {
             None
         };
-        // Without compute shaders (WebGL2) making the pass fails: the CPU
-        // runs the ripples instead.
+        // Without compute shaders (WebGL2) the CPU runs the ripples instead
+        // (the pass would run there as a fragment pass, but the kit keeps
+        // the CPU path it has always drawn with).
         let ripples = if desc.ripples {
-            let compute = ctx.gfx.try_create_compute("water ripples", shaders::RIPPLES).ok();
+            let compute = if ctx.gfx.computes_as_fragments() {
+                None
+            } else {
+                ctx.gfx.try_create_compute("water ripples", shaders::RIPPLES).ok()
+            };
             let target = ctx
                 .gfx
                 .try_create_render_target(spec.ripple_texels, spec.ripple_texels)?;
@@ -1170,7 +1175,14 @@ impl Water {
 fn spawn_spectrum(ctx: &mut Ctx, field: &spectrum::SpectrumField) -> Result<SpectrumParts, crate::error::Error> {
     let n = field.n as u32;
     let target = ctx.gfx.try_create_render_target(n, n)?;
-    let Ok(first) = ctx.gfx.try_create_compute("water spectrum", shaders::SPECTRUM) else {
+    // Without compute shaders (WebGL2) the CPU's field is uploaded, as
+    // before texture compute passes ran there as fragment passes.
+    let first = if ctx.gfx.computes_as_fragments() {
+        Err(())
+    } else {
+        ctx.gfx.try_create_compute("water spectrum", shaders::SPECTRUM).map_err(|_| ())
+    };
+    let Ok(first) = first else {
         return Ok(SpectrumParts {
             field: target,
             gpu: None,

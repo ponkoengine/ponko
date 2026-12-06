@@ -325,6 +325,20 @@ impl Graphics {
         Ok(Compute { id })
     }
 
+    /// Whether this GPU runs texture compute passes as fragment passes (no
+    /// compute shaders: WebGL2). False headless or without a GPU. The
+    /// engine's own kits that have a CPU path of their own (the water's
+    /// ripples and spectrum) keep it there, as before fragment passes.
+    pub(crate) fn computes_as_fragments(&self) -> bool {
+        #[cfg(feature = "window")]
+        if let Some(renderer) = self.renderer.as_ref()
+            && !self.headless
+        {
+            return renderer.computes_as_fragments();
+        }
+        false
+    }
+
     /// Checks compute `source` and builds its pipeline, as `replace` or as the next one.
     fn compile_compute(
         &mut self,
