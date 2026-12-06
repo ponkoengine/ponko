@@ -2615,20 +2615,26 @@ impl Ctx {
     }
 
     pub(crate) fn prepare_3d(&mut self) {
-        if self.gfx.renderer.is_none()
-            || (self.gfx.assets3d.bounds.is_empty()
-                && self.scene3d.passes.compute.is_empty()
-                && self.scene3d.passes.scene_compute.is_empty()
-                && self.gfx.frame3d.particles.runs.is_empty()
-                && self.gfx.frame3d.particles.strips.runs.is_empty()
-                && self.world.query::<&super::ParticleEmitter3D>().count() == 0
-                && self.world.query::<&super::Trail3D>().count() == 0
-                && self.world.query::<&super::Line3D>().count() == 0
-                && self.gfx.frame3d.particles.texts.vertices.is_empty()
-                && self.world.query::<&super::Text3D>().count() == 0
-                && self.gfx.frame3d.debug_lines.is_empty())
-        {
-            return; // no drawable 3D scene
+        if self.gfx.renderer.is_none() {
+            return;
+        }
+        let empty = self.gfx.assets3d.bounds.is_empty()
+            && self.scene3d.passes.compute.is_empty()
+            && self.scene3d.passes.scene_compute.is_empty()
+            && self.gfx.frame3d.particles.runs.is_empty()
+            && self.gfx.frame3d.particles.strips.runs.is_empty()
+            && self.world.query::<&super::ParticleEmitter3D>().count() == 0
+            && self.world.query::<&super::Trail3D>().count() == 0
+            && self.world.query::<&super::Line3D>().count() == 0
+            && self.gfx.frame3d.particles.texts.vertices.is_empty()
+            && self.world.query::<&super::Text3D>().count() == 0
+            && self.gfx.frame3d.debug_lines.is_empty();
+        // Nothing to draw, and nothing from the frame before to take back:
+        // the renderer draws what it was last prepared with, so a scene that
+        // just emptied is prepared once more, empty, whatever it held (the
+        // passes, target cameras, views and instances of that frame).
+        if empty && !self.gfx.frame3d.prepared_content {
+            return;
         }
         self.gfx.apply_animated_materials(&mut self.world);
         let time = (self.time.elapsed(), self.time.dt());
@@ -2743,7 +2749,7 @@ impl Ctx {
             time,
             occlusion: self.scene3d.camera.occlusion_culling,
         };
-        if views_on {
+        let prepared = if views_on {
             let clear = self.gfx.clear_color;
             let views = self
                 .scene3d
@@ -2760,13 +2766,17 @@ impl Ctx {
                     };
                     (scene, view.camera.rect, view.clear.unwrap_or(clear))
                 });
-            renderer.prepare_3d_views((&scene, self.scene3d.camera.rect, clear), views, collect_ms);
+            let prepared = renderer.prepare_3d_views((&scene, self.scene3d.camera.rect, clear), views, collect_ms);
             for frame in &mut self.gfx.frame3d.window_views {
                 frame.motion.reset = false;
             }
+            prepared
         } else {
             renderer.drop_3d_views();
-            renderer.prepare_3d(&scene, collect_ms);
+            renderer.prepare_3d(&scene, collect_ms)
+        };
+        if prepared {
+            self.gfx.frame3d.prepared_content = !empty;
         }
         self.gfx.frame3d.motion.reset = false;
     }

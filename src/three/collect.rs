@@ -73,6 +73,12 @@ pub(crate) const FADED: u32 = 1 << 31;
 /// [`retained`](super::retained)), without allocating once warm.
 #[derive(Default)]
 pub(crate) struct Frame3D {
+    /// The renderer was last prepared with a scene that had something to
+    /// draw. Until a frame prepares it with an empty scene, it draws that
+    /// frame's passes, views and models again (`Ctx::prepare_3d`).
+    pub prepared_content: bool,
+    /// The mesh slots that cast no shadow, ascending (instance batches
+    /// look them up per level and view).
     pub static_shadowless: Vec<u32>,
     /// The instances the runs point into. Between the blocks (and past a
     /// block's instances, where it has room to grow) are instances no run

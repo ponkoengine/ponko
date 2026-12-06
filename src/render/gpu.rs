@@ -1711,10 +1711,12 @@ impl Renderer {
 
     /// Uploads the frame's 3D models, camera and light for the next `render`.
     /// `collect_ms`: how long collecting the models took, counted in `cpu_ms`.
+    /// Returns whether the frame was prepared: `false` while a held frame
+    /// (see `compile_holding`) leaves what an earlier one prepared as it was.
     #[cfg(feature = "3d")]
-    pub fn prepare_3d(&mut self, scene: &crate::three::Scene3D<'_>, collect_ms: f32) {
+    pub fn prepare_3d(&mut self, scene: &crate::three::Scene3D<'_>, collect_ms: f32) -> bool {
         if self.compile_holding() {
-            return;
+            return false;
         }
         let start = web_time::Instant::now();
         self.drop_stale_targets();
@@ -1735,6 +1737,7 @@ impl Renderer {
         }
         self.prepare_3d_ms = collect_ms + start.elapsed().as_secs_f32() * 1000.0;
         self.collect_ms = collect_ms;
+        true
     }
 
     /// Draws the 3D frame of several cameras (`SceneSettings::views`), each
@@ -1743,15 +1746,16 @@ impl Renderer {
     /// `views` (its frame, rectangle and clear color) in order. Each is
     /// prepared, drawn and submitted before the next is prepared; the main
     /// frame first, as it draws the shadow maps the others read.
+    /// Returns whether they were prepared, as [`prepare_3d`](Self::prepare_3d).
     #[cfg(feature = "3d")]
     pub fn prepare_3d_views<'a>(
         &mut self,
         main: (&crate::three::Scene3D<'a>, crate::camera::Viewport, Color),
         views: impl ExactSizeIterator<Item = (crate::three::Scene3D<'a>, crate::camera::Viewport, Color)>,
         collect_ms: f32,
-    ) {
+    ) -> bool {
         if self.compile_holding() {
-            return;
+            return false;
         }
         let start = web_time::Instant::now();
         self.drop_stale_targets();
@@ -1760,7 +1764,7 @@ impl Renderer {
         }
         let Some(three) = &mut self.three else {
             self.views.frame3d.clear();
-            return;
+            return true;
         };
         three.set_hdr_headroom(self.hdr.tonemap_headroom());
         if let Some(timer) = &mut self.timer {
@@ -1792,6 +1796,7 @@ impl Renderer {
         );
         self.prepare_3d_ms = collect_ms + start.elapsed().as_secs_f32() * 1000.0;
         self.collect_ms = collect_ms;
+        true
     }
 
     /// Forgets the 3D views' state and pictures: the frame has one camera
