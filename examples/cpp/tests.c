@@ -3308,6 +3308,28 @@ static void render_descriptors_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_set_particle_emitter3d_ex(ctx, smoke, &particles) == PONKO_OK);
     particles.softness = -1;
     CHECK(ponko_ctx_set_particle_emitter3d_ex(ctx, smoke, &particles) == PONKO_INVALID_ARGUMENT);
+    particles.softness = 1.5f;
+    /* Version 2: directions and turbulence, then live changes. */
+    CHECK(particles.direction == PONKO_PARTICLE_DIRECTION_SHAPE && particles.turbulence_strength == 0 &&
+          particles.turbulence_frequency == 1);
+    particles.direction = PONKO_PARTICLE_DIRECTION_AXIS;
+    particles.direction_axis = (PonkoVec3){0, 0, 0};
+    CHECK(ponko_ctx_set_particle_emitter3d_ex(ctx, smoke, &particles) == PONKO_INVALID_ARGUMENT);
+    particles.direction_axis = (PonkoVec3){0, -1, 0};
+    particles.turbulence_strength = 0.5f;
+    particles.turbulence_scroll = (PonkoVec3){1, 0, 0};
+    CHECK(ponko_ctx_set_particle_emitter3d_ex(ctx, smoke, &particles) == PONKO_OK);
+    particles.turbulence_strength = -1;
+    CHECK(ponko_ctx_set_particle_emitter3d_ex(ctx, smoke, &particles) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_particle_set_rate(ctx, smoke, 120) == PONKO_OK);
+    CHECK(ponko_ctx_particle_set_rate(ctx, smoke, -1) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_particle_set_gravity(ctx, smoke, (PonkoVec3){0, -0.4f, 0}) == PONKO_OK);
+    PonkoParticleColorKey fade[2] = {{0, {1, 1, 1, 1}}, {1, {1, 1, 1, 0}}};
+    CHECK(ponko_ctx_particle_set_color_keys(ctx, smoke, fade, 2) == PONKO_OK);
+    CHECK(ponko_ctx_particle_set_turbulence(ctx, smoke, 0.8f, 0.4f, (PonkoVec3){1, 0, 0}) == PONKO_OK);
+    CHECK(ponko_ctx_particle_set_turbulence(ctx, smoke, 0.8f, -1, (PonkoVec3){0, 0, 0}) == PONKO_INVALID_ARGUMENT);
+    particles.turbulence_strength = 0;
+    particles.direction = PONKO_PARTICLE_DIRECTION_SHAPE;
     /* The camera, and a monitor that shows the room without the smoke. */
     PonkoCamera3DEx camera = {.struct_size = sizeof camera, .version = PONKO_CAMERA3D_EX_VERSION};
     CHECK(ponko_ctx_camera3d_ex(ctx, &camera) == PONKO_OK && camera.particles && !camera.occlusion_culling);

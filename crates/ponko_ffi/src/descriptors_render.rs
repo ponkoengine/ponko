@@ -1293,7 +1293,7 @@ mod tests {
         use ponko::prelude::Game;
 
         Game::new("particle descriptors", 8, 8).run_headless(0, |ctx| {
-            let [bent, old, plain] = [(); 3].map(|()| ctx.world.spawn((Transform::default(),)));
+            let [bent, old, plain, lively] = [(); 4].map(|()| ctx.world.spawn((Transform::default(),)));
             with_ctx(ctx, |c| {
                 // SAFETY: `c` is live for this closure; every descriptor is a local.
                 unsafe {
@@ -1351,6 +1351,7 @@ mod tests {
                     random.direction_axis = PonkoVec3 { x: 0.0, y: 0.0, z: 0.0 };
                     assert_eq!(ponko_ctx_set_particle_emitter3d_ex(c, plain.to_bits(), &random), OK);
                     // The live calls change the emitter they name, and nothing else of it.
+                    assert_eq!(ponko_ctx_set_particle_emitter3d_ex(c, lively.to_bits(), &d), OK);
                     let keys = [
                         crate::PonkoParticleColorKey {
                             t: 0.0,
@@ -1371,27 +1372,27 @@ mod tests {
                             },
                         },
                     ];
-                    assert_eq!(crate::ponko_ctx_particle_set_rate(c, bent.to_bits(), 250.0), OK);
+                    assert_eq!(crate::ponko_ctx_particle_set_rate(c, lively.to_bits(), 250.0), OK);
                     let down = PonkoVec3 {
                         x: 0.0,
                         y: -0.5,
                         z: 0.0,
                     };
-                    assert_eq!(crate::ponko_ctx_particle_set_gravity(c, bent.to_bits(), down), OK);
+                    assert_eq!(crate::ponko_ctx_particle_set_gravity(c, lively.to_bits(), down), OK);
                     assert_eq!(
-                        crate::ponko_ctx_particle_set_color_keys(c, bent.to_bits(), keys.as_ptr(), 2),
+                        crate::ponko_ctx_particle_set_color_keys(c, lively.to_bits(), keys.as_ptr(), 2),
                         OK
                     );
                     let wind = PonkoVec3 { x: 0.0, y: 0.0, z: 2.0 };
                     assert_eq!(
-                        crate::ponko_ctx_particle_set_turbulence(c, bent.to_bits(), 3.0, 0.25, wind),
+                        crate::ponko_ctx_particle_set_turbulence(c, lively.to_bits(), 3.0, 0.25, wind),
                         OK
                     );
                 }
             });
             let live = ctx
                 .world
-                .get::<ParticleEmitter>(bent)
+                .get::<ParticleEmitter>(lively)
                 .expect("an emitter")
                 .settings()
                 .clone();

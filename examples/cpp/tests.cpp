@@ -2685,6 +2685,22 @@ static void particles3d() {
         throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().lifetime(0, 1)); });
         throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().lifetime(2, 1)); });
         throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().max_particles(0)); });
+        // Directions and turbulence, then changes to the live emitter.
+        auto dust = ponko::particle_settings()
+                        .box({4, 1, 4})
+                        .direction(ponko::particle_direction::random)
+                        .turbulence(0.3f, 0.5f, {0.2f, 0, 0});
+        ctx.set_particle_emitter3d(e, dust);
+        ctx.set_particle_emitter3d(e, ponko::particle_settings().direction_along({0, -1, 0}).turbulence(0));
+        ctx.set_particle_emitter3d(e, ponko::particle_settings().direction(ponko::particle_direction::outward));
+        throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().direction_along({0, 0, 0})); });
+        throws([&] { ctx.set_particle_emitter3d(e, ponko::particle_settings().turbulence(-1)); });
+        ctx.particle_set_rate(e, 120);
+        ctx.particle_set_gravity(e, {0, -0.4f, 0});
+        ctx.particle_set_color_over_life(e, {{0, {1, 1, 1, 1}}, {1, {1, 1, 1, 0}}});
+        ctx.particle_set_turbulence(e, 0.8f, 0.4f, {1, 0, 0});
+        throws([&] { ctx.particle_set_rate(e, -1); });
+        throws([&] { ctx.particle_set_turbulence(e, 1, -1); });
         ctx.remove_particle_emitter3d(e);
         throws([&] { ctx.particle_burst(e, 1); });
     });
