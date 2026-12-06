@@ -2867,6 +2867,12 @@ typedef void (*PonkoResourceScopeFn)(struct PonkoWorld *world, void *value, void
 
 typedef uint32_t (*PonkoJsonConvertFn)(void *user, const char *json, const char **out_json);
 
+typedef struct PonkoDVec3 {
+  double x;
+  double y;
+  double z;
+} PonkoDVec3;
+
 typedef struct PonkoScenarioReport {
   uint32_t status;
   bool failed;
@@ -2979,12 +2985,6 @@ typedef struct PonkoMaterialDesc {
   bool has_custom_arrays[3];
   struct PonkoTextureArray custom_arrays[3];
 } PonkoMaterialDesc;
-
-typedef struct PonkoDVec3 {
-  double x;
-  double y;
-  double z;
-} PonkoDVec3;
 
 typedef struct PonkoCell {
   int32_t x;
@@ -8017,6 +8017,17 @@ enum PonkoStatus ponko_ctx_spawn_level_without_saved_objects(struct PonkoCtx *ct
                                                              const struct PonkoLevelOptions *options,
                                                              uint64_t *out_root);
 
+enum PonkoStatus ponko_ctx_world_origin(struct PonkoCtx *ctx,
+                                        struct PonkoDVec3 *out_origin,
+                                        uint64_t *out_shifts);
+
+enum PonkoStatus ponko_ctx_shift_origin(struct PonkoCtx *ctx, struct PonkoVec3 delta);
+
+enum PonkoStatus ponko_ctx_keep_origin_near(struct PonkoCtx *ctx,
+                                            struct PonkoVec3 focus,
+                                            float radius,
+                                            struct PonkoVec3 *out_shift);
+
 struct PonkoInputScenario *ponko_input_scenario_new(void);
 
 void ponko_input_scenario_free(struct PonkoInputScenario *scenario);
@@ -8584,17 +8595,6 @@ enum PonkoStatus ponko_ctx_update_material_with_stencil(struct PonkoCtx *ctx,
                                                         struct PonkoMaterial material,
                                                         const struct PonkoMaterialDesc *desc,
                                                         const struct PonkoStencil *stencil);
-
-enum PonkoStatus ponko_ctx_world_origin(struct PonkoCtx *ctx,
-                                        struct PonkoDVec3 *out_origin,
-                                        uint64_t *out_shifts);
-
-enum PonkoStatus ponko_ctx_shift_origin(struct PonkoCtx *ctx, struct PonkoVec3 delta);
-
-enum PonkoStatus ponko_ctx_keep_origin_near(struct PonkoCtx *ctx,
-                                            struct PonkoVec3 focus,
-                                            float radius,
-                                            struct PonkoVec3 *out_shift);
 
 enum PonkoStatus ponko_game_app_id(struct PonkoGame *game, const char *app_id);
 
