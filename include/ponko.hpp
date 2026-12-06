@@ -516,11 +516,11 @@ enum class gpu_feature : uint32_t {
     timestamps = 0, compute = 1, storage_buffers = 2, compute_culling = 3, gpu_skinning = 4,
     occlusion_culling = 5, temporal_antialiasing = 6, ambient_occlusion = 7, contact_shadows = 8,
     screen_space_reflections = 9, global_illumination = 10, decals = 11, multisampling = 12,
-    metalfx_spatial_upscaling = PONKO_GPU_FEATURE_METALFX_SPATIAL_UPSCALING,
-    metalfx_temporal_upscaling = PONKO_GPU_FEATURE_METALFX_TEMPORAL_UPSCALING,
-    frame_generation = PONKO_GPU_FEATURE_FRAME_GENERATION,
-    fsr_upscaling = PONKO_GPU_FEATURE_FSR_UPSCALING,
-    dlss_super_resolution = PONKO_GPU_FEATURE_DLSS_SUPER_RESOLUTION
+    metalfx_spatial_upscaling = 13,
+    metalfx_temporal_upscaling = 14,
+    frame_generation = 15,
+    fsr_upscaling = 16,
+    dlss_super_resolution = 17
 };
 /// How HDR light maps to the screen (`post::tonemap`).
 enum class tonemap : uint32_t { aces = 0, agx = 1, neutral = 2, none = 3 };
