@@ -993,6 +993,10 @@ pub(super) const COMPUTE_PRELUDE: &str = include_str!("../compute.wgsl");
 
 pub(super) const COMPUTE_MAIN: &str = include_str!("../compute_main.wgsl");
 
+/// A texture compute pass's entry points where the GPU has no compute
+/// shaders (see `compute_fragment.rs`).
+pub(super) const COMPUTE_FRAGMENT_MAIN: &str = include_str!("../compute_fragment_main.wgsl");
+
 /// Whether WGSL `source` defines a function called `name`.
 pub(super) fn defines(source: &str, name: &str) -> bool {
     crate::render::shader_diagnostics::contract_tokens(source)
@@ -1124,6 +1128,22 @@ pub(crate) fn compose_compute(user: &str) -> String {
     } else {
         source.push_str(COMPUTE_MAIN);
     }
+    source
+}
+
+/// A whole texture compute pass shader as a fragment shader (GPUs without
+/// compute shaders, see `compute_fragment.rs`): the same prelude and game
+/// code as [`compose_compute`], with fragment entry points.
+pub(crate) fn compose_compute_fragment(user: &str) -> String {
+    let mut source = String::with_capacity(
+        MESH_PRELUDE.len() + COMPUTE_PRELUDE.len() + user.len() + COMPUTE_FRAGMENT_MAIN.len() + 100,
+    );
+    source.push_str(MESH_PRELUDE);
+    source.push_str(COMPUTE_PRELUDE);
+    source.push_str("\n// ---- the game's compute pass ----\n");
+    source.push_str(user);
+    source.push_str("\n// ---- the engine's entry points ----\n");
+    source.push_str(COMPUTE_FRAGMENT_MAIN);
     source
 }
 

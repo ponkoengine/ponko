@@ -645,11 +645,10 @@ fn scene_compute_passes_read_the_scene_without_multisampling() {
     scene_and_early_probes(Rig::with_samples(1));
 }
 
+/// Texture compute passes run on every device: as fragment passes where
+/// it has no compute shaders (see `gpu3d/compute_fragment.rs`).
 fn scene_and_early_probes(rig: Option<Rig>) {
     let Some(mut rig) = rig else { return };
-    if !computes(&rig) {
-        return;
-    }
     half_ground(&mut rig);
     let before = rig.draw();
     let probe = rig.renderer.create_compute(&rig.device, "probe", SCENE_PROBE).unwrap();
@@ -899,7 +898,20 @@ fn a_frame_without_custom_passes_does_no_custom_pass_work() {
 }
 
 #[test]
-fn without_compute_shaders_scene_compute_passes_are_refused_and_the_frame_draws() {
+fn without_compute_shaders_scene_compute_passes_run_as_fragments() {
+    // WebGL2's limits: no compute shaders or storage.
+    let rig = Rig::with_limits(wgpu::Limits::downlevel_webgl2_defaults());
+    if let Some(rig) = &rig
+        && crate::render::GpuLimits::of(&rig.device).compute()
+    {
+        crate::render::render_test_support::skip("the device has compute shaders after all");
+        return;
+    }
+    scene_and_early_probes(rig);
+}
+
+#[test]
+fn without_compute_shaders_buffer_passes_are_skipped_and_the_frame_draws() {
     // WebGL2's limits: no compute shaders or storage.
     let Some(mut rig) = Rig::with_limits(wgpu::Limits::downlevel_webgl2_defaults()) else {
         return;
@@ -910,12 +922,6 @@ fn without_compute_shaders_scene_compute_passes_are_refused_and_the_frame_draws(
     }
     half_ground(&mut rig);
     let before = rig.draw();
-    let refused = rig
-        .renderer
-        .create_compute(&rig.device, "probe", SCENE_PROBE)
-        .unwrap_err()
-        .to_string();
-    assert!(refused.contains("can't run compute passes"), "{refused}");
     // A buffer pass compiles to nothing there, and is left out of the frame.
     let update = rig
         .renderer
@@ -940,10 +946,8 @@ fn example_shader(name: &str) -> String {
 
 #[test]
 fn the_scene_compute_example_measures_the_frame_and_evens_out_its_light() {
+    // On every device: as a fragment pass without compute shaders.
     let Some(mut rig) = Rig::new() else { return };
-    if !computes(&rig) {
-        return;
-    }
     half_ground(&mut rig);
     let (average, average_texture) = rig.render_target(1, 1);
     let meter = rig

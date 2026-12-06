@@ -1876,6 +1876,13 @@ impl Renderer {
         super::gpu3d::supports_gi(&self.device)
     }
 
+    /// Whether texture compute passes run as fragment passes here: the GPU
+    /// has no compute shaders (WebGL2; see `gpu3d/compute_fragment.rs`).
+    #[cfg(feature = "3d")]
+    pub fn computes_as_fragments(&self) -> bool {
+        !super::gpu3d::can_compute(&self.device)
+    }
+
     /// The largest texture array this GPU takes: width and height, and layers.
     #[cfg(feature = "3d")]
     pub fn max_texture_array_size(&self) -> (u32, u32) {

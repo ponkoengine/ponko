@@ -30,6 +30,9 @@ pub(super) struct RenderTargets {
     /// What compute passes need of the render targets they run on, made
     /// the first time one does, by texture id.
     pub(super) computes: Vec<(u32, ComputeState)>,
+    /// Render targets compute passes can't run on (a format the fragment
+    /// path can't draw into), reported once each, by texture id.
+    pub(super) unrunnable: Vec<u32>,
     /// Mipmapped render targets' chains, by texture id: `None` until their
     /// levels are first made (see `target_mips.rs`).
     pub(super) mips: Vec<(u32, Option<super::target_mips::MipChain>)>,
@@ -117,6 +120,7 @@ impl RenderTargets {
         self.textures.retain(|&(t, _)| t != id);
         self.views.retain(|&(t, _)| t != id);
         self.computes.retain(|&(t, _)| t != id);
+        self.unrunnable.retain(|&t| t != id);
         self.mips.retain(|&(t, _)| t != id);
         self.mips_due.clear();
         self.mips_late.retain(|&t| t != id);
@@ -183,17 +187,32 @@ impl RenderTargets {
         Some(self.views.len() - 1)
     }
 
-    /// The index in `computes` of render target `id`, made on first use.
+    /// The index in `computes` of render target `id`, made on first use:
+    /// for compute shaders with `layout` (a storage-texture scratch), or
+    /// as a fragment pass with `fragment`'s (a render-attachment scratch
+    /// and the copy back; see `compute_fragment.rs`). `None` for a target
+    /// that isn't one, or neither layout; a target whose format the
+    /// fragment path can't draw into is reported once and skipped.
     pub(super) fn compute_state(
         &mut self,
         device: &wgpu::Device,
         id: u32,
         layout: Option<&wgpu::BindGroupLayout>,
+        fragment: Option<&super::compute_fragment::FragmentCompute>,
     ) -> Option<usize> {
         if let Some(i) = self.computes.iter().position(|&(t, _)| t == id) {
             return Some(i);
         }
         let texture = &self.textures.iter().find(|&&(t, _)| t == id)?.1;
+        let as_fragments = layout.is_none();
+        let layout = layout.or(fragment.map(|f| &f.state_layout))?;
+        if as_fragments && let Err(message) = super::compute_fragment::fragment_target_format(texture.format()) {
+            if !self.unrunnable.contains(&id) {
+                self.unrunnable.push(id);
+                crate::render::traffic::warn(&format!("ponko: compute passes on render target {id} are skipped: {message}"));
+            }
+            return None;
+        }
         let scratch = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("3d compute scratch"),
             size: texture.size(),
@@ -201,27 +220,47 @@ impl RenderTargets {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: HDR_FORMAT,
-            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            usage: if as_fragments {
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING
+            } else {
+                wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC
+            },
             view_formats: &[],
         });
+        let scratch_view = scratch.create_view(&Default::default());
+        let first_level = super::target_mips::first_level(texture);
+        let mut entries = vec![wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&first_level),
+        }];
+        if !as_fragments {
+            entries.push(wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&scratch_view),
+            });
+        }
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("3d compute"),
-            layout: layout?,
-            entries: &[
-                wgpu::BindGroupEntry {
+            layout,
+            entries: &entries,
+        });
+        let fragment = as_fragments.then(|| super::compute_fragment::FragmentTargets {
+            copy_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("3d compute copy back"),
+                layout,
+                entries: &[wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&super::target_mips::first_level(texture)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&scratch.create_view(&Default::default())),
-                },
-            ],
+                    resource: wgpu::BindingResource::TextureView(&scratch_view),
+                }],
+            }),
+            scratch_view,
+            target_view: first_level,
         });
         let state = ComputeState {
             target: texture.clone(),
             scratch,
             group,
+            fragment,
         };
         self.computes.push((id, state));
         Some(self.computes.len() - 1)
@@ -249,6 +288,11 @@ impl Renderer3D {
     /// camera's) from `frame_sources`, after a shadow map changed.
     pub(super) fn rebind_frames(&mut self, device: &wgpu::Device) {
         self.frame_bind_group = self.frame_sources.bind_group(device, &self.frame_buffer, &self.lights);
+        if let Some(fragment) = &mut self.fragment_compute {
+            fragment.frame_group =
+                self.frame_sources
+                    .texel_bind_group(device, &fragment.frame_layout, &self.frame_buffer, &self.lights);
+        }
         for (_, target) in &mut self.render_targets.views {
             target.frame_bind_group = self
                 .frame_sources
@@ -660,6 +704,19 @@ impl FrameSources {
         lights: &LightTextures,
         shadow: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
+        self.entries_in(device, frame, lights, shadow, None)
+    }
+
+    /// The frame bind group: in the frame layout, or in `texel_layout`
+    /// without the binding texture compute passes leave out.
+    fn entries_in(
+        &self,
+        device: &wgpu::Device,
+        frame: &wgpu::Buffer,
+        lights: &LightTextures,
+        shadow: &wgpu::TextureView,
+        texel_layout: Option<&wgpu::BindGroupLayout>,
+    ) -> wgpu::BindGroup {
         let mut entries = vec![
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -703,13 +760,42 @@ impl FrameSources {
                 resource: wgpu::BindingResource::TextureView(&self.gi_view),
             });
         }
+        if let Some(layout) = texel_layout {
+            // Texture compute passes run as fragments: without the light
+            // shadow atlas (see `TEXEL_PASSES_LEAVE_OUT`).
+            entries.retain(|e| e.binding != TEXEL_PASSES_LEAVE_OUT);
+            return device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("3d frame for compute as fragments"),
+                layout,
+                entries: &entries,
+            });
+        }
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("3d frame"),
             layout: &self.layout,
             entries: &entries,
         })
     }
+
+    /// The main view's frame bindings for texture compute passes run as
+    /// fragment passes, in `layout` (the frame layout without
+    /// [`TEXEL_PASSES_LEAVE_OUT`]; see `compute_fragment.rs`).
+    pub(super) fn texel_bind_group(
+        &self,
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        frame: &wgpu::Buffer,
+        lights: &LightTextures,
+    ) -> wgpu::BindGroup {
+        self.entries_in(device, frame, lights, &self.shadow_view, Some(layout))
+    }
 }
+
+/// The frame binding texture compute passes leave out, compute shaders and
+/// fragments alike: the light shadow atlas, which lights nothing there. With
+/// it, a pass's own target would be the 17th sampled texture of its stage,
+/// one more than WebGPU's and WebGL2's 16.
+pub(super) const TEXEL_PASSES_LEAVE_OUT: u32 = 7;
 
 /// The decal images' bindings in a frame bind group.
 pub(super) fn decal_entries<'a>(
@@ -807,6 +893,9 @@ pub(super) struct ComputeState {
     pub(super) target: wgpu::Texture,
     pub(super) scratch: wgpu::Texture,
     pub(super) group: wgpu::BindGroup,
+    /// Where passes run as fragment passes (no compute shaders): the views
+    /// they draw into and the copy back's bind group.
+    pub(super) fragment: Option<super::compute_fragment::FragmentTargets>,
 }
 
 /// The frame's bindings (group 0) as material shaders see them. The

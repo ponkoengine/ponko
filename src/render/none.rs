@@ -217,6 +217,10 @@ impl Renderer {
         match *self {}
     }
     #[cfg(feature = "3d")]
+    pub fn computes_as_fragments(&self) -> bool {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
     pub fn max_texture_array_size(&self) -> (u32, u32) {
         match *self {}
     }
