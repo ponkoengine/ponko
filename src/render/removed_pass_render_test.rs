@@ -129,15 +129,23 @@ fn target_effect(gpu: TestGpu) {
     assert!(all_equal(&reds(&mut ctx, target), 1.0), "the effect didn't run");
     ctx.scene3d.passes.compute.clear();
     ctx.scene3d.passes.target_effects.clear();
-    ctx.gfx
-        .update_material(material, MaterialDesc::default().with_custom([Vec4::new(5.0, 0.0, 0.0, 0.0); 4]));
+    ctx.gfx.update_material(
+        material,
+        MaterialDesc::default().with_custom([Vec4::new(5.0, 0.0, 0.0, 0.0); 4]),
+    );
     let after = reds(&mut ctx, target);
     eprintln!("target effect taken off, its material now says 5: {after:?}");
     assert!(all_equal(&after, 1.0), "ran again: {after:?}");
 }
 
-/// The red of the window's middle.
-fn window_red(ctx: &mut Ctx) -> f32 {
+/// The window after one more frame.
+fn window(ctx: &mut Ctx) -> Image {
+    window_with(ctx, |_| {})
+}
+
+/// The window after one more frame, which `draw`s after it begins (as a
+/// game's systems do).
+fn window_with(ctx: &mut Ctx, draw: impl FnOnce(&mut Ctx)) -> Image {
     let path = std::env::temp_dir().join(format!(
         "ponko-removed-pass-{}-{:?}.png",
         std::process::id(),
@@ -150,6 +158,9 @@ fn window_red(ctx: &mut Ctx) -> f32 {
         fixed_steps: 0,
         alpha: 0.0,
     });
+    draw(ctx);
+    // What the game's systems do after each frame's.
+    ctx.update_particles();
     ctx.render_frame();
     let shot = image::open(&path).expect("the frame was captured").to_rgba8();
     let _ = std::fs::remove_file(&path);
@@ -159,7 +170,19 @@ fn window_red(ctx: &mut Ctx) -> f32 {
         rgba: shot.into_raw(),
     };
     keep_image(&window);
+    window
+}
+
+/// The red of the window's middle.
+fn window_red(ctx: &mut Ctx) -> f32 {
+    let window = window(ctx);
     f32::from(window.pixel(window.width / 2, window.height / 2)[0])
+}
+
+/// The share of the window that isn't the black background.
+fn lit(ctx: &mut Ctx) -> f32 {
+    let window = window(ctx);
+    window.fraction(0..window.width, 0..window.height, |p| p[..3].iter().any(|&c| c > 60))
 }
 
 /// A screen effect: the window is as red as its material says while it
@@ -204,5 +227,196 @@ fn target_camera(gpu: TestGpu) {
     ctx.scene3d.passes.compute.clear();
     ctx.scene3d.passes.target_cameras.clear();
     frame(&mut ctx);
-    assert!(ctx.gfx.frame3d.views.is_empty(), "the removed camera is still in the frame");
+    assert!(
+        ctx.gfx.frame3d.views.is_empty(),
+        "the removed camera is still in the frame"
+    );
+}
+
+/// A game with a black background, no sky, and the camera five meters back
+/// looking at the origin, where each scenario's one thing is.
+fn lone(gpu: TestGpu) -> Ctx {
+    let mut ctx = game_on(gpu);
+    ctx.gfx.clear_color = Color::BLACK;
+    ctx.scene3d.camera.position = vec3(0.0, 0.0, 5.0);
+    ctx.scene3d.camera.look_at(Vec3::ZERO);
+    // Any render target brings the 3D renderer, as a game's compute passes do.
+    let _ = ctx.gfx.create_render_target(1, 1);
+    ctx
+}
+
+/// What is drawn while something exists and is gone once the game removes
+/// it. A scenario sets it up (`spawn`), and `remove`s it: `lit` before is
+/// above a quarter of a percent, after it's nothing.
+fn gone_when_removed(name: &str, gpu: TestGpu, spawn: impl FnOnce(&mut Ctx), remove: impl FnOnce(&mut Ctx)) {
+    let mut ctx = lone(gpu);
+    spawn(&mut ctx);
+    // Particles need a few frames to be there.
+    for _ in 0..20 {
+        window(&mut ctx);
+    }
+    let before = lit(&mut ctx);
+    assert!(before > 0.0025, "{name}: nothing was drawn to begin with ({before})");
+    remove(&mut ctx);
+    let after = lit(&mut ctx);
+    eprintln!("{name}: {before} of the window drawn, {after} after taking it off");
+    assert!(after == 0.0, "{name}: still drawn one more frame ({after})");
+    assert!(lit(&mut ctx) == 0.0, "{name}: drawn again");
+}
+
+fn any_gpu() -> Option<TestGpu> {
+    gpu()
+}
+
+#[test]
+fn a_model_whose_mesh_is_freed_with_it_is_gone_the_next_frame() {
+    let Some(gpu) = any_gpu() else { return };
+    let held = std::cell::Cell::new(None);
+    let held = &held;
+    gone_when_removed(
+        "model",
+        gpu,
+        |ctx| {
+            let material = ctx
+                .gfx
+                .create_material(MaterialDesc::color(Color::BLACK).with_emissive(Color::WHITE));
+            let cube = ctx.gfx.create_mesh(&crate::render::MeshData::cube(3.0), material);
+            let model = ctx
+                .world
+                .spawn((crate::d3::Transform::default(), crate::render::Model::new(cube)));
+            held.set(Some((model, cube)));
+        },
+        |ctx| {
+            let (model, cube) = held.get().unwrap();
+            ctx.world.despawn(model);
+            ctx.free(cube);
+        },
+    );
+}
+
+#[test]
+fn a_line_is_gone_the_next_frame_once_despawned() {
+    let Some(gpu) = any_gpu() else { return };
+    let line = std::cell::Cell::new(None);
+    let line = &line;
+    gone_when_removed(
+        "line",
+        gpu,
+        |ctx| {
+            let points = vec![vec3(-3.0, 0.0, 0.0), vec3(3.0, 0.0, 0.0)];
+            line.set(Some(ctx.world.spawn((
+                crate::d3::Transform::default(),
+                crate::d3::Line::new(points, 0.6, Color::WHITE),
+            ))));
+        },
+        |ctx| {
+            ctx.world.despawn(line.get().unwrap());
+        },
+    );
+}
+
+#[test]
+fn a_particle_emitter_is_gone_the_next_frame_once_despawned() {
+    let Some(gpu) = any_gpu() else { return };
+    let emitter = std::cell::Cell::new(None);
+    let emitter = &emitter;
+    gone_when_removed(
+        "particles",
+        gpu,
+        |ctx| {
+            let settings = crate::d3::ParticleSettings::default()
+                .with_rate(400.0)
+                .with_size(1.5, 1.5)
+                .with_gravity(Vec3::ZERO);
+            emitter.set(Some(ctx.world.spawn((
+                crate::d3::Transform::default(),
+                crate::d3::ParticleEmitter::new(settings),
+            ))));
+        },
+        |ctx| {
+            ctx.world.despawn(emitter.get().unwrap());
+        },
+    );
+}
+
+/// `ctx.debug`'s lines last a frame: the next frame, which draws none,
+/// shows none.
+#[test]
+fn debug_lines_not_drawn_again_are_gone_the_next_frame() {
+    let Some(gpu) = any_gpu() else { return };
+    let mut ctx = lone(gpu);
+    ctx.debug.set_enabled(true);
+    let lit_of = |w: &Image| w.fraction(0..w.width, 0..w.height, |p| p[..3].iter().any(|&c| c > 60));
+    let drawn = window_with(&mut ctx, |ctx| {
+        ctx.debug
+            .line(vec3(-3.0, 0.0, 0.0), vec3(3.0, 0.0, 0.0), Color::WHITE)
+            .width(12.0)
+            .on_top();
+    });
+    let before = lit_of(&drawn);
+    assert!(before > 0.0025, "nothing was drawn to begin with ({before})");
+    let after = lit_of(&window(&mut ctx));
+    eprintln!("debug lines: {before} of the window drawn, {after} the frame after");
+    assert!(after == 0.0, "still drawn one more frame ({after})");
+}
+
+/// A window view (`SceneSettings::views`) taken off with the last compute
+/// pass: the frame lists no view for the renderer to draw again.
+#[test]
+fn a_window_view_taken_off_with_the_last_compute_pass_stops_drawing() {
+    let Some(gpu) = any_gpu() else { return };
+    let mut ctx = lone(gpu);
+    let keeper_target = ctx.gfx.create_render_target(2, 2);
+    let count = counter(&mut ctx);
+    ctx.scene3d.passes.compute.push(ComputePass::new(count, keeper_target));
+    ctx.scene3d.camera.rect = crate::camera::Viewport::split(2, 0);
+    let mut view = crate::d3::View::new(ctx.scene3d.camera);
+    view.camera.rect = crate::camera::Viewport::split(2, 1);
+    ctx.scene3d.views.push(view);
+    frame(&mut ctx);
+    assert_eq!(ctx.gfx.frame3d.window_views.len(), 1, "the view didn't draw");
+    ctx.scene3d.passes.compute.clear();
+    ctx.scene3d.views.clear();
+    ctx.scene3d.camera.rect = crate::camera::Viewport::FULL;
+    frame(&mut ctx);
+    assert!(
+        ctx.gfx.frame3d.window_views.is_empty(),
+        "the removed view is still in the frame"
+    );
+}
+
+/// A pass over a GPU buffer (compute path only: WebGL2 has no storage)
+/// taken off with nothing else 3D.
+#[test]
+fn a_buffer_compute_pass_taken_off_stops_running_in_a_scene_with_nothing_else_3d() {
+    let Some(gpu) = gpu().filter(|g| available(&g.device, GpuFeature::StorageBuffers)) else {
+        return;
+    };
+    let mut ctx = game_on(gpu);
+    let buffer = ctx.gfx.create_gpu_buffer(4, &[]);
+    let count = ctx
+        .gfx
+        .create_compute("count", "fn update(i: u32) { items[i] = items[i] + vec4<f32>(1.0); }");
+    ctx.scene3d.passes.compute.push(ComputePass::for_buffer(count, buffer));
+    frame(&mut ctx);
+    ctx.scene3d.passes.compute.clear();
+    let read = ctx.gfx.read_gpu_buffer(buffer, 0..4);
+    ctx.render_frame();
+    let mut values = None;
+    for _ in 0..30 {
+        ctx.begin_frame(crate::time::FrameTiming {
+            dt: 1.0 / 60.0,
+            seconds: 1.0 / 60.0,
+            fixed_steps: 0,
+            alpha: 0.0,
+        });
+        if let Some(answer) = ctx.gfx.readback(read) {
+            values = Some(answer.expect("a buffer read works").to_vec());
+            break;
+        }
+        ctx.render_frame();
+    }
+    let values = values.expect("an answer in 30 frames");
+    eprintln!("one run, then the pass taken off: {values:?}");
+    assert!(values.iter().all(|v| (v.x - 1.0).abs() < 1e-3), "ran again: {values:?}");
 }
