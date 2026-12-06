@@ -4114,6 +4114,15 @@ public:
 enum class particle_blend : std::uint32_t { alpha = 0, additive = 1 };
 /// Whether particles live in the world (they stay behind when the emitter moves) or move with the emitter.
 enum class particle_space : std::uint32_t { world = 0, local = 1 };
+/// Which way 3D particles start, apart from where they spawn (Rust `ParticleDirection`): the shape's own
+/// direction (the default), along an axis (particle_settings::direction_along), any direction, or away from the
+/// emitter's origin through the spawn point.
+enum class particle_direction : std::uint32_t {
+    shape = PONKO_PARTICLE_DIRECTION_SHAPE,
+    axis = PONKO_PARTICLE_DIRECTION_AXIS,
+    random = PONKO_PARTICLE_DIRECTION_RANDOM,
+    outward = PONKO_PARTICLE_DIRECTION_OUTWARD,
+};
 /// A point of a curve over a particle's life (Rust `Curve` key): `t` 0 at birth to 1 at death.
 struct particle_key { float t; float value; };
 /// A point of a color gradient over a particle's life: `t` 0 at birth to 1 at death.
@@ -4126,6 +4135,10 @@ class particle_settings {
     std::vector<PonkoParticleKey> size_keys_;
     std::vector<PonkoParticleColorKey> color_keys_;
     float softness_ = 0.0f;
+    std::uint32_t direction_ = PONKO_PARTICLE_DIRECTION_SHAPE;
+    vec3 direction_axis_{0, 1, 0};
+    float turbulence_strength_ = 0.0f, turbulence_frequency_ = 1.0f;
+    vec3 turbulence_scroll_{0, 0, 0};
     particle_settings& shape(PonkoParticleShape3D kind, vec3 size) {
         c_.shape = static_cast<std::uint32_t>(kind);
         c_.shape_size = size;
@@ -4190,6 +4203,24 @@ public:
     /// meets a wall or the ground without a hard edge. 0 (the default) draws them hard. It reads the scene's
     /// depth, which costs a copy of the frame; target cameras draw particles without it.
     particle_settings& softness(float meters) { softness_ = meters; return *this; }
+    /// Which way particles start, whatever the shape: particle_direction::random (any way, for dust and insects
+    /// drifting in a box), outward (away from the emitter's origin) or shape (the default, the shape's own).
+    particle_settings& direction(particle_direction d) { direction_ = static_cast<std::uint32_t>(d); return *this; }
+    /// Every particle starts along `axis` (not zero, any length), for example {0, -1, 0} for snow.
+    particle_settings& direction_along(vec3 axis) {
+        direction_ = PONKO_PARTICLE_DIRECTION_AXIS;
+        direction_axis_ = axis;
+        return *this;
+    }
+    /// Turbulence: a smooth noise field, fixed in space, bends the particles' paths. `strength` is the fastest it
+    /// moves a particle in m/s along each axis (0, the default, is off), `frequency` how finely it varies in
+    /// features per meter, `scroll` how fast the pattern drifts in m/s.
+    particle_settings& turbulence(float strength, float frequency = 1.0f, vec3 scroll = {0, 0, 0}) {
+        turbulence_strength_ = strength;
+        turbulence_frequency_ = frequency;
+        turbulence_scroll_ = scroll;
+        return *this;
+    }
     /// The C settings (ABI 2: without softness); its key pointers live as long as this object.
     PonkoParticleSettings3D raw() const {
         PonkoParticleSettings3D c = c_;
@@ -4199,7 +4230,7 @@ public:
         c.color_key_count = color_keys_.size();
         return c;
     }
-    /// The versioned C settings (PonkoParticleSettings3DEx): raw() plus softness.
+    /// The versioned C settings (PonkoParticleSettings3DEx): raw() plus softness, direction and turbulence.
     PonkoParticleSettings3DEx raw_ex() const {
         PonkoParticleSettings3DEx x{};
         x.struct_size = sizeof(PonkoParticleSettings3DEx);
@@ -4207,6 +4238,11 @@ public:
         detail::check(ponko_particle_settings3d_ex_defaults(&x));
         x.settings = raw();
         x.softness = softness_;
+        x.direction = direction_;
+        x.direction_axis = direction_axis_;
+        x.turbulence_strength = turbulence_strength_;
+        x.turbulence_frequency = turbulence_frequency_;
+        x.turbulence_scroll = turbulence_scroll_;
         return x;
     }
 };
@@ -9334,6 +9370,23 @@ public:
     }
     /// Emits `count` particles from `e`'s emitter on the next frame.
     void particle_burst(entity e, std::uint32_t count) { detail::check(ponko_ctx_particle_burst(raw_, e, count)); }
+    /// Changes the rate of `e`'s live emitter (particles per second, 0 or more), for an effect that follows the
+    /// weather or the time of day. The particles alive stay and emission goes on from where it was: no burst, no
+    /// gap, nothing reallocated. Throws ponko::error for a negative or non-finite rate.
+    void particle_set_rate(entity e, float per_second) { detail::check(ponko_ctx_particle_set_rate(raw_, e, per_second)); }
+    /// Changes the gravity of `e`'s live emitter (m/s²); the particles alive feel it from the next frame.
+    void particle_set_gravity(entity e, vec3 acceleration) { detail::check(ponko_ctx_particle_set_gravity(raw_, e, acceleration)); }
+    /// Changes the tint over lifetime of `e`'s live emitter (`t` 0 at birth to 1 at death); the particles alive
+    /// take the new colors at their current age. No keys restores the default (white, fading out).
+    void particle_set_color_over_life(entity e, std::initializer_list<particle_color_key> keys) {
+        std::vector<PonkoParticleColorKey> list;
+        for (auto k : keys) list.push_back({k.t, k.value});
+        detail::check(ponko_ctx_particle_set_color_keys(raw_, e, list.data(), list.size()));
+    }
+    /// Changes the turbulence of `e`'s live emitter (see particle_settings::turbulence); strength 0 switches it off.
+    void particle_set_turbulence(entity e, float strength, float frequency = 1.0f, vec3 scroll = {0, 0, 0}) {
+        detail::check(ponko_ctx_particle_set_turbulence(raw_, e, strength, frequency, scroll));
+    }
     /// How many of `e`'s particles are alive.
     std::uint32_t particle_live_count(entity e) {
         std::uint32_t n = 0;

@@ -261,7 +261,7 @@
 
 #define PONKO_POST_EX_VERSION 5
 
-#define PONKO_PARTICLE_SETTINGS3D_EX_VERSION 1
+#define PONKO_PARTICLE_SETTINGS3D_EX_VERSION 2
 
 #define PONKO_CAMERA3D_EX_VERSION 2
 
@@ -1069,6 +1069,13 @@ typedef enum PonkoParticleSpace3D {
   PONKO_PARTICLES_WORLD,
   PONKO_PARTICLES_LOCAL,
 } PonkoParticleSpace3D;
+
+typedef enum PonkoParticleDirection3D {
+  PONKO_PARTICLE_DIRECTION_SHAPE = 0,
+  PONKO_PARTICLE_DIRECTION_AXIS = 1,
+  PONKO_PARTICLE_DIRECTION_RANDOM = 2,
+  PONKO_PARTICLE_DIRECTION_OUTWARD = 3,
+} PonkoParticleDirection3D;
 
 typedef enum PonkoParticleShape2D {
   PONKO_PARTICLES2D_POINT,
@@ -3817,6 +3824,11 @@ typedef struct PonkoParticleSettings3DEx {
   uint32_t version;
   struct PonkoParticleSettings3D settings;
   float softness;
+  uint32_t direction;
+  struct PonkoVec3 direction_axis;
+  float turbulence_strength;
+  float turbulence_frequency;
+  struct PonkoVec3 turbulence_scroll;
 } PonkoParticleSettings3DEx;
 
 typedef struct PonkoCamera3DEx {
@@ -6881,6 +6893,25 @@ enum PonkoStatus ponko_ctx_set_particle_emitter3d(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_particle_burst(struct PonkoCtx *ctx,
                                           uint64_t entity_bits,
                                           uint32_t count);
+
+enum PonkoStatus ponko_ctx_particle_set_rate(struct PonkoCtx *ctx,
+                                             uint64_t entity_bits,
+                                             float rate);
+
+enum PonkoStatus ponko_ctx_particle_set_gravity(struct PonkoCtx *ctx,
+                                                uint64_t entity_bits,
+                                                struct PonkoVec3 gravity);
+
+enum PonkoStatus ponko_ctx_particle_set_color_keys(struct PonkoCtx *ctx,
+                                                   uint64_t entity_bits,
+                                                   const struct PonkoParticleColorKey *color_keys,
+                                                   size_t key_count);
+
+enum PonkoStatus ponko_ctx_particle_set_turbulence(struct PonkoCtx *ctx,
+                                                   uint64_t entity_bits,
+                                                   float strength,
+                                                   float frequency,
+                                                   struct PonkoVec3 scroll);
 
 enum PonkoStatus ponko_ctx_particle_live_count(struct PonkoCtx *ctx,
                                                uint64_t entity_bits,
