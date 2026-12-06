@@ -223,18 +223,33 @@ pub struct GpuMemory {
 /// textures and buffers to system memory, and every frame that reads them
 /// waits on the bus: a game that ran at 60 fps can drop to a few frames a
 /// second. Settings screens can compare an estimate against it.
+///
+/// What the figures mean depends on the GPU: [`shared`](Self::shared) says
+/// whether it has memory of its own or shares the computer's, so a screen
+/// can word it right ("of 24 GB shared" rather than "24 GB card").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct VideoMemory {
-    /// The GPU's own memory, in bytes (what the card is sold with).
+    /// The memory the GPU draws on, in bytes. With its own memory (a
+    /// discrete card), what the card is sold with. When
+    /// [`shared`](Self::shared), the computer's memory the GPU and the
+    /// processor split. Metal doesn't report a discrete card's size: there
+    /// this is the working-set size, the same as `budget`.
     pub total: u64,
     /// How much of it the system lets this process use now, in bytes. It
-    /// is less than `total`: the desktop and other programs hold some, and
-    /// the system keeps a share back.
+    /// is less than `total` where the desktop and other programs hold some
+    /// and the system keeps a share back (on Metal, the device's
+    /// recommended working set).
     pub budget: u64,
     /// How much of it this process uses now, in bytes, by the system's
     /// count (all of the game's GPU memory, the driver's included).
     pub used: u64,
+    /// `true` when the GPU shares the computer's memory (an integrated
+    /// GPU, Apple silicon) instead of having its own: `total` and `budget`
+    /// are then memory the rest of the system uses too, and what a game
+    /// takes there leaves less for everything else.
+    #[serde(default)]
+    pub shared: bool,
 }
 
 impl GpuMemory {
@@ -1676,6 +1691,18 @@ mod tests {
             adapter_bytes: adapter,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn video_memory_saved_before_the_shared_field_reads_back_as_not_shared() {
+        let old: VideoMemory = serde_json::from_str(r#"{"total":8,"budget":6,"used":2}"#).unwrap();
+        assert_eq!((old.total, old.budget, old.used, old.shared), (8, 6, 2, false));
+        let new: VideoMemory = serde_json::from_str(r#"{"total":8,"budget":6,"used":2,"shared":true}"#).unwrap();
+        assert!(new.shared);
+        assert_eq!(
+            serde_json::from_str::<VideoMemory>(&serde_json::to_string(&new).unwrap()).unwrap(),
+            new
+        );
     }
 
     #[test]

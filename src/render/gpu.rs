@@ -2327,7 +2327,7 @@ impl Renderer {
     /// What the system says about this GPU's own memory for the game (see
     /// `memory::video_memory`). Asks the system each call.
     pub fn video_memory(&self) -> Option<crate::perf::VideoMemory> {
-        super::memory::video_memory(&self.device.adapter_info())
+        super::memory::video_memory(&self.device, &self.device.adapter_info())
     }
 
     /// [`gpu_memory`](Self::gpu_memory), and with `list`, every texture and

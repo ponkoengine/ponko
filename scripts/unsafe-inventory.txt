@@ -167,6 +167,9 @@ src/render/metalfx/macos.rs | temporal_support | src/render/upscale_render_test.
 src/render/metalfx/macos.rs | with_device | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
 src/render/memory.rs | metal_allocated_bytes | src/render/gpu_memory_render_test.rs::adapter_figure_child | gpu
 src/render/memory.rs | dxgi_video_memory | src/render/memory.rs::dxgi_reports_the_video_memory_of_a_real_adapter | windows
+src/render/memory.rs | metal_video_memory | src/render/gpu_memory_render_test.rs::video_memory_child | gpu
+src/render/memory.rs | physical_memory | src/render/memory.rs::the_computers_memory_is_read_from_the_system | macos
+src/render/memory.rs | vulkan_video_memory | src/render/gpu_memory_render_test.rs::video_memory_child | gpu
 
 # Screen readers: the platform adapters attach to a view (macOS) or a window
 # (Windows): one with no window, one never shown, and, for the engine's own

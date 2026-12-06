@@ -259,7 +259,7 @@
 
 #define PONKO_LIGHTING_EX_VERSION 1
 
-#define PONKO_POST_EX_VERSION 5
+#define PONKO_POST_EX_VERSION 6
 
 #define PONKO_PARTICLE_SETTINGS3D_EX_VERSION 1
 
@@ -3003,6 +3003,25 @@ typedef struct PonkoTerrainMaterialDesc {
   float roughness;
 } PonkoTerrainMaterialDesc;
 
+typedef float (*PonkoSweepHeightFn)(float x, float z, void *user);
+
+typedef struct PonkoSweepOptions {
+  bool closed_path;
+  bool closed_profile;
+  bool cap_ends;
+  bool smooth_path;
+  float max_segment_length;
+  float miter_limit;
+  struct PonkoVec3 up;
+  float bank;
+  float uv_scale;
+  bool second_uv;
+  bool hard_edges;
+  PonkoSweepHeightFn height;
+  void *height_user;
+  float height_offset;
+} PonkoSweepOptions;
+
 typedef struct PonkoMeshView {
   const struct PonkoVec3 *positions;
   const struct PonkoVec3 *normals;
@@ -3803,6 +3822,9 @@ typedef struct PonkoPostEx {
   bool auto_exposure_has_mask;
   struct PonkoTexture auto_exposure_mask;
   bool ssr_transparent;
+  float auto_exposure_neutral_band;
+  float auto_exposure_correction;
+  bool auto_exposure_proportional;
 } PonkoPostEx;
 
 typedef struct PonkoPostVolume {
@@ -8673,6 +8695,14 @@ struct PonkoMeshData *ponko_mesh_data_heightfield(const float *heights,
                                                   size_t count,
                                                   float size,
                                                   uint32_t step);
+
+struct PonkoSweepOptions ponko_mesh_sweep_defaults(void);
+
+struct PonkoMeshData *ponko_mesh_data_sweep(const struct PonkoVec3 *path,
+                                            size_t path_count,
+                                            const struct PonkoVec2 *profile,
+                                            size_t profile_count,
+                                            const struct PonkoSweepOptions *options);
 
 enum PonkoStatus ponko_mesh_data_set_colors(struct PonkoMeshData *data,
                                             const struct PonkoColor *colors,
