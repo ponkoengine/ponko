@@ -3,7 +3,9 @@
 // vec4<f32>` run once per texel of a render target, each frame, reading
 // the target as it was. The engine builds each one from the mesh prelude
 // (frame and material bindings and helpers), this file's first part, the
-// game's shader and this file's second part (`compute_main.wgsl`).
+// game's shader and this file's second part: `compute_main.wgsl` where the
+// GPU has compute shaders, `compute_fragment_main.wgsl` where it hasn't
+// (WebGL2), which runs `compute` as a fragment shader over the target.
 
 // One texel of the target, as `compute` gets it.
 struct Cell {
@@ -14,7 +16,6 @@ struct Cell {
 };
 
 @group(3) @binding(0) var state_in: texture_2d<f32>;
-@group(3) @binding(1) var state_out: texture_storage_2d<rgba16float, write>;
 
 // What texel `pixel` holds now, clamped to the edges (for neighbours).
 fn cell_at(pixel: vec2<i32>) -> vec4<f32> {
@@ -25,7 +26,10 @@ fn cell_at(pixel: vec2<i32>) -> vec4<f32> {
 // ---- the game's compute pass ----
 //@@ponko-game@@
 // ---- the engine's entry point ----
-// The compute entry point: one invocation per texel, in 8 x 8 groups.
+// The compute entry point: one invocation per texel, in 8 x 8 groups,
+// writing a scratch copy of the target (copied back after the pass).
+@group(3) @binding(1) var state_out: texture_storage_2d<rgba16float, write>;
+
 @compute @workgroup_size(8, 8)
 fn cs_compute(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = vec2<i32>(textureDimensions(state_in));

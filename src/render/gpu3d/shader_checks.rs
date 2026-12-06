@@ -81,8 +81,8 @@ pub(super) enum Swap {
         old: Option<(wgpu::ShaderModule, wgpu::RenderPipeline)>,
     },
     Compute {
-        new: wgpu::ComputePipeline,
-        old: Option<(Option<wgpu::ComputePipeline>, bool)>,
+        new: super::compute_fragment::PassPipeline,
+        old: Option<(Option<super::compute_fragment::PassPipeline>, bool)>,
     },
 }
 

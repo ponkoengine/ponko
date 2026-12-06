@@ -59,10 +59,21 @@ pub struct Compute {
 ///
 /// **GPUs without compute shaders** (WebGL2,
 /// [`GpuFeature::Compute`](crate::render::GpuFeature::Compute) not
-/// [available](crate::render::GpuCapabilities::available)):
-/// [`Graphics::try_create_compute`] returns an error for a texture pass, and
-/// buffer passes do nothing, at both stages; the rest of the frame draws as
-/// without them.
+/// [available](crate::render::GpuCapabilities::available)): a texture
+/// pass runs as a fragment pass, at both stages, with the same results
+/// (within 16-bit float rounding). The engine draws the same `compute`
+/// function over a scratch texture the size of the target, one fragment
+/// per texel, reading the target as it was, then draws the scratch
+/// texture back into the target: the game's code and `cfg`s don't change,
+/// but the shader must be portable (see
+/// [`Graphics::create_compute`](crate::gfx::Graphics::create_compute)), or
+/// making it there returns an error naming what isn't. Mipmapped targets
+/// get their levels, and [`Graphics::read_render_target`](crate::gfx::Graphics::read_render_target)
+/// reads the result, as on the compute path. It costs one more full-screen
+/// draw per pass. Buffer passes need storage buffers, which WebGL2 lacks:
+/// making one succeeds (so the same game runs), warns once that it is
+/// skipped there, and it does nothing; the rest of the frame draws as
+/// without it.
 ///
 /// ```no_run
 /// # use ponko::prelude::*;
@@ -159,8 +170,10 @@ impl Graphics {
     /// For GPU buffers, define `fn update(i: u32)` instead, accessing the
     /// read-write `items: array<vec4<f32>>`. Schedule it with
     /// [`crate::render::ComputePass::for_buffer`]; it shares the texture passes' frame uniforms
-    /// and ordering. WebGL2 skips buffer compute passes; shaders reading
-    /// `items` and GPU-buffer draw setup report the storage requirement.
+    /// and ordering. WebGL2 skips buffer compute passes, with a warning when
+    /// one is made (it has no storage buffers); shaders reading `items` and
+    /// GPU-buffer draw setup report the storage requirement. Texture passes
+    /// run there as fragment passes (see [`ComputePass`](crate::render::ComputePass)).
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -243,6 +256,27 @@ impl Graphics {
     /// Makes a compute pass shader from WGSL source; `name` is for error
     /// messages. See [`Graphics::load_compute`](crate::gfx::Graphics::load_compute) for what it defines.
     ///
+    /// **Portable texture passes.** On GPUs without compute shaders
+    /// (WebGL2) a texture pass runs as a fragment pass (see
+    /// [`ComputePass`](crate::render::ComputePass)). The same shader runs on
+    /// both paths when `compute` and the functions it calls only compute
+    /// the one texel's value from: `c` and `cell_at` (the target as it was),
+    /// `frame`, `material` and the material's textures (`textureLoad`,
+    /// `textureSampleLevel`, `textureSampleGrad`, `textureDimensions`), the
+    /// scene at the scene stage (`scene_color`, `scene_position`,
+    /// `scene_distance`), and plain WGSL (math, `var` locals, loops,
+    /// branches, functions, `const`s). It may not use what only a compute
+    /// shader has, or what a compute shader lacks: workgroup or storage
+    /// barriers, `var<workgroup>` or `var<storage>`, atomics, subgroup and
+    /// quad operations, `textureStore`, derivatives (`dpdx`, `dpdy`,
+    /// `fwidth`), sampling with an implicit level (`textureSample`,
+    /// `textureSampleBias`, `textureSampleCompare`), `discard`, and entry
+    /// points or bindings of its own. On the fragment path such a shader is
+    /// rejected with an [`ErrorKind::Shader`](crate::error::ErrorKind::Shader)
+    /// naming the construct and where it is; on GPUs with compute shaders it
+    /// runs, and the engine warns that it won't run on WebGL2. A pass has
+    /// one output, its target's texel (four 16-bit floats).
+    ///
     /// ```
     /// # use ponko::prelude::*;
     /// Game::new("t", 1, 1).run_headless(0, |ctx| {
@@ -268,7 +302,10 @@ impl Graphics {
     /// # Errors
     ///
     /// [`ErrorKind::Shader`](crate::error::ErrorKind::Shader) if it doesn't
-    /// compile, with the compiler's log in the message.
+    /// compile, with the compiler's log in the message; on a GPU without
+    /// compute shaders (WebGL2), also if a texture pass uses what can't run
+    /// as a fragment pass (see [`create_compute`](Self::create_compute)),
+    /// with the construct named.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -288,6 +325,20 @@ impl Graphics {
         Ok(Compute { id })
     }
 
+    /// Whether this GPU runs texture compute passes as fragment passes (no
+    /// compute shaders: WebGL2). False headless or without a GPU. The
+    /// engine's own kits that have a CPU path of their own (the water's
+    /// ripples and spectrum) keep it there, as before fragment passes.
+    pub(crate) fn computes_as_fragments(&self) -> bool {
+        #[cfg(feature = "window")]
+        if let Some(renderer) = self.renderer.as_ref()
+            && !self.headless
+        {
+            return renderer.computes_as_fragments();
+        }
+        false
+    }
+
     /// Checks compute `source` and builds its pipeline, as `replace` or as the next one.
     fn compile_compute(
         &mut self,
@@ -296,6 +347,16 @@ impl Graphics {
         id: u32,
         replace: bool,
     ) -> Result<(), Box<super::ShaderDiagnostic>> {
+        // Where texture passes run as fragment passes (WebGL2), what can't
+        // run there is named first, before the compiler's own message.
+        #[cfg(feature = "window")]
+        if let Some(renderer) = self.renderer.as_ref()
+            && !self.headless
+            && renderer.computes_as_fragments()
+            && !crate::render::defines_function(source, "update")
+        {
+            crate::render::require_texel_portable(name, source)?;
+        }
         #[cfg(feature = "window")]
         crate::render::diagnose(
             name,

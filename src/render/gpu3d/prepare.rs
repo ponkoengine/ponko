@@ -842,10 +842,12 @@ impl Renderer3D {
                 }
                 continue;
             }
-            if let Some(state) =
-                self.render_targets
-                    .compute_state(device, target, self.compute_layouts.as_ref().map(|l| &l.0))
-            {
+            if let Some(state) = self.render_targets.compute_state(
+                device,
+                target,
+                self.compute_layouts.as_ref().map(|l| &l.0),
+                self.fragment_compute.as_ref(),
+            ) {
                 list.push((compute, state, material));
             }
         }

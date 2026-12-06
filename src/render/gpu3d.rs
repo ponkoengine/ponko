@@ -67,6 +67,7 @@
 //! `targets.rs` makes their images, so a new one of those still touches
 //! pass preparation, the targets and `passes.rs`.
 
+mod compute_fragment;
 mod crowds;
 mod custom_passes;
 mod depth_copy;
@@ -262,7 +263,7 @@ const SKY_SIZE: (u32, u32) = (256, 128);
 
 /// Whether `device` runs compute passes: WebGL2 has no compute shaders
 /// or storage textures.
-fn can_compute(device: &wgpu::Device) -> bool {
+pub(super) fn can_compute(device: &wgpu::Device) -> bool {
     GpuLimits::of(device).compute()
 }
 
@@ -337,6 +338,9 @@ pub(crate) struct Renderer3D {
     /// The compute passes' bind group and pipeline layouts; `None` where
     /// the GPU can't run compute shaders (WebGL2).
     compute_layouts: Option<(wgpu::BindGroupLayout, wgpu::PipelineLayout)>,
+    /// What texture compute passes take to run as fragment passes, where
+    /// the GPU has no compute shaders (see `compute_fragment.rs`).
+    fragment_compute: Option<compute_fragment::FragmentCompute>,
 
     // ---- Resources: live until the game frees them ----
     /// Meshes, materials, texture arrays and GPU buffers (see `resources.rs`).
@@ -348,7 +352,7 @@ pub(crate) struct Renderer3D {
     /// passes made for them (see `targets.rs`).
     render_targets: RenderTargets,
     /// Compute pass pipelines, by compute id.
-    compute_pipelines: Vec<Option<wgpu::ComputePipeline>>,
+    compute_pipelines: Vec<Option<compute_fragment::PassPipeline>>,
     /// Which of them write a GPU buffer.
     buffer_computes: Vec<bool>,
     pub(super) static_batches: Vec<Option<StaticBatch>>,
@@ -1074,6 +1078,11 @@ impl Renderer3D {
             });
             (compute_layout, compute_pipeline_layout)
         });
+        let fragment_compute = (!compute).then(|| {
+            compute_fragment::FragmentCompute::new(device, &frame_bindings, &material_layout, &scene_layout, |layout| {
+                frame_sources.texel_bind_group(device, layout, &frame_buffer, &lights)
+            })
+        });
         let storage_write = storage_supported.then(|| {
             let binding = storage_layout(false);
             let pipeline = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1211,6 +1220,7 @@ impl Renderer3D {
             crowds: crowds::Crowds::new(shadow_layout.clone()),
             buffer_computes: Vec::new(),
             compute_layouts,
+            fragment_compute,
             skinning: skinning::Skinning::new(device, GpuLimits::of(device).gpu_skinning()),
             particles,
             debug_lines: None,
@@ -1336,32 +1346,14 @@ impl Renderer3D {
         name: &str,
         user: &str,
     ) -> Result<(), Box<ShaderDiagnostic>> {
-        let source = compose_compute(user);
-        super::diagnose(name, ShaderKind::Compute, COMPUTE_VARIANT, &source)?;
-        let layouts = if defines(user, "update") {
-            &self.resources.storage_write
-        } else {
-            &self.compute_layouts
-        };
-        if layouts.is_none() && defines(user, "update") {
+        let buffer = defines(user, "update");
+        let Some((pipeline, verdict)) = self.build_pass_pipeline(device, name, user)? else {
+            // A buffer pass where the GPU has no storage buffers: made, and
+            // skipped every frame.
             write_slot(&mut self.buffer_computes, id, true);
             write_slot(&mut self.compute_pipelines, id, None);
             return Ok(());
-        }
-        let Some((_, layout)) = layouts else {
-            return Err(super::without_location(
-                name,
-                ShaderKind::Compute,
-                COMPUTE_VARIANT,
-                "this GPU can't run compute passes (WebGL2 has no compute shaders)".to_string(),
-            ));
         };
-        let (pipeline, verdict) = self.checked_compute(
-            device,
-            layout,
-            name,
-            &for_samples(&source, self.samples, self.float_depth),
-        )?;
         self.installed(ShaderKind::Compute, id);
         if let Some(verdict) = verdict {
             let swap = Swap::Compute {
@@ -1370,26 +1362,84 @@ impl Renderer3D {
             };
             self.wait_for_verdict(id, name, COMPUTE_VARIANT, swap, verdict);
         }
-        write_slot(&mut self.buffer_computes, id, defines(user, "update"));
+        write_slot(&mut self.buffer_computes, id, buffer);
         write_slot(&mut self.compute_pipelines, id, Some(pipeline));
         Ok(())
     }
 
-    /// Builds a compute pass's pipeline from its checked `source` in a GPU
-    /// error scope; the verdict comes with it if the GPU answers later.
-    fn checked_compute(
+    /// Checks compute pass `user` and builds its pipeline: a compute
+    /// pipeline where the GPU has compute shaders, a fragment one for a
+    /// texture pass where it hasn't (see `compute_fragment.rs`), `None` for
+    /// a buffer pass the GPU can't run (no storage buffers: WebGL2),
+    /// which is skipped with a warning.
+    fn build_pass_pipeline(
         &self,
         device: &wgpu::Device,
-        layout: &wgpu::PipelineLayout,
         name: &str,
-        source: &str,
-    ) -> Result<(wgpu::ComputePipeline, Option<shader_checks::Verdict>), Box<ShaderDiagnostic>> {
+        user: &str,
+    ) -> Result<Option<(compute_fragment::PassPipeline, Option<shader_checks::Verdict>)>, Box<ShaderDiagnostic>> {
+        use compute_fragment::PassPipeline;
+        // No frame binding for the terrain height map here: the helpers read nothing.
+        let source = shaders::with_terrain_height(compose_compute(user), false);
+        super::diagnose(name, ShaderKind::Compute, COMPUTE_VARIANT, &source)?;
+        let buffer = defines(user, "update");
+        let layouts = if buffer {
+            &self.resources.storage_write
+        } else {
+            &self.compute_layouts
+        };
+        if let Some((_, layout)) = layouts {
+            if !buffer && let Some((_, message)) = super::shader_diagnostics::texel_portability(user) {
+                crate::render::traffic::warn(&format!(
+                    "ponko: compute pass `{name}` won't run on GPUs without compute shaders (WebGL2): it {message}"
+                ));
+            }
+            let source = for_samples(&source, self.samples, self.float_depth);
+            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let pipeline = build_compute(device, layout, name, &source);
+            return self
+                .pipeline_verdict(scope, name, COMPUTE_VARIANT)
+                .map(|verdict| Some((PassPipeline::Compute(pipeline), verdict)));
+        }
+        if buffer {
+            crate::render::traffic::warn(&format!(
+                "ponko: compute pass `{name}` updates a GPU buffer, which needs storage buffers; this GPU has none (WebGL2), so the pass is skipped every frame. Texture compute passes (`fn compute(c: Cell)`) run there as fragment passes"
+            ));
+            return Ok(None);
+        }
+        let Some(fragment) = &self.fragment_compute else {
+            return Err(super::without_location(
+                name,
+                ShaderKind::Compute,
+                COMPUTE_VARIANT,
+                "this GPU can't run compute passes".to_string(),
+            ));
+        };
+        // The same code as a fragment shader: what can't run there is
+        // named, never left to run differently.
+        super::shader_diagnostics::require_texel_portable(name, user)?;
+        let variant = super::shader_diagnostics::COMPUTE_FRAGMENT_VARIANT;
+        let source = shaders::with_terrain_height(compose_compute_fragment(user), false);
+        super::diagnose(name, ShaderKind::Compute, variant, &source)?;
+        let source = for_samples(&source, self.samples, self.float_depth);
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let pipeline = build_compute(device, layout, name, source);
+        let pipeline = compute_fragment::build_fragment_compute(device, &fragment.pipeline_layout, name, &source);
+        self.pipeline_verdict(scope, name, variant)
+            .map(|verdict| Some((PassPipeline::Fragment(pipeline), verdict)))
+    }
+
+    /// The end of a compute pass pipeline's GPU error scope: an error, or
+    /// the verdict to wait for if the GPU answers later.
+    fn pipeline_verdict(
+        &self,
+        scope: wgpu::ErrorScopeGuard,
+        name: &str,
+        variant: &str,
+    ) -> Result<Option<shader_checks::Verdict>, Box<ShaderDiagnostic>> {
         match end_scope(scope, self.defer_checks()) {
-            Ok(None) => Ok((pipeline, None)),
-            Ok(Some(error)) => Err(rejected(name, ShaderKind::Compute, COMPUTE_VARIANT, &error)),
-            Err(verdict) => Ok((pipeline, Some(verdict))),
+            Ok(None) => Ok(None),
+            Ok(Some(error)) => Err(rejected(name, ShaderKind::Compute, variant, &error)),
+            Err(verdict) => Ok(Some(verdict)),
         }
     }
 
@@ -1414,22 +1464,9 @@ impl Renderer3D {
         name: &str,
         user: &str,
     ) -> Result<(), Box<ShaderDiagnostic>> {
-        let source = compose_compute(user);
-        super::diagnose(name, ShaderKind::Compute, COMPUTE_VARIANT, &source)?;
-        let layouts = if defines(user, "update") {
-            &self.resources.storage_write
-        } else {
-            &self.compute_layouts
-        };
-        let Some((_, layout)) = layouts else {
+        let Some((pipeline, verdict)) = self.build_pass_pipeline(device, name, user)? else {
             return Ok(());
         };
-        let (pipeline, verdict) = self.checked_compute(
-            device,
-            layout,
-            name,
-            &for_samples(&source, self.samples, self.float_depth),
-        )?;
         let i = id as usize;
         if i >= self.compute_pipelines.len() {
             return Ok(());

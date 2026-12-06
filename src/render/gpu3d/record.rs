@@ -313,6 +313,32 @@ pub(super) fn still_moves(shader: &super::shaders::ShaderPipelines, kept: bool) 
     past.time || (past.items && kept)
 }
 
+/// A render pass over all of `view`, for a texture compute pass run as
+/// fragments: every texel is written, so nothing is loaded.
+fn texel_pass<'e>(
+    encoder: &'e mut wgpu::CommandEncoder,
+    label: &str,
+    view: &wgpu::TextureView,
+    timestamps: Option<wgpu::RenderPassTimestampWrites<'_>>,
+) -> wgpu::RenderPass<'e> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(label),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: timestamps,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
+}
+
 impl Renderer3D {
     /// Where the lit frame's color pass draws, and what it resolves into:
     /// the multisampled color target resolving into the lit image, or with
@@ -340,15 +366,22 @@ impl Renderer3D {
         time: &PassTimer<'_, '_>,
         steps: ComputeSteps,
     ) {
+        use super::compute_fragment::PassPipeline;
         for &(compute, state, material) in list {
+            let pipeline = self.compute_pipelines[compute as usize]
+                .as_ref()
+                .expect("invariant: list_computes lists only passes with a pipeline");
             if state & (1 << 31) != 0 {
+                let PassPipeline::Compute(pipeline) = pipeline else {
+                    continue; // buffer passes never run as fragments
+                };
                 passes::mark(steps.buffer);
                 let buffer = self.resources.storage_buffers[state & !(1 << 31)].as_ref().unwrap();
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("GPU buffer update"),
                     timestamp_writes: None,
                 });
-                pass.set_pipeline(self.compute_pipelines[compute as usize].as_ref().unwrap());
+                pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, &self.frame_bind_group, &[]);
                 pass.set_bind_group(1, self.resources.material(material).base_bind_group(), &[]);
                 pass.set_bind_group(2, scene, &[]);
@@ -357,30 +390,61 @@ impl Renderer3D {
                 continue;
             }
             let state = &self.render_targets.computes[state].1;
-            passes::mark(steps.texture);
-            {
-                let timestamps = time(steps.timer).map(|t| wgpu::ComputePassTimestampWrites {
-                    query_set: t.query_set,
-                    beginning_of_pass_write_index: t.beginning_of_pass_write_index,
-                    end_of_pass_write_index: t.end_of_pass_write_index,
-                });
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("3d compute"),
-                    timestamp_writes: timestamps,
-                });
-                pass.set_pipeline(self.compute_pipelines[compute as usize].as_ref().unwrap());
-                pass.set_bind_group(0, &self.frame_bind_group, &[]);
-                pass.set_bind_group(1, self.resources.material(material).base_bind_group(), &[]);
-                pass.set_bind_group(2, scene, &[]);
-                pass.set_bind_group(3, &state.group, &[]);
-                let size = state.target.size();
-                pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
+            match (pipeline, &state.fragment, &self.fragment_compute) {
+                (PassPipeline::Compute(pipeline), None, _) => {
+                    passes::mark(steps.texture);
+                    {
+                        let timestamps = time(steps.timer).map(|t| wgpu::ComputePassTimestampWrites {
+                            query_set: t.query_set,
+                            beginning_of_pass_write_index: t.beginning_of_pass_write_index,
+                            end_of_pass_write_index: t.end_of_pass_write_index,
+                        });
+                        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                            label: Some("3d compute"),
+                            timestamp_writes: timestamps,
+                        });
+                        pass.set_pipeline(pipeline);
+                        pass.set_bind_group(0, &self.frame_bind_group, &[]);
+                        pass.set_bind_group(1, self.resources.material(material).base_bind_group(), &[]);
+                        pass.set_bind_group(2, scene, &[]);
+                        pass.set_bind_group(3, &state.group, &[]);
+                        let size = state.target.size();
+                        pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
+                    }
+                    encoder.copy_texture_to_texture(
+                        state.scratch.as_image_copy(),
+                        state.target.as_image_copy(),
+                        state.target.size(),
+                    );
+                }
+                (PassPipeline::Fragment(pipeline), Some(views), Some(fragment)) => {
+                    passes::mark(steps.texture);
+                    // The pass draws the new values into the scratch
+                    // texture, reading the target as it was...
+                    {
+                        let mut pass = texel_pass(
+                            encoder,
+                            "3d compute as fragments",
+                            &views.scratch_view,
+                            time(steps.timer),
+                        );
+                        pass.set_pipeline(pipeline);
+                        pass.set_bind_group(0, &fragment.frame_group, &[]);
+                        pass.set_bind_group(1, self.resources.material(material).base_bind_group(), &[]);
+                        pass.set_bind_group(2, scene, &[]);
+                        pass.set_bind_group(3, &state.group, &[]);
+                        pass.draw(0..3, 0..1);
+                    }
+                    // ...then draws them back into the target's first level.
+                    let mut pass = texel_pass(encoder, "3d compute copy back", &views.target_view, None);
+                    pass.set_pipeline(&fragment.copy);
+                    pass.set_bind_group(0, &views.copy_group, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+                // A pipeline and a target made for different paths: never
+                // on one device.
+                _ => {}
             }
-            encoder.copy_texture_to_texture(
-                state.scratch.as_image_copy(),
-                state.target.as_image_copy(),
-                state.target.size(),
-            );
         }
     }
 

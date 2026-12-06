@@ -547,6 +547,30 @@ fn the_map_never_takes_the_slot_the_extra_material_images_need() {
     assert!(g > 170 && r < 30, "the map and the extra image read together: {r} {g}");
 }
 
+/// Compute passes and sky shaders have no frame binding for the map, so the
+/// helpers they call read nothing (as on a device without the slot) instead
+/// of failing the pipeline; a screen effect has the frame group and reads it.
+/// (With the fallback removed, the compute pass was rejected: "binding 11 is
+/// not available in the pipeline layout".)
+#[test]
+fn effects_compute_passes_and_sky_shaders_may_call_the_helpers_and_read_nothing() {
+    let Some(mut ctx) = with_map((64, 64), &hills()) else {
+        return;
+    };
+    assert!(
+        ctx.gfx.terrain_height_map().is_some(),
+        "the map is made: the slot is there"
+    );
+    let effect = "fn effect(p: Pixel) -> vec3<f32> { return p.color + vec3<f32>(terrain_height(vec2<f32>(0.0))); }";
+    ctx.gfx.try_create_effect("height effect", effect).expect("an effect");
+    let compute = "fn compute(c: Cell) -> vec4<f32> { return vec4<f32>(terrain_height(vec2<f32>(0.0))); }";
+    ctx.gfx
+        .try_create_compute("height compute", compute)
+        .expect("a compute pass");
+    let sky = "fn sky(dir: vec3<f32>) -> vec3<f32> { return vec3<f32>(terrain_height(dir.xz), 0.0, 0.0); }";
+    ctx.gfx.try_create_sky_shader("height sky", sky).expect("a sky shader");
+}
+
 #[test]
 fn heights_outside_the_map_read_the_height_outside() {
     // A map over a quarter of the sheet; outside it reads 12 m (above the level).

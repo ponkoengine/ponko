@@ -146,7 +146,7 @@ fails when it is out of date; `PONKO_UPDATE_BOOK=1 cargo test -p ponko
 | storage buffers per shader stage | 8 | 0 |
 | compute workgroups per dimension | 65535 | 0 |
 | `timestamps` | no, no GPU pass times; RenderStats::gpu_ms is None | no, no GPU pass times; RenderStats::gpu_ms is None |
-| `compute` | yes | no, compute passes and the effects that need them are skipped (see the other entries) |
+| `compute` | yes | no, texture compute passes run as fragment passes, with the same results; buffer compute passes and the effects that need compute shaders are skipped (see the other entries) |
 | `storage_buffers` | yes | no, GPU buffers are not created and compute passes using them do nothing; material shaders reading `items` and GPU-buffer instance setup report an error with a fix to use CPU-backed instance batches or model entities |
 | `compute_culling` | yes | no, instance batches are culled on the CPU, cell by cell, and drawn with direct draws (the same picture); crowds are culled on the CPU and drawn from frames posed when they are made |
 | `gpu_skinning` | yes | no, skinned and morphed meshes are posed on the CPU |
