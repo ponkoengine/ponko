@@ -30,6 +30,7 @@ pub use shape::{NavConvexPolygon, NavObstacleShape};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod carve;
+mod save;
 mod shape;
 
 static NEXT_REVISION: AtomicU64 = AtomicU64::new(1);
@@ -217,6 +218,57 @@ fn bake_error(e: &bake::BakeError, s: &NavBakeSettings) -> NavBakeError {
     }
 }
 
+/// Rejects bake settings that cannot make a navmesh (also what a loaded file's
+/// settings must satisfy).
+fn check_settings(s: &NavBakeSettings) -> Result<(), NavBakeError> {
+    if ![
+        s.agent_radius,
+        s.agent_height,
+        s.max_climb,
+        s.max_slope,
+        s.cell_size,
+        s.cell_height,
+    ]
+    .iter()
+    .all(|x| x.is_finite())
+        || s.agent_radius < 0.0
+        || s.agent_height <= 0.0
+        || s.max_climb < 0.0
+        || !(0.0..90.0).contains(&s.max_slope)
+        || s.cell_size <= 0.0
+        || s.cell_height <= 0.0
+        || !(8..=255).contains(&s.tile_size)
+    {
+        return Err(error("invalid navigation bake settings"));
+    }
+    Ok(())
+}
+
+/// Every polygon of every tile with its bounds, in tile order, into `out`.
+fn collect_polygon_bounds(mesh: &detour::NavMesh, out: &mut Vec<PolygonBounds>) {
+    out.clear();
+    for i in 0..mesh.max_tiles() as usize {
+        let (Some(tile), Some(base)) = (mesh.tile(i), mesh.poly_ref_base(i)) else {
+            continue;
+        };
+        for (j, poly) in tile.polys.iter().enumerate() {
+            let mut min = Vec3::splat(f32::INFINITY);
+            let mut max = Vec3::splat(f32::NEG_INFINITY);
+            for &v in &poly.verts[..poly.vert_count as usize] {
+                let at = v as usize * 3;
+                let p = Vec3::from_slice(&tile.verts[at..at + 3]);
+                min = min.min(p);
+                max = max.max(p);
+            }
+            out.push(PolygonBounds {
+                reference: base | j as detour::PolyRef,
+                min,
+                max,
+            });
+        }
+    }
+}
+
 struct PolygonBounds {
     reference: detour::PolyRef,
     min: Vec3,
@@ -253,6 +305,8 @@ struct NavState {
     crowd_owners: Vec<Option<Entity>>,
     crowd_workspace: Workspace,
     crowd_stats: NavCrowdStats,
+    /// [`NavMesh3D::hash_inputs`] of what this mesh was baked from.
+    input_hash: u64,
     /// Present only when baked with `NavBakeSettings::carving`.
     cache: Option<carve::LayerCache>,
     /// The carving obstacles the cached layers are rebuilt with, in order.
@@ -415,26 +469,7 @@ impl NavMesh3D {
 impl NavState {
     fn bake(sources: &[NavSource], settings: NavBakeSettings) -> Result<Self, NavBakeError> {
         let s = settings;
-        if ![
-            s.agent_radius,
-            s.agent_height,
-            s.max_climb,
-            s.max_slope,
-            s.cell_size,
-            s.cell_height,
-        ]
-        .iter()
-        .all(|x| x.is_finite())
-            || s.agent_radius < 0.0
-            || s.agent_height <= 0.0
-            || s.max_climb < 0.0
-            || !(0.0..90.0).contains(&s.max_slope)
-            || s.cell_size <= 0.0
-            || s.cell_height <= 0.0
-            || !(8..=255).contains(&s.tile_size)
-        {
-            return Err(error("invalid navigation bake settings"));
-        }
+        check_settings(&s)?;
         let mut verts = Vec::new();
         let mut tris = Vec::new();
         for source in sources {
@@ -475,7 +510,7 @@ impl NavState {
         // with the tile count instead of capping the level size.
         config.max_total_bytes = SETUP_BYTES + grid.count * config.tile_limits.max_tile_bytes;
         let (mesh, cache) = if s.carving {
-            let (mesh, cache) = carve::bake_layers(&verts, &tris, &config, grid.layout())?;
+            let (mesh, cache) = carve::bake_layers(&verts, &tris, &s, &config, grid.layout())?;
             (mesh, Some(cache))
         } else {
             let baked = bake::tiles(&bake::Input::new(&verts, &tris), &config, &mut Workspace::new())
@@ -485,29 +520,20 @@ impl NavState {
                 None,
             )
         };
+        Ok(Self::assemble(mesh, settings, cache, NavMesh3D::hash_inputs(sources, &settings)))
+    }
+
+    /// The state of a navmesh whose tiles are in place and nothing has run
+    /// yet: no obstacles, no crowd, nothing carved.
+    fn assemble(
+        mesh: detour::NavMesh,
+        settings: NavBakeSettings,
+        cache: Option<carve::LayerCache>,
+        input_hash: u64,
+    ) -> Self {
         let mut polygons = Vec::new();
-        for i in 0..mesh.max_tiles() as usize {
-            let Some(tile) = mesh.tile(i) else {
-                continue;
-            };
-            let base = mesh.poly_ref_base(i).expect("resident tile has reference");
-            for (j, poly) in tile.polys.iter().enumerate() {
-                let mut min = Vec3::splat(f32::INFINITY);
-                let mut max = Vec3::splat(f32::NEG_INFINITY);
-                for &v in &poly.verts[..poly.vert_count as usize] {
-                    let at = v as usize * 3;
-                    let p = Vec3::from_slice(&tile.verts[at..at + 3]);
-                    min = min.min(p);
-                    max = max.max(p);
-                }
-                polygons.push(PolygonBounds {
-                    reference: base | j as detour::PolyRef,
-                    min,
-                    max,
-                });
-            }
-        }
-        Ok(Self {
+        collect_polygon_bounds(&mesh, &mut polygons);
+        Self {
             mesh,
             settings,
             polygons,
@@ -521,10 +547,11 @@ impl NavState {
             crowd_owners: Vec::new(),
             crowd_workspace: Workspace::new(),
             crowd_stats: NavCrowdStats::default(),
+            input_hash,
             cache,
             carved: Vec::new(),
             carve_failed: false,
-        })
+        }
     }
 
     fn sample_position(&self, point: Vec3, max_distance: f32) -> Option<Vec3> {
