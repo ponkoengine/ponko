@@ -1026,6 +1026,10 @@ mod tests {
         );
         assert_eq!(PonkoMaterialDescEx::len_of(6), None);
         assert!(PonkoNavBakeSettingsEx::len_of(1).unwrap() <= size_of::<PonkoNavBakeSettingsEx>());
-        assert_eq!(PonkoLightingEx::len_of(2), None);
+        assert_eq!(
+            PonkoLightingEx::len_of(2),
+            Some(offset_of!(PonkoLightingEx, shadow_strength) + 4)
+        );
+        assert_eq!(PonkoLightingEx::len_of(3), None);
     }
 }
