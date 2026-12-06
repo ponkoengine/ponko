@@ -209,7 +209,9 @@ impl RenderTargets {
         if as_fragments && let Err(message) = super::compute_fragment::fragment_target_format(texture.format()) {
             if !self.unrunnable.contains(&id) {
                 self.unrunnable.push(id);
-                crate::render::traffic::warn(&format!("ponko: compute passes on render target {id} are skipped: {message}"));
+                crate::render::traffic::warn(&format!(
+                    "ponko: compute passes on render target {id} are skipped: {message}"
+                ));
             }
             return None;
         }

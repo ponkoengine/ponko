@@ -145,34 +145,98 @@ pub(crate) fn require_material_storage(name: &str, variant: &str, user: &str) ->
 /// same on both paths.
 #[cfg(feature = "3d")]
 const NOT_PORTABLE: &[(&[&str], &str, &str)] = &[
-    (&["workgroupBarrier"], "a workgroup barrier", "texels run as independent fragments with no workgroup to wait for; read neighbours with `cell_at`, which sees the target as it was before the pass"),
-    (&["storageBarrier"], "a storage barrier", "a texel pass shares no memory between texels; read neighbours with `cell_at`"),
-    (&["textureBarrier"], "a texture barrier", "a texel pass writes only its own texel; read neighbours with `cell_at`"),
-    (&["workgroupUniformLoad"], "a workgroup load", "a texel pass has no workgroup memory; compute the value per texel"),
+    (
+        &["workgroupBarrier"],
+        "a workgroup barrier",
+        "texels run as independent fragments with no workgroup to wait for; read neighbours with `cell_at`, which sees the target as it was before the pass",
+    ),
+    (
+        &["storageBarrier"],
+        "a storage barrier",
+        "a texel pass shares no memory between texels; read neighbours with `cell_at`",
+    ),
+    (
+        &["textureBarrier"],
+        "a texture barrier",
+        "a texel pass writes only its own texel; read neighbours with `cell_at`",
+    ),
+    (
+        &["workgroupUniformLoad"],
+        "a workgroup load",
+        "a texel pass has no workgroup memory; compute the value per texel",
+    ),
     (
         &[
-            "subgroupBallot", "subgroupElect", "subgroupAll", "subgroupAny", "subgroupAdd", "subgroupMul",
-            "subgroupMin", "subgroupMax", "subgroupAnd", "subgroupOr", "subgroupXor", "subgroupExclusiveAdd",
-            "subgroupExclusiveMul", "subgroupInclusiveAdd", "subgroupInclusiveMul", "subgroupBroadcast",
-            "subgroupBroadcastFirst", "subgroupShuffle", "subgroupShuffleDown", "subgroupShuffleUp",
+            "subgroupBallot",
+            "subgroupElect",
+            "subgroupAll",
+            "subgroupAny",
+            "subgroupAdd",
+            "subgroupMul",
+            "subgroupMin",
+            "subgroupMax",
+            "subgroupAnd",
+            "subgroupOr",
+            "subgroupXor",
+            "subgroupExclusiveAdd",
+            "subgroupExclusiveMul",
+            "subgroupInclusiveAdd",
+            "subgroupInclusiveMul",
+            "subgroupBroadcast",
+            "subgroupBroadcastFirst",
+            "subgroupShuffle",
+            "subgroupShuffleDown",
+            "subgroupShuffleUp",
             "subgroupShuffleXor",
         ],
         "a subgroup operation",
         "fragments have no portable subgroups; read neighbours with `cell_at`",
     ),
-    (&["quadBroadcast", "quadSwapX", "quadSwapY", "quadSwapDiagonal"], "a quad operation", "texels are independent; read neighbours with `cell_at`"),
+    (
+        &["quadBroadcast", "quadSwapX", "quadSwapY", "quadSwapDiagonal"],
+        "a quad operation",
+        "texels are independent; read neighbours with `cell_at`",
+    ),
     (
         &[
-            "atomic", "atomicLoad", "atomicStore", "atomicAdd", "atomicSub", "atomicMax", "atomicMin", "atomicAnd",
-            "atomicOr", "atomicXor", "atomicExchange", "atomicCompareExchangeWeak",
+            "atomic",
+            "atomicLoad",
+            "atomicStore",
+            "atomicAdd",
+            "atomicSub",
+            "atomicMax",
+            "atomicMin",
+            "atomicAnd",
+            "atomicOr",
+            "atomicXor",
+            "atomicExchange",
+            "atomicCompareExchangeWeak",
         ],
         "an atomic",
         "atomics need storage or workgroup memory, which a fragment pass hasn't; use a buffer compute pass on GPUs that have them",
     ),
-    (&["textureStore"], "a texture store", "a texel pass writes only its own texel, by returning its value"),
-    (&["discard"], "`discard`", "every texel gets a value; return `c.value` to keep the old one"),
     (
-        &["dpdx", "dpdxCoarse", "dpdxFine", "dpdy", "dpdyCoarse", "dpdyFine", "fwidth", "fwidthCoarse", "fwidthFine"],
+        &["textureStore"],
+        "a texture store",
+        "a texel pass writes only its own texel, by returning its value",
+    ),
+    (
+        &["discard"],
+        "`discard`",
+        "every texel gets a value; return `c.value` to keep the old one",
+    ),
+    (
+        &[
+            "dpdx",
+            "dpdxCoarse",
+            "dpdxFine",
+            "dpdy",
+            "dpdyCoarse",
+            "dpdyFine",
+            "fwidth",
+            "fwidthCoarse",
+            "fwidthFine",
+        ],
         "a derivative",
         "compute shaders have none; take differences of neighbours read with `cell_at`",
     ),
@@ -198,12 +262,22 @@ pub(crate) fn texel_portability(user: &str) -> Option<(std::ops::Range<usize>, S
     for (i, (token, span)) in tokens.iter().enumerate() {
         let before = i.checked_sub(1).map(|b| tokens[b].0);
         let next = tokens.get(i + 1).map(|t| t.0);
-        let (what, fix) = if *token == "@" && matches!(next, Some("vertex" | "fragment" | "compute" | "workgroup_size")) {
-            ("an entry point of its own", "`compute` is an ordinary function; the engine provides the entry points")
+        let (what, fix) = if *token == "@" && matches!(next, Some("vertex" | "fragment" | "compute" | "workgroup_size"))
+        {
+            (
+                "an entry point of its own",
+                "`compute` is an ordinary function; the engine provides the entry points",
+            )
         } else if *token == "@" && matches!(next, Some("group" | "binding")) {
-            ("a binding of its own", "every binding is the engine's; read the material's values and textures (`material.custom`, `base_texture`, `custom_texture0..1`)")
+            (
+                "a binding of its own",
+                "every binding is the engine's; read the material's values and textures (`material.custom`, `base_texture`, `custom_texture0..1`)",
+            )
         } else if matches!(*token, "workgroup" | "storage") && matches!(before, Some("<" | ",")) {
-            ("memory a fragment pass hasn't (`var<workgroup>` or `var<storage>`)", "keep per-texel values in `var` locals, and state in the target")
+            (
+                "memory a fragment pass hasn't (`var<workgroup>` or `var<storage>`)",
+                "keep per-texel values in `var` locals, and state in the target",
+            )
         } else if let Some(&(_, what, fix)) = NOT_PORTABLE.iter().find(|(names, _, _)| names.contains(token)) {
             (what, fix)
         } else {
@@ -231,14 +305,17 @@ pub(crate) fn require_texel_portable(name: &str, user: &str) -> Result<(), Box<S
         return Ok(());
     };
     let composed = crate::render::compose_compute(user);
-    let game = game_range(&composed).expect("compute source marker");
+    let game = game_range(&composed).expect("invariant: compose_compute writes the game code marker");
     Err(build(
         name,
         ShaderKind::Compute,
         COMPUTE_FRAGMENT_VARIANT,
         &composed,
         message,
-        Some((span.start + game.start..span.end + game.start, "not portable to the fragment path".into())),
+        Some((
+            span.start + game.start..span.end + game.start,
+            "not portable to the fragment path".into(),
+        )),
         Vec::new(),
     ))
 }
@@ -727,19 +804,46 @@ mod texel_portability_tests {
     #[test]
     fn each_construct_a_fragment_pass_lacks_is_named() {
         for (user, construct) in [
-            ("fn compute(c: Cell) -> vec4<f32> { workgroupBarrier(); return c.value; }", "workgroupBarrier"),
-            ("fn compute(c: Cell) -> vec4<f32> { storageBarrier(); return c.value; }", "storageBarrier"),
+            (
+                "fn compute(c: Cell) -> vec4<f32> { workgroupBarrier(); return c.value; }",
+                "workgroupBarrier",
+            ),
+            (
+                "fn compute(c: Cell) -> vec4<f32> { storageBarrier(); return c.value; }",
+                "storageBarrier",
+            ),
             ("var<workgroup> tile: array<vec4<f32>, 64>;", "workgroup"),
             ("var<storage, read_write> mine: array<vec4<f32>>;", "storage"),
             ("fn f(p: ptr<storage, f32, read_write>) {}", "storage"),
-            ("fn compute(c: Cell) -> vec4<f32> { return vec4<f32>(subgroupAdd(c.value.x)); }", "subgroupAdd"),
-            ("fn compute(c: Cell) -> vec4<f32> { return quadSwapX(c.value); }", "quadSwapX"),
+            (
+                "fn compute(c: Cell) -> vec4<f32> { return vec4<f32>(subgroupAdd(c.value.x)); }",
+                "subgroupAdd",
+            ),
+            (
+                "fn compute(c: Cell) -> vec4<f32> { return quadSwapX(c.value); }",
+                "quadSwapX",
+            ),
             ("var<private> n: atomic<u32>;", "atomic"),
-            ("fn compute(c: Cell) -> vec4<f32> { textureStore(t, c.pixel, c.value); return c.value; }", "textureStore"),
-            ("fn compute(c: Cell) -> vec4<f32> { if c.value.x < 0.0 { discard; } return c.value; }", "discard"),
-            ("fn compute(c: Cell) -> vec4<f32> { return vec4<f32>(fwidthFine(c.uv.x)); }", "fwidthFine"),
-            ("fn compute(c: Cell) -> vec4<f32> { return textureSample(base_texture, material_sampler, c.uv); }", "textureSample"),
-            ("fn compute(c: Cell) -> vec4<f32> { return textureSampleBias(base_texture, material_sampler, c.uv, 1.0); }", "textureSampleBias"),
+            (
+                "fn compute(c: Cell) -> vec4<f32> { textureStore(t, c.pixel, c.value); return c.value; }",
+                "textureStore",
+            ),
+            (
+                "fn compute(c: Cell) -> vec4<f32> { if c.value.x < 0.0 { discard; } return c.value; }",
+                "discard",
+            ),
+            (
+                "fn compute(c: Cell) -> vec4<f32> { return vec4<f32>(fwidthFine(c.uv.x)); }",
+                "fwidthFine",
+            ),
+            (
+                "fn compute(c: Cell) -> vec4<f32> { return textureSample(base_texture, material_sampler, c.uv); }",
+                "textureSample",
+            ),
+            (
+                "fn compute(c: Cell) -> vec4<f32> { return textureSampleBias(base_texture, material_sampler, c.uv, 1.0); }",
+                "textureSampleBias",
+            ),
             ("@compute @workgroup_size(8) fn main() {}", "@"),
             ("@group(0) @binding(9) var mine: texture_2d<f32>;", "@"),
         ] {

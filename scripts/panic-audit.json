@@ -1151,12 +1151,6 @@
     "reason": "Internal invariant: self.sync_carving()?;         }         while count < budget {             let cache = self.cache.as_mut().expect(\"checked above\");",
     "site": "src/nav3d/carve.rs:545"
   },
-  "src/nav3d/carve.rs:e29051a735dc4066": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: self.polygons.clear();             for i in 0..self.mesh.max_tiles() as usize {                 if let Some(tile) = self.mesh.tile(i) {                     let base = self.mesh.poly_ref_base(i).unwrap();",
-    "site": "src/nav3d/carve.rs:558"
-  },
   "src/nav3d/mod.rs:685a01e2f4b2334f": {
     "classification": "invariant",
     "construction": ".expect(\"cached polygon reference\")",
@@ -1168,12 +1162,6 @@
     "construction": ".unwrap()",
     "reason": "Internal invariant: a.state.path.clear();             a.state.corner = 0;             a.state.velocity = 0.0;             if let Some(path) = nav.agent_route(t.position, a.destination.unwrap()) {",
     "site": "src/nav3d/mod.rs:948"
-  },
-  "src/nav3d/mod.rs:b0b9337edd1b941f": {
-    "classification": "invariant",
-    "construction": ".expect(\"resident tile has reference\")",
-    "reason": "Internal invariant: let Some(tile) = mesh.tile(i) else {                 continue;             };             let base = mesh.poly_ref_base(i).expect(\"resident tile has reference\");",
-    "site": "src/nav3d/mod.rs:448"
   },
   "src/net.rs:10707e515ae44b9c": {
     "classification": "invariant",
@@ -2153,17 +2141,17 @@
     "reason": "Internal invariant: self.screen                         .ao                         .as_ref()                         .unwrap()",
     "site": "src/render/gpu3d/record.rs:608"
   },
-  "src/render/gpu3d/record.rs:690ee369251858a7": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: label: Some(\"3d compute\"),                     timestamp_writes: timestamps,                 });                 pass.set_pipeline(self.compute_pipelines[compute as usize].as_ref().unwrap());",
-    "site": "src/render/gpu3d/record.rs:274"
-  },
   "src/render/gpu3d/record.rs:a84896f634a2a088": {
     "classification": "invariant",
     "construction": ".unwrap()",
     "reason": "Internal invariant: .ao                         .as_ref()                         .unwrap()                         .draw(encoder, targets.ao.as_ref().unwrap(), time);",
     "site": "src/render/gpu3d/record.rs:609"
+  },
+  "src/render/gpu3d/record.rs:fdbcc6b62fcf8340": {
+    "classification": "invariant",
+    "construction": ".expect(\"invariant: list_computes lists only passes with a pipeline\")",
+    "reason": "list_computes (prepare.rs) lists a pass only when compute_pipelines holds Some for it, and the list is rebuilt each frame before recording",
+    "site": "src/render/gpu3d/record.rs:373"
   },
   "src/render/gpu3d/resources.rs:23d9eeba02144dcb": {
     "classification": "invariant",
@@ -2356,6 +2344,12 @@
     "construction": "debug_assert_eq!(texture.format(), wgpu::TextureFormat::Rgba16Float)",
     "reason": "Render targets are always made in HDR_FORMAT (Rgba16Float) by Renderer::create_render_target; reads only reach live render targets.",
     "site": "src/render/readback.rs:128"
+  },
+  "src/render/shader_diagnostics.rs:1eb1741258538b63": {
+    "classification": "invariant",
+    "construction": ".expect(\"invariant: compose_compute writes the game code marker\")",
+    "reason": "compose_compute always writes the GAME_MARKER line before the game's code, so game_range finds it",
+    "site": "src/render/shader_diagnostics.rs:308"
   },
   "src/render/shader_diagnostics.rs:3f4672cf52ee9737": {
     "classification": "invariant",

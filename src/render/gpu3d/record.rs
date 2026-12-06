@@ -370,7 +370,7 @@ impl Renderer3D {
         for &(compute, state, material) in list {
             let pipeline = self.compute_pipelines[compute as usize]
                 .as_ref()
-                .expect("listed compute passes have a pipeline");
+                .expect("invariant: list_computes lists only passes with a pipeline");
             if state & (1 << 31) != 0 {
                 let PassPipeline::Compute(pipeline) = pipeline else {
                     continue; // buffer passes never run as fragments
@@ -422,7 +422,12 @@ impl Renderer3D {
                     // The pass draws the new values into the scratch
                     // texture, reading the target as it was...
                     {
-                        let mut pass = texel_pass(encoder, "3d compute as fragments", &views.scratch_view, time(steps.timer));
+                        let mut pass = texel_pass(
+                            encoder,
+                            "3d compute as fragments",
+                            &views.scratch_view,
+                            time(steps.timer),
+                        );
                         pass.set_pipeline(pipeline);
                         pass.set_bind_group(0, &fragment.frame_group, &[]);
                         pass.set_bind_group(1, self.resources.material(material).base_bind_group(), &[]);

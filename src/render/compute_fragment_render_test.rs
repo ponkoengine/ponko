@@ -112,9 +112,9 @@ fn simulate(gpu: TestGpu) -> Vec<Vec4> {
     let mut ctx = game_on(gpu);
     let heat = ctx.gfx.create_render_target(WIDTH as u32, HEIGHT as u32);
     let diffuse = ctx.gfx.try_create_compute("diffuse", DIFFUSE).expect("portable");
-    let seed = ctx
-        .gfx
-        .create_material(MaterialDesc::default().with_custom([Vec4::X, Vec4::ZERO, Vec4::ZERO, Vec4::ZERO]));
+    let seed =
+        ctx.gfx
+            .create_material(MaterialDesc::default().with_custom([Vec4::X, Vec4::ZERO, Vec4::ZERO, Vec4::ZERO]));
     ctx.scene3d
         .passes
         .compute
@@ -139,7 +139,11 @@ fn reference(steps: usize) -> Vec<Vec4> {
         .map(|i| {
             let (x, y) = ((i % WIDTH) as i32 - SEED.0, (i / WIDTH) as i32 - SEED.1);
             let inside = (0..5).contains(&x) && (0..5).contains(&y);
-            if inside { Vec4::new(1.0, 0.5, 0.25, 1.0) } else { Vec4::ZERO }
+            if inside {
+                Vec4::new(1.0, 0.5, 0.25, 1.0)
+            } else {
+                Vec4::ZERO
+            }
         })
         .collect();
     for _ in 0..steps {
@@ -161,7 +165,10 @@ fn reference(steps: usize) -> Vec<Vec4> {
 /// The largest per-channel difference between two grids.
 fn largest_difference(a: &[Vec4], b: &[Vec4]) -> f32 {
     assert_eq!(a.len(), b.len());
-    a.iter().zip(b).map(|(a, b)| (*a - *b).abs().max_element()).fold(0.0, f32::max)
+    a.iter()
+        .zip(b)
+        .map(|(a, b)| (*a - *b).abs().max_element())
+        .fold(0.0, f32::max)
 }
 
 #[test]
@@ -180,7 +187,10 @@ fn a_diffusion_gives_the_same_texels_as_fragments_as_with_compute_shaders() {
     assert!(expected[(SEED.1 as usize + 2) * WIDTH + SEED.0 as usize + 9].x > 0.01);
 
     let Some(downlevel) = webgl2() else { return };
-    assert!(!available(&downlevel.device, GpuFeature::Compute), "WebGL2's limits have no compute shaders");
+    assert!(
+        !available(&downlevel.device, GpuFeature::Compute),
+        "WebGL2's limits have no compute shaders"
+    );
     let fragments = simulate(downlevel);
     let off = largest_difference(&fragments, &expected);
     eprintln!("as fragments: differs from the reference by at most {off} (tolerance {TOLERANCE})");
@@ -195,7 +205,10 @@ fn a_diffusion_gives_the_same_texels_as_fragments_as_with_compute_shaders() {
     let off_compute = largest_difference(&computed, &expected);
     let between = largest_difference(&computed, &fragments);
     eprintln!("with compute shaders: {off_compute} off the reference, {between} off the fragment path");
-    assert!(off_compute <= TOLERANCE, "with compute shaders, {off_compute} off the reference");
+    assert!(
+        off_compute <= TOLERANCE,
+        "with compute shaders, {off_compute} off the reference"
+    );
     assert!(between <= TOLERANCE, "the two paths differ by {between}");
 }
 
@@ -215,8 +228,14 @@ fn as_fragments_a_pass_reads_the_old_values_and_the_next_pass_the_new() {
         }",
     );
     let hold = ctx.gfx.create_material(MaterialDesc::default());
-    ctx.scene3d.passes.compute.push(ComputePass::new(shift, target).with_material(hold));
-    ctx.scene3d.passes.compute.push(ComputePass::new(shift, target).with_material(hold));
+    ctx.scene3d
+        .passes
+        .compute
+        .push(ComputePass::new(shift, target).with_material(hold));
+    ctx.scene3d
+        .passes
+        .compute
+        .push(ComputePass::new(shift, target).with_material(hold));
     frame(&mut ctx);
     ctx.gfx.update_material(
         hold,
@@ -265,7 +284,10 @@ fn what_cant_run_as_fragments_is_an_error_naming_it() {
     let mut ctx = game_on(gpu);
     for (construct, body) in [
         ("workgroupBarrier", "workgroupBarrier(); return c.value;"),
-        ("textureSample", "return textureSample(base_texture, material_sampler, c.uv);"),
+        (
+            "textureSample",
+            "return textureSample(base_texture, material_sampler, c.uv);",
+        ),
         ("discard", "if c.value.x > 0.5 { discard; } return c.value;"),
         ("dpdx", "return vec4<f32>(dpdx(c.uv.x));"),
     ] {
@@ -306,4 +328,3 @@ fn without_storage_a_buffer_pass_is_made_and_skipped() {
     ctx.scene3d.passes.compute.clear();
     assert_eq!(read_all(&mut ctx, target), [Vec4::ONE; 4]);
 }
-

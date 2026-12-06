@@ -155,10 +155,10 @@ pub use pipeline_stats::{PipelineDiskCache, PipelineManifest, PipelineStats, Pip
 /// (`Graphics::set_anisotropic_filtering`).
 #[cfg(feature = "3d")]
 pub(crate) const DEFAULT_ANISOTROPY: u16 = 8;
-#[cfg(feature = "window")]
-pub(crate) use shader_diagnostics::{diagnose, without_location};
 #[cfg(all(feature = "window", feature = "3d"))]
 pub(crate) use shader_diagnostics::require_texel_portable;
+#[cfg(feature = "window")]
+pub(crate) use shader_diagnostics::{diagnose, without_location};
 /// Whether game shader `source` defines function `name` (comments aside).
 #[cfg(all(feature = "window", feature = "3d"))]
 pub(crate) fn defines_function(source: &str, name: &str) -> bool {
@@ -510,6 +510,8 @@ mod compressed_bench;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "compressed-textures"))]
 mod compressed_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod compute_fragment_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod contact_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod coverage_render_test;
@@ -577,8 +579,6 @@ mod oit_render_test;
 mod pass_timing_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod readback_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
-mod compute_fragment_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod regression_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
