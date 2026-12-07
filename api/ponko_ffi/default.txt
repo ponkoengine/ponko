@@ -2959,7 +2959,7 @@ pub ponko_ffi::PonkoForceFeedback::friction: f32
 pub ponko_ffi::PonkoForceFeedback::gain: f32
 pub ponko_ffi::PonkoForceFeedback::hz: f32
 pub ponko_ffi::PonkoForceFeedback::ramp_end: f32
-pub ponko_ffi::PonkoForceFeedback::ramp_ms: u32
+pub ponko_ffi::PonkoForceFeedback::ramp_seconds: f32
 pub ponko_ffi::PonkoForceFeedback::ramp_start: f32
 pub ponko_ffi::PonkoForceFeedback::set_gain: bool
 pub ponko_ffi::PonkoForceFeedback::spring: f32

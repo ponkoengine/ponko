@@ -3566,7 +3566,7 @@ impl core::hash::Hash for ponko::input::DeviceKey
 pub fn ponko::input::DeviceKey::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::DeviceKey
 impl core::marker::StructuralPartialEq for ponko::input::DeviceKey
-pub struct ponko::input::ExtendedForceFeedbackSupport
+#[non_exhaustive] pub struct ponko::input::ExtendedForceFeedbackSupport
 pub ponko::input::ExtendedForceFeedbackSupport::gain: bool
 pub ponko::input::ExtendedForceFeedbackSupport::ramp: bool
 pub ponko::input::ExtendedForceFeedbackSupport::sawtooth_down: bool
@@ -3576,6 +3576,9 @@ pub ponko::input::ExtendedForceFeedbackSupport::square: bool
 pub ponko::input::ExtendedForceFeedbackSupport::triangle: bool
 impl ponko::input::ExtendedForceFeedbackSupport
 pub fn ponko::input::ExtendedForceFeedbackSupport::supports_waveform(self, ponko::input::ForceWaveform) -> bool
+pub const fn ponko::input::ExtendedForceFeedbackSupport::with_gain(self) -> Self
+pub const fn ponko::input::ExtendedForceFeedbackSupport::with_ramp(self) -> Self
+pub const fn ponko::input::ExtendedForceFeedbackSupport::with_waveform(self, ponko::input::ForceWaveform) -> Self
 impl core::clone::Clone for ponko::input::ExtendedForceFeedbackSupport
 pub fn ponko::input::ExtendedForceFeedbackSupport::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::ExtendedForceFeedbackSupport
@@ -3642,13 +3645,17 @@ impl core::fmt::Debug for ponko::input::ForceFeedback
 pub fn ponko::input::ForceFeedback::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::input::ForceFeedback
 impl core::marker::StructuralPartialEq for ponko::input::ForceFeedback
-pub struct ponko::input::ForceFeedbackEffects
+#[non_exhaustive] pub struct ponko::input::ForceFeedbackEffects
 pub ponko::input::ForceFeedbackEffects::base: ponko::input::ForceFeedback
 pub ponko::input::ForceFeedbackEffects::gain: core::option::Option<f32>
 pub ponko::input::ForceFeedbackEffects::periodic: core::option::Option<ponko::input::PeriodicForce>
 pub ponko::input::ForceFeedbackEffects::ramp: core::option::Option<ponko::input::ForceRamp>
 impl ponko::input::ForceFeedbackEffects
 pub const ponko::input::ForceFeedbackEffects::OFF: Self
+pub const fn ponko::input::ForceFeedbackEffects::new(ponko::input::ForceFeedback) -> Self
+pub const fn ponko::input::ForceFeedbackEffects::with_gain(self, f32) -> Self
+pub const fn ponko::input::ForceFeedbackEffects::with_periodic(self, ponko::input::PeriodicForce) -> Self
+pub const fn ponko::input::ForceFeedbackEffects::with_ramp(self, ponko::input::ForceRamp) -> Self
 impl core::clone::Clone for ponko::input::ForceFeedbackEffects
 pub fn ponko::input::ForceFeedbackEffects::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::input::ForceFeedbackEffects
@@ -3683,10 +3690,12 @@ impl serde_core::ser::Serialize for ponko::input::ForceFeedbackSupport
 pub fn ponko::input::ForceFeedbackSupport::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::ForceFeedbackSupport where ponko::input::ForceFeedbackSupport: core::default::Default
 pub fn ponko::input::ForceFeedbackSupport::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
-pub struct ponko::input::ForceRamp
-pub ponko::input::ForceRamp::duration_ms: u32
+#[non_exhaustive] pub struct ponko::input::ForceRamp
 pub ponko::input::ForceRamp::end: f32
+pub ponko::input::ForceRamp::seconds: f32
 pub ponko::input::ForceRamp::start: f32
+impl ponko::input::ForceRamp
+pub const fn ponko::input::ForceRamp::new(f32, f32, f32) -> Self
 impl core::clone::Clone for ponko::input::ForceRamp
 pub fn ponko::input::ForceRamp::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::input::ForceRamp
@@ -4102,10 +4111,12 @@ impl core::fmt::Debug for ponko::input::MotorLevels
 pub fn ponko::input::MotorLevels::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::input::MotorLevels
 impl core::marker::StructuralPartialEq for ponko::input::MotorLevels
-pub struct ponko::input::PeriodicForce
+#[non_exhaustive] pub struct ponko::input::PeriodicForce
 pub ponko::input::PeriodicForce::hz: f32
 pub ponko::input::PeriodicForce::strength: f32
 pub ponko::input::PeriodicForce::waveform: ponko::input::ForceWaveform
+impl ponko::input::PeriodicForce
+pub const fn ponko::input::PeriodicForce::new(ponko::input::ForceWaveform, f32, f32) -> Self
 impl core::clone::Clone for ponko::input::PeriodicForce
 pub fn ponko::input::PeriodicForce::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::input::PeriodicForce
