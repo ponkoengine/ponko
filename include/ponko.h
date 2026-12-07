@@ -131,6 +131,12 @@
 
 #define PONKO_HDR_STATUS_VERSION 2
 
+#define PONKO_JOYSTICK_INFO_VERSION 1
+
+#define PONKO_JOYSTICK_BINDING_VERSION 1
+
+#define PONKO_FORCE_FEEDBACK_VERSION 1
+
 #define PONKO_MAX_JOYSTICKS 8
 
 #define PONKO_MAX_GAMEPADS 8
@@ -2273,7 +2279,44 @@ typedef struct PonkoHdrStatus {
   float max_frame_average_nits;
 } PonkoHdrStatus;
 
+typedef struct PonkoJoystickBinding {
+  uint32_t struct_size;
+  uint32_t version;
+  uint32_t source;
+  bool match_ids;
+  uint32_t device_kind;
+  uint16_t vendor_id;
+  uint16_t product_id;
+  size_t index;
+  uint32_t direction;
+  uint32_t range;
+  bool invert;
+  float deadzone;
+  float saturation;
+} PonkoJoystickBinding;
+
+typedef struct PonkoForceFeedback {
+  uint32_t struct_size;
+  uint32_t version;
+  float constant;
+  float spring;
+  float spring_center;
+  float damper;
+  float friction;
+  float autocenter;
+  uint32_t waveform;
+  float strength;
+  float hz;
+  float ramp_start;
+  float ramp_end;
+  uint32_t ramp_ms;
+  bool set_gain;
+  float gain;
+} PonkoForceFeedback;
+
 typedef struct PonkoJoystickInfo {
+  uint32_t struct_size;
+  uint32_t version;
   bool connected;
   bool connected_this_frame;
   bool disconnected_this_frame;
@@ -2303,37 +2346,6 @@ typedef struct PonkoJoystickHat {
   int32_t x;
   int32_t y;
 } PonkoJoystickHat;
-
-typedef struct PonkoForceFeedback {
-  float constant;
-  float spring;
-  float spring_center;
-  float damper;
-  float friction;
-  float autocenter;
-  uint32_t waveform;
-  float strength;
-  float hz;
-  float ramp_start;
-  float ramp_end;
-  uint32_t ramp_ms;
-  bool set_gain;
-  float gain;
-} PonkoForceFeedback;
-
-typedef struct PonkoJoystickBinding {
-  uint32_t source;
-  bool match_ids;
-  uint32_t device_kind;
-  uint16_t vendor_id;
-  uint16_t product_id;
-  size_t index;
-  uint32_t direction;
-  uint32_t range;
-  bool invert;
-  float deadzone;
-  float saturation;
-} PonkoJoystickBinding;
 
 typedef struct PonkoLevelOptions {
   const char *const *prefab_classes;
@@ -6612,6 +6624,10 @@ enum PonkoStatus ponko_ctx_despawn_recursive_later(struct PonkoCtx *ctx, uint64_
 
 enum PonkoStatus ponko_update_hierarchy(struct PonkoWorld *world);
 
+enum PonkoStatus ponko_joystick_binding_defaults(struct PonkoJoystickBinding *out_binding);
+
+enum PonkoStatus ponko_force_feedback_defaults(struct PonkoForceFeedback *out_request);
+
 enum PonkoStatus ponko_ctx_joystick_info(struct PonkoCtx *ctx,
                                          uint32_t slot,
                                          struct PonkoJoystickInfo *info);
@@ -6639,11 +6655,11 @@ enum PonkoStatus ponko_ctx_joystick_hat(struct PonkoCtx *ctx,
 
 enum PonkoStatus ponko_ctx_set_force_feedback(struct PonkoCtx *ctx,
                                               uint32_t slot,
-                                              struct PonkoForceFeedback request);
+                                              const struct PonkoForceFeedback *request);
 
 enum PonkoStatus ponko_action_map_add_joystick_binding(struct PonkoActionMap *map,
                                                        const char *name,
-                                                       struct PonkoJoystickBinding binding);
+                                                       const struct PonkoJoystickBinding *binding);
 
 enum PonkoStatus ponko_ctx_spawn_level(struct PonkoCtx *ctx,
                                        const char *path,

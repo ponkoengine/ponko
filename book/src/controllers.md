@@ -581,5 +581,16 @@ slots 0 through `PONKO_MAX_JOYSTICKS - 1`. Build the library with
 `cargo build -p ponko_ffi --features ponko/gamepad-sdl` to use SDL.
 Add sources with `ponko_action_map_add_joystick_binding` and use the action
 map's JSON to inspect maps containing joystick sources. Set effects with
-`ponko_ctx_set_force_feedback`. C++ exposes the same reads and effects on
-`ponko::ctx`, and `add_joystick_binding` on `ponko::action_map`.
+`ponko_ctx_set_force_feedback`. `PonkoJoystickInfo`, `PonkoJoystickBinding`
+and `PonkoForceFeedback` are versioned descriptors (STABILITY.md, "Versioned
+descriptors"): set `struct_size` and `version` first, then fill a binding with
+`ponko_joystick_binding_defaults` and a request with
+`ponko_force_feedback_defaults` (every effect off):
+
+```c
+{{#include ../../examples/cpp/guide.c:force_feedback_c}}
+```
+
+C++ exposes the same reads and effects on `ponko::ctx`, and
+`add_joystick_binding` on `ponko::action_map`; `ponko::joystick_binding` and
+`ponko::force_feedback` set the header and the defaults when constructed.

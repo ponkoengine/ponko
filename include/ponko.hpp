@@ -3334,6 +3334,28 @@ struct sweep_options : PonkoSweepOptions {
     }
 };
 
+/// One joystick source for action_map::add_joystick_binding. Set these fields after construction.
+struct joystick_binding : PonkoJoystickBinding {
+    /// Sets the header (`struct_size` and `version`) and the defaults of
+    /// `ponko_joystick_binding_defaults`: button 0, full axis range, no dead zone, saturation 1.
+    joystick_binding() : PonkoJoystickBinding{} {
+        struct_size = sizeof(PonkoJoystickBinding);
+        version = PONKO_JOYSTICK_BINDING_VERSION;
+        detail::check(ponko_joystick_binding_defaults(this));
+    }
+};
+
+/// A directional force feedback request for ctx::set_force_feedback. Set these fields after construction.
+struct force_feedback : PonkoForceFeedback {
+    /// Sets the header (`struct_size` and `version`) with every effect off
+    /// (`ponko_force_feedback_defaults`).
+    force_feedback() : PonkoForceFeedback{} {
+        struct_size = sizeof(PonkoForceFeedback);
+        version = PONKO_FORCE_FEEDBACK_VERSION;
+        detail::check(ponko_force_feedback_defaults(this));
+    }
+};
+
 /// Triangles on the CPU (Rust `MeshData`), before ctx::create_mesh puts them on the GPU. Move-only; the
 /// destructor frees them.
 class mesh_data {
@@ -6111,9 +6133,10 @@ public:
     /// Binds action `name` (replacing an action of that name). Throws ponko::error for an empty name or an
     /// invalid binding.
     void set(const char* name, const action& a) { detail::check(ponko_action_map_set(raw_, name, a.kind, a.bindings.data(), a.bindings.size())); }
-    /// Adds an indexed joystick source, creating a matching action if needed.
-    void add_joystick_binding(const char* name, PonkoJoystickBinding binding) {
-        detail::check(ponko_action_map_add_joystick_binding(raw_, name, binding));
+    /// Adds an indexed joystick source, creating a matching action if needed. Start from
+    /// ponko::joystick_binding, which sets the versioned header and the defaults.
+    void add_joystick_binding(const char* name, const PonkoJoystickBinding& binding) {
+        detail::check(ponko_action_map_add_joystick_binding(raw_, name, &binding));
     }
     /// Removes action `name` (nothing if there is none).
     void remove(const char* name) { detail::check(ponko_action_map_remove(raw_, name)); }
@@ -8255,6 +8278,8 @@ public:
     /// Reads a joystick slot's layout, capabilities, and connection edges.
     PonkoJoystickInfo joystick_info(std::uint32_t slot) const {
         PonkoJoystickInfo info{};
+        info.struct_size = sizeof(PonkoJoystickInfo);
+        info.version = PONKO_JOYSTICK_INFO_VERSION;
         detail::check(ponko_ctx_joystick_info(raw_, slot, &info));
         return info;
     }
@@ -8280,9 +8305,10 @@ public:
         detail::check(ponko_ctx_joystick_hat(raw_, slot, hat, &value));
         return value;
     }
-    /// Sets directional force feedback. An empty request stops it.
-    void set_force_feedback(std::uint32_t slot, PonkoForceFeedback request) {
-        detail::check(ponko_ctx_set_force_feedback(raw_, slot, request));
+    /// Sets directional force feedback. Start from ponko::force_feedback, which sets the versioned
+    /// header with every effect off; a default ponko::force_feedback stops it.
+    void set_force_feedback(std::uint32_t slot, const PonkoForceFeedback& request) {
+        detail::check(ponko_ctx_set_force_feedback(raw_, slot, &request));
     }
     /// What gamepad `p` is (family, ids, capabilities); empty for a slot with no described pad.
     std::optional<ponko::gamepad_info> gamepad_info(gamepad p) const {

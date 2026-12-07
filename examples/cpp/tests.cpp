@@ -6282,7 +6282,9 @@ static void steam_services_without_steam() {
 static void joystick_inputs_and_effects() {
     ponko::game("joystick", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         ponko::action_map map;
-        PonkoJoystickBinding binding{};
+        ponko::joystick_binding binding;
+        CHECK(binding.struct_size == sizeof(PonkoJoystickBinding) && binding.version == PONKO_JOYSTICK_BINDING_VERSION);
+        CHECK(binding.saturation == 1.0f && binding.deadzone == 0.0f);
         binding.source = PONKO_JOYSTICK_BIND_AXIS;
         binding.range = PONKO_JOYSTICK_AXIS_UNIPOLAR;
         binding.saturation = 1.0f;
@@ -6298,10 +6300,16 @@ static void joystick_inputs_and_effects() {
         CHECK(ctx.action_axis("pedal") == 0.25f);
         CHECK(ctx.joystick_button(0, 19).pressed);
         CHECK(ctx.joystick_hat(0, 0).y == -1);
-        PonkoForceFeedback force{};
+        ponko::force_feedback force;
         force.spring = 0.1f;
         ctx.set_force_feedback(0, force);
-        ctx.set_force_feedback(0, {});
+        ctx.set_force_feedback(0, ponko::force_feedback{});
+        // A request whose header nobody set is refused.
+        PonkoForceFeedback unset{};
+        throws([&] { ctx.set_force_feedback(0, unset); });
+        auto newer = ponko::joystick_binding{};
+        newer.version = PONKO_JOYSTICK_BINDING_VERSION + 1;
+        throws([&] { map.add_joystick_binding("pedal", newer); });
     });
 }
 

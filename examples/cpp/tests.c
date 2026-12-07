@@ -4555,9 +4555,10 @@ static void sprite_flips(void) {
 
 static void joystick_setup(PonkoCtx* ctx, void* user) {
     (void)user;
-    PonkoJoystickInfo info = {0};
+    PonkoJoystickInfo info = {.struct_size = sizeof info, .version = PONKO_JOYSTICK_INFO_VERSION};
     PonkoJoystickHat hat = {0};
-    PonkoForceFeedback effects = {0};
+    PonkoForceFeedback effects = {.struct_size = sizeof effects, .version = PONKO_FORCE_FEEDBACK_VERSION};
+    CHECK(ponko_force_feedback_defaults(&effects) == PONKO_OK && effects.waveform == PONKO_FORCE_WAVE_OFF);
     CHECK(ponko_ctx_feed_input(ctx, 9, 0, 0, 0) == PONKO_OK);
     CHECK(ponko_ctx_joystick_info(ctx, 0, &info) == PONKO_OK);
     CHECK(info.connected && info.connected_this_frame);
@@ -4567,7 +4568,19 @@ static void joystick_setup(PonkoCtx* ctx, void* user) {
     effects.waveform = PONKO_FORCE_WAVE_TRIANGLE;
     effects.strength = 0.1f;
     effects.hz = 12.0f;
-    CHECK(ponko_ctx_set_force_feedback(ctx, 0, effects) == PONKO_OK);
+    CHECK(ponko_ctx_set_force_feedback(ctx, 0, &effects) == PONKO_OK);
+    /* An unset or unknown header is refused, for the request and the info output alike. */
+    PonkoForceFeedback unset = {0};
+    CHECK(ponko_force_feedback_defaults(&unset) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_set_force_feedback(ctx, 0, &unset) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_set_force_feedback(ctx, 0, NULL) == PONKO_INVALID_ARGUMENT);
+    PonkoJoystickInfo newer = info;
+    newer.version = PONKO_JOYSTICK_INFO_VERSION + 1;
+    CHECK(ponko_ctx_joystick_info(ctx, 0, &newer) == PONKO_INVALID_ARGUMENT);
+    PonkoJoystickBinding binding = {.struct_size = sizeof binding, .version = PONKO_JOYSTICK_BINDING_VERSION};
+    CHECK(ponko_joystick_binding_defaults(&binding) == PONKO_OK && binding.saturation == 1.0f);
+    binding.struct_size = 8;
+    CHECK(ponko_joystick_binding_defaults(&binding) == PONKO_INVALID_ARGUMENT);
 }
 
 static void joystick_input(void) {
