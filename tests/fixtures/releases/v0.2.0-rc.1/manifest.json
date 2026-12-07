@@ -1,0 +1,18 @@
+{
+  "tag": "v0.2.0-rc.1",
+  "engine_revision": "a47cb1ebb71c201404298295085d50c6c537c573",
+  "engine_version": "0.2.0-rc.1",
+  "toolchain": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "generated_by": "python3 scripts/release-fixtures.py generate v0.2.0-rc.1",
+  "date": "2026-12-07",
+  "files": {
+    "assets.pack": "ef12f17509b8ffbdeaf4facca0428bf346b886b3884f3378a3d80d0d1f8d15d8",
+    "lockstep-hello.bin": "4ba8fd3f654d1e21ae66a315bddf3a494e656b3239bc59a057efe04ba577a820",
+    "messages-hello.bin": "848630286c1810a4249c0f68cba7702451733e234a5064c18f097d61d3e9c480",
+    "messages-refusal.bin": "e09bf97f8d0d5feec2b5880fa4a0ce47734cdadc3b270a5f2d4df88438912165",
+    "ponko.h": "2b851ae71fcbd19340a87b50e50e1e9556ad990b8c6d3af67d851d8308e18f77",
+    "prefab.json": "7122d8abc204cd9e55c656acc6219d58e82ffaf29380436c04157a2a180d3fe1",
+    "world.json": "3905bba41a01c6886c2251f3030c95447e1975144185dcddf8f70c547d202a50",
+    "world.save": "3d8cda6123ca99f00138df6118d20c89b3c210dbb781cd9cbc2a147191865473"
+  }
+}

@@ -113,7 +113,7 @@ fn releases_with(file: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-fn find(world: &World, name: &str) -> Entity {
+fn find(world: &mut World, name: &str) -> Entity {
     let mut q = world.query::<(Entity, &Label)>();
     let found: Vec<Entity> = q.iter().filter(|(_, l)| l.name == name).map(|(e, _)| e).collect();
     assert_eq!(found.len(), 1, "one entity labelled {name:?}");
@@ -122,7 +122,7 @@ fn find(world: &World, name: &str) -> Entity {
 
 /// What the generator's world holds, however a release numbered its
 /// entities.
-fn assert_generated_world(world: &World, release: &str) {
+fn assert_generated_world(world: &mut World, release: &str) {
     assert_eq!(world.len(), 4, "{release}: four saved entities (the unreflected one is not saved)");
     let base = find(world, "Base \"north\" ✓");
     let t = world.get::<Transform2D>(base).unwrap();
@@ -202,7 +202,7 @@ fn every_releases_saved_world_loads_with_the_same_meaning() {
         world
             .load(&save)
             .unwrap_or_else(|e| panic!("{release}'s world.json no longer loads: {e}"));
-        assert_generated_world(&world, &release);
+        assert_generated_world(&mut world, &release);
     }
 }
 
@@ -222,7 +222,7 @@ fn every_releases_binary_save_holds_its_json_save() {
         let mut world = World::new();
         reflect_all(&mut world);
         world.load(&decoded).unwrap();
-        assert_generated_world(&world, &release);
+        assert_generated_world(&mut world, &release);
     }
 }
 
@@ -231,13 +231,13 @@ fn every_releases_saved_world_loads_as_a_scene() {
     for dir in releases_with("world.json") {
         let release = tag(&dir);
         let file = TempAsset::with_contents("release-scene.json", &text(&dir.join("world.json")));
-        let world = Game::new("release compat", 1, 1).run_headless(0, |ctx| {
+        let mut world = Game::new("release compat", 1, 1).run_headless(0, |ctx| {
             reflect_all(&mut ctx.world);
             ctx.world.spawn((Team(99),)); // replaced by the scene
             ctx.load_scene(file.name())
                 .unwrap_or_else(|e| panic!("{release}'s world no longer loads as a scene: {e}"));
         });
-        assert_generated_world(&world, &release);
+        assert_generated_world(&mut world, &release);
     }
 }
 

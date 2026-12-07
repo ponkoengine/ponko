@@ -182,7 +182,7 @@ one list of commands for the 0.2 cut (rc.1, a week, 0.2.0).
       ```
 
       `generate` builds the tag's own engine in `target/release-fixtures/`
-      (a scratch worktree and about 3 GB of build output; the last line
+      (a scratch worktree and about 3.5 GB of build output; the last line
       deletes them) and writes `tests/fixtures/releases/vX.Y.Z/`. Open a
       pull request with the folder. Never regenerate or edit a folder that
       exists: if a test fails on the new fixtures, the release broke a

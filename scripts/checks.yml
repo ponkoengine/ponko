@@ -1110,6 +1110,7 @@ jobs:
   # `scripts/release-fixtures.py generate` (RELEASING.md); this job only
   # reads them, so it builds nothing old.
   compat:
+    local-os: [Linux, macOS, Windows]
     local-tags: [test, api]
     name: Release compatibility
     runs-on: ubuntu-latest
