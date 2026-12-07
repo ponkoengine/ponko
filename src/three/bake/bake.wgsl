@@ -53,6 +53,12 @@ const PI: f32 = 3.14159265358979;
 
 var<private> rng: u32;
 var<private> rays: u32;
+// `walk`'s stack of nodes to visit. Kept here rather than in `walk`: with
+// it a local array, AMD's Direct3D 12 driver (31.0.12027) gets the
+// traversals that `direct` inlines wrong, and they miss what they should
+// hit, so shadowed light leaks in. `walk` never runs inside itself, so one
+// stack per invocation is enough.
+var<private> stack: array<u32, 64>;
 
 fn hash(v: u32) -> u32 {
     let s = v * 747796405u + 2891336453u;
@@ -103,7 +109,6 @@ fn walk(o: vec3<f32>, d: vec3<f32>, t_far: f32, any: bool) -> Hit {
     }
     var t_max = t_far;
     let inv = vec3<f32>(1.0 / nonzero(d.x), 1.0 / nonzero(d.y), 1.0 / nonzero(d.z));
-    var stack: array<u32, 64>;
     var top = 1u;
     stack[0] = 0u;
     while top > 0u {
