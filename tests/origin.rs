@@ -20,13 +20,9 @@ fn shifting_moves_transforms_cameras_and_views_by_minus_delta() {
         assert_eq!(ctx.scene3d.camera.position, vec3(808.0, 2.0, 96.0));
         assert_eq!(ctx.gfx.world_origin().position(), SHIFT.as_dvec3());
         assert_eq!(ctx.gfx.world_origin().shifts(), 1);
-        assert_eq!(
-            ctx.events.read::<OriginShifted>(),
-            &[OriginShifted {
-                delta: SHIFT,
-                origin: SHIFT.as_dvec3()
-            }]
-        );
+        let shifts = ctx.events.read::<OriginShifted>();
+        assert_eq!(shifts.len(), 1);
+        assert_eq!((shifts[0].delta, shifts[0].origin), (SHIFT, SHIFT.as_dvec3()));
     });
 }
 

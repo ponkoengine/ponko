@@ -289,7 +289,11 @@ pub struct LargeTerrainStats {
 /// [`LargeTerrain::finest_tile_at`]: what a
 /// [`TerrainCollider`](crate::d3::TerrainCollider) for the ground there is made
 /// from.
+///
+/// Only the terrain makes one, and it can gain fields in a minor release (it
+/// is `#[non_exhaustive]`).
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct LargeTerrainTile<'a> {
     /// The tile's quadtree level.
     pub level: u32,

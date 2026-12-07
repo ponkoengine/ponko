@@ -329,8 +329,8 @@ pub struct PonkoForceFeedback {
     pub ramp_start: f32,
     /// Final ramp force, -1..1.
     pub ramp_end: f32,
-    /// Ramp duration in milliseconds, or zero to disable it.
-    pub ramp_ms: u32,
+    /// Ramp duration in seconds, or zero to disable it.
+    pub ramp_seconds: f32,
     /// Whether to override the device's default gain.
     pub set_gain: bool,
     /// Gain, 0..1.
@@ -367,7 +367,7 @@ fn force_feedback_off() -> PonkoForceFeedback {
         hz: 0.0,
         ramp_start: 0.0,
         ramp_end: 0.0,
-        ramp_ms: 0,
+        ramp_seconds: 0.0,
         set_gain: false,
         gain: 1.0,
     }
@@ -588,34 +588,34 @@ pub unsafe extern "C" fn ponko_ctx_set_force_feedback(
             let request = read_desc(request, force_feedback_off())?;
             let periodic = match request.waveform {
                 0 => None,
-                1..=5 => Some(PeriodicForce {
-                    waveform: WAVEFORMS[(request.waveform - 1) as usize],
-                    strength: request.strength,
-                    hz: request.hz,
-                }),
+                1..=5 => Some(PeriodicForce::new(
+                    WAVEFORMS[(request.waveform - 1) as usize],
+                    request.strength,
+                    request.hz,
+                )),
                 _ => return Err(invalid("unknown force waveform")),
             };
-            c.input.set_force_feedback_effects(
-                joystick(slot)?,
-                ForceFeedbackEffects {
-                    base: ForceFeedback {
-                        constant: request.constant,
-                        spring: request.spring,
-                        spring_center: request.spring_center,
-                        damper: request.damper,
-                        friction: request.friction,
-                        autocenter: request.autocenter,
-                        ..ForceFeedback::OFF
-                    },
-                    periodic,
-                    ramp: (request.ramp_ms != 0).then_some(ForceRamp {
-                        start: request.ramp_start,
-                        end: request.ramp_end,
-                        duration_ms: request.ramp_ms,
-                    }),
-                    gain: request.set_gain.then_some(request.gain),
-                },
-            );
+            let mut effects = ForceFeedbackEffects::new(ForceFeedback {
+                constant: request.constant,
+                spring: request.spring,
+                spring_center: request.spring_center,
+                damper: request.damper,
+                friction: request.friction,
+                autocenter: request.autocenter,
+                ..ForceFeedback::OFF
+            });
+            effects.periodic = periodic;
+            if request.ramp_seconds > 0.0 {
+                effects = effects.with_ramp(ForceRamp::new(
+                    request.ramp_start,
+                    request.ramp_end,
+                    request.ramp_seconds,
+                ));
+            }
+            if request.set_gain {
+                effects = effects.with_gain(request.gain);
+            }
+            c.input.set_force_feedback_effects(joystick(slot)?, effects);
             Ok(())
         })
     })

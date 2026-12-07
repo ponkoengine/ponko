@@ -484,7 +484,7 @@ fn joystick_and_force_feedback_structs_start_with_the_versioned_header() {
     let b = binding_defaults();
     assert_eq!((b.deadzone, b.saturation, b.range, b.source), (0.0, 1.0, 0, 0));
     let f = force_feedback_off();
-    assert_eq!((f.spring, f.waveform, f.ramp_ms, f.set_gain), (0.0, 0, 0, false));
+    assert_eq!((f.spring, f.waveform, f.ramp_seconds, f.set_gain), (0.0, 0, 0.0, false));
 }
 
 #[test]

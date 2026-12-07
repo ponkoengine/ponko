@@ -2309,7 +2309,7 @@ typedef struct PonkoForceFeedback {
   float hz;
   float ramp_start;
   float ramp_end;
-  uint32_t ramp_ms;
+  float ramp_seconds;
   bool set_gain;
   float gain;
 } PonkoForceFeedback;

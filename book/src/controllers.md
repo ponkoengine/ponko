@@ -536,6 +536,23 @@ damper, friction, sine vibration and device autocenter. Use
 square, triangle or sawtooth wave. Query `joystick_info().force_feedback`
 and `extended_force_feedback_support` to see which requests the driver can
 play. Send `ForceFeedbackEffects::OFF` to clear the effects and reset gain.
+Build a request with `ForceFeedbackEffects::new(base)` and its `with_periodic`,
+`with_ramp` and `with_gain` methods; `PeriodicForce::new` and `ForceRamp::new`
+make the parts. A ramp's length is in seconds, like every other gameplay
+duration:
+
+```rust
+use ponko::input::{ForceFeedback, ForceFeedbackEffects, ForceRamp, ForceWaveform, Joystick, PeriodicForce};
+# fn f(ctx: &mut ponko::prelude::Ctx, wheel: Joystick) {
+let kerb = ForceFeedbackEffects::new(ForceFeedback { spring: 0.3, ..ForceFeedback::OFF })
+    .with_periodic(PeriodicForce::new(ForceWaveform::Square, 0.15, 20.0))
+    .with_ramp(ForceRamp::new(0.0, 0.4, 0.25));
+ctx.input.set_force_feedback_effects(wheel, kerb);
+# }
+```
+
+These types are `#[non_exhaustive]`, so they can gain fields (an envelope, a
+phase) in a minor release: build them with these calls, not struct literals.
 Disconnect and reconnect clears the game's force feedback request.
 
 | Platform and backend | Raw inputs | Directional force feedback |

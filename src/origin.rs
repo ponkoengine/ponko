@@ -127,7 +127,11 @@ impl WorldOrigin {
 ///     assert_eq!(shift.origin, DVec3::new(0.0, 0.0, 4096.0));
 /// });
 /// ```
+///
+/// Only the engine sends it, and it can gain fields in a minor release (it
+/// is `#[non_exhaustive]`): read its fields, don't build one.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct OriginShifted {
     /// How far local zero moved, in the old coordinates.
     pub delta: Vec3,
