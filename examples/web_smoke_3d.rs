@@ -281,10 +281,12 @@ impl TerrainCheck {
             return;
         };
         self.outcome = match answer {
-            Ok(texels) if texels.len() == 4 && texels.iter().all(|t| t.y > 0.8 && t.x < 0.1 && t.z < 0.1) => "ok".into(),
-            Ok(texels) => format!(
-                "wrong: the sheet is {texels:?}, not green: the map isn't read where the vertex stage stood it"
-            ),
+            Ok(texels) if texels.len() == 4 && texels.iter().all(|t| t.y > 0.8 && t.x < 0.1 && t.z < 0.1) => {
+                "ok".into()
+            }
+            Ok(texels) => {
+                format!("wrong: the sheet is {texels:?}, not green: the map isn't read where the vertex stage stood it")
+            }
             Err(e) if e.kind() == ErrorKind::Unsupported => format!("unsupported: {}", e.message()),
             Err(e) => format!("wrong: the read failed: {e}"),
         };

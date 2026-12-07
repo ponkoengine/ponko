@@ -243,10 +243,6 @@ pub struct Ctx {
     /// and an agent edit the same world the same way. Empty (no cost) until
     /// something edits.
     pub(crate) editor: crate::editor::Editor,
-    /// Where the game's 3D coordinates sit in a larger world (see
-    /// [`Ctx::shift_origin`]).
-    #[cfg(feature = "3d")]
-    pub(crate) world_origin: crate::origin::WorldOrigin,
     /// Keyboard, mouse, gamepads and named actions: see [`Input`].
     ///
     /// ```
@@ -525,8 +521,6 @@ impl Ctx {
             scene_loads: 0,
             scene_file: None,
             editor: crate::editor::Editor::default(),
-            #[cfg(feature = "3d")]
-            world_origin: crate::origin::WorldOrigin::default(),
             input: Input::new(),
             gamepad_driver: Default::default(),
             time: Time::new(fixed_dt),

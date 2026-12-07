@@ -16,9 +16,8 @@
 //! | 524–1,048 km | 6.25 cm |
 //!
 //! A world much larger than a few kilometres keeps the player near zero by
-//! moving zero instead: [`Ctx::shift_origin`](crate::prelude::Ctx::shift_origin)
-//! (or [`Ctx::keep_origin_near`](crate::prelude::Ctx::keep_origin_near) each
-//! tick) moves the game's coordinates in one step, and every 3D world
+//! moving zero instead: [`origin::shift`](shift) (or
+//! [`origin::keep_near`](keep_near) each tick) moves the game's coordinates in one step, and every 3D world
 //! position the engine holds moves with them, in the same call:
 //!
 //! - every entity's [`Transform`](crate::d3::Transform) (each holds its
@@ -30,7 +29,7 @@
 //! - sounds playing at a fixed place;
 //! - the renderer: instance batches and instance cells, 3D particles,
 //!   [`Trail3D`](crate::d3::Trail) points, the terrain height map, far
-//!   terrain, and what the renderer keeps from the last frame.
+//!   terrain's meshes, and what the renderer keeps from the last frame.
 //!
 //! What the game keeps itself (positions in its own resources, a
 //! [`CellStreamer`](crate::streaming::CellStreamer)'s point) is the game's
@@ -38,7 +37,7 @@
 //! are [`DVec3`]s: [`WorldOrigin::to_local`] and [`WorldOrigin::to_absolute`]
 //! convert. A game that never shifts the origin pays nothing for any of this.
 //!
-//! Shift by whole steps (a power of two of metres, as `keep_origin_near`
+//! Shift by whole steps (a power of two of metres, as `keep_near`
 //! does): a position minus such a step loses nothing.
 //!
 //! ```
@@ -48,20 +47,21 @@
 //! Game::new("far", 1, 1).run_headless(0, |ctx| {
 //!     let tree = ctx.world.spawn((d3::Transform::at(vec3(9000.0, 0.0, 5.0)),));
 //!     ctx.scene3d.camera.position = vec3(9000.0, 2.0, 0.0);
-//!     ctx.shift_origin(vec3(8192.0, 0.0, 0.0));
+//!     ponko::origin::shift(ctx, vec3(8192.0, 0.0, 0.0));
 //!     assert_eq!(ctx.world.get::<d3::Transform>(tree).unwrap().position, vec3(808.0, 0.0, 5.0));
 //!     assert_eq!(ctx.scene3d.camera.position, vec3(808.0, 2.0, 0.0));
-//!     assert_eq!(ctx.world_origin().position(), DVec3::new(8192.0, 0.0, 0.0));
-//!     assert_eq!(ctx.world_origin().to_absolute(vec3(808.0, 0.0, 5.0)), DVec3::new(9000.0, 0.0, 5.0));
+//!     assert_eq!(ctx.gfx.world_origin().position(), DVec3::new(8192.0, 0.0, 0.0));
+//!     assert_eq!(ctx.gfx.world_origin().to_absolute(vec3(808.0, 0.0, 5.0)), DVec3::new(9000.0, 0.0, 5.0));
 //!     assert_eq!(ctx.events.read::<OriginShifted>().len(), 1);
 //! });
 //! ```
+use crate::ctx::Ctx;
 use glam::{DVec3, Vec3};
 
 /// Where the game's 3D coordinates sit in a larger world: the absolute
 /// position (`f64`) of local zero. Read it with
-/// [`Ctx::world_origin`](crate::prelude::Ctx::world_origin); it moves only
-/// with [`Ctx::shift_origin`](crate::prelude::Ctx::shift_origin). See the
+/// [`ctx.gfx.world_origin()`](crate::gfx::Graphics::world_origin); it moves
+/// only with [`origin::shift`](shift). See the
 /// [module](self) for what moves with it.
 ///
 /// ```
@@ -103,7 +103,7 @@ impl WorldOrigin {
         self.shifts
     }
 
-    pub(crate) fn shift(&mut self, delta: Vec3) {
+    pub(crate) fn moved(&mut self, delta: Vec3) {
         self.position += delta.as_dvec3();
         self.shifts += 1;
     }
@@ -118,7 +118,7 @@ impl WorldOrigin {
 /// use ponko::math::DVec3;
 /// use ponko::origin::OriginShifted;
 /// Game::new("far", 1, 1).run_headless(0, |ctx| {
-///     ctx.shift_origin(vec3(0.0, 0.0, 4096.0));
+///     ponko::origin::shift(ctx, vec3(0.0, 0.0, 4096.0));
 ///     let shift = ctx.events.read::<OriginShifted>()[0];
 ///     assert_eq!(shift.delta, vec3(0.0, 0.0, 4096.0));
 ///     assert_eq!(shift.origin, DVec3::new(0.0, 0.0, 4096.0));
@@ -132,7 +132,7 @@ pub struct OriginShifted {
     pub origin: DVec3,
 }
 
-/// The shift [`Ctx::keep_origin_near`](crate::prelude::Ctx::keep_origin_near)
+/// The shift [`keep_near`]
 /// makes for `focus` and `radius`: none while each axis of `focus` is within
 /// `radius` of zero, else `focus` rounded to whole steps (the largest power
 /// of two of metres not above `radius`, at least 1) on the axes beyond it.
@@ -152,105 +152,105 @@ pub(crate) fn step_toward(focus: Vec3, radius: f32) -> Option<Vec3> {
     (delta != Vec3::ZERO).then_some(delta)
 }
 
-impl crate::ctx::Ctx {
-    /// Where the game's 3D coordinates sit in a larger world. See
-    /// [`ponko::origin`](crate::origin).
+/// Moves local zero by `delta` (in the current coordinates): every 3D
+/// position the engine holds becomes `position - delta` now, in this call,
+/// so the systems after this one see the new coordinates. Then
+/// [`OriginShifted`] is sent and
+/// [`ctx.gfx.world_origin()`](crate::gfx::Graphics::world_origin) gives the
+/// new origin. See the [module](self) for what moves; the game moves what
+/// it keeps itself.
+///
+/// The cost is one pass over the 3D transforms and physics bodies, plus
+/// what the renderer moves (see the module); a game that never calls it
+/// pays nothing. A zero or non-finite `delta` does nothing.
+///
+/// ```
+/// use ponko::prelude::*;
+/// Game::new("far", 1, 1).run_headless(0, |ctx| {
+///     let e = ctx.world.spawn((d3::Transform::at(vec3(5000.0, 0.0, 0.0)),));
+///     ponko::origin::shift(ctx, vec3(4096.0, 0.0, 0.0));
+///     assert_eq!(ctx.world.get::<d3::Transform>(e).unwrap().position.x, 904.0);
+/// });
+/// ```
+pub fn shift(ctx: &mut Ctx, delta: Vec3) {
+    if delta == Vec3::ZERO || !delta.is_finite() {
+        return;
+    }
+    crate::profile_scope!("shift_origin");
+    ctx.world
+        .query::<&mut crate::d3::Transform>()
+        .for_each(|t| t.position -= delta);
+    ctx.world
+        .query::<&mut crate::d3::ParticleEmitter>()
+        .for_each(|e| e.shift_origin(delta));
+    ctx.world
+        .query::<&mut crate::d3::Trail>()
+        .for_each(|t| t.shift_origin(delta));
+    if let Some(rig) = ctx.world.get_resource_mut::<crate::d3::OrbitCamera>() {
+        rig.shift_origin(delta);
+    }
+    if let Some(rig) = ctx.world.get_resource_mut::<crate::d3::ThirdPersonCamera>() {
+        rig.shift_origin(delta);
+    }
+    ctx.debug.shift_origin(delta);
+    let scene = &mut ctx.scene3d;
+    scene.camera.position -= delta;
+    for view in &mut scene.views {
+        view.camera.position -= delta;
+    }
+    for target in &mut scene.passes.target_cameras {
+        target.camera.position -= delta;
+        if let Some(plane) = &mut target.clip_plane {
+            plane.w += plane.truncate().dot(delta);
+        }
+        if let Some((lo, hi)) = &mut target.cull_box {
+            *lo -= delta;
+            *hi -= delta;
+        }
+    }
+    #[cfg(feature = "physics3d")]
+    ctx.physics3d.shift_origin(delta);
+    ctx.audio.shift_origin(delta);
+    ctx.gfx.shift_origin(delta);
+    let origin = ctx.gfx.world_origin().position();
+    ctx.events.send(OriginShifted { delta, origin });
+}
+
+/// Keeps `focus` (the player, the camera) within `radius` of local zero:
+/// once an axis of it is farther than that, shifts the origin by whole
+/// steps (the largest power of two of metres not above `radius`) toward it
+/// with [`shift`], and returns the shift. Call it once a tick; with a
+/// `radius` of a few kilometres a game never sees coordinates beyond
+/// `1.5 * radius`.
+///
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::origin;
+/// Game::new("far", 1, 1).run_headless(0, |ctx| {
+///     assert_eq!(origin::keep_near(ctx, vec3(3000.0, 0.0, 0.0), 4000.0), None);
+///     assert_eq!(origin::keep_near(ctx, vec3(5000.0, 0.0, 0.0), 4000.0), Some(vec3(4096.0, 0.0, 0.0)));
+///     assert_eq!(ctx.gfx.world_origin().position().x, 4096.0);
+/// });
+/// ```
+pub fn keep_near(ctx: &mut Ctx, focus: Vec3, radius: f32) -> Option<Vec3> {
+    let delta = step_toward(focus, radius)?;
+    shift(ctx, delta);
+    Some(delta)
+}
+
+impl crate::gfx::Graphics {
+    /// Where the game's 3D coordinates sit in a larger world; it moves only
+    /// with [`origin::shift`](shift). See [`ponko::origin`](crate::origin).
     ///
     /// ```
     /// use ponko::prelude::*;
     /// Game::new("far", 1, 1).run_headless(0, |ctx| {
-    ///     assert_eq!(ctx.world_origin().shifts(), 0);
+    ///     assert_eq!(ctx.gfx.world_origin().shifts(), 0);
     /// });
     /// ```
     #[must_use]
     pub fn world_origin(&self) -> WorldOrigin {
         self.world_origin
-    }
-
-    /// Moves local zero by `delta` (in the current coordinates): every 3D
-    /// position the engine holds becomes `position - delta` now, in this
-    /// call, so the systems after this one see the new coordinates. Then
-    /// [`OriginShifted`] is sent. See [`ponko::origin`](crate::origin) for
-    /// what moves; the game moves what it keeps itself.
-    ///
-    /// The cost is one pass over the 3D transforms and physics bodies, plus
-    /// what the renderer moves (see the module); a game that never calls it
-    /// pays nothing. A zero or non-finite `delta` does nothing.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// Game::new("far", 1, 1).run_headless(0, |ctx| {
-    ///     let e = ctx.world.spawn((d3::Transform::at(vec3(5000.0, 0.0, 0.0)),));
-    ///     ctx.shift_origin(vec3(4096.0, 0.0, 0.0));
-    ///     assert_eq!(ctx.world.get::<d3::Transform>(e).unwrap().position.x, 904.0);
-    /// });
-    /// ```
-    pub fn shift_origin(&mut self, delta: Vec3) {
-        if delta == Vec3::ZERO || !delta.is_finite() {
-            return;
-        }
-        crate::profile_scope!("shift_origin");
-        self.world
-            .query::<&mut crate::d3::Transform>()
-            .for_each(|t| t.position -= delta);
-        self.world
-            .query::<&mut crate::d3::ParticleEmitter>()
-            .for_each(|e| e.shift_origin(delta));
-        self.world
-            .query::<&mut crate::d3::Trail>()
-            .for_each(|t| t.shift_origin(delta));
-        if let Some(rig) = self.world.get_resource_mut::<crate::d3::OrbitCamera>() {
-            rig.shift_origin(delta);
-        }
-        if let Some(rig) = self.world.get_resource_mut::<crate::d3::ThirdPersonCamera>() {
-            rig.shift_origin(delta);
-        }
-        self.debug.shift_origin(delta);
-        let scene = &mut self.scene3d;
-        scene.camera.position -= delta;
-        for view in &mut scene.views {
-            view.camera.position -= delta;
-        }
-        for target in &mut scene.passes.target_cameras {
-            target.camera.position -= delta;
-            if let Some(plane) = &mut target.clip_plane {
-                plane.w += plane.truncate().dot(delta);
-            }
-            if let Some((lo, hi)) = &mut target.cull_box {
-                *lo -= delta;
-                *hi -= delta;
-            }
-        }
-        #[cfg(feature = "physics3d")]
-        self.physics3d.shift_origin(delta);
-        self.audio.shift_origin(delta);
-        self.gfx.shift_origin(delta);
-        self.world_origin.shift(delta);
-        self.events.send(OriginShifted {
-            delta,
-            origin: self.world_origin.position(),
-        });
-    }
-
-    /// Keeps `focus` (the player, the camera) within `radius` of local zero:
-    /// once an axis of it is farther than that, shifts the origin by whole
-    /// steps (the largest power of two of metres not above `radius`) toward
-    /// it with [`shift_origin`](Self::shift_origin), and returns the shift.
-    /// Call it once a tick; with a `radius` of a few kilometres a game never
-    /// sees coordinates beyond `1.5 * radius`.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// Game::new("far", 1, 1).run_headless(0, |ctx| {
-    ///     assert_eq!(ctx.keep_origin_near(vec3(3000.0, 0.0, 0.0), 4000.0), None);
-    ///     assert_eq!(ctx.keep_origin_near(vec3(5000.0, 0.0, 0.0), 4000.0), Some(vec3(4096.0, 0.0, 0.0)));
-    ///     assert_eq!(ctx.world_origin().position().x, 4096.0);
-    /// });
-    /// ```
-    pub fn keep_origin_near(&mut self, focus: Vec3, radius: f32) -> Option<Vec3> {
-        let delta = step_toward(focus, radius)?;
-        self.shift_origin(delta);
-        Some(delta)
     }
 }
 
@@ -276,8 +276,8 @@ mod tests {
     #[test]
     fn local_and_absolute_round_trip_across_shifts() {
         let mut origin = WorldOrigin::default();
-        origin.shift(Vec3::new(4096.0, 0.0, 0.0));
-        origin.shift(Vec3::new(4096.0, 0.0, -2048.0));
+        origin.moved(Vec3::new(4096.0, 0.0, 0.0));
+        origin.moved(Vec3::new(4096.0, 0.0, -2048.0));
         assert_eq!(origin.position(), DVec3::new(8192.0, 0.0, -2048.0));
         assert_eq!(origin.shifts(), 2);
         let p = Vec3::new(1.25, 2.0, -3.5);
@@ -309,7 +309,7 @@ mod tests {
             trail.update(0.1, OLD);
             trail.update(0.1, OLD + Vec3::X);
             let e = ctx.world.spawn((at, emitter, trail));
-            ctx.shift_origin(SHIFT);
+            shift(ctx, SHIFT);
             let emitter = ctx.world.get::<crate::d3::ParticleEmitter>(e).unwrap();
             assert!(
                 emitter.live_count() > 0 && emitter.positions().all(near),
@@ -330,7 +330,7 @@ mod tests {
                 .gfx
                 .create_instance_batch(mesh, &[at], InstanceBatchOptions::default());
             ctx.gfx.add_instance_cell(batch, &[at, at], &[]);
-            ctx.shift_origin(SHIFT);
+            shift(ctx, SHIFT);
             let rows: Vec<_> = ctx.gfx.assets3d.instance_batches.iter().flatten().collect();
             assert_eq!(rows.len(), 2, "the batch and its cell");
             for row in rows {
@@ -353,7 +353,7 @@ mod tests {
             // Built in the coordinates of before the shift.
             let job = crate::streaming::Job::spawn(|| InstanceCellData::new(vec![Mat4::from_translation(OLD)]));
             ctx.gfx.stream_instance_cell(b, job);
-            ctx.shift_origin(SHIFT);
+            shift(ctx, SHIFT);
             ctx.finish_uploads();
             let rows: Vec<_> = ctx.gfx.assets3d.instance_batches.iter().flatten().collect();
             let cell = rows.iter().find(|r| r.parent.is_some()).expect("uploaded");
@@ -366,7 +366,7 @@ mod tests {
         Game::new("t", 1, 1).run_headless(0, |ctx| {
             let desc = crate::terrain::TerrainHeightMapDesc::new(vec2(8000.0, -4100.0), vec2(2000.0, 200.0), [16, 16]);
             ctx.gfx.create_terrain_height_map(&desc).unwrap();
-            ctx.shift_origin(vec3(8192.0, 10.0, -4096.0));
+            shift(ctx, vec3(8192.0, 10.0, -4096.0));
             let map = ctx.gfx.terrain_height_map().unwrap();
             assert_eq!(map.corner, vec2(-192.0, -4.0));
             assert_eq!(map.outside, -10.0);
@@ -378,7 +378,7 @@ mod tests {
         Game::new("t", 1, 1).run_headless(0, |ctx| {
             let sound = ctx.audio.create(100, &[0.0; 100]);
             ctx.audio.play_at(sound, OLD, crate::d3::AudioSettings::default());
-            ctx.shift_origin(SHIFT);
+            shift(ctx, SHIFT);
             assert_eq!(ctx.audio.backend.spatial.voice_positions(), vec![NEW]);
         });
     }

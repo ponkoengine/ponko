@@ -201,7 +201,9 @@ fn with_map_on(size: (u32, u32), heights: &[f32], slots: Slots) -> Option<Ctx> {
 fn sixteen(ctx: Ctx) -> Option<Ctx> {
     let have = ctx.gfx.gpu_capabilities()?.limits.max_sampled_textures_per_shader_stage;
     if have != 16 {
-        super::render_test_support::skip(format_args!("needs 16 sampled textures per stage; this device has {have}"));
+        super::render_test_support::skip(format_args!(
+            "needs 16 sampled textures per stage; this device has {have}"
+        ));
         return None;
     }
     Some(ctx)
@@ -610,7 +612,9 @@ fn the_normal_just_outside_a_raised_height_map_points_up() {
 #[test]
 fn the_extra_material_images_and_the_map_read_together_with_or_without_the_frame_slot() {
     for slots in [22, 23] {
-        let Some(mut ctx) = game_with_exactly(slots) else { return };
+        let Some(mut ctx) = game_with_exactly(slots) else {
+            return;
+        };
         ctx.gfx
             .create_terrain_height_map(&TerrainHeightMapDesc::new(
                 vec2(-8.0, -8.0),
@@ -626,7 +630,10 @@ fn the_extra_material_images_and_the_map_read_together_with_or_without_the_frame
         let ball = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 16), material);
         ctx.world.spawn((crate::d3::Transform::default(), Model::new(ball)));
         let [r, g, _] = center(&mut ctx, &format!("images {slots}"));
-        assert!(g > 170 && r < 30, "{slots} slots: the map and the extra image read together: {r} {g}");
+        assert!(
+            g > 170 && r < 30,
+            "{slots} slots: the map and the extra image read together: {r} {g}"
+        );
         // The control: without the map the ground reads 0, not 5: red, but drawn.
         ctx.gfx.free_terrain_height_map();
         let [r, g, _] = center(&mut ctx, &format!("images {slots} no map"));
@@ -693,11 +700,15 @@ fn with_16_slots_a_material_reads_the_map_unless_it_reads_its_first_array() {
     ctx.world.despawn(entity);
 
     // The early material, switched to the reading shader, draws with it.
-    ctx.gfx.update_material(early, MaterialDesc::default().with_shader(reads));
+    ctx.gfx
+        .update_material(early, MaterialDesc::default().with_shader(reads));
     let ball = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 16), early);
     let entity = ctx.world.spawn((crate::d3::Transform::default(), Model::new(ball)));
     let [r, g, _] = center(&mut ctx, "early material");
-    assert!(g > 170 && r < 30, "a material made before the shader reads it too: {r} {g}");
+    assert!(
+        g > 170 && r < 30,
+        "a material made before the shader reads it too: {r} {g}"
+    );
 
     // A new map replaces the old: the materials see the new one (and its
     // height: 9 m now, so red).

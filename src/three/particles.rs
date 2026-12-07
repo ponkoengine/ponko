@@ -523,7 +523,7 @@ impl ParticleEmitter3D {
         self.emission.burst(count, self.settings.max_particles);
     }
 
-    /// Moves world-space particles by `-delta` (see `Ctx::shift_origin`);
+    /// Moves world-space particles by `-delta` (see `origin::shift`);
     /// local ones follow their entity already.
     #[cfg(test)]
     pub(crate) fn positions(&self) -> impl Iterator<Item = Vec3> + '_ {

@@ -10212,7 +10212,7 @@ public:
     void set_camera3d(const ponko::camera3d_ex& c) { detail::check(ponko_ctx_set_camera3d_ex(raw_, &c)); }
     /// Turns the 3D camera to look at `target`, +Y up.
     void camera3d_look_at(vec3 target) { detail::check(ponko_ctx_camera3d_look_at(raw_, target)); }
-    /// Where local zero is in the world, in doubles (Rust `Ctx::world_origin`).
+    /// Where local zero is in the world, in doubles (Rust `ctx.gfx.world_origin()`).
     PonkoDVec3 world_origin() const { PonkoDVec3 o{}; detail::check(ponko_ctx_world_origin(raw_, &o, nullptr)); return o; }
     /// How many times the origin has moved: positions you keep yourself
     /// move when it changes.
@@ -10220,10 +10220,10 @@ public:
         PonkoDVec3 o{}; std::uint64_t n = 0; detail::check(ponko_ctx_world_origin(raw_, &o, &n)); return n;
     }
     /// Moves local zero by `delta`: every 3D position the engine holds
-    /// becomes `position - delta` at once (Rust `Ctx::shift_origin`).
+    /// becomes `position - delta` at once (Rust `ponko::origin::shift`).
     void shift_origin(vec3 delta) { detail::check(ponko_ctx_shift_origin(raw_, delta)); }
     /// Keeps `focus` within `radius` of local zero, shifting by whole steps
-    /// once it is farther; the shift, if there was one (Rust `Ctx::keep_origin_near`).
+    /// once it is farther; the shift, if there was one (Rust `ponko::origin::keep_near`).
     std::optional<vec3> keep_origin_near(vec3 focus, float radius) {
         vec3 shift{}; detail::check(ponko_ctx_keep_origin_near(raw_, focus, radius, &shift));
         if (shift.x == 0.0f && shift.y == 0.0f && shift.z == 0.0f) return std::nullopt;

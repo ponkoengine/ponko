@@ -104,7 +104,7 @@ impl Motion {
         self.shifted = std::mem::take(&mut self.shift);
     }
 
-    /// The world origin moved by `delta` (see `Ctx::shift_origin`): the
+    /// The world origin moved by `delta` (see `origin::shift`): the
     /// next frame restates the last one's matrices in the moved world, so
     /// a model that held still has no motion.
     pub fn shift_origin(&mut self, delta: glam::Vec3) {
