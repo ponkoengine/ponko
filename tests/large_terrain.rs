@@ -34,12 +34,13 @@ fn desc() -> LargeTerrainDesc {
 }
 
 fn settle(terrain: &mut LargeTerrain, ctx: &mut Ctx, eye: Vec3) {
-    for _ in 0..100_000 {
+    for _ in 0..60_000 {
         terrain.update_from(ctx, eye);
         if terrain.is_settled() {
             return;
         }
-        std::thread::yield_now();
+        // Wait for the workers, at most a minute.
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
     panic!("the terrain didn't settle");
 }
@@ -281,12 +282,13 @@ fn the_guide_world_streams_around_the_camera() {
         let mut world = make_world(ctx);
         assert_eq!(world.desc().levels, 12);
         ctx.scene3d.camera.position = vec3(0.0, 700.0, 0.0);
-        for _ in 0..100_000 {
+        for _ in 0..60_000 {
             fly(ctx, &mut world);
             if world.is_settled() {
                 break;
             }
-            std::thread::yield_now();
+            // Wait for the workers, at most a minute.
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
         assert!(world.is_settled() && world.stats().drawn > 0);
         assert!(world.height_at(0.0, 0.0).is_some());

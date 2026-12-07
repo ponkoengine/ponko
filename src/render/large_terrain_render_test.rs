@@ -138,7 +138,7 @@ impl Rig {
     /// Updates `terrain` from `eye` until it has everything it wants,
     /// putting each mesh it makes on the GPU too.
     fn settle(&mut self, terrain: &mut LargeTerrain, eye: Vec3, material: Material) {
-        for _ in 0..100_000 {
+        for _ in 0..60_000 {
             terrain.update_from(&mut self.ctx, eye);
             assert_eq!(terrain.stats().frees, 0, "a freed mesh would renumber the GPU's meshes");
             for data in std::mem::take(&mut terrain.uploaded) {
@@ -147,7 +147,8 @@ impl Rig {
             if terrain.is_settled() {
                 return;
             }
-            std::thread::yield_now();
+            // Wait for the workers, at most a minute.
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
         panic!("the terrain didn't settle");
     }

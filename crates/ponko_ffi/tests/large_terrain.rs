@@ -78,13 +78,13 @@ unsafe extern "C" fn ground(ctx: *mut PonkoCtx, user: *mut c_void) {
             z: 100.0,
         };
         let mut settled = false;
-        for _ in 0..100_000 {
+        for _ in 0..60_000 {
             assert_eq!(ponko_large_terrain_update(t, ctx, eye), PONKO_OK);
             if stats(t).1 {
                 settled = true;
                 break;
             }
-            std::thread::yield_now();
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
         assert!(settled);
         assert!(calls.load(Ordering::Relaxed) > 0);

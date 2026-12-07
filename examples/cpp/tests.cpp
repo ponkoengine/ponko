@@ -1961,9 +1961,9 @@ static void streamed_worlds() {
                 }
             });
         CHECK(!terrain.height_at(0, 0));
-        for (int i = 0; i < 100000 && !terrain.is_settled(); i++) {
+        for (int i = 0; i < 60000 && !terrain.is_settled(); i++) {  // at most a minute
             terrain.update(ctx, {100, 80, 100});
-            std::this_thread::yield();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         CHECK(terrain.is_settled() && calls > 0);
         auto stats = terrain.stats();

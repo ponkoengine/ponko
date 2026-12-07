@@ -870,7 +870,8 @@ static void far_ground(PonkoCtx* ctx, void* user) {
     stats.struct_size = sizeof stats; stats.version = PONKO_LARGE_TERRAIN_STATS_VERSION;
     bool settled = false;
     PonkoVec3 eye = {500, 20, 500};
-    for (int i = 0; i < 100000 && !settled; ++i) {
+    /* Spins while the workers fill the tiles: generous for a loaded machine. */
+    for (long i = 0; i < 20000000 && !settled; ++i) {
         CHECK(ponko_large_terrain_update(large, ctx, eye) == PONKO_OK);
         CHECK(ponko_large_terrain_stats(large, &stats, &settled) == PONKO_OK);
     }

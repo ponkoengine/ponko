@@ -2938,7 +2938,11 @@ static void the_large_world_streams_around_the_camera() {
         auto camera = ctx.camera3d();
         camera.position = {0, 700, 0};
         ctx.set_camera3d(camera);
-        for (int i = 0; i < 100000 && !world.is_settled(); ++i) fly(ctx, world);
+        // Workers fill the tiles: wait for them, at most a minute.
+        for (int i = 0; i < 60000 && !world.is_settled(); ++i) {
+            fly(ctx, world);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
         auto stats = world.stats();
         if (!world.is_settled() || stats.drawn == 0 || !world.height_at(0, 0)) { std::fprintf(stderr, "large terrain\n"); std::abort(); }
     });
