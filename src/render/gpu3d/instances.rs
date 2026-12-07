@@ -3376,7 +3376,7 @@ impl Renderer3D {
                 state.mesh = buffer_key;
             }
             if state.material != material {
-                gpu!(pass.set_bind_group(1, &m.bind_group, &[]));
+                gpu!(pass.set_bind_group(1, m.bind_group_for(shader.height_slot), &[]));
                 n.bind_groups += 1;
                 state.material = material;
             }

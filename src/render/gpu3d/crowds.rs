@@ -371,6 +371,10 @@ struct Shared {
     draw_layout: wgpu::BindGroupLayout,
     layouts: (wgpu::PipelineLayout, wgpu::PipelineLayout),
     input_layouts: [Option<(wgpu::PipelineLayout, wgpu::PipelineLayout)>; 2],
+    /// For material shaders that read the terrain height map in a material
+    /// slot, by `MaterialInputMode::layout_index` (see
+    /// `shaders::height_in_material`).
+    height_layouts: [Option<(wgpu::PipelineLayout, wgpu::PipelineLayout)>; 3],
     /// A zero-stride instance buffer for vertex slot 1 (the records come
     /// from storage).
     marker: wgpu::Buffer,
@@ -933,6 +937,10 @@ impl Renderer3D {
             .input_material_layouts
             .each_ref()
             .map(|layout| layout.as_ref().map(layouts_for));
+        let height_layouts = match &self.resources.height {
+            Some(height) => height.layouts.each_ref().map(|layout| layout.as_ref().map(layouts_for)),
+            None => Default::default(),
+        };
         let marker = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some("crowd instance marker"),
             size: size_of::<Instance3D>() as u64,
@@ -953,6 +961,7 @@ impl Renderer3D {
             draw_layout,
             layouts,
             input_layouts,
+            height_layouts,
             marker,
             storage_align: limits.min_storage_buffer_offset_alignment,
             uniform_align: limits.min_uniform_buffer_offset_alignment,
@@ -1276,11 +1285,12 @@ impl Renderer3D {
             label: Some("crowd material"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
-        let (layout, shadow_layout) = set
-            .inputs
-            .index()
-            .and_then(|i| shared.input_layouts[i].as_ref())
-            .unwrap_or(&shared.layouts);
+        let layouts = if set.height_slot {
+            shared.height_layouts[set.inputs.layout_index()].as_ref()
+        } else {
+            set.inputs.index().and_then(|i| shared.input_layouts[i].as_ref())
+        };
+        let (layout, shadow_layout) = layouts.unwrap_or(&shared.layouts);
         let builder = super::shaders::SideBuilder {
             module,
             layout: layout.clone(),
@@ -1473,7 +1483,7 @@ impl Renderer3D {
                         n.bind_groups += 1;
                         group_bound = true;
                     }
-                    pass.set_bind_group(1, &m.bind_group, &[]);
+                    pass.set_bind_group(1, m.bind_group_for(shader.height_slot), &[]);
                     n.bind_groups += 1;
                     let draw = u64::from(g.parts) * (2 * view as u64 + u64::from(fade))
                         + u64::from(g.part_base[l])
@@ -1550,7 +1560,7 @@ impl Renderer3D {
                     n.index_buffers += 1;
                     bound = true;
                 }
-                pass.set_bind_group(1, &m.bind_group, &[]);
+                pass.set_bind_group(1, m.bind_group_for(shader.height_slot), &[]);
                 n.bind_groups += 1;
                 pass.draw_indexed(range.clone(), 0, 0..count);
                 n.draws += 1;

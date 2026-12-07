@@ -33,6 +33,9 @@ pub(super) struct Resources {
     pub(super) material_ids: crate::handle::SlotLiveSet,
     pub(super) material_layout: wgpu::BindGroupLayout,
     pub(super) input_material_layouts: [Option<wgpu::BindGroupLayout>; 2],
+    /// Materials that read the terrain height map in `custom_array0`'s
+    /// slot: only on a device without the map's frame slot.
+    pub(super) height: Option<HeightMaterials>,
     pub(super) globals_buffer: Option<wgpu::Buffer>,
     pub(super) global_values: [[f32; 4]; 16],
     pub(super) globals_dirty: bool,
@@ -336,18 +339,7 @@ impl Resources {
         }
         self.anisotropy = level;
         self.material_sampler = material_sampler(device, level);
-        for i in 0..self.materials.len() {
-            let material = &self.materials[i];
-            let groups =
-                self.material_bind_groups(device, &material.buffer, &material.bindings, material.extra.as_deref());
-            self.materials[i].set_bind_groups(groups);
-        }
-        if let Some(fallback) = &self.freed_material {
-            let bind_group = self.material_bind_group(device, &fallback.buffer, &fallback.bindings);
-            if let Some(fallback) = &mut self.freed_material {
-                fallback.bind_group = bind_group;
-            }
-        }
+        self.rebind_all_materials(device);
     }
 
     pub(super) fn material_bindings(&self, desc: &GpuMaterialDesc, textures: &dyn TextureTable) -> MaterialBindings {
@@ -508,20 +500,89 @@ impl Resources {
         Some(extra)
     }
 
+    /// A material's bind groups: the one its own shader draws with, the
+    /// legacy one where that has extra inputs, and the one in the terrain
+    /// height map's layout once some shader reads the map in a material
+    /// slot (see [`HeightMaterials`]).
     fn material_bind_groups(
         &self,
         device: &wgpu::Device,
         buffer: &wgpu::Buffer,
         bindings: &MaterialBindings,
         extra: Option<&ExtraMaterial>,
-    ) -> (wgpu::BindGroup, Option<wgpu::BindGroup>) {
+    ) -> MaterialGroups {
         let legacy = self.material_bind_group(device, buffer, bindings);
+        let height = self
+            .height
+            .as_ref()
+            .filter(|height| height.on)
+            .and_then(|height| self.height_bind_group(device, buffer, bindings, extra, height));
         match extra {
             Some(extra) => (
                 self.build_material_bind_group(device, buffer, bindings, Some(extra)),
                 Some(legacy),
+                height,
             ),
-            None => (legacy, None),
+            None => (legacy, None, height),
+        }
+    }
+
+    /// The material's bind group in the terrain height map's layout for its
+    /// inputs (none where that mode doesn't fit): the map, or its
+    /// stand-in, in place of the first texture array.
+    fn height_bind_group(
+        &self,
+        device: &wgpu::Device,
+        buffer: &wgpu::Buffer,
+        bindings: &MaterialBindings,
+        extra: Option<&ExtraMaterial>,
+        height: &HeightMaterials,
+    ) -> Option<wgpu::BindGroup> {
+        let mode = extra.map_or(MaterialInputMode::Legacy, |extra| extra.mode);
+        let layout = height.layouts[mode.layout_index()].as_ref()?;
+        Some(self.build_bind_group_in(device, buffer, bindings, extra, Some((layout, &height.view))))
+    }
+
+    /// Makes every material's bind groups again (and the freed materials'
+    /// stand-in's): their textures and buffers stay.
+    pub(super) fn rebind_all_materials(&mut self, device: &wgpu::Device) {
+        for i in 0..self.materials.len() {
+            let material = &self.materials[i];
+            let groups =
+                self.material_bind_groups(device, &material.buffer, &material.bindings, material.extra.as_deref());
+            self.materials[i].set_bind_groups(groups);
+        }
+        if let Some(fallback) = &self.freed_material {
+            let bind_group = self.material_bind_group(device, &fallback.buffer, &fallback.bindings);
+            if let Some(fallback) = &mut self.freed_material {
+                fallback.bind_group = bind_group;
+            }
+        }
+    }
+
+    /// Gives every material a bind group in the terrain height map's layout
+    /// from now on: a shader that reads the map in a material slot was
+    /// made. Nothing happens on a device with the map's frame slot, or
+    /// when they already have one.
+    pub(super) fn make_height_groups(&mut self, device: &wgpu::Device) {
+        let Some(height) = &mut self.height else {
+            return;
+        };
+        if !height.on {
+            height.on = true;
+            self.rebind_all_materials(device);
+        }
+    }
+
+    /// The terrain height map's image (or its stand-in) changed: the
+    /// materials' groups that bind it are made again.
+    pub(super) fn set_height_view(&mut self, device: &wgpu::Device, view: &wgpu::TextureView) {
+        let Some(height) = &mut self.height else {
+            return;
+        };
+        height.view = view.clone();
+        if height.on {
+            self.rebind_all_materials(device);
         }
     }
 
@@ -563,6 +624,19 @@ impl Resources {
         bindings: &MaterialBindings,
         extra: Option<&ExtraMaterial>,
     ) -> wgpu::BindGroup {
+        self.build_bind_group_in(device, buffer, bindings, extra, None)
+    }
+
+    /// A material bind group in the layout its inputs need, or in
+    /// `height`'s layout with its view in place of the first texture array.
+    fn build_bind_group_in(
+        &self,
+        device: &wgpu::Device,
+        buffer: &wgpu::Buffer,
+        bindings: &MaterialBindings,
+        extra: Option<&ExtraMaterial>,
+        height: Option<(&wgpu::BindGroupLayout, &wgpu::TextureView)>,
+    ) -> wgpu::BindGroup {
         // Normal and ORM maps hold data, not colors: read them without sRGB
         // decoding; so do a layered material's layer images of data.
         let [layer0, layer1] = bindings.layer.linear;
@@ -601,8 +675,13 @@ impl Resources {
             });
         }
         for (i, view) in bindings.arrays.iter().enumerate() {
+            let binding = 8 + i as u32;
+            let view = match height {
+                Some((_, map)) if binding == super::terrain_height::MATERIAL_SLOT => map,
+                _ => view,
+            };
             entries.push(wgpu::BindGroupEntry {
-                binding: 8 + i as u32,
+                binding,
                 resource: wgpu::BindingResource::TextureView(view),
             });
         }
@@ -640,6 +719,9 @@ impl Resources {
                 });
             }
         }
+        if let Some((height_layout, _)) = height {
+            layout = height_layout;
+        }
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("3d material"),
             layout,
@@ -672,13 +754,14 @@ impl Resources {
         let buffer = desc.with_uniform_bytes(|contents| material_buffer(device, contents));
         let bindings = self.material_bindings(desc, textures);
         let mut extra = self.extra_material(device, mode, desc.inputs.as_ref(), textures);
-        let (bind_group, legacy) = self.material_bind_groups(device, &buffer, &bindings, extra.as_deref());
+        let (bind_group, legacy, height_group) = self.material_bind_groups(device, &buffer, &bindings, extra.as_deref());
         if let Some(extra) = &mut extra {
             extra.legacy = legacy;
         }
         GpuMaterial {
             buffer,
             bind_group,
+            height_group,
             bindings,
             extra,
             shader,
@@ -1137,6 +1220,9 @@ fn past_copy_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> 
 pub(super) struct GpuMaterial {
     pub(super) buffer: wgpu::Buffer,
     pub(super) bind_group: wgpu::BindGroup,
+    /// Its bind group for shaders that read the terrain height map in a
+    /// material slot ([`HeightMaterials`]): made once some shader does.
+    height_group: Option<wgpu::BindGroup>,
     pub(super) bindings: MaterialBindings,
     extra: Option<Box<ExtraMaterial>>,
     pub(super) shader: u32,
@@ -1145,6 +1231,23 @@ pub(super) struct GpuMaterial {
     /// Whether its depth passes cut out pixels by alpha ([`Blend::Cutout`]).
     pub(super) cutout: bool,
     pub(super) double_sided: bool,
+}
+
+/// A material's bind groups (see `Resources::material_bind_groups`).
+type MaterialGroups = (wgpu::BindGroup, Option<wgpu::BindGroup>, Option<wgpu::BindGroup>);
+
+/// The materials' side of reading the terrain height map in a material slot
+/// (`custom_array0`'s, see `shaders::height_in_material`), on a device
+/// without the map's frame slot.
+pub(super) struct HeightMaterials {
+    /// The material layouts with the map in that slot, by
+    /// `MaterialInputMode::layout_index` (none for a mode that doesn't fit).
+    pub(super) layouts: [Option<wgpu::BindGroupLayout>; 3],
+    /// The map's image, or a stand-in without one.
+    pub(super) view: wgpu::TextureView,
+    /// Whether every material has a bind group in those layouts: from the
+    /// first shader that reads the map there.
+    pub(super) on: bool,
 }
 
 #[derive(Clone)]
@@ -1164,13 +1267,23 @@ struct ExtraMaterial {
 }
 
 impl GpuMaterial {
-    fn set_bind_groups(&mut self, (active, legacy): (wgpu::BindGroup, Option<wgpu::BindGroup>)) {
+    fn set_bind_groups(&mut self, (active, legacy, height): MaterialGroups) {
         self.bind_group = active;
+        self.height_group = height;
         if let Some(extra) = &mut self.extra {
             extra.legacy = legacy;
             if extra.dormant.take().is_some() {
                 self.use_legacy_inputs();
             }
+        }
+    }
+
+    /// The bind group it draws with in pipelines of a set that reads the
+    /// terrain height map in a material slot (`height_slot`) or not.
+    pub(super) fn bind_group_for(&self, height_slot: bool) -> &wgpu::BindGroup {
+        match &self.height_group {
+            Some(group) if height_slot => group,
+            _ => &self.bind_group,
         }
     }
 

@@ -756,15 +756,16 @@ impl Renderer3D {
             })
             .count() as u32;
         let input_limits = material_inputs::InputLimits::new(&device.limits(), sampled, storage_supported);
-        let input_layouts = [MaterialInputMode::Uniforms, MaterialInputMode::Textures].map(|mode| {
-            if input_limits.error(mode).is_some() {
-                return None;
+        // A mode's material entries: the usual ones, then its uniforms and
+        // extra images.
+        let entries_for = |base: &[wgpu::BindGroupLayoutEntry], mode: MaterialInputMode| {
+            let mut entries = base.to_vec();
+            if mode != MaterialInputMode::Legacy {
+                entries.extend([11, 12].map(|binding| wgpu::BindGroupLayoutEntry {
+                    binding,
+                    ..uniform_entry(wgpu::ShaderStages::VERTEX_FRAGMENT)
+                }));
             }
-            let mut entries = material_entries.to_vec();
-            entries.extend([11, 12].map(|binding| wgpu::BindGroupLayoutEntry {
-                binding,
-                ..uniform_entry(wgpu::ShaderStages::VERTEX_FRAGMENT)
-            }));
             if mode == MaterialInputMode::Textures {
                 entries.extend(
                     [material_texture(13), material_texture(14), material_array(15)].map(|entry| {
@@ -775,13 +776,49 @@ impl Renderer3D {
                     }),
                 );
             }
+            entries
+        };
+        let input_layouts = [MaterialInputMode::Uniforms, MaterialInputMode::Textures].map(|mode| {
+            if input_limits.error(mode).is_some() {
+                return None;
+            }
             let material = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("3d custom material layout"),
-                entries: &entries,
+                entries: &entries_for(&material_entries, mode),
             });
             Some(material_inputs::InputLayouts {
                 main: pipeline_layout("3d custom material", &frame_layout, &material),
                 shadow: pipeline_layout("3d custom material shadow", &shadow_layout, &material),
+                material,
+            })
+        });
+        // Without the terrain height map's frame slot, the materials that
+        // read it have it in `custom_array0`'s slot (binding 8; see
+        // `shaders::height_in_material`): as many textures as their usual
+        // layouts, so made for each mode that fits.
+        let height_layouts = [
+            MaterialInputMode::Legacy,
+            MaterialInputMode::Uniforms,
+            MaterialInputMode::Textures,
+        ]
+        .map(|mode| {
+            if height || input_limits.error(mode).is_some() {
+                return None;
+            }
+            let base = material_entries.map(|entry| {
+                if entry.binding == terrain_height::MATERIAL_SLOT {
+                    terrain_height::material_slot_entry()
+                } else {
+                    entry
+                }
+            });
+            let material = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("3d terrain height material layout"),
+                entries: &entries_for(&base, mode),
+            });
+            Some(material_inputs::InputLayouts {
+                main: pipeline_layout("3d terrain height material", &frame_layout, &material),
+                shadow: pipeline_layout("3d terrain height material shadow", &shadow_layout, &material),
                 material,
             })
         });
@@ -857,6 +894,12 @@ impl Renderer3D {
             float_depth,
         );
         shaders.input_layouts = input_layouts;
+        let height_material_layouts = (!height).then(|| {
+            height_layouts
+                .each_ref()
+                .map(|layout| layout.as_ref().map(|l| l.material.clone()))
+        });
+        shaders.height_layouts = height_layouts;
         let post = PostChain::new(device, texture_layout, format, white);
         let particles = super::particles::Particles::new(
             device,
@@ -1167,6 +1210,11 @@ impl Renderer3D {
                 material_ids: Default::default(),
                 material_layout,
                 input_material_layouts,
+                height: height_material_layouts.map(|layouts| resources::HeightMaterials {
+                    layouts,
+                    view: no_gi.clone(),
+                    on: false,
+                }),
                 globals_buffer: None,
                 global_values: [[0.0; 4]; 16],
                 globals_dirty: false,
@@ -1942,6 +1990,7 @@ impl Renderer3D {
         if inputs != MaterialInputMode::Legacy {
             self.shaders.requested_inputs.insert(id, inputs);
         }
+        self.height_slot_used(device, pipelines.height_slot);
         self.installed(ShaderKind::Material, id);
         if let Some((variant, verdict)) = verdict {
             let swap = Swap::Material {
@@ -1969,6 +2018,7 @@ impl Renderer3D {
         let (pipelines, verdict) =
             self.shaders
                 .material_pipelines(device, name, user, Some(id), self.defer_checks())?;
+        self.height_slot_used(device, pipelines.height_slot);
         let old = std::mem::replace(&mut self.shaders.sets[id as usize], pipelines.clone());
         let old_traits = std::mem::replace(
             &mut self.shadow_cache.shaders[id as usize],
