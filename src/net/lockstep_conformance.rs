@@ -704,13 +704,18 @@ fn every_releases_lockstep_hello_is_welcomed_or_ignored_by_its_version() {
         assert_eq!(&hello[..4], &MAGIC, "{tag}: the lockstep magic never changes");
         assert_eq!(hello[5], HELLO, "{tag}: a hello");
         let net: Shared = Default::default();
-        let mut host = Net::transported(port(&net, 0), None, 2);
+        // Three players: the one guest is welcomed (or not) and the game
+        // still waits for the third, so the host only answers hellos.
+        let mut host = Net::transported(port(&net, 0), None, 3);
         host.begin(RELEASE_SEED);
         net.lock().unwrap().inject(addr(1), addr(0), hello.clone());
         let start = Instant::now();
         for step in 0..5u32 {
             net.lock().unwrap().tick += 1;
-            assert!(!host.ready_at(0, start + STEP * step), "{tag}: one guest can't start a game");
+            assert!(
+                !host.ready_at(0, start + STEP * step),
+                "{tag}: one guest can't start a game"
+            );
         }
         let answers: Vec<Vec<u8>> = net
             .lock()

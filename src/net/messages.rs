@@ -2172,7 +2172,11 @@ mod tests {
         let current = env!("CARGO_PKG_VERSION");
         for release in release_datagrams("messages-hello.bin") {
             let (tag, hello) = (&release.tag, &release.bytes);
-            assert_eq!(&hello[..3], MAGIC_FAMILY, "{tag}: every version starts with the family magic");
+            assert_eq!(
+                &hello[..3],
+                MAGIC_FAMILY,
+                "{tag}: every version starts with the family magic"
+            );
             assert_eq!(hello[4], HELLO, "{tag}: a hello");
             if same_minor(&release.version, current) {
                 assert_eq!(
@@ -2188,7 +2192,11 @@ mod tests {
             } else {
                 assert!(host.links.is_empty(), "{tag}: another version leaves nothing behind");
                 assert_eq!(host.stats().packets_sent, 1, "{tag}: one refusal");
-                assert_eq!(host.stats().bytes_sent, HEADER as u64, "{tag}: the refusal is a bare header");
+                assert_eq!(
+                    host.stats().bytes_sent,
+                    HEADER as u64,
+                    "{tag}: the refusal is a bare header"
+                );
             }
         }
     }

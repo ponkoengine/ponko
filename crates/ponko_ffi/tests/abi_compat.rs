@@ -445,7 +445,10 @@ fn descriptor_grew(was: &str, is: &str) -> bool {
 /// A versioned descriptor's `PONKO_..._VERSION` may only rise, as its
 /// struct grows; any other changed define is a break.
 fn descriptor_version_rose(key: &str, was: &str, is: &str, new: &BTreeMap<String, Item>) -> bool {
-    let Some(name) = key.strip_prefix("define PONKO_").and_then(|n| n.strip_suffix("_VERSION")) else {
+    let Some(name) = key
+        .strip_prefix("define PONKO_")
+        .and_then(|n| n.strip_suffix("_VERSION"))
+    else {
         return false;
     };
     if name == "ABI" {
@@ -468,7 +471,8 @@ fn upper_snake(camel: &str) -> String {
     let mut out = String::new();
     for (i, &c) in chars.iter().enumerate() {
         let prev_lower = i > 0 && chars[i - 1].is_ascii_lowercase();
-        let starts_word = i > 0 && chars[i - 1].is_ascii_uppercase() && chars.get(i + 1).is_some_and(|n| n.is_ascii_lowercase());
+        let starts_word =
+            i > 0 && chars[i - 1].is_ascii_uppercase() && chars.get(i + 1).is_some_and(|n| n.is_ascii_lowercase());
         if c.is_ascii_uppercase() && (prev_lower || starts_word) {
             out.push('_');
         }
@@ -533,7 +537,12 @@ fn released_headers() -> Vec<(String, String)> {
         .unwrap_or_else(|e| panic!("can't read {}: {e}", root.display()))
         .map(|e| e.unwrap().path())
         .filter(|p| p.join("ponko.h").exists())
-        .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), read(p.join("ponko.h"))))
+        .map(|p| {
+            (
+                p.file_name().unwrap().to_string_lossy().into_owned(),
+                read(p.join("ponko.h")),
+            )
+        })
         .collect();
     found.sort();
     found
@@ -557,14 +566,14 @@ fn marked_unstable(header: &str) -> BTreeSet<String> {
         if !line.trim_start().starts_with("/* Unstable:") {
             continue;
         }
-        if let Some(decl) = lines.by_ref().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("/*")) {
-            if let Some(name) = decl
-                .split('(')
-                .next()
-                .and_then(|head| head.split_whitespace().last())
-            {
-                out.insert(name.trim_start_matches('*').to_string());
-            }
+        if let Some(name) = lines
+            .by_ref()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with("/*"))
+            .and_then(|decl| decl.split('(').next())
+            .and_then(|head| head.split_whitespace().last())
+        {
+            out.insert(name.trim_start_matches('*').to_string());
         }
     }
     out
@@ -770,14 +779,26 @@ fn versioned_descriptors_may_grow_only_at_the_end() {
 
     let moved = "typedef struct PonkoThingEx { uint32_t struct_size; uint32_t version; float b; float a; } PonkoThingEx;\n\
                  #define PONKO_THING_EX_VERSION 2\n";
-    assert_eq!(header_incompatibilities(old, moved).len(), 1, "a field in front of an old one");
+    assert_eq!(
+        header_incompatibilities(old, moved).len(),
+        1,
+        "a field in front of an old one"
+    );
     let lowered = "typedef struct PonkoThingEx { uint32_t struct_size; uint32_t version; float a; float b; } PonkoThingEx;\n\
                    #define PONKO_THING_EX_VERSION 0\n";
-    assert_eq!(header_incompatibilities(old, lowered).len(), 1, "a version that goes down");
+    assert_eq!(
+        header_incompatibilities(old, lowered).len(),
+        1,
+        "a version that goes down"
+    );
 
     let fixed = "typedef struct PonkoFixed { float a; } PonkoFixed;\n";
     let fixed_grown = "typedef struct PonkoFixed { float a; float b; } PonkoFixed;\n";
-    assert_eq!(header_incompatibilities(fixed, fixed_grown).len(), 1, "an ABI 2 struct never grows");
+    assert_eq!(
+        header_incompatibilities(fixed, fixed_grown).len(),
+        1,
+        "an ABI 2 struct never grows"
+    );
     assert_eq!(upper_snake("ParticleSettings3DEx"), "PARTICLE_SETTINGS3D_EX");
     assert_eq!(upper_snake("WindowPropertiesEx"), "WINDOW_PROPERTIES_EX");
 }

@@ -123,7 +123,11 @@ fn find(world: &mut World, name: &str) -> Entity {
 /// What the generator's world holds, however a release numbered its
 /// entities.
 fn assert_generated_world(world: &mut World, release: &str) {
-    assert_eq!(world.len(), 4, "{release}: four saved entities (the unreflected one is not saved)");
+    assert_eq!(
+        world.len(),
+        4,
+        "{release}: four saved entities (the unreflected one is not saved)"
+    );
     let base = find(world, "Base \"north\" ✓");
     let t = world.get::<Transform2D>(base).unwrap();
     assert_eq!(
@@ -215,8 +219,8 @@ fn every_releases_binary_save_holds_its_json_save() {
         let release = tag(&dir);
         let bytes = read(&dir.join("world.save"));
         assert_eq!(SaveFormat::detect(&bytes), SaveFormat::Binary, "{release}");
-        let decoded = SaveFormat::decode(&bytes)
-            .unwrap_or_else(|e| panic!("{release}'s world.save no longer decodes: {e}"));
+        let decoded =
+            SaveFormat::decode(&bytes).unwrap_or_else(|e| panic!("{release}'s world.save no longer decodes: {e}"));
         let json: Value = serde_json::from_str(&text(&dir.join("world.json"))).unwrap();
         assert_eq!(decoded, json, "{release}: the binary save is the JSON save");
         let mut world = World::new();
