@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use ponko_ecs::Entity;
 
 use super::{Heightfield, Material, Mesh, MeshData, Model, ShadowMesh};
@@ -293,7 +293,8 @@ pub struct LargeTerrainStats {
 pub struct LargeTerrainTile<'a> {
     /// The tile's quadtree level.
     pub level: u32,
-    /// Where its corner is drawn (the world, less the terrain's origin).
+    /// Where its corner is drawn (its world position less the engine's
+    /// world origin and the terrain's own [`origin`](LargeTerrain::origin)).
     pub corner: Vec3,
     /// How wide it is.
     pub size: f32,
@@ -426,7 +427,10 @@ pub struct LargeTerrain {
     fill: Fill,
     nodes: HashMap<Key, Node>,
     frame: u64,
+    /// The terrain's own origin, on top of the engine's ([`LargeTerrain::set_origin`]).
     origin: Vec3,
+    /// The engine's world origin at the last update.
+    engine_origin: DVec3,
     layers: crate::camera::RenderLayers,
     /// Skirts on the tiles (off only for the render test's negative control).
     pub(crate) skirts: bool,
@@ -505,6 +509,7 @@ impl LargeTerrain {
             nodes: HashMap::new(),
             frame: 0,
             origin: Vec3::ZERO,
+            engine_origin: DVec3::ZERO,
             layers: crate::camera::RenderLayers::DEFAULT,
             skirts: true,
             stats: LargeTerrainStats::default(),
@@ -550,7 +555,9 @@ impl LargeTerrain {
         let start = crate::perf::Instant::now();
         self.frame += 1;
         let frame = self.frame;
-        let world_eye = eye + self.origin;
+        // The engine's origin moved every tile's transform with it already.
+        self.engine_origin = ctx.world_origin().position();
+        let world_eye = (self.total_origin() + eye.as_dvec3()).as_vec3();
         let height = ctx.window_size().y.max(1.0);
         let fov = ctx.scene3d.camera.fov_y.clamp(1e-3, 3.1);
         // Pixels per world unit of error, one unit from the eye.
@@ -590,7 +597,7 @@ impl LargeTerrain {
         let mut uploads = 0;
         for k in 0..self.ready.len().min(self.desc.max_uploads as usize) {
             let key = self.ready[k].2;
-            let corner = self.corner(key) - self.origin;
+            let corner = self.drawn_corner(key);
             let Some(Node {
                 state: State::Ready(built),
                 used,
@@ -840,8 +847,8 @@ impl LargeTerrain {
     #[must_use]
     pub fn finest_tile_at(&self, x: f32, z: f32) -> Option<LargeTerrainTile<'_>> {
         let (wx, wz) = (
-            f64::from(x) + f64::from(self.origin.x),
-            f64::from(z) + f64::from(self.origin.z),
+            f64::from(x) + self.total_origin().x,
+            f64::from(z) + self.total_origin().z,
         );
         let (u, v) = (
             (wx - f64::from(self.desc.corner.x)) / f64::from(self.desc.size),
@@ -867,7 +874,7 @@ impl LargeTerrain {
         let (key, tile) = found?;
         Some(LargeTerrainTile {
             level: key.level,
-            corner: self.corner(key) - self.origin,
+            corner: self.drawn_corner(key),
             size: self.desc.tile_size(key.level),
             heightfield: &tile.ground,
         })
@@ -891,11 +898,15 @@ impl LargeTerrain {
         tile.heightfield.normal_at(x - tile.corner.x, z - tile.corner.z)
     }
 
-    /// Where the world's origin is drawn from: every tile is drawn at its
-    /// world position less `origin`. Moving it moves the tiles' entities
-    /// at once; no mesh is rebuilt. Positions the terrain takes and gives
-    /// (the eye, `height_at`, tile corners) are where things are drawn,
-    /// after the shift.
+    /// An origin of the terrain's own, for a game that doesn't move the
+    /// engine's [world origin](crate::origin): every tile is drawn at its
+    /// world position less `origin` (and less the engine's origin, which
+    /// the terrain follows by itself: [`Ctx::shift_origin`](crate::prelude::Ctx::shift_origin)
+    /// moves the tiles' transforms with everything else, and the next
+    /// update reads the new origin). Moving it moves the tiles' entities at
+    /// once; no mesh is rebuilt. Positions the terrain takes and gives (the
+    /// eye, `height_at`, tile corners) are where things are drawn, after
+    /// the shift.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -908,17 +919,18 @@ impl LargeTerrain {
     /// ```
     pub fn set_origin(&mut self, ctx: &mut Ctx, origin: Vec3) {
         self.origin = origin;
+        self.engine_origin = ctx.world_origin().position();
         for (&key, node) in &self.nodes {
             if let State::Loaded(tile) = &node.state
                 && let Some((entity, _)) = tile.shown_as
                 && let Some(transform) = ctx.world.get_mut::<Transform3D>(entity)
             {
-                transform.position = self.corner(key) - origin;
+                transform.position = self.drawn_corner(key);
             }
         }
     }
 
-    /// The origin (see [`set_origin`](Self::set_origin)); zero at first.
+    /// Its own origin (see [`set_origin`](Self::set_origin)); zero at first.
     #[must_use]
     pub fn origin(&self) -> Vec3 {
         self.origin
@@ -971,12 +983,23 @@ impl LargeTerrain {
         self.nodes.iter().filter_map(|(&key, node)| match &node.state {
             State::Loaded(tile) if tile.shown => Some(LargeTerrainTile {
                 level: key.level,
-                corner: self.corner(key) - self.origin,
+                corner: self.drawn_corner(key),
                 size: self.desc.tile_size(key.level),
                 heightfield: &tile.ground,
             }),
             _ => None,
         })
+    }
+
+    /// The engine's origin and the terrain's own, together.
+    fn total_origin(&self) -> DVec3 {
+        self.engine_origin + self.origin.as_dvec3()
+    }
+
+    /// Where `key`'s corner is drawn, worked out in double precision.
+    fn drawn_corner(&self, key: Key) -> Vec3 {
+        let [x, z] = self.corner_f64(key);
+        (DVec3::new(x, 0.0, z) - self.total_origin()).as_vec3()
     }
 
     /// Where `key`'s corner is in the world.

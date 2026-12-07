@@ -302,14 +302,43 @@ fn a_resolution_off_the_powers_of_two_is_refused() {
     });
 }
 
-/// The terrain follows the engine's world origin once #738 adds one, with
-/// no call of its own.
+/// The terrain follows the engine's world origin by itself: the shift
+/// moves its tiles, and the next update rebuilds nothing.
 #[test]
-#[ignore = "needs the engine world origin from #738"]
 fn tiles_follow_the_engine_origin() {
-    // When #738 lands: shift the engine's origin by 8 km and check that
-    // the drawn tiles' entities moved with it, with no upload, as
-    // `tiles_follow_an_origin_shift_without_rebuilding` does for
-    // `LargeTerrain::set_origin`.
-    unimplemented!("#738");
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let ground = ctx.gfx.default_material();
+        let mut terrain = LargeTerrain::new(desc(), ground, fill);
+        let eye = vec3(9_000.0, height(9_000.0, 0.0) + 100.0, 0.0);
+        settle(&mut terrain, ctx, eye);
+        let before = terrain.stats();
+        let mut corners: Vec<Vec3> = terrain.drawn_tiles().map(|t| t.corner).collect();
+        let h = terrain.height_at(9_000.0, 0.0).unwrap();
+        let shift = vec3(8_192.0, 0.0, 0.0);
+        ctx.shift_origin(shift);
+        terrain.update_from(ctx, eye - shift);
+        let after = terrain.stats();
+        assert_eq!((after.uploads, after.frees), (0, 0), "no tile rebuilt");
+        assert_eq!(after.drawn, before.drawn);
+        assert_eq!(terrain.origin(), Vec3::ZERO, "its own origin stays");
+        // The same tiles, 8 km further west, and the ground where it was.
+        let mut moved: Vec<Vec3> = terrain.drawn_tiles().map(|t| t.corner + shift).collect();
+        let order = |a: &Vec3, b: &Vec3| a.x.total_cmp(&b.x).then(a.z.total_cmp(&b.z));
+        corners.sort_by(order);
+        moved.sort_by(order);
+        assert_eq!(moved, corners);
+        assert_eq!(terrain.height_at(9_000.0 - shift.x, 0.0), Some(h));
+        // The entities were moved by the shift itself, to the same places.
+        let mut xs: Vec<f32> = ctx
+            .world
+            .query::<(&ponko::d3::Transform, &ponko::render::Model)>()
+            .iter()
+            .filter(|(_, m)| m.mesh != ponko::render::Mesh::NONE)
+            .map(|(t, _)| t.position.x)
+            .collect();
+        xs.sort_by(f32::total_cmp);
+        let mut expected: Vec<f32> = terrain.drawn_tiles().map(|t| t.corner.x).collect();
+        expected.sort_by(f32::total_cmp);
+        assert_eq!(xs, expected);
+    });
 }

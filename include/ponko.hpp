@@ -12170,7 +12170,8 @@ public:
     void update(ctx& c, vec3 eye) { detail::check(ponko_large_terrain_update(raw_.get(), c.raw(), eye)); }
     /// Despawns every tile's entity, frees its mesh and drops the tiles still building.
     void clear(ctx& c) { detail::check(ponko_large_terrain_clear(raw_.get(), c.raw())); }
-    /// Draws every tile at its world position less `origin`, moving the entities; no mesh is rebuilt.
+    /// An origin of the terrain's own: every tile is drawn at its world position less `origin`, moving the
+    /// entities; no mesh is rebuilt. The terrain follows ctx::shift_origin by itself, with no call.
     void set_origin(ctx& c, vec3 origin) { detail::check(ponko_large_terrain_set_origin(raw_.get(), c.raw(), origin)); }
     /// The ground's height at (`x`, `z`) from the finest loaded tile; empty outside the terrain, over a
     /// hole or before anything there has loaded.

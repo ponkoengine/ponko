@@ -321,9 +321,10 @@ pub unsafe extern "C" fn ponko_large_terrain_clear(terrain: *mut PonkoLargeTerra
     })
 }
 
-/// Moves where the world's origin is drawn from (Rust
-/// `LargeTerrain::set_origin`): every tile is drawn at its world position
-/// less `origin`; no mesh is rebuilt.
+/// Sets an origin of the terrain's own (Rust `LargeTerrain::set_origin`),
+/// for a game that doesn't move the engine's world origin: every tile is
+/// drawn at its world position less `origin`; no mesh is rebuilt. The
+/// terrain follows `ponko_ctx_shift_origin` by itself, with no call.
 /// # Safety
 /// `terrain` and `ctx` null or live.
 /// ```
