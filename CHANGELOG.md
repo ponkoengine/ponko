@@ -7,7 +7,7 @@ it to 0.x; [STABILITY.md](STABILITY.md) says what that covers.
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-06
+## [0.2.0] - 2026-12-07
 
 Ponko 0.2 grows the engine from "a fast 2D and 3D core" into one you can
 ship a whole game with. It adds the tools around the code (an editor, an
@@ -69,6 +69,41 @@ code before and after.
   [Coming from Bevy](https://ponko.dev/guide/from-bevy.html), [maturity levels](https://ponko.dev/guide/maturity.html) on every
   chapter, and three reference games: [Ember Hop](https://ponko.dev/guide/ember-hop.html),
   [Shard Grove](https://ponko.dev/guide/shard-grove.html) and [Legions](https://ponko.dev/guide/legions.html).
+
+**How 0.2.0 was cut and checked**
+
+- **From the candidate.** 0.2.0 is `v0.2.0-rc.1` with five fixes found
+  during the candidate week (#816, #819, #836, #837, #854), the gallery's
+  address (#721) and three render test fixes, on the `release-0.2` branch
+  (#787). The maintainer decided to release it without a second candidate
+  and without another week of testing, so the fixes since rc.1 were not
+  published as a candidate first. `main` is released as 0.2.1 after it.
+- **Checked on macOS only**, at `d5167d62` (this release's revision except
+  for these notes): macOS 27.2.1 on an Apple M4 Max, Metal, Rust 1.100.1.
+  The list of checks (`scripts/run-checks.py`, every job that runs on
+  macOS, no windowed steps): 85 steps passed, 1 failed, 87 skipped (the
+  Windows and Linux jobs, the jobs the list runs on Linux only such as
+  clippy, Miri, the Semver check, docs and the API snapshots, the windowed
+  steps, the iOS and Android builds, and the steps that need a pull
+  request). The failure was the 3D page of the WebGPU browser check,
+  which stalled on a machine at a load average of 150 to 180 (16 ticks in
+  3 s); run alone it stalled once more and then passed. The offscreen
+  render tests on the `webgl2` tier: 938 passed, 0 failed. `cargo publish
+  --workspace --dry-run`, the agent acceptance suite's replay (11 of 11
+  tasks, 36 of 36 checks, 50 of 50 negative controls) and
+  `release-check.py check v0.2.0` passed.
+- **Not done for this release:** the list of checks on Windows and on
+  Linux at this revision (the last Windows runs were on `main` before the
+  candidate, #528; Linux has no recorded run, #500); the four-hour soaks
+  of the reference games; a real agent on the acceptance suite (only its
+  replay ran); the wall-clock benchmark baseline on an idle machine; and
+  the coverage measurement's line counts: the instrumented workspace run
+  finished (11,729 tests passed, 0 failed, 74 ignored, on the same
+  machine with the nightly of 2026-12-05) but was stopped while writing
+  its report to free disk space, so no percentage is recorded.
+- **Maturity.** No chapter is "proven" in 0.2.0: proven needs a recorded
+  run on Linux, macOS and Windows, and only macOS is recorded, so the
+  chapters that were proven are "tested" until those records land (#474).
 
 ### Breaking changes
 
