@@ -266,6 +266,11 @@ the CPU against the same groups as a static batch whose levels the GPU's
 culling pass (or the CPU's cell culling) picks, with memory:
 [LOD_SPLIT.md](LOD_SPLIT.md) (`--features render -- render/lod`).
 
+Towns and forests from 2 to 20 km: every copy in full against per-copy
+simplified levels, impostor cards and merged far cells, with GPU time,
+memory and image differences:
+[FAR_FIELD.md](FAR_FIELD.md) (`--features render -- render/far`).
+
 What recording a 3D frame's passes into command buffers costs, offscreen:
 [RECORDING.md](RECORDING.md) (`--features render -- render/record`).
 

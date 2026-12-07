@@ -1756,6 +1756,8 @@ typedef struct PonkoCrowdAnimation PonkoCrowdAnimation;
 
 typedef struct PonkoCtx PonkoCtx;
 
+typedef struct PonkoFarCell PonkoFarCell;
+
 typedef struct PonkoFarTerrain PonkoFarTerrain;
 
 typedef struct PonkoFilter PonkoFilter;
@@ -9581,6 +9583,34 @@ enum PonkoStatus ponko_ctx_crowd_len(struct PonkoCtx *ctx,
                                      size_t *out_count);
 
 enum PonkoStatus ponko_ctx_free_crowd(struct PonkoCtx *ctx, struct PonkoCrowd crowd);
+
+struct PonkoMeshData *ponko_mesh_data_clustered(const struct PonkoMeshData *data, float grid);
+
+float ponko_far_pixel_size(float distance, float fov_y, float screen_height);
+
+struct PonkoFarCell *ponko_far_cell_new(struct PonkoVec3 origin);
+
+void ponko_far_cell_free(struct PonkoFarCell *cell);
+
+enum PonkoStatus ponko_far_cell_add(struct PonkoFarCell *cell,
+                                    const struct PonkoMeshData *mesh,
+                                    struct PonkoColor color,
+                                    const float (*matrices)[16],
+                                    size_t count,
+                                    const struct PonkoColor *colors,
+                                    size_t color_count);
+
+struct PonkoMeshData *ponko_far_cell_build(const struct PonkoFarCell *cell, float grid);
+
+float ponko_far_cell_switch_distance(const struct PonkoFarCell *cell, float copies_end);
+
+float ponko_far_cell_radius(const struct PonkoFarCell *cell);
+
+size_t ponko_far_cell_copies(const struct PonkoFarCell *cell);
+
+size_t ponko_far_cell_triangles(const struct PonkoFarCell *cell);
+
+struct PonkoVec3 ponko_far_cell_origin(const struct PonkoFarCell *cell);
 
 enum PonkoStatus ponko_sprite_sheet(struct PonkoTexture texture,
                                     uint32_t frame_width,

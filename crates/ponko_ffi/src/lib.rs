@@ -120,6 +120,8 @@ mod gpu;
 mod instance_cells;
 // After `three` and `skin`: it uses the mesh, vector and clip types they define.
 mod crowd;
+// After `three`: it uses the mesh data and vector types it defines.
+mod far_cells;
 mod tiles;
 mod types;
 mod ui_access;
@@ -247,6 +249,7 @@ pub use ctx::*;
 pub use descriptors::*;
 pub use descriptors_render::*;
 pub use diagnostics::*;
+pub use far_cells::*;
 pub use filters::*;
 pub use flow::*;
 pub use game::*;

@@ -173,7 +173,7 @@ impl Graphics {
     /// and ordering. WebGL2 skips buffer compute passes, with a warning when
     /// one is made (it has no storage buffers); shaders reading `items` and
     /// GPU-buffer draw setup report the storage requirement. Texture passes
-    /// run there as fragment passes (see [`ComputePass`](crate::render::ComputePass)).
+    /// run there as fragment passes (see [`ComputePass`]).
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -258,7 +258,7 @@ impl Graphics {
     ///
     /// **Portable texture passes.** On GPUs without compute shaders
     /// (WebGL2) a texture pass runs as a fragment pass (see
-    /// [`ComputePass`](crate::render::ComputePass)). The same shader runs on
+    /// [`ComputePass`]). The same shader runs on
     /// both paths when `compute` and the functions it calls only compute
     /// the one texel's value from: `c` and `cell_at` (the target as it was),
     /// `frame`, `material` and the material's textures (`textureLoad`,

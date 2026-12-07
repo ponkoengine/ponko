@@ -417,6 +417,24 @@ static void three_d() {
         ctx.clear_decal_textures();
     });
     CHECK(decals.size() == 1);
+    {
+        // Far cells and clustered meshes: plain CPU work, no game needed.
+        auto sphere = ponko::mesh_data::sphere(5, 16);
+        auto far = sphere.clustered(3);
+        CHECK(far.view().index_count > 0 && far.view().index_count < sphere.view().index_count);
+        throws([&] { (void)sphere.clustered(0); });
+        ponko::far_cell cell({100, 0, 0});
+        std::vector<std::array<float, 16>> street;
+        for (int i = 0; i < 10; ++i) street.push_back({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, float(i) * 15, 5, 0, 1});
+        cell.add(sphere, ponko::colors::white, street);
+        throws([&] { cell.add(sphere, ponko::colors::white, street, {ponko::colors::white}); });
+        CHECK(cell.copies() == 10 && cell.triangles() == 10 * sphere.view().index_count / 3);
+        CHECK(cell.origin().x == 100 && cell.radius() > 100);
+        CHECK(cell.switch_distance(2000) == 2000 - cell.radius());
+        auto merged = cell.build(ponko::far_cell::pixel_size(3000, 0.1f, 128));
+        CHECK(merged.view().index_count / 3 < cell.triangles());
+        throws([&] { (void)cell.build(-1); });
+    }
     ponko::world lights;
     auto lamp = lights.spawn(ponko::transform3d_at({1, 2, 3}), ponko::point_light3d{ponko::colors::red, 20, 12, false, 0});
     auto beam = lights.spawn(ponko::transform3d_at({0, 3, 0}), ponko::spot_light3d{ponko::colors::white, 40, 25, .2f, .5f, true, 256});
