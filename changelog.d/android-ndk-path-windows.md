@@ -1,4 +1,4 @@
-<!-- area: Tools -->
+<!-- area: Web, mobile and platforms -->
 ### Fixed
 - `ponko package --target android` on Windows sets `CC_<target>` and the
   linker to the NDK clang path with backslashes only, not
