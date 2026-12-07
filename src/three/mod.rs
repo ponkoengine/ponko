@@ -134,6 +134,8 @@ pub use strips::{Line3D, Trail3D};
 pub(crate) mod text3d;
 pub use text3d::{Text3D, TextAlign3D};
 mod far_terrain;
+mod far_cells;
+pub use far_cells::FarCellBuilder;
 mod shader_status;
 pub(crate) use crate::render::{ShaderDiagnostic, ShaderKind};
 pub(crate) use shader_status::{COMPUTE_STAND_IN, EFFECT_STAND_IN};

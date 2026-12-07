@@ -22,6 +22,8 @@ mod hooks;
 mod lights2d;
 #[cfg(feature = "render")]
 mod lod_split;
+#[cfg(feature = "render")]
+mod far_field;
 mod membership;
 mod mods;
 mod nav3d;
@@ -302,6 +304,8 @@ fn main() {
     record::run(&mut b);
     #[cfg(feature = "render")]
     lod_split::run(&mut b);
+    #[cfg(feature = "render")]
+    far_field::run(&mut b);
     #[cfg(feature = "render")]
     lights2d::run(&mut b);
     #[cfg(feature = "render")]

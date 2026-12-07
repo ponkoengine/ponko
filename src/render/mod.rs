@@ -762,6 +762,7 @@ pub use crate::three::bake_lighting_gpu;
 pub use crate::three::{
     AmbientOcclusion, AntiAliasing, AutoExposure, AutoExposureResponse, BatchCulling, Blend, Compute, ComputePass,
     Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, DepthOfField, Effect, EnvironmentMap,
+    FarCellBuilder,
     GlobalIllumination, GpuBuffer, GraphicsQuality, Icon, IconPart, InstanceBatch, InstanceBatchOptions, InstanceLevel,
     LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis, LodLevel, LodPick, LodRenderer, LodSettings,
     LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, Material, MaterialDesc, MaterialInputs, Mesh, MeshCost, MeshData,
