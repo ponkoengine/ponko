@@ -72,6 +72,11 @@ pub(crate) struct Motion {
     pub instances: Vec<MovedInstance>,
     /// ...and their runs: (mesh, first instance, count).
     pub runs: Vec<(u32, u32, u32)>,
+    /// How far the world origin moved since the last frame began (see
+    /// `shift_origin`), and how far it moved before this one: the last
+    /// frame's matrices are restated in this frame's world with it.
+    shift: glam::Vec3,
+    shifted: glam::Vec3,
 }
 
 /// The most entities `Motion::forget` holds; a frame asked to forget more
@@ -96,6 +101,14 @@ impl Motion {
         self.forgotten.append(&mut self.forget);
         self.forgotten.sort_unstable();
         self.posed.clear();
+        self.shifted = std::mem::take(&mut self.shift);
+    }
+
+    /// The world origin moved by `delta` (see `Ctx::shift_origin`): the
+    /// next frame restates the last one's matrices in the moved world, so
+    /// a model that held still has no motion.
+    pub fn shift_origin(&mut self, delta: glam::Vec3) {
+        self.shift += delta;
     }
 
     /// Says which posed models' poses changed since the last frame: posed
@@ -142,6 +155,11 @@ impl Motion {
         }
         // The first slot of the matrix carries the decal layers: not motion.
         previous[0][3] = instance.model[0][3];
+        if self.shifted != glam::Vec3::ZERO {
+            for (axis, d) in self.shifted.to_array().into_iter().enumerate() {
+                previous[3][axis] -= d;
+            }
+        }
         let posed = mesh
             .checked_sub(self.posed_base)
             .and_then(|k| self.posed.get(k as usize))
@@ -208,6 +226,25 @@ mod tests {
         assert_eq!(motion.instances[1].previous[3][0], 0.0);
         assert_eq!(motion.instances[1].instance.model[3][0], 1.0);
         assert_eq!(motion.instances[1].previous[0][3], 3.0);
+    }
+
+    #[test]
+    fn after_an_origin_shift_still_models_have_no_motion_and_moving_ones_keep_theirs() {
+        let mut motion = enabled();
+        motion.shift_origin(glam::Vec3::new(1024.0, 0.0, 0.0));
+        motion.begin();
+        // Held still: drawn at -1024 now, at 0 before the shift.
+        motion.moved(5, &at(-1024.0), at(0.0).model);
+        // Moved 0.5 along x: at 2 before, at 2.5 - 1024 now.
+        motion.moved(6, &at(2.5 - 1024.0), at(2.0).model);
+        motion.finish();
+        assert_eq!(motion.runs, vec![(6, 0, 1)]);
+        assert_eq!(motion.instances[0].previous[3][0], 2.0 - 1024.0);
+        // The shift is used once.
+        motion.begin();
+        motion.moved(5, &at(-1024.0), at(-1024.0).model);
+        motion.finish();
+        assert!(motion.runs.is_empty());
     }
 
     #[test]
