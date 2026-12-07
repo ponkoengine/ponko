@@ -6583,6 +6583,12 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
   3D text). The frame
   was skipped, so the renderer drew the last frame's lists again; a scene
   that just emptied is now prepared once, empty, to take them back.
+- `bake_lighting_gpu` no longer leaks shadowed sun and lamp light into its
+  lightmaps and probes on Direct3D 12 with AMD's driver: that driver compiled
+  the shader's local traversal stack wrong, so shadow rays missed what they
+  should hit and a closed room baked several times too bright. The stack is
+  now a per-invocation private array; other backends and drivers bake the
+  same light as before.
 
 **Animation**
 - A wall nearer than a hundredth of the near plane's distance beyond it no
