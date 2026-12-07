@@ -1,6 +1,29 @@
 # Contributing to Ponko
 
+<a id="quick-start"></a><a id="making-a-change"></a>
+## Your first change in four steps
+
+1. Pick a [good first issue](#good-first-issues) and comment to claim it.
+   For a typo fix, start with step 2.
+2. Set up the [tools for your platform](#setting-up), fork Ponko on GitHub,
+   and clone your fork. Replace `YOUR-LOGIN` with your GitHub login.
+   ```sh
+   git clone https://github.com/YOUR-LOGIN/ponko.git
+   cd ponko
+   git switch -c fix/my-change
+   ```
+3. Make one focused change and run the commands listed in the issue. For
+   general checks, see [Which checks your change needs](#which-checks-your-change-needs)
+   or run `python3 scripts/run-checks.py --quick`.
+4. Commit and push (`git push -u origin fix/my-change`), then open a pull
+   request against `ponkoengine/ponko`'s `main`. Say what changed and which
+   checks you ran. A draft pull request is welcome.
+
+Ask questions in [GitHub Discussions](https://github.com/ponkoengine/ponko/discussions).
+
 <a id="start-with-what-you-know"></a>
+## What you can contribute
+
 Everyone is welcome, whether this is your first pull request or your
 hundredth. Bug reports, questions, benchmarks on your hardware, typo fixes,
 docs, examples, tests and code all count, and none of them is too small.
@@ -10,10 +33,10 @@ and C++ bindings and other platforms a change may also need.
 
 There is no contributor license agreement (CLA) and no sign-off line to add.
 
-<a id="quick-start"></a><a id="setting-up"></a><a id="making-a-change"></a>
-## Your first change in four steps
+## Setting up
 
-You need stable Rust (`rustup update stable`) and Git. Per system:
+You need stable Rust (`rustup update stable`), Git and Python 3.10 or later
+for the check scripts. Per system:
 
 - **Linux:** the ALSA and udev headers, for sound and gamepads
   (`sudo apt-get install libasound2-dev libudev-dev`).
@@ -22,20 +45,10 @@ You need stable Rust (`rustup update stable`) and Git. Per system:
   with C++" workload, which Rust needs for linking.
 - For the C and C++ side only: CMake and a C++17 compiler.
 
-1. **Clone and build.** The first build compiles every dependency, so it is
-   the slow one; later builds only rebuild what changed.
-   ```sh
-   git clone https://github.com/ponkoengine/ponko && cd ponko
-   python3 scripts/run-checks.py --quick
-   ```
-2. **Pick an issue** and comment that you would like to take it
-   ([Good first issues](#good-first-issues)). For a typo, skip this step.
-3. **Branch from `main`** (`git switch -c fix/<topic>`), make one focused
-   change, add a test for changed behavior, and run the checks it needs
-   ([Which checks your change needs](#which-checks-your-change-needs)).
-4. **Open a pull request to `main`** (`gh pr create --base main`, or the
-   button on GitHub). Say what changed and which checks you ran. A draft, or
-   a pull request with a failing check, is fine: say what you are unsure about.
+Run `python3 scripts/run-checks.py --quick` for the standard quick checks.
+The first build compiles every dependency. Later builds only rebuild what
+changed. For behavior changes, add a focused test. In a draft pull request,
+mention any failing checks or points you want help with.
 
 <a id="finding-a-manageable-contribution"></a>
 ## Good first issues
@@ -100,10 +113,9 @@ GitHub, in the issue or pull request that raised them.
 
 ## How fast we reply
 
-A new issue or a pull request from outside gets a first reply within three
-days, a pull request gets a review within a week, and a new discussion gets
-an answer within a week. Two people maintain Ponko today, so a reply can
-slip: if a week passes with no answer, ping on the issue or pull request.
+A maintainer aims to reply to new issues and outside pull requests within
+three days, and to review pull requests and answer new discussions within
+a week. If a week passes with no answer, ping on the issue or pull request.
 
 ## Changelog fragments
 
