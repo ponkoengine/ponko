@@ -134,6 +134,7 @@ pub use strips::{Line3D, Trail3D};
 pub(crate) mod text3d;
 pub use text3d::{Text3D, TextAlign3D};
 mod far_terrain;
+mod large_terrain;
 mod shader_status;
 pub(crate) use crate::render::{ShaderDiagnostic, ShaderKind};
 pub(crate) use shader_status::{COMPUTE_STAND_IN, EFFECT_STAND_IN};
@@ -149,6 +150,9 @@ mod terrain;
 pub(crate) mod terrain_file;
 mod terrain_height;
 pub use far_terrain::FarTerrain;
+pub use large_terrain::{
+    LARGE_TERRAIN_MAX_LEVELS, LargeTerrain, LargeTerrainDesc, LargeTerrainStats, LargeTerrainTile, TerrainRegion,
+};
 mod texture_array;
 mod texture_transforms;
 use texture_transforms::OrmMaps;

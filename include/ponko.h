@@ -185,6 +185,10 @@
 
 #define PONKO_UPLOAD_STATS_EX_VERSION 1
 
+#define PONKO_LARGE_TERRAIN_DESC_VERSION 1
+
+#define PONKO_LARGE_TERRAIN_STATS_VERSION 1
+
 #define PONKO_SHADER_MATERIAL 0
 
 #define PONKO_SHADER_EFFECT 1
@@ -1776,6 +1780,8 @@ typedef struct PonkoInputScenario PonkoInputScenario;
 
 typedef struct PonkoInterest PonkoInterest;
 
+typedef struct PonkoLargeTerrain PonkoLargeTerrain;
+
 typedef struct PonkoLatestWins PonkoLatestWins;
 
 typedef struct PonkoLightBakeScene PonkoLightBakeScene;
@@ -3008,6 +3014,58 @@ typedef void (*PonkoResourceScopeFn)(struct PonkoWorld *world, void *value, void
 
 typedef uint32_t (*PonkoJsonConvertFn)(void *user, const char *json, const char **out_json);
 
+typedef struct PonkoLargeTerrainDesc {
+  uint32_t struct_size;
+  uint32_t version;
+  struct PonkoVec2 corner;
+  float size;
+  uint32_t levels;
+  uint32_t resolution;
+  float max_screen_error;
+  uint32_t max_loading;
+  uint32_t max_uploads;
+  bool shadows;
+} PonkoLargeTerrainDesc;
+
+typedef struct PonkoMaterial {
+  uint32_t id;
+} PonkoMaterial;
+
+typedef struct PonkoTerrainRegion {
+  uint32_t level;
+  uint32_t count;
+  double corner_x;
+  double corner_z;
+  double spacing;
+} PonkoTerrainRegion;
+
+typedef void (*PonkoTerrainFillFn)(void *user,
+                                   const struct PonkoTerrainRegion *region,
+                                   float *out,
+                                   size_t count);
+
+typedef struct PonkoLargeTerrainTile {
+  uint32_t level;
+  struct PonkoVec3 corner;
+  float size;
+  const float *heights;
+  size_t count;
+} PonkoLargeTerrainTile;
+
+typedef struct PonkoLargeTerrainStats {
+  uint32_t struct_size;
+  uint32_t version;
+  uint64_t loaded;
+  uint64_t drawn;
+  uint64_t loading;
+  uint32_t finest_level;
+  uint32_t uploads;
+  uint32_t frees;
+  float update_ms;
+  uint64_t cpu_bytes;
+  uint64_t gpu_bytes;
+} PonkoLargeTerrainStats;
+
 typedef struct PonkoDVec3 {
   double x;
   double y;
@@ -3047,10 +3105,6 @@ typedef struct PonkoJoint {
   int32_t parent;
   struct PonkoTransform3D rest;
 } PonkoJoint;
-
-typedef struct PonkoMaterial {
-  uint32_t id;
-} PonkoMaterial;
 
 typedef struct PonkoSoundStarted {
   uint32_t struct_size;
@@ -8190,6 +8244,45 @@ enum PonkoStatus ponko_ctx_spawn_level_without_saved_objects(struct PonkoCtx *ct
                                                              struct PonkoVec2 at,
                                                              const struct PonkoLevelOptions *options,
                                                              uint64_t *out_root);
+
+enum PonkoStatus ponko_large_terrain_desc(struct PonkoVec2 corner,
+                                          float size,
+                                          uint32_t levels,
+                                          struct PonkoLargeTerrainDesc *out_desc);
+
+struct PonkoLargeTerrain *ponko_large_terrain_new(const struct PonkoLargeTerrainDesc *desc,
+                                                  struct PonkoMaterial material,
+                                                  PonkoTerrainFillFn fill,
+                                                  void *user);
+
+void ponko_large_terrain_free(struct PonkoLargeTerrain *terrain);
+
+enum PonkoStatus ponko_large_terrain_update(struct PonkoLargeTerrain *terrain,
+                                            struct PonkoCtx *ctx,
+                                            struct PonkoVec3 eye);
+
+enum PonkoStatus ponko_large_terrain_clear(struct PonkoLargeTerrain *terrain, struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_large_terrain_set_origin(struct PonkoLargeTerrain *terrain,
+                                                struct PonkoCtx *ctx,
+                                                struct PonkoVec3 origin);
+
+enum PonkoStatus ponko_large_terrain_height_at(struct PonkoLargeTerrain *terrain,
+                                               float x,
+                                               float z,
+                                               bool *out_found,
+                                               float *out_height,
+                                               struct PonkoVec3 *out_normal);
+
+enum PonkoStatus ponko_large_terrain_finest_tile(struct PonkoLargeTerrain *terrain,
+                                                 float x,
+                                                 float z,
+                                                 bool *out_found,
+                                                 struct PonkoLargeTerrainTile *out_tile);
+
+enum PonkoStatus ponko_large_terrain_stats(struct PonkoLargeTerrain *terrain,
+                                           struct PonkoLargeTerrainStats *out_stats,
+                                           bool *out_settled);
 
 enum PonkoStatus ponko_ctx_world_origin(struct PonkoCtx *ctx,
                                         struct PonkoDVec3 *out_origin,

@@ -1945,6 +1945,43 @@ static void streamed_worlds() {
         CHECK(far.mesh_count() == 0);
     });
     throws([] { ponko::far_terrain(std::vector<float>(16, 0.0f), 4, {5, 0}, 10, 10, ponko::material{}); });
+    // A large terrain: heights from a function on worker threads, settled
+    // around an eye, then queried, shifted and cleared.
+    ponko::game("large", 640, 360).run_headless(0, [](ponko::ctx& ctx) {
+        auto desc = ponko::large_terrain_of({-4096, -4096}, 8192, 6);
+        desc.resolution = 17;
+        desc.max_uploads = 64;
+        std::atomic<int> calls{0};
+        auto height = [](double x, double z) { return float(std::sin(x * 0.01) * 30 + std::cos(z * 0.013) * 20); };
+        ponko::large_terrain terrain(desc, ctx.default_material(),
+            [&](const ponko::terrain_region& r, float* out, std::size_t count) {
+                calls++;
+                for (std::size_t k = 0; k < count; k++) {
+                    out[k] = height(r.corner_x + double(k % r.count) * r.spacing, r.corner_z + double(k / r.count) * r.spacing);
+                }
+            });
+        CHECK(!terrain.height_at(0, 0));
+        for (int i = 0; i < 60000 && !terrain.is_settled(); i++) {  // at most a minute
+            terrain.update(ctx, {100, 80, 100});
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        CHECK(terrain.is_settled() && calls > 0);
+        auto stats = terrain.stats();
+        CHECK(stats.drawn > 0 && stats.finest_level == 5 && stats.gpu_bytes > 0);
+        auto h = terrain.height_at(96, 112);
+        CHECK(h && std::fabs(*h - height(96, 112)) < 1e-3f && terrain.normal_at(96, 112)->y > 0);
+        auto tile = terrain.finest_tile(96, 112);
+        CHECK(tile && tile->level == 5 && tile->size == 256 && tile->count == 17 * 17);
+        terrain.set_origin(ctx, {1000, 0, 0});
+        CHECK(terrain.height_at(-904, 112) == h);
+        terrain.clear(ctx);
+        CHECK(terrain.stats().loaded == 0);
+    });
+    throws([] {
+        auto desc = ponko::large_terrain_of({0, 0}, 1000, 4);
+        desc.resolution = 20;
+        ponko::large_terrain(desc, ponko::material{}, [](const ponko::terrain_region&, float*, std::size_t) {});
+    });
     throws([] { ponko::collision_mesh_data::heightfield(std::vector<float>(8, 0.0f), 4); });
     throws([] { ponko::collision_mesh_data::convex_hull({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}); });
     // A ball on terrain built on another thread; a far wall that comes in
