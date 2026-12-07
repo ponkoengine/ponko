@@ -8281,9 +8281,9 @@ enum PonkoStatus ponko_large_terrain_update(struct PonkoLargeTerrain *terrain,
 
 enum PonkoStatus ponko_large_terrain_clear(struct PonkoLargeTerrain *terrain, struct PonkoCtx *ctx);
 
-enum PonkoStatus ponko_large_terrain_set_origin(struct PonkoLargeTerrain *terrain,
+enum PonkoStatus ponko_large_terrain_set_offset(struct PonkoLargeTerrain *terrain,
                                                 struct PonkoCtx *ctx,
-                                                struct PonkoVec3 origin);
+                                                struct PonkoVec3 offset);
 
 enum PonkoStatus ponko_large_terrain_height_at(struct PonkoLargeTerrain *terrain,
                                                float x,
@@ -8984,9 +8984,6 @@ enum PonkoStatus ponko_far_terrain_cut(struct PonkoFarTerrain *far,
                                        struct PonkoCell cell,
                                        bool cut);
 
-enum PonkoStatus ponko_far_terrain_set_origin(struct PonkoFarTerrain *far,
-                                              struct PonkoDVec3 origin);
-
 enum PonkoStatus ponko_far_terrain_is_cut(struct PonkoFarTerrain *far,
                                           struct PonkoCell cell,
                                           bool *out_cut,
@@ -9604,7 +9601,7 @@ struct PonkoMeshData *ponko_mesh_data_clustered(const struct PonkoMeshData *data
 
 float ponko_far_pixel_size(float distance, float fov_y, float screen_height);
 
-struct PonkoFarCell *ponko_far_cell_new(struct PonkoVec3 origin);
+struct PonkoFarCell *ponko_far_cell_new(struct PonkoVec3 center);
 
 void ponko_far_cell_free(struct PonkoFarCell *cell);
 
@@ -9626,7 +9623,7 @@ size_t ponko_far_cell_copies(const struct PonkoFarCell *cell);
 
 size_t ponko_far_cell_triangles(const struct PonkoFarCell *cell);
 
-struct PonkoVec3 ponko_far_cell_origin(const struct PonkoFarCell *cell);
+struct PonkoVec3 ponko_far_cell_center(const struct PonkoFarCell *cell);
 
 enum PonkoStatus ponko_sprite_sheet(struct PonkoTexture texture,
                                     uint32_t frame_width,
