@@ -794,8 +794,10 @@ impl GpuLimits {
     }
 
     /// Whether the mesh pipelines have a texture slot for the terrain height
-    /// map past all the others (see [`terrain_height_slots`](Self::terrain_height_slots)).
-    /// WebGL2's 16 have none.
+    /// map past all the others (see [`terrain_height_slots`](Self::terrain_height_slots)),
+    /// in the frame group. WebGL2's 16 have none: there, a material shader
+    /// that reads the map has it in its first texture array's slot instead
+    /// (see `gpu3d::shaders::height_in_material`).
     ///
     /// Material shaders that opt into extra images (`// ponko: material
     /// inputs + textures`) read three more textures and are available

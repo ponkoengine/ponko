@@ -343,6 +343,17 @@ inline terrain_material_desc terrain_material_of(texture_array layers, texture_a
 /// What the terrain height map covers, for ctx::create_terrain_height_map (Rust
 /// `TerrainHeightMapDesc`); start from terrain_height_map_of, which sets its versioned header.
 using terrain_height_map_desc = PonkoTerrainHeightMapDesc;
+/// What a large_terrain covers and how finely (Rust `LargeTerrainDesc`); start from large_terrain_of,
+/// which sets its versioned header.
+using large_terrain_desc = PonkoLargeTerrainDesc;
+/// The heights a large_terrain asks its fill function for (Rust `TerrainRegion`): `count` x `count`,
+/// `spacing` apart from (`corner_x`, `corner_z`), row after row along +Z.
+using terrain_region = PonkoTerrainRegion;
+/// What a large_terrain holds and what its last update did (Rust `LargeTerrainStats`).
+using large_terrain_stats = PonkoLargeTerrainStats;
+/// The finest loaded tile of a large_terrain under a point (Rust `LargeTerrainTile`); its `heights`
+/// stay valid until the terrain's next update, clear or destruction.
+using large_terrain_tile = PonkoLargeTerrainTile;
 /// A mesh on the GPU (Rust `Mesh`), from ctx::create_mesh or ctx::load_mesh. A copyable handle; free it with
 /// ctx::free_mesh. mesh_none draws nothing.
 using mesh = PonkoMesh;
@@ -1330,6 +1341,17 @@ inline terrain_height_map_desc terrain_height_map_of(vec2 corner, vec2 size, uin
     x.struct_size = sizeof(terrain_height_map_desc);
     x.version = PONKO_TERRAIN_HEIGHT_MAP_DESC_VERSION;
     detail::check(ponko_terrain_height_map_desc(corner, size, texels_x, texels_z, &x));
+    return x;
+}
+
+/// A large terrain over a square `size` wide from `corner` (x, z), `levels` deep; 65 heights per tile
+/// side, 2 pixels of screen error, 8 tiles building and 4 uploaded at a time, with shadows.
+/// The fields are checked when the large_terrain is made from it.
+inline large_terrain_desc large_terrain_of(vec2 corner, float size, uint32_t levels) {
+    large_terrain_desc x{};
+    x.struct_size = sizeof(large_terrain_desc);
+    x.version = PONKO_LARGE_TERRAIN_DESC_VERSION;
+    detail::check(ponko_large_terrain_desc(corner, size, levels, &x));
     return x;
 }
 
@@ -3316,6 +3338,7 @@ struct sweep_options : PonkoSweepOptions {
 /// destructor frees them.
 class mesh_data {
     friend class ctx;
+    friend class far_cell;
     PonkoMeshData* raw_;
     explicit mesh_data(PonkoMeshData* raw) : raw_(raw) { if (!raw_) detail::check(PONKO_INVALID_ARGUMENT); }
 public:
@@ -3413,8 +3436,69 @@ public:
     mesh_data decal(const std::array<float, 16>& projector, float lift) const {
         return mesh_data(ponko_mesh_data_decal(raw_, projector.data(), lift));
     }
+    /// A simplified copy for far levels and shadow meshes (Rust
+    /// `MeshData::clustered`): every corner within one `grid`-wide cube
+    /// becomes one; texture coordinates, skinning and morph targets are not
+    /// kept. It may have no triangles (`view().index_count == 0`) when
+    /// nothing is left. Throws if the grid isn't finite and positive.
+    mesh_data clustered(float grid) const { return mesh_data(ponko_mesh_data_clustered(raw_, grid)); }
     /// The C mesh data, for the C API. Owned by this object.
     const PonkoMeshData* raw() const noexcept { return raw_; }
+};
+
+/// A far cell being built (Rust `FarCellBuilder`): copies of meshes merged
+/// into one mesh relative to the cell's origin and simplified, drawn as a
+/// one-copy instance batch at the origin instead of the copies kilometres
+/// away. Move-only; the destructor frees it.
+class far_cell {
+    PonkoFarCell* raw_;
+public:
+    /// An empty cell whose merged mesh is placed at `origin` (usually the cell's centre).
+    explicit far_cell(vec3 origin) : raw_(ponko_far_cell_new(origin)) {}
+    ~far_cell() { ponko_far_cell_free(raw_); }
+    /// Takes `o`'s copies; `o` is left empty and unusable.
+    far_cell(far_cell&& o) noexcept : raw_(o.raw_) { o.raw_ = nullptr; }
+    /// Swaps cells with `o`; the destructor of `o` frees the old one.
+    far_cell& operator=(far_cell&& o) noexcept { std::swap(raw_, o.raw_); return *this; }
+    /// Not copyable: it owns its triangles.
+    ///@{
+    far_cell(const far_cell&) = delete;
+    far_cell& operator=(const far_cell&) = delete;
+    ///@}
+    /// How wide one pixel is at `distance` for a view `fov_y` radians high on
+    /// `screen_height` pixels: a grid for build and mesh_data::clustered.
+    static float pixel_size(float distance, float fov_y, float screen_height) noexcept {
+        return ponko_far_pixel_size(distance, fov_y, screen_height);
+    }
+    /// Adds copies of `mesh` at `matrices` (column-major, as for instance
+    /// batches) in a material of `material_color` (sRGB), each tinted by its
+    /// entry of `colors` (empty: white). Throws for a count mismatch or a
+    /// transform that isn't finite and affine.
+    far_cell& add(const mesh_data& mesh, color material_color, const std::vector<std::array<float,16>>& matrices,
+                  const std::vector<color>& colors = {}) {
+        detail::check(ponko_far_cell_add(raw_, mesh.raw(), material_color,
+            reinterpret_cast<const float (*)[16]>(matrices.data()), matrices.size(),
+            colors.empty() ? nullptr : colors.data(), colors.size()));
+        return *this;
+    }
+    /// The merged mesh simplified on a `grid`-wide grid: positions relative to
+    /// origin(), normals and corner colours; draw it with one white material.
+    /// It may have no triangles when nothing is left. Throws if the grid isn't
+    /// finite and positive.
+    mesh_data build(float grid) const { return mesh_data(ponko_far_cell_build(raw_, grid)); }
+    /// Where the cell should start drawing when the copies' own levels end at
+    /// `copies_end`: that less the cell's radius, never below 0.
+    float switch_distance(float copies_end) const noexcept { return ponko_far_cell_switch_distance(raw_, copies_end); }
+    /// The distance from origin() to the farthest corner added.
+    float radius() const noexcept { return ponko_far_cell_radius(raw_); }
+    /// How many copies were added.
+    std::size_t copies() const noexcept { return ponko_far_cell_copies(raw_); }
+    /// How many triangles the copies hold in all, before simplifying.
+    std::size_t triangles() const noexcept { return ponko_far_cell_triangles(raw_); }
+    /// Where the merged mesh is placed.
+    vec3 origin() const noexcept { return ponko_far_cell_origin(raw_); }
+    /// The C cell, for the C API. Owned by this object.
+    PonkoFarCell* raw() noexcept { return raw_; }
 };
 
 /// Which way a message travels (Rust `Lane`): reliable and ordered, or unreliable (it may be lost or arrive
@@ -5318,7 +5402,7 @@ public:
     void set_fade_as_group(id node, bool on = true) { detail::check(ponko_ctx_ui_set_fade_as_group(raw_, target_, node, on)); }
     /// Whether `node` fades as one image.
     bool fades_as_group(id node) const { bool on = false; detail::check(ponko_ctx_ui_fades_as_group(raw_, target_, node, &on)); return on; }
-    /// Shows the tree under `root` as a HUD: drawn below every screen, never closed by Escape, never takes input.
+    /// Shows the tree under `root` as a HUD: drawn below every screen, never closed by Escape, never takes input. A root that fills the window (`ui::fill()`) draws no background unless given a paint (`set_paint`), so the game shows around it.
     void show_hud(id root) { detail::check(ponko_ctx_ui_show_hud(raw_, target_, root)); }
     /// Takes a HUD off the screen; its nodes stay.
     void hide_hud(id root) { detail::check(ponko_ctx_ui_hide_hud(raw_, target_, root)); }
@@ -5873,8 +5957,15 @@ public:
         bool loaded = false; std::size_t n = 0;
         detail::check(ponko_cells_is_loaded(raw_.get(), cell{0, 0}, &loaded, &n)); return n;
     }
-    /// Where a cell starts: its corner with the lowest X and Z, at height 0.
-    vec3 corner(cell c) const noexcept { return {float(c.x) * cell_size_, 0.0f, float(c.z) * cell_size_}; }
+    /// Where a cell starts, in local coordinates: its corner with the lowest X and Z, at height 0.
+    vec3 corner(cell c) const noexcept {
+        vec3 at{float(c.x) * cell_size_, 0.0f, float(c.z) * cell_size_};
+        (void)ponko_cells_corner(raw_.get(), c, &at);
+        return at;
+    }
+    /// Where the game's coordinates sit in the world (ctx::world_origin), in a
+    /// game that shifts the origin: cells then stay on one absolute grid.
+    void set_origin(PonkoDVec3 origin) { detail::check(ponko_cells_set_origin(raw_.get(), origin)); }
     /// Forgets every cell, as if none were loaded.
     void clear() { detail::check(ponko_cells_clear(raw_.get())); }
 };
@@ -9162,8 +9253,9 @@ public:
         material m{}; detail::check(ponko_ctx_create_terrain_material(raw_, &desc, &m)); return m;
     }
     /// Makes the terrain height map `desc` describes, replacing the last one: custom material shaders read it as
-    /// `ponko_terrain_height(xz)` and `ponko_terrain_normal(xz)`. It reads `desc.outside` until written. Throws (kind
-    /// unsupported) where the device has no texture slot for it (WebGL2, a browser's WebGPU), naming the limit.
+    /// `ponko_terrain_height(xz)` and `ponko_terrain_normal(xz)`. It reads `desc.outside` until written. Where the
+    /// device has no texture slot to spare (WebGL2, a browser's WebGPU), a material shader reads it in place of
+    /// `custom_array0`. Throws (kind unsupported) before the game runs.
     void create_terrain_height_map(const terrain_height_map_desc& desc) {
         detail::check(ponko_ctx_create_terrain_height_map(raw_, &desc));
     }
@@ -10204,6 +10296,23 @@ public:
     void set_camera3d(const ponko::camera3d_ex& c) { detail::check(ponko_ctx_set_camera3d_ex(raw_, &c)); }
     /// Turns the 3D camera to look at `target`, +Y up.
     void camera3d_look_at(vec3 target) { detail::check(ponko_ctx_camera3d_look_at(raw_, target)); }
+    /// Where local zero is in the world, in doubles (Rust `ctx.gfx.world_origin()`).
+    PonkoDVec3 world_origin() const { PonkoDVec3 o{}; detail::check(ponko_ctx_world_origin(raw_, &o, nullptr)); return o; }
+    /// How many times the origin has moved: positions you keep yourself
+    /// move when it changes.
+    std::uint64_t world_origin_shifts() const {
+        PonkoDVec3 o{}; std::uint64_t n = 0; detail::check(ponko_ctx_world_origin(raw_, &o, &n)); return n;
+    }
+    /// Moves local zero by `delta`: every 3D position the engine holds
+    /// becomes `position - delta` at once (Rust `ponko::origin::shift`).
+    void shift_origin(vec3 delta) { detail::check(ponko_ctx_shift_origin(raw_, delta)); }
+    /// Keeps `focus` within `radius` of local zero, shifting by whole steps
+    /// once it is farther; the shift, if there was one (Rust `ponko::origin::keep_near`).
+    std::optional<vec3> keep_origin_near(vec3 focus, float radius) {
+        vec3 shift{}; detail::check(ponko_ctx_keep_origin_near(raw_, focus, radius, &shift));
+        if (shift.x == 0.0f && shift.y == 0.0f && shift.z == 0.0f) return std::nullopt;
+        return shift;
+    }
     /// Skip models hidden behind what was drawn a frame or two before (off by default).
     void set_occlusion_culling(bool on) { detail::check(ponko_ctx_set_occlusion_culling(raw_, on)); }
     /// Whether occlusion culling is on (see set_occlusion_culling).
@@ -12068,6 +12177,8 @@ public:
         : raw_(make(heights, columns, corner, spacing, cell_size, m), ponko_far_terrain_free) {}
     /// Cuts the far ground away over `c`, whose own tile is now shown.
     void cut(cell c) { detail::check(ponko_far_terrain_cut(raw_.get(), c, true)); }
+    /// Where the game's coordinates sit in the world: `ctx::world_origin()` after each origin shift (Rust `FarTerrain::set_origin`).
+    void set_origin(PonkoDVec3 origin) { detail::check(ponko_far_terrain_set_origin(raw_.get(), origin)); }
     /// Fills `c` with far ground again, when its tile goes.
     void uncut(cell c) { detail::check(ponko_far_terrain_cut(raw_.get(), c, false)); }
     /// Whether cell `c` is cut away.
@@ -12084,6 +12195,87 @@ public:
     void update(ctx& c) { detail::check(ponko_far_terrain_update(raw_.get(), c.raw())); }
     /// Despawns its entities and frees its meshes; the next update builds them again.
     void clear(ctx& c) { detail::check(ponko_far_terrain_clear(raw_.get(), c.raw())); }
+};
+
+/// Ground for a world hundreds of kilometres across (Rust `LargeTerrain`): a quadtree of terrain tiles,
+/// finer near the eye and coarser far away, built from heights your fill function gives on worker
+/// threads, uploaded a few a frame and freed when no longer needed, with skirts so levels meet without
+/// cracks.
+class large_terrain {
+public:
+    /// Fills `region`'s heights: `out` holds `count` floats (`region.count` squared), NaN for a hole.
+    /// Runs on worker threads, several at once, so it must be safe to call concurrently; it must give
+    /// the same height for the same point every time and must not call into the engine. An exception
+    /// it throws leaves that tile all holes.
+    using fill_fn = std::function<void(const terrain_region& region, float* out, std::size_t count)>;
+private:
+    // Declared first, destroyed last: the terrain waits for its tiles before the function goes.
+    std::unique_ptr<fill_fn> fill_;
+    std::unique_ptr<PonkoLargeTerrain, void (*)(PonkoLargeTerrain*)> raw_;
+    static void call(void* user, const PonkoTerrainRegion* region, float* out, std::size_t count) noexcept {
+        try {
+            (*static_cast<const fill_fn*>(user))(*region, out, count);
+        } catch (...) {
+            std::fill(out, out + count, std::numeric_limits<float>::quiet_NaN());
+        }
+    }
+    static PonkoLargeTerrain* make(const large_terrain_desc& desc, material m, fill_fn* fill) {
+        PonkoLargeTerrain* t = ponko_large_terrain_new(&desc, m, &large_terrain::call, fill);
+        if (!t) throw std::invalid_argument(ponko_last_error());
+        return t;
+    }
+public:
+    /// A terrain over `desc`'s square (from large_terrain_of), drawn with `m`, its heights from `fill`.
+    /// Nothing loads until update(). Throws std::invalid_argument for a description that doesn't fit
+    /// together (levels outside 1 to 24, a resolution that isn't one more than a power of two, ...).
+    large_terrain(const large_terrain_desc& desc, material m, fill_fn fill)
+        : fill_(std::make_unique<fill_fn>(std::move(fill))), raw_(make(desc, m, fill_.get()), ponko_large_terrain_free) {}
+    /// Picks the tiles to draw for an eye at `eye` (the camera's position, usually), uploads finished
+    /// tiles, asks for those it lacks and frees those it no longer needs. Call it once a frame.
+    void update(ctx& c, vec3 eye) { detail::check(ponko_large_terrain_update(raw_.get(), c.raw(), eye)); }
+    /// Despawns every tile's entity, frees its mesh and drops the tiles still building.
+    void clear(ctx& c) { detail::check(ponko_large_terrain_clear(raw_.get(), c.raw())); }
+    /// An origin of the terrain's own: every tile is drawn at its world position less `origin`, moving the
+    /// entities; no mesh is rebuilt. The terrain follows ctx::shift_origin by itself, with no call.
+    void set_origin(ctx& c, vec3 origin) { detail::check(ponko_large_terrain_set_origin(raw_.get(), c.raw(), origin)); }
+    /// The ground's height at (`x`, `z`) from the finest loaded tile; empty outside the terrain, over a
+    /// hole or before anything there has loaded.
+    std::optional<float> height_at(float x, float z) const {
+        bool found = false; float h = 0;
+        detail::check(ponko_large_terrain_height_at(raw_.get(), x, z, &found, &h, nullptr));
+        return found ? std::optional<float>(h) : std::nullopt;
+    }
+    /// Which way the ground faces at (`x`, `z`) (unit length), as height_at finds it.
+    std::optional<vec3> normal_at(float x, float z) const {
+        bool found = false; vec3 n{};
+        detail::check(ponko_large_terrain_height_at(raw_.get(), x, z, &found, nullptr, &n));
+        return found ? std::optional<vec3>(n) : std::nullopt;
+    }
+    /// The finest loaded tile under (`x`, `z`), for a collider of the ground there; empty where nothing
+    /// is loaded. Its heights are the terrain's, valid until the next update, clear or destruction.
+    std::optional<large_terrain_tile> finest_tile(float x, float z) const {
+        bool found = false; large_terrain_tile t{};
+        detail::check(ponko_large_terrain_finest_tile(raw_.get(), x, z, &found, &t));
+        return found ? std::optional<large_terrain_tile>(t) : std::nullopt;
+    }
+    /// What it holds (tiles, CPU and GPU bytes) and what the last update did (uploads, time in ms).
+    large_terrain_stats stats() const {
+        large_terrain_stats s{};
+        s.struct_size = sizeof(large_terrain_stats);
+        s.version = PONKO_LARGE_TERRAIN_STATS_VERSION;
+        detail::check(ponko_large_terrain_stats(raw_.get(), &s, nullptr));
+        return s;
+    }
+    /// Whether it has everything it wants for the last update's eye: a loading screen can update
+    /// until it is.
+    bool is_settled() const {
+        large_terrain_stats s{};
+        s.struct_size = sizeof(large_terrain_stats);
+        s.version = PONKO_LARGE_TERRAIN_STATS_VERSION;
+        bool settled = false;
+        detail::check(ponko_large_terrain_stats(raw_.get(), &s, &settled));
+        return settled;
+    }
 };
 
 namespace detail {

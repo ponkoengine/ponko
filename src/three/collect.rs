@@ -467,6 +467,29 @@ pub(crate) struct ViewFrame {
 }
 
 impl Frame3D {
+    /// The world origin moved by `delta` (see `origin::shift`): what
+    /// this frame keeps from earlier frames in world space (the far
+    /// cascades' boxes, the occlusion grid, the motion's last matrices)
+    /// is restated in the moved world, here and in every view frame it
+    /// keeps.
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        let back = Mat4::from_translation(delta);
+        for cache in self.cascade_cache.iter_mut().flatten() {
+            cache.view_proj *= back;
+            cache.center -= delta;
+        }
+        if let Some(grid) = &mut self.occlusion {
+            grid.shift_origin(delta);
+        }
+        self.motion.shift_origin(delta);
+        for frame in self.window_views.iter_mut().chain(self.view_model.as_deref_mut()) {
+            frame.shift_origin(delta);
+        }
+        for view in self.views.iter_mut().chain(&mut self.spare_views) {
+            view.frame.shift_origin(delta);
+        }
+    }
+
     /// Lines up one view frame per target camera drawing this frame, in
     /// order of `targets` (their render targets' texture ids): each gets
     /// the frame its target had when it last drew, so what that frame

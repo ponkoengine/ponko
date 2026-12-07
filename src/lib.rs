@@ -116,6 +116,8 @@ pub mod d2;
 #[cfg(feature = "3d")]
 pub mod d3;
 pub mod nav;
+#[cfg(feature = "3d")]
+pub mod origin;
 pub mod prelude;
 #[cfg(feature = "3d")]
 pub mod terrain;

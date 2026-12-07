@@ -467,6 +467,19 @@ impl BatchRig {
         self.frame();
         support::Image::read(&self.gpu.device, &self.gpu.queue, &self.output)
     }
+
+    /// Shifts the world origin by `delta` as a game's `origin::shift`
+    /// does, on the rig's own frame and renderer too.
+    pub fn shift_origin(&mut self, delta: Vec3) {
+        crate::origin::shift(&mut self.ctx, delta);
+        self.frame.shift_origin(delta);
+        self.renderer.shift_origin(
+            &self.gpu.device,
+            &self.gpu.queue,
+            delta,
+            &self.ctx.gfx.assets3d.instance_batches,
+        );
+    }
 }
 
 /// A material that glows `color` whatever the light.

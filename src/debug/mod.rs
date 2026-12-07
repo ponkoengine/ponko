@@ -188,6 +188,18 @@ pub(crate) struct Batch {
 }
 
 impl Batch {
+    /// Moves its 3D lines and labels by `-delta`.
+    #[cfg(feature = "3d")]
+    fn shift_origin(&mut self, delta: Vec3) {
+        for line in self.lines.iter_mut().filter(|l| l.flags & THREE_D != 0) {
+            line.a -= delta;
+            line.b -= delta;
+        }
+        for label in self.labels.iter_mut().filter(|l| l.flags & THREE_D != 0) {
+            label.at -= delta;
+        }
+    }
+
     fn clear(&mut self) {
         self.lines.clear();
         self.labels.clear();
@@ -306,6 +318,16 @@ impl Default for DebugDraw {
 }
 
 impl DebugDraw {
+    /// Moves the 3D lines and labels drawn so far (timed ones too) by
+    /// `-delta`, for `origin::shift`.
+    #[cfg(feature = "3d")]
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        let b = &mut self.buf;
+        for batch in [&mut b.frame, &mut b.tick_live, &mut b.tick_done, &mut b.timed] {
+            batch.shift_origin(delta);
+        }
+    }
+
     /// A buffer that draws if `enabled`. The engine makes `ctx.debug`; a
     /// test or tool can make its own.
     #[must_use]

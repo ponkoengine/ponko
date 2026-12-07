@@ -2131,6 +2131,16 @@ impl Renderer {
         let (device, queue) = (self.device.clone(), self.queue.clone());
         self.three().set_gpu_buffer_motion(&device, &queue, id, keep);
     }
+    /// Moves the renderer's own world-space state by `-delta` (see
+    /// `Graphics::shift_origin`); `batches`: the engine's static batch
+    /// rows, moved already. GPU-driven rows' records are not uploaded.
+    #[cfg(feature = "3d")]
+    pub fn shift_origin(&mut self, delta: glam::Vec3, batches: &[Option<crate::three::instances::Batch>]) {
+        let (device, queue) = (self.device.clone(), self.queue.clone());
+        if let Some(three) = &mut self.three {
+            three.shift_origin(&device, &queue, delta, batches);
+        }
+    }
     #[cfg(feature = "3d")]
     pub fn set_instance_batch(&mut self, id: u32, batch: Option<&crate::three::instances::Batch>) {
         let (device, queue) = (self.device.clone(), self.queue.clone());

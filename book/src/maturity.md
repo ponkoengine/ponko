@@ -165,6 +165,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::mods` | **tested** | [Mods: what players can add and change](mods.md) |
 | `ponko::nav` | **tested** | [3D navigation meshes](navigation3d.md) |
 | `ponko::net` | **tested** | [Multiplayer: pick a model](multiplayer.md) |
+| `ponko::origin` | **tested** | its own rustdoc |
 | `ponko::particles` | **proven** | [Drawing](drawing.md) |
 | `ponko::perf` | **tested** | [Performance and profiling](profiling.md) |
 | `ponko::random` | **proven** | [Randomness, determinism and saving](determinism.md) |

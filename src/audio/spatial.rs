@@ -277,6 +277,21 @@ impl Audio {
     pub fn listener(&self) -> AudioListener3D {
         self.backend.spatial.custom.unwrap_or(self.backend.spatial.camera)
     }
+
+    /// Moves every positional voice and the listener by `-delta`, for
+    /// [`origin::shift`](crate::origin::shift): a sound
+    /// playing at a place keeps playing there, and nothing seems to move
+    /// (no doppler jump).
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        let spatial = &mut self.backend.spatial;
+        for voice in &mut spatial.voices {
+            voice.position -= delta;
+        }
+        for listener in [&mut spatial.listener, &mut spatial.custom].into_iter().flatten() {
+            listener.position -= delta;
+        }
+        spatial.camera.position -= delta;
+    }
 }
 
 /// Moves every positional sound to this frame's listener and emitters. The

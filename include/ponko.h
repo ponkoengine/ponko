@@ -131,9 +131,9 @@
 
 #define PONKO_HDR_STATUS_VERSION 2
 
-#define PONKO_MAX_GAMEPADS 8
-
 #define PONKO_MAX_JOYSTICKS 8
+
+#define PONKO_MAX_GAMEPADS 8
 
 #define PONKO_LEVEL_SHAPE_RECT 0
 
@@ -184,6 +184,10 @@
 #define PONKO_QUERY_CACHE_NEVER 2
 
 #define PONKO_UPLOAD_STATS_EX_VERSION 1
+
+#define PONKO_LARGE_TERRAIN_DESC_VERSION 1
+
+#define PONKO_LARGE_TERRAIN_STATS_VERSION 1
 
 #define PONKO_SHADER_MATERIAL 0
 
@@ -1752,6 +1756,8 @@ typedef struct PonkoCrowdAnimation PonkoCrowdAnimation;
 
 typedef struct PonkoCtx PonkoCtx;
 
+typedef struct PonkoFarCell PonkoFarCell;
+
 typedef struct PonkoFarTerrain PonkoFarTerrain;
 
 typedef struct PonkoFilter PonkoFilter;
@@ -1775,6 +1781,8 @@ typedef struct PonkoInputQueue PonkoInputQueue;
 typedef struct PonkoInputScenario PonkoInputScenario;
 
 typedef struct PonkoInterest PonkoInterest;
+
+typedef struct PonkoLargeTerrain PonkoLargeTerrain;
 
 typedef struct PonkoLatestWins PonkoLatestWins;
 
@@ -3008,6 +3016,64 @@ typedef void (*PonkoResourceScopeFn)(struct PonkoWorld *world, void *value, void
 
 typedef uint32_t (*PonkoJsonConvertFn)(void *user, const char *json, const char **out_json);
 
+typedef struct PonkoLargeTerrainDesc {
+  uint32_t struct_size;
+  uint32_t version;
+  struct PonkoVec2 corner;
+  float size;
+  uint32_t levels;
+  uint32_t resolution;
+  float max_screen_error;
+  uint32_t max_loading;
+  uint32_t max_uploads;
+  bool shadows;
+} PonkoLargeTerrainDesc;
+
+typedef struct PonkoMaterial {
+  uint32_t id;
+} PonkoMaterial;
+
+typedef struct PonkoTerrainRegion {
+  uint32_t level;
+  uint32_t count;
+  double corner_x;
+  double corner_z;
+  double spacing;
+} PonkoTerrainRegion;
+
+typedef void (*PonkoTerrainFillFn)(void *user,
+                                   const struct PonkoTerrainRegion *region,
+                                   float *out,
+                                   size_t count);
+
+typedef struct PonkoLargeTerrainTile {
+  uint32_t level;
+  struct PonkoVec3 corner;
+  float size;
+  const float *heights;
+  size_t count;
+} PonkoLargeTerrainTile;
+
+typedef struct PonkoLargeTerrainStats {
+  uint32_t struct_size;
+  uint32_t version;
+  uint64_t loaded;
+  uint64_t drawn;
+  uint64_t loading;
+  uint32_t finest_level;
+  uint32_t uploads;
+  uint32_t frees;
+  float update_ms;
+  uint64_t cpu_bytes;
+  uint64_t gpu_bytes;
+} PonkoLargeTerrainStats;
+
+typedef struct PonkoDVec3 {
+  double x;
+  double y;
+  double z;
+} PonkoDVec3;
+
 typedef struct PonkoScenarioReport {
   uint32_t status;
   bool failed;
@@ -3041,10 +3107,6 @@ typedef struct PonkoJoint {
   int32_t parent;
   struct PonkoTransform3D rest;
 } PonkoJoint;
-
-typedef struct PonkoMaterial {
-  uint32_t id;
-} PonkoMaterial;
 
 typedef struct PonkoSoundStarted {
   uint32_t struct_size;
@@ -8185,6 +8247,56 @@ enum PonkoStatus ponko_ctx_spawn_level_without_saved_objects(struct PonkoCtx *ct
                                                              const struct PonkoLevelOptions *options,
                                                              uint64_t *out_root);
 
+enum PonkoStatus ponko_large_terrain_desc(struct PonkoVec2 corner,
+                                          float size,
+                                          uint32_t levels,
+                                          struct PonkoLargeTerrainDesc *out_desc);
+
+struct PonkoLargeTerrain *ponko_large_terrain_new(const struct PonkoLargeTerrainDesc *desc,
+                                                  struct PonkoMaterial material,
+                                                  PonkoTerrainFillFn fill,
+                                                  void *user);
+
+void ponko_large_terrain_free(struct PonkoLargeTerrain *terrain);
+
+enum PonkoStatus ponko_large_terrain_update(struct PonkoLargeTerrain *terrain,
+                                            struct PonkoCtx *ctx,
+                                            struct PonkoVec3 eye);
+
+enum PonkoStatus ponko_large_terrain_clear(struct PonkoLargeTerrain *terrain, struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_large_terrain_set_origin(struct PonkoLargeTerrain *terrain,
+                                                struct PonkoCtx *ctx,
+                                                struct PonkoVec3 origin);
+
+enum PonkoStatus ponko_large_terrain_height_at(struct PonkoLargeTerrain *terrain,
+                                               float x,
+                                               float z,
+                                               bool *out_found,
+                                               float *out_height,
+                                               struct PonkoVec3 *out_normal);
+
+enum PonkoStatus ponko_large_terrain_finest_tile(struct PonkoLargeTerrain *terrain,
+                                                 float x,
+                                                 float z,
+                                                 bool *out_found,
+                                                 struct PonkoLargeTerrainTile *out_tile);
+
+enum PonkoStatus ponko_large_terrain_stats(struct PonkoLargeTerrain *terrain,
+                                           struct PonkoLargeTerrainStats *out_stats,
+                                           bool *out_settled);
+
+enum PonkoStatus ponko_ctx_world_origin(struct PonkoCtx *ctx,
+                                        struct PonkoDVec3 *out_origin,
+                                        uint64_t *out_shifts);
+
+enum PonkoStatus ponko_ctx_shift_origin(struct PonkoCtx *ctx, struct PonkoVec3 delta);
+
+enum PonkoStatus ponko_ctx_keep_origin_near(struct PonkoCtx *ctx,
+                                            struct PonkoVec3 focus,
+                                            float radius,
+                                            struct PonkoVec3 *out_shift);
+
 struct PonkoInputScenario *ponko_input_scenario_new(void);
 
 void ponko_input_scenario_free(struct PonkoInputScenario *scenario);
@@ -8815,6 +8927,12 @@ enum PonkoStatus ponko_cells_is_loaded(struct PonkoCellStreamer *cells,
                                        bool *out_loaded,
                                        size_t *out_count);
 
+enum PonkoStatus ponko_cells_set_origin(struct PonkoCellStreamer *cells, struct PonkoDVec3 origin);
+
+enum PonkoStatus ponko_cells_corner(struct PonkoCellStreamer *cells,
+                                    struct PonkoCell cell,
+                                    struct PonkoVec3 *out_corner);
+
 enum PonkoStatus ponko_cells_clear(struct PonkoCellStreamer *cells);
 
 struct PonkoTerrainTileData *ponko_terrain_tile_data_new(const float *heights,
@@ -8849,6 +8967,9 @@ void ponko_far_terrain_free(struct PonkoFarTerrain *far);
 enum PonkoStatus ponko_far_terrain_cut(struct PonkoFarTerrain *far,
                                        struct PonkoCell cell,
                                        bool cut);
+
+enum PonkoStatus ponko_far_terrain_set_origin(struct PonkoFarTerrain *far,
+                                              struct PonkoDVec3 origin);
 
 enum PonkoStatus ponko_far_terrain_is_cut(struct PonkoFarTerrain *far,
                                           struct PonkoCell cell,
@@ -9462,6 +9583,34 @@ enum PonkoStatus ponko_ctx_crowd_len(struct PonkoCtx *ctx,
                                      size_t *out_count);
 
 enum PonkoStatus ponko_ctx_free_crowd(struct PonkoCtx *ctx, struct PonkoCrowd crowd);
+
+struct PonkoMeshData *ponko_mesh_data_clustered(const struct PonkoMeshData *data, float grid);
+
+float ponko_far_pixel_size(float distance, float fov_y, float screen_height);
+
+struct PonkoFarCell *ponko_far_cell_new(struct PonkoVec3 origin);
+
+void ponko_far_cell_free(struct PonkoFarCell *cell);
+
+enum PonkoStatus ponko_far_cell_add(struct PonkoFarCell *cell,
+                                    const struct PonkoMeshData *mesh,
+                                    struct PonkoColor color,
+                                    const float (*matrices)[16],
+                                    size_t count,
+                                    const struct PonkoColor *colors,
+                                    size_t color_count);
+
+struct PonkoMeshData *ponko_far_cell_build(const struct PonkoFarCell *cell, float grid);
+
+float ponko_far_cell_switch_distance(const struct PonkoFarCell *cell, float copies_end);
+
+float ponko_far_cell_radius(const struct PonkoFarCell *cell);
+
+size_t ponko_far_cell_copies(const struct PonkoFarCell *cell);
+
+size_t ponko_far_cell_triangles(const struct PonkoFarCell *cell);
+
+struct PonkoVec3 ponko_far_cell_origin(const struct PonkoFarCell *cell);
 
 enum PonkoStatus ponko_sprite_sheet(struct PonkoTexture texture,
                                     uint32_t frame_width,

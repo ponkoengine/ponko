@@ -2670,6 +2670,24 @@ impl core::fmt::Debug for ponko_ffi::PonkoCrowdOptions
 pub fn ponko_ffi::PonkoCrowdOptions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoCrowdOptions
 pub struct ponko_ffi::PonkoCtx
+#[repr(C)] pub struct ponko_ffi::PonkoDVec3
+pub ponko_ffi::PonkoDVec3::x: f64
+pub ponko_ffi::PonkoDVec3::y: f64
+pub ponko_ffi::PonkoDVec3::z: f64
+impl core::clone::Clone for ponko_ffi::PonkoDVec3
+pub fn ponko_ffi::PonkoDVec3::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko_ffi::PonkoDVec3
+pub fn ponko_ffi::PonkoDVec3::eq(&self, &Self) -> bool
+impl core::convert::From<glam::f64::dvec3::DVec3> for ponko_ffi::PonkoDVec3
+pub fn ponko_ffi::PonkoDVec3::from(glam::f64::dvec3::DVec3) -> Self
+impl core::convert::From<ponko_ffi::PonkoDVec3> for glam::f64::dvec3::DVec3
+pub fn glam::f64::dvec3::DVec3::from(ponko_ffi::PonkoDVec3) -> Self
+impl core::default::Default for ponko_ffi::PonkoDVec3
+pub fn ponko_ffi::PonkoDVec3::default() -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoDVec3
+pub fn ponko_ffi::PonkoDVec3::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoDVec3
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoDVec3
 #[repr(C)] pub struct ponko_ffi::PonkoDayNight
 pub ponko_ffi::PonkoDayNight::day: u32
 pub ponko_ffi::PonkoDayNight::days_per_moon: f32
@@ -2841,6 +2859,7 @@ impl core::fmt::Debug for ponko_ffi::PonkoEntity
 pub fn ponko_ffi::PonkoEntity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoEntity
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoEntity
+pub struct ponko_ffi::PonkoFarCell(_)
 pub struct ponko_ffi::PonkoFarTerrain
 #[repr(C)] pub struct ponko_ffi::PonkoField
 pub ponko_ffi::PonkoField::kind: u32
@@ -3553,6 +3572,62 @@ impl core::fmt::Debug for ponko_ffi::PonkoKeyLabel
 pub fn ponko_ffi::PonkoKeyLabel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoKeyLabel
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoKeyLabel
+pub struct ponko_ffi::PonkoLargeTerrain
+#[repr(C)] pub struct ponko_ffi::PonkoLargeTerrainDesc
+pub ponko_ffi::PonkoLargeTerrainDesc::corner: ponko_ffi::PonkoVec2
+pub ponko_ffi::PonkoLargeTerrainDesc::levels: u32
+pub ponko_ffi::PonkoLargeTerrainDesc::max_loading: u32
+pub ponko_ffi::PonkoLargeTerrainDesc::max_screen_error: f32
+pub ponko_ffi::PonkoLargeTerrainDesc::max_uploads: u32
+pub ponko_ffi::PonkoLargeTerrainDesc::resolution: u32
+pub ponko_ffi::PonkoLargeTerrainDesc::shadows: bool
+pub ponko_ffi::PonkoLargeTerrainDesc::size: f32
+pub ponko_ffi::PonkoLargeTerrainDesc::struct_size: u32
+pub ponko_ffi::PonkoLargeTerrainDesc::version: u32
+impl core::clone::Clone for ponko_ffi::PonkoLargeTerrainDesc
+pub fn ponko_ffi::PonkoLargeTerrainDesc::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko_ffi::PonkoLargeTerrainDesc
+pub fn ponko_ffi::PonkoLargeTerrainDesc::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko_ffi::PonkoLargeTerrainDesc
+pub fn ponko_ffi::PonkoLargeTerrainDesc::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoLargeTerrainDesc
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoLargeTerrainDesc
+#[repr(C)] pub struct ponko_ffi::PonkoLargeTerrainStats
+pub ponko_ffi::PonkoLargeTerrainStats::cpu_bytes: u64
+pub ponko_ffi::PonkoLargeTerrainStats::drawn: u64
+pub ponko_ffi::PonkoLargeTerrainStats::finest_level: u32
+pub ponko_ffi::PonkoLargeTerrainStats::frees: u32
+pub ponko_ffi::PonkoLargeTerrainStats::gpu_bytes: u64
+pub ponko_ffi::PonkoLargeTerrainStats::loaded: u64
+pub ponko_ffi::PonkoLargeTerrainStats::loading: u64
+pub ponko_ffi::PonkoLargeTerrainStats::struct_size: u32
+pub ponko_ffi::PonkoLargeTerrainStats::update_ms: f32
+pub ponko_ffi::PonkoLargeTerrainStats::uploads: u32
+pub ponko_ffi::PonkoLargeTerrainStats::version: u32
+impl core::clone::Clone for ponko_ffi::PonkoLargeTerrainStats
+pub fn ponko_ffi::PonkoLargeTerrainStats::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko_ffi::PonkoLargeTerrainStats
+pub fn ponko_ffi::PonkoLargeTerrainStats::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko_ffi::PonkoLargeTerrainStats
+pub fn ponko_ffi::PonkoLargeTerrainStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoLargeTerrainStats
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoLargeTerrainStats
+#[repr(C)] pub struct ponko_ffi::PonkoLargeTerrainTile
+pub ponko_ffi::PonkoLargeTerrainTile::corner: ponko_ffi::PonkoVec3
+pub ponko_ffi::PonkoLargeTerrainTile::count: usize
+pub ponko_ffi::PonkoLargeTerrainTile::heights: *const f32
+pub ponko_ffi::PonkoLargeTerrainTile::level: u32
+pub ponko_ffi::PonkoLargeTerrainTile::size: f32
+impl core::clone::Clone for ponko_ffi::PonkoLargeTerrainTile
+pub fn ponko_ffi::PonkoLargeTerrainTile::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko_ffi::PonkoLargeTerrainTile
+pub fn ponko_ffi::PonkoLargeTerrainTile::eq(&self, &Self) -> bool
+impl core::default::Default for ponko_ffi::PonkoLargeTerrainTile
+pub fn ponko_ffi::PonkoLargeTerrainTile::default() -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoLargeTerrainTile
+pub fn ponko_ffi::PonkoLargeTerrainTile::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoLargeTerrainTile
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoLargeTerrainTile
 pub struct ponko_ffi::PonkoLatestWins(_)
 #[repr(C)] pub struct ponko_ffi::PonkoLdtkLevelInfo
 pub ponko_ffi::PonkoLdtkLevelInfo::depth: i32
@@ -5566,6 +5641,22 @@ impl core::fmt::Debug for ponko_ffi::PonkoTerrainMaterialDesc
 pub fn ponko_ffi::PonkoTerrainMaterialDesc::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko_ffi::PonkoTerrainMaterialDesc
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoTerrainMaterialDesc
+#[repr(C)] pub struct ponko_ffi::PonkoTerrainRegion
+pub ponko_ffi::PonkoTerrainRegion::corner_x: f64
+pub ponko_ffi::PonkoTerrainRegion::corner_z: f64
+pub ponko_ffi::PonkoTerrainRegion::count: u32
+pub ponko_ffi::PonkoTerrainRegion::level: u32
+pub ponko_ffi::PonkoTerrainRegion::spacing: f64
+impl core::clone::Clone for ponko_ffi::PonkoTerrainRegion
+pub fn ponko_ffi::PonkoTerrainRegion::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko_ffi::PonkoTerrainRegion
+pub fn ponko_ffi::PonkoTerrainRegion::eq(&self, &Self) -> bool
+impl core::default::Default for ponko_ffi::PonkoTerrainRegion
+pub fn ponko_ffi::PonkoTerrainRegion::default() -> Self
+impl core::fmt::Debug for ponko_ffi::PonkoTerrainRegion
+pub fn ponko_ffi::PonkoTerrainRegion::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko_ffi::PonkoTerrainRegion
+impl core::marker::StructuralPartialEq for ponko_ffi::PonkoTerrainRegion
 #[repr(C)] pub struct ponko_ffi::PonkoTerrainTile
 pub ponko_ffi::PonkoTerrainTile::lod_distance: f32
 pub ponko_ffi::PonkoTerrainTile::lods: [ponko_ffi::PonkoMesh; 4]
@@ -6805,6 +6896,8 @@ pub const ponko_ffi::PONKO_GPU_UNTIMED_OFF: u32
 pub const ponko_ffi::PONKO_GPU_UNTIMED_QUERY_SET_BUDGET: u32
 pub const ponko_ffi::PONKO_HANDLE_NONE: u32
 pub const ponko_ffi::PONKO_ICON_VERSION: u32
+pub const ponko_ffi::PONKO_LARGE_TERRAIN_DESC_VERSION: u32
+pub const ponko_ffi::PONKO_LARGE_TERRAIN_STATS_VERSION: u32
 pub const ponko_ffi::PONKO_LEVEL_SHAPE_ELLIPSE: u32
 pub const ponko_ffi::PONKO_LEVEL_SHAPE_POINT: u32
 pub const ponko_ffi::PONKO_LEVEL_SHAPE_POLYGON: u32
@@ -7037,9 +7130,11 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_camera_shake_defaults(*mut ponko_ffi::PonkoCameraShake) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_camera_shake_update(*mut ponko_ffi::PonkoCameraShake, f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_cells_clear(*mut ponko_ffi::PonkoCellStreamer) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_cells_corner(*mut ponko_ffi::PonkoCellStreamer, ponko_ffi::PonkoCell, *mut ponko_ffi::PonkoVec3) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_cells_free(*mut ponko_ffi::PonkoCellStreamer)
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_cells_is_loaded(*mut ponko_ffi::PonkoCellStreamer, ponko_ffi::PonkoCell, *mut bool, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub c fn ponko_ffi::ponko_cells_new(f32, f32, f32) -> *mut ponko_ffi::PonkoCellStreamer
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_cells_set_origin(*mut ponko_ffi::PonkoCellStreamer, ponko_ffi::PonkoDVec3) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_cells_to_drop(*mut ponko_ffi::PonkoCellStreamer, *mut *const ponko_ffi::PonkoCell, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_cells_to_load(*mut ponko_ffi::PonkoCellStreamer, *mut *const ponko_ffi::PonkoCell, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_cells_update(*mut ponko_ffi::PonkoCellStreamer, ponko_ffi::PonkoVec3, usize) -> ponko_ffi::PonkoStatus
@@ -7439,6 +7534,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_joystick_hat(*mut ponko_ffi::PonkoCtx, u32, usize, *mut ponko_ffi::PonkoJoystickHat) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_joystick_info(*mut ponko_ffi::PonkoCtx, u32, *mut ponko_ffi::PonkoJoystickInfo) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_joystick_name(*mut ponko_ffi::PonkoCtx, u32, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_keep_origin_near(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec3, f32, *mut ponko_ffi::PonkoVec3) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_key_down(*mut ponko_ffi::PonkoCtx, u32, *mut bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_key_label(*mut ponko_ffi::PonkoCtx, u32, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_key_labels_changed(*mut ponko_ffi::PonkoCtx, *mut bool) -> ponko_ffi::PonkoStatus
@@ -7838,6 +7934,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_shader_status_json(*const ponko_ffi::PonkoCtx, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_shader_status_name(*const ponko_ffi::PonkoCtx, usize, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_shader_status_text(*const ponko_ffi::PonkoCtx, usize, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_shift_origin(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec3) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_sim_speed(*mut ponko_ffi::PonkoCtx, *mut f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_sim_tick(*const ponko_ffi::PonkoCtx) -> u64
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_sim_time(*const ponko_ffi::PonkoCtx) -> f64
@@ -8193,6 +8290,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_window_video_mode_count(*mut ponko_ffi::PonkoCtx, u32, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_window_video_mode_ex(*mut ponko_ffi::PonkoCtx, u32, u32, *mut ponko_ffi::PonkoWindowVideoModeEx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_world(*mut ponko_ffi::PonkoCtx) -> *mut ponko_ffi::PonkoWorld
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_world_origin(*mut ponko_ffi::PonkoCtx, *mut ponko_ffi::PonkoDVec3, *mut u64) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_world_to_screen(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec2, *mut ponko_ffi::PonkoVec2) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_world_to_screen3d(*mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec3, *mut bool, *mut ponko_ffi::PonkoVec2) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_write_animated_morphs(*mut ponko_ffi::PonkoCtx) -> ponko_ffi::PonkoStatus
@@ -8220,11 +8318,22 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub c fn ponko_ffi::ponko_ducking_default(ponko_ffi::PonkoAudioBus) -> ponko_ffi::PonkoDucking
 #[no_mangle] pub c fn ponko_ffi::ponko_entity_bits(ponko_ffi::PonkoEntity) -> u64
 #[no_mangle] pub c fn ponko_ffi::ponko_error_kind_name(u32) -> *const core::ffi::primitives::c_char
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_cell_add(*mut ponko_ffi::PonkoFarCell, *const ponko_ffi::PonkoMeshData, ponko_ffi::PonkoColor, *const [f32; 16], usize, *const ponko_ffi::PonkoColor, usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_cell_build(*const ponko_ffi::PonkoFarCell, f32) -> *mut ponko_ffi::PonkoMeshData
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_cell_copies(*const ponko_ffi::PonkoFarCell) -> usize
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_cell_free(*mut ponko_ffi::PonkoFarCell)
+#[no_mangle] pub c fn ponko_ffi::ponko_far_cell_new(ponko_ffi::PonkoVec3) -> *mut ponko_ffi::PonkoFarCell
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_cell_origin(*const ponko_ffi::PonkoFarCell) -> ponko_ffi::PonkoVec3
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_cell_radius(*const ponko_ffi::PonkoFarCell) -> f32
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_cell_switch_distance(*const ponko_ffi::PonkoFarCell, f32) -> f32
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_cell_triangles(*const ponko_ffi::PonkoFarCell) -> usize
+#[no_mangle] pub c fn ponko_ffi::ponko_far_pixel_size(f32, f32, f32) -> f32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_terrain_clear(*mut ponko_ffi::PonkoFarTerrain, *mut ponko_ffi::PonkoCtx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_terrain_cut(*mut ponko_ffi::PonkoFarTerrain, ponko_ffi::PonkoCell, bool) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_terrain_free(*mut ponko_ffi::PonkoFarTerrain)
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_terrain_is_cut(*mut ponko_ffi::PonkoFarTerrain, ponko_ffi::PonkoCell, *mut bool, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_terrain_new(*const f32, usize, usize, ponko_ffi::PonkoVec2, f32, f32, ponko_ffi::PonkoMaterial) -> *mut ponko_ffi::PonkoFarTerrain
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_terrain_set_origin(*mut ponko_ffi::PonkoFarTerrain, ponko_ffi::PonkoDVec3) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_far_terrain_update(*mut ponko_ffi::PonkoFarTerrain, *mut ponko_ffi::PonkoCtx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_filter_all(*const *const ponko_ffi::PonkoFilter, usize) -> *mut ponko_ffi::PonkoFilter
 #[no_mangle] pub c fn ponko_ffi::ponko_filter_always() -> *mut ponko_ffi::PonkoFilter
@@ -8397,6 +8506,15 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub c fn ponko_ffi::ponko_joint3d_prismatic(u64, u64) -> ponko_ffi::PonkoJoint3D
 #[no_mangle] pub c fn ponko_ffi::ponko_joint3d_revolute(u64, u64) -> ponko_ffi::PonkoJoint3D
 #[no_mangle] pub c fn ponko_ffi::ponko_joint3d_spherical(u64, u64) -> ponko_ffi::PonkoJoint3D
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_large_terrain_clear(*mut ponko_ffi::PonkoLargeTerrain, *mut ponko_ffi::PonkoCtx) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_large_terrain_desc(ponko_ffi::PonkoVec2, f32, u32, *mut ponko_ffi::PonkoLargeTerrainDesc) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_large_terrain_finest_tile(*mut ponko_ffi::PonkoLargeTerrain, f32, f32, *mut bool, *mut ponko_ffi::PonkoLargeTerrainTile) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_large_terrain_free(*mut ponko_ffi::PonkoLargeTerrain)
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_large_terrain_height_at(*mut ponko_ffi::PonkoLargeTerrain, f32, f32, *mut bool, *mut f32, *mut ponko_ffi::PonkoVec3) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_large_terrain_new(*const ponko_ffi::PonkoLargeTerrainDesc, ponko_ffi::PonkoMaterial, ponko_ffi::PonkoTerrainFillFn, *mut core::ffi::c_void) -> *mut ponko_ffi::PonkoLargeTerrain
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_large_terrain_set_origin(*mut ponko_ffi::PonkoLargeTerrain, *mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec3) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_large_terrain_stats(*mut ponko_ffi::PonkoLargeTerrain, *mut ponko_ffi::PonkoLargeTerrainStats, *mut bool) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_large_terrain_update(*mut ponko_ffi::PonkoLargeTerrain, *mut ponko_ffi::PonkoCtx, ponko_ffi::PonkoVec3) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub c fn ponko_ffi::ponko_last_error() -> *const core::ffi::primitives::c_char
 #[no_mangle] pub c fn ponko_ffi::ponko_last_error_kind() -> ponko_ffi::PonkoErrorKind
 #[no_mangle] pub c fn ponko_ffi::ponko_last_error_path() -> *const core::ffi::primitives::c_char
@@ -8451,6 +8569,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_mesh_data_add_morph_frame(*mut ponko_ffi::PonkoMeshData, usize, usize, f32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_mesh_data_add_morph_target(*mut ponko_ffi::PonkoMeshData, *const core::ffi::primitives::c_char, *const ponko_ffi::PonkoVec3, *const ponko_ffi::PonkoVec3, usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_mesh_data_clear_morph_targets(*mut ponko_ffi::PonkoMeshData) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_mesh_data_clustered(*const ponko_ffi::PonkoMeshData, f32) -> *mut ponko_ffi::PonkoMeshData
 #[no_mangle] pub c fn ponko_ffi::ponko_mesh_data_cube(f32) -> *mut ponko_ffi::PonkoMeshData
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_mesh_data_decal(*const ponko_ffi::PonkoMeshData, *const f32, f32) -> *mut ponko_ffi::PonkoMeshData
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_mesh_data_free(*mut ponko_ffi::PonkoMeshData)
@@ -8833,6 +8952,7 @@ pub type ponko_ffi::PonkoSliceStartFn = core::option::Option<fn(*mut core::ffi::
 pub type ponko_ffi::PonkoSliceStepFn = core::option::Option<fn(*mut core::ffi::c_void, *mut core::ffi::c_void, *mut bool) -> u32>
 pub type ponko_ffi::PonkoSweepHeightFn = core::option::Option<fn(f32, f32, *mut core::ffi::c_void) -> f32>
 pub type ponko_ffi::PonkoSystemFn = core::option::Option<fn(*mut ponko_ffi::PonkoCtx, *mut core::ffi::c_void)>
+pub type ponko_ffi::PonkoTerrainFillFn = core::option::Option<fn(*mut core::ffi::c_void, *const ponko_ffi::PonkoTerrainRegion, *mut f32, usize)>
 pub type ponko_ffi::PonkoTerrainRebuildFn = core::option::Option<fn(*const ponko_ffi::PonkoLoadedWorld, u64, *mut core::ffi::c_void) -> *mut ponko_ffi::PonkoCollisionMeshData>
 pub type ponko_ffi::PonkoUiBuildFn = core::option::Option<fn(*mut ponko_ffi::PonkoCtx, *mut core::ffi::c_void) -> u64>
 pub type ponko_ffi::PonkoUserFreeFn = core::option::Option<fn(*mut core::ffi::c_void)>

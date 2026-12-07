@@ -1302,3 +1302,42 @@ fn validation_scope_captures_invalid_resources_as_a_negative_control() {
         "the GPU error scope must observe an invalid resource"
     );
 }
+
+#[test]
+fn an_origin_shift_keeps_the_history_and_a_still_model_writes_no_motion() {
+    for whole in [true, false] {
+        let Some(mut rig) = Rig::new(SIZE * 2, false) else {
+            return;
+        };
+        if !crate::render::render_test_support::needs(&rig.device, crate::render::GpuFeature::TemporalAntialiasing) {
+            return;
+        }
+        rig.ctx.scene3d.post.anti_aliasing = AntiAliasing::Taa;
+        rig.ctx.world.spawn((Transform3D::at(Vec3::ZERO), Model::new(rig.cube)));
+        rig.draw();
+        rig.draw();
+        let delta = vec3(4096.0, 0.0, -2048.0);
+        crate::origin::shift(&mut rig.ctx, delta);
+        if whole {
+            rig.frame.shift_origin(delta);
+            rig.renderer
+                .shift_origin(&rig.device, &rig.queue, delta, &rig.ctx.gfx.assets3d.instance_batches);
+        }
+        rig.draw();
+        let center = rig.size / 2;
+        if whole {
+            assert_eq!(rig.renderer.history_reset(), HistoryReset::default(), "no camera cut");
+            assert!(
+                motion_at(&rig, center, center).is_none(),
+                "the still box writes no motion"
+            );
+        } else {
+            // Negative control: the renderer's cameras left in the old
+            // world read as a jump.
+            assert!(
+                rig.renderer.history_reset().camera_cut,
+                "a shift the renderer missed is a cut"
+            );
+        }
+    }
+}

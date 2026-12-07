@@ -236,13 +236,8 @@ fn losing_every_life_ends_the_round_and_enter_starts_a_new_one() {
 struct ScoreLabel(UiId);
 
 fn build_hud(ctx: &mut Ctx) {
-    // See-through: the game shows around the label.
-    let corner = ctx
-        .ui
-        .root()
-        .layout(UiLayout::fill().padding(16.0))
-        .background(Color::TRANSPARENT)
-        .id();
+    // A HUD root that fills the window is see-through: the game shows around the label.
+    let corner = ctx.ui.root().layout(UiLayout::fill().padding(16.0)).id();
     let label = ctx.ui.label(corner, "Score: 0").name("hud.score").id();
     ctx.ui.show_hud(corner); // always shown, never takes clicks
     ctx.world.insert_resource(ScoreLabel(label));

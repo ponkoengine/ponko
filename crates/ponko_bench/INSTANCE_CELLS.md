@@ -273,3 +273,37 @@ What it says:
   storage bindings align to 256 bytes (this one) needs no padding; a cell
   drawn on its own (a device without `INDIRECT_FIRST_INSTANCE`) binds it
   the same way, with its own visible list.
+
+## A world origin shift with thousands of cells
+
+`PONKO_CELLS_BENCH=shift cargo test --release --lib --features 3d instance_cells_benchmark -- --ignored --nocapture`
+(macOS 27.2, Apple M4 Max, Metal, rustc 1.100.1, 1280 x 720, sun shadows on).
+4,096 live cells of 16 instances, in four batches, and 20 shifts of
+1,024 m back and forth. A shift is one `Graphics::shift_origin` and the
+renderer's side of it. "Every row written again" is how a shift worked
+first: the engine moved its copy and every row went to the renderer again.
+"Moved by the renderer" is how it works now: GPU-driven rows are moved in
+their pools by one compute dispatch per pool, and only CPU-path rows are
+written again.
+
+| path | shift | live cells | instances | shift ms (p50 / max) | records uploaded (p50) | frame after ms (p50 / max) | steady frame ms (p50) |
+|---|---|---|---|---|---|---|---|
+| GPU | every row written again | 4096 | 65536 | 22.71 / 53.26 | 6336 KiB | 22.73 / 95.16 | 6.61 |
+| GPU | moved by the renderer | 4096 | 65536 | 0.94 / 23.80 | 0 KiB | 9.98 / 39.62 | 7.26 |
+| CPU | moved by the renderer | 4096 | 65536 | 19.01 / 67.69 | 5120 KiB | 20.82 / 95.79 | 7.77 |
+
+What it says:
+
+- **GPU-driven rows: 24 times cheaper, and nothing uploaded.** The shift
+  took 22.7 ms of the game thread and sent 6.3 MB of records. It now takes
+  0.94 ms, spent moving the engine's own copies and the renderer's boxes,
+  and sends no record; the frame after it goes from 22.7 to 10.0 ms. The
+  worst shift (23.8 ms) is the first, which makes the compute pipeline.
+- **CPU-path rows are still written again**: their instance vertices
+  live in buffers the CPU fills, so moving them costs about what
+  writing them did (19 ms for 4,096 cells). Rows go to the CPU path when
+  they are small or the device has no compute culling.
+- `an_origin_shift_changes_no_pixel_and_uploads_no_instance_record`
+  checks that no record is uploaded, that the picture doesn't change, and
+  that records moved on the GPU draw exactly what records written again
+  draw.

@@ -92,6 +92,19 @@ pub(crate) struct Occlusion {
 }
 
 impl Occlusion {
+    /// The world origin moved by `delta`: grids being read back and read
+    /// back already are restated in the moved world.
+    #[cfg(feature = "3d")]
+    pub fn shift_origin(&mut self, delta: Vec3) {
+        for slot in &mut self.slots {
+            slot.view_proj *= Mat4::from_translation(delta);
+            slot.camera -= delta;
+        }
+        for grid in [&mut self.latest, &mut self.spare].into_iter().flatten() {
+            grid.shift_origin(delta);
+        }
+    }
+
     /// Whether occlusion culling can run on this device.
     #[cfg(test)]
     pub fn supported(&self) -> bool {

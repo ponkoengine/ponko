@@ -194,6 +194,27 @@ pub(crate) struct Batch {
     pub members_len: usize,
 }
 impl Batch {
+    /// Moves every instance, sphere and box by `-delta` (see
+    /// `Graphics::shift_origin`).
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        for instance in &mut self.instances {
+            let t = &mut instance.model[3];
+            t[0] -= delta.x;
+            t[1] -= delta.y;
+            t[2] -= delta.z;
+        }
+        for sphere in std::sync::Arc::make_mut(&mut self.spheres) {
+            sphere[0] -= delta.x;
+            sphere[1] -= delta.y;
+            sphere[2] -= delta.z;
+        }
+        for cell in &mut self.cells {
+            cell.min -= delta;
+            cell.max -= delta;
+        }
+        self.min -= delta;
+        self.max -= delta;
+    }
     fn new(mesh: Mesh, transforms: &[Mat4], options: InstanceBatchOptions, bounds: (Vec3, f32)) -> Self {
         Self::levels(
             &[InstanceLevel {

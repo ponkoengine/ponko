@@ -339,6 +339,74 @@ fn cells_replaced_in_a_burst_draw_what_cells_added_fresh_draw() {
 }
 
 #[test]
+fn an_origin_shift_changes_no_pixel_and_uploads_no_instance_record() {
+    // `origin::shift` moves everything by -delta: the camera, the
+    // target camera, the lights and the ground with the cells. GPU-driven
+    // rows move where they are (a compute dispatch); CPU-path ones are
+    // written again. Either way every view draws what it drew.
+    let delta = vec3(64.0, 0.0, -32.0);
+    // Moved positions round differently in f32: a few far silhouette
+    // pixels may flip, nothing more.
+    let rounding = support::Tolerance {
+        channel: 2,
+        outliers: 0.005,
+        edge: 0,
+    };
+    let mut shifted = Vec::new();
+    for path in [BatchPath::Gpu, BatchPath::Cpu] {
+        let Some(mut world) = World::new(path) else {
+            continue;
+        };
+        for cell in (-3..1).flat_map(|z| (-1..3).map(move |x| (x, z))) {
+            let (transforms, colors) = cell_instances(cell, 3);
+            add_cell(&mut world.rig, world.batch, &transforms, &colors);
+        }
+        world.look(6);
+        let _ = world.rig.image();
+        let before = (world.rig.image(), target_image(&world.rig, &world.target));
+        let _ = crate::render::traffic::take();
+        world.rig.shift_origin(delta);
+        let uploads = crate::render::traffic::take();
+        if path == BatchPath::Gpu {
+            assert_eq!(uploads.static_batches, 0, "GPU-driven records move where they are");
+            assert!(uploads.other < 4096, "only the jobs go up: {} bytes", uploads.other);
+            world
+                .rig
+                .renderer
+                .check_mirrors(&world.rig.gpu.device, &world.rig.gpu.queue);
+        }
+        let after = (world.rig.image(), target_image(&world.rig, &world.target));
+        assert_same(&format!("{path:?}: after a shift"), &before.0, &after.0, rounding, 0.2);
+        assert_same(
+            &format!("{path:?}: after a shift, target camera"),
+            &before.1,
+            &after.1,
+            rounding,
+            0.1,
+        );
+        shifted.push(after.0);
+        // Negative control: the cells shifted on their own, the rest of
+        // the world left where it is, show.
+        let rig = &mut world.rig;
+        rig.ctx.gfx.shift_origin(delta);
+        rig.renderer.shift_origin(
+            &rig.gpu.device,
+            &rig.gpu.queue,
+            delta,
+            &rig.ctx.gfx.assets3d.instance_batches,
+        );
+        let moved = world.rig.image();
+        let d = support::diff(&before.0, &moved, rounding.channel);
+        assert!(!d.within(rounding), "{path:?}: cells shifted alone must show: {d}");
+    }
+    // Records moved on the GPU draw exactly what records written again
+    // from the moved CPU copy draw.
+    if let [gpu, cpu] = &shifted[..] {
+        assert_same("moved on the GPU against written again", gpu, cpu, EXACT, 0.2);
+    }
+}
+
+#[test]
 fn cells_no_view_sees_are_skipped_and_draw_again_once_seen() {
     for path in [BatchPath::Gpu, BatchPath::Cpu] {
         let Some(mut world) = World::new(path) else {

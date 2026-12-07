@@ -32,3 +32,8 @@
 //! ```
 
 pub use glam::{EulerRot, IVec2, Mat4, Quat, UVec2, Vec2, Vec3, Vec4, uvec2, vec2, vec3, vec4};
+
+/// Absolute positions in a large world, in `f64`: what
+/// [`WorldOrigin`](crate::origin::WorldOrigin) converts the game's `f32`
+/// coordinates to and from (feature `3d`).
+pub use glam::{DVec3, dvec3};

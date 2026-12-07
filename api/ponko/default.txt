@@ -4524,6 +4524,7 @@ pub fn ponko::locale::Strings::fmt(&self, &mut core::fmt::Formatter<'_>) -> core
 pub fn ponko::locale::plural_categories(&str) -> &'static [ponko::locale::PluralCategory]
 pub fn ponko::locale::plural_category(&str, f64) -> ponko::locale::PluralCategory
 pub mod ponko::math
+pub use ponko::math::DVec3
 pub use ponko::math::EulerRot
 pub use ponko::math::IVec2
 pub use ponko::math::Mat4
@@ -4532,6 +4533,7 @@ pub use ponko::math::UVec2
 pub use ponko::math::Vec2
 pub use ponko::math::Vec3
 pub use ponko::math::Vec4
+pub use ponko::math::dvec3
 pub use ponko::math::uvec2
 pub use ponko::math::vec2
 pub use ponko::math::vec3

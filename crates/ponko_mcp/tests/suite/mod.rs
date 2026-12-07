@@ -237,7 +237,16 @@ pub fn prepare(task: &Task, dir: &Path) -> Result<(), String> {
 /// The engine's repository, which a code task's crate depends on by path.
 pub fn ponko_root() -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    root.canonicalize().unwrap_or(root)
+    let Ok(canonical) = root.canonicalize() else {
+        return root;
+    };
+    // On Windows canonicalize adds the verbatim prefix (`\\?\D:\...`),
+    // which Cargo refuses in a manifest's `path`; the plain form names the
+    // same folder.
+    match canonical.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(plain) if !plain.starts_with("UNC\\") => PathBuf::from(plain),
+        _ => canonical,
+    }
 }
 
 /// Where code tasks are built: one folder for every task and attempt, so
