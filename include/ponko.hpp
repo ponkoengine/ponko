@@ -3316,6 +3316,7 @@ struct sweep_options : PonkoSweepOptions {
 /// destructor frees them.
 class mesh_data {
     friend class ctx;
+    friend class far_cell;
     PonkoMeshData* raw_;
     explicit mesh_data(PonkoMeshData* raw) : raw_(raw) { if (!raw_) detail::check(PONKO_INVALID_ARGUMENT); }
 public:
@@ -3413,8 +3414,69 @@ public:
     mesh_data decal(const std::array<float, 16>& projector, float lift) const {
         return mesh_data(ponko_mesh_data_decal(raw_, projector.data(), lift));
     }
+    /// A simplified copy for far levels and shadow meshes (Rust
+    /// `MeshData::clustered`): every corner within one `grid`-wide cube
+    /// becomes one; texture coordinates, skinning and morph targets are not
+    /// kept. It may have no triangles (`view().index_count == 0`) when
+    /// nothing is left. Throws if the grid isn't finite and positive.
+    mesh_data clustered(float grid) const { return mesh_data(ponko_mesh_data_clustered(raw_, grid)); }
     /// The C mesh data, for the C API. Owned by this object.
     const PonkoMeshData* raw() const noexcept { return raw_; }
+};
+
+/// A far cell being built (Rust `FarCellBuilder`): copies of meshes merged
+/// into one mesh relative to the cell's origin and simplified, drawn as a
+/// one-copy instance batch at the origin instead of the copies kilometres
+/// away. Move-only; the destructor frees it.
+class far_cell {
+    PonkoFarCell* raw_;
+public:
+    /// An empty cell whose merged mesh is placed at `origin` (usually the cell's centre).
+    explicit far_cell(vec3 origin) : raw_(ponko_far_cell_new(origin)) {}
+    ~far_cell() { ponko_far_cell_free(raw_); }
+    /// Takes `o`'s copies; `o` is left empty and unusable.
+    far_cell(far_cell&& o) noexcept : raw_(o.raw_) { o.raw_ = nullptr; }
+    /// Swaps cells with `o`; the destructor of `o` frees the old one.
+    far_cell& operator=(far_cell&& o) noexcept { std::swap(raw_, o.raw_); return *this; }
+    /// Not copyable: it owns its triangles.
+    ///@{
+    far_cell(const far_cell&) = delete;
+    far_cell& operator=(const far_cell&) = delete;
+    ///@}
+    /// How wide one pixel is at `distance` for a view `fov_y` radians high on
+    /// `screen_height` pixels: a grid for build and mesh_data::clustered.
+    static float pixel_size(float distance, float fov_y, float screen_height) noexcept {
+        return ponko_far_pixel_size(distance, fov_y, screen_height);
+    }
+    /// Adds copies of `mesh` at `matrices` (column-major, as for instance
+    /// batches) in a material of `material_color` (sRGB), each tinted by its
+    /// entry of `colors` (empty: white). Throws for a count mismatch or a
+    /// transform that isn't finite and affine.
+    far_cell& add(const mesh_data& mesh, color material_color, const std::vector<std::array<float,16>>& matrices,
+                  const std::vector<color>& colors = {}) {
+        detail::check(ponko_far_cell_add(raw_, mesh.raw(), material_color,
+            reinterpret_cast<const float (*)[16]>(matrices.data()), matrices.size(),
+            colors.empty() ? nullptr : colors.data(), colors.size()));
+        return *this;
+    }
+    /// The merged mesh simplified on a `grid`-wide grid: positions relative to
+    /// origin(), normals and corner colours; draw it with one white material.
+    /// It may have no triangles when nothing is left. Throws if the grid isn't
+    /// finite and positive.
+    mesh_data build(float grid) const { return mesh_data(ponko_far_cell_build(raw_, grid)); }
+    /// Where the cell should start drawing when the copies' own levels end at
+    /// `copies_end`: that less the cell's radius, never below 0.
+    float switch_distance(float copies_end) const noexcept { return ponko_far_cell_switch_distance(raw_, copies_end); }
+    /// The distance from origin() to the farthest corner added.
+    float radius() const noexcept { return ponko_far_cell_radius(raw_); }
+    /// How many copies were added.
+    std::size_t copies() const noexcept { return ponko_far_cell_copies(raw_); }
+    /// How many triangles the copies hold in all, before simplifying.
+    std::size_t triangles() const noexcept { return ponko_far_cell_triangles(raw_); }
+    /// Where the merged mesh is placed.
+    vec3 origin() const noexcept { return ponko_far_cell_origin(raw_); }
+    /// The C cell, for the C API. Owned by this object.
+    PonkoFarCell* raw() noexcept { return raw_; }
 };
 
 /// Which way a message travels (Rust `Lane`): reliable and ordered, or unreliable (it may be lost or arrive

@@ -133,7 +133,7 @@ fn town(draw: Draw) -> Option<Image> {
 /// and the share of pixels off by more than 48 in some channel.
 fn difference(a: &Image, b: &Image) -> (f64, f64) {
     let (mut sum, mut off) = (0u64, 0usize);
-    for (p, q) in a.rgba.chunks_exact(4).zip(b.rgba.chunks_exact(4)) {
+    for (p, q) in a.rgba.as_chunks::<4>().0.iter().zip(b.rgba.as_chunks::<4>().0) {
         let d: Vec<u32> = (0..3).map(|i| u32::from(p[i].abs_diff(q[i]))).collect();
         sum += u64::from(d.iter().sum::<u32>());
         off += usize::from(d.iter().any(|&d| d > 48));

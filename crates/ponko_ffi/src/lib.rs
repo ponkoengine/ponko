@@ -119,6 +119,8 @@ mod gpu;
 mod instance_cells;
 // After `three` and `skin`: it uses the mesh, vector and clip types they define.
 mod crowd;
+// After `three`: it uses the mesh data and vector types it defines.
+mod far_cells;
 mod tiles;
 mod types;
 mod ui_access;
@@ -315,6 +317,7 @@ pub use terrain_files::*;
 pub use text_shaping::*;
 pub use text3d::*;
 pub use three::*;
+pub use far_cells::*;
 pub use tiles::*;
 pub use touch::*;
 pub use touch_layout::*;

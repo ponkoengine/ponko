@@ -5037,6 +5037,26 @@ static ponko::instance_batch forest(ponko::ctx& ctx, const std::vector<ponko::lo
 }
 // ANCHOR_END: lod_forest
 
+// ANCHOR: far_cell
+// A town 2 km and more away as one merged mesh, drawn where its copies end.
+static void far_town(ponko::ctx& ctx, const ponko::mesh_data& house, const std::vector<std::array<float, 16>>& houses,
+                     ponko::vec3 centre) {
+    const float copies_end = 2000.0f; // the copies' batch's last level ends here
+    ponko::far_cell cell(centre);
+    cell.add(house, ponko::color{0.85f, 0.8f, 0.7f, 1.0f}, houses);
+    // A grid two pixels wide at the distance the cell starts drawing.
+    const float grid = 2.0f * ponko::far_cell::pixel_size(copies_end, ctx.camera3d().fov_y, 720.0f);
+    auto merged = cell.build(grid);
+    if (merged.view().index_count == 0) return;
+    auto mesh = ctx.create_mesh(merged, ctx.default_material());
+    const ponko::instance_level far{mesh, cell.switch_distance(copies_end), std::numeric_limits<float>::infinity(),
+                                    true, false};
+    const auto o = cell.origin();
+    ctx.create_instance_batch_levels({far}, {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, o.x, o.y, o.z, 1}}, {},
+                                     {32.0f, std::numeric_limits<float>::infinity(), false, ponko::colors::white});
+}
+// ANCHOR_END: far_cell
+
 // ANCHOR: ime_own_widget
 // A chat box drawn by the game itself: it asks for IME while it is open,
 // tells the window where its caret is, and shows the composition there.
@@ -5772,6 +5792,7 @@ int main() {
                                                     {0.02f, 0, {ponko::lod_renderer_of(card)}, false, {}}};
         auto batch = forest(ctx, tree, 4.0f, {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}});
         ctx.free_instance_batch(batch);
+        far_town(ctx, ponko::mesh_data::cube(10), {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 100, 5, 0, 1}}, {0, 0, 0});
     });
     ponko::game("scene compute guide", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         light_meter(ctx);

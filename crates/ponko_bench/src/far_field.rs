@@ -1,7 +1,7 @@
 //! Far representations of dense instanced content (#745): towns of
-//! buildings and forests of trees out to 20 km, drawn five ways (every copy
+//! buildings and forests of trees out to 20 km, drawn six ways (every copy
 //! in full, the copies only near, per-copy simplified far levels, per-copy
-//! cards standing in for impostors, and merged far cells). Offscreen through
+//! plain cards, per-copy baked impostor cards, and merged far cells). Offscreen through
 //! a game's own frame (`Game::bench_offscreen`); needs a GPU and the
 //! `render` feature:
 //!
@@ -655,21 +655,18 @@ pub fn run(b: &mut Bench) {
                 adapter.borrow()
             );
             println!(
-                "    | far | frame ms | cpu ms | gpu ms | draws | triangles | shadow tris | far tris made | far MiB | build ms | batches |"
+                "    | far | frame ms | cpu ms | gpu ms | far tris made | far MiB | build ms | batches |"
             );
         }
         let mut times: Vec<Duration> = samples.iter().map(|s| s.frame).collect();
         b.report(report::Record::new(&format!("{name} frame"), report::Kind::Steady, warmup, &mut times));
         let med = |f: fn(&Sample) -> f64| median(samples.iter().map(f).collect());
         println!(
-            "    | {} | {:.2} | {:.2} | {:.2} | {:.0} | {:.0} | {:.0} | {} | {:.2} | {:.0} | {} |",
+            "    | {} | {:.2} | {:.2} | {:.2} | {} | {:.2} | {:.0} | {} |",
             far.name(),
             med(|s| s.frame.as_secs_f64() * 1e3),
             med(|s| f64::from(s.stats.cpu_ms)),
             median(samples.iter().filter_map(|s| s.stats.gpu_ms.map(f64::from)).collect()),
-            med(|s| s.stats.draw_calls as f64),
-            med(|s| s.stats.triangles as f64),
-            med(|s| s.stats.shadow_triangles as f64),
             built.far_triangles,
             built.far_mesh_bytes as f64 / (1 << 20) as f64,
             built.build_ms,
