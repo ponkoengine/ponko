@@ -329,8 +329,8 @@ impl CellStreamer {
     }
 
     /// Where the game's coordinates sit in the world: give it
-    /// [`ctx.world_origin().position()`](crate::origin::WorldOrigin::position)
-    /// in a game that shifts the origin ([`Ctx::shift_origin`](crate::prelude::Ctx::shift_origin)).
+    /// [`ctx.gfx.world_origin().position()`](crate::origin::WorldOrigin::position)
+    /// in a game that shifts the origin ([`origin::shift`](crate::origin::shift)).
     /// Cells then stay on one absolute grid, so cell `(i, j)` names the same
     /// place before and after a shift (nothing is dropped and loaded again),
     /// while [`update`](Self::update) and [`corner`](Self::corner) keep

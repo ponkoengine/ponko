@@ -5,7 +5,7 @@
   one mesh relative to the cell's origin and simplifies it on a grid about
   a pixel wide (`FarCellBuilder::pixel_size`); drawn as a one-copy instance
   batch starting at `switch_distance`, a whole town or forest cell is one
-  draw kilometres away, follows `Ctx::shift_origin` without being rebuilt,
+  draw kilometres away, follows `origin::shift` without being rebuilt,
   and draws the same on every GPU tier. Opt-in: existing batches and
   `LodGroup`s draw as before.
 - `MeshData::clustered(grid)`: the same vertex-clustering simplifier for

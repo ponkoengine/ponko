@@ -413,7 +413,12 @@ fn webgl2_device_material(user: &str) -> String {
         shafts: false,
         height: false,
     };
-    for_samples(&with_device_parts(compose_shader_storage(user, false, false, false), features), 1, true).into_owned()
+    for_samples(
+        &with_device_parts(compose_shader_storage(user, false, false, false), features),
+        1,
+        true,
+    )
+    .into_owned()
 }
 
 #[test]
@@ -435,7 +440,10 @@ fn surface(s: Surface) -> Surface {
 }";
     for (name, user) in [("ground reader", GROUND_READER), ("busy ground reader", busy)] {
         let source = webgl2_device_material(user);
-        assert!(source.contains("@group(1) @binding(8) var ponko_terrain_height_texture"), "{name}");
+        assert!(
+            source.contains("@group(1) @binding(8) var ponko_terrain_height_texture"),
+            "{name}"
+        );
         assert!(!source.contains("var custom_array0"), "{name}: the slot is the map's");
         let stages = translate(name, &source, WEBGL2).unwrap();
         let reads = |s: &&String| s.contains("_group_1_binding_8") && s.contains("texelFetch");

@@ -556,7 +556,7 @@ impl LargeTerrain {
         self.frame += 1;
         let frame = self.frame;
         // The engine's origin moved every tile's transform with it already.
-        self.engine_origin = ctx.world_origin().position();
+        self.engine_origin = ctx.gfx.world_origin().position();
         let world_eye = (self.total_origin() + eye.as_dvec3()).as_vec3();
         let height = ctx.window_size().y.max(1.0);
         let fov = ctx.scene3d.camera.fov_y.clamp(1e-3, 3.1);
@@ -901,7 +901,7 @@ impl LargeTerrain {
     /// An origin of the terrain's own, for a game that doesn't move the
     /// engine's [world origin](crate::origin): every tile is drawn at its
     /// world position less `origin` (and less the engine's origin, which
-    /// the terrain follows by itself: [`Ctx::shift_origin`](crate::prelude::Ctx::shift_origin)
+    /// the terrain follows by itself: [`origin::shift`](crate::origin::shift)
     /// moves the tiles' transforms with everything else, and the next
     /// update reads the new origin). Moving it moves the tiles' entities at
     /// once; no mesh is rebuilt. Positions the terrain takes and gives (the
@@ -919,7 +919,7 @@ impl LargeTerrain {
     /// ```
     pub fn set_origin(&mut self, ctx: &mut Ctx, origin: Vec3) {
         self.origin = origin;
-        self.engine_origin = ctx.world_origin().position();
+        self.engine_origin = ctx.gfx.world_origin().position();
         for (&key, node) in &self.nodes {
             if let State::Loaded(tile) = &node.state
                 && let Some((entity, _)) = tile.shown_as

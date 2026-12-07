@@ -712,12 +712,24 @@ fn udp_send(s: &UdpSocket, addr: SocketAddr, bytes: &[u8]) -> io::Result<bool> {
     }
 }
 fn udp_recv(s: &UdpSocket, buf: &mut [u8]) -> io::Result<Option<(SocketAddr, usize)>> {
-    match s.recv_from(buf) {
-        Ok((n, addr)) => Ok(Some((addr, n))),
-        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(None),
-        Err(e) => Err(e),
+    // Windows reports an earlier send to a port nobody listens on (an ICMP
+    // "port unreachable") as `ConnectionReset` on the next receive of an
+    // unconnected UDP socket; other systems drop it. It is not an error of
+    // this socket: a client whose server isn't up yet would otherwise get
+    // an error from every poll. Skip those, a bounded number in a row so a
+    // socket that only fails can't hold the game thread.
+    for _ in 0..UDP_RESET_SKIPS {
+        match s.recv_from(buf) {
+            Ok((n, addr)) => return Ok(Some((addr, n))),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::ConnectionReset => {}
+            Err(e) => return Err(e),
+        }
     }
+    Ok(None)
 }
+/// How many `ConnectionReset`s in a row [`udp_recv`] skips in one call.
+const UDP_RESET_SKIPS: usize = 64;
 fn local_addr(index: usize) -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], (index + 1) as u16))
 }
@@ -1694,6 +1706,33 @@ impl NetMessages {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A send to a port nobody listens on comes back on Windows as a
+    /// `ConnectionReset` from the next receive; the receive skips it and
+    /// still delivers the datagram behind it.
+    #[test]
+    fn a_send_to_a_closed_port_does_not_fail_the_next_receive() {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_nonblocking(true).unwrap();
+        // A port that was just free: bind one, note it, close it.
+        let closed = UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        socket.send_to(b"anyone?", closed).unwrap();
+        let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sender.send_to(b"hello", socket.local_addr().unwrap()).unwrap();
+        let mut buf = [0u8; 64];
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let got = loop {
+            match udp_recv(&socket, &mut buf) {
+                Ok(Some((from, n))) => break (from, n),
+                Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+                other => panic!("no datagram, or an error: {other:?}"),
+            }
+        };
+        assert_eq!(got, (sender.local_addr().unwrap(), 5));
+        assert_eq!(&buf[..5], b"hello");
+        // Nothing else waits, and the reset (if any) is gone.
+        assert!(matches!(udp_recv(&socket, &mut buf), Ok(None)));
+    }
 
     /// Datagrams 0..1000 from endpoint 1 to endpoint 0 of a loopback over
     /// `link`, one per 60 Hz frame; the numbers in the order they arrived.

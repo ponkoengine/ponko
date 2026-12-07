@@ -203,6 +203,10 @@ pub struct Graphics {
     pub(crate) assets3d: crate::three::Assets3D,
     #[cfg(feature = "3d")]
     pub(crate) frame3d: crate::three::Frame3D,
+    /// Where the game's 3D coordinates sit in a larger world (see
+    /// [`ponko::origin`](crate::origin)).
+    #[cfg(feature = "3d")]
+    pub(crate) world_origin: crate::origin::WorldOrigin,
     /// Item icons waiting for their frame (`Graphics::render_icon`).
     #[cfg(feature = "3d")]
     pub(crate) icons: Vec<crate::three::PendingIcon>,
@@ -293,6 +297,8 @@ impl Graphics {
             assets3d: Default::default(),
             // The main view's frame looks only at the models that changed:
             // the game loop keeps the removal logs it reads.
+            #[cfg(feature = "3d")]
+            world_origin: crate::origin::WorldOrigin::default(),
             #[cfg(feature = "3d")]
             frame3d: {
                 let mut frame = crate::three::Frame3D::default();

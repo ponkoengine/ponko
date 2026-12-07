@@ -108,7 +108,7 @@ fn town(draw: Draw) -> Option<Image> {
     ctx.scene3d.camera = camera;
     if let Draw::Merged(shift) = draw {
         ctx.render_frame();
-        ctx.shift_origin(shift);
+        crate::origin::shift(&mut ctx, shift);
     }
     ctx.render_frame();
     let path = std::env::temp_dir().join(format!(

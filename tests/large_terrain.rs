@@ -317,7 +317,7 @@ fn tiles_follow_the_engine_origin() {
         let mut corners: Vec<Vec3> = terrain.drawn_tiles().map(|t| t.corner).collect();
         let h = terrain.height_at(9_000.0, 0.0).unwrap();
         let shift = vec3(8_192.0, 0.0, 0.0);
-        ctx.shift_origin(shift);
+        ponko::origin::shift(ctx, shift);
         terrain.update_from(ctx, eye - shift);
         let after = terrain.stats();
         assert_eq!((after.uploads, after.frees), (0, 0), "no tile rebuilt");

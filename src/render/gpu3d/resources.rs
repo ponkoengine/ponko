@@ -754,7 +754,8 @@ impl Resources {
         let buffer = desc.with_uniform_bytes(|contents| material_buffer(device, contents));
         let bindings = self.material_bindings(desc, textures);
         let mut extra = self.extra_material(device, mode, desc.inputs.as_ref(), textures);
-        let (bind_group, legacy, height_group) = self.material_bind_groups(device, &buffer, &bindings, extra.as_deref());
+        let (bind_group, legacy, height_group) =
+            self.material_bind_groups(device, &buffer, &bindings, extra.as_deref());
         if let Some(extra) = &mut extra {
             extra.legacy = legacy;
         }

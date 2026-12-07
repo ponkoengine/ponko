@@ -32,7 +32,7 @@ use crate::color::Color;
 /// however many copies it holds, on every GPU tier (WebGL2 too).
 ///
 /// Being an instance batch, the cell follows
-/// [`Ctx::shift_origin`](crate::prelude::Ctx::shift_origin) with every
+/// [`origin::shift`](crate::origin::shift) with every
 /// other batch, without being built again; and as its positions are
 /// relative to its origin, a cell far from the world's origin keeps its
 /// precision.
@@ -46,11 +46,11 @@ use crate::color::Color;
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::render::{FarCellBuilder, MeshData};
-/// let house = MeshData::cube(10.0);
+/// let tree = MeshData::sphere(5.0, 16);
 /// let mut cell = FarCellBuilder::new(vec3(512.0, 0.0, 512.0));
 /// for i in 0..20 {
 ///     let at = Mat4::from_translation(vec3(400.0 + i as f32 * 12.0, 5.0, 500.0));
-///     cell.add(&house, Color::rgb(0.8, 0.7, 0.6), &[at], &[]);
+///     cell.add(&tree, Color::rgb(0.2, 0.5, 0.2), &[at], &[]);
 /// }
 /// // A pixel is about 3 m wide 2 km away at 720 lines and a 60 degree view.
 /// let grid = FarCellBuilder::pixel_size(2_000.0, 60f32.to_radians(), 720.0);
@@ -427,7 +427,7 @@ mod tests {
                 crate::render::InstanceBatchOptions::default(),
             );
             let before = ctx.gfx.assets3d.mesh_ids.slot(mesh.id);
-            ctx.shift_origin(vec3(8192.0, 0.0, -4096.0));
+            crate::origin::shift(ctx, vec3(8192.0, 0.0, -4096.0));
             let b = ctx.gfx.assets3d.instance_batches[batch.id as usize]
                 .as_ref()
                 .expect("the batch is live");

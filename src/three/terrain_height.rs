@@ -77,7 +77,7 @@ pub struct TerrainHeightMapDesc {
 }
 
 impl TerrainHeightMapDesc {
-    /// The same map with the world moved by `-delta` (see `Ctx::shift_origin`).
+    /// The same map with the world moved by `-delta` (see `origin::shift`).
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
         self.corner -= Vec2::new(delta.x, delta.z);
         self.outside -= delta.y;

@@ -467,7 +467,7 @@ pub(crate) struct ViewFrame {
 }
 
 impl Frame3D {
-    /// The world origin moved by `delta` (see `Ctx::shift_origin`): what
+    /// The world origin moved by `delta` (see `origin::shift`): what
     /// this frame keeps from earlier frames in world space (the far
     /// cascades' boxes, the occlusion grid, the motion's last matrices)
     /// is restated in the moved world, here and in every view frame it

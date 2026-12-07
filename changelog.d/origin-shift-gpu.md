@@ -1,6 +1,6 @@
 ### Changed
 
-- A world origin shift (`Ctx::shift_origin`) moves GPU-driven instance
+- A world origin shift (`ponko::origin::shift`) moves GPU-driven instance
   batch and cell records in place, with a compute dispatch, instead of
   uploading every record again. With 4,096 cells and 65,536 instances live,
   a shift took 22.7 ms and uploaded 6.3 MB; it now takes 0.94 ms and
