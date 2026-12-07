@@ -457,10 +457,9 @@ pub(crate) struct ViewFrame {
     pub clear: Option<crate::color::Color>,
     /// Its screen effects, in order: (effect, material).
     pub effects: Vec<(u32, u32)>,
-    /// An item icon's view (`Graphics::render_icon`): of a world of its own, so
-    /// the main view's sun shadows, fog, cloud shadows, reflection probes
-    /// and global illumination, which belong to the game's world, are left
-    /// out of its light.
+    /// An item icon's view (`Graphics::render_icon`) draws a world of its own.
+    /// It leaves out the game's batches and crowds, and the main view's sun
+    /// shadows, fog, cloud shadows, reflection probes and global illumination.
     pub isolated: bool,
     /// Its models, without shadow casters (it uses the main view's).
     pub frame: Frame3D,

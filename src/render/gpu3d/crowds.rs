@@ -1378,8 +1378,12 @@ impl Renderer3D {
         if kind == Kind::VelocityStill || self.crowds.crowds.is_empty() {
             return n;
         }
-        // A target camera's culling box takes or leaves a crowd whole.
         let slot = self.batching.slots.get(view);
+        // Even a zero-count indirect draw binds its material.
+        if slot.is_some_and(|s| s.isolated) {
+            return n;
+        }
+        // A target camera's culling box takes or leaves a crowd whole.
         for crowd in self.crowds.crowds.iter().flatten() {
             if crowd.count == 0 || slot.is_some_and(|s| !s.in_cull_box(crowd.min, crowd.max)) {
                 continue;
@@ -1911,7 +1915,7 @@ impl GpuPath {
         scratch.clear();
         for (s, slot) in slots.iter().enumerate().take(self.culled as usize) {
             for plane in slot.planes {
-                let plane = if drawn.slot(s) {
+                let plane = if drawn.slot(s) && !slot.isolated {
                     plane.to_array()
                 } else {
                     [0.0, 0.0, 0.0, -1e30]
@@ -2113,7 +2117,7 @@ impl CpuPath {
         }
         self.keys.clear();
         for (v, slot) in slots.iter().enumerate().take(views) {
-            if !drawn.slot(v) {
+            if !drawn.slot(v) || slot.isolated {
                 continue;
             }
             let shadow = drawn.shadow(v);
