@@ -2213,6 +2213,12 @@
     "reason": "Internal invariant: Some(old) => *old = slot,             None => {                 // Ids are handed out in order: only the next one is new.                 debug_assert_eq!(id as usize, self.storage_buffers.len());",
     "site": "src/render/gpu3d/resources.rs:67"
   },
+  "src/render/gpu3d/shaders.rs:9cdd4be7e89ca291": {
+    "classification": "invariant",
+    "construction": "debug_assert!(source.contains(HEIGHT_FRAME_BINDING) && source.contains(FIRST_ARRAY_BINDING))",
+    "reason": "The source is the engine's own mesh shader with a game's material inserted; both binding lines are constants of mesh.wgsl, so a miss is an engine edit, caught in debug builds.",
+    "site": "src/render/gpu3d/shaders.rs:1117"
+  },
   "src/render/gpu3d/targets.rs:8336dfede33ed81d": {
     "classification": "invariant",
     "construction": ".unwrap()",
