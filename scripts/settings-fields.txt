@@ -113,6 +113,8 @@ struct SweepOptions SweepOptions src/three/sweep.rs PonkoSweepOptions
 struct TerrainHeightMapDesc TerrainHeightMapDesc src/three/terrain_height.rs PonkoTerrainHeightMapDesc
 TerrainHeightMapDesc.texels texels_x # one field per axis (texels_x and texels_z)
 
+struct LargeTerrainDesc LargeTerrainDesc src/three/large_terrain.rs PonkoLargeTerrainDesc
+
 struct NavBakeSettings NavBakeSettings src/nav3d/mod.rs PonkoNavBakeSettings,PonkoNavBakeSettingsEx
 
 struct WaterDesc WaterDesc src/water/mod.rs PonkoWaterDesc

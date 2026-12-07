@@ -520,7 +520,8 @@ mod tests {
     #[test]
     fn lobby_output_buffers_report_size_and_never_partially_write() {
         let mut needed = 99;
-        let mut text_buffer = [0i8; 4];
+        // `c_char`, not `i8`: it is unsigned on Arm Linux and Android.
+        let mut text_buffer: [c_char; 4] = [0; 4];
         let mut members = [0u64; 2];
         // SAFETY: all arrays and scalar outputs below are live and sized as supplied.
         unsafe {

@@ -279,7 +279,7 @@ impl Audio {
     }
 
     /// Moves every positional voice and the listener by `-delta`, for
-    /// [`Ctx::shift_origin`](crate::prelude::Ctx::shift_origin): a sound
+    /// [`origin::shift`](crate::origin::shift): a sound
     /// playing at a place keeps playing there, and nothing seems to move
     /// (no doppler jump).
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {

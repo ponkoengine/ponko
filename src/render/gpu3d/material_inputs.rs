@@ -13,6 +13,12 @@ impl MaterialInputMode {
             Self::Textures => Some(1),
         }
     }
+
+    /// Its place among the three material layouts (legacy, uniforms,
+    /// textures).
+    pub(super) fn layout_index(self) -> usize {
+        self.index().map_or(0, |i| i + 1)
+    }
 }
 
 pub(super) struct InputLayouts {

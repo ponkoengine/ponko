@@ -26,11 +26,14 @@ order:
    `AudioContext` and `AudioBufferSourceNode.start` to see this.
 5. **State minimums** (`--min`): fields the fixture must report at least
    (the 3D fixture's models and triangles drawn).
-   **GPU read-back** (the fixture's `readback` field, the 3D fixture's
-   `half_float_readback`): a compute pass writes known values into a
-   half-float (`Rgba16Float`) render target, the game reads it back on the
-   CPU (`Graphics::read_render_target`) and publishes `ok` when the texels
-   are the ones written. A browser whose GPU can't read it back must say so:
+   **GPU read-back** (the fixture's `readback` field: one state field or a
+   list of them, each checked in turn; the 3D fixture's
+   `half_float_readback` and `terrain_height_readback`): the GPU draws known
+   values into a half-float (`Rgba16Float`) render target (an emissive box;
+   a sheet a custom material stands on the terrain height map in its vertex
+   stage and paints green where its fragment stage reads the same ground),
+   the game reads it back on the CPU (`Graphics::read_render_target`) and
+   publishes `ok` when the texels are the ones expected. A browser whose GPU can't read it back must say so:
    the engine answers `ErrorKind::Unsupported`, the game publishes
    `unsupported: <why>`, and the run passes only as a skip, logged as
    `SKIPPED` and recorded in `report.json` (`readback`). Other values

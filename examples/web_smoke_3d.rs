@@ -18,6 +18,13 @@
 //! runner logs as a skip) or `"wrong: <what>"` when it read other values
 //! (a failure; see `web/smoke/fixtures.json`, `readback`).
 //!
+//! `terrain_height_readback` is the same for the terrain height map: a custom
+//! material stands a sheet on the map in its vertex stage and colours it
+//! green where its fragment stage reads the same ground there (red where
+//! not), a second target camera looks at it, and the centre is read back:
+//! `"ok"` when it is green. A browser gives material shaders 16 sampled
+//! textures per stage, so this is the map read in a material slot.
+//!
 //! `frame_stats` is the engine's own account of the last few seconds
 //! (`ctx.perf.frame_stats()`: median and 95th-percentile frame time, CPU
 //! time in systems and in drawing, display wait, and GPU time where the
@@ -32,6 +39,7 @@
 use ponko::d3::*;
 use ponko::prelude::*;
 use ponko::render::{MaterialDesc, MeshData, ModelMaterial, Readback, RenderTarget, TargetCamera};
+use ponko::terrain::{Heightfield, TerrainHeightMapDesc};
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
 use serde_json::json;
@@ -92,7 +100,12 @@ fn main() {
             ctx.world
                 .spawn((Transform::at(vec3(3.0, 0.9, -1.0)), Model::new(bumpy_ball)));
             let half_floats = HalfFloats::start(ctx);
-            ctx.world.insert_resource(Fixture { smoke, half_floats });
+            let terrain = TerrainCheck::start(ctx);
+            ctx.world.insert_resource(Fixture {
+                smoke,
+                half_floats,
+                terrain,
+            });
         })
         .run();
 }
@@ -101,6 +114,7 @@ fn main() {
 struct Fixture {
     smoke: smoke::Smoke,
     half_floats: HalfFloats,
+    terrain: TerrainCheck,
 }
 
 /// Width and height of the half-float target the read-back check uses.
@@ -183,6 +197,102 @@ impl HalfFloats {
     }
 }
 
+/// Where the terrain height check's ground is, far from the rest of the scene.
+const GROUND_AT: Vec2 = Vec2::new(-400.0, 400.0);
+
+/// The height the map holds under the check's sheet.
+const GROUND_HEIGHT: f32 = 5.0;
+
+/// The check's material: the vertex stage stands the sheet on the map, the
+/// fragment stage paints it green where it reads the same ground (5 m) at
+/// the height the vertex stage put it, else red.
+const STANDS_ON_THE_MAP: &str = "
+fn vertex(v: Vertex) -> Vertex {
+    var o = v;
+    o.position.y += ponko_terrain_height(v.position.xz);
+    return o;
+}
+fn surface(s: Surface) -> Surface {
+    var o = s;
+    let ground = ponko_terrain_height(s.world.xz);
+    let on = ponko_terrain_height_covers(s.world.xz) && abs(ground - 5.0) < 0.01 && abs(s.world.y - 5.0) < 0.05;
+    o.albedo = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), on);
+    o.unlit = true;
+    return o;
+}";
+
+/// The terrain height map, read in a custom material's vertex and fragment
+/// stages and checked through a render target read back on the CPU.
+struct TerrainCheck {
+    target: RenderTarget,
+    pending: Option<Readback>,
+    /// What the state publishes: see the module's `terrain_height_readback`.
+    outcome: String,
+}
+
+impl TerrainCheck {
+    /// Setup: the map, the sheet and the camera that draws it.
+    fn start(ctx: &mut Ctx) -> Self {
+        let target = ctx.gfx.create_render_target(TARGET_SIZE, TARGET_SIZE);
+        let corner = GROUND_AT - Vec2::splat(10.0);
+        let made = ctx
+            .gfx
+            .create_terrain_height_map(&TerrainHeightMapDesc::new(corner, Vec2::splat(20.0), [3, 3]))
+            .and_then(|()| {
+                ctx.gfx
+                    .write_terrain_heights(&Heightfield::new(&[GROUND_HEIGHT; 4], 20.0), corner)
+                    .map(|_| ())
+            });
+        let shader = ctx.gfx.create_shader("stands on the map", STANDS_ON_THE_MAP);
+        let material = ctx
+            .gfx
+            .create_material(MaterialDesc::color(Color::WHITE).with_shader(shader));
+        let sheet = ctx.gfx.create_mesh(&MeshData::plane(8.0), material);
+        ctx.world
+            .spawn((Transform::at(vec3(GROUND_AT.x, 0.0, GROUND_AT.y)), Model::new(sheet)));
+        let mut camera = ctx.scene3d.camera;
+        camera.position = vec3(GROUND_AT.x, GROUND_HEIGHT + 6.0, GROUND_AT.y - 0.5);
+        camera.look_at(vec3(GROUND_AT.x, GROUND_HEIGHT, GROUND_AT.y));
+        ctx.scene3d
+            .passes
+            .target_cameras
+            .push(TargetCamera::new(camera, target));
+        Self {
+            target,
+            pending: None,
+            outcome: match made {
+                Ok(()) => "pending".into(),
+                Err(e) => format!("wrong: the terrain height map wasn't made: {e}"),
+            },
+        }
+    }
+
+    /// One frame: as `HalfFloats::frame`, for the sheet's centre.
+    fn frame(&mut self, ctx: &mut Ctx, ticks: u64) {
+        if self.outcome != "pending" || ticks < 10 {
+            return;
+        }
+        let target = self.target;
+        let middle = TARGET_SIZE / 2 - 1;
+        let pending = *self
+            .pending
+            .get_or_insert_with(|| ctx.gfx.read_render_target(target, uvec2(middle, middle), uvec2(2, 2)));
+        let Some(answer) = ctx.gfx.readback(pending) else {
+            return;
+        };
+        self.outcome = match answer {
+            Ok(texels) if texels.len() == 4 && texels.iter().all(|t| t.y > 0.8 && t.x < 0.1 && t.z < 0.1) => {
+                "ok".into()
+            }
+            Ok(texels) => {
+                format!("wrong: the sheet is {texels:?}, not green: the map isn't read where the vertex stage stood it")
+            }
+            Err(e) if e.kind() == ErrorKind::Unsupported => format!("unsupported: {}", e.message()),
+            Err(e) => format!("wrong: the read failed: {e}"),
+        };
+    }
+}
+
 /// `"ok"` when the `texels` hold the box's light, else what differs.
 fn compare(texels: &[Vec4]) -> String {
     let [r, g, b] = EMISSIVE;
@@ -209,11 +319,13 @@ fn frame(ticks: Rc<Cell<u64>>) -> impl FnMut(&mut Ctx) {
         // Taken out while it runs, as `Smoke::frame` needs all of `ctx`.
         let mut fixture = ctx.world.remove_resource::<Fixture>().expect("made in setup");
         fixture.half_floats.frame(ctx, ticks.get());
+        fixture.terrain.frame(ctx, ticks.get());
         fixture.smoke.frame(
             ctx,
             ticks.get(),
             json!({
                 "half_float_readback": fixture.half_floats.outcome,
+                "terrain_height_readback": fixture.terrain.outcome,
                 "triangles": ctx.perf.render_stats().triangles,
                 "models_drawn": ctx.gfx.models_drawn(),
                 "frame_stats": frame_stats(ctx),

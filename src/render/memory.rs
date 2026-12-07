@@ -360,7 +360,7 @@ pub(crate) fn video_memory(device: &wgpu::Device, info: &wgpu::AdapterInfo) -> O
     #[cfg(windows)]
     if let Some(memory) = dxgi_video_memory(info.vendor, info.device) {
         return Some(crate::perf::VideoMemory {
-            shared: info.device_type == wgpu::DeviceType::IntegratedGpu,
+            shared: shares_system_memory(info.device_type),
             ..memory
         });
     }
@@ -370,9 +370,17 @@ pub(crate) fn video_memory(device: &wgpu::Device, info: &wgpu::AdapterInfo) -> O
     }
     #[cfg(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd"))]
     if info.backend == wgpu::Backend::Vulkan {
-        return vulkan_video_memory(device, info.device_type == wgpu::DeviceType::IntegratedGpu);
+        return vulkan_video_memory(device, shares_system_memory(info.device_type));
     }
     None
+}
+
+/// Whether an adapter of this type draws in the computer's own memory:
+/// an integrated GPU, or a software renderer running on the CPU (lavapipe,
+/// SwiftShader, WARP), whose "video memory" is the system's.
+#[cfg(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd"))]
+fn shares_system_memory(device_type: wgpu::DeviceType) -> bool {
+    matches!(device_type, wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::Cpu)
 }
 
 /// `QueryVideoMemoryInfo` (the local segment: the GPU's own memory) of the
@@ -649,6 +657,17 @@ mod tests {
         ];
         let m = vulkan_video_memory_from(&heaps, false).unwrap();
         assert_eq!((m.total, m.budget, m.used), (8 << 30, 7 << 30, 2 << 30));
+    }
+
+    #[cfg(any(windows, target_os = "linux", target_os = "android", target_os = "freebsd"))]
+    #[test]
+    fn integrated_and_software_adapters_share_the_computers_memory_and_discrete_ones_dont() {
+        use super::shares_system_memory;
+        assert!(shares_system_memory(wgpu::DeviceType::IntegratedGpu));
+        assert!(shares_system_memory(wgpu::DeviceType::Cpu));
+        assert!(!shares_system_memory(wgpu::DeviceType::DiscreteGpu));
+        assert!(!shares_system_memory(wgpu::DeviceType::VirtualGpu));
+        assert!(!shares_system_memory(wgpu::DeviceType::Other));
     }
 
     #[test]
