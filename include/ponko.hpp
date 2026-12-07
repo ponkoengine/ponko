@@ -9169,8 +9169,9 @@ public:
         material m{}; detail::check(ponko_ctx_create_terrain_material(raw_, &desc, &m)); return m;
     }
     /// Makes the terrain height map `desc` describes, replacing the last one: custom material shaders read it as
-    /// `ponko_terrain_height(xz)` and `ponko_terrain_normal(xz)`. It reads `desc.outside` until written. Throws (kind
-    /// unsupported) where the device has no texture slot for it (WebGL2, a browser's WebGPU), naming the limit.
+    /// `ponko_terrain_height(xz)` and `ponko_terrain_normal(xz)`. It reads `desc.outside` until written. Where the
+    /// device has no texture slot to spare (WebGL2, a browser's WebGPU), a material shader reads it in place of
+    /// `custom_array0`. Throws (kind unsupported) before the game runs.
     void create_terrain_height_map(const terrain_height_map_desc& desc) {
         detail::check(ponko_ctx_create_terrain_height_map(raw_, &desc));
     }

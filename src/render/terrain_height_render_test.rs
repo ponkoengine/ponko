@@ -4,8 +4,8 @@
 //! `terrain_height` in the fragment and the vertex stage, a layer placed by
 //! the vertex stage stands on the drawn terrain across it and after an edit,
 //! a region write uploads that region only, heights outside the map read the
-//! height outside, and a device without the slot gets an error naming the
-//! limit.
+//! height outside, and a device with 16 sampled textures per stage (WebGL2, a
+//! browser's WebGPU) reads it in a material slot.
 //!
 //! Tolerances, stated once: the layer's silhouette is compared with the
 //! terrain's, column by column, in pixels of a 320 x 200 frame at about
@@ -163,10 +163,29 @@ fn compare(a: &[Option<u32>], b: &[Option<u32>]) -> (i32, usize) {
     (worst, kept.len())
 }
 
+/// The device a test runs on.
+#[derive(Clone, Copy, PartialEq)]
+enum Slots {
+    /// As many sampled textures per stage as the adapter has (up to 24):
+    /// the map has its slot in the frame group where the adapter has 20.
+    Frame,
+    /// The default limits: 16 per stage, as WebGL2 and a browser's WebGPU
+    /// have, so material shaders read the map in `custom_array0`'s slot.
+    Sixteen,
+}
+
 /// A game with the map made, the tile of `heights` written into it, and the
 /// scene lit plainly; `None` where the test skips.
 fn with_map(size: (u32, u32), heights: &[f32]) -> Option<Ctx> {
-    let mut ctx = offscreen_ctx_with_slots(size, SLOTS)?;
+    with_map_on(size, heights, Slots::Frame)
+}
+
+/// [`with_map`] on the device `slots` names.
+fn with_map_on(size: (u32, u32), heights: &[f32], slots: Slots) -> Option<Ctx> {
+    let mut ctx = match slots {
+        Slots::Frame => offscreen_ctx_with_slots(size, SLOTS)?,
+        Slots::Sixteen => sixteen(offscreen_ctx(size)?)?,
+    };
     plain(&mut ctx);
     ctx.gfx
         .create_terrain_height_map(&desc())
@@ -177,10 +196,32 @@ fn with_map(size: (u32, u32), heights: &[f32]) -> Option<Ctx> {
     Some(ctx)
 }
 
+/// `ctx` where its device has exactly 16 sampled textures per stage (the
+/// default limits ask for 16; a forced tier could ask for fewer).
+fn sixteen(ctx: Ctx) -> Option<Ctx> {
+    let have = ctx.gfx.gpu_capabilities()?.limits.max_sampled_textures_per_shader_stage;
+    if have != 16 {
+        super::render_test_support::skip(format_args!("needs 16 sampled textures per stage; this device has {have}"));
+        return None;
+    }
+    Some(ctx)
+}
+
 #[test]
 fn a_layer_placed_in_the_vertex_stage_stands_on_the_terrain_across_it() {
+    stands_on_the_terrain(Slots::Frame);
+}
+
+/// WebGL2's and a browser's WebGPU's 16 sampled textures per stage: the
+/// vertex stage reads the map in `custom_array0`'s slot.
+#[test]
+fn with_16_slots_a_layer_placed_in_the_vertex_stage_stands_on_the_terrain() {
+    stands_on_the_terrain(Slots::Sixteen);
+}
+
+fn stands_on_the_terrain(slots: Slots) {
     let heights = hills();
-    let Some(mut ctx) = with_map(FRAME, &heights) else {
+    let Some(mut ctx) = with_map_on(FRAME, &heights, slots) else {
         return;
     };
     side_camera(&mut ctx);
@@ -314,8 +355,17 @@ fn classify(ctx: &mut Ctx, ground: &Heightfield, name: &str) -> (usize, usize, u
 
 #[test]
 fn the_fragment_stage_reads_the_same_ground() {
+    fragment_reads_the_ground(Slots::Frame);
+}
+
+#[test]
+fn with_16_slots_the_fragment_stage_reads_the_same_ground() {
+    fragment_reads_the_ground(Slots::Sixteen);
+}
+
+fn fragment_reads_the_ground(slots: Slots) {
     let heights = hills();
-    let Some(mut ctx) = with_map((160, 160), &heights) else {
+    let Some(mut ctx) = with_map_on((160, 160), &heights, slots) else {
         return;
     };
     let ground = Heightfield::new(&heights, SIZE);
@@ -423,8 +473,19 @@ fn puddles_seen(ctx: &mut Ctx, ground: &Heightfield, name: &str) -> (usize, usiz
 
 #[test]
 fn the_cookbook_ground_layer_lies_on_the_terrain_and_shows_below_the_water_line() {
+    ground_layer(Slots::Frame);
+}
+
+/// The cookbook's layer as a browser draws it: a see-through material that
+/// reads the map in both stages, with 16 sampled textures per stage.
+#[test]
+fn with_16_slots_the_cookbook_ground_layer_lies_on_the_terrain() {
+    ground_layer(Slots::Sixteen);
+}
+
+fn ground_layer(slots: Slots) {
     let heights = hills();
-    let Some(mut ctx) = with_map((200, 200), &heights) else {
+    let Some(mut ctx) = with_map_on((200, 200), &heights, slots) else {
         return;
     };
     let ground = Heightfield::new(&heights, SIZE);
@@ -541,42 +602,118 @@ fn the_normal_just_outside_a_raised_height_map_points_up() {
 }
 
 /// The extra material images (`// ponko: material inputs + textures`) need
-/// three more slots than the frame group uses: a device with exactly that
-/// many (22 with decals, probes and reflections) keeps them, so the map yields
-/// and says why; one slot more has both.
+/// three more slots than the frame group uses. A device with exactly that
+/// many (22 with decals, probes and reflections) has no frame slot left for
+/// the map, so a shader that reads the map and the images has the map in
+/// `custom_array0`'s slot; one slot more has the frame slot. Both read the
+/// map and the images in one pipeline.
 #[test]
-fn the_map_never_takes_the_slot_the_extra_material_images_need() {
-    // Exactly enough for the images without the map: no map, the images draw.
-    let Some(mut ctx) = game_with_exactly(22) else { return };
-    let err = ctx.gfx.create_terrain_height_map(&desc()).unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::Unsupported);
-    assert!(err.to_string().contains("extra material images"), "{err}");
-    let shader = ctx.gfx.create_shader("images", WITH_IMAGES);
-    let material = ctx.gfx.create_material(MaterialDesc::default().with_shader(shader));
-    let ball = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 16), material);
-    ctx.world.spawn((crate::d3::Transform::default(), Model::new(ball)));
-    let [r, g, _] = center(&mut ctx, "images 22");
-    // No map: the ground reads 0, not 5: red, but drawn (the pipeline built).
-    assert!(r > 170 && g < 30, "drawn with the images, no map: {r} {g}");
+fn the_extra_material_images_and_the_map_read_together_with_or_without_the_frame_slot() {
+    for slots in [22, 23] {
+        let Some(mut ctx) = game_with_exactly(slots) else { return };
+        ctx.gfx
+            .create_terrain_height_map(&TerrainHeightMapDesc::new(
+                vec2(-8.0, -8.0),
+                Vec2::splat(16.0),
+                [17, 17],
+            ))
+            .expect("a map whatever the slots");
+        ctx.gfx
+            .write_terrain_heights(&Heightfield::new(&[5.0; 4], 16.0), vec2(-8.0, -8.0))
+            .unwrap();
+        let shader = ctx.gfx.create_shader("images", WITH_IMAGES);
+        let material = ctx.gfx.create_material(MaterialDesc::default().with_shader(shader));
+        let ball = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 16), material);
+        ctx.world.spawn((crate::d3::Transform::default(), Model::new(ball)));
+        let [r, g, _] = center(&mut ctx, &format!("images {slots}"));
+        assert!(g > 170 && r < 30, "{slots} slots: the map and the extra image read together: {r} {g}");
+        // The control: without the map the ground reads 0, not 5: red, but drawn.
+        ctx.gfx.free_terrain_height_map();
+        let [r, g, _] = center(&mut ctx, &format!("images {slots} no map"));
+        assert!(r > 170 && g < 30, "{slots} slots, no map: {r} {g}");
+    }
+}
 
-    // One more slot: both, in one pipeline.
-    let Some(mut ctx) = game_with_exactly(23) else { return };
+/// Reads the map at the origin (5 m there): green when it does, red when
+/// it reads the height outside (0).
+const READS_MAP: &str = "fn surface(s: Surface) -> Surface {
+    var o = s;
+    o.albedo = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(ponko_terrain_height(vec2<f32>(0.0)) - 5.0) < 0.01);
+    o.unlit = true;
+    return o;
+}";
+
+/// The same, and its own first texture array, which it keeps.
+const READS_MAP_AND_FIRST_ARRAY: &str = "fn surface(s: Surface) -> Surface {
+    var o = s;
+    let white = textureSampleLevel(custom_array0, material_sampler, vec2<f32>(0.5), 0, 0.0).r > 0.9;
+    o.albedo = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), white && abs(ponko_terrain_height(vec2<f32>(0.0)) - 5.0) < 0.01);
+    o.albedo.b = select(0.0, 1.0, white);
+    o.unlit = true;
+    return o;
+}";
+
+/// With 16 sampled textures per stage (WebGL2, a browser's WebGPU) the map
+/// is made, a material shader reads it in place of `custom_array0`, and
+/// one that reads `custom_array0` itself keeps that array and reads no map
+/// (as every shader did there before), in the same frame. Materials made
+/// before the first shader that reads the map, and after, draw.
+#[test]
+fn with_16_slots_a_material_reads_the_map_unless_it_reads_its_first_array() {
+    let Some(mut ctx) = game_with_exactly(16) else { return };
+    // A material that exists before any shader reads the map.
+    let early = ctx.gfx.create_material(unlit(Color::WHITE));
     ctx.gfx
         .create_terrain_height_map(&TerrainHeightMapDesc::new(
             vec2(-8.0, -8.0),
             Vec2::splat(16.0),
             [17, 17],
         ))
-        .expect("a map with room for the images too");
+        .expect("a map with 16 slots");
     ctx.gfx
         .write_terrain_heights(&Heightfield::new(&[5.0; 4], 16.0), vec2(-8.0, -8.0))
         .unwrap();
-    let shader = ctx.gfx.create_shader("images", WITH_IMAGES);
-    let material = ctx.gfx.create_material(MaterialDesc::default().with_shader(shader));
-    let ball = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 16), material);
-    ctx.world.spawn((crate::d3::Transform::default(), Model::new(ball)));
-    let [r, g, _] = center(&mut ctx, "images 23");
-    assert!(g > 170 && r < 30, "the map and the extra image read together: {r} {g}");
+    let keeps = ctx.gfx.create_shader("keeps its array", READS_MAP_AND_FIRST_ARRAY);
+    let keeper = ctx.gfx.create_material(MaterialDesc::default().with_shader(keeps));
+    let ball = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 16), keeper);
+    let entity = ctx.world.spawn((crate::d3::Transform::default(), Model::new(ball)));
+    let [r, g, b] = center(&mut ctx, "keeps its array");
+    assert!(
+        r > 170 && g < 30 && b > 170,
+        "custom_array0 reads (white: blue on), the map doesn't (red): {r} {g} {b}"
+    );
+    ctx.world.despawn(entity);
+
+    let reads = ctx.gfx.create_shader("reads the map", READS_MAP);
+    let reader = ctx.gfx.create_material(MaterialDesc::default().with_shader(reads));
+    let ball = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 16), reader);
+    let entity = ctx.world.spawn((crate::d3::Transform::default(), Model::new(ball)));
+    let [r, g, _] = center(&mut ctx, "reads the map");
+    assert!(g > 170 && r < 30, "the map reads 5 m in the material slot: {r} {g}");
+    ctx.world.despawn(entity);
+
+    // The early material, switched to the reading shader, draws with it.
+    ctx.gfx.update_material(early, MaterialDesc::default().with_shader(reads));
+    let ball = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 16), early);
+    let entity = ctx.world.spawn((crate::d3::Transform::default(), Model::new(ball)));
+    let [r, g, _] = center(&mut ctx, "early material");
+    assert!(g > 170 && r < 30, "a material made before the shader reads it too: {r} {g}");
+
+    // A new map replaces the old: the materials see the new one (and its
+    // height: 9 m now, so red).
+    ctx.gfx
+        .create_terrain_height_map(&TerrainHeightMapDesc::new(
+            vec2(-8.0, -8.0),
+            Vec2::splat(16.0),
+            [17, 17],
+        ))
+        .unwrap();
+    ctx.gfx
+        .write_terrain_heights(&Heightfield::new(&[9.0; 4], 16.0), vec2(-8.0, -8.0))
+        .unwrap();
+    let [r, g, _] = center(&mut ctx, "new map");
+    assert!(r > 170 && g < 30, "the new map's 9 m is read: {r} {g}");
+    ctx.world.despawn(entity);
 }
 
 /// Compute passes and sky shaders have no frame binding for the map, so the
@@ -661,31 +798,6 @@ fn heights_outside_the_map_read_the_height_outside() {
         red, 0,
         "with outside 0, and nothing written, no height is above the level"
     );
-    ctx.world.despawn(sheet);
-}
-
-#[test]
-fn a_device_without_the_slot_says_which_limit_and_the_helpers_read_nothing() {
-    // The default device has 16 sampled textures per stage, as WebGL2 does.
-    let Some(mut ctx) = offscreen_ctx((64, 64)) else { return };
-    let Some(limits) = ctx.gfx.gpu_capabilities().map(|c| c.limits) else {
-        return;
-    };
-    if limits.max_sampled_textures_per_shader_stage >= SLOTS {
-        super::render_test_support::skip("this device has the slot even at the default limits");
-        return;
-    }
-    let err = ctx.gfx.create_terrain_height_map(&desc()).unwrap_err();
-    assert_eq!(err.kind(), ErrorKind::Unsupported);
-    assert!(
-        err.to_string().contains("max_sampled_textures_per_shader_stage"),
-        "the error names the limit: {err}"
-    );
-    assert!(ctx.gfx.terrain_height_map().is_none(), "nothing was made");
-    // A shader that calls the helpers still builds and reads 0.
-    plain(&mut ctx);
-    let sheet = spawn_layer(&mut ctx, ABOVE, Color::WHITE);
-    ctx.render_frame();
     ctx.world.despawn(sheet);
 }
 
