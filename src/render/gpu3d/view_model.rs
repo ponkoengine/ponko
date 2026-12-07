@@ -578,6 +578,16 @@ fn fs_none() -> @location(0) vec4<f32> {
     })
 }
 
+impl ViewModelPass {
+    /// The world origin moved by `delta`: the view model's last camera is
+    /// restated in the moved world.
+    pub(super) fn shift_origin(&mut self, delta: glam::Vec3) {
+        if let Some(previous) = &mut self.previous {
+            *previous *= Mat4::from_translation(delta);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

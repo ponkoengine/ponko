@@ -440,12 +440,146 @@ fn burst_table() {
     }
 }
 
+/// A world origin shift with `SHIFT_CELLS` live cells: every row moved by
+/// one `Graphics::shift_origin`, as before (each row written again from
+/// the engine's moved copy) and now (GPU-driven rows moved where they are).
+const SHIFT_CELLS: usize = 4096;
+const SHIFT_ROUNDS: usize = 20;
+
+/// Cell `c`'s instances (a 4 x 4 grid in its square, 64 cells a row).
+fn shift_instances(c: usize) -> Vec<Mat4> {
+    let (x, z) = ((c % 64) as f32, (c / 64) as f32);
+    (0..BURST_PER_CELL)
+        .map(|i| {
+            let (u, v) = ((i % 4) as f32 + 0.5, (i / 4) as f32 + 0.5);
+            Mat4::from_translation(vec3((x + u / 4.0) * BURST_CELL, 0.2, (z + v / 4.0) * BURST_CELL))
+        })
+        .collect()
+}
+
+/// What the shift benchmark measured: milliseconds of the game thread for
+/// the shift's calls, bytes of instance records uploaded, and the frame
+/// after it and the one after that (until the GPU finished).
+struct Shifted {
+    call: Vec<f64>,
+    bytes: Vec<f64>,
+    frame_after: Vec<f64>,
+    steady: Vec<f64>,
+}
+
+fn shift_run(path: BatchPath, on_gpu: bool) -> Option<Shifted> {
+    let mut rig = BatchRig::new(RigSetup {
+        size: SIZE,
+        ..Default::default()
+    })?;
+    rig.renderer.batching.path = path;
+    rig.ctx.scene3d.lighting.shadows = true;
+    rig.ctx.scene3d.lighting.shadow_distance = 150.0;
+    let batches: Vec<InstanceBatch> = (0..BURST_BATCHES)
+        .map(|b| {
+            let mesh = rig.mesh(
+                &MeshData::cube(0.3),
+                MaterialDesc {
+                    color: Color::rgb(0.3 + 0.15 * b as f32, 0.6, 0.4),
+                    ..Default::default()
+                },
+            );
+            let batch = rig.ctx.gfx.create_instance_batch(mesh, &[], Default::default());
+            sync(&mut rig, batch.id);
+            batch
+        })
+        .collect();
+    for c in 0..SHIFT_CELLS {
+        add_cell(&mut rig, batches[c % BURST_BATCHES], &shift_instances(c), &[]);
+    }
+    let centre = vec3(32.0 * BURST_CELL, 0.0, 32.0 * BURST_CELL);
+    let camera = &mut rig.ctx.scene3d.camera;
+    camera.far = 400.0;
+    camera.position = centre + vec3(-60.0, 40.0, -60.0);
+    camera.look_at(centre);
+    for _ in 0..DRAW_WARM_UP {
+        rig.frame();
+    }
+    let rows = rig.ctx.gfx.assets3d.instance_batches.len() as u32;
+    let mut out = Shifted {
+        call: Vec::new(),
+        bytes: Vec::new(),
+        frame_after: Vec::new(),
+        steady: Vec::new(),
+    };
+    for round in 0..SHIFT_ROUNDS {
+        // Back and forth, so the camera keeps its view of the field.
+        let delta = if round % 2 == 0 {
+            vec3(1024.0, 0.0, -512.0)
+        } else {
+            vec3(-1024.0, 0.0, 512.0)
+        };
+        let _ = crate::render::traffic::take();
+        let start = Instant::now();
+        rig.ctx.gfx.shift_origin(delta);
+        if on_gpu {
+            rig.renderer.shift_origin(
+                &rig.gpu.device,
+                &rig.gpu.queue,
+                delta,
+                &rig.ctx.gfx.assets3d.instance_batches,
+            );
+        } else {
+            for row in 0..rows {
+                sync(&mut rig, row);
+            }
+        }
+        out.call.push(start.elapsed().as_secs_f64() * 1e3);
+        out.bytes.push(crate::render::traffic::take().static_batches as f64);
+        rig.ctx.scene3d.camera.position -= delta;
+        out.frame_after.push(rig.frame().frame_ms);
+        out.steady.push(rig.frame().frame_ms);
+    }
+    Some(out)
+}
+
+/// A world origin shift with thousands of live cells, before and after
+/// GPU-driven rows were moved on the GPU.
+fn shift_table() {
+    println!(
+        "| path | shift | live cells | instances | shift ms (p50 / max) | records uploaded (p50) | frame after ms (p50 / max) | steady frame ms (p50) |"
+    );
+    println!("|---|---|---|---|---|---|---|---|");
+    for (path, on_gpu) in [(BatchPath::Gpu, false), (BatchPath::Gpu, true), (BatchPath::Cpu, true)] {
+        let Some(m) = shift_run(path, on_gpu) else {
+            return;
+        };
+        let how = if on_gpu {
+            "moved by the renderer"
+        } else {
+            "every row written again"
+        };
+        println!(
+            "| {path:?} | {how} | {SHIFT_CELLS} | {} | {:.2} / {:.2} | {:.0} KiB | {:.2} / {:.2} | {:.2} |",
+            SHIFT_CELLS * BURST_PER_CELL,
+            percentile(&m.call, 0.5),
+            percentile(&m.call, 1.0),
+            percentile(&m.bytes, 0.5) / 1024.0,
+            percentile(&m.frame_after, 0.5),
+            percentile(&m.frame_after, 1.0),
+            percentile(&m.steady, 0.5),
+        );
+    }
+}
+
 /// `PONKO_CELLS_BENCH=draws` runs only the draw table, `stream` only the
-/// streaming one, `burst` only the burst one; unset, all three.
+/// streaming one, `burst` only the burst one, `shift` only the origin
+/// shift one; unset, all four.
 #[test]
 #[ignore = "benchmark: run explicitly in release"]
 fn instance_cells_benchmark() {
     let only = std::env::var("PONKO_CELLS_BENCH").unwrap_or_default();
+    if only.is_empty() || only == "shift" {
+        shift_table();
+    }
+    if only == "shift" {
+        return;
+    }
     if only.is_empty() || only == "burst" {
         burst_table();
     }

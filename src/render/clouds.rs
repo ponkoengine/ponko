@@ -467,6 +467,15 @@ impl Clouds {
         }
     }
 
+    /// The world origin moved by `delta`: last frame's camera, which the
+    /// history is reprojected through, is restated in the moved world.
+    #[cfg(feature = "3d")]
+    pub fn shift_origin(&mut self, delta: Vec3) {
+        if let Some(previous) = self.volume.as_mut().and_then(|v| v.previous.as_mut()) {
+            *previous *= Mat4::from_translation(delta);
+        }
+    }
+
     /// This frame's volumetric settings, for a frame of `size` seen through
     /// `view_proj` (without jitter): sizes the images, swaps the history.
     pub fn prepare_volume(

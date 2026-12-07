@@ -283,7 +283,7 @@ impl Renderer {
     #[cfg(feature = "3d")]
     pub fn set_gpu_buffer_motion(&mut self, _: u32, _: bool) {}
     #[cfg(feature = "3d")]
-    pub fn shift_origin(&mut self, _: glam::Vec3) {}
+    pub fn shift_origin(&mut self, _: glam::Vec3, _: &[Option<crate::three::instances::Batch>]) {}
     #[cfg(feature = "3d")]
     pub fn set_instance_batch(&mut self, _: u32, _: Option<&crate::three::instances::Batch>) {}
     #[cfg(feature = "3d")]
