@@ -141,7 +141,7 @@ The checkout is mounted at its own path; Linux build output stays in a Docker
 volume over `target/` (the shared folder is slow), and the reports land in
 `target/linux-container/` on the host. The first run builds everything and
 takes hours on a laptop; later runs reuse the volume. Set
-`PONKO_LINUX_TEST_THREADS` (default 4) for the GPU tests.
+`PONKO_LINUX_TEST_THREADS` (default 6): how many GPU tests run at once, each in its own process (cargo-nextest).
 
 A container is not a desktop. It shows that the engine builds and its tests
 pass on Linux, that the renderer works on a conforming Vulkan and OpenGL

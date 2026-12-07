@@ -20,7 +20,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libasound2-dev libudev-dev pkg-config \
       build-essential clang lld cmake ninja-build git curl ca-certificates xz-utils zstd unzip file jq \
-      python3 python3-venv \
+      python3 python3-venv python-is-python3 \
       mesa-vulkan-drivers libvulkan1 vulkan-tools libegl1 libegl-mesa0 libgl1-mesa-dri libgles2 mesa-utils \
       xvfb xauth x11-utils x11-xserver-utils xdotool imagemagick \
       libxkbcommon0 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 libxinerama1 libx11-xcb1 \
@@ -29,7 +29,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       dbus dbus-x11 at-spi2-core libdbus-1-dev \
       libsdl3-dev \
       nodejs npm \
-      docker.io \
+      docker-cli docker-buildx \
     && rm -rf /var/lib/apt/lists/*
 
 # Rust: stable for most jobs, 1.95 (the MSRV), 1.99.1 (the semver job), a

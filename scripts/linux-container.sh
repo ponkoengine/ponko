@@ -26,7 +26,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 image=${PONKO_LINUX_IMAGE:-ponko-linux-checks}
 out=${PONKO_LINUX_OUT:-$repo/target/linux-container}
-threads=${PONKO_LINUX_TEST_THREADS:-4}
+threads=${PONKO_LINUX_TEST_THREADS:-6}
 mkdir -p "$out"
 
 build() {
@@ -54,7 +54,7 @@ run() {
   local extra=()
   [ -t 0 ] && [ -t 1 ] && extra+=(-it)
   [ -n "${CARGO_BUILD_JOBS:-}" ] && extra+=(-e CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS")
-  docker run --rm ${extra[@]+"${extra[@]}"} --init --network host --shm-size 2g \
+  docker run --rm ${extra[@]+"${extra[@]}"} --init --network host --shm-size 2g --ulimit core=0 \
     "${mounts[@]}" -w "$repo" \
     -e CARGO_INCREMENTAL=0 -e PONKO_LINUX_TEST_THREADS="$threads" \
     "$image" "$@"
@@ -67,11 +67,15 @@ checks() {
 }
 
 render() {
-  # PONKO_REQUIRE_GPU=1: a missing adapter fails instead of skipping.
+  # One process per test (cargo-nextest): a driver crash ends one test, not
+  # the run, and several devices work at once (a software driver compiles
+  # shaders on one thread each). PONKO_REQUIRE_GPU=1: a missing adapter
+  # fails instead of skipping.
   run bash -c "set -o pipefail; status=0; \
     for backend in vulkan gl; do \
-      WGPU_BACKEND=\$backend PONKO_REQUIRE_GPU=1 cargo test -p ponko --lib --features 3d render_test -- \
-        --test-threads=$threads --nocapture 2>&1 | tee target/linux-container/render-\$backend.log || status=1; \
+      WGPU_BACKEND=\$backend PONKO_REQUIRE_GPU=1 cargo nextest run -p ponko --lib --features 3d -E 'test(render_test)' \
+        -j $threads --no-fail-fast --success-output final --failure-output final 2>&1 \
+        | tee target/linux-container/render-\$backend.log || status=1; \
     done; \
     python3 scripts/checklists/record_run.py render target/linux-container/render-vulkan.log \
       target/linux-container/render-gl.log | tee target/linux-container/render-record.md; exit \$status"
