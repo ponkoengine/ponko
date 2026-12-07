@@ -298,7 +298,7 @@ pub struct LargeTerrainTile<'a> {
     /// The tile's quadtree level.
     pub level: u32,
     /// Where its corner is drawn (its world position less the engine's
-    /// world origin and the terrain's own [`origin`](LargeTerrain::origin)).
+    /// world origin and the terrain's own [`offset`](LargeTerrain::offset)).
     pub corner: Vec3,
     /// How wide it is.
     pub size: f32,
@@ -431,8 +431,8 @@ pub struct LargeTerrain {
     fill: Fill,
     nodes: HashMap<Key, Node>,
     frame: u64,
-    /// The terrain's own origin, on top of the engine's ([`LargeTerrain::set_origin`]).
-    origin: Vec3,
+    /// The terrain's own offset, on top of the engine's origin ([`LargeTerrain::set_offset`]).
+    offset: Vec3,
     /// The engine's world origin at the last update.
     engine_origin: DVec3,
     layers: crate::camera::RenderLayers,
@@ -453,7 +453,7 @@ impl std::fmt::Debug for LargeTerrain {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LargeTerrain")
             .field("desc", &self.desc)
-            .field("origin", &self.origin)
+            .field("offset", &self.offset)
             .field("stats", &self.stats)
             .finish_non_exhaustive()
     }
@@ -512,7 +512,7 @@ impl LargeTerrain {
             fill: Arc::new(fill),
             nodes: HashMap::new(),
             frame: 0,
-            origin: Vec3::ZERO,
+            offset: Vec3::ZERO,
             engine_origin: DVec3::ZERO,
             layers: crate::camera::RenderLayers::DEFAULT,
             skirts: true,
@@ -902,9 +902,10 @@ impl LargeTerrain {
         tile.heightfield.normal_at(x - tile.corner.x, z - tile.corner.z)
     }
 
-    /// An origin of the terrain's own, for a game that doesn't move the
-    /// engine's [world origin](crate::origin): every tile is drawn at its
-    /// world position less `origin` (and less the engine's origin, which
+    /// An offset of the terrain's own, for a game that keeps an origin of
+    /// its own instead of moving the engine's [world origin](crate::origin):
+    /// every tile is drawn at its world position less `offset` (and less
+    /// the engine's origin, which
     /// the terrain follows by itself: [`origin::shift`](crate::origin::shift)
     /// moves the tiles' transforms with everything else, and the next
     /// update reads the new origin). Moving it moves the tiles' entities at
@@ -916,13 +917,13 @@ impl LargeTerrain {
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx, terrain: &mut ponko::terrain::LargeTerrain) {
     /// // The camera flew 8 km east: draw the world 8 km further west.
-    /// let origin = terrain.origin() + vec3(8000.0, 0.0, 0.0);
-    /// terrain.set_origin(ctx, origin);
+    /// let offset = terrain.offset() + vec3(8000.0, 0.0, 0.0);
+    /// terrain.set_offset(ctx, offset);
     /// ctx.scene3d.camera.position.x -= 8000.0;
     /// # }
     /// ```
-    pub fn set_origin(&mut self, ctx: &mut Ctx, origin: Vec3) {
-        self.origin = origin;
+    pub fn set_offset(&mut self, ctx: &mut Ctx, offset: Vec3) {
+        self.offset = offset;
         self.engine_origin = ctx.gfx.world_origin().position();
         for (&key, node) in &self.nodes {
             if let State::Loaded(tile) = &node.state
@@ -934,10 +935,10 @@ impl LargeTerrain {
         }
     }
 
-    /// Its own origin (see [`set_origin`](Self::set_origin)); zero at first.
+    /// Its own offset (see [`set_offset`](Self::set_offset)); zero at first.
     #[must_use]
-    pub fn origin(&self) -> Vec3 {
-        self.origin
+    pub fn offset(&self) -> Vec3 {
+        self.offset
     }
 
     /// Puts the tiles on `layers` (default
@@ -995,9 +996,9 @@ impl LargeTerrain {
         })
     }
 
-    /// The engine's origin and the terrain's own, together.
+    /// The engine's origin and the terrain's own offset, together.
     fn total_origin(&self) -> DVec3 {
-        self.engine_origin + self.origin.as_dvec3()
+        self.engine_origin + self.offset.as_dvec3()
     }
 
     /// Where `key`'s corner is drawn, worked out in double precision.

@@ -58,9 +58,9 @@ pub struct FarTerrain {
     /// Row after row of meshes along +Z.
     blocks: Vec<Block>,
     blocks_x: usize,
-    /// Where the game's coordinates sit in the world (see
-    /// [`set_origin`](Self::set_origin)): `corner` and the heights stay
-    /// where they were given, meshes are placed in the game's coordinates.
+    /// The engine's world origin at the last update: `corner` and the
+    /// heights stay where they were given, meshes are placed in the game's
+    /// coordinates.
     origin: glam::DVec3,
 }
 
@@ -219,6 +219,25 @@ impl FarTerrain {
     /// ground is beyond the shadows anyway. Cutting a cell rebuilds only
     /// the mesh or two around it.
     ///
+    /// It follows the engine's [world origin](crate::origin) by itself:
+    /// after an [`origin::shift`](crate::origin::shift) its meshes have
+    /// moved with everything else, and from this update on it builds new
+    /// ones in the moved coordinates, with no call of yours. (A cull
+    /// sphere set between a shift and this update is taken in the
+    /// coordinates of the last update.)
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     let ground = ctx.gfx.default_material();
+    ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
+    ///     ponko::origin::shift(ctx, vec3(1024.0, 0.0, 0.0));
+    ///     far.update(ctx);
+    ///     let at: Vec<Vec3> = ctx.world.query::<&d3::Transform>().iter().map(|t| t.position).collect();
+    ///     assert_eq!(at, [vec3(-1024.0, 0.0, 0.0)], "made where the corner is now");
+    /// });
+    /// ```
+    ///
     /// ```
     /// # use ponko::prelude::*;
     /// Game::new("t", 1, 1).run_headless(0, |ctx| {
@@ -233,6 +252,10 @@ impl FarTerrain {
     ///
     /// If the material comes from another game.
     pub fn update(&mut self, ctx: &mut Ctx) {
+        let origin = ctx.gfx.world_origin().position();
+        if origin != self.origin {
+            self.follow_origin(origin);
+        }
         for b in 0..self.blocks.len() {
             if !self.blocks[b].dirty {
                 continue;
@@ -346,30 +369,13 @@ impl FarTerrain {
         self.cull_sphere = Some((center, radius));
     }
 
-    /// Where the game's coordinates sit in the world: give it
-    /// [`ctx.gfx.world_origin().position()`](crate::origin::WorldOrigin::position)
-    /// after each [`origin::shift`](crate::origin::shift),
-    /// as for a [`CellStreamer`](crate::streaming::CellStreamer). The
-    /// corner and heights it was made with, and the cells it is cut by,
-    /// stay where they are in the world (where the game's coordinates were
-    /// with the origin at zero). Meshes already in the world moved with
-    /// the shift; meshes made from now on are placed in the game's moved
-    /// coordinates, and the cull sphere moves with it.
-    ///
-    /// ```
-    /// use ponko::prelude::*;
-    /// use ponko::math::DVec3;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
-    ///     let ground = ctx.gfx.default_material();
-    ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
-    ///     ponko::origin::shift(ctx, vec3(1024.0, 0.0, 0.0));
-    ///     far.set_origin(ctx.gfx.world_origin().position());
-    ///     far.update(ctx);
-    ///     let at: Vec<Vec3> = ctx.world.query::<&d3::Transform>().iter().map(|t| t.position).collect();
-    ///     assert_eq!(at, [vec3(-1024.0, 0.0, 0.0)], "made where the corner is now");
-    /// });
-    /// ```
-    pub fn set_origin(&mut self, origin: glam::DVec3) {
+    /// Follows the engine's world origin: the corner and heights it was made
+    /// with, and the cells it is cut by, stay where they are in the world
+    /// (where the game's coordinates were with the origin at zero); meshes
+    /// made from now on are placed in the moved coordinates, and the cull
+    /// sphere moves with them. Meshes already in the world moved with the
+    /// shift.
+    fn follow_origin(&mut self, origin: glam::DVec3) {
         let delta = (origin - self.origin).as_vec3();
         if let Some((center, _)) = &mut self.cull_sphere {
             *center -= delta;

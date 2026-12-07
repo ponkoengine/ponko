@@ -5088,7 +5088,7 @@ static void far_town(ponko::ctx& ctx, const ponko::mesh_data& house, const std::
     auto mesh = ctx.create_mesh(merged, ctx.default_material());
     const ponko::instance_level far{mesh, cell.switch_distance(copies_end), std::numeric_limits<float>::infinity(),
                                     true, false};
-    const auto o = cell.origin();
+    const auto o = cell.center();
     ctx.create_instance_batch_levels({far}, {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, o.x, o.y, o.z, 1}}, {},
                                      {32.0f, std::numeric_limits<float>::infinity(), false, ponko::colors::white});
 }

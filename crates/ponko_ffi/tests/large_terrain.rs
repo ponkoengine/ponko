@@ -113,13 +113,13 @@ unsafe extern "C" fn ground(ctx: *mut PonkoCtx, user: *mut c_void) {
         );
         assert!(!found, "outside the terrain");
 
-        // Moving the origin moves the ground, rebuilding nothing.
-        let origin = PonkoVec3 {
+        // An offset of its own moves the ground, rebuilding nothing.
+        let offset = PonkoVec3 {
             x: 1000.0,
             y: 0.0,
             z: 0.0,
         };
-        assert_eq!(ponko_large_terrain_set_origin(t, ctx, origin), PONKO_OK);
+        assert_eq!(ponko_large_terrain_set_offset(t, ctx, offset), PONKO_OK);
         let mut moved = 0.0;
         assert_eq!(
             ponko_large_terrain_height_at(t, -904.0, 112.0, &mut found, &mut moved, null_mut()),

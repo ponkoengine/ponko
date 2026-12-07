@@ -554,35 +554,6 @@ pub unsafe extern "C" fn ponko_far_terrain_cut(far: *mut PonkoFarTerrain, cell: 
     })
 }
 
-/// Where the game's coordinates sit in the world (Rust
-/// `FarTerrain::set_origin`): pass `ponko_ctx_world_origin` after each
-/// origin shift. Meshes made from now on are placed in the moved
-/// coordinates; the corner, heights and cut cells stay where they are.
-/// ```
-/// use ponko_ffi::*;
-/// let h = [0.0f32; 16];
-/// let f = unsafe { ponko_far_terrain_new(h.as_ptr(), 16, 4, PonkoVec2::default(), 10.0, 10.0, Default::default()) };
-/// unsafe {
-///     assert_eq!(ponko_far_terrain_set_origin(f, PonkoDVec3 { x: 1024.0, y: 0.0, z: 0.0 }), PonkoStatus::PONKO_OK);
-///     ponko_far_terrain_free(f);
-/// }
-/// assert_eq!(unsafe { ponko_far_terrain_set_origin(std::ptr::null_mut(), PonkoDVec3::default()) } as u32, 1);
-/// ```
-/// # Safety
-/// `far` must be null or live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_far_terrain_set_origin(
-    far: *mut PonkoFarTerrain,
-    origin: crate::PonkoDVec3,
-) -> PonkoStatus {
-    boundary(|| {
-        // SAFETY: forwarded caller contract.
-        let f = unsafe { far_mut(far)? };
-        f.far.set_origin(origin.into());
-        Ok(())
-    })
-}
-
 /// Whether `cell` is cut away, and how many meshes the far ground has in
 /// the world. `out_meshes` may be null.
 /// ```

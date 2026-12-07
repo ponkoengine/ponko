@@ -547,7 +547,7 @@ pub fn build(ctx: &mut Ctx, setup: Setup, deferred: &mut Vec<Deferred>) -> Built
             ];
             ctx.gfx.create_instance_batch_levels(
                 &levels,
-                &[Mat4::from_translation(builder.origin())],
+                &[Mat4::from_translation(builder.center())],
                 &[],
                 InstanceBatchOptions {
                     cast_shadows: false,

@@ -23,10 +23,10 @@ use crate::color::Color;
 /// and its transform), then [`build`](Self::build) the merged mesh on a
 /// grid about as wide as a pixel at the distance it starts at
 /// ([`pixel_size`](Self::pixel_size)). The result has corner positions
-/// relative to the builder's [`origin`](Self::origin), normals and corner
+/// relative to the builder's [`center`](Self::center), normals and corner
 /// colours (the material colour times the copy's tint times the mesh's
 /// corner colour, averaged in linear light). Draw it with one white
-/// material, as a one-copy instance batch at `origin` whose level starts
+/// material, as a one-copy instance batch at `center` whose level starts
 /// at [`switch_distance`](Self::switch_distance), while the copies' own
 /// levels end at the distance you chose. A whole cell is then one draw
 /// however many copies it holds, on every GPU tier (WebGL2 too).
@@ -34,7 +34,7 @@ use crate::color::Color;
 /// Being an instance batch, the cell follows
 /// [`origin::shift`](crate::origin::shift) with every
 /// other batch, without being built again; and as its positions are
-/// relative to its origin, a cell far from the world's origin keeps its
+/// relative to its center, a cell far from the world's origin keeps its
 /// precision.
 ///
 /// Building is plain CPU work with no engine state, so it runs as well on
@@ -60,8 +60,8 @@ use crate::color::Color;
 /// ```
 #[derive(Clone, Debug)]
 pub struct FarCellBuilder {
-    origin: Vec3,
-    /// Three corners per triangle, relative to `origin`.
+    center: Vec3,
+    /// Three corners per triangle, relative to `center`.
     corners: Vec<Vec3>,
     /// One linear colour per corner.
     colors: Vec<[f32; 3]>,
@@ -70,12 +70,12 @@ pub struct FarCellBuilder {
 }
 
 impl FarCellBuilder {
-    /// An empty cell whose merged mesh is placed at `origin` (usually the
+    /// An empty cell whose merged mesh is placed at `center` (usually the
     /// cell's centre): positions are kept relative to it.
     #[must_use]
-    pub fn new(origin: Vec3) -> Self {
+    pub fn new(center: Vec3) -> Self {
         Self {
-            origin,
+            center,
             corners: Vec::new(),
             colors: Vec::new(),
             radius: 0.0,
@@ -120,7 +120,7 @@ impl FarCellBuilder {
         let mut positions = Vec::with_capacity(n);
         for (i, transform) in transforms.iter().enumerate() {
             let tint = colors.get(i).map_or([1.0; 3], |&c| linear(c));
-            let local = Mat4::from_translation(-self.origin) * *transform;
+            let local = Mat4::from_translation(-self.center) * *transform;
             positions.clear();
             positions.extend(mesh.positions.iter().map(|&p| local.transform_point3(p)));
             for p in &positions {
@@ -138,10 +138,11 @@ impl FarCellBuilder {
         self
     }
 
-    /// Where the merged mesh is placed.
+    /// Where the merged mesh is placed: the point its positions are
+    /// relative to, given to [`new`](Self::new).
     #[must_use]
-    pub fn origin(&self) -> Vec3 {
-        self.origin
+    pub fn center(&self) -> Vec3 {
+        self.center
     }
 
     /// How many copies were added.
@@ -156,14 +157,14 @@ impl FarCellBuilder {
         self.corners.len() / 3
     }
 
-    /// The distance from [`origin`](Self::origin) to the farthest corner
+    /// The distance from [`center`](Self::center) to the farthest corner
     /// added.
     #[must_use]
     pub fn radius(&self) -> f32 {
         self.radius
     }
 
-    /// The distance (to [`origin`](Self::origin)) at which the merged mesh
+    /// The distance (to [`center`](Self::center)) at which the merged mesh
     /// should start, when the copies' own levels end at `copies_end`
     /// (measured to each copy's origin, as instance levels are): `copies_end`
     /// less the cell's [`radius`](Self::radius). From there on no copy in
@@ -194,7 +195,7 @@ impl FarCellBuilder {
     /// corner in one cube becomes one (vertex clustering), and triangles
     /// left without area are dropped. Faces facing different ways keep
     /// separate corners, so walls and roofs stay lit as such. Positions are
-    /// relative to [`origin`](Self::origin); normals and colours are
+    /// relative to [`center`](Self::center); normals and colours are
     /// filled, texture coordinates left empty. Empty (no indices) when
     /// nothing is left: don't make a mesh of it.
     ///
@@ -423,7 +424,7 @@ mod tests {
             let mesh = ctx.gfx.create_mesh(&cell.build(1.0), white);
             let batch = ctx.gfx.create_instance_batch(
                 mesh,
-                &[Mat4::from_translation(cell.origin())],
+                &[Mat4::from_translation(cell.center())],
                 crate::render::InstanceBatchOptions::default(),
             );
             let before = ctx.gfx.assets3d.mesh_ids.slot(mesh.id);

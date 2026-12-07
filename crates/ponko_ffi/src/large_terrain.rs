@@ -321,20 +321,21 @@ pub unsafe extern "C" fn ponko_large_terrain_clear(terrain: *mut PonkoLargeTerra
     })
 }
 
-/// Sets an origin of the terrain's own (Rust `LargeTerrain::set_origin`),
-/// for a game that doesn't move the engine's world origin: every tile is
-/// drawn at its world position less `origin`; no mesh is rebuilt. The
+/// Sets an offset of the terrain's own (Rust `LargeTerrain::set_offset`),
+/// for a game that keeps its own origin instead of moving the engine's
+/// world origin: every tile is drawn at its world position less `offset`;
+/// no mesh is rebuilt. The
 /// terrain follows `ponko_ctx_shift_origin` by itself, with no call.
 /// # Safety
 /// `terrain` and `ctx` null or live.
 /// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_large_terrain_set_origin(std::ptr::null_mut(), std::ptr::null_mut(), Default::default()) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_large_terrain_set_offset(std::ptr::null_mut(), std::ptr::null_mut(), Default::default()) } as u32, 1);
 /// ```
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_large_terrain_set_origin(
+pub unsafe extern "C" fn ponko_large_terrain_set_offset(
     terrain: *mut PonkoLargeTerrain,
     ctx: *mut PonkoCtx,
-    origin: PonkoVec3,
+    offset: PonkoVec3,
 ) -> PonkoStatus {
     boundary(|| {
         // SAFETY: forwarded caller contract.
@@ -343,7 +344,7 @@ pub unsafe extern "C" fn ponko_large_terrain_set_origin(
         unsafe {
             ctx_access(ctx, |c| {
                 t.terrain
-                    .set_origin(c, ponko::prelude::vec3(origin.x, origin.y, origin.z));
+                    .set_offset(c, ponko::prelude::vec3(offset.x, offset.y, offset.z));
                 Ok(())
             })
         }

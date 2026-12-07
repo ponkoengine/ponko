@@ -3469,14 +3469,14 @@ public:
 };
 
 /// A far cell being built (Rust `FarCellBuilder`): copies of meshes merged
-/// into one mesh relative to the cell's origin and simplified, drawn as a
+/// into one mesh relative to the cell's center and simplified, drawn as a
 /// one-copy instance batch at the origin instead of the copies kilometres
 /// away. Move-only; the destructor frees it.
 class far_cell {
     PonkoFarCell* raw_;
 public:
-    /// An empty cell whose merged mesh is placed at `origin` (usually the cell's centre).
-    explicit far_cell(vec3 origin) : raw_(ponko_far_cell_new(origin)) {}
+    /// An empty cell whose merged mesh is placed at `center` (usually the cell's centre).
+    explicit far_cell(vec3 center) : raw_(ponko_far_cell_new(center)) {}
     ~far_cell() { ponko_far_cell_free(raw_); }
     /// Takes `o`'s copies; `o` is left empty and unusable.
     far_cell(far_cell&& o) noexcept : raw_(o.raw_) { o.raw_ = nullptr; }
@@ -3511,14 +3511,14 @@ public:
     /// Where the cell should start drawing when the copies' own levels end at
     /// `copies_end`: that less the cell's radius, never below 0.
     float switch_distance(float copies_end) const noexcept { return ponko_far_cell_switch_distance(raw_, copies_end); }
-    /// The distance from origin() to the farthest corner added.
+    /// The distance from center() to the farthest corner added.
     float radius() const noexcept { return ponko_far_cell_radius(raw_); }
     /// How many copies were added.
     std::size_t copies() const noexcept { return ponko_far_cell_copies(raw_); }
     /// How many triangles the copies hold in all, before simplifying.
     std::size_t triangles() const noexcept { return ponko_far_cell_triangles(raw_); }
     /// Where the merged mesh is placed.
-    vec3 origin() const noexcept { return ponko_far_cell_origin(raw_); }
+    vec3 center() const noexcept { return ponko_far_cell_center(raw_); }
     /// The C cell, for the C API. Owned by this object.
     PonkoFarCell* raw() noexcept { return raw_; }
 };
@@ -12203,8 +12203,6 @@ public:
         : raw_(make(heights, columns, corner, spacing, cell_size, m), ponko_far_terrain_free) {}
     /// Cuts the far ground away over `c`, whose own tile is now shown.
     void cut(cell c) { detail::check(ponko_far_terrain_cut(raw_.get(), c, true)); }
-    /// Where the game's coordinates sit in the world: `ctx::world_origin()` after each origin shift (Rust `FarTerrain::set_origin`).
-    void set_origin(PonkoDVec3 origin) { detail::check(ponko_far_terrain_set_origin(raw_.get(), origin)); }
     /// Fills `c` with far ground again, when its tile goes.
     void uncut(cell c) { detail::check(ponko_far_terrain_cut(raw_.get(), c, false)); }
     /// Whether cell `c` is cut away.
@@ -12261,9 +12259,10 @@ public:
     void update(ctx& c, vec3 eye) { detail::check(ponko_large_terrain_update(raw_.get(), c.raw(), eye)); }
     /// Despawns every tile's entity, frees its mesh and drops the tiles still building.
     void clear(ctx& c) { detail::check(ponko_large_terrain_clear(raw_.get(), c.raw())); }
-    /// An origin of the terrain's own: every tile is drawn at its world position less `origin`, moving the
-    /// entities; no mesh is rebuilt. The terrain follows ctx::shift_origin by itself, with no call.
-    void set_origin(ctx& c, vec3 origin) { detail::check(ponko_large_terrain_set_origin(raw_.get(), c.raw(), origin)); }
+    /// An offset of the terrain's own, for a game that keeps its own origin: every tile is drawn at its
+    /// world position less `offset`, moving the entities; no mesh is rebuilt. The terrain follows
+    /// ctx::shift_origin by itself, with no call (Rust `LargeTerrain::set_offset`).
+    void set_offset(ctx& c, vec3 offset) { detail::check(ponko_large_terrain_set_offset(raw_.get(), c.raw(), offset)); }
     /// The ground's height at (`x`, `z`) from the finest loaded tile; empty outside the terrain, over a
     /// hole or before anything there has loaded.
     std::optional<float> height_at(float x, float z) const {

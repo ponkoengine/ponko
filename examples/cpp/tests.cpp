@@ -429,7 +429,7 @@ static void three_d() {
         cell.add(sphere, ponko::colors::white, street);
         throws([&] { cell.add(sphere, ponko::colors::white, street, {ponko::colors::white}); });
         CHECK(cell.copies() == 10 && cell.triangles() == 10 * sphere.view().index_count / 3);
-        CHECK(cell.origin().x == 100 && cell.radius() > 100);
+        CHECK(cell.center().x == 100 && cell.radius() > 100);
         CHECK(cell.switch_distance(2000) == 2000 - cell.radius());
         auto merged = cell.build(ponko::far_cell::pixel_size(3000, 0.1f, 128));
         CHECK(merged.view().index_count / 3 < cell.triangles());
@@ -1990,7 +1990,7 @@ static void streamed_worlds() {
         CHECK(h && std::fabs(*h - height(96, 112)) < 1e-3f && terrain.normal_at(96, 112)->y > 0);
         auto tile = terrain.finest_tile(96, 112);
         CHECK(tile && tile->level == 5 && tile->size == 256 && tile->count == 17 * 17);
-        terrain.set_origin(ctx, {1000, 0, 0});
+        terrain.set_offset(ctx, {1000, 0, 0});
         CHECK(terrain.height_at(-904, 112) == h);
         terrain.clear(ctx);
         CHECK(terrain.stats().loaded == 0);

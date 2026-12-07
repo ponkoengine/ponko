@@ -55,7 +55,7 @@ fn a_far_cell_merges_copies_into_fewer_triangles_relative_to_its_origin() {
         let per_copy = view(sphere).index_count / 3;
         assert_eq!(ponko_far_cell_copies(cell), 10);
         assert_eq!(ponko_far_cell_triangles(cell), 10 * per_copy);
-        assert_eq!(ponko_far_cell_origin(cell).x, 100.0);
+        assert_eq!(ponko_far_cell_center(cell).x, 100.0);
         let radius = ponko_far_cell_radius(cell);
         assert!(radius > 100.0 && radius < 110.0, "{radius}");
         assert_eq!(ponko_far_cell_switch_distance(cell, 2000.0), 2000.0 - radius);

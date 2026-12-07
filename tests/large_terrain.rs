@@ -209,8 +209,8 @@ fn tiles_follow_an_origin_shift_without_rebuilding() {
         let corners: Vec<Vec3> = terrain.drawn_tiles().map(|t| t.corner).collect();
         let h = terrain.height_at(9_000.0, 0.0).unwrap();
         let shift = vec3(8_000.0, 0.0, 0.0);
-        terrain.set_origin(ctx, shift);
-        assert_eq!(terrain.origin(), shift);
+        terrain.set_offset(ctx, shift);
+        assert_eq!(terrain.offset(), shift);
         // The same tiles, drawn 8 km further west; the ground under the
         // shifted eye is where it was.
         let moved: Vec<Vec3> = terrain.drawn_tiles().map(|t| t.corner + shift).collect();
@@ -322,7 +322,7 @@ fn tiles_follow_the_engine_origin() {
         let after = terrain.stats();
         assert_eq!((after.uploads, after.frees), (0, 0), "no tile rebuilt");
         assert_eq!(after.drawn, before.drawn);
-        assert_eq!(terrain.origin(), Vec3::ZERO, "its own origin stays");
+        assert_eq!(terrain.offset(), Vec3::ZERO, "its own offset stays");
         // The same tiles, 8 km further west, and the ground where it was.
         let mut moved: Vec<Vec3> = terrain.drawn_tiles().map(|t| t.corner + shift).collect();
         let order = |a: &Vec3, b: &Vec3| a.x.total_cmp(&b.x).then(a.z.total_cmp(&b.z));

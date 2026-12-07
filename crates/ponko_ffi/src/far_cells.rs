@@ -9,7 +9,7 @@ use crate::types::*;
 use crate::{PonkoStatus, boundary, invalid};
 
 /// A far cell being built (Rust `FarCellBuilder`): copies of meshes merged
-/// into one mesh relative to the cell's origin. An owned handle: free it
+/// into one mesh relative to the cell's center. An owned handle: free it
 /// with `ponko_far_cell_free`.
 pub struct PonkoFarCell(FarCellBuilder);
 
@@ -68,7 +68,7 @@ pub extern "C" fn ponko_far_pixel_size(distance: f32, fov_y: f32, screen_height:
     FarCellBuilder::pixel_size(distance, fov_y, screen_height)
 }
 
-/// An empty far cell whose merged mesh is placed at `origin` (usually the
+/// An empty far cell whose merged mesh is placed at `center` (usually the
 /// cell's centre; positions are kept relative to it).
 ///
 /// Ownership: the returned cell is the caller's; free it with
@@ -80,8 +80,8 @@ pub extern "C" fn ponko_far_pixel_size(distance: f32, fov_y: f32, screen_height:
 /// unsafe { ponko_far_cell_free(cell) };
 /// ```
 #[unsafe(no_mangle)]
-pub extern "C" fn ponko_far_cell_new(origin: PonkoVec3) -> *mut PonkoFarCell {
-    Box::into_raw(Box::new(PonkoFarCell(FarCellBuilder::new(to_c(origin)))))
+pub extern "C" fn ponko_far_cell_new(center: PonkoVec3) -> *mut PonkoFarCell {
+    Box::into_raw(Box::new(PonkoFarCell(FarCellBuilder::new(to_c(center)))))
 }
 
 /// Frees a far cell. Null is ignored.
@@ -145,9 +145,9 @@ pub unsafe extern "C" fn ponko_far_cell_add(
 }
 
 /// The merged mesh, simplified on a grid of `grid`-wide cubes (Rust
-/// `FarCellBuilder::build`): positions relative to the cell's origin,
+/// `FarCellBuilder::build`): positions relative to the cell's center,
 /// normals and corner colours. Draw it with one white material, as a
-/// one-copy instance batch at the cell's origin. It may have no triangles
+/// one-copy instance batch at the cell's center. It may have no triangles
 /// when nothing is left. Null (see `ponko_last_error`) for a null cell or
 /// a grid that isn't finite and positive.
 ///
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn ponko_far_cell_build(cell: *const PonkoFarCell, grid: f
     result
 }
 
-/// The distance (to the cell's origin) at which the merged mesh should
+/// The distance (to the cell's center) at which the merged mesh should
 /// start when the copies' own levels end at `copies_end` (Rust
 /// `FarCellBuilder::switch_distance`): `copies_end` less the cell's
 /// radius, never below 0. 0 for a null cell.
@@ -201,7 +201,7 @@ pub unsafe extern "C" fn ponko_far_cell_switch_distance(cell: *const PonkoFarCel
     unsafe { cell.as_ref() }.map_or(0.0, |c| c.0.switch_distance(copies_end))
 }
 
-/// The distance from the cell's origin to the farthest corner added (Rust
+/// The distance from the cell's center to the farthest corner added (Rust
 /// `FarCellBuilder::radius`). 0 for a null cell.
 ///
 /// # Safety
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn ponko_far_cell_triangles(cell: *const PonkoFarCell) -> 
     unsafe { cell.as_ref() }.map_or(0, |c| c.0.triangles())
 }
 
-/// Where the cell's merged mesh is placed (Rust `FarCellBuilder::origin`).
+/// Where the cell's merged mesh is placed (Rust `FarCellBuilder::center`).
 /// The zero vector for a null cell.
 ///
 /// # Safety
@@ -254,11 +254,11 @@ pub unsafe extern "C" fn ponko_far_cell_triangles(cell: *const PonkoFarCell) -> 
 /// ```
 /// use ponko_ffi::*;
 /// let cell = ponko_far_cell_new(PonkoVec3 { x: 1.0, y: 2.0, z: 3.0 });
-/// assert_eq!(unsafe { ponko_far_cell_origin(cell) }.z, 3.0);
+/// assert_eq!(unsafe { ponko_far_cell_center(cell) }.z, 3.0);
 /// unsafe { ponko_far_cell_free(cell) };
 /// ```
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_far_cell_origin(cell: *const PonkoFarCell) -> PonkoVec3 {
+pub unsafe extern "C" fn ponko_far_cell_center(cell: *const PonkoFarCell) -> PonkoVec3 {
     // SAFETY: caller passes null or a live cell.
-    unsafe { cell.as_ref() }.map_or(PonkoVec3::default(), |c| to_c(c.0.origin()))
+    unsafe { cell.as_ref() }.map_or(PonkoVec3::default(), |c| to_c(c.0.center()))
 }

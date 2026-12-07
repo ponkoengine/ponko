@@ -150,7 +150,7 @@ fn clustered_levels_and_far_cells_draw_in_an_instance_batch_headless() {
         let start = cell.switch_distance(2_000.0);
         let cell_batch = ctx.gfx.create_instance_batch_levels(
             &[level(merged, start, f32::INFINITY)],
-            &[Mat4::from_translation(cell.origin())],
+            &[Mat4::from_translation(cell.center())],
             &[],
             ponko::render::InstanceBatchOptions {
                 cast_shadows: false,

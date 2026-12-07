@@ -32,10 +32,17 @@
 //!   terrain's meshes, and what the renderer keeps from the last frame.
 //!   A [`LargeTerrain`](crate::terrain::LargeTerrain)'s tiles are entities,
 //!   so they move with the transforms, and its next update reads the new
-//!   origin.
+//!   origin; a [`FarTerrain`](crate::terrain::FarTerrain)'s next update
+//!   does the same.
+//!
+//! The rule for engine types: one whose update takes the [`Ctx`] follows
+//! the origin by itself, with no call. One that never sees the `Ctx` has a
+//! `set_origin(DVec3)` that always takes the absolute position of the
+//! origin, [`WorldOrigin::position`]: a
+//! [`CellStreamer`](crate::streaming::CellStreamer) is the one such type.
 //!
 //! What the game keeps itself (positions in its own resources, a
-//! [`CellStreamer`](crate::streaming::CellStreamer)'s point) is the game's
+//! [`CellStreamer`](crate::streaming::CellStreamer)'s origin) is the game's
 //! to move: [`OriginShifted`] says when, and by how much. Absolute positions
 //! are [`DVec3`]s: [`WorldOrigin::to_local`] and [`WorldOrigin::to_absolute`]
 //! convert. A game that never shifts the origin pays nothing for any of this.

@@ -91,7 +91,7 @@ fn town(draw: Draw) -> Option<Image> {
                     camera: true,
                     shadows: false,
                 }],
-                &[Mat4::from_translation(cell.origin())],
+                &[Mat4::from_translation(cell.center())],
                 &[],
                 InstanceBatchOptions {
                     cast_shadows: false,
