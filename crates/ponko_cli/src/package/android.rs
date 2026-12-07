@@ -107,7 +107,9 @@ pub fn find(env: &dyn Fn(&str) -> Option<String>) -> Result<Tools, String> {
 
 /// The NDK's compilers and tools (`toolchains/llvm/prebuilt/<host>/bin`).
 fn ndk_bin(ndk: &Path) -> Result<PathBuf, String> {
-    let prebuilt = ndk.join("toolchains/llvm/prebuilt");
+    // A component at a time: on Windows the variables then hold one kind of
+    // separator, not "toolchains/llvm/prebuilt\<host>\bin".
+    let prebuilt = ndk.join("toolchains").join("llvm").join("prebuilt");
     let host = std::fs::read_dir(&prebuilt)
         .ok()
         .and_then(|mut d| d.find_map(Result::ok))
@@ -580,11 +582,9 @@ mod tests {
         let env = build_env(&tools, "aarch64-linux-android").unwrap();
         let get = |k: &str| env.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone()).unwrap();
         let clang = bin.join(format!("aarch64-linux-android30-clang{script}"));
-        assert_eq!(get("CC_aarch64_linux_android"), clang.to_string_lossy());
-        assert_eq!(
-            get("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"),
-            clang.to_string_lossy()
-        );
+        // As paths: on Windows `bin` was joined with forward slashes.
+        assert_eq!(Path::new(&get("CC_aarch64_linux_android")), clang);
+        assert_eq!(Path::new(&get("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER")), clang);
         assert!(get("AR_aarch64_linux_android").contains("llvm-ar"));
         // An NDK without that compiler (too old) is named.
         assert!(
