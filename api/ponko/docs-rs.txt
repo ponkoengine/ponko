@@ -17817,6 +17817,7 @@ pub fn ponko::terrain::FarTerrain::mesh_count(&self) -> usize
 pub fn ponko::terrain::FarTerrain::new(&[f32], usize, glam::f32::vec2::Vec2, f32, f32, ponko::render::Material) -> Self
 pub fn ponko::terrain::FarTerrain::set_cull_sphere(&mut self, glam::f32::vec3::Vec3, f32)
 pub fn ponko::terrain::FarTerrain::set_layers(&mut self, &mut ponko::prelude::Ctx, ponko::camera::RenderLayers)
+pub fn ponko::terrain::FarTerrain::set_origin(&mut self, glam::f64::dvec3::DVec3)
 pub fn ponko::terrain::FarTerrain::uncut(&mut self, (i32, i32))
 pub fn ponko::terrain::FarTerrain::update(&mut self, &mut ponko::prelude::Ctx)
 impl core::clone::Clone for ponko::terrain::FarTerrain

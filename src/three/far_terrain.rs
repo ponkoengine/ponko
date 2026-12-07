@@ -347,8 +347,8 @@ impl FarTerrain {
     }
 
     /// Where the game's coordinates sit in the world: give it
-    /// [`ctx.world_origin().position()`](crate::origin::WorldOrigin::position)
-    /// after each [`Ctx::shift_origin`](crate::prelude::Ctx::shift_origin),
+    /// [`ctx.gfx.world_origin().position()`](crate::origin::WorldOrigin::position)
+    /// after each [`origin::shift`](crate::origin::shift),
     /// as for a [`CellStreamer`](crate::streaming::CellStreamer). The
     /// corner and heights it was made with, and the cells it is cut by,
     /// stay where they are in the world (where the game's coordinates were
@@ -362,8 +362,8 @@ impl FarTerrain {
     /// Game::new("t", 1, 1).run_headless(0, |ctx| {
     ///     let ground = ctx.gfx.default_material();
     ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
-    ///     ctx.shift_origin(vec3(1024.0, 0.0, 0.0));
-    ///     far.set_origin(ctx.world_origin().position());
+    ///     ponko::origin::shift(ctx, vec3(1024.0, 0.0, 0.0));
+    ///     far.set_origin(ctx.gfx.world_origin().position());
     ///     far.update(ctx);
     ///     let at: Vec<Vec3> = ctx.world.query::<&d3::Transform>().iter().map(|t| t.position).collect();
     ///     assert_eq!(at, [vec3(-1024.0, 0.0, 0.0)], "made where the corner is now");

@@ -571,7 +571,10 @@ pub unsafe extern "C" fn ponko_far_terrain_cut(far: *mut PonkoFarTerrain, cell: 
 /// # Safety
 /// `far` must be null or live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_far_terrain_set_origin(far: *mut PonkoFarTerrain, origin: crate::PonkoDVec3) -> PonkoStatus {
+pub unsafe extern "C" fn ponko_far_terrain_set_origin(
+    far: *mut PonkoFarTerrain,
+    origin: crate::PonkoDVec3,
+) -> PonkoStatus {
     boundary(|| {
         // SAFETY: forwarded caller contract.
         let f = unsafe { far_mut(far)? };

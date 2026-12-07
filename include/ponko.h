@@ -8966,6 +8966,9 @@ enum PonkoStatus ponko_far_terrain_cut(struct PonkoFarTerrain *far,
                                        struct PonkoCell cell,
                                        bool cut);
 
+enum PonkoStatus ponko_far_terrain_set_origin(struct PonkoFarTerrain *far,
+                                              struct PonkoDVec3 origin);
+
 enum PonkoStatus ponko_far_terrain_is_cut(struct PonkoFarTerrain *far,
                                           struct PonkoCell cell,
                                           bool *out_cut,

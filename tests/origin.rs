@@ -152,8 +152,8 @@ fn far_terrain_built_after_a_shift_lands_where_it_was_and_keeps_its_cells() {
         let before = placed(ctx);
         assert_eq!(before.len(), 16);
         let delta = vec3(4096.0, 3.0, -2048.0);
-        ctx.shift_origin(delta);
-        far.set_origin(ctx.world_origin().position());
+        ponko::origin::shift(ctx, delta);
+        far.set_origin(ctx.gfx.world_origin().position());
         // Built again from nothing: where the shift moved the old meshes.
         let moved = placed(ctx);
         far.clear(ctx);

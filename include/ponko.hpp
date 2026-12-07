@@ -12115,7 +12115,7 @@ public:
         : raw_(make(heights, columns, corner, spacing, cell_size, m), ponko_far_terrain_free) {}
     /// Cuts the far ground away over `c`, whose own tile is now shown.
     void cut(cell c) { detail::check(ponko_far_terrain_cut(raw_.get(), c, true)); }
-    /// Where the game's coordinates sit in the world: `ctx.world_origin()` after each origin shift.
+    /// Where the game's coordinates sit in the world: `ctx::world_origin()` after each origin shift (Rust `FarTerrain::set_origin`).
     void set_origin(PonkoDVec3 origin) { detail::check(ponko_far_terrain_set_origin(raw_.get(), origin)); }
     /// Fills `c` with far ground again, when its tile goes.
     void uncut(cell c) { detail::check(ponko_far_terrain_cut(raw_.get(), c, false)); }
