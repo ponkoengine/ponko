@@ -14621,9 +14621,9 @@ pub struct ponko::render::FarCellBuilder
 impl ponko::render::FarCellBuilder
 pub fn ponko::render::FarCellBuilder::add(&mut self, &ponko::render::MeshData, ponko::color::Color, &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color]) -> &mut Self
 pub fn ponko::render::FarCellBuilder::build(&self, f32) -> ponko::render::MeshData
+pub fn ponko::render::FarCellBuilder::center(&self) -> glam::f32::vec3::Vec3
 pub fn ponko::render::FarCellBuilder::copies(&self) -> usize
 pub fn ponko::render::FarCellBuilder::new(glam::f32::vec3::Vec3) -> Self
-pub fn ponko::render::FarCellBuilder::origin(&self) -> glam::f32::vec3::Vec3
 pub fn ponko::render::FarCellBuilder::pixel_size(f32, f32, f32) -> f32
 pub fn ponko::render::FarCellBuilder::radius(&self) -> f32
 pub fn ponko::render::FarCellBuilder::switch_distance(&self, f32) -> f32
@@ -17845,7 +17845,6 @@ pub fn ponko::terrain::FarTerrain::mesh_count(&self) -> usize
 pub fn ponko::terrain::FarTerrain::new(&[f32], usize, glam::f32::vec2::Vec2, f32, f32, ponko::render::Material) -> Self
 pub fn ponko::terrain::FarTerrain::set_cull_sphere(&mut self, glam::f32::vec3::Vec3, f32)
 pub fn ponko::terrain::FarTerrain::set_layers(&mut self, &mut ponko::prelude::Ctx, ponko::camera::RenderLayers)
-pub fn ponko::terrain::FarTerrain::set_origin(&mut self, glam::f64::dvec3::DVec3)
 pub fn ponko::terrain::FarTerrain::uncut(&mut self, (i32, i32))
 pub fn ponko::terrain::FarTerrain::update(&mut self, &mut ponko::prelude::Ctx)
 impl core::clone::Clone for ponko::terrain::FarTerrain
@@ -17877,9 +17876,9 @@ pub fn ponko::terrain::LargeTerrain::is_settled(&self) -> bool
 pub fn ponko::terrain::LargeTerrain::layers(&self) -> ponko::camera::RenderLayers
 pub fn ponko::terrain::LargeTerrain::new(ponko::terrain::LargeTerrainDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [f32]) + core::marker::Send + core::marker::Sync + 'static) -> Self
 pub fn ponko::terrain::LargeTerrain::normal_at(&self, f32, f32) -> core::option::Option<glam::f32::vec3::Vec3>
-pub fn ponko::terrain::LargeTerrain::origin(&self) -> glam::f32::vec3::Vec3
+pub fn ponko::terrain::LargeTerrain::offset(&self) -> glam::f32::vec3::Vec3
 pub fn ponko::terrain::LargeTerrain::set_layers(&mut self, &mut ponko::prelude::Ctx, ponko::camera::RenderLayers)
-pub fn ponko::terrain::LargeTerrain::set_origin(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
+pub fn ponko::terrain::LargeTerrain::set_offset(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
 pub fn ponko::terrain::LargeTerrain::stats(&self) -> ponko::terrain::LargeTerrainStats
 pub fn ponko::terrain::LargeTerrain::try_new(ponko::terrain::LargeTerrainDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [f32]) + core::marker::Send + core::marker::Sync + 'static) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::terrain::LargeTerrain::update(&mut self, &mut ponko::prelude::Ctx)
