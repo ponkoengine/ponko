@@ -150,7 +150,10 @@ fn a_merged_far_cell_draws_its_copies_picture_at_distance_on_both_batch_paths() 
     for culling in [BatchCulling::PreferCpu, BatchCulling::PreferGpu] {
         let full = town(Draw::Copies(culling)).unwrap();
         let (gone, gone_off) = difference(&full, &empty);
-        assert!(gone > 8.0 && gone_off > 0.1, "{culling:?}: the town shows: {gone:.2}, {gone_off:.3}");
+        assert!(
+            gone > 8.0 && gone_off > 0.1,
+            "{culling:?}: the town shows: {gone:.2}, {gone_off:.3}"
+        );
         let (mean, off) = difference(&full, &merged);
         assert!(
             mean < gone / 4.0 && off < gone_off / 4.0,

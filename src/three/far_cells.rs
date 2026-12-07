@@ -382,11 +382,8 @@ fn cluster(corners: &[Vec3], colors: &[[f32; 3]], grid: f32) -> MeshData {
                 data.positions.push(sum / weight);
                 data.normals.push(corner.normal.normalize_or(Vec3::Y));
                 let w = corner.weight.max(f32::MIN_POSITIVE);
-                data.colors.push(srgb([
-                    corner.color[0] / w,
-                    corner.color[1] / w,
-                    corner.color[2] / w,
-                ]));
+                data.colors
+                    .push(srgb([corner.color[0] / w, corner.color[1] / w, corner.color[2] / w]));
             }
             *v = remap[*v as usize];
         }

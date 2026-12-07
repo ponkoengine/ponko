@@ -23,8 +23,7 @@ use std::time::Duration;
 
 use ponko::prelude::*;
 use ponko::render::{
-    BatchCulling, FarCellBuilder, InstanceBatchOptions, InstanceLevel, MaterialDesc, Mesh, MeshData, Model,
-    RenderStats,
+    BatchCulling, FarCellBuilder, InstanceBatchOptions, InstanceLevel, MaterialDesc, Mesh, MeshData, Model, RenderStats,
 };
 
 use crate::{Bench, report};
@@ -53,7 +52,14 @@ pub enum Far {
 }
 
 impl Far {
-    pub const ALL: [Far; 6] = [Far::Full, Far::NearOnly, Far::Simplified, Far::Cards, Far::Impostor, Far::Merged];
+    pub const ALL: [Far; 6] = [
+        Far::Full,
+        Far::NearOnly,
+        Far::Simplified,
+        Far::Cards,
+        Far::Impostor,
+        Far::Merged,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -81,10 +87,14 @@ fn noise(i: u32, salt: u32) -> f32 {
 /// Appends `part` moved by `at` and coloured `color` to `mesh`.
 fn append(mesh: &mut MeshData, part: &MeshData, at: Mat4, color: Color) {
     let first = mesh.positions.len() as u32;
-    mesh.positions.extend(part.positions.iter().map(|&p| at.transform_point3(p)));
+    mesh.positions
+        .extend(part.positions.iter().map(|&p| at.transform_point3(p)));
     let normal = at.inverse().transpose();
-    mesh.normals
-        .extend(part.normals.iter().map(|&n| normal.transform_vector3(n).normalize_or(Vec3::Y)));
+    mesh.normals.extend(
+        part.normals
+            .iter()
+            .map(|&n| normal.transform_vector3(n).normalize_or(Vec3::Y)),
+    );
     mesh.colors.extend(std::iter::repeat_n(color, part.positions.len()));
     mesh.indices.extend(part.indices.iter().map(|i| i + first));
 }
@@ -152,8 +162,18 @@ pub fn tree() -> MeshData {
         Color::rgb(0.35, 0.25, 0.15),
     );
     let leaves = Color::rgb(0.2, 0.45, 0.15);
-    append(&mut mesh, &MeshData::sphere(2.6, 10), Mat4::from_translation(vec3(0.0, 4.8, 0.0)), leaves);
-    append(&mut mesh, &MeshData::sphere(1.8, 8), Mat4::from_translation(vec3(0.0, 7.0, 0.0)), leaves);
+    append(
+        &mut mesh,
+        &MeshData::sphere(2.6, 10),
+        Mat4::from_translation(vec3(0.0, 4.8, 0.0)),
+        leaves,
+    );
+    append(
+        &mut mesh,
+        &MeshData::sphere(1.8, 8),
+        Mat4::from_translation(vec3(0.0, 7.0, 0.0)),
+        leaves,
+    );
     mesh
 }
 
@@ -177,7 +197,9 @@ fn cards(mesh: &MeshData) -> MeshData {
     let (min, max) = mesh
         .positions
         .iter()
-        .fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), &p| (lo.min(p), hi.max(p)));
+        .fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), &p| {
+            (lo.min(p), hi.max(p))
+        });
     let n = mesh.colors.len().max(1) as f32;
     let sum = mesh
         .colors
@@ -193,13 +215,19 @@ fn cards(mesh: &MeshData) -> MeshData {
     ] {
         for flip in [false, true] {
             let (a, b) = if flip { (b, a) } else { (a, b) };
-            let quad = [a + Vec3::Y * min.y, b + Vec3::Y * min.y, b + Vec3::Y * max.y, a + Vec3::Y * max.y];
+            let quad = [
+                a + Vec3::Y * min.y,
+                b + Vec3::Y * min.y,
+                b + Vec3::Y * max.y,
+                a + Vec3::Y * max.y,
+            ];
             let normal = (quad[1] - quad[0]).cross(quad[3] - quad[0]).normalize_or(Vec3::Y);
             let first = out.positions.len() as u32;
             out.positions.extend(quad);
             out.normals.extend([normal; 4]);
             out.colors.extend([color; 4]);
-            out.indices.extend([first, first + 1, first + 2, first, first + 2, first + 3]);
+            out.indices
+                .extend([first, first + 1, first + 2, first, first + 2, first + 3]);
         }
     }
     out
@@ -217,7 +245,9 @@ fn sphere(mesh: &MeshData) -> (Vec3, f32) {
     let (min, max) = mesh
         .positions
         .iter()
-        .fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), &p| (lo.min(p), hi.max(p)));
+        .fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), &p| {
+            (lo.min(p), hi.max(p))
+        });
     let center = (min + max) * 0.5;
     let radius = mesh.positions.iter().map(|p| p.distance(center)).fold(0.0, f32::max);
     (center, radius)
@@ -239,8 +269,10 @@ fn impostor_cards(mesh: &MeshData) -> MeshData {
             c - right * h + Vec3::Y * h,
         ]);
         out.normals.extend([normal; 4]);
-        out.uvs.extend([vec2(0.0, 1.0), vec2(1.0, 1.0), vec2(1.0, 0.0), vec2(0.0, 0.0)]);
-        out.indices.extend([first, first + 1, first + 2, first, first + 2, first + 3]);
+        out.uvs
+            .extend([vec2(0.0, 1.0), vec2(1.0, 1.0), vec2(1.0, 0.0), vec2(0.0, 0.0)]);
+        out.indices
+            .extend([first, first + 1, first + 2, first, first + 2, first + 3]);
     }
     out
 }
@@ -280,7 +312,8 @@ pub fn content() -> Content {
             c.buildings
                 .push(Mat4::from_scale_rotation_translation(scale, turn, vec3(p.x, 0.0, p.y)));
             let shade = 0.8 + noise(k, 7) * 0.2;
-            c.building_tints.push(Color::rgb(shade, shade, shade * (0.9 + noise(k, 8) * 0.1)));
+            c.building_tints
+                .push(Color::rgb(shade, shade, shade * (0.9 + noise(k, 8) * 0.1)));
         }
     }
     for forest in 0..64 {
@@ -378,7 +411,9 @@ pub fn build(ctx: &mut Ctx, setup: Setup, deferred: &mut Vec<Deferred>) -> Built
     let content = content();
     let mut built = Built::default();
     ctx.scene3d.lighting.sun_direction = vec3(-0.4, -0.7, -0.5).normalize();
-    let ground_mat = ctx.gfx.create_material(MaterialDesc::color(Color::rgb(0.35, 0.42, 0.28)).with_roughness(1.0));
+    let ground_mat = ctx
+        .gfx
+        .create_material(MaterialDesc::color(Color::rgb(0.35, 0.42, 0.28)).with_roughness(1.0));
     let ground = ctx.gfx.create_mesh(&MeshData::plane(80_000.0), ground_mat);
     ctx.world.spawn((ponko::d3::Transform::default(), Model::new(ground)));
     let white = ctx.gfx.create_material(MaterialDesc::default().with_roughness(0.9));
@@ -453,7 +488,8 @@ pub fn build(ctx: &mut Ctx, setup: Setup, deferred: &mut Vec<Deferred>) -> Built
                 options,
             });
         } else {
-            ctx.gfx.create_instance_batch_levels(&levels, transforms, tints, options);
+            ctx.gfx
+                .create_instance_batch_levels(&levels, transforms, tints, options);
         }
         built.batches += 1;
         built.instance_bytes += transforms.len() * 80;
@@ -654,12 +690,15 @@ pub fn run(b: &mut Bench) {
                 SIZE.1,
                 adapter.borrow()
             );
-            println!(
-                "    | far | frame ms | cpu ms | gpu ms | far tris made | far MiB | build ms | batches |"
-            );
+            println!("    | far | frame ms | cpu ms | gpu ms | far tris made | far MiB | build ms | batches |");
         }
         let mut times: Vec<Duration> = samples.iter().map(|s| s.frame).collect();
-        b.report(report::Record::new(&format!("{name} frame"), report::Kind::Steady, warmup, &mut times));
+        b.report(report::Record::new(
+            &format!("{name} frame"),
+            report::Kind::Steady,
+            warmup,
+            &mut times,
+        ));
         let med = |f: fn(&Sample) -> f64| median(samples.iter().map(f).collect());
         println!(
             "    | {} | {:.2} | {:.2} | {:.2} | {} | {:.2} | {:.0} | {} |",

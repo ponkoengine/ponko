@@ -13,10 +13,38 @@ fn view(data: *const PonkoMeshData) -> PonkoMeshView {
 #[test]
 fn a_far_cell_merges_copies_into_fewer_triangles_relative_to_its_origin() {
     let sphere = ponko_mesh_data_sphere(5.0, 16);
-    let cell = ponko_far_cell_new(PonkoVec3 { x: 100.0, y: 0.0, z: 0.0 });
-    let white = PonkoColor { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
+    let cell = ponko_far_cell_new(PonkoVec3 {
+        x: 100.0,
+        y: 0.0,
+        z: 0.0,
+    });
+    let white = PonkoColor {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 1.0,
+    };
     let street: Vec<[f32; 16]> = (0..10)
-        .map(|i| [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, i as f32 * 15.0, 5.0, 0.0, 1.0])
+        .map(|i| {
+            [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                i as f32 * 15.0,
+                5.0,
+                0.0,
+                1.0,
+            ]
+        })
         .collect();
     // SAFETY: live handles; arrays of the stated counts.
     unsafe {

@@ -15,6 +15,8 @@ mod debug_draw;
 mod determinism;
 mod ecs_suite;
 mod extraction;
+#[cfg(feature = "render")]
+mod far_field;
 mod frame2d;
 mod gltf_scenes;
 mod hooks;
@@ -22,8 +24,6 @@ mod hooks;
 mod lights2d;
 #[cfg(feature = "render")]
 mod lod_split;
-#[cfg(feature = "render")]
-mod far_field;
 mod membership;
 mod mods;
 mod nav3d;
