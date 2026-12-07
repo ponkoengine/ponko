@@ -716,6 +716,42 @@ fn with_16_slots_a_material_reads_the_map_unless_it_reads_its_first_array() {
     ctx.world.despawn(entity);
 }
 
+/// With 16 sampled textures per stage, a shader reloaded to start reading
+/// the map (a game's hot reload) moves its materials to the map's material
+/// slot; reloaded back, they draw with their usual group again.
+#[test]
+fn with_16_slots_a_shader_reloaded_to_read_the_map_reads_it() {
+    let Some(mut ctx) = game_with_exactly(16) else { return };
+    ctx.gfx
+        .create_terrain_height_map(&TerrainHeightMapDesc::new(
+            vec2(-8.0, -8.0),
+            Vec2::splat(16.0),
+            [17, 17],
+        ))
+        .unwrap();
+    ctx.gfx
+        .write_terrain_heights(&Heightfield::new(&[5.0; 4], 16.0), vec2(-8.0, -8.0))
+        .unwrap();
+    const BLUE: &str = "fn surface(s: Surface) -> Surface {
+    var o = s;
+    o.albedo = vec3<f32>(0.0, 0.0, 1.0);
+    o.unlit = true;
+    return o;
+}";
+    let shader = ctx.gfx.create_shader("reloaded", BLUE);
+    let material = ctx.gfx.create_material(MaterialDesc::default().with_shader(shader));
+    let ball = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 16), material);
+    ctx.world.spawn((crate::d3::Transform::default(), Model::new(ball)));
+    let [r, g, b] = center(&mut ctx, "before the reload");
+    assert!(b > 170 && r < 30 && g < 30, "blue first: {r} {g} {b}");
+    ctx.gfx.reload_shader(shader.id, "reloaded", READS_MAP).unwrap();
+    let [r, g, _] = center(&mut ctx, "reloaded to read the map");
+    assert!(g > 170 && r < 30, "the reloaded shader reads the map: {r} {g}");
+    ctx.gfx.reload_shader(shader.id, "reloaded", BLUE).unwrap();
+    let [r, g, b] = center(&mut ctx, "reloaded back");
+    assert!(b > 170 && r < 30 && g < 30, "back to blue: {r} {g} {b}");
+}
+
 /// Compute passes and sky shaders have no frame binding for the map, so the
 /// helpers they call read nothing (as on a device without the slot) instead
 /// of failing the pipeline; a screen effect has the frame group and reads it.
