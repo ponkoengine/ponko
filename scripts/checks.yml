@@ -68,6 +68,8 @@ jobs:
         run: python3 scripts/check-line-endings.py
       - name: Naming inventory
         run: python3 scripts/check-naming.py
+      - name: Canonical-module table in naming.md
+        run: python3 scripts/check-naming.py --modules
       # The fragments (a breaking entry needs what to write instead and a
       # before/after snippet) and the script's own rules. The `After:` code
       # compiles in the book job (`changelog.py --check --compile` alone).
