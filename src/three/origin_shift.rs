@@ -16,15 +16,9 @@ impl Graphics {
         let a = &mut self.assets3d;
         a.instance_cells.shift_pending(delta);
         let mut moved = false;
-        for (id, slot) in a.instance_batches.iter_mut().enumerate() {
-            let Some(batch) = slot else { continue };
+        for batch in a.instance_batches.iter_mut().flatten() {
             batch.shift_origin(delta);
             moved = true;
-            if !batch.suspended
-                && let Some(r) = self.renderer.as_mut()
-            {
-                r.set_instance_batch(id as u32, Some(batch));
-            }
         }
         if moved {
             a.instance_batch_revision = a.instance_batch_revision.wrapping_add(1);
@@ -32,8 +26,10 @@ impl Graphics {
         if let Some(map) = &mut a.terrain_height {
             map.shift_origin(delta);
         }
+        self.frame3d.shift_origin(delta);
+        // GPU-driven batch rows move where they are; no record is uploaded.
         if let Some(r) = self.renderer.as_mut() {
-            r.shift_origin(delta);
+            r.shift_origin(delta, &a.instance_batches);
         }
     }
 }

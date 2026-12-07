@@ -33,6 +33,13 @@ pub(crate) struct OcclusionGrid {
 const MAX_CELLS: u32 = 4;
 
 impl OcclusionGrid {
+    /// The world origin moved by `delta`: the camera the depth was drawn
+    /// with, restated in the moved world (the depths stay as they are).
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        self.view_proj *= Mat4::from_translation(delta);
+        self.camera -= delta;
+    }
+
     pub(crate) fn base(&self) -> Option<&(u32, u32, Vec<f32>)> {
         self.levels.first()
     }

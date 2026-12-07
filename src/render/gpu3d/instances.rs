@@ -36,6 +36,7 @@ use crate::three::instances::{Batch, Cell};
 use crate::render::capabilities::{GPU_BATCH_MIN, GPU_BATCH_TRIANGLES};
 
 mod blend_order;
+mod shift;
 use blend_order::BlendOrder;
 
 /// Bytes of an instance's record in a pool (six vec4s) and of a cell's.
@@ -1075,6 +1076,8 @@ pub(super) struct Culling {
     /// culling dispatch lays out per row and layer.
     max_groups: u32,
     side: u32,
+    /// Moves records for a world origin shift; made at the first.
+    shift: Option<shift::ShiftPass>,
 }
 
 impl Culling {
@@ -1159,6 +1162,7 @@ impl Culling {
             cell_pools,
             max_groups,
             side: max_groups.min(256),
+            shift: None,
         }
     }
 
@@ -3376,7 +3380,7 @@ impl Renderer3D {
                 state.mesh = buffer_key;
             }
             if state.material != material {
-                gpu!(pass.set_bind_group(1, &m.bind_group, &[]));
+                gpu!(pass.set_bind_group(1, m.bind_group_for(shader.height_slot), &[]));
                 n.bind_groups += 1;
                 state.material = material;
             }

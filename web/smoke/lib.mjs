@@ -175,6 +175,12 @@ export function checkAfterReload(state, expects, step) {
  * only way an unsupported read passes, and the run logs it as a skip) and
  * `wrong`.
  */
+/** A fixture's `readback`: one state field or a list of them, as a list (empty without). */
+export function readbackFields(readback) {
+  if (readback === undefined || readback === null) return [];
+  return Array.isArray(readback) ? readback : [readback];
+}
+
 export function checkReadback(state, field) {
   const got = state?.[field];
   if (got === undefined || got === "pending") return { status: "pending", detail: `${field} is ${JSON.stringify(got)}` };
@@ -196,8 +202,10 @@ export function parseFixtures(text) {
     if (fixture.presses) fixture.presses.forEach(parsePress);
     if (fixture.clicks) fixture.clicks.forEach(parseClick);
     if (fixture.until) fixture.until.forEach((spec) => parseExpect(spec, "--until"));
-    if (fixture.readback !== undefined && !/^\w+$/.test(fixture.readback)) {
-      throw new UsageError(`fixtures.json: ${name}: "readback" is the state field that holds the read-back outcome`);
+    if (fixture.readback !== undefined && !readbackFields(fixture.readback).every((field) => /^\w+$/.test(field))) {
+      throw new UsageError(
+        `fixtures.json: ${name}: "readback" is the state field that holds a read-back outcome, or a list of them`,
+      );
     }
     if (fixture.untilSeconds !== undefined && !(fixture.untilSeconds > 0)) {
       throw new UsageError(`fixtures.json: ${name}: "untilSeconds" is a positive number of seconds`);
@@ -307,7 +315,7 @@ export function parseArgs(argv, fixtures = {}) {
   }
   args.mins = given.mins ?? Object.entries(fixture?.min ?? {}).map(([field, min]) => ({ field, min }));
   // A play-through: fields the state must reach, given longer than a key's 10 s.
-  args.readback = fixture?.readback ?? null;
+  args.readback = readbackFields(fixture?.readback);
   args.until = given.until ?? (fixture?.until ?? []).map((spec) => parseExpect(spec, "--until"));
   args.untilSeconds = given.untilSeconds ?? fixture?.untilSeconds ?? UNTIL_SECONDS;
   args.engineGpu = given.engineGpu ?? (fixture?.engineGpu ? "required" : "optional");

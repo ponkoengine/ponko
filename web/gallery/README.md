@@ -64,7 +64,10 @@ the network; `net_arena`: a server; `net_webrtc`: a peer; `hotpatch`: a
 running `dx`; `scene_viewer`: a scene file named in the environment;
 `video_player`: a video file named on the command line; `bake_lighting`: a
 file of baked light it writes first; `gamepad`: a controller, which the
-headless check can't plug in; `phone`: a phone's insets and keyboard;
+headless check can't plug in; `joystick`: a steering wheel or flight stick,
+for the same reason; `hdr_display`: an HDR display and an HDR surface, which
+a browser page doesn't get, so there it would show the SDR picture only;
+`phone`: a phone's insets and keyboard;
 `dlss_probe`: NVIDIA's DLSS, which exists on Windows with Direct3D 12 only,
 so in a browser it builds but only prints "not available" to a console the
 page doesn't show; `light_shafts`: the scene the shafts' cost is measured

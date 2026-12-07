@@ -840,6 +840,11 @@ static void sweep_uses_world_distance_uvs(void) {
     small.struct_size = 8;
     CHECK(ponko_mesh_data_sweep(path, 2, profile, 2, &small) == NULL);
 }
+/* Flat ground 2 high, for a large terrain; called on worker threads. */
+static void flat_fill(void* user, const PonkoTerrainRegion* region, float* out, size_t count) {
+    (void)user; (void)region;
+    for (size_t k = 0; k < count; ++k) out[k] = 2.0f;
+}
 static void far_ground(PonkoCtx* ctx, void* user) {
     (void)user;
     PonkoMaterial ground; CHECK(ponko_ctx_default_material(ctx, &ground) == PONKO_OK);
@@ -855,6 +860,28 @@ static void far_ground(PonkoCtx* ctx, void* user) {
     CHECK(ponko_far_terrain_is_cut(far, cell, &cut, NULL) == PONKO_OK && cut);
     CHECK(ponko_far_terrain_clear(far, ctx) == PONKO_OK);
     ponko_far_terrain_free(far);
+    PonkoLargeTerrainDesc desc = {0};
+    desc.struct_size = sizeof desc; desc.version = PONKO_LARGE_TERRAIN_DESC_VERSION;
+    PonkoVec2 origin = {0, 0};
+    CHECK(ponko_large_terrain_desc(origin, 1024, 3, &desc) == PONKO_OK);
+    desc.resolution = 17;
+    PonkoLargeTerrain* large = ponko_large_terrain_new(&desc, ground, flat_fill, NULL); CHECK(large);
+    PonkoLargeTerrainStats stats = {0};
+    stats.struct_size = sizeof stats; stats.version = PONKO_LARGE_TERRAIN_STATS_VERSION;
+    bool settled = false;
+    PonkoVec3 eye = {500, 20, 500};
+    /* Spins while the workers fill the tiles: generous for a loaded machine. */
+    for (long i = 0; i < 20000000 && !settled; ++i) {
+        CHECK(ponko_large_terrain_update(large, ctx, eye) == PONKO_OK);
+        CHECK(ponko_large_terrain_stats(large, &stats, &settled) == PONKO_OK);
+    }
+    CHECK(settled && stats.drawn > 0);
+    bool found = false; float h = 0;
+    CHECK(ponko_large_terrain_height_at(large, 500, 500, &found, &h, NULL) == PONKO_OK && found && h == 2.0f);
+    CHECK(ponko_large_terrain_clear(large, ctx) == PONKO_OK);
+    ponko_large_terrain_free(large);
+    desc.resolution = 20;
+    CHECK(ponko_large_terrain_new(&desc, ground, flat_fill, NULL) == NULL);
     PonkoCollisionMeshData* data = ponko_collision_mesh_data_heightfield(heights, 33 * 33, 64); CHECK(data);
     PonkoCollisionMesh mesh;
     CHECK(ponko_ctx_physics3d_add_mesh(ctx, data, &mesh) == PONKO_OK);

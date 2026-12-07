@@ -135,6 +135,7 @@ pub(crate) mod text3d;
 pub use text3d::{Text3D, TextAlign3D};
 mod far_cells;
 mod far_terrain;
+mod large_terrain;
 pub use far_cells::FarCellBuilder;
 mod shader_status;
 pub(crate) use crate::render::{ShaderDiagnostic, ShaderKind};
@@ -151,6 +152,9 @@ mod terrain;
 pub(crate) mod terrain_file;
 mod terrain_height;
 pub use far_terrain::FarTerrain;
+pub use large_terrain::{
+    LARGE_TERRAIN_MAX_LEVELS, LargeTerrain, LargeTerrainDesc, LargeTerrainStats, LargeTerrainTile, TerrainRegion,
+};
 mod texture_array;
 mod texture_transforms;
 use texture_transforms::OrmMaps;

@@ -551,6 +551,8 @@ mod handle_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod icon_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod large_terrain_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod legions_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod light_shadow_render_test;

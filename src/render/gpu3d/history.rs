@@ -40,6 +40,19 @@ pub(super) struct History {
 }
 
 impl History {
+    /// The world origin moved by `delta`: the cameras kept from earlier
+    /// frames are restated in the moved world, so the next frame is no
+    /// camera cut and motion is measured as before.
+    pub(super) fn shift_origin(&mut self, delta: Vec3) {
+        let back = Mat4::from_translation(delta);
+        for camera in [&mut self.previous, &mut self.camera, &mut self.blur_camera]
+            .into_iter()
+            .flatten()
+        {
+            *camera *= back;
+        }
+    }
+
     /// This frame's decision: why the history is dropped, if it is.
     /// `requested`: the game asked; `targets`: the targets are made again;
     /// `now`: this frame's unjittered camera, checked for a cut.
