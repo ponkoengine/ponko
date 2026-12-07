@@ -77,15 +77,20 @@ for game in coin_dash ember_hop shard_grove; do
 done
 
 # The walk-throughs: the game plays itself and reports.
+# A bare example finds its assets in the checkout's assets/ (as with
+# `cargo run`), so it starts there; a package (PACKAGED=1) starts from an
+# unrelated folder with its own assets beside it.
 smoke() {
-  local game=$1 session=$2 exe=$3 work report
+  local game=$1 session=$2 exe=$3 work report from
   work=$(mktemp -d)
+  from=$PWD
+  [ -n "${PACKAGED:-}" ] && from=$work
   report="$work/report.json"
   mkdir -p "$work/data"
   if [ "$session" = x11 ]; then
-    (cd "$work" && PONKO_DATA_DIR="$work/data" DISPLAY=:99 timeout 900 "$exe" --smoke window --report "$report") >"$out/$game-smoke-$session.log" 2>&1
+    (cd "$from" && PONKO_DATA_DIR="$work/data" DISPLAY=:99 timeout 900 "$exe" --smoke window --report "$report") >"$out/$game-smoke-$session.log" 2>&1
   else
-    (cd "$work" && PONKO_DATA_DIR="$work/data" timeout 900 wayland-run "$exe" --smoke window --report "$report") >"$out/$game-smoke-$session.log" 2>&1
+    (cd "$from" && PONKO_DATA_DIR="$work/data" timeout 900 wayland-run "$exe" --smoke window --report "$report") >"$out/$game-smoke-$session.log" 2>&1
   fi
   if [ -f "$report" ] && python3 -c "import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r.get('finished') else 1)" "$report"; then
     pass "$4, $session" "$(python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print(', '.join(f'{k}={v}' for k,v in r.items() if isinstance(v,(int,float,str,bool)))[:200])" "$report")"
@@ -113,7 +118,7 @@ if cargo run -q -p ponko_cli -- package --example coin_dash --out target/linux-p
   tar xzf "$archive" -C "$unpacked"
   exe=$(find "$unpacked" -type f -name coin_dash | head -n1)
   for session in x11 wayland; do
-    smoke coin_dash-packaged "$session" "$exe" "packaged coin_dash walk-through"
+    PACKAGED=1 smoke coin_dash-packaged "$session" "$exe" "packaged coin_dash walk-through"
   done
 else
   fail "\`ponko package --example coin_dash\`" "see package.log"
