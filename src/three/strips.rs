@@ -101,6 +101,18 @@ impl Trail3D {
         self.points.clear();
     }
 
+    /// Moves the kept points by `-delta` (see `Ctx::shift_origin`).
+    #[cfg(test)]
+    pub(crate) fn positions(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.points.iter().map(|p| p.0)
+    }
+
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        for p in &mut self.points {
+            p.0 -= delta;
+        }
+    }
+
     /// Ages the points by `dt` and records the entity at `at`.
     pub(crate) fn update(&mut self, dt: f32, at: Vec3) {
         for p in &mut self.points {

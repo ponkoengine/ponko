@@ -933,7 +933,7 @@ impl Renderer {
             &[]
         };
 
-        let hdr_state = super::hdr_output::Hdr::plain(hdr, hdr_choice, sdr_format);
+        let hdr_state = super::hdr_output::Hdr::plain(hdr, hdr_choice, sdr_format, views_allowed);
         let mut renderer = Self::from_device(
             Some(WindowSurface {
                 window,
@@ -1128,7 +1128,7 @@ impl Renderer {
         renderer.config.format = choice.format;
         renderer.config.color_space = choice.color_space;
         let sdr = wgpu::TextureFormat::Rgba8UnormSrgb;
-        renderer.with_hdr(super::hdr_output::Hdr::plain(settings, Some(choice), sdr), true)
+        renderer.with_hdr(super::hdr_output::Hdr::plain(settings, Some(choice), sdr, true), true)
     }
 
     /// Tests: [`offscreen`](Self::offscreen) as a window with no sRGB
@@ -1140,7 +1140,7 @@ impl Renderer {
     pub(super) fn offscreen_without_srgb(gpu: super::render_test_support::TestGpu, size: (u32, u32)) -> Self {
         let mut renderer = Self::offscreen(gpu, size);
         renderer.config.format = wgpu::TextureFormat::Rgba8Unorm;
-        renderer.hdr = super::hdr_output::Hdr::plain(super::HdrOutput::default(), None, renderer.config.format);
+        renderer.hdr = super::hdr_output::Hdr::plain(super::HdrOutput::default(), None, renderer.config.format, false);
         renderer.with_srgb_encode()
     }
 
@@ -1155,7 +1155,7 @@ impl Renderer {
     ) -> Self {
         let mut renderer = Self::offscreen(gpu, size);
         let sdr = renderer.config.format;
-        renderer.hdr = super::hdr_output::Hdr::plain(super::HdrOutput::default(), Some(choice), sdr);
+        renderer.hdr = super::hdr_output::Hdr::plain(super::HdrOutput::default(), Some(choice), sdr, true);
         renderer
     }
 
@@ -1436,7 +1436,7 @@ impl Renderer {
             egui: None,
             #[cfg(feature = "inspector")]
             egui_free: Vec::new(),
-            hdr: super::hdr_output::Hdr::plain(super::HdrOutput::default(), None, config_format),
+            hdr: super::hdr_output::Hdr::plain(super::HdrOutput::default(), None, config_format, true),
             srgb_encode: None,
         }
     }
@@ -2130,6 +2130,14 @@ impl Renderer {
     pub fn set_gpu_buffer_motion(&mut self, id: u32, keep: bool) {
         let (device, queue) = (self.device.clone(), self.queue.clone());
         self.three().set_gpu_buffer_motion(&device, &queue, id, keep);
+    }
+    /// Moves the renderer's own world-space state by `-delta` (see
+    /// `Graphics::shift_origin`).
+    #[cfg(feature = "3d")]
+    pub fn shift_origin(&mut self, delta: glam::Vec3) {
+        if let Some(three) = &mut self.three {
+            three.shift_origin(delta);
+        }
     }
     #[cfg(feature = "3d")]
     pub fn set_instance_batch(&mut self, id: u32, batch: Option<&crate::three::instances::Batch>) {
@@ -3265,18 +3273,28 @@ impl Renderer {
     }
 
     /// Changes the HDR output settings (`Graphics::set_hdr_output`).
-    /// Switching it on or off configures the surface for HDR or SDR
-    /// output. The first switch to HDR of a window drawn the plain way
-    /// moves its drawing into the frame image first ([`open_hdr`](Self::open_hdr)).
+    /// Switching it on or off reconfigures the surface and switches
+    /// between the HDR frame image and the original SDR drawing path.
     pub fn set_hdr_output(&mut self, settings: super::HdrOutput) {
         self.hdr.settings = settings;
-        if self.hdr.pass.is_none() {
-            if !(settings.enabled && self.hdr.choice.is_some()) {
-                return;
-            }
-            self.open_hdr();
+        let use_hdr = settings.enabled && self.hdr.choice.is_some();
+        if use_hdr == self.hdr.pass.is_some() {
+            return;
         }
+
+        self.hdr.pass = use_hdr.then(|| super::hdr_output::HdrPass::new(&self.device, &self.queue));
+        self.hdr.sent = None;
         let (format, color_space, view) = self.hdr.surface_target();
+        let encode_srgb = !use_hdr && super::srgb_output::needed(format, self.hdr.sdr_views_allowed);
+        self.srgb_encode = encode_srgb.then(|| super::srgb_output::SrgbEncode::new(&self.device, format));
+        let draw_format = if use_hdr {
+            super::hdr_output::FRAME_FORMAT
+        } else if encode_srgb {
+            super::srgb_output::FRAME_FORMAT
+        } else {
+            view
+        };
+        self.set_draw_format(draw_format);
         if (format, color_space) != (self.config.format, self.config.color_space) {
             self.config.format = format;
             self.config.color_space = color_space;
@@ -3285,21 +3303,12 @@ impl Renderer {
                 self.configure_surface();
             }
         }
+        self.query_display();
     }
 
-    /// Moves a window drawn the plain way to HDR output while the game
-    /// runs: everything is drawn into the frame image from the next frame,
-    /// as for a window opened with HDR. What was made for the window's
-    /// format is made again for the frame image's: the sprite pipeline and
-    /// the passes ending the 3D frame now, the 2D lights with their next
-    /// frame; pipelines kept per format (sprite materials, views, fading UI
-    /// layers, the temporal upscaler) make theirs on first use. Textures,
-    /// meshes and every other resource of the game stay as they are. The
-    /// inspector already draws in the overlay's format (the window's SDR
-    /// format), so it keeps its renderer and textures.
-    fn open_hdr(&mut self) {
-        let format = super::hdr_output::FRAME_FORMAT;
-        self.hdr.pass = Some(super::hdr_output::HdrPass::new(&self.device, &self.queue));
+    /// Retargets the sprite, 2D lighting and 3D output pipelines. The
+    /// inspector keeps its SDR-format pipeline and textures in both modes.
+    fn set_draw_format(&mut self, format: wgpu::TextureFormat) {
         self.view_format = format;
         self.pipeline = sprite_pipeline(&self.device, &self.sprite_layout, &self.sprite_shader, format);
         self.lights2d = None;
@@ -3307,7 +3316,6 @@ impl Renderer {
         if let Some(three) = &mut self.three {
             three.set_output_format(&self.device, format);
         }
-        self.query_display();
     }
 
     /// Gives the display the HDR10 metadata the settings call for, when it
@@ -3896,9 +3904,8 @@ impl Renderer {
         let overlaid = self.overlay.is_some();
         #[cfg(not(feature = "inspector"))]
         let overlaid = false;
-        let (output, uniform) = (self.hdr.surface_target().2, self.hdr.uniform().with_overlay(overlaid));
-        let (view, hdr_target) = match self.hdr.pass.as_mut() {
-            Some(pass) => {
+        let (view, hdr_target) = match self.hdr.presentation(overlaid) {
+            Some((pass, output, uniform)) => {
                 pass.write(&self.queue, uniform);
                 pass.prepare_pipeline(&self.device, output);
                 if capture {
@@ -4172,7 +4179,11 @@ impl Renderer {
         // the window's SDR format, as it would into an SDR window; the
         // output pass lays it over the frame. Its format is the plain
         // window's view format either way, so its renderer stays.
-        let format = self.hdr.overlay_format();
+        let format = if self.hdr.pass.is_some() {
+            self.hdr.overlay_format()
+        } else {
+            self.view_format
+        };
         let (view, load) = match self.hdr.pass.as_mut() {
             Some(pass) => match pass.overlay_view(&self.device, format) {
                 Some(overlay_view) => (overlay_view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)),

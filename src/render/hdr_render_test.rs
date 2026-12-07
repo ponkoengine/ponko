@@ -634,6 +634,19 @@ fn a_pq_window_gets_paper_white_ui_in_hdr10() {
         lit[0] > ui[0] + 0.1 && lit[0] <= peak + 2.0 / 1023.0,
         "{lit:?}, peak {peak}"
     );
+
+    let mut off = settings();
+    off.enabled = false;
+    ctx.gfx.set_hdr_output(off);
+    let (format, _) = output(&mut ctx);
+    assert_eq!(format, wgpu::TextureFormat::Rgba8UnormSrgb);
+    ctx.gfx.set_hdr_output(settings());
+    let (format, again) = output(&mut ctx);
+    assert_eq!(format, wgpu::TextureFormat::Rgb10a2Unorm);
+    assert!(
+        again == pq,
+        "re-enabling PQ keeps the FP16 frame and preserves its output"
+    );
 }
 
 #[test]
@@ -879,7 +892,6 @@ fn hdr_switches_on_and_off_while_running_in_a_window_opened_in_sdr() {
     let plain_shot = shot(&mut ctx);
 
     let mut on_frame = None;
-    let mut off_frame = None;
     for round in 0..3 {
         // On: everything goes into the frame image, the window takes scRGB.
         ctx.gfx.set_hdr_output(settings());
@@ -904,7 +916,7 @@ fn hdr_switches_on_and_off_while_running_in_a_window_opened_in_sdr() {
         let image = shot(&mut ctx);
         assert_eq!(image.pixel(UI.0, UI.1), plain_shot.pixel(UI.0, UI.1));
 
-        // Off: the window takes SDR again, through the output pass.
+        // Off: restore the original SDR drawing, including the target formats.
         let mut off = settings();
         off.enabled = false;
         ctx.gfx.set_hdr_output(off);
@@ -914,19 +926,9 @@ fn hdr_switches_on_and_off_while_running_in_a_window_opened_in_sdr() {
         assert_eq!(status.metadata, None, "no metadata in SDR");
         let (format, sdr) = output(&mut ctx);
         assert_eq!(format, Srgb, "round {round}: the window in SDR");
-        assert_eq!(at(&sdr, UI), [1.0; 4]);
-        for (i, (p, q)) in sdr.iter().zip(&plain).enumerate() {
-            for c in 0..3 {
-                assert!(
-                    (p[c] - q[c]).abs() <= 1.5 / 255.0,
-                    "round {round}: SDR after HDR looks as the plain SDR frame at pixel {i}: {p:?} vs {q:?}"
-                );
-            }
-        }
-        match &off_frame {
-            None => off_frame = Some(sdr),
-            Some(first) => assert_eq!(&sdr, first, "round {round}: the same SDR frame each time"),
-        }
+        assert_eq!(formats(&ctx), (Srgb, Some(Srgb), Srgb), "round {round}: direct SDR");
+        assert!(sdr == plain, "round {round}: bit-identical to SDR before switching");
+        assert_eq!(shot(&mut ctx).pixel(UI.0, UI.1), plain_shot.pixel(UI.0, UI.1));
     }
 }
 

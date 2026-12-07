@@ -102,6 +102,7 @@ src/logs.rs | impl Send for Saved | tests/control.rs::the_game_output_is_kept_fo
 
 # SDL 3 for the `gamepad-sdl` backend: its gamepads, through SDL's own
 # virtual gamepads in the test (no device, no window).
+src/gamepad_sdl_sys.rs | has_extra_inputs | src/gamepad_sdl_sys.rs::tests::a_virtual_sdl_pad_reaches_the_engine_with_motion_and_both_kinds_of_rumble | c-library
 src/gamepad_sdl_sys.rs | impl Send for Sdl | src/gamepad_sdl_sys.rs::tests::a_virtual_sdl_pad_reaches_the_engine_with_motion_and_both_kinds_of_rumble | c-library
 src/gamepad_sdl_sys.rs | error | src/gamepad_sdl_sys.rs::tests::a_virtual_sdl_pad_reaches_the_engine_with_motion_and_both_kinds_of_rumble | c-library
 src/gamepad_sdl_sys.rs | text | src/gamepad_sdl_sys.rs::tests::a_virtual_sdl_pad_reaches_the_engine_with_motion_and_both_kinds_of_rumble | c-library
@@ -125,6 +126,7 @@ src/gamepad_sdl_sys.rs | Sdl::joystick_type | src/gamepad_sdl_sys.rs::tests::a_v
 src/gamepad_sdl_sys.rs | Sdl::open_joystick | src/gamepad_sdl_sys.rs::tests::a_virtual_sdl_pad_reaches_the_engine_with_motion_and_both_kinds_of_rumble | c-library
 src/gamepad_sdl_sys.rs | Sdl::haptic_effect | src/gamepad_sdl_sys.rs::tests::a_virtual_sdl_pad_reaches_the_engine_with_motion_and_both_kinds_of_rumble | c-library
 src/gamepad_sdl_sys.rs | Sdl::haptic_autocenter | src/gamepad_sdl_sys.rs::tests::a_virtual_sdl_pad_reaches_the_engine_with_motion_and_both_kinds_of_rumble | c-library
+src/gamepad_sdl_sys.rs | Sdl::haptic_gain | src/gamepad_sdl_sys.rs::tests::a_virtual_sdl_pad_reaches_the_engine_with_motion_and_both_kinds_of_rumble | c-library
 
 # The system's keyboard layout, for key labels (macOS: Carbon's
 # UCKeyTranslate; Windows: user32's MapVirtualKeyExW).

@@ -223,6 +223,10 @@ pub fn binding_label(binding: &ButtonBinding) -> String {
         ButtonBinding::Mouse(button) => format!("Mouse {button:?}"),
         ButtonBinding::Gamepad { button, .. } => format!("Pad {button:?}"),
         ButtonBinding::Gesture(gesture) => format!("Gesture {gesture:?}"),
+        ButtonBinding::Joystick { button, .. } => format!("Joystick button {}", button.saturating_add(1)),
+        ButtonBinding::JoystickHat { hat, direction, .. } => {
+            format!("Joystick hat {} {direction:?}", hat.saturating_add(1))
+        }
     }
 }
 

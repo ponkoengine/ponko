@@ -370,13 +370,10 @@ impl Plugin for Hud {
 
     fn setup(&self, ctx: &mut Ctx) {
         let ui = &mut ctx.ui;
-        // A HUD for the counter: always shown, under every screen. A root
-        // is a panel; this one is see-through, so the yard shows around the counter.
-        let corner = ui
-            .root()
-            .layout(UiLayout::fill().padding(16.0))
-            .background(Color::TRANSPARENT)
-            .id();
+        // A HUD for the counter: always shown, under every screen. A HUD
+        // root that fills the window is see-through, so the yard shows
+        // around the counter.
+        let corner = ui.root().layout(UiLayout::fill().padding(16.0)).id();
         let count = ui
             .label(corner, "")
             .layout(UiLayout::fixed(320.0, 32.0))

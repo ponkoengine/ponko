@@ -21,6 +21,7 @@ impl Ui {
             PaintState::Disabled => n.paint.disabled,
             PaintState::Pressed => self.widget_fill(id, n.paint.pressed),
             PaintState::Hovered | PaintState::Focused => self.widget_fill(id, n.paint.hover),
+            PaintState::Idle if self.clear_hud_backdrop(n) => Color::TRANSPARENT,
             PaintState::Idle => self.widget_fill(id, n.paint.background),
         })
     }
@@ -594,5 +595,111 @@ mod tests {
         // #767676 on white is the classic 4.54:1.
         let grey = Color::rgb(118.0 / 255.0, 118.0 / 255.0, 118.0 / 255.0);
         assert!((contrast(grey, Color::WHITE) - 4.54).abs() < 0.01);
+    }
+
+    /// The fill root `id` is drawn with after a frame in an 800x600 window.
+    fn drawn_fill(ui: &mut Ui, id: UiId) -> Color {
+        ui.frame(glam::vec2(800.0, 600.0), &crate::ui::UiInput::default());
+        ui.shown_fill(id).expect("a live node")
+    }
+
+    /// The guide's HUD: a full-window root with a label, nothing painted.
+    fn guide_hud(ui: &mut Ui) -> UiId {
+        let corner = ui.root().layout(UiLayout::fill().padding(16.0)).id();
+        ui.label(corner, "Coins: 0");
+        corner
+    }
+
+    #[test]
+    fn a_full_window_hud_root_with_no_background_set_draws_none() {
+        let mut ui = Ui::default();
+        let hud = guide_hud(&mut ui);
+        let panel = ui.theme().panel;
+        assert_eq!(drawn_fill(&mut ui, hud), panel, "not shown yet: the theme's panel");
+        ui.show_hud(hud);
+        assert_eq!(drawn_fill(&mut ui, hud).a, 0.0, "a HUD over the game is see-through");
+        // Its paint is untouched: hiding it, or reading it, gives what it had.
+        assert_eq!(ui.paint(hud).unwrap().background, panel);
+        ui.hide_hud(hud);
+        ui.push_modeless(hud);
+        // (A screen's root may take the focus, and the hover color with it.)
+        assert_eq!(
+            drawn_fill(&mut ui, hud).a,
+            1.0,
+            "pushed as a screen it is a panel again"
+        );
+    }
+
+    #[test]
+    fn a_hud_root_given_a_background_keeps_it_even_the_themes_own_color() {
+        let mut ui = Ui::default();
+        let panel = ui.theme().panel;
+        let built = ui.root().layout(UiLayout::fill()).background(panel).id();
+        let painted = ui.root().layout(UiLayout::fill()).id();
+        ui.set_paint(painted, crate::ui::UiPaint::default());
+        let tinted = ui
+            .root()
+            .layout(UiLayout::fill())
+            .background(Color::rgba(0.0, 0.0, 0.0, 0.4))
+            .id();
+        let tweened = ui.root().layout(UiLayout::fill()).id();
+        for id in [built, painted, tinted, tweened] {
+            ui.show_hud(id);
+        }
+        ui.animate(tweened, crate::ui::UiTween::background(Color::RED).seconds(0.0));
+        assert_eq!(drawn_fill(&mut ui, built), panel);
+        assert_eq!(ui.shown_fill(painted), Some(crate::ui::UiPaint::default().background));
+        assert_eq!(ui.shown_fill(tinted), Some(Color::rgba(0.0, 0.0, 0.0, 0.4)));
+        assert_eq!(ui.shown_fill(tweened), Some(Color::RED));
+    }
+
+    #[test]
+    fn screens_and_hud_roots_smaller_than_the_window_keep_the_themes_panel() {
+        let mut ui = Ui::default();
+        let panel = ui.theme().panel;
+        let menu = guide_hud(&mut ui);
+        ui.push_modeless(menu);
+        let pause = guide_hud(&mut ui);
+        ui.push_modal(pause);
+        let corner = ui.root().layout(UiLayout::fixed(240.0, 160.0)).id();
+        ui.show_hud(corner);
+        let bar = ui.root().layout(UiLayout::row(40.0)).id();
+        ui.show_hud(bar);
+        let textured = guide_hud(&mut ui);
+        let image = crate::ui::UiPaint {
+            texture: Some(crate::texture::Texture::new(1, 4, 4)),
+            ..Default::default()
+        };
+        ui.node_mut(textured).unwrap().paint = image;
+        ui.show_hud(textured);
+        drawn_fill(&mut ui, menu);
+        for (name, id) in [("menu", menu), ("pause", pause)] {
+            assert_eq!(ui.shown_fill(id), ui.fill_in(id, ui.paint_state(id)), "{name}");
+            assert_eq!(ui.shown_fill(id).unwrap().a, 1.0, "{name} covers what is below");
+        }
+        for (name, id) in [("corner", corner), ("bar", bar)] {
+            assert_eq!(ui.shown_fill(id), Some(panel), "{name}");
+        }
+        assert_eq!(
+            ui.shown_fill(textured),
+            Some(image.background),
+            "a backdrop image keeps its fill"
+        );
+    }
+
+    #[test]
+    fn a_root_shown_as_a_hud_later_clears_at_once_with_no_fade() {
+        let mut ui = Ui::default();
+        ui.set_theme(UiTheme {
+            transition: crate::ui::UiTransition::new(0.5),
+            ..Default::default()
+        });
+        let panel = ui.theme().panel;
+        let hud = guide_hud(&mut ui);
+        assert_eq!(drawn_fill(&mut ui, hud), panel);
+        ui.show_hud(hud);
+        assert_eq!(drawn_fill(&mut ui, hud).a, 0.0, "the first frame shown is see-through");
+        ui.hide_hud(hud);
+        assert_eq!(drawn_fill(&mut ui, hud), panel, "hidden, it is a panel at once");
     }
 }

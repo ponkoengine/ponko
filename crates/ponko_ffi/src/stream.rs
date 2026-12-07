@@ -237,6 +237,59 @@ pub unsafe extern "C" fn ponko_cells_is_loaded(
     })
 }
 
+/// Where the game's coordinates sit in the world (Rust
+/// `CellStreamer::set_origin`): give it the origin from
+/// `ponko_ctx_world_origin` in a game that shifts the origin, and cells stay
+/// on one absolute grid, so a cell names the same place before and after a
+/// shift. `ponko_cells_update` and `ponko_cells_corner` keep taking and
+/// giving local coordinates.
+/// ```
+/// use ponko_ffi::*;
+/// let s = ponko_cells_new(256.0, 300.0, 400.0);
+/// let mut corner = PonkoVec3::default();
+/// unsafe {
+///     assert_eq!(ponko_cells_set_origin(s, PonkoDVec3 { x: 8192.0, y: 0.0, z: 0.0 }), PonkoStatus::PONKO_OK);
+///     assert_eq!(ponko_cells_corner(s, PonkoCell { x: 33, z: 0 }, &mut corner), PonkoStatus::PONKO_OK);
+///     ponko_cells_free(s);
+/// }
+/// assert_eq!(corner.x, 33.0 * 256.0 - 8192.0);
+/// ```
+/// # Safety
+/// `cells` must be null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_cells_set_origin(
+    cells: *mut PonkoCellStreamer,
+    origin: crate::PonkoDVec3,
+) -> PonkoStatus {
+    boundary(|| {
+        // SAFETY: forwarded caller contract.
+        let s = unsafe { cells_mut(cells)? };
+        s.cells.set_origin(origin.into());
+        Ok(())
+    })
+}
+
+/// Where `cell` starts, in local coordinates: its corner with the lowest X
+/// and Z, at height 0 (Rust `CellStreamer::corner`).
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_cells_corner(std::ptr::null_mut(), Default::default(), std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `cells` must be null or live; `out_corner` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_cells_corner(
+    cells: *mut PonkoCellStreamer,
+    cell: PonkoCell,
+    out_corner: *mut PonkoVec3,
+) -> PonkoStatus {
+    boundary(|| {
+        // SAFETY: forwarded caller contract.
+        let s = unsafe { cells_mut(cells)? };
+        // SAFETY: forwarded caller contract.
+        unsafe { out(out_corner, to_c(s.cells.corner((cell.x, cell.z)))) }
+    })
+}
+
 /// Forgets every cell, as if none were loaded.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_cells_clear(std::ptr::null_mut()) } as u32, 1);

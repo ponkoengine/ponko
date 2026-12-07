@@ -5340,7 +5340,7 @@ public:
     void set_fade_as_group(id node, bool on = true) { detail::check(ponko_ctx_ui_set_fade_as_group(raw_, target_, node, on)); }
     /// Whether `node` fades as one image.
     bool fades_as_group(id node) const { bool on = false; detail::check(ponko_ctx_ui_fades_as_group(raw_, target_, node, &on)); return on; }
-    /// Shows the tree under `root` as a HUD: drawn below every screen, never closed by Escape, never takes input.
+    /// Shows the tree under `root` as a HUD: drawn below every screen, never closed by Escape, never takes input. A root that fills the window (`ui::fill()`) draws no background unless given a paint (`set_paint`), so the game shows around it.
     void show_hud(id root) { detail::check(ponko_ctx_ui_show_hud(raw_, target_, root)); }
     /// Takes a HUD off the screen; its nodes stay.
     void hide_hud(id root) { detail::check(ponko_ctx_ui_hide_hud(raw_, target_, root)); }
@@ -5895,8 +5895,15 @@ public:
         bool loaded = false; std::size_t n = 0;
         detail::check(ponko_cells_is_loaded(raw_.get(), cell{0, 0}, &loaded, &n)); return n;
     }
-    /// Where a cell starts: its corner with the lowest X and Z, at height 0.
-    vec3 corner(cell c) const noexcept { return {float(c.x) * cell_size_, 0.0f, float(c.z) * cell_size_}; }
+    /// Where a cell starts, in local coordinates: its corner with the lowest X and Z, at height 0.
+    vec3 corner(cell c) const noexcept {
+        vec3 at{float(c.x) * cell_size_, 0.0f, float(c.z) * cell_size_};
+        (void)ponko_cells_corner(raw_.get(), c, &at);
+        return at;
+    }
+    /// Where the game's coordinates sit in the world (ctx::world_origin), in a
+    /// game that shifts the origin: cells then stay on one absolute grid.
+    void set_origin(PonkoDVec3 origin) { detail::check(ponko_cells_set_origin(raw_.get(), origin)); }
     /// Forgets every cell, as if none were loaded.
     void clear() { detail::check(ponko_cells_clear(raw_.get())); }
 };
@@ -6042,6 +6049,10 @@ public:
     /// Binds action `name` (replacing an action of that name). Throws ponko::error for an empty name or an
     /// invalid binding.
     void set(const char* name, const action& a) { detail::check(ponko_action_map_set(raw_, name, a.kind, a.bindings.data(), a.bindings.size())); }
+    /// Adds an indexed joystick source, creating a matching action if needed.
+    void add_joystick_binding(const char* name, PonkoJoystickBinding binding) {
+        detail::check(ponko_action_map_add_joystick_binding(raw_, name, binding));
+    }
     /// Removes action `name` (nothing if there is none).
     void remove(const char* name) { detail::check(ponko_action_map_remove(raw_, name)); }
     /// The number of actions (Rust `ActionMap::len`).
@@ -8179,6 +8190,38 @@ public:
     void stop_rumble(gamepad p) { detail::check(ponko_ctx_gamepad_stop_rumble(raw_, p.slot)); }
     /// The motor levels gamepad `p` is asked to play now.
     motor_levels rumble_levels(gamepad p) const { motor_levels m{}; detail::check(ponko_ctx_gamepad_rumble_levels(raw_, p.slot, &m)); return m; }
+    /// Reads a joystick slot's layout, capabilities, and connection edges.
+    PonkoJoystickInfo joystick_info(std::uint32_t slot) const {
+        PonkoJoystickInfo info{};
+        detail::check(ponko_ctx_joystick_info(raw_, slot, &info));
+        return info;
+    }
+    /// The system's name for an indexed joystick.
+    std::string joystick_name(std::uint32_t slot) const {
+        return detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_joystick_name(raw_, slot, b, c, n); });
+    }
+    /// The raw value of an indexed joystick axis.
+    float joystick_axis(std::uint32_t slot, std::size_t axis) const {
+        float value{};
+        detail::check(ponko_ctx_joystick_axis(raw_, slot, axis, &value));
+        return value;
+    }
+    /// An indexed joystick button and its edges.
+    PonkoJoystickButtonState joystick_button(std::uint32_t slot, std::size_t button) const {
+        PonkoJoystickButtonState value{};
+        detail::check(ponko_ctx_joystick_button(raw_, slot, button, &value));
+        return value;
+    }
+    /// An indexed hat's direction, positive right and down.
+    PonkoJoystickHat joystick_hat(std::uint32_t slot, std::size_t hat) const {
+        PonkoJoystickHat value{};
+        detail::check(ponko_ctx_joystick_hat(raw_, slot, hat, &value));
+        return value;
+    }
+    /// Sets directional force feedback. An empty request stops it.
+    void set_force_feedback(std::uint32_t slot, PonkoForceFeedback request) {
+        detail::check(ponko_ctx_set_force_feedback(raw_, slot, request));
+    }
     /// What gamepad `p` is (family, ids, capabilities); empty for a slot with no described pad.
     std::optional<ponko::gamepad_info> gamepad_info(gamepad p) const {
         ponko::gamepad_info i{}; bool connected = false;
@@ -10190,6 +10233,23 @@ public:
     void set_camera3d(const ponko::camera3d_ex& c) { detail::check(ponko_ctx_set_camera3d_ex(raw_, &c)); }
     /// Turns the 3D camera to look at `target`, +Y up.
     void camera3d_look_at(vec3 target) { detail::check(ponko_ctx_camera3d_look_at(raw_, target)); }
+    /// Where local zero is in the world, in doubles (Rust `Ctx::world_origin`).
+    PonkoDVec3 world_origin() const { PonkoDVec3 o{}; detail::check(ponko_ctx_world_origin(raw_, &o, nullptr)); return o; }
+    /// How many times the origin has moved: positions you keep yourself
+    /// move when it changes.
+    std::uint64_t world_origin_shifts() const {
+        PonkoDVec3 o{}; std::uint64_t n = 0; detail::check(ponko_ctx_world_origin(raw_, &o, &n)); return n;
+    }
+    /// Moves local zero by `delta`: every 3D position the engine holds
+    /// becomes `position - delta` at once (Rust `Ctx::shift_origin`).
+    void shift_origin(vec3 delta) { detail::check(ponko_ctx_shift_origin(raw_, delta)); }
+    /// Keeps `focus` within `radius` of local zero, shifting by whole steps
+    /// once it is farther; the shift, if there was one (Rust `Ctx::keep_origin_near`).
+    std::optional<vec3> keep_origin_near(vec3 focus, float radius) {
+        vec3 shift{}; detail::check(ponko_ctx_keep_origin_near(raw_, focus, radius, &shift));
+        if (shift.x == 0.0f && shift.y == 0.0f && shift.z == 0.0f) return std::nullopt;
+        return shift;
+    }
     /// Skip models hidden behind what was drawn a frame or two before (off by default).
     void set_occlusion_culling(bool on) { detail::check(ponko_ctx_set_occlusion_culling(raw_, on)); }
     /// Whether occlusion culling is on (see set_occlusion_culling).

@@ -106,6 +106,14 @@ impl Renderer3D {
         Ok(())
     }
 
+    /// Moves the map by `-delta`: its corner, and its heights through the
+    /// height outside (each texel holds its height minus that).
+    pub(crate) fn shift_terrain_height(&mut self, delta: glam::Vec3) {
+        if let Some(map) = &mut self.terrain_height {
+            map.desc.shift_origin(delta);
+        }
+    }
+
     /// Frees the terrain height map: the shaders read no map again.
     pub(crate) fn free_terrain_height_map(&mut self, device: &wgpu::Device) {
         if self.terrain_height.take().is_none() {

@@ -1474,6 +1474,40 @@ impl Physics3D {
         joints::forget(self);
         self.remove_where(|_| true);
     }
+
+    /// Moves every body and collider by `-delta`, and the poses physics
+    /// draws between, for [`Ctx::shift_origin`](crate::prelude::Ctx::shift_origin):
+    /// nothing is made again, so velocities, contacts and sleep carry on,
+    /// and queries see the moved world at once.
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        if delta == Vec3::ZERO {
+            return;
+        }
+        let d = to_rp(delta);
+        for (_, body) in self.world.bodies.iter_mut() {
+            let mut pose = *body.position();
+            pose.translation -= d;
+            body.set_position(pose, false);
+        }
+        for (_, collider) in self.world.colliders.iter_mut() {
+            if collider.parent().is_none() {
+                let mut pose = *collider.position();
+                pose.translation -= d;
+                collider.set_position(pose);
+            }
+        }
+        self.world
+            .bodies
+            .propagate_modified_body_positions_to_colliders(&mut self.world.colliders);
+        self.world.detect_collisions(&(), &());
+        for link in self.links.iter_mut() {
+            link.written.position -= delta;
+            link.prev.position -= delta;
+            link.curr.position -= delta;
+            let [x0, z0, x1, z1] = link.rect;
+            link.rect = [x0 - delta.x, z0 - delta.z, x1 - delta.x, z1 - delta.z];
+        }
+    }
 }
 
 /// The body's own mass and center of mass, if it has them, on its collider

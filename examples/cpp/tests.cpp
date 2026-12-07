@@ -6261,11 +6261,38 @@ static void steam_services_without_steam() {
     CHECK(!ponko::steam::cloud_enabled());
 }
 
+static void joystick_inputs_and_effects() {
+    ponko::game("joystick", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        ponko::action_map map;
+        PonkoJoystickBinding binding{};
+        binding.source = PONKO_JOYSTICK_BIND_AXIS;
+        binding.range = PONKO_JOYSTICK_AXIS_UNIPOLAR;
+        binding.saturation = 1.0f;
+        map.add_joystick_binding("pedal", binding);
+        ctx.set_actions(map);
+        CHECK(ponko_ctx_feed_input(ctx.raw(), 9, 0, 0, 0) == PONKO_OK);
+        CHECK(ponko_ctx_feed_input(ctx.raw(), 11, 0, 0, -0.5f) == PONKO_OK);
+        CHECK(ponko_ctx_feed_input(ctx.raw(), 12, 0, 19, 1) == PONKO_OK);
+        CHECK(ponko_ctx_feed_input(ctx.raw(), 13, 0, 0, 3) == PONKO_OK);
+        CHECK(ctx.joystick_info(0).connected);
+        CHECK(ctx.joystick_name(0).empty());
+        CHECK(ctx.joystick_axis(0, 0) == -0.5f);
+        CHECK(ctx.action_axis("pedal") == 0.25f);
+        CHECK(ctx.joystick_button(0, 19).pressed);
+        CHECK(ctx.joystick_hat(0, 0).y == -1);
+        PonkoForceFeedback force{};
+        force.spring = 0.1f;
+        ctx.set_force_feedback(0, force);
+        ctx.set_force_feedback(0, {});
+    });
+}
+
 int main() {
     rollback_two_peers();
     steam_services_without_steam();
     hdr_output();
     controllers();
+    joystick_inputs_and_effects();
     key_labels();
     required_components();
     game_states();

@@ -965,7 +965,10 @@ impl Ui {
             UiProperty::Opacity => look.opacity = v[0],
             UiProperty::Scale => look.scale = v[0],
             UiProperty::Offset => look.offset = Vec2::new(v[0], v[1]),
-            UiProperty::Background => n.paint.background = color,
+            UiProperty::Background => {
+                n.paint.background = color;
+                n.own_background = true;
+            }
             UiProperty::TextColor => n.paint.color = color,
             UiProperty::Width | UiProperty::Height => {
                 let layout = n.layout;
@@ -1323,6 +1326,14 @@ impl Ui {
             if let Some(n) = self.node_mut(root) {
                 n.motion.look = Look::REST;
             }
+        }
+    }
+
+    /// Node `id`'s state look starts again from what it gives now, with no
+    /// transition from what it showed before.
+    pub(super) fn restart_state(&mut self, id: UiId) {
+        if let Some(n) = self.node_mut(id) {
+            n.motion.fade.set = false;
         }
     }
 

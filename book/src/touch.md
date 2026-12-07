@@ -352,8 +352,10 @@ window.
 ```rust
 # use ponko::prelude::*;
 # fn setup(ctx: &mut Ctx) {
-// A backdrop under everything, the notch too.
-let backdrop = ctx.ui.root().layout(UiLayout::fill()).id();
+// A backdrop under everything, the notch too: a HUD root that fills the
+// window is see-through unless it is given a background.
+let panel = ctx.ui.theme().panel;
+let backdrop = ctx.ui.root().layout(UiLayout::fill()).background(panel).id();
 ctx.ui.show_hud(backdrop);
 // The score in the top left corner of what the player can see.
 let hud = ctx.ui.root().layout(UiLayout::fill()).inside_safe_area().id();

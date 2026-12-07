@@ -403,7 +403,10 @@ pub(super) fn gpu_adjusted(
 }
 
 /// A device opened with an adapter that can present to a surface, the
-/// adapter, and the surface.
+/// adapter, and the surface. Only the macOS tests on a bare `CAMetalLayer`
+/// use it, so it is compiled on macOS alone (elsewhere it is dead code,
+/// which the Linux and Windows lint builds refuse).
+#[cfg(target_os = "macos")]
 pub(crate) struct SurfaceGpu {
     /// The surface `gpu_with_surface` was given to make (dropped first).
     pub surface: wgpu::Surface<'static>,
@@ -419,6 +422,8 @@ pub(crate) struct SurfaceGpu {
 /// was picked with `WGPU_BACKEND`) is a capability skip with the reason
 /// `make_surface` gives; a missing adapter or device is reported as for
 /// [`gpu`]. Whatever the surface draws from (the layer) must outlive it.
+/// macOS only, like [`SurfaceGpu`].
+#[cfg(target_os = "macos")]
 pub(crate) fn gpu_with_surface(
     make_surface: impl FnOnce(&wgpu::Instance) -> Result<wgpu::Surface<'static>, String>,
 ) -> Option<SurfaceGpu> {

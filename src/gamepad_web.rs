@@ -25,8 +25,10 @@
 //! `trigger-rumble` (see [`crate::web_rumble`]); there is no motion, as with
 //! gilrs on the web.
 
+use crate::input::joystick::INDEXED_CONTROLS;
 use crate::input::{
-    ControllerFamily, DeviceKey, GamepadAxis, GamepadBackend, GamepadButton, GamepadEvents, GamepadInfo, MotorLevels,
+    ControllerFamily, DeviceKey, GamepadAxis, GamepadBackend, GamepadButton, GamepadEvents, GamepadInfo, JoystickInfo,
+    MotorLevels,
 };
 use crate::web_rumble::{Actuators, WebEffect, WebRumble};
 
@@ -95,6 +97,27 @@ pub(crate) struct PadReading {
     pub(crate) trigger_rumble: bool,
     pub(crate) buttons: [ButtonReading; BUTTONS],
     pub(crate) axes: [f32; AXES],
+    /// Present for a browser gamepad with an empty mapping.
+    pub(crate) raw: Option<RawReading>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RawReading {
+    axis_count: usize,
+    button_count: usize,
+    axes: [f32; INDEXED_CONTROLS],
+    buttons: [bool; INDEXED_CONTROLS],
+}
+
+impl Default for RawReading {
+    fn default() -> Self {
+        Self {
+            axis_count: 0,
+            button_count: 0,
+            axes: [0.0; INDEXED_CONTROLS],
+            buttons: [false; INDEXED_CONTROLS],
+        }
+    }
 }
 
 /// Where the readings come from, and where rumble goes: the browser
@@ -102,7 +125,7 @@ pub(crate) struct PadReading {
 pub(crate) trait ReadPads: Actuators + Send + 'static {
     /// Replaces `into` with the gamepads connected now. `known(index)` says
     /// whether the backend already has that pad, whose `id` it then needn't read.
-    fn read(&mut self, known: &dyn Fn(u32) -> bool, into: &mut Vec<PadReading>);
+    fn read(&mut self, known: &dyn Fn(u32, bool) -> bool, into: &mut Vec<PadReading>);
 }
 
 /// A pad the backend has reported connected, and what it last reported.
@@ -122,6 +145,7 @@ struct Known {
 pub(crate) struct WebGamepads<R: ReadPads> {
     reader: R,
     known: Vec<Known>,
+    raw: Vec<(u32, RawReading)>,
     /// This poll's readings, kept so polling doesn't allocate.
     readings: Vec<PadReading>,
     /// The rumble playing, replayed before the browser ends it.
@@ -133,6 +157,7 @@ impl<R: ReadPads> WebGamepads<R> {
         Self {
             reader,
             known: Vec::with_capacity(MAX_PADS),
+            raw: Vec::with_capacity(MAX_PADS),
             readings: Vec::with_capacity(MAX_PADS),
             rumble: WebRumble::default(),
         }
@@ -169,11 +194,27 @@ impl<R: ReadPads> GamepadBackend for WebGamepads<R> {
     fn poll(&mut self, events: &mut GamepadEvents<'_>) {
         let known = &self.known;
         let rumble = &mut self.rumble;
-        self.reader
-            .read(&|index| known.iter().any(|k| k.index == index), &mut self.readings);
+        let raw = &self.raw;
+        self.reader.read(
+            &|index, is_raw| {
+                if is_raw {
+                    raw.iter().any(|r| r.0 == index)
+                } else {
+                    known.iter().any(|k| k.index == index)
+                }
+            },
+            &mut self.readings,
+        );
+        self.raw.retain(|(index, _)| {
+            let here = self.readings.iter().any(|r| r.index == *index && r.raw.is_some());
+            if !here {
+                events.joystick_disconnected(DeviceKey(u64::from(*index)));
+            }
+            here
+        });
         // Gone since the last poll: disconnected.
         self.known.retain(|k| {
-            let here = self.readings.iter().any(|r| r.index == k.index);
+            let here = self.readings.iter().any(|r| r.index == k.index && r.raw.is_none());
             if !here {
                 let device = DeviceKey(u64::from(k.index));
                 rumble.forget(device);
@@ -183,6 +224,34 @@ impl<R: ReadPads> GamepadBackend for WebGamepads<R> {
         });
         for reading in &self.readings {
             let device = DeviceKey(u64::from(reading.index));
+            if let Some(raw) = &reading.raw {
+                let last = if let Some(at) = self.raw.iter().position(|(index, _)| *index == reading.index) {
+                    &mut self.raw[at].1
+                } else {
+                    let parsed = info_from_id(reading.id.as_deref().unwrap_or(""));
+                    let mut info = JoystickInfo::new(parsed.name).layout(raw.axis_count, raw.button_count, 0);
+                    info.vendor_id = parsed.vendor_id;
+                    info.product_id = parsed.product_id;
+                    if events.joystick_connected(device, info).is_none() {
+                        continue;
+                    }
+                    self.raw.push((reading.index, RawReading::default()));
+                    let at = self.raw.len() - 1;
+                    &mut self.raw[at].1
+                };
+                for (i, (&now, &before)) in raw.axes.iter().zip(&last.axes).enumerate() {
+                    if now != before {
+                        events.joystick_axis(device, i, now);
+                    }
+                }
+                for (i, (&now, &before)) in raw.buttons.iter().zip(&last.buttons).enumerate() {
+                    if now != before {
+                        events.joystick_button(device, i, now);
+                    }
+                }
+                *last = raw.clone();
+                continue;
+            }
             let at = match self.known.iter().position(|k| k.index == reading.index) {
                 Some(at) => at,
                 None => {
@@ -265,7 +334,7 @@ impl Actuators for BrowserPads {
 
 #[cfg(target_arch = "wasm32")]
 impl ReadPads for BrowserPads {
-    fn read(&mut self, known: &dyn Fn(u32) -> bool, into: &mut Vec<PadReading>) {
+    fn read(&mut self, known: &dyn Fn(u32, bool) -> bool, into: &mut Vec<PadReading>) {
         use wasm_bindgen::{JsCast, JsValue};
         into.clear();
         let get = |object: &JsValue, key: &str| js_sys::Reflect::get(object, &JsValue::from_str(key)).ok();
@@ -285,31 +354,61 @@ impl ReadPads for BrowserPads {
                 continue;
             }
             let index = get(&pad, "index").and_then(|i| i.as_f64()).map_or(slot, |i| i as u32);
+            let is_raw = get(&pad, "mapping").is_some_and(|mapping| mapping == JsValue::from_str(""));
+            let is_new = !known(index, is_raw);
             let mut reading = PadReading {
                 index,
-                id: (!known(index)).then(|| get(&pad, "id").and_then(|id| id.as_string()).unwrap_or_default()),
-                rumble: !known(index) && crate::web_rumble::Browser::has_actuator(&pad),
-                trigger_rumble: !known(index) && crate::web_rumble::Browser::has_trigger_actuator(&pad),
+                id: is_new.then(|| get(&pad, "id").and_then(|id| id.as_string()).unwrap_or_default()),
+                rumble: is_new && !is_raw && crate::web_rumble::Browser::has_actuator(&pad),
+                trigger_rumble: is_new && !is_raw && crate::web_rumble::Browser::has_trigger_actuator(&pad),
                 ..PadReading::default()
             };
-            if let Some(buttons) = get(&pad, "buttons") {
-                for (i, button) in reading.buttons.iter_mut().enumerate() {
-                    let Ok(b) = js_sys::Reflect::get_u32(&buttons, i as u32) else {
-                        break;
-                    };
-                    if b.is_undefined() || b.is_null() {
-                        break;
-                    }
-                    button.pressed = get(&b, "pressed").is_some_and(|p| p.is_truthy());
-                    button.value = get(&b, "value").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+            let buttons = get(&pad, "buttons");
+            let axes = get(&pad, "axes");
+            let len = |list: &JsValue| get(list, "length").and_then(|l| l.as_f64()).unwrap_or(0.0) as usize;
+            let axis_value = |list: &JsValue, i: usize| {
+                js_sys::Reflect::get_u32(list, i as u32)
+                    .ok()
+                    .and_then(|a| a.as_f64())
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(0.0) as f32
+            };
+            let button_value = |list: &JsValue, i: usize| {
+                let b = js_sys::Reflect::get_u32(list, i as u32).ok()?;
+                if b.is_undefined() || b.is_null() {
+                    return None;
                 }
-            }
-            if let Some(axes) = get(&pad, "axes") {
-                for (i, axis) in reading.axes.iter_mut().enumerate() {
-                    *axis = js_sys::Reflect::get_u32(&axes, i as u32)
-                        .ok()
-                        .and_then(|a| a.as_f64())
-                        .unwrap_or(0.0) as f32;
+                Some(ButtonReading {
+                    pressed: get(&b, "pressed").is_some_and(|p| p.is_truthy()),
+                    value: get(&b, "value").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                })
+            };
+            if is_raw {
+                let mut raw = RawReading::default();
+                if let Some(buttons) = buttons {
+                    raw.button_count = len(&buttons);
+                    for (i, button) in raw.buttons.iter_mut().take(raw.button_count).enumerate() {
+                        *button = button_value(&buttons, i).is_some_and(|b| b.pressed);
+                    }
+                }
+                if let Some(axes) = axes {
+                    raw.axis_count = len(&axes);
+                    for (i, axis) in raw.axes.iter_mut().take(raw.axis_count).enumerate() {
+                        *axis = axis_value(&axes, i);
+                    }
+                }
+                reading.raw = Some(raw);
+            } else {
+                if let Some(buttons) = buttons {
+                    for (i, button) in reading.buttons.iter_mut().enumerate() {
+                        let Some(value) = button_value(&buttons, i) else { break };
+                        *button = value;
+                    }
+                }
+                if let Some(axes) = axes {
+                    for (i, axis) in reading.axes.iter_mut().enumerate() {
+                        *axis = axis_value(&axes, i);
+                    }
                 }
             }
             into.push(reading);
@@ -381,11 +480,11 @@ mod tests {
     }
 
     impl ReadPads for Fed {
-        fn read(&mut self, known: &dyn Fn(u32) -> bool, into: &mut Vec<PadReading>) {
+        fn read(&mut self, known: &dyn Fn(u32, bool) -> bool, into: &mut Vec<PadReading>) {
             into.clear();
             for pad in self.pads.lock().unwrap().iter() {
                 let mut pad = pad.clone();
-                if known(pad.index) {
+                if known(pad.index, pad.raw.is_some()) {
                     pad.id = None;
                 } else {
                     *self.ids_read.lock().unwrap() += 1;
@@ -432,6 +531,42 @@ mod tests {
 
     fn near(got: f32, want: f32) {
         assert!((got - want).abs() < 1e-6, "{got}, not {want}");
+    }
+
+    #[test]
+    fn unmapped_browser_devices_keep_raw_axes_and_buttons_beside_mapped_pads() {
+        let fed = Fed::default();
+        let mut raw = RawReading {
+            axis_count: 7,
+            button_count: 20,
+            ..Default::default()
+        };
+        raw.axes[6] = -0.75;
+        raw.buttons[19] = true;
+        fed.set(|pads| {
+            pads.push(rumbling_pad(0));
+            pads.push(PadReading {
+                index: 1,
+                id: Some("054c-09cc-Flight stick".into()),
+                raw: Some(raw),
+                ..Default::default()
+            });
+        });
+        let feed = fed.clone();
+        run(&fed, 3, move |ctx, frame| {
+            assert_eq!(ctx.input.gamepads().len(), 1);
+            if frame == 0 {
+                let joystick = ctx.input.joysticks()[0];
+                let info = ctx.input.joystick_info(joystick).unwrap();
+                assert_eq!((info.axes, info.buttons, info.hats), (7, 20, 0));
+                assert_eq!(info.vendor_id, Some(0x054c));
+                assert_eq!(ctx.input.joystick_axis(joystick, 6), -0.75);
+                assert!(ctx.input.joystick_pressed(joystick, 19));
+                feed.set(|pads| pads.retain(|pad| pad.index == 0));
+            } else {
+                assert!(ctx.input.joysticks().is_empty());
+            }
+        });
     }
 
     #[test]

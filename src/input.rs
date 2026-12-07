@@ -47,8 +47,9 @@ pub use gamepad_extras::{GamepadTouchpadFinger, TriggerEffect};
 pub use glyphs::{Glyph, GlyphAtlas, Glyphs};
 pub use ime::ImeEvent;
 pub use joystick::{
-    ForceFeedback, ForceFeedbackSupport, Joystick, JoystickInfo, JoystickKind, MAX_JOYSTICK_AXES, MAX_JOYSTICK_BUTTONS,
-    MAX_JOYSTICK_HATS, MAX_JOYSTICKS, Vibration, hat_from_bits,
+    ExtendedForceFeedbackSupport, ForceFeedback, ForceFeedbackEffects, ForceFeedbackSupport, ForceRamp, ForceWaveform,
+    Joystick, JoystickInfo, JoystickKind, MAX_JOYSTICK_AXES, MAX_JOYSTICK_BUTTONS, MAX_JOYSTICK_HATS, MAX_JOYSTICKS,
+    PeriodicForce, Vibration, hat_from_bits,
 };
 pub use key_labels::KeyLabels;
 pub(crate) mod touch;
@@ -771,7 +772,8 @@ impl Input {
 
     pub(crate) fn refresh_actions(&mut self) {
         self.touch.resolve_slots(&self.actions);
-        self.actions.refresh(&self.keys, &self.mouse, &self.pads, &self.touch);
+        self.actions
+            .refresh(&self.keys, &self.mouse, &self.pads, &self.touch, &self.joysticks);
     }
 
     // --- queries (exposed through Ctx) ---
@@ -1340,6 +1342,14 @@ impl Input {
             InputEvent::FocusLost => self.release_all(),
             InputEvent::GamepadDisconnected(p) => self.disconnect_gamepad(p),
             InputEvent::GamepadConnected(p) => self.connect_gamepad_at(p, GamepadInfo::default()),
+            InputEvent::JoystickConnected(j) => self.feed_joystick_connected(
+                j,
+                JoystickInfo::default().layout(MAX_JOYSTICK_AXES, MAX_JOYSTICK_BUTTONS, MAX_JOYSTICK_HATS),
+            ),
+            InputEvent::JoystickDisconnected(j) => self.disconnect_joystick(j),
+            InputEvent::JoystickAxis(j, axis, value) => self.set_joystick_axis(j, axis, value),
+            InputEvent::JoystickButton(j, button, down) => self.set_joystick_button(j, button, down),
+            InputEvent::JoystickHat(j, hat, value) => self.set_joystick_hat(j, hat, value),
             InputEvent::GamepadMotion(p, motion) => self.set_gamepad_motion(p, motion),
             InputEvent::GamepadTouchpad(p, finger, contact) => self.set_gamepad_touchpad_finger(p, finger, contact),
             InputEvent::MouseMove(at) => self.set_mouse_pos(at),

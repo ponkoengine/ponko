@@ -522,6 +522,22 @@ impl ParticleEmitter3D {
     pub fn burst(&mut self, count: usize) {
         self.emission.burst(count, self.settings.max_particles);
     }
+
+    /// Moves world-space particles by `-delta` (see `Ctx::shift_origin`);
+    /// local ones follow their entity already.
+    #[cfg(test)]
+    pub(crate) fn positions(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.particles.iter().map(|p| p.position)
+    }
+
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        if self.settings.space == ParticleSpace3D::World {
+            for p in &mut self.particles {
+                p.position -= delta;
+            }
+        }
+    }
+
     /// Number of currently living particles.
     /// ```
     /// use ponko::prelude::*;

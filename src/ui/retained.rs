@@ -617,6 +617,10 @@ pub(super) struct Node {
     pub children: Vec<UiId>,
     pub text: String,
     pub paint: UiPaint,
+    /// A background was given to it (`background`, `set_paint`, a
+    /// background tween): a full-window HUD root draws it
+    /// ([`Ui::show_hud`]).
+    pub own_background: bool,
     pub enabled: bool,
     pub clip_children: bool,
     pub pointer_events: bool,
@@ -899,6 +903,7 @@ impl Ui {
             children: Vec::new(),
             text: String::new(),
             paint,
+            own_background: false,
             enabled: true,
             clip_children: false,
             pointer_events: true,
@@ -1048,6 +1053,7 @@ impl Ui {
     pub fn set_paint(&mut self, id: UiId, paint: UiPaint) {
         if let Some(n) = self.node_mut(id) {
             n.paint = paint;
+            n.own_background = true;
         }
     }
     /// Set label or input text. Input control characters are discarded.
@@ -1534,6 +1540,15 @@ impl Ui {
     /// ([`push_modeless`](Self::push_modeless)). Several HUDs are drawn in the
     /// order they were shown; showing one again changes nothing.
     ///
+    /// A HUD lies over the game, so a HUD root laid out to fill the window
+    /// ([`UiLayout::fill`], padding allowed) draws no background of its own
+    /// unless one was given to it: with the builder's
+    /// [`background`](super::UiBuilder::background) (any color, the theme's
+    /// [`panel`](super::UiTheme::panel) included), [`set_paint`](Self::set_paint)
+    /// or a background tween. Its children, border and texture draw as
+    /// usual. A smaller HUD root (a box in a corner) and every screen keep
+    /// the theme's panel.
+    ///
     /// # Panics
     ///
     /// Like [`push_screen_with_mode`](Self::push_screen_with_mode), for a node
@@ -1561,6 +1576,8 @@ impl Ui {
         );
         if !self.huds.contains(&root) {
             self.huds.push(root);
+            // Its fill may change with it (see above): no fade to it.
+            self.restart_state(root);
         }
         // A screen still going off stops going: it is the HUD now.
         self.screen_shown_as_hud(root);
@@ -1577,7 +1594,10 @@ impl Ui {
     /// assert!(!ui.is_hud(hud) && !ui.is_shown(hud));
     /// ```
     pub fn hide_hud(&mut self, root: UiId) {
-        self.huds.retain(|&h| h != root);
+        if self.huds.contains(&root) {
+            self.huds.retain(|&h| h != root);
+            self.restart_state(root);
+        }
     }
     /// Whether `id` is a HUD's root ([`show_hud`](Self::show_hud)) right now.
     /// ```
@@ -1590,6 +1610,18 @@ impl Ui {
     /// ```
     pub fn is_hud(&self, id: UiId) -> bool {
         self.huds.contains(&id)
+    }
+    /// Whether node `n` is a HUD root that lets the game show through: one
+    /// laid out to fill its area ([`UiLayout::fill`]) whose background
+    /// nobody set ([`show_hud`](Self::show_hud) has the rule).
+    pub(super) fn clear_hud_backdrop(&self, n: &Node) -> bool {
+        n.parent.is_none()
+            && !n.own_background
+            && n.paint.texture.is_none()
+            && self.huds.contains(&n.id)
+            && self.tree.style(n.layout).is_ok_and(|style| {
+                style.size.width == Dimension::percent(1.0) && style.size.height == Dimension::percent(1.0)
+            })
     }
     /// Pop a screen, restoring the previous focus. Nodes remain reusable.
     /// ```

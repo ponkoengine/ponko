@@ -11,12 +11,79 @@ use crate::input::Gamepad;
 use crate::input::GamepadAxis;
 use crate::input::GamepadButton;
 use crate::input::GamepadStick;
+use crate::input::joystick::Joysticks;
 use crate::input::touch::{Gesture, GestureAxis, TouchState, ZoneKind};
 use crate::input::{ButtonStates, PadState};
+use crate::input::{Joystick, JoystickInfo, JoystickKind};
 use crate::input::{Key, MAX_GAMEPADS, MouseButton};
-use glam::Vec2;
+use glam::{IVec2, Vec2};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+/// Selects the joystick model or category a binding applies to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum JoystickSelector {
+    /// Any joystick of this kind.
+    Kind(JoystickKind),
+    /// A specific USB vendor and product.
+    Usb {
+        /// USB vendor ID.
+        vendor_id: u16,
+        /// USB product ID.
+        product_id: u16,
+    },
+}
+
+impl JoystickSelector {
+    fn matches(self, info: &JoystickInfo) -> bool {
+        match self {
+            Self::Kind(kind) => info.kind == kind,
+            Self::Usb { vendor_id, product_id } => {
+                info.vendor_id == Some(vendor_id) && info.product_id == Some(product_id)
+            }
+        }
+    }
+}
+
+/// How a joystick axis is mapped before dead zone and saturation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum JoystickAxisRange {
+    /// Signed travel, from -1 to 1.
+    Full,
+    /// Only the positive half of the travel, from 0 to 1.
+    Positive,
+    /// Only the negative half, as a positive magnitude.
+    Negative,
+    /// The entire travel remapped to 0..=1, for a pedal that rests at -1.
+    Unipolar,
+}
+
+/// A direction of a joystick hat. Diagonals match both of their directions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum HatDirection {
+    /// Up.
+    Up,
+    /// Right.
+    Right,
+    /// Down.
+    Down,
+    /// Left.
+    Left,
+}
+
+impl HatDirection {
+    fn matches(self, value: IVec2) -> bool {
+        match self {
+            Self::Up => value.y < 0,
+            Self::Right => value.x > 0,
+            Self::Down => value.y > 0,
+            Self::Left => value.x < 0,
+        }
+    }
+}
 
 /// A digital source. Gamepad slots are stable while connected.
 /// ```
@@ -52,6 +119,22 @@ pub enum ButtonBinding {
     /// let jump = Action::Button(vec![ButtonBinding::Key(Key::Space), ButtonBinding::Gesture(Gesture::SwipeUp)]);
     /// ```
     Gesture(Gesture),
+    /// An indexed button on matching joysticks.
+    Joystick {
+        /// Which devices to read.
+        device: JoystickSelector,
+        /// Button index.
+        button: usize,
+    },
+    /// A direction of an indexed hat on matching joysticks.
+    JoystickHat {
+        /// Which devices to read.
+        device: JoystickSelector,
+        /// Hat index.
+        hat: usize,
+        /// Direction to read.
+        direction: HatDirection,
+    },
 }
 
 /// A scalar source. Gamepad values inside the deadzone read zero; outside
@@ -101,6 +184,21 @@ pub enum AxisBinding {
         axis: GestureAxis,
         /// What it is multiplied by.
         scale: f32,
+    },
+    /// An indexed, calibrated axis on matching joysticks. The strongest reading wins.
+    Joystick {
+        /// Which devices to read.
+        device: JoystickSelector,
+        /// Axis index.
+        axis: usize,
+        /// How to map the axis after inversion.
+        range: JoystickAxisRange,
+        /// Reverse the raw value before mapping the range.
+        invert: bool,
+        /// Magnitudes at or below this value read zero.
+        deadzone: f32,
+        /// Magnitudes at or above this value read full scale. Must exceed the dead zone.
+        saturation: f32,
     },
 }
 
@@ -719,9 +817,11 @@ impl ActionMap {
         mouse: &ButtonStates<{ MouseButton::COUNT }>,
         pads: &[PadState; MAX_GAMEPADS],
         touch: &TouchState,
+        joysticks: &Joysticks,
     ) {
         let key = |k: Key| f32::from(keys.down[k as usize]);
         let pad_axis = |p: Gamepad, a: GamepadAxis| pads.get(p.slot()).map_or(0.0, |s| s.axes[a as usize]);
+        let matching = |device: JoystickSelector| joysticks.connected().filter(move |(_, info)| device.matches(info));
         for (action, &slot) in self.bindings.values().zip(&self.order) {
             let s = &mut self.states[slot as usize];
             match action {
@@ -733,6 +833,10 @@ impl ActionMap {
                             pads.get(pad.slot()).is_some_and(|s| s.buttons.down[button as usize])
                         }
                         ButtonBinding::Gesture(g) => touch.down(g),
+                        ButtonBinding::Joystick { device, button } => matching(device)
+                            .any(|(state, _)| state.buttons.get(button).is_some_and(|button| button.down)),
+                        ButtonBinding::JoystickHat { device, hat, direction } => matching(device)
+                            .any(|(state, _)| state.hats.get(hat).is_some_and(|&value| direction.matches(value))),
                     }) || touch.zones_for(slot).any(|z| z.held());
                     s.pressed |= !s.down && down;
                     s.released |= s.down && !down;
@@ -747,6 +851,20 @@ impl ActionMap {
                                 deadzone_value(pad_axis(pad, axis), deadzone)
                             }
                             AxisBinding::Gesture { axis, scale } => finite(touch.axis(axis) * scale),
+                            AxisBinding::Joystick {
+                                device,
+                                axis,
+                                range,
+                                invert,
+                                deadzone,
+                                saturation,
+                            } => matching(device)
+                                .filter_map(|(state, info)| state.axes.get(axis).filter(|_| axis < info.axes))
+                                .map(|&raw| joystick_axis_value(raw, range, invert, deadzone, saturation))
+                                .fold(
+                                    0.0_f32,
+                                    |best, value| if value.abs() > best.abs() { value } else { best },
+                                ),
                         };
                         if v.abs() > s.axis.abs() {
                             s.axis = v;
@@ -802,6 +920,20 @@ impl ActionMap {
         }
     }
 }
+fn joystick_axis_value(raw: f32, range: JoystickAxisRange, invert: bool, deadzone: f32, saturation: f32) -> f32 {
+    if !(0.0..saturation).contains(&deadzone) || saturation > 1.0 {
+        return 0.0;
+    }
+    let raw = if invert { -raw } else { raw };
+    let value = match range {
+        JoystickAxisRange::Full => raw,
+        JoystickAxisRange::Positive => raw.max(0.0),
+        JoystickAxisRange::Negative => (-raw).max(0.0),
+        JoystickAxisRange::Unipolar => (raw + 1.0) * 0.5,
+    };
+    value.signum() * ((value.abs() - deadzone) / (saturation - deadzone)).clamp(0.0, 1.0)
+}
+
 fn finite(v: f32) -> f32 {
     if v.is_finite() { v } else { 0.0 }
 }
@@ -866,6 +998,17 @@ pub enum InputEvent {
     /// makes it listed by `ctx.input.gamepads()` in a replay or a test
     /// without a backend. Connecting a connected slot does nothing.
     GamepadConnected(Gamepad),
+    /// Connect a generic joystick in a slot. Use a scenario's
+    /// [`connect_joystick`](crate::scenario::InputScenario::connect_joystick) to supply its identity.
+    JoystickConnected(Joystick),
+    /// Disconnect a joystick and reset its input state.
+    JoystickDisconnected(Joystick),
+    /// Joystick slot, indexed axis and value.
+    JoystickAxis(Joystick, usize, f32),
+    /// Joystick slot, indexed button and held state.
+    JoystickButton(Joystick, usize, bool),
+    /// Joystick slot, indexed hat and direction (positive right and down).
+    JoystickHat(Joystick, usize, IVec2),
     /// A gyro and accelerometer reading of a gamepad
     /// (`ctx.input.gamepad_motion(pad)`).
     GamepadMotion(Gamepad, crate::input::GamepadMotion),

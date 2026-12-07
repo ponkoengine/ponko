@@ -297,7 +297,10 @@ pub unsafe extern "C" fn ponko_ctx_ui_fades_as_group(
 /// score, a health bar) drawn below every screen. Escape (or a gamepad's
 /// East button) never closes it, it takes no pointer or focus, and it
 /// doesn't make `ponko_ctx_ui_wants_keyboard` true. Showing it again
-/// changes nothing. `PONKO_INVALID_ARGUMENT` for a node with a parent or one
+/// changes nothing. A root that fills the window (`ponko_ui_layout_fill`)
+/// draws no background unless it was given a paint
+/// (`ponko_ctx_ui_set_paint`), so the game shows around it.
+/// `PONKO_INVALID_ARGUMENT` for a node with a parent or one
 /// on the screen stack; `PONKO_NOT_FOUND` for a node that doesn't exist.
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_show_hud(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0) } as u32, 1);
