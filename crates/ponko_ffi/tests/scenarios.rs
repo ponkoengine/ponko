@@ -195,7 +195,7 @@ fn bad_steps_leave_the_scenario_unchanged() {
     unsafe {
         let s = ponko_input_scenario_new();
         assert_eq!(
-            ponko_input_scenario_at(s, 1, 9, 0, 0, 1.0),
+            ponko_input_scenario_at(s, 1, u32::MAX, 0, 0, 1.0),
             PONKO_INVALID_ARGUMENT,
             "unknown kind"
         );
