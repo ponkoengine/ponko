@@ -17,6 +17,7 @@ import {
   musicAfterClick,
   parseArgs,
   parseFixtures,
+  readbackFields,
   parseExpect,
   reloadStepsOf,
   checkAfterReload,
@@ -292,9 +293,19 @@ test("a read-back outcome is ok, pending, a logged skip when unsupported, or wro
   assert.equal(checkReadback({ [field]: "okay-ish" }, field).status, "wrong");
 });
 
-test("the 3D fixture asks for the half-float read-back check", () => {
-  assert.equal(parse("--fixture", "web_smoke_3d").readback, "half_float_readback");
-  assert.equal(parse("--fixture", "web_smoke").readback, null);
+test("the 3D fixture asks for the half-float and terrain height read-back checks", () => {
+  assert.deepEqual(parse("--fixture", "web_smoke_3d").readback, ["half_float_readback", "terrain_height_readback"]);
+  assert.deepEqual(parse("--fixture", "web_smoke").readback, []);
+});
+
+test("a fixture's read-back is one state field or a list of them", () => {
+  assert.deepEqual(readbackFields(undefined), []);
+  assert.deepEqual(readbackFields("half_float_readback"), ["half_float_readback"]);
+  assert.deepEqual(readbackFields(["a", "b"]), ["a", "b"]);
+  const fixture = (readback) => JSON.stringify({ f: { example: "f", readback } });
+  assert.deepEqual(parseFixtures(fixture(["a_b", "c"])).f.readback, ["a_b", "c"]);
+  assert.throws(() => parseFixtures(fixture(["a", "not a field"])), /a list of them/);
+  assert.throws(() => parseFixtures(fixture("a-b")), /state field/);
 });
 
 test("a browser without WebGPU is unsupported, with the reason, never a pass", () => {
