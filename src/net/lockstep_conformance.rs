@@ -686,3 +686,52 @@ fn same_traffic(via: Via) {
         assert_eq!(shape(&a), shape(&b), "{via:?}");
     }
 }
+
+/// The seed `scripts/release-fixtures/generate.rs` gave the lockstep client
+/// whose hello every release recorded.
+const RELEASE_SEED: u64 = 0x5EED_0479;
+
+/// STABILITY.md, "After 1.0", "Network protocols": a lockstep peer of
+/// another protocol version is ignored, never misread; one of this version
+/// is answered. Fed the first datagram each release's client sent
+/// (`tests/fixtures/releases/<tag>/lockstep-hello.bin`).
+#[test]
+fn every_releases_lockstep_hello_is_welcomed_or_ignored_by_its_version() {
+    use super::scripted::release_datagrams;
+    use super::{HELLO, WELCOME};
+    for release in release_datagrams("lockstep-hello.bin") {
+        let (tag, hello) = (&release.tag, &release.bytes);
+        assert_eq!(&hello[..4], &MAGIC, "{tag}: the lockstep magic never changes");
+        assert_eq!(hello[5], HELLO, "{tag}: a hello");
+        let net: Shared = Default::default();
+        let mut host = Net::transported(port(&net, 0), None, 2);
+        host.begin(RELEASE_SEED);
+        net.lock().unwrap().inject(addr(1), addr(0), hello.clone());
+        let start = Instant::now();
+        for step in 0..5u32 {
+            net.lock().unwrap().tick += 1;
+            assert!(!host.ready_at(0, start + STEP * step), "{tag}: one guest can't start a game");
+        }
+        let answers: Vec<Vec<u8>> = net
+            .lock()
+            .unwrap()
+            .log
+            .iter()
+            .filter(|d| d.from == addr(0) && d.to == addr(1))
+            .map(|d| d.bytes.clone())
+            .collect();
+        if hello[4] == VERSION {
+            assert!(
+                answers.iter().any(|a| a[..5] == hello[..5] && a[5] == WELCOME),
+                "{tag} speaks lockstep {VERSION}: its hello is welcomed, got {answers:?}"
+            );
+        } else {
+            assert!(
+                answers.is_empty(),
+                "{tag} speaks lockstep {}, this build {VERSION}: its hello is ignored, got {answers:?}",
+                hello[4]
+            );
+            assert_eq!(host.state(), NetState::Connecting, "{tag}: the host keeps waiting");
+        }
+    }
+}

@@ -251,3 +251,49 @@ pub(super) fn port(net: &Shared, i: usize) -> Box<Port> {
         me: addr(i),
     })
 }
+
+/// A datagram one release sent, recorded by `scripts/release-fixtures.py`
+/// in `tests/fixtures/releases/<tag>/` (STABILITY.md, "After 1.0",
+/// "Network protocols").
+pub(super) struct ReleaseDatagram {
+    /// The release's tag, such as `v0.2.0-rc.1`.
+    pub(super) tag: String,
+    /// The release's crate version, such as `0.2.0-rc.1`.
+    pub(super) version: String,
+    pub(super) bytes: Vec<u8>,
+}
+
+/// Every release's `file`, oldest first; releases that didn't record it are
+/// left out. Fails when no release has it.
+pub(super) fn release_datagrams(file: &str) -> Vec<ReleaseDatagram> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/releases");
+    let mut dirs: Vec<_> = std::fs::read_dir(&root)
+        .expect("tests/fixtures/releases exists")
+        .map(|e| e.expect("a directory entry").path())
+        .filter(|p| p.is_dir() && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('v')))
+        .collect();
+    dirs.sort();
+    let found: Vec<ReleaseDatagram> = dirs
+        .into_iter()
+        .filter(|dir| dir.join(file).exists())
+        .map(|dir| {
+            let manifest: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).expect("manifest.json"))
+                    .expect("manifest.json is JSON");
+            ReleaseDatagram {
+                tag: dir.file_name().expect("a name").to_string_lossy().into_owned(),
+                version: manifest["engine_version"].as_str().expect("engine_version").to_string(),
+                bytes: std::fs::read(dir.join(file)).expect("the datagram"),
+            }
+        })
+        .collect();
+    assert!(!found.is_empty(), "no release recorded {file}");
+    found
+}
+
+/// Whether two crate versions are of the same minor release line
+/// (`0.2.0-rc.1` and `0.2.3`; `1.4.0` and `1.4.9`).
+pub(super) fn same_minor(a: &str, b: &str) -> bool {
+    let line = |v: &str| v.split(['.', '-']).take(2).map(str::to_string).collect::<Vec<_>>();
+    line(a) == line(b)
+}

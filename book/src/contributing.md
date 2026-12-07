@@ -363,6 +363,26 @@ migration note in its own pull request: a changelog fragment with a
 [`MAINTAINING.md`](../../MAINTAINING.md#breaking-changes-the-migration-note)
 has the rules, and how the API snapshots and the semver check find a break.
 
+### Files and datagrams from earlier releases
+
+What earlier releases wrote and sent is checked in under
+`tests/fixtures/releases/<tag>/`: a saved world (JSON, and binary from
+0.2.0-rc.1 on), a prefab, an asset pack, the first datagram of a message
+client and of a lockstep client, a message host's refusal of another
+protocol version, and the `ponko.h` the release shipped. Each folder was
+written by that tag's own engine (`scripts/release-fixtures.py generate`,
+RELEASING.md) and is never edited. If a change makes one of them stop
+loading, or stop being answered as STABILITY.md, "After 1.0", promises,
+the `compat` job fails:
+
+```sh
+python3 scripts/run-checks.py --job compat
+```
+
+Fix the change, not the fixture: a format change writes a new version and
+keeps reading the old ones, and a protocol change refuses the old version
+instead of misreading it.
+
 ## Architecture proposals
 
 Read [PROJECT_VISION.md](../../PROJECT_VISION.md), [ARCHITECTURE.md](../../ARCHITECTURE.md),

@@ -2156,4 +2156,82 @@ mod tests {
             assert_eq!(net.connected_peers(), 1);
         }
     }
+
+    /// The client nonce of the unknown-version hello the release generator
+    /// sent (`scripts/release-fixtures/generate.rs`): the refusal echoes it.
+    const RELEASE_REFUSAL_NONCE: u64 = 0x0102_0304_0506_0708;
+
+    /// STABILITY.md, "After 1.0", "Network protocols", over the first
+    /// datagram each release's client sent
+    /// (`tests/fixtures/releases/<tag>/messages-hello.bin`): a hello of this
+    /// version is taken, any other gets one refusal and leaves nothing, and
+    /// a release of this minor speaks this version.
+    #[test]
+    fn every_releases_message_hello_is_taken_or_refused_by_its_version() {
+        use super::super::scripted::{release_datagrams, same_minor};
+        let current = env!("CARGO_PKG_VERSION");
+        for release in release_datagrams("messages-hello.bin") {
+            let (tag, hello) = (&release.tag, &release.bytes);
+            assert_eq!(&hello[..3], MAGIC_FAMILY, "{tag}: every version starts with the family magic");
+            assert_eq!(hello[4], HELLO, "{tag}: a hello");
+            if same_minor(&release.version, current) {
+                assert_eq!(
+                    hello[3], MAGIC[3],
+                    "{tag} is of this minor ({current}): a patch release never changes the message protocol"
+                );
+            }
+            let mut host = NetMessages::loopback(2).remove(0);
+            host.poll_elapsed(Duration::ZERO).unwrap();
+            host.receive(forged(1), hello).unwrap();
+            if hello[3] == MAGIC[3] {
+                assert_eq!(host.links.len(), 1, "{tag} speaks this version: its hello is taken");
+            } else {
+                assert!(host.links.is_empty(), "{tag}: another version leaves nothing behind");
+                assert_eq!(host.stats().packets_sent, 1, "{tag}: one refusal");
+                assert_eq!(host.stats().bytes_sent, HEADER as u64, "{tag}: the refusal is a bare header");
+            }
+        }
+    }
+
+    /// Every release's refusal of an unknown version
+    /// (`tests/fixtures/releases/<tag>/messages-refusal.bin`) has the layout
+    /// any client reads, and this build's client reads it as the end of its
+    /// join.
+    #[test]
+    fn every_releases_version_refusal_is_read_by_this_client() {
+        use super::super::scripted::release_datagrams;
+        for release in release_datagrams("messages-refusal.bin") {
+            let tag = &release.tag;
+            let mut refusal = release.bytes.clone();
+            assert_eq!(refusal.len(), HEADER, "{tag}: a bare header");
+            assert_eq!(&refusal[..3], MAGIC_FAMILY, "{tag}");
+            assert!(refusal[3].is_ascii_digit(), "{tag}: the host's version digit");
+            assert_eq!(refusal[4], WRONG_VERSION, "{tag}");
+            assert_eq!(
+                refusal[5..13],
+                RELEASE_REFUSAL_NONCE.to_le_bytes(),
+                "{tag}: the hello's nonce, echoed"
+            );
+            assert_eq!(refusal[13..21], [0; 8], "{tag}: no session nonce");
+
+            // A host refuses only hellos of another version than its own,
+            // so a refusal from this version's host is read as one from a
+            // host of some other version.
+            if refusal[3] == MAGIC[3] {
+                refusal[3] = b'9';
+            }
+            let mut client = NetMessages::loopback(2).remove(1);
+            client.poll_elapsed(Duration::ZERO).unwrap();
+            let cn = client.links[&PeerId::HOST].client_nonce;
+            refusal[5..13].copy_from_slice(&cn.to_le_bytes());
+            client.receive(local_addr(0), &refusal).unwrap();
+            match client.next_event() {
+                Some(MessageEvent::Disconnected(PeerId::HOST, reason)) => {
+                    assert!(reason.starts_with("version mismatch"), "{tag}: {reason}");
+                }
+                other => panic!("{tag}: expected the refusal to end the join, got {other:?}"),
+            }
+            assert!(client.links.is_empty(), "{tag}");
+        }
+    }
 }

@@ -167,6 +167,27 @@ one list of commands for the 0.2 cut (rc.1, a week, 0.2.0).
 
       Then open the address and play one example. A failed page stops only
       the gallery, not the release.
+   8. **Record the release's compatibility fixtures**, for every tag
+      (candidates and patch releases too): what the release wrote and sent,
+      which every later release must keep loading and answering
+      (STABILITY.md, "After 1.0"). On a branch from `main`:
+
+      ```sh
+      python3 scripts/release-fixtures.py generate vX.Y.Z
+      python3 scripts/release-fixtures.py check
+      cargo test -p ponko --test release_compat
+      cargo test -p ponko --lib -- every_releases_
+      cargo test -p ponko_ffi --test abi_compat
+      rm -rf target/release-fixtures
+      ```
+
+      `generate` builds the tag's own engine in `target/release-fixtures/`
+      (a scratch worktree and about 3 GB of build output; the last line
+      deletes them) and writes `tests/fixtures/releases/vX.Y.Z/`. Open a
+      pull request with the folder. Never regenerate or edit a folder that
+      exists: if a test fails on the new fixtures, the release broke a
+      promise, and that is a bug for a patch release. The `compat` job of
+      `scripts/checks.yml` fails until the folder is on `main`.
 
 ## The C library archives
 

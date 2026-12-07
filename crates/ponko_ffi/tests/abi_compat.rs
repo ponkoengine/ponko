@@ -469,6 +469,92 @@ fn current_header_keeps_every_baseline_declaration() {
     );
 }
 
+/// The `ponko.h` every release shipped, with its tag, oldest first
+/// (`tests/fixtures/releases/<tag>/ponko.h`, recorded by
+/// `scripts/release-fixtures.py` from the tag).
+fn released_headers() -> Vec<(String, String)> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/releases");
+    let mut found: Vec<(String, String)> = std::fs::read_dir(&root)
+        .unwrap_or_else(|e| panic!("can't read {}: {e}", root.display()))
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.join("ponko.h").exists())
+        .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), read(p.join("ponko.h"))))
+        .collect();
+    found.sort();
+    found
+}
+
+/// The `PONKO_ABI_VERSION` a header declares.
+fn header_abi_version(header: &str) -> u32 {
+    header
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("#define PONKO_ABI_VERSION "))
+        .and_then(|v| v.trim().parse().ok())
+        .expect("the header defines PONKO_ABI_VERSION")
+}
+
+/// The functions a header marks `/* Unstable: ... */` right above their
+/// declaration: outside the promise in the release that shipped it.
+fn marked_unstable(header: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut lines = header.lines();
+    while let Some(line) = lines.next() {
+        if !line.trim_start().starts_with("/* Unstable:") {
+            continue;
+        }
+        if let Some(decl) = lines.by_ref().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("/*")) {
+            if let Some(name) = decl
+                .split('(')
+                .next()
+                .and_then(|head| head.split_whitespace().last())
+            {
+                out.insert(name.trim_start_matches('*').to_string());
+            }
+        }
+    }
+    out
+}
+
+/// STABILITY.md, "After 1.0", "C ABI": a program built against any earlier
+/// release's header of this ABI version runs against this library. The
+/// retained ABI-2 baseline above comes from `main`; these are the headers
+/// the releases shipped.
+#[test]
+fn current_header_keeps_every_declaration_of_each_released_header() {
+    let current = current_header();
+    let version = header_abi_version(&current);
+    let released = released_headers();
+    assert!(
+        released.iter().any(|(_, h)| header_abi_version(h) == version),
+        "a release shipped ABI {version}"
+    );
+    for (tag, header) in released {
+        if header_abi_version(&header) != version {
+            continue; // another ABI version: programs check it at startup
+        }
+        let mut unstable = unstable_c_items();
+        unstable.extend(marked_unstable(&header));
+        let found = stable_incompatibilities(&header, &current, &unstable);
+        assert!(
+            found.is_empty(),
+            "include/ponko.h differs incompatibly from the ponko.h {tag} shipped (ABI {version}; \
+             STABILITY.md: existing functions and structs never change within an ABI version):\n  {}",
+            found.join("\n  ")
+        );
+    }
+}
+
+#[test]
+fn unstable_marks_name_the_function_below_them() {
+    let header = "/* Unstable: experimental */\nPonkoStatus ponko_ctx_set_thing(PonkoCtx *ctx, int on);\n\
+                  void ponko_stable(void);\n/* Unstable: x */\n\nconst char *ponko_name_of(int id);\n";
+    assert_eq!(
+        marked_unstable(header),
+        BTreeSet::from(["ponko_ctx_set_thing".to_string(), "ponko_name_of".to_string()])
+    );
+    assert_eq!(header_abi_version("#define PONKO_ABI_VERSION 7\n"), 7);
+}
+
 #[test]
 fn baseline_header_parses_into_a_substantial_abi() {
     let items = parse_header(&baseline_header());
