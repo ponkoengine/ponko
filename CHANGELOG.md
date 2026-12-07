@@ -6735,6 +6735,11 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
 - Message endpoints attempt the first hello on their first poll, even after a
   long startup. Polling caps the time charged toward peer silence so one
   stalled frame cannot consume the whole timeout.
+- On Windows, `NetMessages::poll` and `LobbyClient::poll` no longer fail
+  with `ConnectionReset` (os error 10054) after a packet went to a port
+  nobody listens on, for example while a client waits for a server or a
+  lobby that isn't up yet; the WebRTC endpoints' socket skips it too. In C++
+  this was an uncaught `ponko::error` from `lobby::poll()`.
 
 **Web, mobile and platforms**
 - `examples/cpp` links the threads library, which programs on glibc before
@@ -6846,6 +6851,9 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
   done. The console notes how long it waited. The upload timer also no longer
   maps its staging buffers on a browser's WebGPU, so they can't come back
   empty (`RangeError: Length out of range of buffer`).
+- `ponko package --target android` on Windows sets `CC_<target>` and the
+  linker to the NDK clang path with backslashes only, not
+  `toolchains/llvm/prebuilt\<host>\bin` with both kinds of separator.
 
 **Tools: editor, inspector and agents**
 - The editor's **Window → Assets panel** hid and showed nothing: the frame wrote back the layout it
