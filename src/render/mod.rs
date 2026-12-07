@@ -618,6 +618,8 @@ mod editor_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "editor"))]
 mod editor_thumbnail_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod far_cells_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod gltf_extensions_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod gltf_sharing_render_test;
