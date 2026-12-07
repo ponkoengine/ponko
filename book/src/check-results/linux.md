@@ -58,7 +58,7 @@ the reruns noted.
 | web (wasm clippy and builds, 20 steps) | pass |
 | web-smoke-runner, and the same tests in web-smoke | 208 of 209: the gallery's example list missed `hdr_display` and `joystick`, already fixed on `main` by #879 |
 | web-smoke, browser runs | 24 pass (Chromium, Firefox and WebKit; WebGL2 and WebGPU fixtures; multiplayer, replication, video, the editor's saves, the gallery). 3 fail where headless Chromium's WebGPU device is destroyed as it opens and the fallback finds the canvas taken: #907. The C++ game fails to build here: Debian's Node 20 can't compile wasm with GC types (the Mac used Node 26): a gap of the image |
-| test-features | see below |
+| test-features (27 steps; built partway on `main` at `f1ad9448`) | 25 pass. `Text shaping and system fonts`: its two GPU tests failed on lavapipe, the asset-group one (#891) and the video-memory one (fixed in #881). `Accessibility adapter over AT-SPI`: timed out (10 s) waiting for the window on the bus while the machine was loaded; run again alone, it passed twice |
 | miri, soak, known-content | not run (time; soak and known-content are opt-in) |
 
 ### The `render::` tests
