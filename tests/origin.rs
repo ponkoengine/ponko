@@ -128,3 +128,46 @@ fn a_cell_streamer_keeps_its_cells_across_a_shift() {
     assert_eq!(before, after);
     assert_eq!(cells.corner(before[0]), corner - SHIFT * vec3(1.0, 0.0, 1.0));
 }
+
+#[test]
+fn far_terrain_built_after_a_shift_lands_where_it_was_and_keeps_its_cells() {
+    Game::new("t", 1, 1).run_headless(0, |ctx| {
+        let ground = ctx.gfx.default_material();
+        // 2 km of ground sampled every 8 m, from (-1024, -1024): 16 meshes.
+        let n = 257;
+        let heights: Vec<f32> = (0..n * n).map(|i| (i % 7) as f32).collect();
+        let mut far = ponko::terrain::FarTerrain::new(&heights, n, vec2(-1024.0, -1024.0), 8.0, 64.0, ground);
+        far.set_cull_sphere(Vec3::ZERO, 3000.0);
+        far.update(ctx);
+        let placed = |ctx: &mut Ctx| {
+            let mut at: Vec<[f32; 3]> = ctx
+                .world
+                .query::<(&d3::Transform, &Model)>()
+                .iter()
+                .map(|(t, _)| t.position.to_array())
+                .collect();
+            at.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            at
+        };
+        let before = placed(ctx);
+        assert_eq!(before.len(), 16);
+        let delta = vec3(4096.0, 3.0, -2048.0);
+        ctx.shift_origin(delta);
+        far.set_origin(ctx.world_origin().position());
+        // Built again from nothing: where the shift moved the old meshes.
+        let moved = placed(ctx);
+        far.clear(ctx);
+        far.update(ctx);
+        assert_eq!(placed(ctx), moved);
+        let expected: Vec<[f32; 3]> = before
+            .iter()
+            .map(|p| (Vec3::from_array(*p) - delta).to_array())
+            .collect();
+        assert_eq!(moved, expected);
+        // Cells stay on the grid the corner was given on.
+        far.cut((0, 0));
+        assert!(far.is_cut((0, 0)));
+        far.update(ctx);
+        assert_eq!(far.mesh_count(), 16);
+    });
+}

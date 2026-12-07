@@ -105,3 +105,31 @@ fn a_cell_streamer_with_an_origin_keeps_its_cells_across_a_shift() {
         ponko_cells_free(s);
     }
 }
+
+#[test]
+fn far_terrain_with_an_origin_is_built_where_its_corner_is_now() {
+    let world = common::run_game(common::new_game(), 0, |ctx| unsafe {
+        let mut ground = PonkoMaterial::default();
+        assert_eq!(ponko_ctx_default_material(ctx, &mut ground), PONKO_OK);
+        let heights = [0.0f32; 16];
+        let far = ponko_far_terrain_new(heights.as_ptr(), 16, 4, PonkoVec2 { x: 0.0, y: 0.0 }, 100.0, 100.0, ground);
+        assert!(!far.is_null());
+        assert_eq!(ponko_ctx_shift_origin(ctx, v3(1024.0, 0.0, 0.0)), PONKO_OK);
+        let mut origin = PonkoDVec3::default();
+        assert_eq!(ponko_ctx_world_origin(ctx, &mut origin, null_mut()), PONKO_OK);
+        assert_eq!(ponko_far_terrain_set_origin(far, origin), PONKO_OK);
+        assert_eq!(ponko_far_terrain_update(far, ctx), PONKO_OK);
+        let (mut cut, mut meshes) = (true, 0);
+        assert_eq!(
+            ponko_far_terrain_is_cut(far, PonkoCell { x: 0, z: 0 }, &mut cut, &mut meshes),
+            PONKO_OK
+        );
+        assert_eq!((cut, meshes), (false, 1));
+        assert_eq!(
+            ponko_far_terrain_set_origin(null_mut(), origin),
+            PONKO_INVALID_ARGUMENT
+        );
+        ponko_far_terrain_free(far);
+    });
+    unsafe { ponko_world_free(world) };
+}
