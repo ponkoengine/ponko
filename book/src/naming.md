@@ -224,19 +224,63 @@ What stays out, and why:
 three reference games need beyond the prelude and their dimension module,
 each with its reason, so the list can't grow unnoticed.
 
+Every root module of `ponko` is in this table, by area (`python3
+scripts/check-naming.py --modules` fails when one is missing):
+
 | Area | Canonical module |
 |---|---|
-| Vectors, quaternions, matrices | `math` (glam's types; the common ones are in the prelude; C and C++ have their own `PonkoVec2`, `ponko::vec2`, ...) |
-| Networking, replication, interest, Steam | `net` (`SteamClient`, `SteamLobbyId`, ...; the raw SDK is `net::unstable_steamworks`) |
-| Frame/per-system reports, budgets, scopes | `perf` |
-| Materials, effects, compute, targets, quality | `render` |
-| Clips, graphs, skeletal animation, IK | `anim` |
-| Heightfields, terrain tiles, terrain streaming | `terrain` |
-| Retained UI and layout | `ui` (`UiLayout`; raw Taffy in `ui::unstable_taffy`) |
-| Physics | `d2`, `d3` (step systems in `systems`) |
-| Navigation | `flow` (grids), `d3` (navigation meshes), `nav` (baking) |
-| Reflection JSON | `reflect` (`JsonValue`, `JsonMap`; the `serde_json` crate is `reflect::json`) |
+| The game loop, window and run modes | `game` (`Game`), `window` (window requests and observed state), `server` (dedicated servers) |
+| Systems: built-in ones, declared access, order | `systems` (the built-in systems), `access` (what a system reads and writes), `system_view` (the view a declared system gets), `schedule` (which systems share a batch) |
+| Game states and run conditions | `state` |
+| Events between systems | `events` |
+| Entity hierarchy | `hierarchy` |
 | Advanced ECS and native storage | `ecs_core` |
+| ECS layouts for tools and agents | `diagnostics` |
+| Errors | `error` (`Error`, `ErrorKind`) |
+| Resource handles and their lifecycle | `handle` |
+| What is alive right now | `inventory` |
+| Vectors, quaternions, matrices | `math` (glam's types; the common ones are in the prelude; C and C++ have their own `PonkoVec2`, `ponko::vec2`, ...) |
+| Colors | `color` |
+| Random numbers | `random` |
+| Two- and three-dimensional game types | `d2`, `d3` (see [Dimension modules](#dimension-modules)) |
+| Physics | `d2`, `d3` (step systems in `systems`); what both share, body kinds and collision events, in `collision` |
+| Large 3D worlds: the world origin | `origin` |
+| Cameras | `d2::Camera`, `d3::Camera`; `camera` (2D camera controls, `Rect`) |
+| Drawing and the GPU service | `gfx` (`Graphics`, `ctx.gfx`) |
+| Materials, effects, compute, targets, quality | `render` |
+| Textures and draw parameters | `texture` |
+| Text, fonts and layout | `text` |
+| Sprite sheets and frame animation | `sheet`; Aseprite atlases in `aseprite` |
+| Tile maps | `tilemap` |
+| Attachments (entities that follow another) | `attach` |
+| Particle effects | `particles` (curves and shared types; the emitters are `d2::ParticleEmitter` and `d3::ParticleEmitter`) |
+| Clips, graphs, skeletal animation, IK | `anim` |
+| 2D skeletal (cutout) animation | `skeleton2d` |
+| Heightfields, terrain tiles, terrain streaming | `terrain` |
+| Water | `water` |
+| Video playback | `video` |
+| Debug drawing | `debug` (used through `ctx.debug`) |
+| Retained UI and layout | `ui` (`UiLayout`; raw Taffy in `ui::unstable_taffy`) |
+| Developer console | `console` |
+| Translation | `locale` |
+| Sound and music | `audio` (`Audio`, `ctx.audio`; positional audio is `d3::AudioSource`) |
+| Input devices | `input` (`Input`, `ctx.input`: keyboard, mouse, gamepads, joysticks, touch) |
+| Named, rebindable input | `actions` |
+| Scripted input and assertions | `scenario` |
+| Grids and flow fields | `spatial` (`SpatialGrid`), `flow` (flow fields) |
+| Navigation | `flow` (grids), `d3` (navigation meshes), `nav` (baking) |
+| Game AI | `ai` (behaviour trees, utility scoring) |
+| Asset files | `assets` (`Assets`, `ctx.assets`) |
+| GPU asset streaming and residency | `streaming` (`CellStreamer`, `Job`) |
+| Player files and saves | `storage` (`Storage`, `ctx.storage`) |
+| Mods | `mods` |
+| Reflection JSON | `reflect` (`JsonValue`, `JsonMap`; the `serde_json` crate is `reflect::json`) |
+| Networking, replication, interest, Steam | `net` (`SteamClient`, `SteamLobbyId`, ...; the raw SDK is `net::unstable_steamworks`) |
+| Steam store services: achievements, stats, overlay | `steam` |
+| Frame/per-system reports, budgets, scopes | `perf` |
+| Crash reports | `crash` |
+| The one glob import | `prelude` |
+| Deprecated in 0.2.0, removed in 0.3.0 | `physics3d` (use `d3`), `stream` (use `streaming`) |
 
 ### The root glob
 
