@@ -319,7 +319,7 @@ impl Default for DebugDraw {
 
 impl DebugDraw {
     /// Moves the 3D lines and labels drawn so far (timed ones too) by
-    /// `-delta`, for `Ctx::shift_origin`.
+    /// `-delta`, for `origin::shift`.
     #[cfg(feature = "3d")]
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
         let b = &mut self.buf;

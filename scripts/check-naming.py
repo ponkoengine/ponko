@@ -5,6 +5,7 @@
     check-naming.py --inventory   # refresh that budget for review
     check-naming.py --paths       # every public item of `ponko` has one path
     check-naming.py --paths --json FILE   # the same, from rustdoc JSON already built
+    check-naming.py --modules     # every root module is in naming.md's table
     check-naming.py --selftest    # check the path walk with made-up input
 
 `--paths` (STABILITY.md, "The crate root and globs"): an item of the engine
@@ -15,6 +16,11 @@ items, kept for one minor); and items of the ECS crate, whose one way in is
 `ponko::ecs_core` (plus the prelude). The walk reads rustdoc's JSON of the
 crate with the docs.rs features, built with the nightly that
 scripts/api-snapshots.py pins (the API snapshots check uses it).
+
+`--modules`: the table of canonical modules in book/src/naming.md ("Prelude
+and service imports") names every root module of `ponko`, as the API snapshot
+with the docs.rs features lists them (api/ponko/docs-rs.txt), so a new module
+gets its row in the pull request that adds it. Nothing is built.
 """
 import json
 import os
@@ -224,7 +230,56 @@ def selftest():
     assert problems == ['topic::Thing: public at ponko::other::Renamed, ponko::topic::Thing'], problems
     doc['index']['7'] = module([], 'other')
     assert duplicates(doc) == [], duplicates(doc)
+    snapshot = 'pub mod ponko\npub mod ponko::audio\npub mod ponko::d3\npub struct ponko::d3::Camera\npub mod ponko::d3::inner\n'
+    table = '| Area | Canonical module |\n|---|---|\n| Sound | `audio` |\n| Cameras | `d3::Camera` (see `Other`) |\n\nAfter `water`.\n'
+    assert root_modules(snapshot) == ['audio', 'd3'], root_modules(snapshot)
+    assert missing_modules(snapshot, table) == [], missing_modules(snapshot, table)
+    # Negative control: a module only named after the table doesn't count.
+    assert missing_modules(snapshot + 'pub mod ponko::water\n', table) == ['water']
+    assert missing_modules(snapshot, 'no table') != []
     print('check-naming.py selftest passed.')
+
+
+# --modules: naming.md's table of canonical modules is complete.
+
+NAMING_MD = ROOT / 'book' / 'src' / 'naming.md'
+SNAPSHOT = ROOT / 'api' / 'ponko' / 'docs-rs.txt'
+TABLE_HEADER = '| Area | Canonical module |'
+
+
+def root_modules(snapshot):
+    """The root modules of `ponko` in an API snapshot's text."""
+    return sorted({m.group(1) for m in re.finditer(r'^pub mod ponko::([a-z0-9_]+)$', snapshot, re.M)})
+
+
+def table_modules(markdown):
+    """The module names the canonical-module table names, in backticks, at
+    the start of a path (`d3::Camera` names `d3`)."""
+    start = markdown.find(TABLE_HEADER)
+    if start < 0:
+        return None
+    names = set()
+    for line in markdown[start:].splitlines()[2:]:
+        if not line.startswith('|'):
+            break
+        cell = line.rstrip().rstrip('|').split('|')[-1]
+        names.update(re.findall(r'`([a-z0-9_]+)(?:::[A-Za-z0-9_:]*)?`', cell))
+    return names
+
+
+def missing_modules(snapshot, markdown):
+    names = table_modules(markdown)
+    if names is None:
+        return ['(no "' + TABLE_HEADER + '" table)']
+    return [m for m in root_modules(snapshot) if m not in names]
+
+
+def main_modules():
+    missing = missing_modules(SNAPSHOT.read_text(encoding='utf-8'), NAMING_MD.read_text(encoding='utf-8'))
+    if missing:
+        sys.exit('Root modules missing from the canonical-module table in book/src/naming.md '
+                 '("Prelude and service imports"); give each a row:\n  ' + '\n  '.join(missing))
+    print(f'Canonical-module table passed ({len(root_modules(SNAPSHOT.read_text(encoding="utf-8")))} root modules).')
 
 
 def main():
@@ -233,6 +288,9 @@ def main():
         return
     if '--paths' in sys.argv:
         main_paths()
+        return
+    if '--modules' in sys.argv:
+        main_modules()
         return
     current = references()
     if '--inventory' in sys.argv:

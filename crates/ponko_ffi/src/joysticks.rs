@@ -2,6 +2,7 @@
 
 use crate::actions::{PonkoActionMap, map_mut};
 use crate::ctx::{ctx_access, out, text};
+use crate::descriptors::{Versioned, read_desc, write_desc};
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, invalid, write_text};
 use ponko::actions::{Action, AxisBinding, ButtonBinding, HatDirection, JoystickAxisRange, JoystickSelector};
 use ponko::input::{
@@ -98,17 +99,33 @@ pub enum PonkoJoystickHatDirection {
     PONKO_JOYSTICK_HAT_LEFT = 3,
 }
 
-/// Metadata for a joystick slot. The name is read separately.
+/// The version of `PonkoJoystickInfo` this header describes.
+pub const PONKO_JOYSTICK_INFO_VERSION: u32 = 1;
+
+/// Metadata for a joystick slot, written by ponko_ctx_joystick_info. The name
+/// is read separately. A versioned descriptor: set `struct_size` and `version`
+/// before the call, which writes only the fields of that version.
+///
+/// Version 1: every field below.
+/// ```
+/// use ponko_ffi::*;
+/// let mut info: PonkoJoystickInfo = unsafe { std::mem::zeroed() };
+/// (info.struct_size, info.version) = (size_of::<PonkoJoystickInfo>() as u32, PONKO_JOYSTICK_INFO_VERSION);
+/// ```
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct PonkoJoystickInfo {
+    /// `sizeof(PonkoJoystickInfo)` as the caller compiled it.
+    pub struct_size: u32,
+    /// `PONKO_JOYSTICK_INFO_VERSION` as the caller compiled it.
+    pub version: u32,
     /// Whether this slot is connected now.
     pub connected: bool,
     /// Whether this slot connected this frame.
     pub connected_this_frame: bool,
     /// Whether this slot disconnected this frame.
     pub disconnected_this_frame: bool,
-    /// PonkoJoystickKind.
+    /// A `PonkoJoystickKind` value.
     pub kind: u32,
     /// USB vendor, or zero when unavailable.
     pub vendor_id: u16,
@@ -137,6 +154,20 @@ pub struct PonkoJoystickInfo {
     /// Supported waveforms as one bit per PonkoForceWaveform value.
     pub waveforms: u32,
 }
+const _: () = assert!(
+    std::mem::offset_of!(PonkoJoystickInfo, struct_size) == 0 && std::mem::offset_of!(PonkoJoystickInfo, version) == 4
+);
+
+impl Versioned for PonkoJoystickInfo {
+    const NAME: &'static str = "PonkoJoystickInfo";
+    const VERSION: u32 = PONKO_JOYSTICK_INFO_VERSION;
+    fn len_of(version: u32) -> Option<usize> {
+        match version {
+            1 => Some(std::mem::offset_of!(PonkoJoystickInfo, waveforms) + size_of::<u32>()),
+            _ => None,
+        }
+    }
+}
 
 /// Indexed button state and edges.
 #[repr(C)]
@@ -160,15 +191,34 @@ pub struct PonkoJoystickHat {
     pub y: i32,
 }
 
-/// One joystick source to append to an action.
+/// The version of `PonkoJoystickBinding` this header describes.
+pub const PONKO_JOYSTICK_BINDING_VERSION: u32 = 1;
+
+/// One joystick source to append to an action with
+/// ponko_action_map_add_joystick_binding. A versioned descriptor: set
+/// `struct_size` and `version`, then fill it with
+/// ponko_joystick_binding_defaults and change what you need.
+///
+/// Version 1: every field below.
+/// ```
+/// use ponko_ffi::*;
+/// let mut binding: PonkoJoystickBinding = unsafe { std::mem::zeroed() };
+/// (binding.struct_size, binding.version) = (size_of::<PonkoJoystickBinding>() as u32, PONKO_JOYSTICK_BINDING_VERSION);
+/// assert_eq!(unsafe { ponko_joystick_binding_defaults(&mut binding) }, PonkoStatus::PONKO_OK);
+/// assert_eq!((binding.deadzone, binding.saturation), (0.0, 1.0));
+/// ```
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct PonkoJoystickBinding {
-    /// PonkoJoystickBindingKind.
+    /// `sizeof(PonkoJoystickBinding)` as the caller compiled it.
+    pub struct_size: u32,
+    /// `PONKO_JOYSTICK_BINDING_VERSION` as the caller compiled it.
+    pub version: u32,
+    /// A `PonkoJoystickBindingKind` value.
     pub source: u32,
     /// Select by the two USB IDs when true, device category otherwise.
     pub match_ids: bool,
-    /// PonkoJoystickKind when match_ids is false.
+    /// A `PonkoJoystickKind` value, used when match_ids is false.
     pub device_kind: u32,
     /// USB vendor ID.
     pub vendor_id: u16,
@@ -176,9 +226,9 @@ pub struct PonkoJoystickBinding {
     pub product_id: u16,
     /// Zero-based control index.
     pub index: usize,
-    /// PonkoJoystickHatDirection for a hat binding.
+    /// A `PonkoJoystickHatDirection` value, for a hat binding.
     pub direction: u32,
-    /// PonkoJoystickAxisRange for an axis binding.
+    /// A `PonkoJoystickAxisRange` value, for an axis binding.
     pub range: u32,
     /// Reverse the raw axis before mapping its range.
     pub invert: bool,
@@ -187,11 +237,76 @@ pub struct PonkoJoystickBinding {
     /// Magnitude at which the axis reaches full scale. Must exceed deadzone.
     pub saturation: f32,
 }
+const _: () = assert!(
+    std::mem::offset_of!(PonkoJoystickBinding, struct_size) == 0
+        && std::mem::offset_of!(PonkoJoystickBinding, version) == 4
+);
 
-/// One full force feedback request. Zero all fields to turn the effects off.
+impl Versioned for PonkoJoystickBinding {
+    const NAME: &'static str = "PonkoJoystickBinding";
+    const VERSION: u32 = PONKO_JOYSTICK_BINDING_VERSION;
+    fn len_of(version: u32) -> Option<usize> {
+        match version {
+            1 => Some(std::mem::offset_of!(PonkoJoystickBinding, saturation) + size_of::<f32>()),
+            _ => None,
+        }
+    }
+}
+
+fn joystick_binding_defaults() -> PonkoJoystickBinding {
+    PonkoJoystickBinding {
+        struct_size: size_of::<PonkoJoystickBinding>() as u32,
+        version: PONKO_JOYSTICK_BINDING_VERSION,
+        source: PonkoJoystickBindingKind::PONKO_JOYSTICK_BIND_BUTTON as u32,
+        match_ids: false,
+        device_kind: PonkoJoystickKind::PONKO_JOYSTICK_UNKNOWN as u32,
+        vendor_id: 0,
+        product_id: 0,
+        index: 0,
+        direction: PonkoJoystickHatDirection::PONKO_JOYSTICK_HAT_UP as u32,
+        range: PonkoJoystickAxisRange::PONKO_JOYSTICK_AXIS_FULL as u32,
+        invert: false,
+        deadzone: 0.0,
+        saturation: 1.0,
+    }
+}
+
+/// Fills the fields of `out_binding`'s version with the defaults for
+/// ponko_action_map_add_joystick_binding: button 0 of any joystick of an
+/// unknown kind, and for an axis the full range, no dead zone and a
+/// saturation of 1. `struct_size` and `version` must be set first.
+///
+/// # Safety
+/// `out_binding` null or a writable descriptor with its header set.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_joystick_binding_defaults(out_binding: *mut PonkoJoystickBinding) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { write_desc(out_binding, &joystick_binding_defaults()) })
+}
+
+/// The version of `PonkoForceFeedback` this header describes.
+pub const PONKO_FORCE_FEEDBACK_VERSION: u32 = 1;
+
+/// One full force feedback request for ponko_ctx_set_force_feedback. A
+/// versioned descriptor: set `struct_size` and `version`, then fill it with
+/// ponko_force_feedback_defaults (every effect off) and set the effects you
+/// want. Fields newer than the caller's version are off.
+///
+/// Version 1: every field below.
+/// ```
+/// use ponko_ffi::*;
+/// let mut force: PonkoForceFeedback = unsafe { std::mem::zeroed() };
+/// (force.struct_size, force.version) = (size_of::<PonkoForceFeedback>() as u32, PONKO_FORCE_FEEDBACK_VERSION);
+/// assert_eq!(unsafe { ponko_force_feedback_defaults(&mut force) }, PonkoStatus::PONKO_OK);
+/// assert_eq!((force.spring, force.waveform, force.set_gain), (0.0, 0, false));
+/// ```
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct PonkoForceFeedback {
+    /// `sizeof(PonkoForceFeedback)` as the caller compiled it.
+    pub struct_size: u32,
+    /// `PONKO_FORCE_FEEDBACK_VERSION` as the caller compiled it.
+    pub version: u32,
     /// Signed constant force, -1..1.
     pub constant: f32,
     /// Spring strength, 0..1.
@@ -204,7 +319,7 @@ pub struct PonkoForceFeedback {
     pub friction: f32,
     /// Device centering strength, 0..1.
     pub autocenter: f32,
-    /// PonkoForceWaveform.
+    /// A `PonkoForceWaveform` value.
     pub waveform: u32,
     /// Repeating force amplitude, 0..1.
     pub strength: f32,
@@ -214,12 +329,60 @@ pub struct PonkoForceFeedback {
     pub ramp_start: f32,
     /// Final ramp force, -1..1.
     pub ramp_end: f32,
-    /// Ramp duration in milliseconds, or zero to disable it.
-    pub ramp_ms: u32,
+    /// Ramp duration in seconds, or zero to disable it.
+    pub ramp_seconds: f32,
     /// Whether to override the device's default gain.
     pub set_gain: bool,
     /// Gain, 0..1.
     pub gain: f32,
+}
+const _: () = assert!(
+    std::mem::offset_of!(PonkoForceFeedback, struct_size) == 0
+        && std::mem::offset_of!(PonkoForceFeedback, version) == 4
+);
+
+impl Versioned for PonkoForceFeedback {
+    const NAME: &'static str = "PonkoForceFeedback";
+    const VERSION: u32 = PONKO_FORCE_FEEDBACK_VERSION;
+    fn len_of(version: u32) -> Option<usize> {
+        match version {
+            1 => Some(std::mem::offset_of!(PonkoForceFeedback, gain) + size_of::<f32>()),
+            _ => None,
+        }
+    }
+}
+
+fn force_feedback_off() -> PonkoForceFeedback {
+    PonkoForceFeedback {
+        struct_size: size_of::<PonkoForceFeedback>() as u32,
+        version: PONKO_FORCE_FEEDBACK_VERSION,
+        constant: 0.0,
+        spring: 0.0,
+        spring_center: 0.0,
+        damper: 0.0,
+        friction: 0.0,
+        autocenter: 0.0,
+        waveform: PonkoForceWaveform::PONKO_FORCE_WAVE_OFF as u32,
+        strength: 0.0,
+        hz: 0.0,
+        ramp_start: 0.0,
+        ramp_end: 0.0,
+        ramp_seconds: 0.0,
+        set_gain: false,
+        gain: 1.0,
+    }
+}
+
+/// Fills the fields of `out_request`'s version with a request that turns
+/// every effect off (Rust `ForceFeedbackEffects::default()`). `struct_size`
+/// and `version` must be set first.
+///
+/// # Safety
+/// `out_request` null or a writable descriptor with its header set.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_force_feedback_defaults(out_request: *mut PonkoForceFeedback) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe { write_desc(out_request, &force_feedback_off()) })
 }
 
 /// The number of addressable joystick slots.
@@ -250,10 +413,13 @@ pub(crate) fn joystick(slot: u32) -> Result<Joystick, Failure> {
     Joystick::from_slot(slot as usize).ok_or_else(|| invalid("joystick slot out of range"))
 }
 
-/// Reads joystick metadata and connection edges. Iterate slots from zero to PONKO_MAX_JOYSTICKS.
+/// Reads joystick metadata and connection edges into `info`, whose header
+/// (`struct_size`, `version`) the caller sets; only the fields of that
+/// version are written. Iterate slots from zero to PONKO_MAX_JOYSTICKS.
+/// An unset, newer or too small header fails with PONKO_INVALID_ARGUMENT.
 ///
 /// # Safety
-/// Context must be live or null and the output writable.
+/// Context must be live or null and `info` null or writable for its `struct_size` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_joystick_info(
     ctx: *mut PonkoCtx,
@@ -265,9 +431,25 @@ pub unsafe extern "C" fn ponko_ctx_joystick_info(
         ctx_access(ctx, |c| {
             let j = joystick(slot)?;
             let mut value = PonkoJoystickInfo {
+                struct_size: size_of::<PonkoJoystickInfo>() as u32,
+                version: PONKO_JOYSTICK_INFO_VERSION,
+                connected: false,
                 connected_this_frame: c.input.joysticks_connected().any(|slot| slot == j),
                 disconnected_this_frame: c.input.joysticks_disconnected().any(|slot| slot == j),
-                ..Default::default()
+                kind: 0,
+                vendor_id: 0,
+                product_id: 0,
+                axes: 0,
+                buttons: 0,
+                hats: 0,
+                constant: false,
+                spring: false,
+                damper: false,
+                friction: false,
+                autocenter: false,
+                gain: false,
+                ramp: false,
+                waveforms: 0,
             };
             if let Some(i) = c.input.joystick_info(j) {
                 let extended = c.input.extended_force_feedback_support(j);
@@ -291,7 +473,7 @@ pub unsafe extern "C" fn ponko_ctx_joystick_info(
                     }
                 }
             }
-            out(info, value)
+            write_desc(info, &value)
         })
     })
 }
@@ -388,67 +570,80 @@ pub unsafe extern "C" fn ponko_ctx_joystick_hat(
     })
 }
 
-/// Replaces the complete directional force feedback request for the given slot.
+/// Replaces the complete directional force feedback request for the given
+/// slot. Fields newer than the request's version are off. An unset, newer or
+/// too small header, or null, fails with PONKO_INVALID_ARGUMENT.
 ///
 /// # Safety
-/// Context must be live or null.
+/// Context must be live or null; `request` null or readable for its `struct_size` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_set_force_feedback(
     ctx: *mut PonkoCtx,
     slot: u32,
-    request: PonkoForceFeedback,
+    request: *const PonkoForceFeedback,
 ) -> PonkoStatus {
-    // SAFETY: caller supplies a callback context.
+    // SAFETY: caller supplies a callback context and a readable request.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
+            let request = read_desc(request, force_feedback_off())?;
             let periodic = match request.waveform {
                 0 => None,
-                1..=5 => Some(PeriodicForce {
-                    waveform: WAVEFORMS[(request.waveform - 1) as usize],
-                    strength: request.strength,
-                    hz: request.hz,
-                }),
+                1..=5 => Some(PeriodicForce::new(
+                    WAVEFORMS[(request.waveform - 1) as usize],
+                    request.strength,
+                    request.hz,
+                )),
                 _ => return Err(invalid("unknown force waveform")),
             };
-            c.input.set_force_feedback_effects(
-                joystick(slot)?,
-                ForceFeedbackEffects {
-                    base: ForceFeedback {
-                        constant: request.constant,
-                        spring: request.spring,
-                        spring_center: request.spring_center,
-                        damper: request.damper,
-                        friction: request.friction,
-                        autocenter: request.autocenter,
-                        ..ForceFeedback::OFF
-                    },
-                    periodic,
-                    ramp: (request.ramp_ms != 0).then_some(ForceRamp {
-                        start: request.ramp_start,
-                        end: request.ramp_end,
-                        duration_ms: request.ramp_ms,
-                    }),
-                    gain: request.set_gain.then_some(request.gain),
-                },
-            );
+            let mut effects = ForceFeedbackEffects::new(ForceFeedback {
+                constant: request.constant,
+                spring: request.spring,
+                spring_center: request.spring_center,
+                damper: request.damper,
+                friction: request.friction,
+                autocenter: request.autocenter,
+                ..ForceFeedback::OFF
+            });
+            effects.periodic = periodic;
+            if request.ramp_seconds > 0.0 {
+                effects = effects.with_ramp(ForceRamp::new(
+                    request.ramp_start,
+                    request.ramp_end,
+                    request.ramp_seconds,
+                ));
+            }
+            if request.set_gain {
+                effects = effects.with_gain(request.gain);
+            }
+            c.input.set_force_feedback_effects(joystick(slot)?, effects);
             Ok(())
         })
     })
 }
 
-/// Adds a joystick source to a named action, creating a matching action if absent.
+/// Adds a joystick source to a named action, creating a matching action if
+/// absent. Fields newer than the binding's version take the defaults of
+/// ponko_joystick_binding_defaults. An unset, newer or too small header, or
+/// null, fails with PONKO_INVALID_ARGUMENT.
 ///
 /// # Safety
-/// Map must be live or null and name must be readable, NUL-terminated and independent of map.
+/// Map must be live or null, name must be readable, NUL-terminated and
+/// independent of map, and `binding` null or readable for its `struct_size` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_action_map_add_joystick_binding(
     map: *mut PonkoActionMap,
     name: *const c_char,
-    binding: PonkoJoystickBinding,
+    binding: *const PonkoJoystickBinding,
 ) -> PonkoStatus {
     boundary(|| {
-        // SAFETY: caller supplies a live non-overlapping map and string.
-        let (map, name) = unsafe { (map_mut(map)?, text(name)?) };
+        // SAFETY: caller supplies a live non-overlapping map, string and binding.
+        let (map, name, binding) = unsafe {
+            (
+                map_mut(map)?,
+                text(name)?,
+                read_desc(binding, joystick_binding_defaults())?,
+            )
+        };
         let device = if binding.match_ids {
             JoystickSelector::Usb {
                 vendor_id: binding.vendor_id,

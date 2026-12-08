@@ -198,6 +198,13 @@ static void versioned_descriptors(PonkoCtx* ctx) {
     CHECK(ponko_ctx_create_material_ex(ctx, &glass, &material) == PONKO_OK);
     // ANCHOR_END: versioned_descriptor
 
+    // ANCHOR: force_feedback_c
+    PonkoForceFeedback force = {.struct_size = sizeof force, .version = PONKO_FORCE_FEEDBACK_VERSION};
+    CHECK(ponko_force_feedback_defaults(&force) == PONKO_OK);  // every effect off
+    force.spring = 0.3f;
+    CHECK(ponko_ctx_set_force_feedback(ctx, 0, &force) == PONKO_OK);
+    // ANCHOR_END: force_feedback_c
+
     // ANCHOR: glass_c
     PonkoMaterialDescEx green_glass = {.struct_size = sizeof green_glass, .version = PONKO_MATERIAL_DESC_EX_VERSION};
     CHECK(ponko_material_desc_ex_defaults(&green_glass) == PONKO_OK);

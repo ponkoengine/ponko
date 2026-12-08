@@ -37,6 +37,11 @@ pub(super) struct Shaders {
     pub(super) layout: wgpu::PipelineLayout,
     pub(super) shadow_layout: wgpu::PipelineLayout,
     pub(super) input_layouts: [Option<super::material_inputs::InputLayouts>; 2],
+    /// The layouts of shaders that read the terrain height map in
+    /// `custom_array0`'s slot ([`height_in_material`]), by
+    /// [`MaterialInputMode`] (legacy, uniforms, textures): only on a device
+    /// without the map's frame slot, and where that mode fits.
+    pub(super) height_layouts: [Option<super::material_inputs::InputLayouts>; 3],
     pub(super) requested_inputs: std::collections::HashMap<u32, MaterialInputMode>,
     /// Each shader's pipelines; 0 is the built-in shader. Shaders with the
     /// same code share one set (see `pipeline_cache.rs`).
@@ -111,6 +116,7 @@ impl Shaders {
             layout,
             shadow_layout,
             input_layouts: Default::default(),
+            height_layouts: Default::default(),
             requested_inputs: Default::default(),
             sets: vec![builtin],
             cache,
@@ -169,6 +175,7 @@ impl Shaders {
                 counters: cache.counters.clone(),
                 in_use: true,
                 inputs: old.inputs,
+                height_slot: old.height_slot,
                 reads_scene: old.reads_scene,
                 moves_vertices: old.moves_vertices,
             };
@@ -391,7 +398,12 @@ impl Shaders {
         };
         let past = super::vertex_motion::vertex_past(&drawn, &source);
         let inputs = MaterialInputMode::of(user);
-        let layouts = inputs.index().and_then(|i| self.input_layouts[i].as_ref());
+        let height_slot = height_in_material(user, self.features);
+        let layouts = if height_slot {
+            self.height_layouts[inputs.layout_index()].as_ref()
+        } else {
+            inputs.index().and_then(|i| self.input_layouts[i].as_ref())
+        };
         let (layout, shadow_layout) = layouts.map_or((&self.layout, &self.shadow_layout), |l| (&l.main, &l.shadow));
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let mut pipelines = build_pipelines(
@@ -408,6 +420,7 @@ impl Shaders {
             self.disk_cache.clone(),
         );
         pipelines.inputs = inputs;
+        pipelines.height_slot = height_slot;
         pipelines.reads_scene = reads_scene(user);
         pipelines.moves_vertices = defines(user, "vertex") || defines(user, "ponko_drawn_position");
         if self.warm_variants {
@@ -693,6 +706,11 @@ pub(super) struct ShaderPipelines {
     /// `scene_distance`): its transparent surfaces then need a copy of it.
     pub(super) reads_scene: bool,
     pub(super) inputs: MaterialInputMode,
+    /// Whether it reads the terrain height map in `custom_array0`'s slot
+    /// (see [`height_in_material`]): its pipelines use the material layouts
+    /// of `Shaders::height_layouts`, and its materials draw with their
+    /// `height_group`.
+    pub(super) height_slot: bool,
     /// Whether the game's code has a `vertex` function, which can move a
     /// model's corners anywhere: its see-through models are never moved
     /// in the draw order (see `draw_order.rs`).
@@ -1040,8 +1058,68 @@ pub(super) fn compose_shaft_pass(scale: u32, samples: u32) -> String {
 /// A material shader `source` with the parts this device has no slot for
 /// replaced by what reads nothing.
 pub(super) fn with_device_parts(source: String, features: Features) -> String {
-    let source = with_terrain_height(with_reflection_spread(source, features.spread), features.height);
+    let source = with_reflection_spread(source, features.spread);
+    let source = if height_in_material(game_part(&source), features) {
+        with_terrain_height_in_material(source)
+    } else {
+        with_terrain_height(source, features.height)
+    };
     with_light_shafts(source, features.shafts)
+}
+
+/// The game's code in a composed material shader: between
+/// [`MATERIAL_USER_MARKER`] and the engine's entry points (nothing in other
+/// shaders).
+fn game_part(source: &str) -> &str {
+    let Some((_, after)) = source.split_once(MATERIAL_USER_MARKER) else {
+        return "";
+    };
+    after.split_once(ENGINE_ENTRY_POINTS).map_or(after, |(user, _)| user)
+}
+
+/// Where the engine's entry points start in a composed material shader.
+const ENGINE_ENTRY_POINTS: &str = "\n// ---- the engine's entry points ----\n";
+
+/// Whether a game's material code `user` reads the terrain height map
+/// (`ponko_terrain_height`, `ponko_terrain_height_covers`,
+/// `ponko_terrain_normal`).
+pub(super) fn reads_terrain_height(user: &str) -> bool {
+    crate::render::shader_diagnostics::contract_tokens(user)
+        .iter()
+        .any(|t| t.0.starts_with("ponko_terrain_height") || t.0 == "ponko_terrain_normal")
+}
+
+/// Whether a game's material code `user` reads the terrain height map in its
+/// first texture array's slot (`custom_array0`, group 1, binding 8) on a
+/// device with `features`: where the frame group has no slot for the map
+/// (see `GpuLimits::terrain_height`), the code reads it, and doesn't read
+/// `custom_array0` itself. The engine never reads that slot, so it is the
+/// one a material gives up; the layouts then count as many textures as
+/// the material's usual ones. A shader that reads `custom_array0` keeps
+/// the fallback (no ground), as on such a device before.
+pub(super) fn height_in_material(user: &str, features: Features) -> bool {
+    !features.height
+        && reads_terrain_height(user)
+        && !crate::render::shader_diagnostics::contract_tokens(user)
+            .iter()
+            .any(|t| t.0 == "custom_array0")
+}
+
+/// The terrain height map's binding as the frame group has it (`mesh.wgsl`).
+const HEIGHT_FRAME_BINDING: &str = "@group(0) @binding(11) var ponko_terrain_height_texture: texture_2d<f32>;";
+/// The first texture array's declaration (`mesh.wgsl`).
+const FIRST_ARRAY_BINDING: &str = "@group(1) @binding(8) var custom_array0: texture_2d_array<f32>;";
+
+/// A material shader `source` that reads the terrain height map in its first
+/// texture array's slot (see [`height_in_material`]): the map is declared
+/// there, and `custom_array0` isn't. The lines don't move.
+pub(super) fn with_terrain_height_in_material(source: String) -> String {
+    debug_assert!(source.contains(HEIGHT_FRAME_BINDING) && source.contains(FIRST_ARRAY_BINDING));
+    source.replacen(FIRST_ARRAY_BINDING, "", 1).replacen(
+        HEIGHT_FRAME_BINDING,
+        "@group(1) @binding(8) var ponko_terrain_height_texture: texture_2d<f32>;",
+        1,
+    )
 }
 
 /// Whether `device` has a texture slot for the reflections' spread image
@@ -1172,7 +1250,7 @@ pub(super) fn compose_material(user: &str, decals: bool, gi: bool) -> String {
     source.push_str(inputs.textures());
     source.push_str(MATERIAL_USER_MARKER);
     source.push_str(user);
-    source.push_str("\n// ---- the engine's entry points ----\n");
+    source.push_str(ENGINE_ENTRY_POINTS);
     if !defines(user, "vertex") {
         source.push_str("fn vertex(v: Vertex) -> Vertex { return v; }\n");
     }
@@ -1444,6 +1522,7 @@ pub(super) fn build_pipelines(
         in_use: false,
         reads_scene: false,
         inputs: MaterialInputMode::Legacy,
+        height_slot: false,
         moves_vertices: false,
     }
 }

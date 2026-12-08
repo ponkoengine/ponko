@@ -1,0 +1,15 @@
+{
+  "tag": "v0.1.0",
+  "engine_revision": "aa5aabba5c5ddaf73b9c4bae68f44d5b5a48f750",
+  "engine_version": "0.1.0",
+  "toolchain": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "generated_by": "python3 scripts/release-fixtures.py generate v0.1.0",
+  "date": "2026-12-07",
+  "files": {
+    "lockstep-hello.bin": "7f36bde049f7cb6c78bb39944c2919584334b42f72a1d22a07353a28f8f2511a",
+    "messages-hello.bin": "56400784b36884a393b796a257ea358b63f0f780bab7cd6c7cf2558aaee9026a",
+    "ponko.h": "0d57d7dd3c378c09d7ebb45632b784b24450ddb8dfd14564ed80089396b5b6cf",
+    "prefab.json": "7122d8abc204cd9e55c656acc6219d58e82ffaf29380436c04157a2a180d3fe1",
+    "world.json": "3905bba41a01c6886c2251f3030c95447e1975144185dcddf8f70c547d202a50"
+  }
+}

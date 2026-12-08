@@ -15,6 +15,8 @@ mod debug_draw;
 mod determinism;
 mod ecs_suite;
 mod extraction;
+#[cfg(feature = "render")]
+mod far_field;
 mod frame2d;
 mod gltf_scenes;
 mod hooks;
@@ -302,6 +304,8 @@ fn main() {
     record::run(&mut b);
     #[cfg(feature = "render")]
     lod_split::run(&mut b);
+    #[cfg(feature = "render")]
+    far_field::run(&mut b);
     #[cfg(feature = "render")]
     lights2d::run(&mut b);
     #[cfg(feature = "render")]

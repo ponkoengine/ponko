@@ -174,8 +174,166 @@ compiling in its patch releases. So do what a plugin adds through:
 - **Yanking.** A release is yanked only if it loses data, fails to build or
   has a security problem, and a fixed patch release goes out with it.
 - **After 1.0.** Minor releases only add, major releases break, and majors
-  are at most yearly; the exact support periods are written here before 1.0
-  is released.
+  are at most yearly. [After 1.0](#after-10) has the rules for each
+  surface and the support periods.
+
+## After 1.0
+
+What each kind of release may change once Ponko is at 1.0, surface by
+surface. Until 1.0 the sections above hold; from the 1.0.0 tag on, this
+section does, and where it is stricter than a section above, it wins. Each
+promise names the check that holds a pull request to it
+([Compatibility checks](#compatibility-checks)); where none exists yet, it
+says so.
+
+| Release | Example | May |
+|---|---|---|
+| Patch | 1.2.3 | Fix bugs. No new public API, no change of behavior a game could rely on other than the fix, no new required dependency. |
+| Minor | 1.3.0 | Add: items, enum variants of `#[non_exhaustive]` enums, fields of `#[non_exhaustive]` structs, cargo features, C functions and enum values, fields at the end of versioned C descriptors, MCP tools and optional parameters. Deprecate. Raise the MSRV. |
+| Major | 2.0.0 | Break, with a migration entry for every break. At most one a year. |
+
+### Rust
+
+- Semver as Cargo applies it from 1.0: within a major (`ponko = "1"`),
+  code that compiled against an earlier release keeps compiling and behaving
+  as documented. The covered items are the ones [Versions](#versions)
+  lists. A minor release may add to a public trait only with a default, and
+  to the prelude only names that don't clash with the standard prelude; as
+  in any Rust crate, a new item can still make a game's glob import or
+  method call ambiguous, and that is not a break.
+- Checked by: the `semver` job (`scripts/semver-checks.py`). From the 1.0.0
+  tag on, a break on `main` fails unless `main`'s version is already the
+  next major, whatever the label; a break on a `release-*` branch always
+  fails. The `api-snapshots` job shows every added item in review.
+
+### Deprecation
+
+- A public item, C function, C++ member, cargo feature or MCP tool is
+  removed only in a major release, and only after a released minor of the
+  major before it marked it deprecated (`#[deprecated]` naming the
+  replacement in Rust, a `/* Deprecated: use ... */` note in `ponko.h` and
+  `[[deprecated]]` in `ponko.hpp`). So a deprecated item stays for the rest
+  of its major, and at least one minor release.
+- A deprecation never changes what the item does.
+- [Unstable](#unstable) items are excepted: they may go at any time.
+
+### `unstable_`
+
+An item whose name, or the name of a module on its path, starts with
+`unstable_` is outside every promise of this page, in every release,
+patches included: it may change or go without a deprecation. It is how Ponko
+hands out what it can't keep stable, mostly another crate's types
+(`ponko::ui::unstable_taffy`, `ponko::net::unstable_steamworks`), so stable
+items never take or return its types (`tests/third_party_api.rs` and
+`scripts/experimental-api.py check` fail when one does). Experimental items
+and `#[doc(hidden)]` items have the same standing without the prefix
+([Unstable](#unstable)). An unstable item becomes stable by getting a name
+without the prefix in a minor release; the prefixed name may then stay as a
+deprecated alias.
+
+### C ABI
+
+- The ABI version (`PONKO_ABI_VERSION`, `ponko_abi_version()`) changes only
+  in a major release. Within a major, a program built against any earlier
+  release's `ponko.h` runs against a later library: functions keep their
+  signatures, struct layouts and enum values stay, versioned descriptors
+  grow only at the end ([Versioned descriptors](#versioned-descriptors)).
+  The functions `ponko.h` marks `/* Unstable: ... */` are excepted.
+- 1.0 itself breaks nothing, so ABI 3 ([Planned for ABI 3](#planned-for-abi-3))
+  ships in a 0.x minor before it, or waits for 2.0.
+- Checked by: `crates/ponko_ffi/tests/abi_compat.rs` against the retained
+  ABI 2 layouts and against the `ponko.h` every release shipped
+  (`tests/fixtures/releases/<tag>/ponko.h`), and `examples/cpp/abi_baseline.c`
+  (a C program built against the old header, linked to the new library).
+
+### C++ wrapper
+
+- `ponko.hpp` is source compatible within a major: a program that compiled
+  against an earlier release's header compiles against a later one and
+  behaves the same. A minor release may add classes, members and overloads
+  (rarely, a new overload can make a call ambiguous, as a new Rust method
+  can); it never changes a signature or removes a name. The wrapper is
+  header-only on top of the C ABI, so it carries no binary promise of its
+  own.
+- Checked by: only partly. `scripts/check-cpp-api.py` keeps the wrapper
+  complete, and the native job compiles and runs the current C++ programs
+  against it; nothing yet compiles an earlier release's C++ program against
+  a later header.
+
+### Files: saved worlds, scenes, prefabs and asset packs
+
+- A saved world (`World::save`, JSON or binary), a scene (the same format),
+  a prefab (`Assets::save_prefab`) or an asset pack (`ponko pack`,
+  `ponko package`) written by any release from 0.1.0 on loads, with the
+  same meaning, in every later release of the 1.x line. A release that
+  changes a format writes a new format version and keeps reading the old
+  ones.
+- A major release may stop reading a format version only if no release of
+  the major before it wrote that version, and its CHANGELOG says so.
+- Your own components and resources are yours to migrate
+  ([Saved worlds](#saved-worlds)).
+- Not covered: the files tools write for themselves (the editor's settings,
+  `ponko_unity`'s imported scenes, cooked caches).
+- Checked by: `tests/release_compat.rs` over the files every release wrote
+  (`tests/fixtures/releases/`), next to the format fixtures in
+  `tests/fixtures/saves/`.
+
+### Network protocols
+
+- **Messages** (`NetMessages`, the lobby relay and Steam carriers): a
+  host and a client of the same minor release (1.3.0 and 1.3.4) connect and
+  exchange messages; a patch release never changes the protocol version.
+  Peers of different minors may speak different versions.
+- **Lockstep, rollback and replays** need the same engine version and game
+  build on every peer ([Determinism](#determinism)): a patch release may
+  change their packets.
+- **Replication** (on top of messages) needs the same engine version on
+  host and clients.
+- In every case a peer of another protocol version is refused, never
+  misread: a message host answers with a refusal the client reports as
+  `version mismatch` (its layout stays the same in every version, so any
+  client can read it), and lockstep packets of another version are ignored
+  until the join times out.
+- Checked by: the release protocol tests in `src/net` over the datagrams
+  every release sent (`tests/fixtures/releases/`): a hello of this version
+  is answered, any other version is refused or ignored, a release of the
+  current minor speaks the current version, and every release's refusal is
+  read.
+
+### MCP
+
+- Tool names and parameters follow the Rust rules: a minor release adds
+  tools and optional parameters, only a major removes or changes one.
+- Checked by: `crates/ponko_mcp/tests/contract.rs`.
+
+### MSRV
+
+- The minimum Rust version rises only in a minor or major release, never in
+  a patch, and the CHANGELOG says so. When it rises, the new minimum is at
+  least two stable Rust releases old (about twelve weeks).
+- Checked by: the `msrv` job, which builds with the version in
+  `rust-version`.
+
+### Support
+
+- The newest minor gets patch releases.
+- The minor before it gets fixes for security problems, crashes and data
+  loss for four weeks after the next minor.
+- After a new major, the last minor of the major before it gets fixes for
+  security problems, crashes and data loss for twelve weeks.
+- Older releases get none.
+
+### Platform tiers
+
+| Tier | Platforms | What "supported" promises |
+|---|---|---|
+| 1 | macOS on Apple silicon, Windows x86-64, Linux x86-64 | Every release runs the whole list of checks on it, and the C library archive is built and its programs run there. A regression found there blocks the release, or is fixed in a patch release. |
+| 2 | The web (wasm32 with WebGPU or WebGL2), macOS x86-64, Linux arm64, Windows on Arm, iOS (simulator), Android (emulator) | Every release builds for it and runs its smoke check (the web smokes, the C library smokes, `scripts/ios-simulator.sh`, `scripts/android-emulator.sh`). A regression there is a bug fixed in a later release, but doesn't block one. |
+| 3 | Everything else wgpu and winit support | Nothing: not built, not tested. Fixes are welcome. |
+
+A platform moves up a tier in a minor release that adds the checks, and
+down only in a major one. [Platforms](#platforms) says what the checks cover
+today, run by run.
 
 ## Unstable
 
@@ -569,6 +727,16 @@ make a test pass.
 | MCP tools and parameters | `crates/ponko_mcp/tests/fixtures/` | `crates/ponko_mcp/tests/contract.rs` |
 | C ABI header and layouts | `crates/ponko_ffi/tests/fixtures/abi/` | `crates/ponko_ffi/tests/abi_compat.rs`, `examples/cpp/abi_baseline.c` |
 | Names in scope of a game's shaders ([Shaders](#shaders)) | `tests/fixtures/shaders/engine-names-0.2.0-rc.1.txt` | `src/render/gpu3d/shader_namespace_test.rs` |
+| Files every release wrote: saved worlds (JSON and binary), scenes, prefabs, asset packs | `tests/fixtures/releases/<tag>/` | `tests/release_compat.rs` |
+| Datagrams every release sent: message and lockstep hellos, a message host's version refusal | `tests/fixtures/releases/<tag>/*.bin` | `every_releases_*` tests in `src/net/messages.rs` and `src/net/lockstep_conformance.rs` |
+| The `ponko.h` every release shipped | `tests/fixtures/releases/<tag>/ponko.h` | `crates/ponko_ffi/tests/abi_compat.rs` |
+| Rust API breaks, by branch and, from 1.0 on, by major | the newest release on crates.io | `scripts/semver-checks.py` (the `semver` job) |
+
+`scripts/release-fixtures.py generate <tag>` records a release's folder by
+building the tag's own engine, once per release (RELEASING.md, step 8);
+`release-fixtures.py check` fails when a tag has no folder or a recorded
+file changed. The `compat` job of `scripts/checks.yml` runs all of the
+release checks.
 
 Additions pass: new MCP tools and optional parameters, new C functions and enum
 constants. So do changes to the experimental C items that

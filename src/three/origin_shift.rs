@@ -3,16 +3,17 @@
 //!
 //! The rule for engine state that holds 3D world positions from one frame
 //! to the next: it moves here (or in its subsystem's own `shift_origin`,
-//! called from `Ctx::shift_origin`), in place, by `-delta`.
+//! called from `ponko::origin::shift`), in place, by `-delta`.
 use crate::gfx::Graphics;
 use glam::Vec3;
 
 impl Graphics {
     /// Moves the renderer's world-space state by `-delta`, for
-    /// [`Ctx::shift_origin`](crate::prelude::Ctx::shift_origin): instance
+    /// [`origin::shift`](crate::origin::shift): instance
     /// batches and cells (streamed cells still being built too), the
     /// terrain height map, and what the GPU renderer keeps.
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        self.world_origin.moved(delta);
         let a = &mut self.assets3d;
         a.instance_cells.shift_pending(delta);
         let mut moved = false;

@@ -106,27 +106,18 @@ fn effects_for_keys(input: &ponko::input::Input) -> ForceFeedbackEffects {
     ]
     .into_iter()
     .find(|&(key, _)| input.key_down(key))
-    .map(|(_, waveform)| PeriodicForce {
-        waveform,
-        strength: 0.10,
-        hz: 12.0,
+    .map(|(_, waveform)| PeriodicForce::new(waveform, 0.10, 12.0));
+    let mut effects = ForceFeedbackEffects::new(ForceFeedback {
+        spring: strength(Key::Num1),
+        spring_center: 0.2,
+        constant: strength(Key::Num2),
+        damper: strength(Key::Num3),
+        friction: strength(Key::Num4),
+        autocenter: strength(Key::A),
+        ..ForceFeedback::OFF
     });
-    ForceFeedbackEffects {
-        base: ForceFeedback {
-            spring: strength(Key::Num1),
-            spring_center: 0.2,
-            constant: strength(Key::Num2),
-            damper: strength(Key::Num3),
-            friction: strength(Key::Num4),
-            autocenter: strength(Key::A),
-            ..ForceFeedback::OFF
-        },
-        periodic,
-        ramp: input.key_down(Key::Num0).then_some(ForceRamp {
-            start: -0.10,
-            end: 0.10,
-            duration_ms: 750,
-        }),
-        gain: input.key_down(Key::G).then_some(0.5),
-    }
+    effects.periodic = periodic;
+    effects.ramp = input.key_down(Key::Num0).then_some(ForceRamp::new(-0.10, 0.10, 0.75));
+    effects.gain = input.key_down(Key::G).then_some(0.5);
+    effects
 }

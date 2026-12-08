@@ -2725,6 +2725,27 @@ struct Ground {
 };
 // ANCHOR_END: streaming
 
+// ANCHOR: large_terrain
+/// A world 256 km across, heights down to 2 m apart, from one function.
+static float ridges(double x, double z) {
+    return float(std::sin(x * 0.0003) * std::cos(z * 0.00025) * 600 + std::sin(x * 0.01 + z * 0.013) * 15);
+}
+
+static ponko::large_terrain make_world(ponko::ctx& ctx) {
+    auto desc = ponko::large_terrain_of({-128000, -128000}, 256000, 12);
+    return ponko::large_terrain(desc, ctx.default_material(),
+        [](const ponko::terrain_region& r, float* out, std::size_t count) {   // on worker threads
+            for (std::size_t k = 0; k < count; ++k)
+                out[k] = ridges(r.corner_x + double(k % r.count) * r.spacing, r.corner_z + double(k / r.count) * r.spacing);
+        });
+}
+
+/// Every frame: the tiles follow the camera.
+static void fly(ponko::ctx& ctx, ponko::large_terrain& world) {
+    world.update(ctx, ctx.camera3d().position);
+}
+// ANCHOR_END: large_terrain
+
 static void the_village_has_five_spinning_houses() {
     auto world = ponko::game("guide", 640, 480).sim_system(spin, "spin").run_headless(60, [](ponko::ctx& ctx) {
         village(ctx);
@@ -2909,6 +2930,22 @@ static void the_hills_are_nine_tiles() {
         if (t.lod_distance != 128) { std::fprintf(stderr, "lod distance %f\n", t.lod_distance); std::abort(); }
     });
     if (tiles != 9) { std::fprintf(stderr, "%d tiles\n", tiles); std::abort(); }
+}
+
+static void the_large_world_streams_around_the_camera() {
+    ponko::game("large", 640, 360).run_headless(0, [](ponko::ctx& ctx) {
+        auto world = make_world(ctx);
+        auto camera = ctx.camera3d();
+        camera.position = {0, 700, 0};
+        ctx.set_camera3d(camera);
+        // Workers fill the tiles: wait for them, at most a minute.
+        for (int i = 0; i < 60000 && !world.is_settled(); ++i) {
+            fly(ctx, world);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        auto stats = world.stats();
+        if (!world.is_settled() || stats.drawn == 0 || !world.height_at(0, 0)) { std::fprintf(stderr, "large terrain\n"); std::abort(); }
+    });
 }
 
 static void the_ground_streams_in_and_out() {
@@ -5037,6 +5074,26 @@ static ponko::instance_batch forest(ponko::ctx& ctx, const std::vector<ponko::lo
 }
 // ANCHOR_END: lod_forest
 
+// ANCHOR: far_cell
+// A town 2 km and more away as one merged mesh, drawn where its copies end.
+static void far_town(ponko::ctx& ctx, const ponko::mesh_data& house, const std::vector<std::array<float, 16>>& houses,
+                     ponko::vec3 centre) {
+    const float copies_end = 2000.0f; // the copies' batch's last level ends here
+    ponko::far_cell cell(centre);
+    cell.add(house, ponko::color{0.85f, 0.8f, 0.7f, 1.0f}, houses);
+    // A grid two pixels wide at the distance the cell starts drawing.
+    const float grid = 2.0f * ponko::far_cell::pixel_size(copies_end, ctx.camera3d().fov_y, 720.0f);
+    auto merged = cell.build(grid);
+    if (merged.view().index_count == 0) return;
+    auto mesh = ctx.create_mesh(merged, ctx.default_material());
+    const ponko::instance_level far{mesh, cell.switch_distance(copies_end), std::numeric_limits<float>::infinity(),
+                                    true, false};
+    const auto o = cell.center();
+    ctx.create_instance_batch_levels({far}, {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, o.x, o.y, o.z, 1}}, {},
+                                     {32.0f, std::numeric_limits<float>::infinity(), false, ponko::colors::white});
+}
+// ANCHOR_END: far_cell
+
 // ANCHOR: ime_own_widget
 // A chat box drawn by the game itself: it asks for IME while it is open,
 // tells the window where its caret is, and shows the composition there.
@@ -5616,6 +5673,7 @@ int main() {
     the_hills_are_nine_tiles();
     tiles_are_solid_only_near_the_player_and_the_car();
     the_ground_streams_in_and_out();
+    the_large_world_streams_around_the_camera();
     the_trees_stand_on_the_ground();
     the_guide_shares_the_ground_with_shaders_and_follows_edits();
     the_dive_adds_one_effect();
@@ -5772,6 +5830,7 @@ int main() {
                                                     {0.02f, 0, {ponko::lod_renderer_of(card)}, false, {}}};
         auto batch = forest(ctx, tree, 4.0f, {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}});
         ctx.free_instance_batch(batch);
+        far_town(ctx, ponko::mesh_data::cube(10), {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 100, 5, 0, 1}}, {0, 0, 0});
     });
     ponko::game("scene compute guide", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         light_meter(ctx);

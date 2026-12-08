@@ -385,16 +385,16 @@ fn raw_joystick_slots_drive_calibrated_native_actions_and_release_on_unplug() {
             invert: true,
             deadzone: 0.125,
             saturation: 0.875,
-            ..Default::default()
+            ..binding_defaults()
         };
-        ok(ponko_action_map_add_joystick_binding(map, c"pedal".as_ptr(), pedal));
+        ok(ponko_action_map_add_joystick_binding(map, c"pedal".as_ptr(), &pedal));
         ok(ponko_ctx_set_actions(ctx, map));
         ponko_action_map_free(map);
         ok(ponko_ctx_feed_input(ctx, 9, 3, 0, 0.0));
         ok(ponko_ctx_feed_input(ctx, 11, 3, 0, 1.0));
         ok(ponko_ctx_feed_input(ctx, 12, 3, 19, 1.0));
         ok(ponko_ctx_feed_input(ctx, 13, 3, 0, 3.0));
-        let mut info = PonkoJoystickInfo::default();
+        let mut info = joystick_info_header();
         ok(ponko_ctx_joystick_info(ctx, 3, &mut info));
         assert!(info.connected && info.connected_this_frame);
         let mut len = 42;
@@ -417,12 +417,12 @@ fn raw_joystick_slots_drive_calibrated_native_actions_and_release_on_unplug() {
         ok(ponko_ctx_set_force_feedback(
             ctx,
             3,
-            PonkoForceFeedback {
+            &PonkoForceFeedback {
                 spring: 0.2,
                 waveform: PonkoForceWaveform::PONKO_FORCE_WAVE_TRIANGLE as u32,
                 strength: 0.1,
                 hz: 30.0,
-                ..Default::default()
+                ..force_feedback_off()
             },
         ));
         ok(ponko_ctx_feed_input(ctx, 10, 3, 0, 0.0));
@@ -430,5 +430,101 @@ fn raw_joystick_slots_drive_calibrated_native_actions_and_release_on_unplug() {
         assert!(!info.connected && info.disconnected_this_frame);
         ok(ponko_ctx_joystick_button(ctx, 3, 19, &mut button));
         assert!(!button.down && button.released);
+    });
+}
+
+fn joystick_info_header() -> PonkoJoystickInfo {
+    let mut info: PonkoJoystickInfo = unsafe { std::mem::zeroed() };
+    (info.struct_size, info.version) = (size_of::<PonkoJoystickInfo>() as u32, PONKO_JOYSTICK_INFO_VERSION);
+    info
+}
+
+fn binding_defaults() -> PonkoJoystickBinding {
+    let mut b: PonkoJoystickBinding = unsafe { std::mem::zeroed() };
+    (b.struct_size, b.version) = (size_of::<PonkoJoystickBinding>() as u32, PONKO_JOYSTICK_BINDING_VERSION);
+    unsafe { ok(ponko_joystick_binding_defaults(&mut b)) };
+    b
+}
+
+fn force_feedback_off() -> PonkoForceFeedback {
+    let mut f: PonkoForceFeedback = unsafe { std::mem::zeroed() };
+    (f.struct_size, f.version) = (size_of::<PonkoForceFeedback>() as u32, PONKO_FORCE_FEEDBACK_VERSION);
+    unsafe { ok(ponko_force_feedback_defaults(&mut f)) };
+    f
+}
+
+#[test]
+fn joystick_and_force_feedback_structs_start_with_the_versioned_header() {
+    use std::mem::offset_of;
+    assert_eq!(
+        (
+            offset_of!(PonkoJoystickInfo, struct_size),
+            offset_of!(PonkoJoystickInfo, version)
+        ),
+        (0, 4)
+    );
+    assert_eq!(
+        (
+            offset_of!(PonkoJoystickBinding, struct_size),
+            offset_of!(PonkoJoystickBinding, version)
+        ),
+        (0, 4)
+    );
+    assert_eq!(
+        (
+            offset_of!(PonkoForceFeedback, struct_size),
+            offset_of!(PonkoForceFeedback, version)
+        ),
+        (0, 4)
+    );
+    // Version 1 is every field: the sizes C callers compile against today.
+    assert_eq!(size_of::<PonkoJoystickInfo>(), 64);
+    assert_eq!(size_of::<PonkoJoystickBinding>(), 56);
+    assert_eq!(size_of::<PonkoForceFeedback>(), 64);
+    let b = binding_defaults();
+    assert_eq!((b.deadzone, b.saturation, b.range, b.source), (0.0, 1.0, 0, 0));
+    let f = force_feedback_off();
+    assert_eq!((f.spring, f.waveform, f.ramp_seconds, f.set_gain), (0.0, 0, 0.0, false));
+}
+
+#[test]
+fn joystick_descriptors_reject_an_unset_newer_or_short_header() {
+    run_ctx(|ctx| unsafe {
+        ok(ponko_ctx_feed_input(ctx, 9, 0, 0, 0.0));
+        let map = ponko_action_map_new();
+        let good = PonkoJoystickBinding {
+            source: PonkoJoystickBindingKind::PONKO_JOYSTICK_BIND_AXIS as u32,
+            ..binding_defaults()
+        };
+        let mut info = joystick_info_header();
+        let force = force_feedback_off();
+        for (version, size) in [(0, 64), (2, 64), (1, 8)] {
+            let mut b = good;
+            (b.version, b.struct_size) = (version, size);
+            let mut i = info;
+            (i.version, i.struct_size) = (version, size);
+            let mut f = force;
+            (f.version, f.struct_size) = (version, size);
+            let bad = PonkoStatus::PONKO_INVALID_ARGUMENT;
+            assert_eq!(ponko_joystick_binding_defaults(&mut b), bad, "{version} {size}");
+            assert_eq!(ponko_action_map_add_joystick_binding(map, c"x".as_ptr(), &b), bad);
+            assert_eq!(ponko_ctx_joystick_info(ctx, 0, &mut i), bad);
+            assert_eq!(ponko_force_feedback_defaults(&mut f), bad);
+            assert_eq!(ponko_ctx_set_force_feedback(ctx, 0, &f), bad);
+        }
+        let bad = PonkoStatus::PONKO_INVALID_ARGUMENT;
+        assert_eq!(
+            ponko_action_map_add_joystick_binding(map, c"x".as_ptr(), std::ptr::null()),
+            bad
+        );
+        assert_eq!(ponko_ctx_set_force_feedback(ctx, 0, std::ptr::null()), bad);
+        assert_eq!(ponko_ctx_joystick_info(ctx, 0, null_mut()), bad);
+        // The header is left as the caller set it, and a good one is honoured.
+        ok(ponko_action_map_add_joystick_binding(map, c"x".as_ptr(), &good));
+        ok(ponko_ctx_joystick_info(ctx, 0, &mut info));
+        assert!(info.connected);
+        assert_eq!((info.struct_size, info.version), (64, PONKO_JOYSTICK_INFO_VERSION));
+        ok(ponko_ctx_set_force_feedback(ctx, 0, &force));
+        ponko_action_map_free(map);
     });
 }

@@ -2213,6 +2213,12 @@
     "reason": "Internal invariant: Some(old) => *old = slot,             None => {                 // Ids are handed out in order: only the next one is new.                 debug_assert_eq!(id as usize, self.storage_buffers.len());",
     "site": "src/render/gpu3d/resources.rs:67"
   },
+  "src/render/gpu3d/shaders.rs:9cdd4be7e89ca291": {
+    "classification": "invariant",
+    "construction": "debug_assert!(source.contains(HEIGHT_FRAME_BINDING) && source.contains(FIRST_ARRAY_BINDING))",
+    "reason": "The source is the engine's own mesh shader with a game's material inserted; both binding lines are constants of mesh.wgsl, so a miss is an engine edit, caught in debug builds.",
+    "site": "src/render/gpu3d/shaders.rs:1117"
+  },
   "src/render/gpu3d/targets.rs:8336dfede33ed81d": {
     "classification": "invariant",
     "construction": ".unwrap()",
@@ -3149,6 +3155,18 @@
     "reason": "Preserves setup/runtime policy; displays the checked operation error. /// gets a stand-in and stays watched until a saved fix compiles     /// ([`ShaderOutcome::Failed`](crate::render::ShaderOutcome::Failed), [`Graphics::shader_status`](crate::gfx::Graphics::shader_status)).     pub fn load_effect(&mut self, path: &str) -> Effect {         self.try_load_effect(path).unwrap_or_else(|e| panic!(\"{e}\"))",
     "site": "src/three/effect.rs:188"
   },
+  "src/three/far_cells.rs:2ec313182c21fb84": {
+    "classification": "caller-contract",
+    "construction": "assert!( grid.is_finite() && grid > 0.0, \"far mesh: grid {grid} must be finite and > 0; use about a pixel's width at the distance it is drawn from\" )",
+    "reason": "Documented # Panics of FarCellBuilder::build and MeshData::clustered; the message names the bad grid and how to pick one.",
+    "site": "src/three/far_cells.rs:309"
+  },
+  "src/three/far_cells.rs:434fc5d2ddc9b3fe": {
+    "classification": "caller-contract",
+    "construction": "assert!( colors.is_empty() || colors.len() == transforms.len(), \"far cell: {} colours for {} transforms; give one per transform, or none\", colors.len(), transforms.len() )",
+    "reason": "Documented # Panics of FarCellBuilder::add; the message names the count mismatch and the fix, as create_instance_batch_levels does for colours.",
+    "site": "src/three/far_cells.rs:98"
+  },
   "src/three/far_terrain.rs:26bd524bd8d7fe4a": {
     "classification": "caller-contract",
     "construction": "assert!( radius >= 0.0 && radius.is_finite() && center.is_finite(), \"ponko: FarTerrain::set_cull_sphere needs a finite center and finite radius >= 0\" )",
@@ -3370,6 +3388,12 @@
     "construction": "assert!( self.assets3d .skins .get(mesh.slot() as usize) .is_none_or(Option::is_none), \"skinned meshes cannot use persistent instance batches: spawn Model entities with Skeleton or SkinOf so each pose is evaluated\" )",
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. InstanceBatch { id }     }     fn check_static_instance_mesh(&self, mesh: Mesh) {         assert!(",
     "site": "src/three/instances.rs:365"
+  },
+  "src/three/large_terrain.rs:8db6eddf378eaa5b": {
+    "classification": "forwarded-error",
+    "construction": "panic!(\"ponko: LargeTerrain::new: {e}\")",
+    "reason": "LargeTerrain::new re-raises try_new's Error, whose message names the field that doesn't fit and its valid range; documented under Panics, tested by a_resolution_off_the_powers_of_two_is_refused",
+    "site": "src/three/large_terrain.rs:472"
   },
   "src/three/mesh.rs:3f3805eab5ed719e": {
     "classification": "caller-contract",

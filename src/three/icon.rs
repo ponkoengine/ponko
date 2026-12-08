@@ -305,9 +305,10 @@ impl Graphics {
     /// nothing is added to the world: the model is drawn from a world of
     /// its own.
     ///
-    /// It is drawn with the next frame, before the UI, so the UI can show
-    /// it that frame (also the game's first frame, for an icon asked for in
-    /// setup); then the target keeps the picture until it is freed
+    /// The next frame draws the icon before the main view and the UI, so
+    /// a material on an instance batch or a UI image can show it in that
+    /// frame, including the first frame if it was made in setup. The target
+    /// keeps the picture until it is freed
     /// ([`Graphics::free`]).
     /// It costs one small target camera's view in that frame and nothing
     /// after. Without a GPU

@@ -101,7 +101,7 @@ impl Trail3D {
         self.points.clear();
     }
 
-    /// Moves the kept points by `-delta` (see `Ctx::shift_origin`).
+    /// Moves the kept points by `-delta` (see `origin::shift`).
     #[cfg(test)]
     pub(crate) fn positions(&self) -> impl Iterator<Item = Vec3> + '_ {
         self.points.iter().map(|p| p.0)

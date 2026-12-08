@@ -1943,6 +1943,16 @@ mod tests {
         let again = sys::modules();
         assert!(again.contains(program), "the same id each time");
         let names = resolve_here(here);
+        // Windows names functions from the program's PDB, which the linker
+        // writes next to it. A test binary run from a nextest archive (the
+        // Windows unit lane of scripts/checks.yml) is unpacked without it:
+        // then nothing is named, as in a shipped game without its PDB.
+        let exe = std::env::current_exe().unwrap();
+        if cfg!(windows) && !exe.with_extension("pdb").exists() {
+            assert!(names.is_empty(), "named without a PDB: {names:?}");
+            eprintln!("names not checked: no PDB next to {}", exe.display());
+            return;
+        }
         assert!(names.iter().any(|s| s.name.contains("a_function_to_find")), "{names:?}");
     }
 

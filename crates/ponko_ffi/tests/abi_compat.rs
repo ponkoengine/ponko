@@ -416,8 +416,67 @@ fn header_incompatibilities(old: &str, new: &str) -> Vec<String> {
                 }
             }
             (a, b) if a == b => {}
+            (Item::Struct(was), Item::Struct(is)) if descriptor_grew(was, is) => {}
+            (Item::Define(was), Item::Define(is)) if descriptor_version_rose(key, was, is, &new) => {}
             (a, b) => out.push(format!("{key}: changed\n      was: {a:?}\n      now: {b:?}")),
         }
+    }
+    out
+}
+
+/// STABILITY.md, "Versioned descriptors": a struct that starts with
+/// `uint32_t struct_size; uint32_t version;` may gain fields at its end, and
+/// only there. `was` and `is` are whitespace-normalized definitions.
+fn descriptor_grew(was: &str, is: &str) -> bool {
+    const HEADER: &str = "{ uint32_t struct_size; uint32_t version;";
+    let Some((was_fields, was_name)) = was.rsplit_once(" } ") else {
+        return false;
+    };
+    let Some((is_fields, is_name)) = is.rsplit_once(" } ") else {
+        return false;
+    };
+    was_name == is_name
+        && was_fields.contains(HEADER)
+        && is_fields.len() > was_fields.len()
+        && is_fields.starts_with(was_fields)
+        && is_fields.as_bytes()[was_fields.len()] == b' '
+}
+
+/// A versioned descriptor's `PONKO_..._VERSION` may only rise, as its
+/// struct grows; any other changed define is a break.
+fn descriptor_version_rose(key: &str, was: &str, is: &str, new: &BTreeMap<String, Item>) -> bool {
+    let Some(name) = key
+        .strip_prefix("define PONKO_")
+        .and_then(|n| n.strip_suffix("_VERSION"))
+    else {
+        return false;
+    };
+    if name == "ABI" {
+        return false;
+    }
+    let (Ok(was), Ok(is)) = (was.trim().parse::<u32>(), is.trim().parse::<u32>()) else {
+        return false;
+    };
+    let versioned = new.values().any(|item| {
+        matches!(item, Item::Struct(text)
+            if text.contains("{ uint32_t struct_size; uint32_t version;")
+                && text.rsplit(' ').next().is_some_and(|ty| upper_snake(ty.strip_prefix("Ponko").unwrap_or(ty)) == name))
+    });
+    versioned && is > was
+}
+
+/// `MaterialDescEx` -> `MATERIAL_DESC_EX`; `ParticleSettings3DEx` -> `PARTICLE_SETTINGS3D_EX`.
+fn upper_snake(camel: &str) -> String {
+    let chars: Vec<char> = camel.chars().collect();
+    let mut out = String::new();
+    for (i, &c) in chars.iter().enumerate() {
+        let prev_lower = i > 0 && chars[i - 1].is_ascii_lowercase();
+        let starts_word =
+            i > 0 && chars[i - 1].is_ascii_uppercase() && chars.get(i + 1).is_some_and(|n| n.is_ascii_lowercase());
+        if c.is_ascii_uppercase() && (prev_lower || starts_word) {
+            out.push('_');
+        }
+        out.push(c.to_ascii_uppercase());
     }
     out
 }
@@ -467,6 +526,97 @@ fn current_header_keeps_every_baseline_declaration() {
          functions and structs never change within an ABI version):\n  {}",
         found.join("\n  ")
     );
+}
+
+/// The `ponko.h` every release shipped, with its tag, oldest first
+/// (`tests/fixtures/releases/<tag>/ponko.h`, recorded by
+/// `scripts/release-fixtures.py` from the tag).
+fn released_headers() -> Vec<(String, String)> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/releases");
+    let mut found: Vec<(String, String)> = std::fs::read_dir(&root)
+        .unwrap_or_else(|e| panic!("can't read {}: {e}", root.display()))
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.join("ponko.h").exists())
+        .map(|p| {
+            (
+                p.file_name().unwrap().to_string_lossy().into_owned(),
+                read(p.join("ponko.h")),
+            )
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// The `PONKO_ABI_VERSION` a header declares.
+fn header_abi_version(header: &str) -> u32 {
+    header
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("#define PONKO_ABI_VERSION "))
+        .and_then(|v| v.trim().parse().ok())
+        .expect("the header defines PONKO_ABI_VERSION")
+}
+
+/// The functions a header marks `/* Unstable: ... */` right above their
+/// declaration: outside the promise in the release that shipped it.
+fn marked_unstable(header: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut lines = header.lines();
+    while let Some(line) = lines.next() {
+        if !line.trim_start().starts_with("/* Unstable:") {
+            continue;
+        }
+        if let Some(name) = lines
+            .by_ref()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with("/*"))
+            .and_then(|decl| decl.split('(').next())
+            .and_then(|head| head.split_whitespace().last())
+        {
+            out.insert(name.trim_start_matches('*').to_string());
+        }
+    }
+    out
+}
+
+/// STABILITY.md, "After 1.0", "C ABI": a program built against any earlier
+/// release's header of this ABI version runs against this library. The
+/// retained ABI-2 baseline above comes from `main`; these are the headers
+/// the releases shipped.
+#[test]
+fn current_header_keeps_every_declaration_of_each_released_header() {
+    let current = current_header();
+    let version = header_abi_version(&current);
+    let released = released_headers();
+    assert!(
+        released.iter().any(|(_, h)| header_abi_version(h) == version),
+        "a release shipped ABI {version}"
+    );
+    for (tag, header) in released {
+        if header_abi_version(&header) != version {
+            continue; // another ABI version: programs check it at startup
+        }
+        let mut unstable = unstable_c_items();
+        unstable.extend(marked_unstable(&header));
+        let found = stable_incompatibilities(&header, &current, &unstable);
+        assert!(
+            found.is_empty(),
+            "include/ponko.h differs incompatibly from the ponko.h {tag} shipped (ABI {version}; \
+             STABILITY.md: existing functions and structs never change within an ABI version):\n  {}",
+            found.join("\n  ")
+        );
+    }
+}
+
+#[test]
+fn unstable_marks_name_the_function_below_them() {
+    let header = "/* Unstable: experimental */\nPonkoStatus ponko_ctx_set_thing(PonkoCtx *ctx, int on);\n\
+                  void ponko_stable(void);\n/* Unstable: x */\n\nconst char *ponko_name_of(int id);\n";
+    assert_eq!(
+        marked_unstable(header),
+        BTreeSet::from(["ponko_ctx_set_thing".to_string(), "ponko_name_of".to_string()])
+    );
+    assert_eq!(header_abi_version("#define PONKO_ABI_VERSION 7\n"), 7);
 }
 
 #[test]
@@ -617,4 +767,38 @@ fn additions_are_compatible() {
 fn renaming_a_parameter_is_compatible() {
     let renamed = changed("const char *name, size_t len)", "const char *label, size_t length)");
     assert_eq!(header_incompatibilities(MINI, &renamed), Vec::<String>::new());
+}
+
+#[test]
+fn versioned_descriptors_may_grow_only_at_the_end() {
+    let old = "typedef struct PonkoThingEx { uint32_t struct_size; uint32_t version; float a; } PonkoThingEx;\n\
+               #define PONKO_THING_EX_VERSION 1\n";
+    let grown = "typedef struct PonkoThingEx { uint32_t struct_size; uint32_t version; float a; float b; } PonkoThingEx;\n\
+                 #define PONKO_THING_EX_VERSION 2\n";
+    assert_eq!(header_incompatibilities(old, grown), Vec::<String>::new());
+
+    let moved = "typedef struct PonkoThingEx { uint32_t struct_size; uint32_t version; float b; float a; } PonkoThingEx;\n\
+                 #define PONKO_THING_EX_VERSION 2\n";
+    assert_eq!(
+        header_incompatibilities(old, moved).len(),
+        1,
+        "a field in front of an old one"
+    );
+    let lowered = "typedef struct PonkoThingEx { uint32_t struct_size; uint32_t version; float a; float b; } PonkoThingEx;\n\
+                   #define PONKO_THING_EX_VERSION 0\n";
+    assert_eq!(
+        header_incompatibilities(old, lowered).len(),
+        1,
+        "a version that goes down"
+    );
+
+    let fixed = "typedef struct PonkoFixed { float a; } PonkoFixed;\n";
+    let fixed_grown = "typedef struct PonkoFixed { float a; float b; } PonkoFixed;\n";
+    assert_eq!(
+        header_incompatibilities(fixed, fixed_grown).len(),
+        1,
+        "an ABI 2 struct never grows"
+    );
+    assert_eq!(upper_snake("ParticleSettings3DEx"), "PARTICLE_SETTINGS3D_EX");
+    assert_eq!(upper_snake("WindowPropertiesEx"), "WINDOW_PROPERTIES_EX");
 }

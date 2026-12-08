@@ -189,6 +189,7 @@ function footer(site) {
       <a href="${SITE}guide/">Guide</a>
       <a href="${SITE}guide/web.html">Your game on the web</a>
       <a href="${escapeHtml(repo)}">GitHub</a>
+      <a href="${escapeHtml(repo)}/discussions">Discussions</a>
     </div>
   </footer>`;
 }

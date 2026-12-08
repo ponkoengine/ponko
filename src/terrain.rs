@@ -10,6 +10,7 @@
 
 #![deny(missing_docs)]
 pub use crate::three::{
-    FarTerrain, Heightfield, TerrainFile, TerrainHeightMapDesc, TerrainMaterialDesc, TerrainTile, TerrainTileData,
-    TextureArray, TextureKind,
+    FarTerrain, Heightfield, LARGE_TERRAIN_MAX_LEVELS, LargeTerrain, LargeTerrainDesc, LargeTerrainStats,
+    LargeTerrainTile, TerrainFile, TerrainHeightMapDesc, TerrainMaterialDesc, TerrainRegion, TerrainTile,
+    TerrainTileData, TextureArray, TextureKind,
 };

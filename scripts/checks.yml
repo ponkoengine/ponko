@@ -68,6 +68,8 @@ jobs:
         run: python3 scripts/check-line-endings.py
       - name: Naming inventory
         run: python3 scripts/check-naming.py
+      - name: Canonical-module table in naming.md
+        run: python3 scripts/check-naming.py --modules
       # The fragments (a breaking entry needs what to write instead and a
       # before/after snippet) and the script's own rules. The `After:` code
       # compiles in the book job (`changelog.py --check --compile` alone).
@@ -1103,6 +1105,42 @@ jobs:
           name: api-regenerated
           path: api-regenerated
           if-no-files-found: ignore
+
+  # STABILITY.md, "After 1.0" and "Compatibility checks": what every release
+  # wrote and sent keeps loading and is answered as promised. The fixtures
+  # under tests/fixtures/releases/ are recorded from each tag by
+  # `scripts/release-fixtures.py generate` (RELEASING.md); this job only
+  # reads them, so it builds nothing old.
+  compat:
+    local-os: [Linux, macOS, Windows]
+    local-tags: [test, api]
+    name: Release compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # `release-fixtures.py check` compares the folders with the tags.
+          fetch-depth: 0
+      - name: Install ALSA and udev headers (audio, gamepads)
+        local-skip: Install system headers before the run (see CONTRIBUTING.md).
+        run: sudo apt-get install -y libasound2-dev libudev-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          key: compat
+      - name: Every release has its fixtures, as recorded
+        run: |
+          python3 scripts/release-fixtures.py selftest
+          python3 scripts/release-fixtures.py check
+      - name: Every release's saved worlds, scenes, prefabs and packs load
+        run: cargo test -p ponko --test release_compat --test save_compat --test prefab_compat
+      - name: Every release's hello is answered or refused by its protocol version
+        run: cargo test -p ponko --lib -- every_releases_
+      - name: The C header keeps every declaration each release shipped
+        run: cargo test -p ponko_ffi --test abi_compat
+      - name: The semver rule from 1.0 on
+        run: python3 scripts/semver-checks.py selftest
 
   book:
     local-os: [Linux, macOS, Windows]

@@ -536,6 +536,23 @@ damper, friction, sine vibration and device autocenter. Use
 square, triangle or sawtooth wave. Query `joystick_info().force_feedback`
 and `extended_force_feedback_support` to see which requests the driver can
 play. Send `ForceFeedbackEffects::OFF` to clear the effects and reset gain.
+Build a request with `ForceFeedbackEffects::new(base)` and its `with_periodic`,
+`with_ramp` and `with_gain` methods; `PeriodicForce::new` and `ForceRamp::new`
+make the parts. A ramp's length is in seconds, like every other gameplay
+duration:
+
+```rust
+use ponko::input::{ForceFeedback, ForceFeedbackEffects, ForceRamp, ForceWaveform, Joystick, PeriodicForce};
+# fn f(ctx: &mut ponko::prelude::Ctx, wheel: Joystick) {
+let kerb = ForceFeedbackEffects::new(ForceFeedback { spring: 0.3, ..ForceFeedback::OFF })
+    .with_periodic(PeriodicForce::new(ForceWaveform::Square, 0.15, 20.0))
+    .with_ramp(ForceRamp::new(0.0, 0.4, 0.25));
+ctx.input.set_force_feedback_effects(wheel, kerb);
+# }
+```
+
+These types are `#[non_exhaustive]`, so they can gain fields (an envelope, a
+phase) in a minor release: build them with these calls, not struct literals.
 Disconnect and reconnect clears the game's force feedback request.
 
 | Platform and backend | Raw inputs | Directional force feedback |
@@ -581,5 +598,16 @@ slots 0 through `PONKO_MAX_JOYSTICKS - 1`. Build the library with
 `cargo build -p ponko_ffi --features ponko/gamepad-sdl` to use SDL.
 Add sources with `ponko_action_map_add_joystick_binding` and use the action
 map's JSON to inspect maps containing joystick sources. Set effects with
-`ponko_ctx_set_force_feedback`. C++ exposes the same reads and effects on
-`ponko::ctx`, and `add_joystick_binding` on `ponko::action_map`.
+`ponko_ctx_set_force_feedback`. `PonkoJoystickInfo`, `PonkoJoystickBinding`
+and `PonkoForceFeedback` are versioned descriptors (STABILITY.md, "Versioned
+descriptors"): set `struct_size` and `version` first, then fill a binding with
+`ponko_joystick_binding_defaults` and a request with
+`ponko_force_feedback_defaults` (every effect off):
+
+```c
+{{#include ../../examples/cpp/guide.c:force_feedback_c}}
+```
+
+C++ exposes the same reads and effects on `ponko::ctx`, and
+`add_joystick_binding` on `ponko::action_map`; `ponko::joystick_binding` and
+`ponko::force_feedback` set the header and the defaults when constructed.

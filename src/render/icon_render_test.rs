@@ -5,7 +5,9 @@
 //! negative control. Skips without a GPU.
 use super::render_test_support::{Image, keep_image, offscreen_ctx};
 use crate::prelude::*;
-use crate::render::{Icon, MaterialDesc, Mesh, MeshData, Model, RenderTarget};
+use crate::render::{
+    BatchCulling, Blend, Icon, InstanceBatchOptions, InstanceLevel, MaterialDesc, Mesh, MeshData, Model, RenderTarget,
+};
 
 /// The window.
 const SIZE: (u32, u32) = (64, 64);
@@ -145,6 +147,59 @@ fn an_icon_shows_the_model_alone_on_a_see_through_background() {
     let corner = texels[0];
     assert!(corner[2] > 0.5 && corner[3] > 0.99, "a blue corner: {corner:?}");
     assert!(count(&texels, 0) > texels.len() / 4, "the box over it");
+}
+
+#[test]
+fn an_instance_batch_displays_an_icon_in_the_frame_that_draws_it() {
+    for culling in [BatchCulling::PreferGpu, BatchCulling::PreferCpu] {
+        let Some(mut scene) = Scene::new() else { return };
+        let icon = scene
+            .ctx
+            .gfx
+            .render_icon(scene.red, &Icon::new(ICON).with_from(Vec3::Z));
+        let material = scene.ctx.gfx.create_material(
+            MaterialDesc::default()
+                .with_texture(Some(icon.texture()))
+                .with_blend(Blend::Cutout)
+                .with_unlit(true),
+        );
+        let card = scene.ctx.gfx.create_mesh(&MeshData::plane(2.0), material);
+        let transform = Mat4::from_rotation_translation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2), Vec3::Z);
+        let batch = scene.ctx.gfx.create_instance_batch_levels(
+            &[InstanceLevel {
+                mesh: card,
+                min_distance: 0.0,
+                max_distance: f32::INFINITY,
+                camera: true,
+                shadows: false,
+            }],
+            &[transform],
+            &[],
+            InstanceBatchOptions {
+                culling,
+                cast_shadows: false,
+                ..Default::default()
+            },
+        );
+
+        let first = scene.frame();
+        let renderer = scene.ctx.gfx.renderer.as_ref().unwrap();
+        let gpu_driven = renderer.capabilities().instance_batches.gpu_driven;
+        let stats = renderer.stats().instance_batches;
+        assert_eq!(
+            stats.gpu_driven,
+            u32::from(gpu_driven && culling == BatchCulling::PreferGpu)
+        );
+        assert_eq!(stats.cpu_small + stats.cpu_no_compute, 1 - stats.gpu_driven);
+        let red = count8(&first, 0);
+        assert!(red > 100, "{culling:?} shows the icon immediately: {red} red pixels");
+
+        // The icon's model is outside the game's world. Remove its consumer
+        // and it disappears from the screen while the texture keeps its picture.
+        scene.ctx.gfx.free(batch);
+        assert_eq!(count8(&scene.frame(), 0), 0);
+        assert!(count(&scene.read(icon), 0) > 100);
+    }
 }
 
 #[test]

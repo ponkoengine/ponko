@@ -554,6 +554,21 @@ fn video_memory_child() {
     assert!(before.total > 0 && before.budget > 0, "{before:?}");
     assert!(before.used <= before.budget, "{before:?}");
     assert!(before.budget <= before.total, "{before:?}");
+    // A software renderer (lavapipe, SwiftShader, WARP) reports the
+    // computer's memory: `used` is every process's use of it, and the
+    // driver may commit a texture's pages only when they are written, so it
+    // need not move by the texture's size. The figure's plausibility is
+    // checked above; its growth means nothing there.
+    if gpu.info.device_type == wgpu::DeviceType::Cpu {
+        assert!(
+            before.shared,
+            "a software adapter draws in the computer's memory: {before:?}"
+        );
+        crate::render::render_test_support::skip(
+            "a software adapter's video memory is the whole computer's, shared with every process",
+        );
+        return;
+    }
     let before = settled_video_memory_used(&gpu).unwrap();
     let side = probe_side(&gpu.device);
     let big = u64::from(side) * u64::from(side) * 16;

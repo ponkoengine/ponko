@@ -551,6 +551,8 @@ mod handle_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod icon_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod large_terrain_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod legions_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod light_shadow_render_test;
@@ -617,6 +619,8 @@ mod editor_author_render_test;
 mod editor_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "editor"))]
 mod editor_thumbnail_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod far_cells_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod gltf_extensions_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
@@ -762,14 +766,14 @@ pub use crate::three::bake_lighting_gpu;
 pub use crate::three::{
     AmbientOcclusion, AntiAliasing, AutoExposure, AutoExposureResponse, BatchCulling, Blend, Compute, ComputePass,
     Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, DepthOfField, Effect, EnvironmentMap,
-    GlobalIllumination, GpuBuffer, GraphicsQuality, Icon, IconPart, InstanceBatch, InstanceBatchOptions, InstanceLevel,
-    LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis, LodLevel, LodPick, LodRenderer, LodSettings,
-    LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, Material, MaterialDesc, MaterialInputs, Mesh, MeshCost, MeshData,
-    Model, ModelCamera, ModelEmissive, ModelLight, ModelLightKind, ModelMaterial, ModelMaterials, ModelProjection,
-    Post, PostVolume, Readback, ReceivesDecals, RenderPasses, RenderTarget, SceneSettings, ScreenEffect, Shader,
-    ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp,
-    StreamedLod, SweepOptions, TargetCamera, TargetEffect, TextureMap, TextureTransform, TextureTransformOverrides,
-    Tonemap,
+    FarCellBuilder, GlobalIllumination, GpuBuffer, GraphicsQuality, Icon, IconPart, InstanceBatch,
+    InstanceBatchOptions, InstanceLevel, LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis, LodLevel,
+    LodPick, LodRenderer, LodSettings, LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, Material, MaterialDesc,
+    MaterialInputs, Mesh, MeshCost, MeshData, Model, ModelCamera, ModelEmissive, ModelLight, ModelLightKind,
+    ModelMaterial, ModelMaterials, ModelProjection, Post, PostVolume, Readback, ReceivesDecals, RenderPasses,
+    RenderTarget, SceneSettings, ScreenEffect, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader,
+    SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod, SweepOptions, TargetCamera,
+    TargetEffect, TextureMap, TextureTransform, TextureTransformOverrides, Tonemap,
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{

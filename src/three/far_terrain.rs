@@ -58,6 +58,10 @@ pub struct FarTerrain {
     /// Row after row of meshes along +Z.
     blocks: Vec<Block>,
     blocks_x: usize,
+    /// The engine's world origin at the last update: `corner` and the
+    /// heights stay where they were given, meshes are placed in the game's
+    /// coordinates.
+    origin: glam::DVec3,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -155,6 +159,7 @@ impl FarTerrain {
                 blocks_x * blocks_z
             ],
             blocks_x,
+            origin: glam::DVec3::ZERO,
         })
     }
 
@@ -214,6 +219,25 @@ impl FarTerrain {
     /// ground is beyond the shadows anyway. Cutting a cell rebuilds only
     /// the mesh or two around it.
     ///
+    /// It follows the engine's [world origin](crate::origin) by itself:
+    /// after an [`origin::shift`](crate::origin::shift) its meshes have
+    /// moved with everything else, and from this update on it builds new
+    /// ones in the moved coordinates, with no call of yours. (A cull
+    /// sphere set between a shift and this update is taken in the
+    /// coordinates of the last update.)
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     let ground = ctx.gfx.default_material();
+    ///     let mut far = ponko::terrain::FarTerrain::new(&[0.0; 4 * 4], 4, Vec2::ZERO, 100.0, 100.0, ground);
+    ///     ponko::origin::shift(ctx, vec3(1024.0, 0.0, 0.0));
+    ///     far.update(ctx);
+    ///     let at: Vec<Vec3> = ctx.world.query::<&d3::Transform>().iter().map(|t| t.position).collect();
+    ///     assert_eq!(at, [vec3(-1024.0, 0.0, 0.0)], "made where the corner is now");
+    /// });
+    /// ```
+    ///
     /// ```
     /// # use ponko::prelude::*;
     /// Game::new("t", 1, 1).run_headless(0, |ctx| {
@@ -228,6 +252,10 @@ impl FarTerrain {
     ///
     /// If the material comes from another game.
     pub fn update(&mut self, ctx: &mut Ctx) {
+        let origin = ctx.gfx.world_origin().position();
+        if origin != self.origin {
+            self.follow_origin(origin);
+        }
         for b in 0..self.blocks.len() {
             if !self.blocks[b].dirty {
                 continue;
@@ -341,6 +369,20 @@ impl FarTerrain {
         self.cull_sphere = Some((center, radius));
     }
 
+    /// Follows the engine's world origin: the corner and heights it was made
+    /// with, and the cells it is cut by, stay where they are in the world
+    /// (where the game's coordinates were with the origin at zero); meshes
+    /// made from now on are placed in the moved coordinates, and the cull
+    /// sphere moves with them. Meshes already in the world moved with the
+    /// shift.
+    fn follow_origin(&mut self, origin: glam::DVec3) {
+        let delta = (origin - self.origin).as_vec3();
+        if let Some((center, _)) = &mut self.cull_sphere {
+            *center -= delta;
+        }
+        self.origin = origin;
+    }
+
     /// The render layers the far ground is on (see [`set_layers`](Self::set_layers)).
     #[must_use]
     pub fn layers(&self) -> crate::camera::RenderLayers {
@@ -408,8 +450,14 @@ impl FarTerrain {
     /// Where mesh `b` starts, in the world.
     fn block_corner(&self, b: usize) -> Vec3 {
         let (bx, bz) = (b % self.blocks_x, b / self.blocks_x);
-        let at = self.corner + Vec2::new(bx as f32, bz as f32) * (BLOCK as f32 * self.spacing);
-        Vec3::new(at.x, 0.0, at.y)
+        let step = Vec2::new(bx as f32, bz as f32) * (BLOCK as f32 * self.spacing);
+        if self.origin == glam::DVec3::ZERO {
+            let at = self.corner + step;
+            return Vec3::new(at.x, 0.0, at.y);
+        }
+        // In the world, then in the game's coordinates.
+        let at = self.corner.as_dvec2() + step.as_dvec2() - glam::DVec2::new(self.origin.x, self.origin.z);
+        Vec3::new(at.x as f32, -self.origin.y as f32, at.y as f32)
     }
 
     /// Mesh `b`'s ground, from its corner: every solid grid square, and a

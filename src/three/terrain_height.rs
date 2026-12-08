@@ -49,17 +49,18 @@ use crate::gfx::Graphics;
 ///
 /// # Where it works
 ///
-/// It takes one more of the sampled textures a shader stage reads than the
-/// 3D renderer's other features do. Where the device has no slot left (any
-/// with 16 per stage: WebGL2 and a browser's WebGPU),
-/// [`Graphics::create_terrain_height_map`] returns an
-/// [`ErrorKind::Unsupported`] error naming
-/// `max_sampled_textures_per_shader_stage`; the shader helpers then read 0
-/// and cover nothing. Desktop adapters that offer 20 or more (Metal, and
-/// Vulkan and DirectX 12 on a desktop GPU) have it, except one that offers
-/// exactly 22: that is what the extra images of a `// ponko: material inputs
-/// + textures` shader need, which keep it. `texels` can't
-/// exceed `max_texture_dimension_2d` ([`ErrorKind::Limit`]).
+/// Everywhere: desktop, WebGPU and WebGL2. Where the device has a sampled
+/// texture slot to spare (desktop adapters that offer 20 or more per stage:
+/// Metal, and Vulkan and DirectX 12 on a desktop GPU, except one with
+/// exactly 22, which the extra images of a `// ponko: material inputs +
+/// textures` shader need), every shader with the helpers reads it. Where it
+/// hasn't (any with 16 per stage: WebGL2 and a browser's WebGPU), a material
+/// shader that calls the helpers reads the map in place of its first texture
+/// array, `custom_array0`, which it then can't use: a material shader that
+/// reads `custom_array0` itself, screen effects, sky shaders and compute
+/// passes read no map there (the height [`outside`](Self::outside) is 0,
+/// nothing covered). `texels` can't exceed `max_texture_dimension_2d`
+/// ([`ErrorKind::Limit`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct TerrainHeightMapDesc {
@@ -76,7 +77,7 @@ pub struct TerrainHeightMapDesc {
 }
 
 impl TerrainHeightMapDesc {
-    /// The same map with the world moved by `-delta` (see `Ctx::shift_origin`).
+    /// The same map with the world moved by `-delta` (see `origin::shift`).
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
         self.corner -= Vec2::new(delta.x, delta.z);
         self.outside -= delta.y;
@@ -233,10 +234,10 @@ impl Graphics {
     ///
     /// [`ErrorKind::Invalid`] for a description that doesn't fit together
     /// (fewer than 2 texels along an axis, a size not above 0);
-    /// [`ErrorKind::Unsupported`] where the device has no sampled texture slot
-    /// left for it (WebGL2 and a browser's WebGPU: the message names
-    /// `max_sampled_textures_per_shader_stage`); [`ErrorKind::Limit`] for more
-    /// texels than the device's textures are wide (`max_texture_dimension_2d`).
+    /// [`ErrorKind::Unsupported`] before the game runs (no renderer yet);
+    /// [`ErrorKind::Limit`] for more texels than the device's textures are
+    /// wide (`max_texture_dimension_2d`). See [`TerrainHeightMapDesc`] for
+    /// where shaders read it.
     /// The map as it was stays.
     pub fn create_terrain_height_map(&mut self, desc: &TerrainHeightMapDesc) -> Result<(), Error> {
         desc.check()?;

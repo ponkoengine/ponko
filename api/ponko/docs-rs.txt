@@ -4436,6 +4436,89 @@ impl<'de> serde_core::de::Deserialize<'de> for ponko::d3::Wheel where ponko::d3:
 pub fn ponko::d3::Wheel::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 pub const ponko::d3::VIEW_MODEL_LAYER: u32
 pub fn ponko::d3::gltf_properties_schema(&ponko_ecs::world::World) -> serde_json::value::Value
+pub type ponko::d3::AmbientOcclusion = ponko::render::AmbientOcclusion
+pub type ponko::d3::AnimationClip = ponko::anim::AnimationClip
+pub type ponko::d3::AnimationCondition = ponko::anim::AnimationCondition
+pub type ponko::d3::AnimationEvent = ponko::anim::AnimationEvent
+pub type ponko::d3::AnimationGraph = ponko::anim::AnimationGraph
+pub type ponko::d3::AnimationGraphError = ponko::anim::AnimationGraphError
+pub type ponko::d3::AnimationLayer = ponko::anim::AnimationLayer
+pub type ponko::d3::AnimationParameter = ponko::anim::AnimationParameter
+pub type ponko::d3::AnimationState = ponko::anim::AnimationState
+pub type ponko::d3::AnimationTrack = ponko::anim::AnimationTrack
+pub type ponko::d3::AnimationTransition = ponko::anim::AnimationTransition
+pub type ponko::d3::Animator = ponko::anim::Animator
+pub type ponko::d3::AntiAliasing = ponko::render::AntiAliasing
+pub type ponko::d3::AttachToJoint = ponko::anim::AttachToJoint
+pub type ponko::d3::BatchCulling = ponko::render::BatchCulling
+pub type ponko::d3::Blend = ponko::render::Blend
+pub type ponko::d3::Compute = ponko::render::Compute
+pub type ponko::d3::ComputePass = ponko::render::ComputePass
+pub type ponko::d3::Effect = ponko::render::Effect
+pub type ponko::d3::FarTerrain = ponko::terrain::FarTerrain
+pub type ponko::d3::GlobalIllumination = ponko::render::GlobalIllumination
+pub type ponko::d3::GpuBuffer = ponko::render::GpuBuffer
+pub type ponko::d3::GraphicsQuality = ponko::render::GraphicsQuality
+pub type ponko::d3::Heightfield = ponko::terrain::Heightfield
+pub type ponko::d3::InstanceBatch = ponko::render::InstanceBatch
+pub type ponko::d3::InstanceBatchOptions = ponko::render::InstanceBatchOptions
+pub type ponko::d3::InstanceLevel = ponko::render::InstanceLevel
+pub type ponko::d3::Interpolation = ponko::anim::Interpolation
+pub type ponko::d3::JointAnimation = ponko::anim::JointAnimation
+pub type ponko::d3::JointMask = ponko::anim::JointMask
+pub type ponko::d3::LayerBlend = ponko::anim::LayerBlend
+pub type ponko::d3::LayerId = ponko::anim::LayerId
+pub type ponko::d3::Lighting = ponko::render::Lighting
+pub type ponko::d3::LodGroup = ponko::render::LodGroup
+pub type ponko::d3::LodHysteresis = ponko::render::LodHysteresis
+pub type ponko::d3::LodLevel = ponko::render::LodLevel
+pub type ponko::d3::LodPick = ponko::render::LodPick
+pub type ponko::d3::LodRenderer = ponko::render::LodRenderer
+pub type ponko::d3::LodSettings = ponko::render::LodSettings
+pub type ponko::d3::LodShadow = ponko::render::LodShadow
+pub type ponko::d3::Material = ponko::render::Material
+pub type ponko::d3::MaterialDesc = ponko::render::MaterialDesc
+pub type ponko::d3::Mesh = ponko::render::Mesh
+pub type ponko::d3::MeshCost = ponko::render::MeshCost
+pub type ponko::d3::MeshData = ponko::render::MeshData
+pub type ponko::d3::ModelMaterial = ponko::render::ModelMaterial
+pub type ponko::d3::ModelMaterials = ponko::render::ModelMaterials
+pub type ponko::d3::MorphAnimation = ponko::anim::MorphAnimation
+pub type ponko::d3::MorphFrame = ponko::anim::MorphFrame
+pub type ponko::d3::MorphTarget = ponko::anim::MorphTarget
+pub type ponko::d3::MorphWeights = ponko::anim::MorphWeights
+pub type ponko::d3::Motion = ponko::anim::Motion
+pub type ponko::d3::MotionChild = ponko::anim::MotionChild
+pub type ponko::d3::ParamId = ponko::anim::ParamId
+pub type ponko::d3::ParticleCurve = ponko::particles::ParticleCurve
+pub type ponko::d3::ParticleGradient = ponko::particles::ParticleGradient
+pub type ponko::d3::ParticleSpace = ponko::particles::ParticleSpace
+pub type ponko::d3::Post = ponko::render::Post
+pub type ponko::d3::ReceivesDecals = ponko::render::ReceivesDecals
+pub type ponko::d3::RenderPasses = ponko::render::RenderPasses
+pub type ponko::d3::RootMotion = ponko::anim::RootMotion
+pub type ponko::d3::SceneSettings = ponko::render::SceneSettings
+pub type ponko::d3::ScreenEffect = ponko::render::ScreenEffect
+pub type ponko::d3::Shader = ponko::render::Shader
+pub type ponko::d3::ShaderDiagnostic = ponko::render::ShaderDiagnostic
+pub type ponko::d3::ShaderKind = ponko::render::ShaderKind
+pub type ponko::d3::ShaderOutcome = ponko::render::ShaderOutcome
+pub type ponko::d3::ShaderStatus = ponko::render::ShaderStatus
+pub type ponko::d3::ShadowFilter = ponko::render::ShadowFilter
+pub type ponko::d3::ShadowMesh = ponko::render::ShadowMesh
+pub type ponko::d3::Skeleton = ponko::anim::Skeleton
+pub type ponko::d3::SkinOf = ponko::anim::SkinOf
+pub type ponko::d3::Sky = ponko::render::Sky
+pub type ponko::d3::StateId = ponko::anim::StateId
+pub type ponko::d3::StreamedLod = ponko::render::StreamedLod
+pub type ponko::d3::TargetCamera = ponko::render::TargetCamera
+pub type ponko::d3::TargetEffect = ponko::render::TargetEffect
+pub type ponko::d3::TerrainMaterialDesc = ponko::terrain::TerrainMaterialDesc
+pub type ponko::d3::TerrainTile = ponko::terrain::TerrainTile
+pub type ponko::d3::TerrainTileData = ponko::terrain::TerrainTileData
+pub type ponko::d3::TextureArray = ponko::terrain::TextureArray
+pub type ponko::d3::TextureKind = ponko::terrain::TextureKind
+pub type ponko::d3::Tonemap = ponko::render::Tonemap
 pub mod ponko::debug
 #[non_exhaustive] pub enum ponko::debug::DebugView
 pub ponko::debug::DebugView::Bounds
@@ -5396,6 +5479,8 @@ pub fn ponko::gfx::Graphics::stream_mesh(&mut self, &str) -> core::option::Optio
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::try_load_environment(&self, &str) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_load_environment_cube(&self, [&str; 6]) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
+impl ponko::gfx::Graphics
+pub fn ponko::gfx::Graphics::world_origin(&self) -> ponko::origin::WorldOrigin
 #[non_exhaustive] pub struct ponko::gfx::PresentSupport
 pub ponko::gfx::PresentSupport::adaptive: bool
 pub ponko::gfx::PresentSupport::immediate: bool
@@ -6045,7 +6130,7 @@ impl core::hash::Hash for ponko::input::DeviceKey
 pub fn ponko::input::DeviceKey::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::DeviceKey
 impl core::marker::StructuralPartialEq for ponko::input::DeviceKey
-pub struct ponko::input::ExtendedForceFeedbackSupport
+#[non_exhaustive] pub struct ponko::input::ExtendedForceFeedbackSupport
 pub ponko::input::ExtendedForceFeedbackSupport::gain: bool
 pub ponko::input::ExtendedForceFeedbackSupport::ramp: bool
 pub ponko::input::ExtendedForceFeedbackSupport::sawtooth_down: bool
@@ -6055,6 +6140,9 @@ pub ponko::input::ExtendedForceFeedbackSupport::square: bool
 pub ponko::input::ExtendedForceFeedbackSupport::triangle: bool
 impl ponko::input::ExtendedForceFeedbackSupport
 pub fn ponko::input::ExtendedForceFeedbackSupport::supports_waveform(self, ponko::input::ForceWaveform) -> bool
+pub const fn ponko::input::ExtendedForceFeedbackSupport::with_gain(self) -> Self
+pub const fn ponko::input::ExtendedForceFeedbackSupport::with_ramp(self) -> Self
+pub const fn ponko::input::ExtendedForceFeedbackSupport::with_waveform(self, ponko::input::ForceWaveform) -> Self
 impl core::clone::Clone for ponko::input::ExtendedForceFeedbackSupport
 pub fn ponko::input::ExtendedForceFeedbackSupport::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::ExtendedForceFeedbackSupport
@@ -6121,13 +6209,17 @@ impl core::fmt::Debug for ponko::input::ForceFeedback
 pub fn ponko::input::ForceFeedback::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::input::ForceFeedback
 impl core::marker::StructuralPartialEq for ponko::input::ForceFeedback
-pub struct ponko::input::ForceFeedbackEffects
+#[non_exhaustive] pub struct ponko::input::ForceFeedbackEffects
 pub ponko::input::ForceFeedbackEffects::base: ponko::input::ForceFeedback
 pub ponko::input::ForceFeedbackEffects::gain: core::option::Option<f32>
 pub ponko::input::ForceFeedbackEffects::periodic: core::option::Option<ponko::input::PeriodicForce>
 pub ponko::input::ForceFeedbackEffects::ramp: core::option::Option<ponko::input::ForceRamp>
 impl ponko::input::ForceFeedbackEffects
 pub const ponko::input::ForceFeedbackEffects::OFF: Self
+pub const fn ponko::input::ForceFeedbackEffects::new(ponko::input::ForceFeedback) -> Self
+pub const fn ponko::input::ForceFeedbackEffects::with_gain(self, f32) -> Self
+pub const fn ponko::input::ForceFeedbackEffects::with_periodic(self, ponko::input::PeriodicForce) -> Self
+pub const fn ponko::input::ForceFeedbackEffects::with_ramp(self, ponko::input::ForceRamp) -> Self
 impl core::clone::Clone for ponko::input::ForceFeedbackEffects
 pub fn ponko::input::ForceFeedbackEffects::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::input::ForceFeedbackEffects
@@ -6162,10 +6254,12 @@ impl serde_core::ser::Serialize for ponko::input::ForceFeedbackSupport
 pub fn ponko::input::ForceFeedbackSupport::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::ForceFeedbackSupport where ponko::input::ForceFeedbackSupport: core::default::Default
 pub fn ponko::input::ForceFeedbackSupport::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
-pub struct ponko::input::ForceRamp
-pub ponko::input::ForceRamp::duration_ms: u32
+#[non_exhaustive] pub struct ponko::input::ForceRamp
 pub ponko::input::ForceRamp::end: f32
+pub ponko::input::ForceRamp::seconds: f32
 pub ponko::input::ForceRamp::start: f32
+impl ponko::input::ForceRamp
+pub const fn ponko::input::ForceRamp::new(f32, f32, f32) -> Self
 impl core::clone::Clone for ponko::input::ForceRamp
 pub fn ponko::input::ForceRamp::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::input::ForceRamp
@@ -6431,6 +6525,11 @@ pub fn ponko::input::Input::preedit_cursor(&self) -> core::option::Option<(usize
 pub fn ponko::input::Input::set_ime_allowed(&mut self, bool)
 pub fn ponko::input::Input::set_ime_cursor_area(&mut self, ponko::camera::Rect)
 impl ponko::input::Input
+pub fn ponko::input::Input::cancel_scenario(&mut self, &mut ponko_ecs::world::World, &mut ponko::prelude::Time) -> bool
+pub fn ponko::input::Input::injection_allowed(&self) -> bool
+pub fn ponko::input::Input::scenario_report<'w>(&self, &'w ponko_ecs::world::World) -> core::option::Option<&'w ponko::scenario::ScenarioReport>
+pub fn ponko::input::Input::start_scenario(&mut self, &mut ponko_ecs::world::World, &mut ponko::prelude::Time, ponko::scenario::InputScenario)
+impl ponko::input::Input
 pub fn ponko::input::Input::extended_force_feedback_support(&self, ponko::input::Joystick) -> ponko::input::ExtendedForceFeedbackSupport
 pub fn ponko::input::Input::feed_joystick_connected(&mut self, ponko::input::Joystick, ponko::input::JoystickInfo)
 pub fn ponko::input::Input::force_feedback(&self, ponko::input::Joystick) -> ponko::input::ForceFeedback
@@ -6468,9 +6567,6 @@ pub fn ponko::input::Input::gamepad_touchpad_events(&self) -> &[(ponko::input::G
 pub fn ponko::input::Input::set_gamepad_light(&mut self, ponko::input::Gamepad, ponko::color::Color)
 pub fn ponko::input::Input::set_gamepad_player_leds(&mut self, ponko::input::Gamepad, core::option::Option<u8>)
 pub fn ponko::input::Input::set_gamepad_trigger_effects(&mut self, ponko::input::Gamepad, ponko::input::TriggerEffect, ponko::input::TriggerEffect)
-impl ponko::input::Input
-pub fn ponko::input::Input::injection_allowed(&self) -> bool
-pub fn ponko::input::Input::scenario_report<'w>(&self, &'w ponko_ecs::world::World) -> core::option::Option<&'w ponko::scenario::ScenarioReport>
 impl ponko::input::Input
 pub fn ponko::input::Input::is_recording(&self) -> bool
 pub fn ponko::input::Input::start_recording(&mut self)
@@ -6579,10 +6675,12 @@ impl core::fmt::Debug for ponko::input::MotorLevels
 pub fn ponko::input::MotorLevels::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::input::MotorLevels
 impl core::marker::StructuralPartialEq for ponko::input::MotorLevels
-pub struct ponko::input::PeriodicForce
+#[non_exhaustive] pub struct ponko::input::PeriodicForce
 pub ponko::input::PeriodicForce::hz: f32
 pub ponko::input::PeriodicForce::strength: f32
 pub ponko::input::PeriodicForce::waveform: ponko::input::ForceWaveform
+impl ponko::input::PeriodicForce
+pub const fn ponko::input::PeriodicForce::new(ponko::input::ForceWaveform, f32, f32) -> Self
 impl core::clone::Clone for ponko::input::PeriodicForce
 pub fn ponko::input::PeriodicForce::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::input::PeriodicForce
@@ -8781,7 +8879,7 @@ pub const fn ponko::net::seq_newer(u16, u16) -> bool
 pub fn ponko::net::steam_lobby_from_args() -> core::option::Option<ponko::net::SteamLobbyId>
 pub fn ponko::net::steam_wait_for_invite(&ponko::net::SteamClient, core::time::Duration) -> core::option::Option<ponko::net::SteamLobbyId>
 pub mod ponko::origin
-pub struct ponko::origin::OriginShifted
+#[non_exhaustive] pub struct ponko::origin::OriginShifted
 pub ponko::origin::OriginShifted::delta: glam::f32::vec3::Vec3
 pub ponko::origin::OriginShifted::origin: glam::f64::dvec3::DVec3
 impl core::clone::Clone for ponko::origin::OriginShifted
@@ -8808,6 +8906,8 @@ impl core::fmt::Debug for ponko::origin::WorldOrigin
 pub fn ponko::origin::WorldOrigin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::origin::WorldOrigin
 impl core::marker::StructuralPartialEq for ponko::origin::WorldOrigin
+pub fn ponko::origin::keep_near(&mut ponko::prelude::Ctx, glam::f32::vec3::Vec3, f32) -> core::option::Option<glam::f32::vec3::Vec3>
+pub fn ponko::origin::shift(&mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
 pub mod ponko::particles
 pub enum ponko::particles::ParticleSpace
 pub ponko::particles::ParticleSpace::Local
@@ -9346,6 +9446,36 @@ pub fn ponko::perf::note_deallocation(usize)
 pub fn ponko::perf::scope_named(&str) -> &'static ponko::perf::ProfileScope
 pub fn ponko::perf::thread_alloc_counts() -> ponko::perf::AllocCounts
 pub fn ponko::perf::thread_net_alloc_bytes() -> i64
+pub mod ponko::physics3d
+pub const ponko::physics3d::PHYSICS3D_HZ: u32
+pub fn ponko::physics3d::interpolate_physics3d(&mut ponko::prelude::Ctx)
+pub fn ponko::physics3d::interpolate_physics3d_access() -> ponko::access::SystemAccess
+pub fn ponko::physics3d::step_physics3d(&mut ponko::prelude::Ctx)
+pub fn ponko::physics3d::step_physics3d_access() -> ponko::access::SystemAccess
+pub type ponko::physics3d::Character3D = ponko::d3::Character
+pub type ponko::physics3d::Collider3D = ponko::d3::Collider
+pub type ponko::physics3d::ColliderFocus = ponko::d3::ColliderFocus
+pub type ponko::physics3d::CollisionGroups = ponko::d3::CollisionGroups
+pub type ponko::physics3d::CollisionMesh = ponko::d3::CollisionMesh
+pub type ponko::physics3d::CollisionMeshData = ponko::d3::CollisionMeshData
+pub type ponko::physics3d::ContactModifier3D = ponko::d3::ContactModifier
+pub type ponko::physics3d::ContactPair3D<'a, 'b> = ponko::d3::ContactPair<'a, 'b>
+pub type ponko::physics3d::FrictionCurve = ponko::d3::FrictionCurve
+pub type ponko::physics3d::Hit3D = ponko::d3::Hit
+pub type ponko::physics3d::Joint3D = ponko::d3::Joint
+pub type ponko::physics3d::JointAxis3D = ponko::d3::JointAxis
+pub type ponko::physics3d::JointDrive3D = ponko::d3::JointDrive
+pub type ponko::physics3d::JointMotion3D = ponko::d3::JointMotion
+pub type ponko::physics3d::Physics3D = ponko::d3::Physics
+pub type ponko::physics3d::QueryFilter3D = ponko::d3::QueryFilter
+pub type ponko::physics3d::Ragdoll3D = ponko::d3::Ragdoll
+pub type ponko::physics3d::RagdollBone = ponko::d3::RagdollBone
+pub type ponko::physics3d::RigidBody3D = ponko::d3::RigidBody
+pub type ponko::physics3d::Shape3D = ponko::d3::Shape
+pub type ponko::physics3d::TerrainCollider = ponko::d3::TerrainCollider
+pub type ponko::physics3d::Vehicle3D = ponko::d3::Vehicle
+pub type ponko::physics3d::Velocity3D = ponko::d3::Velocity
+pub type ponko::physics3d::Wheel3D = ponko::d3::Wheel
 pub mod ponko::prelude
 pub use ponko::prelude::Added
 pub use ponko::prelude::Changed
@@ -11643,6 +11773,89 @@ impl<'de> serde_core::de::Deserialize<'de> for ponko::d3::Wheel where ponko::d3:
 pub fn ponko::d3::Wheel::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 pub const ponko::prelude::d3::VIEW_MODEL_LAYER: u32
 pub fn ponko::prelude::d3::gltf_properties_schema(&ponko_ecs::world::World) -> serde_json::value::Value
+pub type ponko::prelude::d3::AmbientOcclusion = ponko::render::AmbientOcclusion
+pub type ponko::prelude::d3::AnimationClip = ponko::anim::AnimationClip
+pub type ponko::prelude::d3::AnimationCondition = ponko::anim::AnimationCondition
+pub type ponko::prelude::d3::AnimationEvent = ponko::anim::AnimationEvent
+pub type ponko::prelude::d3::AnimationGraph = ponko::anim::AnimationGraph
+pub type ponko::prelude::d3::AnimationGraphError = ponko::anim::AnimationGraphError
+pub type ponko::prelude::d3::AnimationLayer = ponko::anim::AnimationLayer
+pub type ponko::prelude::d3::AnimationParameter = ponko::anim::AnimationParameter
+pub type ponko::prelude::d3::AnimationState = ponko::anim::AnimationState
+pub type ponko::prelude::d3::AnimationTrack = ponko::anim::AnimationTrack
+pub type ponko::prelude::d3::AnimationTransition = ponko::anim::AnimationTransition
+pub type ponko::prelude::d3::Animator = ponko::anim::Animator
+pub type ponko::prelude::d3::AntiAliasing = ponko::render::AntiAliasing
+pub type ponko::prelude::d3::AttachToJoint = ponko::anim::AttachToJoint
+pub type ponko::prelude::d3::BatchCulling = ponko::render::BatchCulling
+pub type ponko::prelude::d3::Blend = ponko::render::Blend
+pub type ponko::prelude::d3::Compute = ponko::render::Compute
+pub type ponko::prelude::d3::ComputePass = ponko::render::ComputePass
+pub type ponko::prelude::d3::Effect = ponko::render::Effect
+pub type ponko::prelude::d3::FarTerrain = ponko::terrain::FarTerrain
+pub type ponko::prelude::d3::GlobalIllumination = ponko::render::GlobalIllumination
+pub type ponko::prelude::d3::GpuBuffer = ponko::render::GpuBuffer
+pub type ponko::prelude::d3::GraphicsQuality = ponko::render::GraphicsQuality
+pub type ponko::prelude::d3::Heightfield = ponko::terrain::Heightfield
+pub type ponko::prelude::d3::InstanceBatch = ponko::render::InstanceBatch
+pub type ponko::prelude::d3::InstanceBatchOptions = ponko::render::InstanceBatchOptions
+pub type ponko::prelude::d3::InstanceLevel = ponko::render::InstanceLevel
+pub type ponko::prelude::d3::Interpolation = ponko::anim::Interpolation
+pub type ponko::prelude::d3::JointAnimation = ponko::anim::JointAnimation
+pub type ponko::prelude::d3::JointMask = ponko::anim::JointMask
+pub type ponko::prelude::d3::LayerBlend = ponko::anim::LayerBlend
+pub type ponko::prelude::d3::LayerId = ponko::anim::LayerId
+pub type ponko::prelude::d3::Lighting = ponko::render::Lighting
+pub type ponko::prelude::d3::LodGroup = ponko::render::LodGroup
+pub type ponko::prelude::d3::LodHysteresis = ponko::render::LodHysteresis
+pub type ponko::prelude::d3::LodLevel = ponko::render::LodLevel
+pub type ponko::prelude::d3::LodPick = ponko::render::LodPick
+pub type ponko::prelude::d3::LodRenderer = ponko::render::LodRenderer
+pub type ponko::prelude::d3::LodSettings = ponko::render::LodSettings
+pub type ponko::prelude::d3::LodShadow = ponko::render::LodShadow
+pub type ponko::prelude::d3::Material = ponko::render::Material
+pub type ponko::prelude::d3::MaterialDesc = ponko::render::MaterialDesc
+pub type ponko::prelude::d3::Mesh = ponko::render::Mesh
+pub type ponko::prelude::d3::MeshCost = ponko::render::MeshCost
+pub type ponko::prelude::d3::MeshData = ponko::render::MeshData
+pub type ponko::prelude::d3::ModelMaterial = ponko::render::ModelMaterial
+pub type ponko::prelude::d3::ModelMaterials = ponko::render::ModelMaterials
+pub type ponko::prelude::d3::MorphAnimation = ponko::anim::MorphAnimation
+pub type ponko::prelude::d3::MorphFrame = ponko::anim::MorphFrame
+pub type ponko::prelude::d3::MorphTarget = ponko::anim::MorphTarget
+pub type ponko::prelude::d3::MorphWeights = ponko::anim::MorphWeights
+pub type ponko::prelude::d3::Motion = ponko::anim::Motion
+pub type ponko::prelude::d3::MotionChild = ponko::anim::MotionChild
+pub type ponko::prelude::d3::ParamId = ponko::anim::ParamId
+pub type ponko::prelude::d3::ParticleCurve = ponko::particles::ParticleCurve
+pub type ponko::prelude::d3::ParticleGradient = ponko::particles::ParticleGradient
+pub type ponko::prelude::d3::ParticleSpace = ponko::particles::ParticleSpace
+pub type ponko::prelude::d3::Post = ponko::render::Post
+pub type ponko::prelude::d3::ReceivesDecals = ponko::render::ReceivesDecals
+pub type ponko::prelude::d3::RenderPasses = ponko::render::RenderPasses
+pub type ponko::prelude::d3::RootMotion = ponko::anim::RootMotion
+pub type ponko::prelude::d3::SceneSettings = ponko::render::SceneSettings
+pub type ponko::prelude::d3::ScreenEffect = ponko::render::ScreenEffect
+pub type ponko::prelude::d3::Shader = ponko::render::Shader
+pub type ponko::prelude::d3::ShaderDiagnostic = ponko::render::ShaderDiagnostic
+pub type ponko::prelude::d3::ShaderKind = ponko::render::ShaderKind
+pub type ponko::prelude::d3::ShaderOutcome = ponko::render::ShaderOutcome
+pub type ponko::prelude::d3::ShaderStatus = ponko::render::ShaderStatus
+pub type ponko::prelude::d3::ShadowFilter = ponko::render::ShadowFilter
+pub type ponko::prelude::d3::ShadowMesh = ponko::render::ShadowMesh
+pub type ponko::prelude::d3::Skeleton = ponko::anim::Skeleton
+pub type ponko::prelude::d3::SkinOf = ponko::anim::SkinOf
+pub type ponko::prelude::d3::Sky = ponko::render::Sky
+pub type ponko::prelude::d3::StateId = ponko::anim::StateId
+pub type ponko::prelude::d3::StreamedLod = ponko::render::StreamedLod
+pub type ponko::prelude::d3::TargetCamera = ponko::render::TargetCamera
+pub type ponko::prelude::d3::TargetEffect = ponko::render::TargetEffect
+pub type ponko::prelude::d3::TerrainMaterialDesc = ponko::terrain::TerrainMaterialDesc
+pub type ponko::prelude::d3::TerrainTile = ponko::terrain::TerrainTile
+pub type ponko::prelude::d3::TerrainTileData = ponko::terrain::TerrainTileData
+pub type ponko::prelude::d3::TextureArray = ponko::terrain::TextureArray
+pub type ponko::prelude::d3::TextureKind = ponko::terrain::TextureKind
+pub type ponko::prelude::d3::Tonemap = ponko::render::Tonemap
 pub mod ponko::prelude::systems
 pub fn ponko::prelude::systems::animate_sprites(&mut ponko::prelude::Ctx)
 pub fn ponko::prelude::systems::apply_net_poses(&mut ponko::prelude::Ctx)
@@ -12434,8 +12647,18 @@ pub fn ponko::prelude::Ctx::start_scenario(&mut self, ponko::scenario::InputScen
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::capabilities_json(&self) -> alloc::string::String
 pub fn ponko::prelude::Ctx::control_addr(&self) -> core::option::Option<core::net::socket_addr::SocketAddr>
+pub fn ponko::prelude::Ctx::draw(&mut self, ponko::texture::Texture, glam::f32::vec2::Vec2)
+pub fn ponko::prelude::Ctx::draw_text(&mut self, &str, glam::f32::vec2::Vec2, f32, ponko::color::Color)
+pub fn ponko::prelude::Ctx::dt(&self) -> f32
 pub fn ponko::prelude::Ctx::ecs_diagnostics(&self) -> ponko::diagnostics::EcsDiagnostics
+pub fn ponko::prelude::Ctx::key_down(&self, ponko::input::Key) -> bool
+pub fn ponko::prelude::Ctx::key_pressed(&self, ponko::input::Key) -> bool
+pub fn ponko::prelude::Ctx::key_released(&self, ponko::input::Key) -> bool
+pub fn ponko::prelude::Ctx::load_sound(&mut self, &str) -> ponko::audio::Sound
+pub fn ponko::prelude::Ctx::load_texture(&mut self, &str) -> ponko::texture::Texture
+pub fn ponko::prelude::Ctx::mouse_pos(&self) -> glam::f32::vec2::Vec2
 pub fn ponko::prelude::Ctx::mouse_world(&self) -> glam::f32::vec2::Vec2
+pub fn ponko::prelude::Ctx::play_sound(&mut self, ponko::audio::Sound) -> ponko::audio::Playing
 pub fn ponko::prelude::Ctx::quit(&mut self)
 pub fn ponko::prelude::Ctx::quit_requested(&self) -> bool
 pub fn ponko::prelude::Ctx::random(&self) -> ponko::random::Random
@@ -12461,10 +12684,6 @@ pub fn ponko::prelude::Ctx::is_live<H: ponko::handle::Handle>(&self, H) -> bool
 pub fn ponko::prelude::Ctx::live_counts(&self) -> ponko::handle::LiveCounts
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::immediate_ui(&mut self) -> ponko::ui::UiImmediateFrame<'_>
-impl ponko::prelude::Ctx
-pub fn ponko::prelude::Ctx::keep_origin_near(&mut self, glam::f32::vec3::Vec3, f32) -> core::option::Option<glam::f32::vec3::Vec3>
-pub fn ponko::prelude::Ctx::shift_origin(&mut self, glam::f32::vec3::Vec3)
-pub fn ponko::prelude::Ctx::world_origin(&self) -> ponko::origin::WorldOrigin
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::load_collision_mesh(&mut self, &str) -> ponko::d3::CollisionMesh
 pub fn ponko::prelude::Ctx::load_collision_mesh_with(&mut self, &str, ponko::d3::CollisionMeshOptions) -> ponko::d3::CollisionMesh
@@ -12512,6 +12731,7 @@ pub fn ponko::texture::DrawParams::with_pivot(self, glam::f32::vec2::Vec2) -> Se
 pub fn ponko::texture::DrawParams::with_region(self, ponko::camera::Rect) -> Self
 pub fn ponko::texture::DrawParams::with_rotation(self, f32) -> Self
 pub fn ponko::texture::DrawParams::with_scale(self, glam::f32::vec2::Vec2) -> Self
+pub fn ponko::texture::DrawParams::with_screen(self, bool) -> Self
 pub fn ponko::texture::DrawParams::with_space(self, ponko::prelude::DrawSpace) -> Self
 pub fn ponko::texture::DrawParams::with_z(self, f32) -> Self
 impl core::clone::Clone for ponko::texture::DrawParams
@@ -12988,6 +13208,7 @@ pub fn ponko::prelude::Ui::parent(&self, ponko::prelude::UiId) -> core::option::
 pub fn ponko::prelude::Ui::pop_screen(&mut self) -> core::option::Option<ponko::prelude::UiId>
 pub fn ponko::prelude::Ui::push_modal(&mut self, ponko::prelude::UiId)
 pub fn ponko::prelude::Ui::push_modeless(&mut self, ponko::prelude::UiId)
+pub fn ponko::prelude::Ui::push_screen(&mut self, ponko::prelude::UiId, bool)
 pub fn ponko::prelude::Ui::push_screen_with_mode(&mut self, ponko::prelude::UiId, ponko::ui::ScreenMode)
 pub fn ponko::prelude::Ui::rect(&self, ponko::prelude::UiId) -> core::option::Option<ponko::camera::Rect>
 pub fn ponko::prelude::Ui::remove(&mut self, ponko::prelude::UiId)
@@ -13145,6 +13366,7 @@ pub fn ponko::prelude::UiLayout::anchored(f32, f32, f32, f32) -> Self
 pub fn ponko::prelude::UiLayout::auto() -> Self
 pub fn ponko::prelude::UiLayout::centered(f32, f32) -> Self
 pub fn ponko::prelude::UiLayout::column(f32) -> Self
+pub fn ponko::prelude::UiLayout::custom(taffy::style::Style) -> Self
 pub fn ponko::prelude::UiLayout::fill() -> Self
 pub fn ponko::prelude::UiLayout::fixed(f32, f32) -> Self
 pub fn ponko::prelude::UiLayout::gap(self, f32) -> Self
@@ -13154,11 +13376,14 @@ pub fn ponko::prelude::UiLayout::height(self, f32) -> Self
 pub fn ponko::prelude::UiLayout::height_fraction(self, f32) -> Self
 pub fn ponko::prelude::UiLayout::hidden(self) -> Self
 pub fn ponko::prelude::UiLayout::horizontal(self) -> Self
+pub fn ponko::prelude::UiLayout::into_style(self) -> taffy::style::Style
 pub fn ponko::prelude::UiLayout::into_unstable_style(self) -> taffy::style::Style
 pub fn ponko::prelude::UiLayout::is_hidden(&self) -> bool
 pub fn ponko::prelude::UiLayout::left(self, f32) -> Self
 pub fn ponko::prelude::UiLayout::padding(self, f32) -> Self
 pub fn ponko::prelude::UiLayout::row(f32) -> Self
+pub fn ponko::prelude::UiLayout::style(&self) -> &taffy::style::Style
+pub fn ponko::prelude::UiLayout::style_mut(&mut self) -> &mut taffy::style::Style
 pub fn ponko::prelude::UiLayout::top(self, f32) -> Self
 pub fn ponko::prelude::UiLayout::unstable_custom(taffy::style::Style) -> Self
 pub fn ponko::prelude::UiLayout::unstable_style(&self) -> &taffy::style::Style
@@ -13316,6 +13541,10 @@ pub fn ponko_ecs::world::World::set_resource_json(&mut self, &str, ponko::reflec
 pub fn ponko_ecs::world::World::spawn_json(&mut self, ponko::reflect::JsonValue) -> core::result::Result<ponko_ecs::entity::Entity, ponko::reflect::ReflectError>
 pub fn ponko::prelude::in_stack<S: ponko::state::States>(S) -> ponko::state::Condition
 pub fn ponko::prelude::in_state<S: ponko::state::States>(S) -> ponko::state::Condition
+pub type ponko::prelude::Camera2D = ponko::d2::Camera
+pub type ponko::prelude::Camera3D = ponko::d3::Camera
+pub type ponko::prelude::Transform2D = ponko::d2::Transform
+pub type ponko::prelude::Transform3D = ponko::d3::Transform
 pub mod ponko::random
 pub struct ponko::random::Random
 impl ponko::random::Random
@@ -14388,6 +14617,21 @@ impl core::clone::Clone for ponko::render::EnvironmentMap
 pub fn ponko::render::EnvironmentMap::clone(&self) -> Self
 impl core::fmt::Debug for ponko::render::EnvironmentMap
 pub fn ponko::render::EnvironmentMap::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ponko::render::FarCellBuilder
+impl ponko::render::FarCellBuilder
+pub fn ponko::render::FarCellBuilder::add(&mut self, &ponko::render::MeshData, ponko::color::Color, &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color]) -> &mut Self
+pub fn ponko::render::FarCellBuilder::build(&self, f32) -> ponko::render::MeshData
+pub fn ponko::render::FarCellBuilder::center(&self) -> glam::f32::vec3::Vec3
+pub fn ponko::render::FarCellBuilder::copies(&self) -> usize
+pub fn ponko::render::FarCellBuilder::new(glam::f32::vec3::Vec3) -> Self
+pub fn ponko::render::FarCellBuilder::pixel_size(f32, f32, f32) -> f32
+pub fn ponko::render::FarCellBuilder::radius(&self) -> f32
+pub fn ponko::render::FarCellBuilder::switch_distance(&self, f32) -> f32
+pub fn ponko::render::FarCellBuilder::triangles(&self) -> usize
+impl core::clone::Clone for ponko::render::FarCellBuilder
+pub fn ponko::render::FarCellBuilder::clone(&self) -> Self
+impl core::fmt::Debug for ponko::render::FarCellBuilder
+pub fn ponko::render::FarCellBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub struct ponko::render::FrameGenerationStats
 pub ponko::render::FrameGenerationStats::drawn: u64
 pub ponko::render::FrameGenerationStats::generating: bool
@@ -15122,6 +15366,8 @@ pub fn ponko::render::MeshData::plane(f32) -> Self
 pub fn ponko::render::MeshData::sphere(f32, u32) -> Self
 pub fn ponko::render::MeshData::triangles(&self) -> &[[u32; 3]]
 impl ponko::render::MeshData
+pub fn ponko::render::MeshData::clustered(&self, f32) -> ponko::render::MeshData
+impl ponko::render::MeshData
 pub fn ponko::render::MeshData::decal(&self, glam::f32::sse2::mat4::Mat4, f32) -> ponko::render::MeshData
 impl ponko::render::MeshData
 pub fn ponko::render::MeshData::generate_lightmap_uvs(&mut self, f32) -> u32
@@ -15554,6 +15800,8 @@ pub fn ponko::render::SceneSettings::freeze_quality_autotune(&mut self, bool)
 pub fn ponko::render::SceneSettings::pin_render_scale(&mut self, f32)
 pub fn ponko::render::SceneSettings::pin_shadow_resolution(&mut self, u32)
 pub fn ponko::render::SceneSettings::set_quality_autotune(&mut self, core::option::Option<ponko::render::QualityAutotune>)
+impl ponko::render::SceneSettings
+pub fn ponko::render::SceneSettings::quality_autotune_status(&self, &ponko::gfx::Graphics) -> core::option::Option<ponko::render::QualityAutotuneStatus>
 impl core::clone::Clone for ponko::render::SceneSettings
 pub fn ponko::render::SceneSettings::clone(&self) -> Self
 impl core::default::Default for ponko::render::SceneSettings
@@ -17368,6 +17616,9 @@ impl core::fmt::Debug for ponko::storage::Storage
 pub fn ponko::storage::Storage::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub const ponko::storage::ENV_DATA_DIR: &str
 pub fn ponko::storage::is_app_id(&str) -> bool
+pub mod ponko::stream
+pub type ponko::stream::CellStreamer = ponko::streaming::CellStreamer
+pub type ponko::stream::Job<T> = ponko::streaming::Job<T>
 pub mod ponko::streaming
 #[non_exhaustive] pub enum ponko::streaming::AssetState
 pub ponko::streaming::AssetState::Evicted
@@ -17614,6 +17865,82 @@ pub fn ponko::terrain::Heightfield::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::terrain::Heightfield
 pub fn ponko::terrain::Heightfield::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::terrain::Heightfield
+pub struct ponko::terrain::LargeTerrain
+impl ponko::terrain::LargeTerrain
+pub fn ponko::terrain::LargeTerrain::clear(&mut self, &mut ponko::prelude::Ctx)
+pub fn ponko::terrain::LargeTerrain::desc(&self) -> &ponko::terrain::LargeTerrainDesc
+pub fn ponko::terrain::LargeTerrain::drawn_tiles(&self) -> impl core::iter::traits::iterator::Iterator<Item = ponko::terrain::LargeTerrainTile<'_>> + '_
+pub fn ponko::terrain::LargeTerrain::finest_tile_at(&self, f32, f32) -> core::option::Option<ponko::terrain::LargeTerrainTile<'_>>
+pub fn ponko::terrain::LargeTerrain::height_at(&self, f32, f32) -> core::option::Option<f32>
+pub fn ponko::terrain::LargeTerrain::is_settled(&self) -> bool
+pub fn ponko::terrain::LargeTerrain::layers(&self) -> ponko::camera::RenderLayers
+pub fn ponko::terrain::LargeTerrain::new(ponko::terrain::LargeTerrainDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [f32]) + core::marker::Send + core::marker::Sync + 'static) -> Self
+pub fn ponko::terrain::LargeTerrain::normal_at(&self, f32, f32) -> core::option::Option<glam::f32::vec3::Vec3>
+pub fn ponko::terrain::LargeTerrain::offset(&self) -> glam::f32::vec3::Vec3
+pub fn ponko::terrain::LargeTerrain::set_layers(&mut self, &mut ponko::prelude::Ctx, ponko::camera::RenderLayers)
+pub fn ponko::terrain::LargeTerrain::set_offset(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
+pub fn ponko::terrain::LargeTerrain::stats(&self) -> ponko::terrain::LargeTerrainStats
+pub fn ponko::terrain::LargeTerrain::try_new(ponko::terrain::LargeTerrainDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [f32]) + core::marker::Send + core::marker::Sync + 'static) -> core::result::Result<Self, ponko::error::Error>
+pub fn ponko::terrain::LargeTerrain::update(&mut self, &mut ponko::prelude::Ctx)
+pub fn ponko::terrain::LargeTerrain::update_from(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
+impl core::fmt::Debug for ponko::terrain::LargeTerrain
+pub fn ponko::terrain::LargeTerrain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct ponko::terrain::LargeTerrainDesc
+pub ponko::terrain::LargeTerrainDesc::corner: glam::f32::vec2::Vec2
+pub ponko::terrain::LargeTerrainDesc::levels: u32
+pub ponko::terrain::LargeTerrainDesc::max_loading: u32
+pub ponko::terrain::LargeTerrainDesc::max_screen_error: f32
+pub ponko::terrain::LargeTerrainDesc::max_uploads: u32
+pub ponko::terrain::LargeTerrainDesc::resolution: u32
+pub ponko::terrain::LargeTerrainDesc::shadows: bool
+pub ponko::terrain::LargeTerrainDesc::size: f32
+impl ponko::terrain::LargeTerrainDesc
+pub fn ponko::terrain::LargeTerrainDesc::finest_spacing(&self) -> f32
+pub fn ponko::terrain::LargeTerrainDesc::levels_for(f32, u32, f32) -> u32
+pub fn ponko::terrain::LargeTerrainDesc::new(glam::f32::vec2::Vec2, f32, u32) -> Self
+pub fn ponko::terrain::LargeTerrainDesc::with_max_loading(self, u32) -> Self
+pub fn ponko::terrain::LargeTerrainDesc::with_max_screen_error(self, f32) -> Self
+pub fn ponko::terrain::LargeTerrainDesc::with_max_uploads(self, u32) -> Self
+pub fn ponko::terrain::LargeTerrainDesc::with_resolution(self, u32) -> Self
+pub fn ponko::terrain::LargeTerrainDesc::with_shadows(self, bool) -> Self
+impl core::clone::Clone for ponko::terrain::LargeTerrainDesc
+pub fn ponko::terrain::LargeTerrainDesc::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::terrain::LargeTerrainDesc
+pub fn ponko::terrain::LargeTerrainDesc::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::terrain::LargeTerrainDesc
+pub fn ponko::terrain::LargeTerrainDesc::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::terrain::LargeTerrainDesc
+impl core::marker::StructuralPartialEq for ponko::terrain::LargeTerrainDesc
+#[non_exhaustive] pub struct ponko::terrain::LargeTerrainStats
+pub ponko::terrain::LargeTerrainStats::cpu_bytes: u64
+pub ponko::terrain::LargeTerrainStats::drawn: usize
+pub ponko::terrain::LargeTerrainStats::finest_level: u32
+pub ponko::terrain::LargeTerrainStats::frees: u32
+pub ponko::terrain::LargeTerrainStats::gpu_bytes: u64
+pub ponko::terrain::LargeTerrainStats::loaded: usize
+pub ponko::terrain::LargeTerrainStats::loading: usize
+pub ponko::terrain::LargeTerrainStats::update_ms: f32
+pub ponko::terrain::LargeTerrainStats::uploads: u32
+impl core::clone::Clone for ponko::terrain::LargeTerrainStats
+pub fn ponko::terrain::LargeTerrainStats::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::terrain::LargeTerrainStats
+pub fn ponko::terrain::LargeTerrainStats::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::terrain::LargeTerrainStats
+pub fn ponko::terrain::LargeTerrainStats::default() -> Self
+impl core::fmt::Debug for ponko::terrain::LargeTerrainStats
+pub fn ponko::terrain::LargeTerrainStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::terrain::LargeTerrainStats
+impl core::marker::StructuralPartialEq for ponko::terrain::LargeTerrainStats
+#[non_exhaustive] pub struct ponko::terrain::LargeTerrainTile<'a>
+pub ponko::terrain::LargeTerrainTile::corner: glam::f32::vec3::Vec3
+pub ponko::terrain::LargeTerrainTile::heightfield: &'a ponko::terrain::Heightfield
+pub ponko::terrain::LargeTerrainTile::level: u32
+pub ponko::terrain::LargeTerrainTile::size: f32
+impl<'a> core::clone::Clone for ponko::terrain::LargeTerrainTile<'a>
+pub fn ponko::terrain::LargeTerrainTile<'a>::clone(&self) -> Self
+impl<'a> core::fmt::Debug for ponko::terrain::LargeTerrainTile<'a>
+pub fn ponko::terrain::LargeTerrainTile<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for ponko::terrain::LargeTerrainTile<'a>
 #[non_exhaustive] pub struct ponko::terrain::TerrainFile
 pub ponko::terrain::TerrainFile::path: alloc::string::String
 impl ponko::terrain::TerrainFile
@@ -17672,6 +17999,21 @@ impl core::fmt::Debug for ponko::terrain::TerrainMaterialDesc
 pub fn ponko::terrain::TerrainMaterialDesc::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::terrain::TerrainMaterialDesc
 impl core::marker::StructuralPartialEq for ponko::terrain::TerrainMaterialDesc
+pub struct ponko::terrain::TerrainRegion
+impl ponko::terrain::TerrainRegion
+pub fn ponko::terrain::TerrainRegion::corner(&self) -> glam::f32::vec2::Vec2
+pub fn ponko::terrain::TerrainRegion::count(&self) -> usize
+pub fn ponko::terrain::TerrainRegion::level(&self) -> u32
+pub fn ponko::terrain::TerrainRegion::point(&self, usize, usize) -> glam::f32::vec2::Vec2
+pub fn ponko::terrain::TerrainRegion::spacing(&self) -> f32
+impl core::clone::Clone for ponko::terrain::TerrainRegion
+pub fn ponko::terrain::TerrainRegion::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::terrain::TerrainRegion
+pub fn ponko::terrain::TerrainRegion::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::terrain::TerrainRegion
+pub fn ponko::terrain::TerrainRegion::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::terrain::TerrainRegion
+impl core::marker::StructuralPartialEq for ponko::terrain::TerrainRegion
 #[repr(C)] pub struct ponko::terrain::TerrainTile
 impl ponko::terrain::TerrainTile
 pub const ponko::terrain::TerrainTile::LAYERS: usize
@@ -17725,6 +18067,8 @@ impl core::marker::StructuralPartialEq for ponko::terrain::TextureArray
 impl ponko::handle::GfxHandle for ponko::terrain::TextureArray
 impl ponko::handle::Handle for ponko::terrain::TextureArray
 pub const ponko::terrain::TextureArray::NONE: Self
+pub const ponko::terrain::LARGE_TERRAIN_MAX_LEVELS: u32
+pub type ponko::terrain::CellStreamer = ponko::streaming::CellStreamer
 pub mod ponko::text
 #[repr(u32)] pub enum ponko::text::TextShaping
 pub ponko::text::TextShaping::Always = 1
@@ -17830,6 +18174,7 @@ pub fn ponko::texture::DrawParams::with_pivot(self, glam::f32::vec2::Vec2) -> Se
 pub fn ponko::texture::DrawParams::with_region(self, ponko::camera::Rect) -> Self
 pub fn ponko::texture::DrawParams::with_rotation(self, f32) -> Self
 pub fn ponko::texture::DrawParams::with_scale(self, glam::f32::vec2::Vec2) -> Self
+pub fn ponko::texture::DrawParams::with_screen(self, bool) -> Self
 pub fn ponko::texture::DrawParams::with_space(self, ponko::prelude::DrawSpace) -> Self
 pub fn ponko::texture::DrawParams::with_z(self, f32) -> Self
 impl core::clone::Clone for ponko::texture::DrawParams
@@ -18614,6 +18959,7 @@ pub fn ponko::prelude::Ui::parent(&self, ponko::prelude::UiId) -> core::option::
 pub fn ponko::prelude::Ui::pop_screen(&mut self) -> core::option::Option<ponko::prelude::UiId>
 pub fn ponko::prelude::Ui::push_modal(&mut self, ponko::prelude::UiId)
 pub fn ponko::prelude::Ui::push_modeless(&mut self, ponko::prelude::UiId)
+pub fn ponko::prelude::Ui::push_screen(&mut self, ponko::prelude::UiId, bool)
 pub fn ponko::prelude::Ui::push_screen_with_mode(&mut self, ponko::prelude::UiId, ponko::ui::ScreenMode)
 pub fn ponko::prelude::Ui::rect(&self, ponko::prelude::UiId) -> core::option::Option<ponko::camera::Rect>
 pub fn ponko::prelude::Ui::remove(&mut self, ponko::prelude::UiId)
@@ -18906,7 +19252,10 @@ pub ponko::ui::UiImmediate::border_width: f32
 pub ponko::ui::UiImmediate::font: ponko::text::Font
 pub ponko::ui::UiImmediate::style: ponko::ui::UiStyle
 impl ponko::ui::UiImmediate
+pub fn ponko::ui::UiImmediate::button(&mut self, &mut ponko::gfx::Graphics, &ponko::input::Input, ponko::camera::Rect, &str) -> bool
 pub fn ponko::ui::UiImmediate::covers(&self, glam::f32::vec2::Vec2) -> bool
+pub fn ponko::ui::UiImmediate::label(&self, &mut ponko::gfx::Graphics, glam::f32::vec2::Vec2, &str) -> glam::f32::vec2::Vec2
+pub fn ponko::ui::UiImmediate::panel(&mut self, &mut ponko::gfx::Graphics, ponko::camera::Rect)
 pub fn ponko::ui::UiImmediate::scale(&self) -> f32
 impl core::clone::Clone for ponko::ui::UiImmediate
 pub fn ponko::ui::UiImmediate::clone(&self) -> Self
@@ -18962,6 +19311,7 @@ pub fn ponko::prelude::UiLayout::anchored(f32, f32, f32, f32) -> Self
 pub fn ponko::prelude::UiLayout::auto() -> Self
 pub fn ponko::prelude::UiLayout::centered(f32, f32) -> Self
 pub fn ponko::prelude::UiLayout::column(f32) -> Self
+pub fn ponko::prelude::UiLayout::custom(taffy::style::Style) -> Self
 pub fn ponko::prelude::UiLayout::fill() -> Self
 pub fn ponko::prelude::UiLayout::fixed(f32, f32) -> Self
 pub fn ponko::prelude::UiLayout::gap(self, f32) -> Self
@@ -18971,11 +19321,14 @@ pub fn ponko::prelude::UiLayout::height(self, f32) -> Self
 pub fn ponko::prelude::UiLayout::height_fraction(self, f32) -> Self
 pub fn ponko::prelude::UiLayout::hidden(self) -> Self
 pub fn ponko::prelude::UiLayout::horizontal(self) -> Self
+pub fn ponko::prelude::UiLayout::into_style(self) -> taffy::style::Style
 pub fn ponko::prelude::UiLayout::into_unstable_style(self) -> taffy::style::Style
 pub fn ponko::prelude::UiLayout::is_hidden(&self) -> bool
 pub fn ponko::prelude::UiLayout::left(self, f32) -> Self
 pub fn ponko::prelude::UiLayout::padding(self, f32) -> Self
 pub fn ponko::prelude::UiLayout::row(f32) -> Self
+pub fn ponko::prelude::UiLayout::style(&self) -> &taffy::style::Style
+pub fn ponko::prelude::UiLayout::style_mut(&mut self) -> &mut taffy::style::Style
 pub fn ponko::prelude::UiLayout::top(self, f32) -> Self
 pub fn ponko::prelude::UiLayout::unstable_custom(taffy::style::Style) -> Self
 pub fn ponko::prelude::UiLayout::unstable_style(&self) -> &taffy::style::Style
