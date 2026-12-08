@@ -1070,6 +1070,8 @@ impl Renderer3D {
                                         || self.screen.taa_on
                                         // The motion pass reads it after the frame.
                                         || self.platform_upscale.motion_on()
+                                        // AMD's frame generator reads it after the frame.
+                                        || self.frame_generation
                                         || !self.effects.frame.is_empty()
                                         || !self.effects.target_frame.is_empty()
                                         || !self.lists.scene_computes.is_empty()

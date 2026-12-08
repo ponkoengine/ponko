@@ -572,8 +572,9 @@ impl Graphics {
     ///
     /// Where this device can't generate frames
     /// ([`GpuFeature::FrameGeneration`](crate::render::GpuFeature::FrameGeneration)
-    /// in [`gpu_capabilities`](Self::gpu_capabilities); today macOS 26 or
-    /// later with MetalFX), frames are drawn and shown as without it. Not
+    /// in [`gpu_capabilities`](Self::gpu_capabilities): MetalFX's
+    /// interpolator on macOS 26 or later, else AMD's FSR frame generation,
+    /// which needs compute shaders), frames are drawn and shown as without it. Not
     /// while a screenshot is taken, with HDR output, or with 3D window
     /// views. Headless, it only keeps the setting.
     ///

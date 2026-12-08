@@ -13,9 +13,9 @@
 //!   picks how it is brought up to the window (`temporal` turns TAA on;
 //!   the MetalFX ones are macOS only). U cycles the upscalers.
 //! - `FRAME_GENERATION=1` shows a generated frame between each two drawn
-//!   ones where the GPU can (MetalFX, macOS 26 or later); with
-//!   `BENCH_SECONDS` the JSON also says how many frames were drawn and
-//!   shown, and what generating one cost the GPU.
+//!   ones where the GPU can (MetalFX on macOS 26 or later, else AMD's FSR
+//!   frame generation); with `BENCH_SECONDS` the JSON also says how many
+//!   frames were drawn and shown, and what generating one cost the GPU.
 
 #[cfg(feature = "3d")]
 use ponko::d3::*;
