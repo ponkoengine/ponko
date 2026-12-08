@@ -170,7 +170,11 @@ compiling in its patch releases. So do what a plugin adds through:
   procedure).
 - **Deprecation.** Where it is cheap, a replaced item stays as
   `#[deprecated]`, naming its replacement, until the next minor removes it.
-  Where it is not, it goes at once, with its migration entry.
+  Where it is not, it goes at once, with its migration entry. That holds for
+  an item deprecated in a patch release too: one deprecated in 0.2.1 or
+  later 0.2.x is removed in 0.3.0. 0.3.0 is the last release that may break
+  before 1.0, and 1.0 breaks nothing, so an item 0.3.0 kept would stay,
+  deprecated, for all of 1.x.
 - **Yanking.** A release is yanked only if it loses data, fails to build or
   has a security problem, and a fixed patch release goes out with it.
 - **After 1.0.** Minor releases only add, major releases break, and majors

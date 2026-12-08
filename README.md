@@ -118,7 +118,7 @@ When not to use Ponko:
 
 - [The guide](https://ponko.dev/guide/) ([source](book/src/SUMMARY.md)), starting with [Getting started](book/src/getting-started.md)
 - Tutorials: [a first 2D game](book/src/tutorial-2d.md), [a first 3D game](book/src/tutorial-3d.md)
-- [The cookbook](book/src/cookbook/index.md): fifty small recipes, each compiled and run by a test
+- [The cookbook](book/src/cookbook/index.md): small recipes, each compiled and run by a test
 - [The examples](examples/README.md), grouped by area
 - [The API reference](https://docs.rs/ponko/) on docs.rs
 - [Coming from Bevy](book/src/from-bevy.md) and [Ponko vs Bevy vs Unity](book/src/comparison.md)
