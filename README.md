@@ -19,16 +19,16 @@ You need Rust 1.95 or newer. On Linux, also `libasound2-dev` and `libudev-dev`
 ([Getting started](book/src/getting-started.md) has the details).
 
 ```sh
-cargo install ponko_cli --version 0.2.0-rc.1
+cargo install ponko_cli
 ponko new my_game
 cd my_game && cargo run
 ```
 
-The guide documents 0.2, and 0.2.0 is not released yet: until it is, the
-commands name the release candidate. Without it, `cargo add ponko` gives
-0.1.0, and `cargo install ponko_cli` finds no version.
+The guide follows the `main` branch, which can be ahead of the latest
+release on crates.io (0.2.0): the note under each chapter's title says by how
+many changes.
 
-To start by hand, run `cargo new my_game && cd my_game && cargo add ponko@0.2.0-rc.1`,
+To start by hand, run `cargo new my_game && cd my_game && cargo add ponko`,
 save a picture as `assets/crab.png` next to `Cargo.toml` (for example
 [the engine's own](https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/crab.png)),
 and put this in `src/main.rs`:
@@ -89,7 +89,7 @@ on the [benchmarks page](book/src/performance.md).
 
 ## Status, and when not to use it
 
-Ponko is at 0.2.0-rc.1, the candidate for 0.2.0 (2026-11-28). Its first
+Ponko is at 0.2.0, released on 2026-12-07. Its first
 commit is from 2026-11-02 and its first release, 0.0.1, from 2026-11-08.
 [STABILITY.md](STABILITY.md) says what a release may change.
 

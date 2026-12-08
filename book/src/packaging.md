@@ -26,8 +26,7 @@ the command that packages any game.
 ## Packaging any game: `ponko package`
 
 `ponko package` turns a game into what players download, with one command in
-the game's folder (`cargo install ponko_cli --version 0.2.0-rc.1` gives the `ponko` command
-until 0.2.0 is released; in the
+the game's folder (`cargo install ponko_cli` gives the `ponko` command; in the
 engine's repository, `cargo run -p ponko_cli -- package` runs it):
 
 ```sh
