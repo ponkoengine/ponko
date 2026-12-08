@@ -2048,4 +2048,71 @@ mod tests {
         assert_eq!(ctx.world.get::<T3>(b).unwrap().position, vec3(2.0, 0.0, 0.0));
         assert!(!ed.can_undo());
     }
+
+    /// Fills the history to its limit with renames of a scratch entity.
+    fn fill_history(ctx: &mut Ctx, ed: &mut Editor) {
+        let e = ctx.world.spawn((Transform2D::default(),));
+        for i in 0..MAX_UNDO {
+            ed.rename(ctx, e, &format!("step {i}")).unwrap();
+        }
+        assert_eq!(ed.undo.len(), MAX_UNDO);
+    }
+
+    #[test]
+    fn a_reparent_of_several_is_one_step_with_a_full_history() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        fill_history(&mut ctx, &mut ed);
+        let parent = ctx.world.spawn((Transform2D::default(),));
+        let a = ctx.world.spawn((Transform2D::at(vec2(5.0, 0.0)),));
+        let b = ctx.world.spawn((Transform2D::at(vec2(0.0, 5.0)),));
+        ed.set_parents(&mut ctx, &[a, b], Some(parent)).unwrap();
+        assert_eq!(ed.undo.len(), MAX_UNDO, "the oldest step made room");
+        ed.undo(&mut ctx).unwrap();
+        assert!(
+            ancestors(&ctx.world, a).is_empty() && ancestors(&ctx.world, b).is_empty(),
+            "one undo takes the whole reparent back"
+        );
+    }
+
+    #[test]
+    fn a_refused_reparent_changes_nothing_with_a_full_history() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        fill_history(&mut ctx, &mut ed);
+        let parent = ctx.world.spawn((Transform2D::default(),));
+        let a = ctx.world.spawn((Transform2D::at(vec2(5.0, 0.0)),));
+        // `parent` under `a` and then `a` under `parent` would loop.
+        assert!(ed.set_parents(&mut ctx, &[parent, a], Some(a)).is_err());
+        assert!(ancestors(&ctx.world, parent).is_empty(), "the first link was taken back");
+        assert_eq!(ed.undo.len(), MAX_UNDO - 1, "only the evicted step is gone");
+    }
+
+    #[test]
+    fn a_new_child_undoes_in_one_step_with_a_full_history() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        fill_history(&mut ctx, &mut ed);
+        let parent = ctx.world.spawn((Transform2D::at(vec2(7.0, 3.0)),));
+        let child = ed.spawn_child(&mut ctx, parent).unwrap();
+        ed.undo(&mut ctx).unwrap();
+        assert!(!ctx.world.is_alive(child), "one undo removes the new child");
+    }
+
+    #[test]
+    fn a_reparent_of_more_entities_than_the_history_holds_undoes_completely() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let parent = ctx.world.spawn((Transform2D::default(),));
+        let children: Vec<Entity> = (0..MAX_UNDO + 50)
+            .map(|i| ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),)))
+            .collect();
+        ed.set_parents(&mut ctx, &children, Some(parent)).unwrap();
+        assert_eq!(ed.undo.len(), 1);
+        ed.undo(&mut ctx).unwrap();
+        assert!(
+            children.iter().all(|&c| ancestors(&ctx.world, c).is_empty()),
+            "every link is taken back"
+        );
+    }
 }
