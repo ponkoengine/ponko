@@ -14270,6 +14270,7 @@ impl core::marker::Copy for ponko::render::Tonemap
 impl core::marker::StructuralPartialEq for ponko::render::Tonemap
 #[non_exhaustive] #[repr(u32)] pub enum ponko::render::Upscaler
 pub ponko::render::Upscaler::Bilinear = 0
+pub ponko::render::Upscaler::Dlss = 5
 pub ponko::render::Upscaler::Fsr = 4
 pub ponko::render::Upscaler::MetalFxSpatial = 2
 pub ponko::render::Upscaler::MetalFxTemporal = 3

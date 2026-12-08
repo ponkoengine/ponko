@@ -378,6 +378,9 @@ accesskit_windows = { version = "0.35.2", optional = true }
 # The `windows` release wgpu's DX12 backend already uses. Gdi and Registry:
 # the display's EDID, for its variable refresh range (`Monitor::variable_refresh`).
 windows = { version = "0.62.2", optional = true, default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_Registry"] }
+# Feature `dlss`: Vulkan barriers and handles around NVIDIA NGX's commands,
+# in the `ash` release wgpu's Vulkan backend already uses.
+ash = { version = "0.38.0", optional = true, default-features = false, features = ["std"] }
 
 # Linux and the BSDs: AT-SPI over D-Bus (Orca). Pure Rust (zbus); it runs
 # its own small executor thread, so the engine needs no async runtime.
@@ -544,11 +547,12 @@ physics3d = ["3d", "dep:rapier3d"]
 # the raw `steamworks` crate is `net::unstable_steamworks` (unstable).
 # Ship the Steamworks redistributable (libsteam_api) next to the game.
 steam = ["dep:steamworks"]
-# NVIDIA DLSS Super Resolution detection (experimental, untested on supported
-# hardware): needs NVIDIA's DLSS SDK in PONKO_DLSS_SDK at build time, read
-# by build/dlss.rs; nothing of NVIDIA's is in this repository or shipped.
-# Windows (Direct3D 12) only; elsewhere it builds and reports unavailable.
-dlss = ["3d", "window"]
+# NVIDIA DLSS Super Resolution (experimental, untested on supported
+# hardware): `Upscaler::Dlss` on Vulkan, detection on Direct3D 12. Needs
+# NVIDIA's DLSS SDK in PONKO_DLSS_SDK at build time, read by build/dlss.rs;
+# nothing of NVIDIA's is in this repository or shipped. Windows only;
+# elsewhere it builds and reports unavailable (FSR upscales instead).
+dlss = ["3d", "window", "dep:ash"]
 # Physics that gives bit-identical results on every platform (for lockstep
 # networking and replays), a little slower: rapier's enhanced-determinism
 # (for 3D physics too, when `physics3d` is on).

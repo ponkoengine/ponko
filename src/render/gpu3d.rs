@@ -515,6 +515,12 @@ pub(crate) struct Renderer3D {
     fsr: crate::render::fsr::Fsr,
     /// Whether FSR upscales this frame (as the platform upscaler would).
     fsr_on: bool,
+    /// NVIDIA DLSS (`Upscaler::Dlss`, feature `dlss`, see `dlss.rs`): NGX
+    /// started when first asked for.
+    #[cfg(feature = "dlss")]
+    dlss: crate::render::dlss::Dlss,
+    /// Whether DLSS upscales this frame.
+    dlss_on: bool,
     /// The frame's small buffer writes, gathered and uploaded by `prepare`
     /// (see `traffic::WriteBatch`); `draw` records their copies into place
     /// first (or the next `prepare` does, if the frame wasn't drawn).
@@ -1245,6 +1251,9 @@ impl Renderer3D {
             reactive_pass: None,
             fsr: Default::default(),
             fsr_on: false,
+            #[cfg(feature = "dlss")]
+            dlss: Default::default(),
+            dlss_on: false,
             platform_upscale_on: false,
             frame_generation: false,
             generation_camera: Default::default(),
@@ -1873,6 +1882,8 @@ impl Renderer3D {
         self.shadows.tally_memory(t);
         self.platform_upscale.tally_memory(t);
         self.fsr.tally_memory(t);
+        #[cfg(feature = "dlss")]
+        self.dlss.tally_memory(t);
         if let Some(gi) = &self.gi {
             gi.tally_memory(t);
         }
@@ -2437,6 +2448,18 @@ impl Renderer3D {
     #[cfg(test)]
     pub(crate) fn upscales_with_fsr(&self) -> bool {
         self.fsr_on
+    }
+
+    /// Whether DLSS can upscale on `device` (`Upscaler::Dlss`; FSR stands in
+    /// where it can't).
+    pub(super) fn dlss_usable(&mut self, device: &wgpu::Device) -> bool {
+        #[cfg(feature = "dlss")]
+        return self.dlss.usable(device);
+        #[cfg(not(feature = "dlss"))]
+        {
+            let _ = device;
+            false
+        }
     }
 
     /// Whether the engine's own temporal upscaler (not the platform's)
