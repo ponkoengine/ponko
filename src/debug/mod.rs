@@ -1,6 +1,8 @@
 //! Debug drawing: lines, shapes and text labels in the 2D world, the 3D
 //! world or on the screen, from any system, through [`ctx.debug`](crate::ctx::Ctx::debug).
 //!
+//! See [Debug drawing](https://ponko.dev/guide/debug-draw.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `debug-draw.md`. Game: none. Tests:
 //! `tests/debug_draw.rs`, `debug_lines_render_test.rs`. Platforms: Linux, macOS and Windows,
 //! headless (the workspace tests in the list of checks). Graphics: offscreen render tests, required

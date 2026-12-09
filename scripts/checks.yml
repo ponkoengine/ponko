@@ -985,6 +985,18 @@ jobs:
         run: |
           cargo doc -p ponko --no-deps --features physics,physics3d,physics-determinism,steam,3d,navmesh,accessibility,control-env,profiling,video,lobby,webrtc,mods-wasm,editor
           cargo doc -p ponko_ecs -p ponko_ffi --no-deps --all-features
+      # Every published crate as docs.rs builds it: the features of its
+      # [package.metadata.docs.rs] table, warnings denied, one crate at a
+      # time, so a broken intra-doc link in any of them fails here and not
+      # on docs.rs. The second step adds the table's rustdoc-args
+      # (`--cfg docsrs`), which need the nightly docs.rs uses.
+      - name: Docs as docs.rs builds them
+        run: |
+          python3 scripts/check-docsrs.py --selftest
+          python3 scripts/check-docsrs.py
+      - name: Docs as docs.rs builds them, nightly with rustdoc-args
+        local-requires: [rust:nightly]
+        run: python3 scripts/check-docsrs.py --toolchain nightly
 
   # The API of the published crates against the last crates.io release, with
   # cargo-semver-checks. scripts/semver-checks.py decides what a break means:

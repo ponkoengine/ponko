@@ -1,5 +1,7 @@
 //! Aseprite sprite atlases with variable-time animations.
 //!
+//! See [Sprites and animations from Aseprite](https://ponko.dev/guide/drawing.html#sprites-and-animations-from-aseprite) in the guide.
+//!
 //! **Maturity: tested**, no guide chapter. Game: none. Tests: `tests/aseprite.rs`, and with
 //! `aseprite-source` the loose source files. Platforms: Linux, macOS and Windows, headless (the
 //! workspace tests in the list of checks). Graphics: not involved. Missing: a reference game that

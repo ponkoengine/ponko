@@ -1,6 +1,8 @@
 //! Particle effects: dust, sparks, smoke and pickup flashes from one
 //! component.
 //!
+//! See [Particles](https://ponko.dev/guide/drawing.html#particles) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `drawing.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS). Tests: the 2D render tests
 //! (`draw_order_render_test.rs`, `views2d_render_test.rs`, `atlas_render_test.rs`, ...). Platforms:

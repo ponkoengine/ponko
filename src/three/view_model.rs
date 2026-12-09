@@ -74,9 +74,11 @@ pub const VIEW_MODEL_LAYER: u32 = 31;
 pub struct ViewModel {
     /// How tall its view is, in radians. Default 55°.
     pub fov_y: f32,
-    /// Nothing of a held item closer than this is drawn. Default 0.02.
+    /// Near clipping distance from the view-model camera, in world units.
+    /// Default 0.02.
     pub near: f32,
-    /// Nothing of a held item farther than this is drawn. Default 10.
+    /// Far clipping distance from the view-model camera, in world units.
+    /// Default 10.
     pub far: f32,
     /// The [`RenderLayers`] the held items are on: the main camera and the
     /// window views leave them out while the view model is on. Each

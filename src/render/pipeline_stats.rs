@@ -152,7 +152,16 @@ impl PipelineManifest {
         &self.entries
     }
 
-    /// How many pipeline variant sets it lists.
+    /// The number of distinct shader and variant pairs in this manifest.
+    ///
+    /// ```
+    /// use ponko::render::PipelineManifest;
+    ///
+    /// let manifest = PipelineManifest::from_text(
+    ///     "ponko-pipelines 1\n00000000000000ab 3\n00000000000000ab 3\n",
+    /// ).unwrap();
+    /// assert_eq!(manifest.len(), 1);
+    /// ```
     #[must_use]
     pub fn len(&self) -> usize {
         self.entries.len()

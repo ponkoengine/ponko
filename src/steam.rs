@@ -2,6 +2,8 @@
 //! cloud saves kept in step with [`Storage`], rich presence, the overlay's
 //! state, and the text input of Steam Deck and Big Picture.
 //!
+//! See [Steam](https://ponko.dev/guide/steam.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `steam.md`. Game: none. Tests:
 //! `tests/steam_services.rs` and `crates/ponko_ffi/tests/steam_services.rs`, against the fake
 //! backend and without Steam; the real Steam calls are a check a person runs with two accounts.

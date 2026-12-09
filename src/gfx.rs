@@ -1,5 +1,7 @@
 //! [`Graphics`]: drawing and everything that lives on the GPU, as `ctx.gfx`.
 //!
+//! See [Drawing](https://ponko.dev/guide/drawing.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `drawing.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS). Tests: the 2D render tests
 //! (`draw_order_render_test.rs`, `views2d_render_test.rs`, `atlas_render_test.rs`, ...). Platforms:
@@ -705,10 +707,13 @@ impl Graphics {
     /// you want visible.
     ///
     /// ```
-    /// # use ponko::prelude::*;
-    /// # fn update(ctx: &mut Ctx, crab: Texture) {
-    /// ctx.gfx.draw(crab, vec2(400.0, 300.0));
-    /// # }
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Crabs", 800, 600).run_headless(0, |ctx| {
+    ///     let crab = ctx.gfx.create_texture(1, 1, &[255; 4]);
+    ///     ctx.gfx.draw(crab, vec2(400.0, 300.0));
+    ///     assert_eq!(ctx.gfx.sprite_count(), 1);
+    /// });
     /// ```
     pub fn draw(&mut self, texture: Texture, pos: Vec2) {
         push_sprite(
@@ -728,14 +733,17 @@ impl Graphics {
     /// Draws `texture` with rotation, scale, tint, draw order or pivot.
     ///
     /// ```
-    /// # use ponko::prelude::*;
-    /// # fn update(ctx: &mut Ctx, crab: Texture) {
-    /// let params = DrawParams::default()
-    ///     .with_rotation(ctx.time.elapsed() as f32)
-    ///     .with_color(Color::RED.with_alpha(0.5))
-    ///     .with_z(1.0); // on top of everything at z = 0
-    /// ctx.gfx.draw_ex(crab, vec2(400.0, 300.0), params);
-    /// # }
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Crabs", 800, 600).run_headless(0, |ctx| {
+    ///     let crab = ctx.gfx.create_texture(1, 1, &[255; 4]);
+    ///     let params = DrawParams::default()
+    ///         .with_rotation(ctx.time.elapsed() as f32)
+    ///         .with_color(Color::RED.with_alpha(0.5))
+    ///         .with_z(1.0); // on top of everything at z = 0
+    ///     ctx.gfx.draw_ex(crab, vec2(400.0, 300.0), params);
+    ///     assert_eq!(ctx.gfx.sprite_count(), 1);
+    /// });
     /// ```
     pub fn draw_ex(&mut self, texture: Texture, pos: Vec2, params: DrawParams) {
         push_sprite(
@@ -758,7 +766,8 @@ impl Graphics {
 
     /// Draws `text` with its top-left corner at `pos`, in window pixels (on
     /// top of the world, ignoring the camera). `size` is the line height in
-    /// pixels. `\n` starts a new line.
+    /// pixels. `\n` starts a new line. Headless runs draw no text; measure
+    /// it with [`measure_text`](Self::measure_text) instead.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -1197,6 +1206,7 @@ impl Graphics {
     /// # use ponko::prelude::*;
     /// Game::new("Crabs", 800, 600).run(|ctx| {
     ///     let crab = ctx.gfx.load_texture("crab.png");
+    ///     assert_eq!(crab, ctx.gfx.load_texture("crab.png"));
     ///     move |ctx: &mut Ctx| ctx.gfx.draw(crab, vec2(400.0, 300.0))
     /// });
     /// ```
@@ -1405,15 +1415,17 @@ impl Graphics {
     /// If `rgba.len()` isn't `width * height * 4`, or the size is 0 or larger
     /// than the GPU supports.
     ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn setup(ctx: &mut Ctx) {
-    /// // A 2x2 checkerboard.
-    /// let w = [255, 255, 255, 255];
-    /// let b = [0, 0, 0, 255];
-    /// let pixels = [w, b, b, w].concat();
-    /// let checker = ctx.gfx.create_texture(2, 2, &pixels);
-    /// # }
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Checkerboard", 1, 1).run_headless(0, |ctx| {
+    ///     // A 2x2 checkerboard.
+    ///     let w = [255, 255, 255, 255];
+    ///     let b = [0, 0, 0, 255];
+    ///     let pixels = [w, b, b, w].concat();
+    ///     let checker = ctx.gfx.create_texture(2, 2, &pixels);
+    ///     assert_eq!(checker.size(), vec2(2.0, 2.0));
+    /// });
     /// ```
     pub fn create_texture(&mut self, width: u32, height: u32, rgba: &[u8]) -> Texture {
         let texture = self.make_texture(width, height, rgba);
@@ -1705,13 +1717,19 @@ impl Graphics {
         self.renderer().update_texture(texture.id, w, h, rgba);
     }
 
-    /// How many sprites have been drawn so far this frame.
+    /// How many sprites have been drawn so far this frame, in the world and
+    /// on the screen. Shapes such as [`draw_rect`](Self::draw_rect) count
+    /// as one sprite each.
     ///
     /// ```
-    /// # use ponko::prelude::*;
-    /// # fn update(ctx: &mut Ctx) {
-    /// println!("{} sprites", ctx.gfx.sprite_count());
-    /// # }
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Count", 800, 600).run_headless(0, |ctx| {
+    ///     let before = ctx.gfx.sprite_count();
+    ///     ctx.gfx.draw_rect(Rect::new(0.0, 0.0, 10.0, 10.0), Color::RED);
+    ///     ctx.gfx.draw_circle(vec2(50.0, 50.0), 8.0, Color::BLUE);
+    ///     assert_eq!(ctx.gfx.sprite_count(), before + 2);
+    /// });
     /// ```
     pub fn sprite_count(&self) -> usize {
         self.draw_list.len() + self.ui_list.len()
@@ -1878,13 +1896,16 @@ impl Graphics {
         }
     }
 
-    /// Fills `rect` (world units) with `color`.
+    /// Fills `rect` (world units) with `color`, at draw order `z = 0`.
     ///
     /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// ctx.gfx.draw_rect(Rect::new(0.0, 0.0, 200.0, 20.0), Color::hex(0x3a5a40));
-    /// # }
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Bars", 800, 600).run_headless(0, |ctx| {
+    ///     let health = Rect::new(0.0, 0.0, 200.0, 20.0);
+    ///     ctx.gfx.draw_rect(health, Color::hex(0x3a5a40));
+    ///     assert_eq!(ctx.gfx.sprite_count(), 1);
+    /// });
     /// ```
     pub fn draw_rect(&mut self, rect: Rect, color: Color) {
         let white = self.white_texture().id;
@@ -1914,13 +1935,17 @@ impl Graphics {
         );
     }
 
-    /// A filled circle (world units).
+    /// A filled circle around `center`, `radius` world units wide, at draw
+    /// order `z = 0`.
     ///
     /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, tower: Vec2) {
-    /// ctx.gfx.draw_circle(tower, 120.0, Color::BLUE.with_alpha(0.2)); // its range
-    /// # }
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Towers", 800, 600).run_headless(0, |ctx| {
+    ///     let tower = vec2(300.0, 200.0);
+    ///     ctx.gfx.draw_circle(tower, 120.0, Color::BLUE.with_alpha(0.2)); // its range
+    ///     assert_eq!(ctx.gfx.sprite_count(), 1);
+    /// });
     /// ```
     pub fn draw_circle(&mut self, center: Vec2, radius: f32, color: Color) {
         let circle = self.circle_texture().id;

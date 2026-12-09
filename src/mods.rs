@@ -2,6 +2,8 @@
 //! declared load order, checked before anything of them is used; with the
 //! feature `mods-wasm`, a mod may also bring code (see [Code mods](#code-mods)).
 //!
+//! See [Mods](https://ponko.dev/guide/mods.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `mods.md`. Game: a sample mod for Ember Hop, run by
 //! `tests/mod_sample.rs`. Tests: `tests/mods.rs`, `tests/mod_code.rs`, `tests/mod_code_host.rs`.
 //! Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks).

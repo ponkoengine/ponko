@@ -1,6 +1,8 @@
 //! Networking: three ways to keep players in step, behind one entry,
 //! [`ctx.net`](crate::ctx::Ctx::net) ([`Networking`]).
 //!
+//! See [Multiplayer](https://ponko.dev/guide/multiplayer.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `multiplayer.md`. Game: none. Tests:
 //! `tests/net.rs`, `tests/net_replication.rs`, `tests/net_messages.rs`, `tests/net_rollback.rs`, on
 //! loopback. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of

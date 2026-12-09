@@ -3,6 +3,8 @@
 //! and raycast-wheel vehicles as components, stepped inside the simulation
 //! clock.
 //!
+//! See [3D physics](https://ponko.dev/guide/physics3d.html) in the guide.
+//!
 //! [`d3::Transform`](crate::d3::Transform) stays the source of truth: set it and the body teleports;
 //! moving bodies write their new pose back after every step, and between
 //! steps (in windowed games) a pose blended between the last two steps, so

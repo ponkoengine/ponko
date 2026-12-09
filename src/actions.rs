@@ -1,5 +1,7 @@
 //! Named, rebindable input. Configuration allocates; evaluating input does not.
 //!
+//! See [Actions](https://ponko.dev/guide/actions.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `actions.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS) (Coin Dash rebinds its controls).
 //! Tests: `tests/actions.rs`, `tests/action_ids.rs`, `tests/input_scenario.rs`. Platforms: Linux,
@@ -614,6 +616,8 @@ struct State {
 /// map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
 /// let json = map.to_json().unwrap();
 /// let restored = ActionMap::from_json(&json).unwrap();
+/// assert_eq!(restored, map);
+/// assert!(restored.get("jump").is_some());
 /// ```
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ActionMap {

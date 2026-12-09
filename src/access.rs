@@ -1,11 +1,12 @@
 //! Declared system access: what a system reads and writes, and which
 //! declared systems could run together.
 //!
-//! **Maturity: tested**, from the guide chapter `ui-accessibility.md`. Game: Coin Dash names its
-//! controls for screen readers. Tests: `tests/ui_access*.rs`: AccessKit data on every OS, the macOS
-//! adapter, UI Automation on Windows, AT-SPI on Linux. Platforms: Linux, macOS and Windows,
-//! headless (the workspace tests in the list of checks). Graphics: not involved. Missing: the
-//! records with a real screen reader were made on macOS only; none yet for Windows or Linux.
+//! See [Declared system access](https://ponko.dev/guide/system-access.html) in the guide.
+//!
+//! **Maturity: tested**, from the guide chapter `system-access.md`. Game: none. Tests:
+//! `tests/system_access.rs`, `tests/system_views.rs`. Platforms: Linux, macOS and Windows, headless
+//! (the workspace tests in the list of checks). Graphics: not involved. Missing: a reference game
+//! that uses it.
 //!
 //! Systems run one after another, in phase and registration order, unless
 //! [`Game::parallel_systems`](crate::game::Game::parallel_systems) is on: then

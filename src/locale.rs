@@ -1,6 +1,8 @@
 //! Localization: string tables, arguments, plural rules and switching the
 //! language while the game runs.
 //!
+//! See [Localization](https://ponko.dev/guide/localization.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `localization.md`. Game: Coin Dash, packaged and
 //! played by the list of checks (recorded on macOS). Tests: `tests/locale.rs`,
 //! `tests/coin_dash_languages.rs`. Platforms: Linux, macOS and Windows, headless (the workspace

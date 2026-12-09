@@ -714,8 +714,12 @@ pub(super) enum Drag {
 /// use ponko::prelude::*;
 /// let mut ui = ponko::ui::Ui::default();
 /// let root = ui.add(ponko::ui::UiWidget::Panel, ponko::ui::UiLayout::auto());
+/// let title = ui.label(root, "Paused").name("pause.title").id();
 /// ui.push_modeless(root);
 /// ui.frame(vec2(800.0,600.0), &ponko::ui::UiInput::default());
+/// assert_eq!(ui.find("pause.title"), Some(title));
+/// assert_eq!(ui.text(title), Some("Paused"));
+/// assert_ne!(ui.rect(title), Some(Rect::default())); // laid out by `frame`
 /// ```
 pub struct Ui {
     pub(super) tree: TaffyTree<usize>,

@@ -2,6 +2,8 @@
 //! settings, kept in the per-user data folder on the desktop and in the
 //! browser's storage on the web.
 //!
+//! See [Storage](https://ponko.dev/guide/storage.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `storage.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS) (their saves and progress files,
 //! from the package). Tests: `tests/storage.rs`. Platforms: Linux, macOS and Windows, headless (the
