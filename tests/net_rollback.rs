@@ -387,6 +387,59 @@ fn foreign_and_mismatched_packets_are_rejected_and_change_nothing() {
     assert_eq!(a.stats().rejected, 6);
 }
 
+/// A packet from player 1 of a two-player session without input delay
+/// carrying `inputs` from tick `first` on: the header of a real packet,
+/// then the range and the inputs as the session writes them.
+fn inputs_packet(first: u64, inputs: &[i8]) -> Vec<u8> {
+    let mut b: Rollback<i8, Sum> = Rollback::new(2, 1).input_delay(0);
+    // Magic, version, sender, players, delay, eight acknowledgements and
+    // the checksum (frame, value, flag): 89 bytes before the range.
+    let mut packet = b.packet()[..89].to_vec();
+    packet[88] = 0; // no checksum
+    packet.extend_from_slice(&first.to_le_bytes());
+    packet.extend_from_slice(&(inputs.len() as u16).to_le_bytes());
+    for input in inputs {
+        let json = input.to_string();
+        packet.extend_from_slice(&(json.len() as u16).to_le_bytes());
+        packet.extend_from_slice(json.as_bytes());
+    }
+    packet
+}
+
+#[test]
+fn a_packet_whose_tick_range_runs_past_the_last_tick_is_rejected() {
+    let mut a: Rollback<i8, Sum> = Rollback::new(2, 0).input_delay(0);
+    assert!(a.receive(&inputs_packet(0, &[1])), "the packet the test builds is a good one");
+    assert!(!a.receive(&inputs_packet(u64::MAX, &[1, 2])));
+    assert!(!a.receive(&inputs_packet(u64::MAX - 1, &[1, 2, 3])));
+    assert_eq!(a.stats().rejected, 2);
+    // The last tick itself is a range that fits: well formed, and ignored
+    // (it is past a gap).
+    assert!(a.receive(&inputs_packet(u64::MAX - 1, &[1])));
+    let mut game = Sum::default();
+    assert!(a.advance(&mut game, 0).ran());
+}
+
+#[test]
+fn inputs_far_ahead_of_the_session_never_replace_ones_it_has_not_run() {
+    // A hostile peer sends 300 ticks of inputs in order, more than the
+    // session's ring of inputs holds; those far ahead must not overwrite
+    // the inputs of ticks still to run.
+    let input = |tick: u64| (tick % 7) as i8 - 3;
+    let mut a: Rollback<i8, Sum> = Rollback::new(2, 0).input_delay(0);
+    for tick in 0..300 {
+        assert!(a.receive(&inputs_packet(tick, &[input(tick)])));
+    }
+    let mut game = Sum::default();
+    let mut offline = Sum::default();
+    for tick in 0..60 {
+        assert!(a.advance(&mut game, 0).ran());
+        offline.advance(&[0, input(tick)]);
+    }
+    assert_eq!(game, offline, "every tick ran with the input sent for it");
+    assert_eq!(a.stats().rollbacks, 0);
+}
+
 /// A game that cheats: player 1's peer adds one more to its total.
 struct Drift(Sum, bool);
 impl RollbackGame<i8> for Drift {
