@@ -1880,7 +1880,11 @@ fn a_crowd_far_from_the_origin_draws_as_at_the_origin_after_a_shift_and_keeps_it
         let level = CrowdLevel::new(mesh, 0.0, f32::INFINITY);
         let far = [CrowdInstance::new(Mat4::from_translation(FAR))];
         crowd(&mut rig, &animation, &[level], &far, CrowdOptions::default());
-        assert_eq!(lit(&rig.image()), 0.0, "compute {compute}: an unmoved crowd 48 km away draws nothing here");
+        assert_eq!(
+            lit(&rig.image()),
+            0.0,
+            "compute {compute}: an unmoved crowd 48 km away draws nothing here"
+        );
     }
 }
 
