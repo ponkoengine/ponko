@@ -1933,6 +1933,51 @@ mod tests {
     }
 
     #[test]
+    fn a_move_snapped_to_entities_lines_up_and_undoes_to_the_exact_file() {
+        let file = TempAsset::new("align");
+        let (egui, mut p, mut ctx, e) = busy_editor(&file);
+        let start = ctx.world.get::<T2>(e).unwrap().position;
+        let post = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, start + Vec2::new(100.0, 30.0)));
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        let before = std::fs::read_to_string(&file.file).unwrap();
+        p.select(Some(e), false);
+        p.scene.gizmo2.snap.to_entities = true;
+        frame(&egui, &mut p, &mut ctx, vec![]);
+        // Drag the gizmo's middle 97 pixels right and 5 down (zoom 1): 3
+        // short of the post's x, 25 off its y.
+        let center = ctx.camera.world_to_screen(start);
+        frame(&egui, &mut p, &mut ctx, vec![moved(center)]);
+        assert_eq!(p.scene.gizmo2.hover, Some(crate::edit2d::Handle::Center));
+        frame(&egui, &mut p, &mut ctx, vec![button(center, true)]);
+        let to = center + Vec2::new(97.0, 5.0) * ctx.camera.zoom;
+        frame(&egui, &mut p, &mut ctx, vec![moved(to)]);
+        let post_x = ctx.world.get::<T2>(post).unwrap().position.x;
+        assert_eq!(p.scene.gizmo2.guides, [Some(post_x), None], "a guide where it lined up");
+        frame(&egui, &mut p, &mut ctx, vec![button(to, false)]);
+        assert_eq!(p.scene.gizmo2.guides, [None; 2], "the guide goes with the drag");
+        let end = ctx.world.get::<T2>(e).unwrap().position;
+        assert_eq!(
+            end,
+            Vec2::new(post_x, start.y + 5.0),
+            "x lined up with the post, y as dragged"
+        );
+
+        frame(&egui, &mut p, &mut ctx, vec![command(Key::Z)]);
+        assert_eq!(ctx.world.get::<T2>(e).unwrap().position, start, "one step");
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file.file).unwrap(),
+            before,
+            "undone to the exact file"
+        );
+        ctx.edit(|ed, ctx| ed.redo(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
+        let e = the_entity(&mut ctx);
+        assert_eq!(ctx.world.get::<T2>(e).unwrap().position, end, "saved where it lined up");
+    }
+
+    #[test]
     fn a_file_changed_on_disk_with_nothing_unsaved_is_opened_again() {
         let file = TempAsset::new("watch");
         let (egui, mut p, mut ctx) = editor(None);
@@ -3742,7 +3787,7 @@ mod tests {
         let g = &p.scene.gizmo2;
         format!(
             "dialog {:?}\npicker {:?}\nstatus {:?}\nerror {:?}\nlayout {:?}\nshortcuts {}\nauthor {:?}\n\
-             selection {:?}\nrenaming {:?}\ngizmo {:?} {:?} {}\n3d {}\ndoc {:?} dirty {} undo {} redo {} \
+             selection {:?}\nrenaming {:?}\ngizmo {:?} {:?} {:?}\n3d {}\ndoc {:?} dirty {} undo {} redo {} \
              playing {}\npaused {} tick {}\nworld {:?}",
             app.dialog,
             app.file_picker,
@@ -3755,7 +3800,7 @@ mod tests {
             p.scene.renaming,
             g.mode,
             g.space,
-            g.snap.on,
+            (g.snap.on, g.snap.to_entities),
             p.scene.active3d,
             ctx.editor.doc.path,
             ctx.editor.dirty(),
@@ -3919,7 +3964,7 @@ mod tests {
         let file = TempAsset::new("bar");
         // (the button, what to press first, how to check it)
         type Check = fn(&Panels, &Ctx) -> bool;
-        let cases: [(&str, Option<&str>, Check); 11] = [
+        let cases: [(&str, Option<&str>, Check); 12] = [
             ("Play", None, |_, ctx| ctx.editor.playing() && !ctx.time.is_paused()),
             ("Pause", Some("Play"), |_, ctx| {
                 ctx.editor.playing() && ctx.time.is_paused()
@@ -3942,6 +3987,7 @@ mod tests {
                 p.scene.gizmo2.space == crate::edit2d::Space::World
             }),
             ("Snap", None, |p, _| p.scene.gizmo2.snap.on),
+            ("To entities", None, |p, _| p.scene.gizmo2.snap.to_entities),
         ];
         for (button, first, check) in cases {
             let (egui, mut p, mut ctx, _) = busy_editor(&file);
