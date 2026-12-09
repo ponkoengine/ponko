@@ -180,8 +180,19 @@ mkdir -p assets
 curl -L -o assets/crab.png https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/crab.png
 ```
 
-Without the file, `load_texture` stops the game at start with an error that
-the asset was not found. A project from `ponko new` (above) needs no
+Without the file, `load_texture` stops the game at start with a message
+that names the file, the folders it looked in and what to do:
+
+```text
+ponko: "crab.png" not found in assets/. Looked in:
+  /home/you/my_game/assets
+Check spelling and case, or place the file under one of these assets/ folders. Nearby names: (none)
+```
+
+With 0.2.0 on macOS, a second panic follows it ("panic in a function that
+cannot unwind") with a backtrace, and the game aborts: the first message is
+the one that says what is wrong. On `main` (**not in 0.2.0**) the message
+comes once and the game exits with an error code. A project from `ponko new` (above) needs no
 picture: its square is drawn in code.
 
 `setup` runs once and returns a closure that runs every frame. In C++, the

@@ -694,6 +694,12 @@ harness = false
 name = "ui_access_window"
 harness = false
 
+# A missing asset in setup, in a real window, which a person runs with
+# `-- --ignored`: winit needs the main thread, so no test harness.
+[[test]]
+name = "startup_panic_window"
+harness = false
+
 [[example]]
 name = "joystick"
 required-features = ["gamepad-sdl"]
