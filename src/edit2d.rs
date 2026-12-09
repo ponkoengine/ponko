@@ -14,6 +14,8 @@ use crate::d2::Transform;
 
 #[path = "edit2d_align.rs"]
 pub(crate) mod align;
+#[path = "edit2d_arrange.rs"]
+pub(crate) mod arrange;
 
 /// Snapping for gizmo drags.
 #[derive(Debug, Clone, Copy, PartialEq)]

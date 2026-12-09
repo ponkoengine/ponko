@@ -31,6 +31,9 @@ use crate::{camera::Rect, ctx::Ctx, reflect::WorldReflect};
 #[path = "inspector_app.rs"]
 pub(crate) mod app;
 #[cfg(feature = "editor")]
+#[path = "inspector_arrange.rs"]
+mod arrange;
+#[cfg(feature = "editor")]
 #[path = "inspector_assets.rs"]
 mod assets_panel;
 #[cfg(feature = "editor")]

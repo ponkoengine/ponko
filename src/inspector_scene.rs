@@ -1071,7 +1071,7 @@ impl Panels {
     /// The selected entities the 2D gizmo moves: those with a 2D
     /// transform, without any whose parent is selected too (it carries
     /// them), with their world transforms, the primary one first.
-    fn gizmo_targets2(&self, ctx: &Ctx) -> Vec<(Entity, crate::d2::Transform)> {
+    pub(super) fn gizmo_targets2(&self, ctx: &Ctx) -> Vec<(Entity, crate::d2::Transform)> {
         let selection = self.selection();
         selection
             .iter()
