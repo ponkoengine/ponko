@@ -1448,6 +1448,13 @@ impl Renderer3D {
         // unchanged ones between two of them, in at most `MAX_WRITES`
         // writes a list.
         let page = size_of::<Instance3D>();
+        // Gathered into the frame's batch, a write costs a copy, not a
+        // staging buffer: many more, and far fewer unchanged bytes.
+        let max_writes = if traffic::gathering() {
+            traffic::MAX_BATCHED_WRITES
+        } else {
+            MAX_WRITES
+        };
         let mut at = 0;
         let views = frame.views.iter().map(|v| &v.frame.instances);
         for instances in std::iter::once(&frame.instances)
@@ -1458,7 +1465,7 @@ impl Renderer3D {
         {
             let bytes = bytemuck::cast_slice(instances);
             self.instance_mirror
-                .sync_capped(at, bytes, (page, INSTANCE_BRIDGE), MAX_WRITES, &mut upload);
+                .sync_capped(at, bytes, (page, INSTANCE_BRIDGE), max_writes, &mut upload);
             at += bytes.len();
         }
         // Shaders whose `vertex` moves models on its own (wind, waves, a
