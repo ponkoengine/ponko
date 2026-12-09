@@ -93,7 +93,8 @@ pub(crate) struct TestGpu {
 /// would never exit. A clone of each Direct3D 12 device and queue a test
 /// opens is kept here; once the test's thread has ended, the next test to
 /// open one drops them, or leaves them alive if the thread panicked (a
-/// leak in a run that already failed). Other backends are left alone:
+/// leak in a run that already failed). A test that opens another device
+/// lets go of the ones it opened before, as it got past them. Other backends are left alone:
 /// Metal's timestamp query sets are given back when their queue goes (see
 /// `query_sets`), so keeping queues there could run out.
 mod kept {
@@ -126,7 +127,12 @@ mod kept {
     }
 
     /// Keeps `device` and `queue` past this test's thread, and lets go of
-    /// those of threads that have ended.
+    /// those of threads that have ended, and of the devices this thread
+    /// opened before (unless it panicked): a test that opens a new device
+    /// got past the old ones without panicking. Keeping those too held
+    /// every device of a test that opens one per case, with all their
+    /// memory, until the test ended: 36 renderers' worth ran a 4 GB card
+    /// out of memory and Direct3D 12 removed the device.
     pub(super) fn keep(device: &wgpu::Device, queue: &wgpu::Queue) {
         watch();
         let Ok(owner) = OWNER.try_with(|o| Owner {
@@ -139,7 +145,10 @@ mod kept {
             let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
             let (ended, running) = std::mem::take(&mut *kept)
                 .into_iter()
-                .partition::<Vec<_>, _>(|(o, ..)| o.alive.strong_count() == 0);
+                .partition::<Vec<_>, _>(|(o, ..)| {
+                    o.alive.strong_count() == 0
+                        || (Weak::ptr_eq(&o.alive, &owner.alive) && !owner.panicked.load(Ordering::Relaxed))
+                });
             *kept = running;
             kept.push((owner, device.clone(), queue.clone()));
             ended
@@ -150,6 +159,16 @@ mod kept {
                 std::mem::forget(entry);
             }
         }
+    }
+
+    /// How many devices are kept for this thread.
+    #[cfg(test)]
+    pub(super) fn kept_for_this_thread() -> usize {
+        let Ok(alive) = OWNER.try_with(|o| Arc::downgrade(&o.0)) else {
+            return 0;
+        };
+        let kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.iter().filter(|(o, ..)| Weak::ptr_eq(&o.alive, &alive)).count()
     }
 
     /// Whether this thread panicked, so its devices are left alive.
@@ -1324,6 +1343,21 @@ fn semantic_regions_report_the_fraction_that_holds() {
     };
     assert_eq!(image.fraction(0..2, 0..1, |p| p[0] > 128), 0.5);
     assert_region(&image, 0..1, 0..1, 1.0, "the left pixel is red", |p| p[0] > 128);
+}
+
+#[test]
+fn a_test_that_opens_device_after_device_keeps_only_its_last() {
+    // Direct3D 12 keeps them by itself; any backend's devices go through
+    // the same bookkeeping here.
+    for _ in 0..3 {
+        let Some(gpu) = gpu_with(|_| Ok(wgpu::DeviceDescriptor::default())) else {
+            return;
+        };
+        kept::keep(&gpu.device, &gpu.queue);
+        assert_eq!(kept::kept_for_this_thread(), 1, "the devices opened before are let go");
+    }
+    let other = std::thread::spawn(kept::kept_for_this_thread).join().unwrap();
+    assert_eq!(other, 0, "another thread keeps none of this one's");
 }
 
 #[test]
