@@ -122,11 +122,15 @@ space, DXGI's `SetColorSpace1`, Vulkan's `VkColorSpaceKHR`, the canvas's
   test compares the UI, debug lines (2D and 3D) and an inspector panel
   with HDR on against the SDR frame (`hdr_render_test.rs`); the largest
   difference is under a fifth of the tolerance (0.004 + 3%).
-- **Model edges**: an antialiased edge against the background stays
-  within white, as an SDR target clips it, and above white within the
-  model's highlight in proportion to its coverage, so it stays antialiased. Without that bound the edge pixels of a bright emissive
-  model reached 33 times SDR white on the display next to a highlight at
-  1.0 (`a_bright_models_edges_stay_within_the_peak_in_an_hdr_frame`).
+- **Clipping**: the frame image is floating point and doesn't clip to
+  white as an SDR target does, so the tone mapping pass clamps to the
+  headroom (at a headroom of 1, as macOS reports before it grants any, the
+  frame is exactly the SDR one). An antialiased edge against the
+  background stays within white, and above white within the model's
+  highlight in proportion to its coverage. Without these bounds the edges
+  of a bright emissive model reached 33 times SDR white on the display
+  next to a highlight at 1.0 (`an_hdr_frame_at_no_headroom_clips_to_white_like_sdr`,
+  `a_bright_models_edges_stay_within_the_peak_in_an_hdr_frame`).
 - **Screenshots** of an HDR frame are SDR: what is brighter than white clips.
 - **Cost** while HDR is active is one full-screen pass and one
   8-byte-per-pixel image (16 MB at 1920×1080). Opening the inspector adds a
