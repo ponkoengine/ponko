@@ -197,7 +197,8 @@ pub enum AxisBinding {
         invert: bool,
         /// Magnitudes at or below this value read zero.
         deadzone: f32,
-        /// Magnitudes at or above this value read full scale. Must exceed the dead zone.
+        /// Magnitudes at or above this value read full scale. Must exceed the dead zone and be at
+        /// most 1; otherwise the binding reads zero.
         saturation: f32,
     },
 }

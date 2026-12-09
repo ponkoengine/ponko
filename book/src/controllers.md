@@ -539,7 +539,12 @@ play. Send `ForceFeedbackEffects::OFF` to clear the effects and reset gain.
 Build a request with `ForceFeedbackEffects::new(base)` and its `with_periodic`,
 `with_ramp` and `with_gain` methods; `PeriodicForce::new` and `ForceRamp::new`
 make the parts. A ramp's length is in seconds, like every other gameplay
-duration:
+duration. In C++, `ponko::joystick_binding` and `ponko::force_feedback`
+start from the defaults; the right column binds the same throttle pedal and
+plays the same kerb effect:
+
+<div class="lang-pair">
+<div>
 
 ```rust
 use ponko::input::{ForceFeedback, ForceFeedbackEffects, ForceRamp, ForceWaveform, Joystick, PeriodicForce};
@@ -550,6 +555,16 @@ let kerb = ForceFeedbackEffects::new(ForceFeedback { spring: 0.3, ..ForceFeedbac
 ctx.input.set_force_feedback_effects(wheel, kerb);
 # }
 ```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:wheel}}
+```
+
+</div>
+</div>
 
 These types are `#[non_exhaustive]`, so they can gain fields (an envelope, a
 phase) in a minor release: build them with these calls, not struct literals.
