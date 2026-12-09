@@ -3,7 +3,7 @@
 //! from plain systems.
 use serde::{Deserialize, Serialize};
 
-use super::{Blackboard, Key};
+use super::{Blackboard, BlackboardKey};
 
 /// The shape of a response: maps an input already scaled to 0..1 onto a
 /// score from 0 to 1.
@@ -84,8 +84,8 @@ pub fn normalize(value: f32, from: f32, to: f32) -> f32 {
 /// to `to`, through a [`Curve`], maybe inverted.
 ///
 /// ```
-/// use ponko::ai::{Blackboard, Consideration, Curve, Key};
-/// const HUNGER: Key = Key::new("hunger");
+/// use ponko::ai::{Blackboard, Consideration, Curve, BlackboardKey};
+/// const HUNGER: BlackboardKey = BlackboardKey::new("hunger");
 /// let eat = Consideration::new(HUNGER, 0.0, 100.0).curve(Curve::Quadratic);
 /// let bb = Blackboard::new().with(HUNGER, 50.0);
 /// assert_eq!(eat.score(&bb), 0.25);
@@ -94,7 +94,7 @@ pub fn normalize(value: f32, from: f32, to: f32) -> f32 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Consideration {
     /// The blackboard number it reads (a missing one reads as 0).
-    pub key: Key,
+    pub key: BlackboardKey,
     /// The input that scores 0 (before the curve).
     pub from: f32,
     /// The input that scores 1 (before the curve).
@@ -107,7 +107,7 @@ pub struct Consideration {
 
 impl Consideration {
     /// A linear consideration of `key` from `from` (0) to `to` (1).
-    pub fn new(key: Key, from: f32, to: f32) -> Consideration {
+    pub fn new(key: BlackboardKey, from: f32, to: f32) -> Consideration {
         Consideration {
             key,
             from,

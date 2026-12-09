@@ -6,22 +6,9 @@
 use glam::{Vec2, Vec3};
 
 use super::{Camera3D, Transform3D, linear};
-use crate::text::{SDF_PX, SDF_SPREAD, Text};
+use crate::text::{SDF_PX, SDF_SPREAD, Text, TextAlign};
 use crate::{color::Color, ctx::Ctx, text::Font, texture::Texture};
 use ponko_ecs::Component;
-
-/// How the lines of a [`Text3D`] line up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(u32)]
-pub enum TextAlign3D {
-    /// Along the block's left edge.
-    Left = 0,
-    /// Each line centered. The default.
-    #[default]
-    Center = 1,
-    /// Along the block's right edge.
-    Right = 2,
-}
 
 /// Text in the world, drawn on its entity's [`d3::Transform`](crate::d3::Transform): a shop sign,
 /// a name over a head, a damage number. It stays sharp at any size and
@@ -67,8 +54,11 @@ pub struct Text3D {
     /// glow or shadow (use a soft copy behind sharp text). At most 0.12.
     /// Default 0.
     pub softness: f32,
-    /// Default [`TextAlign3D::Center`].
-    pub align: TextAlign3D,
+    /// Where each line sits across the block: at its start, centered or at
+    /// its end, following the line's writing direction (a right-to-left
+    /// line set to [`TextAlign::Start`] lines up along the block's right
+    /// edge, as in the UI). Default [`TextAlign::Center`].
+    pub align: TextAlign,
     /// Turn to face the camera (upright). Default false.
     pub billboard: bool,
 }
@@ -90,7 +80,7 @@ impl Text3D {
             outline: Color::TRANSPARENT,
             outline_width: 0.0,
             softness: 0.0,
-            align: TextAlign3D::Center,
+            align: TextAlign::Center,
             billboard: false,
         }
     }
@@ -161,7 +151,7 @@ impl TextFrame {
             text: String::new(),
             size: pixels * meters_per_pixel,
             color,
-            align: TextAlign3D::Left,
+            align: TextAlign::Start,
             billboard: true,
             ..Text3D::new(String::new())
         };
@@ -197,14 +187,20 @@ impl TextFrame {
         let outline = premultiplied(t.outline);
         let units = |lines: f32| lines.clamp(0.0, MAX_REACH) * SDF_PX / (2.0 * SDF_SPREAD as f32);
         let params = [units(t.outline_width), units(t.softness)];
+        // Whether the current line reads right to left, found once per line.
+        let mut rtl = (u32::MAX, false);
         for p in text.placed() {
             let Some(atlas_at) = p.glyph.at else { continue };
             let size = Vec2::new(p.glyph.size[0] as f32, p.glyph.size[1] as f32);
             let line = widths.get(p.line as usize).copied().unwrap_or(0.0);
-            let shift = match t.align {
-                TextAlign3D::Left => -block.x / 2.0,
-                TextAlign3D::Center => -line / 2.0,
-                TextAlign3D::Right => block.x / 2.0 - line,
+            if rtl.0 != p.line {
+                let words = string.split('\n').nth(p.line as usize).unwrap_or("");
+                rtl = (p.line, Text::is_rtl(words));
+            }
+            let shift = match (t.align, rtl.1) {
+                (TextAlign::Start, false) | (TextAlign::End, true) => -block.x / 2.0,
+                (TextAlign::Center, _) => -line / 2.0,
+                (TextAlign::End, false) | (TextAlign::Start, true) => block.x / 2.0 - line,
             };
             // Pixels (y down from the block's top) to the block's plane
             // (y up from its center).
@@ -408,6 +404,47 @@ mod tests {
         assert!(((hi2.x - lo2.x) / (hi.x - lo.x) - 2.0).abs() < 1e-3);
     }
 
+    /// The left edge of the first (upper) line's glyphs when `text` is
+    /// aligned `align`.
+    fn first_line_left(text: &str, align: TextAlign) -> f32 {
+        let v = quads(
+            &Text3D {
+                align,
+                ..Text3D::new(text)
+            },
+            &Transform3D::default(),
+        );
+        let (lo, hi) = bounds(&v);
+        let mid = (lo.y + hi.y) / 2.0;
+        v.iter()
+            .filter(|v| v.position[1] > mid)
+            .map(|v| v.position[0])
+            .fold(f32::MAX, f32::min)
+    }
+
+    #[test]
+    fn start_and_end_follow_each_lines_writing_direction() {
+        // A short first line over a wide one: Start puts a left-to-right
+        // line at the block's left, End at its right.
+        let ltr = "hi\na much wider line";
+        assert!(first_line_left(ltr, TextAlign::Start) < first_line_left(ltr, TextAlign::End));
+        // Without shaping every line counts as left to right.
+        #[cfg(feature = "text-shaping")]
+        {
+            // A line whose first strong letter is Hebrew reads right to
+            // left: Start puts it at the block's right, End at its left.
+            let rtl = "\u{5d0} hi\na much wider line";
+            let (start, end) = (
+                first_line_left(rtl, TextAlign::Start),
+                first_line_left(rtl, TextAlign::End),
+            );
+            assert!(start > end, "{start} {end}");
+            // Center doesn't depend on the direction.
+            let center = first_line_left(rtl, TextAlign::Center);
+            assert!(end < center && center < start, "{end} {center} {start}");
+        }
+    }
+
     #[test]
     fn lines_line_up_as_asked() {
         let at = Transform3D::default();
@@ -424,9 +461,9 @@ mod tests {
             v[..6].iter().map(|v| v.position[0]).fold(f32::MAX, f32::min)
         };
         let (l, c, r) = (
-            left_of_first(TextAlign3D::Left),
-            left_of_first(TextAlign3D::Center),
-            left_of_first(TextAlign3D::Right),
+            left_of_first(TextAlign::Start),
+            left_of_first(TextAlign::Center),
+            left_of_first(TextAlign::End),
         );
         assert!(l < c && c < r, "{l} {c} {r}");
         // The widest line is the same whatever the alignment.
@@ -439,7 +476,7 @@ mod tests {
                 &at,
             ))
         };
-        assert!((wide(TextAlign3D::Left).0.x - wide(TextAlign3D::Right).0.x).abs() < 1e-4);
+        assert!((wide(TextAlign::Start).0.x - wide(TextAlign::End).0.x).abs() < 1e-4);
     }
 
     #[test]

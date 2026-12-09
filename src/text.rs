@@ -187,6 +187,35 @@ pub enum TextShaping {
     Always = 1,
 }
 
+/// Where each line of a text block sits across its width: at the start of
+/// the line, centered, or at its end. Start and end follow each line's
+/// writing direction, so a right-to-left line set to `Start` lines up along
+/// the right edge.
+///
+/// One enum for every text block: UI labels take it in
+/// [`UiPaint::align`](crate::ui::UiPaint::align) (and `.align(...)` on a
+/// label), and text in the 3D world in [`d3::Text`](crate::d3::Text)'s
+/// `align`. Until 0.3.0 the UI's was
+/// `ui::UiTextAlign` and 3D text had `Left`, `Center` and `Right`.
+///
+/// ```
+/// use ponko::text::TextAlign;
+/// let paint = ponko::ui::UiPaint { align: TextAlign::Center, ..Default::default() };
+/// assert_eq!(paint.align, TextAlign::Center);
+/// assert_eq!(TextAlign::default(), TextAlign::Start);
+/// ```
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TextAlign {
+    /// At the start of each line (the left in left-to-right text). The
+    /// default.
+    #[default]
+    Start,
+    /// Each line centered.
+    Center,
+    /// At the end of each line (the right in left-to-right text).
+    End,
+}
+
 /// Atlas side length in pixels.
 const ATLAS: u32 = 1024;
 /// Pixels of empty space around each glyph, so linear filtering doesn't

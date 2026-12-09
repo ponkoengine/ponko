@@ -423,7 +423,7 @@ shaper in Rust:
 
 It reaches every text path: `draw_text` and `measure_text`, the retained
 UI's labels and buttons (a paragraph that reads right to left starts at
-the right with `UiTextAlign::Start`), the immediate widgets, text fields
+the right with `text::TextAlign::Start`), the immediate widgets, text fields
 (the caret and the selection follow the visual order, so a selection that
 crosses a change of direction shows as two pieces; arrow keys move through
 the characters in reading order) and 3D text.

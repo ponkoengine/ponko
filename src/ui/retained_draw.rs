@@ -1,7 +1,7 @@
 use super::retained::*;
 use crate::input::{GamepadButton, MouseButton};
 use crate::render::batch::{SpriteInstance, uv_region};
-use crate::{camera::Rect, color::Color, ctx::Ctx, input::Key, text::TextParams, ui::UiTextAlign};
+use crate::{camera::Rect, color::Color, ctx::Ctx, input::Key, text::TextAlign, text::TextParams};
 use glam::Vec2;
 
 /// A click an input scenario asked for: where, and the text typed after it.
@@ -787,7 +787,7 @@ impl Ctx {
 
     /// Draws plain text laid out in `glyphs`, its first line's top at
     /// `origin`, its lines aligned in `width`.
-    fn push_plain(&mut self, glyphs: &Glyphs, origin: Vec2, width: f32, params: TextParams, align: UiTextAlign) {
+    fn push_plain(&mut self, glyphs: &Glyphs, origin: Vec2, width: f32, params: TextParams, align: TextAlign) {
         let mut y = origin.y;
         for line in &glyphs.lines {
             let w = line.size.x;
@@ -795,9 +795,9 @@ impl Ctx {
             // right-to-left paragraph starts at the right.
             let x = origin.x
                 + match (align, line.rtl) {
-                    (UiTextAlign::Start, false) | (UiTextAlign::End, true) => 0.0,
-                    (UiTextAlign::Center, _) => (width - w) * 0.5,
-                    (UiTextAlign::End, false) | (UiTextAlign::Start, true) => width - w,
+                    (TextAlign::Start, false) | (TextAlign::End, true) => 0.0,
+                    (TextAlign::Center, _) => (width - w) * 0.5,
+                    (TextAlign::End, false) | (TextAlign::Start, true) => width - w,
                 };
             self.gfx.push_glyphs(glyphs.run(line.glyphs), Vec2::new(x, y), params);
             y += line.size.y;
@@ -1161,7 +1161,7 @@ struct GlyphKey {
     wrap: bool,
     /// Right-to-left paragraphs start at the right.
     directional: bool,
-    align: UiTextAlign,
+    align: TextAlign,
     /// Centred in the height of a control.
     centred: bool,
     fit: Option<LabelFit>,
@@ -2002,7 +2002,7 @@ mod tests {
 
     #[test]
     fn rich_text_moved_sideways_keeps_its_glyphs() {
-        use crate::ui::UiTextAlign;
+        use crate::text::TextAlign;
         const MARKUP: &str = "[color=#ff0]Gold[/color] [img=coin] [b]x3[/b] [u]each[/u]";
         for (pixels, scale) in SCALES {
             let mut ctx = ctx();
@@ -2017,15 +2017,15 @@ mod tests {
             let mut grows = Vec::new();
             let mut labels = Vec::new();
             let boxes = [
-                (MARKUP, UiTextAlign::Start, Some(260.3)),
-                (MARKUP, UiTextAlign::Center, Some(260.3)),
-                (MARKUP, UiTextAlign::End, Some(260.3)),
+                (MARKUP, TextAlign::Start, Some(260.3)),
+                (MARKUP, TextAlign::Center, Some(260.3)),
+                (MARKUP, TextAlign::End, Some(260.3)),
                 (
                     "[color=#ff0]\u{5e9}\u{5dc}\u{5d5}\u{5dd}[/color] [img=coin]",
-                    UiTextAlign::Start,
+                    TextAlign::Start,
                     Some(260.3),
                 ),
-                (MARKUP, UiTextAlign::Start, None),
+                (MARKUP, TextAlign::Start, None),
             ];
             for (markup, align, width) in boxes {
                 let row = ui.panel(menu).layout(UiLayout::row(28.0).gap(6.0)).id();
@@ -2067,7 +2067,7 @@ mod tests {
             ctx.ui.draw_cache.off = false;
             // Another alignment is laid out again.
             let mut paint = ctx.ui.paint(labels[0]).unwrap();
-            paint.align = UiTextAlign::End;
+            paint.align = TextAlign::End;
             ctx.ui.set_paint(labels[0], paint);
             let before = layouts(&ctx);
             same_as_drawn_anew(&mut ctx, &still, &what);
@@ -2087,7 +2087,7 @@ mod tests {
             let panel = ui.panel(row).layout(UiLayout::fixed(40.0, 20.0)).id();
             ui.label(row, "[color=#ff0]Gold[/color] [b]x3[/b]")
                 .rich()
-                .align(crate::ui::UiTextAlign::Center)
+                .align(crate::text::TextAlign::Center)
                 .layout(UiLayout::fixed(90.0, 24.0));
             ui.label(row, "A paragraph long enough to wrap onto a few lines in the row.")
                 .wrap()
@@ -2131,7 +2131,7 @@ mod tests {
 
     #[test]
     fn wrapped_text_moved_sideways_keeps_its_glyphs() {
-        use crate::ui::UiTextAlign;
+        use crate::text::TextAlign;
         const PLAIN: &str = "A paragraph long enough to wrap onto a few lines in its box.";
         const RICH: &str = "[color=#ff0]Gold[/color] and [b]a few more words[/b] [u]to wrap[/u] too.";
         for (pixels, scale) in SCALES {
@@ -2145,7 +2145,7 @@ mod tests {
             let mut grows = Vec::new();
             let mut labels = Vec::new();
             for rich in [false, true] {
-                for align in [UiTextAlign::Start, UiTextAlign::Center, UiTextAlign::End] {
+                for align in [TextAlign::Start, TextAlign::Center, TextAlign::End] {
                     let row = ui.panel(menu).layout(UiLayout::row(80.0).gap(6.0)).id();
                     grows.push(ui.panel(row).layout(UiLayout::fixed(40.0, 20.0)).id());
                     let text = if rich { RICH } else { PLAIN };
@@ -2239,7 +2239,7 @@ mod tests {
     #[cfg(feature = "text-shaping")]
     #[test]
     fn wrapped_shaped_text_moved_sideways_keeps_its_glyphs() {
-        use crate::ui::UiTextAlign;
+        use crate::text::TextAlign;
         // Japanese has no spaces and breaks between characters; Arabic runs
         // right to left and breaks at spaces.
         const JAPANESE: &str = "日本語のテキスト日本語のテキスト日本語のテキスト日本語のテキスト日本語のテキスト";
@@ -2265,7 +2265,7 @@ mod tests {
             let mut labels = Vec::new();
             for (text, rtl) in [(JAPANESE, false), (ARABIC, true)] {
                 for rich in [false, true] {
-                    for align in [UiTextAlign::Start, UiTextAlign::End] {
+                    for align in [TextAlign::Start, TextAlign::End] {
                         let row = ui.panel(menu).layout(UiLayout::row(80.0).gap(6.0)).id();
                         grows.push(ui.panel(row).layout(UiLayout::fixed(40.0, 20.0)).id());
                         let markup = format!("[b]{text}[/b]");

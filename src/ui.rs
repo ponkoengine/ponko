@@ -186,7 +186,7 @@ pub use access_native::UiAccessAdapter;
 pub use anim::{UiDrawn, UiProperty, UiRepeat, UiScreenTransition, UiTimeline, UiTransition, UiTween, UiValue};
 pub use build::{UiBuilder, UiLayout, UiTheme};
 pub use immediate::{UiImmediate, UiImmediateFrame};
-pub use retained::{ScreenMode, Ui, UiEvent, UiId, UiInput, UiPaint, UiTextAlign, UiWidget};
+pub use retained::{ScreenMode, Ui, UiEvent, UiId, UiInput, UiPaint, UiWidget};
 pub use widgets::{UiAxis, binding_label};
 
 /// Unstable: the [Taffy](https://docs.rs/taffy/0.15.1/taffy/) layout crate

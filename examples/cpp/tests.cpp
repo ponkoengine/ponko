@@ -3329,7 +3329,7 @@ static void world_text() {
         auto e = c.world().spawn();
         CHECK(!c.text3d(e));
         ponko::text3d t("Hello\nworld");
-        t.size = .5f; t.align = ponko::text_align3d::left;
+        t.size = .5f; t.align = ponko::text_align::start;
         t.billboard = true; t.outline_width = .06f;
         c.set_text3d(e, t);
         auto got = c.text3d(e);
@@ -3340,7 +3340,7 @@ static void world_text() {
         t.font.id = UINT32_MAX;
         throws([&] { c.set_text3d(e, t); });
         CHECK(c.text3d(e)->text == "Changed");
-        t.font.id = 0; t.align = static_cast<ponko::text_align3d>(99);
+        t.font.id = 0; t.align = static_cast<ponko::text_align>(99);
         throws([&] { c.set_text3d(e, t); });
         c.remove_text3d(e); CHECK(!c.text3d(e));
         c.world().despawn(e);

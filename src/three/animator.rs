@@ -1357,8 +1357,8 @@ mod tests {
     use crate::anim::AnimationCondition;
     use crate::anim::AnimationTrack;
     use crate::anim::Interpolation;
-    use crate::anim::Joint;
     use crate::anim::JointAnimation;
+    use crate::anim::SkeletonJoint;
     use glam::Vec4;
     /// A graph that must be valid, with plain indices for brevity.
     fn graph(
@@ -1370,7 +1370,7 @@ mod tests {
         AnimationGraph::new(parameters, states, transitions, StateId(initial)).expect("a valid graph")
     }
     fn skeleton() -> Skeleton {
-        Skeleton::new(vec![Joint::new("root", None)])
+        Skeleton::new(vec![SkeletonJoint::new("root", None)])
     }
     fn clip(s: &Skeleton, x: f32) -> AnimationClip {
         AnimationClip::new(
@@ -1388,7 +1388,7 @@ mod tests {
     }
     #[test]
     fn layers_weight_mask_and_additive_rotation() {
-        let mut s = Skeleton::new(vec![Joint::new("root", None), Joint::new("arm", 0)]);
+        let mut s = Skeleton::new(vec![SkeletonJoint::new("root", None), SkeletonJoint::new("arm", 0)]);
         let mut a = animator(&s, Motion::Clip(clip(&s, 2.)), vec![]);
         let overlay = animator(&s, Motion::Clip(clip(&s, 10.)), vec![]);
         let mut layer = AnimationLayer::new(overlay.graph.clone());

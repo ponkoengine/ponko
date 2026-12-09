@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use ponko::prelude::*;
 use ponko::skeleton2d::{
-    BonePose, BoneTrack, Clip, IkConstraint, IkTrack, Key, MeshVertex, PathConstraint, PathPosition, PathRotate,
+    BonePose, BoneTrack, Clip, IkConstraint, IkTrack, Keyframe, MeshVertex, PathConstraint, PathPosition, PathRotate,
     PathShape, PathSpacing, PathTrack, PhysicsConstraint, PhysicsTrack, Skeleton, SkeletonData, TransformConstraint,
     TransformTrack,
 };
@@ -33,7 +33,7 @@ fn looker() -> Skeleton {
     data.add_ik(IkConstraint::new("look", &[head], goal).with_mix(0.5));
     let keyed = |mix: f32| {
         let mut t = IkTrack::new(0);
-        t.mix = vec![Key::new(0.0, mix)];
+        t.mix = vec![Keyframe::new(0.0, mix)];
         t
     };
     data.add_clip(Clip::new("on", 1.0).with_ik_track(keyed(1.0)));
@@ -76,7 +76,7 @@ fn ik_bend_keys_flip_the_joint() {
     let goal = data.add_bone("goal", Some(root), BonePose::at(vec2(12.0, 0.0)), 0.0);
     data.add_ik(IkConstraint::new("reach", &[upper, lower], goal));
     let mut flip = IkTrack::new(0);
-    flip.bend_positive = vec![Key::new(0.0, true), Key::new(0.5, false)];
+    flip.bend_positive = vec![Keyframe::new(0.0, true), Keyframe::new(0.5, false)];
     data.add_clip(Clip::new("flip", 1.0).with_ik_track(flip));
     let mut s = Skeleton::new(Arc::new(data));
     s.play("flip");
@@ -98,7 +98,7 @@ fn transform_mix_keys_move_the_follower_part_way() {
     let follower = data.add_bone("follower", Some(root), BonePose::IDENTITY, 0.0);
     data.add_transform_constraint(TransformConstraint::new("follow", &[follower], leader));
     let mut slide = TransformTrack::new(data.transform_constraint("follow").unwrap());
-    slide.mix_translate = vec![Key::new(0.0, vec2(0.0, 0.0)), Key::new(1.0, vec2(1.0, 0.5))];
+    slide.mix_translate = vec![Keyframe::new(0.0, vec2(0.0, 0.0)), Keyframe::new(1.0, vec2(1.0, 0.5))];
     data.add_clip(Clip::new("slide", 1.0).with_transform_track(slide));
     let mut s = Skeleton::new(Arc::new(data));
     near2(s.bone_position(follower), vec2(10.0, 4.0));
@@ -204,7 +204,7 @@ fn path_spacing_and_mixes_follow_their_modes_and_keys() {
     let (s, [a, ..]) = snake(|_| {});
     let mut data = (**s.data()).clone();
     let mut track = PathTrack::new(data.path_constraint("follow").unwrap());
-    track.position = vec![Key::new(0.0, 0.0), Key::new(1.0, 20.0)];
+    track.position = vec![Keyframe::new(0.0, 0.0), Keyframe::new(1.0, 20.0)];
     data.add_clip(Clip::new("slide", 1.0).with_path_track(track));
     let mut s = Skeleton::new(Arc::new(data));
     s.play("slide");
@@ -247,8 +247,8 @@ fn jumper(c: impl FnOnce(&mut PhysicsConstraint)) -> (Skeleton, usize) {
     data.add_physics_constraint(physics);
     let mut jump = BoneTrack::new(root);
     jump.translate = vec![
-        Key::new(0.0, vec2(0.0, 0.0)).with_curve(ponko::skeleton2d::Curve::Stepped),
-        Key::new(0.01, vec2(10.0, 0.0)),
+        Keyframe::new(0.0, vec2(0.0, 0.0)).with_curve(ponko::skeleton2d::Curve::Stepped),
+        Keyframe::new(0.01, vec2(10.0, 0.0)),
     ];
     let mut reset = PhysicsTrack::new(None);
     reset.reset = vec![0.5];

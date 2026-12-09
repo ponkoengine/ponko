@@ -90,8 +90,6 @@ pub use crate::three::SpotLight3D as SpotLight;
 #[doc(inline)]
 pub use crate::three::Text3D as Text;
 #[doc(inline)]
-pub use crate::three::TextAlign3D as TextAlign;
-#[doc(inline)]
 pub use crate::three::Trail3D as Trail;
 #[doc(inline)]
 pub use crate::three::Transform3D as Transform;

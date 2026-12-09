@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use super::atlas::SpineAtlas;
 use super::clip::{
-    Bezier, BoneChannel, BoneTrack, ChannelTrack, Clip, Curve, DeformTrack, IkTrack, Key, PathTrack, PhysicsTrack,
+    Bezier, BoneChannel, BoneTrack, ChannelTrack, Clip, Curve, DeformTrack, IkTrack, Keyframe, PathTrack, PhysicsTrack,
     SlotTrack, TransformTrack,
 };
 use super::data::{
@@ -983,7 +983,7 @@ fn value_keys(
     default: f32,
     import: &mut Import,
     place: &str,
-) -> Result<Vec<Key<f32>>, SkeletonError> {
+) -> Result<Vec<Keyframe<f32>>, SkeletonError> {
     let f = frames::<1>(list, import.major, |k| Ok([channel(k, field, default)]))?;
     Ok(keys(f, import, place, |[v]| v as f32))
 }
@@ -1027,7 +1027,7 @@ fn constraint_timelines(
             .iter()
             .map(|k| {
                 let spine = k.get("bendPositive").and_then(Value::as_bool).unwrap_or(true);
-                Key::new(num(k, "time", 0.0), !spine).with_curve(Curve::Stepped)
+                Keyframe::new(num(k, "time", 0.0), !spine).with_curve(Curve::Stepped)
             })
             .collect();
         clip.ik.push(track);
@@ -1229,7 +1229,7 @@ fn keys<const N: usize, T>(
     import: &mut Import,
     place: &str,
     map: impl Fn([f64; N]) -> T,
-) -> Vec<Key<T>> {
+) -> Vec<Keyframe<T>> {
     // 3.x: handles relative to each segment, made absolute.
     for i in 0..frames.len() {
         if let Segment::Normalized([x1, y1, x2, y2]) = frames[i].segment {
@@ -1280,7 +1280,7 @@ fn keys<const N: usize, T>(
             (Segment::Absolute(handles), Some(next)) => normalized(f, next, &handles),
             _ => Curve::Linear,
         };
-        out.push(Key::new(f.time as f32, map(f.values)).with_curve(curve));
+        out.push(Keyframe::new(f.time as f32, map(f.values)).with_curve(curve));
     }
     out
 }
@@ -1509,7 +1509,7 @@ fn deform_track(
         let curve = deform_curve(k, keys_of.get(i + 1), import.major)?;
         track
             .keys
-            .push(Key::new(num(k, "time", 0.0), Arc::from(offsets)).with_curve(curve));
+            .push(Keyframe::new(num(k, "time", 0.0), Arc::from(offsets)).with_curve(curve));
     }
     Ok(Some(track))
 }
@@ -1641,7 +1641,7 @@ fn spine_clip(data: &SkeletonData, name: &str, a: &Value, import: &mut Import) -
             for k in attachment {
                 track
                     .attachment
-                    .push(Key::new(num(k, "time", 0.0), text(k, "name").map(Arc::from)));
+                    .push(Keyframe::new(num(k, "time", 0.0), text(k, "name").map(Arc::from)));
             }
             // 4.x `rgba`, 3.x `color`.
             let colors = if timelines.get("rgba").is_some() {
@@ -1709,7 +1709,7 @@ fn spine_clip(data: &SkeletonData, name: &str, a: &Value, import: &mut Import) -
             Some(draw_order(data, offsets).map_err(|e| err(format!("{anim}: {e}")))?)
         };
         clip.draw_order
-            .push(Key::new(num(k, "time", 0.0), order).with_curve(Curve::Stepped));
+            .push(Keyframe::new(num(k, "time", 0.0), order).with_curve(Curve::Stepped));
     }
     let mut events = Vec::new();
     for k in array(a, "events") {

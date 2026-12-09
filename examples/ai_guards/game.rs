@@ -5,20 +5,20 @@
 //! when tired or hurt. What they do is decided by the behaviour tree in
 //! `assets/ai/guard.json`; these systems only write what each guard sees
 //! (its blackboard) and carry out the action its brain picked.
-use ponko::ai::{self, Blackboard, Brain, Key};
+use ponko::ai::{self, Blackboard, BlackboardKey, Brain};
 use ponko::d2::Transform;
 use ponko::prelude::*;
 
 // ANCHOR: keys
 /// The blackboard entries and actions the tree names.
-pub const ALERT: Key = Key::new("alert");
-pub const HEALTH: Key = Key::new("health");
-pub const TIRED: Key = Key::new("tired");
-pub const CHASE: Key = Key::new("chase");
-pub const GO_HOME: Key = Key::new("go_home");
-pub const REST: Key = Key::new("rest");
-pub const PATROL: Key = Key::new("patrol");
-pub const SPEED: Key = Key::new("speed");
+pub const ALERT: BlackboardKey = BlackboardKey::new("alert");
+pub const HEALTH: BlackboardKey = BlackboardKey::new("health");
+pub const TIRED: BlackboardKey = BlackboardKey::new("tired");
+pub const CHASE: BlackboardKey = BlackboardKey::new("chase");
+pub const GO_HOME: BlackboardKey = BlackboardKey::new("go_home");
+pub const REST: BlackboardKey = BlackboardKey::new("rest");
+pub const PATROL: BlackboardKey = BlackboardKey::new("patrol");
+pub const SPEED: BlackboardKey = BlackboardKey::new("speed");
 // ANCHOR_END: keys
 
 /// The tree file, under `assets/`.

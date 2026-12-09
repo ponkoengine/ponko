@@ -168,7 +168,7 @@ deprecated in 0.2.0 and removed in 0.3.0: write `d2::Transform`, `d2::Camera`,
 | `Shape3D` | `d3::Shape` |
 | `SpotLight3D` | `d3::SpotLight` |
 | `Text3D` | `d3::Text` |
-| `TextAlign3D` | `d3::TextAlign` |
+| `TextAlign3D` | `text::TextAlign` (`d3::TextAlign` in 0.1 and 0.2) |
 | `Trail3D` | `d3::Trail` |
 | `UiPanel3D` | `d3::UiPanel` |
 | `Vehicle3D` | `d3::Vehicle` |
@@ -219,6 +219,45 @@ What stays out, and why:
 - Topics with many types of their own: levels (`tilemap`), skeletal animation
   (`anim`), translation (`locale`), navigation (`nav`), rendering details
   (`render`), debug drawing (`debug`, used through `ctx.debug`).
+
+### Names that two globs would both bring
+
+Two glob imports that bring different items under one name make that name
+an error at its first use (E0659, ambiguous). The globs the guide recommends,
+the prelude with `d2::*` or `d3::*` and topic modules (`ai`, `anim`,
+`skeleton2d`, `text`, `ui`, ...), are kept free of such pairs:
+
+- The blackboard key is `ai::BlackboardKey`, not `Key`, which is the
+  keyboard key of the prelude. A 2D skeleton's keyframe is
+  `skeleton2d::Keyframe`.
+- A skeleton's joint is `anim::SkeletonJoint`. `d3::Joint` stays the physics
+  joint, the name the 0.1 renames gave it (`Joint3D` to `d3::Joint`).
+- Text alignment has one enum, `text::TextAlign`, with one path: UI
+  labels and 3D text both take it.
+
+0.2.1 deprecated the old names (`ai::Key`, `skeleton2d::Key`, `anim::Joint`
+and `ui::UiTextAlign`). 0.3.0 removed them, along with 3D text's own
+`d3::TextAlign` (`Left`, `Center`, `Right`).
+
+Some pairs stay, because they are rarely glob-imported together and each
+name reads best in its own module:
+
+- `ai::Curve` and `skeleton2d::Curve`: the shape of a utility score, and a
+  keyframe's easing.
+- `audio::Quantize` and `net::Quantize`: when a music change happens, and
+  how finely a replicated number is sent.
+- `anim::Skeleton` and `skeleton2d::Skeleton`: 3D and 2D skeletons.
+- `input::MAX_PLAYERS` and `net::MAX_PLAYERS`: local players (one per
+  gamepad), and players in a network session.
+- `ecs_core::QueryFilter` and the physics `QueryFilter` of `d2` and `d3`:
+  `ecs_core` is for extending the ECS, and the prelude holds the ECS a game
+  uses.
+
+A game that globs both modules of such a pair names that item with its
+module (`ai::Curve`, `net::MAX_PLAYERS`). `tests/glob_imports.rs` checks
+the prelude with each dimension module and each topic module, and every
+two topic modules. A new pair fails to compile there, unless it is listed
+there and here with its reason.
 
 `tests/first_game_imports.rs` lists every import the two tutorials and the
 three reference games need beyond the prelude and their dimension module,
