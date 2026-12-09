@@ -35,48 +35,53 @@ fn a_job_hands_its_result_over_once() {
     assert!(job.is_done(), "still done after taking");
 }
 
-/// Frame-time parallel work (here `par_for_each`) must not wait for
-/// background jobs: with every core's worth of long jobs in flight, the
-/// query still finishes long before they do.
+/// Every background worker is busy while frame-time parallel work finishes.
 #[test]
 fn busy_jobs_dont_stall_parallel_queries() {
-    use std::sync::{Condvar, Mutex};
+    use std::sync::{Condvar, Mutex, mpsc};
     use std::time::Duration;
 
+    const WATCHDOG: Duration = Duration::from_secs(60);
     let mut world = World::new();
     for i in 0..100_000 {
         world.spawn((Transform2D::at(vec2(i as f32, 0.0)),));
     }
-    // Long jobs, one per thread of the frame's pool, held until released (or
-    // 60 s at most, so this test ends even when they do block the query).
+    let workers = ponko::streaming::Job::spawn(rayon::current_num_threads).wait();
+    let job_count = workers.max(rayon::current_num_threads());
+    let (ready, started) = mpsc::channel();
     let release = Arc::new((Mutex::new(false), Condvar::new()));
-    let mut jobs: Vec<_> = (0..rayon::current_num_threads())
+    let mut jobs: Vec<_> = (0..job_count)
         .map(|_| {
-            let release = release.clone();
+            let (release, ready) = (release.clone(), ready.clone());
             ponko::streaming::Job::spawn(move || {
                 let (lock, cvar) = &*release;
                 let held = lock.lock().unwrap();
-                let _held = cvar
-                    .wait_timeout_while(held, Duration::from_secs(60), |go| !*go)
-                    .unwrap();
+                let _ = ready.send(());
+                drop(cvar.wait_while(held, |go| !*go).unwrap());
             })
         })
         .collect();
-    std::thread::sleep(Duration::from_millis(50)); // let the jobs start
-    world.query::<&mut Transform2D>().par_for_each(|t| t.position.y += 1.0);
-    // The query is done while every job is still held: it didn't wait for
-    // them (a count, not a time, so a busy machine can't fail it).
-    let held = jobs.iter_mut().map(|job| !job.is_done()).filter(|&held| held).count();
-    *release.0.lock().unwrap() = true;
-    release.1.notify_all();
+    drop(ready);
+    let all_started = (0..workers).all(|_| started.recv_timeout(WATCHDOG).is_ok());
+    let (finished, query) = mpsc::channel();
+    let (finished_while_held, held) = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            world.query::<&mut Transform2D>().par_for_each(|t| t.position.y += 1.0);
+            let _ = finished.send(());
+        });
+        let finished_while_held = all_started && query.recv_timeout(WATCHDOG).is_ok();
+        let held = jobs.iter_mut().filter_map(|job| (!job.is_done()).then_some(())).count();
+        // Release the workers even if the query could not run while they were held.
+        *release.0.lock().unwrap() = true;
+        release.1.notify_all();
+        (finished_while_held, held)
+    });
     for job in jobs {
         job.wait();
     }
-    assert_eq!(
-        held,
-        rayon::current_num_threads(),
-        "par_for_each waited for background jobs"
-    );
+    assert!(all_started, "the background workers did not signal readiness");
+    assert!(finished_while_held, "par_for_each waited for background jobs");
+    assert_eq!(held, job_count);
     assert!(world.query::<&Transform2D>().iter().all(|t| t.position.y == 1.0));
 }
 

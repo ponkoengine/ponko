@@ -164,6 +164,15 @@ impl Ao {
         self.previous = None;
         self.signature = None;
     }
+    /// The world origin moved by `delta` (see `Renderer3D::shift_origin`):
+    /// the last frame's camera is restated in the moved world, so temporal
+    /// accumulation carries on. Relative to the camera, as the pass works,
+    /// its matrices come out the same as without the shift.
+    pub fn shift_origin(&mut self, delta: Vec3) {
+        if let Some(previous) = &mut self.previous {
+            *previous *= Mat4::from_translation(delta);
+        }
+    }
     pub fn prepare(
         &mut self,
         queue: &wgpu::Queue,
@@ -188,22 +197,36 @@ impl Ao {
         );
         let valid = self.signature == Some(signature);
         self.signature = Some(signature);
+        // The pass works in positions relative to the camera: rebuilt from
+        // the depth through the world-space inverse, a point thousands of
+        // metres from the origin keeps only a fraction of a millimetre of
+        // precision, as much as neighbouring pixels lie apart next to the
+        // camera at full resolution, and open ground there read as rough
+        // and occluded. The matrices are moved to the camera in f64. (The
+        // world origin, `origin::shift`, keeps a game's coordinates near
+        // zero only as far as the game asks; this keeps the pass precise
+        // wherever the camera is.)
+        let relative = |m: Mat4| m.as_dmat4() * glam::DMat4::from_translation(camera.as_dvec3());
+        let current = relative(view_proj);
         self.uniform_mirror.upload(
             queue,
             Upload::Uniforms,
             &self.uniform,
             0,
             bytemuck::bytes_of(&Settings {
-                inverse: view_proj.inverse().to_cols_array_2d(),
-                projection: view_proj.to_cols_array_2d(),
-                previous: self.previous.unwrap_or(view_proj).to_cols_array_2d(),
+                inverse: current.inverse().as_mat4().to_cols_array_2d(),
+                projection: current.as_mat4().to_cols_array_2d(),
+                previous: relative(self.previous.unwrap_or(view_proj))
+                    .as_mat4()
+                    .to_cols_array_2d(),
                 temporal: [
                     if temporal && valid { 0.85 } else { 0.0 },
                     if temporal { (self.frame % 8) as f32 / 8.0 } else { 0.0 },
                     self.half as u32 as f32,
                     temporal as u32 as f32,
                 ],
-                camera: camera.extend(1.0).to_array(),
+                // The camera is the origin of the pass's positions.
+                camera: [0.0, 0.0, 0.0, 1.0],
                 params: [
                     ao.radius.max(0.001),
                     ao.intensity.max(0.0),

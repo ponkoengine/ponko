@@ -1,5 +1,6 @@
 //! The world origin through the C API: shifting it moves the camera with
 //! the world, and cell streamers keep their absolute grid.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 use ponko_ffi::*;
 use std::ptr::null_mut;

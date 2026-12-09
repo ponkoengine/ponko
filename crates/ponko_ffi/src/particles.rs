@@ -368,6 +368,7 @@ fn emitter(c: &mut Ctx, bits: u64) -> Result<&mut ParticleEmitter3D, Failure> {
 /// ```
 /// # Safety
 /// `ctx` null or live; `settings` null or valid, its key pointers as documented.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_particle_emitter3d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_set_particle_emitter3d(
     ctx: *mut PonkoCtx,

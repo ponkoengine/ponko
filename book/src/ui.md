@@ -1,6 +1,6 @@
 # Retained game UI
 
-> **Maturity: [proven](maturity.md).** Game: Coin Dash and Ember Hop, packaged
+> **Maturity: [tested](maturity.md).** Game: Coin Dash and Ember Hop, packaged
 > and played by the list of checks (recorded on macOS) (Coin Dash's menus and settings).
 > Tests: `tests/ui_retained.rs`, `tests/ui.rs`, `tests/coin_dash_menus.rs`,
 > `ui_render_test.rs`. Platforms: Linux, macOS and Windows, headless (the
@@ -10,6 +10,8 @@
 > WebKit on WebGL2; offscreen render tests, required on Windows (DirectX 12 on
 > the WARP software adapter) and run on Linux and macOS only where a GPU is
 > found. Missing: screen readers are checked by hand (Screen reader records).
+> Also missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 Build a tree once in `ctx.ui`, then update its text, values and styles.
 The engine handles layout/input before frame systems and draws the tree above
@@ -139,7 +141,7 @@ styles the immediate widgets: `set_theme` updates `ctx.ui.immediate.style`
 the same way (`UiTheme::style()` is the style it gives them), keeping fields
 set there by hand, and so do their font and button border (`UiTheme::font`,
 `UiTheme::border_width`). C++: `tree.theme()`, `tree.set_theme(t)` with a `ui::theme`;
-C: `ponko_ctx_ui_theme`, `ponko_ctx_ui_set_theme` with a `PonkoUiTheme`.
+C: `ponko_ctx_ui_theme_ex`, `ponko_ctx_ui_set_theme_ex` with a `PonkoUiThemeEx`.
 `ui.paint(id)` (C++: `resolved_paint(id)`, C: `ponko_ctx_ui_paint`) reads what
 a node is drawn with.
 
@@ -166,7 +168,9 @@ are, so a typo shows where it was made instead of as a `None` later (C++:
 `PONKO_NOT_FOUND` with the names in `ponko_last_error`).
 
 `UiPaint` supplies background colors for normal/hover/pressed/disabled states,
-borders, font, line height, text color, wrapping and horizontal alignment.
+borders, font, line height, text color, wrapping and horizontal alignment
+(`align`, a `text::TextAlign`:
+`Start`, `Center` or `End` of the line, following its writing direction).
 Controls (buttons, checkboxes, text fields, ...) draw their text in the
 middle of their height, at least ¾ of the theme's `spacing` in from their
 sides; buttons centre it across too (`align` is `Center` in their default
@@ -425,8 +429,8 @@ in the whole window by default (Rust-only so far).
 `events()` takes `Clicked`, `Changed`, `Submitted` and `ScreenPopped` events,
 oldest first, and events left untaken (stopping early) stay queued for the
 frame; `ui.next_event()` takes one at a time, for a loop that changes the tree
-(C++: `tree.events()` or `tree.next_event()`; C: `ponko_ctx_ui_next_event`, one
-tagged `PonkoUiEvent` at a time, `PONKO_NOT_FOUND` when none are left).
+(C++: `tree.events()` or `tree.next_event()`; C: `ponko_ctx_ui_next_event_ex`, one
+tagged `PonkoUiEventEx` at a time, `PONKO_NOT_FOUND` when none are left).
 Unread events expire at the next UI frame. `UiEvent` and `UiWidget` are
 `#[non_exhaustive]`: a `match` on them needs a `_` arm. Event IDs avoid callbacks borrowing
 the context and game state simultaneously.
@@ -544,7 +548,7 @@ align and shape together as one paragraph:
 |---|---|
 | `[color=#ffcc00]…[/color]` | the text in a color: `#rgb`, `#rrggbb`, `#rrggbbaa`, or `white`, `black`, `gray`, `red`, `green`, `blue`, `yellow` |
 | `[b]…[/b]` | bold: the font named `bold`, else the node's font drawn heavier |
-| `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted |
+| `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted (not in 0.2.0, where `[font=italic]…[/font]` with an italic face is the way) |
 | `[font=name]…[/font]` | a font named with `ui.set_inline_font(name, font)` |
 | `[size=24]…[/size]` | a font size in UI units; the line grows to fit it |
 | `[u]…[/u]` | underlined |
@@ -552,7 +556,8 @@ align and shape together as one paragraph:
 | `[img=name]`, `[img=name alt="A"]` | an image named with `ui.set_inline_image(name, texture)`, as tall as the text; a screen reader reads `alt` (else the name) |
 | `[[` | a `[` |
 
-`[b]` and `[i]` work with one font file. Name a bold or an italic face with
+`[b]` and `[i]` work with one font file (the slant and `.italic()` below are
+not in 0.2.0: on `main`, for 0.2.1). Name a bold or an italic face with
 `ui.set_inline_font("bold", bold_font)` or `ui.set_inline_font("italic",
 italic_font)` and they use it; without one, bold draws the run's font
 heavier and italic slants it (12 degrees to the right, from the baseline;
@@ -884,7 +889,7 @@ reader's requests back as the requests above. Nothing is called from game
 code:
 
 ```toml
-ponko = { version = "0.2.0-rc.1", features = ["accessibility"] }
+ponko = { version = "0.2", features = ["accessibility"] }
 ```
 
 Until assistive technology asks for the window's content the adapter does
@@ -1110,7 +1115,7 @@ IME composition has the same calls in C: `ponko_ctx_ui_set_ime_allowed`,
 `ponko_ctx_ui_frame_ime` runs a frame with a `PonkoUiComposition`, and
 `ponko_input_scenario_ime` adds a scenario step.
 
-`ponko_ctx_ui_frame` runs a frame by hand with a `PonkoUiInput`, like
+`ponko_ctx_ui_frame_ex` runs a frame by hand with a `PonkoUiInputEx`, like
 `Ui::frame`, which is how the C and C++ tests click buttons without a window.
 
 This chapter's Rust and C++ examples build the same shop: the C++ one is

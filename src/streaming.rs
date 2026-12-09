@@ -58,6 +58,7 @@
 
 #![deny(missing_docs)]
 
+use crate::error::OrPanic as _;
 use std::collections::{BTreeMap, VecDeque};
 
 use crate::assets::{self, Origin};
@@ -841,8 +842,9 @@ impl crate::gfx::Graphics {
     ///
     /// With the loading error if the file is missing or isn't an image, as
     /// `load_texture` does.
+    #[track_caller]
     pub fn resident_texture(&mut self, path: &str) -> Texture {
-        self.try_resident_texture(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_resident_texture(path).or_panic()
     }
 
     /// [`resident_texture`](Self::resident_texture) with errors as values,

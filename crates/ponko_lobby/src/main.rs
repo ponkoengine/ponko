@@ -1,5 +1,8 @@
 //! `ponko-lobby`: the reference lobby server as a dedicated server.
 //!
+//! See [Putting a game online](https://ponko.dev/guide/online.html) for
+//! deploying the lobby and connecting game clients.
+//!
 //! It runs in [`Game::run_server`]: stops cleanly on `SIGINT`/`SIGTERM`,
 //! writes JSON log lines, and passes `ponko package`'s smoke run, so it
 //! goes into the same container image recipe as a game server. Settings

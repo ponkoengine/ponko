@@ -444,6 +444,10 @@ pub(crate) struct Renderer3D {
     clouds: Option<Box<super::clouds::Clouds>>,
     /// How far the kit's clouds have drifted with the wind so far.
     cloud_drift: glam::Vec2,
+    /// How far the volumetric clouds' billows have drifted: 1.3 times the
+    /// wind's drift, plus every origin shift once (a shift moves the
+    /// weather and the billows alike, by the shift).
+    billow_drift: glam::Vec2,
     /// How many models in view the frame culled as hidden.
     pub occluded: usize,
     /// This frame has more instances than the device's largest buffer
@@ -508,6 +512,11 @@ pub(crate) struct Renderer3D {
     /// and whether its history is dropped this frame.
     generation_camera: crate::render::metalfx::CameraInput,
     generation_reset: bool,
+    /// This frame's cameras (jittered, unjittered, last frame's) and planes,
+    /// as the FSR frame generator reads them.
+    generation_cameras: (Mat4, Mat4, Mat4, (f32, f32)),
+    /// AMD FSR frame generation (`fsr_fg.rs`), where MetalFX's isn't.
+    fsr_frame_gen: crate::render::fsr_fg::FsrFrameGen,
     /// The reactive mask's pipeline (`reactive.rs`), made when a temporal
     /// platform upscaler first runs.
     reactive_pass: Option<reactive::ReactivePass>,
@@ -1226,7 +1235,11 @@ impl Renderer3D {
                 globals_dirty: false,
                 material_sampler,
                 anisotropy: DEFAULT_ANISOTROPY,
-                linear_views: true,
+                // The window's renderer turns these off where the device has
+                // no view formats (`Renderer::make_three`); in tests, the
+                // suites' own renderers follow the device the same way, so a
+                // fixture can't ask OpenGL for views it doesn't have.
+                linear_views: cfg!(not(test)) || linear_views_in_test(device),
                 white,
                 arrays: Vec::new(),
                 white_array: array_view(white_array),
@@ -1258,6 +1271,8 @@ impl Renderer3D {
             frame_generation: false,
             generation_camera: Default::default(),
             generation_reset: true,
+            generation_cameras: (Mat4::IDENTITY, Mat4::IDENTITY, Mat4::IDENTITY, (0.1, 1000.0)),
+            fsr_frame_gen: Default::default(),
             writes: Default::default(),
             parts: Default::default(),
             unresolved: Default::default(),
@@ -1292,6 +1307,7 @@ impl Renderer3D {
             kit: None,
             clouds: None,
             cloud_drift: glam::Vec2::ZERO,
+            billow_drift: glam::Vec2::ZERO,
             frame_bind_group,
             lights,
             frame_sources,
@@ -1884,6 +1900,7 @@ impl Renderer3D {
         self.fsr.tally_memory(t);
         #[cfg(feature = "dlss")]
         self.dlss.tally_memory(t);
+        self.fsr_frame_gen.tally_memory(t);
         if let Some(gi) = &self.gi {
             gi.tally_memory(t);
         }
@@ -2480,15 +2497,38 @@ impl Renderer3D {
     /// `output`: a command buffer to submit after this frame's and the UI's.
     /// `None` when it can't be made (frame generation off, no motion this
     /// frame, or the generator failing: the reason is printed once).
+    /// With `fsr`, AMD's generator (`fsr_fg.rs`) makes it, else MetalFX's.
     pub(crate) fn generate_frame(
         &mut self,
-        device: &wgpu::Device,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
         (previous, current, ui, output): (&wgpu::Texture, &wgpu::Texture, &wgpu::Texture, &wgpu::Texture),
         delta_time: f32,
+        fsr: bool,
     ) -> Option<wgpu::CommandBuffer> {
         // A cut, a resize or the first frame: nothing to generate from.
         if !self.frame_generation || self.generation_reset {
+            self.fsr_frame_gen.skip();
             return None;
+        }
+        if fsr {
+            let targets = self.targets.as_ref()?;
+            let velocity = targets.velocity.as_ref()?.velocity();
+            let (jittered, current_camera, previous_camera, planes) = self.generation_cameras;
+            let input = crate::render::fsr_fg::FgInput {
+                previous,
+                current,
+                ui,
+                output,
+                depth: &targets.depth_read,
+                velocity,
+                jittered,
+                current_camera,
+                previous_camera,
+                planes,
+                fov_y: self.generation_camera.fov_y_degrees.to_radians(),
+                reset: false,
+            };
+            return self.fsr_frame_gen.generate(device, queue, &input);
         }
         let input = crate::render::metalfx::InterpolateInput {
             previous,
@@ -2505,7 +2545,17 @@ impl Renderer3D {
     /// Frame generation's GPU time per generated frame (ms) since the last
     /// call, and the frames it covers.
     pub(crate) fn take_generation_gpu(&self) -> (f64, u32) {
+        let fsr = self.fsr_frame_gen.take_gpu();
+        if fsr.1 > 0 {
+            return fsr;
+        }
         self.platform_upscale.take_interpolation_gpu()
+    }
+
+    /// After the frame generator's commands were submitted (its GPU time is
+    /// read back).
+    pub(crate) fn generation_submitted(&self) {
+        self.fsr_frame_gen.submitted();
     }
 
     /// Whether the platform upscaler (`Upscaler::MetalFxSpatial`) scales
@@ -2994,3 +3044,15 @@ mod vertex_motion_render_test;
 #[cfg(test)]
 #[path = "transmission_render_test.rs"]
 mod transmission_render_test;
+
+/// Tests: whether a renderer made on `device` reads sprite images through
+/// linear views (see `render_test_support::has_view_formats`).
+#[cfg(test)]
+fn linear_views_in_test(device: &wgpu::Device) -> bool {
+    super::render_test_support::has_view_formats(device)
+}
+
+#[cfg(not(test))]
+fn linear_views_in_test(_: &wgpu::Device) -> bool {
+    true
+}

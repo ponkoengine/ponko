@@ -18,13 +18,13 @@
 //! Text insertion and keyboard capture are context-wide input operations.
 use std::ffi::c_char;
 
+use ponko::text::TextAlign;
 use ponko::ui::ScreenMode;
 use ponko::ui::Ui;
 use ponko::ui::UiEvent;
 use ponko::ui::UiId;
 use ponko::ui::UiLayout;
 use ponko::ui::UiPaint;
-use ponko::ui::UiTextAlign;
 use ponko::ui::UiTheme;
 use ponko::ui::UiWidget;
 use ponko::ui::unstable_taffy::{
@@ -292,7 +292,7 @@ pub enum PonkoUiTextAlign {
     /// End of each line.
     PONKO_UI_TEXT_ALIGN_END,
 }
-const TEXT_ALIGNS: [UiTextAlign; 3] = [UiTextAlign::Start, UiTextAlign::Center, UiTextAlign::End];
+const TEXT_ALIGNS: [TextAlign; 3] = [TextAlign::Start, TextAlign::Center, TextAlign::End];
 
 /// Which kind of event a `PonkoUiEvent` is.
 /// ```
@@ -2119,10 +2119,12 @@ pub unsafe extern "C" fn ponko_ctx_ui_push_screen_with_mode(
 /// mode. `modal` true is `PONKO_UI_SCREEN_MODE_MODAL`, false
 /// `PONKO_UI_SCREEN_MODE_MODELESS`; it stays in ABI 2 and behaves the same.
 /// ```
+/// # #![allow(deprecated)]
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_push_screen(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, true) } as u32, 1);
 /// ```
 /// # Safety
 /// `ctx` null or live.
+#[deprecated(note = "use ponko_ctx_ui_push_screen_with_mode; ABI 3 removes ponko_ctx_ui_push_screen")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_ui_push_screen(
     ctx: *mut PonkoCtx,
@@ -2298,6 +2300,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_wants_keyboard(ctx: *mut PonkoCtx, out_wan
 /// ```
 /// # Safety
 /// `ctx` null or live; `out_event` writable.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_ui_next_event_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_ui_next_event(
     ctx: *mut PonkoCtx,
@@ -2358,6 +2361,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_layout(ctx: *mut PonkoCtx, target: u64, vi
 /// ```
 /// # Safety
 /// `ctx` null or live; `input` null or readable, its `text` null or NUL-terminated.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_ui_frame_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_ui_frame(
     ctx: *mut PonkoCtx,
@@ -2657,6 +2661,7 @@ pub extern "C" fn ponko_ui_theme_default() -> PonkoUiTheme {
 /// ```
 /// # Safety
 /// `ctx` null or live; `out_theme` writable.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_ui_theme_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_ui_theme(
     ctx: *mut PonkoCtx,
@@ -2676,6 +2681,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_theme(
 /// ```
 /// # Safety
 /// `ctx` null or live; `theme` readable.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_ui_set_theme_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_ui_set_theme(
     ctx: *mut PonkoCtx,

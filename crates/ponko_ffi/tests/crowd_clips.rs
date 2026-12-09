@@ -1,6 +1,7 @@
 //! Joint-track clips made in code from C (`ponko_ctx_create_clip`): they
 //! pose skeletons as loaded clips do, bake into crowds, and the crowd shows
 //! in the versioned live counts (`ponko_ctx_live_counts_ex`).
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 

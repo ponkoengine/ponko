@@ -639,3 +639,105 @@ mod character {
         }
     }
 }
+
+// ---- Smoothing 3D corrections --------------------------------------------
+
+mod smoothing_3d {
+    use std::f32::consts::{FRAC_PI_2, PI};
+
+    use ponko::net::{Pose, Smoothing};
+    use ponko::prelude::{Quat, Vec3, vec3};
+
+    /// Within 2e-3: `angle_between` of nearly equal rotations is that coarse.
+    fn near(a: f32, b: f32) {
+        assert!((a - b).abs() < 2e-3, "{a} != {b}");
+    }
+
+    fn turned(angle: f32) -> Quat {
+        Quat::from_rotation_y(angle)
+    }
+
+    #[test]
+    fn a_turn_correction_is_drawn_from_the_old_facing_and_fades_by_half_lives() {
+        // Predicted facing 0, the server says a quarter turn.
+        let mut s = Smoothing::new();
+        s.correct(turned(0.0), turned(FRAC_PI_2));
+        let shown = s.apply(turned(FRAC_PI_2));
+        near(shown.angle_between(turned(0.0)), 0.0);
+        near(s.error(), FRAC_PI_2);
+        // One half life later, half way: an eighth of a turn from either.
+        s.update(s.half_life);
+        let shown = s.apply(turned(FRAC_PI_2));
+        near(shown.angle_between(turned(FRAC_PI_2 / 2.0)), 0.0);
+        near(s.error(), FRAC_PI_2 / 2.0);
+        // Long after, the correction is gone.
+        s.update(10.0);
+        assert!(!s.is_active());
+        near(s.apply(turned(FRAC_PI_2)).angle_between(turned(FRAC_PI_2)), 0.0);
+    }
+
+    #[test]
+    fn a_turn_correction_takes_the_short_way_round() {
+        // From just short of a half turn one way to just short of it the
+        // other: 20 degrees apart through the back, not 340 through the front.
+        let from = turned(PI - 10f32.to_radians());
+        let to = turned(-PI + 10f32.to_radians());
+        let mut s = Smoothing::new();
+        s.correct(from, to);
+        near(s.error(), 20f32.to_radians());
+        s.update(s.half_life);
+        let shown = s.apply(to);
+        // Half way is the half turn itself.
+        near(shown.angle_between(turned(PI)), 0.0);
+    }
+
+    #[test]
+    fn a_pose_correction_fades_position_and_turn_together_and_keeps_the_velocity() {
+        let before = Pose {
+            position: vec3(10.0, 0.0, 0.0),
+            rotation: turned(0.0),
+            velocity: Some(vec3(1.0, 0.0, 0.0)),
+        };
+        let after = Pose {
+            position: vec3(9.0, 0.0, 0.0),
+            rotation: turned(0.2),
+            velocity: Some(vec3(2.0, 0.0, 0.0)),
+        };
+        let mut s = Smoothing::new();
+        s.correct(before, after);
+        // The error is the larger of the distance and the angle.
+        near(s.error(), 1.0);
+        let shown = s.apply(after);
+        assert!(shown.position.distance(before.position) < 1e-4, "{shown:?}");
+        near(shown.rotation.angle_between(before.rotation), 0.0);
+        // The velocity is the predicted one's, never smoothed.
+        assert_eq!(shown.velocity, after.velocity);
+        s.update(s.half_life);
+        let shown = s.apply(after);
+        assert!(shown.position.distance(vec3(9.5, 0.0, 0.0)) < 1e-4, "{shown:?}");
+        near(shown.rotation.angle_between(turned(0.1)), 0.0);
+        near(s.error(), 0.5);
+    }
+
+    #[test]
+    fn a_pose_jump_past_the_snap_distance_or_angle_is_shown_at_once() {
+        let at = |x: f32, angle: f32| Pose {
+            position: Vec3::new(x, 0.0, 0.0),
+            rotation: turned(angle),
+            velocity: None,
+        };
+        let mut s = Smoothing::new();
+        s.snap = 1.0;
+        // A respawn far away: shown where the server says.
+        s.correct(at(0.0, 0.0), at(50.0, 0.0));
+        assert!(!s.is_active());
+        assert_eq!(s.apply(at(50.0, 0.0)).position, vec3(50.0, 0.0, 0.0));
+        // In place but turned round: the angle (in radians) passes the snap too.
+        s.correct(at(0.0, 0.0), at(0.0, PI));
+        assert!(!s.is_active());
+        // A small nudge of both is smoothed.
+        s.correct(at(0.0, 0.0), at(0.5, 0.5));
+        assert!(s.is_active());
+        near(s.error(), 0.5);
+    }
+}

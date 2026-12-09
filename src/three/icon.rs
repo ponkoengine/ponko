@@ -9,6 +9,7 @@
 //! on the way into its target, so it holds what a UI shows: colours from 0
 //! to 1 over the icon's background.
 
+use crate::error::OrPanic as _;
 use glam::{Vec3, Vec4};
 
 use super::{MaterialDesc, Mesh, Model, ModelMaterials, RenderTarget, ScreenEffect, TargetCamera, Transform3D};
@@ -327,8 +328,9 @@ impl Graphics {
     ///
     /// If the mesh isn't live or the size is zero or larger than the GPU
     /// takes ([`try_render_icon`](Self::try_render_icon) returns those).
+    #[track_caller]
     pub fn render_icon(&mut self, mesh: Mesh, icon: &Icon) -> RenderTarget {
-        self.try_render_icon(mesh, icon).unwrap_or_else(|e| panic!("{e}"))
+        self.try_render_icon(mesh, icon).or_panic()
     }
 
     /// [`render_icon`](Self::render_icon) with errors as values.

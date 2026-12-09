@@ -574,6 +574,7 @@ pub unsafe extern "C" fn ponko_ctx_set_deterministic_uploads(ctx: *mut PonkoCtx,
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_upload_stats(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_upload_stats_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_upload_stats(ctx: *mut PonkoCtx, out_stats: *mut PonkoUploadStats) -> PonkoStatus {
     // SAFETY: forwarded caller contract.

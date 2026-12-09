@@ -2,12 +2,13 @@
 //!
 //! Run with: `cargo run --example window`
 //!
-//! - Arrow keys / WASD: move an (invisible, for now) player; Space prints its position
+//! - Arrow keys / WASD: move a player (a position, not drawn); Space prints it
 //! - Click: prints the mouse position
 //! - Scroll: changes zoom
 //! - Escape: quit
 //!
-//! Nothing is drawn yet; rendering arrives in M2. Watch the terminal.
+//! It draws nothing: the window stays empty and everything shows in the
+//! terminal. `sprites` and `move_sprite` draw.
 
 use ponko::prelude::*;
 

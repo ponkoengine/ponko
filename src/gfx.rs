@@ -1,13 +1,14 @@
 //! [`Graphics`]: drawing and everything that lives on the GPU, as `ctx.gfx`.
 //!
-//! **Maturity: proven**, from the guide chapter `drawing.md`. Game: Coin Dash and Ember Hop,
+//! **Maturity: tested**, from the guide chapter `drawing.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS). Tests: the 2D render tests
 //! (`draw_order_render_test.rs`, `views2d_render_test.rs`, `atlas_render_test.rs`, ...). Platforms:
 //! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: the
 //! packaged games run in a window on Linux (software Vulkan under Xvfb), macOS and Windows (DirectX
 //! 12, WARP when there is no GPU); Coin Dash also runs in headless Chromium and WebKit on WebGL2;
 //! offscreen render tests, required on Windows (DirectX 12 on the WARP software adapter) and run on
-//! Linux and macOS only where a GPU is found.
+//! Linux and macOS only where a GPU is found. Missing: a run on Linux and Windows recorded under
+//! `check-results/` for this release (#500, #528); the level is tested until it lands (#474).
 //!
 //! **What lives here.** The frame's draw queues (sprites, text, shapes),
 //! textures and fonts, screenshots, and with the `3d` feature the meshes,
@@ -53,6 +54,7 @@
 
 #![deny(missing_docs)]
 
+use crate::error::OrPanic as _;
 use glam::Vec2;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -207,6 +209,9 @@ pub struct Graphics {
     /// [`ponko::origin`](crate::origin)).
     #[cfg(feature = "3d")]
     pub(crate) world_origin: crate::origin::WorldOrigin,
+    /// Camera-relative rendering (see `Graphics::set_camera_relative`).
+    #[cfg(feature = "3d")]
+    pub(crate) camera_relative: bool,
     /// Item icons waiting for their frame (`Graphics::render_icon`).
     #[cfg(feature = "3d")]
     pub(crate) icons: Vec<crate::three::PendingIcon>,
@@ -299,6 +304,8 @@ impl Graphics {
             // the game loop keeps the removal logs it reads.
             #[cfg(feature = "3d")]
             world_origin: crate::origin::WorldOrigin::default(),
+            #[cfg(feature = "3d")]
+            camera_relative: false,
             #[cfg(feature = "3d")]
             frame3d: {
                 let mut frame = crate::three::Frame3D::default();
@@ -572,8 +579,9 @@ impl Graphics {
     ///
     /// Where this device can't generate frames
     /// ([`GpuFeature::FrameGeneration`](crate::render::GpuFeature::FrameGeneration)
-    /// in [`gpu_capabilities`](Self::gpu_capabilities); today macOS 26 or
-    /// later with MetalFX), frames are drawn and shown as without it. Not
+    /// in [`gpu_capabilities`](Self::gpu_capabilities): MetalFX's
+    /// interpolator on macOS 26 or later, else AMD's FSR frame generation,
+    /// which needs compute shaders), frames are drawn and shown as without it. Not
     /// while a screenshot is taken, with HDR output, or with 3D window
     /// views. Headless, it only keeps the setting.
     ///
@@ -963,8 +971,9 @@ impl Graphics {
     /// # let _ = title;
     /// # }
     /// ```
+    #[track_caller]
     pub fn load_font(&mut self, path: &str) -> Font {
-        self.try_load_font(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_font(path).or_panic()
     }
 
     /// [`load_font`](Self::load_font) with errors as values.
@@ -1099,8 +1108,9 @@ impl Graphics {
     /// # let _ = arial;
     /// # }
     /// ```
+    #[track_caller]
     pub fn load_system_font(&mut self, family: &str) -> Font {
-        self.try_load_system_font(family).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_system_font(family).or_panic()
     }
 
     /// [`load_system_font`](Self::load_system_font) with errors as values.
@@ -1190,8 +1200,9 @@ impl Graphics {
     ///     move |ctx: &mut Ctx| ctx.gfx.draw(crab, vec2(400.0, 300.0))
     /// });
     /// ```
+    #[track_caller]
     pub fn load_texture(&mut self, path: &str) -> Texture {
-        self.try_load_texture(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_texture(path).or_panic()
     }
 
     /// [`load_texture`](Self::load_texture) with errors as values, for

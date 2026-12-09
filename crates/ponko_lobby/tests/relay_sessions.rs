@@ -277,3 +277,62 @@ fn a_relay_session_ends_when_the_lobby_server_stops() {
     let lobby = nets[1].relay_lobby().expect("a relay endpoint");
     assert!(lobby.room().is_none());
 }
+
+/// Polls the server and `nets` for `steps` steps of simulated time and
+/// returns every disconnect they reported: (endpoint, peer, reason).
+fn disconnects(server: &mut LobbyServer, nets: &mut [NetMessages], steps: usize) -> Vec<(usize, PeerId, String)> {
+    let mut gone = Vec::new();
+    for _ in 0..steps {
+        server.poll_elapsed(STEP);
+        for (i, net) in nets.iter_mut().enumerate() {
+            let _ = net.poll_elapsed(STEP);
+            for event in net.events() {
+                if let MessageEvent::Disconnected(peer, reason) = event {
+                    gone.push((i, peer, reason));
+                }
+            }
+        }
+    }
+    gone
+}
+
+/// The server tells the room at once when a member leaves it, so a relay
+/// session drops that member at once and says why, instead of resending
+/// into the relay (which drops everything for a member that left) until
+/// the 10 s silence timeout.
+#[test]
+fn relay_sessions_drop_a_member_who_leaves_the_room_at_once() {
+    let (mut server, lobbies) = room(3, LoopbackLink::new());
+    let mut lobbies = lobbies.into_iter();
+    let mut nets = vec![NetMessages::host_relay(lobbies.next().unwrap(), 4).unwrap()];
+    nets.extend(lobbies.map(|l| NetMessages::join_relay(l).unwrap()));
+    disconnects(&mut server, &mut nets, 200);
+    assert_eq!(nets[0].connected_peers(), 2);
+
+    // A client leaves: the host drops it, the other client stays.
+    nets[2].relay_lobby().unwrap().leave_room().unwrap();
+    let gone = disconnects(&mut server, &mut nets, 20); // 100 ms
+    let on_host: Vec<_> = gone.iter().filter(|g| g.0 == 0).collect();
+    assert_eq!(on_host.len(), 1, "{gone:?}");
+    assert_eq!(on_host[0].2, "left the lobby room");
+    assert_eq!((nets[0].connected_peers(), nets[1].connected_peers()), (1, 1));
+
+    // The host leaves: the server migrates the room, and the client's
+    // session ends at once with the reason.
+    nets[0].relay_lobby().unwrap().leave_room().unwrap();
+    let gone = disconnects(&mut server, &mut nets, 20);
+    assert!(
+        gone.iter()
+            .any(|g| g.0 == 1 && g.1 == PeerId::HOST && g.2 == "the host left the lobby room"),
+        "{gone:?}"
+    );
+    let lobby = nets[1].relay_lobby().unwrap();
+    assert!(lobby.is_host(), "the room migrated to the client that stayed");
+    let dropped = server.stats().relay_dropped;
+    disconnects(&mut server, &mut nets, 200);
+    assert_eq!(
+        server.stats().relay_dropped,
+        dropped,
+        "nobody relays to members that left"
+    );
+}

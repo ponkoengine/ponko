@@ -749,6 +749,34 @@ fn events_arrive_once_and_in_order_both_ways_under_loss() {
 }
 
 #[test]
+fn an_event_to_one_client_reaches_only_that_client_and_a_client_cannot_send_one() {
+    let mut s = Session::scripted(2, declarations, |_| {});
+    s.join(600);
+    let (first, second) = (s.me(1), s.me(2));
+    let mut got: Vec<Vec<(PeerId, u32)>> = vec![Vec::new(); 3];
+    s.step(|i, side| match i {
+        0 => {
+            side.rep.to_client(second, &Shout(2));
+            side.rep.to_client(PeerId::HOST, &Shout(100)); // the host's own player
+        }
+        // On a client, `to_client` does nothing: nothing reaches anyone.
+        _ => side.rep.to_client(PeerId::HOST, &Shout(500 + i as u32)),
+    });
+    s.run(200, |i, side| {
+        for e in side.events.read::<NetEvent<Shout>>() {
+            got[i].push((e.from, e.event.0));
+        }
+    });
+    assert_eq!(got[2], [(PeerId::HOST, 2)], "the addressed client gets it once");
+    assert!(got[1].is_empty(), "client {first:?} wasn't addressed: {:?}", got[1]);
+    assert_eq!(
+        got[0],
+        [(PeerId::HOST, 100)],
+        "to HOST reaches the host's own player only"
+    );
+}
+
+#[test]
 fn a_client_with_different_declarations_is_refused() {
     let mut first = true;
     let mut s = Session::scripted(

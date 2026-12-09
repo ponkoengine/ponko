@@ -110,6 +110,10 @@ pub(in crate::net) struct RelayTransport {
     /// room), reported to the session once.
     error: Option<String>,
     told: bool,
+    /// The room's members at the last pump, to see who left since.
+    members: Vec<MemberId>,
+    /// Members who left the room, for the session to drop at once.
+    departed: VecDeque<MemberId>,
     /// The framed datagram being sent, reused.
     scratch: Vec<u8>,
 }
@@ -143,6 +147,7 @@ impl RelayTransport {
         } else {
             Some(room.host)
         };
+        let members = room.members.clone();
         lobby.session.get_or_insert_with(VecDeque::new);
         Ok(Self {
             lobby,
@@ -152,6 +157,8 @@ impl RelayTransport {
             clock: None,
             error: None,
             told: false,
+            members,
+            departed: VecDeque::new(),
             scratch: Vec::new(),
         })
     }
@@ -174,7 +181,30 @@ impl RelayTransport {
         } else if self.lobby.room.is_none() {
             self.error
                 .get_or_insert_with(|| "this client left its lobby room".into());
+        } else if let Some(room) = &self.lobby.room
+            && room.members != self.members
+        {
+            // The server says at once who left the room (or lost its
+            // lobby connection): the session needn't wait for silence.
+            for &member in &self.members {
+                if !room.members.contains(&member) {
+                    self.departed.push_back(member);
+                }
+            }
+            self.members.clone_from(&room.members);
         }
+    }
+
+    /// A member who left the room since the last call: its session address
+    /// and why, for the session to drop that peer at once.
+    fn next_departed(&mut self) -> Option<(SocketAddr, &'static str)> {
+        let member = self.departed.pop_front()?;
+        let why = if self.host == Some(member) {
+            "the host left the lobby room"
+        } else {
+            "left the lobby room"
+        };
+        Some((member_addr(member), why))
     }
 
     /// The next session datagram (from the host only, on a client).
@@ -260,6 +290,10 @@ impl Transport for RelayTransport {
         self.take_error()
     }
 
+    fn departed(&mut self) -> Option<(SocketAddr, &'static str)> {
+        self.next_departed()
+    }
+
     fn flush(&mut self, now: Instant) {
         self.pump_at(SessionClock::Wall(now));
     }
@@ -288,6 +322,10 @@ impl PacketTransport for RelayTransport {
 
     fn flush(&mut self) {
         self.pump(Duration::ZERO);
+    }
+
+    fn departed(&mut self) -> Option<(SocketAddr, &'static str)> {
+        self.next_departed()
     }
 
     fn relay_lobby(&mut self) -> Option<&mut LobbyClient> {
@@ -455,7 +493,7 @@ pub(in crate::net) mod testing {
     use std::time::Duration;
 
     use super::super::protocol::{self, Frame, Reply, Request, ServerLimits};
-    use super::super::{LobbyClient, MemberId, RoomInfo};
+    use super::super::{LeaveReason, LobbyClient, MemberId, RoomInfo};
     use crate::net::scripted::{Shared, addr, port};
     use crate::net::{Lane, MessageEvent, NetMessages, PeerId};
 
@@ -518,8 +556,17 @@ pub(in crate::net) mod testing {
                     }
                     MessageEvent::Message { peer, lane, bytes } => {
                         let Some(&from) = self.members.get(&peer) else { continue };
-                        let Some(Frame::Relay { member: to, payload }) = protocol::decode::<Request>(&bytes) else {
-                            continue;
+                        let (to, payload) = match protocol::decode::<Request>(&bytes) {
+                            Some(Frame::Relay { member, payload }) => (member, payload),
+                            Some(Frame::Control(Request::Leave)) => {
+                                let left = protocol::encode_control(&Reply::Left {
+                                    reason: LeaveReason::Requested,
+                                });
+                                let _ = self.net.send(peer, Lane::Reliable, &left);
+                                self.leave(peer);
+                                continue;
+                            }
+                            _ => continue,
                         };
                         protocol::encode_relay(from.to_bits(), payload, &mut self.scratch);
                         let targets: Vec<PeerId> = self
@@ -532,10 +579,21 @@ pub(in crate::net) mod testing {
                             let _ = self.net.send(p, lane, &self.scratch);
                         }
                     }
-                    MessageEvent::Disconnected(peer, _) => {
-                        self.members.remove(&peer);
-                    }
+                    MessageEvent::Disconnected(peer, _) => self.leave(peer),
                 }
+            }
+        }
+
+        /// `peer` is out of the room: the others hear `MemberLeft`, as from
+        /// the real server (host migration isn't modelled).
+        fn leave(&mut self, peer: PeerId) {
+            let Some(member) = self.members.remove(&peer) else {
+                return;
+            };
+            self.order.retain(|&m| m != member);
+            let left = protocol::encode_control(&Reply::MemberLeft { member });
+            for &p in self.members.keys() {
+                let _ = self.net.send(p, Lane::Reliable, &left);
             }
         }
     }
@@ -704,6 +762,50 @@ mod tests {
         }
         assert_eq!(heard, [b"chat: hello".to_vec()]);
         assert_eq!(nets[0].connected_peers(), 1, "the session runs beside it");
+    }
+
+    /// A member who leaves the lobby room is disconnected from the session
+    /// at once, with that reason, not after the silence timeout: a client
+    /// leaving disconnects only that client on the host, the room's host
+    /// leaving disconnects every client.
+    #[test]
+    fn members_who_leave_the_room_are_disconnected_at_once() {
+        let (server, lobbies) = room(3, LoopbackLink::new());
+        let mut nets = endpoints(lobbies);
+        let step = |nets: &mut Vec<NetMessages>, server: &Arc<Mutex<RelayServer>>, steps: usize| {
+            let mut gone = Vec::new();
+            for _ in 0..steps {
+                server.lock().unwrap().poll(STEP);
+                for (i, net) in nets.iter_mut().enumerate() {
+                    let _ = net.poll_elapsed(STEP);
+                    for event in net.events() {
+                        if let MessageEvent::Disconnected(peer, reason) = event {
+                            gone.push((i, peer, reason));
+                        }
+                    }
+                }
+            }
+            gone
+        };
+        step(&mut nets, &server, 100);
+        assert_eq!(nets[0].connected_peers(), 2);
+        nets[2].relay_lobby().unwrap().leave_room().unwrap();
+        // Far within the 10 s timeout: a few relay round trips.
+        let gone = step(&mut nets, &server, 10);
+        let on_host: Vec<_> = gone.iter().filter(|g| g.0 == 0).collect();
+        assert_eq!(on_host.len(), 1, "the host lost exactly one client: {gone:?}");
+        assert_eq!(on_host[0].2, "left the lobby room");
+        assert_eq!(nets[0].connected_peers(), 1, "the other client stays");
+        assert_eq!(nets[1].connected_peers(), 1);
+
+        nets[0].relay_lobby().unwrap().leave_room().unwrap();
+        let gone = step(&mut nets, &server, 10);
+        assert!(
+            gone.iter()
+                .any(|g| g.0 == 1 && g.1 == PeerId::HOST && g.2 == "the host left the lobby room"),
+            "the client heard why: {gone:?}"
+        );
+        assert_eq!(nets[1].connected_peers(), 0);
     }
 
     #[test]

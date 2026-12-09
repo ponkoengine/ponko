@@ -1,5 +1,6 @@
 //! Instance cells from C: added to a batch, replaced and freed on their own,
 //! freed with their batch, and every misuse reported.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 
 use PonkoStatus::*;

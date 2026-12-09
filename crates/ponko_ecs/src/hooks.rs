@@ -373,8 +373,23 @@ pub struct HookWorld<'w> {
 }
 
 impl HookWorld<'_> {
-    /// The whole world, to read: what [`World`]'s `&self` methods offer
-    /// (`components_of`, `removed`, `change_tick`, ...).
+    /// Borrows the world during a component hook. Its shared methods let
+    /// the hook inspect resources, entities and component metadata.
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Player;
+    ///
+    /// let mut world = World::new();
+    /// world.insert_resource(100_u32);
+    /// world.on_add::<Player>(|hook, _| {
+    ///     let starting_health = *hook.world().resource::<u32>();
+    ///     assert_eq!(starting_health, 100);
+    /// });
+    /// world.spawn((Player,));
+    /// ```
     #[must_use]
     pub fn world(&self) -> &World {
         self.world

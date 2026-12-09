@@ -4,7 +4,7 @@
 //! `Assets::load_behavior_tree`). Keys go by id (`ponko_ai_key`).
 use std::ffi::c_char;
 
-use ponko::ai::{self, BehaviorTrees, Blackboard, Brain, Key, Signal, Value};
+use ponko::ai::{self, BehaviorTrees, Blackboard, BlackboardKey, Brain, Signal, Value};
 use ponko::prelude::{Ctx, Entity, Vec2, Vec3};
 use ponko::reflect::WorldReflect;
 
@@ -275,7 +275,9 @@ pub unsafe extern "C" fn ponko_ctx_ai_action(
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
-        let key = ctx_access(ctx, |c| Ok(brain(c, entity)?.actions().nth(index).map_or(0, Key::id)))?;
+        let key = ctx_access(ctx, |c| {
+            Ok(brain(c, entity)?.actions().nth(index).map_or(0, BlackboardKey::id))
+        })?;
         out(out_key, key)
     })
 }
@@ -445,7 +447,7 @@ unsafe fn get(ctx: *mut PonkoCtx, entity: u64, key: u64) -> Result<Option<Value>
     unsafe {
         ctx_access(ctx, |c| {
             let bb = blackboard(c, entity)?;
-            Ok(Key::from_id(key).and_then(|k| bb.get(k)))
+            Ok(BlackboardKey::from_id(key).and_then(|k| bb.get(k)))
         })
     }
 }

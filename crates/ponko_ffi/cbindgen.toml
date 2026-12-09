@@ -82,6 +82,32 @@ header = """
  * paragraph: who owns them, what frees them, how long they stay valid.
  */
 """
+after_includes = """
+/* Deprecation marks. A function marked PONKO_DEPRECATED_WITH_NOTE is one that
+ * ABI 3 removes or renames (the guide's "The 1.0 C ABI" lists them); the note
+ * names what to call instead. In 0.2.x the marks are silent: define
+ * PONKO_WARN_DEPRECATED before including this header to get a compiler
+ * warning at each call. Define the macro yourself to do something else. */
+#ifndef PONKO_DEPRECATED_WITH_NOTE
+#  if defined(PONKO_WARN_DEPRECATED) && !defined(PONKO_NO_DEPRECATION_WARNINGS)
+#    if defined(__GNUC__) || defined(__clang__)
+#      define PONKO_DEPRECATED_WITH_NOTE(note) __attribute__((deprecated(note)))
+#    elif defined(_MSC_VER)
+#      define PONKO_DEPRECATED_WITH_NOTE(note) __declspec(deprecated(note))
+#    else
+#      define PONKO_DEPRECATED_WITH_NOTE(note)
+#    endif
+#  else
+#    define PONKO_DEPRECATED_WITH_NOTE(note)
+#  endif
+#endif
+#ifndef PONKO_DEPRECATED
+#  define PONKO_DEPRECATED PONKO_DEPRECATED_WITH_NOTE("")
+#endif
+"""
+[fn]
+deprecated = "PONKO_DEPRECATED"
+deprecated_with_note = "PONKO_DEPRECATED_WITH_NOTE({})"
 [parse]
 parse_deps = false
 [export]

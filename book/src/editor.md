@@ -53,15 +53,39 @@ makes the same edits through the same undo history (see
 
 | Part | What it has |
 |---|---|
-| Menu bar | **File** (New scene, Open, Open recent, Save, Save as, Save selection as prefab, Reload from disk), **Edit** (Undo, Redo, Duplicate, Rename, Delete, New entity), **Author** (the [authoring windows](#authoring-particles-tiles-animation-graphs-materials-and-terrain)), **Window** (the asset panel on or off), **Help** (Shortcuts), the [play bar](#play-mode), the view (2D or 3D) and the gizmo's mode, axes and snapping |
-| Hierarchy (left) | Every entity under what it hangs off. Click to select, Shift or Ctrl+click to add to the selection, drag onto another row to attach (the whole selection moves with the dragged row), drag onto *drop here to detach* to make a root. Double-click or F2 renames; a right click has Rename, Duplicate, New child, Detach and Delete |
-| Inspector (right) | A prefab instance's [overrides](#prefab-instances-and-overrides), then the selected entity's components, editable in place, **Add component** and **Remove**; below them resources and performance, as in the [inspector](inspector.md) |
+| Menu bar | **File** (New scene, Open, Open recent, Save, Save as, Save selection as prefab, Reload from disk), **Edit** (Undo, Redo, Copy, Cut, Paste, Duplicate, Rename, Delete, New entity), **Author** (the [authoring windows](#authoring-particles-tiles-animation-graphs-materials-and-terrain)), **Window** (the asset panel on or off), **Help** (Shortcuts), the [play bar](#play-mode), the view (2D or 3D) and the gizmo's mode, axes and snapping |
+| Hierarchy (left) | Every entity under what it hangs off, with a [search](#finding-things) field above. Click to select, Shift or Ctrl+click to add to the selection, drag onto another row to attach (the whole selection moves with the dragged row), drag onto *drop here to detach* to make a root. Double-click or F2 renames; a right click has Rename, Duplicate, New child, Detach and Delete |
+| Inspector (right) | A prefab instance's [overrides](#prefab-instances-and-overrides), then the selected entity's components, editable in place, **Add component** (a list you [search](#finding-things) by typing) and **Remove**; below them resources and performance, as in the [inspector](inspector.md) |
 | Assets (bottom) | The [asset panel](#the-asset-panel): the assets folder as a tree, thumbnails, search, and the selected asset's details and import settings |
-| Viewport (middle) | The world as the game draws it, with the gizmo on the selection (drawn only in the viewport, never over a panel). The 2D and 3D cameras draw into the free part of the window between the panels (their `rect`), so what the camera looks at is in the middle of the viewport; resizing or hiding a panel moves the view with it, never during a drag. A camera rect the game set itself (a split screen) is left alone |
+| Viewport (middle) | The world as the game draws it, with the gizmo on the selection; in 2D, a drag that starts on empty space [selects with a box](#selecting-with-a-box) (drawn only in the viewport, never over a panel). The 2D and 3D cameras draw into the free part of the window between the panels (their `rect`), so what the camera looks at is in the middle of the viewport; resizing or hiding a panel moves the view with it, never during a drag. A camera rect the game set itself (a split screen) is left alone |
 | Status bar | The document (`untitled scene`, `scene levels/one.json`, `prefab prefabs/crab.json`), *unsaved changes*, and what the last action did |
 
 The window title shows the document's name, with `*` while it has unsaved
 changes.
+
+### Selecting with a box
+
+In the 2D view, press on empty space and drag: a box follows the mouse,
+and letting go selects every entity whose sprite rectangle (or position,
+without a sprite) touches it. With Shift or Ctrl (⌘) held when you press,
+what the box catches is added to the selection. A press on empty space
+without moving clears the selection, as before. Then move, copy or delete
+what was selected together; selecting is not a step in the history.
+
+### Finding things
+
+The field above the hierarchy (Ctrl+Shift+F) searches it. Type words
+separated by spaces, in any case: an entity is found when every word is
+part of its name (or of what its row shows) or of one of its components'
+names, so `crab` finds the crabs and `sprite body` what has both. The
+hierarchy then shows what was found, outlined, with the rows above each so
+the tree still reads; **Select all** selects everything found, to move,
+copy or delete it together. Esc in the field clears it. A search changes
+nothing in the scene.
+
+**Add component** opens with a field that has the keyboard: typing narrows
+the list (names that start with what you typed first, then the others that
+contain it), and Enter adds the first name left, as one undo step.
 
 ### Keys
 
@@ -70,12 +94,14 @@ changes.
 | Ctrl+N, Ctrl+O | New scene, open a scene or prefab |
 | Ctrl+S, Ctrl+Shift+S | Save (an untitled document asks for a file), save as |
 | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y | Undo, redo |
+| Ctrl+C, Ctrl+X, Ctrl+V | [Copy, cut and paste](#copy-and-paste) the selection, also into another scene |
 | Ctrl+D, Delete | Duplicate, delete the selection (with what hangs off it) |
 | F2 | Rename the selection |
 | W, E, R | The move, rotate and scale gizmo |
 | F | Frame the selection (3D) |
 | Ctrl+P, Ctrl+Shift+P, F10, Ctrl+. | Play (or resume), pause, step one tick, stop |
 | Ctrl+F | Search the assets |
+| Ctrl+Shift+F | [Search the hierarchy](#finding-things) |
 | F1 | The shortcuts window |
 | Esc | Stop placing a prefab, close a dialog |
 | Right or middle drag, wheel | Pan and zoom (2D); in 3D see [Editing in 3D](inspector.md#editing-in-3d) |
@@ -104,7 +130,18 @@ Select an entity and drag a handle:
 **World** and **Local** pick the world's axes or the entity's own. With
 **Snap** on, moves land on a grid (8 pixels in 2D, 0.5 units in 3D), turns
 go in steps (15°) and scales in steps (0.1); the fields next to it change
-the steps. A selection of several entities moves and turns about its
+the steps.
+
+With **To entities** on (2D), a move lines up with what is already in the
+level: when the selected entity's position or one of its sprite's edges
+comes within 8 screen pixels of another entity's position or sprite edge,
+the move puts them on one line, and a pink guide across the view shows
+it. Centres line up, and edges meet, so tiles and platforms sit flush.
+It works on each axis by itself (an arrow in world space only along its
+own), with the gizmo's middle or an entity dragged by itself, and the whole
+selection moves with it. What is being moved, and what hangs off it, is
+never lined up with. With the grid on too, an entity in reach wins.
+Turned sprites line up by their unturned rectangle. A selection of several entities moves and turns about its
 middle. Moving a parent carries what is attached to it.
 
 2D games get these 2D gizmos; 3D games the 3D ones, with a handle per plane
@@ -125,6 +162,37 @@ gone). Opening or reloading a file starts a fresh history.
 
 Closing the window with unsaved changes asks first: **Save**, **Don't
 save** or **Cancel**.
+
+## Copy and paste
+
+**Edit → Copy** (Ctrl+C) takes the selection with what hangs off it, as
+Duplicate and Delete do: what is attached to it, a prefab instance's
+parts, skins and joints. **Paste** (Ctrl+V) spawns copies of it, as one
+undo step, and selects them; **Cut** (Ctrl+X) copies, then deletes the
+selection as one undo step.
+
+What was copied stays when you open another scene or prefab, so this is
+how things move from one level to another. Pasted into the scene they
+came from while the originals are still there, the copies go a little to
+the side (further with each paste); into another scene, or after a cut,
+they land exactly where the originals were.
+
+- Links between the copied entities (attachments, prefab parts, a
+  component of your game that names another copied entity) name the
+  copies.
+- A copied entity that hung off something you didn't copy is pasted as a
+  root, where it was in the world.
+- A component that names an entity you didn't copy still names it when
+  pasted into the same scene; pasted into another scene it names no
+  entity, never whatever has that id there.
+
+The copy is kept as text, a small versioned JSON document
+(`"format": "ponko-clipboard"`), on the editor window's clipboard. That
+clipboard is the editor's own, not the operating system's, so a copy
+pastes within one editor, into any scene or prefab it opens. Text that
+isn't a copy of entities is refused with a message, and a text field that
+has the keyboard keeps Ctrl+C and Ctrl+V for itself. Pasted entities save like any other: scene
+and prefab files don't change.
 
 ## Scenes and prefabs
 
@@ -612,6 +680,11 @@ whatever the game did to it since), as one undo step. **Stop, keep none**
 throws them all away. Entities spawned or deleted while playing are always
 put back.
 
+Save and Save as wait for Stop: while the game plays, the world is what
+the game made of it, not the scene you are editing, and saving it would
+write the game's moves into the level. Stop, keep the edits you want,
+then save.
+
 ## Layout, recent projects and settings
 
 The editor remembers, across runs, the sizes of its panels, whether the
@@ -673,8 +746,18 @@ the same way, and so are the sections and buttons of the
 
 Everything behind the panels is tested without a window: the history and
 its merged drags, the unsaved marker, scene and prefab round trips, the
-file watch, the gizmos' math, and the panels themselves driven by fake
-mouse and keyboard input: Ctrl+S, F2, the close question, dragging a hierarchy row onto another, dragging a number
+file watch, lining a move up with other entities (centres and sprite
+edges, the nearest in reach, the locked axis left alone), the hierarchy's search (the rows it keeps and the order of
+component names), copy, cut and paste (into the same scene and another one, through
+the clipboard's text, saved and opened again, and undone back to the very
+file saved before), the gizmos' math, and the panels themselves driven by fake
+mouse and keyboard input: Ctrl+S, F2, the close question, a search typed into the
+hierarchy and **Select all**, a box dragged over two of three entities
+(and with Shift over the third) then moved as one undo step, saved and
+opened again, a move dragged near another entity with **To
+entities** on (lined up, one undo step back to the very file saved before,
+saved and opened again where it landed), a component added by typing its name and Enter
+(undone back to the very file saved before), dragging a hierarchy row onto another, dragging a number
 in the inspector, and snapped move, rotate and scale drags in 2D and in a
 3D game, each one undo step. The newer parts are tested the same way:
 dragging an asset into the view places it (one undo step), an image

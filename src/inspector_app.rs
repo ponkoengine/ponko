@@ -563,6 +563,27 @@ impl Panels {
                 ui.separator();
                 let selection = self.selection();
                 if ui
+                    .add_enabled(!selection.is_empty(), Button::new(self.labelled("Copy", Action::Copy)))
+                    .clicked()
+                {
+                    self.copy_selection(ui.ctx(), ctx);
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(!selection.is_empty(), Button::new(self.labelled("Cut", Action::Cut)))
+                    .clicked()
+                {
+                    self.cut_selection(ui.ctx(), ctx);
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(self.can_paste(), Button::new(self.labelled("Paste", Action::Paste)))
+                    .clicked()
+                {
+                    self.paste(ctx, None);
+                    ui.close();
+                }
+                if ui
                     .add_enabled(
                         !selection.is_empty(),
                         Button::new(self.labelled("Duplicate", Action::Duplicate)),
@@ -1909,6 +1930,150 @@ mod tests {
         frame(&egui, &mut p, &mut ctx, vec![button(quarter, false)]);
         let turned = ctx.world.get::<T2>(e).unwrap().rotation;
         assert!((turned - std::f32::consts::FRAC_PI_2).abs() < 1e-4, "{turned}");
+    }
+
+    #[test]
+    fn a_move_snapped_to_entities_lines_up_and_undoes_to_the_exact_file() {
+        let file = TempAsset::new("align");
+        let (egui, mut p, mut ctx, e) = busy_editor(&file);
+        let start = ctx.world.get::<T2>(e).unwrap().position;
+        let post = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, start + Vec2::new(100.0, 30.0)));
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        let before = std::fs::read_to_string(&file.file).unwrap();
+        p.select(Some(e), false);
+        p.scene.gizmo2.snap.to_entities = true;
+        frame(&egui, &mut p, &mut ctx, vec![]);
+        // Drag the gizmo's middle 97 pixels right and 5 down (zoom 1): 3
+        // short of the post's x, 25 off its y.
+        let center = ctx.camera.world_to_screen(start);
+        frame(&egui, &mut p, &mut ctx, vec![moved(center)]);
+        assert_eq!(p.scene.gizmo2.hover, Some(crate::edit2d::Handle::Center));
+        frame(&egui, &mut p, &mut ctx, vec![button(center, true)]);
+        let to = center + Vec2::new(97.0, 5.0) * ctx.camera.zoom;
+        frame(&egui, &mut p, &mut ctx, vec![moved(to)]);
+        let post_x = ctx.world.get::<T2>(post).unwrap().position.x;
+        assert_eq!(p.scene.gizmo2.guides, [Some(post_x), None], "a guide where it lined up");
+        frame(&egui, &mut p, &mut ctx, vec![button(to, false)]);
+        assert_eq!(p.scene.gizmo2.guides, [None; 2], "the guide goes with the drag");
+        let end = ctx.world.get::<T2>(e).unwrap().position;
+        assert_eq!(
+            end,
+            Vec2::new(post_x, start.y + 5.0),
+            "x lined up with the post, y as dragged"
+        );
+
+        frame(&egui, &mut p, &mut ctx, vec![command(Key::Z)]);
+        assert_eq!(ctx.world.get::<T2>(e).unwrap().position, start, "one step");
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file.file).unwrap(),
+            before,
+            "undone to the exact file"
+        );
+        ctx.edit(|ed, ctx| ed.redo(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
+        let e = the_entity(&mut ctx);
+        assert_eq!(ctx.world.get::<T2>(e).unwrap().position, end, "saved where it lined up");
+    }
+
+    #[test]
+    fn a_box_dragged_over_empty_space_selects_what_it_touches_to_move_together() {
+        let file = TempAsset::new("box");
+        let (egui, mut p, mut ctx, e) = busy_editor(&file);
+        let start = ctx.world.get::<T2>(e).unwrap().position;
+        let near = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, start + Vec2::new(100.0, 0.0)));
+        let far = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, start + Vec2::new(300.0, 0.0)));
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        let before = std::fs::read_to_string(&file.file).unwrap();
+        p.select(None, false);
+        frame(&egui, &mut p, &mut ctx, vec![]);
+        let screen = |ctx: &Ctx, e| ctx.camera.world_to_screen(ctx.world.get::<T2>(e).unwrap().position);
+        // From empty space above and left of the first to below and right
+        // of the second: the third is outside.
+        let from = screen(&ctx, e) - Vec2::splat(40.0);
+        let to = screen(&ctx, near) + Vec2::splat(40.0);
+        frame(&egui, &mut p, &mut ctx, vec![moved(from)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(from, true)]);
+        frame(&egui, &mut p, &mut ctx, vec![moved(to)]);
+        assert!(p.scene.gizmo2.boxing.is_some(), "a box while the button is down");
+        assert!(p.selection().is_empty(), "nothing selected until it's let go");
+        frame(&egui, &mut p, &mut ctx, vec![button(to, false)]);
+        let mut picked = p.selection();
+        picked.sort_by_key(|e| e.to_bits());
+        assert_eq!(picked, [e, near]);
+        assert!(p.scene.gizmo2.boxing.is_none());
+        assert!(!ctx.editor.can_redo() && !ctx.editor.dirty(), "a box edits nothing");
+
+        // Shift adds a second box's catch to the selection.
+        let from = screen(&ctx, far) - Vec2::splat(40.0);
+        let to = screen(&ctx, far) + Vec2::splat(40.0);
+        let shift = egui::Modifiers::SHIFT;
+        frame(&egui, &mut p, &mut ctx, vec![moved(from)]);
+        frame(
+            &egui,
+            &mut p,
+            &mut ctx,
+            vec![egui::Event::ModifiersChanged(shift), button(from, true)],
+        );
+        frame(&egui, &mut p, &mut ctx, vec![moved(to)]);
+        frame(
+            &egui,
+            &mut p,
+            &mut ctx,
+            vec![button(to, false), egui::Event::ModifiersChanged(egui::Modifiers::NONE)],
+        );
+        assert_eq!(p.selection().len(), 3, "{:?}", p.selection());
+        // A click on empty space without moving clears it.
+        frame(&egui, &mut p, &mut ctx, vec![moved(from)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(from, true)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(from, false)]);
+        assert!(p.selection().is_empty());
+
+        // Box the first two again and drag them 40 pixels right together.
+        let from = screen(&ctx, e) - Vec2::splat(40.0);
+        let to = screen(&ctx, near) + Vec2::splat(40.0);
+        frame(&egui, &mut p, &mut ctx, vec![moved(from)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(from, true)]);
+        frame(&egui, &mut p, &mut ctx, vec![moved(to)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(to, false)]);
+        let grab = screen(&ctx, near);
+        frame(&egui, &mut p, &mut ctx, vec![moved(grab)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(grab, true)]);
+        let drop = grab + Vec2::new(40.0, 0.0);
+        frame(&egui, &mut p, &mut ctx, vec![moved(drop)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(drop, false)]);
+        let step = Vec2::new(40.0 / ctx.camera.zoom, 0.0);
+        assert_eq!(ctx.world.get::<T2>(e).unwrap().position, start + step);
+        assert_eq!(
+            ctx.world.get::<T2>(near).unwrap().position,
+            start + Vec2::new(100.0, 0.0) + step
+        );
+        assert_eq!(
+            ctx.world.get::<T2>(far).unwrap().position,
+            start + Vec2::new(300.0, 0.0)
+        );
+        let moved_file = {
+            ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+            std::fs::read_to_string(&file.file).unwrap()
+        };
+        frame(&egui, &mut p, &mut ctx, vec![command(Key::Z)]);
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file.file).unwrap(),
+            before,
+            "one step, back to the exact file"
+        );
+        ctx.edit(|ed, ctx| ed.redo(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
+        assert_eq!(std::fs::read_to_string(&file.file).unwrap(), moved_file);
+        let e = the_entity(&mut ctx);
+        assert_eq!(
+            ctx.world.get::<T2>(e).unwrap().position,
+            start + step,
+            "opened where it was moved"
+        );
     }
 
     #[test]
@@ -3721,7 +3886,7 @@ mod tests {
         let g = &p.scene.gizmo2;
         format!(
             "dialog {:?}\npicker {:?}\nstatus {:?}\nerror {:?}\nlayout {:?}\nshortcuts {}\nauthor {:?}\n\
-             selection {:?}\nrenaming {:?}\ngizmo {:?} {:?} {}\n3d {}\ndoc {:?} dirty {} undo {} redo {} \
+             selection {:?}\nrenaming {:?}\ngizmo {:?} {:?} {:?}\n3d {}\ndoc {:?} dirty {} undo {} redo {} \
              playing {}\npaused {} tick {}\nworld {:?}",
             app.dialog,
             app.file_picker,
@@ -3734,7 +3899,7 @@ mod tests {
             p.scene.renaming,
             g.mode,
             g.space,
-            g.snap.on,
+            (g.snap.on, g.snap.to_entities),
             p.scene.active3d,
             ctx.editor.doc.path,
             ctx.editor.dirty(),
@@ -3810,7 +3975,17 @@ mod tests {
             ),
             (
                 "Edit",
-                vec!["Undo", "Redo", "Duplicate", "Rename", "Delete", "New entity"],
+                vec![
+                    "Undo",
+                    "Redo",
+                    "Copy",
+                    "Cut",
+                    "Paste",
+                    "Duplicate",
+                    "Rename",
+                    "Delete",
+                    "New entity",
+                ],
             ),
             ("Author", author),
             ("Window", vec!["Assets panel"]),
@@ -3827,6 +4002,10 @@ mod tests {
                 if name == "Redo" {
                     frame(&egui, &mut p, &mut ctx, vec![command(Key::Z)]);
                     assert!(ctx.editor.can_redo());
+                }
+                if name == "Paste" {
+                    frame(&egui, &mut p, &mut ctx, vec![command(Key::C)]);
+                    assert!(p.can_paste());
                 }
                 let count = ctx.world.len();
                 open_menu(&egui, &mut p, &mut ctx, menu);
@@ -3858,6 +4037,12 @@ mod tests {
                     "Reload from disk" => assert!(!ctx.editor.dirty() && !ctx.editor.can_undo(), "{what}"),
                     "Undo" => assert!(ctx.editor.can_redo(), "{what}"),
                     "Redo" => assert!(!ctx.editor.can_redo(), "{what}"),
+                    "Copy" => {
+                        assert!(p.can_paste() && ctx.world.len() == count, "{what}");
+                        assert_eq!(p.status.as_deref(), Some("Copied 1 entity"), "{what}");
+                    }
+                    "Cut" => assert!(!ctx.world.is_alive(e) && p.can_paste(), "{what}"),
+                    "Paste" => assert_eq!(ctx.world.len(), count + 1, "{what}"),
                     "Duplicate" => assert_eq!(ctx.world.len(), count + 1, "{what}"),
                     "Rename" => assert_eq!(p.scene.renaming.as_ref().map(|r| r.0), Some(e), "{what}"),
                     "Delete" => assert_eq!(ctx.world.len(), count - 1, "{what}"),
@@ -3878,7 +4063,7 @@ mod tests {
         let file = TempAsset::new("bar");
         // (the button, what to press first, how to check it)
         type Check = fn(&Panels, &Ctx) -> bool;
-        let cases: [(&str, Option<&str>, Check); 11] = [
+        let cases: [(&str, Option<&str>, Check); 12] = [
             ("Play", None, |_, ctx| ctx.editor.playing() && !ctx.time.is_paused()),
             ("Pause", Some("Play"), |_, ctx| {
                 ctx.editor.playing() && ctx.time.is_paused()
@@ -3901,6 +4086,7 @@ mod tests {
                 p.scene.gizmo2.space == crate::edit2d::Space::World
             }),
             ("Snap", None, |p, _| p.scene.gizmo2.snap.on),
+            ("To entities", None, |p, _| p.scene.gizmo2.snap.to_entities),
         ];
         for (button, first, check) in cases {
             let (egui, mut p, mut ctx, _) = busy_editor(&file);
@@ -4007,6 +4193,7 @@ mod tests {
             };
             match action {
                 Action::Redo => press(&egui, &mut p, &mut ctx, Action::Undo),
+                Action::Paste => press(&egui, &mut p, &mut ctx, Action::Copy),
                 Action::Pause | Action::Stop => press(&egui, &mut p, &mut ctx, Action::Play),
                 Action::Cancel => p.set_dialog(Some(Dialog::New)),
                 Action::Move => p.scene.gizmo2.mode = crate::edit2d::Mode::Scale,
@@ -4021,8 +4208,9 @@ mod tests {
             }
             let after = observable(&p, &ctx);
             let what = format!("{action:?} ({}): {after}", action.describe());
-            if action == Action::Search {
-                // The asset panel's search field takes the keyboard.
+            if matches!(action, Action::Search | Action::FindEntities) {
+                // The asset panel's or the hierarchy's search field takes
+                // the keyboard.
                 assert!(focused.is_none() && egui.memory(|m| m.focused()).is_some(), "{what}");
                 continue;
             }
@@ -4036,6 +4224,9 @@ mod tests {
                 Action::SaveAs => matches!(app.dialog, Some(Dialog::SaveAs { .. })),
                 Action::Undo => ctx.editor.can_redo(),
                 Action::Redo => !ctx.editor.can_redo(),
+                Action::Copy => p.can_paste() && ctx.world.len() == count,
+                Action::Cut => p.can_paste() && !ctx.world.is_alive(e),
+                Action::Paste => ctx.world.len() == count + 1,
                 Action::Duplicate => ctx.world.len() == count + 1,
                 Action::Delete => !ctx.world.is_alive(e),
                 Action::Rename => p.scene.renaming.is_some(),
@@ -4048,7 +4239,7 @@ mod tests {
                 Action::Step => ctx.editor.playing() && ctx.time.is_paused(),
                 Action::Stop => !ctx.editor.playing(),
                 Action::Shortcuts => app.prefs.shortcuts.is_some(),
-                Action::Frame | Action::Search => unreachable!(),
+                Action::Frame | Action::Search | Action::FindEntities => unreachable!(),
             };
             assert!(ok, "{what}");
         }
@@ -4068,5 +4259,84 @@ mod tests {
         p.keys.set(Action::Rename, vec![]);
         assert_eq!(p.key_hint(Action::Rename), "no shortcut");
         assert_eq!(p.labelled("Rename", Action::Rename), "Rename");
+    }
+
+    #[test]
+    fn add_component_lists_what_is_typed_and_enter_adds_the_first_as_one_step() {
+        #[derive(Serialize, Deserialize, Default, Clone, Copy, PartialEq, Debug, ponko_ecs::Component)]
+        #[serde(default)]
+        struct Loot {
+            coins: u32,
+        }
+        let file = TempAsset::new("add-search");
+        let (egui, mut p, mut ctx, e) = busy_editor(&file);
+        ctx.world.reflect::<Loot>();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        let before = std::fs::read_to_string(&file.file).unwrap();
+        frame(&egui, &mut p, &mut ctx, vec![]);
+        click_text(&egui, &mut p, &mut ctx, |t| t == "Add component");
+        let all = texts(&drawn(&egui, &mut p, &mut ctx, vec![]));
+        assert!(
+            all.iter().any(|t| t == "Loot") && all.iter().any(|t| t == "Attached"),
+            "{all:?}"
+        );
+        let shown = texts(&drawn(&egui, &mut p, &mut ctx, vec![egui::Event::Text("lo".into())]));
+        assert!(shown.iter().any(|t| t == "Loot"), "{shown:?}");
+        assert!(!shown.iter().any(|t| t == "Attached"), "filtered out: {shown:?}");
+        frame(&egui, &mut p, &mut ctx, vec![plain(Key::Enter)]);
+        frame(&egui, &mut p, &mut ctx, vec![]);
+        assert_eq!(ctx.world.get::<Loot>(e), Some(&Loot::default()), "{:?}", p.error);
+        assert!(p.add_search.is_empty(), "the search starts afresh");
+
+        // One undo takes it back to the very file saved before; redone,
+        // saved and opened again, it's there.
+        ctx.edit(|ed, ctx| ed.undo(ctx)).unwrap();
+        assert!(ctx.world.get::<Loot>(e).is_none(), "one step");
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        assert_eq!(std::fs::read_to_string(&file.file).unwrap(), before);
+        ctx.edit(|ed, ctx| ed.redo(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
+        let e = the_entity(&mut ctx);
+        assert_eq!(ctx.world.get::<Loot>(e), Some(&Loot::default()));
+    }
+
+    #[test]
+    fn the_hierarchy_search_shows_matches_with_their_parents_and_selects_them() {
+        let file = TempAsset::new("find");
+        let (egui, mut p, mut ctx, e) = busy_editor(&file);
+        ctx.edit(|ed, ctx| ed.rename(ctx, e, "Crab king")).unwrap();
+        let claw = ctx.edit(|ed, ctx| ed.spawn_child(ctx, e)).unwrap();
+        ctx.edit(|ed, ctx| ed.rename(ctx, claw, "Claw")).unwrap();
+        let rock = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, Vec2::ZERO));
+        ctx.edit(|ed, ctx| ed.rename(ctx, rock, "Rock")).unwrap();
+        p.select(None, false);
+        let rows = |shown: &[String]| -> Vec<String> {
+            shown
+                .iter()
+                .filter(|t| t.contains("  #"))
+                .map(|t| t.split("  #").next().unwrap().to_string())
+                .collect()
+        };
+        let all = rows(&texts(&drawn(&egui, &mut p, &mut ctx, vec![])));
+        assert!(all.contains(&"Rock".to_string()), "{all:?}");
+        let find = key(Key::F, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+        frame(&egui, &mut p, &mut ctx, vec![find]);
+        let shown = texts(&drawn(&egui, &mut p, &mut ctx, vec![egui::Event::Text("CLAW".into())]));
+        assert_eq!(p.scene.search, "CLAW", "the field took the keyboard");
+        assert_eq!(rows(&shown), ["Crab king", "Claw"], "the match and the row above it");
+        assert!(shown.iter().any(|t| t == "1 found"), "{shown:?}");
+        click_text(&egui, &mut p, &mut ctx, |t| t == "Select all");
+        assert_eq!(p.selection(), [claw]);
+        // A component's name finds it too, and every word must match.
+        p.scene.search = "transform rock".into();
+        let shown = texts(&drawn(&egui, &mut p, &mut ctx, vec![]));
+        assert_eq!(rows(&shown), ["Rock"]);
+        // Esc in the field clears it.
+        p.scene.focus_search = true;
+        frame(&egui, &mut p, &mut ctx, vec![]);
+        frame(&egui, &mut p, &mut ctx, vec![plain(Key::Escape)]);
+        assert!(p.scene.search.is_empty());
+        assert!(!ctx.editor.can_redo(), "searching edits nothing");
     }
 }

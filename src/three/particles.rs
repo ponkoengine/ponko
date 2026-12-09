@@ -1,5 +1,6 @@
 //! CPU particle pools and lifetime curves. Pools retain their storage between frames.
 use super::{Camera3D, Transform3D, linear};
+use crate::error::OrPanic as _;
 use crate::particles::{ParticleCurve, ParticleGradient, ParticleSpace as ParticleSpace3D};
 use crate::particles2d::{Emission, advance, sheet_frame, validate};
 use crate::{random::Rng, texture::Texture};
@@ -452,8 +453,9 @@ impl ParticleEmitter3D {
     /// let e = ponko::d3::ParticleEmitter::new(ponko::d3::ParticleSettings::default().with_max_particles(64));
     /// assert_eq!(e.live_count(), 0);
     /// ```
+    #[track_caller]
     pub fn new(settings: ParticleSettings3D) -> Self {
-        Self::check(&settings).unwrap_or_else(|e| panic!("{e}"));
+        Self::check(&settings).or_panic();
         let s = &settings;
         Self {
             particles: Vec::with_capacity(s.max_particles),

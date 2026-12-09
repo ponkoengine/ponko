@@ -18,7 +18,7 @@
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
-use ponko::ai::{self, BehaviorTree, Blackboard, Brain, Curve, Key};
+use ponko::ai::{self, BehaviorTree, Blackboard, BlackboardKey, Brain, Curve};
 use ponko::prelude::*;
 
 use crate::{Bench, alloc, report};
@@ -27,10 +27,10 @@ const AGENTS: u32 = 10_000;
 const WARMUP: usize = 30;
 const TICKS: usize = 300;
 
-const HEALTH: Key = Key::new("health");
-const ALERT: Key = Key::new("alert");
-const HUNGER: Key = Key::new("hunger");
-const TIRED: Key = Key::new("tired");
+const HEALTH: BlackboardKey = BlackboardKey::new("health");
+const ALERT: BlackboardKey = BlackboardKey::new("alert");
+const HUNGER: BlackboardKey = BlackboardKey::new("hunger");
+const TIRED: BlackboardKey = BlackboardKey::new("tired");
 
 const TREE: &str = r#"{
   "blackboard": {"health": 1.0, "alert": false, "hunger": 0.0, "tired": 0.0},
@@ -300,7 +300,7 @@ pub fn run(b: &mut Bench) {
             tree.len(),
             std::mem::size_of::<Brain>(),
             std::mem::size_of::<Blackboard>(),
-            std::mem::size_of::<(Key, ponko::ai::Value)>(),
+            std::mem::size_of::<(BlackboardKey, ponko::ai::Value)>(),
         );
     }
 }

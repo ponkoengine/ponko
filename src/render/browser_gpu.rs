@@ -46,6 +46,89 @@ impl WebGpuFallback {
     }
 }
 
+/// How many times the WebGL2 path asks the game's canvas for a context
+/// before it gives up, and how long it waits before each new ask (ms):
+/// right after a WebGPU device is lost, a browser may refuse WebGL2 for a
+/// moment too (its GPU process is starting over), about a second in all.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(super) const WEBGL2_RETRY_MS: [i32; 3] = [100, 300, 600];
+
+/// Why the game's canvas gave no WebGL2 context, from what the browser
+/// said meanwhile (`webglcontextcreationerror` events, their
+/// `statusMessage`). wgpu reports both causes with one message ("webgl2
+/// not available or canvas already in use"); the browser's words tell
+/// them apart.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Webgl2Refusal {
+    /// The canvas already has a context of another kind: something else
+    /// on the page called `getContext()` on it first. Asking again can't
+    /// help. (The engine itself asks the game's canvas for a WebGPU
+    /// context only once WebGPU is known to work, so never before it
+    /// falls back.)
+    Taken(String),
+    /// The browser refused, in these words: WebGL is off or blocked, or
+    /// its GPU process is gone or starting over.
+    Refused(String),
+    /// The browser gave no reason (WebKit, also for a taken canvas).
+    Silent,
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+impl Webgl2Refusal {
+    /// What the browser said while the canvas was asked for WebGL2.
+    pub(super) fn from_browser(messages: &[String]) -> Self {
+        let said: Vec<String> = messages
+            .iter()
+            .map(|m| m.trim())
+            .filter(|m| !m.is_empty())
+            .map(words)
+            .collect();
+        // Chromium: "Canvas has an existing context of a different type".
+        if let Some(taken) = said.iter().find(|m| {
+            let m = m.to_ascii_lowercase();
+            m.contains("existing context") || m.contains("different type")
+        }) {
+            return Self::Taken(taken.clone());
+        }
+        match said.last() {
+            Some(last) => Self::Refused(last.clone()),
+            None => Self::Silent,
+        }
+    }
+
+    /// Whether asking the same canvas again may still work.
+    pub(super) fn may_pass_later(&self) -> bool {
+        !matches!(self, Self::Taken(_))
+    }
+
+    /// The startup error's text: what went wrong, in the browser's words
+    /// where it gave some, and what to do. It begins as every web build's
+    /// surface error does ("could not create a GPU surface (...)"), and
+    /// never repeats wgpu's guess ("webgl2 not available or canvas already
+    /// in use").
+    pub(super) fn message(&self) -> String {
+        match self {
+            Self::Taken(said) => format!(
+                "could not create a GPU surface (the browser says: {said}): the game's canvas \
+                 (<canvas id=\"ponko\">) already has a context of another kind, so it can't draw with WebGL2: \
+                 something on the page called getContext() on it before the game started; leave that canvas \
+                 to the game"
+            ),
+            Self::Refused(said) => format!(
+                "could not create a GPU surface (the browser says: {said}): the browser refused a WebGL2 \
+                 context, also when asked again; use a current browser with hardware acceleration turned on, \
+                 and reload the page"
+            ),
+            Self::Silent => "could not create a GPU surface (the browser gave no WebGL2 context, and no reason): \
+                 WebGL2 is off or unavailable in this browser, or something on the page already called \
+                 getContext() on the game's canvas (<canvas id=\"ponko\">); use a current browser with hardware \
+                 acceleration turned on, and leave that canvas to the game"
+                .to_owned(),
+        }
+    }
+}
+
 /// The browser's message on one line, or a stand-in when it gave none. A
 /// JavaScript error reaches here as wgpu prints it,
 /// `JsValue(OperationError: <message>\n<stack>)`: the message's first line
@@ -64,11 +147,11 @@ fn words(message: &str) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(super) use web::{Opened, open};
+pub(super) use web::{Opened, open, round_trip};
 
 #[cfg(target_arch = "wasm32")]
 mod web {
-    use super::WebGpuFallback;
+    use super::{WebGpuFallback, Webgl2Refusal};
     use crate::error::Error;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
@@ -183,7 +266,7 @@ mod web {
     ) -> Result<Opened, Error> {
         use super::super::startup;
         let instance = instance(display, wgpu::Backends::GL);
-        let surface = startup::result(instance.create_surface(window), startup::Step::Surface)?;
+        let surface = webgl2_surface(&instance, window).await?;
         let adapter = startup::result(
             instance
                 .request_adapter(&wgpu::RequestAdapterOptions {
@@ -205,6 +288,52 @@ mod web {
             device,
             queue,
         })
+    }
+
+    /// The game's canvas as a WebGL2 surface. A refused context is asked
+    /// for again a few times ([`super::WEBGL2_RETRY_MS`]), unless the
+    /// canvas already has a context of another kind; the error then says
+    /// which, in the browser's words ([`Webgl2Refusal`]).
+    async fn webgl2_surface(instance: &wgpu::Instance, window: Arc<Window>) -> Result<wgpu::Surface<'static>, Error> {
+        use wasm_bindgen::JsCast;
+        use wasm_bindgen::closure::Closure;
+        use winit::platform::web::WindowExtWebSys;
+        let canvas = window.canvas();
+        let said = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let said_in_listener = said.clone();
+        let listener = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+            let message = js_sys::Reflect::get(&event, &JsValue::from_str("statusMessage"))
+                .ok()
+                .and_then(|m| m.as_string())
+                .unwrap_or_default();
+            said_in_listener.borrow_mut().push(message);
+        });
+        let listen = |on: bool| {
+            if let Some(canvas) = &canvas {
+                let callback = listener.as_ref().unchecked_ref();
+                let _ = if on {
+                    canvas.add_event_listener_with_callback("webglcontextcreationerror", callback)
+                } else {
+                    canvas.remove_event_listener_with_callback("webglcontextcreationerror", callback)
+                };
+            }
+        };
+        listen(true);
+        let mut waits = super::WEBGL2_RETRY_MS.iter();
+        let result = loop {
+            match instance.create_surface(window.clone()) {
+                Ok(surface) => break Ok(surface),
+                Err(error) => {
+                    let refusal = Webgl2Refusal::from_browser(&said.borrow());
+                    match waits.next() {
+                        Some(&ms) if refusal.may_pass_later() => after_ms(ms).await,
+                        _ => break Err((error, refusal)),
+                    }
+                }
+            }
+        };
+        listen(false);
+        result.map_err(|(_, refusal)| Error::new(crate::error::ErrorKind::Unsupported, refusal.message()))
     }
 
     /// Clears and presents one frame on a small canvas of its own (an
@@ -287,11 +416,37 @@ mod web {
             .is_some_and(|gpu| !gpu.is_undefined() && !gpu.is_null())
     }
 
+    /// Waits for the work sent to `queue` so far to finish on the GPU (at
+    /// most about a second), then for one more task: a device lost
+    /// meanwhile has had its `lost` promise settle, and its device-lost
+    /// callback run, by then.
+    pub(in crate::render) async fn round_trip(queue: &wgpu::Queue) {
+        let done = Arc::new(AtomicBool::new(false));
+        let done_in_callback = done.clone();
+        queue.on_submitted_work_done(move || done_in_callback.store(true, Ordering::Relaxed));
+        for _ in 0..250 {
+            if done.load(Ordering::Relaxed) {
+                break;
+            }
+            next_task().await;
+        }
+        next_task().await;
+    }
+
     /// Waits for the browser's next task (a zero-delay timer), so promises
     /// settled meanwhile have run their callbacks.
     async fn next_task() {
+        after_ms(0).await;
+    }
+
+    /// Waits about `ms` milliseconds (a timer).
+    async fn after_ms(ms: i32) {
         let promise = js_sys::Promise::new(&mut |resolve, _reject| {
-            let scheduled = web_sys::window().is_some_and(|window| window.set_timeout_with_callback(&resolve).is_ok());
+            let scheduled = web_sys::window().is_some_and(|window| {
+                window
+                    .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms)
+                    .is_ok()
+            });
             if !scheduled {
                 let _ = resolve.call0(&JsValue::NULL);
             }
@@ -302,7 +457,76 @@ mod web {
 
 #[cfg(test)]
 mod tests {
-    use super::WebGpuFallback;
+    use super::{WEBGL2_RETRY_MS, WebGpuFallback, Webgl2Refusal};
+
+    #[test]
+    fn a_canvas_taken_by_another_context_is_named_and_not_asked_again() {
+        // Chromium's words when the canvas has a context of another kind.
+        let taken = Webgl2Refusal::from_browser(&["Canvas has an existing context of a different type".into()]);
+        assert_eq!(
+            taken,
+            Webgl2Refusal::Taken("Canvas has an existing context of a different type".into())
+        );
+        assert!(!taken.may_pass_later());
+        let message = taken.message();
+        assert!(
+            message.starts_with("could not create a GPU surface (the browser says: Canvas has an existing context"),
+            "{message}"
+        );
+        assert!(
+            message.contains("<canvas id=\"ponko\">") && message.contains("getContext()"),
+            "{message}"
+        );
+        assert!(
+            !message.contains("webgl2 not available or canvas already in use"),
+            "{message}"
+        );
+    }
+
+    fn taken_message() -> String {
+        Webgl2Refusal::Taken("Canvas has an existing context of a different type".into()).message()
+    }
+
+    #[test]
+    fn a_refused_webgl2_context_is_asked_again_and_reported_in_the_browsers_words() {
+        // A refusal (a GPU process starting over, WebGL blocked) may pass
+        // on a later ask; the last words are the ones reported, on one line.
+        let refused = Webgl2Refusal::from_browser(&[
+            String::new(),
+            "Could not create a WebGL context, VENDOR = 0xffff".into(),
+            "Web page caused context loss and was blocked\n  at getContext".into(),
+        ]);
+        assert_eq!(
+            refused,
+            Webgl2Refusal::Refused("Web page caused context loss and was blocked".into())
+        );
+        assert!(refused.may_pass_later());
+        let message = refused.message();
+        assert!(
+            message.contains("(the browser says: Web page caused context loss and was blocked)"),
+            "{message}"
+        );
+        assert!(message.contains("hardware acceleration"), "{message}");
+        // Without words (WebKit says nothing, also for a taken canvas), it
+        // is asked again, and the error names both causes, not wgpu's guess.
+        assert_eq!(Webgl2Refusal::from_browser(&["  ".into()]), Webgl2Refusal::Silent);
+        assert!(Webgl2Refusal::Silent.may_pass_later());
+        let silent = Webgl2Refusal::Silent.message();
+        assert!(
+            silent.starts_with("could not create a GPU surface (the browser gave no WebGL2 context"),
+            "{silent}"
+        );
+        assert!(
+            silent.contains("<canvas id=\"ponko\">") && silent.contains("hardware acceleration"),
+            "{silent}"
+        );
+        for message in [silent, taken_message(), message] {
+            assert!(!message.contains("canvas already in use"), "{message}");
+        }
+        // About a second of asking in all, not a hang.
+        let total: i32 = WEBGL2_RETRY_MS.iter().sum();
+        assert!((500..=2000).contains(&total), "{total} ms");
+    }
 
     #[test]
     fn every_fallback_logs_one_line_that_names_webgl2_and_the_reason() {

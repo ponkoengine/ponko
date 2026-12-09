@@ -434,8 +434,8 @@ jobs:
       # walk-through from the package, started from an unrelated folder with
       # a data folder of its own: three shards, a save at a shrine, quitting
       # to the title, continuing the saved run, the gate and the title again;
-      # headless (no window, no GPU). Opening it in a window on each OS is a
-      # person's job (scripts/checklists/).
+      # headless (no window, no GPU), then in a window. Playing it by hand on
+      # each OS is a person's job (scripts/checklists/shard-grove.md).
       - name: "package-smoke / The 3D game's download, with ponko package's own smoke run"
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && env.LINUX_PACKAGE == 'true' }}
         run: cargo run -p ponko_cli -- package --example shard_grove --features navmesh,physics3d --profile dev --out target/package-grove
@@ -453,6 +453,30 @@ jobs:
           cd "$work/elsewhere"
           PONKO_DATA_DIR="$work/data" "$exe" --smoke headless --report report.json
           python -c "import json, sys; r = json.load(open(sys.argv[1])); print(json.dumps(r)); t = r['tally']; ok = r['finished'] and r['mode'] == 'headless' and t['saves'] >= 1 and t['loads'] >= 1 and t['wins'] == 1 and r['warden_joints'] > 0 and r['path_corners'] > 0; sys.exit(0 if ok else 1)" report.json
+          test -f "$work/data/shard-grove/records.json"
+          cd "$GITHUB_WORKSPACE"
+      # The same walk-through in a real window on the GPU (WARP on a Windows
+      # runner without one, software Vulkan under xvfb on Linux): the frames
+      # are drawn, so `frames` counts them.
+      - name: "package-smoke / The 3D game's walk-through from its package, in a window"
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && env.LINUX_PACKAGE == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=$(find target/package-grove -maxdepth 1 -type d -name 'shard-grove-*' | head -n 1)
+          exe=$(find "$dir" -type f \( -name shard_grove -o -name shard_grove.exe \) | head -n 1)
+          test -n "$exe" || { echo "no shard_grove program in $dir"; exit 1; }
+          exe="$GITHUB_WORKSPACE/$exe"
+          work="$RUNNER_TEMP/grove window"
+          mkdir -p "$work/elsewhere" "$work/data"
+          cd "$work/elsewhere"
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            PONKO_DATA_DIR="$work/data" xvfb-run -a "$exe" --smoke window --report report.json
+          else
+            PONKO_DATA_DIR="$work/data" "$exe" --smoke window --report report.json
+          fi
+          python -c "import json, sys; r = json.load(open(sys.argv[1])); print(json.dumps(r)); t = r['tally']; ok = r['finished'] and r['mode'] == 'window' and r['frames'] > 0 and t['saves'] >= 1 and t['loads'] >= 1 and t['wins'] == 1; sys.exit(0 if ok else 1)" report.json
+          test -f "$work/data/shard-grove/records.json"
           cd "$GITHUB_WORKSPACE"
       # Linux keeps no frame pointers by default, so the native crash
       # backtrace tests check the whole chain only in a build that has them

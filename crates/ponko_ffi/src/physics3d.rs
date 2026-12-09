@@ -745,6 +745,7 @@ pub unsafe extern "C" fn ponko_ctx_physics3d_free_mesh(
 /// let s = unsafe { ponko_ctx_cast_ray3d(std::ptr::null_mut(), Default::default(), Default::default(), 1.0, ponko_query_filter3d(), &mut found, &mut hit) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_ray3d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_cast_ray3d(
     ctx: *mut crate::PonkoCtx,
@@ -779,6 +780,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray3d(
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_cast_ray3d_all(std::ptr::null_mut(), Default::default(), Default::default(), 1.0, ponko_ffi::ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_ray3d_all_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_cast_ray3d_all(
     ctx: *mut crate::PonkoCtx,
@@ -815,6 +817,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray3d_all(
 /// let s = unsafe { ponko_ctx_cast_sphere3d(std::ptr::null_mut(), Default::default(), 0.5, Default::default(), 1.0, ponko_query_filter3d(), &mut found, &mut hit) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_sphere3d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_cast_sphere3d(
     ctx: *mut crate::PonkoCtx,
@@ -851,6 +854,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_sphere3d(
 /// let s = unsafe { ponko_ctx_cast_capsule3d(std::ptr::null_mut(), Default::default(), 1.0, 0.3, Default::default(), 1.0, ponko_query_filter3d(), &mut found, &mut hit) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_capsule3d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_cast_capsule3d(
     ctx: *mut crate::PonkoCtx,
@@ -886,6 +890,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_capsule3d(
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_overlap_sphere3d(std::ptr::null_mut(), Default::default(), 1.0, ponko_ffi::ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_sphere3d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_overlap_sphere3d(
     ctx: *mut crate::PonkoCtx,
@@ -917,6 +922,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_sphere3d(
 /// let q = ponko_ffi::ponko_quat_identity();
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_overlap_box3d(std::ptr::null_mut(), Default::default(), Default::default(), q, ponko_ffi::ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_box3d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_overlap_box3d(
     ctx: *mut crate::PonkoCtx,
@@ -948,6 +954,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_box3d(
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_overlap_capsule3d(std::ptr::null_mut(), Default::default(), 1.0, 0.3, ponko_ffi::ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_capsule3d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_overlap_capsule3d(
     ctx: *mut crate::PonkoCtx,

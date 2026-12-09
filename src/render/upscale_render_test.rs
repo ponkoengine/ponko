@@ -811,7 +811,7 @@ pub(super) fn checker_texture(rig: &mut BatchRig) -> crate::texture::Texture {
             | wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+        view_formats: super::render_test_support::image_view_formats(device),
     });
     rig.gpu.queue.write_texture(
         texture.as_image_copy(),
@@ -1270,6 +1270,26 @@ fn frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs() {
         });
         rig.gpu.queue.submit([encoder.finish()]);
     }
+    // MetalFX's interpolator where it runs (macOS), else AMD's generator,
+    // which runs on every GPU with compute shaders.
+    let fsr = !supported && crate::render::fsr_fg::support(&rig.gpu.device).is_ok();
+    // AMD's output: linear half floats, written by a compute pass.
+    let fsr_output = || {
+        rig.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("generated"),
+            size: wgpu::Extent3d {
+                width: SIZE.0,
+                height: SIZE.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+    };
     // As in a game: one frame generated between each two drawn ones of the
     // camera pan (about two pixels a frame). MetalFX's interpolator hands
     // back the drawn frame for its first two (measured on an Apple M4 Max,
@@ -1277,7 +1297,7 @@ fn frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs() {
     // checked.
     let mut last: Option<wgpu::Texture> = None;
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
-    let mut output = None;
+    let mut output = fsr.then(fsr_output);
     let mut checked = None;
     for n in 0..8 {
         pose(&mut rig, Scene::Pan, &movers, n * 10);
@@ -1298,18 +1318,20 @@ fn frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs() {
         }
         if let Some(previous) = &last {
             let made = rig.renderer.generate_frame(
-                &rig.gpu.device,
+                (&rig.gpu.device, &rig.gpu.queue),
                 (previous, &current, &ui, output.as_ref().unwrap_or(&ui)),
                 1.0 / 60.0,
+                fsr,
             );
             match (&output, made) {
                 (Some(_), Some(made)) => {
                     rig.gpu.queue.submit([made]);
+                    rig.renderer.generation_submitted();
                     checked = Some((previous.clone(), current.clone()));
                 }
                 // Nowhere to generate into, and no generator: nothing is
                 // generated.
-                (None, made) => assert!(!supported && made.is_none(), "no generator here"),
+                (None, made) => assert!(!supported && !fsr && made.is_none(), "no generator here"),
                 (Some(_), None) => panic!("a supported GPU with motion this frame generates a frame ({n})"),
             }
         }
@@ -1318,9 +1340,20 @@ fn frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs() {
     let (Some(output), Some((before, after))) = (output, checked) else {
         return;
     };
+    // The truth half way: the camera drawn at the pose between the last two.
+    pose(&mut rig, Scene::Pan, &movers, 65);
+    rig.frame();
+    let middle = kept_frame(&rig);
+    // AMD's output (linear half floats) in the drawn frames' format, to
+    // compare.
+    let output = if fsr {
+        in_format_of(&rig, &output, &after)
+    } else {
+        output
+    };
     let read = |t: &wgpu::Texture| support::Image::read(&rig.gpu.device, &rig.gpu.queue, t);
-    let (before, after, generated) = (read(&before), read(&after), read(&output));
-    for image in [&before, &generated, &after] {
+    let (before, after, generated, middle) = (read(&before), read(&after), read(&output), read(&middle));
+    for image in [&before, &generated, &after, &middle] {
         support::keep_image(image);
     }
     // Neither drawn frame (the negative control), and between them: closer
@@ -1335,4 +1368,101 @@ fn frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs() {
         to_before < apart && to_after < apart,
         "the generated frame lies between the drawn ones: {to_before} and {to_after} against {apart}"
     );
+    // Moved, not faded: nearer the picture half way than a cross-fade of
+    // the two drawn frames is (which shows everything twice).
+    let faded = support::Image {
+        width: before.width,
+        height: before.height,
+        rgba: before
+            .rgba
+            .iter()
+            .zip(&after.rgba)
+            .map(|(a, b)| ((u16::from(*a) + u16::from(*b)) / 2) as u8)
+            .collect(),
+    };
+    let (to_middle, faded_to_middle) = (mean_error(&generated, &middle), mean_error(&faded, &middle));
+    eprintln!("frame generation: {to_middle} from the picture half way, a cross-fade {faded_to_middle}");
+    assert!(
+        to_middle < faded_to_middle,
+        "the generated frame follows the motion: {to_middle} from the picture half way, a cross-fade {faded_to_middle}"
+    );
+}
+
+/// `source` (any float format) drawn into a new texture in `like`'s format.
+fn in_format_of(rig: &BatchRig, source: &wgpu::Texture, like: &wgpu::Texture) -> wgpu::Texture {
+    let device = &rig.gpu.device;
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("converted"),
+        size: like.size(),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: like.format(),
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("convert"),
+        source: wgpu::ShaderSource::Wgsl(
+            "@group(0) @binding(0) var source: texture_2d<f32>;
+             @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+                 let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+                 return vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
+             }
+             @fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+                 return vec4<f32>(textureLoad(source, vec2<i32>(at.xy), 0).rgb, 1.0);
+             }"
+            .into(),
+        ),
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("convert"),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(like.format().into())],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("convert"),
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&source.create_view(&Default::default())),
+        }],
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("convert"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.create_view(&Default::default()),
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+    rig.gpu.queue.submit([encoder.finish()]);
+    target
 }

@@ -988,8 +988,10 @@ impl Renderer3D {
                             ops: wgpu::Operations {
                                 load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                                 // Kept for the held items' motion, drawn
-                                // over it after the color pass.
-                                store: if self.view_model_motion() {
+                                // over it after the color pass, and with one
+                                // sample, where this is the image the later
+                                // passes read (nothing resolves into it).
+                                store: if self.view_model_motion() || taa.resolve().is_none() {
                                     wgpu::StoreOp::Store
                                 } else {
                                     wgpu::StoreOp::Discard
@@ -1075,6 +1077,8 @@ impl Renderer3D {
                                         || self.screen.taa_on
                                         // The motion pass reads it after the frame.
                                         || self.platform_upscale.motion_on()
+                                        // AMD's frame generator reads it after the frame.
+                                        || self.frame_generation
                                         || !self.effects.frame.is_empty()
                                         || !self.effects.target_frame.is_empty()
                                         || !self.lists.scene_computes.is_empty()

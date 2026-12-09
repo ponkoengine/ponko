@@ -118,7 +118,19 @@ not open a device: <the browser's words>`, `... the WebGPU device was lost
 as it opened: <the browser's words>`, `... a canvas can't show WebGPU
 frames: a test frame failed: <the browser's words>`). A WebGPU start logs
 `ponko: drawing with WebGPU`. Only when WebGL2 fails too does the page show a startup error
-(next sections). A WebGPU device lost later, while the game runs, is a
+(next sections).
+
+Right after it lost a WebGPU device, a browser may refuse WebGL2 for a
+moment as well (its GPU process starting over). The engine asks the canvas
+again a few times, for about a second, before it gives up, and the startup
+error then gives the browser's own words (its `webglcontextcreationerror`),
+such as `could not create a GPU surface (the browser says: Web page caused
+context loss and was blocked)`. A canvas holds one kind of context for
+good, so leave `<canvas id="ponko">` to the game: if a script on the page
+calls `getContext()` on it first, no fallback can draw there, and the error
+says so (`the game's canvas (<canvas id="ponko">) already has a context of
+another kind`; a browser that gives no reason, such as Safari, gets an
+error naming both causes: WebGL2 unavailable, or the canvas taken). A WebGPU device lost later, while the game runs, is a
 [failure while playing](#failures-while-playing): a game can't switch
 backends mid-game.
 
@@ -158,6 +170,7 @@ fails when it is out of date; `PONKO_UPDATE_BOOK=1 cargo test -p ponko
 | `global_illumination` | no, off: sky and ambient light only | no, off: sky and ambient light only |
 | `decals` | no, decals are not drawn | no, decals are not drawn |
 | `multisampling` | yes | no, no multisampling: edges are smoothed only by FXAA or SMAA, if chosen |
+| `frame_generation` | no, every frame shown is a drawn one (a browser shows one image per animation frame) | no, every frame shown is a drawn one |
 | `fsr_upscaling` | yes | no, the engine's temporal upscaler (Upscaler::Temporal) scales the frame |
 <!-- web-backend-table:end -->
 
@@ -377,8 +390,12 @@ nowhere; panics appear in the browser's developer console and on the page
 
 The generated page keeps “Loading…” visible until window creation, graphics
 initialization and setup finish. It displays the engine's error if neither
-WebGPU nor WebGL2 can start, the WebGL2 context is lost during startup, or
-setup returns an error. Use `try_setup` with fallible loading calls for assets
+WebGPU nor WebGL2 can start, the WebGL2 context or the WebGPU device is lost
+during startup, or setup returns an error. (A WebGPU device lost after the
+engine chose WebGPU but before setup ran can't fall back to WebGL2 any more,
+because the canvas keeps its WebGPU context: setup doesn't run on it, and the
+error, kind `Unsupported`, reads like the one while playing, “The WebGPU
+device was destroyed during startup: … Reload the page to try again.”) Use `try_setup` with fallible loading calls for assets
 the game needs to start:
 
 ```rust,no_run

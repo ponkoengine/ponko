@@ -526,6 +526,7 @@ pub unsafe extern "C" fn ponko_ctx_set_gesture_settings(
 /// # Safety
 /// Context live or null; `controls` readable for `count` elements (or null
 /// with count 0), their strings NUL-terminated.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_touch_controls_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_set_touch_controls(
     ctx: *mut PonkoCtx,

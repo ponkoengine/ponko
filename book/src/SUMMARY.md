@@ -8,7 +8,7 @@
 - [Key concepts](key-concepts.md)
 - [Tutorial: a first 2D game](tutorial-2d.md)
 - [Tutorial: a first 3D game](tutorial-3d.md)
-- [Cookbook: fifty small recipes](cookbook/index.md)
+- [Cookbook: small recipes](cookbook/index.md)
   - [Moving things](cookbook/moving.md)
   - [Fighting and collecting](cookbook/gameplay.md)
   - [Time and timers](cookbook/time.md)
@@ -135,6 +135,7 @@
 # Other languages
 
 - [C and C++](c-cpp.md)
+  - [The 1.0 C ABI](c-abi-1.0.md)
 
 # Reference
 
@@ -160,3 +161,4 @@
   - [Workspace test coverage](test-coverage.md)
   - [Check results: macOS](check-results/macos.md)
   - [Check results: Linux](check-results/linux.md)
+  - [Check results: guide review](check-results/guide-review.md)

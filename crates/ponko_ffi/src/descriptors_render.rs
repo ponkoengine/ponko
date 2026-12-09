@@ -17,9 +17,11 @@ use ponko::render::{AutoExposure, DepthOfField, Post, PostVolume, SplitToning, U
 use crate::ctx::ctx_access;
 use crate::descriptors::{Versioned, read_desc, write_desc};
 use crate::particles::{entity, settings_from_c};
+#[allow(deprecated)] // the _ex form forwards to it until ABI 3
+use crate::three::ponko_ctx_set_target_cameras;
 use crate::three::{
-    PonkoCamera3D, PonkoPost, PonkoTargetCamera, PonkoVec3, camera_from_c, camera_to_c, ponko_ctx_set_target_cameras,
-    post_from_c, post_to_c, target_camera_to_c,
+    PonkoCamera3D, PonkoPost, PonkoTargetCamera, PonkoVec3, camera_from_c, camera_to_c, post_from_c, post_to_c,
+    target_camera_to_c,
 };
 use crate::types::{PonkoColor, PonkoTexture, texture_from_c, texture_to_c, to_c};
 use crate::{Failure, PonkoCtx, PonkoParticleSettings3D, PonkoStatus, boundary, invalid};
@@ -1025,6 +1027,7 @@ pub unsafe extern "C" fn ponko_target_camera_ex_from(
 /// let s = unsafe { ponko_ffi::ponko_ctx_set_target_cameras_ex(std::ptr::null_mut(), std::ptr::null(), 0) };
 /// assert_eq!(s, ponko_ffi::PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_set_target_cameras_ex(
     ctx: *mut PonkoCtx,
@@ -1468,6 +1471,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // compares with the fixed-layout form ABI 3 removes
     fn softness_and_camera_flags_reach_the_engine() {
         use crate::PonkoStatus::{PONKO_INVALID_ARGUMENT as BAD, PONKO_OK as OK};
         use crate::ctx::with_ctx;
@@ -1604,6 +1608,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // compares with the fixed-layout form ABI 3 removes
     fn the_post_round_trips_through_its_versioned_form() {
         let mut p = Post::default();
         p.split_toning.shadows = Color::rgb(0.35, 0.5, 0.6);

@@ -14,14 +14,39 @@ export const CASES = {
   "missing-asset": "asset",
   "no-graphics": "startup",
   "context-lost": "startup",
+  "device-lost-at-start": "startup",
   panic: "panic",
   stall: "stall",
 };
-// Ticks the simulation must advance in the 3 s progress window. A coarse
-// bound, not a frame-rate assertion: 60 Hz for 3 s gives ~180 ticks, and it
-// must stay above STALL_AFTER in examples/common/web_smoke.rs, since a `stall`
-// run seen early (at tick 1) still advances that far.
-export const MIN_PROGRESS_TICKS = 60;
+// The target exceeds STALL_AFTER in examples/common/web_smoke.rs, so an
+// intentionally stalled fixture can never reach it, even from its first tick.
+const MIN_PROGRESS_TICKS = 60;
+const PROGRESS_IDLE_MS = 3000;
+
+/** Checks for forward progress without assuming a rate for a running game. */
+export class SimulationProgress {
+  constructor(before, now, editMode) {
+    this.before = before;
+    this.started = now;
+    this.lastTick = before.ticks;
+    this.lastTickAt = now;
+    this.editMode = editMode;
+  }
+
+  sample(state, now) {
+    const drewFrame = state?.frames > this.before.frames;
+    const ranTicks = this.editMode || state?.ticks >= this.before.ticks + MIN_PROGRESS_TICKS;
+    if (drewFrame && ranTicks) return "ready";
+    if (!drewFrame && now - this.started >= PROGRESS_IDLE_MS) return "frames-stopped";
+    if (state?.ticks > this.lastTick) {
+      this.lastTick = state.ticks;
+      this.lastTickAt = now;
+    }
+    if (!ranTicks && now - this.lastTickAt >= PROGRESS_IDLE_MS) return "ticks-stopped";
+    return "waiting";
+  }
+}
+
 // The longest one browser call may take once the game runs (reading the
 // state, a click, a key, a screenshot). Each takes well under a second; a
 // call that doesn't return means the browser hung or its page crashed.
@@ -31,7 +56,8 @@ export class UsageError extends Error {}
 
 export const USAGE =
   "usage: smoke.mjs (--dir <built site> | --fixture <name> [--build]) [--browser chromium|firefox|webkit]\n" +
-  "                 [--backend auto|webgpu|webgl2] [--case ok|missing-asset|no-graphics|context-lost|panic|stall]\n" +
+  "                 [--backend auto|webgpu|webgl2] [--case ok|missing-asset|no-graphics|context-lost|\n" +
+  "                                                               device-lost-at-start|panic|stall]\n" +
   "                 [--out <artifacts dir>] [--timeout <startup seconds>] [--run-timeout <seconds>]\n" +
   "                 [--allow-unsupported | --require-gpu]\n" +
   "                 [--asset <file under assets/>] [--asset-size <W>x<H>|none]\n" +

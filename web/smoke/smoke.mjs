@@ -37,7 +37,7 @@ import {
   CALL_TIMEOUT_MS,
   CASES,
   EXIT,
-  MIN_PROGRESS_TICKS,
+  SimulationProgress,
   RETRY_ATTRIBUTE,
   USAGE,
   UsageError,
@@ -490,7 +490,7 @@ async function main() {
     // calling a backend unsupported.
     step = "probing the browser's WebGPU and WebGL2";
     if (args.case !== "no-graphics") {
-      const backend = args.case === "context-lost" ? "webgl2" : args.backend;
+      const backend = args.case === "context-lost" ? "webgl2" : args.case === "device-lost-at-start" ? "webgpu" : args.backend;
       for (let attempt = 1; ; attempt++) {
         const probeContext = await browser.newContext();
         report.capabilities = await probe(probeContext, url, backend);
@@ -542,6 +542,20 @@ async function main() {
             await lost;
           }
           return fetchAsset(url, ...options);
+        };
+      });
+    }
+    if (args.case === "device-lost-at-start") {
+      // The browser destroys the WebGPU device as the game's canvas is
+      // configured with it: after the engine chose WebGPU (the canvas is
+      // its now), before setup ran.
+      await context.addInitScript(() => {
+        if (!globalThis.GPUCanvasContext) return;
+        const configure = GPUCanvasContext.prototype.configure;
+        GPUCanvasContext.prototype.configure = function (config) {
+          const result = configure.call(this, config);
+          if (this.canvas?.id === "ponko") config.device.destroy();
+          return result;
         };
       });
     }
@@ -609,6 +623,7 @@ async function main() {
     const expectedStartup = {
       "no-graphics": ["Unsupported", "WebGPU or WebGL2"],
       "context-lost": ["Unsupported", "WebGL2 context was lost during startup"],
+      "device-lost-at-start": ["Unsupported", "The WebGPU device was destroyed during startup"],
       "missing-asset": args.fixture === "web_smoke" ? ["NotFound", args.asset] : null,
     }[args.case];
     let snapshot;
@@ -705,24 +720,26 @@ async function main() {
       }
     }
 
-    // 3. Progress: the fixed-step simulation keeps ticking. The bound is
-    //    coarse, not a frame-rate assertion: 60 Hz for 3 s gives ~180 ticks,
-    //    and the bound must stay above STALL_AFTER in examples/web_smoke.rs,
-    //    since a `stall` run seen early (at tick 1) still advances that far.
+    // 3. Wait for ticks and a new frame. The idle deadline detects a
+    //    stall, while the run watchdog bounds even a steadily slow game.
     step = "checking that the simulation keeps running";
     const before = snapshot.state;
-    await sleep(3000);
-    snapshot = await call(smokeState(page));
-    let failure = appFailure(snapshot.status);
-    if (failure) throw await settled(failure);
-    report.progress = { before, after: snapshot.state };
-    log(`after 3s: ${JSON.stringify(snapshot.state)}`);
-    if (snapshot.state.frames <= before.frames) {
-      throw new Failure("stall", `frames stopped at ${before.frames}`);
+    const progress = new SimulationProgress(before, performance.now(), args.editMode);
+    let failure;
+    for (;;) {
+      snapshot = await call(smokeState(page));
+      failure = appFailure(snapshot.status);
+      if (failure) throw await settled(failure);
+      report.progress = { before, after: snapshot.state };
+      const status = progress.sample(snapshot.state, performance.now());
+      if (status === "ready") break;
+      if (status === "frames-stopped") throw new Failure("stall", `frames stopped at ${before.frames}`);
+      if (status === "ticks-stopped") {
+        throw new Failure("stall", `the simulation stopped advancing: ${before.ticks} -> ${snapshot.state?.ticks} ticks`);
+      }
+      await sleep(100);
     }
-    if (!args.editMode && snapshot.state.ticks < before.ticks + MIN_PROGRESS_TICKS) {
-      throw new Failure("stall", `the simulation stalled: ${before.ticks} -> ${snapshot.state.ticks} ticks in 3s`);
-    }
+    log(`simulation progressed: ${JSON.stringify(snapshot.state)}`);
 
     // 3b. Music asked for at setup waits for the first click: the engine
     //     opens no AudioContext before it (a browser would keep it suspended).

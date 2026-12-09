@@ -49,7 +49,7 @@ Net::web_addr                    networking.md     # same
 NetMessages::accept_web          networking.md     # same
 NetMessages::join_web            networking.md     # same
 NetMessages::web_addr            networking.md     # same
-GltfScene::nav_source            blender.md        # read the nodes and their places with ponko_gltf_scene_load, and bake from mesh data of your own (ponko_nav_sources_add_mesh)
+GltfScene::nav_source            blender.md        # read the nodes and their places with ponko_ctx_load_gltf_scene, and bake from mesh data of your own (ponko_nav_sources_add_mesh)
 LobbyClient::join_web            lobby.md          # C and C++ lobby clients join over UDP, so a C or C++ web game has none
 Signaling                        webrtc.md         # C and C++ WebRTC endpoints are signaled through a lobby client (ponko_net_messages_rtc_host, _rtc_join)
 RtcConfig::turn                  webrtc.md         # not bound yet: C and C++ WebRTC endpoints take STUN servers only (stun_urls)
@@ -110,3 +110,4 @@ Material::texture_transform      3d.md             # not bound yet: a file's tex
 Material::alpha_cutoff           3d.md             # not bound yet: C cutout materials cut at the file's alphaCutoff, or at 0.5
 AnimationClip::with_property_tracks  3d.md         # not bound yet: clips loaded from files play their visibility and material tracks from C; C can't build or read them
 MeshData::sweep_chunks            3d.md             # Native callers build one mesh with ponko_mesh_data_sweep
+Graphics::set_camera_relative    3d.md             # not bound yet: C and C++ games draw from zero; shift the origin to stay precise

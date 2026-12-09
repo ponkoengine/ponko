@@ -168,6 +168,9 @@ src/render/metalfx/macos.rs | make_temporal | src/render/upscale_render_test.rs:
 src/render/metalfx/macos.rs | temporal_support | src/render/upscale_render_test.rs::metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal_upscaler_elsewhere | gpu
 src/render/metalfx/macos.rs | with_device | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
 src/render/memory.rs | metal_allocated_bytes | src/render/gpu_memory_render_test.rs::adapter_figure_child | gpu
+# Frame generation's presented pacing on Direct3D 12: the swap chain's
+# statistics, read through wgpu's DX12 surface.
+src/render/gpu.rs | dxgi_statistics | src/render/gpu.rs::swap_chain_statistics_are_read_without_failing | windows
 src/render/memory.rs | dxgi_video_memory | src/render/memory.rs::dxgi_reports_the_video_memory_of_a_real_adapter | windows
 # DLSS (feature `dlss`, experimental): NGX started, asked and shut down on
 # the Vulkan or Direct3D 12 device behind wgpu's, the window's Vulkan

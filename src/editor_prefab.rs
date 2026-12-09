@@ -193,7 +193,8 @@ fn outline(ctx: &Ctx, path: &str) -> Result<Rc<PrefabFile>, Error> {
         return Ok(file.clone());
     }
     let (_, text) = ctx.assets.read_text(path)?;
-    let json: Value = serde_json::from_str(&text).map_err(|e| Error::from(e).with_path(path))?;
+    let json: Value =
+        serde_json::from_str(&text).map_err(|e| crate::error::json_syntax(&text, &e).context(path).with_path(path))?;
     let file = PrefabFile::parse(&json).map_err(|e| Error::new(ErrorKind::Json, e).with_path(path))?;
     Ok(Rc::new(file))
 }
@@ -480,7 +481,7 @@ impl Editor {
     /// them, as one undo step. `which` names them by (member, component).
     pub fn revert_overrides(&mut self, ctx: &mut Ctx, root: Entity, which: &[(usize, String)]) -> Result<(), Error> {
         let cmp = compare(ctx, root)?;
-        let mark = self.undo.len();
+        let mark = self.mark();
         let chosen = cmp
             .overrides
             .iter()
@@ -504,7 +505,7 @@ impl Editor {
     /// deleted from it, it is placed again (a new root, which is returned).
     pub fn revert_instance(&mut self, ctx: &mut Ctx, root: Entity) -> Result<Entity, Error> {
         let cmp = compare(ctx, root)?;
-        let mark = self.undo.len();
+        let mark = self.mark();
         let root = if cmp.missing > 0 {
             self.replace_instance(ctx, root, &[])?
         } else {
@@ -631,7 +632,7 @@ impl Editor {
                 written.push(e);
             }
         }
-        let mark = self.undo.len();
+        let mark = self.mark();
         // Its parts are the file's entities now, in the file's order.
         let parts: Vec<u64> = written[1..].iter().map(|e| e.to_bits()).collect();
         if !parts.is_empty() || ctx.world.get::<PrefabParts>(root).is_some() {
@@ -688,7 +689,7 @@ impl Editor {
         }
         let file = tree_json(ctx, path, &slice, &[])?;
         write_prefab(ctx, path, &file)?;
-        let mark = self.undo.len();
+        let mark = self.mark();
         for (u, before) in users.iter().zip(&befores) {
             self.sync_instance(ctx, *u, before)?;
         }

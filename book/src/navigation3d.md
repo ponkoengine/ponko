@@ -54,6 +54,13 @@ second for a 500 m square at the defaults, so use a coarser `cell_size` and
 `cell_height` (for example 0.5 and 0.25) for the largest levels. Smaller tiles
 make carving cheaper, which is why the default is not larger.
 
+A world that shifts its origin ([Large worlds](3d.md#large-worlds)) keeps its
+navmesh: `ponko::origin::shift` moves the agents' destinations and paths and
+the obstacles with everything else, and the `NavMesh` resource turns each
+position at the way in and out, so agents walk on without planning again. A
+mesh loaded from bytes is in the coordinates it was baked in, so load it
+before shifting.
+
 Sample explicitly when accepting a distant click or spawn position. Sampling
 uses Euclidean distance, including vertical distance. `find_path` accepts endpoints
 close to the surface (two cells horizontally and climb plus two cell heights
@@ -185,6 +192,9 @@ Shapes and turns are Rust-only for now: the C and C++ obstacle calls make
 unturned boxes, as before.
 
 ## Baking ahead of time
+
+> **Not in 0.2.0.** On `main`, for 0.2.1. With 0.2.0 from crates.io,
+> [depend on `main`](getting-started.md#your-first-game) to use it now.
 
 A big level costs a bake at every start, before any agent can path: 1.7 s for
 the example's village of a thousand houses. `NavMesh::to_bytes()` keeps the

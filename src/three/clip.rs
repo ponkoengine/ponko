@@ -2,7 +2,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use super::{Joint, Material, Skeleton};
+use super::{Material, Skeleton, SkeletonJoint};
 use crate::error::{Error, ErrorKind};
 use glam::{Quat, Vec4};
 
@@ -412,7 +412,7 @@ struct ClipData {
     properties: Vec<PropertyAnimation>,
     /// Whether `properties` has a material's (counted in `MATERIAL_CLIPS`).
     materials: bool,
-    joints: Arc<[Joint]>,
+    joints: Arc<[SkeletonJoint]>,
     bindings: Mutex<Vec<Binding>>,
 }
 
@@ -471,7 +471,7 @@ impl Drop for ClipData {
 }
 #[derive(Debug, Clone)]
 struct Binding {
-    joints: Arc<[Joint]>,
+    joints: Arc<[SkeletonJoint]>,
     indices: Vec<Option<usize>>,
 }
 
@@ -489,7 +489,7 @@ struct Binding {
 #[derive(Debug, Clone)]
 pub struct AnimationClip(Arc<ClipData>);
 impl AnimationClip {
-    pub(crate) fn source_joints(&self) -> &Arc<[Joint]> {
+    pub(crate) fn source_joints(&self) -> &Arc<[SkeletonJoint]> {
         &self.0.joints
     }
     /// Makes a clip from tracks for `source`. Duration is the last key time.
@@ -629,7 +629,7 @@ impl AnimationClip {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::anim::{AnimatedProperty, AnimationClip, AnimationTrack, Interpolation, PropertyAnimation, Skeleton};
-    /// let s = Skeleton::new(vec![ponko::anim::Joint::new("lamp", None)]);
+    /// let s = Skeleton::new(vec![ponko::anim::SkeletonJoint::new("lamp", None)]);
     /// let off = AnimationTrack::new(vec![0.0, 1.0], vec![Vec4::X, Vec4::ZERO], Interpolation::Step);
     /// let blink = AnimationClip::new("blink", &s, vec![])
     ///     .with_property_tracks(vec![PropertyAnimation::new(AnimatedProperty::JointVisible(0), off)]);
@@ -832,7 +832,7 @@ mod tests {
     use crate::d3::Transform as Transform3D;
     use glam::Vec3;
     fn skeleton(names: &[&str]) -> Skeleton {
-        Skeleton::new(names.iter().map(|n| Joint::new(*n, None)).collect())
+        Skeleton::new(names.iter().map(|n| SkeletonJoint::new(*n, None)).collect())
     }
     fn track(interpolation: Interpolation, values: Vec<Vec4>) -> AnimationTrack {
         AnimationTrack::new(vec![0.0, 2.0], values, interpolation)

@@ -25,8 +25,9 @@ impl Extensions {
     }
 
     /// Why plugin `name` can't be added now, if it can't: it was added
-    /// already, or a dependency wasn't added before it.
-    pub(super) fn check_plugin(&self, name: &str, dependencies: &[&str]) -> Result<(), Error> {
+    /// already ([`missing_dependency`](Self::missing_dependency) checks its
+    /// dependencies).
+    pub(super) fn check_plugin(&self, name: &str) -> Result<(), Error> {
         if self.has_plugin(name) {
             return Err(Error::new(
                 ErrorKind::Invalid,
@@ -35,17 +36,35 @@ impl Extensions {
                 ),
             ));
         }
-        if let Some(missing) = dependencies.iter().find(|d| !self.has_plugin(d)) {
-            return Err(Error::new(
-                ErrorKind::Invalid,
-                format!(
-                    "plugin `{name}` needs plugin `{missing}`, which wasn't added before it: add `{missing}` first"
-                ),
-            ));
-        }
         Ok(())
     }
 
+    /// The first of `dependencies` not added yet, if any.
+    pub(super) fn missing_dependency<'d>(&self, dependencies: &[&'d str]) -> Option<&'d str> {
+        dependencies.iter().copied().find(|d| !self.has_plugin(d))
+    }
+}
+
+/// Plugin `name` was added before plugin `missing`, which it needs. The
+/// game knows when it starts whether `missing` came later (`added_later`:
+/// move the call up) or never (add it).
+pub(super) fn missing_dependency_error(name: &str, missing: &str, added_later: bool) -> Error {
+    let fix = if added_later {
+        format!(
+            "it is added later: move the `.plugin(...)` call that adds `{missing}` above the one that adds `{name}`"
+        )
+    } else {
+        format!("the game never adds it: add `{missing}` with `.plugin(...)` before the call that adds `{name}`")
+    };
+    Error::new(
+        ErrorKind::Invalid,
+        format!(
+            "plugin `{name}` needs plugin `{missing}`, which wasn't added before it; {fix} (dependencies set up and run first)"
+        ),
+    )
+}
+
+impl Extensions {
     /// Why debug toggle `name` can't be added, if it can't.
     pub(super) fn check_toggle(&self, name: &str) -> Result<(), Error> {
         let invalid = |why: String| Err(Error::new(ErrorKind::Invalid, why));

@@ -28,7 +28,7 @@ use crate::render::{
     InstanceLevel, Material, MaterialDesc, Mesh, MeshData, Model, ShadowFilter,
 };
 use crate::texture::Texture;
-use crate::three::{Blend, GpuMaterialDesc, Joint, Scene3D, Skeleton, SkyLight};
+use crate::three::{Blend, GpuMaterialDesc, Scene3D, Skeleton, SkeletonJoint, SkyLight};
 use crate::{color::Color, ctx::Ctx};
 use ponko_ecs::Component;
 
@@ -448,7 +448,7 @@ impl SceneBench {
         let target = output.create_view(&Default::default());
         // Boxed, with the context: the bench is moved around by value, and
         // tests that hold one come close to a test thread's 2 MiB stack.
-        let renderer = Box::new(Renderer3D::new(
+        let mut renderer = Box::new(Renderer3D::new(
             &device,
             &layout,
             output.format(),
@@ -457,6 +457,7 @@ impl SceneBench {
             samples,
             solid_prepass,
         ));
+        super::record_bench::match_views(&device, &mut renderer);
         let mut ctx = Box::new(Ctx::new(
             1.0 / 60.0,
             Vec2::new(setup.size.0 as f32, setup.size.1 as f32),
@@ -690,7 +691,7 @@ impl SceneBench {
             usage: wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+            view_formats: super::record_bench::image_view_formats(&self.device),
         });
         self.queue.write_texture(
             texture.as_image_copy(),
@@ -830,17 +831,16 @@ impl SceneBench {
         const JOINTS: usize = 16;
         const SIDES: u32 = 12;
         let height = 1.8;
-        let skeleton = Skeleton::new(
-            (0..JOINTS)
-                .map(|j| {
-                    Joint::new(format!("joint {j}"), j.checked_sub(1)).with_rest(Transform3D::at(Vec3::new(
-                        0.0,
-                        if j == 0 { 0.0 } else { height / JOINTS as f32 },
-                        0.0,
-                    )))
-                })
-                .collect(),
-        );
+        let skeleton =
+            Skeleton::new(
+                (0..JOINTS)
+                    .map(|j| {
+                        SkeletonJoint::new(format!("joint {j}"), j.checked_sub(1)).with_rest(Transform3D::at(
+                            Vec3::new(0.0, if j == 0 { 0.0 } else { height / JOINTS as f32 }, 0.0),
+                        ))
+                    })
+                    .collect(),
+            );
         let mut data = MeshData::default();
         let rings = JOINTS as u32 + 1;
         for ring in 0..rings {

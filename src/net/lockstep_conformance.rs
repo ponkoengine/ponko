@@ -49,6 +49,7 @@
 //! | A peer that stops keeps resending until the others have its inputs, then says goodbye | `a_leaving_peer_resends_until_the_others_have_its_inputs` |
 //! | A leaving peer doesn't wait for a peer that went quiet | `a_leaving_peer_gives_up_on_a_quiet_peer` |
 //! | The same script gives the same traffic | `the_same_script_gives_the_same_traffic` |
+//! | Through the relay, a player who leaves the lobby room ends the session at once with that reason, not after the timeout | `a_relayed_session_ends_at_once_when_a_player_leaves_the_room` |
 //!
 //! # What the two protocols share, and what stays different
 //!
@@ -56,7 +57,8 @@
 //! addresses, with synthetic addresses for transports that have none), the
 //! polling model (the game thread calls in, nothing blocks, no thread or
 //! async runtime), protocol-owned reliability and liveness (resends,
-//! `BYE`, a silence timeout; the transport never reports a disconnect),
+//! `BYE`, a silence timeout; the transport reports a disconnect only when
+//! it knows of one, as the lobby relay does when a member leaves the room),
 //! caller-owned time, and this scripted network, which implements both
 //! transport traits on one `Port`.
 //!
@@ -695,6 +697,40 @@ const RELEASE_SEED: u64 = 0x5EED_0479;
 /// another protocol version is ignored, never misread; one of this version
 /// is answered. Fed the first datagram each release's client sent
 /// (`tests/fixtures/releases/<tag>/lockstep-hello.bin`).
+/// The lobby server tells the room at once when a member leaves it: a
+/// relay session doesn't wait out the silence timeout for a player who is
+/// gone. The room's host leaving ends every client's session; a client
+/// leaving ends the host's (lockstep needs every player).
+#[cfg(feature = "lobby")]
+#[test]
+fn a_relayed_session_ends_at_once_when_a_player_leaves_the_room() {
+    for leaver in [0, 2] {
+        let mut s = Session::relayed(3, |n| n, |_| {});
+        s.run_to(20);
+        assert_eq!(s.states(), vec![NetState::Running; 3]);
+        let player = s.nets[leaver].player();
+        s.nets[leaver]
+            .relay_lobby()
+            .expect("a relay session")
+            .leave_room()
+            .unwrap();
+        // Well within the 10 s timeout: a few relay round trips.
+        s.step(20);
+        assert_eq!(s.nets[leaver].state(), NetState::Lost);
+        let told: Vec<usize> = if leaver == 0 { vec![1, 2] } else { vec![0] };
+        for i in told {
+            assert_eq!(s.nets[i].state(), NetState::Lost, "endpoint {i} after {leaver} left");
+            let error = s.nets[i].error().expect("a reason");
+            let expected = if leaver == 0 {
+                "the host left the lobby room".to_string()
+            } else {
+                format!("player {player} left the lobby room")
+            };
+            assert_eq!(error, expected, "endpoint {i}");
+        }
+    }
+}
+
 #[test]
 fn every_releases_lockstep_hello_is_welcomed_or_ignored_by_its_version() {
     use super::scripted::release_datagrams;
