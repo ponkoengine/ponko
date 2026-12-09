@@ -135,7 +135,7 @@ Each links to its entry, with the code before and after, in [Migrating from 0.1 
 - [`ponko::anim::AnimationState` is `#[non_exhaustive]`](migrating-to-0.2.md#ponkoanimanimationstate-is-non_exhaustive)
 - [`ponko::anim::MotionChild` is `#[non_exhaustive]`](migrating-to-0.2.md#ponkoanimmotionchild-is-non_exhaustive)
 - [`ponko::anim::AnimationEvent` is `#[non_exhaustive]`](migrating-to-0.2.md#ponkoanimanimationevent-is-non_exhaustive)
-- [`ponko::anim::SkeletonJoint` is `#[non_exhaustive]`: struct literals outside the engine no longer compile](migrating-to-0.2.md#ponkoanimjoint-is-non_exhaustive-struct-literals-outside-the-engine-no-longer-compile)
+- [`ponko::anim::Joint` is `#[non_exhaustive]`: struct literals outside the engine no longer compile](migrating-to-0.2.md#ponkoanimjoint-is-non_exhaustive-struct-literals-outside-the-engine-no-longer-compile)
 - [`ponko::anim::JointAnimation` is `#[non_exhaustive]`](migrating-to-0.2.md#ponkoanimjointanimation-is-non_exhaustive)
 - [`ponko::anim::MorphAnimation` is `#[non_exhaustive]`](migrating-to-0.2.md#ponkoanimmorphanimation-is-non_exhaustive)
 - [`ponko::anim::MorphTarget` is `#[non_exhaustive]`](migrating-to-0.2.md#ponkoanimmorphtarget-is-non_exhaustive)
