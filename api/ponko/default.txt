@@ -8816,7 +8816,6 @@ pub ponko::render::GpuFeature::StorageBuffers
 pub ponko::render::GpuFeature::TemporalAntialiasing
 pub ponko::render::GpuFeature::Timestamps
 impl ponko::render::GpuFeature
-pub const ponko::render::GpuFeature::ALL: [ponko::render::GpuFeature; 13]
 pub fn ponko::render::GpuFeature::all() -> &'static [ponko::render::GpuFeature]
 pub fn ponko::render::GpuFeature::is_3d(self) -> bool
 pub fn ponko::render::GpuFeature::is_platform(self) -> bool
