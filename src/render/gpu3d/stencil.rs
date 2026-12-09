@@ -21,7 +21,7 @@
 //! as it was. The switch rebuilds what draws into the scene depth, as a
 //! change of sample count does, and stays for the renderer's life.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 
 use super::shaders::{ShaderPipelines, Shaders};
 use super::{Instancing, PipelineRole, ShaderVariant, Sides};
@@ -95,7 +95,13 @@ pub(super) struct StencilPipelines {
     /// Whether some material ever had a stencil: the scene depth then has
     /// stencil bits.
     pub(super) wanted: bool,
+    /// The pipelines of shader sets replaced by a composition with other
+    /// parts (see [`StencilPipelines::adopt`]), while those sets are kept:
+    /// switching back takes them instead of building them again.
+    kept: Vec<(Weak<ShaderPipelines>, Sides, wgpu::StencilState, Pipelines)>,
 }
+
+type Pipelines = Arc<[OnceLock<Option<wgpu::RenderPipeline>>; SLOTS]>;
 
 impl StencilPipelines {
     /// Material `id` now draws with `stencil` (or none), shader `slot` and
@@ -162,9 +168,16 @@ impl StencilPipelines {
             let current = &shaders.sets[(set.slot as usize).min(shaders.sets.len() - 1)];
             if !Arc::ptr_eq(&set.shader, current) {
                 set.shader = current.clone();
-                set.pipelines = unbuilt();
+                set.pipelines = self
+                    .kept
+                    .iter()
+                    .find(|(s, sides, state, _)| {
+                        std::ptr::eq(s.as_ptr(), Arc::as_ptr(current)) && *sides == set.sides && *state == set.state
+                    })
+                    .map_or_else(unbuilt, |(.., pipelines)| pipelines.clone());
             }
         }
+        self.kept.retain(|(s, ..)| s.strong_count() > 0);
         self.share();
     }
 
@@ -262,17 +275,7 @@ impl StencilPipelines {
         let n = INSTANCING.iter().position(|&x| x == instancing)?;
         let slot = (n * ROLES.len() + r) * 2 + usize::from(read_only);
         set.pipelines[slot]
-            .get_or_init(|| {
-                let mut state = set.state.clone();
-                if read_only {
-                    state.write_mask = 0;
-                }
-                let variant = ShaderVariant::new(set.sides, instancing);
-                let start = crate::perf::Instant::now();
-                let built = set.shader.builder.build_stencil(variant, role, state);
-                set.shader.counters.built(start.elapsed());
-                built
-            })
+            .get_or_init(|| build_slot(&set.shader, set.sides, &set.state, slot))
             .as_ref()
     }
 
@@ -282,17 +285,142 @@ impl StencilPipelines {
     pub(super) fn view_model_cutout(&self, id: u32, instancing: Instancing) -> Option<&wgpu::RenderPipeline> {
         let set = self.by_material.get(id as usize)?.as_ref()?;
         let n = INSTANCING.iter().position(|&x| x == instancing)?;
-        set.pipelines[ROLES.len() * INSTANCING.len() * 2 + n]
-            .get_or_init(|| {
-                let variant = ShaderVariant::new(set.sides, instancing);
-                let start = crate::perf::Instant::now();
-                let built = set.shader.builder.build_view_model_cutout(variant, set.state.clone());
-                set.shader.counters.built(start.elapsed());
-                Some(built)
-            })
+        let slot = ROLES.len() * INSTANCING.len() * 2 + n;
+        set.pipelines[slot]
+            .get_or_init(|| build_slot(&set.shader, set.sides, &set.state, slot))
             .as_ref()
     }
 
+    /// The stencil pipeline sets drawn now and which of their pipelines are
+    /// built, for a composition built off the frame (see
+    /// `Shaders::set_parts`); `None` without stencil materials.
+    pub(super) fn parts(&self) -> Option<StencilParts> {
+        let mut drawn: Vec<StencilDrawn> = Vec::new();
+        for &id in &self.ids {
+            let Some(set) = self.by_material[id as usize].as_ref() else {
+                continue;
+            };
+            if drawn.iter().any(|d| {
+                std::ptr::eq(d.shader.as_ptr(), Arc::as_ptr(&set.shader))
+                    && d.sides == set.sides
+                    && d.state == set.state
+            }) {
+                continue;
+            }
+            drawn.push(StencilDrawn {
+                shader: Arc::downgrade(&set.shader),
+                sides: set.sides,
+                state: set.state.clone(),
+                built: std::array::from_fn(|i| set.pipelines[i].get().is_some()),
+            });
+        }
+        (!drawn.is_empty()).then_some(StencilParts { drawn })
+    }
+
+    /// The pipelines built off the frame for `new`, the shader set that
+    /// replaces `old`: the materials drawing with `old` take them.
+    pub(super) fn adopt(&mut self, old: &Arc<ShaderPipelines>, new: &Arc<ShaderPipelines>, built: Vec<StencilBuilt>) {
+        for &id in &self.ids {
+            let Some(set) = self.by_material[id as usize].as_mut() else {
+                continue;
+            };
+            if !Arc::ptr_eq(&set.shader, old) {
+                continue;
+            }
+            if let Some(b) = built.iter().find(|b| b.sides == set.sides && b.state == set.state) {
+                if !self.kept.iter().any(|(s, sides, state, _)| {
+                    std::ptr::eq(s.as_ptr(), Arc::as_ptr(old)) && *sides == set.sides && *state == set.state
+                }) {
+                    self.kept
+                        .push((Arc::downgrade(old), set.sides, set.state.clone(), set.pipelines.clone()));
+                }
+                set.shader = new.clone();
+                set.pipelines = b.pipelines.clone();
+            }
+        }
+    }
+}
+
+/// One stencil pipeline set drawn when a composition started.
+struct StencilDrawn {
+    shader: Weak<ShaderPipelines>,
+    sides: Sides,
+    state: wgpu::StencilState,
+    built: [bool; SLOTS],
+}
+
+/// What composing the material shaders again for new parts needs to build
+/// their stencil pipelines off the frame (see `StencilPipelines::parts`).
+pub(super) struct StencilParts {
+    drawn: Vec<StencilDrawn>,
+}
+
+/// A stencil pipeline set built off the frame for a shader set composed
+/// with new parts.
+pub(super) struct StencilBuilt {
+    sides: Sides,
+    state: wgpu::StencilState,
+    pipelines: Pipelines,
+}
+
+impl StencilParts {
+    /// The stencil pipeline sets `old` had, built for `new` (the same
+    /// shader composed with new parts) on the calling thread: the slots
+    /// that were built.
+    pub(super) fn build_for(&self, old: &ShaderPipelines, new: &ShaderPipelines) -> Vec<StencilBuilt> {
+        self.drawn
+            .iter()
+            .filter(|d| std::ptr::eq(d.shader.as_ptr(), old))
+            .map(|d| {
+                let pipelines = unbuilt();
+                for (slot, cell) in pipelines.iter().enumerate() {
+                    if d.built[slot] {
+                        let _ = cell.set(build_slot(new, d.sides, &d.state, slot));
+                    }
+                }
+                StencilBuilt {
+                    sides: d.sides,
+                    state: d.state.clone(),
+                    pipelines,
+                }
+            })
+            .collect()
+    }
+}
+
+/// Stencil pipeline `slot` of a material drawing with `shader`, `sides` and
+/// `state` (see [`SLOTS`]), counted as a build.
+fn build_slot(
+    shader: &ShaderPipelines,
+    sides: Sides,
+    state: &wgpu::StencilState,
+    slot: usize,
+) -> Option<wgpu::RenderPipeline> {
+    let start = crate::perf::Instant::now();
+    let roles = ROLES.len() * INSTANCING.len() * 2;
+    let built = if slot < roles {
+        let instancing = INSTANCING[slot / (ROLES.len() * 2)];
+        let role = ROLES[(slot / 2) % ROLES.len()];
+        let mut state = state.clone();
+        if slot % 2 == 1 {
+            state.write_mask = 0;
+        }
+        shader
+            .builder
+            .build_stencil(ShaderVariant::new(sides, instancing), role, state)
+    } else {
+        let instancing = INSTANCING[slot - roles];
+        Some(
+            shader
+                .builder
+                .build_view_model_cutout(ShaderVariant::new(sides, instancing), state.clone()),
+        )
+    };
+    shader.counters.built(start.elapsed());
+    built
+}
+
+impl StencilPipelines {
     /// Where material `id` draws among the solid ones: 0 without a stencil
     /// (first), otherwise after them by its [`Stencil::order`].
     pub(super) fn rank(&self, id: u32) -> u64 {
