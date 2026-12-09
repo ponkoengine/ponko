@@ -129,7 +129,10 @@ simulation changes.
 
 `ctx.net.state()` says where the session is: `Connecting`, `Running`, or
 `Lost` (a player was silent for longer than the timeout, 10 s by default,
-or the host refused us; `ctx.net.error()` says why). `ctx.net.player()` and
+the session didn't start within it, or the host refused us;
+`ctx.net.error()` says why). A host of another Ponko version ignores a
+joiner rather than refusing it, so a joiner that gets no answer says that
+this may be why, and a host still missing players says how many joined. `ctx.net.player()` and
 `players()` say who's who; `stats()` counts packets and bytes sent.
 
 ### Over Steam
