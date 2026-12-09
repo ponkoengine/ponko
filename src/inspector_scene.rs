@@ -122,6 +122,9 @@ pub(crate) struct Gizmo2 {
     pub drag: Option<(crate::edit2d::Drag, editor::Before)>,
     /// The handle under the mouse, drawn highlighted.
     pub hover: Option<crate::edit2d::Handle>,
+    /// A selection box being dragged in the 2D view (see
+    /// `inspector_box.rs`).
+    pub boxing: Option<super::select_box::Boxing>,
     /// Where the move being dragged lined up with another entity: the x
     /// of a vertical guide and the y of a horizontal one (world units).
     pub guides: [Option<f32>; 2],
@@ -135,6 +138,7 @@ impl Default for Gizmo2 {
             snap: crate::edit2d::Snap::pixels(),
             drag: None,
             hover: None,
+            boxing: None,
             guides: [None; 2],
         }
     }
