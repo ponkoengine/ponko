@@ -465,7 +465,11 @@ fn hdr_off_leaves_the_post_settings_the_sdr_shader_reads_unchanged() {
     for flat in [Some(1.0), Some(0.5)] {
         let mut want = plain;
         want.camera[2] = 1.0;
-        assert_eq!(bytemuck::bytes_of(&plain.hdr(flat)), bytemuck::bytes_of(&want), "{flat:?}");
+        assert_eq!(
+            bytemuck::bytes_of(&plain.hdr(flat)),
+            bytemuck::bytes_of(&want),
+            "{flat:?}"
+        );
     }
     let on = plain.hdr(Some(4.0));
     assert_eq!((on.mode[3], on.camera[2]), (1, 4.0));
@@ -697,7 +701,11 @@ fn an_hdr_frame_at_no_headroom_clips_to_white_like_sdr() {
     ctx.scene3d.camera.look_at(Vec3::ZERO);
     ctx.render_frame();
     let (format, hdr) = output(&mut ctx);
-    assert_eq!(format, wgpu::TextureFormat::Rgba16Float, "relative scRGB: 1.0 is SDR white");
+    assert_eq!(
+        format,
+        wgpu::TextureFormat::Rgba16Float,
+        "relative scRGB: 1.0 is SDR white"
+    );
     assert!(at(&hdr, BOX)[0] > 0.9, "the cube is drawn: {:?}", at(&hdr, BOX));
     let brightest = hdr.iter().map(|p| p[0].max(p[1]).max(p[2])).fold(0.0, f32::max);
     assert!(brightest <= 1.0 + 1e-3, "nothing above white: {brightest}");

@@ -214,7 +214,11 @@ impl OutputUniform {
     /// `choice`'s encoding with paper white at `paper` nits.
     pub fn new(choice: &OutputChoice, paper: f32) -> Self {
         let scale = if choice.relative { 1.0 } else { paper / SCRGB_NITS };
-        let pq_paper = if choice.relative { APPLE_PQ_SDR_WHITE_NITS } else { paper };
+        let pq_paper = if choice.relative {
+            APPLE_PQ_SDR_WHITE_NITS
+        } else {
+            paper
+        };
         Self {
             mode: [choice.encoding as u32, 0, 0, 0],
             params: [scale, pq_paper, 0.0, 0.0],
@@ -907,7 +911,10 @@ mod tests {
                 choice.encoding
             );
         }
-        assert_eq!(choose_output_as(wgpu::Backend::Metal, &offered, Some(HdrEncoding::Sdr)), None);
+        assert_eq!(
+            choose_output_as(wgpu::Backend::Metal, &offered, Some(HdrEncoding::Sdr)),
+            None
+        );
         drop(surface);
         drop(layer);
     }
@@ -922,7 +929,11 @@ mod tests {
             "whatever paper white the game asks for"
         );
         let windows = choose_output_as(wgpu::Backend::Dx12, &dx12(), Some(HdrEncoding::Pq)).unwrap();
-        assert_eq!(OutputUniform::new(&windows, 200.0).params[1], 200.0, "absolute elsewhere");
+        assert_eq!(
+            OutputUniform::new(&windows, 200.0).params[1],
+            200.0,
+            "absolute elsewhere"
+        );
 
         // Its peak and metadata follow the headroom over SDR white, in the
         // nits the layer is written in: 4x headroom is 400 nits there.
