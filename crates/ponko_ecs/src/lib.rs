@@ -1,13 +1,13 @@
 //! # ponko_ecs
 //!
-//! The entity-component-system behind Ponko, built for simulations
-//! with millions of entities.
+//! Store entities with typed components, then query and update the
+//! components together. See the [ECS guide](https://ponko.dev/guide/ecs.html)
+//! for examples of queries, resources, and deferred commands.
 //!
 //! - **Entities** are cheap handles ([`Entity`]).
 //! - **Components** are plain Rust types that opt in with
 //!   `#[derive(Component)]` (or `impl Component for Type {}`).
-//! - **Queries** loop over every entity that has a set of components, as fast
-//!   as a hand-written loop over arrays.
+//! - **Queries** loop over every entity that matches a set of components.
 //! - **Resources** are global values stored in the world.
 //! - **Commands** record changes to apply after a query finishes.
 //!
@@ -42,8 +42,7 @@
 //! (see [`World::raw`]).
 //!
 //! Most games use this crate through [`ponko`](https://docs.rs/ponko/), whose
-//! systems get the world as `ctx.world`; the guide's
-//! [ECS chapter](https://ponko.dev/guide/ecs.html) explains it with examples.
+//! systems get the world as `ctx.world`.
 //! The main types: [`World`] (entities, components, resources), the query
 //! builder from [`World::query`], [`Commands`] for deferred changes, and
 //! [`Component`] with its derive.

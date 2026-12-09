@@ -444,6 +444,10 @@ pub(crate) struct Renderer3D {
     clouds: Option<Box<super::clouds::Clouds>>,
     /// How far the kit's clouds have drifted with the wind so far.
     cloud_drift: glam::Vec2,
+    /// How far the volumetric clouds' billows have drifted: 1.3 times the
+    /// wind's drift, plus every origin shift once (a shift moves the
+    /// weather and the billows alike, by the shift).
+    billow_drift: glam::Vec2,
     /// How many models in view the frame culled as hidden.
     pub occluded: usize,
     /// This frame has more instances than the device's largest buffer
@@ -1225,7 +1229,11 @@ impl Renderer3D {
                 globals_dirty: false,
                 material_sampler,
                 anisotropy: DEFAULT_ANISOTROPY,
-                linear_views: true,
+                // The window's renderer turns these off where the device has
+                // no view formats (`Renderer::make_three`); in tests, the
+                // suites' own renderers follow the device the same way, so a
+                // fixture can't ask OpenGL for views it doesn't have.
+                linear_views: cfg!(not(test)) || linear_views_in_test(device),
                 white,
                 arrays: Vec::new(),
                 white_array: array_view(white_array),
@@ -1290,6 +1298,7 @@ impl Renderer3D {
             kit: None,
             clouds: None,
             cloud_drift: glam::Vec2::ZERO,
+            billow_drift: glam::Vec2::ZERO,
             frame_bind_group,
             lights,
             frame_sources,
@@ -3012,3 +3021,15 @@ mod vertex_motion_render_test;
 #[cfg(test)]
 #[path = "transmission_render_test.rs"]
 mod transmission_render_test;
+
+/// Tests: whether a renderer made on `device` reads sprite images through
+/// linear views (see `render_test_support::has_view_formats`).
+#[cfg(test)]
+fn linear_views_in_test(device: &wgpu::Device) -> bool {
+    super::render_test_support::has_view_formats(device)
+}
+
+#[cfg(not(test))]
+fn linear_views_in_test(_: &wgpu::Device) -> bool {
+    true
+}

@@ -155,7 +155,7 @@ fn resize_row(ctx: &mut Ctx, menu: ponko::ui::UiId) -> ponko::ui::UiId {
     let panel = ui.panel(row).layout(UiLayout::fixed(40.0, 20.0)).id();
     ui.label(row, "[color=#fc0]Gold[/color] [b]x3[/b] [u]each[/u]")
         .rich()
-        .align(ponko::ui::UiTextAlign::Center)
+        .align(ponko::text::TextAlign::Center)
         .layout(UiLayout::fixed(140.0, 24.0));
     ui.label(
         row,

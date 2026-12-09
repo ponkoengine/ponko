@@ -19,11 +19,17 @@ use glam::Vec2;
 #[cfg(feature = "editor")]
 #[path = "editor_author.rs"]
 pub(crate) mod author;
+#[cfg(feature = "inspector")]
+#[path = "editor_clipboard.rs"]
+pub(crate) mod clipboard;
 #[cfg(feature = "editor")]
 #[path = "editor_cook.rs"]
 pub(crate) mod cook;
 #[path = "editor_document.rs"]
 mod document;
+#[cfg(feature = "inspector")]
+#[path = "editor_find.rs"]
+pub(crate) mod find;
 #[cfg(all(feature = "editor", feature = "3d"))]
 #[path = "editor_gltf.rs"]
 pub(crate) mod gltf;
@@ -439,12 +445,48 @@ impl Editor {
         self.remap.insert(old, new);
     }
 
+    /// The entities of `snapshot` came back as `back`: components of the
+    /// other entities that still name one of them by its old id (a prefab
+    /// instance brought back before its deleted part) name the new one.
+    fn repoint(&self, ctx: &mut Ctx, snapshot: &[(Entity, Value)], back: &[Entity]) -> Result<(), crate::error::Error> {
+        let old: HashSet<u64> = snapshot.iter().map(|(e, _)| e.to_bits()).collect();
+        let fresh: HashSet<Entity> = back.iter().copied().collect();
+        let mut stale = Vec::new();
+        for a in ctx.world.raw_ref().archetypes() {
+            for &e in a.entities() {
+                if fresh.contains(&e) {
+                    continue;
+                }
+                let Ok(Value::Object(components)) = ctx.world.entity_json(e) else {
+                    continue;
+                };
+                for (name, value) in components {
+                    if names_any(&value, &old) {
+                        stale.push((e, name, value));
+                    }
+                }
+            }
+        }
+        if stale.is_empty() {
+            return Ok(());
+        }
+        // Read again through the remap: entity fields name the new ones,
+        // other numbers are what they were.
+        let world = &mut ctx.world;
+        Entity::with_remap(&self.remap, || {
+            for (e, name, value) in stale {
+                world.set_json(e, &name, value)?;
+            }
+            Ok::<_, crate::reflect::ReflectError>(())
+        })?;
+        Ok(())
+    }
+
     /// Writes component `name` of `e` (adding it if missing), with undo.
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn set(&mut self, ctx: &mut Ctx, e: Entity, name: &str, value: Value) -> Result<(), crate::error::Error> {
         let before = ctx.world.get_json(e, name).ok();
-        ctx.load_scene_assets(&json!({ name: &value }))?;
-        ctx.world.set_json(e, name, value)?;
+        write_component(ctx, e, name, value, &before)?;
         self.record(Undo::Component {
             e,
             name: name.to_string(),
@@ -471,8 +513,8 @@ impl Editor {
             self.open = Some(key);
             return Ok(());
         }
-        ctx.load_scene_assets(&json!({ name: &value }))?;
-        ctx.world.set_json(e, name, value)?;
+        let now = ctx.world.get_json(e, name).ok();
+        write_component(ctx, e, name, value, &now)?;
         // The step keeps the value from before the drag; the world is in
         // a state it wasn't in before.
         self.state = self.new_state();
@@ -484,7 +526,7 @@ impl Editor {
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn set_resource(&mut self, ctx: &mut Ctx, name: &str, value: Value) -> Result<(), crate::error::Error> {
         let before = ctx.world.resource_json(name)?;
-        ctx.world.set_resource_json(name, value)?;
+        write_resource(ctx, name, value, &before)?;
         self.record(Undo::Resource {
             name: name.to_string(),
             before,
@@ -502,7 +544,8 @@ impl Editor {
             self.open = Some(key);
             return Ok(());
         }
-        ctx.world.set_resource_json(name, value)?;
+        let now = ctx.world.resource_json(name)?;
+        write_resource(ctx, name, value, &now)?;
         self.state = self.new_state();
         Ok(())
     }
@@ -958,6 +1001,7 @@ impl Editor {
                     self.moved(*old, new);
                     back.push(new);
                 }
+                self.repoint(ctx, &snapshot, &back)?;
                 // glTF scene nodes are their scene's nodes again.
                 #[cfg(feature = "3d")]
                 {
@@ -1224,6 +1268,79 @@ fn restore_terrain(ctx: &mut Ctx) -> Result<(), crate::error::Error> {
     crate::three::restore_terrain_tiles(ctx, Default::default())?;
     let _ = ctx;
     Ok(())
+}
+
+/// Writes component `name` of `e` (`before` is its value now, `None` if
+/// it has none), refusing a number its field can't hold: an `f32` given
+/// 1e39 would be infinite, which a save writes as `null` and can't load.
+fn write_component(
+    ctx: &mut Ctx,
+    e: Entity,
+    name: &str,
+    value: Value,
+    before: &Option<Value>,
+) -> Result<(), crate::error::Error> {
+    ctx.load_scene_assets(&json!({ name: &value }))?;
+    let given = value.clone();
+    ctx.world.set_json(e, name, value)?;
+    let stored = ctx.world.get_json(e, name).ok();
+    let Some(field) = stored.as_ref().and_then(|s| lost_number(&given, s, name)) else {
+        return Ok(());
+    };
+    match before {
+        Some(v) => ctx.world.set_json(e, name, v.clone())?,
+        None => drop(ctx.world.remove_json(e, name)?),
+    }
+    Err(too_large(&field))
+}
+
+/// [`write_component`] for resource `name`.
+fn write_resource(ctx: &mut Ctx, name: &str, value: Value, before: &Value) -> Result<(), crate::error::Error> {
+    let given = value.clone();
+    ctx.world.set_resource_json(name, value)?;
+    let stored = ctx.world.resource_json(name)?;
+    let Some(field) = lost_number(&given, &stored, name) else {
+        return Ok(());
+    };
+    ctx.world.set_resource_json(name, before.clone())?;
+    Err(too_large(&field))
+}
+
+fn too_large(field: &str) -> crate::error::Error {
+    crate::error::Error::new(
+        crate::error::ErrorKind::Invalid,
+        format!(
+            "{field}: the number is too large for this field (it would be saved as null and the scene wouldn't load)"
+        ),
+    )
+}
+
+/// The first number of `given` that reads back from the world as
+/// something else than a number (`null`: out of its type's range), as
+/// a path under `at`.
+fn lost_number(given: &Value, stored: &Value, at: &str) -> Option<String> {
+    match (given, stored) {
+        (Value::Number(_), Value::Null) => Some(at.to_string()),
+        (Value::Object(given), Value::Object(stored)) => given
+            .iter()
+            .find_map(|(k, v)| stored.get(k).and_then(|s| lost_number(v, s, &format!("{at}.{k}")))),
+        (Value::Array(given), Value::Array(stored)) => given
+            .iter()
+            .zip(stored)
+            .enumerate()
+            .find_map(|(i, (v, s))| lost_number(v, s, &format!("{at}[{i}]"))),
+        _ => None,
+    }
+}
+
+/// Whether `value` holds one of the entity ids `old` (as a number).
+fn names_any(value: &Value, old: &HashSet<u64>) -> bool {
+    match value {
+        Value::Number(n) => n.as_u64().is_some_and(|n| old.contains(&n)),
+        Value::Array(list) => list.iter().any(|v| names_any(v, old)),
+        Value::Object(map) => map.values().any(|v| names_any(v, old)),
+        _ => false,
+    }
 }
 
 /// Places every attachment now (the simulation may be paused while
@@ -2126,6 +2243,34 @@ mod tests {
         assert!(!ed.can_undo());
     }
 
+    #[test]
+    fn a_number_too_large_for_its_field_is_refused_so_the_scene_still_saves() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let a = ed.spawn_empty(&mut ctx, vec2(1.0, 2.0));
+        ed.set(&mut ctx, a, "Hp", json!(5.0)).unwrap();
+        // Typed into the inspector: fine for its f64 field, infinite as an f32.
+        let refused = ed.set(&mut ctx, a, "Hp", json!(1e39));
+        assert!(refused.is_err(), "{:?}", ctx.world.get::<Hp>(a));
+        assert_eq!(ctx.world.get::<Hp>(a), Some(&Hp(5.0)), "the value it had");
+        let refused = ed.set(&mut ctx, a, "Transform2D", json!({ "position": [1e39, 0.0] }));
+        assert!(refused.is_err());
+        assert_eq!(at(&ctx, a), vec2(1.0, 2.0));
+        assert!(ed.set_merged(&mut ctx, a, "Hp", json!(-1e39)).is_err());
+        assert_eq!(ctx.world.get::<Hp>(a), Some(&Hp(5.0)));
+        assert_eq!(ed.undo.len(), 2, "refused edits aren't steps");
+        // A large value that fits is taken.
+        ed.set(&mut ctx, a, "Hp", json!(3e38)).unwrap();
+        // Everything still saves and loads back.
+        let save = ctx.world.save();
+        ctx.replace_world(&save).unwrap();
+        // What the refusal prevents: an infinite field is saved as null,
+        // and that save doesn't load.
+        ctx.world.get_mut::<Hp>(a).unwrap().0 = f32::INFINITY;
+        let save = ctx.world.save();
+        assert!(ctx.replace_world(&save).is_err());
+    }
+
     /// Fills the history to its limit with renames of a scratch entity.
     fn fill_history(ctx: &mut Ctx, ed: &mut Editor) {
         let e = ctx.world.spawn((Transform2D::default(),));
@@ -2194,5 +2339,48 @@ mod tests {
             children.iter().all(|&c| ancestors(&ctx.world, c).is_empty()),
             "every link is taken back"
         );
+    }
+
+    #[test]
+    fn undoing_two_deletes_points_the_instance_at_its_part_again() {
+        use crate::scene::PrefabParts;
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let root = ctx.world.spawn((Transform2D::default(),));
+        let wheel = ctx
+            .world
+            .spawn((Transform2D::at(vec2(-24.0, 20.0)), crate::attach::Attached::to(root)));
+        let body = ctx
+            .world
+            .spawn((Transform2D::at(vec2(0.0, -28.0)), crate::attach::Attached::to(root)));
+        ctx.world.insert(root, PrefabParts(vec![wheel, body]));
+        settle(&mut ctx.world);
+        // A part deleted, then the whole instance; both undone.
+        ed.delete(&mut ctx, wheel).unwrap();
+        ed.delete(&mut ctx, root).unwrap();
+        ed.undo(&mut ctx).unwrap();
+        ed.undo(&mut ctx).unwrap();
+        assert_eq!(ctx.world.len(), 3);
+        let (root, parts) = ctx
+            .world
+            .query::<(Entity, &PrefabParts)>()
+            .iter()
+            .map(|(e, p)| (e, p.0.clone()))
+            .next()
+            .unwrap();
+        assert!(
+            parts.iter().all(|&p| ctx.world.is_alive(p)),
+            "every part listed is an entity of the world: {parts:?}"
+        );
+        assert_eq!(
+            ancestors(&ctx.world, parts[0]),
+            [root],
+            "the wheel is the first part again"
+        );
+        // Saved and loaded, the instance keeps both parts.
+        let save = ctx.world.save();
+        ctx.replace_world(&save).unwrap();
+        let parts = ctx.world.query::<&PrefabParts>().iter().next().unwrap().0.clone();
+        assert!(parts.iter().all(|&p| ctx.world.is_alive(p)), "{parts:?}");
     }
 }

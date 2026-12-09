@@ -8,6 +8,7 @@
 //! (#500, #528); the level is tested until it lands (#474).
 #![deny(missing_docs)]
 
+use crate::error::OrPanic as _;
 use std::time::Duration;
 use web_time::Instant;
 
@@ -877,6 +878,7 @@ impl ConfiguredGame {
     ///
     /// # Panics
     /// As [`Game::run`].
+    #[track_caller]
     pub fn run(self) {
         self.game.run(|_| {});
     }
@@ -895,6 +897,7 @@ impl ConfiguredGame {
     ///
     /// # Panics
     /// As [`Game::run_headless`].
+    #[track_caller]
     pub fn run_headless(self, ticks: u64) -> World {
         self.game.run_headless(ticks, |_| {})
     }
@@ -2114,8 +2117,22 @@ impl Game {
     /// [`try_run_headless`](Self::try_run_headless) return it, the other
     /// runners panic with it.
     pub fn plugin(mut self, plugin: impl Plugin + 'static) -> Self {
-        if let Err(error) = self.ext.check_plugin(plugin.name(), &plugin.dependencies()) {
+        if let Err(error) = self.ext.check_plugin(plugin.name()) {
             return self.fail_startup(error);
+        }
+        if let Some(missing) = self.ext.missing_dependency(&plugin.dependencies()) {
+            // Whether the dependency came later is known once every plugin
+            // is in: when the game starts.
+            let (name, missing) = (plugin.name().to_string(), missing.to_string());
+            self.setups.insert(
+                self.ext.errors,
+                Box::new(move |ctx| {
+                    let added_later = ctx.extensions.plugins.contains(&missing);
+                    Err(plugin::missing_dependency_error(&name, &missing, added_later))
+                }),
+            );
+            self.ext.errors += 1;
+            return self;
         }
         self.ext.added.plugins.push(plugin.name().to_string());
         let mut game = plugin.build(self);
@@ -3863,12 +3880,13 @@ impl Game {
     /// If a stored setup callback or plugin fails
     /// ([`try_run_headless`](Self::try_run_headless) returns the error
     /// instead), or if a system panics.
+    #[track_caller]
     pub fn run_headless<S, U>(self, ticks: u64, setup: S) -> World
     where
         S: FnOnce(&mut Ctx) -> U,
         U: SetupResult,
     {
-        self.try_run_headless(ticks, setup).unwrap_or_else(|e| panic!("{e}"))
+        self.try_run_headless(ticks, setup).or_panic()
     }
 
     /// Runs fixed ticks headlessly, returning stored setup/plugin failures.
@@ -3919,14 +3937,13 @@ impl Game {
     /// // Timings vary between machines: keep limits generous.
     /// report.assert_within(&ponko::perf::Budget::new().frame_p99_ms(100.0));
     /// ```
+    #[track_caller]
     pub fn profile_headless<S, U>(self, warmup: u64, ticks: u64, setup: S) -> (World, crate::perf::PerfReport)
     where
         S: FnOnce(&mut Ctx) -> U,
         U: SetupResult,
     {
-        let (world, report) = self
-            .run_headless_inner(ticks, Some(warmup), setup)
-            .unwrap_or_else(|e| panic!("{e}"));
+        let (world, report) = self.run_headless_inner(ticks, Some(warmup), setup).or_panic();
         (world, report.unwrap_or_default())
     }
 
@@ -4120,12 +4137,13 @@ impl Game {
     /// If the operating system refuses to create the event loop or window,
     /// or no usable GPU is found, and always when the `window` feature is
     /// off (except in a smoke run).
+    #[track_caller]
     pub fn run<S, U>(self, setup: S)
     where
         S: FnOnce(&mut Ctx) -> U,
         U: SetupResult,
     {
-        self.try_run(setup).unwrap_or_else(|e| panic!("{e}"));
+        self.try_run(setup).or_panic();
     }
 
     /// Runs with recoverable startup failures. Native builds return event-loop,
@@ -4352,10 +4370,10 @@ mod tests {
         use crate::anim::AnimationGraph;
         use crate::anim::AnimationState;
         use crate::anim::Animator;
-        use crate::anim::Joint;
         use crate::anim::Motion;
         use crate::anim::Skeleton;
-        let skeleton = Skeleton::new(vec![Joint::new("root", None)]);
+        use crate::anim::SkeletonJoint;
+        let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);
         let clip = AnimationClip::new("rest", &skeleton, vec![]);
         let animator = Animator::new(
             AnimationGraph::new(

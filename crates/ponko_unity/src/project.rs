@@ -11,13 +11,15 @@ use crate::{Error, UnityFile};
 /// pipeline live).
 ///
 /// ```
-/// let dir = std::env::temp_dir().join("ponko_unity_doc_project");
+/// let dir = std::env::temp_dir().join(format!("ponko-unity-project-{}", std::process::id()));
 /// std::fs::create_dir_all(dir.join("Assets")).unwrap();
 /// std::fs::write(dir.join("Assets/Rock.mat"), "").unwrap();
 /// std::fs::write(dir.join("Assets/Rock.mat.meta"), "fileFormatVersion: 2\nguid: 00ff\n").unwrap();
 /// let project = ponko_unity::Project::open(&dir).unwrap();
+/// assert_eq!(project.len(), 1);
 /// assert_eq!(project.path_of("00ff"), Some(dir.join("Assets/Rock.mat").as_path()));
 /// assert_eq!(project.guid_of(&dir.join("Assets/Rock.mat")), Some("00ff"));
+/// std::fs::remove_dir_all(&dir).unwrap();
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct Project {
@@ -76,7 +78,15 @@ impl Project {
         &self.root
     }
 
-    /// How many assets have GUIDs.
+    /// Counts the distinct GUIDs indexed from the project's `.meta` files.
+    /// If multiple files declare the same GUID, it counts once.
+    ///
+    /// ```
+    /// use ponko_unity::Project;
+    ///
+    /// let project = Project::default();
+    /// assert_eq!(project.len(), 0);
+    /// ```
     #[must_use]
     pub fn len(&self) -> usize {
         self.paths.len()

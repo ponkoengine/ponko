@@ -2,6 +2,7 @@
 //! file, checked against the sky hook's contract, hot reloaded.
 
 use super::SkyShader;
+use crate::error::OrPanic as _;
 use crate::gfx::Graphics;
 
 /// What a sky shader file that doesn't compile shows until a saved fix
@@ -30,8 +31,9 @@ impl Graphics {
     /// With hot reload on, a file that doesn't compile doesn't panic: it
     /// gets a stand-in and stays watched until a saved fix compiles
     /// ([`ShaderOutcome::Failed`](crate::render::ShaderOutcome::Failed), [`Graphics::shader_status`]).
+    #[track_caller]
     pub fn load_sky_shader(&mut self, path: &str) -> SkyShader {
-        self.try_load_sky_shader(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_sky_shader(path).or_panic()
     }
 
     /// [`load_sky_shader`](Self::load_sky_shader) with errors as values.
@@ -99,9 +101,9 @@ impl Graphics {
     /// # Panics
     ///
     /// If it doesn't compile (the message says where).
+    #[track_caller]
     pub fn create_sky_shader(&mut self, name: &str, source: &str) -> SkyShader {
-        self.try_create_sky_shader(name, source)
-            .unwrap_or_else(|e| panic!("{e}"))
+        self.try_create_sky_shader(name, source).or_panic()
     }
 
     /// [`create_sky_shader`](Self::create_sky_shader) with errors as values.

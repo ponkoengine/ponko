@@ -147,8 +147,8 @@ impl Ctx {
 
     fn read_and_replace(&mut self, path: &str) -> Result<(), crate::error::Error> {
         let (_, text) = self.assets.read_text(path)?;
-        let scene: Value =
-            serde_json::from_str(&text).map_err(|e| crate::error::Error::from(e).context(path).with_path(path))?;
+        let scene: Value = serde_json::from_str(&text)
+            .map_err(|e| crate::error::json_syntax(&text, &e).context(path).with_path(path))?;
         self.replace_world_now(&scene)
             .map_err(|e| e.context(path).with_path(path))
     }
@@ -392,7 +392,8 @@ impl Ctx {
             return Ok(file.clone());
         }
         let (_, text) = self.assets.read_text(path)?;
-        let json: Value = serde_json::from_str(&text)?;
+        // The caller names the file (`spawn_prefab`, a nested prefab).
+        let json: Value = serde_json::from_str(&text).map_err(|e| crate::error::json_syntax(&text, &e))?;
         let file = PrefabFile::parse(&json).map_err(|e| crate::error::Error::new(crate::error::ErrorKind::Json, e))?;
         for entry in &file.entries {
             self.load_scene_assets(&Value::Object(entry.components.clone()))?;

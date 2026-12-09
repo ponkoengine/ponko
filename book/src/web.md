@@ -118,7 +118,19 @@ not open a device: <the browser's words>`, `... the WebGPU device was lost
 as it opened: <the browser's words>`, `... a canvas can't show WebGPU
 frames: a test frame failed: <the browser's words>`). A WebGPU start logs
 `ponko: drawing with WebGPU`. Only when WebGL2 fails too does the page show a startup error
-(next sections). A WebGPU device lost later, while the game runs, is a
+(next sections).
+
+Right after it lost a WebGPU device, a browser may refuse WebGL2 for a
+moment as well (its GPU process starting over). The engine asks the canvas
+again a few times, for about a second, before it gives up, and the startup
+error then gives the browser's own words (its `webglcontextcreationerror`),
+such as `could not create a GPU surface (the browser says: Web page caused
+context loss and was blocked)`. A canvas holds one kind of context for
+good, so leave `<canvas id="ponko">` to the game: if a script on the page
+calls `getContext()` on it first, no fallback can draw there, and the error
+says so (`the game's canvas (<canvas id="ponko">) already has a context of
+another kind`; a browser that gives no reason, such as Safari, gets an
+error naming both causes: WebGL2 unavailable, or the canvas taken). A WebGPU device lost later, while the game runs, is a
 [failure while playing](#failures-while-playing): a game can't switch
 backends mid-game.
 

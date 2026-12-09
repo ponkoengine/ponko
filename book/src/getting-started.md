@@ -180,9 +180,24 @@ mkdir -p assets
 curl -L -o assets/crab.png https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/crab.png
 ```
 
-Without the file, `load_texture` stops the game at start with an error that
-the asset was not found. A project from `ponko new` (above) needs no
-picture: its square is drawn in code.
+Without the file, `load_texture` stops the game at start with a message
+that names the file, the folders it looked in and what to do:
+
+```text
+thread 'main' panicked at src/main.rs:5:28:
+ponko: "crab.png" not found in assets/. Looked in:
+  /home/you/my_game/assets (next to Cargo.toml, in the working directory; no such folder)
+  /home/you/my_game/target/debug/assets (next to the program; no such folder)
+Check spelling and case, or place the file under one of these assets/ folders. Nearby names: (none)
+Hint: none of these assets/ folders exists: make an assets/ folder next to Cargo.toml (where `cargo run` looks) and put the file in it.
+```
+
+That is the message on `main` (**not in 0.2.0**). 0.2.0 names a file inside
+the engine instead of your line, lists the folders without the reasons and
+the hint, and on macOS follows the message with a second panic ("panic in a
+function that cannot unwind"), a backtrace and an abort: the first message
+is the one that says what is wrong. A project from `ponko new` (above) needs
+no picture: its square is drawn in code.
 
 `setup` runs once and returns a closure that runs every frame. In C++, the
 per-frame code is a frame `system` and the state lives in variables it

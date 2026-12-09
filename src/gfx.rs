@@ -54,6 +54,7 @@
 
 #![deny(missing_docs)]
 
+use crate::error::OrPanic as _;
 use glam::Vec2;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -208,6 +209,9 @@ pub struct Graphics {
     /// [`ponko::origin`](crate::origin)).
     #[cfg(feature = "3d")]
     pub(crate) world_origin: crate::origin::WorldOrigin,
+    /// Camera-relative rendering (see `Graphics::set_camera_relative`).
+    #[cfg(feature = "3d")]
+    pub(crate) camera_relative: bool,
     /// Item icons waiting for their frame (`Graphics::render_icon`).
     #[cfg(feature = "3d")]
     pub(crate) icons: Vec<crate::three::PendingIcon>,
@@ -300,6 +304,8 @@ impl Graphics {
             // the game loop keeps the removal logs it reads.
             #[cfg(feature = "3d")]
             world_origin: crate::origin::WorldOrigin::default(),
+            #[cfg(feature = "3d")]
+            camera_relative: false,
             #[cfg(feature = "3d")]
             frame3d: {
                 let mut frame = crate::three::Frame3D::default();
@@ -965,8 +971,9 @@ impl Graphics {
     /// # let _ = title;
     /// # }
     /// ```
+    #[track_caller]
     pub fn load_font(&mut self, path: &str) -> Font {
-        self.try_load_font(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_font(path).or_panic()
     }
 
     /// [`load_font`](Self::load_font) with errors as values.
@@ -1101,8 +1108,9 @@ impl Graphics {
     /// # let _ = arial;
     /// # }
     /// ```
+    #[track_caller]
     pub fn load_system_font(&mut self, family: &str) -> Font {
-        self.try_load_system_font(family).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_system_font(family).or_panic()
     }
 
     /// [`load_system_font`](Self::load_system_font) with errors as values.
@@ -1192,8 +1200,9 @@ impl Graphics {
     ///     move |ctx: &mut Ctx| ctx.gfx.draw(crab, vec2(400.0, 300.0))
     /// });
     /// ```
+    #[track_caller]
     pub fn load_texture(&mut self, path: &str) -> Texture {
-        self.try_load_texture(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_texture(path).or_panic()
     }
 
     /// [`load_texture`](Self::load_texture) with errors as values, for

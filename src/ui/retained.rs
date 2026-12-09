@@ -164,34 +164,11 @@ pub enum UiWidget {
     KeyBinding,
 }
 
-/// Text alignment within a node's content box.
-/// ```
-/// use ponko::prelude::*;
-/// let paint = ponko::ui::UiPaint { align: ponko::ui::UiTextAlign::Center, ..Default::default() };
-/// assert_eq!(paint.align, ponko::ui::UiTextAlign::Center);
-/// ```
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum UiTextAlign {
-    /// Start of each line.
-    #[default]
-    /// ```
-    /// use ponko::prelude::*;
-    /// let _ = ponko::ui::UiTextAlign::Start;
-    /// ```
-    Start,
-    /// Center each line.
-    /// ```
-    /// use ponko::prelude::*;
-    /// let _ = ponko::ui::UiTextAlign::Center;
-    /// ```
-    Center,
-    /// End of each line.
-    /// ```
-    /// use ponko::prelude::*;
-    /// let _ = ponko::ui::UiTextAlign::End;
-    /// ```
-    End,
-}
+/// The 0.2.0 name of [`text::TextAlign`](crate::text::TextAlign), the one
+/// text-alignment vocabulary of the engine (3D text moves to it in 0.3.0).
+/// Goes in 0.3.0.
+#[deprecated(since = "0.2.1", note = "use `ponko::text::TextAlign`, the same enum")]
+pub type UiTextAlign = crate::text::TextAlign;
 
 /// Visual style, independent of Taffy's layout style. A texture with
 /// `slice > 0` is drawn as nine patches; `slice` is the source border in pixels.
@@ -267,7 +244,7 @@ pub struct UiPaint {
     /// use ponko::prelude::*;
     /// let _ = ponko::ui::UiPaint::default().align;
     /// ```
-    pub align: UiTextAlign,
+    pub align: crate::text::TextAlign,
     /// Image or background texture; `None` draws only color.
     /// ```
     /// use ponko::prelude::*;
@@ -294,7 +271,7 @@ impl Default for UiPaint {
             font: Font::DEFAULT,
             font_size: 18.0,
             wrap: false,
-            align: UiTextAlign::Start,
+            align: crate::text::TextAlign::Start,
             texture: None,
             slice: 0.0,
         }

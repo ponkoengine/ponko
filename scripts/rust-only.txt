@@ -110,3 +110,4 @@ Material::texture_transform      3d.md             # not bound yet: a file's tex
 Material::alpha_cutoff           3d.md             # not bound yet: C cutout materials cut at the file's alphaCutoff, or at 0.5
 AnimationClip::with_property_tracks  3d.md         # not bound yet: clips loaded from files play their visibility and material tracks from C; C can't build or read them
 MeshData::sweep_chunks            3d.md             # Native callers build one mesh with ponko_mesh_data_sweep
+Graphics::set_camera_relative    3d.md             # not bound yet: C and C++ games draw from zero; shift the origin to stay precise

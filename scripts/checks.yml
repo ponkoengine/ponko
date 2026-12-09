@@ -937,6 +937,13 @@ jobs:
           # Built, not run: the engine's own window needs a person
           # (`ui_access_window -- --ignored`, see the file's header).
           cargo test -p ponko --features accessibility --test ui_access_window --no-run
+      # A missing asset in setup, in a real window (issue #939): the game's
+      # message once and exit code 101, not an abort from a callback that
+      # cannot unwind. Every run builds it and skips it (it opens a window).
+      - name: Tests, a panic in setup in a window ends with its message
+        local-tags: [windowed]
+        if: ${{ !cancelled() && runner.os != 'Linux' }}
+        run: cargo test -p ponko --test startup_panic_window -- --ignored
       # Linux: the AT-SPI adapter on a private session bus with the
       # accessibility bus launcher (at-spi2-core), read and operated over
       # D-Bus as Orca does. No display is needed.
@@ -1644,10 +1651,13 @@ jobs:
           --browser-arg --use-webgpu-adapter=swiftshader --allow-unsupported --out target/web-smoke/runtime-failures-webgpu
       # WebGPU first, WebGL2 as the fallback (web/smoke/webgpu-fallback.mjs,
       # the guide's "WebGPU first"): no navigator.gpu, no adapter, a device
-      # that won't open and one lost as it opens must each end on WebGL2,
-      # drawing, with one console line saying why. The 3D fixture built
-      # above. The WebGPU run and the two cases faked on a real adapter are
-      # unsupported where the runner has no WebGPU adapter.
+      # that won't open, one lost as it opens, a real one the browser
+      # destroys while the engine checks it, and a canvas that refuses
+      # WebGL2 once must each end on WebGL2, drawing, with one console line
+      # saying why; a canvas the page took must stop the game with an error
+      # naming it (issue #907). The 3D fixture built above. The WebGPU run
+      # and the cases faked on a real adapter are unsupported where the
+      # runner has no WebGPU adapter.
       - name: Chromium, WebGPU first and each way back to WebGL2 (new headless mode)
         timeout-minutes: 8
         if: ${{ !cancelled() }}
@@ -2114,8 +2124,8 @@ jobs:
       # walk-through from the package, started from an unrelated folder with
       # a data folder of its own: three shards, a save at a shrine, quitting
       # to the title, continuing the saved run, the gate and the title again;
-      # headless (no window, no GPU). Opening it in a window on each OS is a
-      # person's job (scripts/checklists/).
+      # headless (no window, no GPU), then in a window. Playing it by hand on
+      # each OS is a person's job (scripts/checklists/shard-grove.md).
       - name: The 3D game's download, with ponko package's own smoke run
         if: ${{ !cancelled() }}
         run: cargo run -p ponko_cli -- package --example shard_grove --features navmesh,physics3d --profile dev --out target/package-grove
@@ -2133,6 +2143,31 @@ jobs:
           cd "$work/elsewhere"
           PONKO_DATA_DIR="$work/data" "$exe" --smoke headless --report report.json
           python -c "import json, sys; r = json.load(open(sys.argv[1])); print(json.dumps(r)); t = r['tally']; ok = r['finished'] and r['mode'] == 'headless' and t['saves'] >= 1 and t['loads'] >= 1 and t['wins'] == 1 and r['warden_joints'] > 0 and r['path_corners'] > 0; sys.exit(0 if ok else 1)" report.json
+          test -f "$work/data/shard-grove/records.json"
+          cd "$GITHUB_WORKSPACE"
+      # The same walk-through in a real window on the GPU (WARP on a Windows
+      # runner without one, software Vulkan under xvfb on Linux): the frames
+      # are drawn, so `frames` counts them.
+      - name: The 3D game's walk-through from its package, in a window
+        local-tags: [windowed]
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=$(find target/package-grove -maxdepth 1 -type d -name 'shard-grove-*' | head -n 1)
+          exe=$(find "$dir" -type f \( -name shard_grove -o -name shard_grove.exe \) | head -n 1)
+          test -n "$exe" || { echo "no shard_grove program in $dir"; exit 1; }
+          exe="$GITHUB_WORKSPACE/$exe"
+          work="$RUNNER_TEMP/grove window"
+          mkdir -p "$work/elsewhere" "$work/data"
+          cd "$work/elsewhere"
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            PONKO_DATA_DIR="$work/data" xvfb-run -a "$exe" --smoke window --report report.json
+          else
+            PONKO_DATA_DIR="$work/data" "$exe" --smoke window --report report.json
+          fi
+          python -c "import json, sys; r = json.load(open(sys.argv[1])); print(json.dumps(r)); t = r['tally']; ok = r['finished'] and r['mode'] == 'window' and r['frames'] > 0 and t['saves'] >= 1 and t['loads'] >= 1 and t['wins'] == 1; sys.exit(0 if ok else 1)" report.json
+          test -f "$work/data/shard-grove/records.json"
           cd "$GITHUB_WORKSPACE"
 
   # Four sequential ten-minute runs. Offscreen GPU and offline audio;

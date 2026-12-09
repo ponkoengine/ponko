@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use ponko::prelude::*;
 use ponko::skeleton2d::{
-    BonePose, BoneTrack, Clip, IkConstraint, IkTrack, Key, MeshVertex, PathConstraint, PathPosition, PathRotate,
+    BonePose, BoneTrack, Clip, IkConstraint, IkTrack, Keyframe, MeshVertex, PathConstraint, PathPosition, PathRotate,
     PathShape, PathSpacing, PathTrack, PhysicsConstraint, PhysicsTrack, Skeleton, SkeletonData, TransformConstraint,
     TransformTrack,
 };
@@ -33,7 +33,7 @@ fn looker() -> Skeleton {
     data.add_ik(IkConstraint::new("look", &[head], goal).with_mix(0.5));
     let keyed = |mix: f32| {
         let mut t = IkTrack::new(0);
-        t.mix = vec![Key::new(0.0, mix)];
+        t.mix = vec![Keyframe::new(0.0, mix)];
         t
     };
     data.add_clip(Clip::new("on", 1.0).with_ik_track(keyed(1.0)));
@@ -76,7 +76,7 @@ fn ik_bend_keys_flip_the_joint() {
     let goal = data.add_bone("goal", Some(root), BonePose::at(vec2(12.0, 0.0)), 0.0);
     data.add_ik(IkConstraint::new("reach", &[upper, lower], goal));
     let mut flip = IkTrack::new(0);
-    flip.bend_positive = vec![Key::new(0.0, true), Key::new(0.5, false)];
+    flip.bend_positive = vec![Keyframe::new(0.0, true), Keyframe::new(0.5, false)];
     data.add_clip(Clip::new("flip", 1.0).with_ik_track(flip));
     let mut s = Skeleton::new(Arc::new(data));
     s.play("flip");
@@ -98,7 +98,7 @@ fn transform_mix_keys_move_the_follower_part_way() {
     let follower = data.add_bone("follower", Some(root), BonePose::IDENTITY, 0.0);
     data.add_transform_constraint(TransformConstraint::new("follow", &[follower], leader));
     let mut slide = TransformTrack::new(data.transform_constraint("follow").unwrap());
-    slide.mix_translate = vec![Key::new(0.0, vec2(0.0, 0.0)), Key::new(1.0, vec2(1.0, 0.5))];
+    slide.mix_translate = vec![Keyframe::new(0.0, vec2(0.0, 0.0)), Keyframe::new(1.0, vec2(1.0, 0.5))];
     data.add_clip(Clip::new("slide", 1.0).with_transform_track(slide));
     let mut s = Skeleton::new(Arc::new(data));
     near2(s.bone_position(follower), vec2(10.0, 4.0));
@@ -204,7 +204,7 @@ fn path_spacing_and_mixes_follow_their_modes_and_keys() {
     let (s, [a, ..]) = snake(|_| {});
     let mut data = (**s.data()).clone();
     let mut track = PathTrack::new(data.path_constraint("follow").unwrap());
-    track.position = vec![Key::new(0.0, 0.0), Key::new(1.0, 20.0)];
+    track.position = vec![Keyframe::new(0.0, 0.0), Keyframe::new(1.0, 20.0)];
     data.add_clip(Clip::new("slide", 1.0).with_path_track(track));
     let mut s = Skeleton::new(Arc::new(data));
     s.play("slide");
@@ -234,6 +234,147 @@ fn path_constraints_import_from_spine_mirrored_to_y_down() {
     near(s.bone_rotation(rider), -FRAC_PI_2);
 }
 
+/// One bone 4 long riding `shape` (on the root) at `position` along it,
+/// tangent to it. Returns the bone's place and turn after one update.
+fn ride(shape: PathShape, position_mode: PathPosition, position: f32) -> (Vec2, f32) {
+    let mut data = SkeletonData::new();
+    let root = data.add_bone("root", None, BonePose::IDENTITY, 0.0);
+    let rider = data.add_bone("rider", Some(root), BonePose::IDENTITY, 4.0);
+    let slot = data.add_slot("track", root);
+    data.add_attachment(slot, "track", shape);
+    let mut constraint = PathConstraint::new("ride", &[rider], slot);
+    constraint.position_mode = position_mode;
+    constraint.position = position;
+    data.add_path_constraint(constraint);
+    data.add_clip(Clip::new("idle", 1.0));
+    let mut s = Skeleton::new(Arc::new(data));
+    s.update(0.0);
+    (s.bone_position(rider), s.bone_rotation(rider))
+}
+
+/// A path through `points` (three per point: before-handle, point,
+/// after-handle), weighted to the root.
+fn shape(points: &[(f32, f32)]) -> PathShape {
+    let on = |&(x, y): &(f32, f32)| MeshVertex::new(vec2(x, y), Vec2::ZERO, &[(0, 1.0)]);
+    PathShape::new(points.iter().map(on).collect())
+}
+
+/// One straight curve from (0, 0) to (30, 0) whose handles bunch at the
+/// end (x = 20 and 30): its parameter runs fast at the start and slow at
+/// the end, so half the parameter is at x = 22.5, not 15.
+const BUNCHED: [(f32, f32); 6] = [
+    (-10.0, 0.0),
+    (0.0, 0.0),
+    (20.0, 0.0),
+    (30.0, 0.0),
+    (30.0, 0.0),
+    (40.0, 0.0),
+];
+
+#[test]
+fn a_path_without_constant_speed_places_by_the_curves_parameter() {
+    let mut uneven = shape(&BUNCHED);
+    uneven.constant_speed = false;
+    uneven.lengths = vec![30.0];
+    // 15 of the curve's stated 30 is parameter 0.5: x = 3 * 0.25 * 0.5 * 20
+    // + 3 * 0.5 * 0.25 * 30 + 0.125 * 30 = 22.5.
+    let (at, turn) = ride(uneven.clone(), PathPosition::Fixed, 15.0);
+    near2(at, vec2(22.5, 0.0));
+    near(turn, 0.0);
+    // The same curve measured by distance puts 15 at about 15 (distance is
+    // measured on a sampled curve, so not exactly).
+    let (at, _) = ride(shape(&BUNCHED), PathPosition::Fixed, 15.0);
+    assert!(at.distance(vec2(15.0, 0.0)) < 0.1, "{at}");
+    // A percent position is of the stated length: 0.5 is 15 again.
+    let (at, _) = ride(uneven, PathPosition::Percent, 0.5);
+    near2(at, vec2(22.5, 0.0));
+}
+
+#[test]
+fn a_path_without_constant_speed_goes_on_past_its_ends_along_its_handles() {
+    // Two straight legs, right then down (y down), with stated lengths.
+    let mut legs = shape(&[
+        (-10.0, 0.0),
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (20.0, 0.0),
+        (30.0, 0.0),
+        (30.0, 10.0),
+        (30.0, 20.0),
+        (30.0, 30.0),
+        (30.0, 40.0),
+    ]);
+    legs.constant_speed = false;
+    legs.lengths = vec![30.0, 60.0];
+    // Inside: 38 is 8 into the second leg, heading down.
+    let (at, turn) = ride(legs.clone(), PathPosition::Fixed, 38.0);
+    near2(at, vec2(30.0, 8.0));
+    near(turn, FRAC_PI_2);
+    // Before the start: back along the first handle.
+    let (at, turn) = ride(legs.clone(), PathPosition::Fixed, -5.0);
+    near2(at, vec2(-5.0, 0.0));
+    near(turn, 0.0);
+    // Past the end: on along the last handle.
+    let (at, turn) = ride(legs, PathPosition::Fixed, 65.0);
+    near2(at, vec2(30.0, 35.0));
+    near(turn, FRAC_PI_2);
+}
+
+#[test]
+fn a_closed_path_without_constant_speed_wraps_around() {
+    // A square 10 on a side, clockwise on screen (y down), its handles at
+    // the thirds of each side: four curves of 10.
+    let third = 10.0 / 3.0;
+    let mut square = shape(&[
+        (0.0, third),
+        (0.0, 0.0),
+        (third, 0.0),
+        (10.0 - third, 0.0),
+        (10.0, 0.0),
+        (10.0, third),
+        (10.0, 10.0 - third),
+        (10.0, 10.0),
+        (10.0 - third, 10.0),
+        (third, 10.0),
+        (0.0, 10.0),
+        (0.0, 10.0 - third),
+    ]);
+    square.closed = true;
+    square.constant_speed = false;
+    square.lengths = vec![10.0, 20.0, 30.0, 40.0];
+    // 45 is once round and 5 more: half way along the top.
+    let (at, turn) = ride(square.clone(), PathPosition::Fixed, 45.0);
+    near2(at, vec2(5.0, 0.0));
+    near(turn, 0.0);
+    // -5 is 35: half way up the closing side, from (0, 10) to (0, 0).
+    let (at, turn) = ride(square, PathPosition::Fixed, -5.0);
+    near2(at, vec2(0.0, 5.0));
+    near(turn, -FRAC_PI_2);
+}
+
+#[test]
+fn proportional_spacing_of_one_spreads_the_chain_over_the_whole_path() {
+    // Three equal bones on the 60-long L path: spaces in proportion to the
+    // bones' lengths, scaled so a spacing of 1 spans the path.
+    let (mut s, [a, b, c]) = snake(|p| {
+        p.spacing_mode = PathSpacing::Proportional;
+        p.spacing = 1.0;
+    });
+    s.update(0.0);
+    near2(s.bone_position(a), vec2(0.0, 0.0));
+    near2(s.bone_position(b), vec2(30.0, 0.0));
+    near2(s.bone_position(c), vec2(30.0, 30.0));
+    // Half the spacing spans half the path.
+    let (mut s, [a, b, c]) = snake(|p| {
+        p.spacing_mode = PathSpacing::Proportional;
+        p.spacing = 0.5;
+    });
+    s.update(0.0);
+    near2(s.bone_position(a), vec2(0.0, 0.0));
+    near2(s.bone_position(b), vec2(15.0, 0.0));
+    near2(s.bone_position(c), vec2(30.0, 0.0));
+}
+
 // ---- Physics constraints -------------------------------------------------
 
 /// A root that a clip moves 10 right after 0.01 s, with a child bone 10
@@ -247,8 +388,8 @@ fn jumper(c: impl FnOnce(&mut PhysicsConstraint)) -> (Skeleton, usize) {
     data.add_physics_constraint(physics);
     let mut jump = BoneTrack::new(root);
     jump.translate = vec![
-        Key::new(0.0, vec2(0.0, 0.0)).with_curve(ponko::skeleton2d::Curve::Stepped),
-        Key::new(0.01, vec2(10.0, 0.0)),
+        Keyframe::new(0.0, vec2(0.0, 0.0)).with_curve(ponko::skeleton2d::Curve::Stepped),
+        Keyframe::new(0.01, vec2(10.0, 0.0)),
     ];
     let mut reset = PhysicsTrack::new(None);
     reset.reset = vec![0.5];

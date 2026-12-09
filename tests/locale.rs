@@ -106,6 +106,24 @@ fn numbers_use_the_placeholders_decimals_and_the_tables_separators() {
 }
 
 #[test]
+fn a_placeholder_asking_for_absurd_decimals_gets_twenty() {
+    // A table is data (a mod's language file); Rust panics formatting more
+    // than u16::MAX decimals, and the table must not make the game do so.
+    let mut strings = Strings::default();
+    strings.insert(
+        StringTable::from_json(
+            r#"{"language": "en", "strings": {"huge": "{n:70000}", "big": "{n:21}", "max": "{n:20}"}}"#,
+        )
+        .unwrap(),
+    );
+    let twenty = format!("1.{}", "0".repeat(20));
+    for key in ["huge", "big", "max"] {
+        assert_eq!(strings.format(key, &[("n", Arg::from(1))]), twenty, "{key}");
+        assert_eq!(strings.format(key, &[("n", Arg::from(1.0))]), twenty, "{key}");
+    }
+}
+
+#[test]
 fn format_into_reuses_the_string() {
     let strings = tables();
     let mut out = String::from("old text");

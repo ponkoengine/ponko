@@ -11,7 +11,7 @@
 //! wall. Skips without a GPU.
 use super::render_test_support::{self as support, Image, Tolerance};
 use super::static_batch_render_test::{BatchRig, RigSetup, glow};
-use crate::anim::{AnimationClip, AnimationTrack, Interpolation, Joint, JointAnimation, Skeleton};
+use crate::anim::{AnimationClip, AnimationTrack, Interpolation, JointAnimation, Skeleton, SkeletonJoint};
 use crate::d3::Transform as Transform3D;
 use crate::prelude::*;
 use crate::render::traffic;
@@ -36,8 +36,8 @@ pub(super) fn figure() -> (Skeleton, MeshData) {
 /// triangles a cut squared), for a character of a realistic size.
 pub(super) fn figure_with(cuts: u32) -> (Skeleton, MeshData) {
     let skeleton = Skeleton::new(vec![
-        Joint::new("hips", None),
-        Joint::new("chest", 0).with_rest(Transform3D::at(PIVOT)),
+        SkeletonJoint::new("hips", None),
+        SkeletonJoint::new("chest", 0).with_rest(Transform3D::at(PIVOT)),
     ]);
     let mut mesh = MeshData::default();
     let mut cuboid = |min: Vec3, max: Vec3, weigh: &dyn Fn(Vec3) -> ([u16; 4], [f32; 4])| {
@@ -842,7 +842,7 @@ fn a_crowd_behind_a_wall_draws_none_of_it() {
 
 /// A skinned unit cube (every corner on the one joint of `skeleton`).
 fn skinned_cube() -> (Skeleton, MeshData) {
-    let skeleton = Skeleton::new(vec![Joint::new("root", None)]);
+    let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);
     let mut cube = MeshData::cube(1.0);
     cube.joints = vec![[0; 4]; cube.positions.len()];
     cube.weights = vec![[1.0, 0.0, 0.0, 0.0]; cube.positions.len()];

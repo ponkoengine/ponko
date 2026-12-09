@@ -166,8 +166,8 @@ wgpu ={ version = "30.0.1", optional = true, features = ["glsl"] }
 winit = { version = "0.30.13", optional = true }
 puffin = { version = "0.20.0", optional = true }
 puffin_http = { version = "0.17.0", optional = true }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 # Binary world saves (`SaveFormat::Binary`): MessagePack of the same save,
 # compressed with LZ4 (book/src/storage.md, "Large worlds"). Both pure Rust,
 # small and widely used; LZ4 decompresses about 4x faster than deflate, and
@@ -181,6 +181,10 @@ smallvec = "1.16.4"
 rapier2d = { version = "0.36.1", optional = true }
 rapier3d = { version = "0.36.1", optional = true }
 fontdue = "0.9.5"
+# fontdue's own font parser, the same release: the engine reads a font's
+# name table with it before fontdue does, to refuse a full name that isn't
+# UTF-16 (fontdue decodes it unchecked; `text.rs`, `check_font_name`).
+ttf-parser = { version = "0.25.1", default-features = false }
 epaint_default_fonts = "0.37.0"
 # Text shaping (feature `text-shaping`): the HarfBuzz project's Rust port
 # (the shaper egui's inspector already brings in), Unicode bidirectional
@@ -692,6 +696,12 @@ harness = false
 # without the test harness too. Does nothing on Linux and the web.
 [[test]]
 name = "ui_access_window"
+harness = false
+
+# A missing asset in setup, in a real window, which a person runs with
+# `-- --ignored`: winit needs the main thread, so no test harness.
+[[test]]
+name = "startup_panic_window"
 harness = false
 
 [[example]]

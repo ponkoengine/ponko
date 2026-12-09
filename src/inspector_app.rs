@@ -563,6 +563,27 @@ impl Panels {
                 ui.separator();
                 let selection = self.selection();
                 if ui
+                    .add_enabled(!selection.is_empty(), Button::new(self.labelled("Copy", Action::Copy)))
+                    .clicked()
+                {
+                    self.copy_selection(ui.ctx(), ctx);
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(!selection.is_empty(), Button::new(self.labelled("Cut", Action::Cut)))
+                    .clicked()
+                {
+                    self.cut_selection(ui.ctx(), ctx);
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(self.can_paste(), Button::new(self.labelled("Paste", Action::Paste)))
+                    .clicked()
+                {
+                    self.paste(ctx, None);
+                    ui.close();
+                }
+                if ui
                     .add_enabled(
                         !selection.is_empty(),
                         Button::new(self.labelled("Duplicate", Action::Duplicate)),
@@ -3810,7 +3831,17 @@ mod tests {
             ),
             (
                 "Edit",
-                vec!["Undo", "Redo", "Duplicate", "Rename", "Delete", "New entity"],
+                vec![
+                    "Undo",
+                    "Redo",
+                    "Copy",
+                    "Cut",
+                    "Paste",
+                    "Duplicate",
+                    "Rename",
+                    "Delete",
+                    "New entity",
+                ],
             ),
             ("Author", author),
             ("Window", vec!["Assets panel"]),
@@ -3827,6 +3858,10 @@ mod tests {
                 if name == "Redo" {
                     frame(&egui, &mut p, &mut ctx, vec![command(Key::Z)]);
                     assert!(ctx.editor.can_redo());
+                }
+                if name == "Paste" {
+                    frame(&egui, &mut p, &mut ctx, vec![command(Key::C)]);
+                    assert!(p.can_paste());
                 }
                 let count = ctx.world.len();
                 open_menu(&egui, &mut p, &mut ctx, menu);
@@ -3858,6 +3893,12 @@ mod tests {
                     "Reload from disk" => assert!(!ctx.editor.dirty() && !ctx.editor.can_undo(), "{what}"),
                     "Undo" => assert!(ctx.editor.can_redo(), "{what}"),
                     "Redo" => assert!(!ctx.editor.can_redo(), "{what}"),
+                    "Copy" => {
+                        assert!(p.can_paste() && ctx.world.len() == count, "{what}");
+                        assert_eq!(p.status.as_deref(), Some("Copied 1 entity"), "{what}");
+                    }
+                    "Cut" => assert!(!ctx.world.is_alive(e) && p.can_paste(), "{what}"),
+                    "Paste" => assert_eq!(ctx.world.len(), count + 1, "{what}"),
                     "Duplicate" => assert_eq!(ctx.world.len(), count + 1, "{what}"),
                     "Rename" => assert_eq!(p.scene.renaming.as_ref().map(|r| r.0), Some(e), "{what}"),
                     "Delete" => assert_eq!(ctx.world.len(), count - 1, "{what}"),
@@ -4007,6 +4048,7 @@ mod tests {
             };
             match action {
                 Action::Redo => press(&egui, &mut p, &mut ctx, Action::Undo),
+                Action::Paste => press(&egui, &mut p, &mut ctx, Action::Copy),
                 Action::Pause | Action::Stop => press(&egui, &mut p, &mut ctx, Action::Play),
                 Action::Cancel => p.set_dialog(Some(Dialog::New)),
                 Action::Move => p.scene.gizmo2.mode = crate::edit2d::Mode::Scale,
@@ -4021,8 +4063,9 @@ mod tests {
             }
             let after = observable(&p, &ctx);
             let what = format!("{action:?} ({}): {after}", action.describe());
-            if action == Action::Search {
-                // The asset panel's search field takes the keyboard.
+            if matches!(action, Action::Search | Action::FindEntities) {
+                // The asset panel's or the hierarchy's search field takes
+                // the keyboard.
                 assert!(focused.is_none() && egui.memory(|m| m.focused()).is_some(), "{what}");
                 continue;
             }
@@ -4036,6 +4079,9 @@ mod tests {
                 Action::SaveAs => matches!(app.dialog, Some(Dialog::SaveAs { .. })),
                 Action::Undo => ctx.editor.can_redo(),
                 Action::Redo => !ctx.editor.can_redo(),
+                Action::Copy => p.can_paste() && ctx.world.len() == count,
+                Action::Cut => p.can_paste() && !ctx.world.is_alive(e),
+                Action::Paste => ctx.world.len() == count + 1,
                 Action::Duplicate => ctx.world.len() == count + 1,
                 Action::Delete => !ctx.world.is_alive(e),
                 Action::Rename => p.scene.renaming.is_some(),
@@ -4048,7 +4094,7 @@ mod tests {
                 Action::Step => ctx.editor.playing() && ctx.time.is_paused(),
                 Action::Stop => !ctx.editor.playing(),
                 Action::Shortcuts => app.prefs.shortcuts.is_some(),
-                Action::Frame | Action::Search => unreachable!(),
+                Action::Frame | Action::Search | Action::FindEntities => unreachable!(),
             };
             assert!(ok, "{what}");
         }
@@ -4068,5 +4114,84 @@ mod tests {
         p.keys.set(Action::Rename, vec![]);
         assert_eq!(p.key_hint(Action::Rename), "no shortcut");
         assert_eq!(p.labelled("Rename", Action::Rename), "Rename");
+    }
+
+    #[test]
+    fn add_component_lists_what_is_typed_and_enter_adds_the_first_as_one_step() {
+        #[derive(Serialize, Deserialize, Default, Clone, Copy, PartialEq, Debug, ponko_ecs::Component)]
+        #[serde(default)]
+        struct Loot {
+            coins: u32,
+        }
+        let file = TempAsset::new("add-search");
+        let (egui, mut p, mut ctx, e) = busy_editor(&file);
+        ctx.world.reflect::<Loot>();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        let before = std::fs::read_to_string(&file.file).unwrap();
+        frame(&egui, &mut p, &mut ctx, vec![]);
+        click_text(&egui, &mut p, &mut ctx, |t| t == "Add component");
+        let all = texts(&drawn(&egui, &mut p, &mut ctx, vec![]));
+        assert!(
+            all.iter().any(|t| t == "Loot") && all.iter().any(|t| t == "Attached"),
+            "{all:?}"
+        );
+        let shown = texts(&drawn(&egui, &mut p, &mut ctx, vec![egui::Event::Text("lo".into())]));
+        assert!(shown.iter().any(|t| t == "Loot"), "{shown:?}");
+        assert!(!shown.iter().any(|t| t == "Attached"), "filtered out: {shown:?}");
+        frame(&egui, &mut p, &mut ctx, vec![plain(Key::Enter)]);
+        frame(&egui, &mut p, &mut ctx, vec![]);
+        assert_eq!(ctx.world.get::<Loot>(e), Some(&Loot::default()), "{:?}", p.error);
+        assert!(p.add_search.is_empty(), "the search starts afresh");
+
+        // One undo takes it back to the very file saved before; redone,
+        // saved and opened again, it's there.
+        ctx.edit(|ed, ctx| ed.undo(ctx)).unwrap();
+        assert!(ctx.world.get::<Loot>(e).is_none(), "one step");
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        assert_eq!(std::fs::read_to_string(&file.file).unwrap(), before);
+        ctx.edit(|ed, ctx| ed.redo(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
+        let e = the_entity(&mut ctx);
+        assert_eq!(ctx.world.get::<Loot>(e), Some(&Loot::default()));
+    }
+
+    #[test]
+    fn the_hierarchy_search_shows_matches_with_their_parents_and_selects_them() {
+        let file = TempAsset::new("find");
+        let (egui, mut p, mut ctx, e) = busy_editor(&file);
+        ctx.edit(|ed, ctx| ed.rename(ctx, e, "Crab king")).unwrap();
+        let claw = ctx.edit(|ed, ctx| ed.spawn_child(ctx, e)).unwrap();
+        ctx.edit(|ed, ctx| ed.rename(ctx, claw, "Claw")).unwrap();
+        let rock = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, Vec2::ZERO));
+        ctx.edit(|ed, ctx| ed.rename(ctx, rock, "Rock")).unwrap();
+        p.select(None, false);
+        let rows = |shown: &[String]| -> Vec<String> {
+            shown
+                .iter()
+                .filter(|t| t.contains("  #"))
+                .map(|t| t.split("  #").next().unwrap().to_string())
+                .collect()
+        };
+        let all = rows(&texts(&drawn(&egui, &mut p, &mut ctx, vec![])));
+        assert!(all.contains(&"Rock".to_string()), "{all:?}");
+        let find = key(Key::F, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+        frame(&egui, &mut p, &mut ctx, vec![find]);
+        let shown = texts(&drawn(&egui, &mut p, &mut ctx, vec![egui::Event::Text("CLAW".into())]));
+        assert_eq!(p.scene.search, "CLAW", "the field took the keyboard");
+        assert_eq!(rows(&shown), ["Crab king", "Claw"], "the match and the row above it");
+        assert!(shown.iter().any(|t| t == "1 found"), "{shown:?}");
+        click_text(&egui, &mut p, &mut ctx, |t| t == "Select all");
+        assert_eq!(p.selection(), [claw]);
+        // A component's name finds it too, and every word must match.
+        p.scene.search = "transform rock".into();
+        let shown = texts(&drawn(&egui, &mut p, &mut ctx, vec![]));
+        assert_eq!(rows(&shown), ["Rock"]);
+        // Esc in the field clears it.
+        p.scene.focus_search = true;
+        frame(&egui, &mut p, &mut ctx, vec![]);
+        frame(&egui, &mut p, &mut ctx, vec![plain(Key::Escape)]);
+        assert!(p.scene.search.is_empty());
+        assert!(!ctx.editor.can_redo(), "searching edits nothing");
     }
 }

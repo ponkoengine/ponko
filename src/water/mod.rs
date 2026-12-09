@@ -48,6 +48,7 @@ pub(crate) mod shaders;
 pub(crate) mod spectrum;
 mod waves;
 
+use crate::error::OrPanic as _;
 #[cfg(feature = "physics3d")]
 pub use buoyancy::{Buoyancy, float_bodies};
 pub use spectrum::{SPECTRUM_PERIOD, WaveSpectrum};
@@ -646,8 +647,9 @@ impl Water {
     ///
     /// If its shaders don't compile (a bug: they are tested on every
     /// backend), or the GPU can't make its render targets.
+    #[track_caller]
     pub fn spawn(ctx: &mut Ctx, desc: WaterDesc) -> Entity {
-        Self::try_spawn(ctx, desc).unwrap_or_else(|e| panic!("{e}"))
+        Self::try_spawn(ctx, desc).or_panic()
     }
 
     /// [`spawn`](Self::spawn) with the sun's glint set by `glint`.
@@ -655,8 +657,9 @@ impl Water {
     /// # Panics
     ///
     /// As [`spawn`](Self::spawn).
+    #[track_caller]
     pub fn spawn_with_glint(ctx: &mut Ctx, desc: WaterDesc, glint: WaterGlint) -> Entity {
-        Self::try_spawn_with_glint(ctx, desc, glint).unwrap_or_else(|e| panic!("{e}"))
+        Self::try_spawn_with_glint(ctx, desc, glint).or_panic()
     }
 
     /// [`spawn`](Self::spawn) with errors as values.

@@ -167,7 +167,7 @@ fn load(gpu: &TestGpu, mips: &super::mips::MipMaker, files: &[&Path]) -> Loaded 
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+            view_formats: crate::render::render_test_support::image_view_formats(&gpu.device),
         });
         gpu.queue.write_texture(
             texture.as_image_copy(),

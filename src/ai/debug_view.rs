@@ -78,7 +78,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::ai::{BehaviorTree, Blackboard, Key};
+    use crate::ai::{BehaviorTree, Blackboard, BlackboardKey};
 
     fn drawn_text(world: &World, e: Entity) -> String {
         let egui = egui::Context::default();
@@ -116,7 +116,7 @@ mod tests {
         );
         let mut world = World::new();
         let mut brain = Brain::new("villager");
-        let mut bb = Blackboard::new().with(Key::new("hunger"), 5.0);
+        let mut bb = Blackboard::new().with(BlackboardKey::new("hunger"), 5.0);
         brain.think(&tree, &mut bb, 0, 0.1);
         let e = world.spawn((brain, bb));
         let text = drawn_text(&world, e);

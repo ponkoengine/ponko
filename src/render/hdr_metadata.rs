@@ -124,7 +124,7 @@ mod apple {
 
     /// What 1.0 of the layer's content is in nits, as Apple's HDR10
     /// metadata takes it (Apple's own examples use 100 for PQ content).
-    const OPTICAL_OUTPUT_SCALE: f32 = 100.0;
+    const OPTICAL_OUTPUT_SCALE: f32 = crate::render::hdr_output::APPLE_PQ_SDR_WHITE_NITS;
 
     /// `EDRMetadata` on the layer wgpu draws `surface` into.
     pub(super) fn send(surface: &wgpu::Surface<'_>, metadata: &crate::render::HdrMetadata) -> bool {

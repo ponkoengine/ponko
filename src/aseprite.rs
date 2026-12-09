@@ -8,6 +8,7 @@
 //! Load one with [`Graphics::try_load_aseprite`]. Composited and split-layer exports
 //! use the same atlas and animation APIs.
 
+use crate::error::OrPanic as _;
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock, RwLockReadGuard};
 
@@ -221,8 +222,7 @@ impl Graphics {
     /// user-supplied files or optional assets.
     #[track_caller]
     pub fn load_aseprite(&mut self, path: &str, split_layers: bool) -> Aseprite {
-        self.try_load_aseprite(path, split_layers)
-            .unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_aseprite(path, split_layers).or_panic()
     }
 
     /// Fallible [`Self::load_aseprite`]. The image is relative to the JSON

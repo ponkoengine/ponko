@@ -478,14 +478,14 @@ impl<'de> serde_core::de::Deserialize<'de> for ponko::ai::Value
 pub fn ponko::ai::Value::deserialize<D: serde_core::de::Deserializer<'de>>(D) -> core::result::Result<ponko::ai::Value, <D as serde_core::de::Deserializer>::Error>
 pub struct ponko::ai::BehaviorTree
 impl ponko::ai::BehaviorTree
-pub fn ponko::ai::BehaviorTree::actions(&self) -> alloc::vec::Vec<ponko::ai::Key>
-pub fn ponko::ai::BehaviorTree::defaults(&self) -> impl core::iter::traits::iterator::Iterator<Item = (ponko::ai::Key, ponko::ai::Value)> + '_
+pub fn ponko::ai::BehaviorTree::actions(&self) -> alloc::vec::Vec<ponko::ai::BlackboardKey>
+pub fn ponko::ai::BehaviorTree::defaults(&self) -> impl core::iter::traits::iterator::Iterator<Item = (ponko::ai::BlackboardKey, ponko::ai::Value)> + '_
 pub fn ponko::ai::BehaviorTree::fingerprint(&self) -> u64
 pub fn ponko::ai::BehaviorTree::from_json(&str) -> core::result::Result<ponko::ai::BehaviorTree, ponko::error::Error>
 pub fn ponko::ai::BehaviorTree::from_value(&serde_json::value::Value) -> core::result::Result<ponko::ai::BehaviorTree, ponko::error::Error>
 pub fn ponko::ai::BehaviorTree::is_empty(&self) -> bool
 pub fn ponko::ai::BehaviorTree::len(&self) -> usize
-pub fn ponko::ai::BehaviorTree::signals(&self) -> &[ponko::ai::Key]
+pub fn ponko::ai::BehaviorTree::signals(&self) -> &[ponko::ai::BlackboardKey]
 pub fn ponko::ai::BehaviorTree::subtrees(&self) -> &[&'static str]
 impl core::fmt::Debug for ponko::ai::BehaviorTree
 pub fn ponko::ai::BehaviorTree::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -501,20 +501,20 @@ impl core::default::Default for ponko::ai::BehaviorTrees
 pub fn ponko::ai::BehaviorTrees::default() -> Self
 pub struct ponko::ai::Blackboard
 impl ponko::ai::Blackboard
-pub fn ponko::ai::Blackboard::contains(&self, ponko::ai::Key) -> bool
-pub fn ponko::ai::Blackboard::entity(&self, ponko::ai::Key) -> core::option::Option<ponko_ecs::entity::Entity>
-pub fn ponko::ai::Blackboard::flag(&self, ponko::ai::Key) -> bool
-pub fn ponko::ai::Blackboard::get(&self, ponko::ai::Key) -> core::option::Option<ponko::ai::Value>
+pub fn ponko::ai::Blackboard::contains(&self, ponko::ai::BlackboardKey) -> bool
+pub fn ponko::ai::Blackboard::entity(&self, ponko::ai::BlackboardKey) -> core::option::Option<ponko_ecs::entity::Entity>
+pub fn ponko::ai::Blackboard::flag(&self, ponko::ai::BlackboardKey) -> bool
+pub fn ponko::ai::Blackboard::get(&self, ponko::ai::BlackboardKey) -> core::option::Option<ponko::ai::Value>
 pub fn ponko::ai::Blackboard::is_empty(&self) -> bool
-pub fn ponko::ai::Blackboard::iter(&self) -> impl core::iter::traits::iterator::Iterator<Item = (ponko::ai::Key, ponko::ai::Value)> + '_
+pub fn ponko::ai::Blackboard::iter(&self) -> impl core::iter::traits::iterator::Iterator<Item = (ponko::ai::BlackboardKey, ponko::ai::Value)> + '_
 pub fn ponko::ai::Blackboard::len(&self) -> usize
 pub fn ponko::ai::Blackboard::new() -> ponko::ai::Blackboard
-pub fn ponko::ai::Blackboard::num(&self, ponko::ai::Key) -> f32
-pub fn ponko::ai::Blackboard::remove(&mut self, ponko::ai::Key) -> core::option::Option<ponko::ai::Value>
-pub fn ponko::ai::Blackboard::set(&mut self, ponko::ai::Key, impl core::convert::Into<ponko::ai::Value>)
-pub fn ponko::ai::Blackboard::vec2(&self, ponko::ai::Key) -> core::option::Option<glam::f32::vec2::Vec2>
-pub fn ponko::ai::Blackboard::vec3(&self, ponko::ai::Key) -> core::option::Option<glam::f32::vec3::Vec3>
-pub fn ponko::ai::Blackboard::with(self, ponko::ai::Key, impl core::convert::Into<ponko::ai::Value>) -> ponko::ai::Blackboard
+pub fn ponko::ai::Blackboard::num(&self, ponko::ai::BlackboardKey) -> f32
+pub fn ponko::ai::Blackboard::remove(&mut self, ponko::ai::BlackboardKey) -> core::option::Option<ponko::ai::Value>
+pub fn ponko::ai::Blackboard::set(&mut self, ponko::ai::BlackboardKey, impl core::convert::Into<ponko::ai::Value>)
+pub fn ponko::ai::Blackboard::vec2(&self, ponko::ai::BlackboardKey) -> core::option::Option<glam::f32::vec2::Vec2>
+pub fn ponko::ai::Blackboard::vec3(&self, ponko::ai::BlackboardKey) -> core::option::Option<glam::f32::vec3::Vec3>
+pub fn ponko::ai::Blackboard::with(self, ponko::ai::BlackboardKey, impl core::convert::Into<ponko::ai::Value>) -> ponko::ai::Blackboard
 impl core::clone::Clone for ponko::ai::Blackboard
 pub fn ponko::ai::Blackboard::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::ai::Blackboard
@@ -529,30 +529,49 @@ impl serde_core::ser::Serialize for ponko::ai::Blackboard
 pub fn ponko::ai::Blackboard::serialize<S: serde_core::ser::Serializer>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error>
 impl<'de> serde_core::de::Deserialize<'de> for ponko::ai::Blackboard
 pub fn ponko::ai::Blackboard::deserialize<D: serde_core::de::Deserializer<'de>>(D) -> core::result::Result<ponko::ai::Blackboard, <D as serde_core::de::Deserializer>::Error>
+pub struct ponko::ai::BlackboardKey
+impl ponko::ai::BlackboardKey
+pub fn ponko::ai::BlackboardKey::from_id(u64) -> core::option::Option<ponko::ai::BlackboardKey>
+pub const fn ponko::ai::BlackboardKey::id(self) -> u64
+pub fn ponko::ai::BlackboardKey::name(self) -> &'static str
+pub fn ponko::ai::BlackboardKey::named(&str) -> ponko::ai::BlackboardKey
+pub const fn ponko::ai::BlackboardKey::new(&'static str) -> ponko::ai::BlackboardKey
+impl core::clone::Clone for ponko::ai::BlackboardKey
+pub fn ponko::ai::BlackboardKey::clone(&self) -> Self
+impl core::cmp::Eq for ponko::ai::BlackboardKey
+impl core::cmp::PartialEq for ponko::ai::BlackboardKey
+pub fn ponko::ai::BlackboardKey::eq(&self, &ponko::ai::BlackboardKey) -> bool
+impl core::fmt::Debug for ponko::ai::BlackboardKey
+pub fn ponko::ai::BlackboardKey::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::ai::BlackboardKey
+pub fn ponko::ai::BlackboardKey::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::ai::BlackboardKey
+pub fn ponko::ai::BlackboardKey::hash<H: core::hash::Hasher>(&self, &mut H)
+impl core::marker::Copy for ponko::ai::BlackboardKey
 pub struct ponko::ai::Brain
 impl ponko::ai::Brain
-pub fn ponko::ai::Brain::action(&self) -> core::option::Option<ponko::ai::Key>
-pub fn ponko::ai::Brain::action_param(&self, ponko::ai::Key, ponko::ai::Key) -> core::option::Option<ponko::ai::Value>
-pub fn ponko::ai::Brain::actions(&self) -> impl core::iter::traits::iterator::Iterator<Item = ponko::ai::Key> + '_
-pub fn ponko::ai::Brain::doing(&self, ponko::ai::Key) -> bool
+pub fn ponko::ai::Brain::action(&self) -> core::option::Option<ponko::ai::BlackboardKey>
+pub fn ponko::ai::Brain::action_param(&self, ponko::ai::BlackboardKey, ponko::ai::BlackboardKey) -> core::option::Option<ponko::ai::Value>
+pub fn ponko::ai::Brain::actions(&self) -> impl core::iter::traits::iterator::Iterator<Item = ponko::ai::BlackboardKey> + '_
+pub fn ponko::ai::Brain::doing(&self, ponko::ai::BlackboardKey) -> bool
 pub fn ponko::ai::Brain::due(&self, u32, u64) -> bool
 pub fn ponko::ai::Brain::fail(&mut self)
-pub fn ponko::ai::Brain::fail_action(&mut self, ponko::ai::Key)
+pub fn ponko::ai::Brain::fail_action(&mut self, ponko::ai::BlackboardKey)
 pub fn ponko::ai::Brain::has_tree(&self) -> bool
 pub fn ponko::ai::Brain::new(&str) -> ponko::ai::Brain
-pub fn ponko::ai::Brain::param(&self, ponko::ai::Key) -> core::option::Option<ponko::ai::Value>
-pub fn ponko::ai::Brain::param_num(&self, ponko::ai::Key) -> core::option::Option<f32>
+pub fn ponko::ai::Brain::param(&self, ponko::ai::BlackboardKey) -> core::option::Option<ponko::ai::Value>
+pub fn ponko::ai::Brain::param_num(&self, ponko::ai::BlackboardKey) -> core::option::Option<f32>
 pub fn ponko::ai::Brain::period(&self) -> u32
 pub fn ponko::ai::Brain::seed(&self) -> u64
 pub fn ponko::ai::Brain::set_period(&mut self, u32)
 pub fn ponko::ai::Brain::set_seed(&mut self, u64)
-pub fn ponko::ai::Brain::signal(&mut self, ponko::ai::Key)
-pub fn ponko::ai::Brain::signal_with(&mut self, ponko::ai::Key, impl core::convert::Into<ponko::ai::Value>)
+pub fn ponko::ai::Brain::signal(&mut self, ponko::ai::BlackboardKey)
+pub fn ponko::ai::Brain::signal_with(&mut self, ponko::ai::BlackboardKey, impl core::convert::Into<ponko::ai::Value>)
 pub fn ponko::ai::Brain::started(&self) -> bool
-pub fn ponko::ai::Brain::started_action(&self, ponko::ai::Key) -> bool
+pub fn ponko::ai::Brain::started_action(&self, ponko::ai::BlackboardKey) -> bool
 pub fn ponko::ai::Brain::status(&self) -> ponko::ai::Status
 pub fn ponko::ai::Brain::succeed(&mut self)
-pub fn ponko::ai::Brain::succeed_action(&mut self, ponko::ai::Key)
+pub fn ponko::ai::Brain::succeed_action(&mut self, ponko::ai::BlackboardKey)
 pub fn ponko::ai::Brain::think(&mut self, &alloc::rcs::arc::Arc<ponko::ai::BehaviorTree>, &mut ponko::ai::Blackboard, u64, f32)
 pub fn ponko::ai::Brain::thinks(&self) -> u32
 pub fn ponko::ai::Brain::trace(&self) -> alloc::vec::Vec<ponko::ai::TraceLine<'_>>
@@ -573,12 +592,12 @@ pub struct ponko::ai::Consideration
 pub ponko::ai::Consideration::curve: ponko::ai::Curve
 pub ponko::ai::Consideration::from: f32
 pub ponko::ai::Consideration::invert: bool
-pub ponko::ai::Consideration::key: ponko::ai::Key
+pub ponko::ai::Consideration::key: ponko::ai::BlackboardKey
 pub ponko::ai::Consideration::to: f32
 impl ponko::ai::Consideration
 pub fn ponko::ai::Consideration::curve(self, ponko::ai::Curve) -> ponko::ai::Consideration
 pub fn ponko::ai::Consideration::inverted(self) -> ponko::ai::Consideration
-pub fn ponko::ai::Consideration::new(ponko::ai::Key, f32, f32) -> ponko::ai::Consideration
+pub fn ponko::ai::Consideration::new(ponko::ai::BlackboardKey, f32, f32) -> ponko::ai::Consideration
 pub fn ponko::ai::Consideration::score(&self, &ponko::ai::Blackboard) -> f32
 pub fn ponko::ai::Consideration::score_value(&self, f32) -> f32
 impl core::clone::Clone for ponko::ai::Consideration
@@ -589,32 +608,13 @@ impl core::fmt::Debug for ponko::ai::Consideration
 pub fn ponko::ai::Consideration::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::ai::Consideration
 impl core::marker::StructuralPartialEq for ponko::ai::Consideration
-pub struct ponko::ai::Key
-impl ponko::ai::Key
-pub fn ponko::ai::Key::from_id(u64) -> core::option::Option<ponko::ai::Key>
-pub const fn ponko::ai::Key::id(self) -> u64
-pub fn ponko::ai::Key::name(self) -> &'static str
-pub fn ponko::ai::Key::named(&str) -> ponko::ai::Key
-pub const fn ponko::ai::Key::new(&'static str) -> ponko::ai::Key
-impl core::clone::Clone for ponko::ai::Key
-pub fn ponko::ai::Key::clone(&self) -> Self
-impl core::cmp::Eq for ponko::ai::Key
-impl core::cmp::PartialEq for ponko::ai::Key
-pub fn ponko::ai::Key::eq(&self, &ponko::ai::Key) -> bool
-impl core::fmt::Debug for ponko::ai::Key
-pub fn ponko::ai::Key::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::fmt::Display for ponko::ai::Key
-pub fn ponko::ai::Key::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::hash::Hash for ponko::ai::Key
-pub fn ponko::ai::Key::hash<H: core::hash::Hasher>(&self, &mut H)
-impl core::marker::Copy for ponko::ai::Key
 pub struct ponko::ai::Signal
-pub ponko::ai::Signal::name: ponko::ai::Key
+pub ponko::ai::Signal::name: ponko::ai::BlackboardKey
 pub ponko::ai::Signal::target: core::option::Option<ponko_ecs::entity::Entity>
 pub ponko::ai::Signal::value: core::option::Option<ponko::ai::Value>
 impl ponko::ai::Signal
-pub fn ponko::ai::Signal::broadcast(ponko::ai::Key) -> ponko::ai::Signal
-pub fn ponko::ai::Signal::to(ponko_ecs::entity::Entity, ponko::ai::Key) -> ponko::ai::Signal
+pub fn ponko::ai::Signal::broadcast(ponko::ai::BlackboardKey) -> ponko::ai::Signal
+pub fn ponko::ai::Signal::to(ponko_ecs::entity::Entity, ponko::ai::BlackboardKey) -> ponko::ai::Signal
 pub fn ponko::ai::Signal::with(self, impl core::convert::Into<ponko::ai::Value>) -> ponko::ai::Signal
 impl core::clone::Clone for ponko::ai::Signal
 pub fn ponko::ai::Signal::clone(&self) -> Self
@@ -644,6 +644,7 @@ pub fn ponko::ai::forward<T: 'static>(impl core::ops::function::Fn(&T) -> core::
 pub fn ponko::ai::lod_period(f32, &[(f32, u32)], u32) -> u32
 pub fn ponko::ai::normalize(f32, f32, f32) -> f32
 pub fn ponko::ai::think(&mut ponko::prelude::Ctx)
+pub type ponko::ai::Key = ponko::ai::BlackboardKey
 pub mod ponko::anim
 #[non_exhaustive] pub enum ponko::anim::AnimationCondition
 pub ponko::anim::AnimationCondition::Bool(ponko::anim::ParamId, bool)
@@ -9872,10 +9873,10 @@ pub fn ponko::skeleton2d::BonePose::deserialize<__D>(__D) -> core::result::Resul
 #[non_exhaustive] pub struct ponko::skeleton2d::BoneTrack
 pub ponko::skeleton2d::BoneTrack::bone: usize
 pub ponko::skeleton2d::BoneTrack::channels: alloc::vec::Vec<ponko::skeleton2d::ChannelTrack>
-pub ponko::skeleton2d::BoneTrack::rotate: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
-pub ponko::skeleton2d::BoneTrack::scale: alloc::vec::Vec<ponko::skeleton2d::Key<glam::f32::vec2::Vec2>>
-pub ponko::skeleton2d::BoneTrack::shear: alloc::vec::Vec<ponko::skeleton2d::Key<glam::f32::vec2::Vec2>>
-pub ponko::skeleton2d::BoneTrack::translate: alloc::vec::Vec<ponko::skeleton2d::Key<glam::f32::vec2::Vec2>>
+pub ponko::skeleton2d::BoneTrack::rotate: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
+pub ponko::skeleton2d::BoneTrack::scale: alloc::vec::Vec<ponko::skeleton2d::Keyframe<glam::f32::vec2::Vec2>>
+pub ponko::skeleton2d::BoneTrack::shear: alloc::vec::Vec<ponko::skeleton2d::Keyframe<glam::f32::vec2::Vec2>>
+pub ponko::skeleton2d::BoneTrack::translate: alloc::vec::Vec<ponko::skeleton2d::Keyframe<glam::f32::vec2::Vec2>>
 impl ponko::skeleton2d::BoneTrack
 pub fn ponko::skeleton2d::BoneTrack::new(usize) -> Self
 impl core::clone::Clone for ponko::skeleton2d::BoneTrack
@@ -9889,9 +9890,9 @@ pub fn ponko::skeleton2d::BoneTrack::fmt(&self, &mut core::fmt::Formatter<'_>) -
 impl core::marker::StructuralPartialEq for ponko::skeleton2d::BoneTrack
 #[non_exhaustive] pub struct ponko::skeleton2d::ChannelTrack
 pub ponko::skeleton2d::ChannelTrack::channel: ponko::skeleton2d::BoneChannel
-pub ponko::skeleton2d::ChannelTrack::keys: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
+pub ponko::skeleton2d::ChannelTrack::keys: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
 impl ponko::skeleton2d::ChannelTrack
-pub fn ponko::skeleton2d::ChannelTrack::new(ponko::skeleton2d::BoneChannel, alloc::vec::Vec<ponko::skeleton2d::Key<f32>>) -> Self
+pub fn ponko::skeleton2d::ChannelTrack::new(ponko::skeleton2d::BoneChannel, alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>) -> Self
 impl core::clone::Clone for ponko::skeleton2d::ChannelTrack
 pub fn ponko::skeleton2d::ChannelTrack::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::skeleton2d::ChannelTrack
@@ -9902,7 +9903,7 @@ impl core::marker::StructuralPartialEq for ponko::skeleton2d::ChannelTrack
 #[non_exhaustive] pub struct ponko::skeleton2d::Clip
 pub ponko::skeleton2d::Clip::bones: alloc::vec::Vec<ponko::skeleton2d::BoneTrack>
 pub ponko::skeleton2d::Clip::deform: alloc::vec::Vec<ponko::skeleton2d::DeformTrack>
-pub ponko::skeleton2d::Clip::draw_order: alloc::vec::Vec<ponko::skeleton2d::Key<core::option::Option<alloc::rcs::arc::Arc<[u16]>>>>
+pub ponko::skeleton2d::Clip::draw_order: alloc::vec::Vec<ponko::skeleton2d::Keyframe<core::option::Option<alloc::rcs::arc::Arc<[u16]>>>>
 pub ponko::skeleton2d::Clip::duration: f32
 pub ponko::skeleton2d::Clip::events: alloc::vec::Vec<ponko::anim::AnimationEvent>
 pub ponko::skeleton2d::Clip::ik: alloc::vec::Vec<ponko::skeleton2d::IkTrack>
@@ -9961,7 +9962,7 @@ pub fn ponko::skeleton2d::ClippingMask::fmt(&self, &mut core::fmt::Formatter<'_>
 impl core::marker::StructuralPartialEq for ponko::skeleton2d::ClippingMask
 #[non_exhaustive] pub struct ponko::skeleton2d::DeformTrack
 pub ponko::skeleton2d::DeformTrack::attachment: alloc::rcs::arc::Arc<str>
-pub ponko::skeleton2d::DeformTrack::keys: alloc::vec::Vec<ponko::skeleton2d::Key<alloc::rcs::arc::Arc<[glam::f32::vec2::Vec2]>>>
+pub ponko::skeleton2d::DeformTrack::keys: alloc::vec::Vec<ponko::skeleton2d::Keyframe<alloc::rcs::arc::Arc<[glam::f32::vec2::Vec2]>>>
 pub ponko::skeleton2d::DeformTrack::skin: usize
 pub ponko::skeleton2d::DeformTrack::slot: usize
 impl ponko::skeleton2d::DeformTrack
@@ -9991,9 +9992,9 @@ impl core::fmt::Debug for ponko::skeleton2d::IkConstraint
 pub fn ponko::skeleton2d::IkConstraint::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::skeleton2d::IkConstraint
 #[non_exhaustive] pub struct ponko::skeleton2d::IkTrack
-pub ponko::skeleton2d::IkTrack::bend_positive: alloc::vec::Vec<ponko::skeleton2d::Key<bool>>
+pub ponko::skeleton2d::IkTrack::bend_positive: alloc::vec::Vec<ponko::skeleton2d::Keyframe<bool>>
 pub ponko::skeleton2d::IkTrack::constraint: usize
-pub ponko::skeleton2d::IkTrack::mix: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
+pub ponko::skeleton2d::IkTrack::mix: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
 impl ponko::skeleton2d::IkTrack
 pub fn ponko::skeleton2d::IkTrack::new(usize) -> Self
 impl core::clone::Clone for ponko::skeleton2d::IkTrack
@@ -10005,20 +10006,20 @@ pub fn ponko::skeleton2d::IkTrack::default() -> Self
 impl core::fmt::Debug for ponko::skeleton2d::IkTrack
 pub fn ponko::skeleton2d::IkTrack::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::skeleton2d::IkTrack
-#[non_exhaustive] pub struct ponko::skeleton2d::Key<T>
-pub ponko::skeleton2d::Key::curve: ponko::skeleton2d::Curve
-pub ponko::skeleton2d::Key::time: f32
-pub ponko::skeleton2d::Key::value: T
-impl<T> ponko::skeleton2d::Key<T>
-pub fn ponko::skeleton2d::Key<T>::new(f32, T) -> Self
-pub fn ponko::skeleton2d::Key<T>::with_curve(self, ponko::skeleton2d::Curve) -> Self
-impl<T: core::clone::Clone> core::clone::Clone for ponko::skeleton2d::Key<T>
-pub fn ponko::skeleton2d::Key<T>::clone(&self) -> Self
-impl<T: core::cmp::PartialEq> core::cmp::PartialEq for ponko::skeleton2d::Key<T>
-pub fn ponko::skeleton2d::Key<T>::eq(&self, &Self) -> bool
-impl<T: core::cmp::PartialEq> core::marker::StructuralPartialEq for ponko::skeleton2d::Key<T>
-impl<T: core::fmt::Debug> core::fmt::Debug for ponko::skeleton2d::Key<T>
-pub fn ponko::skeleton2d::Key<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct ponko::skeleton2d::Keyframe<T>
+pub ponko::skeleton2d::Keyframe::curve: ponko::skeleton2d::Curve
+pub ponko::skeleton2d::Keyframe::time: f32
+pub ponko::skeleton2d::Keyframe::value: T
+impl<T> ponko::skeleton2d::Keyframe<T>
+pub fn ponko::skeleton2d::Keyframe<T>::new(f32, T) -> Self
+pub fn ponko::skeleton2d::Keyframe<T>::with_curve(self, ponko::skeleton2d::Curve) -> Self
+impl<T: core::clone::Clone> core::clone::Clone for ponko::skeleton2d::Keyframe<T>
+pub fn ponko::skeleton2d::Keyframe<T>::clone(&self) -> Self
+impl<T: core::cmp::PartialEq> core::cmp::PartialEq for ponko::skeleton2d::Keyframe<T>
+pub fn ponko::skeleton2d::Keyframe<T>::eq(&self, &Self) -> bool
+impl<T: core::cmp::PartialEq> core::marker::StructuralPartialEq for ponko::skeleton2d::Keyframe<T>
+impl<T: core::fmt::Debug> core::fmt::Debug for ponko::skeleton2d::Keyframe<T>
+pub fn ponko::skeleton2d::Keyframe<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub struct ponko::skeleton2d::MeshVertex
 pub ponko::skeleton2d::MeshVertex::bones: [u16; 4]
 pub ponko::skeleton2d::MeshVertex::position: glam::f32::vec2::Vec2
@@ -10074,10 +10075,10 @@ pub fn ponko::skeleton2d::PathShape::fmt(&self, &mut core::fmt::Formatter<'_>) -
 impl core::marker::StructuralPartialEq for ponko::skeleton2d::PathShape
 #[non_exhaustive] pub struct ponko::skeleton2d::PathTrack
 pub ponko::skeleton2d::PathTrack::constraint: usize
-pub ponko::skeleton2d::PathTrack::mix_rotate: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
-pub ponko::skeleton2d::PathTrack::mix_translate: alloc::vec::Vec<ponko::skeleton2d::Key<glam::f32::vec2::Vec2>>
-pub ponko::skeleton2d::PathTrack::position: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
-pub ponko::skeleton2d::PathTrack::spacing: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
+pub ponko::skeleton2d::PathTrack::mix_rotate: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
+pub ponko::skeleton2d::PathTrack::mix_translate: alloc::vec::Vec<ponko::skeleton2d::Keyframe<glam::f32::vec2::Vec2>>
+pub ponko::skeleton2d::PathTrack::position: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
+pub ponko::skeleton2d::PathTrack::spacing: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
 impl ponko::skeleton2d::PathTrack
 pub fn ponko::skeleton2d::PathTrack::new(usize) -> Self
 impl core::clone::Clone for ponko::skeleton2d::PathTrack
@@ -10118,14 +10119,14 @@ pub fn ponko::skeleton2d::PhysicsConstraint::fmt(&self, &mut core::fmt::Formatte
 impl core::marker::StructuralPartialEq for ponko::skeleton2d::PhysicsConstraint
 #[non_exhaustive] pub struct ponko::skeleton2d::PhysicsTrack
 pub ponko::skeleton2d::PhysicsTrack::constraint: core::option::Option<usize>
-pub ponko::skeleton2d::PhysicsTrack::damping: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
-pub ponko::skeleton2d::PhysicsTrack::gravity: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
-pub ponko::skeleton2d::PhysicsTrack::inertia: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
-pub ponko::skeleton2d::PhysicsTrack::mass: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
-pub ponko::skeleton2d::PhysicsTrack::mix: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
+pub ponko::skeleton2d::PhysicsTrack::damping: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
+pub ponko::skeleton2d::PhysicsTrack::gravity: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
+pub ponko::skeleton2d::PhysicsTrack::inertia: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
+pub ponko::skeleton2d::PhysicsTrack::mass: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
+pub ponko::skeleton2d::PhysicsTrack::mix: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
 pub ponko::skeleton2d::PhysicsTrack::reset: alloc::vec::Vec<f32>
-pub ponko::skeleton2d::PhysicsTrack::strength: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
-pub ponko::skeleton2d::PhysicsTrack::wind: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
+pub ponko::skeleton2d::PhysicsTrack::strength: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
+pub ponko::skeleton2d::PhysicsTrack::wind: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
 impl ponko::skeleton2d::PhysicsTrack
 pub fn ponko::skeleton2d::PhysicsTrack::new(core::option::Option<usize>) -> Self
 impl core::clone::Clone for ponko::skeleton2d::PhysicsTrack
@@ -10317,10 +10318,10 @@ impl core::fmt::Debug for ponko::skeleton2d::Slot
 pub fn ponko::skeleton2d::Slot::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::skeleton2d::Slot
 #[non_exhaustive] pub struct ponko::skeleton2d::SlotTrack
-pub ponko::skeleton2d::SlotTrack::attachment: alloc::vec::Vec<ponko::skeleton2d::Key<core::option::Option<alloc::rcs::arc::Arc<str>>>>
-pub ponko::skeleton2d::SlotTrack::color: alloc::vec::Vec<ponko::skeleton2d::Key<ponko::color::Color>>
+pub ponko::skeleton2d::SlotTrack::attachment: alloc::vec::Vec<ponko::skeleton2d::Keyframe<core::option::Option<alloc::rcs::arc::Arc<str>>>>
+pub ponko::skeleton2d::SlotTrack::color: alloc::vec::Vec<ponko::skeleton2d::Keyframe<ponko::color::Color>>
 pub ponko::skeleton2d::SlotTrack::slot: usize
-pub ponko::skeleton2d::SlotTrack::visible: alloc::vec::Vec<ponko::skeleton2d::Key<bool>>
+pub ponko::skeleton2d::SlotTrack::visible: alloc::vec::Vec<ponko::skeleton2d::Keyframe<bool>>
 impl ponko::skeleton2d::SlotTrack
 pub fn ponko::skeleton2d::SlotTrack::new(usize) -> Self
 impl core::clone::Clone for ponko::skeleton2d::SlotTrack
@@ -10395,10 +10396,10 @@ pub fn ponko::skeleton2d::TransformConstraint::fmt(&self, &mut core::fmt::Format
 impl core::marker::StructuralPartialEq for ponko::skeleton2d::TransformConstraint
 #[non_exhaustive] pub struct ponko::skeleton2d::TransformTrack
 pub ponko::skeleton2d::TransformTrack::constraint: usize
-pub ponko::skeleton2d::TransformTrack::mix_rotate: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
-pub ponko::skeleton2d::TransformTrack::mix_scale: alloc::vec::Vec<ponko::skeleton2d::Key<glam::f32::vec2::Vec2>>
-pub ponko::skeleton2d::TransformTrack::mix_shear_y: alloc::vec::Vec<ponko::skeleton2d::Key<f32>>
-pub ponko::skeleton2d::TransformTrack::mix_translate: alloc::vec::Vec<ponko::skeleton2d::Key<glam::f32::vec2::Vec2>>
+pub ponko::skeleton2d::TransformTrack::mix_rotate: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
+pub ponko::skeleton2d::TransformTrack::mix_scale: alloc::vec::Vec<ponko::skeleton2d::Keyframe<glam::f32::vec2::Vec2>>
+pub ponko::skeleton2d::TransformTrack::mix_shear_y: alloc::vec::Vec<ponko::skeleton2d::Keyframe<f32>>
+pub ponko::skeleton2d::TransformTrack::mix_translate: alloc::vec::Vec<ponko::skeleton2d::Keyframe<glam::f32::vec2::Vec2>>
 impl ponko::skeleton2d::TransformTrack
 pub fn ponko::skeleton2d::TransformTrack::new(usize) -> Self
 impl core::clone::Clone for ponko::skeleton2d::TransformTrack
@@ -10413,6 +10414,7 @@ impl core::marker::StructuralPartialEq for ponko::skeleton2d::TransformTrack
 pub trait ponko::skeleton2d::ClipRef: ponko::skeleton2d::data::sealed::Sealed + core::marker::Copy
 impl ponko::skeleton2d::ClipRef for ponko::skeleton2d::ClipId
 impl<T: core::convert::AsRef<str> + ?core::marker::Sized> ponko::skeleton2d::ClipRef for &T
+pub type ponko::skeleton2d::Key<T> = ponko::skeleton2d::Keyframe<T>
 pub mod ponko::spatial
 #[repr(C)] pub struct ponko::spatial::GridEntry<T>
 pub ponko::spatial::GridEntry::data: T
@@ -10711,6 +10713,23 @@ pub fn ponko::systems::update_camera_rigs(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::update_particles(&mut ponko::prelude::Ctx)
 pub fn ponko::systems::update_skeletons2d(&mut ponko::prelude::Ctx)
 pub mod ponko::text
+pub enum ponko::text::TextAlign
+pub ponko::text::TextAlign::Center
+pub ponko::text::TextAlign::End
+pub ponko::text::TextAlign::Start
+impl core::clone::Clone for ponko::text::TextAlign
+pub fn ponko::text::TextAlign::clone(&self) -> Self
+impl core::cmp::Eq for ponko::text::TextAlign
+impl core::cmp::PartialEq for ponko::text::TextAlign
+pub fn ponko::text::TextAlign::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::text::TextAlign
+pub fn ponko::text::TextAlign::default() -> Self
+impl core::fmt::Debug for ponko::text::TextAlign
+pub fn ponko::text::TextAlign::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::text::TextAlign
+pub fn ponko::text::TextAlign::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::text::TextAlign
+impl core::marker::StructuralPartialEq for ponko::text::TextAlign
 #[repr(u32)] pub enum ponko::text::TextShaping
 pub ponko::text::TextShaping::Always = 1
 pub ponko::text::TextShaping::Auto = 0
@@ -11500,21 +11519,6 @@ impl core::hash::Hash for ponko::ui::UiRole
 pub fn ponko::ui::UiRole::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::ui::UiRole
 impl core::marker::StructuralPartialEq for ponko::ui::UiRole
-pub enum ponko::ui::UiTextAlign
-pub ponko::ui::UiTextAlign::Center
-pub ponko::ui::UiTextAlign::End
-pub ponko::ui::UiTextAlign::Start
-impl core::clone::Clone for ponko::ui::UiTextAlign
-pub fn ponko::ui::UiTextAlign::clone(&self) -> Self
-impl core::cmp::Eq for ponko::ui::UiTextAlign
-impl core::cmp::PartialEq for ponko::ui::UiTextAlign
-pub fn ponko::ui::UiTextAlign::eq(&self, &Self) -> bool
-impl core::default::Default for ponko::ui::UiTextAlign
-pub fn ponko::ui::UiTextAlign::default() -> Self
-impl core::fmt::Debug for ponko::ui::UiTextAlign
-pub fn ponko::ui::UiTextAlign::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Copy for ponko::ui::UiTextAlign
-impl core::marker::StructuralPartialEq for ponko::ui::UiTextAlign
 #[non_exhaustive] pub enum ponko::ui::UiValue
 pub ponko::ui::UiValue::Color(ponko::color::Color)
 pub ponko::ui::UiValue::Number(f32)
@@ -11807,7 +11811,7 @@ pub struct ponko::ui::UiBuilder<'a>
 impl ponko::ui::UiBuilder<'_>
 pub fn ponko::ui::UiBuilder<'_>::accessible_description(self, impl core::convert::AsRef<str>) -> Self
 pub fn ponko::ui::UiBuilder<'_>::accessible_name(self, impl core::convert::AsRef<str>) -> Self
-pub fn ponko::ui::UiBuilder<'_>::align(self, ponko::ui::UiTextAlign) -> Self
+pub fn ponko::ui::UiBuilder<'_>::align(self, ponko::text::TextAlign) -> Self
 pub fn ponko::ui::UiBuilder<'_>::background(self, ponko::color::Color) -> Self
 pub fn ponko::ui::UiBuilder<'_>::border(self, ponko::color::Color, f32) -> Self
 pub fn ponko::ui::UiBuilder<'_>::border_width(self, f32) -> Self
@@ -11973,7 +11977,7 @@ impl core::fmt::Debug for ponko::prelude::UiLayout
 pub fn ponko::prelude::UiLayout::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::prelude::UiLayout
 pub struct ponko::ui::UiPaint
-pub ponko::ui::UiPaint::align: ponko::ui::UiTextAlign
+pub ponko::ui::UiPaint::align: ponko::text::TextAlign
 pub ponko::ui::UiPaint::background: ponko::color::Color
 pub ponko::ui::UiPaint::border: ponko::color::Color
 pub ponko::ui::UiPaint::border_width: f32
@@ -12134,6 +12138,7 @@ pub fn ponko::ui::UiTween::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fm
 impl core::marker::Copy for ponko::ui::UiTween
 impl core::marker::StructuralPartialEq for ponko::ui::UiTween
 pub fn ponko::ui::binding_label(&ponko::actions::ButtonBinding) -> alloc::string::String
+pub type ponko::ui::UiTextAlign = ponko::text::TextAlign
 pub mod ponko::window
 #[non_exhaustive] pub enum ponko::window::Cursor
 pub ponko::window::Cursor::Custom(ponko::window::WindowImage, glam::u32::uvec2::UVec2)
