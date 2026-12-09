@@ -2,6 +2,7 @@
 //! and the snapshots, in one JSON file that hot reloads.
 
 use super::{Audio, BusEffect, BusSnapshot, Ducking, EffectOverride, MixerSnapshot};
+use crate::error::OrPanic as _;
 use crate::error::{Error, ErrorKind};
 use serde::Deserialize;
 
@@ -83,8 +84,9 @@ impl Audio {
     /// let music = ctx.audio.bus("music");
     /// # }
     /// ```
+    #[track_caller]
     pub fn load_mixer(&mut self, path: &str) {
-        self.try_load_mixer(path).unwrap_or_else(|e| panic!("{e}"));
+        self.try_load_mixer(path).or_panic();
     }
 
     /// [`load_mixer`](Self::load_mixer) with errors as values.

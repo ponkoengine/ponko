@@ -227,6 +227,26 @@ impl From<crate::nav::NavBakeError> for Error {
     }
 }
 
+/// `unwrap` for the panicking twin of a `try_*` call: panics with the
+/// error's own message. With `#[track_caller]` on the calling function too,
+/// the panic names the game's line (`src/main.rs:4:28`), not the engine's,
+/// so a missing file doesn't read as a crash inside the engine.
+pub(crate) trait OrPanic<T> {
+    /// The value, or a panic with the error's message at the caller.
+    fn or_panic(self) -> T;
+}
+
+impl<T, E: fmt::Display> OrPanic<T> for Result<T, E> {
+    #[track_caller]
+    #[inline]
+    fn or_panic(self) -> T {
+        match self {
+            Ok(value) => value,
+            Err(e) => panic!("{e}"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

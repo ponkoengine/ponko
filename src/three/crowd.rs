@@ -13,6 +13,7 @@
 //! once when the crowd is made, and each frame the characters are culled
 //! on the CPU and drawn in groups that show the same frame (see the
 //! guide's "Crowds").
+use crate::error::OrPanic as _;
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
@@ -783,6 +784,7 @@ impl Graphics {
     ///     ctx.free(crowd);
     /// });
     /// ```
+    #[track_caller]
     pub fn create_crowd(
         &mut self,
         animation: &CrowdAnimation,
@@ -790,8 +792,7 @@ impl Graphics {
         instances: &[CrowdInstance],
         options: CrowdOptions,
     ) -> Crowd {
-        self.try_create_crowd(animation, levels, instances, options)
-            .unwrap_or_else(|e| panic!("{e}"))
+        self.try_create_crowd(animation, levels, instances, options).or_panic()
     }
 
     /// [`create_crowd`](Self::create_crowd) with errors as values.
@@ -992,9 +993,9 @@ impl Graphics {
     /// more than [`MAX_CROWD_INSTANCES`] characters.
     ///
     /// See [`create_crowd`](Self::create_crowd) for an example.
+    #[track_caller]
     pub fn update_crowd(&mut self, crowd: Crowd, instances: &[CrowdInstance]) -> bool {
-        self.try_update_crowd(crowd, instances)
-            .unwrap_or_else(|e| panic!("{e}"))
+        self.try_update_crowd(crowd, instances).or_panic()
     }
 
     /// [`update_crowd`](Self::update_crowd) with errors as values: `Ok(false)`

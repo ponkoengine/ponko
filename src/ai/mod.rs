@@ -182,6 +182,7 @@ pub(crate) mod debug_view;
 mod tree;
 mod utility;
 
+use crate::error::OrPanic as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -249,8 +250,9 @@ impl BehaviorTrees {
     /// If the tree is, through its subtrees, part of itself (a cycle), with
     /// the names on the cycle; [`try_insert`](Self::try_insert) returns the
     /// error instead.
+    #[track_caller]
     pub fn insert(&mut self, name: &str, tree: BehaviorTree) {
-        self.try_insert(name, tree).unwrap_or_else(|e| panic!("{e}"));
+        self.try_insert(name, tree).or_panic();
     }
 
     /// [`insert`](Self::insert), returning the error instead of panicking.
@@ -387,9 +389,9 @@ impl crate::assets::Assets {
     /// message naming the node and the problem.
     /// [`try_load_behavior_tree`](Self::try_load_behavior_tree) returns the
     /// error instead.
+    #[track_caller]
     pub fn load_behavior_tree(&mut self, world: &mut World, path: &str) {
-        self.try_load_behavior_tree(world, path)
-            .unwrap_or_else(|e| panic!("{e}"));
+        self.try_load_behavior_tree(world, path).or_panic();
     }
 
     /// [`load_behavior_tree`](Self::load_behavior_tree), returning the

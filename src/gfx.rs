@@ -54,6 +54,7 @@
 
 #![deny(missing_docs)]
 
+use crate::error::OrPanic as _;
 use glam::Vec2;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -964,8 +965,9 @@ impl Graphics {
     /// # let _ = title;
     /// # }
     /// ```
+    #[track_caller]
     pub fn load_font(&mut self, path: &str) -> Font {
-        self.try_load_font(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_font(path).or_panic()
     }
 
     /// [`load_font`](Self::load_font) with errors as values.
@@ -1100,8 +1102,9 @@ impl Graphics {
     /// # let _ = arial;
     /// # }
     /// ```
+    #[track_caller]
     pub fn load_system_font(&mut self, family: &str) -> Font {
-        self.try_load_system_font(family).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_system_font(family).or_panic()
     }
 
     /// [`load_system_font`](Self::load_system_font) with errors as values.
@@ -1191,8 +1194,9 @@ impl Graphics {
     ///     move |ctx: &mut Ctx| ctx.gfx.draw(crab, vec2(400.0, 300.0))
     /// });
     /// ```
+    #[track_caller]
     pub fn load_texture(&mut self, path: &str) -> Texture {
-        self.try_load_texture(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_texture(path).or_panic()
     }
 
     /// [`load_texture`](Self::load_texture) with errors as values, for
