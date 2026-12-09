@@ -216,3 +216,4 @@ The level each top-level module of `ponko` gives in its rustdoc.
 - [Workspace test coverage](test-coverage.md): How test coverage is measured.
 - [Check results: macOS](check-results/macos.md): A record of runs of the list of checks on a Mac.
 - [Check results: Linux](check-results/linux.md): A record of runs of the list of checks on Linux.
+- [Check results: guide review](check-results/guide-review.md): A record of which chapters were read against which release.
