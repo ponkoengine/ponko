@@ -235,8 +235,19 @@ the left and a bright 3D highlight on the right. It periodically prints
    clips HDR highlights. Use a person looking at the panel to judge
    brightness, color, and how the switches feel.
 
-This example picks the renderer's preferred format. For a separate PQ
-check, use a test build that selects the PQ pair first and inspect the
+The example takes the renderer's preferred format. To check one path
+on its own, pin the encoding with `PONKO_HDR_ENCODING` (any game reads it
+when its window opens):
+
+```sh
+# HDR10: PQ on Rgb10a2Unorm, with HDR10 metadata on DX12 and Metal
+PONKO_HDR_ENCODING=pq cargo run -p ponko --features 3d --example hdr_display -- --hdr
+```
+
+It takes `scrgb`, `pq` (or `hdr10`), `extended-srgb`, or `sdr`, which
+behaves like a display system without HDR (status `Unsupported`, the
+automatic fallback). An encoding the surface doesn't offer also leaves the
+window in SDR. With PQ, check `metadata` in the printed status and the
 monitor's HDR info, including the MaxCLL and MaxFALL where the monitor
 shows them. Report the OS, display, backend, status, and what you saw.
 
