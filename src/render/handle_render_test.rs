@@ -232,7 +232,7 @@ fn image(device: &wgpu::Device, queue: &wgpu::Queue, rgba: [u8; 4]) -> wgpu::Tex
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+        view_formats: super::render_test_support::image_view_formats(&device),
     });
     queue.write_texture(
         texture.as_image_copy(),
@@ -434,7 +434,7 @@ fn a_texture_replaced_at_another_resolution_shows_in_the_materials_that_use_it()
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+        view_formats: super::render_test_support::image_view_formats(&rig.device),
     });
     rig.queue.write_texture(
         blue.as_image_copy(),

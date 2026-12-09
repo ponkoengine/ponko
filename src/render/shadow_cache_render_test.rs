@@ -71,7 +71,7 @@ impl Rig {
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             // Read back by the texture-alpha test.
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+            view_formats: super::render_test_support::image_view_formats(&device),
         });
         queue.write_texture(
             white.as_image_copy(),

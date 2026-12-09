@@ -811,7 +811,7 @@ pub(super) fn checker_texture(rig: &mut BatchRig) -> crate::texture::Texture {
             | wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+        view_formats: super::render_test_support::image_view_formats(&device),
     });
     rig.gpu.queue.write_texture(
         texture.as_image_copy(),
