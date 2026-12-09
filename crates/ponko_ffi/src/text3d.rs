@@ -4,11 +4,16 @@ use crate::media::{font_from_c, font_to_c};
 use crate::types::to_c;
 use crate::{PonkoColor, PonkoCtx, PonkoFont, PonkoStatus, boundary, error, invalid};
 use ponko::d3::Text as Text3D;
-use ponko::d3::TextAlign as TextAlign3D;
 use ponko::prelude::Entity;
+use ponko::text::TextAlign;
 use std::ffi::c_char;
 
-/// How lines line up inside a world text block.
+/// How lines line up inside a world text block (Rust `text::TextAlign`).
+/// Since 0.3.0 the values follow each line's writing direction, as the UI's
+/// `PonkoUiTextAlign` does: `LEFT` is the start of the line and `RIGHT` its
+/// end, which are the left and right in left-to-right text and the other way
+/// round in right-to-left text. The values keep their ABI 2 names; ABI 3
+/// renames them `START` and `END` (STABILITY.md, "Planned for ABI 3").
 /// ```
 /// assert_eq!(ponko_ffi::PonkoTextAlign3D::PONKO_TEXT_ALIGN3D_CENTER as u32, 1);
 /// ```
@@ -16,11 +21,11 @@ use std::ffi::c_char;
 #[derive(Clone, Copy, Debug)]
 #[allow(non_camel_case_types)]
 pub enum PonkoTextAlign3D {
-    /// Left edge.
+    /// The start of each line (the left in left-to-right text).
     PONKO_TEXT_ALIGN3D_LEFT = 0,
-    /// Center (default).
+    /// Each line centered (default).
     PONKO_TEXT_ALIGN3D_CENTER = 1,
-    /// Right edge.
+    /// The end of each line (the right in left-to-right text).
     PONKO_TEXT_ALIGN3D_RIGHT = 2,
 }
 
@@ -59,7 +64,11 @@ fn settings(t: &Text3D) -> PonkoText3D {
         outline: to_c(t.outline),
         outline_width: t.outline_width,
         softness: t.softness,
-        align: t.align as u32,
+        align: match t.align {
+            TextAlign::Start => 0,
+            TextAlign::Center => 1,
+            TextAlign::End => 2,
+        },
         billboard: t.billboard,
     }
 }
@@ -101,9 +110,9 @@ pub unsafe extern "C" fn ponko_ctx_set_text3d(
                 return Err(invalid("unknown font"));
             }
             let align = match v.align {
-                0 => TextAlign3D::Left,
-                1 => TextAlign3D::Center,
-                2 => TextAlign3D::Right,
+                0 => TextAlign::Start,
+                1 => TextAlign::Center,
+                2 => TextAlign::End,
                 _ => return Err(invalid("alignment must be 0 to 2")),
             };
             if [v.size, v.outline_width, v.softness]

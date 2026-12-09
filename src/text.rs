@@ -192,9 +192,11 @@ pub enum TextShaping {
 /// writing direction, so a right-to-left line set to `Start` lines up along
 /// the right edge.
 ///
-/// UI labels take it in [`UiPaint::align`](crate::ui::UiPaint::align) (and
-/// `.align(...)` on a label). It was `text::TextAlign` in 0.2.0; that name is a
-/// deprecated alias of this enum until 0.3.0.
+/// One enum for every text block: UI labels take it in
+/// [`UiPaint::align`](crate::ui::UiPaint::align) (and `.align(...)` on a
+/// label), and text in the 3D world in [`d3::Text`](crate::d3::Text)'s
+/// `align`. Until 0.3.0 the UI's was
+/// `ui::UiTextAlign` and 3D text had `Left`, `Center` and `Right`.
 ///
 /// ```
 /// use ponko::text::TextAlign;

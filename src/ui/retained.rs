@@ -164,12 +164,6 @@ pub enum UiWidget {
     KeyBinding,
 }
 
-/// The 0.2.0 name of [`text::TextAlign`](crate::text::TextAlign), the one
-/// text-alignment vocabulary of the engine (3D text moves to it in 0.3.0).
-/// Goes in 0.3.0.
-#[deprecated(since = "0.2.1", note = "use `ponko::text::TextAlign`, the same enum")]
-pub type UiTextAlign = crate::text::TextAlign;
-
 /// Visual style, independent of Taffy's layout style. A texture with
 /// `slice > 0` is drawn as nine patches; `slice` is the source border in pixels.
 /// ```

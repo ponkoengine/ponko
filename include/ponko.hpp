@@ -618,11 +618,9 @@ using safe_insets = PonkoSafeInsets;
 /// A font handle (Rust `Font`) from ctx::load_font; `{0}` is the built-in font.
 using font = PonkoFont;
 /// Where each line of a text block sits across its width (Rust `text::TextAlign`): the start of the line,
-/// centered, or its end, following each line's writing direction. UI paint takes it (`ui::text_align` is
-/// the same type); world text moves to it in 0.3.0.
+/// centered, or its end, following each line's writing direction. UI paint (`ui::text_align` is the same
+/// type) and world text (text3d::align) take it.
 enum class text_align : std::uint32_t { start = 0, center = 1, end = 2 };
-/// Alignment within a world text block.
-enum class text_align3d : uint32_t { left = 0, center = 1, right = 2 };
 /// Which strings are shaped (Rust `TextShaping`), for ctx::set_text_shaping: `automatic` shapes every
 /// non-ASCII string and keeps ASCII on the per-character fast path; `always` shapes ASCII too (ligatures).
 enum class text_shaping : uint32_t { automatic = PONKO_TEXT_SHAPING_AUTO, always = PONKO_TEXT_SHAPING_ALWAYS };
@@ -732,7 +730,7 @@ struct text3d {
     PonkoColor color{1, 1, 1, 1};
     PonkoColor outline{0, 0, 0, 0};
     float outline_width = 0, softness = 0;
-    text_align3d align = text_align3d::center;
+    text_align align = text_align::center;
     bool billboard = false;
     /// Text `value` with the defaults: white, centered, 0.25 m lines, the built-in font, no outline, not a
     /// billboard (Rust `Text3D::new`).
@@ -10684,7 +10682,7 @@ public:
         ponko::text3d t(std::move(text));
         t.font = v.font; t.size = v.size; t.color = v.color; t.outline = v.outline;
         t.outline_width = v.outline_width; t.softness = v.softness;
-        t.align = static_cast<text_align3d>(v.align); t.billboard = v.billboard;
+        t.align = static_cast<text_align>(v.align); t.billboard = v.billboard;
         return t;
     }
     /// Removes `e`'s world text; a live entity without text is unchanged.

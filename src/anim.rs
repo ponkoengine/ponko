@@ -26,13 +26,3 @@ pub use crate::three::{
 pub use graph::{
     AnimationCondition, AnimationEvent, AnimationGraphError, AnimationParameter, AnimationTransition, ParamId, StateId,
 };
-
-/// The 0.2.0 name of [`SkeletonJoint`]. Renamed because `anim::Joint` and the
-/// physics joint `d3::Joint` clashed when `anim::*` and `d3::*` were both
-/// glob-imported. Goes in 0.3.0.
-#[cfg(feature = "3d")]
-#[deprecated(
-    since = "0.2.1",
-    note = "renamed `ponko::anim::SkeletonJoint`: `Joint` clashed with the physics joint `d3::Joint`"
-)]
-pub type Joint = SkeletonJoint;

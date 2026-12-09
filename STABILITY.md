@@ -667,6 +667,12 @@ programs can prepare:
   overload), but the C function stays exported and behaves the same until
   ABI 3, because within ABI 2 releases only add functions. A program built
   against the ABI 2 header keeps working with the 0.3.0 library.
+- **3D text alignment says start and end.** Since 0.3.0 the Rust
+  `d3::Text` takes the shared `text::TextAlign` (`Start`, `Center`, `End`),
+  and start and end follow each line's writing direction. The C values keep
+  their numbers and ABI 2 names (`PONKO_TEXT_ALIGN3D_LEFT` is the start,
+  `_RIGHT` the end). ABI 3 renames them `PONKO_TEXT_ALIGN3D_START` and
+  `PONKO_TEXT_ALIGN3D_END`, with the same values.
 
 The C and C++ names stay flat (`ponko_ctx_cast_ray_filtered`,
 `ctx.graphics_quality()`, ...) even where the Rust API groups things into
