@@ -1,0 +1,212 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Attached": {
+          "offset": [
+            0.0,
+            -24.0
+          ],
+          "rotation": 0.0,
+          "to": 4294967298
+        },
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 3.0
+        },
+        "Transform2D": {
+          "position": [
+            200.0,
+            154.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            0.4000000059604645,
+            0.4000000059604645
+          ]
+        }
+      },
+      "entity": 4294967296
+    },
+    {
+      "components": {
+        "Attached": {
+          "offset": [
+            -24.0,
+            20.0
+          ],
+          "rotation": 0.0,
+          "to": 4294967300
+        },
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 1.0
+        },
+        "Transform2D": {
+          "position": [
+            176.0,
+            220.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            0.5,
+            0.5
+          ]
+        }
+      },
+      "entity": 4294967297
+    },
+    {
+      "components": {
+        "Attached": {
+          "offset": [
+            0.0,
+            -28.0
+          ],
+          "rotation": 0.0,
+          "to": 4294967300
+        },
+        "Children": [
+          4294967296
+        ],
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 2.0
+        },
+        "Transform2D": {
+          "position": [
+            200.0,
+            172.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            0.75,
+            0.75
+          ]
+        }
+      },
+      "entity": 4294967298
+    },
+    {
+      "components": {
+        "Attached": {
+          "offset": [
+            24.0,
+            20.0
+          ],
+          "rotation": 0.0,
+          "to": 4294967300
+        },
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 1.0
+        },
+        "Transform2D": {
+          "position": [
+            224.0,
+            220.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            0.5,
+            0.5
+          ]
+        }
+      },
+      "entity": 4294967299
+    },
+    {
+      "components": {
+        "Children": [
+          4294967299,
+          4294967298,
+          4294967297
+        ],
+        "PrefabInstance": {
+          "path": "prefabs/cart.json"
+        },
+        "PrefabParts": [
+          1,
+          4294967299,
+          4294967298,
+          4294967296
+        ],
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 0.0
+        },
+        "Transform2D": {
+          "position": [
+            200.0,
+            200.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "entity": 4294967300
+    }
+  ],
+  "format": "ponko-world",
+  "not_saved": {},
+  "resources": {},
+  "version": 1
+}

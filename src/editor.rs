@@ -439,6 +439,48 @@ impl Editor {
         self.remap.insert(old, new);
     }
 
+    /// The entities of `snapshot` came back as `back`: components of the
+    /// other entities that still name one of them by its old id (a prefab
+    /// instance brought back before its deleted part) name the new one.
+    fn repoint(
+        &self,
+        ctx: &mut Ctx,
+        snapshot: &[(Entity, Value)],
+        back: &[Entity],
+    ) -> Result<(), crate::error::Error> {
+        let old: HashSet<u64> = snapshot.iter().map(|(e, _)| e.to_bits()).collect();
+        let fresh: HashSet<Entity> = back.iter().copied().collect();
+        let mut stale = Vec::new();
+        for a in ctx.world.raw_ref().archetypes() {
+            for &e in a.entities() {
+                if fresh.contains(&e) {
+                    continue;
+                }
+                let Ok(Value::Object(components)) = ctx.world.entity_json(e) else {
+                    continue;
+                };
+                for (name, value) in components {
+                    if names_any(&value, &old) {
+                        stale.push((e, name, value));
+                    }
+                }
+            }
+        }
+        if stale.is_empty() {
+            return Ok(());
+        }
+        // Read again through the remap: entity fields name the new ones,
+        // other numbers are what they were.
+        let world = &mut ctx.world;
+        Entity::with_remap(&self.remap, || {
+            for (e, name, value) in stale {
+                world.set_json(e, &name, value)?;
+            }
+            Ok::<_, crate::reflect::ReflectError>(())
+        })?;
+        Ok(())
+    }
+
     /// Writes component `name` of `e` (adding it if missing), with undo.
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn set(&mut self, ctx: &mut Ctx, e: Entity, name: &str, value: Value) -> Result<(), crate::error::Error> {
@@ -958,6 +1000,7 @@ impl Editor {
                     self.moved(*old, new);
                     back.push(new);
                 }
+                self.repoint(ctx, &snapshot, &back)?;
                 // glTF scene nodes are their scene's nodes again.
                 #[cfg(feature = "3d")]
                 {
@@ -1286,6 +1329,16 @@ fn lost_number(given: &Value, stored: &Value, at: &str) -> Option<String> {
             .enumerate()
             .find_map(|(i, (v, s))| lost_number(v, s, &format!("{at}[{i}]"))),
         _ => None,
+    }
+}
+
+/// Whether `value` holds one of the entity ids `old` (as a number).
+fn names_any(value: &Value, old: &HashSet<u64>) -> bool {
+    match value {
+        Value::Number(n) => n.as_u64().is_some_and(|n| old.contains(&n)),
+        Value::Array(list) => list.iter().any(|v| names_any(v, old)),
+        Value::Object(map) => map.values().any(|v| names_any(v, old)),
+        _ => false,
     }
 }
 
