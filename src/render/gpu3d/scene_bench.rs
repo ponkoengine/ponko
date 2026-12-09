@@ -28,7 +28,7 @@ use crate::render::{
     InstanceLevel, Material, MaterialDesc, Mesh, MeshData, Model, ShadowFilter,
 };
 use crate::texture::Texture;
-use crate::three::{Blend, GpuMaterialDesc, Joint, Scene3D, Skeleton, SkyLight};
+use crate::three::{Blend, GpuMaterialDesc, Scene3D, Skeleton, SkeletonJoint, SkyLight};
 use crate::{color::Color, ctx::Ctx};
 use ponko_ecs::Component;
 
@@ -831,17 +831,16 @@ impl SceneBench {
         const JOINTS: usize = 16;
         const SIDES: u32 = 12;
         let height = 1.8;
-        let skeleton = Skeleton::new(
-            (0..JOINTS)
-                .map(|j| {
-                    Joint::new(format!("joint {j}"), j.checked_sub(1)).with_rest(Transform3D::at(Vec3::new(
-                        0.0,
-                        if j == 0 { 0.0 } else { height / JOINTS as f32 },
-                        0.0,
-                    )))
-                })
-                .collect(),
-        );
+        let skeleton =
+            Skeleton::new(
+                (0..JOINTS)
+                    .map(|j| {
+                        SkeletonJoint::new(format!("joint {j}"), j.checked_sub(1)).with_rest(Transform3D::at(
+                            Vec3::new(0.0, if j == 0 { 0.0 } else { height / JOINTS as f32 }, 0.0),
+                        ))
+                    })
+                    .collect(),
+            );
         let mut data = MeshData::default();
         let rings = JOINTS as u32 + 1;
         for ring in 0..rings {

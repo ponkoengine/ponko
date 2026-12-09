@@ -20,10 +20,20 @@ pub(crate) mod graph;
 #[cfg(feature = "3d")]
 pub use crate::three::{
     AnimatedProperty, AnimationClip, AnimationGraph, AnimationLayer, AnimationState, AnimationTrack, Animator,
-    AttachToJoint, HumanBone, HumanoidMap, Interpolation, Joint, JointAnimation, JointMask, LayerBlend, LayerId,
+    AttachToJoint, HumanBone, HumanoidMap, Interpolation, JointAnimation, JointMask, LayerBlend, LayerId,
     MaterialProperty, MorphAnimation, MorphFrame, MorphTarget, MorphWeights, Motion, MotionChild, PropertyAnimation,
-    RetargetError, Retargeter, RootMotion, Skeleton, SkinOf, look_at_joint, two_bone_ik,
+    RetargetError, Retargeter, RootMotion, Skeleton, SkeletonJoint, SkinOf, look_at_joint, two_bone_ik,
 };
 pub use graph::{
     AnimationCondition, AnimationEvent, AnimationGraphError, AnimationParameter, AnimationTransition, ParamId, StateId,
 };
+
+/// The 0.2.0 name of [`SkeletonJoint`]. Renamed because `anim::Joint` and the
+/// physics joint `d3::Joint` clashed when `anim::*` and `d3::*` were both
+/// glob-imported. Goes in 0.3.0.
+#[cfg(feature = "3d")]
+#[deprecated(
+    since = "0.2.1",
+    note = "renamed `ponko::anim::SkeletonJoint`: `Joint` clashed with the physics joint `d3::Joint`"
+)]
+pub type Joint = SkeletonJoint;

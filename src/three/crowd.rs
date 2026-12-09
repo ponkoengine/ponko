@@ -18,7 +18,7 @@ use std::sync::Arc;
 use glam::{Mat4, Vec3};
 
 use super::collect::Instance3D;
-use super::skin::{Joint, MeshSkin, Skeleton};
+use super::skin::{MeshSkin, Skeleton, SkeletonJoint};
 use super::{AnimationClip, Mesh};
 use crate::color::Color;
 use crate::error::{Error, ErrorKind};
@@ -88,7 +88,7 @@ pub(crate) struct BakedClip {
 #[derive(Debug)]
 pub(crate) struct Baked {
     /// The skeleton's joints (meshes made for another skeleton are matched by name).
-    pub joints: Arc<[Joint]>,
+    pub joints: Arc<[SkeletonJoint]>,
     pub fps: f32,
     pub clips: Vec<BakedClip>,
     /// Frame after frame, every joint's matrix in the model's space.
@@ -103,9 +103,9 @@ pub(crate) struct Baked {
 ///
 /// ```
 /// use ponko::prelude::*;
-/// use ponko::anim::{AnimationClip, AnimationTrack, Interpolation, Joint, JointAnimation, Skeleton};
+/// use ponko::anim::{AnimationClip, AnimationTrack, Interpolation, SkeletonJoint, JointAnimation, Skeleton};
 /// use ponko::render::CrowdAnimation;
-/// let skeleton = Skeleton::new(vec![Joint::new("hips", None)]);
+/// let skeleton = Skeleton::new(vec![SkeletonJoint::new("hips", None)]);
 /// let mut bob = JointAnimation::new(0, "hips");
 /// bob.translation = Some(AnimationTrack::new(
 ///     vec![0.0, 0.5, 1.0],
@@ -763,10 +763,10 @@ impl Graphics {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// use ponko::anim::{AnimationClip, Joint, Skeleton};
+    /// use ponko::anim::{AnimationClip, SkeletonJoint, Skeleton};
     /// use ponko::render::{CrowdAnimation, CrowdInstance, CrowdLevel, CrowdOptions, MeshData};
     /// Game::new("crowd", 1, 1).run_headless(0, |ctx| {
-    ///     let skeleton = Skeleton::new(vec![Joint::new("root", None)]);
+    ///     let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);
     ///     let mut body = MeshData::cube(1.0);
     ///     body.joints = vec![[0; 4]; body.positions.len()];
     ///     body.weights = vec![[1.0, 0.0, 0.0, 0.0]; body.positions.len()];
@@ -804,10 +804,10 @@ impl Graphics {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// use ponko::anim::{AnimationClip, Joint, Skeleton};
+    /// use ponko::anim::{AnimationClip, SkeletonJoint, Skeleton};
     /// use ponko::render::{CrowdAnimation, CrowdInstance, CrowdLevel, CrowdOptions, MeshData};
     /// Game::new("crowd", 1, 1).run_headless(0, |ctx| {
-    ///     let skeleton = Skeleton::new(vec![Joint::new("root", None)]);
+    ///     let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);
     ///     let idle = AnimationClip::new("idle", &skeleton, vec![]);
     ///     let animation = CrowdAnimation::bake(&skeleton, &[idle.into()], 30.0);
     ///     let material = ctx.gfx.default_material();
@@ -1100,7 +1100,7 @@ pub(crate) fn top_influences(joints: [u16; 4], weights: [f32; 4], n: u8) -> ([u1
 
 /// The joint of `joints` that slot `slot` of `skin` follows: by index when
 /// the mesh was made for these joints, else by name.
-fn joint_in(skin: &MeshSkin, joints: &Arc<[Joint]>, slot: usize) -> Option<usize> {
+fn joint_in(skin: &MeshSkin, joints: &Arc<[SkeletonJoint]>, slot: usize) -> Option<usize> {
     let own = usize::from(skin.slots[slot]);
     if Arc::ptr_eq(&skin.joints, joints) {
         return Some(own);
@@ -1120,8 +1120,8 @@ mod tests {
     /// A bar on two joints, the top one turning a quarter turn about z over a second.
     pub(crate) fn bend() -> (Skeleton, AnimationClip) {
         let skeleton = Skeleton::new(vec![
-            Joint::new("base", None),
-            Joint::new("top", 0).with_rest(Transform3D::at(vec3(0.0, 1.0, 0.0))),
+            SkeletonJoint::new("base", None),
+            SkeletonJoint::new("top", 0).with_rest(Transform3D::at(vec3(0.0, 1.0, 0.0))),
         ]);
         let mut turn = JointAnimation::new(1, "top");
         let q = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
@@ -1226,7 +1226,7 @@ mod tests {
             let material = ctx.gfx.default_material();
             let near = ctx.gfx.create_skinned_mesh(&bar, material, &skeleton);
             // A far mesh made for a skeleton of the base joint alone.
-            let base = Skeleton::new(vec![Joint::new("base", None)]);
+            let base = Skeleton::new(vec![SkeletonJoint::new("base", None)]);
             let mut far = bar.clone();
             far.joints = vec![[0; 4]; far.positions.len()];
             let far = ctx.gfx.create_skinned_mesh(&far, material, &base);

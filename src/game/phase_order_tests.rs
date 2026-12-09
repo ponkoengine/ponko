@@ -285,12 +285,12 @@ fn a_frame_runs_ticks_then_frame_then_late_then_draw_and_applies_commands_betwee
 #[test]
 fn builtin_animation_and_particles_run_between_frame_and_late_systems() {
     use crate::{
-        anim::AnimationClip, anim::AnimationGraph, anim::AnimationState, anim::Animator, anim::Joint, anim::Motion,
-        anim::Skeleton, d3::ParticleEmitter as ParticleEmitter3D, d3::ParticleSettings as ParticleSettings3D,
+        anim::AnimationClip, anim::AnimationGraph, anim::AnimationState, anim::Animator, anim::Motion, anim::Skeleton,
+        anim::SkeletonJoint, d3::ParticleEmitter as ParticleEmitter3D, d3::ParticleSettings as ParticleSettings3D,
         d3::Transform as Transform3D,
     };
     use glam::Vec3;
-    let skeleton = Skeleton::new(vec![Joint::new("root", None)]);
+    let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);
     let clip = AnimationClip::new("rest", &skeleton, vec![]);
     let animator = Animator::new(
         AnimationGraph::new(

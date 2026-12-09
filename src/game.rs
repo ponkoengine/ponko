@@ -4352,10 +4352,10 @@ mod tests {
         use crate::anim::AnimationGraph;
         use crate::anim::AnimationState;
         use crate::anim::Animator;
-        use crate::anim::Joint;
         use crate::anim::Motion;
         use crate::anim::Skeleton;
-        let skeleton = Skeleton::new(vec![Joint::new("root", None)]);
+        use crate::anim::SkeletonJoint;
+        let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);
         let clip = AnimationClip::new("rest", &skeleton, vec![]);
         let animator = Animator::new(
             AnimationGraph::new(
