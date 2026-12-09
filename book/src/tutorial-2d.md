@@ -278,16 +278,23 @@ Then a helper that plays a scenario, and the first tests:
 {{#include ../../tests/tutorial_2d.rs:play}}
 ```
 
-Saving and loading, with the storage in a folder of the test's own
+Saving and loading needs the crab at the flag, so a second helper moves it
+there: a system of the test's own puts it at given places on given ticks.
+Add it under `play`:
+
+```rust
+{{#include ../../tests/tutorial_2d.rs:play_moved}}
+```
+
+Then the save test, with the storage in a folder of the test's own
 (`data_dir`), so tests never touch the player's real saves:
 
 ```rust
 {{#include ../../tests/tutorial_2d.rs:save_test}}
 ```
 
-The `play_moved` helper it uses puts the crab at given places on given
-ticks; it and the other tests (walls, jumping, coins, the flag, the water,
-the menu) are in
+The other tests (walls, jumping, coins, the flag, the water, the menu) are
+in
 [`tests/tutorial_2d.rs`](../../tests/tutorial_2d.rs).
 `cargo test` runs them all in a fraction of a second.
 
