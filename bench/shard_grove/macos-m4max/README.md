@@ -12,7 +12,7 @@ measured with `PONKO_BENCH` on 2026-12-09.
 | Window | 1280 x 720 points on a Retina display, so the 3D image is 2560 x 1440 pixels (four times the pixels of the Windows baseline); the game's defaults, which the engine reports as the `high` level: SMAA, ambient occlusion (GTAO at half resolution), screen-space reflections, 4 shadow cascades at 2048, no GI, render scale 1.0 |
 | View | The title screen: the camera circling the whole grove, the menu drawn over it |
 | Run | `PONKO_BENCH=600`: 240 warm-up frames, then 600 measured, vsync off, drawn offscreen |
-| Load | **Not a quiet machine.** The 1-minute load average was 55 to 61 for every run (`scripts/cpu_load.py`, in `runs.jsonl`): other builds were running, and another program (a windowed soak run of a game) was drawing on the same GPU the whole time |
+| Load | **Not a quiet machine.** The 1-minute load average was 54.7 to 61.3 for every run (`scripts/cpu_load.py`, in `runs.jsonl`): other builds were running, and another program (a windowed soak run of a game) was drawing on the same GPU the whole time |
 
 Because another program shared the GPU, the eight runs split into two
 groups. In four (runs 2, 5, 6, 8) the frame took 5.2 to 5.5 ms on average
