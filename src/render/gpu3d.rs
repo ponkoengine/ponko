@@ -110,6 +110,8 @@ mod cook_shader_parts_test;
 mod resources;
 #[cfg(test)]
 pub(in crate::render) mod shader_namespace_test;
+#[cfg(test)]
+mod shader_parts_test;
 /// The bytes of one mesh corner on the GPU, for cost reports.
 #[cfg(test)]
 pub(crate) const VERTEX_SIZE: usize = size_of::<resources::Vertex>();
@@ -898,6 +900,10 @@ impl Renderer3D {
                 spread,
                 shafts: shafts_slot,
                 height,
+                // Until a frame says otherwise: the default filter and
+                // shaft mode (see `Shaders::set_parts`).
+                tents: false,
+                shaft_read: false,
             },
             samples,
             float_depth,

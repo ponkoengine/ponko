@@ -1657,6 +1657,12 @@ pub(crate) const MAX_SHADOW_SUN_SIZE: f32 = 10.0;
 /// texels: [`Sharp`](Self::Sharp) (one lookup, 0.8), [`Soft`](Self::Soft)
 /// (4, 1.6), [`Softest`](Self::Softest) (9, 2.4), [`Tent5`](Self::Tent5)
 /// (9, 2.8) and [`Tent7`](Self::Tent7) (16, 3.9).
+///
+/// Material shaders have the tents' code only while a tent is chosen, since
+/// having it costs every lit pixel even when unused: switching between a
+/// tent and another filter composes them again and rebuilds their pipelines,
+/// as a new sample count does, so choose the filter once (a setting), not
+/// from frame to frame.
 /// ```
 /// use ponko::render::{Lighting, ShadowFilter};
 /// assert_eq!(Lighting::default().shadow_filter, ShadowFilter::Softest);
