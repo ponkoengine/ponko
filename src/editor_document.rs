@@ -650,4 +650,43 @@ mod tests {
         assert_eq!(ctx.editor.doc.path.as_deref(), Some(file.name.as_str()));
         assert!(!ctx.editor.dirty());
     }
+
+    #[test]
+    fn saving_while_playing_is_refused_and_leaves_the_file_and_the_document_alone() {
+        let file = TempAsset::new("playing");
+        let mut ctx = ctx();
+        let a = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, vec2(1.0, 2.0)));
+        ctx.edit(|ed, ctx| ed.set(ctx, a, "Hp", serde_json::json!(4.0)))
+            .unwrap();
+        ctx.edit(|ed, ctx| ed.save_as(ctx, &file.name, Kind::Scene)).unwrap();
+        let on_disk = std::fs::read_to_string(&file.file).unwrap();
+
+        // Played: the game hurts the entity, then Save is pressed.
+        ctx.edit(|ed, ctx| ed.play(ctx));
+        ctx.world.get_mut::<Hp>(a).unwrap().0 = 1.0;
+        let saved = ctx.edit(|ed, ctx| ed.save(ctx));
+        assert!(saved.is_err(), "the world playing made isn't the scene");
+        let saved_as = ctx.edit(|ed, ctx| ed.save_as(ctx, &file.name, Kind::Scene));
+        assert!(saved_as.is_err());
+        assert_eq!(
+            std::fs::read_to_string(&file.file).unwrap(),
+            on_disk,
+            "the file keeps the scene as it was edited"
+        );
+
+        // Stopped: the world is the file again, and says so.
+        ctx.edit(|ed, ctx| ed.stop(ctx)).unwrap();
+        assert_eq!(hp_of(&mut ctx), [4.0]);
+        assert!(!ctx.editor.dirty());
+
+        // Kept: what playing made is the world now, and can be saved.
+        ctx.edit(|ed, ctx| ed.play(ctx));
+        ctx.world.get_mut::<Hp>(a).unwrap().0 = 1.0;
+        ctx.editor.keep();
+        assert!(ctx.editor.dirty());
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        assert!(!ctx.editor.dirty());
+        ctx.edit(|ed, ctx| ed.reload(ctx)).unwrap();
+        assert_eq!(hp_of(&mut ctx), [1.0]);
+    }
 }
