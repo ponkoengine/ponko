@@ -208,6 +208,9 @@ pub struct Graphics {
     /// [`ponko::origin`](crate::origin)).
     #[cfg(feature = "3d")]
     pub(crate) world_origin: crate::origin::WorldOrigin,
+    /// Camera-relative rendering (see `Graphics::set_camera_relative`).
+    #[cfg(feature = "3d")]
+    pub(crate) camera_relative: bool,
     /// Item icons waiting for their frame (`Graphics::render_icon`).
     #[cfg(feature = "3d")]
     pub(crate) icons: Vec<crate::three::PendingIcon>,
@@ -300,6 +303,8 @@ impl Graphics {
             // the game loop keeps the removal logs it reads.
             #[cfg(feature = "3d")]
             world_origin: crate::origin::WorldOrigin::default(),
+            #[cfg(feature = "3d")]
+            camera_relative: false,
             #[cfg(feature = "3d")]
             frame3d: {
                 let mut frame = crate::three::Frame3D::default();

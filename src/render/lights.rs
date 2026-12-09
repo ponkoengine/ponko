@@ -11,6 +11,10 @@ pub(super) struct LightTextures {
     /// What the four writes (lights, decals; light lists, decal lists)
     /// last put where, to skip those that would write the same again.
     written: [Written; 4],
+    /// The lights and decals measured from a render origin (camera-relative
+    /// rendering), kept so a frame allocates nothing once warm.
+    moved_lights: Vec<crate::three::lights::GpuLight>,
+    moved_decals: Vec<crate::three::projected::GpuDecal>,
 }
 
 /// One region of a light texture as last written: its first row and data.
@@ -44,11 +48,54 @@ impl LightTextures {
             records_view,
             indices_view,
             written: Default::default(),
+            moved_lights: Vec::new(),
+            moved_decals: Vec::new(),
         }
     }
     /// True when bindings must be rebuilt (growth only). Lights come first
-    /// in both textures, then the decals' rows.
-    pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, grid: &LightGrid, decals: &DecalGrid) -> bool {
+    /// in both textures, then the decals' rows. `origin`: camera-relative
+    /// rendering's render origin (zero with it off), which the lights'
+    /// positions and the decals' boxes are measured from.
+    pub fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        grid: &LightGrid,
+        decals: &DecalGrid,
+        origin: glam::Vec3,
+    ) -> bool {
+        let (lights_data, decal_data): (&[u8], &[u8]) = if origin == glam::Vec3::ZERO {
+            (
+                bytemuck::cast_slice(&grid.lights),
+                bytemuck::cast_slice(&decals.records),
+            )
+        } else {
+            self.moved_lights.clear();
+            self.moved_lights.extend(grid.lights.iter().map(|l| {
+                let mut l = *l;
+                for i in 0..3 {
+                    l.position_range[i] -= origin[i];
+                }
+                l
+            }));
+            self.moved_decals.clear();
+            self.moved_decals.extend(decals.records.iter().map(|d| {
+                let mut d = *d;
+                // Each row maps a world point to the box: from the origin,
+                // its constant takes the row times the origin (in f64).
+                for row in &mut d.to_box {
+                    let shift = f64::from(row[0]) * f64::from(origin.x)
+                        + f64::from(row[1]) * f64::from(origin.y)
+                        + f64::from(row[2]) * f64::from(origin.z);
+                    row[3] = (f64::from(row[3]) + shift) as f32;
+                }
+                d
+            }));
+            (
+                bytemuck::cast_slice(&self.moved_lights),
+                bytemuck::cast_slice(&self.moved_decals),
+            )
+        };
         let light_rows = grid.lights.len() as u32;
         let list_rows = (grid.lists.len() / LIST_WIDTH) as u32;
         let mut changed = false;
@@ -83,23 +130,14 @@ impl LightTextures {
             }
         }
         let [lights, decal_records, lists, decal_lists] = &mut self.written;
-        write(
-            queue,
-            lights,
-            &self.records,
-            0,
-            4,
-            bytemuck::cast_slice(&grid.lights),
-            light_rows,
-            64,
-        );
+        write(queue, lights, &self.records, 0, 4, lights_data, light_rows, 64);
         write(
             queue,
             decal_records,
             &self.records,
             light_rows,
             DECAL_TEXELS as u32,
-            bytemuck::cast_slice(&decals.records),
+            decal_data,
             decals.records.len() as u32,
             DECAL_TEXELS as u32 * 16,
         );

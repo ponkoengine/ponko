@@ -25,7 +25,10 @@ fn effect(p: Pixel) -> vec3<f32> {
     let far = frame.inv_view_proj * vec4<f32>(ndc, 0.0, 1.0);
     let dir = normalize(far.xyz - camera * far.w);
     let start = camera + dir * 0.1;
-    let surface_here = level + water_height(start.xz, t);
+    // The waves are fixed to the ground (camera-relative rendering draws
+    // from `ponko_render_origin()`).
+    let ground = ponko_render_origin().xz;
+    let surface_here = level + water_height(start.xz + ground, t);
     if start.y >= surface_here {
         return p.color;
     }
@@ -44,7 +47,7 @@ fn effect(p: Pixel) -> vec3<f32> {
     var seen = scene_color(p.screen + wobble);
     if !p.sky && p.world.y < surface_here {
         let under = level - p.world.y;
-        seen *= 1.0 + water_caustics(p.world.xz + WATER_DETAIL_OFFSET, t) * material.custom[1].w * exp(-under * 0.3) * max(frame.sun_dir.y, 0.0);
+        seen *= 1.0 + water_caustics(p.world.xz + ground + WATER_DETAIL_OFFSET, t) * material.custom[1].w * exp(-under * 0.3) * max(frame.sun_dir.y, 0.0);
     }
     return seen * through + haze * (1.0 - through);
 }

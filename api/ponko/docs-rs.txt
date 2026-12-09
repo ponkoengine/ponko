@@ -5480,6 +5480,8 @@ impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::try_load_environment(&self, &str) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_load_environment_cube(&self, [&str; 6]) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
 impl ponko::gfx::Graphics
+pub fn ponko::gfx::Graphics::camera_relative(&self) -> bool
+pub fn ponko::gfx::Graphics::set_camera_relative(&mut self, bool)
 pub fn ponko::gfx::Graphics::world_origin(&self) -> ponko::origin::WorldOrigin
 #[non_exhaustive] pub struct ponko::gfx::PresentSupport
 pub ponko::gfx::PresentSupport::adaptive: bool
