@@ -4370,7 +4370,11 @@ mod tests {
         let (seen, first, drawn) = collect(&mut ctx, Some(false));
         assert!(seen > 0 && !first && drawn, "the first frame compares every model");
         frame(&mut ctx, None, 1);
-        assert_eq!(collect(&mut ctx, Some(false)), (seen, true, true), "a target view follows changes");
+        assert_eq!(
+            collect(&mut ctx, Some(false)),
+            (seen, true, true),
+            "a target view follows changes"
+        );
         // A model in view goes while the camera skips two frames (a cadence):
         // its view holds the removal logs back and reads them when it draws.
         frame(&mut ctx, Some(models[25]), 1);
@@ -4386,7 +4390,11 @@ mod tests {
         frame(&mut ctx, Some(models[24]), 1);
         assert_eq!(collect(&mut ctx, Some(true)), (seen - 2, true, false));
         frame(&mut ctx, None, 1);
-        assert_eq!(collect(&mut ctx, Some(false)), (seen - 2, true, true), "and draws from there");
+        assert_eq!(
+            collect(&mut ctx, Some(false)),
+            (seen - 2, true, true),
+            "and draws from there"
+        );
         // Negative control: a view not collected for longer than it holds
         // lets the logs go, and compares every model when it draws again.
         frame(&mut ctx, Some(models[23]), 20);

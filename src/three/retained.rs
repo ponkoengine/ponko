@@ -1463,12 +1463,8 @@ impl Tracked {
             .map(|(_, since)| since);
         let full = std::mem::take(&mut self.full_next);
         let rush = self.rush && !how.force;
-        let incremental = !full
-            && !rush
-            && !how.force
-            && self.live > 0
-            && self.mask == culler.layers()
-            && !culler.occludes();
+        let incremental =
+            !full && !rush && !how.force && self.live > 0 && self.mask == culler.layers() && !culler.occludes();
         self.stats.incremental = false;
         let done = match since {
             Some(since) if incremental => {
