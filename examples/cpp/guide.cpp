@@ -458,6 +458,38 @@ static void move_players(ponko::ctx& ctx) {
 }
 // ANCHOR_END: controllers
 
+// ANCHOR: wheel
+static ponko::action_map wheel_actions() {
+    ponko::action_map map;
+    ponko::joystick_binding throttle;           // versioned header and defaults set
+    throttle.source = PONKO_JOYSTICK_BIND_AXIS;
+    throttle.device_kind = PONKO_JOYSTICK_WHEEL;
+    throttle.index = 1;
+    throttle.range = PONKO_JOYSTICK_AXIS_UNIPOLAR; // rests at -1, reads 0..=1
+    throttle.deadzone = 0.05f;
+    throttle.saturation = 0.95f;
+    map.add_joystick_binding("throttle", throttle);
+    return map;
+}
+static void kerb(ponko::ctx& ctx, std::uint32_t wheel) {
+    ponko::force_feedback force;                // every effect off
+    force.spring = 0.3f;
+    force.waveform = PONKO_FORCE_WAVE_SQUARE;
+    force.strength = 0.15f;
+    force.hz = 20.0f;
+    force.ramp_end = 0.4f;
+    force.ramp_seconds = 0.25f;
+    ctx.set_force_feedback(wheel, force);
+}
+// ANCHOR_END: wheel
+static void wheel_snippet() {
+    ponko::game("wheel", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
+        ctx.set_actions(wheel_actions());
+        kerb(ctx, 0);
+        ctx.set_force_feedback(0, ponko::force_feedback{});  // and off again
+    });
+}
+
 // ANCHOR: key_labels
 static void walk_prompt(ponko::ctx& ctx, std::string& prompt) {
     // "Press Z to walk" on a French keyboard; redrawn when the player switches layouts.
@@ -5513,6 +5545,7 @@ static void touch_setup(ponko::ctx& ctx) {
 
 int main() {
     key_labels_snippet();
+    wheel_snippet();
     ponko::game("touch guide", 960, 540).run_headless(0, [](ponko::ctx& ctx) {
         touch_setup(ctx);
         ctx.feed_touch(1, ponko::touch_phase::started, {480, 100});

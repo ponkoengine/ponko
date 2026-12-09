@@ -10,7 +10,7 @@ use glam::Vec3;
 impl Graphics {
     /// Moves the renderer's world-space state by `-delta`, for
     /// [`origin::shift`](crate::origin::shift): instance
-    /// batches and cells (streamed cells still being built too), the
+    /// batches and cells (streamed cells still being built too), crowds, the
     /// terrain height map, and what the GPU renderer keeps.
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
         self.world_origin.moved(delta);
@@ -23,6 +23,9 @@ impl Graphics {
         }
         if moved {
             a.instance_batch_revision = a.instance_batch_revision.wrapping_add(1);
+        }
+        for crowd in a.crowds.iter_mut().flatten() {
+            crowd.shift_origin(delta);
         }
         if let Some(map) = &mut a.terrain_height {
             map.shift_origin(delta);

@@ -659,47 +659,17 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. let events = ctx.events.used.get_mut().take().unwrap_or_default();     let problems = access.undeclared(&ctx.world, &used, &events, !ctx.commands.is_empty());     if !problems.is_empty() {         panic!(",
     "site": "src/access.rs:884"
   },
-  "src/ai/mod.rs:d8912e00f29d9446": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "BehaviorTrees::insert displays try_insert's error, which names every tree on the subtree cycle; try_insert returns it instead.",
-    "site": "src/ai/mod.rs:200"
-  },
-  "src/ai/mod.rs:e38794b1532eada7": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error.",
-    "site": "src/ai/mod.rs:244"
-  },
   "src/anim/graph.rs:cf37b62a716daff9": {
     "classification": "caller-contract",
     "construction": "panic!(\"AnimationGraph: expected float parameter; use a Float parameter in Blend1D\")",
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. pub(crate) fn float_parameter(p: &[AnimationParameter], i: ParamId) -> f32 {     match p.get(i.0) {         Some(AnimationParameter::Float(v)) => *v,         _ => panic!(\"AnimationGraph: expected float parameter; use a Float parameter in Blend1D\"),",
     "site": "src/anim/graph.rs:372"
   },
-  "src/aseprite.rs:b77fbd8243871c9e": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "The setup loader displays the checked asset error. Use try_load_aseprite for optional assets.",
-    "site": "src/aseprite.rs:215"
-  },
   "src/assets.rs:cf3c88539c06386b": {
     "classification": "caller-contract",
     "construction": "assert!(!id.is_empty(), \"ponko: an asset source needs a non-empty id\")",
     "reason": "An empty source id; the message names the misuse. Moved into Sources::add for background sources.",
     "site": "src/assets.rs:429"
-  },
-  "src/assets.rs:d972b08d2c4b24e2": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// message (it starts with `ponko:`). [`try_load_strings`](Self::try_load_strings)     /// returns the error instead.     pub fn load_strings(&mut self, world: &mut World, path: &str) {         self.try_load_strings(world, path).unwrap_or_else(|e| panic!(\"{e}\"));",
-    "site": "src/assets.rs:1141"
-  },
-  "src/assets.rs:f9bea883e7f61c49": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. path: &str,     ) {         self.try_load_resource::<R>(world, path)             .unwrap_or_else(|e| panic!(\"{e}\"));",
-    "site": "src/assets.rs:1087"
   },
   "src/assets.rs:fec9f7aadae5e2d8": {
     "classification": "caller-contract",
@@ -773,24 +743,6 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. ///     /// If `sample_rate` is 0.     pub fn create(&mut self, sample_rate: u32, samples: &[f32]) -> Sound {         assert!(sample_rate > 0, \"ponko: the sample rate must not be zero\");",
     "site": "src/audio.rs:927"
   },
-  "src/audio.rs:5c735a937ec8f19d": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// # }     /// ```     pub fn load(&mut self, path: &str) -> Sound {         self.try_load(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/audio.rs:857"
-  },
-  "src/audio/mixer.rs:5a27042b8c232a81": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// # }     /// ```     pub fn load_stream(&mut self, path: &str) -> Sound {         self.try_load_stream(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/audio/mixer.rs:522"
-  },
-  "src/audio/mixer_file.rs:b608e426c81a9534": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// # }     /// ```     pub fn load_mixer(&mut self, path: &str) {         self.try_load_mixer(path).unwrap_or_else(|e| panic!(\"{e}\"));",
-    "site": "src/audio/mixer_file.rs:87"
-  },
   "src/control.rs:0508bdecda6d776f": {
     "classification": "invariant",
     "construction": ".expect(\"a temporary folder\")",
@@ -820,6 +772,12 @@
     "construction": "assert!(!trusted, \"a request without the token was trusted\")",
     "reason": "Fuzz-only code (cfg(any(test, fuzzing))), never in a game build: the fuzz target's oracle, a line without the token must never be trusted.",
     "site": "src/control.rs:2209"
+  },
+  "src/error.rs:16bf0b0883320c84": {
+    "classification": "forwarded-error",
+    "construction": "panic!(\"{e}\")",
+    "reason": "OrPanic::or_panic, the panicking twin of a try_* call: re-raises the Error's own message at the caller (track_caller).",
+    "site": "src/error.rs:281"
   },
   "src/events.rs:472cc3c8006f3318": {
     "classification": "invariant",
@@ -887,23 +845,11 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. let found = self.states.iter().find(|(t, _)| *t == id);         match found.and_then(|(_, t)| t.downcast_ref::<crate::state::Shared<S>>()) {             Some(t) => t.clone(),             None => panic!(",
     "site": "src/game.rs:1875"
   },
-  "src/game.rs:3d568b6f5374972c": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. S: FnOnce(&mut Ctx) -> U,         U: SetupResult,     {         self.try_run_headless(ticks, setup).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/game.rs:2773"
-  },
   "src/game.rs:601313170cf6d95f": {
     "classification": "caller-contract",
     "construction": "assert!( !self.states.iter().any(|(t, _)| *t == id), \"Game::state: the game already has a state of type `{}`; register each state type once\", std::any::type_name::<S>() )",
     "reason": "Caller constraint and remedy are explicit in the message: assert!( !self.states.iter().any(|(t, _)| *t == id), \"Game::state: the game already has a state of type `{}`; register each state type once\", std::any::type_name::<S>() )",
     "site": "src/game.rs:1755"
-  },
-  "src/game.rs:6cb030474fd36308": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. {         let (world, report) = self             .run_headless_inner(ticks, Some(warmup), setup)             .unwrap_or_else(|e| panic!(\"{e}\"));",
-    "site": "src/game.rs:2831"
   },
   "src/game.rs:7170151720db4fe0": {
     "classification": "caller-contract",
@@ -928,12 +874,6 @@
     "construction": ".expect(\"a batch gives its systems back\")",
     "reason": "Internal invariant: }     match &mut s.run {         Run::Ctx(f) => f(ctx),         Run::View(runner) => runner.as_mut().expect(\"a batch gives its systems back\").run_alone(ctx),",
     "site": "src/game.rs:889"
-  },
-  "src/game.rs:a461c8f275ee9ca4": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. S: FnOnce(&mut Ctx) -> U,         U: SetupResult,     {         self.try_run(setup).unwrap_or_else(|e| panic!(\"{e}\"));",
-    "site": "src/game.rs:2971"
   },
   "src/game.rs:b3e277ce0083a6e5": {
     "classification": "caller-contract",
@@ -965,12 +905,6 @@
     "reason": "Internal invariant: let Run::View(taken) = &mut s.run else {             unreachable!(\"a batch only has view systems\");         };         let mut runner = taken.take().expect(\"a batch gives its systems back\");",
     "site": "src/game/batch.rs:347"
   },
-  "src/game/server.rs:a20378880a7508b4": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. ..ServerStatus::default()         });         ctx.set_in_setup(true);         run_setups(std::mem::take(&mut self.setups), &mut ctx).unwrap_or_else(|e| panic!(\"{e}\"));",
-    "site": "src/game/server.rs:97"
-  },
   "src/game/system.rs:85ce276e820170dc": {
     "classification": "caller-contract",
     "construction": "assert!(ticks > 0, \"IntoSystem::every: the interval must be at least 1 tick\")",
@@ -1001,35 +935,17 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. }         let renderer = self.renderer();         let max = renderer.max_texture_size();         assert!(",
     "site": "src/gfx.rs:867"
   },
-  "src/gfx.rs:41fec6ef556e21b4": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// # }     /// ```     pub fn load_font(&mut self, path: &str) -> Font {         self.try_load_font(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/gfx.rs:466"
-  },
   "src/gfx.rs:99e2a43df74556eb": {
     "classification": "forwarded-error",
     "construction": "panic!(\"{e}\")",
     "reason": "update_texture re-raises try_update_texture's Error, whose message names the byte count or the render target",
     "site": "src/gfx.rs:968"
   },
-  "src/gfx.rs:b1fa5250a73609a7": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// });     /// ```     pub fn load_texture(&mut self, path: &str) -> Texture {         self.try_load_texture(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/gfx.rs:669"
-  },
   "src/gfx.rs:b4f6acad30b3cac6": {
     "classification": "caller-contract",
     "construction": "assert_eq!( rgba.len(), expected, \"ponko: a {width} x {height} texture needs {expected} bytes of RGBA, got {}\", rgba.len() )",
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. \"ponko: texture size must not be zero (got {width} x {height})\"         );         let expected = width as usize * height as usize * 4;         assert_eq!(",
     "site": "src/gfx.rs:850"
-  },
-  "src/gfx.rs:d4e01bbb2870157c": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// # }     /// ```     pub fn load_system_font(&mut self, family: &str) -> Font {         self.try_load_system_font(family).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/gfx.rs:578"
   },
   "src/gfx.rs:e3cc722d7be0f505": {
     "classification": "forwarded-error",
@@ -1685,24 +1601,6 @@
     "reason": "Internal invariant: break;                 };                 next = id + 1;                 let ws = self.conns.get_mut(&id).expect(\"found\");",
     "site": "src/net/websocket.rs:269"
   },
-  "src/particles2d.rs:12750722f1944ead": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// assert_eq!(c.sample(1.0), 2.0);     /// ```     pub fn new(keys: Vec<(f32, f32)>) -> Self {         Self::try_new(keys).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/particles2d.rs:42"
-  },
-  "src/particles2d.rs:b9ecd7652243446c": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// assert_eq!(e.live_count(), 0);     /// ```     pub fn new(settings: ParticleSettings2D) -> Self {         Self::check(&settings).unwrap_or_else(|e| panic!(\"{e}\"));",
-    "site": "src/particles2d.rs:629"
-  },
-  "src/particles2d.rs:e6b8990348520bb0": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// assert_eq!(g.sample(1.0), Color::WHITE);     /// ```     pub fn new(keys: Vec<(f32, Color)>) -> Self {         Self::try_new(keys).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/particles2d.rs:101"
-  },
   "src/perf_report.rs:d2e642f9a7463b19": {
     "classification": "forwarded-error",
     "construction": "panic!(\"{msg}\")",
@@ -1726,18 +1624,6 @@
     "construction": ".expect(\"live body\")",
     "reason": "Internal invariant: let inverse_mass =                 normal.dot(props.effective_inv_mass * normal) + torque.dot(props.effective_world_inv_inertia * torque);             if inverse_mass > f32::EPSILON {                 world.bodies.get_mut(low).expect(\"live body\").apply_impulse_at_point(",
     "site": "src/physics3d/dominance.rs:65"
-  },
-  "src/physics3d/files.rs:46158f5e9f2c910c": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// ```     pub fn load_collision_mesh_with(&mut self, path: &str, options: CollisionMeshOptions) -> CollisionMesh {         self.try_load_collision_mesh_with(path, options)             .unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/physics3d/files.rs:113"
-  },
-  "src/physics3d/files.rs:ff358ea63056efc1": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// # }     /// ```     pub fn load_collision_mesh(&mut self, path: &str) -> CollisionMesh {         self.try_load_collision_mesh(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/physics3d/files.rs:92"
   },
   "src/physics3d/query.rs:96d8397a15f3de54": {
     "classification": "invariant",
@@ -2543,12 +2429,6 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// If a clip with its name is there already, or it names a bone or slot     /// that isn't.     pub fn add_clip(&mut self, clip: Clip) -> usize {         assert!(",
     "site": "src/skeleton2d/data.rs:682"
   },
-  "src/skeleton2d/library.rs:10081c970b27728e": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// with what is wrong. [`try_load_skeleton2d`](Self::try_load_skeleton2d)     /// returns the error instead.     pub fn load_skeleton2d(&mut self, path: &str) -> Arc<SkeletonData> {         self.try_load_skeleton2d(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/skeleton2d/library.rs:90"
-  },
   "src/skeleton2d/library.rs:fb2ecc7e1c4b85f9": {
     "classification": "invariant",
     "construction": ".expect(\"just loaded\")",
@@ -2645,23 +2525,11 @@
     "reason": "Caller constraint and remedy are explicit in the message: assert!( n < u32::MAX as usize, \"SpatialGrid: too many entities; split the population into smaller grids\" )",
     "site": "src/spatial.rs:224"
   },
-  "src/sprite_material.rs:231383b4992acc2b": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// where). With hot reload on, a file that doesn't compile gets a     /// stand-in (the built-in look) and stays watched until a saved fix compiles.     pub fn load_sprite_shader(&mut self, path: &str) -> SpriteShader {         self.try_load_sprite_shader(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/sprite_material.rs:311"
-  },
   "src/sprite_material.rs:702ebdc6d6142f47": {
     "classification": "caller-contract",
     "construction": "assert!(index < 4, \"ponko: a sprite material has params 0 to 3, not {index}\")",
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// ```     #[must_use]     pub fn with_param(mut self, index: usize, value: Vec4) -> Self {         assert!(index < 4, \"ponko: a sprite material has params 0 to 3, not {index}\");",
     "site": "src/sprite_material.rs:208"
-  },
-  "src/sprite_material.rs:c38385905a114060": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// If it doesn't compile (the message says where).     pub fn create_sprite_shader(&mut self, name: &str, source: &str) -> SpriteShader {         self.try_create_sprite_shader(name, source)             .unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/sprite_material.rs:376"
   },
   "src/sprite_material.rs:d1ce4a0296e5420a": {
     "classification": "caller-contract",
@@ -2728,12 +2596,6 @@
     "construction": ".expect(\"there\")",
     "reason": "Internal invariant: t.state = AssetState::Evicted;             t.size = [stand_in.width, stand_in.height];             self.set_texture_level(entry.handle, &stand_in);             self.streaming.textures.get_mut(&name).expect(\"there\").stand_in = Some(stand_in);",
     "site": "src/streaming.rs:941"
-  },
-  "src/streaming.rs:b947ca1961257424": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// With the loading error if the file is missing or isn't an image, as     /// `load_texture` does.     pub fn resident_texture(&mut self, path: &str) -> Texture {         self.try_resident_texture(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/streaming.rs:578"
   },
   "src/streaming.rs:ce3ca8bf9f74bd9b": {
     "classification": "invariant",
@@ -2867,17 +2729,17 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// comes from another game.     pub fn create_skinned_mesh(&mut self, data: &MeshData, material: Material, skeleton: &Skeleton) -> Mesh {         if let Err(e) = data.problem() {             panic!(\"ponko: create_skinned_mesh: {e}\");",
     "site": "src/three/api.rs:646"
   },
+  "src/three/api.rs:3dc80944d2dd9623": {
+    "classification": "caller-contract",
+    "construction": "assert!( self.assets3d.materials_live.was_made(material.id), \"ponko: update_material: that material wasn't made by this game; update a material this game created\" )",
+    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary.",
+    "site": "src/three/api.rs:425"
+  },
   "src/three/api.rs:5c6bf6022290fbd0": {
     "classification": "invariant",
     "construction": ".unwrap()",
     "reason": "Internal invariant: }             world                 .get::<Skeleton>(owner)                 .unwrap()",
     "site": "src/three/api.rs:1671"
-  },
-  "src/three/api.rs:608818d617be1df2": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// If the data doesn't fit together (see [`MeshData::check`]), or the     /// material comes from another game.     pub fn create_mesh(&mut self, data: &MeshData, material: Material) -> Mesh {         self.try_create_mesh(data, material).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/api.rs:534"
   },
   "src/three/api.rs:62a6232e776e263f": {
     "classification": "invariant",
@@ -2891,60 +2753,6 @@
     "reason": "A skinned mesh requires a material this game created. Freed handles stay recognizable and draw with the fallback.",
     "site": "src/three/api.rs:665"
   },
-  "src/three/api.rs:7ea0b417650e4941": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// # }     /// ```     pub fn load_clips(&mut self, path: &str) -> Vec<AnimationClip> {         self.try_load_clips(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/api.rs:743"
-  },
-  "src/three/api.rs:8f7df11b45c0695b": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// # }     /// ```     pub fn load_clip(&mut self, path: &str, name: &str) -> AnimationClip {         self.try_load_clip(path, name).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/api.rs:790"
-  },
-  "src/three/api.rs:961423f2615ad821": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. ///     /// If it doesn't compile (the message says where).     pub fn create_shader(&mut self, name: &str, source: &str) -> Shader {         self.try_create_shader(name, source).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/api.rs:432"
-  },
-  "src/three/api.rs:9702906436bdcffe": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. ///     /// As [`load_mesh`](Self::load_mesh) does.     pub fn load_cameras(&mut self, path: &str) -> Vec<crate::render::ModelCamera> {         self.try_load_cameras(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/api.rs:883"
-  },
-  "src/three/api.rs:9855000f3c8ef510": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "update_material re-raises try_update_material's Error (the documented panic of update_material); try_update_material is the non-panicking form",
-    "site": "src/three/api.rs:253"
-  },
-  "src/three/api.rs:b4616a5740e935ae": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// gets a stand-in and stays watched until a saved fix compiles     /// ([`ShaderOutcome::Failed`](crate::render::ShaderOutcome::Failed), [`Graphics::shader_status`](crate::gfx::Graphics::shader_status)).     pub fn load_shader(&mut self, path: &str) -> Shader {         self.try_load_shader(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/api.rs:356"
-  },
-  "src/three/api.rs:c2c39764d07894e8": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// With a clear message if the file is missing, can't be read or has     /// no skins.     pub fn load_skeleton(&mut self, path: &str) -> Skeleton {         self.try_load_skeleton(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/api.rs:700"
-  },
-  "src/three/api.rs:c7555420c26220a0": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// If the file is missing or isn't a glTF file with triangles; use     /// [`try_load_mesh_data`](Self::try_load_mesh_data) to handle that.     pub fn load_mesh_data(&self, path: &str) -> MeshData {         self.try_load_mesh_data(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/api.rs:1209"
-  },
-  "src/three/api.rs:ca44d1eb84ec1cf1": {
-    "classification": "caller-contract",
-    "construction": "assert!( self.assets3d.materials_live.was_made(material.id), \"ponko: update_material: that material wasn't made by this game; update a material this game created\" )",
-    "reason": "Only materials created by this game may be updated. The generational check still recognizes old freed handles, whose updates do nothing.",
-    "site": "src/three/api.rs:157"
-  },
   "src/three/api.rs:d2ac0b2bdb064f98": {
     "classification": "caller-contract",
     "construction": "assert!( !data.joints.is_empty(), \"ponko: create_skinned_mesh: the mesh data has no joints (use create_mesh)\" )",
@@ -2956,30 +2764,6 @@
     "construction": "panic!(\"ponko: create_skinned_mesh: joint {bad} is past the skeleton's {n} joints\")",
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. );         let n = skeleton.joints().len();         if let Some(bad) = data.joints.iter().flatten().find(|&&j| usize::from(j) >= n) {             panic!(\"ponko: create_skinned_mesh: joint {bad} is past the skeleton's {n} joints\");",
     "site": "src/three/api.rs:654"
-  },
-  "src/three/api.rs:eb407a8d6eb05309": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. ///     /// As [`load_mesh`](Self::load_mesh) does.     pub fn load_lights(&mut self, path: &str) -> Vec<crate::render::ModelLight> {         self.try_load_lights(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/api.rs:838"
-  },
-  "src/three/api.rs:f844e7d43c852be7": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. ///     /// If roughness or metallic is outside 0..=1.     pub fn create_material(&mut self, desc: MaterialDesc) -> Material {         self.try_create_material(desc).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/api.rs:102"
-  },
-  "src/three/api.rs:fae86c81c454f87d": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. ///     /// With a clear message if the file is missing or can't be read.     pub fn load_mesh(&mut self, path: &str) -> Mesh {         self.try_load_mesh(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/api.rs:932"
-  },
-  "src/three/api.rs:fe2ba3d25c76d2a6": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. ///     /// If the data doesn't fit together (see [`MeshData::check`]).     pub fn create_plain_mesh(&mut self, data: &MeshData) -> Mesh {         self.try_create_plain_mesh(data).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/api.rs:586"
   },
   "src/three/autotune.rs:b2ccdc3d0cd36306": {
     "classification": "invariant",
@@ -2998,12 +2782,6 @@
     "construction": ".expect(\"blocks of our own\")",
     "reason": "compress decodes blocks encode_page made just above from the same page and side: always mode 11, always the right length",
     "site": "src/three/bake/mod.rs:658"
-  },
-  "src/three/bake/mod.rs:7c9483706dd71301": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Setup loader convention: re-raises try_load_baked_lighting's Error, whose message names the file and the problem.",
-    "site": "src/three/bake/mod.rs:834"
   },
   "src/three/clip.rs:089267119cd6f1ed": {
     "classification": "forwarded-error",
@@ -3065,12 +2843,6 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// });     /// ```     pub fn create_gpu_buffer(&mut self, len: u32, data: &[glam::Vec4]) -> GpuBuffer {         assert!(",
     "site": "src/three/compute.rs:391"
   },
-  "src/three/compute.rs:640aede1d03d4e80": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// gets a stand-in and stays watched until a saved fix compiles     /// ([`crate::render::ShaderOutcome::Failed`], [`Graphics::shader_status`](crate::gfx::Graphics::shader_status)).     pub fn load_compute(&mut self, path: &str) -> Compute {         self.try_load_compute(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/compute.rs:178"
-  },
   "src/three/compute.rs:9968b26d94158a05": {
     "classification": "caller-contract",
     "construction": "assert!( count <= self.gpu_buffer_len(b).expect(\"ponko: GPU buffer was freed or belongs to another game; create a live buffer with create_gpu_buffer\"), \"ponko: instance count exceeds GPU buffer length; reduce count or create a larger buffer\" )",
@@ -3101,12 +2873,6 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. \"skinned meshes cannot use GPU-buffer instances: spawn Model entities with Skeleton or SkinOf so each pose is evaluated\"         );         assert!(             count <= self.gpu_buffer_len(b).expect(\"ponko: GPU buffer was freed or belongs to another game; create a live buffer with create_gpu_buffer\"),",
     "site": "src/three/compute.rs:549"
   },
-  "src/three/compute.rs:daa662b45ad9c2e8": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. ///     /// If it doesn't compile (the message says where).     pub fn create_compute(&mut self, name: &str, source: &str) -> Compute {         self.try_create_compute(name, source).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/compute.rs:261"
-  },
   "src/three/compute.rs:de6f41beb082982b": {
     "classification": "caller-contract",
     "construction": "assert!( self.assets3d .skins .get(mesh.slot() as usize) .is_none_or(Option::is_none), \"skinned meshes cannot use GPU-buffer instances: spawn Model entities with Skeleton or SkinOf so each pose is evaluated\" )",
@@ -3130,30 +2896,6 @@
     "construction": "assert!( fps.is_finite() && fps > 0.0, \"CrowdAnimation::bake: fps must be finite and > 0; 30 suits most clips\" )",
     "reason": "The message names the bad fps and a value to use; tested by baking_needs_a_positive_rate.",
     "site": "src/three/crowd.rs:135"
-  },
-  "src/three/crowd.rs:9e0edd121e3a8f90": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "create_crowd keeps the panicking setup form; it displays try_create_crowd's checked error, which names the misuse and fix.",
-    "site": "src/three/crowd.rs:576"
-  },
-  "src/three/crowd.rs:badf39a73656a4d7": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "update_crowd keeps the panicking form; it displays try_update_crowd's checked error, which names the misuse and fix.",
-    "site": "src/three/crowd.rs:744"
-  },
-  "src/three/effect.rs:19b018392fa5dded": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. ///     /// If it doesn't compile (the message says where).     pub fn create_effect(&mut self, name: &str, source: &str) -> Effect {         self.try_create_effect(name, source).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/effect.rs:263"
-  },
-  "src/three/effect.rs:a111ce314a0a5713": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// gets a stand-in and stays watched until a saved fix compiles     /// ([`ShaderOutcome::Failed`](crate::render::ShaderOutcome::Failed), [`Graphics::shader_status`](crate::gfx::Graphics::shader_status)).     pub fn load_effect(&mut self, path: &str) -> Effect {         self.try_load_effect(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/effect.rs:188"
   },
   "src/three/far_cells.rs:2ec313182c21fb84": {
     "classification": "caller-contract",
@@ -3220,12 +2962,6 @@
     "construction": ".expect(\"post.wgsl has its tonemap function\")",
     "reason": "Slices the engine's own post.wgsl, built into the binary: only an engine edit of that file can break it, and every icon test runs it.",
     "site": "src/three/icon.rs:172"
-  },
-  "src/three/icon.rs:ac1a17a0f081d297": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "render_icon re-raises try_render_icon's Error message; documented under Panics.",
-    "site": "src/three/icon.rs:244"
   },
   "src/three/ik.rs:3fdfa2a3ea9f69a9": {
     "classification": "invariant",
@@ -3419,23 +3155,11 @@
     "reason": "The renderer's read-back, its only caller, passes exactly w * h depths (view[..w*h*4] cast to f32); moved here from new() unchanged.",
     "site": "src/three/occlusion.rs:51"
   },
-  "src/three/particles.rs:f741cd04b6f346f6": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked settings error (validate plus finite shape).",
-    "site": "src/three/particles.rs:308"
-  },
   "src/three/post.rs:ca854b5d77ec04cc": {
     "classification": "caller-contract",
     "construction": "assert!( (2..=64).contains(&n), \"a lookup table has 2 to 64 steps per color, not {n}\" )",
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. ///     /// If `n` is not between 2 and 64.     pub fn neutral_lut(n: u32) -> (u32, u32, Vec<u8>) {         assert!(",
     "site": "src/three/post.rs:497"
-  },
-  "src/three/probe.rs:4733fff3ce036d17": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error (make_render_target's message); the faces keep the target's texture.",
-    "site": "src/three/probe.rs:611"
   },
   "src/three/probe.rs:55dabbee8bfaf9db": {
     "classification": "invariant",
@@ -3448,12 +3172,6 @@
     "construction": ".unwrap()",
     "reason": "Internal invariant: let faces = std::array::from_fn(|_| self.make_render_target(128, 128).unwrap_or_else(|e| panic!(\"{e}\")));         self.assets3d.probes.captures.push(faces);         let slot = self.assets3d.probes.captures.len() as u32;         world.get_mut::<ReflectionProbe3D>(entity).unwrap().content = slot;",
     "site": "src/three/probe.rs:612"
-  },
-  "src/three/probe.rs:b334f8b3bdce5bda": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// to handle that.     pub fn load_reflection_probe(&mut self, world: &mut World, entity: Entity, name: &str) {         self.try_load_reflection_probe(world, entity, name)             .unwrap_or_else(|e| panic!(\"{e}\"));",
-    "site": "src/three/probe.rs:704"
   },
   "src/three/projected.rs:a80e750dad034475": {
     "classification": "invariant",
@@ -3484,12 +3202,6 @@
     "construction": "assert!( self.textures_live.contains(target.texture.id) && self.is_render_target(target.texture), \"ponko: render target was freed or belongs to another game; read a live one made with create_render_target\" )",
     "reason": "read_render_target on a freed or foreign render target: the message names the fix; should_panic test in tests/readback.rs.",
     "site": "src/three/readback.rs:229"
-  },
-  "src/three/resident.rs:212e5f3888780d82": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// With the loading error if the file is missing or can't be read, as     /// `load_mesh` does.     pub fn resident_mesh(&mut self, path: &str) -> Mesh {         self.try_resident_mesh(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/resident.rs:48"
   },
   "src/three/retained.rs:14181d61869dad2c": {
     "classification": "caller-contract",
@@ -3557,29 +3269,17 @@
     "reason": "Internal invariant: .iter()             .filter(|f| f.channel == frame.channel)             .max_by(|a, b| a.weight.total_cmp(&b.weight))             .unwrap();",
     "site": "src/three/skin.rs:1377"
   },
+  "src/three/skin.rs:10cb2fb59c2e833b": {
+    "classification": "forwarded-error",
+    "construction": "panic!(\"Skeleton::new: {}\", e.message())",
+    "reason": "Skeleton::new, the panicking twin of try_new (documented under Panics): re-raises the Error's own message.",
+    "site": "src/three/skin.rs:127"
+  },
   "src/three/skin.rs:2d815b5269fcf623": {
     "classification": "invariant",
     "construction": ".unwrap()",
     "reason": "Internal invariant: .iter()             .filter(|f| f.channel == frame.channel)             .min_by(|a, b| a.weight.total_cmp(&b.weight))             .unwrap();",
     "site": "src/three/skin.rs:1372"
-  },
-  "src/three/skin.rs:527cdf3a83e2b038": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"Skeleton::new: {}\", e.message())",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// 65536 joints; [`try_new`](Self::try_new) returns those as errors.     #[must_use]     pub fn new(joints: Vec<Joint>) -> Self {         Self::try_new(joints).unwrap_or_else(|e| panic!(\"Skeleton::new: {}\", e.message()))",
-    "site": "src/three/skin.rs:117"
-  },
-  "src/three/sky_shader.rs:6138042020ec899b": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// gets a stand-in and stays watched until a saved fix compiles     /// ([`ShaderOutcome::Failed`](crate::render::ShaderOutcome::Failed), [`Graphics::shader_status`]).     pub fn load_sky_shader(&mut self, path: &str) -> SkyShader {         self.try_load_sky_shader(path).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/sky_shader.rs:34"
-  },
-  "src/three/sky_shader.rs:c75ca177a3f28fbf": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// If it doesn't compile (the message says where).     pub fn create_sky_shader(&mut self, name: &str, source: &str) -> SkyShader {         self.try_create_sky_shader(name, source)             .unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/sky_shader.rs:108"
   },
   "src/three/sky_shader.rs:e3f3ca4a1246a2f3": {
     "classification": "invariant",
@@ -3611,18 +3311,6 @@
     "reason": "mesh_step looked the mesh up just above and nothing between removes it (the decode's result is only taken)",
     "site": "src/three/streamed.rs:264"
   },
-  "src/three/target.rs:4fd850dc2a8bbafc": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error (try_create_render_target's message); only the return type became RenderTarget.",
-    "site": "src/three/target.rs:270"
-  },
-  "src/three/target.rs:8e044ce19ce3e40f": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "create_mipmapped_render_target displays try_create_mipmapped_render_target's error (zero or too large a size); the try_ form returns it.",
-    "site": "src/three/target.rs:444"
-  },
   "src/three/terrain.rs:37902fbeda39796f": {
     "classification": "caller-contract",
     "construction": "assert!( size > 0.0 && size.is_finite(), \"ponko: create_terrain_tile: size must be above 0 (got {size})\" )",
@@ -3652,24 +3340,6 @@
     "construction": "panic!(\"{}\", e.context(\"create_terrain_material\"))",
     "reason": "Preserves setup/runtime policy; displays the checked operation error. /// another game.     pub fn create_terrain_material(&mut self, desc: &TerrainMaterialDesc) -> Material {         self.try_create_terrain_material(desc)             .unwrap_or_else(|e| panic!(\"{}\", e.context(\"create_terrain_material\")))",
     "site": "src/three/terrain.rs:307"
-  },
-  "src/three/texture_array.rs:025ec90361ede086": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// sizes differ.     pub fn load_texture_array(&mut self, paths: &[&str], kind: TextureKind) -> TextureArray {         self.try_load_texture_array(paths, kind)             .unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/texture_array.rs:196"
-  },
-  "src/three/texture_array.rs:64975e5cfee28d4f": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. ///     /// If the array wasn't made by this context or isn't `TextureKind::Data`.     pub fn set_decal_textures(&mut self, array: Option<TextureArray>) {         self.try_set_decal_textures(array).unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/texture_array.rs:395"
-  },
-  "src/three/texture_array.rs:967ef2cff689a552": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. kind: TextureKind,     ) -> TextureArray {         self.try_create_texture_array(width, height, layers, kind)             .unwrap_or_else(|e| panic!(\"{e}\"))",
-    "site": "src/three/texture_array.rs:104"
   },
   "src/time.rs:2c5ad1bad685f0ed": {
     "classification": "caller-contract",
@@ -4024,17 +3694,5 @@
     "construction": "assert!( rgba.len() == (width * height * 4) as usize && max_speed > 0.0 && width > 0 && height > 0, \"ponko: FlowMap::from_rgba needs width * height * 4 bytes and a positive max_speed\" )",
     "reason": "FlowMap::from_rgba with the wrong byte count, an empty size or no top speed; documented under Panics, the message names what it needs.",
     "site": "src/water/mod.rs:202"
-  },
-  "src/water/mod.rs:a331de31c929ba0c": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Water::spawn displays the checked GPU error; Water::try_spawn returns it instead.",
-    "site": "src/water/mod.rs:516"
-  },
-  "src/water/mod.rs:c55f3d565778a9ba": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"{e}\")",
-    "reason": "Water::spawn_with_glint displays the checked GPU error; Water::try_spawn_with_glint returns it instead.",
-    "site": "src/water/mod.rs:656"
   }
 }

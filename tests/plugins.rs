@@ -293,20 +293,41 @@ mod extension {
             .err()
             .unwrap();
         assert_eq!(error.kind(), ErrorKind::Invalid);
-        let message = error.message();
-        assert!(
-            message.contains(std::any::type_name::<Dependent>())
-                && message.contains(&format!("add `{}` first", std::any::type_name::<Base>())),
-            "{message}"
+        let (dependent, base) = (std::any::type_name::<Dependent>(), std::any::type_name::<Base>());
+        assert_eq!(
+            error.message(),
+            format!(
+                "plugin `{dependent}` needs plugin `{base}`, which wasn't added before it; the game never adds it: \
+                 add `{base}` with `.plugin(...)` before the call that adds `{dependent}` (dependencies set up and \
+                 run first)"
+            )
         );
-        // Added after its dependent is not "before it" either.
+    }
+
+    #[test]
+    fn a_dependency_added_after_its_dependent_says_to_move_its_call_up() {
         let error = Game::new("late", 1, 1)
             .plugin(Dependent)
             .plugin(Base)
             .try_run_headless(0, |_| {})
             .err()
             .unwrap();
-        assert!(error.message().contains("wasn't added before it"), "{error}");
+        assert_eq!(error.kind(), ErrorKind::Invalid);
+        let (dependent, base) = (std::any::type_name::<Dependent>(), std::any::type_name::<Base>());
+        assert_eq!(
+            error.message(),
+            format!(
+                "plugin `{dependent}` needs plugin `{base}`, which wasn't added before it; it is added later: move \
+                 the `.plugin(...)` call that adds `{base}` above the one that adds `{dependent}` (dependencies set \
+                 up and run first)"
+            )
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "which wasn't added before it; the game never adds it")]
+    fn the_panicking_runners_report_a_missing_dependency() {
+        Game::new("missing", 1, 1).plugin(Dependent).run_headless(0, |_| {});
     }
 
     #[test]

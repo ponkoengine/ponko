@@ -448,7 +448,7 @@ impl SceneBench {
         let target = output.create_view(&Default::default());
         // Boxed, with the context: the bench is moved around by value, and
         // tests that hold one come close to a test thread's 2 MiB stack.
-        let renderer = Box::new(Renderer3D::new(
+        let mut renderer = Box::new(Renderer3D::new(
             &device,
             &layout,
             output.format(),
@@ -457,6 +457,7 @@ impl SceneBench {
             samples,
             solid_prepass,
         ));
+        super::record_bench::match_views(&device, &mut renderer);
         let mut ctx = Box::new(Ctx::new(
             1.0 / 60.0,
             Vec2::new(setup.size.0 as f32, setup.size.1 as f32),
@@ -690,7 +691,7 @@ impl SceneBench {
             usage: wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+            view_formats: super::record_bench::image_view_formats(&self.device),
         });
         self.queue.write_texture(
             texture.as_image_copy(),

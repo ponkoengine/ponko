@@ -25,23 +25,21 @@ after every step. Doing the 2D one first helps, but isn't needed.
 ## Step 0: a new project
 
 ```sh
-cargo install ponko_cli --version 0.2.0-rc.1
+cargo install ponko_cli
 ponko new lantern_yard --3d
 cd lantern_yard
 cargo run
 ```
 
-A window opens with a spinning cube. This tutorial needs Ponko 0.2. Until
-0.2.0 is released, the install command names the release candidate (plain
-`cargo install ponko_cli` finds no version yet), and the project depends on
-it. For the engine's `main` branch instead, add
+A window opens with a spinning cube. This tutorial needs Ponko 0.2. For
+the engine's `main` branch instead, add
 `--git https://github.com/ponkoengine/ponko` to `ponko new`.
 
 The game uses 3D physics, which includes 3D. In `Cargo.toml`:
 
 ```toml
 [dependencies]
-ponko = { version = "0.2.0-rc.1", features = ["physics3d"] }
+ponko = { version = "0.2", features = ["physics3d"] }
 ```
 
 **The yard.** Copy
@@ -50,7 +48,13 @@ from the engine's repository into your project's `assets/tutorial_3d/`. It is
 a small glTF scene made for this tutorial (under the engine's license, MIT
 or Apache-2.0): ground, walls, a platform with a ramp, stairs up to a ledge
 and a pillar, in three materials. Any glTF file works the same way; Blender
-and most 3D editors export them.
+and most 3D editors export them. Without a clone of the repository, from the
+project's folder:
+
+```sh
+mkdir -p assets/tutorial_3d
+curl -L -o assets/tutorial_3d/yard.glb https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/tutorial_3d/yard.glb
+```
 
 **Start from a clean `src/lib.rs`.** Delete the template's cube code and
 `assets/settings.json`, and start `src/lib.rs` with:
@@ -224,8 +228,9 @@ Add `.plugin(Hud)`. Light every lantern to see the panel.
 Like the 2D game, this one runs without a window or GPU in `cargo test`
 ([Headless runs and testing](headless.md)): `headless_frames(true)` runs the
 frame systems and the UI, and an [input scenario](actions.md#input-scenarios)
-holds keys and clicks buttons on given ticks. In `tests/game.rs`, after
-`use lantern_yard::*;`:
+holds keys and clicks buttons on given ticks. Replace `tests/game.rs` (the
+template's tests are about the cube, which is gone) with tests like these;
+it starts with `use lantern_yard::*;` and:
 
 ```rust
 {{#include ../../tests/tutorial_3d.rs:uses}}

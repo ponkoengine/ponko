@@ -48,12 +48,13 @@ pub(crate) mod shaders;
 pub(crate) mod spectrum;
 mod waves;
 
+use crate::error::OrPanic as _;
 #[cfg(feature = "physics3d")]
 pub use buoyancy::{Buoyancy, float_bodies};
 pub use spectrum::{SPECTRUM_PERIOD, WaveSpectrum};
 pub use waves::{MAX_WAVES, WAVE_GRAVITY, Wave, WaveSample, Waves};
 
-use glam::{Vec2, Vec3, Vec4};
+use glam::{DVec2, DVec3, Vec2, Vec3, Vec4};
 use ponko_ecs::{Component, Entity};
 
 use crate::color::Color;
@@ -626,6 +627,9 @@ pub struct Water {
     /// the CPU's upload blended their moments: a paused game draws the
     /// same field again, so nothing is worked out or sent.
     field_drawn: Option<(spectrum::DrawnSteps, bool)>,
+    /// The world origin its numbers are in (see [`ponko::origin`](crate::origin)):
+    /// its update follows a shift by itself.
+    pub(crate) origin: DVec3,
 }
 
 impl Water {
@@ -646,8 +650,9 @@ impl Water {
     ///
     /// If its shaders don't compile (a bug: they are tested on every
     /// backend), or the GPU can't make its render targets.
+    #[track_caller]
     pub fn spawn(ctx: &mut Ctx, desc: WaterDesc) -> Entity {
-        Self::try_spawn(ctx, desc).unwrap_or_else(|e| panic!("{e}"))
+        Self::try_spawn(ctx, desc).or_panic()
     }
 
     /// [`spawn`](Self::spawn) with the sun's glint set by `glint`.
@@ -655,8 +660,9 @@ impl Water {
     /// # Panics
     ///
     /// As [`spawn`](Self::spawn).
+    #[track_caller]
     pub fn spawn_with_glint(ctx: &mut Ctx, desc: WaterDesc, glint: WaterGlint) -> Entity {
-        Self::try_spawn_with_glint(ctx, desc, glint).unwrap_or_else(|e| panic!("{e}"))
+        Self::try_spawn_with_glint(ctx, desc, glint).or_panic()
     }
 
     /// [`spawn`](Self::spawn) with errors as values.
@@ -773,9 +779,11 @@ impl Water {
             underwater,
             spectrum,
         };
-        let at = mesh_position(&desc, ctx.scene3d.camera.position);
+        let origin = ctx.gfx.world_origin().position();
+        let at = mesh_position(&desc, ctx.scene3d.camera.position, origin);
         let mut water = Water::from_parts(desc, parts, surface);
         water.glint = glint;
+        water.origin = origin;
         Ok(ctx.world.spawn((Transform3D::at(at), Model::new(mesh), water)))
     }
 
@@ -799,6 +807,7 @@ impl Water {
             under: false,
             ripple_sent: None,
             field_drawn: None,
+            origin: DVec3::ZERO,
         }
     }
 
@@ -982,6 +991,11 @@ impl Water {
         steps: spectrum::DrawnSteps,
         floating: bool,
     ) -> Vec3 {
+        let origin = gfx.world_origin().position();
+        if origin != self.origin {
+            self.follow_origin(gfx, scene, origin - self.origin);
+            self.origin = origin;
+        }
         let camera = scene.camera;
         let mut drawn = None;
         if let Some(target) = self.parts.reflection {
@@ -1064,7 +1078,59 @@ impl Water {
             }
             self.under = under;
         }
-        mesh_position(&self.desc, camera.position)
+        mesh_position(&self.desc, camera.position, self.origin)
+    }
+
+    /// Follows a world origin shift by `delta` (see
+    /// [`ponko::origin`](crate::origin)): the area, the level, waiting
+    /// contacts and the ripple field move by `-delta`, and the waves keep
+    /// showing what they showed at each place (the shaders are made again
+    /// with the waves' new phases, see `Waves::shift_origin`). The ripple
+    /// simulation's field stays where it is on the ground, with its waves.
+    fn follow_origin(
+        &mut self,
+        gfx: &mut crate::gfx::Graphics,
+        scene: &mut crate::render::SceneSettings,
+        delta: DVec3,
+    ) {
+        let d = delta.as_vec3();
+        self.desc.center -= Vec2::new(d.x, d.z);
+        self.desc.level -= d.y;
+        self.desc.waves.shift_origin(DVec2::new(delta.x, delta.z));
+        for c in &mut self.contacts {
+            c.x -= d.x;
+            c.y -= d.z;
+        }
+        // The ripple material takes the moved area at the next upkeep.
+        if self.parts.ripples.is_some() && self.cpu_ripples.is_none() {
+            self.contacts_sent = true;
+        }
+        let source = shaders::surface_with(
+            &self.desc,
+            self.parts.reflection.is_some(),
+            self.parts.ripples.is_some(),
+            self.glint,
+        );
+        if let Ok(shader) = gfx.try_create_shader("water surface", &source) {
+            gfx.free(self.parts.shader);
+            self.parts.shader = shader;
+            self.surface.shader = Some(shader);
+        }
+        let strength = self.surface.custom[3].w;
+        self.surface.custom[3] = self.desc.ripple_region().truncate().extend(strength);
+        gfx.update_material(self.parts.material, self.surface);
+        if let Some((old, material)) = self.parts.underwater {
+            let mut under = underwater_material(&self.desc);
+            under.texture = self.parts.spectrum.map(|s| s.field.texture());
+            gfx.update_material(material, under);
+            if let Ok(effect) = gfx.try_create_effect("water underwater", &shaders::underwater(&self.desc)) {
+                for e in scene.passes.effects.iter_mut().filter(|e| e.effect == old) {
+                    e.effect = effect;
+                }
+                gfx.free(old);
+                self.parts.underwater = Some((effect, material));
+            }
+        }
     }
 
     /// Whether any of the camera's near plane may be below the surface:
@@ -1099,7 +1165,9 @@ impl Water {
         }
         let at = Vec2::new(p.x, p.z);
         let height = match (drawn, self.desc.waves.spectrum_field()) {
-            (Some((steps, true)), Some(spectrum)) => self.desc.level + spectrum.drawn_height(at, steps),
+            (Some((steps, true)), Some(spectrum)) => {
+                self.desc.level + spectrum.drawn_height(at + self.desc.waves.spectrum_offset(), steps)
+            }
             (Some((steps, _)), _) => self.height_at(at, steps.at),
             (None, _) => self.height_at(at, t),
         };
@@ -1352,14 +1420,18 @@ fn planar_size(window: Vec2, scale: f32) -> (u32, u32) {
 }
 
 /// Where the water's mesh goes: on its area, or under the camera, moved
-/// in steps of its finest cells so the vertices don't swim.
-fn mesh_position(desc: &WaterDesc, camera: Vec3) -> Vec3 {
+/// in steps of its finest cells so the vertices don't swim. The steps are
+/// on a grid fixed to the ground across world origin shifts (`origin`:
+/// the origin's absolute position).
+fn mesh_position(desc: &WaterDesc, camera: Vec3, origin: DVec3) -> Vec3 {
     if desc.follow_camera {
         let step = (desc.size.x.max(desc.size.y) / desc.quality.spec().cells as f32 * 0.25).max(0.01);
+        let wide = f64::from(step);
+        let o = DVec2::new(origin.x.rem_euclid(wide), origin.z.rem_euclid(wide)).as_vec2();
         Vec3::new(
-            (camera.x / step).round() * step,
+            ((camera.x + o.x) / step).round() * step - o.x,
             desc.level,
-            (camera.z / step).round() * step,
+            ((camera.z + o.y) / step).round() * step - o.y,
         )
     } else {
         Vec3::new(desc.center.x, desc.level, desc.center.y)

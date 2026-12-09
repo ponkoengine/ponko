@@ -5,6 +5,7 @@
 
 #![deny(missing_docs)]
 
+use crate::error::OrPanic as _;
 use glam::Vec4;
 use ponko_ecs::Component;
 
@@ -307,8 +308,9 @@ impl Graphics {
     /// If the file can't be read or doesn't compile (the message says
     /// where). With hot reload on, a file that doesn't compile gets a
     /// stand-in (the built-in look) and stays watched until a saved fix compiles.
+    #[track_caller]
     pub fn load_sprite_shader(&mut self, path: &str) -> SpriteShader {
-        self.try_load_sprite_shader(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_sprite_shader(path).or_panic()
     }
 
     /// [`load_sprite_shader`](Self::load_sprite_shader) with errors as values.
@@ -371,9 +373,9 @@ impl Graphics {
     /// # Panics
     ///
     /// If it doesn't compile (the message says where).
+    #[track_caller]
     pub fn create_sprite_shader(&mut self, name: &str, source: &str) -> SpriteShader {
-        self.try_create_sprite_shader(name, source)
-            .unwrap_or_else(|e| panic!("{e}"))
+        self.try_create_sprite_shader(name, source).or_panic()
     }
 
     /// [`create_sprite_shader`](Self::create_sprite_shader) with errors as values.

@@ -1,9 +1,11 @@
 # Ctx and its services
 
-> **Maturity: [proven](maturity.md).** Game: Coin Dash and Ember Hop, packaged
+> **Maturity: [tested](maturity.md).** Game: Coin Dash and Ember Hop, packaged
 > and played by the list of checks (recorded on macOS). Tests: `tests/services.rs`,
 > `tests/service_phases.rs`. Platforms: Linux, macOS and Windows, headless
 > (the workspace tests in the list of checks). Graphics: not involved.
+> Missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 Every system gets one argument, `ctx: &mut Ctx`. `Ctx` is a set of public
 fields, one per area of the engine. Each area is a plain struct with its own

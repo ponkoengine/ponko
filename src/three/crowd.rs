@@ -13,6 +13,7 @@
 //! once when the crowd is made, and each frame the characters are culled
 //! on the CPU and drawn in groups that show the same frame (see the
 //! guide's "Crowds").
+use crate::error::OrPanic as _;
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
@@ -642,6 +643,23 @@ fn check_instances(instances: &[CrowdInstance], clips: u32) -> Result<(), Error>
 }
 
 impl CrowdData {
+    /// Moves every character by `-delta`, for a world origin shift (see
+    /// `Graphics::shift_origin`): its record's translation and culling box,
+    /// and the crowd's box. The animation words stay as they are.
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        for r in &mut self.records {
+            let t = &mut r.instance.model[3];
+            t[0] -= delta.x;
+            t[1] -= delta.y;
+            t[2] -= delta.z;
+        }
+        for b in &mut self.boxes {
+            b.center -= delta;
+        }
+        self.min -= delta;
+        self.max -= delta;
+    }
+
     /// Clip `clip`'s row of the clip table (first frame, frames, fps,
     /// looping), the last clip's past the end, as the shaders read it.
     pub(crate) fn clip_row(&self, clip: u32) -> [f32; 4] {
@@ -766,6 +784,7 @@ impl Graphics {
     ///     ctx.free(crowd);
     /// });
     /// ```
+    #[track_caller]
     pub fn create_crowd(
         &mut self,
         animation: &CrowdAnimation,
@@ -773,8 +792,7 @@ impl Graphics {
         instances: &[CrowdInstance],
         options: CrowdOptions,
     ) -> Crowd {
-        self.try_create_crowd(animation, levels, instances, options)
-            .unwrap_or_else(|e| panic!("{e}"))
+        self.try_create_crowd(animation, levels, instances, options).or_panic()
     }
 
     /// [`create_crowd`](Self::create_crowd) with errors as values.
@@ -975,9 +993,9 @@ impl Graphics {
     /// more than [`MAX_CROWD_INSTANCES`] characters.
     ///
     /// See [`create_crowd`](Self::create_crowd) for an example.
+    #[track_caller]
     pub fn update_crowd(&mut self, crowd: Crowd, instances: &[CrowdInstance]) -> bool {
-        self.try_update_crowd(crowd, instances)
-            .unwrap_or_else(|e| panic!("{e}"))
+        self.try_update_crowd(crowd, instances).or_panic()
     }
 
     /// [`update_crowd`](Self::update_crowd) with errors as values: `Ok(false)`

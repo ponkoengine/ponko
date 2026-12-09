@@ -7,8 +7,9 @@
 //! `tests/three.rs`, `tests/lights.rs`, `tests/morph3d.rs` and the 3D render tests. Platforms:
 //! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics:
 //! offscreen render tests, required on Windows (DirectX 12 on the WARP software adapter) and run on
-//! Linux and macOS only where a GPU is found. Missing: Shard Grove's frame-time baseline per GPU
-//! tier, and its web build and window played on a real GPU of each OS (#454).
+//! Linux and macOS only where a GPU is found. Missing: Shard Grove's frame-time baseline for the
+//! `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS), and its web build
+//! and window played by a person on a real GPU of each OS (#454).
 #![cfg_attr(feature = "3d", doc = " [`d3`](crate::d3) re-exports them for `use ponko::d3::*;`.")]
 #![cfg_attr(not(feature = "3d"), doc = " `d3` re-exports them for `use ponko::d3::*;`.")]
 #![deny(missing_docs)]
@@ -614,6 +615,8 @@ mod views2d_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod views_render_test;
 
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod camera_relative_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "editor"))]
 mod editor_author_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "editor"))]

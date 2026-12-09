@@ -1,5 +1,6 @@
 //! The 3D methods on [`Ctx`]: making meshes and materials, loading models.
 
+use crate::error::OrPanic as _;
 use crate::handle::INDEX_MASK;
 use std::ops::Range;
 
@@ -346,8 +347,9 @@ impl Graphics {
     /// # Panics
     ///
     /// If roughness or metallic is outside 0..=1.
+    #[track_caller]
     pub fn create_material(&mut self, desc: MaterialDesc) -> Material {
-        self.try_create_material(desc).unwrap_or_else(|e| panic!("{e}"))
+        self.try_create_material(desc).or_panic()
     }
 
     /// The material of image `path` alone (white, otherwise the default
@@ -418,13 +420,13 @@ impl Graphics {
     ///
     /// As [`Graphics::create_material`](crate::gfx::Graphics::create_material), or if the material comes from another
     /// game. Updating a freed material does nothing: it stays freed.
+    #[track_caller]
     pub fn update_material(&mut self, material: Material, desc: MaterialDesc) {
         assert!(
             self.assets3d.materials_live.was_made(material.id),
             "ponko: update_material: that material wasn't made by this game; update a material this game created"
         );
-        self.try_update_material(material, desc)
-            .unwrap_or_else(|e| panic!("{e}"));
+        self.try_update_material(material, desc).or_panic();
     }
 
     /// [`update_material`](Self::update_material) with errors as values:
@@ -877,8 +879,9 @@ impl Graphics {
     /// With hot reload on, a file that doesn't compile doesn't panic: it
     /// gets a stand-in and stays watched until a saved fix compiles
     /// ([`ShaderOutcome::Failed`](crate::render::ShaderOutcome::Failed), [`Graphics::shader_status`](crate::gfx::Graphics::shader_status)).
+    #[track_caller]
     pub fn load_shader(&mut self, path: &str) -> Shader {
-        self.try_load_shader(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_shader(path).or_panic()
     }
 
     /// [`load_shader`](Self::load_shader) with errors as values.
@@ -958,8 +961,9 @@ impl Graphics {
     /// # Panics
     ///
     /// If it doesn't compile (the message says where).
+    #[track_caller]
     pub fn create_shader(&mut self, name: &str, source: &str) -> Shader {
-        self.try_create_shader(name, source).unwrap_or_else(|e| panic!("{e}"))
+        self.try_create_shader(name, source).or_panic()
     }
 
     /// [`create_shader`](Self::create_shader) with errors as values.
@@ -1061,8 +1065,9 @@ impl Graphics {
     ///
     /// If the data doesn't fit together (see [`MeshData::check`]), or the
     /// material comes from another game.
+    #[track_caller]
     pub fn create_mesh(&mut self, data: &MeshData, material: Material) -> Mesh {
-        self.try_create_mesh(data, material).unwrap_or_else(|e| panic!("{e}"))
+        self.try_create_mesh(data, material).or_panic()
     }
 
     /// [`create_mesh`](Self::create_mesh) with errors as values.
@@ -1113,8 +1118,9 @@ impl Graphics {
     /// # Panics
     ///
     /// If the data doesn't fit together (see [`MeshData::check`]).
+    #[track_caller]
     pub fn create_plain_mesh(&mut self, data: &MeshData) -> Mesh {
-        self.try_create_plain_mesh(data).unwrap_or_else(|e| panic!("{e}"))
+        self.try_create_plain_mesh(data).or_panic()
     }
 
     /// [`create_plain_mesh`](Self::create_plain_mesh) with errors as values.
@@ -1227,8 +1233,9 @@ impl Graphics {
     ///
     /// With a clear message if the file is missing, can't be read or has
     /// no skins.
+    #[track_caller]
     pub fn load_skeleton(&mut self, path: &str) -> Skeleton {
-        self.try_load_skeleton(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_skeleton(path).or_panic()
     }
 
     /// [`load_skeleton`](Self::load_skeleton) with errors as values.
@@ -1270,8 +1277,9 @@ impl Graphics {
     /// let clips = ctx.gfx.load_clips("models/character.glb");
     /// # }
     /// ```
+    #[track_caller]
     pub fn load_clips(&mut self, path: &str) -> Vec<AnimationClip> {
-        self.try_load_clips(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_clips(path).or_panic()
     }
 
     /// [`load_clips`](Self::load_clips) with errors as values.
@@ -1317,8 +1325,9 @@ impl Graphics {
     /// let walk = ctx.gfx.load_clip("models/character.glb", "walk");
     /// # }
     /// ```
+    #[track_caller]
     pub fn load_clip(&mut self, path: &str, name: &str) -> AnimationClip {
-        self.try_load_clip(path, name).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_clip(path, name).or_panic()
     }
 
     /// [`load_clip`](Self::load_clip) with errors as values.
@@ -1365,8 +1374,9 @@ impl Graphics {
     /// # Panics
     ///
     /// As [`load_mesh`](Self::load_mesh) does.
+    #[track_caller]
     pub fn load_lights(&mut self, path: &str) -> Vec<crate::render::ModelLight> {
-        self.try_load_lights(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_lights(path).or_panic()
     }
 
     /// [`load_lights`](Self::load_lights) with errors as values.
@@ -1410,8 +1420,9 @@ impl Graphics {
     /// # Panics
     ///
     /// As [`load_mesh`](Self::load_mesh) does.
+    #[track_caller]
     pub fn load_cameras(&mut self, path: &str) -> Vec<crate::render::ModelCamera> {
-        self.try_load_cameras(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_cameras(path).or_panic()
     }
 
     /// [`load_cameras`](Self::load_cameras) with errors as values.
@@ -1459,8 +1470,9 @@ impl Graphics {
     /// # Panics
     ///
     /// With a clear message if the file is missing or can't be read.
+    #[track_caller]
     pub fn load_mesh(&mut self, path: &str) -> Mesh {
-        self.try_load_mesh(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_mesh(path).or_panic()
     }
 
     /// [`load_mesh`](Self::load_mesh) with errors as values.
@@ -1990,8 +2002,9 @@ impl Graphics {
     ///
     /// If the file is missing or isn't a glTF file with triangles; use
     /// [`try_load_mesh_data`](Self::try_load_mesh_data) to handle that.
+    #[track_caller]
     pub fn load_mesh_data(&self, path: &str) -> MeshData {
-        self.try_load_mesh_data(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_mesh_data(path).or_panic()
     }
 
     /// [`load_mesh_data`](Self::load_mesh_data) with errors as values.
@@ -2885,6 +2898,7 @@ impl Ctx {
         }
         {
             crate::profile_scope!("render/collect/main");
+            self.gfx.frame3d.camera_relative = self.gfx.camera_relative;
             self.gfx.frame3d.collect(
                 &mut self.world,
                 &self.gfx.assets3d,

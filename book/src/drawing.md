@@ -1,6 +1,6 @@
 # Drawing
 
-> **Maturity: [proven](maturity.md).** Game: Coin Dash and Ember Hop, packaged
+> **Maturity: [tested](maturity.md).** Game: Coin Dash and Ember Hop, packaged
 > and played by the list of checks (recorded on macOS). Tests: the 2D render tests
 > (`draw_order_render_test.rs`, `views2d_render_test.rs`,
 > `atlas_render_test.rs`, ...). Platforms: Linux, macOS and Windows, headless
@@ -10,6 +10,8 @@
 > Chromium and WebKit on WebGL2; offscreen render tests, required on Windows
 > (DirectX 12 on the WARP software adapter) and run on Linux and macOS only
 > where a GPU is found.
+> Missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 There are two ways to put things on screen. Both end up in the same batched
 renderer.
@@ -249,7 +251,7 @@ edit that doesn't read keeps the last good atlas.
 
 ```toml
 [dependencies]
-ponko = { version = "0.2.0-rc.1", features = ["aseprite-source"] }
+ponko = { version = "0.2", features = ["aseprite-source"] }
 ```
 
 ```rust
@@ -668,7 +670,7 @@ features, none of them tied to `3d`:
 
 ```toml
 # Cargo.toml: WebP too, and no JPEG decoder in the build
-ponko = { version = "0.2.0-rc.1", default-features = false, features = ["window", "audio", "image-webp"] }
+ponko = { version = "0.2", default-features = false, features = ["window", "audio", "image-webp"] }
 ```
 
 A file in a format the build leaves out fails with an `Unsupported` error
@@ -696,7 +698,7 @@ other texture:
 
 ```toml
 # Cargo.toml
-ponko = { version = "0.2.0-rc.1", features = ["3d", "compressed-textures"] }
+ponko = { version = "0.2", features = ["3d", "compressed-textures"] }
 ```
 
 ```rust

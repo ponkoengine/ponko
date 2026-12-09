@@ -182,7 +182,7 @@ impl LodBench {
         let target = output.create_view(&Default::default());
         // As a game's window: Apple's GPUs skip the solid depth prepass.
         let solid_prepass = info.backend != wgpu::Backend::Metal;
-        let renderer = Renderer3D::new(
+        let mut renderer = Renderer3D::new(
             &device,
             &layout,
             output.format(),
@@ -191,6 +191,7 @@ impl LodBench {
             4,
             solid_prepass,
         );
+        super::record_bench::match_views(&device, &mut renderer);
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(scene.size.0 as f32, scene.size.1 as f32));
         ctx.scene3d.sky.atmosphere = false;
         ctx.scene3d.lighting.shadows = scene.shadows;

@@ -1,6 +1,6 @@
 # Retained game UI
 
-> **Maturity: [proven](maturity.md).** Game: Coin Dash and Ember Hop, packaged
+> **Maturity: [tested](maturity.md).** Game: Coin Dash and Ember Hop, packaged
 > and played by the list of checks (recorded on macOS) (Coin Dash's menus and settings).
 > Tests: `tests/ui_retained.rs`, `tests/ui.rs`, `tests/coin_dash_menus.rs`,
 > `ui_render_test.rs`. Platforms: Linux, macOS and Windows, headless (the
@@ -10,6 +10,8 @@
 > WebKit on WebGL2; offscreen render tests, required on Windows (DirectX 12 on
 > the WARP software adapter) and run on Linux and macOS only where a GPU is
 > found. Missing: screen readers are checked by hand (Screen reader records).
+> Also missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 Build a tree once in `ctx.ui`, then update its text, values and styles.
 The engine handles layout/input before frame systems and draws the tree above
@@ -546,7 +548,7 @@ align and shape together as one paragraph:
 |---|---|
 | `[color=#ffcc00]…[/color]` | the text in a color: `#rgb`, `#rrggbb`, `#rrggbbaa`, or `white`, `black`, `gray`, `red`, `green`, `blue`, `yellow` |
 | `[b]…[/b]` | bold: the font named `bold`, else the node's font drawn heavier |
-| `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted |
+| `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted (not in 0.2.0, where `[font=italic]…[/font]` with an italic face is the way) |
 | `[font=name]…[/font]` | a font named with `ui.set_inline_font(name, font)` |
 | `[size=24]…[/size]` | a font size in UI units; the line grows to fit it |
 | `[u]…[/u]` | underlined |
@@ -554,7 +556,8 @@ align and shape together as one paragraph:
 | `[img=name]`, `[img=name alt="A"]` | an image named with `ui.set_inline_image(name, texture)`, as tall as the text; a screen reader reads `alt` (else the name) |
 | `[[` | a `[` |
 
-`[b]` and `[i]` work with one font file. Name a bold or an italic face with
+`[b]` and `[i]` work with one font file (the slant and `.italic()` below are
+not in 0.2.0: on `main`, for 0.2.1). Name a bold or an italic face with
 `ui.set_inline_font("bold", bold_font)` or `ui.set_inline_font("italic",
 italic_font)` and they use it; without one, bold draws the run's font
 heavier and italic slants it (12 degrees to the right, from the baseline;
@@ -886,7 +889,7 @@ reader's requests back as the requests above. Nothing is called from game
 code:
 
 ```toml
-ponko = { version = "0.2.0-rc.1", features = ["accessibility"] }
+ponko = { version = "0.2", features = ["accessibility"] }
 ```
 
 Until assistive technology asks for the window's content the adapter does

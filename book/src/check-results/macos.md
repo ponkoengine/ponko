@@ -20,6 +20,30 @@ jobs written for macOS; the platform-neutral jobs written for `ubuntu-latest`
 (clippy, docs, Miri, the web build and the browser runs, templates and more)
 ran on this Mac by hand, as recorded below.
 
+## 2026-12-09: workspace coverage for 0.2.1 (#480)
+
+`main` at `5df91c09` (what becomes 0.2.1), Apple M4 Max (14 cores, 36 GB),
+macOS 27.2.1, Metal (adapter "Apple M4 Max (Metal)"), Rust
+`1.102.0-nightly (522d96a57 2026-12-05)`, cargo-llvm-cov 0.9.2, with
+[the guide's command](../test-coverage.md) and `--no-fail-fast`,
+`RUST_TEST_THREADS=4`, `CARGO_BUILD_JOBS=3`, at `nice 10`, while about a
+dozen other builds ran (load average 30 to 90). 0.2.0 was tagged without
+this measurement.
+
+- Tests: 12,284 passed, 0 failed, 75 ignored (the default suite's ignored
+  tests), doctests included. No render test skipped for want of an adapter.
+- **Coverage: 90.1%, 236,856 of 262,825 mapped lines**, without the lines
+  only doctests execute: the export over all 5,673 binaries (5,022
+  doctests) was stopped after 33 minutes, and redone over the 651 test,
+  example and program binaries with the same merged profile. The previous
+  figures included doctests: 90.2% on 0.2.0-rc.1 and 90.0% at `01718c9b`.
+  The per-module table is the baseline in [Workspace test
+  coverage](../test-coverage.md); the public functions without an
+  execution are `scripts/coverage-unexecuted-api.md` (107 unexecuted, 14
+  unmapped).
+- The instrumented build took 98 GB of disk and was deleted after the
+  export.
+
 ## 2026-11-27: the 0.2.0-rc.1 candidate (#528)
 
 The whole list on the release branch `release/0.2.0-rc.1` (draft pull

@@ -223,9 +223,9 @@ What stays out, and why:
 ### Names that two globs would both bring
 
 Two glob imports that bring different items under one name make that name
-an error at its first use (E0659, ambiguous). The globs the guide recommends,
-the prelude with `d2::*` or `d3::*` and topic modules (`ai`, `anim`,
-`skeleton2d`, `text`, `ui`, ...), are kept free of such pairs:
+an error at its first use (E0659, ambiguous). The engine keeps the globs it
+recommends together, the prelude with `d2::*` or `d3::*` and a topic module
+(`ai`, `anim`, `skeleton2d`, `text`, `ui`, ...), free of such pairs:
 
 - The blackboard key is `ai::BlackboardKey`, not `Key`, which is the
   keyboard key of the prelude. A 2D skeleton's keyframe is

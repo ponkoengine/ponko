@@ -3,6 +3,7 @@
 
 #![deny(missing_docs)]
 
+use crate::error::OrPanic as _;
 use std::ops::{Add, AddAssign, Mul};
 
 use glam::Vec2;
@@ -38,8 +39,9 @@ impl ParticleCurve {
     /// let c = ParticleCurve::new(vec![(0.0, 2.0)]);
     /// assert_eq!(c.sample(1.0), 2.0);
     /// ```
+    #[track_caller]
     pub fn new(keys: Vec<(f32, f32)>) -> Self {
-        Self::try_new(keys).unwrap_or_else(|e| panic!("{e}"))
+        Self::try_new(keys).or_panic()
     }
     /// [`new`](Self::new) with the panic as an error.
     pub(crate) fn try_new(keys: Vec<(f32, f32)>) -> Result<Self, &'static str> {
@@ -97,8 +99,9 @@ impl ParticleGradient {
     /// let g = ParticleGradient::new(vec![(0.0, Color::WHITE)]);
     /// assert_eq!(g.sample(1.0), Color::WHITE);
     /// ```
+    #[track_caller]
     pub fn new(keys: Vec<(f32, Color)>) -> Self {
-        Self::try_new(keys).unwrap_or_else(|e| panic!("{e}"))
+        Self::try_new(keys).or_panic()
     }
     /// [`new`](Self::new) with the panic as an error.
     pub(crate) fn try_new(keys: Vec<(f32, Color)>) -> Result<Self, &'static str> {
@@ -628,8 +631,9 @@ impl ParticleEmitter2D {
     /// let e = ParticleEmitter::new(ParticleSettings::default().with_max_particles(64));
     /// assert_eq!(e.live_count(), 0);
     /// ```
+    #[track_caller]
     pub fn new(settings: ParticleSettings2D) -> Self {
-        Self::check(&settings).unwrap_or_else(|e| panic!("{e}"));
+        Self::check(&settings).or_panic();
         let s = &settings;
         Self {
             particles: Vec::with_capacity(s.max_particles),

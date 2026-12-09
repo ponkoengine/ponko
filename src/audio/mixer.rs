@@ -1,4 +1,5 @@
 use super::{Audio, BusEffect, Ducking, MixerSnapshot, Playing, Sound, SoundParams};
+use crate::error::OrPanic as _;
 use crate::error::{Error, ErrorKind};
 
 /// Named mixer bus, created once with [`Audio::bus`]. Handles belong to
@@ -593,8 +594,9 @@ impl Audio {
     /// ctx.audio.play_ex(music, SoundParams::default().with_looping(true));
     /// # }
     /// ```
+    #[track_caller]
     pub fn load_stream(&mut self, path: &str) -> Sound {
-        self.try_load_stream(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_stream(path).or_panic()
     }
 
     /// [`load_stream`](Self::load_stream) with errors as values.

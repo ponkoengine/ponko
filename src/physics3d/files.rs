@@ -3,6 +3,7 @@
 //! Loading the scene reads the file's mesh, scales it and makes a triangle
 //! mesh (or a convex hull) of it, once per description.
 
+use crate::error::OrPanic as _;
 use serde_json::Value;
 
 use crate::ctx::Ctx;
@@ -105,8 +106,9 @@ impl Ctx {
     /// ctx.world.spawn((Transform::default(), Model::new(look), RigidBody::fixed(), Collider::mesh(solid)));
     /// # }
     /// ```
+    #[track_caller]
     pub fn load_collision_mesh(&mut self, path: &str) -> CollisionMesh {
-        self.try_load_collision_mesh(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_collision_mesh(path).or_panic()
     }
 
     /// [`load_collision_mesh`](Self::load_collision_mesh), scaled or as a
@@ -125,9 +127,9 @@ impl Ctx {
     /// ctx.world.spawn((Transform::default(), RigidBody::dynamic(), Collider::mesh(rock)));
     /// # }
     /// ```
+    #[track_caller]
     pub fn load_collision_mesh_with(&mut self, path: &str, options: CollisionMeshOptions) -> CollisionMesh {
-        self.try_load_collision_mesh_with(path, options)
-            .unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_collision_mesh_with(path, options).or_panic()
     }
 
     /// [`load_collision_mesh`](Self::load_collision_mesh), returning the error

@@ -20,6 +20,7 @@ mod sources;
 mod trace;
 mod uv;
 
+use crate::error::OrPanic as _;
 pub use albedo::BakeTexture;
 #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
 pub use gpu::bake_lighting_gpu;
@@ -1238,8 +1239,9 @@ impl crate::gfx::Graphics {
     /// message names it); [`try_load_baked_lighting`](Self::try_load_baked_lighting)
     /// returns the error instead.
     #[must_use]
+    #[track_caller]
     pub fn load_baked_lighting(&self, path: &str) -> BakedLighting {
-        self.try_load_baked_lighting(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_baked_lighting(path).or_panic()
     }
 
     /// [`load_baked_lighting`](Self::load_baked_lighting) with errors as

@@ -64,6 +64,8 @@ pub(super) const INFLUENCE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::Ver
     attributes: &CROWD_ATTRIBUTES,
 };
 
+mod shift;
+
 const CULL: &str = include_str!("crowd_cull.wgsl");
 const ADVANCE: &str = include_str!("crowd_advance.wgsl");
 const VERTEX: &str = include_str!("crowd_vertex.wgsl");
@@ -416,6 +418,8 @@ pub(super) struct Crowds {
     reported: bool,
     /// This frame's probe updates (global illumination), for the cut.
     probes: Vec<Vec3>,
+    /// The pass a world origin shift moves records with, made with the first.
+    shift: Option<shift::ShiftPass>,
 }
 
 impl Crowds {
@@ -429,6 +433,7 @@ impl Crowds {
             last_now: None,
             reported: false,
             probes: Vec::new(),
+            shift: None,
         }
     }
 
