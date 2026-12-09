@@ -73,7 +73,7 @@ Chapters: 21 proven, 63 tested, 7 experimental.
 | [2D skeletons: bones, skinned sprites and blending](skeleton2d.md) | **tested** | none | a reference game that uses it |
 | [Physics: bodies that fall, stack and bounce](physics.md) | **proven** | Ember Hop, packaged and played by the list of checks (recorded on macOS) | — |
 | [Several cameras: split screen and minimaps](viewports.md) | **tested** | none | a reference game that uses it |
-| [3D: meshes, materials and the sun](3d.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs`; its package is played headless in the list of checks | Shard Grove's frame-time baseline per GPU tier, and its web build and window played on a real GPU of each OS (#454) |
+| [3D: meshes, materials and the sun](3d.md) | **tested** | Shard Grove, played headless by `tests/shard_grove.rs`; its package is played headless in the list of checks | Shard Grove's frame-time baseline for the `baseline` and `webgl2` tiers (`desktop` is recorded on Windows and macOS), and its web build and window played by a person on a real GPU of each OS (#454) |
 | [3D physics: bodies, terrain, characters and vehicles](physics3d.md) | **tested** | Shard Grove (character controller), headless only | Shard Grove's package played on each OS |
 | [3D navigation meshes](navigation3d.md) | **tested** | Shard Grove (crawlers on the navmesh), headless only | Shard Grove's package played on each OS |
 | [Crowds: thousands of animated characters](crowds.md) | **tested** | none | a reference game that uses it |
@@ -121,7 +121,7 @@ Chapters: 21 proven, 63 tested, 7 experimental.
 | [iOS: games on iPhone and iPad](ios.md) | **experimental** | none (the phone check, `examples/phone.rs`, is a test app) | a run on a device (touch, typing, interruptions, the silent switch, memory warnings, performance and power), signing, and the App Store |
 | [Android: games on phones and tablets](android.md) | **experimental** | none (the phone check, `examples/phone.rs`, is a test app; Coin Dash and the project template are packaged and started by the check) | a run on a phone (touch with fingers, multi-touch, calls, memory pressure, performance, heat and power), an upload to Google Play |
 | [Ember Hop: a platformer, start to finish](ember-hop.md) | **proven** | Ember Hop itself, packaged and played by the list of checks (recorded on macOS) | — |
-| [Shard Grove: a 3D game, start to finish](shard-grove.md) | **tested** | Shard Grove itself, played headless | a frame-time baseline per GPU tier, and the game opened in a visible WebGPU browser and in a window on each OS (#454) |
+| [Shard Grove: a 3D game, start to finish](shard-grove.md) | **tested** | Shard Grove itself, played headless | a frame-time baseline for the `baseline` and `webgl2` tiers and a browser (the `desktop` tier is recorded on Windows and macOS), and the game opened in a visible WebGPU browser and played in a window on each OS (#454) |
 | [Legions: 100,000 units that replay bit for bit](legions.md) | **tested** | Legions, a showcase rather than a reference game | a reference game that uses it |
 | [C and C++](c-cpp.md) | **tested** | Coin Dash in C++ (`examples/cpp/coin_dash`), played headlessly by its scenario test | the C++ game is not packaged or played in a window by a check |
 | [Validation bundles](validation-bundles.md) | **tested** | none | a reference game that uses it |
