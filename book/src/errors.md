@@ -23,6 +23,7 @@ in their first hour, and how to choose between a panic and an `Error`.
 | Named a component the game never registered | the entity, the call to register it, near names | [A component not registered for reflection](#a-component-not-registered-for-reflection) |
 | Opened a scene as a prefab, or the other way round | what the file is and which call loads it | [A scene, save or prefab of the wrong kind](#a-scene-save-or-prefab-of-the-wrong-kind) |
 | Left a comma or a quote out of a scene or prefab | the file, line and column, the line with a caret, what JSON allows | [A scene or prefab that isn't valid JSON](#a-scene-or-prefab-that-isnt-valid-json) |
+| Added a plugin before one it needs | the plugin it needs, and whether to move or add its call | [Plugins: names, dependencies and duplicates](plugins.md#names-dependencies-and-duplicates) |
 | Ran on a machine with no usable GPU | the GPU's words, the driver, backend and headless fixes | [No GPU to draw with](#no-gpu-to-draw-with) |
 | Queried or ordered systems in a way the schedule refuses | the system, the component, the call to make instead | [Systems the schedule refuses](#systems-the-schedule-refuses) |
 

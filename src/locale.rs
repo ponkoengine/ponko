@@ -1444,7 +1444,10 @@ fn fill(template: &str, args: &[(&str, Arg)], numbers: &StringTable, out: &mut S
             // The table is data (a mod's or a download's language file): a
             // count past what Rust formats (u16::MAX) would panic, so it is
             // capped at more decimals than an f64 has.
-            Some((name, d)) => (name, d.trim().parse::<usize>().ok().map(|d| d.min(MAX_PLACEHOLDER_DECIMALS))),
+            Some((name, d)) => (
+                name,
+                d.trim().parse::<usize>().ok().map(|d| d.min(MAX_PLACEHOLDER_DECIMALS)),
+            ),
             None => (inner, None),
         };
         match args.iter().find(|(n, _)| *n == name) {

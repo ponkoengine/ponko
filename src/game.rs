@@ -2117,8 +2117,22 @@ impl Game {
     /// [`try_run_headless`](Self::try_run_headless) return it, the other
     /// runners panic with it.
     pub fn plugin(mut self, plugin: impl Plugin + 'static) -> Self {
-        if let Err(error) = self.ext.check_plugin(plugin.name(), &plugin.dependencies()) {
+        if let Err(error) = self.ext.check_plugin(plugin.name()) {
             return self.fail_startup(error);
+        }
+        if let Some(missing) = self.ext.missing_dependency(&plugin.dependencies()) {
+            // Whether the dependency came later is known once every plugin
+            // is in: when the game starts.
+            let (name, missing) = (plugin.name().to_string(), missing.to_string());
+            self.setups.insert(
+                self.ext.errors,
+                Box::new(move |ctx| {
+                    let added_later = ctx.extensions.plugins.contains(&missing);
+                    Err(plugin::missing_dependency_error(&name, &missing, added_later))
+                }),
+            );
+            self.ext.errors += 1;
+            return self;
         }
         self.ext.added.plugins.push(plugin.name().to_string());
         let mut game = plugin.build(self);
