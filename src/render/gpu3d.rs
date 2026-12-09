@@ -1220,7 +1220,11 @@ impl Renderer3D {
                 globals_dirty: false,
                 material_sampler,
                 anisotropy: DEFAULT_ANISOTROPY,
-                linear_views: true,
+                // The window's renderer turns these off where the device has
+                // no view formats (`Renderer::make_three`); in tests, the
+                // suites' own renderers follow the device the same way, so a
+                // fixture can't ask OpenGL for views it doesn't have.
+                linear_views: cfg!(not(test)) || linear_views_in_test(device),
                 white,
                 arrays: Vec::new(),
                 white_array: array_view(white_array),
@@ -2971,3 +2975,15 @@ mod vertex_motion_render_test;
 #[cfg(test)]
 #[path = "transmission_render_test.rs"]
 mod transmission_render_test;
+
+/// Tests: whether a renderer made on `device` reads sprite images through
+/// linear views (see `render_test_support::has_view_formats`).
+#[cfg(test)]
+fn linear_views_in_test(device: &wgpu::Device) -> bool {
+    super::render_test_support::has_view_formats(device)
+}
+
+#[cfg(not(test))]
+fn linear_views_in_test(_: &wgpu::Device) -> bool {
+    true
+}
