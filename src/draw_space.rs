@@ -17,6 +17,9 @@
 /// let hud = DrawParams::default().with_space(DrawSpace::Screen);
 /// assert_eq!(hud.with_space(DrawSpace::World), DrawParams::default());
 /// ```
+///
+/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
+/// closed set (2D drawing is in the world or on the screen).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum DrawSpace {
     /// World units, moved and zoomed by the 2D camera. The default.

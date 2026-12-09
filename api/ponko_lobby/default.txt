@@ -1,11 +1,17 @@
 pub mod ponko_lobby
 pub mod ponko_lobby::load
-pub struct ponko_lobby::load::LoadConfig
+#[non_exhaustive] pub struct ponko_lobby::load::LoadConfig
 pub ponko_lobby::load::LoadConfig::matched_rooms: usize
 pub ponko_lobby::load::LoadConfig::payload_bytes: usize
 pub ponko_lobby::load::LoadConfig::relay_rounds: usize
 pub ponko_lobby::load::LoadConfig::room_size: u16
 pub ponko_lobby::load::LoadConfig::rooms: usize
+impl ponko_lobby::load::LoadConfig
+pub fn ponko_lobby::load::LoadConfig::with_matched_rooms(self, usize) -> Self
+pub fn ponko_lobby::load::LoadConfig::with_payload_bytes(self, usize) -> Self
+pub fn ponko_lobby::load::LoadConfig::with_relay_rounds(self, usize) -> Self
+pub fn ponko_lobby::load::LoadConfig::with_room_size(self, u16) -> Self
+pub fn ponko_lobby::load::LoadConfig::with_rooms(self, usize) -> Self
 impl core::clone::Clone for ponko_lobby::load::LoadConfig
 pub fn ponko_lobby::load::LoadConfig::clone(&self) -> Self
 impl core::default::Default for ponko_lobby::load::LoadConfig

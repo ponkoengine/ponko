@@ -197,7 +197,7 @@ fn controls(ctx: &mut Ctx) {
     let reflection_next = ctx.input.key_pressed(Key::R).then_some(match reflection {
         WaterReflection::Sky => WaterReflection::ScreenSpace,
         WaterReflection::ScreenSpace => WaterReflection::Planar,
-        WaterReflection::Planar => WaterReflection::Sky,
+        _ => WaterReflection::Sky,
     });
     if picked.is_some() || reflection_next.is_some() {
         set_quality(ctx, picked.unwrap_or(quality), reflection_next.unwrap_or(reflection));

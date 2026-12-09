@@ -1268,7 +1268,7 @@ if (ponko_game_run(game, setup, NULL) == PONKO_UNSUPPORTED)
 
 A struct literal of it no longer compiles; reports read from JSON written before it get 0.
 
-**Instead:** end the literal with `..Default::default()`.
+**Instead:** end the literal with `..Default::default()` (from 0.3.0, start from `ScopeReport::default()` and set the fields, as shown here).
 
 **Before:**
 
@@ -1281,7 +1281,11 @@ let s = ScopeReport { name, avg_ms, max_ms, calls_per_frame };
 ```rust
 use ponko::perf::ScopeReport;
 # let (name, avg_ms, max_ms, calls_per_frame) = todo!();
-let s = ScopeReport { name, avg_ms, max_ms, calls_per_frame, ..Default::default() };
+let mut s = ScopeReport::default();
+s.name = name;
+s.avg_ms = avg_ms;
+s.max_ms = max_ms;
+s.calls_per_frame = calls_per_frame;
 ```
 
 <!-- changelog.py: entries end -->

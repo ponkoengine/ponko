@@ -153,29 +153,27 @@ fn effects_from_c(e: *const PonkoAudioEffects) -> AudioEffects {
     })
 }
 fn params_from_c(p: PonkoSoundParams) -> SoundParams {
-    SoundParams {
-        volume: p.volume,
-        speed: p.speed,
-        looping: p.looping,
-    }
+    SoundParams::default()
+        .with_volume(p.volume)
+        .with_speed(p.speed)
+        .with_looping(p.looping)
 }
 pub(crate) fn settings_from_c(s: *const PonkoAudioSettings3D) -> AudioSettings3D {
     // SAFETY: callers pass null or a readable pointer.
     let Some(s) = (unsafe { s.as_ref() }) else {
         return AudioSettings3D::default();
     };
-    AudioSettings3D {
-        sound: params_from_c(s.sound),
-        bus: bus_from_c(s.bus),
-        effects: effects_from_c(&s.effects),
-        min_distance: s.min_distance,
-        max_distance: s.max_distance,
-        rolloff: match s.rolloff {
+    AudioSettings3D::default()
+        .with_sound(params_from_c(s.sound))
+        .with_bus(bus_from_c(s.bus))
+        .with_effects(effects_from_c(&s.effects))
+        .with_min_distance(s.min_distance)
+        .with_max_distance(s.max_distance)
+        .with_rolloff(match s.rolloff {
             PonkoAudioRolloff::PONKO_ROLLOFF_LINEAR => AudioRolloff::Linear,
             PonkoAudioRolloff::PONKO_ROLLOFF_LOGARITHMIC => AudioRolloff::Logarithmic,
-        },
-        doppler: s.doppler,
-    }
+        })
+        .with_doppler(s.doppler)
 }
 fn entity(c: &Ctx, bits: u64) -> Result<Entity, Failure> {
     let e = Entity::from_bits(bits);

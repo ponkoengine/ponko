@@ -348,6 +348,7 @@ pub const MAX_RAW_EVENT_BYTES: usize = crate::net::MAX_MESSAGE_BYTES - 16;
 /// assert_eq!(ponko::net::PeerStats::default().bytes_sent, 0);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PeerStats {
     /// State packets sent.
     pub packets_sent: u64,
@@ -426,6 +427,7 @@ pub struct ResendStats {
 /// assert_eq!(ponko::net::ClientStats::default().corrections, 0);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ClientStats {
     /// State packets received.
     pub packets_received: u64,

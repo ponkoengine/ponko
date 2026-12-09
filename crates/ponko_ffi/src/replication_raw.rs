@@ -232,15 +232,11 @@ pub unsafe extern "C" fn ponko_ctx_replication_interpolated(
             |_, r| {
                 let component = text(component)?;
                 let config = match config.as_ref() {
-                    Some(c) => SnapshotConfig {
-                        delay: c.delay,
-                        max_extrapolation: c.max_extrapolation,
-                        capacity: c.capacity as usize,
-                    },
-                    None => SnapshotConfig {
-                        max_extrapolation: 0.0,
-                        ..SnapshotConfig::default()
-                    },
+                    Some(c) => SnapshotConfig::default()
+                        .with_delay(c.delay)
+                        .with_max_extrapolation(c.max_extrapolation)
+                        .with_capacity(c.capacity as usize),
+                    None => SnapshotConfig::default().with_max_extrapolation(0.0),
                 };
                 config.validate().map_err(invalid)?;
                 let Some(fields) = r.raw_fields(component) else {

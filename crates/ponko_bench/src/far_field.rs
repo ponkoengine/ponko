@@ -476,10 +476,7 @@ pub fn build(ctx: &mut Ctx, setup: Setup, deferred: &mut Vec<Deferred>) -> Built
                 vec![near(setup.switch), far_level(mesh, setup.switch)]
             }
         };
-        let options = InstanceBatchOptions {
-            culling: setup.culling,
-            ..Default::default()
-        };
+        let options = InstanceBatchOptions::default().with_culling(setup.culling);
         if setup.far == Far::Impostor {
             deferred.push(Deferred {
                 levels,
@@ -549,10 +546,7 @@ pub fn build(ctx: &mut Ctx, setup: Setup, deferred: &mut Vec<Deferred>) -> Built
                 &levels,
                 &[Mat4::from_translation(builder.center())],
                 &[],
-                InstanceBatchOptions {
-                    cast_shadows: false,
-                    ..Default::default()
-                },
+                InstanceBatchOptions::default().with_cast_shadows(false),
             );
             built.batches += 1;
         }

@@ -19,11 +19,9 @@ fn main() {
                 let transforms: Vec<_> = (0..1000)
                     .map(|i| Mat4::from_translation(origin + vec3((i % 32) as f32, 0.0, (i / 32) as f32)))
                     .collect();
-                let options = InstanceBatchOptions {
-                    max_distance: 500.0,
-                    cast_shadows: region % 3 == 0,
-                    ..Default::default()
-                };
+                let options = InstanceBatchOptions::default()
+                    .with_max_distance(500.0)
+                    .with_cast_shadows(region % 3 == 0);
                 if std::env::var_os("PONKO_INSTANCE_MODELS").is_some() {
                     for matrix in &transforms {
                         ctx.world

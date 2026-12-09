@@ -64,7 +64,7 @@ impl Audio {
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx, old: Playing, next: Sound) {
     /// ctx.audio.fade_out(old, 2.0);
-    /// let new = ctx.audio.play_ex(next, SoundParams { looping: true, ..Default::default() });
+    /// let new = ctx.audio.play_ex(next, SoundParams::default().with_looping(true));
     /// ctx.audio.set_volume(new, 0.0, 0.0);
     /// ctx.audio.set_volume(new, 1.0, 2.0);
     /// # }
@@ -190,7 +190,7 @@ impl Audio {
     ///     let theme = ctx.audio.create(8000, &[0.0; 8000 * 10]);
     ///     ctx.audio.set_loop(theme, 2.0, None); // two seconds of intro
     ///     assert_eq!(ctx.audio.sound_loop(theme), (2.0, None));
-    ///     ctx.audio.play_ex(theme, SoundParams { looping: true, ..Default::default() });
+    ///     ctx.audio.play_ex(theme, SoundParams::default().with_looping(true));
     /// });
     /// ```
     pub fn set_loop(&mut self, sound: Sound, start: f32, end: Option<f32>) {

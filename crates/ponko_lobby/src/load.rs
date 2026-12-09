@@ -4,13 +4,13 @@
 //! sockets are left out). `examples/load_test.rs` runs it with 1000 rooms.
 //!
 //! ```
-//! let report = ponko_lobby::load::run(&ponko_lobby::load::LoadConfig {
-//!     rooms: 8,
-//!     room_size: 3,
-//!     matched_rooms: 2,
-//!     relay_rounds: 4,
-//!     payload_bytes: 32,
-//! }).unwrap();
+//! let config = ponko_lobby::load::LoadConfig::default()
+//!     .with_rooms(8)
+//!     .with_room_size(3)
+//!     .with_matched_rooms(2)
+//!     .with_relay_rounds(4)
+//!     .with_payload_bytes(32);
+//! let report = ponko_lobby::load::run(&config).unwrap();
 //! assert_eq!(report.rooms_created, 10);
 //! assert_eq!(report.relay_delivered, report.relay_expected);
 //! ```
@@ -28,6 +28,7 @@ use crate::{AddressKey, LobbyLimits, LobbyServer, LobbyStats};
 /// assert_eq!(config.rooms, 1000);
 /// ```
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct LoadConfig {
     /// Rooms made by code: a host creates each, the others join it.
     pub rooms: usize,
@@ -39,6 +40,43 @@ pub struct LoadConfig {
     pub relay_rounds: usize,
     /// Bytes in each relay message.
     pub payload_bytes: usize,
+}
+
+impl LoadConfig {
+    /// The same, with [`rooms`](Self::rooms) set to `rooms`.
+    #[must_use]
+    pub fn with_rooms(mut self, rooms: usize) -> Self {
+        self.rooms = rooms;
+        self
+    }
+
+    /// The same, with [`room_size`](Self::room_size) set to `room_size`.
+    #[must_use]
+    pub fn with_room_size(mut self, room_size: u16) -> Self {
+        self.room_size = room_size;
+        self
+    }
+
+    /// The same, with [`matched_rooms`](Self::matched_rooms) set to `matched_rooms`.
+    #[must_use]
+    pub fn with_matched_rooms(mut self, matched_rooms: usize) -> Self {
+        self.matched_rooms = matched_rooms;
+        self
+    }
+
+    /// The same, with [`relay_rounds`](Self::relay_rounds) set to `relay_rounds`.
+    #[must_use]
+    pub fn with_relay_rounds(mut self, relay_rounds: usize) -> Self {
+        self.relay_rounds = relay_rounds;
+        self
+    }
+
+    /// The same, with [`payload_bytes`](Self::payload_bytes) set to `payload_bytes`.
+    #[must_use]
+    pub fn with_payload_bytes(mut self, payload_bytes: usize) -> Self {
+        self.payload_bytes = payload_bytes;
+        self
+    }
 }
 
 impl Default for LoadConfig {

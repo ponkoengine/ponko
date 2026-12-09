@@ -344,11 +344,9 @@ impl Plugin for Drawing {
         ctx.world.insert_resource(sounds);
         // Music is long: streamed from the file rather than decoded whole.
         let music = ctx.audio.load_stream("coin_dash/music/dash.ogg");
-        let params = SoundParams {
-            volume: ctx.world.resource::<Settings>().volume * MUSIC_VOLUME,
-            looping: true,
-            ..Default::default()
-        };
+        let params = SoundParams::default()
+            .with_volume(ctx.world.resource::<Settings>().volume * MUSIC_VOLUME)
+            .with_looping(true);
         let playing = ctx.audio.play_ex(music, params);
         ctx.world.insert_resource(Music(playing));
     }
@@ -360,13 +358,7 @@ fn sfx(ctx: &mut Ctx, pick: fn(&Sounds) -> Sound) {
     let sound = pick(ctx.world.resource::<Sounds>());
     let volume = ctx.world.resource::<Settings>().volume;
     if volume > 0.0 {
-        ctx.audio.play_ex(
-            sound,
-            SoundParams {
-                volume,
-                ..Default::default()
-            },
-        );
+        ctx.audio.play_ex(sound, SoundParams::default().with_volume(volume));
     }
 }
 

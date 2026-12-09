@@ -61,11 +61,10 @@ fn footsteps(ctx: &mut Ctx) {
             let pitch = random.range(0.9, 1.1);
             ctx.audio.play_ex(
                 step,
-                SoundParams {
-                    volume: 0.6,
-                    speed: pitch,
-                    looping: false,
-                },
+                SoundParams::default()
+                    .with_volume(0.6)
+                    .with_speed(pitch)
+                    .with_looping(false),
             );
         }
     });

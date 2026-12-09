@@ -414,17 +414,18 @@ pub unsafe extern "C" fn ponko_ctx_replication(
                 if !(1..=MAX_INTEREST_TIERS).contains(&n) {
                     return Err(invalid("tier_count must be 1 to 8"));
                 }
-                let config = InterestConfig {
-                    tiers: c.tiers[..n]
-                        .iter()
-                        .map(|t| InterestTier {
-                            radius: t.radius,
-                            every: t.every,
-                        })
-                        .collect(),
-                    hysteresis: c.hysteresis,
-                    stagger: c.stagger,
-                };
+                let config = InterestConfig::default()
+                    .with_tiers(
+                        c.tiers[..n]
+                            .iter()
+                            .map(|t| InterestTier {
+                                radius: t.radius,
+                                every: t.every,
+                            })
+                            .collect(),
+                    )
+                    .with_hysteresis(c.hysteresis)
+                    .with_stagger(c.stagger);
                 config.validate().map_err(invalid)?;
                 Some(config)
             }

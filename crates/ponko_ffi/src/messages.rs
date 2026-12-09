@@ -535,7 +535,18 @@ pub unsafe extern "C" fn ponko_net_messages_next_event(
         if out_event.is_null() || out_found.is_null() {
             return Err(invalid("output is null"));
         }
-        m.current = m.net.next_event();
+        // An event newer than `PonkoMessageEventKind` is skipped: C has no
+        // value for it yet.
+        m.current = loop {
+            match m.net.next_event() {
+                Some(
+                    event
+                    @ (MessageEvent::Connected(_) | MessageEvent::Disconnected(..) | MessageEvent::Message { .. }),
+                ) => break Some(event),
+                None => break None,
+                Some(_) => {}
+            }
+        };
         let mut e = PonkoMessageEvent::default();
         match &m.current {
             None => {
@@ -560,6 +571,8 @@ pub unsafe extern "C" fn ponko_net_messages_next_event(
                 e.bytes = bytes.as_ptr();
                 e.len = bytes.len();
             }
+            // Skipped above.
+            Some(_) => return Err(invalid("an event C has no kind for")),
         }
         // SAFETY: checked non-null above.
         unsafe {

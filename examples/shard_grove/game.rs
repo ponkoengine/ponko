@@ -501,12 +501,10 @@ fn load_assets(ctx: &mut Ctx) -> GroveAssets {
 /// test's autopilot): its own triangles, baked for a crawler's size.
 pub fn bake_navigation(level: &MeshData) -> NavMesh {
     let source = NavSource::from_mesh(level, Transform::default());
-    let settings = NavBakeSettings {
-        agent_radius: 0.45,
-        agent_height: 1.8,
-        max_climb: 0.3,
-        ..Default::default()
-    };
+    let settings = NavBakeSettings::default()
+        .with_agent_radius(0.45)
+        .with_agent_height(1.8)
+        .with_max_climb(0.3);
     NavMesh::bake(&[source], settings).expect("the grove bakes")
 }
 
@@ -917,18 +915,12 @@ pub fn start_run(ctx: &mut Ctx, run: Run, at: Vec3) {
             RunEntity,
         ));
     }
-    let hum = AudioSettings {
-        sound: SoundParams {
-            volume: 0.5,
-            looping: true,
-            ..Default::default()
-        },
-        min_distance: 1.5,
-        max_distance: 14.0,
-        rolloff: AudioRolloff::Linear,
-        effects: AudioEffects::default(),
-        ..Default::default()
-    };
+    let hum = AudioSettings::default()
+        .with_sound(SoundParams::default().with_volume(0.5).with_looping(true))
+        .with_min_distance(1.5)
+        .with_max_distance(14.0)
+        .with_rolloff(AudioRolloff::Linear)
+        .with_effects(AudioEffects::default());
     for route in CRAWLER_ROUTES {
         let agent = NavAgent {
             speed: PATROL_SPEED,
@@ -1113,14 +1105,8 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
         let sounds = ctx.world.resource::<GroveAssets>().sounds;
         ctx.audio.play_at(sounds.shard, at, AudioSettings::default());
         if complete {
-            ctx.audio.play_at(
-                sounds.gate,
-                GATE,
-                AudioSettings {
-                    max_distance: 80.0,
-                    ..Default::default()
-                },
-            );
+            ctx.audio
+                .play_at(sounds.gate, GATE, AudioSettings::default().with_max_distance(80.0));
             notice(ctx, "Every shard found: the gate is open");
         } else {
             notice(ctx, format!("Shard {found} of {}", SHARD_SPOTS.len()));
@@ -1778,11 +1764,7 @@ impl Plugin for Ambience {
         let sounds = ctx.world.resource::<GroveAssets>().sounds;
         let bus = ctx.world.resource::<Buses>().ambience;
         for (sound, volume) in [(sounds.wind, 0.5), (sounds.music, 0.6)] {
-            let params = SoundParams {
-                looping: true,
-                volume,
-                ..Default::default()
-            };
+            let params = SoundParams::default().with_looping(true).with_volume(volume);
             ctx.audio.play_on(sound, params, bus, AudioEffects::default());
         }
     }

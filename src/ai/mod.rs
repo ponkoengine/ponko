@@ -197,6 +197,9 @@ use crate::reflect::WorldReflect;
 use tree::{Act, Acts, NodeState, Tick};
 
 /// What a node, or an action, did.
+///
+/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
+/// closed set (a behavior-tree node runs, succeeds or fails).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {

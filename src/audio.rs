@@ -84,13 +84,17 @@ pub struct Playing(pub(crate) u64);
 
 /// Optional settings for [`Audio::play_ex`](crate::audio::Audio::play_ex).
 ///
+/// It can gain fields in a minor release, so build it from `default()` and
+/// the `with_*` methods:
+///
 /// ```
 /// # use ponko::prelude::*;
 /// # fn f(ctx: &mut Ctx, music: Sound) {
-/// ctx.audio.play_ex(music, SoundParams { volume: 0.5, looping: true, ..Default::default() });
+/// ctx.audio.play_ex(music, SoundParams::default().with_volume(0.5).with_looping(true));
 /// # }
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct SoundParams {
     /// 0 is silent, 1 (default) is as recorded.
     pub volume: f32,
@@ -111,6 +115,34 @@ impl Default for SoundParams {
     }
 }
 
+impl SoundParams {
+    /// The same, at `volume` (0 is silent, 1 as recorded).
+    #[must_use]
+    pub const fn with_volume(mut self, volume: f32) -> Self {
+        self.volume = volume;
+        self
+    }
+
+    /// The same, at playback `speed` (2 is twice as fast and an octave higher).
+    #[must_use]
+    pub const fn with_speed(mut self, speed: f32) -> Self {
+        self.speed = speed;
+        self
+    }
+
+    /// The same, starting over at the end when `looping`.
+    ///
+    /// ```
+    /// let p = ponko::prelude::SoundParams::default().with_speed(2.0).with_looping(true);
+    /// assert_eq!((p.volume, p.speed, p.looping), (1.0, 2.0, true));
+    /// ```
+    #[must_use]
+    pub const fn with_looping(mut self, looping: bool) -> Self {
+        self.looping = looping;
+        self
+    }
+}
+
 /// A sound that was started: what [`Audio::started`] lists, so a test (or
 /// a tool) can see what a game played, headless runs included.
 ///
@@ -118,7 +150,7 @@ impl Default for SoundParams {
 /// use ponko::prelude::*;
 /// Game::new("t", 1, 1).run_headless(0, |ctx| {
 ///     let beep = ctx.audio.create(8000, &[0.0; 800]);
-///     let playing = ctx.audio.play_ex(beep, SoundParams { volume: 0.5, ..Default::default() });
+///     let playing = ctx.audio.play_ex(beep, SoundParams::default().with_volume(0.5));
 ///     let started = ctx.audio.started()[0];
 ///     assert_eq!((started.playing, started.sound, started.volume), (playing, beep, 0.5));
 ///     assert_eq!(started.bus, ctx.audio.bus("sfx"));
@@ -997,10 +1029,7 @@ mod backend {
             let bytes = wav(8000, &tone);
             let crashing = audio.push(Clip::Stream(StreamFrom::Crashing(bytes.clone())), 1.0);
             let fine = audio.push(Clip::Stream(StreamFrom::Memory(bytes)), 1.0);
-            let looping = SoundParams {
-                looping: true,
-                ..Default::default()
-            };
+            let looping = SoundParams::default().with_looping(true);
             let crashed = audio.play(crashing, looping);
             let playing = audio.play(fine, looping);
             // Kira decodes on its own thread: mix until it has caught up.
@@ -1034,10 +1063,7 @@ mod backend {
             let (sound, _) = audio.create(100, &[0.1; 100]);
             let music = audio.play_on(
                 sound,
-                SoundParams {
-                    looping: true,
-                    ..Default::default()
-                },
+                SoundParams::default().with_looping(true),
                 AudioBus::default(),
                 AudioEffects::default(),
             );
@@ -1056,10 +1082,7 @@ mod backend {
             let mut audio = locked();
             let (a, _) = audio.create(100, &[0.1; 100]);
             let (b, _) = audio.create(100, &[0.1; 100]);
-            let looping = SoundParams {
-                looping: true,
-                ..Default::default()
-            };
+            let looping = SoundParams::default().with_looping(true);
             let stopped = audio.play(a, looping);
             let freed = audio.play(b, looping);
             let kept = audio.play(a, looping);
@@ -1522,7 +1545,7 @@ impl Audio {
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx, step: Sound) {
     /// let speed = 0.9 + ctx.random().stream(0).f32() * 0.2; // vary the pitch a little
-    /// ctx.audio.play_ex(step, SoundParams { volume: 0.4, speed, ..Default::default() });
+    /// ctx.audio.play_ex(step, SoundParams::default().with_volume(0.4).with_speed(speed));
     /// # }
     /// ```
     pub fn play_ex(&mut self, sound: Sound, params: SoundParams) -> Playing {
@@ -1615,7 +1638,7 @@ impl Audio {
     /// ```
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx, music: Sound) {
-    /// let song = ctx.audio.play_ex(music, SoundParams { looping: true, ..Default::default() });
+    /// let song = ctx.audio.play_ex(music, SoundParams::default().with_looping(true));
     /// // ... later
     /// ctx.audio.stop(song);
     /// # }

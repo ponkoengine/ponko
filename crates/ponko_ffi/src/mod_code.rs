@@ -71,14 +71,16 @@ mod on {
         })
     }
 
-    pub(super) fn to_c(v: ModValue) -> PonkoModValue {
+    /// `None` for a kind of value newer than `PonkoModValueKind`.
+    pub(super) fn to_c(v: ModValue) -> Option<PonkoModValue> {
         let (kind, i, f) = match v {
             ModValue::I32(x) => (T::PONKO_MOD_I32, i64::from(x), 0.0),
             ModValue::I64(x) => (T::PONKO_MOD_I64, x, 0.0),
             ModValue::F32(x) => (T::PONKO_MOD_F32, 0, f64::from(x)),
             ModValue::F64(x) => (T::PONKO_MOD_F64, 0, x),
+            _ => return None,
         };
-        PonkoModValue { kind, i, f }
+        Some(PonkoModValue { kind, i, f })
     }
 }
 
@@ -217,9 +219,12 @@ pub unsafe extern "C" fn ponko_ctx_mod_call(
             for (slot, a) in values.iter_mut().zip(args) {
                 *slot = on::to_rust(a).ok_or_else(|| invalid("an i32 argument out of the i32 range"))?;
             }
-            code.call(*func, &values[..args.len()])
-                .map(|r| r.map(on::to_c))
-                .map_err(|e| engine_error(e.into()))
+            let returned = code
+                .call(*func, &values[..args.len()])
+                .map_err(|e| engine_error(e.into()))?;
+            returned
+                .map(|r| on::to_c(r).ok_or_else(|| invalid("the mod returned a kind of value C has no kind for")))
+                .transpose()
         })?;
         #[cfg(not(feature = "mods-wasm"))]
         let result: Option<PonkoModValue> = with_code(ctx, |_, _| {

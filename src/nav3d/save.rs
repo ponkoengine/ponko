@@ -165,7 +165,7 @@ impl NavMesh3D {
     /// let a = ponko::d3::NavMesh::hash_inputs(&[plane(10.0)], &settings);
     /// assert_eq!(a, ponko::d3::NavMesh::hash_inputs(&[plane(10.0)], &settings));
     /// assert_ne!(a, ponko::d3::NavMesh::hash_inputs(&[plane(11.0)], &settings));
-    /// let finer = ponko::nav::NavBakeSettings { cell_size: 0.1, ..settings };
+    /// let finer = settings.with_cell_size(0.1);
     /// assert_ne!(a, ponko::d3::NavMesh::hash_inputs(&[plane(10.0)], &finer));
     /// ```
     #[must_use]

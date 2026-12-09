@@ -580,11 +580,10 @@ pub unsafe extern "C" fn ponko_ctx_play_sound(
             };
             let playing = a.play_ex(
                 sound_from_c(sound),
-                SoundParams {
-                    volume: p.volume,
-                    speed: p.speed,
-                    looping: p.looping,
-                },
+                SoundParams::default()
+                    .with_volume(p.volume)
+                    .with_speed(p.speed)
+                    .with_looping(p.looping),
             );
             if !out_playing.is_null() {
                 out_playing.write(playing_to_c(playing));

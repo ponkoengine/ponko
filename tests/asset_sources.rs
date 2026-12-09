@@ -492,13 +492,7 @@ fn music_streams_by_name_from_a_memory_source() {
             theme,
             "the same name decoded whole is another sound"
         );
-        ctx.audio.play_ex(
-            theme,
-            SoundParams {
-                looping: true,
-                ..Default::default()
-            },
-        );
+        ctx.audio.play_ex(theme, SoundParams::default().with_looping(true));
     });
 }
 

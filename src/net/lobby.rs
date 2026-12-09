@@ -78,13 +78,17 @@ impl MemberId {
     }
 }
 
-/// A room as its members see it.
+/// A room as its members see it. The lobby server makes it; it can gain
+/// fields in a minor release, so a server or a test builds it with
+/// [`new`](Self::new) and [`with_meta`](Self::with_meta).
 /// ```
 /// use ponko::net::lobby::{MemberId, RoomInfo};
-/// let room = RoomInfo { code: "KQ7X2M".into(), host: MemberId::from_bits(1), members: vec![MemberId::from_bits(1)], size: 4, meta: String::new() };
+/// let room = RoomInfo::new("KQ7X2M", vec![MemberId::from_bits(1)], 4);
+/// assert_eq!(room.host, MemberId::from_bits(1));
 /// assert!(room.is_full() == false);
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RoomInfo {
     /// The code others join with: six letters and digits, without the
     /// look-alikes 0, O, 1 and I.
@@ -116,6 +120,30 @@ pub struct RoomInfo {
 }
 
 impl RoomInfo {
+    /// A room joined with `code`, of at most `size` members, holding
+    /// `members`; the first one hosts. No metadata.
+    #[must_use]
+    pub fn new(code: impl Into<String>, members: Vec<MemberId>, size: u16) -> Self {
+        Self {
+            code: code.into(),
+            host: members.first().copied().unwrap_or_default(),
+            members,
+            size,
+            meta: String::new(),
+        }
+    }
+
+    /// The same, with the game's metadata `meta`.
+    /// ```
+    /// let room = ponko::net::lobby::RoomInfo::default().with_meta("ranked");
+    /// assert_eq!(room.meta, "ranked");
+    /// ```
+    #[must_use]
+    pub fn with_meta(mut self, meta: impl Into<String>) -> Self {
+        self.meta = meta.into();
+        self
+    }
+
     /// Whether the room has `size` members.
     /// ```
     /// assert!(ponko::net::lobby::RoomInfo::default().is_full());

@@ -71,11 +71,7 @@ fn a_flat_500_m_plane_bakes_with_default_settings() {
 
 #[test]
 fn a_one_kilometre_plane_bakes_with_a_coarser_cell_size() {
-    let settings = NavBakeSettings {
-        cell_size: 0.5,
-        cell_height: 0.25,
-        ..Default::default()
-    };
+    let settings = NavBakeSettings::default().with_cell_size(0.5).with_cell_height(0.25);
     let nav = bake(&[plane(1000.0)], settings);
     assert_corner_to_corner(&nav, 500.0, 1.05);
 }
@@ -83,10 +79,7 @@ fn a_one_kilometre_plane_bakes_with_a_coarser_cell_size() {
 #[test]
 fn rolling_terrain_bakes_and_paths_across_many_tiles() {
     for carving in [false, true] {
-        let settings = NavBakeSettings {
-            carving,
-            ..Default::default()
-        };
+        let settings = NavBakeSettings::default().with_carving(carving);
         let nav = bake(&[rolling_terrain(120.0, 240)], settings);
         let a = nav.sample_position(vec3(-55.0, 0.0, -55.0), 5.0).expect("start");
         let b = nav.sample_position(vec3(55.0, 0.0, 55.0), 5.0).expect("goal");
@@ -105,11 +98,7 @@ fn rolling_terrain_bakes_and_paths_across_many_tiles() {
 /// gap along every tile edge.
 #[test]
 fn a_carving_bake_has_no_gaps_along_tile_borders() {
-    let settings = NavBakeSettings {
-        carving: true,
-        tile_size: 16,
-        ..Default::default()
-    };
+    let settings = NavBakeSettings::default().with_carving(true).with_tile_size(16);
     let nav = bake(&[rolling_terrain(40.0, 80)], settings);
     // A line across many 4.8 m tiles, sampled more finely than a cell.
     let mut x = -15.0;
@@ -125,10 +114,7 @@ fn a_carving_bake_has_no_gaps_along_tile_borders() {
 
 #[test]
 fn too_many_tiles_names_the_limit_and_the_setting() {
-    let settings = NavBakeSettings {
-        cell_size: 0.05,
-        ..Default::default()
-    };
+    let settings = NavBakeSettings::default().with_cell_size(0.05);
     let message = NavMesh3D::bake(&[plane(2000.0)], settings).err().unwrap().to_string();
     assert!(
         message.contains("16384") && message.contains("tile_size") && message.contains("cell_size"),
@@ -160,10 +146,7 @@ fn rough_floor(size: f32, cells: usize) -> NavSource {
 #[test]
 fn rough_floors_fit_the_tile_caps_at_every_tile_size() {
     for tile_size in [8, 32, 64, 128, 255] {
-        let settings = NavBakeSettings {
-            tile_size,
-            ..Default::default()
-        };
+        let settings = NavBakeSettings::default().with_tile_size(tile_size);
         let nav = NavMesh3D::bake(&[rough_floor(80.0, 320)], settings).unwrap_or_else(|e| panic!("{tile_size}: {e}"));
         let from = nav.sample_position(vec3(-35.0, 0.0, -35.0), 3.0).unwrap();
         let to = nav.sample_position(vec3(35.0, 0.0, 35.0), 3.0).unwrap();
@@ -178,14 +161,7 @@ fn carving_layers_are_built_only_on_request() {
     let a = NavMesh3D::bake(&sources, NavBakeSettings::default()).unwrap();
     let plain = plain.elapsed();
     let carving = Instant::now();
-    let b = NavMesh3D::bake(
-        &sources,
-        NavBakeSettings {
-            carving: true,
-            ..Default::default()
-        },
-    )
-    .unwrap();
+    let b = NavMesh3D::bake(&sources, NavBakeSettings::default().with_carving(true)).unwrap();
     eprintln!("60 m plane: plain bake {plain:?}, carving bake {:?}", carving.elapsed());
     let mut o = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 1.0, 2.0));
     o.carve = true;
@@ -211,14 +187,7 @@ fn corridor() -> NavSource {
 
 #[test]
 fn a_carving_obstacle_across_a_corridor_leaves_no_path_and_removal_restores_it() {
-    let mut nav = NavMesh3D::bake(
-        &[corridor()],
-        NavBakeSettings {
-            carving: true,
-            ..Default::default()
-        },
-    )
-    .unwrap();
+    let mut nav = NavMesh3D::bake(&[corridor()], NavBakeSettings::default().with_carving(true)).unwrap();
     let (a, b) = (vec3(-15.0, 0.0, 0.0), vec3(15.0, 0.0, 0.0));
     assert!(nav.find_path(a, b).is_some());
     let mut wall = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 1.0, 3.0));
@@ -257,10 +226,7 @@ fn an_agent_stands_still_when_a_carving_obstacle_cuts_its_corridor() {
         .sim_system(drop_wall)
         .sim_system(systems::step_navmesh3d)
         .run_headless(600, |ctx| {
-            let settings = NavBakeSettings {
-                carving: true,
-                ..Default::default()
-            };
+            let settings = NavBakeSettings::default().with_carving(true);
             ctx.world
                 .insert_resource(NavMesh3D::bake(&[corridor()], settings).unwrap());
             let agent = NavAgent3D {
@@ -292,14 +258,12 @@ fn a_two_kilometre_strip_bakes_at_the_default_cell_size() {
 #[test]
 fn tile_size_grows_when_a_level_would_need_too_many_tiles() {
     // 600 m at 0.5 m cells with 8-cell tiles would be 150 x 150 = 22,500 tiles.
-    let settings = NavBakeSettings {
-        cell_size: 0.5,
-        cell_height: 0.25,
-        tile_size: 8,
-        ..Default::default()
-    };
+    let settings = NavBakeSettings::default()
+        .with_cell_size(0.5)
+        .with_cell_height(0.25)
+        .with_tile_size(8);
     for carving in [false, true] {
-        let nav = bake(&[plane(600.0)], NavBakeSettings { carving, ..settings });
+        let nav = bake(&[plane(600.0)], settings.with_carving(carving));
         assert_corner_to_corner(&nav, 300.0, 1.05);
     }
 }

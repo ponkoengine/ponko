@@ -79,6 +79,7 @@ use crate::three::{TextureArray, TextureKind, Transform3D};
 /// Every preset evaluates all waves, so the CPU height query matches the
 /// drawn surface at each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum WaterQuality {
     /// For weak GPUs and the web: sky reflections, no bending, few vertices.
     Low,
@@ -133,6 +134,7 @@ impl WaterQuality {
 
 /// What the water reflects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum WaterReflection {
     /// Only the sky (whatever draws it: the atmosphere, a sky shader or
     /// the flat sky colour) and the sun's glint. Free.
@@ -363,6 +365,7 @@ impl WaterGlint {
 /// assert_eq!(pond.level, 1.5);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct WaterDesc {
     /// The rest height of the surface, in metres.
     pub level: f32,

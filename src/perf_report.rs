@@ -44,6 +44,8 @@ pub struct FrameTimes {
 
 /// One system's cost, from [`PerfReport::systems`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+#[non_exhaustive]
 pub struct SystemReport {
     /// The system's function name, e.g. `my_game::movement`.
     pub name: String,
@@ -59,6 +61,8 @@ pub struct SystemReport {
 
 /// One profiling scope's cost, from [`PerfReport::scopes`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+#[non_exhaustive]
 pub struct ScopeReport {
     /// The scope's name.
     pub name: String,
@@ -80,6 +84,8 @@ pub struct ScopeReport {
 
 /// Heap allocations per frame, from [`PerfReport::allocs`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+#[non_exhaustive]
 pub struct AllocReport {
     /// Allocations per frame, on average, over the whole process.
     pub per_frame: f32,
@@ -115,6 +121,8 @@ pub struct WorstFrame {
 
 /// One GPU pass, in [`RenderReport::gpu_passes`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+#[non_exhaustive]
 pub struct PassReport {
     /// The pass's name ("shadows 0", "opaque", "bloom", ...).
     pub name: String,
@@ -124,6 +132,8 @@ pub struct PassReport {
 
 /// What drawing cost, in a windowed game's [`PerfReport`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+#[non_exhaustive]
 pub struct RenderReport {
     /// Time in systems per frame, in ms.
     pub systems_ms: f32,
@@ -429,6 +439,8 @@ pub struct PerfWarning {
 /// println!("{report}");
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+#[non_exhaustive]
 pub struct PerfReport {
     /// Frames (or ticks, in a headless run) the numbers cover.
     pub frames: usize,
@@ -1753,6 +1765,19 @@ mod tests {
         assert_eq!(loaded.gpu_memory, None);
         // And the class names reports print.
         assert_eq!(r.gpu_memory.unwrap().classes()[3].0, "frame_targets");
+    }
+
+    /// A field a later release adds is missing from the reports earlier
+    /// releases saved: they load with its default, at every level.
+    #[test]
+    fn a_report_saved_before_a_field_was_added_still_loads() {
+        assert_eq!(PerfReport::from_json("{}").unwrap(), PerfReport::default());
+        let nested =
+            PerfReport::from_json(r#"{"systems":[{}],"scopes":[{}],"allocs":{},"render":{"gpu_passes":[{}]}}"#)
+                .unwrap();
+        assert_eq!(nested.systems, [SystemReport::default()]);
+        assert_eq!(nested.scopes, [ScopeReport::default()]);
+        assert_eq!(nested.render.unwrap().gpu_passes, [PassReport::default()]);
     }
 
     /// Passes that couldn't be timed are named in a warning, not listed

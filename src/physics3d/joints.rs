@@ -7,6 +7,9 @@ use ponko_ecs::Component;
 /// use ponko::prelude::*;
 /// assert_eq!(ponko::d3::JointAxis::AngularX as usize, 3);
 /// ```
+///
+/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
+/// closed set (a body in 3D has three linear and three angular axes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum JointAxis3D {
     /// Translation along X.

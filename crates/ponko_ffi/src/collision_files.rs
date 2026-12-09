@@ -68,7 +68,10 @@ mod imp {
             ctx_access(ctx, |c| {
                 let path = text(path)?;
                 let mesh = c
-                    .try_load_collision_mesh_with(path, CollisionMeshOptions { scale, convex })
+                    .try_load_collision_mesh_with(
+                        path,
+                        CollisionMeshOptions::default().with_scale(scale).with_convex(convex),
+                    )
                     .map_err(engine_error)?;
                 out(out_mesh, mesh_to_c(mesh))
             })

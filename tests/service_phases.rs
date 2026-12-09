@@ -103,13 +103,7 @@ fn audio_stays_silent_and_usable_in_headless_runs() {
         let bus = ctx.audio.bus("music");
         ctx.audio.set_bus_volume(bus, 0.5);
         let playing = ctx.audio.play(beep);
-        let again = ctx.audio.play_ex(
-            beep,
-            SoundParams {
-                looping: true,
-                ..Default::default()
-            },
-        );
+        let again = ctx.audio.play_ex(beep, SoundParams::default().with_looping(true));
         ctx.audio.stop(playing);
         ctx.audio.stop(again);
         // Freeing a sound the game made works and the handle goes stale.
