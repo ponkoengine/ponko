@@ -910,7 +910,7 @@ impl Default for Strings {
 impl Strings {
     /// The pseudo-locale's code: the reference language with its letters
     /// accented and every text a third longer, in brackets
-    /// (`"Play"` becomes `"[Ƥļàý···]"`). Switch to it to see, without a
+    /// (`"Play"` becomes `"[Ƥļàý··]"`). Switch to it to see, without a
     /// translation, which text isn't localized (it stays plain) and where
     /// longer translations will overflow or be cut (the closing bracket is
     /// missing).

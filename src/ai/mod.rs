@@ -1270,3 +1270,19 @@ pub fn lod_period(distance: f32, bands: &[(f32, u32)], beyond: u32) -> u32 {
         .map_or(beyond, |&(_, p)| p)
         .max(1)
 }
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+
+    /// The guide's game AI chapter ("Do you need it?") gives these sizes:
+    /// a brain is 152 bytes plus 24 a node, a blackboard 24 bytes plus 40 an
+    /// entry. Update the chapter with them.
+    #[test]
+    fn brains_and_blackboards_take_the_sizes_the_guide_gives() {
+        assert_eq!(std::mem::size_of::<Brain>(), 152, "a brain");
+        assert_eq!(std::mem::size_of::<NodeState>(), 24, "a brain's state per node");
+        assert_eq!(std::mem::size_of::<Blackboard>(), 24, "a blackboard");
+        assert_eq!(std::mem::size_of::<(BlackboardKey, Value)>(), 40, "a blackboard entry");
+    }
+}
