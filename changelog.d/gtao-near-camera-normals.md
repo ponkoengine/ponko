@@ -1,0 +1,5 @@
+### Fixed
+
+- Ambient occlusion no longer darkens open ground near the camera. The normal it rebuilds from the depth fell back to facing the camera wherever neighbouring pixels lie less than about 1 cm apart (the cross product of the two steps was under the floor meant for degenerate steps), so at high resolutions every surface within some metres of the camera read as occluded. Its positions are now also relative to the camera, so a scene thousands of metres from the origin keeps the precision those short steps need.
+- Ambient occlusion no longer darkens the first and last rows and columns of the screen. There the neighbour beyond the edge was the pixel itself, the step to it empty, and the rebuilt normal fell back to facing the camera; the step on the other side is used now (also for the slice's direction and the half-resolution filter's corner pixels).
+- Temporal ambient occlusion keeps its history through a world origin shift: its last camera moves with the world, as the other temporal effects' do.
