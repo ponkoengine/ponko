@@ -68,11 +68,7 @@ and a `CMakeLists.txt`. `main.cpp` is the first game of
 `main` around it:
 
 ```cpp
-#include "ponko.hpp"
-
-{{#include ../../examples/cpp/guide.cpp:first_game_full}}
-
-int main() { my_game(); }
+{{#include ../../examples/cpp/first_game.cpp:program}}
 ```
 
 `CMakeLists.txt` links the library from the archive and copies `assets/`
