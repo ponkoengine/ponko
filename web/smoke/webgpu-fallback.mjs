@@ -20,13 +20,25 @@
 //   a frame: every frame texture a WebGPU canvas hands out is invalid, as
 //   with the software fallback adapter of Chromium's headless shell on
 //   macOS. The engine's test frame (on a canvas of its own) must catch it.
-// Each failure case must end on WebGL2, not on a blank page: the game
-// ticks, the canvas has a WebGL2 context and shows something, the engine
-// reports backend "gl", there is no startup error, page error or panic,
-// and the console has exactly one "ponko: falling back to WebGL2: <why>"
-// line naming that failure. device-fails, device-lost and no-present need
-// a real WebGPU adapter to fake on: without one they are unsupported, not
-// failed.
+// - device-destroyed: a real device, which the browser destroys
+//   (GPUDevice.destroy()) a task after handing it out, while the engine
+//   checks it, as a headless Chromium without a GPU does (issue #907).
+// - webgl2-late: no navigator.gpu, and the game's canvas refuses its first
+//   WebGL2 context (getContext() gives null, with a
+//   webglcontextcreationerror), as a browser can for a moment right after
+//   it lost a WebGPU device. The engine asks again and ends on WebGL2.
+// - canvas-taken: no navigator.gpu, and the page takes the game's canvas
+//   with a 2D context before the game starts. No fallback can draw there:
+//   the game must stop with a startup error that names the game's canvas
+//   and getContext() (in the browser's words where it gives some), not
+//   wgpu's "webgl2 not available or canvas already in use".
+// Each failure case but canvas-taken must end on WebGL2, not on a blank
+// page: the game ticks, the canvas has a WebGL2 context and shows
+// something, the engine reports backend "gl", there is no startup error,
+// page error or panic, and the console has exactly one "ponko: falling
+// back to WebGL2: <why>" line naming that failure. device-fails,
+// device-lost, no-present and device-destroyed need a real WebGPU adapter
+// to fake on: without one they are unsupported, not failed.
 //
 // --repeat <n> loads the webgpu and no-webgpu pages n times each (default
 // 3) and reports the median time to the first frame (the fixture's first
@@ -44,11 +56,32 @@ import { GAME_CANVAS, LAUNCHERS, canvasBackend, canvasStats, serve } from "./smo
 
 const USAGE =
   "usage: webgpu-fallback.mjs [--dir <site>] [--browser chromium|firefox|webkit]\n" +
-  "                           [--case webgpu|no-webgpu|no-adapter|device-fails|device-lost|no-present] [--repeat <n>]\n" +
+  "                           [--case webgpu|no-webgpu|no-adapter|device-fails|device-lost|no-present|\n" +
+  "                                   device-destroyed|webgl2-late|canvas-taken] [--repeat <n>]\n" +
   "                           [--out <dir>] [--timeout <s>] [--chromium-mode shell|new] [--browser-arg <flag>]...\n" +
   "                           [--allow-unsupported]";
 
-export const FALLBACK_CASES = ["webgpu", "no-webgpu", "no-adapter", "device-fails", "device-lost", "no-present"];
+export const FALLBACK_CASES = [
+  "webgpu",
+  "no-webgpu",
+  "no-adapter",
+  "device-fails",
+  "device-lost",
+  "no-present",
+  "device-destroyed",
+  "webgl2-late",
+  "canvas-taken",
+];
+
+/** What the game's canvas says when it refuses WebGL2 once (webgl2-late). */
+export const WEBGL2_REFUSAL = "webgpu-fallback: the runner refused this WebGL2 context once";
+
+/**
+ * Words the startup error of canvas-taken must hold (src/render/browser_gpu.rs):
+ * it names the game's canvas and getContext(), in Chromium's case with the
+ * browser's own words, in WebKit's (which gives none) as one of two causes.
+ */
+export const TAKEN_ERROR = ['<canvas id="ponko">', "getContext()"];
 
 /** The message a faked requestDevice() rejects with (device-fails). */
 export const REFUSAL = "webgpu-fallback: requestDevice refused by the runner";
@@ -63,7 +96,12 @@ export function expectedReason(fallbackCase) {
     case "no-webgpu": return "navigator.gpu is missing";
     case "no-adapter": return "requestAdapter() found no adapter";
     case "device-fails": return REFUSAL;
-    case "device-lost": return "the WebGPU device was lost as it opened";
+    case "device-lost":
+    case "device-destroyed":
+      return "the WebGPU device was lost as it opened";
+    case "webgl2-late":
+    case "canvas-taken":
+      return "navigator.gpu is missing";
     case "no-present": return "a canvas can't show WebGPU frames: a test frame failed";
     case "webgpu": return null;
     default: throw new UsageError(`unknown case ${fallbackCase} (${FALLBACK_CASES.join(", ")})`);
@@ -72,7 +110,7 @@ export function expectedReason(fallbackCase) {
 
 /** Whether a case needs a real WebGPU adapter to fake its failure on. */
 export function needsAdapter(fallbackCase) {
-  return ["webgpu", "device-fails", "device-lost", "no-present"].includes(fallbackCase);
+  return ["webgpu", "device-fails", "device-lost", "no-present", "device-destroyed"].includes(fallbackCase);
 }
 
 /**
@@ -81,6 +119,7 @@ export function needsAdapter(fallbackCase) {
  * console lines, page errors and the canvas's colors. Empty: it passed.
  */
 export function checkCase(fallbackCase, seen) {
+  if (fallbackCase === "canvas-taken") return checkTaken(seen);
   const problems = [];
   const want = fallbackCase === "webgpu" ? "webgpu" : "webgl2";
   if (!(seen.ticks > 0)) problems.push(`the game never ticked (status ${JSON.stringify(seen.status)})`);
@@ -103,6 +142,31 @@ export function checkCase(fallbackCase, seen) {
     problems.push(`the fallback line ${JSON.stringify(fallbacks[0])} should say ${JSON.stringify(reason)}`);
   }
   if (seen.ticks > 0 && (!seen.pixels || blank(seen.pixels))) problems.push(`the canvas looks blank: ${JSON.stringify(seen.pixels)}`);
+  return problems;
+}
+
+/**
+ * canvas-taken: the game stops at startup with an error naming the taken
+ * canvas, after one fallback line; no panic, no page error.
+ */
+function checkTaken(seen) {
+  const problems = [];
+  if (seen.ticks > 0) problems.push("the game ticked on a canvas the page had taken");
+  if (!seen.status) problems.push("the page shows no startup error");
+  else {
+    for (const words of TAKEN_ERROR) {
+      if (!seen.status.includes(words)) problems.push(`the startup error ${JSON.stringify(seen.status)} should say ${JSON.stringify(words)}`);
+    }
+    if (seen.status.includes("canvas already in use")) problems.push(`the startup error still gives wgpu's guess: ${JSON.stringify(seen.status)}`);
+  }
+  for (const error of seen.pageErrors) problems.push(`page error: ${error}`);
+  const panic = seen.console.find((line) => line.includes("panicked at"));
+  if (panic) problems.push(`panic: ${panic}`);
+  const fallbacks = seen.console.filter((line) => line.includes(FALLBACK_LINE));
+  const reason = expectedReason("canvas-taken");
+  if (fallbacks.length !== 1 || !fallbacks[0].includes(reason)) {
+    problems.push(`wanted one "${FALLBACK_LINE}...${reason}" line, got ${JSON.stringify(fallbacks)}`);
+  }
   return problems;
 }
 
@@ -190,8 +254,8 @@ function watchFirstFrame() {
 }
 
 /** Installed before the page's scripts: the failure `fallbackCase` fakes. */
-function fake([fallbackCase, refusal]) {
-  if (fallbackCase === "no-webgpu") {
+function fake([fallbackCase, refusal, webgl2Refusal]) {
+  if (["no-webgpu", "webgl2-late", "canvas-taken"].includes(fallbackCase)) {
     Object.defineProperty(Navigator.prototype, "gpu", { get: () => undefined, configurable: true });
   } else if (fallbackCase === "no-adapter") {
     if (globalThis.GPU) {
@@ -212,6 +276,15 @@ function fake([fallbackCase, refusal]) {
       device.destroy();
       return device;
     };
+  } else if (fallbackCase === "device-destroyed" && globalThis.GPUAdapter) {
+    // The browser's own loss: the device is handed out alive, then
+    // destroyed on the next task, while the engine checks it.
+    const requestDevice = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = async function (...args) {
+      const device = await requestDevice.apply(this, args);
+      setTimeout(() => device.destroy(), 0);
+      return device;
+    };
   } else if (fallbackCase === "no-present" && globalThis.GPUCanvasContext) {
     // Every frame texture is invalid (a 1D texture can't be drawn to), on
     // every WebGPU canvas, the page's and any other.
@@ -227,6 +300,22 @@ function fake([fallbackCase, refusal]) {
       if (!config) return getCurrentTexture.call(this);
       return config.device.createTexture({ size: [1], dimension: "1d", format: config.format, usage: GPUTextureUsage.RENDER_ATTACHMENT });
     };
+  }
+  if (fallbackCase === "webgl2-late") {
+    // The game's canvas refuses its first WebGL2 context, as a browser
+    // does: null, and a webglcontextcreationerror saying why.
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    let refused = false;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
+      if (kind === "webgl2" && this.id === "ponko" && !refused) {
+        refused = true;
+        this.dispatchEvent(new WebGLContextEvent("webglcontextcreationerror", { statusMessage: webgl2Refusal }));
+        return null;
+      }
+      return getContext.call(this, kind, ...options);
+    };
+  } else if (fallbackCase === "canvas-taken") {
+    document.addEventListener("DOMContentLoaded", () => document.getElementById("ponko")?.getContext("2d"));
   }
 }
 
@@ -249,7 +338,7 @@ async function load(browser, url, fallbackCase, args) {
   try {
     await context.addInitScript(watchFirstFrame);
     // An init script takes one argument: the case and the refusal together.
-    await context.addInitScript(fake, [fallbackCase, REFUSAL]);
+    await context.addInitScript(fake, [fallbackCase, REFUSAL, WEBGL2_REFUSAL]);
     const page = await context.newPage();
     page.on("console", (m) => consoleLines.push(`${m.type()}: ${m.text()}`));
     page.on("pageerror", (e) => pageErrors.push(String(e.message)));
