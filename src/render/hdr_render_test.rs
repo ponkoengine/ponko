@@ -612,6 +612,56 @@ fn ui_stays_at_paper_white_while_3d_highlights_go_above_it_in_an_hdr_frame() {
     assert!(close(at(&bright, UI)[0], 4.0, 2e-3, 0.0), "{:?}", at(&bright, UI));
 }
 
+/// A model's antialiased edges (coverage below 1) against the background
+/// stay within the peak in an HDR frame. The tone mapping pass keeps the
+/// background's colour by mixing it in by coverage, and an edge's
+/// background is the resolve of the clear colour and the model's raw,
+/// ungraded light: SDR clips that to white, HDR output must too, or the
+/// edges of a bright model sparkle many times brighter than its highlight.
+#[test]
+fn a_bright_models_edges_stay_within_the_peak_in_an_hdr_frame() {
+    let Some(mut ctx) = hdr_ctx(choice(HdrEncoding::ScRgb, false), settings()) else {
+        return;
+    };
+    ctx.scene3d.sky.atmosphere = false;
+    ctx.scene3d.lighting.shadows = false;
+    ctx.scene3d.post.bloom = 0.0;
+    ctx.gfx.clear_color = Color::BLACK;
+    let material = ctx
+        .gfx
+        .create_material(crate::render::MaterialDesc::color(Color::BLACK).with_emissive(Color::rgb(8.0, 8.0, 8.0)));
+    let cube = ctx.gfx.create_mesh(&crate::render::MeshData::cube(1.0), material);
+    let tilt = Quat::from_rotation_z(0.5) * Quat::from_rotation_y(0.6);
+    ctx.world.spawn((
+        crate::d3::Transform::default().rotated(tilt),
+        crate::render::Model::new(cube),
+    ));
+    ctx.scene3d.camera.position = vec3(0.0, 0.0, 3.0);
+    ctx.scene3d.camera.look_at(Vec3::ZERO);
+    ctx.render_frame();
+    let (_, hdr) = output(&mut ctx);
+    // scRGB: paper white 200 nits is 2.5, the 1000-nit peak 12.5.
+    let peak = 5.0 * 2.5;
+    let inside = at(&hdr, BOX)[0];
+    assert!(inside > 2.5, "the cube is a highlight: {inside}");
+    let edges = hdr
+        .iter()
+        .filter(|p| p[0] > 0.02 && (p[0] - inside).abs() > 0.05 * inside)
+        .count();
+    assert!(edges >= 8, "the tilted cube has antialiased edges: {edges}");
+    let brightest = hdr.iter().map(|p| p[0].max(p[1]).max(p[2])).fold(0.0, f32::max);
+    assert!(
+        brightest <= peak + 0.05,
+        "no pixel above the peak {peak}: {brightest} (the cube's inside is {inside})"
+    );
+    // The negative control: the same frame in SDR clips everything to white.
+    let mut off = settings();
+    off.enabled = false;
+    ctx.gfx.set_hdr_output(off);
+    let (_, sdr) = output(&mut ctx);
+    assert!(sdr.iter().all(|p| p[0] <= 1.0), "SDR clips");
+}
+
 #[test]
 fn a_pq_window_gets_paper_white_ui_in_hdr10() {
     let Some(mut ctx) = hdr_ctx(choice(HdrEncoding::Pq, false), settings()) else {

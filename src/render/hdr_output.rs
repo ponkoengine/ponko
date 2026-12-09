@@ -34,9 +34,17 @@ pub(crate) struct OutputChoice {
     pub encoding: HdrEncoding,
     /// 1.0 is the system's SDR white (Apple's extended dynamic range, a
     /// browser's HDR canvas) rather than 80 nits: the system sets paper
-    /// white, and its headroom is over it.
+    /// white, and its headroom is over it. For PQ on Metal, paper white is
+    /// written at [`APPLE_PQ_SDR_WHITE_NITS`], where macOS puts its SDR
+    /// white.
     pub relative: bool,
 }
+
+/// Where macOS maps SDR white in a PQ layer: 100 nits, the optical output
+/// scale of the HDR10 metadata the engine gives it (`hdr_metadata.rs`).
+/// Measured on a Liquid Retina XDR: PQ at 200 nits composited at 1.98 times
+/// SDR white, at 100 nits at SDR white.
+pub(crate) const APPLE_PQ_SDR_WHITE_NITS: f32 = 100.0;
 
 /// The HDR outputs to try on `backend`, best first: linear scRGB where the
 /// system composites in it (Windows, macOS), PQ in 10 bits next, extended
@@ -59,7 +67,7 @@ fn candidates(backend: wgpu::Backend) -> &'static [OutputChoice] {
                 [
                     c(Rgba16Float, Cs::ExtendedSrgbLinear, ScRgb, true),
                     c(Rgba16Float, Cs::ExtendedSrgb, ExtendedSrgb, true),
-                    c(Rgb10a2Unorm, Cs::Bt2100Pq, Pq, false),
+                    c(Rgb10a2Unorm, Cs::Bt2100Pq, Pq, true),
                 ]
             }
         }
@@ -149,6 +157,33 @@ pub(crate) fn choose_output_as(
     })
 }
 
+/// The HDR10 metadata output in `choice` takes with `settings` on a display
+/// reporting `display`: for an encoding with absolute brightness (PQ, and
+/// scRGB where 1.0 is 80 nits); `None` for Apple's relative scRGB and
+/// browsers' extended sRGB. PQ relative to the system's SDR white (macOS)
+/// writes paper white at [`APPLE_PQ_SDR_WHITE_NITS`], so its metadata is
+/// in those nits too.
+pub(crate) fn output_metadata(
+    choice: &OutputChoice,
+    settings: &HdrOutput,
+    display: DisplayReport,
+) -> Option<HdrMetadata> {
+    let absolute = matches!(choice.encoding, HdrEncoding::Pq) || !choice.relative;
+    if !absolute {
+        return None;
+    }
+    let (paper, peak, _) = brightness(settings, choice.relative, display);
+    let mut metadata = HdrMetadata::for_output(settings, peak);
+    if choice.relative {
+        let k = APPLE_PQ_SDR_WHITE_NITS / paper;
+        metadata.min_mastering_nits *= k;
+        metadata.max_mastering_nits *= k;
+        metadata.max_content_light_nits *= k;
+        metadata.max_frame_average_nits *= k;
+    }
+    Some(metadata)
+}
+
 /// What wgpu says of the display, as the brightness math takes it.
 pub(crate) fn display_report(info: &wgpu::DisplayHdrInfo) -> DisplayReport {
     DisplayReport {
@@ -179,9 +214,10 @@ impl OutputUniform {
     /// `choice`'s encoding with paper white at `paper` nits.
     pub fn new(choice: &OutputChoice, paper: f32) -> Self {
         let scale = if choice.relative { 1.0 } else { paper / SCRGB_NITS };
+        let pq_paper = if choice.relative { APPLE_PQ_SDR_WHITE_NITS } else { paper };
         Self {
             mode: [choice.encoding as u32, 0, 0, 0],
-            params: [scale, paper, 0.0, 0.0],
+            params: [scale, pq_paper, 0.0, 0.0],
         }
     }
 
@@ -251,13 +287,11 @@ impl Hdr {
         }
     }
 
-    /// The HDR10 metadata the display should have now: while HDR is active
-    /// in an encoding with absolute brightness (PQ, and scRGB where 1.0 is
-    /// 80 nits); `None` otherwise.
+    /// The HDR10 metadata the display should have now: while HDR is active,
+    /// as [`output_metadata`] has it; `None` otherwise.
     pub fn metadata(&self) -> Option<HdrMetadata> {
         let choice = self.choice.filter(|_| self.active())?;
-        let absolute = matches!(choice.encoding, HdrEncoding::Pq) || !choice.relative;
-        absolute.then(|| HdrMetadata::for_output(&self.settings, self.brightness().1))
+        output_metadata(&choice, &self.settings, self.display)
     }
 
     /// Frames go out in HDR now.
@@ -876,6 +910,43 @@ mod tests {
         assert_eq!(choose_output_as(wgpu::Backend::Metal, &offered, Some(HdrEncoding::Sdr)), None);
         drop(surface);
         drop(layer);
+    }
+
+    #[test]
+    fn pq_on_macos_puts_paper_white_at_the_systems_sdr_white() {
+        let pq = choose_output_as(wgpu::Backend::Metal, &metal(), Some(HdrEncoding::Pq)).unwrap();
+        assert!(pq.relative, "macOS composites PQ against its own SDR white");
+        assert_eq!(
+            OutputUniform::new(&pq, 200.0).params[1],
+            APPLE_PQ_SDR_WHITE_NITS,
+            "whatever paper white the game asks for"
+        );
+        let windows = choose_output_as(wgpu::Backend::Dx12, &dx12(), Some(HdrEncoding::Pq)).unwrap();
+        assert_eq!(OutputUniform::new(&windows, 200.0).params[1], 200.0, "absolute elsewhere");
+
+        // Its peak and metadata follow the headroom over SDR white, in the
+        // nits the layer is written in: 4x headroom is 400 nits there.
+        let display = DisplayReport {
+            peak_nits: None,
+            headroom: Some(4.0),
+        };
+        let m = output_metadata(&pq, &HdrOutput::on(), display).expect("PQ takes metadata");
+        assert_eq!(
+            (m.max_mastering_nits, m.max_content_light_nits, m.max_frame_average_nits),
+            (400.0, 400.0, 100.0)
+        );
+        let display = DisplayReport {
+            peak_nits: Some(800.0),
+            headroom: None,
+        };
+        let m = output_metadata(&windows, &HdrOutput::on(), display).unwrap();
+        assert_eq!(
+            (m.max_mastering_nits, m.max_frame_average_nits),
+            (800.0, 200.0),
+            "Windows: the panel's nits and paper white"
+        );
+        let scrgb = choose_output(wgpu::Backend::Metal, &metal()).unwrap();
+        assert_eq!(output_metadata(&scrgb, &HdrOutput::on(), display), None);
     }
 
     #[test]

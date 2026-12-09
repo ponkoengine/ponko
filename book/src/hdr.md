@@ -86,7 +86,7 @@ is paper white, and one full-screen pass encodes it for the display:
 | Encoding | Image | Where | 1.0 is |
 |---|---|---|---|
 | scRGB (linear, BT.709) | 16-bit float | Windows (DX12, Vulkan), macOS (Metal EDR) | 80 nits on Windows, so paper white is written as `paper / 80`; the system's SDR white on macOS |
-| PQ (HDR10, BT.2020) | 10-bit, or float on Vulkan where offered | Windows and Vulkan without scRGB, macOS as a fallback | absolute nits: paper white is written as `paper_white_nits` |
+| PQ (HDR10, BT.2020) | 10-bit, or float on Vulkan where offered | Windows and Vulkan without scRGB, macOS as a fallback | absolute nits: paper white is written as `paper_white_nits`; on macOS at 100 nits, where the system puts its SDR white |
 | Extended sRGB | 16-bit float | Browsers with an HDR canvas (WebGPU, `toneMapping: "extended"`), Metal and Vulkan fallback | system SDR white on macOS and the web, 80 nits on the Vulkan path |
 
 The renderer picks the first the surface offers, in that order per backend
@@ -122,6 +122,11 @@ space, DXGI's `SetColorSpace1`, Vulkan's `VkColorSpaceKHR`, the canvas's
   test compares the UI, debug lines (2D and 3D) and an inspector panel
   with HDR on against the SDR frame (`hdr_render_test.rs`); the largest
   difference is under a fifth of the tolerance (0.004 + 3%).
+- **Model edges**: an antialiased edge against the background stays
+  within white, as an SDR target clips it, and above white within the
+  model's highlight in proportion to its coverage, so it stays antialiased. Without that bound the edge pixels of a bright emissive
+  model reached 33 times SDR white on the display next to a highlight at
+  1.0 (`a_bright_models_edges_stay_within_the_peak_in_an_hdr_frame`).
 - **Screenshots** of an HDR frame are SDR: what is brighter than white clips.
 - **Cost** while HDR is active is one full-screen pass and one
   8-byte-per-pixel image (16 MB at 1920×1080). Opening the inspector adds a
@@ -146,7 +151,9 @@ paper white), each at most the peak, again whenever they change:
 
 On macOS scRGB, the engine's first choice there, is relative to the
 system's SDR white and the system tone maps it to the display itself, so it
-takes no metadata. `hdr_status().metadata` says what was sent; on Vulkan,
+takes no metadata. macOS PQ is written with paper white at 100 nits (the
+metadata's optical output scale, where macOS puts SDR white), so its
+metadata is in those nits: the peak is 100 nits times the headroom. `hdr_status().metadata` says what was sent; on Vulkan,
 in browsers, on macOS scRGB and in SDR it is `None`.
 
 ## Platform matrix

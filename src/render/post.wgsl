@@ -443,7 +443,17 @@ fn fs_tonemap(in: Full) -> @location(0) vec4<f32> {
     if texel.a < 1.0 && any(glow > vec3<f32>(0.0)) {
         back += max(grade(glow, in.uv, in.at.xy) - grade(vec3<f32>(0.0), in.uv, in.at.xy), vec3<f32>(0.0));
     }
-    return vec4<f32>(mix(back, c, texel.a), 1.0);
+    var out = mix(back, c, texel.a);
+    // An edge's background is the resolve of the clear colour and the
+    // model's raw light, which an SDR target clips to white. HDR output has
+    // no such clip: bound an edge by white, and above white by the model's
+    // graded highlight in proportion to its coverage. Below white this is
+    // exactly the SDR target's clip; above it the edge stays antialiased
+    // and never shines above the model.
+    if post.mode.w != 0u && texel.a < 1.0 {
+        out = clamp(out, vec3<f32>(0.0), mix(vec3<f32>(1.0), max(c, vec3<f32>(1.0)), texel.a));
+    }
+    return vec4<f32>(out, 1.0);
 }
 
 // Exposed light `c_in` to the output: white balance, contrast, saturation,
