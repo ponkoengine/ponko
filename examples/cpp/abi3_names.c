@@ -9,6 +9,23 @@
 #include <string.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "failed line %d: %s\n", __LINE__, #x); abort(); } } while (0)
 
+/* Field by field: the padding after `sensor` holds no value, so memcmp
+   could see a difference where there is none. */
+static int same_collider(const PonkoColliderEx *a, const PonkoColliderEx *b) {
+    const PonkoCollider *x = &a->collider, *y = &b->collider;
+    if (a->struct_size != b->struct_size || a->version != b->version) return 0;
+    if (x->shape != y->shape || x->radius != y->radius || x->height != y->height) return 0;
+    if (x->size.x != y->size.x || x->size.y != y->size.y) return 0;
+    if (x->offset.x != y->offset.x || x->offset.y != y->offset.y) return 0;
+    if (x->density != y->density || x->friction != y->friction) return 0;
+    if (x->restitution != y->restitution || x->sensor != y->sensor) return 0;
+    if (a->groups.memberships != b->groups.memberships || a->groups.filter != b->groups.filter) return 0;
+    if (a->point_count != b->point_count) return 0;
+    for (uint32_t i = 0; i < a->point_count && i < 8; i++)
+        if (a->points[i].x != b->points[i].x || a->points[i].y != b->points[i].y) return 0;
+    return 1;
+}
+
 #if defined(__GNUC__) || defined(__clang__)
 #define OLD_NAME_BEGIN _Pragma("GCC diagnostic push") _Pragma("GCC diagnostic ignored \"-Wdeprecated-declarations\"")
 #define OLD_NAME_END _Pragma("GCC diagnostic pop")
@@ -47,7 +64,7 @@ int main(void) {
     PonkoStatus old_status = ponko_get_collider_ex(w, e, &by_old);
     OLD_NAME_END
     CHECK(old_status == PONKO_OK);
-    CHECK(memcmp(&by_new, &by_old, sizeof by_new) == 0);
+    CHECK(same_collider(&by_new, &by_old));
     CHECK(by_new.collider.sensor);
     /* Both refuse the same way: an entity without a collider. */
     uint64_t bare;

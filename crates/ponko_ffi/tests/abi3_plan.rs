@@ -210,11 +210,8 @@ fn a_collider_reads_the_same_under_its_old_and_new_name() {
         let (mut by_new, mut by_old) = (empty_collider(), empty_collider());
         assert_eq!(ponko_collider_ex(w, e, &mut by_new), PonkoStatus::PONKO_OK);
         assert_eq!(ponko_get_collider_ex(w, e, &mut by_old), PonkoStatus::PONKO_OK);
-        let bytes = |c: &PonkoColliderEx| {
-            std::slice::from_raw_parts((c as *const PonkoColliderEx).cast::<u8>(), size_of::<PonkoColliderEx>())
-                .to_vec()
-        };
-        assert_eq!(bytes(&by_new), bytes(&by_old));
+        // Field by field: the padding after `sensor` holds no value.
+        assert_eq!(by_new, by_old);
         assert!(by_new.collider.sensor);
 
         // The same refusal for an entity without a collider.
