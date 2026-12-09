@@ -971,6 +971,21 @@ impl Session {
             self.receive(from, &packet[..n], now, settings);
             self.buf = packet;
         }
+        // Lockstep needs every player: one who is gone ends the session.
+        while let Some((addr, why)) = self.transport.departed() {
+            let reason = match self.role {
+                Role::Client(host) if addr == host => Some(why.to_owned()),
+                Role::Host => self
+                    .peers
+                    .iter()
+                    .find(|p| p.addr == addr && !p.left)
+                    .map(|p| format!("player {} {why}", p.player)),
+                Role::Client(_) => None,
+            };
+            if let Some(reason) = reason {
+                self.error.get_or_insert(reason);
+            }
+        }
         match self.role {
             Role::Host => {
                 if !self.started && self.peers.len() + 1 == *settings.players {
@@ -1387,6 +1402,12 @@ trait Transport: Send {
     fn local_addr(&self) -> SocketAddr;
     /// A failure the transport found on its own (a lobby that couldn't be joined).
     fn error(&mut self) -> Option<String> {
+        None
+    }
+    /// A peer the carrier knows is gone, with why (the lobby relay: a
+    /// member left the room), so the session ends at once instead of after
+    /// the silence timeout.
+    fn departed(&mut self) -> Option<(SocketAddr, &'static str)> {
         None
     }
     /// The Steam client and lobby, for Steam sessions.

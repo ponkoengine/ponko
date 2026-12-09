@@ -207,9 +207,16 @@ as over UDP. What that costs:
   limit (256 KiB a second per address by default). A lockstep host sends
   every input to every member, so a full 8-player session at 60 Hz with
   large inputs may need a larger `relay_bytes_per_second`.
-- **Host migration**: if the room's host leaves, its session ends like a
-  lost UDP host (a lockstep session is lost, message clients see
-  `Disconnected`). Start a new session with the new host.
+- **Host migration**: if the room's host leaves (or loses its lobby
+  connection), the server tells the room, and the session ends as soon as
+  that news arrives, without waiting for the silence timeout: a lockstep
+  session is lost and message clients see `Disconnected`, both with the
+  reason `the host left the lobby room`. Start a new session with the new
+  host.
+- **A member who leaves** is dropped the same way: a message host sees
+  `Disconnected` for that client (`left the lobby room`) and keeps the
+  others; a lockstep host is lost (`player 2 left the lobby room`), as
+  lockstep needs every player.
 - **Leaving the room** or losing the lobby connection ends the session at
   once: a lockstep session is lost with the reason, and a message
   endpoint's `poll` returns `ConnectionAborted`.
