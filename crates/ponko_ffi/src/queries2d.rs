@@ -107,6 +107,7 @@ pub unsafe extern "C" fn ponko_collider_groups(
 /// let s = unsafe { ponko_ctx_cast_ray2d(std::ptr::null_mut(), Default::default(), Default::default(), 1.0, Default::default(), ponko_collision_groups_all(), &mut found, &mut hit) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_ray2d_ex")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_ray2d(
@@ -147,6 +148,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray2d(
 /// let s = unsafe { ponko_ctx_cast_ray2d_all(std::ptr::null_mut(), Default::default(), Default::default(), 1.0, Default::default(), ponko_collision_groups_all(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_ray2d_all_ex")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_ray2d_all(
@@ -187,6 +189,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray2d_all(
 /// let s = unsafe { ponko_ctx_cast_circle2d(std::ptr::null_mut(), Default::default(), 4.0, Default::default(), 1.0, Default::default(), ponko_collision_groups_all(), &mut found, &mut hit) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_circle2d_ex")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_circle2d(
@@ -227,6 +230,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_circle2d(
 /// let s = unsafe { ponko_ctx_cast_box2d(std::ptr::null_mut(), Default::default(), Default::default(), 0.0, Default::default(), 1.0, Default::default(), ponko_collision_groups_all(), &mut found, &mut hit) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_box2d_ex")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_box2d(
@@ -268,6 +272,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_box2d(
 /// let s = unsafe { ponko_ctx_cast_capsule2d(std::ptr::null_mut(), Default::default(), 10.0, 4.0, Default::default(), 1.0, Default::default(), ponko_collision_groups_all(), &mut found, &mut hit) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_capsule2d_ex")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_capsule2d(
@@ -309,6 +314,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_capsule2d(
 /// let s = unsafe { ponko_ctx_overlap_point2d(std::ptr::null_mut(), Default::default(), Default::default(), ponko_collision_groups_all(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_point2d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_overlap_point2d(
     ctx: *mut PonkoCtx,
@@ -343,6 +349,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_point2d(
 /// let s = unsafe { ponko_ctx_overlap_circle2d(std::ptr::null_mut(), Default::default(), 4.0, Default::default(), ponko_collision_groups_all(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_circle2d_ex")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_circle2d(
@@ -380,6 +387,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_circle2d(
 /// let s = unsafe { ponko_ctx_overlap_box2d(std::ptr::null_mut(), Default::default(), Default::default(), 0.0, Default::default(), ponko_collision_groups_all(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_box2d_ex")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_box2d(
@@ -418,6 +426,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_box2d(
 /// let s = unsafe { ponko_ctx_overlap_capsule2d(std::ptr::null_mut(), Default::default(), 10.0, 4.0, Default::default(), ponko_collision_groups_all(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_capsule2d_ex")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_capsule2d(
@@ -458,6 +467,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_capsule2d(
 /// let s = unsafe { ponko_ctx_closest_point2d(std::ptr::null_mut(), Default::default(), 10.0, Default::default(), ponko_collision_groups_all(), &mut found, &mut hit) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_closest_point2d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_closest_point2d(
     ctx: *mut PonkoCtx,
@@ -486,6 +496,7 @@ pub unsafe extern "C" fn ponko_ctx_closest_point2d(
 /// let s = unsafe { ponko_ctx_penetrations2d(std::ptr::null_mut(), ponko_collider_circle(4.0), Default::default(), 0.0, Default::default(), ponko_collision_groups_all(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_penetrations2d_ex")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_penetrations2d(

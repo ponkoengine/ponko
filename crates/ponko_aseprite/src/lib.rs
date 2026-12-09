@@ -1,5 +1,8 @@
 //! Decode Aseprite sources to sprite sheets without an Aseprite installation.
 //! Used by the cook and by loose asset loading in development.
+//!
+//! See [Cooking assets](https://ponko.dev/guide/packaging.html#cooking-assets-ponko-cook)
+//! for how the generated PNG and JSON fit into a game.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -32,13 +35,20 @@ pub struct Sheet {
 pub type Load<'a> = dyn FnMut(&str) -> Result<Vec<u8>, String> + 'a;
 
 /// Reads a source file and builds a sheet. Set `split` for separately
-/// composited visible layers, and `max_side` to the largest sheet dimension.
+/// composited visible layers, and `max_side` to the largest sheet dimension
+/// in pixels.
 ///
 /// # Errors
 ///
 /// Returns a message for invalid data, a tileset that links to another
 /// file (use [`decode_linked`]), or a sheet that would exceed the size
 /// limit.
+///
+/// ```
+/// use ponko_aseprite::decode;
+///
+/// assert!(decode(&[], false, 1024).is_err());
+/// ```
 pub fn decode(bytes: &[u8], split: bool, max_side: u32) -> Result<Sheet, String> {
     decode_file(None, bytes, split, max_side)
 }

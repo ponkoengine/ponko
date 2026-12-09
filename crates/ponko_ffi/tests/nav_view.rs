@@ -2,6 +2,7 @@
 //! `ponko_query` answers `ponko_nav_view_*` calls inside its callback and
 //! inside `ponko_query_par`, where the ctx's own navmesh calls are refused,
 //! and `ponko_nav_view_sample_positions` snaps a whole array in one call.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::Mutex;

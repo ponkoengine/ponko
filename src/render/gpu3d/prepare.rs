@@ -405,6 +405,7 @@ impl Renderer3D {
         }
         let reset = self.history.previous.is_none();
         self.generation_reset = reset;
+        self.generation_cameras = (view.view_proj, view.unjittered, previous, view.planes);
         let Some(targets) = self.targets.as_ref().filter(|_| !self.extra) else {
             self.platform_upscale_on = self.platform_upscale.prepare(device, queue, None, None);
             return;

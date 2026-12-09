@@ -304,23 +304,38 @@ pub(crate) fn context_lost() -> Failure {
 pub(crate) fn device_lost(reason: DeviceLostReason, browser_message: &str) -> Failure {
     Failure {
         device_lost: Some(reason),
-        ..Failure::new(FailureKind::DeviceLost, device_lost_message(reason, browser_message))
+        ..Failure::new(
+            FailureKind::DeviceLost,
+            device_lost_message(reason, browser_message, "while the game was running"),
+        )
     }
 }
 
+/// The startup error for the WebGPU device lost after WebGPU was chosen
+/// but before startup finished (the game's setup hasn't run): the same
+/// sentence as [`device_lost`]'s, "during startup". A canvas keeps its
+/// WebGPU context, so the engine can't fall back to WebGL2 on it any more.
+pub(crate) fn device_lost_at_start(reason: DeviceLostReason, browser_message: &str) -> crate::error::Error {
+    crate::error::Error::new(
+        crate::error::ErrorKind::Unsupported,
+        device_lost_message(reason, browser_message, "during startup"),
+    )
+}
+
 /// What the page shows for a lost WebGPU device: the engine's sentence
-/// for `reason` (destroyed, or lost), with the browser's words in it when
-/// there are some. `web/smoke/runtime-failures.mjs` (`deviceLostMessage`)
-/// mirrors it.
-fn device_lost_message(reason: DeviceLostReason, browser_message: &str) -> String {
+/// for `reason` (destroyed, or lost) and `when`, with the browser's words
+/// in it when there are some. `web/smoke/runtime-failures.mjs`
+/// (`deviceLostMessage`) and `web/smoke/smoke.mjs` (its
+/// `device-lost-at-start` case) mirror it.
+fn device_lost_message(reason: DeviceLostReason, browser_message: &str, when: &str) -> String {
     let what = match reason {
         DeviceLostReason::Destroyed => "destroyed",
         DeviceLostReason::Unknown => "lost",
     };
     let words = browser_message.trim().trim_end_matches('.').trim_end();
     if words.is_empty() {
-        format!("The WebGPU device was {what} while the game was running. Reload the page to try again.")
+        format!("The WebGPU device was {what} {when}. Reload the page to try again.")
     } else {
-        format!("The WebGPU device was {what} while the game was running: {words}. Reload the page to try again.")
+        format!("The WebGPU device was {what} {when}: {words}. Reload the page to try again.")
     }
 }

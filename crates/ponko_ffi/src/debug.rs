@@ -396,6 +396,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_stats(ctx: *mut PonkoCtx, out_stats: *m
 /// ```
 /// # Safety
 /// `ctx` null or live; `style` null or live.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_line2d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_line2d(
     ctx: *mut PonkoCtx,
@@ -410,6 +411,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_line2d(
 /// A 2D line from `origin` along `direction` (its length is the line's).
 /// # Safety
 /// `ctx` null or live; `style` null or live.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_ray2d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_ray2d(
     ctx: *mut PonkoCtx,
@@ -424,6 +426,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_ray2d(
 /// A 2D arrow from `from` to `to`, its head at `to`.
 /// # Safety
 /// `ctx` null or live; `style` null or live.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_arrow2d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_arrow2d(
     ctx: *mut PonkoCtx,
@@ -438,6 +441,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_arrow2d(
 /// A 2D rectangle `size` wide and high around `center`.
 /// # Safety
 /// `ctx` null or live; `style` null or live.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_box2d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_box2d(
     ctx: *mut PonkoCtx,
@@ -452,6 +456,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_box2d(
 /// A 2D circle.
 /// # Safety
 /// `ctx` null or live; `style` null or live.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_circle2d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_circle2d(
     ctx: *mut PonkoCtx,
@@ -466,6 +471,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_circle2d(
 /// A 2D capsule: the points within `radius` of the segment from `a` to `b`.
 /// # Safety
 /// `ctx` null or live; `style` null or live.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_capsule2d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_capsule2d(
     ctx: *mut PonkoCtx,
@@ -482,6 +488,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_capsule2d(
 /// # Safety
 /// `ctx` null or live; `points` holds `count` values (null when 0);
 /// `style` null or live.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_polyline2d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_polyline2d(
     ctx: *mut PonkoCtx,
@@ -507,6 +514,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_polyline2d(
 /// A 2D grid of `cells` by `cells` squares of side `cell` around `center`.
 /// # Safety
 /// `ctx` null or live; `style` null or live.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_grid2d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_grid2d(
     ctx: *mut PonkoCtx,
@@ -522,6 +530,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_grid2d(
 /// A text label whose top-left corner is at the 2D point `at`.
 /// # Safety
 /// `ctx` null or live; `label` NUL-terminated UTF-8; `style` null or live.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_debug_text2d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_text2d(
     ctx: *mut PonkoCtx,
@@ -541,6 +550,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_text2d(
 /// Like `ponko_ctx_debug_line2d`, with a versioned 2D style.
 /// # Safety
 /// `ctx` null or live; `style` null or readable for its initialized header's stated size.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_line2d_ex(
     ctx: *mut PonkoCtx,
@@ -556,6 +566,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_line2d_ex(
 /// Like `ponko_ctx_debug_ray2d`, with a versioned 2D style.
 /// # Safety
 /// `ctx` null or live; `style` null or readable for its initialized header's stated size.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_ray2d_ex(
     ctx: *mut PonkoCtx,
@@ -571,6 +582,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_ray2d_ex(
 /// Like `ponko_ctx_debug_arrow2d`, with a versioned 2D style.
 /// # Safety
 /// `ctx` null or live; `style` null or readable for its initialized header's stated size.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_arrow2d_ex(
     ctx: *mut PonkoCtx,
@@ -586,6 +598,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_arrow2d_ex(
 /// Like `ponko_ctx_debug_box2d`, with a versioned 2D style.
 /// # Safety
 /// `ctx` null or live; `style` null or readable for its initialized header's stated size.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_box2d_ex(
     ctx: *mut PonkoCtx,
@@ -601,6 +614,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_box2d_ex(
 /// Like `ponko_ctx_debug_circle2d`, with a versioned 2D style.
 /// # Safety
 /// `ctx` null or live; `style` null or readable for its initialized header's stated size.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_circle2d_ex(
     ctx: *mut PonkoCtx,
@@ -616,6 +630,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_circle2d_ex(
 /// Like `ponko_ctx_debug_capsule2d`, with a versioned 2D style.
 /// # Safety
 /// `ctx` null or live; `style` null or readable for its initialized header's stated size.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_capsule2d_ex(
     ctx: *mut PonkoCtx,
@@ -632,6 +647,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_capsule2d_ex(
 /// Like `ponko_ctx_debug_polyline2d`, with a versioned 2D style.
 /// # Safety
 /// `ctx` null or live; `style` null or readable for its initialized header's stated size. `points` holds `count` values (null when 0).
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_polyline2d_ex(
     ctx: *mut PonkoCtx,
@@ -652,6 +668,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_polyline2d_ex(
 /// Like `ponko_ctx_debug_grid2d`, with a versioned 2D style.
 /// # Safety
 /// `ctx` null or live; `style` null or readable for its initialized header's stated size.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_grid2d_ex(
     ctx: *mut PonkoCtx,
@@ -668,6 +685,7 @@ pub unsafe extern "C" fn ponko_ctx_debug_grid2d_ex(
 /// Like `ponko_ctx_debug_text2d`, with a versioned 2D style.
 /// # Safety
 /// `ctx` null or live; `style` null or readable for its initialized header's stated size. `label` is NUL-terminated UTF-8.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_debug_text2d_ex(
     ctx: *mut PonkoCtx,

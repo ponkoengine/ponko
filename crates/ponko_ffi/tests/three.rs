@@ -1,5 +1,6 @@
 //! 3D from C: transforms and models as plain components and query columns,
 //! meshes and materials, the camera and the light.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};

@@ -9,9 +9,9 @@
 //! `PONKO_SCHEDULE_SEED=<seed> cargo test --test system_schedule differential`.
 //! `PONKO_SCHEDULE_CASES` changes how many seeds run.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
+use std::time::Duration;
 
 use ponko::access::{Service, SystemAccess};
 use ponko::prelude::*;
@@ -45,6 +45,29 @@ fn game(mode: Mode) -> Game {
 /// `true` if batches can really use several threads here.
 fn has_threads() -> bool {
     rayon::current_num_threads() > 1
+}
+
+// Bound a deadlock if the scheduler stops dispatching a threaded batch.
+const THREAD_WATCHDOG: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+struct Rendezvous {
+    arrivals: Mutex<u64>,
+    changed: Condvar,
+}
+
+impl Rendezvous {
+    fn meet(&self) {
+        let mut arrivals = self.arrivals.lock().unwrap();
+        *arrivals += 1;
+        self.changed.notify_all();
+        let expected = *arrivals + (*arrivals % 2);
+        let (arrivals, _) = self
+            .changed
+            .wait_timeout_while(arrivals, THREAD_WATCHDOG, |&mut n| n < expected)
+            .unwrap();
+        assert_eq!(*arrivals, expected, "the systems didn't overlap");
+    }
 }
 
 // ---- the plan, through the public API --------------------------------------------------
@@ -373,31 +396,16 @@ fn systems_of_a_batch_run_at_the_same_time() {
     if !has_threads() {
         return; // one core: nothing to observe
     }
-    // Each system waits until it has seen the other one running. One at a
-    // time, neither would ever see the other.
-    let inside = Arc::new([AtomicBool::new(false), AtomicBool::new(false)]);
-    let met = Arc::new(AtomicU32::new(0));
-    let system = |me: usize| {
-        let (inside, met) = (inside.clone(), met.clone());
-        move |_: &mut SystemView| {
-            inside[me].store(true, Ordering::SeqCst);
-            let start = Instant::now();
-            while start.elapsed() < Duration::from_secs(20) {
-                if inside[1 - me].load(Ordering::SeqCst) {
-                    met.fetch_add(1, Ordering::SeqCst);
-                    break;
-                }
-                std::thread::yield_now();
-            }
-        }
+    let together = Arc::new(Rendezvous::default());
+    let system = || {
+        let together = together.clone();
+        move |_: &mut SystemView| together.meet()
     };
     let _ = game(Mode::Threads)
-        .add(Phase::AfterPhysics, system(0).access(writes::<Pos>()))
-        .add(Phase::AfterPhysics, system(1).access(writes::<Vel>()))
+        .add(Phase::AfterPhysics, system().access(writes::<Pos>()))
+        .add(Phase::AfterPhysics, system().access(writes::<Vel>()))
         .run_headless(1, |_| {});
-    // The flags are never cleared, so the second to arrive always sees the
-    // first; only systems that overlap both see each other.
-    assert_eq!(met.load(Ordering::SeqCst), 2, "the systems didn't overlap");
+    assert_eq!(*together.arrivals.lock().unwrap(), 2);
 }
 
 #[test]
@@ -409,18 +417,18 @@ fn conflicting_systems_never_overlap_and_keep_their_order() {
         move |sys: &mut SystemView| {
             assert!(!busy.swap(true, Ordering::SeqCst), "two writers at once");
             sys.world.query::<&mut Score>().for_each(|s| s.0 = f(s.0));
-            std::thread::sleep(Duration::from_micros(200));
             busy.store(false, Ordering::SeqCst);
         }
     };
     for mode in MODES {
-        let mut world = game(mode)
+        let game = game(mode)
             .add(Phase::AfterPhysics, step(|s| s + 1).access(writes::<Score>()))
             .add(Phase::AfterPhysics, step(|s| s * 3).access(writes::<Score>()))
-            .add(Phase::AfterPhysics, step(|s| s - 5).access(writes::<Score>()))
-            .run_headless(4, |ctx| {
-                ctx.world.spawn((Score(0),));
-            });
+            .add(Phase::AfterPhysics, step(|s| s - 5).access(writes::<Score>()));
+        assert_eq!(stage_sizes(&game), [1, 1, 1]);
+        let mut world = game.run_headless(4, |ctx| {
+            ctx.world.spawn((Score(0),));
+        });
         // ((((0+1)*3-5)+1)*3-5 ...) only in this order.
         let mut expect = 0i64;
         for _ in 0..4 {
@@ -436,7 +444,7 @@ fn a_reader_never_runs_while_its_writer_does() {
     let (w, r) = (writing.clone(), writing.clone());
     for mode in MODES {
         let (w, r) = (w.clone(), r.clone());
-        let _ = game(mode)
+        let game = game(mode)
             .add(
                 Phase::AfterPhysics,
                 (move |sys: &mut SystemView| {
@@ -450,14 +458,14 @@ fn a_reader_never_runs_while_its_writer_does() {
                 (move |sys: &mut SystemView| {
                     w.store(true, Ordering::SeqCst);
                     sys.world.query::<&mut Pos>().for_each(|p| p.0 += 1.0);
-                    std::thread::sleep(Duration::from_micros(300));
                     w.store(false, Ordering::SeqCst);
                 })
                 .access(writes::<Pos>()),
-            )
-            .run_headless(6, |ctx| {
-                ctx.world.spawn((Pos(0.0),));
-            });
+            );
+        assert_eq!(stage_sizes(&game), [1, 1]);
+        let _ = game.run_headless(6, |ctx| {
+            ctx.world.spawn((Pos(0.0),));
+        });
     }
 }
 
@@ -516,13 +524,21 @@ fn a_command_recorder_is_always_the_last_of_its_batch() {
 #[test]
 fn events_sent_in_a_batch_arrive_in_registration_order() {
     for mode in MODES {
+        let (sent, wait_for_send) = mpsc::channel();
+        let wait_for_send = Mutex::new(wait_for_send);
+        let threaded = mode == Mode::Threads && has_threads();
         let world = game(mode)
-            // Two senders of one type share a batch. The first is slow, so
-            // on threads the second finishes sending first.
+            // On threads, force the second system to send before the first.
             .add(
                 Phase::AfterPhysics,
-                (|sys: &mut SystemView| {
-                    std::thread::sleep(Duration::from_millis(2));
+                (move |sys: &mut SystemView| {
+                    if threaded {
+                        wait_for_send
+                            .lock()
+                            .unwrap()
+                            .recv_timeout(THREAD_WATCHDOG)
+                            .expect("the second sender never ran");
+                    }
                     sys.events.send(Hit(1));
                     sys.events.send(Hit(2));
                 })
@@ -530,8 +546,11 @@ fn events_sent_in_a_batch_arrive_in_registration_order() {
             )
             .add(
                 Phase::AfterPhysics,
-                (|sys: &mut SystemView| {
+                (move |sys: &mut SystemView| {
                     sys.events.send(Hit(3));
+                    if threaded {
+                        sent.send(()).unwrap();
+                    }
                 })
                 .access(writes::<Vel>().send_events::<Hit>()),
             )
@@ -619,11 +638,10 @@ fn an_explicit_barrier_makes_earlier_work_visible() {
     for mode in MODES {
         let (a, b) = (seen.clone(), seen.clone());
         seen.store(0, Ordering::SeqCst);
-        let world = game(mode)
+        let game = game(mode)
             .add(
                 Phase::AfterPhysics,
                 (move |_: &mut SystemView| {
-                    std::thread::sleep(Duration::from_millis(1));
                     a.store(5, Ordering::SeqCst);
                 })
                 .access(writes::<Pos>()),
@@ -636,8 +654,9 @@ fn an_explicit_barrier_makes_earlier_work_visible() {
                     sys.world.resource_mut::<Log>().0.push(n.to_string());
                 })
                 .access(SystemAccess::new().write_resource::<Log>()),
-            )
-            .run_headless(1, |ctx| ctx.world.insert_resource(Log::default()));
+            );
+        assert_eq!(stage_sizes(&game), [1, 1]);
+        let world = game.run_headless(1, |ctx| ctx.world.insert_resource(Log::default()));
         assert_eq!(lines(&world), ["5"], "{mode:?}");
     }
 }
@@ -1608,14 +1627,16 @@ mod differential {
                     .map(|i| (0..specs.len()).map(|j| i != j && conflict(i, j)).collect())
                     .collect(),
             );
+            let rendezvous = Arc::new(std::sync::OnceLock::new());
             let mut game = game(Mode::Threads).seed(seed);
             for (me, ops) in specs.iter().enumerate() {
-                let (ops, clock, running, spans, conflicts) = (
+                let (ops, clock, running, spans, conflicts, rendezvous) = (
                     ops.clone(),
                     clock.clone(),
                     running.clone(),
                     spans.clone(),
                     conflicts.clone(),
+                    rendezvous.clone(),
                 );
                 game = game.add(
                     Phase::AfterPhysics,
@@ -1628,14 +1649,24 @@ mod differential {
                             inside.push(me);
                         }
                         let start = u64::from(clock.fetch_add(1, Ordering::SeqCst));
+                        if let Some((a, b, gate)) = rendezvous.get()
+                            && (me == *a || me == *b)
+                        {
+                            Rendezvous::meet(gate);
+                        }
                         run_view(&ops, me as i64, sys);
-                        std::thread::sleep(Duration::from_micros(300));
                         let end = u64::from(clock.fetch_add(1, Ordering::SeqCst));
                         running.lock().unwrap().retain(|&o| o != me);
                         spans.lock().unwrap()[me].push(Span { start, end });
                     })
                     .access(accesses[me].clone()),
                 );
+            }
+            if has_threads()
+                && let Some(batch) = game.schedule_plan().batches().next()
+            {
+                let [a, .., b] = batch.systems() else { unreachable!() };
+                assert!(rendezvous.set((*a, *b, Rendezvous::default())).is_ok());
             }
             let _ = game.run_headless(3, |ctx| {
                 ctx.world.track_changes::<C<0>>();

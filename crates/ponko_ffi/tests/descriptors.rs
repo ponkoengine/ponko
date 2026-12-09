@@ -5,6 +5,7 @@
 //! stencil, navmesh bakes, 2D colliders with collision groups, and 2D and
 //! 3D queries filtered by groups. Game calls run headless inside callbacks
 //! that record what they saw; the tests check afterwards.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::{CStr, c_void};
 use std::mem::offset_of;

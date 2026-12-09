@@ -1067,17 +1067,17 @@
     "reason": "Internal invariant: self.sync_carving()?;         }         while count < budget {             let cache = self.cache.as_mut().expect(\"checked above\");",
     "site": "src/nav3d/carve.rs:545"
   },
+  "src/nav3d/mod.rs:12142e703a18da7b": {
+    "classification": "invariant",
+    "construction": ".unwrap()",
+    "reason": "The destination is checked just above: an agent without one stopped and returned; now turned into the mesh's coordinates (origin shifts)",
+    "site": "src/nav3d/mod.rs:1105"
+  },
   "src/nav3d/mod.rs:685a01e2f4b2334f": {
     "classification": "invariant",
     "construction": ".expect(\"cached polygon reference\")",
     "reason": "Internal invariant: .any(|f| poly.max.y >= f.bottom - clearance && poly.min.y <= f.top && f.overlaps_rect(lo, hi));             self.mesh                 .set_poly_flags(poly.reference, u16::from(!blocked))                 .expect(\"cached polygon reference\");",
     "site": "src/nav3d/mod.rs:603"
-  },
-  "src/nav3d/mod.rs:800324896e57ebf1": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: a.state.path.clear();             a.state.corner = 0;             a.state.velocity = 0.0;             if let Some(path) = nav.agent_route(t.position, a.destination.unwrap()) {",
-    "site": "src/nav3d/mod.rs:948"
   },
   "src/net.rs:10707e515ae44b9c": {
     "classification": "invariant",

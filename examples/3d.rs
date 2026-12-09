@@ -13,9 +13,9 @@
 //!   picks how it is brought up to the window (`temporal` turns TAA on;
 //!   the MetalFX ones are macOS only). U cycles the upscalers.
 //! - `FRAME_GENERATION=1` shows a generated frame between each two drawn
-//!   ones where the GPU can (MetalFX, macOS 26 or later); with
-//!   `BENCH_SECONDS` the JSON also says how many frames were drawn and
-//!   shown, and what generating one cost the GPU.
+//!   ones where the GPU can (MetalFX on macOS 26 or later, else AMD's FSR
+//!   frame generation); with `BENCH_SECONDS` the JSON also says how many
+//!   frames were drawn and shown, and what generating one cost the GPU.
 
 #[cfg(feature = "3d")]
 use ponko::d3::*;
@@ -118,9 +118,25 @@ fn bench(ctx: &mut Ctx) {
     if done {
         if ctx.gfx.frame_generation() {
             let g = ctx.gfx.frame_generation_stats();
+            // How evenly the images were shown: percentiles of the last
+            // intervals between them.
+            let mut shown = g.shown_intervals_ms.clone();
+            shown.sort_by(f32::total_cmp);
+            let at = |q: f32| {
+                shown
+                    .get(((shown.len() as f32 * q) as usize).min(shown.len().saturating_sub(1)))
+                    .copied()
+                    .unwrap_or(0.0)
+            };
             println!(
-                "{{\"frame_generation\":{{\"drawn\":{},\"shown\":{},\"generating\":{},\"generation_gpu_ms\":{:.3}}}}}",
-                g.drawn, g.shown, g.generating, g.generation_gpu_ms
+                "{{\"frame_generation\":{{\"drawn\":{},\"shown\":{},\"generating\":{},\"generation_gpu_ms\":{:.3},\"shown_interval_ms\":{{\"p5\":{:.2},\"p50\":{:.2},\"p95\":{:.2}}}}}}}",
+                g.drawn,
+                g.shown,
+                g.generating,
+                g.generation_gpu_ms,
+                at(0.05),
+                at(0.5),
+                at(0.95)
             );
         }
         let n = frames as f64;

@@ -355,8 +355,9 @@ for that, and it draws once per frame shown.
 `ponko_ctx_bake_crowd_animation` bakes clips (`PonkoCrowdClip`: a clip and
 whether it loops) on the skeleton of an entity, `ponko_crowd_animation_clip`
 finds one by name and `ponko_crowd_animation_free` frees the bake.
-`ponko_ctx_create_crowd` takes the bake, `PonkoCrowdLevel`s and
-`PonkoCrowdInstance`s (start each from `ponko_crowd_instance_at`: white,
+`ponko_ctx_create_crowd_ex` takes the bake, `PonkoCrowdLevel`s and
+`PonkoCrowdInstance`s in a `PonkoCrowdDesc` (`ponko_ctx_create_crowd`, the
+fixed form, goes in ABI 3) (start each from `ponko_crowd_instance_at`: white,
 clip 0, speed 1), `ponko_ctx_update_crowd` replaces the characters,
 `ponko_ctx_crowd_len` counts them and `ponko_ctx_free_crowd` frees the
 crowd. Bad input is `PONKO_INVALID_ARGUMENT` with the engine's message. In

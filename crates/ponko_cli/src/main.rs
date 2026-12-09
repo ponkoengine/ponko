@@ -1,5 +1,8 @@
 //! `ponko`: the command-line tool for Ponko games.
 //!
+//! See the [command-line guide](https://ponko.dev/guide/cli.html) for
+//! installation, options, and invocations.
+//!
 //! One subcommand per job, each in its own module: `ponko new` makes a
 //! project from a template ([`new`]); `ponko package` builds and packages a
 //! game for players, and `ponko notices` writes a library's third-party

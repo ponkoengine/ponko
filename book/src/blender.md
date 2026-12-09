@@ -331,7 +331,7 @@ ones, so a C or C++ component needs `reflect_fields` first
 ([C and C++ components](reflection.md#c-and-c-components)).
 
 Reading a file without spawning it (`GltfScene::load`) is
-`ponko_gltf_scene_load` (C++ `ponko::gltf_scene_json`), which writes the
+`ponko_ctx_load_gltf_scene` (C++ `ponko::gltf_scene_json`), which writes the
 scene as JSON text: its nodes with their paths, parents, transforms,
 custom properties, mesh sizes and lights, and its spawn points. The schema
 (`gltf_properties_schema`) is `ponko_gltf_properties_schema` (C++

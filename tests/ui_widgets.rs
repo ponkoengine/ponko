@@ -1158,6 +1158,45 @@ fn the_gallery_example_reacts_and_its_dialog_keeps_the_focus() {
 }
 
 #[test]
+fn escape_on_the_gallery_example_leaves_its_settings_page_open() {
+    // Escape pops even the last screen; an example whose page is the whole
+    // game must put it back, or the window goes empty.
+    let mut ui = Ui::default();
+    let g = gallery::build(&mut ui);
+    idle(&mut ui);
+    for event in step(&mut ui, cancel()) {
+        gallery::react(&mut ui, &g, event);
+    }
+    idle(&mut ui);
+    assert_eq!(ui.top_screen(), Some(g.root));
+    assert!(ui.is_shown(g.reset), "the page is drawn again");
+}
+
+/// The guide's sample menu, `examples/ui_menu.rs` (the screen-reader one).
+#[allow(dead_code)]
+#[path = "../examples/ui_menu.rs"]
+mod sample_menu;
+
+#[test]
+fn escape_on_the_sample_menu_closes_its_dialog_and_never_the_menu() {
+    let mut ui = Ui::default();
+    let menu = sample_menu::build(&mut ui);
+    idle(&mut ui);
+    let press = |ui: &mut Ui, input| {
+        for event in step(ui, input) {
+            assert!(!sample_menu::react(ui, &menu, event), "nothing here quits");
+        }
+        idle(ui);
+    };
+    press(&mut ui, cancel());
+    assert_eq!(ui.top_screen(), Some(menu.root), "Escape on the menu keeps it");
+    ui.push_modal(menu.dialog);
+    idle(&mut ui);
+    press(&mut ui, cancel());
+    assert_eq!(ui.top_screen(), Some(menu.root), "Escape closes the dialog only");
+}
+
+#[test]
 fn the_custom_theme_changes_tokens_and_colors() {
     let custom = gallery::custom_theme();
     assert_eq!((custom.radius, custom.spacing), (0.0, 12.0));
