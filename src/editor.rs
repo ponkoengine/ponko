@@ -27,6 +27,9 @@ pub(crate) mod clipboard;
 pub(crate) mod cook;
 #[path = "editor_document.rs"]
 mod document;
+#[cfg(feature = "inspector")]
+#[path = "editor_find.rs"]
+pub(crate) mod find;
 #[cfg(all(feature = "editor", feature = "3d"))]
 #[path = "editor_gltf.rs"]
 pub(crate) mod gltf;

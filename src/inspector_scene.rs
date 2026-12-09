@@ -103,6 +103,12 @@ pub(crate) struct SceneEdit {
     pub gizmo2: Gizmo2,
     /// The entity being renamed in the hierarchy, and the name typed so far.
     pub renaming: Option<(Entity, String)>,
+    /// What the hierarchy is searched for (empty: every row).
+    pub search: String,
+    /// The hierarchy's search field takes the keyboard next frame.
+    pub(super) focus_search: bool,
+    /// The hierarchy's search field had the keyboard last frame.
+    search_focused: bool,
     /// The asset browser's list, until refreshed.
     pub(super) assets: Option<AssetList>,
 }
@@ -551,6 +557,7 @@ impl Panels {
     /// is in it), and the right button opens a menu.
     pub(crate) fn hierarchy_rows(&mut self, ui: &mut Ui, ctx: &mut Ctx, max_height: f32) {
         let nodes = editor::hierarchy(&ctx.world);
+        let (rows, matches) = self.hierarchy_search(ui, ctx, &nodes);
         let labels = {
             use super::keys::Action;
             [
@@ -587,8 +594,8 @@ impl Panels {
             .id_salt("inspector-hierarchy")
             .max_height(max_height)
             .auto_shrink([false, true])
-            .show_rows(ui, ROW_HEIGHT, nodes.len(), |ui, range| {
-                for n in &nodes[range] {
+            .show_rows(ui, ROW_HEIGHT, rows.len(), |ui, range| {
+                for n in rows[range].iter().map(|&i| &nodes[i]) {
                     let e = n.entity;
                     let indent = depth[&e] as f32 * 14.0;
                     if let Some((renamed, text)) = &mut self.scene.renaming
@@ -619,9 +626,18 @@ impl Panels {
                         text = format!("{text}  ({})", link.name().replace('_', " "));
                     }
                     let selected = selection.contains(&e);
+                    let found = matches.contains(&e);
                     ui.horizontal(|ui| {
                         ui.add_space(indent);
                         let row = hierarchy_row(ui, e, selected, &format!("{text}  #{}", e.to_bits()));
+                        if found {
+                            ui.painter().rect_stroke(
+                                row.rect,
+                                2.0,
+                                Stroke::new(1.0, Color32::from_rgb(120, 190, 255)),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
                         if row.double_clicked() {
                             action = Some(RowAction::StartRename(e));
                         } else if row.clicked() {
@@ -672,6 +688,54 @@ impl Panels {
         if let Some(action) = action {
             self.row_action(ctx, action);
         }
+    }
+
+    /// The hierarchy's search field, and the rows it leaves (indices into
+    /// `nodes`, the matches with the rows above them) and the matches.
+    /// **Select all** selects the matches; Esc in the field clears it.
+    fn hierarchy_search(&mut self, ui: &mut Ui, ctx: &Ctx, nodes: &[editor::Node]) -> (Vec<usize>, Vec<Entity>) {
+        if !ui.ctx().egui_wants_keyboard_input()
+            && ui.input(|i| self.keys.pressed(i, super::keys::Action::FindEntities))
+        {
+            self.scene.focus_search = true;
+        }
+        let mut select_all = false;
+        let mut found = (Vec::new(), Vec::new());
+        ui.horizontal(|ui| {
+            let field = ui.add(
+                TextEdit::singleline(&mut self.scene.search)
+                    .id_salt("hierarchy-search")
+                    .hint_text("Search name or component")
+                    .desired_width(170.0),
+            );
+            if std::mem::take(&mut self.scene.focus_search) {
+                field.request_focus();
+            }
+            // The field lets the keyboard go on Esc itself: it had it
+            // last frame.
+            if self.scene.search_focused && ui.input(|i| i.key_pressed(Key::Escape)) {
+                self.scene.search.clear();
+                field.surrender_focus();
+            }
+            self.scene.search_focused = field.has_focus();
+            // After the field, so what was typed this frame counts.
+            found = editor::find::filter_hierarchy(&ctx.world, nodes, &self.scene.search, |e| label(ctx, e));
+            if !self.scene.search.trim().is_empty() {
+                let n = found.1.len();
+                ui.label(RichText::new(format!("{n} found")).weak());
+                select_all = ui
+                    .add_enabled(n > 0, egui::Button::new("Select all").small())
+                    .on_hover_text("Select every entity found")
+                    .clicked();
+            }
+        });
+        if select_all {
+            self.select(None, false);
+            for &e in &found.1 {
+                self.select(Some(e), true);
+            }
+        }
+        found
     }
 
     /// What a drag of `e` in the hierarchy moves: the selection if `e` is
