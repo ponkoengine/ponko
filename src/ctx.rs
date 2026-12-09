@@ -111,7 +111,14 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 ///         t.rotation += ctx.time.dt();
 ///     }
 /// }
-/// Game::new("Spin", 800, 600).sim_system(spin).run_headless(10, |_| {});
+/// let mut world = Game::new("Spin", 800, 600)
+///     .fixed_hz(10)
+///     .sim_system(spin)
+///     .run_headless(5, |ctx| {
+///         ctx.world.spawn((ponko::d2::Transform::default(),));
+///     });
+/// let rotation = world.query::<&ponko::d2::Transform>().iter().next().unwrap().rotation;
+/// assert!((rotation - 0.5).abs() < 1e-6);
 /// ```
 pub struct Ctx {
     #[cfg(all(feature = "bench-internals", feature = "window", not(target_arch = "wasm32")))]
@@ -1629,9 +1636,10 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// # fn update(ctx: &mut Ctx) {
-    /// let center = ctx.window_size() / 2.0;
-    /// # }
+    /// Game::new("Layout", 800, 600).run_headless(0, |ctx| {
+    ///     let center = ctx.window_size() / 2.0;
+    ///     assert_eq!(center, vec2(400.0, 300.0));
+    /// });
     /// ```
     pub fn window_size(&self) -> Vec2 {
         self.window_size
@@ -1641,9 +1649,10 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// # fn update(ctx: &mut Ctx) {
-    /// if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
-    /// # }
+    /// Game::new("Quit", 1, 1).run_headless(0, |ctx| {
+    ///     ctx.quit();
+    ///     assert!(ctx.quit_requested());
+    /// });
     /// ```
     pub fn quit(&mut self) {
         self.quit_requested = true;

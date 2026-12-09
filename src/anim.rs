@@ -1,6 +1,9 @@
-//! Skeletal animation, clips, blending and IK (feature `3d`). Sprite-sheet
-//! animation is [`sheet`](crate::sheet); 2D skeletons are
+//! Animate 3D models by playing and blending clips on a skeleton
+//! (feature `3d`). Each `SkeletonJoint` holds a joint's parent and rest
+//! pose. For sprite sheets and 2D rigs, see [`sheet`](crate::sheet) and
 //! [`skeleton2d`](crate::skeleton2d).
+//!
+//! See [3D drawing and animation](https://ponko.dev/guide/3d.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `3d.md`. Game: Shard Grove, played headless by
 //! `tests/shard_grove.rs`; its package is played headless in the list of checks. Tests:

@@ -3,6 +3,8 @@
 //! (`Attached3D`, with the `3d` feature): the parent and child links of a
 //! scene's hierarchy.
 //!
+//! See [Attachments](https://ponko.dev/guide/attachments.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `attachments.md`. Game: none. Tests:
 //! `tests/attach.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
 //! list of checks). Graphics: not involved. Missing: a reference game that uses it.

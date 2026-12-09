@@ -1,5 +1,7 @@
 //! Window requests and observed state, available even without a display.
 //!
+//! See [Window](https://ponko.dev/guide/window.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `window.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS), in a window. Tests:
 //! `tests/window_service.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in

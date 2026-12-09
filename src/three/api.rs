@@ -336,12 +336,14 @@ impl Graphics {
     /// Puts a material on the GPU: a color (and texture), how rough and how
     /// metallic, and light it gives off.
     ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let bricks = ctx.gfx.load_texture("bricks.png");
-    /// let wall = ctx.gfx.create_material(ponko::render::MaterialDesc::default().with_texture(bricks).with_roughness(0.9));
-    /// # }
+    /// ```
+    /// use ponko::{prelude::*, render::MaterialDesc};
+    ///
+    /// Game::new("Materials", 1, 1).run_headless(0, |ctx| {
+    ///     let red_paint = MaterialDesc::color(Color::RED).with_roughness(0.9);
+    ///     let paint = ctx.gfx.create_material(red_paint);
+    ///     assert!(ctx.is_live(paint));
+    /// });
     /// ```
     ///
     /// # Panics
@@ -1052,13 +1054,14 @@ impl Graphics {
     /// Puts triangles on the GPU as a [`Mesh`] of one material. Draw it by
     /// spawning entities with a [`Model`](crate::render::Model) of it.
     ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let stone = ctx.gfx.create_material(ponko::render::MaterialDesc::color(Color::hex(0x8A8A8A)));
-    /// let block = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), stone);
-    /// ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(block)));
-    /// # }
+    /// ```
+    /// use ponko::{prelude::*, render::MeshData};
+    ///
+    /// Game::new("Meshes", 1, 1).run_headless(0, |ctx| {
+    ///     let material = ctx.gfx.default_material();
+    ///     let block = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+    ///     assert!(ctx.is_live(block));
+    /// });
     /// ```
     ///
     /// # Panics

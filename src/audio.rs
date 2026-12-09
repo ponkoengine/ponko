@@ -1,6 +1,8 @@
 //! [`Audio`], the sound service at `ctx.audio`: sound effects and music,
 //! played with `kira`.
 //!
+//! See [Audio](https://ponko.dev/guide/audio.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `audio.md`. Game: Coin Dash, Ember Hop and Shard
 //! Grove play sounds and music. Tests: `tests/audio.rs`, `tests/audio_mixer.rs`. Platforms: Linux,
 //! macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not involved.

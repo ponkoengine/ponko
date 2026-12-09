@@ -1,6 +1,8 @@
 //! Declared system access: what a system reads and writes, and which
 //! declared systems could run together.
 //!
+//! See [Declared system access](https://ponko.dev/guide/system-access.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `ui-accessibility.md`. Game: Coin Dash names its
 //! controls for screen readers. Tests: `tests/ui_access*.rs`: AccessKit data on every OS, the macOS
 //! adapter, UI Automation on Windows, AT-SPI on Linux. Platforms: Linux, macOS and Windows,

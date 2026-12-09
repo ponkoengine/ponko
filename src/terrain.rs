@@ -1,5 +1,7 @@
 //! Heightfields, tiled terrain and streaming helpers.
 //!
+//! See [3D worlds](https://ponko.dev/guide/3d.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `3d.md`. Game: Shard Grove, played headless by
 //! `tests/shard_grove.rs`; its package is played headless in the list of checks. Tests:
 //! `tests/three.rs`, `tests/lights.rs`, `tests/morph3d.rs` and the 3D render tests. Platforms:

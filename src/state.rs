@@ -1,5 +1,7 @@
 //! Game states and run conditions: title, loading, playing, paused.
 //!
+//! See [Game states](https://ponko.dev/guide/states.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `states.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS) (title, play, pause and end
 //! screens). Tests: `tests/states.rs`. Platforms: Linux, macOS and Windows, headless (the workspace

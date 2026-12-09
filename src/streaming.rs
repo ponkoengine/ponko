@@ -2,6 +2,8 @@
 //! with a per-frame upload budget, deterministic asset states, and textures
 //! that stream in from a small stand-in up to full resolution.
 //!
+//! See [Streaming](https://ponko.dev/guide/streaming.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `streaming.md`. Game: none. Tests:
 //! `tests/streaming.rs`, `tests/residency.rs`, `residency_render_test.rs`. Platforms: Linux, macOS
 //! and Windows, headless (the workspace tests in the list of checks). Graphics: offscreen render

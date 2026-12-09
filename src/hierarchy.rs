@@ -1,6 +1,8 @@
 //! The entity hierarchy: parents, ordered children, and transforms that
 //! follow their parent, in 2D and 3D.
 //!
+//! See [Hierarchy](https://ponko.dev/guide/hierarchy.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `hierarchy.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS) (Ember Hop's prefabs with
 //! children). Tests: `tests/hierarchy.rs`. Platforms: Linux, macOS and Windows, headless (the

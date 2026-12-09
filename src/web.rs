@@ -5,6 +5,8 @@
 //! the canvas's `data-pack`, fetched with range requests), or the loose
 //! files listed in `assets/index.json`.
 //!
+//! See [Web builds](https://ponko.dev/guide/web.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `web.md`. Game: Coin Dash in headless Chromium and
 //! WebKit; Ember Hop builds for the web. Tests: the browser smoke runs (`web/smoke`). Platforms:
 //! the web, through headless Chromium and WebKit. Graphics: WebGL2 in both browsers; WebGPU and

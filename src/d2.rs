@@ -1,4 +1,8 @@
-//! Two-dimensional game types. Pair with `ponko::prelude::*`.
+//! Place and draw sprites, set up 2D cameras, and simulate bodies and
+//! collisions with the `physics` feature. Import with `ponko::prelude::*`
+//! to build a 2D game.
+//!
+//! See [2D tutorial](https://ponko.dev/guide/tutorial-2d.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `drawing.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS). Tests: the 2D render tests

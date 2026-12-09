@@ -1,5 +1,7 @@
 //! The world origin: where the game's 3D coordinates sit in a larger world.
 //!
+//! See [Large worlds](https://ponko.dev/guide/3d.html#large-worlds) in the guide.
+//!
 //! **Maturity: tested**, no guide chapter. The 3D chapter's "Large worlds" section shows it. Game:
 //! none. Tests: `tests/origin.rs`, the unit tests at the bottom of this file and
 //! `crates/ponko_ffi/tests/origin.rs`. Platforms: macOS, headless. Graphics: not involved. Missing:
@@ -112,7 +114,14 @@ pub struct WorldOrigin {
 }
 
 impl WorldOrigin {
-    /// The absolute position of local zero.
+    /// The absolute position of the local origin, in 64-bit world units.
+    /// It changes when the game shifts its origin.
+    ///
+    /// ```
+    /// use ponko::{math::DVec3, origin::WorldOrigin};
+    ///
+    /// assert_eq!(WorldOrigin::default().position(), DVec3::ZERO);
+    /// ```
     #[must_use]
     pub fn position(&self) -> DVec3 {
         self.position

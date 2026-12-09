@@ -1,6 +1,8 @@
 //! The schedule of a game's systems: which run alone and which share a
 //! batch, and why. From [`Game::schedule_plan`](crate::game::Game::schedule_plan).
 //!
+//! See [Parallel systems](https://ponko.dev/guide/parallel-systems.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `parallel-systems.md`. Game: none. Tests:
 //! `tests/system_schedule.rs`, and a run of the net and determinism tests with the scheduler forced
 //! on. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks).

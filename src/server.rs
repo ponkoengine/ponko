@@ -3,6 +3,8 @@
 //! [`fixed_hz`](crate::game::Game::fixed_hz), until the process is asked to
 //! stop.
 //!
+//! See [Dedicated servers](https://ponko.dev/guide/servers.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `servers.md`. Game: none. Tests: `tests/server.rs`,
 //! `tests/server_signals.rs`; the server container is built in the list of checks. Platforms:
 //! Linux, macOS and Windows, headless (the workspace tests in the list of checks); the container on

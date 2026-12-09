@@ -1,6 +1,8 @@
 //! [`Input`], the input service at `ctx.input`: keyboard, mouse, gamepads,
 //! named actions, typed text and the cursor lock.
 //!
+//! See [Input](https://ponko.dev/guide/input.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `input.md`. Game: Coin Dash and Ember Hop read
 //! keys, the mouse and gamepads, with scripted input. Tests: `tests/input_recording.rs`,
 //! `tests/pressed_this_frame.rs`, `tests/ui_fed_input.rs`. Platforms: Linux, macOS and Windows,

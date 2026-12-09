@@ -1,5 +1,7 @@
 //! Math types: vectors, quaternions and matrices, with their constructors.
 //!
+//! See [Key concepts](https://ponko.dev/guide/key-concepts.html) in the guide.
+//!
 //! **Maturity: tested**, no guide chapter. Game: every reference game uses these types. Tests: the
 //! engine's tests use them throughout; the types and their methods are the `glam` crate's, tested
 //! there. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of

@@ -1,5 +1,7 @@
 //! [`Assets`]: asset files, as `ctx.assets`.
 //!
+//! See [Asset sources](https://ponko.dev/guide/asset-sources.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `asset-sources.md`. Game: none. Tests:
 //! `tests/asset_sources.rs`, `tests/asset_packs.rs`. Platforms: Linux, macOS and Windows, headless
 //! (the workspace tests in the list of checks). Graphics: not involved. Missing: a reference game

@@ -1,4 +1,8 @@
-//! Game AI: behaviour trees and utility scoring, as data.
+//! Use behaviour trees and utility scores to choose actions for game
+//! agents. A [`BlackboardKey`] names an input or action shared with the
+//! game's systems.
+//!
+//! See [Game AI](https://ponko.dev/guide/ai.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `ai.md`. Game: none: the reference games keep their
 //! AI state by hand. Tests: `tests/ai.rs`, `tests/ai_guards.rs`. Platforms: Linux, macOS and

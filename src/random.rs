@@ -1,5 +1,7 @@
 //! Random numbers that keep simulations reproducible, even on all cores.
 //!
+//! See [Randomness and determinism](https://ponko.dev/guide/determinism.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `determinism.md`. Game: Ember Hop's autopilot gives
 //! the same result on Linux, macOS and Windows with `physics-determinism`. Tests:
 //! `tests/determinism.rs`, `tests/world_hash.rs`, `tests/physics.rs`. Platforms: Linux, macOS and

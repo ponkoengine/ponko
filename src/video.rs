@@ -1,6 +1,8 @@
 //! [`Video`]: a video file played into a texture, its sound through the
 //! mixer (feature `video`).
 //!
+//! See [Video](https://ponko.dev/guide/video.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `video.md`. Game: none. Tests: `tests/video.rs`,
 //! `video_render_test.rs`, with the `video` feature. Platforms: Linux, macOS and Windows (the
 //! `video` lines of the list of checks); desktop only, the web reports `Unsupported`. Graphics:

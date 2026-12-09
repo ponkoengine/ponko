@@ -1,6 +1,7 @@
-//! 2D skeletal (cutout) animation: a hierarchy of bones that moves sprite
-//! parts and bends 2D meshes, animated by clips, crossfades, 1D blends and
-//! a state machine, with two-bone IK and look-at.
+//! Animate sprite parts and 2D meshes with bones. Build clips with
+//! [`Keyframe`] values and play or blend them on a [`Skeleton`].
+//!
+//! See [2D skeletons](https://ponko.dev/guide/skeleton2d.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `skeleton2d.md`. Game: none. Tests:
 //! `tests/skeleton2d*.rs`, `skeleton2d_render_test.rs`. Platforms: Linux, macOS and Windows,

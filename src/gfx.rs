@@ -1,5 +1,7 @@
 //! [`Graphics`]: drawing and everything that lives on the GPU, as `ctx.gfx`.
 //!
+//! See [Drawing](https://ponko.dev/guide/drawing.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `drawing.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS). Tests: the 2D render tests
 //! (`draw_order_render_test.rs`, `views2d_render_test.rs`, `atlas_render_test.rs`, ...). Platforms:
@@ -1196,6 +1198,7 @@ impl Graphics {
     /// # use ponko::prelude::*;
     /// Game::new("Crabs", 800, 600).run(|ctx| {
     ///     let crab = ctx.gfx.load_texture("crab.png");
+    ///     assert_eq!(crab, ctx.gfx.load_texture("crab.png"));
     ///     move |ctx: &mut Ctx| ctx.gfx.draw(crab, vec2(400.0, 300.0))
     /// });
     /// ```
@@ -1404,15 +1407,17 @@ impl Graphics {
     /// If `rgba.len()` isn't `width * height * 4`, or the size is 0 or larger
     /// than the GPU supports.
     ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn setup(ctx: &mut Ctx) {
-    /// // A 2x2 checkerboard.
-    /// let w = [255, 255, 255, 255];
-    /// let b = [0, 0, 0, 255];
-    /// let pixels = [w, b, b, w].concat();
-    /// let checker = ctx.gfx.create_texture(2, 2, &pixels);
-    /// # }
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Checkerboard", 1, 1).run_headless(0, |ctx| {
+    ///     // A 2x2 checkerboard.
+    ///     let w = [255, 255, 255, 255];
+    ///     let b = [0, 0, 0, 255];
+    ///     let pixels = [w, b, b, w].concat();
+    ///     let checker = ctx.gfx.create_texture(2, 2, &pixels);
+    ///     assert_eq!(checker.size(), vec2(2.0, 2.0));
+    /// });
     /// ```
     pub fn create_texture(&mut self, width: u32, height: u32, rgba: &[u8]) -> Texture {
         let texture = self.make_texture(width, height, rgba);

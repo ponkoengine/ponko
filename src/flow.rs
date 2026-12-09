@@ -1,5 +1,7 @@
 //! Flow fields: one shortest-path computation that every agent shares.
 //!
+//! See [Pathfinding](https://ponko.dev/guide/pathfinding.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `pathfinding.md`. Game: none (the Legions showcase
 //! uses it). Tests: `tests/flow.rs`. Platforms: Linux, macOS and Windows, headless (the workspace
 //! tests in the list of checks). Graphics: not involved. Missing: a reference game that uses it.

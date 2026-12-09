@@ -2,6 +2,8 @@
 //! through the real input and action path, for reproducible gameplay tests
 //! and for tools that drive a running game.
 //!
+//! See [Input scenarios](https://ponko.dev/guide/actions.html#input-scenarios) in the guide.
+//!
 //! **Maturity: tested**, no guide chapter. Game: none directly; the reference games' tests script
 //! their input. Tests: `tests/input_scenario.rs`, `tests/scenario_safe_insets.rs`. Platforms:
 //! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not
@@ -137,10 +139,13 @@ impl ScenarioCheck {
         self
     }
 
-    /// Checks a field of a reflected resource by JSON pointer.
+    /// Checks a field of a reflected resource by JSON pointer. An empty
+    /// pointer compares the whole resource. A missing resource or path fails
+    /// the check when the scenario reaches its tick.
     /// ```
     /// use ponko::scenario::ScenarioCheck;
-    /// let check = ponko::scenario::ScenarioCheck::resource("Score", "/points", 3);
+    /// let check = ScenarioCheck::resource("Score", "/points", 3);
+    /// assert!(matches!(check, ScenarioCheck::Resource { pointer, .. } if pointer == "/points"));
     /// ```
     pub fn resource(name: impl Into<String>, pointer: impl Into<String>, equals: impl Into<Value>) -> Self {
         Self::Resource {
@@ -156,6 +161,7 @@ impl ScenarioCheck {
     /// ```
     /// use ponko::scenario::ScenarioCheck;
     /// let check = ScenarioCheck::ui("menu.play").shown(true).focused(true).text("Play");
+    /// assert!(matches!(check, ScenarioCheck::Ui { shown: Some(true), focused: Some(true), .. }));
     /// ```
     pub fn ui(node: impl Into<String>) -> Self {
         Self::Ui {
@@ -373,9 +379,10 @@ impl InputScenario {
     /// use ponko::actions::InputEvent;
     /// use ponko::scenario::InputScenario;
     /// use ponko::scenario::ScenarioCheck;
-    /// let scenario = ponko::scenario::InputScenario::new()
-    ///     .at(2, ponko::actions::InputEvent::Key(Key::Space, true))
-    ///     .expect(2, ponko::scenario::ScenarioCheck::action("jump").pressed(true));
+    /// let scenario = InputScenario::new()
+    ///     .at(2, InputEvent::Key(Key::Space, true))
+    ///     .expect(2, ScenarioCheck::action("jump").pressed(true));
+    /// assert_eq!(scenario.step_count(), 2);
     /// ```
     pub fn expect(mut self, tick: u64, check: ScenarioCheck) -> Self {
         let index = self.checks.partition_point(|&(t, ..)| t <= tick);

@@ -11,8 +11,8 @@ use ponko_ecs::Component;
 
 /// Where an entity is: position, rotation and scale.
 ///
-/// Positions are in window pixels, `(0, 0)` top-left, y down (same as
-/// [`Ctx::draw`]).
+/// Positions are in 2D world units. The default camera maps them to logical
+/// window pixels, with `(0, 0)` at the top left and y increasing downward.
 ///
 /// ```
 /// # use ponko::prelude::*;
@@ -42,7 +42,16 @@ impl Default for Transform2D {
 }
 
 impl Transform2D {
-    /// A transform at `position` with no rotation and scale 1.
+    /// Places an entity at `position` in 2D world units, with zero rotation
+    /// and unit scale.
+    ///
+    /// ```
+    /// use ponko::{d2::Transform, prelude::*};
+    ///
+    /// let transform = Transform::at(vec2(32.0, 16.0));
+    /// assert_eq!(transform.position, vec2(32.0, 16.0));
+    /// assert_eq!(transform.scale, Vec2::ONE);
+    /// ```
     #[must_use]
     pub fn at(position: Vec2) -> Self {
         Self {
@@ -69,13 +78,14 @@ impl Transform2D {
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// # fn setup(ctx: &mut Ctx) {
-/// let crab = ctx.gfx.load_texture("crab.png");
-/// ctx.world.spawn((
-///     ponko::d2::Transform::at(vec2(400.0, 300.0)),
-///     ponko::d2::Sprite::new(crab).with_color(Color::RED).with_z(1.0),
-/// ));
-/// # }
+/// Game::new("Sprites", 800, 600).run_headless(0, |ctx| {
+///     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
+///     let marker = ctx.world.spawn((
+///         ponko::d2::Transform::at(vec2(400.0, 300.0)),
+///         Sprite::new(pixel).with_color(Color::RED).with_z(1.0),
+///     ));
+///     assert_eq!(ctx.world.get::<Sprite>(marker).unwrap().z, 1.0);
+/// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Component)]
 pub struct Sprite {
@@ -102,6 +112,19 @@ pub struct Sprite {
 
 impl Sprite {
     /// A sprite showing `texture`, untinted, centered on the position.
+    /// A pivot of `(0.5, 0.5)` places the middle of the image at the entity's
+    /// transform position.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Sprites", 1, 1).run_headless(0, |ctx| {
+    ///     let texture = ctx.gfx.create_texture(1, 1, &[255; 4]);
+    ///     let sprite = Sprite::new(texture);
+    ///     assert_eq!(sprite.pivot, Vec2::splat(0.5));
+    ///     assert_eq!(sprite.color, Color::WHITE);
+    /// });
+    /// ```
     #[must_use]
     pub fn new(texture: Texture) -> Self {
         Self {
