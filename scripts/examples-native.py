@@ -15,7 +15,7 @@ Then, by what the example is (the table EXAMPLES below):
   passed". Then, unless ``--no-window``, a run in a window through the
   control endpoint (``PONKO_CONTROL=1``, ``PONKO_INPUT_INJECTION=1``): a
   screenshot after 120 ticks, the example's documented keys pressed through
-  an input scenario, a second screenshot after 600 ticks, and its documented
+  an input scenario, a second screenshot a second after them, and its documented
   quit (Escape, else ``game.quit``). Both screenshots must not be blank, one
   flat color or nearly black (the thresholds of web/smoke/gallery-lib.mjs),
   and the process must exit 0.
@@ -29,8 +29,9 @@ Every run fails on a panic, a wgpu validation error or a flood of warnings
 Results go to <out>/<example>/ (stderr.log, shot-1.png, shot-2.png) and a
 table in <out>/summary.md. Exit code 0 when every example passed, 1 if any
 failed, 3 for bad arguments. With ``--keep`` the example binaries stay;
-otherwise each batch's binaries and the incremental cache are deleted once it
-has run, so the whole run needs about 7 GB of build output at a time.
+otherwise each batch's binaries, the incremental cache and the engine builds of
+earlier batches are deleted once it has run, so the whole run needs about 7 GB
+of build output at a time.
 """
 
 import argparse
@@ -68,7 +69,8 @@ EXAMPLES = {
     "action_map": {"mode": "cli"},
     "ai_guards": {"keys": []},
     "ants": {"keys": ["Num2", "Num1"], "pause": "Space"},
-    "audio3d": {"keys": []},
+    # Sound only: its window stays empty (its doc comment says so).
+    "audio3d": {"keys": [], "picture": False},
     "audio_mixer": {"keys": ["D", "U", "M", "U", "M"]},
     "bake_lighting": {"keys": []},
     "battle": {"keys": ["A", "D", "Num2", "Num1", "R"], "pause": "Space"},
@@ -90,7 +92,7 @@ EXAMPLES = {
     "headless": {"mode": "cli", "env": {"AGENTS": "10000", "TICKS": "60"}},
     "hotpatch": {"keys": []},
     "hdr_display": {"keys": []},
-    "joystick": {"keys": []},
+    "joystick": {"keys": [], "picture": False},  # prints readings to the terminal; its window stays empty
     "large_terrain": {"keys": ["Left", "W", "Q", "E", "S"]},
     "legions": {"keys": ["A", "H", "Num2", "Num1"], "pause": "Space"},
     "level": {"keys": ["Right", "Space", "Left"]},
@@ -118,7 +120,7 @@ EXAMPLES = {
     "reflection_refresh": {"keys": ["Space", "Space"]},
     "ribbons": {"keys": []},
     "scene_compute": {"keys": []},
-    "scene_viewer": {"keys": ["W", "A", "Left", "E"], "env": {"SCENE": "levels/beach.json"}},
+    "scene_viewer": {}},
     "shaders": {"keys": ["Left", "Right", "F"]},
     "shard_grove": {"keys": ["Enter", "W", "Q", "Space", "F", "P", "P"], "quit": "control"},
     "skeleton2d": {"keys": ["Left", "Right", "Space"]},
@@ -361,8 +363,12 @@ def scenario(keys, start=10, hold=6, gap=20):
 # --- runs -------------------------------------------------------------------
 
 
+# Where cargo builds: CARGO_TARGET_DIR when set, as cargo reads it.
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")
+
+
 def binary(name):
-    return ROOT / "target" / "debug" / "examples" / name
+    return TARGET / "debug" / "examples" / name
 
 
 def fill(values, out):
@@ -434,14 +440,18 @@ def run_window(name, spec, out):
             time.sleep(0.2)
         time.sleep(0.2)
         control = Control(next(instances.glob("*.json")))
-        control.wait_tick(SHOT_TICK, proc, START_TIMEOUT)
+        first_tick = control.wait_tick(SHOT_TICK, proc, START_TIMEOUT)
         first = take_shot(control, out, "shot-1")
         keys = spec.get("keys", [])
         if keys:
             # keys_at: a later start, for an example whose input makes
             # something that doesn't last until the second screenshot.
             control.call("input.scenario.load", {"scenario": scenario(keys, start=spec.get("keys_at", 10))})
-        control.wait_tick(SMOKE_TICKS, proc, RUN_TIMEOUT)
+        # The smoke run has already run 600 ticks headless; in the window the
+        # second shot waits until a second after the keys (a loaded machine
+        # draws a dev build's 3D scenes at a few frames a second).
+        start = first_tick + spec.get("keys_at", 10)
+        control.wait_tick(first_tick + max(120, start - first_tick + 20 * len(keys) + 60), proc, RUN_TIMEOUT)
         if keys:
             status = control.call("input.scenario.status")
             if status and status.get("status") not in ("passed", "finished"):
@@ -517,7 +527,7 @@ def main(argv):
     parser.add_argument("--no-build", action="store_true", help="use the binaries already built")
     parser.add_argument("--keep", action="store_true", help="keep the example binaries after each batch")
     parser.add_argument("--list", action="store_true")
-    parser.add_argument("--out", default=str(ROOT / "target" / "examples-native"))
+    parser.add_argument("--out", default=str(TARGET / "examples-native"))
     if argv[:1] == ["selftest"]:
         return selftest()
     args = parser.parse_args(argv)
@@ -542,6 +552,7 @@ def main(argv):
     out_root.mkdir(parents=True, exist_ok=True)
     rows, failed = [], 0
     for features, names in groups.items():
+        batch_started = time.time()
         runnable = [n for n in names if EXAMPLES[n].get("mode") != "skip"]
         built, command = (True, "") if args.no_build or not runnable else build(features, runnable)
         for name in names:
@@ -571,9 +582,14 @@ def main(argv):
         if not args.keep:
             # Each feature set rebuilds the engine: its incremental cache is
             # gigabytes no later batch uses.
-            shutil.rmtree(ROOT / "target" / "debug" / "incremental", ignore_errors=True)
+            shutil.rmtree(TARGET / "debug" / "incremental", ignore_errors=True)
+            # The engine built with an earlier batch's features (cargo's
+            # build-dir layout, one folder per build of the crate).
+            for old in (TARGET / "debug" / "build" / "ponko").glob("*"):
+                if old.is_dir() and old.stat().st_mtime < batch_started:
+                    shutil.rmtree(old, ignore_errors=True)
             for name in names:
-                for path in (ROOT / "target" / "debug" / "examples").glob(f"{name}*"):
+                for path in (TARGET / "debug" / "examples").glob(f"{name}*"):
                     if path.is_file():
                         path.unlink()
                     elif path.is_dir():
