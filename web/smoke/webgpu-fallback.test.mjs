@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EXIT, UsageError } from "./lib.mjs";
-import { FALLBACK_CASES, FALLBACK_LINE, REFUSAL, TAKEN_ERROR, WEBGPU_LINE, checkCase, expectedReason, median, needsAdapter, parseArgs, runOutcome } from "./webgpu-fallback.mjs";
+import { FALLBACK_CASES, FALLBACK_LINE, HIDDEN_CHOICE_MS, REFUSAL, TAKEN_ERROR, WEBGPU_LINE, checkCase, checkHidden, expectedReason, median, needsAdapter, parseArgs, runOutcome } from "./webgpu-fallback.mjs";
 
 /** A page that fell back to WebGL2 the way `fallbackCase` should. */
 function fellBack(fallbackCase, change = {}) {
@@ -21,7 +21,7 @@ function fellBack(fallbackCase, change = {}) {
 const onWebgpu = { ticks: 30, status: null, canvas: "webgpu", engineBackend: "webgpu", console: [`info: ${WEBGPU_LINE}`], pageErrors: [], pixels: { colors: 40, foreground: 0.3 } };
 
 test("every failure case passes when it ends on WebGL2 with its one line", () => {
-  for (const fallbackCase of FALLBACK_CASES.filter((c) => c !== "webgpu" && c !== "canvas-taken")) {
+  for (const fallbackCase of FALLBACK_CASES.filter((c) => !["webgpu", "canvas-taken", "hidden-start"].includes(c))) {
     assert.deepEqual(checkCase(fallbackCase, fellBack(fallbackCase)), [], fallbackCase);
   }
   assert.deepEqual(checkCase("webgpu", onWebgpu), []);
@@ -57,7 +57,7 @@ test("WebGPU failing silently or the engine disagreeing with the canvas fails", 
 });
 
 test("only the cases that fake on a real adapter need one", () => {
-  assert.deepEqual(FALLBACK_CASES.filter(needsAdapter), ["webgpu", "device-fails", "device-lost", "no-present", "device-destroyed"]);
+  assert.deepEqual(FALLBACK_CASES.filter(needsAdapter), ["webgpu", "device-fails", "device-lost", "no-present", "device-destroyed", "hidden-start"]);
 });
 
 test("arguments and outcomes", () => {
@@ -121,4 +121,19 @@ test("a canvas the page took stops the game with an error that names it", () => 
   assert.match(checkCase("canvas-taken", { ...taken, ticks: 5 }).join(), /ticked/);
   assert.match(checkCase("canvas-taken", { ...taken, console: [...taken.console, "error: panicked at x"] }).join(), /panic/);
   assert.match(checkCase("canvas-taken", { ...taken, console: [] }).join(), /wanted one/);
+});
+
+test("a start in a hidden page settles on WebGPU while hidden, without waiting on its timers", () => {
+  const hidden = { choseAt: 300, shownAt: 4000, framesWhileHidden: 0 };
+  assert.deepEqual(checkCase("hidden-start", { ...onWebgpu, hidden }), []);
+  // It must still end on WebGPU and draw, as the webgpu case.
+  assert.match(checkCase("hidden-start", { ...onWebgpu, canvas: "webgl2", engineBackend: "gl", hidden }).join(), /wanted webgpu/);
+  // A start whose checks polled timers held to one a second took 2.4 s.
+  assert.match(checkHidden({ ...hidden, choseAt: 2385 }).join(), /over 1500 ms/);
+  assert.ok(HIDDEN_CHOICE_MS < 2385);
+  assert.match(checkHidden({ ...hidden, choseAt: 4100 }).join(), /only after the page was shown/);
+  assert.match(checkHidden({ ...hidden, choseAt: null }).join(), /never said/);
+  assert.match(checkHidden({ ...hidden, shownAt: null }).join(), /never shown/);
+  assert.match(checkHidden({ ...hidden, framesWhileHidden: 3 }).join(), /3 frames/);
+  assert.match(checkHidden(null).join(), /recorded nothing/);
 });

@@ -219,23 +219,21 @@ mod web {
         // GPU, the test frame's, and see whether it is still there.
         let lost = Arc::new(Mutex::new(None::<String>));
         let lost_in_callback = lost.clone();
+        let lost_signal = Signal::default();
+        let lost_signal_in_callback = lost_signal.clone();
         device.set_device_lost_callback(move |_, message| {
             if let Ok(mut lost) = lost_in_callback.lock() {
                 lost.get_or_insert(message);
             }
+            lost_signal_in_callback.set();
         });
         let test_frame = present_test_frame(&instance, &adapter, &device, &queue);
-        let done = Arc::new(AtomicBool::new(false));
+        let done = Signal::default();
         let done_in_callback = done.clone();
-        queue.on_submitted_work_done(move || done_in_callback.store(true, Ordering::Relaxed));
+        queue.on_submitted_work_done(move || done_in_callback.set());
         let lost_message = || lost.lock().ok().and_then(|lost| lost.clone());
         // At most about a second: the round trip itself takes a frame or less.
-        for _ in 0..250 {
-            if done.load(Ordering::Relaxed) || lost_message().is_some() {
-                break;
-            }
-            next_task().await;
-        }
+        first_of(&[&done, &lost_signal], ROUND_TRIP_CAP_MS).await;
         // The lost promise may settle right after the work-done one.
         next_task().await;
         if let Some(message) = lost_message() {
@@ -421,22 +419,94 @@ mod web {
     /// meanwhile has had its `lost` promise settle, and its device-lost
     /// callback run, by then.
     pub(in crate::render) async fn round_trip(queue: &wgpu::Queue) {
-        let done = Arc::new(AtomicBool::new(false));
+        let done = Signal::default();
         let done_in_callback = done.clone();
-        queue.on_submitted_work_done(move || done_in_callback.store(true, Ordering::Relaxed));
-        for _ in 0..250 {
-            if done.load(Ordering::Relaxed) {
-                break;
-            }
-            next_task().await;
-        }
+        queue.on_submitted_work_done(move || done_in_callback.set());
+        first_of(&[&done], ROUND_TRIP_CAP_MS).await;
         next_task().await;
     }
 
-    /// Waits for the browser's next task (a zero-delay timer), so promises
-    /// settled meanwhile have run their callbacks.
+    /// The longest a start waits for one round trip to the GPU (ms): it
+    /// takes a frame or less where the GPU works.
+    const ROUND_TRIP_CAP_MS: i32 = 1000;
+
+    /// A flag a callback sets (wgpu's callbacks must be `Send`), which
+    /// wakes the task waiting on it ([`first_of`]).
+    #[derive(Clone, Default)]
+    struct Signal(Arc<(AtomicBool, Mutex<Option<std::task::Waker>>)>);
+
+    impl Signal {
+        fn set(&self) {
+            self.0.0.store(true, Ordering::Release);
+            if let Some(waker) = self.0.1.lock().ok().and_then(|mut waker| waker.take()) {
+                waker.wake();
+            }
+        }
+
+        /// Whether it is set; else `waker` is woken when it is.
+        fn is_set_or_wake(&self, waker: &std::task::Waker) -> bool {
+            if let Ok(mut slot) = self.0.1.lock() {
+                *slot = Some(waker.clone());
+            }
+            self.0.0.load(Ordering::Acquire)
+        }
+    }
+
+    /// Waits until one of `signals` is set, or `cap_ms` passed. Only the
+    /// cap is a timer: a page in a background tab, whose timers fire at
+    /// most once a second, doesn't wait a second for each look.
+    async fn first_of(signals: &[&Signal], cap_ms: i32) {
+        let mut cap = std::pin::pin!(after_ms(cap_ms));
+        std::future::poll_fn(|cx| {
+            let set = signals.iter().any(|signal| signal.is_set_or_wake(cx.waker()));
+            if set || cap.as_mut().poll(cx).is_ready() {
+                std::task::Poll::Ready(())
+            } else {
+                std::task::Poll::Pending
+            }
+        })
+        .await;
+    }
+
+    /// Waits for the browser's next task, so promises settled meanwhile
+    /// have run their callbacks: a message on a `MessageChannel`, which a
+    /// background tab doesn't hold back as it does timers (at most one a
+    /// second there); a zero-delay timer where the page has no
+    /// `MessageChannel`.
     async fn next_task() {
-        after_ms(0).await;
+        let promise = js_sys::Promise::new(&mut |resolve, _reject| {
+            if !post_to_self(&resolve) {
+                let scheduled =
+                    web_sys::window().is_some_and(|window| window.set_timeout_with_callback(&resolve).is_ok());
+                if !scheduled {
+                    let _ = resolve.call0(&JsValue::NULL);
+                }
+            }
+        });
+        let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+    }
+
+    /// Calls `then` from a message posted through a new `MessageChannel`.
+    fn post_to_self(then: &js_sys::Function) -> bool {
+        use js_sys::Reflect;
+        use wasm_bindgen::JsCast;
+        let posted = || -> Option<()> {
+            let channel_class = Reflect::get(&js_sys::global(), &JsValue::from_str("MessageChannel"))
+                .ok()?
+                .dyn_into::<js_sys::Function>()
+                .ok()?;
+            let channel = Reflect::construct(&channel_class, &js_sys::Array::new()).ok()?;
+            let receiver = Reflect::get(&channel, &JsValue::from_str("port1")).ok()?;
+            let sender = Reflect::get(&channel, &JsValue::from_str("port2")).ok()?;
+            Reflect::set(&receiver, &JsValue::from_str("onmessage"), then).ok()?;
+            let post = Reflect::get(&sender, &JsValue::from_str("postMessage"))
+                .ok()?
+                .dyn_into::<js_sys::Function>()
+                .ok()?;
+            post.call1(&sender, &JsValue::NULL).ok()?;
+            Some(())
+        };
+        posted().is_some()
     }
 
     /// Waits about `ms` milliseconds (a timer).
