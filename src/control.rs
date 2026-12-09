@@ -3590,7 +3590,11 @@ mod tests {
         // slows the round trips but can't change the count.
         let control = Control::start_with("prompt", true, false).unwrap();
         thread::sleep(Duration::from_millis(100));
-        assert_eq!(control.owed.wakes.load(Ordering::SeqCst), 0, "no wake without a connection");
+        assert_eq!(
+            control.owed.wakes.load(Ordering::SeqCst),
+            0,
+            "no wake without a connection"
+        );
         for i in 0..200 {
             let c = TcpStream::connect(control.addr()).unwrap();
             c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
