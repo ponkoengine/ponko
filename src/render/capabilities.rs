@@ -320,29 +320,6 @@ pub enum GpuFeature {
 }
 
 impl GpuFeature {
-    /// The thirteen features `v0.2.0` had, in declaration order. It is
-    /// frozen: features added since are not in it, so it is not "every
-    /// feature". Use [`GpuFeature::all`]. 0.3.0 removes it.
-    #[deprecated(
-        since = "0.2.1",
-        note = "frozen at the 13 features of 0.2.0; use `GpuFeature::all()`, which lists every feature"
-    )]
-    pub const ALL: [GpuFeature; 13] = [
-        GpuFeature::Timestamps,
-        GpuFeature::Compute,
-        GpuFeature::StorageBuffers,
-        GpuFeature::ComputeCulling,
-        GpuFeature::GpuSkinning,
-        GpuFeature::OcclusionCulling,
-        GpuFeature::TemporalAntialiasing,
-        GpuFeature::AmbientOcclusion,
-        GpuFeature::ContactShadows,
-        GpuFeature::ScreenSpaceReflections,
-        GpuFeature::GlobalIllumination,
-        GpuFeature::Decals,
-        GpuFeature::Multisampling,
-    ];
-
     /// Every feature, in declaration order (the report's order). A slice, so
     /// that a release can add features without changing its type.
     ///
@@ -1292,8 +1269,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
-    fn the_deprecated_all_const_stays_the_thirteen_features_of_rc1() {
+    fn all_starts_with_the_thirteen_features_of_0_2_0_in_their_order() {
         let rc1: [GpuFeature; 13] = [
             GpuFeature::Timestamps,
             GpuFeature::Compute,
@@ -1309,8 +1285,7 @@ mod tests {
             GpuFeature::Decals,
             GpuFeature::Multisampling,
         ];
-        assert_eq!(GpuFeature::ALL, rc1);
-        assert_eq!(&GpuFeature::all()[..13], &rc1[..]);
+        assert_eq!(&GpuFeature::all()[..13], &rc1[..], "new features go at the end");
     }
 
     #[test]
