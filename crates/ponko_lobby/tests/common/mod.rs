@@ -43,13 +43,9 @@ impl Lobby {
     /// One step of the clock for the server and every client; their events
     /// are added to `events`.
     pub fn step(&mut self) {
-        self.step_elapsed(STEP);
-    }
-
-    pub fn step_elapsed(&mut self, elapsed: Duration) {
-        self.server.poll_elapsed(elapsed);
+        self.server.poll_elapsed(STEP);
         for (client, events) in self.clients.iter_mut().zip(&mut self.events) {
-            client.poll_elapsed(elapsed).unwrap();
+            client.poll_elapsed(STEP).unwrap();
             while let Some(event) = client.next_event() {
                 events.push(event);
             }

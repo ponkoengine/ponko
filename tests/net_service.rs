@@ -112,10 +112,7 @@ fn the_endpoint_is_polled_while_lockstep_waits_for_inputs() {
             thread::sleep(Duration::from_millis(1));
         }
     });
-    let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    let lockstep = Net::join(silent.local_addr().unwrap())
-        .unwrap()
-        .timeout(Duration::from_millis(600));
+    let lockstep = Net::join("127.0.0.1:9").unwrap().timeout(Duration::from_millis(600));
     let world = Game::new("guest", 1, 1)
         .lockstep(lockstep)
         .messages(guest_end)

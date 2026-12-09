@@ -224,16 +224,11 @@ impl Session {
         }
     }
 
-    /// Ticks until every client joined. Scripted links have a step limit.
-    /// Socket tests use a hang watchdog because WebSocket setup has its own thread.
+    /// Ticks until every client joined (at most `limit`).
     pub(super) fn join(&mut self, limit: usize) {
-        let watchdog = std::time::Instant::now() + Duration::from_secs(30);
-        for steps in 0.. {
+        for _ in 0..limit {
             if self.sides[1..].iter().all(|s| s.rep.is_joined()) && self.server_sees_all() {
                 return;
-            }
-            if (self.real && std::time::Instant::now() >= watchdog) || (!self.real && steps == limit) {
-                break;
             }
             self.step(|_, _| {});
         }
@@ -997,11 +992,7 @@ fn replicates_over_udp_and_websocket() {
         .unwrap();
     let udp = NetMessages::join(host.local_addr().unwrap()).unwrap();
     let web = NetMessages::join_web(&format!("ws://{}", host.web_addr().unwrap())).unwrap();
-    let endpoints = [host, udp, web]
-        .into_iter()
-        .map(|net| net.timeout(Duration::from_secs(600)))
-        .collect();
-    exercise(Session::over(endpoints, declarations, true), 600, 120);
+    exercise(Session::over(vec![host, udp, web], declarations, true), 600, 120);
 }
 
 /// The net ids of `entities` in the server's world, sorted.

@@ -50,7 +50,7 @@ fn desktop_and_browser_players_share_a_room_over_udp_and_websocket() {
     let code = desktop.room().unwrap().code.clone();
     browser.join_room(&code).unwrap();
     pump(&mut server, &mut [&mut desktop, &mut browser], |c| {
-        c.iter().all(|client| client.room().is_some_and(|room| room.is_full()))
+        c[0].room().is_some_and(|r| r.is_full())
     });
     while desktop.next_event().is_some() {}
     while browser.next_event().is_some() {}

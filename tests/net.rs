@@ -264,20 +264,26 @@ fn browser_and_desktop_players_share_one_session() {
 
 #[test]
 fn a_web_client_waits_for_a_host_that_starts_later() {
-    // Own the OS-assigned port from the start. The host begins accepting
-    // WebSocket handshakes only once its game starts polling.
+    // Pick a free port, then start the host on it only after the client
+    // began connecting: it keeps trying, as a UDP client resends its hello.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let web = Net::join_web(&format!("ws://127.0.0.1:{port}")).unwrap();
+    thread::sleep(Duration::from_millis(300));
     let host = Net::host("127.0.0.1:0", 2)
         .unwrap()
-        .accept_web("127.0.0.1:0")
+        .accept_web(("127.0.0.1", port))
         .unwrap()
         .input_delay(2);
-    let web = Net::join_web(&format!("ws://{}", host.web_addr().unwrap())).unwrap();
     assert_identical(&play(vec![host, web], 300, 60, nothing));
 }
 
 #[test]
 fn only_hosts_accept_web_players_and_urls_are_checked() {
-    let guest = Net::loopback(2).pop().unwrap();
+    let guest = Net::join("127.0.0.1:7777").unwrap();
     let err = guest.accept_web("127.0.0.1:0").unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
     assert!(Net::default().accept_web("127.0.0.1:0").is_err(), "offline is no host");
@@ -308,25 +314,23 @@ fn a_web_client_whose_host_is_not_a_websocket_server_is_lost_at_once() {
         let _ = stream.read(&mut buf);
         let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n");
     });
-    // No tick can run. Wait for the game to stop on the explicit handshake
-    // error, with a watchdog shorter than its ten-minute silence timeout.
-    let (done, stopped) = std::sync::mpsc::channel();
-    let client = thread::spawn(move || {
-        Game::new("net", 1, 1)
-            .lockstep(
-                Net::join_web(&format!("ws://{addr}/game"))
-                    .unwrap()
-                    .timeout(Duration::from_secs(600)),
-            )
-            .sim_system(|_: &mut Ctx| panic!("no tick runs without a host"))
-            .run_headless(10, |_| {});
-        done.send(()).unwrap();
-    });
-    stopped
-        .recv_timeout(Duration::from_secs(60))
-        .expect("lost on the failed handshake before its silence timeout");
-    client.join().unwrap();
+    let start = std::time::Instant::now();
+    // No tick can run: the run ends when the session is lost. The silence
+    // timeout is ten minutes, so only a client that waited for it instead of
+    // giving up at once can reach the bound below.
+    Game::new("net", 1, 1)
+        .lockstep(
+            Net::join_web(&format!("ws://{addr}/game"))
+                .unwrap()
+                .timeout(Duration::from_secs(600)),
+        )
+        .sim_system(|_: &mut Ctx| panic!("no tick runs without a host"))
+        .run_headless(10, |_| {});
     answer.join().unwrap();
+    assert!(
+        start.elapsed() < Duration::from_secs(60),
+        "lost at once, not after the silence timeout"
+    );
 }
 
 /// Player 1 alone nudges one unit: a bug that only shows on one machine.

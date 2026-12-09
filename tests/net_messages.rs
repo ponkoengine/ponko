@@ -18,32 +18,16 @@ fn step(nets: &mut [NetMessages], rounds: usize) {
         }
     }
 }
-/// Pumps real sockets without advancing a simulated protocol timer faster
-/// than their operating-system threads can deliver packets.
-fn socket_step(nets: &mut [NetMessages]) {
-    for net in nets {
-        net.poll().unwrap();
-    }
-    std::thread::sleep(Duration::from_millis(2));
-}
-
-fn socket_until(nets: &mut [NetMessages], mut done: impl FnMut(&mut [NetMessages]) -> bool) {
-    let deadline = Instant::now() + WEB_WAIT;
-    loop {
-        socket_step(nets);
-        if done(nets) {
-            return;
-        }
-        assert!(Instant::now() < deadline, "the expected socket traffic did not arrive");
+/// Like [`step`], for real sockets: waits a little each round so packets
+/// arrive even on a busy machine.
+fn step_udp(nets: &mut [NetMessages], rounds: usize) {
+    for _ in 0..rounds {
+        std::thread::sleep(Duration::from_millis(2));
+        step(nets, 1);
     }
 }
-
 fn connected(nets: &mut [NetMessages]) -> PeerId {
     step(nets, 40);
-    connected_events(nets)
-}
-
-fn connected_events(nets: &mut [NetMessages]) -> PeerId {
     let peer = nets[0]
         .events()
         .find_map(|e| match e {
@@ -153,21 +137,21 @@ fn udp_connects_and_moves_bytes_both_ways() {
     let host = NetMessages::host("127.0.0.1:0", 1).unwrap();
     let client = NetMessages::join(host.local_addr().unwrap()).unwrap();
     let mut nets = vec![host, client];
-    socket_until(&mut nets, |nets| nets.iter().all(|n| n.connected_peers() == 1));
-    let peer = connected_events(&mut nets);
+    step_udp(&mut nets, 100);
+    let peer = connected(&mut nets);
     nets[0].send(peer, Lane::Reliable, b"hello").unwrap();
     nets[1].send(PeerId::HOST, Lane::Unreliable, b"reply").unwrap();
-    let (mut hello, mut reply) = (false, false);
-    socket_until(&mut nets, |nets| {
-        hello |= nets[1]
+    step_udp(&mut nets, 50);
+    assert!(
+        nets[1]
             .events()
-            .any(|e| matches!(e, MessageEvent::Message { bytes, .. } if bytes == b"hello"));
-        reply |= nets[0]
+            .any(|e| matches!(e, MessageEvent::Message { bytes, .. } if bytes == b"hello"))
+    );
+    assert!(
+        nets[0]
             .events()
-            .any(|e| matches!(e, MessageEvent::Message { bytes, .. } if bytes == b"reply"));
-        hello && reply
-    });
-    assert!(hello && reply);
+            .any(|e| matches!(e, MessageEvent::Message { bytes, .. } if bytes == b"reply"))
+    );
 }
 
 #[test]
@@ -186,7 +170,7 @@ fn udp_and_web_clients_join_one_host_on_every_lane() {
     let mut joined = [false; 2];
     let deadline = Instant::now() + WEB_WAIT;
     while Instant::now() < deadline {
-        socket_step(&mut nets);
+        step_udp(&mut nets, 1);
         peers.extend(nets[0].events().filter_map(|e| match e {
             MessageEvent::Connected(p) => Some(p),
             _ => None,
@@ -215,7 +199,7 @@ fn udp_and_web_clients_join_one_host_on_every_lane() {
     let mut everyone = [false; 2];
     let deadline = Instant::now() + WEB_WAIT;
     while Instant::now() < deadline {
-        socket_step(&mut nets);
+        step_udp(&mut nets, 1);
         heard.extend(nets[0].events().filter_map(|e| match e {
             MessageEvent::Message { bytes, lane, .. } => Some((bytes, lane)),
             _ => None,
@@ -252,7 +236,7 @@ fn udp_and_web_clients_join_one_host_on_every_lane() {
 
 #[test]
 fn web_endpoints_check_their_role_and_url() {
-    let client = NetMessages::loopback(2).pop().unwrap();
+    let client = NetMessages::join("127.0.0.1:7777").unwrap();
     assert_eq!(
         client.accept_web("127.0.0.1:0").err().map(|e| e.kind()),
         Some(std::io::ErrorKind::InvalidInput)
@@ -273,15 +257,19 @@ fn a_closed_web_host_disconnects_its_client() {
         .unwrap();
     let web = NetMessages::join_web(&format!("ws://{}", host.web_addr().unwrap())).unwrap();
     let mut nets = vec![host, web];
-    socket_until(&mut nets, |nets| {
-        nets[1].events().any(|e| e == MessageEvent::Connected(PeerId::HOST))
-    });
+    let deadline = Instant::now() + WEB_WAIT;
+    while Instant::now() < deadline {
+        step_udp(&mut nets, 1);
+        if nets[1].events().any(|e| e == MessageEvent::Connected(PeerId::HOST)) {
+            break;
+        }
+    }
     drop(nets.remove(0));
     let mut error = None;
     let deadline = Instant::now() + WEB_WAIT;
     while Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(2));
-        if let Err(e) = nets[0].poll() {
+        if let Err(e) = nets[0].poll_elapsed(Duration::from_millis(20)) {
             error = Some(e);
             break;
         }
@@ -310,14 +298,15 @@ fn full_host_refuses_extra_clients_and_broadcast_reaches_every_client() {
     let host = NetMessages::host("127.0.0.1:0", 1).unwrap();
     let addr = host.local_addr().unwrap();
     let mut nets = vec![host, NetMessages::join(addr).unwrap()];
-    socket_until(&mut nets, |nets| nets.iter().all(|n| n.connected_peers() == 1));
-    connected_events(&mut nets);
+    step_udp(&mut nets, 100);
+    connected(&mut nets);
     nets.push(NetMessages::join(addr).unwrap());
-    socket_until(&mut nets, |nets| {
+    step_udp(&mut nets, 100);
+    assert!(
         nets[2]
             .events()
             .any(|e| matches!(e, MessageEvent::Disconnected(_, reason) if reason.contains("full")))
-    });
+    );
 
     let mut nets = NetMessages::loopback(4);
     step(&mut nets, 40);

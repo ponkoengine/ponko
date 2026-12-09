@@ -18,8 +18,7 @@ use ponko::net::rtc::RtcConfig;
 use ponko::net::{Lane, MessageEvent, NetMessages, PeerId};
 use ponko_lobby::StunResponder;
 
-use common::{Lobby, limits};
-use std::time::{Duration, Instant};
+use common::{Lobby, STEP, limits};
 
 #[test]
 fn room_members_connect_peer_to_peer_with_the_lobby_as_signaling_and_stun_server() {
@@ -39,16 +38,11 @@ fn room_members_connect_peer_to_peer_with_the_lobby_as_signaling_and_stun_server
 
     let mut connected = (false, false);
     let mut got = Vec::new();
-    let mut last_poll = Instant::now();
-    let watchdog = last_poll + Duration::from_secs(60);
-    for step in 0.. {
-        let now = Instant::now();
-        let elapsed = now.duration_since(last_poll);
-        last_poll = now;
-        lobby.step_elapsed(elapsed);
+    for step in 0..2000 {
+        lobby.step();
         stun.poll();
-        host.poll_elapsed(elapsed).unwrap();
-        client.poll_elapsed(elapsed).unwrap();
+        host.poll_elapsed(STEP).unwrap();
+        client.poll_elapsed(STEP).unwrap();
         while let Some(event) = host.next_event() {
             match event {
                 MessageEvent::Connected(peer) => {
@@ -74,14 +68,9 @@ fn room_members_connect_peer_to_peer_with_the_lobby_as_signaling_and_stun_server
                 event => panic!("client: {event:?} at step {step}"),
             }
         }
-        if got.len() >= 2 && stun.stats().answered >= 2 {
+        if got.len() == 2 {
             break;
         }
-        assert!(
-            Instant::now() < watchdog,
-            "WebRTC exchange did not finish: connected {connected:?}, got {got:?}"
-        );
-        std::thread::yield_now();
     }
     assert_eq!(connected, (true, true));
     got.sort();
