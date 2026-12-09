@@ -2475,13 +2475,26 @@ impl Graphics {
             self.assets3d.morph_entities = entities;
             return;
         }
-        world.query::<(ponko_ecs::Entity, &super::Model)>().for_each(|(e, m)| {
+        // A morph is written only for a model posed by a skeleton (its own,
+        // or the one it is a `SkinOf`): only those are visited, not every
+        // model of the world.
+        let mut push = |(e, m): (ponko_ecs::Entity, &super::Model)| {
             if morphs.get(m.mesh.slot() as usize).is_some_and(Option::is_some) {
                 entities.push(e);
             }
-        });
+        };
+        world
+            .query::<(ponko_ecs::Entity, &super::Model)>()
+            .filter::<ponko_ecs::With<super::SkinOf>>()
+            .for_each(&mut push);
+        world
+            .query::<(ponko_ecs::Entity, &super::Model)>()
+            .filter::<(ponko_ecs::With<Skeleton>, ponko_ecs::Without<super::SkinOf>)>()
+            .for_each(&mut push);
         for e in entities.iter().copied() {
-            let mesh = world.get::<super::Model>(e).unwrap().mesh;
+            let Some(mesh) = world.get::<super::Model>(e).map(|m| m.mesh) else {
+                continue;
+            };
             let Some(morph) = self.assets3d.morphs.get(mesh.slot() as usize).and_then(|m| m.clone()) else {
                 continue;
             };
