@@ -163,6 +163,10 @@ struct Request {
 struct Owed {
     count: std::sync::Mutex<usize>,
     none: std::sync::Condvar,
+    /// How many times the accept loop woke up (tests: it wakes only for a
+    /// connection, never to look for one).
+    #[cfg(test)]
+    wakes: AtomicUsize,
 }
 
 impl Owed {
@@ -383,6 +387,8 @@ fn accept_loop(
     let open = Arc::new(AtomicUsize::new(0));
     loop {
         let accepted = listener.accept();
+        #[cfg(test)]
+        owed.wakes.fetch_add(1, Ordering::SeqCst);
         if shutdown.load(Ordering::SeqCst) {
             return; // woken by the endpoint closing; drops the listener
         }
@@ -3576,17 +3582,26 @@ mod tests {
 
     #[test]
     fn new_connections_are_served_without_waiting_for_a_poll() {
+        // The accept loop blocks on the listener: it wakes once per
+        // connection and never to look for one, so a connection is served
+        // the moment it arrives. A loop that looked every 20 ms would have
+        // woken several times in the quiet 100 ms below, and once more per
+        // poll while the clients waited. Counted, not timed: a busy machine
+        // slows the round trips but can't change the count.
         let control = Control::start_with("prompt", true, false).unwrap();
-        let begun = std::time::Instant::now();
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(control.owed.wakes.load(Ordering::SeqCst), 0, "no wake without a connection");
         for i in 0..200 {
             let c = TcpStream::connect(control.addr()).unwrap();
             c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             assert_eq!(ask_with(&c, &control.token)["id"], 1, "connection {i}");
         }
-        // 5 ms a connection: far above connecting and one reply, far below
-        // an accept loop that looks for connections every 20 ms.
-        let took = begun.elapsed();
-        assert!(took < Duration::from_secs(1), "200 connections took {took:?}");
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            control.owed.wakes.load(Ordering::SeqCst),
+            200,
+            "one wake per connection, none in between"
+        );
     }
 
     #[test]
