@@ -918,6 +918,7 @@ impl Panels {
         }
         if self.editing {
             self.draw_gizmo2(&painter, ctx);
+            self.draw_guides2(&painter, ctx);
         }
     }
 }

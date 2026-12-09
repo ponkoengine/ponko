@@ -121,7 +121,18 @@ Select an entity and drag a handle:
 **World** and **Local** pick the world's axes or the entity's own. With
 **Snap** on, moves land on a grid (8 pixels in 2D, 0.5 units in 3D), turns
 go in steps (15°) and scales in steps (0.1); the fields next to it change
-the steps. A selection of several entities moves and turns about its
+the steps.
+
+With **To entities** on (2D), a move lines up with what is already in the
+level: when the selected entity's position or one of its sprite's edges
+comes within 8 screen pixels of another entity's position or sprite edge,
+the move puts them on one line, and a pink guide across the view shows
+it. Centres line up, and edges meet, so tiles and platforms sit flush.
+It works on each axis by itself (an arrow in world space only along its
+own), with the gizmo's middle or an entity dragged by itself, and the whole
+selection moves with it. What is being moved, and what hangs off it, is
+never lined up with. With the grid on too, an entity in reach wins.
+Turned sprites line up by their unturned rectangle. A selection of several entities moves and turns about its
 middle. Moving a parent carries what is attached to it.
 
 2D games get these 2D gizmos; 3D games the 3D ones, with a handle per plane
@@ -726,12 +737,15 @@ the same way, and so are the sections and buttons of the
 
 Everything behind the panels is tested without a window: the history and
 its merged drags, the unsaved marker, scene and prefab round trips, the
-file watch, the hierarchy's search (the rows it keeps and the order of
+file watch, lining a move up with other entities (centres and sprite
+edges, the nearest in reach, the locked axis left alone), the hierarchy's search (the rows it keeps and the order of
 component names), copy, cut and paste (into the same scene and another one, through
 the clipboard's text, saved and opened again, and undone back to the very
 file saved before), the gizmos' math, and the panels themselves driven by fake
 mouse and keyboard input: Ctrl+S, F2, the close question, a search typed into the
-hierarchy and **Select all**, a component added by typing its name and Enter
+hierarchy and **Select all**, a move dragged near another entity with **To
+entities** on (lined up, one undo step back to the very file saved before,
+saved and opened again where it landed), a component added by typing its name and Enter
 (undone back to the very file saved before), dragging a hierarchy row onto another, dragging a number
 in the inspector, and snapped move, rotate and scale drags in 2D and in a
 3D game, each one undo step. The newer parts are tested the same way:
