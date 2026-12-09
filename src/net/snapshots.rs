@@ -292,6 +292,7 @@ pub struct SnapshotSample<T> {
 /// assert_eq!((c.delay, c.max_extrapolation, c.capacity), (0.1, 0.25, 64));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SnapshotConfig {
     /// How far in the past remote entities are shown, in seconds. It must
     /// cover the gap between packets plus their jitter, or the buffer runs
@@ -314,6 +315,27 @@ impl Default for SnapshotConfig {
     }
 }
 impl SnapshotConfig {
+    /// The same, with [`delay`](Self::delay) set to `delay`.
+    #[must_use]
+    pub const fn with_delay(mut self, delay: f64) -> Self {
+        self.delay = delay;
+        self
+    }
+
+    /// The same, with [`max_extrapolation`](Self::max_extrapolation) set to `max_extrapolation`.
+    #[must_use]
+    pub const fn with_max_extrapolation(mut self, max_extrapolation: f64) -> Self {
+        self.max_extrapolation = max_extrapolation;
+        self
+    }
+
+    /// The same, with [`capacity`](Self::capacity) set to `capacity`.
+    #[must_use]
+    pub const fn with_capacity(mut self, capacity: usize) -> Self {
+        self.capacity = capacity;
+        self
+    }
+
     /// Checks the settings: `capacity` at least 2, and the times finite and
     /// not negative. The constructors panic with this message.
     ///
@@ -324,7 +346,7 @@ impl SnapshotConfig {
     /// ```
     /// use ponko::net::SnapshotConfig;
     /// assert!(ponko::net::SnapshotConfig::default().validate().is_ok());
-    /// assert!(ponko::net::SnapshotConfig { capacity: 1, ..Default::default() }.validate().is_err());
+    /// assert!(ponko::net::SnapshotConfig::default().with_capacity(1).validate().is_err());
     /// ```
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.capacity < 2 {
@@ -408,7 +430,7 @@ impl<T: Interpolate> SnapshotBuffer<T> {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// let b = ponko::net::SnapshotBuffer::<f32>::with_config(ponko::net::SnapshotConfig { delay: 0.2, ..Default::default() });
+    /// let b = ponko::net::SnapshotBuffer::<f32>::with_config(ponko::net::SnapshotConfig::default().with_delay(0.2));
     /// assert_eq!(b.config().delay, 0.2);
     /// ```
     pub fn with_config(config: SnapshotConfig) -> Self {
@@ -790,7 +812,7 @@ impl<T: Interpolate> SnapshotStream<T> {
     /// A stream with these settings (panics like [`SnapshotBuffer::with_config`]).
     /// ```
     /// use ponko::prelude::*;
-    /// let s = ponko::net::SnapshotStream::<f32>::with_config(ponko::net::SnapshotConfig { delay: 0.05, ..Default::default() });
+    /// let s = ponko::net::SnapshotStream::<f32>::with_config(ponko::net::SnapshotConfig::default().with_delay(0.05));
     /// assert_eq!(s.buffer().config().delay, 0.05);
     /// ```
     pub fn with_config(config: SnapshotConfig) -> Self {

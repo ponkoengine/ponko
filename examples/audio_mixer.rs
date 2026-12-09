@@ -48,10 +48,7 @@ fn setup(ctx: &mut Ctx) -> Mixer {
 
     let rate = 44_100;
     let song = ctx.audio.create(rate, &tone(rate, 4.0, &[220.0, 277.2, 329.6], 0.3));
-    let looping = SoundParams {
-        looping: true,
-        ..Default::default()
-    };
+    let looping = SoundParams::default().with_looping(true);
     ctx.audio.play_on(song, looping, music, Default::default());
     let footsteps = ctx.audio.create(rate, &tone(rate, 0.15, &[90.0, 3_000.0], 0.5));
     let dialogue = ctx.audio.create(rate, &tone(rate, 1.5, &[180.0, 360.0, 540.0], 0.6));

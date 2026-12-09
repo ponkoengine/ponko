@@ -170,6 +170,7 @@ fn client(ctx: &mut Ctx) {
             MessageEvent::Connected(host) => messages.send(*host, Lane::Reliable, b"hello").unwrap(),
             MessageEvent::Message { .. } => answer = event.decode::<u32>(),
             MessageEvent::Disconnected(_, reason) => panic!("{reason}"),
+            _ => {}
         }
     }
     if let Some(answer) = answer {
@@ -188,7 +189,7 @@ fn host(ctx: &mut Ctx) {
         match event {
             MessageEvent::Message { peer, .. } => messages.send_serde(peer, Lane::Reliable, &42u32).unwrap(),
             MessageEvent::Disconnected(..) => left = true,
-            MessageEvent::Connected(_) => {}
+            _ => {}
         }
     }
     if left {

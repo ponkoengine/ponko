@@ -27,6 +27,9 @@ use super::Input;
 /// use ponko::input::TouchPhase;
 /// assert_ne!(TouchPhase::Started, TouchPhase::Ended);
 /// ```
+///
+/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
+/// closed set (a touch starts, moves and ends (or is cancelled), on every platform).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TouchPhase {
@@ -223,12 +226,13 @@ pub struct GestureEvent {
 /// use ponko::prelude::*;
 /// use ponko::input::GestureSettings;
 /// Game::new("t", 320, 240).run_headless(0, |ctx| {
-///     ctx.input.set_gesture_settings(GestureSettings { long_press_time: 0.8, ..Default::default() });
+///     ctx.input.set_gesture_settings(GestureSettings::default().with_long_press_time(0.8));
 ///     assert_eq!(ctx.input.gesture_settings().long_press_time, 0.8);
 /// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct GestureSettings {
     /// A touch that moves farther than this from its start is a drag, not
     /// a tap or a long press. Default 10.
@@ -249,6 +253,71 @@ pub struct GestureSettings {
     pub pinch_distance: f32,
     /// Two fingers that turned by this many radians are rotating. Default 0.2.
     pub rotate_angle: f32,
+}
+
+impl GestureSettings {
+    /// The same, with [`tap_distance`](Self::tap_distance) set to `tap_distance`.
+    #[must_use]
+    pub const fn with_tap_distance(mut self, tap_distance: f32) -> Self {
+        self.tap_distance = tap_distance;
+        self
+    }
+
+    /// The same, with [`tap_time`](Self::tap_time) set to `tap_time`.
+    #[must_use]
+    pub const fn with_tap_time(mut self, tap_time: f32) -> Self {
+        self.tap_time = tap_time;
+        self
+    }
+
+    /// The same, with [`double_tap_time`](Self::double_tap_time) set to `double_tap_time`.
+    #[must_use]
+    pub const fn with_double_tap_time(mut self, double_tap_time: f32) -> Self {
+        self.double_tap_time = double_tap_time;
+        self
+    }
+
+    /// The same, with [`double_tap_distance`](Self::double_tap_distance) set to `double_tap_distance`.
+    #[must_use]
+    pub const fn with_double_tap_distance(mut self, double_tap_distance: f32) -> Self {
+        self.double_tap_distance = double_tap_distance;
+        self
+    }
+
+    /// The same, with [`long_press_time`](Self::long_press_time) set to `long_press_time`.
+    #[must_use]
+    pub const fn with_long_press_time(mut self, long_press_time: f32) -> Self {
+        self.long_press_time = long_press_time;
+        self
+    }
+
+    /// The same, with [`swipe_distance`](Self::swipe_distance) set to `swipe_distance`.
+    #[must_use]
+    pub const fn with_swipe_distance(mut self, swipe_distance: f32) -> Self {
+        self.swipe_distance = swipe_distance;
+        self
+    }
+
+    /// The same, with [`swipe_time`](Self::swipe_time) set to `swipe_time`.
+    #[must_use]
+    pub const fn with_swipe_time(mut self, swipe_time: f32) -> Self {
+        self.swipe_time = swipe_time;
+        self
+    }
+
+    /// The same, with [`pinch_distance`](Self::pinch_distance) set to `pinch_distance`.
+    #[must_use]
+    pub const fn with_pinch_distance(mut self, pinch_distance: f32) -> Self {
+        self.pinch_distance = pinch_distance;
+        self
+    }
+
+    /// The same, with [`rotate_angle`](Self::rotate_angle) set to `rotate_angle`.
+    #[must_use]
+    pub const fn with_rotate_angle(mut self, rotate_angle: f32) -> Self {
+        self.rotate_angle = rotate_angle;
+        self
+    }
 }
 
 impl Default for GestureSettings {

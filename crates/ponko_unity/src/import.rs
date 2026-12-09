@@ -36,6 +36,7 @@ const BUILTIN: &str = "0000000000000000e000000000000000";
 
 /// What an import made and what it left out, and why.
 #[derive(Debug, Default, Clone)]
+#[non_exhaustive]
 pub struct Report {
     /// Entities in the scenes written.
     pub entities: usize,

@@ -103,10 +103,9 @@ fn ground(ctx: &mut Ctx) -> Material {
 /// shallow and tints the view when the camera dives.
 pub fn lake_desc(underwater: bool) -> WaterDesc {
     let area = TILES as f32 * TILE;
-    WaterDesc {
-        underwater,
-        ..WaterDesc::lake(Vec2::ZERO, vec2(area, area), WATER).with_reflection(WaterReflection::Planar)
-    }
+    let mut desc = WaterDesc::lake(Vec2::ZERO, vec2(area, area), WATER).with_reflection(WaterReflection::Planar);
+    desc.underwater = underwater;
+    desc
 }
 
 /// Where the camera starts for `view` (`high`, `low`, `under`, `cliff`),

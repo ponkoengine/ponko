@@ -12,6 +12,7 @@ use ponko_ecs::{Component, Entity};
 /// let curve = ponko::audio::AudioRolloff::Keyed(&[(0.0, 1.0), (0.5, 0.3), (1.0, 0.0)]);
 /// ```
 #[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
 pub enum AudioRolloff {
     /// Inverse distance inside the range, silent at the maximum distance.
     #[default]
@@ -26,23 +27,24 @@ pub enum AudioRolloff {
 /// doppler); pitch is controlled by `sound.speed`. Invalid ranges are clamped.
 /// ```
 /// use ponko::prelude::*;
-/// let settings = ponko::d3::AudioSettings { max_distance: 80.0, doppler: 0.0, ..Default::default() };
+/// let settings = ponko::d3::AudioSettings::default().with_max_distance(80.0).with_doppler(0.0);
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct AudioSettings3D {
     /// Volume, pitch/playback speed and looping.
     pub sound: SoundParams,
     /// Routing bus, selected when playback starts. Defaults to `sfx`.
     /// ```
     /// # use ponko::prelude::*;
-    /// let settings = ponko::d3::AudioSettings { bus: AudioBus::default(), ..Default::default() };
+    /// let settings = ponko::d3::AudioSettings::default().with_bus(AudioBus::default());
     /// ```
     pub bus: AudioBus,
     /// Initial per-voice low-pass and shared reverb send. Update live voices
     /// with `Audio::set_effects` (including positional voices).
     /// ```
     /// # use ponko::prelude::*;
-    /// let settings = ponko::d3::AudioSettings { effects: ponko::audio::AudioEffects::default(), ..Default::default() };
+    /// let settings = ponko::d3::AudioSettings::default().with_effects(ponko::audio::AudioEffects::default());
     /// ```
     pub effects: AudioEffects,
     /// Full-volume radius, clamped to at least 0.001.
@@ -53,6 +55,57 @@ pub struct AudioSettings3D {
     pub rolloff: AudioRolloff,
     /// Velocity multiplier; zero disables doppler. Default 1, sound speed 343 m/s.
     pub doppler: f32,
+}
+
+impl AudioSettings3D {
+    /// The same, with [`sound`](Self::sound) set to `sound`.
+    #[must_use]
+    pub const fn with_sound(mut self, sound: SoundParams) -> Self {
+        self.sound = sound;
+        self
+    }
+
+    /// The same, with [`bus`](Self::bus) set to `bus`.
+    #[must_use]
+    pub const fn with_bus(mut self, bus: AudioBus) -> Self {
+        self.bus = bus;
+        self
+    }
+
+    /// The same, with [`effects`](Self::effects) set to `effects`.
+    #[must_use]
+    pub const fn with_effects(mut self, effects: AudioEffects) -> Self {
+        self.effects = effects;
+        self
+    }
+
+    /// The same, with [`min_distance`](Self::min_distance) set to `min_distance`.
+    #[must_use]
+    pub const fn with_min_distance(mut self, min_distance: f32) -> Self {
+        self.min_distance = min_distance;
+        self
+    }
+
+    /// The same, with [`max_distance`](Self::max_distance) set to `max_distance`.
+    #[must_use]
+    pub const fn with_max_distance(mut self, max_distance: f32) -> Self {
+        self.max_distance = max_distance;
+        self
+    }
+
+    /// The same, with [`rolloff`](Self::rolloff) set to `rolloff`.
+    #[must_use]
+    pub const fn with_rolloff(mut self, rolloff: AudioRolloff) -> Self {
+        self.rolloff = rolloff;
+        self
+    }
+
+    /// The same, with [`doppler`](Self::doppler) set to `doppler`.
+    #[must_use]
+    pub const fn with_doppler(mut self, doppler: f32) -> Self {
+        self.doppler = doppler;
+        self
+    }
 }
 impl Default for AudioSettings3D {
     fn default() -> Self {
@@ -465,10 +518,7 @@ mod tests {
             };
             ctx.audio.set_voice_limit(1);
             let looping = AudioSettings3D {
-                sound: crate::audio::SoundParams {
-                    looping: true,
-                    ..Default::default()
-                },
+                sound: crate::audio::SoundParams::default().with_looping(true),
                 ..Default::default()
             };
             let source = |ctx: &mut Ctx, hz: f32, priority: u8| {
@@ -511,10 +561,7 @@ mod tests {
             ctx.world.reflect::<Transform3D>();
             let sound = ctx.audio.create(100, &[0.0; 100]);
             let looping = AudioSettings3D {
-                sound: crate::audio::SoundParams {
-                    looping: true,
-                    ..Default::default()
-                },
+                sound: crate::audio::SoundParams::default().with_looping(true),
                 ..Default::default()
             };
             // The scene has one entity at index 0, without a sound source.

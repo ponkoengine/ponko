@@ -2332,10 +2332,7 @@ fn persistent_instances(ctx: &mut Ctx, mesh: Mesh) {
     let batch = ctx.gfx.create_instance_batch(
         mesh,
         &transforms,
-        InstanceBatchOptions {
-            max_distance: 500.0,
-            ..Default::default()
-        },
+        InstanceBatchOptions::default().with_max_distance(500.0),
     );
     assert_eq!(ctx.gfx.instance_batch_len(batch), Some(100_000));
     assert!(ctx.gfx.update_instance_batch(batch, &[Mat4::IDENTITY]));

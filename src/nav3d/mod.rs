@@ -94,10 +94,11 @@ impl NavSource {
 /// Height/radius round up to cells; climb rounds down, so clearance is conservative.
 /// ```
 /// use ponko::prelude::*;
-/// let settings = ponko::nav::NavBakeSettings { agent_radius: 0.4, ..Default::default() };
+/// let settings = ponko::nav::NavBakeSettings::default().with_agent_radius(0.4);
 /// assert!(settings.agent_height > 1.0);
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct NavBakeSettings {
     /// Horizontal clearance; defaults to 0.3.
     /// ```
@@ -158,6 +159,64 @@ pub struct NavBakeSettings {
     /// assert!(!ponko::nav::NavBakeSettings::default().carving);
     /// ```
     pub carving: bool,
+}
+
+impl NavBakeSettings {
+    /// The same, with [`agent_radius`](Self::agent_radius) set to `agent_radius`.
+    #[must_use]
+    pub const fn with_agent_radius(mut self, agent_radius: f32) -> Self {
+        self.agent_radius = agent_radius;
+        self
+    }
+
+    /// The same, with [`agent_height`](Self::agent_height) set to `agent_height`.
+    #[must_use]
+    pub const fn with_agent_height(mut self, agent_height: f32) -> Self {
+        self.agent_height = agent_height;
+        self
+    }
+
+    /// The same, with [`max_climb`](Self::max_climb) set to `max_climb`.
+    #[must_use]
+    pub const fn with_max_climb(mut self, max_climb: f32) -> Self {
+        self.max_climb = max_climb;
+        self
+    }
+
+    /// The same, with [`max_slope`](Self::max_slope) set to `max_slope`.
+    #[must_use]
+    pub const fn with_max_slope(mut self, max_slope: f32) -> Self {
+        self.max_slope = max_slope;
+        self
+    }
+
+    /// The same, with [`cell_size`](Self::cell_size) set to `cell_size`.
+    #[must_use]
+    pub const fn with_cell_size(mut self, cell_size: f32) -> Self {
+        self.cell_size = cell_size;
+        self
+    }
+
+    /// The same, with [`cell_height`](Self::cell_height) set to `cell_height`.
+    #[must_use]
+    pub const fn with_cell_height(mut self, cell_height: f32) -> Self {
+        self.cell_height = cell_height;
+        self
+    }
+
+    /// The same, with [`tile_size`](Self::tile_size) set to `tile_size`.
+    #[must_use]
+    pub const fn with_tile_size(mut self, tile_size: u32) -> Self {
+        self.tile_size = tile_size;
+        self
+    }
+
+    /// The same, with [`carving`](Self::carving) set to `carving`.
+    #[must_use]
+    pub const fn with_carving(mut self, carving: bool) -> Self {
+        self.carving = carving;
+        self
+    }
 }
 impl Default for NavBakeSettings {
     fn default() -> Self {

@@ -208,6 +208,7 @@ pub struct FrameGenerationStats {
 /// # Game::new("t", 1, 1).system(check).run_headless(1, |_| {});
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[non_exhaustive]
 pub struct RenderStats {
     /// Sprites drawn.
     pub sprites: usize,

@@ -66,7 +66,7 @@ fn main() {
             .map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / rate as f32).sin() * 0.2)
             .collect();
         let tone = ctx.audio.create(rate, &samples);
-        ctx.audio.play_ex(tone, SoundParams { volume: 0.1, looping: true, ..Default::default() });
+        ctx.audio.play_ex(tone, SoundParams::default().with_volume(0.1).with_looping(true));
 
         let mut log: Vec<String> = Vec::new();
         let mut typed = String::new();

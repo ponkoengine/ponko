@@ -261,7 +261,7 @@ impl core::default::Default for ponko_unity::Project
 pub fn ponko_unity::Project::default() -> Self
 impl core::fmt::Debug for ponko_unity::Project
 pub fn ponko_unity::Project::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct ponko_unity::Report
+#[non_exhaustive] pub struct ponko_unity::Report
 pub ponko_unity::Report::colliders: usize
 pub ponko_unity::Report::entities: usize
 pub ponko_unity::Report::lod_groups: usize

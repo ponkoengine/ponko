@@ -477,7 +477,7 @@ let hit = ctx.audio.load("hit.ogg");
 ctx.audio.play(hit);
 
 let theme = ctx.audio.load("theme.ogg");
-ctx.audio.play_ex(theme, SoundParams { looping: true, ..Default::default() });
+ctx.audio.play_ex(theme, SoundParams::default().with_looping(true));
 ```
 
 </div>

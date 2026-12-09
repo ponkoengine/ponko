@@ -126,6 +126,7 @@ pub(crate) const GPU_TIMING_EVERY: u32 = 16;
 /// frame's times, so they get every frame while they are on, whatever this
 /// says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum GpuTiming {
     /// The engine decides: one frame in 16, and every frame while something
     /// reads every frame, including [`Perf::set_profiling`].

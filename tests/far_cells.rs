@@ -152,10 +152,7 @@ fn clustered_levels_and_far_cells_draw_in_an_instance_batch_headless() {
             &[level(merged, start, f32::INFINITY)],
             &[Mat4::from_translation(cell.center())],
             &[],
-            ponko::render::InstanceBatchOptions {
-                cast_shadows: false,
-                ..Default::default()
-            },
+            ponko::render::InstanceBatchOptions::default().with_cast_shadows(false),
         );
         assert_eq!(ctx.gfx.instance_batch_len(cell_batch), Some(1));
     });

@@ -160,6 +160,9 @@ impl<T: Replicate + Component + Interpolate> KindAccess for Interpolated<T> {
 /// ```
 /// assert_eq!(ponko::net::RawType::F32.size(), 4);
 /// ```
+///
+/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
+/// closed set (the C types a raw component's field can have, fixed by the C ABI).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RawType {
     /// `float`.

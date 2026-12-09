@@ -373,13 +373,14 @@ fn shutdown_tells_members_and_closes_every_connection() {
 
 #[test]
 fn the_load_test_fills_every_room_and_delivers_every_relay_message() {
-    let report = ponko_lobby::load::run(&ponko_lobby::load::LoadConfig {
-        rooms: 40,
-        room_size: 3,
-        matched_rooms: 10,
-        relay_rounds: 5,
-        payload_bytes: 48,
-    })
+    let report = ponko_lobby::load::run(
+        &ponko_lobby::load::LoadConfig::default()
+            .with_rooms(40)
+            .with_room_size(3)
+            .with_matched_rooms(10)
+            .with_relay_rounds(5)
+            .with_payload_bytes(48),
+    )
     .unwrap();
     assert_eq!(report.clients, 150);
     assert_eq!(report.rooms_created, 50);

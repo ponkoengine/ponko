@@ -35,7 +35,7 @@ fn echo_host(ctx: &mut Ctx) {
         match event {
             MessageEvent::Message { peer, lane, bytes } => messages.send(peer, lane, &bytes).unwrap(),
             MessageEvent::Disconnected(..) => left = true,
-            MessageEvent::Connected(_) => {}
+            _ => {}
         }
     }
     if left {
@@ -55,6 +55,7 @@ fn counting_guest(ctx: &mut Ctx) {
             }
             MessageEvent::Message { .. } => echoed.push(event.decode::<u32>().expect("a number")),
             MessageEvent::Disconnected(_, why) => panic!("{why}"),
+            _ => {}
         }
     }
     let got = ctx.world.resource_mut::<Got>();
@@ -182,7 +183,7 @@ fn unread_events_are_reported_as_a_message_error_and_cleared_once_drained() {
                 match event {
                     MessageEvent::Connected(p) => peer = Some(p),
                     MessageEvent::Disconnected(..) => return,
-                    MessageEvent::Message { .. } => {}
+                    _ => {}
                 }
             }
             if let Some(p) = peer {

@@ -815,6 +815,7 @@ impl std::error::Error for ScenarioError {}
 /// How a scenario run stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ScenarioStatus {
     /// Installed; its first tick has not run.
     Pending,
@@ -852,6 +853,7 @@ pub struct ScenarioFailure {
 /// (`world.get_resource::<ponko::scenario::ScenarioReport>()`), and what the control endpoint's
 /// `input.scenario.status` returns.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ScenarioReport {
     /// The report's format version (the scenario format's).
     pub version: u32,

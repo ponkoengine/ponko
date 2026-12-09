@@ -445,6 +445,7 @@ pub struct GpuFeatureStatus {
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[repr(u32)]
+#[non_exhaustive]
 pub enum GpuTier {
     /// No compute shaders or storage: WebGL2 and every device below
     /// [`Baseline`](Self::Baseline). Everything draws, with the fallbacks.

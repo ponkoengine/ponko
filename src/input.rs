@@ -335,6 +335,9 @@ impl GamepadAxis {
 ///     assert_eq!(ctx.input.gamepad_stick(pad, GamepadStick::Right), Vec2::ZERO);
 /// });
 /// ```
+///
+/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
+/// closed set (a standard gamepad has two sticks).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum GamepadStick {
     /// The left stick.

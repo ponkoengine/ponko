@@ -28,6 +28,7 @@ fn host(ctx: &mut Ctx) {
                 println!("host: {peer:?} left ({reason})");
                 done = true;
             }
+            _ => {}
         }
     }
     if done {
@@ -44,6 +45,7 @@ fn client(ctx: &mut Ctx) {
             MessageEvent::Connected(host) => messages.send(*host, Lane::Reliable, b"hello").unwrap(),
             MessageEvent::Message { .. } => answer = event.decode::<u32>(),
             MessageEvent::Disconnected(_, reason) => panic!("{reason}"),
+            _ => {}
         }
     }
     if let Some(answer) = answer {

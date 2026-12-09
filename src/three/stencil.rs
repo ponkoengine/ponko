@@ -9,6 +9,9 @@
 /// # use ponko::render::StencilCompare;
 /// assert_eq!(StencilCompare::default(), StencilCompare::Always);
 /// ```
+///
+/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
+/// closed set (the eight comparisons every GPU API has).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[repr(u32)]
 pub enum StencilCompare {
@@ -38,6 +41,9 @@ pub enum StencilCompare {
 /// # use ponko::render::StencilOp;
 /// assert_eq!(StencilOp::default(), StencilOp::Keep);
 /// ```
+///
+/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
+/// closed set (the stencil operations every GPU API has (wgpu, WebGPU, Vulkan, Metal, Direct3D)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[repr(u32)]
 pub enum StencilOp {

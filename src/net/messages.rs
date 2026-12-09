@@ -147,6 +147,7 @@ impl PeerId {
 /// assert!(matches!(ponko::net::MessageEvent::Connected(ponko::net::PeerId::HOST), ponko::net::MessageEvent::Connected(_)));
 /// ```
 #[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum MessageEvent {
     /// A peer can now receive messages.
     /// ```
@@ -204,6 +205,7 @@ impl MessageEvent {
 /// assert_eq!(ponko::net::MessageStats::default().bytes_sent, 0);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MessageStats {
     /// Successfully submitted datagrams (including simulated loss).
     /// ```

@@ -79,10 +79,7 @@ pub fn carve(b: &mut Bench) {
             name,
             200,
             || {
-                let settings = NavBakeSettings {
-                    carving: true,
-                    ..Default::default()
-                };
+                let settings = NavBakeSettings::default().with_carving(true);
                 let nav = NavMesh3D::bake(&[ground(bumps)], settings).expect("bake");
                 let mut obstacle = NavObstacle::new(vec3(-2.0, 1.0, -2.0), vec3(0.6, 1.0, 0.3));
                 obstacle.yaw = 0.5;
@@ -122,10 +119,7 @@ fn village() -> Vec<NavSource> {
 pub fn save_load(b: &mut Bench) {
     let sources = village();
     for (suffix, carving) in [("", false), ("-carving", true)] {
-        let settings = NavBakeSettings {
-            carving,
-            ..Default::default()
-        };
+        let settings = NavBakeSettings::default().with_carving(carving);
         b.run(
             &format!("nav3d/bake-village{suffix}"),
             3,

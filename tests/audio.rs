@@ -60,11 +60,10 @@ fn wav_files_load() {
         assert!((tone.seconds() - 0.25).abs() < 0.01, "{}", tone.seconds());
         ctx.audio.play_ex(
             tone,
-            SoundParams {
-                volume: 0.5,
-                speed: 2.0,
-                looping: true,
-            },
+            SoundParams::default()
+                .with_volume(0.5)
+                .with_speed(2.0)
+                .with_looping(true),
         );
     });
 }
@@ -191,11 +190,10 @@ fn started_lists_what_was_played_with_its_bus_and_volume_and_each_gets_its_own_h
         let a = ctx.audio.play(beep);
         let b = ctx.audio.play_on(
             beep,
-            SoundParams {
-                volume: 0.25,
-                speed: 2.0,
-                looping: true,
-            },
+            SoundParams::default()
+                .with_volume(0.25)
+                .with_speed(2.0)
+                .with_looping(true),
             music,
             ponko::audio::AudioEffects::default(),
         );
@@ -280,13 +278,7 @@ fn a_test_hears_what_a_click_played_and_sees_the_game_ask_to_quit() {
         .sim_system(|ctx: &mut Ctx| {
             if ctx.input.mouse_pressed(MouseButton::Left) {
                 let (beep, volume) = (*ctx.world.resource::<Sound>(), ctx.input.mouse_pos().x / 800.0);
-                ctx.audio.play_ex(
-                    beep,
-                    SoundParams {
-                        volume,
-                        ..Default::default()
-                    },
-                );
+                ctx.audio.play_ex(beep, SoundParams::default().with_volume(volume));
             }
             if ctx.input.key_pressed(Key::Q) {
                 ctx.quit();

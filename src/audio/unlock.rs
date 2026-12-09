@@ -131,10 +131,7 @@ mod tests {
         Waiting::new(
             id,
             id as u32 * 10,
-            SoundParams {
-                looping,
-                ..Default::default()
-            },
+            SoundParams::default().with_looping(looping),
             AudioBus::default(),
             AudioEffects::default(),
         )

@@ -601,13 +601,7 @@ fn load_sounds(ctx: &mut Ctx) -> Sounds {
 /// Plays a sound effect.
 fn sfx(ctx: &mut Ctx, pick: fn(&Sounds) -> Sound) {
     let sound = pick(ctx.world.resource::<Sounds>());
-    ctx.audio.play_ex(
-        sound,
-        SoundParams {
-            volume: 0.6,
-            ..SoundParams::default()
-        },
-    );
+    ctx.audio.play_ex(sound, SoundParams::default().with_volume(0.6));
 }
 
 fn notice(ctx: &mut Ctx, text: impl Into<String>) {
@@ -1623,14 +1617,8 @@ impl Plugin for Music {
     }
     fn setup(&self, ctx: &mut Ctx) {
         let music = ctx.world.resource::<Sounds>().music;
-        ctx.audio.play_ex(
-            music,
-            SoundParams {
-                volume: 0.35,
-                looping: true,
-                ..SoundParams::default()
-            },
-        );
+        ctx.audio
+            .play_ex(music, SoundParams::default().with_volume(0.35).with_looping(true));
     }
 }
 

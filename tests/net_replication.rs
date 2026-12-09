@@ -214,10 +214,7 @@ fn a_remote_vehicle_is_drawn_smoothly_over_a_clean_link() {
 fn a_remote_vehicle_survives_packet_loss_and_reordering() {
     // Every 4th datagram lost and the transport delivers newest-first: with
     // a longer delay and Hermite smoothing the picture stays continuous.
-    let config = SnapshotConfig {
-        delay: 0.15,
-        ..Default::default()
-    };
+    let config = SnapshotConfig::default().with_delay(0.15);
     let frames = stream_to_host(4, config);
     assert!(biggest_jump(&frames) < 0.8, "{}", biggest_jump(&frames));
     assert!(worst_error(&frames) < 2.5, "{}", worst_error(&frames));
@@ -623,18 +620,13 @@ mod declared_replication_misuse {
     #[test]
     #[should_panic(expected = "Replication::interest: InterestConfig: needs 1 to 8 tiers")]
     fn an_invalid_interest_config_is_refused() {
-        let _ = Replication::new().interest(InterestConfig {
-            tiers: Vec::new(),
-            ..InterestConfig::default()
-        });
+        let _ = Replication::new().interest(InterestConfig::default().with_tiers(Vec::new()));
     }
 
     #[test]
     #[should_panic(expected = "Replication::interpolated_with: SnapshotConfig: capacity must be at least 2")]
     fn an_invalid_interpolation_config_is_refused() {
-        let _ = Replication::new().interpolated_with::<ponko::d2::Transform>(SnapshotConfig {
-            capacity: 1,
-            ..SnapshotConfig::default()
-        });
+        let _ =
+            Replication::new().interpolated_with::<ponko::d2::Transform>(SnapshotConfig::default().with_capacity(1));
     }
 }

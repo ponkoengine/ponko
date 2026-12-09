@@ -230,6 +230,7 @@ impl Default for LodSettings {
 /// Which level or levels of a [`LodGroup`] are drawn, from
 /// [`LodGroup::pick`].
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum LodPick {
     /// Smaller than the last level's threshold: nothing is drawn.
     Culled,

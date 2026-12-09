@@ -120,19 +120,16 @@ fn declarations(s: Scenario) -> Replication {
     }
     // Each client sees about a fifth of the square: near entities every
     // tick, farther ones every 4th.
-    r.interest(InterestConfig {
-        tiers: vec![
-            InterestTier {
-                radius: 250.0,
-                every: 1,
-            },
-            InterestTier {
-                radius: 500.0,
-                every: 4,
-            },
-        ],
-        ..InterestConfig::default()
-    })
+    r.interest(InterestConfig::default().with_tiers(vec![
+        InterestTier {
+            radius: 250.0,
+            every: 1,
+        },
+        InterestTier {
+            radius: 500.0,
+            every: 4,
+        },
+    ]))
     .position(|world, e| world.get::<Mover>(e).map(|m| m.at.extend(0.0)))
 }
 

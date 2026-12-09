@@ -59,11 +59,7 @@ fn main() {
             // Music asked for before any click: in a browser it starts at
             // the first one (`ctx.audio.unlocked()` turns true then).
             if let Ok(music) = music {
-                let quiet_loop = SoundParams {
-                    volume: 0.05,
-                    looping: true,
-                    ..Default::default()
-                };
+                let quiet_loop = SoundParams::default().with_volume(0.05).with_looping(true);
                 ctx.audio.play_ex(music, quiet_loop);
             }
             ctx.world.insert_resource(Fixture {

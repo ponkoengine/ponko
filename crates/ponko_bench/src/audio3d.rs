@@ -56,14 +56,9 @@ pub fn run(b: &mut Bench) {
             };
             for i in 0..SOURCES {
                 let at = vec3(next() * 200.0 - 100.0, 0.0, next() * 200.0 - 100.0);
-                let settings = AudioSettings {
-                    sound: SoundParams {
-                        looping: true,
-                        ..Default::default()
-                    },
-                    max_distance: 30.0,
-                    ..Default::default()
-                };
+                let settings = AudioSettings::default()
+                    .with_sound(SoundParams::default().with_looping(true))
+                    .with_max_distance(30.0);
                 ctx.world
                     .spawn((Transform::at(at), AudioSource::new(hums[i % hums.len()], settings)));
             }

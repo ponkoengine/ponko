@@ -1518,6 +1518,7 @@ fn exposed_range(range: f32, intensity: f32, scale: f32) -> f32 {
 
 /// What a glTF file's light is.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum ModelLightKind {
     /// A point light (`KHR_lights_punctual`'s `point`).
     Point(PointLight3D),
