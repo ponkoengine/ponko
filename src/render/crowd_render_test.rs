@@ -11,7 +11,7 @@
 //! wall. Skips without a GPU.
 use super::render_test_support::{self as support, Image, Tolerance};
 use super::static_batch_render_test::{BatchRig, RigSetup, glow};
-use crate::anim::{AnimationClip, AnimationTrack, Interpolation, Joint, JointAnimation, Skeleton};
+use crate::anim::{AnimationClip, AnimationTrack, Interpolation, JointAnimation, Skeleton, SkeletonJoint};
 use crate::d3::Transform as Transform3D;
 use crate::prelude::*;
 use crate::render::traffic;
@@ -36,8 +36,8 @@ pub(super) fn figure() -> (Skeleton, MeshData) {
 /// triangles a cut squared), for a character of a realistic size.
 pub(super) fn figure_with(cuts: u32) -> (Skeleton, MeshData) {
     let skeleton = Skeleton::new(vec![
-        Joint::new("hips", None),
-        Joint::new("chest", 0).with_rest(Transform3D::at(PIVOT)),
+        SkeletonJoint::new("hips", None),
+        SkeletonJoint::new("chest", 0).with_rest(Transform3D::at(PIVOT)),
     ]);
     let mut mesh = MeshData::default();
     let mut cuboid = |min: Vec3, max: Vec3, weigh: &dyn Fn(Vec3) -> ([u16; 4], [f32; 4])| {
@@ -842,7 +842,7 @@ fn a_crowd_behind_a_wall_draws_none_of_it() {
 
 /// A skinned unit cube (every corner on the one joint of `skeleton`).
 fn skinned_cube() -> (Skeleton, MeshData) {
-    let skeleton = Skeleton::new(vec![Joint::new("root", None)]);
+    let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);
     let mut cube = MeshData::cube(1.0);
     cube.joints = vec![[0; 4]; cube.positions.len()];
     cube.weights = vec![[1.0, 0.0, 0.0, 0.0]; cube.positions.len()];
@@ -1796,4 +1796,125 @@ fn a_crowd_mirror_reflects_like_a_model_on_the_weakest_tier_with_reflections() {
         p[0] < 40 && p[0] + 80 < c[0],
         "no reflections, no red on the crowd floor: {p:?}"
     );
+}
+
+/// Far from the origin: 48 km out, at a whole number of metres, so a shift
+/// by it loses nothing.
+const FAR: Vec3 = Vec3::new(40960.0, 0.0, -24576.0);
+
+/// Three figures playing the bend at `at`, seen from 5 m in front, after
+/// 30 frames (half the bend). With `shift`, the world origin then moves to
+/// `at` (the crowd and the camera land at the origin); with `resend` too,
+/// the crowd's records as the game made them are sent again after the
+/// shift, as a renderer that moved nothing itself would need (which starts
+/// their clips again). The image of the next frame, or `None` without a GPU.
+fn bending_crowd_at(compute: bool, at: Vec3, shift: bool, resend: bool) -> Option<Image> {
+    let mut rig = BatchRig::new(RigSetup {
+        compute,
+        ..Default::default()
+    })?;
+    rig.ctx.scene3d.camera.position = at + vec3(0.0, 1.1, 5.0);
+    rig.ctx.scene3d.camera.look_at(at + vec3(0.0, 1.1, 0.0));
+    let (skeleton, data) = figure();
+    let mesh = skinned_mesh(&mut rig, &data, glow(Color::WHITE), &skeleton);
+    let animation = CrowdAnimation::bake(&skeleton, &[CrowdClip::once(bend(&skeleton))], 30.0);
+    let people: Vec<CrowdInstance> = [-1.6, 0.0, 1.6]
+        .into_iter()
+        .map(|x| CrowdInstance::new(Mat4::from_translation(at + vec3(x, 0.0, 0.0))).playing(0, 0.0))
+        .collect();
+    let c = crowd(
+        &mut rig,
+        &animation,
+        &[CrowdLevel::new(mesh, 0.0, f32::INFINITY)],
+        &people,
+        CrowdOptions::default(),
+    );
+    for _ in 0..30 {
+        rig.frame();
+    }
+    if shift {
+        rig.shift_origin(at);
+        if resend {
+            upload(&mut rig, c);
+        }
+    }
+    Some(rig.image())
+}
+
+#[test]
+fn a_crowd_far_from_the_origin_draws_as_at_the_origin_after_a_shift_and_keeps_its_clock() {
+    for compute in [true, false] {
+        let Some(home) = bending_crowd_at(compute, Vec3::ZERO, false, false) else {
+            return;
+        };
+        let shifted = bending_crowd_at(compute, FAR, true, false).expect("a GPU, as above");
+        let lit = |i: &Image| i.fraction(0..i.width, 0..i.height, |p| p[0] > 128);
+        assert!(lit(&home) > 0.02, "compute {compute}: the crowd draws ({})", lit(&home));
+        let d = support::diff_within(&shifted, &home, SAME_POSE);
+        eprintln!("compute {compute}: shifted from 48 km against at the origin {d}");
+        support::keep_image(&shifted);
+        assert!(
+            d.within(SAME_POSE),
+            "compute {compute}: the crowd shifted from 48 km away doesn't draw as the one at the origin: {d}"
+        );
+        // Negative control: the crowd's records sent again after the shift
+        // (where they belong, but with their clips started again) are told
+        // apart, so the check sees the clock.
+        let resent = bending_crowd_at(compute, FAR, true, true).expect("a GPU, as above");
+        let control = support::diff_within(&resent, &home, SAME_POSE);
+        assert!(
+            !control.within(SAME_POSE),
+            "compute {compute}: a crowd whose clips started again passes ({control}): the check compares nothing"
+        );
+        // And one the renderer didn't move is not on screen at all.
+        let mut rig = BatchRig::new(RigSetup {
+            compute,
+            ..Default::default()
+        })
+        .expect("a GPU, as above");
+        rig.ctx.scene3d.camera.position = vec3(0.0, 1.1, 5.0);
+        rig.ctx.scene3d.camera.look_at(vec3(0.0, 1.1, 0.0));
+        let (skeleton, data) = figure();
+        let mesh = skinned_mesh(&mut rig, &data, glow(Color::WHITE), &skeleton);
+        let animation = CrowdAnimation::bake(&skeleton, &[CrowdClip::once(bend(&skeleton))], 30.0);
+        let level = CrowdLevel::new(mesh, 0.0, f32::INFINITY);
+        let far = [CrowdInstance::new(Mat4::from_translation(FAR))];
+        crowd(&mut rig, &animation, &[level], &far, CrowdOptions::default());
+        assert_eq!(
+            lit(&rig.image()),
+            0.0,
+            "compute {compute}: an unmoved crowd 48 km away draws nothing here"
+        );
+    }
+}
+
+#[test]
+fn an_origin_shift_moves_the_engines_crowd_records_and_boxes_only_by_their_translation() {
+    let Some(mut rig) = BatchRig::new(RigSetup::default()) else {
+        return;
+    };
+    let (skeleton, data) = figure();
+    let mesh = skinned_mesh(&mut rig, &data, glow(Color::WHITE), &skeleton);
+    let animation = CrowdAnimation::bake(&skeleton, &[bend(&skeleton).into()], 30.0);
+    let person = CrowdInstance::new(Mat4::from_translation(FAR + vec3(1.0, 0.0, 0.0))).playing(0, 0.25);
+    let c = crowd(
+        &mut rig,
+        &animation,
+        &[CrowdLevel::new(mesh, 0.0, f32::INFINITY)],
+        &[person],
+        CrowdOptions::default(),
+    );
+    let before = {
+        let d = rig.ctx.gfx.assets3d.crowds[c.id as usize].as_ref().unwrap();
+        (d.records[0], d.boxes[0].center, d.min, d.max)
+    };
+    rig.shift_origin(FAR);
+    let d = rig.ctx.gfx.assets3d.crowds[c.id as usize].as_ref().unwrap();
+    let r = d.records[0];
+    assert_eq!(r.instance.model[3], [1.0, 0.0, 0.0, before.0.instance.model[3][3]]);
+    assert_eq!(&r.instance.model[..3], &before.0.instance.model[..3]);
+    assert_eq!(r.instance.color, before.0.instance.color);
+    assert_eq!(r.anim, before.0.anim, "the animation words don't move");
+    assert_eq!(d.boxes[0].center, before.1 - FAR);
+    assert_eq!((d.min, d.max), (before.2 - FAR, before.3 - FAR));
 }

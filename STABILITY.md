@@ -147,13 +147,13 @@ compiling in its patch releases. So do what a plugin adds through:
 
 - **A release is scope, not a date.** P1 issues define a minor; what is not
   ready moves to the next one instead of delaying or rushing the release.
-- **What each minor holds.** 0.2.0 carries everything planned after 0.1.0
-  (2D, 3D production and text, multiplayer and platforms, and the research
-  that was waiting) except the 1.0 freeze work: the roadmap
-  ([ROADMAP.md](ROADMAP.md)) names its scope by outcome, and the milestone
-  `0.2.0` has the live list. 0.3.0 starts as the release that removes what
-  0.2.0 deprecates, and gets its further scope when 0.2.0 is out. 0.2.0
-  keeps the right to change the API; the freeze review comes after it.
+- **What each minor holds.** 0.2.0 (released 2026-12-07) carried
+  everything planned after 0.1.0 (2D, 3D production and text, multiplayer
+  and platforms, and the research that was waiting) except the 1.0 freeze
+  work. 0.2.1 is what `main` added since then, additive only. 0.3.0 removes
+  what 0.2.0 deprecated and makes the types that will grow non-exhaustive;
+  the roadmap ([ROADMAP.md](ROADMAP.md)) names each release's scope, and the
+  milestones `0.2.x` and `0.3.0` have the live lists.
 - **Release candidates.** From 0.2.0 on, a minor is published as
   `0.y.0-rc.1` at least a week before the release. Cargo never selects a
   release candidate unless the version is written out

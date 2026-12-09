@@ -23,8 +23,8 @@ use ponko::anim::{AnimationParameter, ParamId, StateId};
 use ponko::d2::Transform;
 use ponko::prelude::*;
 use ponko::skeleton2d::{
-    BonePose, BoneTrack, Clip, IkConstraint, Key, MeshVertex, Skeleton, SkeletonData, SkeletonGraph, SkeletonMotion,
-    SkeletonState, SkinnedMesh, SpritePart,
+    BonePose, BoneTrack, Clip, IkConstraint, Keyframe, MeshVertex, Skeleton, SkeletonData, SkeletonGraph,
+    SkeletonMotion, SkeletonState, SkinnedMesh, SpritePart,
 };
 
 use crate::{Bench, report};
@@ -103,13 +103,13 @@ fn rig(texture: Texture) -> Arc<SkeletonData> {
             track.rotate = (0..5)
                 .map(|k| {
                     let t = k as f32 / 4.0;
-                    Key::new(t, swing * (std::f32::consts::TAU * t + phase).sin())
+                    Keyframe::new(t, swing * (std::f32::consts::TAU * t + phase).sin())
                 })
                 .collect();
             track.translate = vec![
-                Key::new(0.0, Vec2::ZERO),
-                Key::new(0.5, vec2(0.0, -2.0)),
-                Key::new(1.0, Vec2::ZERO),
+                Keyframe::new(0.0, Vec2::ZERO),
+                Keyframe::new(0.5, vec2(0.0, -2.0)),
+                Keyframe::new(1.0, Vec2::ZERO),
             ];
             clip = clip.with_bone_track(track);
         }

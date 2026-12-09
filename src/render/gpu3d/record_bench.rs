@@ -48,6 +48,26 @@ pub struct RecordBench {
     adapter: String,
 }
 
+/// The `view_formats` of an sRGB image on `device`, as the engine gives its
+/// images: the linear format, or none on wgpu's OpenGL backend, which has no
+/// view formats (`DownlevelFlags::VIEW_FORMATS`). A renderer drawing such
+/// images is then made `without_linear_views` ([`match_views`]).
+pub(super) fn image_view_formats(device: &wgpu::Device) -> &'static [wgpu::TextureFormat] {
+    if device.adapter_info().backend == wgpu::Backend::Gl {
+        &[]
+    } else {
+        &[wgpu::TextureFormat::Rgba8Unorm]
+    }
+}
+
+/// Turns off `renderer`'s linear views where the benchmark's images have
+/// no view formats ([`image_view_formats`]), as the window's renderer does.
+pub(super) fn match_views(device: &wgpu::Device, renderer: &mut super::Renderer3D) {
+    if image_view_formats(device).is_empty() {
+        renderer.without_linear_views();
+    }
+}
+
 /// The texture bind group layout the 3D renderer is built with, a sampler
 /// for it, and texture 0: one white pixel. Shared by the offscreen benchmarks.
 pub(super) fn white_texture(
@@ -87,7 +107,7 @@ pub(super) fn white_texture(
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+        view_formats: image_view_formats(device),
     });
     queue.write_texture(
         white.as_image_copy(),
@@ -162,6 +182,7 @@ impl RecordBench {
         });
         let target = output.create_view(&Default::default());
         let mut renderer = Renderer3D::new(&device, &layout, output.format(), 0, &white, 4, true);
+        match_views(&device, &mut renderer);
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(scene.size.0 as f32, scene.size.1 as f32));
         ctx.scene3d.sky.atmosphere = scene.effects;
         if scene.effects {

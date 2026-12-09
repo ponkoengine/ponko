@@ -1,7 +1,8 @@
-//! CPU-only RGBA8 comparison for tools and render tests.
-//! Preserves the renderer's symmetric edge allowance. SSIM uses global Rec.709
-//! luminance with standard constants (K1=.01, K2=.03, L=255): inexpensive,
-//! interpretable structural evidence, never a replacement for pixel thresholds.
+//! Compare RGBA8 images in render tests and tools. Reports include
+//! per-channel differences, outlier regions, and a luminance similarity score.
+//!
+//! See [GPU regression tests](https://ponko.dev/guide/render-tests.html) for
+//! how Ponko uses these measures to compare rendered frames.
 use std::path::Path;
 
 /// The class of failure; match with a wildcard for future kinds.
@@ -17,6 +18,16 @@ pub enum ErrorKind {
 }
 
 /// A comparison failure, with an optional file and underlying cause.
+///
+/// ```
+/// use ponko_image_diff::{ErrorKind, Image, Tolerance, compare};
+///
+/// let malformed = Image { width: 1, height: 1, rgba: &[255, 0, 0] };
+/// let tolerance = Tolerance { channel: 0, outliers: 0.0, edge: 0 };
+/// let error = compare(&malformed, &malformed, tolerance).unwrap_err();
+/// assert_eq!(error.kind(), ErrorKind::Invalid);
+/// assert!(error.path().is_none());
+/// ```
 #[derive(Clone, Debug)]
 pub struct Error {
     kind: ErrorKind,
@@ -239,6 +250,17 @@ fn excess(a: &Image<'_>, b: &Image<'_>, x: usize, y: usize, tolerance: Tolerance
 /// How `a` differs from `b` under `tolerance`: its `channel`, and its
 /// allowance for edges (see [`Tolerance`]). Returns an error for size mismatch,
 /// malformed/empty buffers or a non-finite/out-of-range outlier fraction.
+///
+/// ```
+/// use ponko_image_diff::{Image, Tolerance, compare};
+///
+/// let reference = Image { width: 1, height: 1, rgba: &[100, 0, 0, 255] };
+/// let actual = Image { rgba: &[102, 0, 0, 255], ..reference };
+/// let tolerance = Tolerance { channel: 2, outliers: 0.0, edge: 0 };
+/// let difference = compare(&reference, &actual, tolerance).unwrap();
+/// assert_eq!(difference.max_channel, 2);
+/// assert!(difference.within(tolerance));
+/// ```
 pub fn compare(a: &Image<'_>, b: &Image<'_>, tolerance: Tolerance) -> Result<Diff, Error> {
     if (a.width, a.height) != (b.width, b.height) {
         return Err(Error::invalid(format!(

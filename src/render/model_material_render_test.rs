@@ -5,7 +5,7 @@
 use super::gpu::GpuTexture;
 use super::gpu3d::*;
 #[allow(unused_imports)]
-use crate::anim::{Joint, MorphTarget, Skeleton, SkinOf};
+use crate::anim::{MorphTarget, Skeleton, SkeletonJoint, SkinOf};
 #[allow(unused_imports)]
 use crate::d3::Transform as Transform3D;
 use crate::prelude::*;
@@ -66,7 +66,7 @@ impl Rig {
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+            view_formats: super::render_test_support::image_view_formats(&device),
         });
         queue.write_texture(
             white.as_image_copy(),
@@ -443,7 +443,7 @@ fn skinned_and_morphing_models_draw_with_the_override() {
     let Some(mut rig) = Rig::new(true) else {
         return;
     };
-    let skeleton = Skeleton::new(vec![Joint::new("root", None)]);
+    let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);
     let (mut bent, [left, right]) = two_cubes();
     bent.joints = vec![[0; 4]; bent.positions.len()];
     bent.weights = vec![[1.0, 0.0, 0.0, 0.0]; bent.positions.len()];

@@ -10,7 +10,7 @@
 | Rust 1.95 or newer | everything | `rustup update stable` |
 | On Linux: the ALSA and udev development files, and `pkg-config` | sound and gamepads, which are on by default | `sudo apt-get install libasound2-dev libudev-dev` (Debian, Ubuntu); other distributions in [Troubleshooting](troubleshooting.md#linux-the-build-stops-in-alsa-sys-or-libudev-sys) |
 | A GPU driver: Metal (macOS), Direct3D 12 or Vulkan (Windows), Vulkan (Linux) | games that open a window | headless tests and simulations need no GPU |
-| The `ponko` command | `ponko new` and packaging | `cargo install ponko_cli --version 0.2.0-rc.1` (below) |
+| The `ponko` command | `ponko new` and packaging | `cargo install ponko_cli` (below) |
 
 ## A new project
 
@@ -18,7 +18,7 @@ The `ponko` command makes a project that builds, tests and can be driven by
 an AI agent as it is:
 
 ```sh
-cargo install ponko_cli --version 0.2.0-rc.1
+cargo install ponko_cli
 ponko new my_game        # a 2D game; --3d for a 3D game, --headless for a simulation
 cd my_game
 cargo test               # headless tests: no window, no GPU
@@ -37,10 +37,7 @@ and the numbers for the 3D tutorial and release builds. After that,
 change on the same machine. If the build or the window fails, see
 [Troubleshooting](troubleshooting.md).
 
-`ponko_cli` is new in 0.2. Until 0.2.0 is released, Cargo installs its
-release candidate only when the command names its version, as above; plain
-`cargo install ponko_cli` finds no version yet. The newest from the
-repository: `cargo install ponko_cli --git https://github.com/ponkoengine/ponko`.
+`ponko_cli` is new in 0.2. The newest from the repository instead: `cargo install ponko_cli --git https://github.com/ponkoengine/ponko`.
 [The `ponko` command](cli.md) lists every command and option.
 
 | Template | Engine features | What's in it |
@@ -60,7 +57,7 @@ Each project has:
 - `assets/` with a `settings.json` of numbers to tune, which a debug build
   reloads when you save it ([Data files](data-files.md));
 - `.mcp.json`, which registers [`ponko-mcp`](agents.md) for your coding agent
-  (`cargo install ponko_mcp --version 0.2.0-rc.1` once), and `AGENTS.md` (`CLAUDE.md` points at it)
+  (`cargo install ponko_mcp` once), and `AGENTS.md` (`CLAUDE.md` points at it)
   with the commands, the layout and a pointer to [the agents chapter](agents.md).
 
 [Key concepts](key-concepts.md) explains the parts of the project's code
@@ -114,22 +111,22 @@ To start by hand instead, add the engine to a new project from crates.io:
 
 ```sh
 cargo new my_game && cd my_game
-cargo add ponko@0.2.0-rc.1
+cargo add ponko
 ```
 
-Until 0.2.0 is released, plain `cargo add ponko` gives 0.1.0, which this guide
-doesn't describe. In `Cargo.toml` the command above writes:
+In `Cargo.toml` the command above writes:
 
 ```toml
 [dependencies]
-ponko = "0.2.0-rc.1"
+ponko = "0.2"
 ```
 
 Its API reference is [on docs.rs](https://docs.rs/ponko/latest/ponko/).
 **This guide matches the `main` branch**, which can be ahead of the release on
 crates.io: the note under every page's title names the version `main` is at and
-says how many changes it has that no release has yet. A page can describe an API
-that is only on `main`, and the tutorials need the newest release (or `main`).
+says how many changes it has that no release has yet. A section or call that is
+only on `main` says so: **not in 0.2.0**, on `main` for 0.2.1. Everything else,
+the tutorials included, works with the newest release from crates.io.
 To use `main`, depend on it instead:
 `ponko = { git = "https://github.com/ponkoengine/ponko" }` (or
 `cargo add ponko --git https://github.com/ponkoengine/ponko`); the guide's
@@ -138,8 +135,10 @@ what each release added. [The API reference](api.md#which-version-the-guide-matc
 says how to build the reference for `main` locally, with the features the
 3D, physics and navigation chapters need.
 
-Then in `src/main.rs` (Rust) or `main.cpp` (C++, see [C and C++](c-cpp.md)
-for building):
+Then in `src/main.rs` (Rust) or `main.cpp` (C++: the function below, with
+`#include "ponko.hpp"` above it and a `main` that calls it; [C and
+C++](c-cpp.md#get-the-library) has the whole file, the library to download and
+the build):
 
 <div class="lang-pair">
 <div>
@@ -181,9 +180,24 @@ mkdir -p assets
 curl -L -o assets/crab.png https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/crab.png
 ```
 
-Without the file, `load_texture` stops the game at start with an error that
-the asset was not found. A project from `ponko new` (above) needs no
-picture: its square is drawn in code.
+Without the file, `load_texture` stops the game at start with a message
+that names the file, the folders it looked in and what to do:
+
+```text
+thread 'main' panicked at src/main.rs:5:28:
+ponko: "crab.png" not found in assets/. Looked in:
+  /home/you/my_game/assets (next to Cargo.toml, in the working directory; no such folder)
+  /home/you/my_game/target/debug/assets (next to the program; no such folder)
+Check spelling and case, or place the file under one of these assets/ folders. Nearby names: (none)
+Hint: none of these assets/ folders exists: make an assets/ folder next to Cargo.toml (where `cargo run` looks) and put the file in it.
+```
+
+That is the message on `main` (**not in 0.2.0**). 0.2.0 names a file inside
+the engine instead of your line, lists the folders without the reasons and
+the hint, and on macOS follows the message with a second panic ("panic in a
+function that cannot unwind"), a backtrace and an abort: the first message
+is the one that says what is wrong. A project from `ponko new` (above) needs
+no picture: its square is drawn in code.
 
 `setup` runs once and returns a closure that runs every frame. In C++, the
 per-frame code is a frame `system` and the state lives in variables it

@@ -94,6 +94,73 @@ pub(super) struct FrameUniform {
     /// and z, then 1 / width and 1 / depth (all zero without a map); [1] the
     /// steps along x and z (texels - 1), the height outside the map, 0.
     pub(super) terrain_height: [[f32; 4]; 2],
+    /// Camera-relative rendering's render origin (xyz; w 0): every world
+    /// position in this uniform is measured from it, and the vertex stage
+    /// takes it off each model's translation. Zero with it off.
+    pub(super) render_origin: [f32; 4],
+}
+
+/// `m` (world to clip) as seen from `origin` instead of zero: `m` times the
+/// translation by `origin`, worked out in `f64`. For matrices built in
+/// absolute coordinates (shadow views): their own rounding stays, a fixed
+/// offset of the whole view, but no large product is left for the GPU.
+pub(super) fn from_origin(m: [[f32; 4]; 4], origin: glam::Vec3) -> [[f32; 4]; 4] {
+    let m = glam::Mat4::from_cols_array_2d(&m).as_dmat4() * glam::DMat4::from_translation(origin.as_dvec3());
+    m.as_mat4().to_cols_array_2d()
+}
+
+/// What camera-relative rendering measures the main view's frame from
+/// (see `Graphics::set_camera_relative`): the render origin and the
+/// camera's matrices built from it (unjittered and as drawn), and the last
+/// frame's camera restated from it.
+#[derive(Clone, Copy)]
+pub(super) struct Relative {
+    pub(super) origin: glam::Vec3,
+    pub(super) unjittered: glam::Mat4,
+    pub(super) view_proj: glam::Mat4,
+    pub(super) previous: glam::Mat4,
+}
+
+/// `abs`, the main view's frame in absolute coordinates, measured from
+/// `rel.origin` instead: the camera's matrices from `rel`, every shadow
+/// view's from [`from_origin`], and every position (camera, probes, global
+/// illumination's grid, the terrain map's corner, the cloud shadows'
+/// centre) less the origin; the clouds' drift takes it, so the weather
+/// stays where it is. `kit`: the sky kit's values are in use.
+pub(super) fn relative_frame(abs: &FrameUniform, rel: &Relative, kit: bool) -> FrameUniform {
+    let o = rel.origin;
+    let mut f = *abs;
+    f.render_origin = [o.x, o.y, o.z, 0.0];
+    f.view_proj = rel.view_proj.to_cols_array_2d();
+    f.inv_view_proj = rel.view_proj.as_dmat4().inverse().as_mat4().to_cols_array_2d();
+    f.unjittered_view_proj = rel.unjittered.to_cols_array_2d();
+    f.cluster_view_proj = rel.unjittered.to_cols_array_2d();
+    f.previous_view_proj = rel.previous.to_cols_array_2d();
+    f.reprojection = f.previous_view_proj;
+    f.sun_view_proj = abs.sun_view_proj.map(|m| from_origin(m, o));
+    f.light_view_proj = abs.light_view_proj.map(|m| from_origin(m, o));
+    for i in 0..3 {
+        f.camera[i] -= o[i];
+    }
+    for p in &mut f.probes {
+        for i in 0..3 {
+            p.center[i] -= o[i];
+        }
+    }
+    for i in 0..3 {
+        f.gi[2][i] -= o[i];
+    }
+    if f.terrain_height[0][2] > 0.0 {
+        f.terrain_height[0][0] -= o.x;
+        f.terrain_height[0][1] -= o.z;
+    }
+    if kit {
+        f.sky_kit[1][2] += o.x;
+        f.sky_kit[1][3] += o.z;
+        f.sky_kit[4][0] -= o.x;
+        f.sky_kit[4][1] -= o.z;
+    }
+    f
 }
 
 /// Splits elapsed time before rounding the subsecond part to shader precision.
@@ -216,6 +283,7 @@ mod tests {
             sky_kit,
             fog_tint,
             terrain_height,
+            render_origin,
         );
         let names: Vec<&str> = rust.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, declared_fields(), "every field of FrameUniform is listed here");

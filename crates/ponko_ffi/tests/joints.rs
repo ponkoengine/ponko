@@ -220,6 +220,77 @@ fn distance(a: PonkoVec3, b: PonkoVec3) -> f32 {
 }
 
 #[test]
+fn a_joint_reads_back_from_the_world_as_it_was_written() {
+    unsafe {
+        let w = ponko_world_new();
+        let mut joint = 0u32;
+        assert_eq!(ponko_joint3d_component(w, &mut joint), OK);
+
+        // Every motion kind, a drive on two axes, contacts on and a swing
+        // cone: everything the C struct can say.
+        let mut written = ponko_joint3d_generic(7, 9);
+        written.frame_a = ponko_transform3d_at(v3(1.0, 2.0, 3.0));
+        written.frame_b = ponko_transform3d_at(v3(0.0, -1.0, 0.5));
+        written.axes[0].kind = PONKO_JOINT_LOCKED;
+        written.axes[1] = PonkoJointMotion3D {
+            kind: PONKO_JOINT_LIMITED,
+            min: -0.5,
+            max: 0.75,
+        };
+        written.axes[3] = PonkoJointMotion3D {
+            kind: PONKO_JOINT_LIMITED,
+            min: -1.0,
+            max: 1.0,
+        };
+        written.drives[1] = PonkoJointDrive3D {
+            enabled: true,
+            target_position: 0.25,
+            target_velocity: 1.5,
+            stiffness: 40.0,
+            damping: 2.0,
+            max_force: 100.0,
+        };
+        written.drives[5] = PonkoJointDrive3D {
+            enabled: true,
+            target_position: 0.0,
+            target_velocity: -3.0,
+            stiffness: 0.0,
+            damping: 5.0,
+            max_force: 0.0,
+        };
+        written.contacts_enabled = true;
+        written.swing_cone = 0.6;
+
+        let mut e = 0u64;
+        assert_eq!(ponko_spawn(w, &value(joint, &written), 1, &mut e), OK);
+        let mut back = ponko_joint3d_fixed(0, 0);
+        let n = size_of::<PonkoJoint3D>();
+        assert_eq!(ponko_get(w, e, joint, (&raw mut back).cast(), n), OK);
+        assert_eq!(back, written);
+
+        // No swing cone reads back as a negative cone, and free and locked
+        // axes as their kind only: a free axis' leftover limits are dropped.
+        let mut plain = ponko_joint3d_spherical(7, 9);
+        plain.swing_cone = -1.0;
+        plain.axes[4].min = -2.0;
+        plain.axes[4].max = 2.0;
+        let mut e = 0u64;
+        assert_eq!(ponko_spawn(w, &value(joint, &plain), 1, &mut e), OK);
+        assert_eq!(ponko_get(w, e, joint, (&raw mut back).cast(), n), OK);
+        assert_eq!(back.swing_cone, -1.0);
+        assert_eq!(kinds(&back), kinds(&plain));
+        assert_eq!((back.axes[4].min, back.axes[4].max), (0.0, 0.0));
+        assert!(back.drives.iter().all(|d| !d.enabled));
+
+        // A size that isn't the struct's is refused, and nothing is written.
+        let before = back;
+        assert_eq!(ponko_get(w, e, joint, (&raw mut back).cast(), n - 4), BAD);
+        assert_eq!(back, before);
+        assert_eq!(ponko_world_free(w), OK);
+    }
+}
+
+#[test]
 fn bodies_move_as_their_joint_allows() {
     let mut j = Joints::default();
     let user = (&raw mut j).cast::<c_void>();

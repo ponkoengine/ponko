@@ -257,7 +257,22 @@ impl ViewState {
         self.id = next_state_id();
     }
 
-    /// Allows reading component `T`.
+    /// Allows reading component `T` in a view created from this state.
+    /// Declare read access before preparing the view or calling [`run`](Self::run).
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, ViewState, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Health(u32);
+    ///
+    /// let mut world = World::new();
+    /// world.spawn((Health(10),));
+    /// let mut state = ViewState::new().read::<Health>();
+    /// state.run(&mut world, |mut view| {
+    ///     assert_eq!(view.query::<&Health>().single().unwrap().0, 10);
+    /// });
+    /// ```
     ///
     /// # Panics
     /// If the state is prepared, like the other declaring methods.
@@ -1000,6 +1015,20 @@ impl<'v, Q: QueryData> ViewQuery<'v, Q> {
     /// Runs `f` for every matching entity. As in [`World::query`], every
     /// entity visited counts as changed for the tracked components `Q`
     /// fetches mutably (only the rows a change filter lets through).
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, ViewState, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Health(u32);
+    ///
+    /// let mut world = World::new();
+    /// let entity = world.spawn((Health(10),));
+    /// ViewState::new().write::<Health>().run(&mut world, |mut view| {
+    ///     view.query::<&mut Health>().for_each(|health| health.0 -= 1);
+    /// });
+    /// assert_eq!(world.get::<Health>(entity).unwrap().0, 9);
+    /// ```
     #[inline]
     pub fn for_each(&mut self, f: impl FnMut(Q::Item<'_>)) {
         // SAFETY: `&mut self` keeps the items from outliving this call
@@ -1051,7 +1080,22 @@ impl<'v, Q: QueryData> ViewQuery<'v, Q> {
         }
     }
 
-    /// An iterator over the matching entities.
+    /// Iterates over matching entities in storage order, which can change
+    /// after a spawn, despawn or component change.
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, ViewState, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Health(u32);
+    ///
+    /// let mut world = World::new();
+    /// world.spawn((Health(10),));
+    /// ViewState::new().read::<Health>().run(&mut world, |mut view| {
+    ///     let total: u32 = view.query::<&Health>().iter().map(|health| health.0).sum();
+    ///     assert_eq!(total, 10);
+    /// });
+    /// ```
     pub fn iter(&mut self) -> QueryIter<'_, Q> {
         // SAFETY: as in `for_each`.
         unsafe { self.iter_shared() }
@@ -1077,6 +1121,22 @@ impl<'v, Q: QueryData> ViewQuery<'v, Q> {
     }
 
     /// Number of matching entities. Doesn't count as a change to anything.
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, ViewState, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Marker;
+    /// #[derive(Component)]
+    /// struct Decoration;
+    ///
+    /// let mut world = World::new();
+    /// world.spawn((Marker,));
+    /// world.spawn((Decoration,));
+    /// ViewState::new().read::<Marker>().run(&mut world, |mut view| {
+    ///     assert_eq!(view.query::<&Marker>().count(), 1);
+    /// });
+    /// ```
     pub fn count(&mut self) -> usize {
         self.count_shared()
     }
@@ -1097,7 +1157,21 @@ impl<'v, Q: QueryData> ViewQuery<'v, Q> {
             .sum()
     }
 
-    /// The item for `e`, or `None` if it's dead or doesn't match.
+    /// Gets the item for `e`. Returns `None` if it is dead, lacks a required
+    /// component, or fails a filter.
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, ViewState, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Health(u32);
+    ///
+    /// let mut world = World::new();
+    /// let entity = world.spawn((Health(10),));
+    /// ViewState::new().read::<Health>().run(&mut world, |mut view| {
+    ///     assert_eq!(view.query::<&Health>().get(entity).unwrap().0, 10);
+    /// });
+    /// ```
     pub fn get(&mut self, e: Entity) -> Option<Q::Item<'_>> {
         // SAFETY: as in `for_each`.
         unsafe { self.get_shared(e) }
@@ -1235,6 +1309,21 @@ impl<'w, Q: ReadOnlyQueryData> QueryRef<'w, Q> {
     /// changed since the world's [`changes_since`](World::changes_since)
     /// unless [`since`](Self::since) says otherwise.
     ///
+    /// ```
+    /// use ponko_ecs::{Component, With, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Health(u32);
+    ///
+    /// let mut world = World::new();
+    /// #[derive(Component)]
+    /// struct Player;
+    /// world.spawn((Health(10), Player));
+    /// world.spawn((Health(5),));
+    /// let players = world.query_ref::<&Health>().filter::<With<Player>>();
+    /// assert_eq!(players.single().unwrap().0, 10);
+    /// ```
+    ///
     /// # Panics
     /// If `Added<T>`/`Changed<T>` names a `T` whose changes aren't tracked,
     /// and on the same limits as [`Query::filter`](crate::Query::filter).
@@ -1270,25 +1359,83 @@ impl<'w, Q: ReadOnlyQueryData> QueryRef<'w, Q> {
     }
 
     /// Runs `f` for every matching entity.
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Health(u32);
+    ///
+    /// let mut world = World::new();
+    /// world.spawn((Health(10),));
+    /// world.spawn((Health(5),));
+    /// let mut total = 0;
+    /// world.query_ref::<&Health>().for_each(|health| total += health.0);
+    /// assert_eq!(total, 15);
+    /// ```
     #[inline]
     pub fn for_each(&self, f: impl FnMut(Q::Item<'w>)) {
         // SAFETY: `Q` only reads.
         unsafe { self.query.visit(f) }
     }
 
-    /// An iterator over the matching entities.
+    /// Iterates over matching entities in storage order, which can change
+    /// after a spawn, despawn or component change.
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Health(u32);
+    ///
+    /// let mut world = World::new();
+    /// world.spawn((Health(10),));
+    /// world.spawn((Health(5),));
+    /// let healthiest = world.query_ref::<&Health>().iter().map(|health| health.0).max();
+    /// assert_eq!(healthiest, Some(10));
+    /// ```
     pub fn iter(&self) -> QueryIter<'w, Q> {
         // SAFETY: `Q` only reads.
         unsafe { self.query.iter_shared() }
     }
 
     /// Number of matching entities.
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Marker;
+    /// #[derive(Component)]
+    /// struct Decoration;
+    ///
+    /// let mut world = World::new();
+    /// world.spawn((Marker,));
+    /// world.spawn((Decoration,));
+    /// assert_eq!(world.query_ref::<&Marker>().count(), 1);
+    /// ```
     #[must_use]
     pub fn count(&self) -> usize {
         self.query.count_shared()
     }
 
-    /// The item for `e`, or `None` if it's dead or doesn't match.
+    /// Gets the item for `e`. Returns `None` if it is dead, lacks a required
+    /// component, or fails a filter.
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Health(u32);
+    ///
+    /// let mut world = World::new();
+    /// let entity = world.spawn((Health(10),));
+    /// let removed = world.spawn((Health(5),));
+    /// world.despawn(removed);
+    /// let health = world.query_ref::<&Health>();
+    /// assert_eq!(health.get(entity).map(|value| value.0), Some(10));
+    /// assert!(health.get(removed).is_none());
+    /// ```
     #[must_use]
     pub fn get(&self, e: Entity) -> Option<Q::Item<'w>> {
         // SAFETY: `Q` only reads.

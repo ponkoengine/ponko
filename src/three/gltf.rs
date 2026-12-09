@@ -15,7 +15,7 @@ use super::OrmMaps;
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 
 use super::gltf_ext::{self, ModelCamera, ModelLight, UvMapping};
-use super::{Blend, Joint, MeshData, MorphTarget, Transform3D};
+use super::{Blend, MeshData, MorphTarget, SkeletonJoint, Transform3D};
 use crate::color::Color;
 
 /// A loaded file, before it goes to the GPU.
@@ -58,7 +58,7 @@ pub(crate) struct Loaded {
 }
 
 pub(crate) struct LoadedSkin {
-    pub joints: std::sync::Arc<[Joint]>,
+    pub joints: std::sync::Arc<[SkeletonJoint]>,
     pub slots: Vec<u16>,
     pub inverse_binds: Vec<Mat4>,
 }
@@ -66,7 +66,7 @@ pub(crate) struct LoadedSkin {
 /// The joints of a file with skins while its meshes are read: every node
 /// of the scene, parents first.
 struct Rig {
-    joints: Vec<Joint>,
+    joints: Vec<SkeletonJoint>,
     /// Joint index of each node of the file (`u16::MAX`: not in the scene).
     of_node: Vec<u16>,
     /// Each joint's matrix at rest, in the file's space.
@@ -100,7 +100,7 @@ impl Rig {
             let matrix = Mat4::from_cols_array_2d(&node.transform().matrix());
             rig.rest.push(parent.map_or(matrix, |p| rig.rest[p] * matrix));
             rig.joints.push(
-                Joint::new(
+                SkeletonJoint::new(
                     node.name()
                         .map_or_else(|| format!("node {}", node.index()), str::to_string),
                     parent,

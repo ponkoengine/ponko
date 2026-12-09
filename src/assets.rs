@@ -62,6 +62,7 @@
 //! 3. **Create** the GPU resource on the game thread (`Graphics::create_texture`).
 #![deny(missing_docs)]
 
+use crate::error::OrPanic as _;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -825,26 +826,49 @@ impl SharedSources {
 /// 4. the current working directory
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn asset_roots() -> Vec<PathBuf> {
-    let mut roots = Vec::new();
+    labelled_asset_roots().into_iter().map(|root| root.path).collect()
+}
+
+/// One folder of [`asset_roots`], with why it is searched.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct AssetRoot {
+    pub(crate) path: PathBuf,
+    /// Where it is, for messages: "next to Cargo.toml", "the working
+    /// directory", ... (several when they are the same folder).
+    pub(crate) reasons: Vec<&'static str>,
+}
+
+/// [`asset_roots`] with the reason each is searched, each folder once.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn labelled_asset_roots() -> Vec<AssetRoot> {
+    let mut found: Vec<(PathBuf, &'static str)> = Vec::new();
     if let Some(dir) = std::env::var_os("CARGO_MANIFEST_DIR") {
-        roots.push(PathBuf::from(dir).join("assets"));
+        found.push((PathBuf::from(dir).join("assets"), "next to Cargo.toml"));
     }
     if let Some(dir) = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
     {
-        roots.push(dir.join("assets"));
+        found.push((dir.join("assets"), "next to the program"));
         if let Some(resources) = bundle_resources(&dir) {
-            roots.push(resources.join("assets"));
+            found.push((resources.join("assets"), "in the app bundle"));
         }
     }
     if let Ok(dir) = std::env::current_dir() {
-        roots.push(dir.join("assets"));
+        found.push((dir.join("assets"), "in the working directory"));
     }
     // The working directory is often the manifest directory too: list each
     // folder once, in search order.
-    let mut seen = std::collections::HashSet::new();
-    roots.retain(|root| seen.insert(root.clone()));
+    let mut roots: Vec<AssetRoot> = Vec::new();
+    for (path, reason) in found {
+        match roots.iter_mut().find(|root| root.path == path) {
+            Some(root) => root.reasons.push(reason),
+            None => roots.push(AssetRoot {
+                path,
+                reasons: vec![reason],
+            }),
+        }
+    }
     roots
 }
 
@@ -862,18 +886,60 @@ fn bundle_resources(exe_dir: &Path) -> Option<PathBuf> {
 /// Resolves `name` (relative to `assets/`) to an existing file.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn resolve(name: &str) -> Result<PathBuf, String> {
-    let roots = asset_roots();
-    for root in &roots {
-        let candidate = root.join(name);
+    let labelled = labelled_asset_roots();
+    for root in &labelled {
+        let candidate = root.path.join(name);
         if candidate.is_file() {
             return Ok(candidate);
         }
     }
-    let searched: Vec<String> = roots.iter().map(|r| format!("  {}", r.display())).collect();
-    Err(format!(
+    let existing: Vec<bool> = labelled.iter().map(|root| root.path.is_dir()).collect();
+    let working_dir = std::env::current_dir().ok();
+    Err(not_found_message(name, &labelled, &existing, working_dir.as_deref()))
+}
+
+/// The message of [`resolve`] for `name`, found in none of `roots`
+/// (`exists[i]`: whether `roots[i]` is a folder).
+#[cfg(not(target_arch = "wasm32"))]
+fn not_found_message(name: &str, roots: &[AssetRoot], exists: &[bool], working_dir: Option<&Path>) -> String {
+    let searched: Vec<String> = roots
+        .iter()
+        .zip(exists)
+        .map(|(root, &exists)| {
+            let missing = if exists { "" } else { "; no such folder" };
+            format!("  {} ({}{missing})", root.path.display(), root.reasons.join(", "))
+        })
+        .collect();
+    let paths: Vec<PathBuf> = roots.iter().map(|root| root.path.clone()).collect();
+    format!(
         "\"{name}\" not found in assets/. Looked in:\n{}",
-        searched.join("\n") + &nearby_assets(name, &roots) + &path_hint(name, &roots)
-    ))
+        searched.join("\n")
+            + &nearby_assets(name, &paths)
+            + &path_hint(name, &paths)
+            + &no_folder_hint(roots, exists, working_dir)
+    )
+}
+
+/// A line for the first-hour slip of starting the game from the wrong
+/// folder: no `assets/` folder in any place searched, so the name is not
+/// the problem.
+#[cfg(not(target_arch = "wasm32"))]
+fn no_folder_hint(roots: &[AssetRoot], exists: &[bool], working_dir: Option<&Path>) -> String {
+    if exists.iter().any(|&e| e) {
+        return String::new();
+    }
+    let by_cargo = roots.iter().any(|root| root.reasons.contains(&"next to Cargo.toml"));
+    let started_in = working_dir.map_or(String::new(), |dir| format!(" (here {})", dir.display()));
+    let fix = if by_cargo {
+        "make an assets/ folder next to Cargo.toml (where `cargo run` looks) and put the file in it".to_string()
+    } else {
+        format!(
+            "the game was likely started from another folder. Start it from the folder that holds \
+             assets/{started_in}, or put assets/ next to the program (`ponko package` does); with `cargo run` it \
+             is found next to Cargo.toml"
+        )
+    };
+    format!("\nHint: none of these assets/ folders exists: {fix}.")
 }
 
 /// A line for the two slips that spelling and case checks can't see: a name
@@ -910,6 +976,7 @@ fn nearby_assets(name: &str, roots: &[PathBuf]) -> String {
         .to_string_lossy()
         .to_lowercase();
     let mut nearby = Vec::new();
+    let mut every = Vec::new();
     for root in roots {
         let folder = root.join(requested.parent().unwrap_or_else(|| Path::new("")));
         if let Ok(entries) = std::fs::read_dir(folder) {
@@ -918,16 +985,33 @@ fn nearby_assets(name: &str, roots: &[PathBuf]) -> String {
                 let lower = candidate.to_lowercase();
                 let common = lower.chars().zip(filename.chars()).take_while(|(a, b)| a == b).count();
                 if lower == filename || common >= 2 || Path::new(&candidate).file_stem() == requested.file_stem() {
-                    nearby.push(candidate);
+                    nearby.push(candidate.clone());
                 }
+                every.push(candidate);
             }
         }
     }
+    // The closest name by edits (a swapped pair of letters, one missing or
+    // extra, another case), whatever it starts with.
+    let known: Vec<&str> = every.iter().map(String::as_str).collect();
+    let closest = crate::suggest::suggestions(&filename, &known)
+        .first()
+        .map(ToString::to_string);
+    nearby.extend(closest.clone());
     nearby.sort();
     nearby.dedup();
     nearby.truncate(8);
+    let did_you_mean = closest.map_or(String::new(), |closest| {
+        let parent = name.rsplit_once('/').map_or("", |(parent, _)| parent);
+        let path = if parent.is_empty() {
+            closest
+        } else {
+            format!("{parent}/{closest}")
+        };
+        format!("\nDid you mean \"{path}\"?")
+    });
     format!(
-        "\nCheck spelling and case, or place the file under one of these assets/ folders. Nearby names: {}",
+        "\nCheck spelling and case, or place the file under one of these assets/ folders. Nearby names: {}{did_you_mean}",
         if nearby.is_empty() {
             "(none)".into()
         } else {
@@ -1965,13 +2049,13 @@ impl Assets {
     ///     }
     /// });
     /// ```
+    #[track_caller]
     pub fn load_resource<R: Send + Sync + 'static + serde::de::DeserializeOwned>(
         &mut self,
         world: &mut World,
         path: &str,
     ) {
-        self.try_load_resource::<R>(world, path)
-            .unwrap_or_else(|e| panic!("{e}"));
+        self.try_load_resource::<R>(world, path).or_panic();
     }
 
     /// Loads and replaces a deserialized resource, with the same hot reload
@@ -2024,8 +2108,9 @@ impl Assets {
     /// If the file is missing or isn't a string table, with the engine's
     /// message (it starts with `ponko:`). [`try_load_strings`](Self::try_load_strings)
     /// returns the error instead.
+    #[track_caller]
     pub fn load_strings(&mut self, world: &mut World, path: &str) {
-        self.try_load_strings(world, path).unwrap_or_else(|e| panic!("{e}"));
+        self.try_load_strings(world, path).or_panic();
     }
 
     /// [`load_strings`](Self::load_strings), returning the error instead of
@@ -2415,6 +2500,63 @@ mod tests {
         assert_eq!(err.kind(), crate::error::ErrorKind::Unsupported);
         assert!(err.to_string().contains("rock.ktx2"), "{err}");
         assert!(err.message().contains("compressed-textures"), "{err}");
+    }
+
+    fn root(path: &str, reasons: &[&'static str]) -> AssetRoot {
+        AssetRoot {
+            path: PathBuf::from(path),
+            reasons: reasons.to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_game_started_from_another_folder_is_told_where_assets_are_looked_for() {
+        let roots = [
+            root("/games/crabs/assets", &["next to the program"]),
+            root("/home/me/assets", &["in the working directory"]),
+        ];
+        let message = not_found_message("crab.png", &roots, &[false, false], Some(Path::new("/home/me")));
+        assert_eq!(
+            message,
+            "\"crab.png\" not found in assets/. Looked in:\n  \
+             /games/crabs/assets (next to the program; no such folder)\n  \
+             /home/me/assets (in the working directory; no such folder)\n\
+             Check spelling and case, or place the file under one of these assets/ folders. Nearby names: (none)\n\
+             Hint: none of these assets/ folders exists: the game was likely started from another folder. \
+             Start it from the folder that holds assets/ (here /home/me), or put assets/ next to the program \
+             (`ponko package` does); with `cargo run` it is found next to Cargo.toml."
+        );
+    }
+
+    #[test]
+    fn cargo_run_without_an_assets_folder_says_to_make_one_next_to_cargo_toml() {
+        let roots = [
+            root("/src/crabs/assets", &["next to Cargo.toml", "in the working directory"]),
+            root("/src/crabs/target/debug/assets", &["next to the program"]),
+        ];
+        let message = not_found_message("crab.png", &roots, &[false, false], Some(Path::new("/src/crabs")));
+        assert!(
+            message.contains("  /src/crabs/assets (next to Cargo.toml, in the working directory; no such folder)\n"),
+            "{message}"
+        );
+        assert!(
+            message.ends_with(
+                "Hint: none of these assets/ folders exists: make an assets/ folder next to Cargo.toml \
+                 (where `cargo run` looks) and put the file in it."
+            ),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn an_existing_assets_folder_leaves_the_folder_hint_out() {
+        let roots = [root("/src/crabs/assets", &["next to Cargo.toml"])];
+        let message = not_found_message("crab.png", &roots, &[true], None);
+        assert!(
+            message.contains("  /src/crabs/assets (next to Cargo.toml)\n"),
+            "{message}"
+        );
+        assert!(!message.contains("Hint: none of these"), "{message}");
     }
 
     #[test]

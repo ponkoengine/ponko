@@ -47,7 +47,7 @@ pub use bake::{
     Lightmapped, MAX_LIGHTMAP_PAGES, Unbaked, WorldBake, bake_lighting,
 };
 mod clip;
-mod collect;
+pub(crate) mod collect;
 mod compute;
 mod effect;
 mod environment_map;
@@ -206,7 +206,7 @@ pub use readback::Readback;
 pub use settings::{RenderPasses, SceneSettings};
 #[cfg(feature = "window")]
 pub(crate) use skin::blend as blend_skin;
-pub use skin::{AttachToJoint, Joint, MorphWeights, Skeleton, SkinOf};
+pub use skin::{AttachToJoint, MorphWeights, Skeleton, SkeletonJoint, SkinOf};
 pub(crate) use skin::{MeshMorph, MeshSkin, SkinFrame};
 #[cfg(all(test, feature = "window"))]
 pub(crate) use skin::{SkinDraw, normalized as normalized_weights};

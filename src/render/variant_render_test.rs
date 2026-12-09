@@ -86,7 +86,7 @@ impl Rig {
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+            view_formats: super::render_test_support::image_view_formats(&device),
         });
         queue.write_texture(
             white.as_image_copy(),
@@ -492,7 +492,7 @@ fn a_shader_sharing_another_ones_pipelines_draws_the_same_pixels() {
 /// controls for coverage; this test compares lighting on/off as well.
 #[test]
 fn lit_and_unlit_features_render_on_skinned_and_instanced_geometry() {
-    use crate::three::{Joint, Skeleton};
+    use crate::three::{Skeleton, SkeletonJoint};
     for blend in [Blend::Opaque, Blend::Cutout, Blend::Transparent] {
         for double_sided in [false, true] {
             for path in ["plain", "skinned", "batch"] {
@@ -510,7 +510,7 @@ fn lit_and_unlit_features_render_on_skinned_and_instanced_geometry() {
                         ..Default::default()
                     };
                     let mut data = MeshData::plane(1.0);
-                    let skeleton = Skeleton::new(vec![Joint::new("root", None)]);
+                    let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);
                     let material = rig.ctx.gfx.create_material(desc);
                     let mesh = if path == "skinned" {
                         data.joints = vec![[0; 4]; data.positions.len()];

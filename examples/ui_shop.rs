@@ -25,6 +25,7 @@ pub fn build(ctx: &mut Ctx) {
         .name("gift");
     let buy = ui.button(root, "Buy selected item");
     buy.layout(UiLayout::fixed(220.0, 40.0)).enabled(false).name("buy");
+    ui.set_name(root, "shop");
     ui.push_modeless(root);
     // ANCHOR_END: shop_tree
 
@@ -65,8 +66,13 @@ pub fn shop(ctx: &mut Ctx) {
             }
         }
     }
-    // Tab/arrows or d-pad navigate; Enter/South confirms; Escape/East
-    // pops the top screen. A modal screen also owns the outside pointer.
+    // Tab/arrows or d-pad navigate; Enter/South confirms; Escape/East pops the top
+    // screen, even the shop: nothing else is here, so it reopens. A modal screen
+    // also owns the outside pointer.
+    if ctx.ui.top_screen().is_none() {
+        let shop = ctx.ui.try_find("shop").expect("build named the shop");
+        ctx.ui.push_modeless(shop);
+    }
     if !ctx.ui.wants_pointer() { /* world pointer actions */ }
     if !ctx.ui.wants_keyboard() { /* world keyboard/gamepad actions */ }
 }

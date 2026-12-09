@@ -18,8 +18,9 @@ use super::render_test_support::{
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::text::Text;
+use crate::text::TextAlign;
 use crate::texture::Texture;
-use crate::ui::{UiLayout, UiTextAlign};
+use crate::ui::UiLayout;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const SIZE: (u32, u32) = (256, 96);
@@ -160,7 +161,7 @@ impl Rig {
 
     /// A screen with one wrapping label 240 units wide at (8, 8), holding
     /// `text`, rich or not, drawn as the window draws the UI.
-    fn label(&self, ctx: &mut Ctx, text: &str, rich: bool, align: UiTextAlign) -> Image {
+    fn label(&self, ctx: &mut Ctx, text: &str, rich: bool, align: TextAlign) -> Image {
         let root = ctx
             .ui
             .root()
@@ -335,7 +336,7 @@ const DIALOGUE: &str =
 fn a_dialogue_line_has_a_colored_name_a_button_glyph_and_wraps() {
     let Some(rig) = Rig::new() else { return };
     let mut ctx = rig.ctx();
-    let image = rig.label(&mut ctx, DIALOGUE, true, UiTextAlign::Start);
+    let image = rig.label(&mut ctx, DIALOGUE, true, TextAlign::Start);
     let bands = ink_bands(&image);
     assert!(bands.len() >= 3, "the line wraps onto three lines or more: {bands:?}");
     let first = bands[0];
@@ -386,7 +387,7 @@ fn a_dialogue_line_has_a_colored_name_a_button_glyph_and_wraps() {
     );
     // The same text read as plain text: its markup shown, no color, no glyph.
     let mut ctx = rig.ctx();
-    let plain = rig.label(&mut ctx, DIALOGUE, false, UiTextAlign::Start);
+    let plain = rig.label(&mut ctx, DIALOGUE, false, TextAlign::Start);
     assert!(columns(&plain, yellow).is_none() && columns(&plain, green).is_none());
     reference_rejects("rich_text_dialogue", &plain, REFERENCE, "the markup as plain text");
 }
@@ -405,7 +406,7 @@ fn a_right_to_left_line_starts_with_its_colored_name_at_the_right() {
     ctx.gfx.set_font_fallbacks(crate::text::Font::DEFAULT, &[arabic]);
     // "Hello: world world", the first word colored as a speaker's name.
     let line = "[color=#ffcc00]مرحبا:[/color] بالعالم بالعالم";
-    let image = rig.label(&mut ctx, line, true, UiTextAlign::Start);
+    let image = rig.label(&mut ctx, line, true, TextAlign::Start);
     let (name_left, name_right) = columns(&image, yellow).expect("the name is drawn in yellow");
     let (text_left, _) = columns(&image, white).expect("the rest is drawn in white");
     assert!(
@@ -427,7 +428,7 @@ fn a_right_to_left_line_starts_with_its_colored_name_at_the_right() {
     );
     let mut ctx = rig.ctx();
     ctx.gfx.set_font_fallbacks(crate::text::Font::DEFAULT, &[arabic]);
-    let plain = rig.label(&mut ctx, line, false, UiTextAlign::Start);
+    let plain = rig.label(&mut ctx, line, false, TextAlign::Start);
     reference_rejects("rich_text_arabic", &plain, REFERENCE, "the markup as plain text");
 }
 

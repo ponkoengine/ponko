@@ -27,9 +27,14 @@ boundary, and `each_par` runs them on all cores.
 
 ## Get the library
 
-**From a release.** Each release has an archive per platform. 0.1.0 had
-the first three; from 0.2.0 on there are six, named like
-`ponko-v0.2.0-linux-x86_64.tar.gz`:
+**From a release.** Each release has an archive per platform, on the
+[releases page](https://github.com/ponkoengine/ponko/releases), named like
+`ponko-v0.2.0-macos-arm64.tar.gz`, with a `SHA256SUMS` file to check the
+download against. 0.1.0 had the first three below. The plan from 0.2.0 on is
+all six, but the [0.2.0 release](https://github.com/ponkoengine/ponko/releases/tag/v0.2.0)
+has only `macos-arm64`, `macos-x86_64` and `windows-x86_64` so far; on Linux
+and Windows on Arm, build the library from source (below) until theirs are
+attached.
 
 | Archive | Rust target | Runs on |
 |---|---|---|
@@ -54,9 +59,63 @@ universal library, join them with `lipo -create`. Each archive holds
 - the licenses, `NOTICE`, and `THIRD-PARTY-NOTICES.txt` with the license of
   every library linked into `ponko_ffi`. Ship that file with your game.
 
-Point CMake at it with `-DPONKO_INCLUDE_DIR=<archive>/include
--DPONKO_LIBRARY_DIR=<archive>/lib`, or use any build system: add the include
-directory and link the library.
+**A first program from the archive.** Unpack the archive, then make a
+folder for the game with three things in it: `main.cpp`, an `assets/`
+folder with a picture saved as `assets/crab.png` (any PNG, for example
+[the engine's own](https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/crab.png)),
+and a `CMakeLists.txt`. `main.cpp` is the first game of
+[Getting started](getting-started.md#your-first-game), with the header and a
+`main` around it:
+
+```cpp
+{{#include ../../examples/cpp/first_game.cpp:program}}
+```
+
+`CMakeLists.txt` links the library from the archive and copies `assets/`
+next to the program, where the engine looks for it:
+
+```cmake
+cmake_minimum_required(VERSION 3.18)
+project(my_game CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(PONKO_DIR "" CACHE PATH "The unpacked release archive (holds include/ and lib/)")
+add_executable(my_game main.cpp)
+target_include_directories(my_game PRIVATE "${PONKO_DIR}/include")
+if(WIN32)
+    target_link_libraries(my_game PRIVATE "${PONKO_DIR}/lib/ponko_ffi.dll.lib")
+    add_custom_command(TARGET my_game POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${PONKO_DIR}/lib/ponko_ffi.dll" "$<TARGET_FILE_DIR:my_game>")
+elseif(APPLE)
+    target_link_libraries(my_game PRIVATE "${PONKO_DIR}/lib/libponko_ffi.dylib")
+else()
+    find_package(Threads REQUIRED)
+    target_link_libraries(my_game PRIVATE "${PONKO_DIR}/lib/libponko_ffi.so" Threads::Threads)
+endif()
+set_target_properties(my_game PROPERTIES BUILD_RPATH "${PONKO_DIR}/lib")
+add_custom_command(TARGET my_game POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:my_game>/assets")
+```
+
+Build and run it, with `PONKO_DIR` the absolute path of the unpacked archive:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPONKO_DIR=/path/to/ponko-v0.2.0-macos-arm64
+cmake --build build --config Release
+./build/my_game          # Visual Studio: .\build\Release\my_game.exe
+```
+
+A window opens with the crab; the arrow keys move it and Escape quits.
+Without CMake, one compiler line does the same on macOS and Linux
+(`$PONKO_DIR` as above; on Linux add `-pthread` and use `'$ORIGIN'`-style
+rpaths when you ship it, see below):
+
+```sh
+c++ -std=c++17 main.cpp -I"$PONKO_DIR/include" -L"$PONKO_DIR/lib" -lponko_ffi -Wl,-rpath,"$PONKO_DIR/lib" -o my_game
+```
+
+The build rpath above is for running the program where it was built. To
+ship it, put the library next to the program and use the relative rpath in
+[Build and run the examples](#build-and-run-the-examples).
 
 **From source.** `cargo build -p ponko_ffi --release` builds the same library
 into `target/release/`; the headers are in `include/`. Build both from the same
@@ -419,14 +478,14 @@ to it. The full rule is in
 
 | Descriptor | Calls | What it adds to ABI 2 |
 |---|---|---|
-| `PonkoMaterialDescEx` | `ponko_ctx_create_material_ex`, `ponko_ctx_update_material_ex` | the stencil state, in the same description; `masked_tint` (version 2); `unlit` and `layers` (version 3: `PonkoMaterialLayers`); `transmission` (version 4: `PonkoMaterialTransmission`, glass and diffuse transmission); shared and per-map texture transforms (version 5); custom material inputs (version 6) |
-| `PonkoMaterialGlobals` | `ponko_ctx_set_material_globals` | sixteen shared vectors for the 3D material shaders that opt in |
+| `PonkoMaterialDescEx` | `ponko_ctx_create_material_ex`, `ponko_ctx_update_material_ex` | the stencil state, in the same description; `masked_tint` (version 2); `unlit` and `layers` (version 3: `PonkoMaterialLayers`); `transmission` (version 4: `PonkoMaterialTransmission`, glass and diffuse transmission); shared and per-map texture transforms (version 5); custom material inputs (version 6, not in 0.2.0: on `main`, for 0.2.1) |
+| `PonkoMaterialGlobals` | `ponko_ctx_set_material_globals` | sixteen shared vectors for the 3D material shaders that opt in (not in 0.2.0: on `main`, for 0.2.1) |
 | `PonkoNavBakeSettingsEx` | `ponko_ctx_bake_navmesh_ex` | nothing yet: the place new bake settings go |
 | `PonkoLightingEx` | `ponko_ctx_lighting_ex`, `ponko_ctx_set_lighting_ex` | `shadow_sun_size` (the sun's size for contact-hardening shadows), `shadow_sun_step` and, in version 2, `shadow_strength` |
 | `PonkoColliderEx` | `ponko_set_collider_ex`, `ponko_collider_ex` | a 2D collider's collision groups and polygon corners, in one call |
 | `PonkoQueryFilterEx` | the `ponko_ctx_*_ex` 2D and 3D queries | one filter for both, collision groups included |
 | `PonkoPostEx` | `ponko_ctx_post_ex`, `ponko_ctx_set_post_ex`, `ponko_post_ex_lerp`, `ponko_post_blend_volumes` | split toning, depth of field and the sample count (`msaa`); version 2: `ssr_thin_objects` (thin things whole in reflections); version 3: `upscaler` (a `PonkoUpscaler`: the stretch or temporal upscaling); version 4: `auto_exposure` and its `auto_exposure_*` settings; version 5: `ssr_transparent` (reflections on transparent surfaces); version 6: auto exposure neutral band, correction and proportional speed; blending two looks, and post volumes (`PonkoPostVolume` boxes) |
-| `PonkoParticleSettings3DEx` | `ponko_particle_settings3d_ex_defaults`, `ponko_ctx_set_particle_emitter3d_ex` | `softness`: soft particles; version 2: `direction` (a `PonkoParticleDirection3D`), `direction_axis` and `turbulence_*` ([ambient effects](3d.md#ambient-effects-directions-turbulence-and-live-changes)); `ponko_ctx_particle_set_rate`, `_set_gravity`, `_set_color_keys` and `_set_turbulence` change a live emitter |
+| `PonkoParticleSettings3DEx` | `ponko_particle_settings3d_ex_defaults`, `ponko_ctx_set_particle_emitter3d_ex` | `softness`: soft particles; version 2 (not in 0.2.0: on `main`, for 0.2.1): `direction` (a `PonkoParticleDirection3D`), `direction_axis` and `turbulence_*` ([ambient effects](3d.md#ambient-effects-directions-turbulence-and-live-changes)); `ponko_ctx_particle_set_rate`, `_set_gravity`, `_set_color_keys` and `_set_turbulence` change a live emitter |
 | `PonkoCamera3DEx` | `ponko_ctx_camera3d_ex`, `ponko_ctx_set_camera3d_ex`, `ponko_camera3d_ex_from` | `occlusion_culling` and `particles` (whether it draws particles, trails and lines) |
 | `PonkoTargetCameraEx` | `ponko_ctx_set_target_cameras_ex`, `ponko_ctx_target_camera_ex`, `ponko_target_camera_ex_from` | `particles`, `debug_draw`, culling box and background (version 3), per target camera |
 | `PonkoIcon` | `ponko_icon_defaults`, `ponko_ctx_render_icon` | size, view direction, field of view, exposure, background and colour of an item icon; part materials are arguments |
@@ -435,11 +494,11 @@ to it. The full rule is in
 | `PonkoCrashReports`, `PonkoTouchControlsDesc`, `PonkoSliceLoader` | `ponko_game_crash_reports`, `ponko_ctx_set_touch_controls_ex`, `ponko_asset_group_add_sliced` | new in this release: [crash report](crash-reports.md#c-and-c) settings and hook, touch controls with their [styles and places](touch.md#c-and-c), [sliced loaders](loading.md#sliced-loaders-from-c) |
 | `PonkoCrowdDesc`, `PonkoNavCrowdStats` | `ponko_ctx_create_crowd_ex`, `ponko_ctx_navmesh_crowd_stats` | new in this release: a crowd with [crossfading levels](crowds.md#c-and-c), the [navmesh crowd's counts](navigation3d.md#counting-the-crowds-work) |
 | `PonkoWaterDesc` version 2 | `ponko_ctx_spawn_water` | `has_spectrum` and `spectrum`: a [sea from a wave spectrum](water.md#from-c-and-c) |
-| `PonkoWaterDesc` version 3 | `ponko_ctx_spawn_water` | `glint` and `glint_sharpness`: the [sun's glint](water.md#the-suns-glint) of the surface |
+| `PonkoWaterDesc` version 3 | `ponko_ctx_spawn_water` | (not in 0.2.0: on `main`, for 0.2.1) `glint` and `glint_sharpness`: the [sun's glint](water.md#the-suns-glint) of the surface |
 | `PonkoLoopbackLink` | `ponko_loopback_link_defaults`, `ponko_net_messages_loopback_link` | new in this release: an in-memory link that [loses and delays datagrams](replication.md#test-it), for native tests |
 | `PonkoBuoyancyDesc` | `ponko_buoyancy_desc_box`, `_sphere`, `_points`, `ponko_ctx_set_buoyancy`, `ponko_ctx_buoyancy` | new in this release: a [floating body's](water.md#from-c-and-c) sample points, the water's density, drag and the ripple switch |
-| `PonkoSweepOptions` | `ponko_mesh_sweep_defaults`, `ponko_mesh_data_sweep` | new in this release: the [mesh sweep's](3d.md#sweep-a-road-over-terrain) options (C++: `sweep_options`, which sets its own header) |
-| `PonkoTerrainHeightMapDesc` | `ponko_terrain_height_map_desc`, `ponko_ctx_create_terrain_height_map` | new in this release: what a [terrain height map](3d.md#terrain-height-in-a-shader) covers (C++: `terrain_height_map_of`) |
+| `PonkoSweepOptions` | `ponko_mesh_sweep_defaults`, `ponko_mesh_data_sweep` | (not in 0.2.0: on `main`, for 0.2.1) the [mesh sweep's](3d.md#sweep-a-road-over-terrain) options (C++: `sweep_options`, which sets its own header) |
+| `PonkoTerrainHeightMapDesc` | `ponko_terrain_height_map_desc`, `ponko_ctx_create_terrain_height_map` | (not in 0.2.0: on `main`, for 0.2.1) what a [terrain height map](3d.md#terrain-height-in-a-shader) covers (C++: `terrain_height_map_of`) |
 | `PonkoUploadStatsEx` | `ponko_ctx_upload_stats_ex` | the upload counters with the GPU's own time for [made textures](loading.md#c-and-c) (`gpu_created_ms`) and for the latest upload step (`gpu_upload_ms`) |
 
 In C++ the same types are `ponko::material_desc_ex`,
@@ -677,6 +736,7 @@ binding arrives:
 | `Ui::set_italic` | [Retained game UI](ui.md#rich-text) | Not bound yet: load an italic font file and set it as the label's font |
 | `GltfScene::nav_source` | [From Blender to the game](blender.md#navigation-meshes) | Read the nodes and their places with `ponko_ctx_load_gltf_scene`, and bake from mesh data of your own (`ponko_nav_sources_add_mesh`, `ponko_ctx_bake_navmesh_ex`) |
 | `Graphics::load_lights`, `Graphics::load_cameras` | [3D](3d.md#gltf-extensions-lights-and-cameras) | Models load with the same glTF extensions; a file's lights and cameras aren't returned yet, so place them yourself |
+| `Graphics::set_camera_relative` | [Camera-relative rendering](3d.md#camera-relative-rendering) | Not bound yet: C and C++ games draw from zero; shift the origin (`ponko_ctx_keep_origin_near`) to stay precise |
 | `Lighting::shadow_lag` | [3D](3d.md#light-and-shadows) | Not bound yet: C and C++ far cascades are always exact (the default); `PonkoLightingEx` will carry it |
 | `Sky::fog_distance_glow` | [3D](3d.md#sky-and-fog) | Not bound yet: C and C++ distance fog glows in full (the default) |
 | `Sky::fog_sun_tint`, `Sky::fog_away_tint` | [3D](3d.md#sky-and-fog) | Not bound yet: C and C++ height fog keeps its plain color (the default) |

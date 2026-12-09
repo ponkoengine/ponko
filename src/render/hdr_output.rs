@@ -34,9 +34,17 @@ pub(crate) struct OutputChoice {
     pub encoding: HdrEncoding,
     /// 1.0 is the system's SDR white (Apple's extended dynamic range, a
     /// browser's HDR canvas) rather than 80 nits: the system sets paper
-    /// white, and its headroom is over it.
+    /// white, and its headroom is over it. For PQ on Metal, paper white is
+    /// written at [`APPLE_PQ_SDR_WHITE_NITS`], where macOS puts its SDR
+    /// white.
     pub relative: bool,
 }
+
+/// Where macOS maps SDR white in a PQ layer: 100 nits, the optical output
+/// scale of the HDR10 metadata the engine gives it (`hdr_metadata.rs`).
+/// Measured on a Liquid Retina XDR: PQ at 200 nits composited at 1.98 times
+/// SDR white, at 100 nits at SDR white.
+pub(crate) const APPLE_PQ_SDR_WHITE_NITS: f32 = 100.0;
 
 /// The HDR outputs to try on `backend`, best first: linear scRGB where the
 /// system composites in it (Windows, macOS), PQ in 10 bits next, extended
@@ -59,7 +67,7 @@ fn candidates(backend: wgpu::Backend) -> &'static [OutputChoice] {
                 [
                     c(Rgba16Float, Cs::ExtendedSrgbLinear, ScRgb, true),
                     c(Rgba16Float, Cs::ExtendedSrgb, ExtendedSrgb, true),
-                    c(Rgb10a2Unorm, Cs::Bt2100Pq, Pq, false),
+                    c(Rgb10a2Unorm, Cs::Bt2100Pq, Pq, true),
                 ]
             }
         }
@@ -87,17 +95,93 @@ fn candidates(backend: wgpu::Backend) -> &'static [OutputChoice] {
     }
 }
 
-/// The HDR output a surface offering `formats` takes on `backend`, or none.
+/// The HDR output a surface offering `formats` takes on `backend`, or none
+/// (tests; the renderer goes through [`choose_output_as`]).
+#[cfg(test)]
 pub(crate) fn choose_output(
     backend: wgpu::Backend,
     formats: &[wgpu::SurfaceFormatCapabilities],
 ) -> Option<OutputChoice> {
-    candidates(backend).iter().copied().find(|choice| {
+    choose_output_as(backend, formats, None)
+}
+
+/// The environment variable that pins the HDR encoding a window may take,
+/// for checking one display path on a real display: `scrgb`, `pq` (also
+/// `hdr10`), `extended-srgb`, or `sdr` for none (the automatic fallback,
+/// as on a display system without HDR). Unset, the renderer picks.
+pub(crate) const ENCODING_VAR: &str = "PONKO_HDR_ENCODING";
+
+/// The encoding `value` of [`ENCODING_VAR`] names, or what it should say.
+pub(crate) fn parse_encoding(value: &str) -> Result<HdrEncoding, String> {
+    match value.trim().to_ascii_lowercase().replace('_', "-").as_str() {
+        "scrgb" => Ok(HdrEncoding::ScRgb),
+        "pq" | "hdr10" => Ok(HdrEncoding::Pq),
+        "extended-srgb" | "extendedsrgb" => Ok(HdrEncoding::ExtendedSrgb),
+        "sdr" => Ok(HdrEncoding::Sdr),
+        other => Err(format!(
+            "{ENCODING_VAR} takes scrgb, pq, extended-srgb or sdr, not {other:?}; the renderer picks"
+        )),
+    }
+}
+
+/// The encoding [`ENCODING_VAR`] pins, if set and valid (a bad value is
+/// reported once and ignored).
+pub(crate) fn encoding_override() -> Option<HdrEncoding> {
+    let value = std::env::var(ENCODING_VAR).ok()?;
+    match parse_encoding(&value) {
+        Ok(encoding) => {
+            eprintln!("ponko: {ENCODING_VAR} limits HDR output to {encoding:?}");
+            Some(encoding)
+        }
+        Err(message) => {
+            eprintln!("ponko: {message}");
+            None
+        }
+    }
+}
+
+/// As [`choose_output`], taking only outputs in `only` when it is set
+/// (none for [`HdrEncoding::Sdr`]): the first of the backend's candidates
+/// in that encoding the surface offers.
+pub(crate) fn choose_output_as(
+    backend: wgpu::Backend,
+    formats: &[wgpu::SurfaceFormatCapabilities],
+    only: Option<HdrEncoding>,
+) -> Option<OutputChoice> {
+    let allowed = |choice: &OutputChoice| only.is_none_or(|only| only == choice.encoding);
+    candidates(backend).iter().copied().filter(allowed).find(|choice| {
         let flag = choice.color_space.to_color_spaces();
         formats
             .iter()
             .any(|f| f.format == choice.format && flag.is_some_and(|flag| f.color_spaces.contains(flag)))
     })
+}
+
+/// The HDR10 metadata output in `choice` takes with `settings` on a display
+/// reporting `display`: for an encoding with absolute brightness (PQ, and
+/// scRGB where 1.0 is 80 nits); `None` for Apple's relative scRGB and
+/// browsers' extended sRGB. PQ relative to the system's SDR white (macOS)
+/// writes paper white at [`APPLE_PQ_SDR_WHITE_NITS`], so its metadata is
+/// in those nits too.
+pub(crate) fn output_metadata(
+    choice: &OutputChoice,
+    settings: &HdrOutput,
+    display: DisplayReport,
+) -> Option<HdrMetadata> {
+    let absolute = matches!(choice.encoding, HdrEncoding::Pq) || !choice.relative;
+    if !absolute {
+        return None;
+    }
+    let (paper, peak, _) = brightness(settings, choice.relative, display);
+    let mut metadata = HdrMetadata::for_output(settings, peak);
+    if choice.relative {
+        let k = APPLE_PQ_SDR_WHITE_NITS / paper;
+        metadata.min_mastering_nits *= k;
+        metadata.max_mastering_nits *= k;
+        metadata.max_content_light_nits *= k;
+        metadata.max_frame_average_nits *= k;
+    }
+    Some(metadata)
 }
 
 /// What wgpu says of the display, as the brightness math takes it.
@@ -130,9 +214,14 @@ impl OutputUniform {
     /// `choice`'s encoding with paper white at `paper` nits.
     pub fn new(choice: &OutputChoice, paper: f32) -> Self {
         let scale = if choice.relative { 1.0 } else { paper / SCRGB_NITS };
+        let pq_paper = if choice.relative {
+            APPLE_PQ_SDR_WHITE_NITS
+        } else {
+            paper
+        };
         Self {
             mode: [choice.encoding as u32, 0, 0, 0],
-            params: [scale, paper, 0.0, 0.0],
+            params: [scale, pq_paper, 0.0, 0.0],
         }
     }
 
@@ -202,13 +291,11 @@ impl Hdr {
         }
     }
 
-    /// The HDR10 metadata the display should have now: while HDR is active
-    /// in an encoding with absolute brightness (PQ, and scRGB where 1.0 is
-    /// 80 nits); `None` otherwise.
+    /// The HDR10 metadata the display should have now: while HDR is active,
+    /// as [`output_metadata`] has it; `None` otherwise.
     pub fn metadata(&self) -> Option<HdrMetadata> {
         let choice = self.choice.filter(|_| self.active())?;
-        let absolute = matches!(choice.encoding, HdrEncoding::Pq) || !choice.relative;
-        absolute.then(|| HdrMetadata::for_output(&self.settings, self.brightness().1))
+        output_metadata(&choice, &self.settings, self.display)
     }
 
     /// Frames go out in HDR now.
@@ -702,6 +789,174 @@ mod tests {
         assert_eq!(choose_output(wgpu::Backend::BrowserWebGpu, &canvas_without_hdr), None);
         let gl = caps(&[(F::Rgba8UnormSrgb, S::SRGB), (F::Rgba16Float, S::SRGB)]);
         assert_eq!(choose_output(wgpu::Backend::Gl, &gl), None, "OpenGL reports sRGB only");
+    }
+
+    #[test]
+    fn a_pinned_encoding_takes_its_own_pair_or_none() {
+        use wgpu::SurfaceColorSpace as Cs;
+        let pick = |backend, formats: &[wgpu::SurfaceFormatCapabilities], only| {
+            choose_output_as(backend, formats, Some(only)).map(|c| (c.format, c.color_space, c.encoding))
+        };
+        assert_eq!(
+            pick(wgpu::Backend::Dx12, &dx12(), HdrEncoding::Pq),
+            Some((F::Rgb10a2Unorm, Cs::Bt2100Pq, HdrEncoding::Pq)),
+            "HDR10 on Windows, for its metadata check"
+        );
+        assert_eq!(
+            pick(wgpu::Backend::Metal, &metal(), HdrEncoding::Pq),
+            Some((F::Rgb10a2Unorm, Cs::Bt2100Pq, HdrEncoding::Pq)),
+            "PQ with EDR metadata on macOS"
+        );
+        assert_eq!(
+            pick(wgpu::Backend::Metal, &metal(), HdrEncoding::ExtendedSrgb),
+            Some((F::Rgba16Float, Cs::ExtendedSrgb, HdrEncoding::ExtendedSrgb))
+        );
+        let vulkan_float_pq = caps(&[(F::Rgba16Float, S::BT2100_PQ | S::EXTENDED_SRGB_LINEAR)]);
+        assert_eq!(
+            pick(wgpu::Backend::Vulkan, &vulkan_float_pq, HdrEncoding::Pq),
+            Some((F::Rgba16Float, Cs::Bt2100Pq, HdrEncoding::Pq)),
+            "float PQ where the driver has no 10-bit pair"
+        );
+        assert_eq!(
+            pick(wgpu::Backend::Dx12, &dx12(), HdrEncoding::ExtendedSrgb),
+            None,
+            "DXGI has no extended sRGB: the window stays SDR"
+        );
+        for backend in [wgpu::Backend::Metal, wgpu::Backend::Dx12, wgpu::Backend::Vulkan] {
+            assert_eq!(
+                choose_output_as(backend, &metal(), Some(HdrEncoding::Sdr)),
+                None,
+                "sdr is the fallback"
+            );
+        }
+        assert_eq!(
+            choose_output_as(wgpu::Backend::Dx12, &dx12(), None),
+            choose_output(wgpu::Backend::Dx12, &dx12()),
+            "unpinned is the renderer's own choice"
+        );
+    }
+
+    #[test]
+    fn the_encoding_variable_names_the_encodings_and_rejects_the_rest() {
+        assert_eq!(parse_encoding("pq"), Ok(HdrEncoding::Pq));
+        assert_eq!(parse_encoding(" HDR10 "), Ok(HdrEncoding::Pq));
+        assert_eq!(parse_encoding("scRGB"), Ok(HdrEncoding::ScRgb));
+        assert_eq!(parse_encoding("extended_srgb"), Ok(HdrEncoding::ExtendedSrgb));
+        assert_eq!(parse_encoding("sdr"), Ok(HdrEncoding::Sdr));
+        let error = parse_encoding("hlg").unwrap_err();
+        assert!(error.contains("PONKO_HDR_ENCODING") && error.contains("pq"), "{error}");
+    }
+
+    /// The macOS path on a real `CAMetalLayer` with no window or display:
+    /// each HDR output the renderer takes there (and the pinned ones)
+    /// turns on the layer's extended dynamic range in its pixel format,
+    /// and the SDR fallback turns it off again, as a live switch does.
+    #[cfg(all(target_os = "macos", feature = "3d"))]
+    #[test]
+    fn a_metal_layer_takes_edr_for_each_hdr_output_and_drops_it_for_sdr() {
+        use objc2_metal::MTLPixelFormat;
+        use objc2_quartz_core::CAMetalLayer;
+        let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+        descriptor.backends = wgpu::Backends::METAL;
+        crate::render::render_test_support::take_gpu_place();
+        let instance = wgpu::Instance::new(descriptor);
+        let layer = CAMetalLayer::new();
+        // SAFETY: the layer outlives the surface (dropped at the end).
+        let surface = unsafe {
+            instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(
+                std::ptr::from_ref::<CAMetalLayer>(&layer).cast_mut().cast(),
+            ))
+        }
+        .expect("a surface on a CAMetalLayer");
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            compatible_surface: Some(&surface),
+            ..Default::default()
+        })) else {
+            crate::render::render_test_support::no_gpu(format_args!("no Metal adapter for a CAMetalLayer"));
+            return;
+        };
+        let (device, _queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+        let offered = surface.get_capabilities(&adapter).format_capabilities;
+        let mut config = surface
+            .get_default_config(&adapter, 16, 16)
+            .expect("the layer takes a configuration");
+        let sdr = config.clone();
+        let mut configure = |format, color_space| {
+            config.format = format;
+            config.color_space = color_space;
+            surface.configure(&device, &config);
+            (layer.wantsExtendedDynamicRangeContent(), layer.pixelFormat())
+        };
+        let automatic = choose_output(wgpu::Backend::Metal, &offered).expect("Metal offers EDR");
+        assert_eq!(automatic.encoding, HdrEncoding::ScRgb);
+        let pinned = [HdrEncoding::ScRgb, HdrEncoding::ExtendedSrgb, HdrEncoding::Pq]
+            .map(|only| choose_output_as(wgpu::Backend::Metal, &offered, Some(only)).expect("offered on Metal"));
+        for choice in pinned {
+            let want = if choice.format == F::Rgb10a2Unorm {
+                MTLPixelFormat::RGB10A2Unorm
+            } else {
+                MTLPixelFormat::RGBA16Float
+            };
+            assert_eq!(
+                configure(choice.format, choice.color_space),
+                (true, want),
+                "{:?} draws in EDR",
+                choice.encoding
+            );
+            assert!(
+                !configure(sdr.format, sdr.color_space).0,
+                "back to SDR after {:?}",
+                choice.encoding
+            );
+        }
+        assert_eq!(
+            choose_output_as(wgpu::Backend::Metal, &offered, Some(HdrEncoding::Sdr)),
+            None
+        );
+        drop(surface);
+        drop(layer);
+    }
+
+    #[test]
+    fn pq_on_macos_puts_paper_white_at_the_systems_sdr_white() {
+        let pq = choose_output_as(wgpu::Backend::Metal, &metal(), Some(HdrEncoding::Pq)).unwrap();
+        assert!(pq.relative, "macOS composites PQ against its own SDR white");
+        assert_eq!(
+            OutputUniform::new(&pq, 200.0).params[1],
+            APPLE_PQ_SDR_WHITE_NITS,
+            "whatever paper white the game asks for"
+        );
+        let windows = choose_output_as(wgpu::Backend::Dx12, &dx12(), Some(HdrEncoding::Pq)).unwrap();
+        assert_eq!(
+            OutputUniform::new(&windows, 200.0).params[1],
+            200.0,
+            "absolute elsewhere"
+        );
+
+        // Its peak and metadata follow the headroom over SDR white, in the
+        // nits the layer is written in: 4x headroom is 400 nits there.
+        let display = DisplayReport {
+            peak_nits: None,
+            headroom: Some(4.0),
+        };
+        let m = output_metadata(&pq, &HdrOutput::on(), display).expect("PQ takes metadata");
+        assert_eq!(
+            (m.max_mastering_nits, m.max_content_light_nits, m.max_frame_average_nits),
+            (400.0, 400.0, 100.0)
+        );
+        let display = DisplayReport {
+            peak_nits: Some(800.0),
+            headroom: None,
+        };
+        let m = output_metadata(&windows, &HdrOutput::on(), display).unwrap();
+        assert_eq!(
+            (m.max_mastering_nits, m.max_frame_average_nits),
+            (800.0, 200.0),
+            "Windows: the panel's nits and paper white"
+        );
+        let scrgb = choose_output(wgpu::Backend::Metal, &metal()).unwrap();
+        assert_eq!(output_metadata(&scrgb, &HdrOutput::on(), display), None);
     }
 
     #[test]

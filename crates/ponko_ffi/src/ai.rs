@@ -5,7 +5,7 @@
 use std::ffi::c_char;
 use std::sync::Arc;
 
-use ponko::ai::{BehaviorTree, BehaviorTrees, Blackboard, Brain, Curve, Key, Status, Value};
+use ponko::ai::{BehaviorTree, BehaviorTrees, Blackboard, BlackboardKey, Brain, Curve, Status, Value};
 use ponko::prelude::{Entity, Vec2, Vec3};
 
 use crate::PonkoVec3;
@@ -78,18 +78,19 @@ unsafe fn brain_mut<'a>(brain: *mut PonkoBrain) -> Result<&'a mut PonkoBrain, Fa
     unsafe { brain.as_mut() }.ok_or_else(|| invalid("brain is null"))
 }
 
-pub(crate) fn key_of(id: u64) -> Result<Key, Failure> {
-    Key::from_id(id).ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "no such key: make it with ponko_ai_key"))
+pub(crate) fn key_of(id: u64) -> Result<BlackboardKey, Failure> {
+    BlackboardKey::from_id(id)
+        .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "no such key: make it with ponko_ai_key"))
 }
 
-/// The id of the key `name` (Rust `Key::named(name).id()`): blackboard
+/// The id of the key `name` (Rust `BlackboardKey::named(name).id()`): blackboard
 /// entries, actions and parameters are passed by id. Call it once per
 /// name, when loading, and keep the id. Ids are the same in every run.
 /// ```
 /// let mut id = 0;
 /// let name = c"health";
 /// assert_eq!(unsafe { ponko_ffi::ponko_ai_key(name.as_ptr(), &mut id) } as u32, 0);
-/// assert_eq!(id, ponko::ai::Key::new("health").id());
+/// assert_eq!(id, ponko::ai::BlackboardKey::new("health").id());
 /// ```
 /// # Safety
 /// `name` null or a NUL-terminated string; `out_key` writable.
@@ -101,7 +102,7 @@ pub unsafe extern "C" fn ponko_ai_key(name: *const c_char, out_key: *mut u64) ->
         if name.is_empty() {
             return Err(invalid("a key name can't be empty"));
         }
-        out(out_key, Key::named(name).id())
+        out(out_key, BlackboardKey::named(name).id())
     })
 }
 
@@ -340,7 +341,7 @@ pub unsafe extern "C" fn ponko_brain_set_period(brain: *mut PonkoBrain, period: 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_brain_action(brain: *const PonkoBrain, out_key: *mut u64) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { out(out_key, brain_ref(brain)?.brain.action().map_or(0, Key::id)) })
+    boundary(|| unsafe { out(out_key, brain_ref(brain)?.brain.action().map_or(0, BlackboardKey::id)) })
 }
 
 /// Whether its action started at the last think.
@@ -369,7 +370,7 @@ pub unsafe extern "C" fn ponko_brain_param_num(brain: *const PonkoBrain, key: u6
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         let b = brain_ref(brain)?;
-        let value = Key::from_id(key)
+        let value = BlackboardKey::from_id(key)
             .and_then(|k| b.brain.param_num(k))
             .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "the action has no such number parameter"))?;
         out(out_value, value)
@@ -610,7 +611,7 @@ pub unsafe extern "C" fn ponko_brain_num(brain: *const PonkoBrain, key: u64, out
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         let b = brain_ref(brain)?;
-        let value = Key::from_id(key)
+        let value = BlackboardKey::from_id(key)
             .and_then(|k| b.bb.get(k))
             .and_then(Value::as_num)
             .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "no such number on the blackboard"))?;
@@ -631,7 +632,7 @@ pub unsafe extern "C" fn ponko_brain_flag(brain: *const PonkoBrain, key: u64, ou
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         let b = brain_ref(brain)?;
-        let value = Key::from_id(key)
+        let value = BlackboardKey::from_id(key)
             .and_then(|k| b.bb.get(k))
             .and_then(Value::as_bool)
             .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "no such flag on the blackboard"))?;
@@ -812,11 +813,11 @@ pub unsafe extern "C" fn ponko_ai_combine(scores: *const f32, count: usize) -> f
 // ---- several actions at once ------------------------------------------------------
 
 /// The action named by key id `action`, or the first one for 0.
-pub(crate) fn named_action(brain: &Brain, action: u64) -> Result<Key, Failure> {
+pub(crate) fn named_action(brain: &Brain, action: u64) -> Result<BlackboardKey, Failure> {
     let key = if action == 0 {
         brain.action()
     } else {
-        Key::from_id(action)
+        BlackboardKey::from_id(action)
     };
     key.filter(|&k| brain.doing(k))
         .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "the brain isn't doing that action"))
@@ -838,7 +839,16 @@ pub unsafe extern "C" fn ponko_brain_action_at(
     out_key: *mut u64,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { out(out_key, brain_ref(brain)?.brain.actions().nth(index).map_or(0, Key::id)) })
+    boundary(|| unsafe {
+        out(
+            out_key,
+            brain_ref(brain)?
+                .brain
+                .actions()
+                .nth(index)
+                .map_or(0, BlackboardKey::id),
+        )
+    })
 }
 
 /// Whether running action `action` (a key id; 0 for the first) started at
@@ -915,7 +925,7 @@ pub unsafe extern "C" fn ponko_brain_action_param_num(
 
 pub(crate) fn action_param_num(brain: &Brain, action: u64, key: u64) -> Result<f32, Failure> {
     let action = named_action(brain, action)?;
-    Key::from_id(key)
+    BlackboardKey::from_id(key)
         .and_then(|k| brain.action_param(action, k))
         .and_then(Value::as_num)
         .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "the action has no such number parameter"))

@@ -30,6 +30,10 @@ struct CloudPass {
     // frame's trace marches; z: 1 when interleaved (the trace is a quarter
     // of the cloud image), 0 when it marches every pixel.
     step: vec4<f32>,
+    // xy: how far the billows have drifted (see `kit_density`), measured
+    // from the frame's coordinates: an origin shift moves them by the shift
+    // alone, so they stay where they were in the sky.
+    billows: vec4<f32>,
 };
 
 @group(3) @binding(0) var<uniform> cloud_pass: CloudPass;
@@ -44,7 +48,8 @@ struct CloudPass {
 const CLOUD_FAR: f32 = 50000.0;
 
 fn cloud_march(origin: vec3<f32>, dir: vec3<f32>, pixel: vec2<f32>) -> vec4<f32> {
-    let layer = kit_layer(frame.sky_kit);
+    var layer = kit_layer(frame.sky_kit);
+    layer.billows = cloud_pass.billows.xy;
     if layer.coverage <= 0.0 || layer.density <= 0.0 {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }

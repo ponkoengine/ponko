@@ -162,8 +162,23 @@ pub struct QueryResources<'w, Q: QueryData, R: ResourceSet> {
 }
 
 impl<Q: QueryData, R: ResourceSet> QueryResources<'_, Q, R> {
-    /// Runs `f` for every matching entity, with the query's item and the
-    /// resources. As fast as [`Query::for_each`].
+    /// Runs `f` for every matching entity with the query's item and
+    /// resources. A write to a resource is visible to the next call.
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Price(u32);
+    ///
+    /// let mut world = World::new();
+    /// world.insert_resource(0_u32);
+    /// world.spawn((Price(3),));
+    /// world.spawn((Price(5),));
+    /// world.query::<&Price>().with_resources::<&mut u32>()
+    ///     .for_each(|price, total| *total += price.0);
+    /// assert_eq!(*world.resource::<u32>(), 8);
+    /// ```
     #[inline]
     pub fn for_each(&mut self, mut f: impl FnMut(Q::Item<'_>, R::Item<'_>)) {
         let taken = self.taken.as_mut().expect("resources are held until drop");
@@ -282,6 +297,25 @@ impl<Q: QueryData, L: QueryData> QueryLookup<'_, Q, L> {
     /// Runs `f` for every matching entity, with the query's item and a
     /// [`Lookup`] for reaching other entities (or other components of the
     /// same one).
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, Entity, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Order(Entity);
+    /// #[derive(Component)]
+    /// struct Price(u32);
+    ///
+    /// let mut world = World::new();
+    /// let item = world.spawn((Price(8),));
+    /// world.spawn((Order(item),));
+    /// world.spawn((Order(item),));
+    /// let mut total = 0;
+    /// world.query::<&Order>().with_lookup::<&Price>().for_each(|order, prices| {
+    ///     total += prices.get(order.0).unwrap().0;
+    /// });
+    /// assert_eq!(total, 16);
+    /// ```
     #[inline]
     pub fn for_each(&mut self, mut f: impl FnMut(Q::Item<'_>, &mut Lookup<'_, L>)) {
         let world: &World = self.query.world;
@@ -368,7 +402,25 @@ impl<L: QueryData> Lookup<'_, L> {
         Some(unsafe { L::fetch(state, row) })
     }
 
-    /// `true` if `e` is alive and has every component `L` requires.
+    /// Checks whether `e` is alive and has all the components required by
+    /// the lookup. The enclosing query's filter does not apply.
+    ///
+    /// ```
+    /// use ponko_ecs::{Component, Entity, World};
+    ///
+    /// #[derive(Component)]
+    /// struct Target(Entity);
+    /// #[derive(Component)]
+    /// struct Active;
+    ///
+    /// let mut world = World::new();
+    /// let active = world.spawn((Active,));
+    /// let target = world.spawn((Target(active),));
+    /// world.query::<&Target>().with_lookup::<&Active>().for_each(|link, lookup| {
+    ///     assert!(lookup.contains(link.0));
+    ///     assert!(!lookup.contains(target));
+    /// });
+    /// ```
     #[inline]
     #[must_use]
     pub fn contains(&self, e: Entity) -> bool {
