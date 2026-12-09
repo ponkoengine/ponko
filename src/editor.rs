@@ -19,6 +19,9 @@ use glam::Vec2;
 #[cfg(feature = "editor")]
 #[path = "editor_author.rs"]
 pub(crate) mod author;
+#[cfg(feature = "inspector")]
+#[path = "editor_clipboard.rs"]
+pub(crate) mod clipboard;
 #[cfg(feature = "editor")]
 #[path = "editor_cook.rs"]
 pub(crate) mod cook;
