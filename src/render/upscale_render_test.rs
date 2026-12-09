@@ -1346,7 +1346,11 @@ fn frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs() {
     let middle = kept_frame(&rig);
     // AMD's output (linear half floats) in the drawn frames' format, to
     // compare.
-    let output = if fsr { in_format_of(&rig, &output, &after) } else { output };
+    let output = if fsr {
+        in_format_of(&rig, &output, &after)
+    } else {
+        output
+    };
     let read = |t: &wgpu::Texture| support::Image::read(&rig.gpu.device, &rig.gpu.queue, t);
     let (before, after, generated, middle) = (read(&before), read(&after), read(&output), read(&middle));
     for image in [&before, &generated, &after, &middle] {
@@ -1369,7 +1373,12 @@ fn frame_generation_makes_a_frame_between_two_drawn_ones_where_it_runs() {
     let faded = support::Image {
         width: before.width,
         height: before.height,
-        rgba: before.rgba.iter().zip(&after.rgba).map(|(a, b)| ((u16::from(*a) + u16::from(*b)) / 2) as u8).collect(),
+        rgba: before
+            .rgba
+            .iter()
+            .zip(&after.rgba)
+            .map(|(a, b)| ((u16::from(*a) + u16::from(*b)) / 2) as u8)
+            .collect(),
     };
     let (to_middle, faded_to_middle) = (mean_error(&generated, &middle), mean_error(&faded, &middle));
     eprintln!("frame generation: {to_middle} from the picture half way, a cross-fade {faded_to_middle}");

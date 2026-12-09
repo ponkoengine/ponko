@@ -78,7 +78,9 @@ pub(crate) fn support(device: &wgpu::Device) -> Result<(), &'static str> {
         || limits.max_storage_textures_per_shader_stage < 2
         || limits.max_storage_buffers_per_shader_stage < crate::render::capabilities::FRAME_GENERATION_STORAGE_BUFFERS
     {
-        return Err("the GPU's compute shaders can't bind the storage textures and buffers AMD's frame generator needs");
+        return Err(
+            "the GPU's compute shaders can't bind the storage textures and buffers AMD's frame generator needs",
+        );
     }
     Ok(())
 }
@@ -164,25 +166,61 @@ fn passes(multisampled: bool) -> [(&'static str, String, &'static str, Vec<B>); 
     let with = |s: &str| format!("{COMMON}\n{s}");
     let with_field = |s: &str| format!("{COMMON}\n{s}\n{GAME_FIELD}");
     [
-        ("fg luma", with(LUMA), "cs_luma", vec![Float(false), Storage(R32U), Storage(R32F)]),
-        ("fg luma pyramid", with(PYRAMID), "cs_pyramid", vec![Float(false), Storage(R32U), Storage(R32F)]),
-        ("fg scene change histogram", with(SCD_HISTOGRAM), "cs_scd_histogram", vec![Uint, Buffer(false)]),
+        (
+            "fg luma",
+            with(LUMA),
+            "cs_luma",
+            vec![Float(false), Storage(R32U), Storage(R32F)],
+        ),
+        (
+            "fg luma pyramid",
+            with(PYRAMID),
+            "cs_pyramid",
+            vec![Float(false), Storage(R32U), Storage(R32F)],
+        ),
+        (
+            "fg scene change histogram",
+            with(SCD_HISTOGRAM),
+            "cs_scd_histogram",
+            vec![Uint, Buffer(false)],
+        ),
         (
             "fg scene change",
             with(SCD_DIVERGENCE),
             "cs_scd_divergence",
             vec![Buffer(false), Buffer(true), Buffer(false), Buffer(false), Buffer(false)],
         ),
-        ("fg flow search", with(SEARCH), "cs_search", vec![Uint, Uint, Sint, Storage(RG32I), Buffer(true)]),
+        (
+            "fg flow search",
+            with(SEARCH),
+            "cs_search",
+            vec![Uint, Uint, Sint, Storage(RG32I), Buffer(true)],
+        ),
         ("fg flow filter", with(FILTER), "cs_filter", vec![Sint, Storage(RG32I)]),
-        ("fg flow scale", with(SCALE), "cs_scale", vec![Uint, Uint, Sint, Storage(RG32I), Buffer(true)]),
+        (
+            "fg flow scale",
+            with(SCALE),
+            "cs_scale",
+            vec![Uint, Uint, Sint, Storage(RG32I), Buffer(true)],
+        ),
         (
             "fg reconstruct and dilate",
             with(&RECONSTRUCT_AND_DILATE.replace("DEPTH", depth)),
             "cs_reconstruct_and_dilate",
-            vec![Depth(multisampled), Float(false), Storage(R32F), Storage(RG32F), Buffer(false)],
+            vec![
+                Depth(multisampled),
+                Float(false),
+                Storage(R32F),
+                Storage(RG32F),
+                Buffer(false),
+            ],
         ),
-        ("fg setup", with(SETUP), "cs_setup", vec![Buffer(false), Storage(RGBA8), Buffer(true)]),
+        (
+            "fg setup",
+            with(SETUP),
+            "cs_setup",
+            vec![Buffer(false), Storage(RGBA8), Buffer(true)],
+        ),
         (
             "fg reconstruct previous depth",
             with(RECONSTRUCT_PREVIOUS_DEPTH),
@@ -193,7 +231,15 @@ fn passes(multisampled: bool) -> [(&'static str, String, &'static str, Vec<B>); 
             "fg game motion field",
             with(GAME_MOTION_VECTOR_FIELD),
             "cs_game_motion_vector_field",
-            vec![Float(false), Float(false), Float(true), Float(true), Sampler, Buffer(false), Buffer(false)],
+            vec![
+                Float(false),
+                Float(false),
+                Float(true),
+                Float(true),
+                Sampler,
+                Buffer(false),
+                Buffer(false),
+            ],
         ),
         (
             "fg game motion pyramid",
@@ -245,7 +291,12 @@ fn passes(multisampled: bool) -> [(&'static str, String, &'static str, Vec<B>); 
             "cs_inpainting_pyramid",
             vec![Float(false), Float(false), Storage(RGBA16F)],
         ),
-        ("fg inpaint", with(INPAINT), "cs_inpaint", vec![Float(false), Float(false), Float(false), Storage(RGBA16F)]),
+        (
+            "fg inpaint",
+            with(INPAINT),
+            "cs_inpaint",
+            vec![Float(false), Float(false), Float(false), Storage(RGBA16F)],
+        ),
     ]
 }
 
@@ -518,8 +569,14 @@ impl Images {
             counters: buffer("fg counters", 16),
             reconstructed_previous_depth: buffer("fg reconstructed previous depth", render_bytes),
             interpolated_depth: buffer("fg interpolated depth", render_bytes),
-            game: [buffer("fg game motion field x", render_bytes), buffer("fg game motion field y", render_bytes)],
-            flow: [buffer("fg flow field x", flow_bytes), buffer("fg flow field y", flow_bytes)],
+            game: [
+                buffer("fg game motion field x", render_bytes),
+                buffer("fg game motion field y", render_bytes),
+            ],
+            flow: [
+                buffer("fg flow field x", flow_bytes),
+                buffer("fg flow field y", flow_bytes),
+            ],
             dilated_depth,
             dilated_motion,
             disocclusion,
@@ -563,14 +620,22 @@ impl Images {
         let vector_levels = spd_mips(self.render).min(self.vector_pyramid.levels.len());
         let vector: Vec<u32> = (0..vector_levels)
             .map(|m| {
-                let src = if m == 0 { self.render } else { level_size(self.render, m) };
+                let src = if m == 0 {
+                    self.render
+                } else {
+                    level_size(self.render, m)
+                };
                 put(step(m, src, level_size(self.render, m + 1)))
             })
             .collect();
         let inpaint_levels = spd_mips(self.display).min(self.inpainting_pyramid.levels.len());
         let inpaint: Vec<u32> = (0..inpaint_levels)
             .map(|m| {
-                let src = if m == 0 { self.display } else { level_size(self.display, m) };
+                let src = if m == 0 {
+                    self.display
+                } else {
+                    level_size(self.display, m)
+                };
                 put(step(m, src, level_size(self.display, m + 1)))
             })
             .collect();
@@ -702,7 +767,11 @@ impl FsrFrameGen {
             self.groups.clear();
         }
         let mut reset = input.reset || std::mem::take(&mut self.skipped);
-        if self.images.as_ref().is_none_or(|i| i.render != render || i.display != display) {
+        if self
+            .images
+            .as_ref()
+            .is_none_or(|i| i.render != render || i.display != display)
+        {
             let images = Images::new(device, render, display);
             let (bytes, slots) = images.steps();
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -784,7 +853,12 @@ impl FsrFrameGen {
         encoder.clear_buffer(&i.histogram, 0, None);
         encoder.clear_buffer(&i.reconstructed_previous_depth, 0, None);
         if reset {
-            for b in [&i.scd_temp, &i.scd_output, &i.previous_histogram[0], &i.previous_histogram[1]] {
+            for b in [
+                &i.scd_temp,
+                &i.scd_output,
+                &i.previous_histogram[0],
+                &i.previous_histogram[1],
+            ] {
                 encoder.clear_buffer(b, 0, None);
             }
         }
@@ -817,7 +891,12 @@ impl FsrFrameGen {
                 run(pass::PYRAMID, group, slots.pyramid[l], (s.0, s.1, 1));
             }
             let strata = (display.0 / 4) / 3;
-            run(pass::SCD_HISTOGRAM, &g.scd_histogram, slots.none, (strata.div_ceil(32).max(1), 16, 9));
+            run(
+                pass::SCD_HISTOGRAM,
+                &g.scd_histogram,
+                slots.none,
+                (strata.div_ceil(32).max(1), 16, 9),
+            );
             run(
                 pass::SCD_DIVERGENCE,
                 &g.scd_divergence[self.histogram_parity],
@@ -837,10 +916,20 @@ impl FsrFrameGen {
             }
             // 2. Frame interpolation.
             let r = groups(render, 8, 8);
-            run(pass::RECONSTRUCT_AND_DILATE, &g.reconstruct_and_dilate, slots.none, (r.0, r.1, 1));
+            run(
+                pass::RECONSTRUCT_AND_DILATE,
+                &g.reconstruct_and_dilate,
+                slots.none,
+                (r.0, r.1, 1),
+            );
             run(pass::SETUP, &g.setup, slots.none, (r.0, r.1, 1));
             if !reset {
-                run(pass::RECONSTRUCT_PREVIOUS_DEPTH, &g.reconstruct_previous_depth, slots.none, (r.0, r.1, 1));
+                run(
+                    pass::RECONSTRUCT_PREVIOUS_DEPTH,
+                    &g.reconstruct_previous_depth,
+                    slots.none,
+                    (r.0, r.1, 1),
+                );
                 run(pass::GAME_FIELD, &g.game_field, slots.none, (r.0, r.1, 1));
                 for (m, group) in g.vector_pyramid.iter().enumerate() {
                     let s = groups(level_size(render, m + 1), 8, 8);
@@ -912,10 +1001,15 @@ impl FsrFrameGen {
                     resource: step.clone(),
                 },
             ];
-            entries.extend(resources.into_iter().enumerate().map(|(k, resource)| wgpu::BindGroupEntry {
-                binding: k as u32 + 2,
-                resource,
-            }));
+            entries.extend(
+                resources
+                    .into_iter()
+                    .enumerate()
+                    .map(|(k, resource)| wgpu::BindGroupEntry {
+                        binding: k as u32 + 2,
+                        resource,
+                    }),
+            );
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(label),
                 layout: &p.layouts[n],
@@ -968,7 +1062,11 @@ impl FsrFrameGen {
         let search = (0..LEVELS)
             .map(|l| {
                 // The top level has no prediction: any image stands in.
-                let prediction = if l + 1 < LEVELS { &i.predicted[l] } else { &i.filtered[l] };
+                let prediction = if l + 1 < LEVELS {
+                    &i.predicted[l]
+                } else {
+                    &i.filtered[l]
+                };
                 group(
                     pass::SEARCH,
                     "fg flow search",
@@ -983,7 +1081,13 @@ impl FsrFrameGen {
             })
             .collect();
         let filter = (0..LEVELS)
-            .map(|l| group(pass::FILTER, "fg flow filter", vec![T(&i.searched[l]), T(&i.filtered[l])]))
+            .map(|l| {
+                group(
+                    pass::FILTER,
+                    "fg flow filter",
+                    vec![T(&i.searched[l]), T(&i.filtered[l])],
+                )
+            })
             .collect();
         let scale = (0..LEVELS)
             .map(|l| {
@@ -1038,7 +1142,11 @@ impl FsrFrameGen {
         );
         let vector_pyramid = (0..slots.vector.len())
             .map(|m| {
-                let below = if m == 0 { &i.no_level } else { &i.vector_pyramid.levels[m - 1] };
+                let below = if m == 0 {
+                    &i.no_level
+                } else {
+                    &i.vector_pyramid.levels[m - 1]
+                };
                 group(
                     pass::VECTOR_PYRAMID,
                     "fg game motion pyramid",
@@ -1090,7 +1198,11 @@ impl FsrFrameGen {
         );
         let inpainting_pyramid = (0..slots.inpaint.len())
             .map(|m| {
-                let below = if m == 0 { &i.no_level } else { &i.inpainting_pyramid.levels[m - 1] };
+                let below = if m == 0 {
+                    &i.no_level
+                } else {
+                    &i.inpainting_pyramid.levels[m - 1]
+                };
                 group(
                     pass::INPAINTING_PYRAMID,
                     "fg inpainting pyramid",
@@ -1103,7 +1215,11 @@ impl FsrFrameGen {
             "fg inpaint",
             vec![T(&i.generated), T(&i.inpainting_pyramid.all), T(&ui), T(&output)],
         );
-        let _ = (&i.vector_pyramid.texture, &i.vector_pyramid.sizes, &i.inpainting_pyramid.texture);
+        let _ = (
+            &i.vector_pyramid.texture,
+            &i.vector_pyramid.sizes,
+            &i.inpainting_pyramid.texture,
+        );
         Some(Groups {
             sources,
             luma,
@@ -1217,7 +1333,8 @@ impl Timing {
 #[cfg(test)]
 mod tests {
     fn validate(label: &str, source: &str) {
-        let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
+        let module =
+            naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
         naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
             .validate(&module)
             .unwrap_or_else(|e| panic!("{label}: {e:?}"));

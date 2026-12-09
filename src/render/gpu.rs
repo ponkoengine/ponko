@@ -4187,7 +4187,13 @@ impl Renderer {
         let buffers_3d = if paced && std::mem::take(&mut self.drawn_pending) {
             let mut first = buffers_3d;
             let rest = first.split_off(first.len() / 2);
-            self.queue.submit(mipmaps.into_iter().chain(panel_commands).chain(overlay_commands).chain(first));
+            self.queue.submit(
+                mipmaps
+                    .into_iter()
+                    .chain(panel_commands)
+                    .chain(overlay_commands)
+                    .chain(first),
+            );
             self.present_drawn_frame(true);
             (Default::default(), Default::default(), Default::default(), rest)
         } else {
@@ -4995,7 +5001,9 @@ mod dxgi_statistics_tests {
         });
         let hwnd = std::num::NonZeroIsize::new(window.0 as isize).expect("a window handle");
         let target = wgpu::SurfaceTargetUnsafe::RawHandle {
-            raw_display_handle: Some(wgpu::rwh::RawDisplayHandle::Windows(wgpu::rwh::WindowsDisplayHandle::new())),
+            raw_display_handle: Some(wgpu::rwh::RawDisplayHandle::Windows(
+                wgpu::rwh::WindowsDisplayHandle::new(),
+            )),
             raw_window_handle: wgpu::rwh::RawWindowHandle::Win32(wgpu::rwh::Win32WindowHandle::new(hwnd)),
         };
         // SAFETY: the window is alive until after the surface is dropped.
@@ -5031,14 +5039,19 @@ mod dxgi_statistics_tests {
         let mut answers = Vec::new();
         for _ in 0..4 {
             match surface.get_current_texture() {
-                wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => queue.present(t),
+                wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => {
+                    queue.present(t)
+                }
                 _ => {}
             }
             answers.push(super::dxgi_statistics(&surface));
         }
         eprintln!("dxgi statistics after each present: {answers:?}");
         // A count the swap chain reports is one of its presents.
-        assert!(answers.iter().flatten().all(|(count, _)| (1..=4).contains(count)), "{answers:?}");
+        assert!(
+            answers.iter().flatten().all(|(count, _)| (1..=4).contains(count)),
+            "{answers:?}"
+        );
         drop(surface);
         // SAFETY: the window made above, destroyed once, after its surface.
         let _ = unsafe { DestroyWindow(window) };
