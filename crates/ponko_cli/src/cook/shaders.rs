@@ -468,4 +468,125 @@ mod tests {
         );
         assert_eq!(kind_of("/* fn fragment( /* nested */ */ const a = 1;"), None);
     }
+
+    /// The message of a shader the validator refuses, without its place.
+    fn refusal(source: &str) -> String {
+        let err = validate("bad.wgsl", source, None).unwrap_err();
+        let (place, message) = err.split_once(": ").unwrap();
+        assert!(place.starts_with("bad.wgsl:"), "{err}");
+        message.to_string()
+    }
+
+    const SURFACE: &str = "fn surface(s: Surface) -> Surface { return s; }";
+
+    #[test]
+    fn a_wrong_return_value_names_the_returned_and_the_declared_type() {
+        let message = refusal(&format!("fn helper() -> f32 {{ return vec2<f32>(1.0); }}\n{SURFACE}"));
+        assert_eq!(message, "`helper` returns `vec2<f32>` but is declared to return `f32`");
+    }
+
+    #[test]
+    fn a_bare_return_names_the_type_the_function_declares() {
+        let message = refusal(&format!("fn helper() -> f32 {{ return; }}\n{SURFACE}"));
+        assert_eq!(
+            message,
+            "`helper` is declared to return `f32` but returns without a value"
+        );
+    }
+
+    #[test]
+    fn returning_a_value_without_a_return_type_says_what_to_add() {
+        let message = refusal(&format!("fn helper() {{ let x: f32 = 1.0; return x; }}\n{SURFACE}"));
+        assert_eq!(
+            message,
+            "`helper` returns `f32` but declares no return type: add `-> f32` or return nothing"
+        );
+    }
+
+    #[test]
+    fn a_call_with_too_few_arguments_says_how_many_the_function_takes() {
+        let source = "fn helper(a: f32, b: f32) -> f32 { return a; }\n\
+                      fn surface(s: Surface) -> Surface { let x = helper(1.0); return s; }";
+        assert_eq!(refusal(source), "`helper` takes 2 arguments, but the call gives 1");
+        let one = "fn helper(a: f32) -> f32 { return a; }\n\
+                   fn surface(s: Surface) -> Surface { let x = helper(); return s; }";
+        assert_eq!(refusal(one), "`helper` takes 1 argument, but the call gives 0");
+    }
+
+    #[test]
+    fn an_argument_of_the_wrong_type_names_the_parameter_and_both_types() {
+        let source = "fn helper(a: f32) -> f32 { return a; }\n\
+                      fn surface(s: Surface) -> Surface { let x = helper(vec2<f32>(1.0)); return s; }";
+        assert_eq!(
+            refusal(source),
+            "argument 1 of `helper` (`vec2<f32>(1.0)`) is `vec2<f32>`, but its parameter `a` is `f32`"
+        );
+    }
+
+    #[test]
+    fn assigning_the_wrong_type_names_the_variable_and_both_types() {
+        let source = "fn surface(s: Surface) -> Surface { var x: f32 = 1.0; x = vec2<f32>(1.0); return s; }";
+        assert_eq!(refusal(source), "can't assign `vec2<f32>` to `x`, which is `f32`");
+    }
+
+    #[test]
+    fn writing_to_a_read_only_buffer_names_the_place_written() {
+        let source = "@group(0) @binding(0) var<storage, read> b: array<f32>;\n\
+                      @compute @workgroup_size(1) fn main() { b[0] = 1.0; }";
+        assert_eq!(refusal(source), "`b[0]` can't be written to: it is read-only");
+    }
+
+    #[test]
+    fn an_if_condition_that_isnt_bool_names_its_type() {
+        let source = "fn surface(s: Surface) -> Surface { if 1.0 { } return s; }";
+        assert_eq!(refusal(source), "an `if` condition must be `bool`, but `1.0` is `f32`");
+    }
+
+    #[test]
+    fn adding_vectors_of_different_sizes_suggests_a_swizzle() {
+        let source = "fn surface(s: Surface) -> Surface { let v = vec3<f32>(1.0) + vec2<f32>(1.0); return s; }";
+        let message = refusal(source);
+        assert!(
+            message.starts_with("`+` can't combine `vec3<f32>` (`vec3<f32>(1.0)`) and `vec2<f32>` (`vec2<f32>(1.0)`)"),
+            "{message}"
+        );
+        assert!(message.contains("swizzle (`.xy`, `.rgb`)"), "{message}");
+    }
+
+    #[test]
+    fn a_matrix_times_a_vector_of_the_wrong_size_names_both_operands() {
+        let source =
+            "fn surface(s: Surface) -> Surface { let m = mat2x2<f32>(1.0, 0.0, 0.0, 1.0) * vec3<f32>(1.0); return s; }";
+        let message = refusal(source);
+        assert!(message.starts_with("`*` can't combine `mat2x2<f32>`"), "{message}");
+        assert!(message.contains("and `vec3<f32>` (`vec3<f32>(1.0)`)"), "{message}");
+        // Only vectors of different sizes get the swizzle advice.
+        assert!(!message.contains("swizzle"), "{message}");
+    }
+
+    #[test]
+    fn negating_a_bool_names_the_operand() {
+        let source = "fn surface(s: Surface) -> Surface { let a: bool = true; let b = -a; return s; }";
+        assert_eq!(refusal(source), "`-` can't take `bool` (`a`)");
+    }
+
+    #[test]
+    fn a_constant_of_the_wrong_type_is_named_by_the_constant() {
+        let message = refusal(&format!("const c: f32 = 1u;\n{SURFACE}"));
+        assert_eq!(message, "the type of `c` is expected to be `f32`, but got `u32`");
+    }
+
+    #[test]
+    fn a_refusal_never_shows_naga_handles() {
+        let sources = [
+            format!("fn helper() -> f32 {{ return vec2<f32>(1.0); }}\n{SURFACE}"),
+            "fn helper(a: f32) -> f32 { return a; }\nfn surface(s: Surface) -> Surface { let x = helper(vec2<f32>(1.0)); return s; }".to_string(),
+            "fn surface(s: Surface) -> Surface { var x: f32 = 1.0; x = vec2<f32>(1.0); return s; }".to_string(),
+            "fn surface(s: Surface) -> Surface { let m = mat2x2<f32>(1.0, 0.0, 0.0, 1.0) * vec3<f32>(1.0); return s; }".to_string(),
+        ];
+        for source in sources {
+            let message = refusal(&source);
+            assert!(!message.contains("Handle") && !message.contains('['), "{message}");
+        }
+    }
 }
