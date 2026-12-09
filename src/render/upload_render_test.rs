@@ -805,7 +805,7 @@ fn outgrown_particle_buffers_draw_what_buffers_made_that_size_draw() {
 #[test]
 fn scattered_changes_take_a_bounded_number_of_writes() {
     use super::upload_bench::{scatter, scattered};
-    use traffic::{MAX_WRITES, Upload};
+    use traffic::{MAX_BATCHED_WRITES, MAX_WRITES, Upload};
     // Every 17th model and every other emitter's particles change: more
     // runs of changes than writes allowed, in both buffers.
     let Some((mut rig, cubes, emitters)) = scattered() else {
@@ -827,7 +827,10 @@ fn scattered_changes_take_a_bounded_number_of_writes() {
         let (writes, uploads) = (traffic::take_writes(), traffic::take());
         let instances = writes[Upload::Instances as usize] as usize;
         let particles = writes[Upload::Other as usize] as usize;
-        assert!(instances <= MAX_WRITES, "{instances} instance writes");
+        // The instances are written while the frame's writes are batched
+        // (a write is a copy from the batch's staging buffer): their bound
+        // is the batched one.
+        assert!(instances <= MAX_BATCHED_WRITES, "{instances} instance writes");
         assert!(particles <= MAX_WRITES, "{particles} particle writes");
         // Closing gaps uploads unchanged records along, but never more
         // than writing all of them.
