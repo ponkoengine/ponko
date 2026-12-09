@@ -2210,6 +2210,13 @@ impl Renderer3D {
         self.shaders.save_disk_cache()
     }
 
+    /// Builds a change of the material shaders' parts off the frame
+    /// (`true`, as in a game) or inside it (the tests' default).
+    #[cfg(test)]
+    pub fn build_parts_off_frame(&mut self, off_frame: bool) {
+        self.shaders.build_parts_off_frame(off_frame);
+    }
+
     /// Waits for the material shaders' composition the frames last asked
     /// for (see `Shaders::set_parts`) and puts it in place: what the next
     /// frame draws is then composed with the parts it wants.

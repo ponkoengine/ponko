@@ -75,6 +75,11 @@ pub(super) struct Shaders {
     /// The composition the frames ask for, built off the frame (see
     /// [`Shaders::set_parts`]).
     parts: parts::Parts,
+    /// Whether a change of parts after the first frame is built off the
+    /// frame. The engine's own tests build it inside the frame unless they
+    /// ask (`Renderer3D::build_parts_off_frame`), so what a frame draws
+    /// doesn't depend on how fast a thread was.
+    off_frame_parts: bool,
 }
 
 impl Shaders {
@@ -139,6 +144,7 @@ impl Shaders {
             disk_file: None,
             float_depth,
             parts: Default::default(),
+            off_frame_parts: !cfg!(test),
         }
     }
 
@@ -201,11 +207,19 @@ impl Shaders {
             ..self.features
         };
         self.want_parts(wanted);
-        if first && adopt && wanted != self.features && self.cache.live().count() <= FIRST_FRAME_SETS {
+        let at_once = (first && self.cache.live().count() <= FIRST_FRAME_SETS) || !self.off_frame_parts;
+        if at_once && adopt && wanted != self.features {
             self.rebuild(self.samples, self.cache.targets.depth, wanted);
             return true;
         }
         self.settle_parts(Wait::No, adopt, with)
+    }
+
+    /// Builds a change of parts after the first frame off the frame
+    /// (`true`), or inside it (see `off_frame_parts`).
+    #[cfg(test)]
+    pub(super) fn build_parts_off_frame(&mut self, off_frame: bool) {
+        self.off_frame_parts = off_frame;
     }
 
     /// Every set's pipelines built again for `samples` and `depth`, at once.

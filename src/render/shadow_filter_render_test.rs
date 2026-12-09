@@ -244,6 +244,7 @@ fn switching_to_a_tent_and_back_draws_each_filter() {
     // draws as the fixed 3x3 filter, and after, each edge must be the one
     // a stage made with that filter draws.
     let Some(mut stage) = new_stage(MEASURE) else { return };
+    stage.renderer.build_parts_off_frame(true);
     plate(&mut stage, ShadowFilter::Soft);
     // A stencil material drawn beside the plate: its pipelines are built
     // off the frame with the shader sets (see `shaders/parts.rs`).
@@ -304,6 +305,7 @@ fn a_shader_made_while_the_parts_are_built_is_composed_for_them() {
     // are in place, is composed with them at once: putting the others in
     // place builds it no second time, and it draws the tent.
     let Some(mut stage) = new_stage(MEASURE) else { return };
+    stage.renderer.build_parts_off_frame(true);
     let white = stage.cube(Color::WHITE);
     stage.block(white, vec3(-12.0, -1.0, -12.0), vec3(-11.0, 0.0, -11.0));
     stage.render();
