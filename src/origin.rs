@@ -154,7 +154,7 @@ pub struct OriginShifted {
 /// `radius` of zero, else `focus` rounded to whole steps (the largest power
 /// of two of metres not above `radius`, at least 1) on the axes beyond it.
 pub(crate) fn step_toward(focus: Vec3, radius: f32) -> Option<Vec3> {
-    if !focus.is_finite() || !(radius.is_finite() && radius > 0.0) {
+    if !(focus.is_finite() && radius.is_finite() && radius > 0.0) {
         return None;
     }
     let step = 2f32.powi(radius.max(1.0).log2().floor() as i32);
