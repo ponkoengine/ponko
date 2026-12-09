@@ -1650,7 +1650,7 @@ mod reference_workflow {
     }
 
     /// The files that may open a GPU device themselves, and why.
-    const OWN_DEVICE: [(&str, &str); 11] = [
+    const OWN_DEVICE: [(&str, &str); 13] = [
         ("src/render/gpu.rs", "the engine's own device"),
         (
             "src/render/hdr_metadata.rs",
@@ -1687,6 +1687,14 @@ mod reference_workflow {
             "benchmark support: `Lights2DBench::new` opens the high-performance adapter the benchmark \
              reports and applies PONKO_GPU_TIER; its test reports a missing one through no_gpu",
         ),
+        (
+            "src/render/hdr_output.rs",
+            "a surface on a bare CAMetalLayer needs an adapter compatible with it; no adapter goes through no_gpu",
+        ),
+        (
+            "src/render/dlss.rs",
+            "opens the window's GPU on a Vulkan instance with the extensions NGX asks for (made from wgpu-hal);              without NGX, which is the usual case, it steps aside and says so",
+        ),
     ];
 
     /// Not only the `*_render_test.rs` suites: a GPU test inside any module
@@ -1713,10 +1721,14 @@ mod reference_workflow {
                 continue; // the browser's device (no native tests), and the helpers
             }
             let text = &files.iter().find(|(file, _)| file == name).unwrap().1;
+            // An instance is made with `Instance::new`, or from wgpu-hal's
+            // own (`Instance::from_hal`).
+            let instances =
+                text.matches("wgpu::Instance::new(").count() + text.matches("wgpu::Instance::from_hal").count();
             assert_eq!(
-                text.matches("wgpu::Instance::new(").count(),
+                instances,
                 text.matches("render_test_support::take_gpu_place();").count(),
-                "{name} ({why}) opens a device without taking a place among the GPU tests first:                  call render_test_support::take_gpu_place() before each wgpu::Instance::new"
+                "{name} ({why}) opens a device without taking a place among the GPU tests first:                  call render_test_support::take_gpu_place() before each wgpu::Instance::new or from_hal"
             );
         }
         let capabilities = &files.iter().find(|(file, _)| file == OWN_DEVICE[2].0).unwrap().1;
