@@ -164,6 +164,15 @@ impl Ao {
         self.previous = None;
         self.signature = None;
     }
+    /// The world origin moved by `delta` (see `Renderer3D::shift_origin`):
+    /// the last frame's camera is restated in the moved world, so temporal
+    /// accumulation carries on. Relative to the camera, as the pass works,
+    /// its matrices come out the same as without the shift.
+    pub fn shift_origin(&mut self, delta: Vec3) {
+        if let Some(previous) = &mut self.previous {
+            *previous *= Mat4::from_translation(delta);
+        }
+    }
     pub fn prepare(
         &mut self,
         queue: &wgpu::Queue,
@@ -193,7 +202,10 @@ impl Ao {
         // metres from the origin keeps only a fraction of a millimetre of
         // precision, as much as neighbouring pixels lie apart next to the
         // camera at full resolution, and open ground there read as rough
-        // and occluded. The matrices are moved to the camera in f64.
+        // and occluded. The matrices are moved to the camera in f64. (The
+        // world origin, `origin::shift`, keeps a game's coordinates near
+        // zero only as far as the game asks; this keeps the pass precise
+        // wherever the camera is.)
         let relative = |m: Mat4| m.as_dmat4() * glam::DMat4::from_translation(camera.as_dvec3());
         let current = relative(view_proj);
         self.uniform_mirror.upload(
