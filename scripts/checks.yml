@@ -1644,10 +1644,13 @@ jobs:
           --browser-arg --use-webgpu-adapter=swiftshader --allow-unsupported --out target/web-smoke/runtime-failures-webgpu
       # WebGPU first, WebGL2 as the fallback (web/smoke/webgpu-fallback.mjs,
       # the guide's "WebGPU first"): no navigator.gpu, no adapter, a device
-      # that won't open and one lost as it opens must each end on WebGL2,
-      # drawing, with one console line saying why. The 3D fixture built
-      # above. The WebGPU run and the two cases faked on a real adapter are
-      # unsupported where the runner has no WebGPU adapter.
+      # that won't open, one lost as it opens, a real one the browser
+      # destroys while the engine checks it, and a canvas that refuses
+      # WebGL2 once must each end on WebGL2, drawing, with one console line
+      # saying why; a canvas the page took must stop the game with an error
+      # naming it (issue #907). The 3D fixture built above. The WebGPU run
+      # and the cases faked on a real adapter are unsupported where the
+      # runner has no WebGPU adapter.
       - name: Chromium, WebGPU first and each way back to WebGL2 (new headless mode)
         timeout-minutes: 8
         if: ${{ !cancelled() }}
