@@ -1,4 +1,4 @@
-<!-- area: Input -->
+<!-- area: UI, text and input -->
 ### Breaking changes
 - `ForceFeedbackEffects` is folded into `ForceFeedback`, and `Input::set_force_feedback_effects` is removed.
   `ForceFeedback` now holds the repeating force, the ramp and the gain (`periodic`, `ramp`, `gain`) next to the directional effects, so one request and one setter cover everything a joystick plays, as before 0.2.1. `GamepadBackend::set_force_feedback_effects` is removed too: a backend gets the whole request in `set_force_feedback`. `ForceFeedback::OFF` also resets the gain, as `ForceFeedbackEffects::OFF` did. A spring centre without a spring is now dropped by `ForceFeedback::clamped`, as the effects request already did.
