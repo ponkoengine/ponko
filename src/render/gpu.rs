@@ -1008,8 +1008,8 @@ impl Renderer {
 
     #[cfg(all(test, feature = "3d"))]
     pub(super) fn offscreen(gpu: super::render_test_support::TestGpu, size: (u32, u32)) -> Self {
-        let msaa = 4;
-        let capabilities = super::capabilities::of_device(&gpu.info, &gpu.device, (msaa, msaa));
+        let (msaa, msaa_counts) = offscreen_msaa(gpu.info.backend);
+        let capabilities = super::capabilities::of_device(&gpu.info, &gpu.device, (4, msaa));
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
@@ -1029,8 +1029,8 @@ impl Renderer {
             &[],
             Render3DSettings {
                 msaa,
-                requested_msaa: msaa,
-                msaa_counts: MsaaCounts::BASIC,
+                requested_msaa: 4,
+                msaa_counts,
                 tiled: gpu.info.backend == wgpu::Backend::Metal,
             },
         );
@@ -1081,8 +1081,8 @@ impl Renderer {
         };
         let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
             .map_err(|e| format!("no GPU device on {} ({e})", info.name))?;
-        let msaa = 4;
-        let capabilities = super::capabilities::of_device(&info, &device, (msaa, msaa));
+        let (msaa, msaa_counts) = offscreen_msaa(info.backend);
+        let capabilities = super::capabilities::of_device(&info, &device, (4, msaa));
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
@@ -1102,8 +1102,8 @@ impl Renderer {
             &[],
             Render3DSettings {
                 msaa,
-                requested_msaa: msaa,
-                msaa_counts: MsaaCounts::BASIC,
+                requested_msaa: 4,
+                msaa_counts,
                 tiled: info.backend == wgpu::Backend::Metal,
             },
         );
@@ -1184,9 +1184,9 @@ impl Renderer {
     /// editor's model thumbnails (not on the web: see `thumb_studio`).
     #[cfg(all(feature = "3d", feature = "editor", not(target_arch = "wasm32")))]
     pub(crate) fn offscreen_twin(&self, size: (u32, u32)) -> Self {
-        let msaa = 4;
         let info = self.device.adapter_info();
-        let capabilities = super::capabilities::of_device(&info, &self.device, (msaa, msaa));
+        let (msaa, msaa_counts) = offscreen_msaa(info.backend);
+        let capabilities = super::capabilities::of_device(&info, &self.device, (4, msaa));
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
@@ -1206,8 +1206,8 @@ impl Renderer {
             &[],
             Render3DSettings {
                 msaa,
-                requested_msaa: msaa,
-                msaa_counts: MsaaCounts::BASIC,
+                requested_msaa: 4,
+                msaa_counts,
                 tiled: info.backend == wgpu::Backend::Metal,
             },
         );
@@ -4667,16 +4667,28 @@ impl MsaaCounts {
     }
 }
 
+/// The 3D frame's samples and the counts on offer for a renderer drawing
+/// offscreen at 4x (tests, benchmarks, thumbnails): 4, or one where the
+/// window's renderer draws with one (wgpu's GL backend, see [`msaa_counts`]).
+#[cfg(feature = "3d")]
+fn offscreen_msaa(backend: wgpu::Backend) -> (u32, MsaaCounts) {
+    if super::gpu3d::gl_has_no_multisampled_textures(backend) {
+        (1, MsaaCounts::SINGLE)
+    } else {
+        (4, MsaaCounts::BASIC)
+    }
+}
+
 /// The sample counts this adapter can draw the 3D frame with: 1 everywhere,
-/// 4 except on WebGL2 (which has only 1), and 2 and 8 where the device
+/// 4 except on wgpu's OpenGL backend (WebGL2 and native OpenGL: only 1), and 2 and 8 where the device
 /// reads the adapter's own format features and every 3D target format
 /// takes them.
 #[cfg(feature = "3d")]
 fn msaa_counts(adapter: &wgpu::Adapter, device: &wgpu::Device) -> MsaaCounts {
-    if super::gpu3d::browser_gl_has_no_multisampled_textures(adapter.get_info().backend) {
-        // WebGL2 can't make multisampled textures through wgpu (glow's
-        // browser binding panics): draw the 3D frame unsmoothed, and
-        // leave edges to FXAA or SMAA.
+    if super::gpu3d::gl_has_no_multisampled_textures(adapter.get_info().backend) {
+        // wgpu's GL backend (WebGL2, native OpenGL) can't make the frame's
+        // multisampled textures: draw the 3D frame unsmoothed, and leave
+        // edges to FXAA or SMAA.
         return MsaaCounts::SINGLE;
     }
     let specific = device

@@ -1450,12 +1450,14 @@ mod tests {
 
     #[cfg(all(feature = "window", feature = "3d"))]
     #[test]
-    fn only_a_browsers_gl_lacks_multisampled_textures() {
-        use crate::render::gpu3d::browser_gl_has_no_multisampled_textures as lacks;
-        // On the desktop even GL has them; in a browser (wasm32) only GL lacks them.
+    fn only_wgpus_gl_backend_lacks_multisampled_textures() {
+        use crate::render::gpu3d::gl_has_no_multisampled_textures as lacks;
+        // In a browser and on the desktop alike (wgpu can't make them on GL).
         assert!(!lacks(wgpu::Backend::Vulkan));
+        assert!(!lacks(wgpu::Backend::Metal));
+        assert!(!lacks(wgpu::Backend::Dx12));
         assert!(!lacks(wgpu::Backend::BrowserWebGpu));
-        assert_eq!(lacks(wgpu::Backend::Gl), cfg!(target_arch = "wasm32"));
+        assert!(lacks(wgpu::Backend::Gl));
     }
 
     #[cfg(feature = "window")]
@@ -1645,7 +1647,7 @@ mod tests {
     /// `Limits::default()`, what every browser's WebGPU has) without
     /// optional features, WebGL2 at its tier's floor with the one sample a
     /// browser's WebGL2 draws the 3D frame with
-    /// (`gpu3d::browser_gl_has_no_multisampled_textures`).
+    /// (`gpu3d::gl_has_no_multisampled_textures`).
     #[cfg(all(feature = "window", feature = "3d"))]
     fn web_backend_table() -> String {
         let l = wgpu::Limits::default();
