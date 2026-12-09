@@ -530,29 +530,34 @@ with `InputEvent::JoystickAxis`, `JoystickButton`, `JoystickHat` and
 `JoystickDisconnected`. `FakeGamepads::connect_joystick` supplies live
 events to a test through the same event path.
 
-Use `set_force_feedback` for a constant push, spring with adjustable center,
-damper, friction, sine vibration and device autocenter. Use
-`set_force_feedback_effects` to also set gain, a one-shot ramp, or a sine,
-square, triangle or sawtooth wave. Query `joystick_info().force_feedback`
-and `extended_force_feedback_support` to see which requests the driver can
-play. Send `ForceFeedbackEffects::OFF` to clear the effects and reset gain.
-Build a request with `ForceFeedbackEffects::new(base)` and its `with_periodic`,
-`with_ramp` and `with_gain` methods; `PeriodicForce::new` and `ForceRamp::new`
-make the parts. A ramp's length is in seconds, like every other gameplay
-duration:
+Use `set_force_feedback` for every effect a joystick plays: a constant
+push, a spring with an adjustable center, damper, friction, a sine
+vibration, the device's autocenter, a sine, square, triangle or sawtooth
+wave, a one-shot ramp, and the overall gain. `joystick_info().force_feedback`
+says which of them the driver can play; the others are ignored. Send
+`ForceFeedback::OFF` to clear the effects and reset the gain. Build a
+request from `ForceFeedback::OFF` and one setter per effect (`spring`,
+`damper`, `periodic`, `ramp`, `gain`, ...); `PeriodicForce::new` and
+`ForceRamp::new` make the parts. A ramp's length is in seconds, like every
+other gameplay duration:
 
 ```rust
-use ponko::input::{ForceFeedback, ForceFeedbackEffects, ForceRamp, ForceWaveform, Joystick, PeriodicForce};
+use ponko::input::{ForceFeedback, ForceRamp, ForceWaveform, Joystick, PeriodicForce};
 # fn f(ctx: &mut ponko::prelude::Ctx, wheel: Joystick) {
-let kerb = ForceFeedbackEffects::new(ForceFeedback { spring: 0.3, ..ForceFeedback::OFF })
-    .with_periodic(PeriodicForce::new(ForceWaveform::Square, 0.15, 20.0))
-    .with_ramp(ForceRamp::new(0.0, 0.4, 0.25));
-ctx.input.set_force_feedback_effects(wheel, kerb);
+let kerb = ForceFeedback::OFF
+    .spring(0.3, 0.0)
+    .periodic(PeriodicForce::new(ForceWaveform::Square, 0.15, 20.0))
+    .ramp(ForceRamp::new(0.0, 0.4, 0.25));
+ctx.input.set_force_feedback(wheel, kerb);
 # }
 ```
 
-These types are `#[non_exhaustive]`, so they can gain fields (an envelope, a
-phase) in a minor release: build them with these calls, not struct literals.
+These types, `JoystickInfo`, `GamepadInfo`, `Rumble` and `MotorLevels` are
+`#[non_exhaustive]`, so they can gain fields (an envelope, a phase, a
+battery level) in a minor release: build them with these calls, not struct
+literals. A gamepad's `Rumble` is a request and `MotorLevels` its read-back
+(what each motor runs at); a joystick's `Vibration` is a shake with a rate,
+part of its force feedback.
 Disconnect and reconnect clears the game's force feedback request.
 
 | Platform and backend | Raw inputs | Directional force feedback |

@@ -5,9 +5,7 @@ use crate::ctx::{ctx_access, out, text};
 use crate::descriptors::{Versioned, read_desc, write_desc};
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, invalid, write_text};
 use ponko::actions::{Action, AxisBinding, ButtonBinding, HatDirection, JoystickAxisRange, JoystickSelector};
-use ponko::input::{
-    ForceFeedback, ForceFeedbackEffects, ForceRamp, ForceWaveform, Joystick, JoystickKind, PeriodicForce,
-};
+use ponko::input::{ForceFeedback, ForceRamp, ForceWaveform, Joystick, JoystickKind, PeriodicForce};
 use std::ffi::c_char;
 
 /// The category of an indexed joystick.
@@ -374,7 +372,7 @@ fn force_feedback_off() -> PonkoForceFeedback {
 }
 
 /// Fills the fields of `out_request`'s version with a request that turns
-/// every effect off (Rust `ForceFeedbackEffects::default()`). `struct_size`
+/// every effect off (Rust `ForceFeedback::OFF`). `struct_size`
 /// and `version` must be set first.
 ///
 /// # Safety
@@ -452,7 +450,7 @@ pub unsafe extern "C" fn ponko_ctx_joystick_info(
                 waveforms: 0,
             };
             if let Some(i) = c.input.joystick_info(j) {
-                let extended = c.input.extended_force_feedback_support(j);
+                let support = i.force_feedback;
                 value.connected = true;
                 value.kind = JOYSTICK_KINDS.iter().position(|kind| *kind == i.kind).unwrap_or(0) as u32;
                 value.vendor_id = i.vendor_id.unwrap_or(0);
@@ -465,10 +463,10 @@ pub unsafe extern "C" fn ponko_ctx_joystick_info(
                 value.damper = i.force_feedback.damper;
                 value.friction = i.force_feedback.friction;
                 value.autocenter = i.force_feedback.autocenter;
-                value.gain = extended.gain;
-                value.ramp = extended.ramp;
+                value.gain = support.gain;
+                value.ramp = support.ramp;
                 for (i, wave) in WAVEFORMS.into_iter().enumerate() {
-                    if extended.supports_waveform(wave) {
+                    if support.supports_waveform(wave) {
                         value.waveforms |= 1 << (i + 1);
                     }
                 }
@@ -595,27 +593,24 @@ pub unsafe extern "C" fn ponko_ctx_set_force_feedback(
                 )),
                 _ => return Err(invalid("unknown force waveform")),
             };
-            let mut effects = ForceFeedbackEffects::new(ForceFeedback {
-                constant: request.constant,
-                spring: request.spring,
-                spring_center: request.spring_center,
-                damper: request.damper,
-                friction: request.friction,
-                autocenter: request.autocenter,
-                ..ForceFeedback::OFF
-            });
+            let mut effects = ForceFeedback::OFF
+                .constant(request.constant)
+                .spring(request.spring, request.spring_center)
+                .damper(request.damper)
+                .friction(request.friction)
+                .autocenter(request.autocenter);
             effects.periodic = periodic;
             if request.ramp_seconds > 0.0 {
-                effects = effects.with_ramp(ForceRamp::new(
+                effects = effects.ramp(ForceRamp::new(
                     request.ramp_start,
                     request.ramp_end,
                     request.ramp_seconds,
                 ));
             }
             if request.set_gain {
-                effects = effects.with_gain(request.gain);
+                effects = effects.gain(request.gain);
             }
-            c.input.set_force_feedback_effects(joystick(slot)?, effects);
+            c.input.set_force_feedback(joystick(slot)?, effects);
             Ok(())
         })
     })

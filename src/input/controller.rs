@@ -127,6 +127,9 @@ pub struct GamepadCapabilities {
 /// One connected controller, as its backend described it when it connected:
 /// [`Input::gamepad_info`].
 ///
+/// It can gain fields in a minor release (a backend builds it with
+/// [`new`](Self::new) and the setters):
+///
 /// ```
 /// use ponko::input::{ControllerFamily, GamepadInfo};
 /// let info = GamepadInfo::new("Wireless Controller").ids(0x054c, 0x0ce6);
@@ -134,6 +137,7 @@ pub struct GamepadCapabilities {
 /// assert_eq!(info.vendor_id, Some(0x054c));
 /// ```
 #[derive(Debug, Clone, PartialEq, Default)]
+#[non_exhaustive]
 pub struct GamepadInfo {
     /// The name the system gives it ("Xbox Wireless Controller"). Can be empty.
     pub name: String,
@@ -215,6 +219,14 @@ impl GamepadInfo {
 /// controllers only; see [`GamepadCapabilities`]. Values outside `0..=1`
 /// (and NaN) are clamped to that range.
 ///
+/// What the motors run at, once rumbles overlap and count down, is
+/// [`MotorLevels`]: the pair is the request and its read-back. A joystick's
+/// force-feedback motor shakes with a strength and a rate instead, as
+/// [`Vibration`](crate::input::Vibration).
+///
+/// It can gain fields in a minor release: make one with [`new`](Self::new)
+/// and the setters.
+///
 /// ```
 /// use ponko::input::Rumble;
 /// let hit = Rumble::new(0.8, 0.3).seconds(0.25);
@@ -224,6 +236,7 @@ impl GamepadInfo {
 /// assert_eq!(shot.right_trigger, 0.9);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct Rumble {
     /// The low-frequency body motor, `0..=1`.
     pub strong: f32,
@@ -295,13 +308,20 @@ impl Rumble {
 
 /// How hard each motor of one controller runs right now, `0..=1`: what
 /// [`Input::rumble_levels`] reads and what a
-/// [`GamepadBackend`](crate::input::GamepadBackend) is told to play.
+/// [`GamepadBackend`](crate::input::GamepadBackend) is told to play. The
+/// read-back of [`Rumble`].
+///
+/// It can gain fields in a minor release: make one with [`new`](Self::new)
+/// (or [`OFF`](Self::OFF)) and [`triggers`](Self::triggers).
 ///
 /// ```
 /// let off = ponko::input::MotorLevels::OFF;
 /// assert!(off.is_off());
+/// let on = ponko::input::MotorLevels::new(0.5, 0.25).triggers(0.0, 1.0);
+/// assert_eq!((on.weak, on.right_trigger), (0.25, 1.0));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
 pub struct MotorLevels {
     /// The low-frequency body motor.
     pub strong: f32,
@@ -322,10 +342,29 @@ impl MotorLevels {
         right_trigger: 0.0,
     };
 
+    /// The two body motors at these levels, `0..=1`, and the trigger motors off.
+    #[must_use]
+    pub const fn new(strong: f32, weak: f32) -> Self {
+        Self {
+            strong,
+            weak,
+            left_trigger: 0.0,
+            right_trigger: 0.0,
+        }
+    }
+
+    /// The same, with the trigger motors at these levels, `0..=1`.
+    #[must_use]
+    pub const fn triggers(mut self, left: f32, right: f32) -> Self {
+        self.left_trigger = left;
+        self.right_trigger = right;
+        self
+    }
+
     /// Whether every motor is off.
     ///
     /// ```
-    /// let on = ponko::input::MotorLevels { strong: 0.5, ..Default::default() };
+    /// let on = ponko::input::MotorLevels::new(0.5, 0.0);
     /// assert!(!on.is_off());
     /// ```
     #[must_use]
