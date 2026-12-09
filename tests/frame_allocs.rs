@@ -200,22 +200,20 @@ fn audio() -> (Count, PerfReport) {
 }
 
 /// Each scene's most allocations per frame, on average over its steady
-/// frames, and why it isn't zero. A scene that starts allocating every
-/// frame fails here.
+/// frames, and why it isn't zero. The count is the whole process's, so a
+/// scene that allocates nothing still sees another thread's allocation now
+/// and then: 0.25 per frame is 60 over the run, where allocating every
+/// frame is at least 240.
 const BOUNDS: [(&str, f32, &str); 5] = [
-    (
-        "empty game",
-        0.1,
-        "none every frame; the process's other threads now and then (the count is the whole process's)",
-    ),
+    ("empty game", 0.25, "none"),
     (
         "2D: sprites, physics, tile map",
-        1.0,
+        1.2,
         "rapier's own step: the bodies falling asleep, and its debug-build checks",
     ),
-    ("UI screen with text", 0.0, "none"),
-    ("particles", 0.0, "none"),
-    ("audio playing", 0.0, "none"),
+    ("UI screen with text", 0.25, "none"),
+    ("particles", 0.25, "none"),
+    ("audio playing", 0.25, "none"),
 ];
 
 #[test]

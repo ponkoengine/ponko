@@ -100,8 +100,8 @@ fn skinned_3d() -> PerfReport {
 const BOUNDS: [(&str, f32, &str); 4] = [
     (
         "animated skinned 3D scene",
-        0.1,
-        "none every frame; the process's other threads now and then (the count is the whole process's)",
+        0.25,
+        "none; another thread of the process now and then (the count is the whole process's)",
     ),
     (
         "Coin Dash walk-through",
