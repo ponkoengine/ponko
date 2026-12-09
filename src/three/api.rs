@@ -2860,8 +2860,11 @@ impl Ctx {
         let start = web_time::Instant::now();
         static COLLECT: crate::perf::ProfileScope = crate::perf::ProfileScope::new("render/collect");
         let collect = COLLECT.begin();
+        // Frame generation reads the moved models' motion too (to place them
+        // half way between two frames).
         let motion = self.scene3d.post.anti_aliasing == super::AntiAliasing::Taa
-            || (self.scene3d.post.ao_temporal && self.scene3d.post.ambient_occlusion.enabled);
+            || (self.scene3d.post.ao_temporal && self.scene3d.post.ambient_occlusion.enabled)
+            || self.gfx.frame_generation();
         // Held items in front of the camera as it is now, after every system.
         let view_model = self.scene3d.view_model;
         super::view_model::place_held_items(&mut self.world, &self.scene3d.camera, view_model.as_ref());

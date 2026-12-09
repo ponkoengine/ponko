@@ -307,8 +307,9 @@ pub enum GpuFeature {
     /// on a GPU MetalFX supports; the render scales it takes are
     /// [`Graphics::metalfx_temporal_render_scale`](crate::gfx::Graphics::metalfx_temporal_render_scale).
     MetalFxTemporalUpscaling,
-    /// Frame generation (`Graphics::set_frame_generation`): today MetalFX's
-    /// frame interpolation, on macOS 26 or later, on a GPU it supports.
+    /// Frame generation (`Graphics::set_frame_generation`): MetalFX's frame
+    /// interpolation on macOS 26 or later on a GPU it supports, else AMD's
+    /// FSR frame generation on every GPU with compute shaders.
     FrameGeneration,
     /// AMD FSR 3.1's temporal upscaler (`Upscaler::Fsr`): every GPU with
     /// compute shaders.
@@ -402,7 +403,6 @@ impl GpuFeature {
             self,
             GpuFeature::MetalFxSpatialUpscaling
                 | GpuFeature::MetalFxTemporalUpscaling
-                | GpuFeature::FrameGeneration
                 | GpuFeature::DlssSuperResolution
         )
     }
@@ -709,6 +709,10 @@ pub(crate) const DECAL_SAMPLED_TEXTURES: u32 = 17;
 const CULLING_STORAGE_BUFFERS: u32 = 4;
 /// Storage buffers the skinning pass binds at once (see `skinning.rs`).
 const SKINNING_STORAGE_BUFFERS: u32 = 6;
+/// Storage buffers AMD's frame generator binds at once (see `fsr_fg.rs`).
+pub(crate) const FRAME_GENERATION_STORAGE_BUFFERS: u32 = 5;
+/// Why there is no frame generation in a browser.
+pub(crate) const BROWSER_ONE_IMAGE: &str = "a browser shows one image per animation frame";
 
 impl GpuLimits {
     /// Whether the device runs compute passes: WebGL2 has no compute
@@ -756,6 +760,11 @@ impl GpuLimits {
     /// Whether the skinning pass can bind its buffers.
     pub(crate) fn gpu_skinning(&self) -> bool {
         self.compute() && self.max_storage_buffers_per_shader_stage >= SKINNING_STORAGE_BUFFERS
+    }
+
+    /// Whether AMD's frame generator can bind its storage buffers.
+    pub(crate) fn frame_generation(&self) -> bool {
+        self.compute() && self.max_storage_buffers_per_shader_stage >= FRAME_GENERATION_STORAGE_BUFFERS
     }
 
     /// Whether the mesh shaders have a texture slot to spare for decals.
@@ -936,15 +945,22 @@ pub(crate) fn report(
                         },
                     ),
                     // A real device's report asks MetalFX (`of_device`).
-                    GpuFeature::MetalFxSpatialUpscaling
-                    | GpuFeature::MetalFxTemporalUpscaling
-                    | GpuFeature::FrameGeneration => (
+                    // AMD's generator where MetalFX's isn't: compute shaders.
+                    // Not in a browser: it shows one image per animation frame.
+                    GpuFeature::FrameGeneration => (
+                        limits.frame_generation() && !cfg!(target_arch = "wasm32"),
+                        metalfx_fallback(feature).into(),
+                        if cfg!(target_arch = "wasm32") {
+                            BROWSER_ONE_IMAGE.into()
+                        } else {
+                            storage_reason(&limits, FRAME_GENERATION_STORAGE_BUFFERS, no_compute)
+                        },
+                    ),
+                    GpuFeature::MetalFxSpatialUpscaling | GpuFeature::MetalFxTemporalUpscaling => (
                         false,
                         metalfx_fallback(feature).into(),
                         if cfg!(target_os = "macos") {
                             "only a real Metal device can be asked".into()
-                        } else if feature == GpuFeature::FrameGeneration {
-                            "frame generation has a back end only on macOS (MetalFX) so far".into()
                         } else {
                             "MetalFX exists only on macOS".into()
                         },
@@ -1081,7 +1097,7 @@ pub(crate) fn of_device(info: &wgpu::AdapterInfo, device: &wgpu::Device, msaa: (
         caps.set_available(GpuFeature::MetalFxTemporalUpscaling, temporal.map(|_| ()));
         caps.set_available(
             GpuFeature::FrameGeneration,
-            crate::render::metalfx::interpolation_support(device),
+            crate::render::metalfx::interpolation_support(device).or_else(|_| crate::render::fsr_fg::support(device)),
         );
         #[cfg(feature = "dlss")]
         caps.set_available(GpuFeature::DlssSuperResolution, crate::render::dlss::support(device));
@@ -1504,7 +1520,13 @@ mod tests {
         assert_eq!(GpuTier::WebGl2.unavailable_features(), expect(&all_but_msaa));
         assert_eq!(
             GpuTier::Baseline.unavailable_features(),
-            expect(&[F::Timestamps, F::GpuSkinning, F::GlobalIllumination, F::Decals])
+            expect(&[
+                F::Timestamps,
+                F::GpuSkinning,
+                F::GlobalIllumination,
+                F::Decals,
+                F::FrameGeneration,
+            ])
         );
         assert_eq!(GpuTier::Desktop.unavailable_features(), expect(&[F::Timestamps]));
     }
@@ -1647,10 +1669,17 @@ mod tests {
             table += &format!("| {label} | {} | {} |\n", value(&webgpu.limits), value(&webgl2.limits));
         }
         for feature in GpuFeature::all().iter().copied().filter(|f| !f.is_platform()) {
+            // The browser's own limit, which the tier's limits don't show
+            // (the report says so on wasm32).
+            let webgpu_cell = if feature == GpuFeature::FrameGeneration {
+                format!("no, {} ({BROWSER_ONE_IMAGE})", metalfx_fallback(feature))
+            } else {
+                cell(&webgpu, feature)
+            };
             table += &format!(
                 "| `{}` | {} | {} |\n",
                 name(feature),
-                cell(&webgpu, feature),
+                webgpu_cell,
                 cell(&webgl2, feature)
             );
         }
