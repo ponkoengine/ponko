@@ -542,6 +542,8 @@ mod first_frame_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod fog_limit_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod frame_alloc_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod frame_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod gi_render_test;
