@@ -5,3 +5,4 @@
 
 ### Fixed
 - `scripts/first-run.py --window` saves the first game's picture as `assets/crab.png`, where the guide says and the engine looks. It wrote `crab.png` next to `Cargo.toml`, so the windowed run stopped at "not found in assets/".
+- `ponko_image_diff` and `ponko_aseprite` have a README, so their crates.io pages say what they are and that games don't depend on them directly. They have none at 0.2.0; the pages change with the next release.
