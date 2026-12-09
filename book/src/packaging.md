@@ -572,12 +572,16 @@ package, set `windows-dxc = false` in `[package.metadata.ponko]`. The game
 will use FXC if no DXC DLL is on its search path. To force FXC even when
 the DLL is available, set `WGPU_DX12_COMPILER=fxc` before launch.
 
-Development builds such as `cargo run` and the render tests use FXC by
-default on a machine without a discoverable DXC DLL. To opt in, place
-the matching `dxcompiler.dll` beside the executable. With the DLL available
-there or on `PATH`, set `WGPU_DX12_COMPILER=dxc` to select DXC explicitly.
-The v1.9.2609 compiler has its own validator and works without an adjacent
-`dxil.dll`.
+Development builds such as `cargo run` and the render tests look for DXC
+in the same places, and then in the Windows SDK, which the MSVC build tools
+that Rust needs on Windows install: the newest SDK `dxcompiler.dll` for the
+program's CPU whose version wgpu supports (1.8.2502 or newer) is loaded from
+where it is installed (`Windows Kits\10\Redist\D3D\<arch>` or
+`Windows Kits\10\bin\<version>\<arch>`). It is never copied into a build
+or a package. Only without any DXC do they use FXC, and a window that
+opens on Direct3D 12 then prints a line saying so. `WGPU_DX12_COMPILER`
+still decides when set. DXC 1.8.2502 and later have their own validator and
+work without an adjacent `dxil.dll`.
 
 In three paired debug test runs on Windows 11 (Ryzen 5 3600, Radeon RX Vega,
 driver 31.0.12027.9001, wgpu 30), one `Renderer3D::new` took 2.73–2.79 s
