@@ -265,7 +265,8 @@ impl Editor {
     ///
     /// `NotFound` for an untitled document (use [`save_as`](Self::save_as)),
     /// `Invalid` for a prefab document that doesn't have exactly one root
-    /// entity, `Io` if the file can't be written.
+    /// entity or while the game is playing, `Io` if the file can't be
+    /// written.
     #[cfg_attr(not(feature = "editor"), allow(dead_code))]
     pub fn save(&mut self, ctx: &mut Ctx) -> Result<String, Error> {
         let Some(path) = self.doc.path.clone() else {
@@ -285,8 +286,17 @@ impl Editor {
     ///
     /// # Errors
     ///
-    /// As [`save`](Self::save); the document is unchanged on an error.
+    /// As [`save`](Self::save), and `Invalid` while the game is playing:
+    /// the world is then what the game made of it, not the scene being
+    /// edited (Stop puts that back; Keep makes what playing made the
+    /// scene). The document and its file are unchanged on an error.
     pub fn save_as(&mut self, ctx: &mut Ctx, path: &str, kind: Kind) -> Result<(), Error> {
+        if self.playing() {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                "the game is playing: Stop first to save the scene as it was at Play, or Keep to save what playing made of it",
+            ));
+        }
         match kind {
             Kind::Scene => {
                 // How its glTF scenes were edited goes in their records.
