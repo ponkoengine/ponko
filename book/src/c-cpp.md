@@ -745,6 +745,7 @@ binding arrives:
 | `TargetCamera::cull_rect` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras cull with their whole view (the default) |
 | `TargetCamera::mesh_swaps` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw every model with its own mesh (the default) |
 | `TargetCamera::layer_reach` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw models out to their far plane (the default) |
+| `TargetCamera::collect_only` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras that are pushed are drawn (the default) |
 | `Material::fog_limit` | [3D](3d.md#sky-and-fog) | Not bound yet: C and C++ materials take the fog in full (the default) |
 | `Icon::parts` | [3D](3d.md#item-icons) | Not bound yet: C and C++ icons draw one mesh with its part materials |
 | `LightBakeScene::add_world`, `LightBakeScene::add_gltf`, `Graphics::keep_bake_sources`, `Unbaked` | [Baked lighting](3d.md#baked-lighting) | C and C++ components can't be listed by mesh: add each model with `ponko_light_bake_scene_add` (`light_bake_scene::add`), and leave out the ones that shouldn't bake |

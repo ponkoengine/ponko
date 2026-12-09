@@ -4319,6 +4319,91 @@ mod tests {
         assert_eq!(ctx.gfx.frame3d.model_stats().mismatches, 0);
     }
 
+    #[cfg(feature = "3d")]
+    #[test]
+    fn target_views_follow_changes_across_skipped_frames_and_collect_only_ones_are_not_drawn() {
+        use crate::three::{Camera3D, Mesh, Model, SERIAL, SkinFrame, TargetCamera, Transform3D};
+        SERIAL.set(Some(false));
+        let mut ctx = ctx();
+        ctx.gfx.assets3d.bounds = vec![(glam::Vec3::ZERO, 1.0)];
+        let models: Vec<ponko_ecs::Entity> = (0..50)
+            .map(|i| {
+                let at = glam::Vec3::new(i as f32 - 25.0, 0.0, 0.0);
+                ctx.world.spawn((Transform3D::at(at), Model::new(Mesh { id: 0 })))
+            })
+            .collect();
+        let mut camera = Camera3D::new(Vec2::new(800.0, 600.0));
+        camera.position = glam::Vec3::new(0.0, 10.0, 40.0);
+        camera.look_at(glam::Vec3::ZERO);
+        // No GPU: the target is a headless one.
+        ctx.gfx.headless = true;
+        let target = ctx.gfx.create_render_target(64, 64);
+        // The frame's collection: the target camera drawn, collected only,
+        // or not pushed; then its view's (visible, incremental) and whether
+        // it is among the views drawn.
+        let collect = |ctx: &mut Ctx, push: Option<bool>| {
+            ctx.scene3d.passes.target_cameras.clear();
+            if let Some(collect_only) = push {
+                let mut view = TargetCamera::new(camera, target);
+                view.collect_only = collect_only;
+                ctx.scene3d.passes.target_cameras.push(view);
+            }
+            ctx.collect_views(&SkinFrame::default(), None);
+            let frame3d = &ctx.gfx.frame3d;
+            let drawn = frame3d.views.iter().any(|v| v.target == target.texture.id);
+            let view = (frame3d.views.iter().chain(&frame3d.spare_views))
+                .find(|v| v.target == target.texture.id)
+                .expect("the target's view is kept");
+            (view.frame.visible, view.frame.model_stats().incremental, drawn)
+        };
+        let mut system = System::new(|_: &mut Ctx| {});
+        let mut frame = |ctx: &mut Ctx, despawn: Option<ponko_ecs::Entity>, asks: usize| {
+            if let Some(e) = despawn {
+                ctx.world.despawn(e);
+            }
+            system.changes_seen = ChangesSeen {
+                world: ctx.world.id(),
+                tick: ctx.world.advance_change_tick(),
+            };
+            for _ in 0..asks {
+                forget_seen_removals(ctx, std::iter::once(&system));
+            }
+        };
+        let (seen, first, drawn) = collect(&mut ctx, Some(false));
+        assert!(seen > 0 && !first && drawn, "the first frame compares every model");
+        frame(&mut ctx, None, 1);
+        assert_eq!(
+            collect(&mut ctx, Some(false)),
+            (seen, true, true),
+            "a target view follows changes"
+        );
+        // A model in view goes while the camera skips two frames (a cadence):
+        // its view holds the removal logs back and reads them when it draws.
+        frame(&mut ctx, Some(models[25]), 1);
+        ctx.scene3d.passes.target_cameras.clear();
+        ctx.collect_views(&SkinFrame::default(), None);
+        frame(&mut ctx, None, 1);
+        assert!(
+            !ctx.world.removed_since::<Model>(ponko_ecs::Tick::default()).is_empty(),
+            "kept for the target view"
+        );
+        assert_eq!(collect(&mut ctx, Some(false)), (seen - 1, true, true));
+        // Collected only: kept up to date (another model goes), not drawn.
+        frame(&mut ctx, Some(models[24]), 1);
+        assert_eq!(collect(&mut ctx, Some(true)), (seen - 2, true, false));
+        frame(&mut ctx, None, 1);
+        assert_eq!(
+            collect(&mut ctx, Some(false)),
+            (seen - 2, true, true),
+            "and draws from there"
+        );
+        // Negative control: a view not collected for longer than it holds
+        // lets the logs go, and compares every model when it draws again.
+        frame(&mut ctx, Some(models[23]), 20);
+        assert!(ctx.world.removed_since::<Model>(ponko_ecs::Tick::default()).is_empty());
+        assert_eq!(collect(&mut ctx, Some(false)), (seen - 3, false, true));
+    }
+
     #[test]
     fn smoke_ticks_take_a_positive_number_only() {
         assert_eq!(smoke_ticks(Some("120")), Some(120));

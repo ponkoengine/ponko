@@ -205,6 +205,18 @@ pub struct TargetCamera {
     /// near it and leave the far ones to the sky and the fog. Models only,
     /// as `mesh_swaps`. `None`: the far plane alone.
     pub layer_reach: Option<(RenderLayers, f32)>,
+    /// Collected but not drawn: the camera's view keeps what it sees up to
+    /// date with the world (as a drawn camera's does from frame to frame),
+    /// without a GPU pass. The first frame a camera draws collects its view
+    /// from scratch, which in a world of tens of thousands of models takes
+    /// several times a normal frame's collection, and so does a camera that
+    /// draws again after the world changed a lot meanwhile. A game whose
+    /// camera switches on later (a planar reflection whose surface comes
+    /// into view) pushes it with this set while it is hidden, from loading
+    /// on, and the frame it shows costs no more than the next. Costs only
+    /// what changed in the world since the last frame (and a cull of what
+    /// is kept when the camera moved). `false` by default.
+    pub collect_only: bool,
 }
 
 impl TargetCamera {
@@ -229,6 +241,7 @@ impl TargetCamera {
             effects: Vec::new(),
             mesh_swaps: Vec::new(),
             layer_reach: None,
+            collect_only: false,
         }
     }
 
@@ -271,6 +284,27 @@ impl TargetCamera {
     #[must_use]
     pub fn with_layer_reach(mut self, layers: RenderLayers, distance: f32) -> Self {
         self.layer_reach = Some((layers, distance));
+        self
+    }
+
+    /// The same camera, collected but not drawn while `on` (see
+    /// [`collect_only`](Self::collect_only)): pushed every few frames while
+    /// it is hidden, its first frame on screen costs no more than the next.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("Lake", 640, 360).run_headless(0, |ctx| {
+    ///     let reflection = ctx.gfx.create_render_target(320, 180);
+    ///     let surface_in_view = false;
+    ///     let camera = ponko::render::TargetCamera::new(ctx.scene3d.camera, reflection)
+    ///         .with_collect_only(!surface_in_view);
+    ///     assert!(camera.collect_only);
+    ///     ctx.scene3d.passes.target_cameras.push(camera);
+    /// });
+    /// ```
+    #[must_use]
+    pub fn with_collect_only(mut self, on: bool) -> Self {
+        self.collect_only = on;
         self
     }
 

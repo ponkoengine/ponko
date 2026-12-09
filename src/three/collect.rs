@@ -1261,19 +1261,35 @@ impl Frame3D {
     /// Lets the model collection look only at the models whose components
     /// were written since the last frame (on several cores), and at the
     /// entities that lost one, rather than compare every model. It reads
-    /// the world's change ticks and removal logs, so it is for the main
-    /// view's frame alone: the game loop keeps the logs it needs (see
-    /// [`changes_seen`](Self::changes_seen)). The other frames compare
-    /// every model each frame, as with this off.
+    /// the world's change ticks and removal logs, so it is for the frames
+    /// of the game's world (the main view's and the target cameras'): the
+    /// game loop keeps the logs they need (see
+    /// [`changes_seen`](Self::changes_seen)). Other frames (an icon's
+    /// world) compare every model each frame, as with this off.
     pub(crate) fn follow_changes(&mut self, on: bool) {
         self.tracked.follow = on;
     }
 
+    /// For how many of the game loop's asks without a frame in between
+    /// ([`changes_seen`](Self::changes_seen)) the collection still holds
+    /// the removal logs back: 0 (the main view) lets go at the first frame
+    /// it skips; a target camera drawn every few frames holds them across.
+    pub(crate) fn hold_changes(&mut self, asks: u32) {
+        self.tracked.hold = asks;
+    }
+
     /// The change tick up to which the model collection has read the
     /// world's removals (see `Tracked::changes_seen`), for the game loop's
-    /// [`forget_removed`](ponko_ecs::World::forget_removed).
+    /// [`forget_removed`](ponko_ecs::World::forget_removed): the oldest of
+    /// this frame's and its target cameras' views' (those waiting to draw
+    /// again too).
     pub(crate) fn changes_seen(&mut self, world: &ponko_ecs::World) -> Option<ponko_ecs::Tick> {
-        self.tracked.changes_seen(world)
+        let own = self.tracked.changes_seen(world);
+        let views = self.views.iter_mut().chain(&mut self.spare_views);
+        views.fold(own, |seen, view| match (seen, view.frame.changes_seen(world)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        })
     }
 
     /// What the model collection's last frame did.
