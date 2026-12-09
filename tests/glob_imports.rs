@@ -55,6 +55,8 @@ macro_rules! pairs {
 }
 
 /// `$module` paired with each of `$others`, in that order.
+// Used only with the `3d` and physics features.
+#[allow(unused_macros)]
 macro_rules! against {
     ($module:ident; $($others:ident),*) => {
         pub mod $module {
