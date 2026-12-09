@@ -658,6 +658,34 @@ impl Graphics {
         }
     }
 
+    /// How far the material shaders' rebuild for a new
+    /// [`ShadowFilter`](crate::render::ShadowFilter) or light shaft mode
+    /// is, while one runs: after the first frame such a change composes
+    /// every material shader again and builds the new pipelines off the
+    /// frame, the old ones drawing meanwhile (the new look shows once all
+    /// are built). `None` when no rebuild is waiting or running, and in
+    /// headless runs. A settings screen can show that a change is still
+    /// being applied, with [`PipelineWarmup::fraction`](crate::render::PipelineWarmup::fraction)
+    /// as its progress. Only reads: it builds nothing.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// if let Some(rebuild) = ctx.gfx.shader_rebuild_progress() {
+    ///     let _percent = (rebuild.fraction() * 100.0).round();
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn shader_rebuild_progress(&self) -> Option<crate::render::PipelineWarmup> {
+        match self.renderer.as_ref() {
+            Some(renderer) if !self.headless => renderer
+                .shader_rebuild_progress()
+                .map(|(built, total)| crate::render::PipelineWarmup { built, total }),
+            _ => None,
+        }
+    }
+
     /// The render pipelines this run's frames drew beyond each material
     /// shader's plain ones: the ones a frame builds when it first draws
     /// them, whether it did or warming built them earlier.

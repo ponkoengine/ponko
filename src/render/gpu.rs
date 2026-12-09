@@ -2106,6 +2106,13 @@ impl Renderer {
         self.three().warm_pipelines_listed(&device, listed, deadline)
     }
 
+    /// The material shaders' rebuild for new parts, if one runs (see
+    /// `Renderer3D::shader_rebuild_progress`): (sets built, sets).
+    #[cfg(feature = "3d")]
+    pub fn shader_rebuild_progress(&self) -> Option<(usize, usize)> {
+        self.three.as_ref().and_then(|t| t.shader_rebuild_progress())
+    }
+
     /// The pipeline variants built beyond the plain ones (see
     /// `Shaders::built_variants`).
     #[cfg(feature = "3d")]

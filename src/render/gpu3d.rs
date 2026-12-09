@@ -2242,6 +2242,17 @@ impl Renderer3D {
         changed
     }
 
+    /// The material shaders being composed again for new parts (a shadow
+    /// filter or light shaft mode chosen after the first frame): (sets
+    /// built, sets), `None` once they are composed as the frames last
+    /// asked. A change not yet started counts as nothing built of one.
+    pub fn shader_rebuild_progress(&self) -> Option<(usize, usize)> {
+        if self.shaders.parts_settled() {
+            return None;
+        }
+        Some(self.shaders.parts_progress().unwrap_or((0, 1)))
+    }
+
     /// Whether the material shaders are composed as the frames last asked.
     #[cfg(test)]
     pub fn shader_parts_settled(&self) -> bool {
