@@ -12,6 +12,6 @@
   `Graphics::warm_render_pipelines_for` counts a rebuild in progress, so a
   loading screen can wait for it. Measured in a 3D game on a GTX 1650 SUPER
   (Vulkan, about 1,240 material pipelines): the switch froze the window for
-  about 90 s with a cold driver cache and 3 to 6 s with a warm one; it now
+  about 75 s with a cold driver cache and 2 to 6 s with a warm one; it now
   leaves one frame of under a second and the frames run on. The first frame's
   parts are still composed inside it while there are at most 8 shader sets.
