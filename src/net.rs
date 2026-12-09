@@ -33,7 +33,8 @@
 //! Feature `lobby` adds a client for a lobby server (the `lobby` module): rooms with
 //! codes, matchmaking, host migration and a relay, on any platform; lockstep
 //! sessions and message endpoints run through that relay with
-//! [`Net::host_relay`] and [`NetMessages::host_relay`].
+#![cfg_attr(feature = "lobby", doc = " [`Net::host_relay`] and [`NetMessages::host_relay`].")]
+#![cfg_attr(not(feature = "lobby"), doc = " `Net::host_relay` and `NetMessages::host_relay`.")]
 //! Feature `webrtc` adds peer-to-peer message endpoints over WebRTC data
 //! channels (module `rtc`): browser to browser and browser to desktop, through
 //! NATs with STUN, and through TURN servers when nothing else gets through.

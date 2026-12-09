@@ -287,7 +287,11 @@ pub struct LargeTerrainStats {
 
 /// The finest loaded tile under a point, from
 /// [`LargeTerrain::finest_tile_at`]: what a
-/// [`TerrainCollider`](crate::d3::TerrainCollider) for the ground there is made
+#[cfg_attr(
+    feature = "physics3d",
+    doc = " [`TerrainCollider`](crate::d3::TerrainCollider) for the ground there is made"
+)]
+#[cfg_attr(not(feature = "physics3d"), doc = " `TerrainCollider` for the ground there is made")]
 /// from.
 ///
 /// Only the terrain makes one, and it can gain fields in a minor release (it
