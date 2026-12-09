@@ -34,7 +34,9 @@
 //!   A [`LargeTerrain`](crate::terrain::LargeTerrain)'s tiles are entities,
 //!   so they move with the transforms, and its next update reads the new
 //!   origin; a [`FarTerrain`](crate::terrain::FarTerrain)'s next update
-//!   does the same.
+//!   does the same, and so does a [`Water`](crate::water::Water) body's
+//!   (its waves, ripples and detail patterns stay where they were on the
+//!   ground; it builds its shaders again).
 //!
 //! The rule for engine types: one whose update takes the [`Ctx`] follows
 //! the origin by itself, with no call. One that never sees the `Ctx` has a
