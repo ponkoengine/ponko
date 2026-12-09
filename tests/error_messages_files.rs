@@ -1,9 +1,10 @@
 //! The mistakes with files keep messages that name the mistake, where it is
 //! and the fix: a wrong kind of file given to a loader, an asset path with
 //! the folder in it, a save slot that is missing, damaged, empty or from a
-//! newer version, and a scene or prefab that names a component the game
-//! never registered. The wording is pinned here; the guide's
-//! "When something fails" chapter lists the same messages.
+//! newer version, a scene or prefab that names a component the game
+//! never registered, and a game started from a folder without `assets/`.
+//! The wording is pinned here; the guide's "When something fails" chapter
+//! lists the same messages.
 
 use ponko::prelude::*;
 
@@ -390,5 +391,68 @@ fn a_prefab_naming_an_unregistered_component_suggests_the_registered_one() {
         assert_eq!(err.kind(), ErrorKind::NotFound);
         assert!(err.message().contains("no reflected component named `Healt`"), "{err}");
         assert!(err.message().contains("did you mean `Health`?"), "{err}");
+    });
+}
+
+// A game started from a folder with no assets/ folder.
+
+#[test]
+fn a_game_started_from_a_folder_without_assets_says_so_and_where_to_start_it() {
+    // The working directory and the environment are the process's: the
+    // game runs in a child process started from an empty folder, without
+    // `cargo run`'s manifest folder, as a program started on its own.
+    const CHILD: &str = "PONKO_NO_ASSETS_FOLDER_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let dir = folder("no-assets-folder");
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_game_started_from_a_folder_without_assets_says_so_and_where_to_start_it",
+            ])
+            .current_dir(&dir)
+            .env(CHILD, "1")
+            .env_remove("CARGO_MANIFEST_DIR")
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    let here = std::env::current_dir().unwrap();
+    let exe_dir = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    if exe_dir.join("assets").is_dir() {
+        return; // a folder next to the test program: nothing to show
+    }
+    Game::new("errors", 1, 1).run_headless(0, |ctx| {
+        let err = ctx.gfx.try_load_texture("crab.png").unwrap_err();
+        let message = err.message();
+        assert!(
+            message.contains(&format!(
+                "\n  {} (next to the program; no such folder)\n",
+                exe_dir.join("assets").display()
+            )),
+            "{message}"
+        );
+        assert!(
+            message.contains(&format!(
+                "\n  {} (in the working directory; no such folder)\n",
+                here.join("assets").display()
+            )),
+            "{message}"
+        );
+        assert!(
+            message.ends_with(&format!(
+                "\nHint: none of these assets/ folders exists: the game was likely started from another folder. \
+                 Start it from the folder that holds assets/ (here {}), or put assets/ next to the program \
+                 (`ponko package` does); with `cargo run` it is found next to Cargo.toml.",
+                here.display()
+            )),
+            "{message}"
+        );
     });
 }
