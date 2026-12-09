@@ -49,6 +49,9 @@ fn floats<const N: usize>(params: &Value, name: &str) -> Result<Option<[f32; N]>
             let mut out = [0.0; N];
             for (o, x) in out.iter_mut().zip(list) {
                 *o = x.as_f64().ok_or_else(bad)? as f32;
+                if !o.is_finite() {
+                    return Err(format!("`{name}` holds a number too large for an f32 (got {x})"));
+                }
             }
             Ok(Some(out))
         }
@@ -377,11 +380,17 @@ fn starts(ctx: &Ctx, entities: &[Entity]) -> Result<Vec<(Entity, crate::d3::Tran
 /// An entity's world transforms after a numeric or dragged edit, written
 /// with undo; the reply lists them.
 #[cfg(feature = "3d")]
-fn commit(ctx: &mut Ctx, to: Vec<(Entity, crate::d3::Transform)>) -> Value {
+fn commit(ctx: &mut Ctx, to: Vec<(Entity, crate::d3::Transform)>) -> Result<Value, String> {
+    if let Some(&(e, _)) = to
+        .iter()
+        .find(|(_, t)| !(t.position.is_finite() && t.rotation.is_finite() && t.scale.is_finite()))
+    {
+        return Err(out_of_range(e));
+    }
     ctx.edit(|ed, ctx| ed.set_transforms3d(ctx, &to));
     let mut out = history(ctx);
     out["entities"] = to.iter().map(|&(e, _)| entity_json3d(ctx, e)).collect();
-    out
+    Ok(out)
 }
 
 #[cfg(feature = "3d")]
@@ -426,14 +435,30 @@ fn starts2d(ctx: &Ctx, entities: &[Entity]) -> Result<Vec<(Entity, crate::d2::Tr
 }
 
 /// [`commit`] for 2D entities.
-fn commit2d(ctx: &mut Ctx, to: Vec<(Entity, crate::d2::Transform)>) -> Value {
+fn commit2d(ctx: &mut Ctx, to: Vec<(Entity, crate::d2::Transform)>) -> Result<Value, String> {
+    if let Some(&(e, _)) = to
+        .iter()
+        .find(|(_, t)| !(t.position.is_finite() && t.rotation.is_finite() && t.scale.is_finite()))
+    {
+        return Err(out_of_range(e));
+    }
     ctx.edit(|ed, ctx| ed.set_transforms2d(ctx, &to));
     let mut out = history(ctx);
     out["entities"] = to
         .iter()
         .map(|&(e, _)| json!({ "entity": e.to_bits(), "Transform2D": ctx.world.get_json(e, "Transform2D").ok() }))
         .collect();
-    out
+    Ok(out)
+}
+
+/// Why a move, turn or scale that would leave entity `e` with an
+/// infinite (or undefined) transform is refused: a save writes such
+/// a number as `null`, and the scene wouldn't load.
+fn out_of_range(e: Entity) -> String {
+    format!(
+        "the result is too large for entity {}'s transform (it would be saved as null and the scene wouldn't load); nothing changed",
+        e.to_bits()
+    )
 }
 
 /// The `mode` param of `editor.drag`.
@@ -479,7 +504,7 @@ pub(super) fn transform(ctx: &mut Ctx, params: &Value) -> Result<Value, String> 
             now = scale(&now, glam::Vec2::from(f), snap);
         }
     }
-    Ok(commit2d(ctx, now))
+    commit2d(ctx, now)
 }
 
 pub(super) fn drag(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
@@ -504,7 +529,7 @@ pub(super) fn drag(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
     let size = GIZMO_PIXELS / camera.zoom.max(1e-6);
     let drag = Drag::begin(mode, handle, space_param(params)?, starts, world(from), size).ok_or("nothing to drag")?;
     let moved = drag.update(world(to), snap_with(params, Snap::pixels())?);
-    Ok(commit2d(ctx, moved))
+    commit2d(ctx, moved)
 }
 
 #[cfg(feature = "3d")]
@@ -542,7 +567,7 @@ fn transform3d(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
         }
     }
     let _ = local;
-    Ok(commit(ctx, now))
+    commit(ctx, now)
 }
 
 #[cfg(feature = "3d")]
@@ -574,7 +599,7 @@ fn drag3d(ctx: &mut Ctx, params: &Value) -> Result<Value, String> {
     let moved = drag
         .update(&Ray::from_screen(&camera, glam::Vec2::from(to)), snap_param(params)?)
         .ok_or("`to` is off the handle's line or plane from this view")?;
-    Ok(commit(ctx, moved))
+    commit(ctx, moved)
 }
 
 #[cfg(feature = "3d")]
@@ -1005,5 +1030,39 @@ mod tests {
             json!({ "entities": [e.to_bits()], "mode": "spin", "handle": "x", "from": [0, 0], "to": [1, 1] }),
         );
         assert!(bad.contains("translate, rotate or scale"), "{bad}");
+    }
+
+    #[test]
+    fn a_move_or_scale_out_of_range_is_refused_so_the_scene_still_saves() {
+        let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::new(800.0, 600.0));
+        let a = ctx.world.spawn((Transform2D::at(glam::vec2(3.0, 5.0)),)).to_bits();
+        let at = |ctx: &Ctx| *ctx.world.get::<Transform2D>(Entity::from_bits(a)).unwrap();
+        let before = at(&ctx);
+        let bad = err(&mut ctx, "editor.transform", json!({ "entities": [a], "translate": [1e39, 0] }));
+        assert!(bad.contains("too large"), "{bad}");
+        // Each factor fits an f32; the scale they make doesn't.
+        call(&mut ctx, "editor.transform", json!({ "entities": [a], "scale": 1e30 }));
+        let bad = err(&mut ctx, "editor.transform", json!({ "entities": [a], "scale": 1e30 }));
+        assert!(bad.contains("too large"), "{bad}");
+        assert_eq!(at(&ctx).position, before.position);
+        assert_eq!(at(&ctx).scale, glam::Vec2::splat(1e30), "the first scale stays");
+        let bad = err(&mut ctx, "editor.place", json!({ "path": "crab.json", "at": [1e39, 0] }));
+        assert!(bad.contains("too large"), "a point is refused before anything is read: {bad}");
+        call(&mut ctx, "editor.undo", json!({}));
+        assert_eq!(at(&ctx), before, "refused edits aren't steps");
+        let save = ctx.world.save();
+        ctx.replace_world(&save).unwrap();
+    }
+
+    #[cfg(feature = "3d")]
+    #[test]
+    fn a_3d_move_out_of_range_is_refused() {
+        use crate::d3::Transform as T3;
+        let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::new(800.0, 600.0));
+        let a = ctx.world.spawn((T3::default(),)).to_bits();
+        let bad = err(&mut ctx, "editor.transform", json!({ "entities": [a], "translate": [0, 1e39, 0] }));
+        assert!(bad.contains("too large"), "{bad}");
+        assert_eq!(*ctx.world.get::<T3>(Entity::from_bits(a)).unwrap(), T3::default());
+        assert!(!ctx.editor.can_undo());
     }
 }

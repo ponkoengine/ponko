@@ -9,7 +9,8 @@
 //!   the last frame's (`crowds/shift.rs`), so their clocks carry on.
 //! - The terrain height map.
 //! - The cameras kept from earlier frames (TAA's and motion blur's, the
-//!   view model's, the volumetric clouds', the occlusion grids'): restated
+//!   view model's, temporal AO's, the volumetric clouds', the occlusion
+//!   grids'): restated
 //!   in the moved world, so the next frame is no camera cut and keeps its
 //!   temporal history.
 //! - The clouds' drift: the weather stays over the same ground.
@@ -32,6 +33,9 @@ impl Renderer3D {
         self.shift_crowds(device, queue, delta);
         self.shift_terrain_height(delta);
         self.history.shift_origin(delta);
+        if let Some(ao) = &mut self.screen.ao {
+            ao.shift_origin(delta);
+        }
         if let Some(pass) = &mut self.view_model {
             pass.shift_origin(delta);
         }

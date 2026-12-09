@@ -193,7 +193,8 @@ fn outline(ctx: &Ctx, path: &str) -> Result<Rc<PrefabFile>, Error> {
         return Ok(file.clone());
     }
     let (_, text) = ctx.assets.read_text(path)?;
-    let json: Value = serde_json::from_str(&text).map_err(|e| Error::from(e).with_path(path))?;
+    let json: Value =
+        serde_json::from_str(&text).map_err(|e| crate::error::json_syntax(&text, &e).context(path).with_path(path))?;
     let file = PrefabFile::parse(&json).map_err(|e| Error::new(ErrorKind::Json, e).with_path(path))?;
     Ok(Rc::new(file))
 }

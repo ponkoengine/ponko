@@ -1,5 +1,5 @@
 //! The first-hour mistakes keep messages that say what the caller did and
-//! how to fix it: a missing or misspelled asset, a component not registered
+//! how to fix it: a missing or misspelled asset (and the closest name), a component not registered
 //! for reflection, one component queried mutably twice, a feature left out
 //! of the build, a freed handle, and a shader that doesn't compile. The
 //! `should_panic(expected)` strings pin the wording of the panics.
@@ -61,6 +61,32 @@ fn a_missing_asset_error_names_the_near_miss_too() {
         assert_eq!(once.len(), searched.len(), "each folder is listed once: {err}");
         let err = ctx.gfx.try_load_texture("nothing-like-it-anywhere.png").unwrap_err();
         assert!(err.message().contains("Nearby names: (none)"), "{err}");
+    });
+}
+
+#[test]
+#[should_panic(expected = "Nearby names: crab.png\nDid you mean \"crab.png\"?")]
+fn a_name_with_two_letters_swapped_asks_did_you_mean_the_closest_file() {
+    in_tick(|ctx| {
+        ctx.gfx.load_texture("carb.png");
+    });
+}
+
+#[test]
+fn the_closest_name_keeps_its_folder_and_case_and_a_stranger_gets_none() {
+    in_tick(|ctx| {
+        // A letter missing, in a subfolder: the suggestion is a name to paste.
+        let err = ctx.gfx.try_load_font("fonts/NotoSansJP-Subst.otf").unwrap_err();
+        assert!(
+            err.message()
+                .contains("\nDid you mean \"fonts/NotoSansJP-Subset.otf\"?"),
+            "{err}"
+        );
+        // Another case and a letter too many.
+        let err = ctx.gfx.try_load_texture("CRAB.PNGG").unwrap_err();
+        assert!(err.message().contains("\nDid you mean \"crab.png\"?"), "{err}");
+        let err = ctx.gfx.try_load_texture("nothing-like-it-anywhere.png").unwrap_err();
+        assert!(!err.message().contains("Did you mean"), "{err}");
     });
 }
 

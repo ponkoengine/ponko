@@ -725,6 +725,7 @@ binding arrives:
 | `Ui::set_italic` | [Retained game UI](ui.md#rich-text) | Not bound yet: load an italic font file and set it as the label's font |
 | `GltfScene::nav_source` | [From Blender to the game](blender.md#navigation-meshes) | Read the nodes and their places with `ponko_gltf_scene_load`, and bake from mesh data of your own (`ponko_nav_sources_add_mesh`, `ponko_ctx_bake_navmesh`) |
 | `Graphics::load_lights`, `Graphics::load_cameras` | [3D](3d.md#gltf-extensions-lights-and-cameras) | Models load with the same glTF extensions; a file's lights and cameras aren't returned yet, so place them yourself |
+| `Graphics::set_camera_relative` | [Camera-relative rendering](3d.md#camera-relative-rendering) | Not bound yet: C and C++ games draw from zero; shift the origin (`ponko_ctx_keep_origin_near`) to stay precise |
 | `Lighting::shadow_lag` | [3D](3d.md#light-and-shadows) | Not bound yet: C and C++ far cascades are always exact (the default); `PonkoLightingEx` will carry it |
 | `Sky::fog_distance_glow` | [3D](3d.md#sky-and-fog) | Not bound yet: C and C++ distance fog glows in full (the default) |
 | `Sky::fog_sun_tint`, `Sky::fog_away_tint` | [3D](3d.md#sky-and-fog) | Not bound yet: C and C++ height fog keeps its plain color (the default) |

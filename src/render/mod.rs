@@ -614,6 +614,8 @@ mod views2d_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod views_render_test;
 
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod camera_relative_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "editor"))]
 mod editor_author_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "editor"))]

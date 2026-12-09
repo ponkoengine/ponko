@@ -2,7 +2,8 @@
 //! and the fix: a wrong kind of file given to a loader, an asset path with
 //! the folder in it, a save slot that is missing, damaged, empty or from a
 //! newer version, a scene or prefab that names a component the game
-//! never registered, and a game started from a folder without `assets/`.
+//! never registered or isn't valid JSON, and a game started from a folder
+//! without `assets/`.
 //! The wording is pinned here; the guide's "When something fails" chapter
 //! lists the same messages.
 
@@ -391,6 +392,74 @@ fn a_prefab_naming_an_unregistered_component_suggests_the_registered_one() {
         assert_eq!(err.kind(), ErrorKind::NotFound);
         assert!(err.message().contains("no reflected component named `Healt`"), "{err}");
         assert!(err.message().contains("did you mean `Health`?"), "{err}");
+    });
+}
+
+// A scene or prefab whose JSON doesn't parse.
+
+#[test]
+fn a_scene_with_a_trailing_comma_shows_the_line_and_a_caret_under_it() {
+    let dir = folder("scene-syntax");
+    let scene = file(
+        &dir,
+        "level.json",
+        b"{\n  \"format\": \"ponko-world\",\n  \"version\": 1,\n  \"entities\": [],\n}\n",
+    );
+    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+        let err = ctx.load_scene(&scene).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::Json);
+        assert_eq!(err.path(), Some(scene.as_str()));
+        assert_eq!(
+            err.message(),
+            format!(
+                "{scene}: trailing comma at line 5 column 1\n 5 | }}\n   | ^\n\
+                 Hint: scenes and prefabs are JSON: names in double quotes, a comma between entries and none \
+                 after the last, no comments"
+            )
+        );
+    });
+}
+
+#[test]
+fn a_prefab_with_a_missing_comma_names_the_file_line_and_column() {
+    let dir = folder("prefab-syntax");
+    let prefab = file(
+        &dir,
+        "crab.json",
+        b"{\"format\":\"ponko-prefab\",\"version\":1,\n\t\"components\": {\"Health\": {\"hp\": 1} \"Name\": \"crab\"}}\n",
+    );
+    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+        ctx.world.reflect::<Health>();
+        let err = ctx.spawn_prefab(&prefab, Vec2::ZERO).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::Json);
+        assert_eq!(err.path(), Some(prefab.as_str()));
+        // The caret keeps the line's tab, so it lines up under the quote.
+        assert_eq!(
+            err.message(),
+            format!(
+                "{prefab}: expected `,` or `}}` at line 2 column 37\n \
+                 2 | \t\"components\": {{\"Health\": {{\"hp\": 1}} \"Name\": \"crab\"}}}}\n   \
+                 | \t                                   ^\n\
+                 Hint: scenes and prefabs are JSON: names in double quotes, a comma between entries and none \
+                 after the last, no comments"
+            )
+        );
+    });
+}
+
+#[test]
+fn a_scene_cut_short_says_a_bracket_is_left_open() {
+    let dir = folder("scene-eof");
+    let scene = file(&dir, "level.json", b"{\"format\": \"ponko-world\", \"entities\": [");
+    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+        let err = ctx.load_scene(&scene).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::Json);
+        assert!(
+            err.message()
+                .ends_with("\nHint: the file ends before every `{` and `[` in it is closed"),
+            "{err}"
+        );
+        assert!(err.message().contains(" at line 1 column "), "{err}");
     });
 }
 

@@ -145,8 +145,10 @@ struct Volume {
     buffer: wgpu::Buffer,
     mirror: Mirror,
     images: Option<Images>,
-    /// Last frame's camera, while the history holds its clouds.
-    previous: Option<Mat4>,
+    /// Last frame's camera, while the history holds its clouds, and the
+    /// render origin it was measured from (camera-relative rendering; zero
+    /// with it off).
+    previous: Option<(Mat4, Vec3)>,
     /// Frames drawn: moves the march's offsets on.
     frames: u32,
     /// The history image this frame resolves into (the other is last frame's).
@@ -468,11 +470,12 @@ impl Clouds {
     }
 
     /// The world origin moved by `delta`: last frame's camera, which the
-    /// history is reprojected through, is restated in the moved world.
+    /// history is reprojected through, is restated in the moved world (the
+    /// point it was measured from moved with the world).
     #[cfg(feature = "3d")]
     pub fn shift_origin(&mut self, delta: Vec3) {
-        if let Some(previous) = self.volume.as_mut().and_then(|v| v.previous.as_mut()) {
-            *previous *= Mat4::from_translation(delta);
+        if let Some((_, from)) = self.volume.as_mut().and_then(|v| v.previous.as_mut()) {
+            *from -= delta;
         }
     }
 
@@ -483,7 +486,7 @@ impl Clouds {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         size: (u32, u32),
-        view_proj: Mat4,
+        (view_proj, origin): (Mat4, Vec3),
         quality: CloudQuality,
     ) {
         #[cfg(test)]
@@ -506,7 +509,12 @@ impl Clouds {
         }
         v.current = 1 - v.current;
         v.frames = v.frames.wrapping_add(1);
-        let previous = v.previous.replace(view_proj);
+        // Last frame's camera restated from this frame's render origin (in
+        // f64: the two origins can be far from zero).
+        let previous = v
+            .previous
+            .replace((view_proj, origin))
+            .map(|(m, from)| (m.as_dmat4() * glam::DMat4::from_translation((origin - from).as_dvec3())).as_mat4());
         let (steps, light_steps) = quality.steps();
         let uniform = PassUniform {
             previous: previous.unwrap_or(view_proj).to_cols_array_2d(),

@@ -81,6 +81,17 @@ pub(crate) const INSTANCE_BRIDGE: usize = 15;
 /// Set in the mesh id of a run whose instances are crossfading (dithered):
 /// their depth and shadow passes run a fragment shader for the dither.
 pub(crate) const FADED: u32 = 1 << 31;
+/// The grid camera-relative rendering's render origin snaps to, in metres:
+/// it moves only when the camera crosses a line of it, and any position
+/// near the camera minus it is exact in `f32`.
+pub(crate) const RENDER_ORIGIN_GRID: f32 = 1024.0;
+
+/// The render origin for a camera at `camera`: its x and z on the
+/// [`RENDER_ORIGIN_GRID`], y 0 (heights stay absolute).
+pub(crate) fn render_origin_of(camera: Vec3) -> Vec3 {
+    let snap = |v: f32| (v / RENDER_ORIGIN_GRID).round() * RENDER_ORIGIN_GRID;
+    Vec3::new(snap(camera.x), 0.0, snap(camera.z))
+}
 
 /// This frame's 3D drawing. `instances` holds the models each view draws
 /// (the camera, then every shadow view), each mesh's in a block of their
@@ -119,6 +130,16 @@ pub(crate) struct Frame3D {
     /// without shadows.
     pub shadow_runs: [Vec<(u32, u32, u32)>; MAX_SHADOW_VIEWS],
     pub view_proj: Mat4,
+    /// Draw this frame camera-relative (`Graphics::set_camera_relative`):
+    /// set before [`collect`](Self::collect), for the main view only.
+    pub camera_relative: bool,
+    /// Camera-relative rendering's render origin, worked out by
+    /// [`collect`](Self::collect): the camera's position on a
+    /// [`RENDER_ORIGIN_GRID`] grid across the ground (y stays 0), or zero.
+    pub render_origin: Vec3,
+    /// The camera's view-projection measured from `render_origin`, built
+    /// from the camera's position minus it (exact), not from `view_proj`.
+    pub relative_view_proj: Mat4,
     /// A target camera's culling box `(min, max)`: only what reaches into
     /// it is drawn for the camera (`TargetCamera::cull_box`). Set before
     /// [`collect`](Self::collect); `None` for the main view.
@@ -530,6 +551,18 @@ impl Frame3D {
                 .filter_map(|(i, &off)| off.then_some(i as u32)),
         );
         self.view_proj = camera.view_proj();
+        self.render_origin = if self.camera_relative {
+            render_origin_of(camera.position)
+        } else {
+            Vec3::ZERO
+        };
+        self.relative_view_proj = if self.render_origin == Vec3::ZERO {
+            self.view_proj
+        } else {
+            let mut near = *camera;
+            near.position -= self.render_origin;
+            near.view_proj()
+        };
         self.camera_planes = (camera.near, camera.far);
         self.camera_fov_y = camera.fov_y;
         if camera.particles {

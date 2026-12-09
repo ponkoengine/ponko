@@ -25,6 +25,9 @@ pub(super) struct History {
     /// The last frame's unjittered camera, when its image is in the
     /// history: camera motion is measured from it.
     pub(super) previous: Option<Mat4>,
+    /// The same camera measured from that frame's render origin (camera-
+    /// relative rendering; the origin zero with it off), and the origin.
+    pub(super) previous_relative: Option<(Mat4, Vec3)>,
     /// The unjittered camera of the last frame drawn: camera cuts are
     /// measured from it.
     pub(super) camera: Option<Mat4>,
@@ -50,6 +53,10 @@ impl History {
             .flatten()
         {
             *camera *= back;
+        }
+        // Its render origin, restated: the camera moved by -delta with it.
+        if let Some((_, origin)) = &mut self.previous_relative {
+            *origin -= delta;
         }
     }
 

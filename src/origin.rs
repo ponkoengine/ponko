@@ -53,6 +53,26 @@
 //! Shift by whole steps (a power of two of metres, as `keep_near`
 //! does): a position minus such a step loses nothing.
 //!
+//! # Camera-relative rendering
+//!
+//! Shifting keeps the game's numbers small. Camera-relative rendering
+//! ([`Graphics::set_camera_relative`](crate::gfx::Graphics::set_camera_relative))
+//! keeps the picture steady while they are large, between shifts or with
+//! none. The main view is measured from a render origin near the camera
+//! (its x and z on a 1,024 m grid, height zero), so the GPU multiplies no
+//! large numbers. Each vertex shader subtracts that origin from the
+//! model's translation, and the frame's matrices, lights, decals, probes,
+//! shadow views, volumetric clouds and temporal history are restated
+//! from it on the CPU, in `f64` where they were built from absolute
+//! positions.
+//!
+//! Some drawing keeps absolute coordinates. It still draws in the right
+//! place, but gains no precision: target cameras, window views, global
+//! illumination's probe views, particles, trails, debug lines, 3D text,
+//! screen-space reflections and ambient occlusion. A material shader sees positions measured from
+//! `ponko_render_origin()` and adds it back for a pattern fixed to the
+//! world.
+//!
 //! ```
 //! use ponko::prelude::*;
 //! use ponko::math::DVec3;
@@ -154,7 +174,7 @@ pub struct OriginShifted {
 /// `radius` of zero, else `focus` rounded to whole steps (the largest power
 /// of two of metres not above `radius`, at least 1) on the axes beyond it.
 pub(crate) fn step_toward(focus: Vec3, radius: f32) -> Option<Vec3> {
-    if !focus.is_finite() || !(radius.is_finite() && radius > 0.0) {
+    if !(focus.is_finite() && radius.is_finite() && radius > 0.0) {
         return None;
     }
     let step = 2f32.powi(radius.max(1.0).log2().floor() as i32);
@@ -268,6 +288,33 @@ impl crate::gfx::Graphics {
     #[must_use]
     pub fn world_origin(&self) -> WorldOrigin {
         self.world_origin
+    }
+
+    /// Draws the main camera's view camera-relative: the renderer measures
+    /// every position from a render origin near the camera (its x and z on
+    /// a 1,024 m grid, computed each frame) instead of from zero, so a scene
+    /// far from zero draws as steadily as the same scene at zero, with no
+    /// shimmer or wobble from `f32` products. Off by default; game
+    /// coordinates don't change either way. The trade-offs and what it
+    /// covers are in the [module docs](self#camera-relative-rendering).
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// Game::new("far", 1, 1).run_headless(0, |ctx| {
+    ///     ctx.gfx.set_camera_relative(true);
+    ///     assert!(ctx.gfx.camera_relative());
+    ///     ctx.scene3d.camera.position = vec3(200_000.0, 2.0, 0.0);
+    /// });
+    /// ```
+    pub fn set_camera_relative(&mut self, on: bool) {
+        self.camera_relative = on;
+    }
+
+    /// Whether the main view is drawn camera-relative (see
+    /// [`set_camera_relative`](Self::set_camera_relative)).
+    #[must_use]
+    pub fn camera_relative(&self) -> bool {
+        self.camera_relative
     }
 }
 

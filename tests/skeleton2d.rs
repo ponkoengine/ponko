@@ -689,6 +689,56 @@ fn bad_skeleton_files_are_errors_that_say_what_is_wrong() {
     assert!(SkeletonData::from_json("not json", "x.json").is_err());
 }
 
+#[test]
+fn a_saved_state_graph_reads_back_with_every_parameter_state_and_condition() {
+    // Every kind of parameter and condition, a blend and a plain state, a
+    // transition from anywhere and one from a state with an exit time,
+    // and a starting state that isn't the first.
+    let graph = serde_json::json!({
+        "parameters": [
+            { "name": "speed", "float": 0.25 },
+            { "name": "grounded", "bool": true },
+            { "name": "hit", "trigger": false }
+        ],
+        "states": [
+            { "name": "move", "blend1d": { "parameter": "speed", "clips": [[0.0, "idle"], [1.0, "walk"]] } },
+            { "name": "hurt", "clip": "idle", "speed": 2.0, "loop": false },
+            { "name": "rest", "clip": "idle" }
+        ],
+        "transitions": [
+            { "to": "hurt", "when": [{ "trigger": "hit" }], "duration": 0.125 },
+            { "from": "hurt", "to": "move", "exit_time": 0.5, "offset": 0.25 },
+            { "from": "move", "to": "rest",
+              "when": [{ "less": ["speed", 0.5] }, { "greater": ["speed", 0.125] }, { "bool": ["grounded", true] }] }
+        ],
+        "initial": "rest"
+    });
+    let mut file: serde_json::Value = serde_json::from_str(FILE).unwrap();
+    file["graph"] = graph.clone();
+    let data = SkeletonData::from_json(&file.to_string(), "hero/hero.json").unwrap();
+
+    let written = data.to_json("hero/hero.json").unwrap();
+    let written: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(
+        written["graph"], graph,
+        "the saved graph is the one read, defaults left out"
+    );
+
+    let again = SkeletonData::from_json(&written.to_string(), "hero/hero.json").unwrap();
+    let (a, b) = (data.graph().unwrap(), again.graph().unwrap());
+    assert_eq!(format!("{a:?}"), format!("{b:?}"));
+}
+
+#[test]
+fn a_graph_starting_in_its_first_state_saves_no_initial() {
+    let mut file: serde_json::Value = serde_json::from_str(FILE).unwrap();
+    file["graph"]["initial"] = "move".into();
+    let data = SkeletonData::from_json(&file.to_string(), "hero/hero.json").unwrap();
+    let written: serde_json::Value = serde_json::from_str(&data.to_json("hero/hero.json").unwrap()).unwrap();
+    assert!(written["graph"].get("initial").is_none(), "{}", written["graph"]);
+    assert_eq!(written["graph"]["states"][0]["name"], "move");
+}
+
 const SPINE: &str = r#"{
   "skeleton": { "spine": "4.2.33", "images": "./images/" },
   "bones": [

@@ -29,6 +29,11 @@ struct FrameView {
     unjittered: Mat4,
     view_proj: Mat4,
     jitter: [f32; 2],
+    /// Camera-relative rendering's render origin (zero with it off), and
+    /// the same two cameras measured from it (`Frame3D::relative_view_proj`).
+    origin: Vec3,
+    relative_unjittered: Mat4,
+    relative_view_proj: Mat4,
     /// The mip bias material textures are sampled with: `log2` of the
     /// render scale while the temporal upscaler runs (it rebuilds the
     /// window's resolution, so textures are sampled at its mip level), else 0.
@@ -206,7 +211,11 @@ impl Renderer3D {
         self.prepare_crowds(device, queue, frame, scene.time, (false, scene.camera));
         self.decide_motion_pass();
         let rebind = self.bind_decal_array(frame.decal_array);
-        if self.lights.upload(device, queue, &frame.lights, &frame.decals) || rebind {
+        if self
+            .lights
+            .upload(device, queue, &frame.lights, &frame.decals, frame.render_origin)
+            || rebind
+        {
             self.frame_bind_group = self.frame_sources.bind_group(device, &self.frame_buffer, &self.lights);
             self.rebind_view_model(device);
         }
@@ -634,6 +643,17 @@ impl Renderer3D {
         } else {
             unjittered
         };
+        let origin = frame.render_origin;
+        let relative_unjittered = if origin == Vec3::ZERO {
+            unjittered
+        } else {
+            frame.relative_view_proj
+        };
+        let relative_view_proj = if self.screen.taa_on {
+            taa::jittered(relative_unjittered, jitter, size)
+        } else {
+            relative_unjittered
+        };
         self.lists.moved_runs.clear();
         self.particles
             .prepare(device, queue, &frame.particles, view_proj, scene.camera);
@@ -687,6 +707,9 @@ impl Renderer3D {
             unjittered,
             view_proj,
             jitter,
+            origin,
+            relative_unjittered,
+            relative_view_proj,
             mip_bias,
             ao_on,
             contact,
@@ -740,7 +763,9 @@ impl Renderer3D {
                     .push(gi.resolve.clone());
             }
             let mut remade = gi.prepare(device, queue, g) || gi.face_groups.is_empty();
-            remade |= gi.lights.upload(device, queue, &g.capture.lights, &g.capture.decals);
+            remade |= gi
+                .lights
+                .upload(device, queue, &g.capture.lights, &g.capture.decals, Vec3::ZERO);
             if remade {
                 self.frame_sources.gi_view = gi.atlas_view.clone();
                 self.rebind_frames(device);
@@ -775,6 +800,21 @@ impl Renderer3D {
         // reset there is none (the last frame is no past of this one).
         let previous_view_proj = self.history.previous.unwrap_or(unjittered);
         (rebuild, previous_view_proj)
+    }
+
+    /// The last frame's unjittered camera measured from this frame's render
+    /// origin (camera-relative rendering): kept from it when it had one,
+    /// else `previous_view_proj` (absolute) restated; this frame's own
+    /// after a reset.
+    fn relative_previous(&self, view: &FrameView, previous_view_proj: Mat4) -> Mat4 {
+        if self.history.previous.is_none() {
+            return view.relative_unjittered;
+        }
+        let (m, from) = match self.history.previous_relative {
+            Some(kept) => kept,
+            None => (previous_view_proj, Vec3::ZERO),
+        };
+        Mat4::from_cols_array_2d(&super::frame::from_origin(m.to_cols_array_2d(), view.origin - from))
     }
 
     /// Drops every effect's memory of the frames before this one: TAA's
@@ -1375,7 +1415,11 @@ impl Renderer3D {
         self.plan_shadows(frame, camera);
         self.finish_static(device, queue);
         let rebind = self.bind_decal_array(frame.decal_array);
-        if self.lights.upload(device, queue, &frame.lights, &frame.decals) || rebind {
+        if self
+            .lights
+            .upload(device, queue, &frame.lights, &frame.decals, frame.render_origin)
+            || rebind
+        {
             self.frame_bind_group = self.frame_sources.bind_group(device, &self.frame_buffer, &self.lights);
             self.rebind_view_model(device);
         }
@@ -1547,9 +1591,18 @@ impl Renderer3D {
                 Some(_) => sky.shader_params.map(|p| p.to_array()),
                 None => [[0.0; 4]; 4],
             },
-            sky_kit: self.kit_uniform(device, queue, (sun, camera, sky.stars), size, unjittered),
+            // The volumetric clouds march in the main view's coordinates:
+            // camera-relative ones when it is.
+            sky_kit: self.kit_uniform(
+                device,
+                queue,
+                (sun, camera, sky.stars),
+                size,
+                (view.relative_unjittered, view.origin),
+            ),
             fog_tint: fog_tint(sky),
             terrain_height: self.terrain_height_uniform(),
+            render_origin: [0.0; 4],
         };
         if self.screen.ssr_transparent {
             // Reflections on transparent surfaces: their strength and reach.
@@ -1640,13 +1693,29 @@ impl Renderer3D {
             authored_ambient && self.atmosphere,
             [uniform.sky, uniform.ground, equator],
         );
-        sync_frame(queue, &self.frame_buffer, 0, &mut self.frame_mirror, &uniform);
+        // Camera-relative rendering: the main view (and the held items,
+        // which share its lights) is measured from the render origin; the
+        // other views keep absolute coordinates.
+        let mut main = if view.origin == Vec3::ZERO {
+            uniform
+        } else {
+            let relative = super::frame::Relative {
+                origin: view.origin,
+                unjittered: view.relative_unjittered,
+                view_proj: view.relative_view_proj,
+                previous: self.relative_previous(view, previous_view_proj),
+            };
+            super::frame::relative_frame(&uniform, &relative, self.kit.is_some())
+        };
+        sync_frame(queue, &self.frame_buffer, 0, &mut self.frame_mirror, &main);
         // Reflections on transparent surfaces march the main view's scene
         // depth: the other views (held items, target cameras, probe views)
         // draw without them.
         uniform.fog_color[3] = 0.0;
         uniform.night[3] = 0.0;
-        self.upload_view_model(queue, frame, &uniform, view_proj * unjittered.inverse());
+        main.fog_color[3] = 0.0;
+        main.night[3] = 0.0;
+        self.upload_view_model(queue, frame, &main, view_proj * unjittered.inverse());
         if self.extra {
             // A window view: its frame alone; the probes, target cameras
             // and shadow views are the main frame's.
@@ -1667,7 +1736,7 @@ impl Renderer3D {
             let target_lights = &mut self.render_targets.views[target].1;
             if target_lights
                 .lights
-                .upload(device, queue, &view.frame.lights, &view.frame.decals)
+                .upload(device, queue, &view.frame.lights, &view.frame.decals, Vec3::ZERO)
             {
                 target_lights.frame_bind_group =
                     self.frame_sources
@@ -1743,29 +1812,35 @@ impl Renderer3D {
         }
         // Copy 0 also serves the sky texture's pass. `camera.w` 0 tells
         // material shaders they're drawing a shadow map (`drawing_shadows`).
-        uniform.camera[3] = 0.0;
-        // Shadow maps keep their own resolution: no mip bias.
-        uniform.jitter[2] = 0.0;
+        // The sun's and the lights' shadow views draw from the main view's
+        // render origin (camera-relative rendering), as the main view reads
+        // them: their casters' corners are then exact too.
+        let mut casters = main;
+        for view in [&mut uniform, &mut casters] {
+            view.camera[3] = 0.0;
+            // Shadow maps keep their own resolution: no mip bias.
+            view.jitter[2] = 0.0;
+        }
         for i in 0..frame.cascades.max(1) {
-            uniform.caster_view_proj = uniform.sun_view_proj[i.min(MAX_CASCADES - 1)];
+            casters.caster_view_proj = casters.sun_view_proj[i.min(MAX_CASCADES - 1)];
             let mirror = &mut self.shadows.mirrors[i];
             sync_frame(
                 queue,
                 &self.shadows.frames,
                 self.shadows.stride * i as u64,
                 mirror,
-                &uniform,
+                &casters,
             );
         }
         for i in 0..frame.light_views {
-            uniform.caster_view_proj = uniform.light_view_proj[i];
+            casters.caster_view_proj = casters.light_view_proj[i];
             let (at, mirror) = (MAX_CASCADES + i, &mut self.shadows.mirrors[MAX_CASCADES + i]);
             sync_frame(
                 queue,
                 &self.shadows.frames,
                 self.shadows.stride * at as u64,
                 mirror,
-                &uniform,
+                &casters,
             );
         }
         if let Some(g) = gi_frame {
@@ -1799,9 +1874,21 @@ impl Renderer3D {
             jitter,
             ..
         } = *view;
+        // Camera-relative rendering resolves from the render origin too.
+        let (jittered, current, previous) = if view.origin == Vec3::ZERO {
+            (view_proj, unjittered, previous_view_proj)
+        } else {
+            (
+                view.relative_view_proj,
+                view.relative_unjittered,
+                self.relative_previous(view, previous_view_proj),
+            )
+        };
+        let this = Some((view.relative_unjittered, view.origin));
         // Temporal antialiasing: this frame's resolve, and what the next reads.
         if !self.screen.taa_on {
             self.history.previous = self.screen.velocity_on.then_some(unjittered);
+            self.history.previous_relative = this;
         } else if self.has_draws() {
             // No camera of the last frame: the first frame with TAA, or
             // the history was just forgotten.
@@ -1810,9 +1897,9 @@ impl Renderer3D {
                 taa.prepare(
                     queue,
                     &taa::Resolve {
-                        jittered: view_proj,
-                        current: unjittered,
-                        previous: previous_view_proj,
+                        jittered,
+                        current,
+                        previous,
                         input_size: size,
                         // The temporal upscaler writes the window's size.
                         output_size: if self.screen.upscale_on { window } else { size },
@@ -1823,6 +1910,7 @@ impl Renderer3D {
                 );
             }
             self.history.resolved(unjittered);
+            self.history.previous_relative = this;
         }
         // Screen-space reflections: the last frame's image is their colors,
         // unless they were off or the history was forgotten above.
