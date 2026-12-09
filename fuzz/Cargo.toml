@@ -32,6 +32,8 @@ ponko = { path = "..", default-features = false, features = [
 ] }
 ponko_lobby = { path = "../crates/ponko_lobby" }
 ponko_unity = { path = "../crates/ponko_unity" }
+ponko_mcp = { path = "../crates/ponko_mcp" }
+serde_json = "1.0.154"
 glam = "0.34.2"
 
 # Its own workspace, so the engine's `cargo build --workspace` leaves it out.
@@ -163,6 +165,55 @@ bench = false
 [[bin]]
 name = "navmesh"
 path = "fuzz_targets/navmesh.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rollback"
+path = "fuzz_targets/rollback.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "save"
+path = "fuzz_targets/save.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "locale"
+path = "fuzz_targets/locale.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "font"
+path = "fuzz_targets/font.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "skeleton2d"
+path = "fuzz_targets/skeleton2d.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stun"
+path = "fuzz_targets/stun.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mcp"
+path = "fuzz_targets/mcp.rs"
 test = false
 doc = false
 bench = false

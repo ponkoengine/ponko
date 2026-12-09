@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"screenshot","arguments":{"max_size":64}}}
+{"id":$ID,"result":{"path":"missing.png","width":64,"height":64}}
