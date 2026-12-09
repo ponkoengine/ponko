@@ -6,7 +6,7 @@
 //!   for desktop and the web, Basis Universal UASTC for mobile), through the
 //!   encoder of `ponko textures`; those glTF models read for what their
 //!   materials use them as, a metallic-roughness image with its occlusion
-//!   merged in ([`model_images`]);
+//!   merged in ([`mod@model_images`]);
 //! - glTF and GLB models: meshes reordered for the vertex cache, overdraw
 //!   and vertex fetch, normals, texture coordinates and positions quantized
 //!   (`KHR_mesh_quantization`), the images they hold as KTX2
@@ -1038,7 +1038,7 @@ fn encode_texture(
 /// `metal_rough` and occlusion image `occlusion` (asset names, either
 /// `None`), merged as the engine merges them, into file `name` (one of the
 /// two), compressed as linear data with the KTX2 key that tells the engine
-/// it holds them ([`model_images`]). Kept as it is when the other image
+/// it holds them ([`mod@model_images`]). Kept as it is when the other image
 /// isn't among the assets or can't be read.
 #[cfg(feature = "textures")]
 fn orm_texture(

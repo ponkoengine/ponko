@@ -1,7 +1,10 @@
 //! `ponko-mcp`: MCP server for Ponko games, over stdio.
 //!
-//!   ponko-mcp              all tools
-//!   ponko-mcp --read-only  only tools that don't change games
+//! The [AI agents guide](https://ponko.dev/guide/agents.html) shows how to
+//! register the server and connect it to a game.
+//!
+//! Run `ponko-mcp` to expose all tools or `ponko-mcp --read-only` to expose
+//! the tools that only inspect games.
 
 #[cfg(not(target_arch = "wasm32"))]
 mod web_bridge;

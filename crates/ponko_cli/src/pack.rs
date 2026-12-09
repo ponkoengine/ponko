@@ -10,7 +10,7 @@
 //! `assets/` with [`pack_files`].
 //!
 //! The shared test fixture `tests/fixtures/packs/sample.pack` (at the
-//! repository root) is what [`write`] makes of [`sample_files`]; the
+//! repository root) is what [`write`] makes of `sample_files`; the
 //! engine's tests read it, so both sides keep to one format.
 
 use std::collections::BTreeMap;
