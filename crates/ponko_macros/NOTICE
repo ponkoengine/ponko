@@ -28,6 +28,17 @@ FSR SDK 2.4.0 (https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK):
   full notice is in the header of src/render/fsr/common.wgsl. No AMD
   library or binary is included, linked or loaded.
 
+The `ponko` crate also contains a WGSL port of the frame generation shaders
+of AMD's FSR SDK 2.4.0 (src/render/fsr_fg/): the FSR 3.1.6 optical flow,
+frame interpolation and single-pass downsampler shaders:
+
+  AMD FidelityFX frame generation: Copyright (C) Advanced Micro Devices,
+  Inc. All rights reserved. MIT license (the SDK's
+  Kits/FidelityFX/docs/license.md lists these shader files under it); the
+  full notice is in the header of src/render/fsr_fg/common.wgsl. No AMD
+  library or binary is included, linked or loaded, and the SDK's frame
+  generation swap chain is not used.
+
 Platform upscalers the engine calls but does not include:
 
   Apple MetalFX (Upscaler::MetalFxSpatial, Upscaler::MetalFxTemporal,
