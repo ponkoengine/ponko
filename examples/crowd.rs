@@ -7,7 +7,7 @@
 //! a plain one; all of them cast sun shadows. The whole crowd is a handful
 //! of draws, and its clips advance on the GPU: the game only updates the
 //! crowd when a section changes what it plays.
-use ponko::anim::{AnimationClip, AnimationTrack, Interpolation, Joint, JointAnimation, Skeleton};
+use ponko::anim::{AnimationClip, AnimationTrack, Interpolation, JointAnimation, Skeleton, SkeletonJoint};
 use ponko::d3::Transform;
 use ponko::prelude::*;
 use ponko::render::{
@@ -41,10 +41,10 @@ pub struct Plaza {
 /// an arm on each shoulder. Every face is cut into `cuts` x `cuts` quads.
 fn person(cuts: u32) -> (Skeleton, MeshData) {
     let skeleton = Skeleton::new(vec![
-        Joint::new("hips", None),
-        Joint::new("spine", 0).with_rest(Transform::at(vec3(0.0, 0.9, 0.0))),
-        Joint::new("arm_l", 1).with_rest(Transform::at(vec3(-0.31, 0.55, 0.0))),
-        Joint::new("arm_r", 1).with_rest(Transform::at(vec3(0.31, 0.55, 0.0))),
+        SkeletonJoint::new("hips", None),
+        SkeletonJoint::new("spine", 0).with_rest(Transform::at(vec3(0.0, 0.9, 0.0))),
+        SkeletonJoint::new("arm_l", 1).with_rest(Transform::at(vec3(-0.31, 0.55, 0.0))),
+        SkeletonJoint::new("arm_r", 1).with_rest(Transform::at(vec3(0.31, 0.55, 0.0))),
     ]);
     let mut mesh = MeshData::default();
     let parts = [

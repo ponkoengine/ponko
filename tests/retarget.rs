@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use ponko::anim::{
     AnimationClip, AnimationGraph, AnimationLayer, AnimationParameter, AnimationState, AnimationTrack, Animator,
-    HumanBone, HumanoidMap, Interpolation, Joint, JointAnimation, JointMask, Motion, MotionChild, ParamId,
-    RetargetError, Retargeter, Skeleton, StateId,
+    HumanBone, HumanoidMap, Interpolation, JointAnimation, JointMask, Motion, MotionChild, ParamId, RetargetError,
+    Retargeter, Skeleton, SkeletonJoint, StateId,
 };
 use ponko::d3::Transform;
 use ponko::prelude::*;
@@ -79,7 +79,7 @@ fn rig(joints: &[(&str, Option<usize>, Vec3, Quat)]) -> Skeleton {
                         }
                     }
                 };
-                Joint::new(name, parent).with_rest(rest)
+                SkeletonJoint::new(name, parent).with_rest(rest)
             })
             .collect(),
     )
@@ -457,7 +457,7 @@ fn common_naming_schemes_are_detected() {
             names
                 .iter()
                 .enumerate()
-                .map(|(i, n)| Joint::new(*n, i.checked_sub(1)))
+                .map(|(i, n)| SkeletonJoint::new(*n, i.checked_sub(1)))
                 .collect(),
         )
     };

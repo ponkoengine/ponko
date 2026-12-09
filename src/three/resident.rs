@@ -1,5 +1,6 @@
 //! Meshes loaded under a residency budget ([`crate::streaming`]).
 
+use crate::error::OrPanic as _;
 use std::collections::HashSet;
 
 use super::{LodGroup, LodShadow, Mesh, Model, ShadowMesh};
@@ -44,8 +45,9 @@ impl crate::gfx::Graphics {
     ///
     /// With the loading error if the file is missing or can't be read, as
     /// `load_mesh` does.
+    #[track_caller]
     pub fn resident_mesh(&mut self, path: &str) -> Mesh {
-        self.try_resident_mesh(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_resident_mesh(path).or_panic()
     }
 
     /// Like [`resident_mesh`](Self::resident_mesh), and never evicted until

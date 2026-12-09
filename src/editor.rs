@@ -19,6 +19,9 @@ use glam::Vec2;
 #[cfg(feature = "editor")]
 #[path = "editor_author.rs"]
 pub(crate) mod author;
+#[cfg(feature = "inspector")]
+#[path = "editor_clipboard.rs"]
+pub(crate) mod clipboard;
 #[cfg(feature = "editor")]
 #[path = "editor_cook.rs"]
 pub(crate) mod cook;
@@ -133,6 +136,14 @@ pub(crate) struct Editor {
     /// terrain), with what is saved of each.
     #[cfg(feature = "editor")]
     pub(crate) docs: author::Docs,
+    /// Steps dropped from the front of `undo` to keep it at [`MAX_UNDO`]:
+    /// step `undo[i]` is the `evicted + i`th of the history, which is what
+    /// a [`mark`](Self::mark) counts in.
+    evicted: usize,
+    /// The mark of the oldest change of several steps still being made:
+    /// its steps aren't dropped until [`group_since`](Self::group_since)
+    /// has made them one.
+    grouping: Option<usize>,
 }
 
 /// What Play saved for Stop.
@@ -181,6 +192,9 @@ impl Ctx {
             editor.doc.opened(path, document::Kind::Scene, editor.state);
         }
         let out = f(&mut editor, self);
+        // A change of several steps that returned early is over too.
+        editor.grouping = None;
+        editor.trim();
         self.editor = editor;
         out
     }
@@ -202,6 +216,7 @@ impl Editor {
 
     fn forget_history(&mut self) {
         self.undo.clear();
+        self.grouping = None;
         self.redo.clear();
         self.remap.clear();
         self.open = None;
@@ -326,17 +341,74 @@ impl Editor {
 
     /// A new change: it can be undone, and what was undone can't be redone.
     fn record(&mut self, step: Undo) {
-        if self.undo.len() == MAX_UNDO {
-            self.undo.remove(0);
-            if let Some(played) = &mut self.played_from {
-                played.steps = played.steps.saturating_sub(1);
-            }
-        }
         let state = self.state;
         self.undo.push(Step { undo: step, state });
+        self.trim();
         self.state = self.new_state();
         self.redo.clear();
         self.open = None;
+    }
+
+    /// Drops the oldest steps beyond [`MAX_UNDO`], but none of a change of
+    /// several steps still being made (see [`mark`](Self::mark)).
+    fn trim(&mut self) {
+        // The steps of a change still being made count as the one step
+        // they will be.
+        let len = self.undo.len();
+        let free = self
+            .grouping
+            .map_or(len, |mark| mark.saturating_sub(self.evicted).min(len));
+        let steps = free + usize::from(free < len);
+        let drop = steps.saturating_sub(MAX_UNDO).min(free);
+        if drop == 0 {
+            return;
+        }
+        self.undo.drain(..drop);
+        self.evicted += drop;
+        if let Some(played) = &mut self.played_from {
+            played.steps = played.steps.saturating_sub(drop);
+        }
+    }
+
+    /// Starts a change made of several steps: what
+    /// [`group_since`](Self::group_since) makes one step, or
+    /// [`roll_back`](Self::roll_back) takes back. Its steps stay in the
+    /// history until then, however many there are.
+    fn mark(&mut self) -> usize {
+        let mark = self.evicted + self.undo.len();
+        self.grouping = Some(self.grouping.map_or(mark, |m| m.min(mark)));
+        mark
+    }
+
+    /// How many steps of the history were recorded since `mark`.
+    fn since(&self, mark: usize) -> usize {
+        (self.evicted + self.undo.len())
+            .saturating_sub(mark)
+            .min(self.undo.len())
+    }
+
+    /// The change started at `mark` ends.
+    fn end_group(&mut self, mark: usize) {
+        if self.grouping.is_some_and(|m| m >= mark) {
+            self.grouping = None;
+        }
+        self.trim();
+    }
+
+    /// Takes back the steps recorded since `mark`, a change of several
+    /// steps that failed part way: none of it can be redone.
+    fn roll_back(&mut self, ctx: &mut Ctx, mark: usize) -> Result<(), crate::error::Error> {
+        let result = (|| {
+            while self.since(mark) > 0 {
+                if !self.undo(ctx)? {
+                    break;
+                }
+            }
+            Ok(())
+        })();
+        self.redo.clear();
+        self.end_group(mark);
+        result
     }
 
     /// Ends the step that [`set_merged`](Self::set_merged) and
@@ -370,12 +442,53 @@ impl Editor {
         self.remap.insert(old, new);
     }
 
+    /// The entities of `snapshot` came back as `back`: components of the
+    /// other entities that still name one of them by its old id (a prefab
+    /// instance brought back before its deleted part) name the new one.
+    fn repoint(
+        &self,
+        ctx: &mut Ctx,
+        snapshot: &[(Entity, Value)],
+        back: &[Entity],
+    ) -> Result<(), crate::error::Error> {
+        let old: HashSet<u64> = snapshot.iter().map(|(e, _)| e.to_bits()).collect();
+        let fresh: HashSet<Entity> = back.iter().copied().collect();
+        let mut stale = Vec::new();
+        for a in ctx.world.raw_ref().archetypes() {
+            for &e in a.entities() {
+                if fresh.contains(&e) {
+                    continue;
+                }
+                let Ok(Value::Object(components)) = ctx.world.entity_json(e) else {
+                    continue;
+                };
+                for (name, value) in components {
+                    if names_any(&value, &old) {
+                        stale.push((e, name, value));
+                    }
+                }
+            }
+        }
+        if stale.is_empty() {
+            return Ok(());
+        }
+        // Read again through the remap: entity fields name the new ones,
+        // other numbers are what they were.
+        let world = &mut ctx.world;
+        Entity::with_remap(&self.remap, || {
+            for (e, name, value) in stale {
+                world.set_json(e, &name, value)?;
+            }
+            Ok::<_, crate::reflect::ReflectError>(())
+        })?;
+        Ok(())
+    }
+
     /// Writes component `name` of `e` (adding it if missing), with undo.
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn set(&mut self, ctx: &mut Ctx, e: Entity, name: &str, value: Value) -> Result<(), crate::error::Error> {
         let before = ctx.world.get_json(e, name).ok();
-        ctx.load_scene_assets(&json!({ name: &value }))?;
-        ctx.world.set_json(e, name, value)?;
+        write_component(ctx, e, name, value, &before)?;
         self.record(Undo::Component {
             e,
             name: name.to_string(),
@@ -402,8 +515,8 @@ impl Editor {
             self.open = Some(key);
             return Ok(());
         }
-        ctx.load_scene_assets(&json!({ name: &value }))?;
-        ctx.world.set_json(e, name, value)?;
+        let now = ctx.world.get_json(e, name).ok();
+        write_component(ctx, e, name, value, &now)?;
         // The step keeps the value from before the drag; the world is in
         // a state it wasn't in before.
         self.state = self.new_state();
@@ -415,7 +528,7 @@ impl Editor {
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn set_resource(&mut self, ctx: &mut Ctx, name: &str, value: Value) -> Result<(), crate::error::Error> {
         let before = ctx.world.resource_json(name)?;
-        ctx.world.set_resource_json(name, value)?;
+        write_resource(ctx, name, value, &before)?;
         self.record(Undo::Resource {
             name: name.to_string(),
             before,
@@ -433,7 +546,8 @@ impl Editor {
             self.open = Some(key);
             return Ok(());
         }
-        ctx.world.set_resource_json(name, value)?;
+        let now = ctx.world.resource_json(name)?;
+        write_resource(ctx, name, value, &now)?;
         self.state = self.new_state();
         Ok(())
     }
@@ -727,13 +841,10 @@ impl Editor {
         children: &[Entity],
         parent: Option<Entity>,
     ) -> Result<(), crate::error::Error> {
-        let mark = self.undo.len();
+        let mark = self.mark();
         for &child in children {
             if let Err(e) = self.set_parent(ctx, child, parent) {
-                while self.undo.len() > mark {
-                    self.undo(ctx)?;
-                }
-                self.redo.clear();
+                self.roll_back(ctx, mark)?;
                 return Err(e);
             }
         }
@@ -751,12 +862,15 @@ impl Editor {
                 format!("no entity {}", parent.to_bits()),
             ));
         }
-        let mark = self.undo.len();
+        let mark = self.mark();
         #[cfg(feature = "3d")]
         if let Some(&t) = ctx.world.get::<crate::d3::Transform>(parent) {
             let e = ctx.world.spawn((crate::d3::Transform::at(t.position),));
             self.record(Undo::Spawned(vec![e]));
-            self.set_parent(ctx, e, Some(parent))?;
+            if let Err(err) = self.set_parent(ctx, e, Some(parent)) {
+                self.roll_back(ctx, mark)?;
+                return Err(err);
+            }
             self.group_since(mark);
             return Ok(e);
         }
@@ -765,24 +879,32 @@ impl Editor {
             .get::<crate::d2::Transform>(parent)
             .map_or(Vec2::ZERO, |t| t.position);
         let e = self.spawn_empty(ctx, at);
-        if ctx.world.get::<crate::d2::Transform>(parent).is_some() {
-            self.set_parent(ctx, e, Some(parent))?;
+        if ctx.world.get::<crate::d2::Transform>(parent).is_some()
+            && let Err(err) = self.set_parent(ctx, e, Some(parent))
+        {
+            self.roll_back(ctx, mark)?;
+            return Err(err);
         }
         self.group_since(mark);
         Ok(e)
     }
 
-    /// Makes the steps recorded since the history had `mark` steps one step.
+    /// Makes the steps recorded since `mark` (see [`mark`](Self::mark))
+    /// one step.
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     fn group_since(&mut self, mark: usize) {
-        if self.undo.len() <= mark + 1 {
+        let n = self.since(mark);
+        if n <= 1 {
+            self.end_group(mark);
             return;
         }
-        let steps: Vec<Step> = self.undo.drain(mark..).collect();
+        let from = self.undo.len() - n;
+        let steps: Vec<Step> = self.undo.drain(from..).collect();
         let state = steps[0].state;
         // Undone last first: `apply` of a group runs its parts in reverse.
         let group = Undo::Group(steps.into_iter().map(|s| s.undo).collect());
         self.undo.push(Step { undo: group, state });
+        self.end_group(mark);
     }
 
     /// Moves, turns or scales 2D entities to these world transforms, as
@@ -881,6 +1003,7 @@ impl Editor {
                     self.moved(*old, new);
                     back.push(new);
                 }
+                self.repoint(ctx, &snapshot, &back)?;
                 // glTF scene nodes are their scene's nodes again.
                 #[cfg(feature = "3d")]
                 {
@@ -1147,6 +1270,79 @@ fn restore_terrain(ctx: &mut Ctx) -> Result<(), crate::error::Error> {
     crate::three::restore_terrain_tiles(ctx, Default::default())?;
     let _ = ctx;
     Ok(())
+}
+
+/// Writes component `name` of `e` (`before` is its value now, `None` if
+/// it has none), refusing a number its field can't hold: an `f32` given
+/// 1e39 would be infinite, which a save writes as `null` and can't load.
+fn write_component(
+    ctx: &mut Ctx,
+    e: Entity,
+    name: &str,
+    value: Value,
+    before: &Option<Value>,
+) -> Result<(), crate::error::Error> {
+    ctx.load_scene_assets(&json!({ name: &value }))?;
+    let given = value.clone();
+    ctx.world.set_json(e, name, value)?;
+    let stored = ctx.world.get_json(e, name).ok();
+    let Some(field) = stored.as_ref().and_then(|s| lost_number(&given, s, name)) else {
+        return Ok(());
+    };
+    match before {
+        Some(v) => ctx.world.set_json(e, name, v.clone())?,
+        None => drop(ctx.world.remove_json(e, name)?),
+    }
+    Err(too_large(&field))
+}
+
+/// [`write_component`] for resource `name`.
+fn write_resource(ctx: &mut Ctx, name: &str, value: Value, before: &Value) -> Result<(), crate::error::Error> {
+    let given = value.clone();
+    ctx.world.set_resource_json(name, value)?;
+    let stored = ctx.world.resource_json(name)?;
+    let Some(field) = lost_number(&given, &stored, name) else {
+        return Ok(());
+    };
+    ctx.world.set_resource_json(name, before.clone())?;
+    Err(too_large(&field))
+}
+
+fn too_large(field: &str) -> crate::error::Error {
+    crate::error::Error::new(
+        crate::error::ErrorKind::Invalid,
+        format!(
+            "{field}: the number is too large for this field (it would be saved as null and the scene wouldn't load)"
+        ),
+    )
+}
+
+/// The first number of `given` that reads back from the world as
+/// something else than a number (`null`: out of its type's range), as
+/// a path under `at`.
+fn lost_number(given: &Value, stored: &Value, at: &str) -> Option<String> {
+    match (given, stored) {
+        (Value::Number(_), Value::Null) => Some(at.to_string()),
+        (Value::Object(given), Value::Object(stored)) => given
+            .iter()
+            .find_map(|(k, v)| stored.get(k).and_then(|s| lost_number(v, s, &format!("{at}.{k}")))),
+        (Value::Array(given), Value::Array(stored)) => given
+            .iter()
+            .zip(stored)
+            .enumerate()
+            .find_map(|(i, (v, s))| lost_number(v, s, &format!("{at}[{i}]"))),
+        _ => None,
+    }
+}
+
+/// Whether `value` holds one of the entity ids `old` (as a number).
+fn names_any(value: &Value, old: &HashSet<u64>) -> bool {
+    match value {
+        Value::Number(n) => n.as_u64().is_some_and(|n| old.contains(&n)),
+        Value::Array(list) => list.iter().any(|v| names_any(v, old)),
+        Value::Object(map) => map.values().any(|v| names_any(v, old)),
+        _ => false,
+    }
 }
 
 /// Places every attachment now (the simulation may be paused while
@@ -2047,5 +2243,142 @@ mod tests {
         assert_eq!(ctx.world.get::<T3>(a).unwrap().position, glam::Vec3::ZERO);
         assert_eq!(ctx.world.get::<T3>(b).unwrap().position, vec3(2.0, 0.0, 0.0));
         assert!(!ed.can_undo());
+    }
+
+    #[test]
+    fn a_number_too_large_for_its_field_is_refused_so_the_scene_still_saves() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let a = ed.spawn_empty(&mut ctx, vec2(1.0, 2.0));
+        ed.set(&mut ctx, a, "Hp", json!(5.0)).unwrap();
+        // Typed into the inspector: fine for its f64 field, infinite as an f32.
+        let refused = ed.set(&mut ctx, a, "Hp", json!(1e39));
+        assert!(refused.is_err(), "{:?}", ctx.world.get::<Hp>(a));
+        assert_eq!(ctx.world.get::<Hp>(a), Some(&Hp(5.0)), "the value it had");
+        let refused = ed.set(&mut ctx, a, "Transform2D", json!({ "position": [1e39, 0.0] }));
+        assert!(refused.is_err());
+        assert_eq!(at(&ctx, a), vec2(1.0, 2.0));
+        assert!(ed.set_merged(&mut ctx, a, "Hp", json!(-1e39)).is_err());
+        assert_eq!(ctx.world.get::<Hp>(a), Some(&Hp(5.0)));
+        assert_eq!(ed.undo.len(), 2, "refused edits aren't steps");
+        // A large value that fits is taken.
+        ed.set(&mut ctx, a, "Hp", json!(3e38)).unwrap();
+        // Everything still saves and loads back.
+        let save = ctx.world.save();
+        ctx.replace_world(&save).unwrap();
+        // What the refusal prevents: an infinite field is saved as null,
+        // and that save doesn't load.
+        ctx.world.get_mut::<Hp>(a).unwrap().0 = f32::INFINITY;
+        let save = ctx.world.save();
+        assert!(ctx.replace_world(&save).is_err());
+    }
+
+    /// Fills the history to its limit with renames of a scratch entity.
+    fn fill_history(ctx: &mut Ctx, ed: &mut Editor) {
+        let e = ctx.world.spawn((Transform2D::default(),));
+        for i in 0..MAX_UNDO {
+            ed.rename(ctx, e, &format!("step {i}")).unwrap();
+        }
+        assert_eq!(ed.undo.len(), MAX_UNDO);
+    }
+
+    #[test]
+    fn a_reparent_of_several_is_one_step_with_a_full_history() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        fill_history(&mut ctx, &mut ed);
+        let parent = ctx.world.spawn((Transform2D::default(),));
+        let a = ctx.world.spawn((Transform2D::at(vec2(5.0, 0.0)),));
+        let b = ctx.world.spawn((Transform2D::at(vec2(0.0, 5.0)),));
+        ed.set_parents(&mut ctx, &[a, b], Some(parent)).unwrap();
+        assert_eq!(ed.undo.len(), MAX_UNDO, "the oldest step made room");
+        ed.undo(&mut ctx).unwrap();
+        assert!(
+            ancestors(&ctx.world, a).is_empty() && ancestors(&ctx.world, b).is_empty(),
+            "one undo takes the whole reparent back"
+        );
+    }
+
+    #[test]
+    fn a_refused_reparent_changes_nothing_with_a_full_history() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        fill_history(&mut ctx, &mut ed);
+        let parent = ctx.world.spawn((Transform2D::default(),));
+        let a = ctx.world.spawn((Transform2D::at(vec2(5.0, 0.0)),));
+        // `parent` under `a` and then `a` under `parent` would loop.
+        assert!(ed.set_parents(&mut ctx, &[parent, a], Some(a)).is_err());
+        assert!(
+            ancestors(&ctx.world, parent).is_empty(),
+            "the first link was taken back"
+        );
+        assert_eq!(ed.undo.len(), MAX_UNDO - 1, "only the evicted step is gone");
+    }
+
+    #[test]
+    fn a_new_child_undoes_in_one_step_with_a_full_history() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        fill_history(&mut ctx, &mut ed);
+        let parent = ctx.world.spawn((Transform2D::at(vec2(7.0, 3.0)),));
+        let child = ed.spawn_child(&mut ctx, parent).unwrap();
+        ed.undo(&mut ctx).unwrap();
+        assert!(!ctx.world.is_alive(child), "one undo removes the new child");
+    }
+
+    #[test]
+    fn a_reparent_of_more_entities_than_the_history_holds_undoes_completely() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let parent = ctx.world.spawn((Transform2D::default(),));
+        let children: Vec<Entity> = (0..MAX_UNDO + 50)
+            .map(|i| ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),)))
+            .collect();
+        ed.set_parents(&mut ctx, &children, Some(parent)).unwrap();
+        assert_eq!(ed.undo.len(), 1);
+        ed.undo(&mut ctx).unwrap();
+        assert!(
+            children.iter().all(|&c| ancestors(&ctx.world, c).is_empty()),
+            "every link is taken back"
+        );
+    }
+
+    #[test]
+    fn undoing_two_deletes_points_the_instance_at_its_part_again() {
+        use crate::scene::PrefabParts;
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let root = ctx.world.spawn((Transform2D::default(),));
+        let wheel = ctx
+            .world
+            .spawn((Transform2D::at(vec2(-24.0, 20.0)), crate::attach::Attached::to(root)));
+        let body = ctx
+            .world
+            .spawn((Transform2D::at(vec2(0.0, -28.0)), crate::attach::Attached::to(root)));
+        ctx.world.insert(root, PrefabParts(vec![wheel, body]));
+        settle(&mut ctx.world);
+        // A part deleted, then the whole instance; both undone.
+        ed.delete(&mut ctx, wheel).unwrap();
+        ed.delete(&mut ctx, root).unwrap();
+        ed.undo(&mut ctx).unwrap();
+        ed.undo(&mut ctx).unwrap();
+        assert_eq!(ctx.world.len(), 3);
+        let (root, parts) = ctx
+            .world
+            .query::<(Entity, &PrefabParts)>()
+            .iter()
+            .map(|(e, p)| (e, p.0.clone()))
+            .next()
+            .unwrap();
+        assert!(
+            parts.iter().all(|&p| ctx.world.is_alive(p)),
+            "every part listed is an entity of the world: {parts:?}"
+        );
+        assert_eq!(ancestors(&ctx.world, parts[0]), [root], "the wheel is the first part again");
+        // Saved and loaded, the instance keeps both parts.
+        let save = ctx.world.save();
+        ctx.replace_world(&save).unwrap();
+        let parts = ctx.world.query::<&PrefabParts>().iter().next().unwrap().0.clone();
+        assert!(parts.iter().all(|&p| ctx.world.is_alive(p)), "{parts:?}");
     }
 }

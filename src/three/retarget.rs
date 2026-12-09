@@ -168,8 +168,8 @@ impl HumanBone {
 ///
 /// ```
 /// use ponko::prelude::*;
-/// use ponko::anim::{HumanBone, HumanoidMap, Joint, Skeleton};
-/// let joint = |name: &str, parent| Joint::new(name, parent);
+/// use ponko::anim::{HumanBone, HumanoidMap, SkeletonJoint, Skeleton};
+/// let joint = |name: &str, parent| SkeletonJoint::new(name, parent);
 /// let s = Skeleton::new(vec![joint("mixamorig:Hips", None), joint("mixamorig:LeftUpLeg", Some(0)), joint("tail", Some(0))]);
 /// let mut map = HumanoidMap::detect(&s);
 /// assert_eq!(map.get(HumanBone::Hips), Some(0));
@@ -517,14 +517,14 @@ struct Leg {
 ///
 /// ```
 /// use ponko::prelude::*;
-/// use ponko::anim::{HumanoidMap, Joint, Retargeter, Skeleton};
+/// use ponko::anim::{HumanoidMap, SkeletonJoint, Retargeter, Skeleton};
 /// // Two tiny humanoids: one half the size of the other, with other names.
 /// fn humanoid(names: [&str; 15], size: f32) -> Skeleton {
 ///     let at = [(0., 1., 0.), (0., 0.1, 0.), (0., 0.5, 0.), (0.2, 0.4, 0.), (0.3, 0., 0.), (0.3, 0., 0.),
 ///         (-0.2, 0.4, 0.), (-0.3, 0., 0.), (-0.3, 0., 0.), (0.1, -0.05, 0.), (0., -0.45, 0.), (0., -0.45, 0.),
 ///         (-0.1, -0.05, 0.), (0., -0.45, 0.), (0., -0.45, 0.)];
 ///     let parents = [None, Some(0), Some(1), Some(1), Some(3), Some(4), Some(1), Some(6), Some(7), Some(0), Some(9), Some(10), Some(0), Some(12), Some(13)];
-///     Skeleton::new((0..15).map(|i| Joint::new(names[i], parents[i]).with_rest(ponko::d3::Transform::at(Vec3::from(at[i]) * size))).collect())
+///     Skeleton::new((0..15).map(|i| SkeletonJoint::new(names[i], parents[i]).with_rest(ponko::d3::Transform::at(Vec3::from(at[i]) * size))).collect())
 /// }
 /// let a = humanoid(["Hips", "Spine", "Head", "LeftArm", "LeftForeArm", "LeftHand", "RightArm", "RightForeArm", "RightHand",
 ///     "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot"], 1.0);

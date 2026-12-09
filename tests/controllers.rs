@@ -825,3 +825,170 @@ fn growable_force_feedback_types_are_built_with_constructors() {
     assert!(support.supports_waveform(ForceWaveform::Triangle) && support.ramp);
     assert!(!support.supports_waveform(ForceWaveform::Sine) && !support.gain);
 }
+
+// Joystick action bindings: calibration and device selection.
+
+fn joystick_axis(
+    device: ponko::actions::JoystickSelector,
+    axis: usize,
+    range: ponko::actions::JoystickAxisRange,
+    invert: bool,
+    deadzone: f32,
+    saturation: f32,
+) -> Action {
+    Action::Axis(vec![AxisBinding::Joystick {
+        device,
+        axis,
+        range,
+        invert,
+        deadzone,
+        saturation,
+    }])
+}
+
+fn close(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-5
+}
+
+#[test]
+fn joystick_axis_bindings_map_pedals_halves_inversion_dead_zone_and_saturation() {
+    use ponko::actions::{JoystickAxisRange as Range, JoystickSelector};
+    use ponko::input::JoystickKind;
+    let fake = FakeGamepads::new();
+    let device = fake.connect_joystick(wheel());
+    let script = fake.clone();
+    let any_wheel = JoystickSelector::Kind(JoystickKind::Wheel);
+    let mut map = ActionMap::default();
+    map.set("steer", joystick_axis(any_wheel, 0, Range::Full, false, 0.0, 1.0));
+    map.set(
+        "steer right",
+        joystick_axis(any_wheel, 0, Range::Positive, false, 0.0, 1.0),
+    );
+    map.set(
+        "steer left",
+        joystick_axis(any_wheel, 0, Range::Negative, false, 0.0, 1.0),
+    );
+    map.set(
+        "throttle",
+        joystick_axis(any_wheel, 1, Range::Unipolar, false, 0.0, 1.0),
+    );
+    map.set(
+        "reversed pedal",
+        joystick_axis(any_wheel, 1, Range::Unipolar, true, 0.0, 1.0),
+    );
+    map.set("clutch", joystick_axis(any_wheel, 2, Range::Unipolar, false, 0.1, 0.9));
+    // A dead zone that reaches the saturation is invalid and reads zero.
+    map.set("invalid", joystick_axis(any_wheel, 0, Range::Full, false, 0.5, 0.5));
+    let mut map = Some(map);
+    run(&fake, 4, move |ctx, frame| {
+        if let Some(map) = map.take() {
+            ctx.input.set_actions(map);
+        }
+        let read = |name: &str| ctx.input.action_axis(name);
+        match frame {
+            0 => {
+                // The pedals rest at -1; the wheel is turned half left.
+                script.set_joystick_axis(device, 0, -0.5);
+                script.set_joystick_axis(device, 1, -1.0);
+                script.set_joystick_axis(device, 2, -0.9);
+            }
+            1 => {
+                assert!(close(read("steer"), -0.5), "full range keeps the sign");
+                assert_eq!(read("steer right"), 0.0, "the positive half ignores a left turn");
+                assert!(close(read("steer left"), 0.5), "the negative half reads as a magnitude");
+                assert_eq!(read("throttle"), 0.0, "a pedal at rest reads zero");
+                assert!(close(read("reversed pedal"), 1.0), "inverted, the rest reads full");
+                assert_eq!(read("clutch"), 0.0, "inside the dead zone");
+                assert_eq!(read("invalid"), 0.0);
+                script.set_joystick_axis(device, 0, 1.0);
+                script.set_joystick_axis(device, 1, 1.0);
+                script.set_joystick_axis(device, 2, 0.0);
+            }
+            2 => {
+                assert!(close(read("steer"), 1.0));
+                assert!(close(read("steer right"), 1.0));
+                assert_eq!(read("steer left"), 0.0);
+                assert!(close(read("throttle"), 1.0), "a pedal pressed fully reads one");
+                assert_eq!(read("reversed pedal"), 0.0);
+                // Half the travel (0.5) rescaled between the dead zone and saturation.
+                assert!(close(read("clutch"), 0.5), "clutch read {}", read("clutch"));
+                assert_eq!(read("invalid"), 0.0, "an invalid dead zone reads zero at full lock too");
+                script.set_joystick_axis(device, 2, 0.9);
+            }
+            _ => assert!(close(read("clutch"), 1.0), "past the saturation reads full scale"),
+        }
+    });
+}
+
+#[test]
+fn joystick_bindings_read_only_the_devices_their_selector_matches() {
+    use ponko::actions::{HatDirection, JoystickAxisRange as Range, JoystickSelector};
+    use ponko::input::{JoystickInfo, JoystickKind};
+    let fake = FakeGamepads::new();
+    let stick = fake.connect_joystick(
+        JoystickInfo::new("Stick")
+            .kind(JoystickKind::FlightStick)
+            .ids(0x10, 0x20)
+            .layout(4, 8, 1),
+    );
+    let first_wheel = fake.connect_joystick(wheel());
+    let second_wheel = fake.connect_joystick(wheel());
+    let script = fake.clone();
+    let wheels = JoystickSelector::Kind(JoystickKind::Wheel);
+    let by_ids = JoystickSelector::Usb {
+        vendor_id: 0x10,
+        product_id: 0x20,
+    };
+    let mut map = ActionMap::default();
+    map.set("steer", joystick_axis(wheels, 0, Range::Full, false, 0.0, 1.0));
+    map.set("pitch", joystick_axis(by_ids, 0, Range::Full, false, 0.0, 1.0));
+    map.set(
+        "horn",
+        Action::Button(vec![ButtonBinding::Joystick {
+            device: wheels,
+            button: 2,
+        }]),
+    );
+    map.set(
+        "look left",
+        Action::Button(vec![ButtonBinding::JoystickHat {
+            device: by_ids,
+            hat: 0,
+            direction: HatDirection::Left,
+        }]),
+    );
+    let mut map = Some(map);
+    run(&fake, 3, move |ctx, frame| {
+        if let Some(map) = map.take() {
+            ctx.input.set_actions(map);
+        }
+        match frame {
+            0 => {
+                script.set_joystick_axis(stick, 0, 0.8);
+                script.set_joystick_button(stick, 2, true);
+                script.set_joystick_hat(stick, 0, glam::IVec2::new(-1, 1));
+                script.set_joystick_axis(first_wheel, 0, -0.25);
+                script.set_joystick_axis(second_wheel, 0, 0.5);
+            }
+            1 => {
+                assert!(
+                    close(ctx.input.action_axis("steer"), 0.5),
+                    "the strongest matching wheel wins, the stick is ignored"
+                );
+                assert!(close(ctx.input.action_axis("pitch"), 0.8), "USB ids pick the stick");
+                assert!(!ctx.input.action_down("horn"), "the stick's button is not a wheel's");
+                assert!(
+                    ctx.input.action_down("look left"),
+                    "a diagonal hat holds both directions"
+                );
+                script.set_joystick_button(second_wheel, 2, true);
+                script.disconnect(stick);
+            }
+            _ => {
+                assert!(ctx.input.action_down("horn"));
+                assert_eq!(ctx.input.action_axis("pitch"), 0.0, "an unplugged device reads at rest");
+                assert!(!ctx.input.action_down("look left"));
+            }
+        }
+    });
+}

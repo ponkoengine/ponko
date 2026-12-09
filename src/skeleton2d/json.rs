@@ -11,7 +11,7 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use super::clip::{
-    Bezier, BoneChannel, BoneTrack, ChannelTrack, Clip, Curve, DeformTrack, IkTrack, Key, PathTrack, PhysicsTrack,
+    Bezier, BoneChannel, BoneTrack, ChannelTrack, Clip, Curve, DeformTrack, IkTrack, Keyframe, PathTrack, PhysicsTrack,
     SlotTrack, TransformTrack,
 };
 use super::data::{
@@ -1204,10 +1204,13 @@ fn mesh(
     Ok(mesh)
 }
 
-fn keys<T, U>(keys: &[KeyJson<T>], f: impl Fn(&T) -> Result<U, SkeletonError>) -> Result<Vec<Key<U>>, SkeletonError> {
+fn keys<T, U>(
+    keys: &[KeyJson<T>],
+    f: impl Fn(&T) -> Result<U, SkeletonError>,
+) -> Result<Vec<Keyframe<U>>, SkeletonError> {
     keys.iter()
         .map(|k| {
-            Ok(Key {
+            Ok(Keyframe {
                 time: k.time,
                 value: f(&k.value)?,
                 curve: k.curve.to_curve()?,
@@ -1216,16 +1219,16 @@ fn keys<T, U>(keys: &[KeyJson<T>], f: impl Fn(&T) -> Result<U, SkeletonError>) -
         .collect()
 }
 
-fn same<T: Copy>(keys_of: &[KeyJson<T>]) -> Result<Vec<Key<T>>, SkeletonError> {
+fn same<T: Copy>(keys_of: &[KeyJson<T>]) -> Result<Vec<Keyframe<T>>, SkeletonError> {
     keys(keys_of, |v| Ok(*v))
 }
 
-fn pairs(keys_of: &[KeyJson<[f32; 2]>]) -> Result<Vec<Key<Vec2>>, SkeletonError> {
+fn pairs(keys_of: &[KeyJson<[f32; 2]>]) -> Result<Vec<Keyframe<Vec2>>, SkeletonError> {
     keys(keys_of, |v| Ok(Vec2::from(*v)))
 }
 
 /// The last key time of `keys`, or 0.
-fn last<T>(keys: &[Key<T>]) -> f32 {
+fn last<T>(keys: &[Keyframe<T>]) -> f32 {
     keys.iter().map(|k| k.time).fold(0.0, f32::max)
 }
 
@@ -1302,7 +1305,7 @@ fn clip(data: &SkeletonData, influences: &Influences, c: &ClipJson) -> Result<Cl
             }
             track
                 .keys
-                .push(Key::new(k.time, Arc::from(offsets)).with_curve(k.curve.to_curve()?));
+                .push(Keyframe::new(k.time, Arc::from(offsets)).with_curve(k.curve.to_curve()?));
         }
         end = end.max(last(&track.keys));
         clip.deform.push(track);
@@ -1388,7 +1391,8 @@ fn clip(data: &SkeletonData, influences: &Influences, c: &ClipJson) -> Result<Cl
             None => None,
         };
         end = end.max(k.time);
-        clip.draw_order.push(Key::new(k.time, order).with_curve(Curve::Stepped));
+        clip.draw_order
+            .push(Keyframe::new(k.time, order).with_curve(Curve::Stepped));
     }
     for e in &c.events {
         end = end.max(e.time as f32);
@@ -1491,7 +1495,7 @@ fn graph(data: &SkeletonData, g: &GraphJson) -> Result<Arc<SkeletonGraph>, Skele
 
 // ---- writing ---------------------------------------------------------------------
 
-fn key_json<T, U>(keys: &[Key<T>], f: impl Fn(&T) -> U) -> Keys<U> {
+fn key_json<T, U>(keys: &[Keyframe<T>], f: impl Fn(&T) -> U) -> Keys<U> {
     keys.iter()
         .map(|k| KeyJson {
             time: k.time,
@@ -1501,7 +1505,7 @@ fn key_json<T, U>(keys: &[Key<T>], f: impl Fn(&T) -> U) -> Keys<U> {
         .collect()
 }
 
-fn pair_json(keys: &[Key<Vec2>]) -> Keys<[f32; 2]> {
+fn pair_json(keys: &[Keyframe<Vec2>]) -> Keys<[f32; 2]> {
     key_json(keys, |v| v.to_array())
 }
 

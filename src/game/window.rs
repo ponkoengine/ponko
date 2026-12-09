@@ -110,7 +110,15 @@ fn run_window(mut game: Game, setup: Setup<'_>) -> Result<(), Error> {
         android: AndroidFollow::default(),
     };
 
-    event_loop.run_app(&mut app).map_err(|e| {
+    let mut guarded = Guarded {
+        app: &mut app,
+        panic: CaughtPanic::default(),
+    };
+    let ran = event_loop.run_app(&mut guarded);
+    // A panic in a callback (a `load_*` in setup that found no file) goes
+    // on from here, where it can unwind: the hook printed its message once.
+    guarded.panic.resume();
+    ran.map_err(|e| {
         Error::new(
             ErrorKind::Unsupported,
             format!("the event loop stopped with an error: {e}"),
@@ -1227,6 +1235,108 @@ impl ApplicationHandler<Ready> for App<'_> {
     }
 }
 
+/// A panic caught at the edge of an event-loop callback, kept until the
+/// event loop has returned.
+///
+/// The system calls some of winit's callbacks from code that cannot unwind
+/// (on macOS, `resumed`, where the window opens and setup runs, comes from
+/// AppKit's `applicationDidFinishLaunching`). A panic crossing one aborts
+/// the process with "panic in a function that cannot unwind" and a
+/// backtrace after the game's own message (issue #939). Caught here, the
+/// panic hook has printed that message once; the loop exits, and
+/// [`resume`](Self::resume) carries the panic on from `Game::run`, so the
+/// process ends as it does on other systems (exit code 101).
+#[derive(Default)]
+struct CaughtPanic(Option<Box<dyn std::any::Any + Send>>);
+
+impl CaughtPanic {
+    /// Runs `callback` unless an earlier one panicked, and keeps its panic.
+    /// Returns whether the event loop should stop: a callback panicked,
+    /// now or before.
+    fn call(&mut self, callback: impl FnOnce()) -> bool {
+        if self.0.is_some() {
+            return true;
+        }
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(callback)) {
+            Ok(()) => false,
+            Err(panic) => {
+                self.0 = Some(panic);
+                true
+            }
+        }
+    }
+
+    /// Goes on with the kept panic, if any, where it can unwind. The panic
+    /// hook doesn't run again.
+    fn resume(&mut self) {
+        if let Some(panic) = self.0.take() {
+            std::panic::resume_unwind(panic);
+        }
+    }
+}
+
+/// The [`App`] as winit sees it: each callback runs through
+/// [`CaughtPanic`].
+struct Guarded<'a, 's> {
+    app: &'a mut App<'s>,
+    panic: CaughtPanic,
+}
+
+impl Guarded<'_, '_> {
+    fn call(&mut self, event_loop: &ActiveEventLoop, callback: impl FnOnce(&mut App<'_>)) {
+        let app = &mut *self.app;
+        if self.panic.call(|| callback(app)) {
+            // iOS ignores `exit`: an app may not quit itself. The panic's
+            // message is printed and reported, so the process ends here.
+            #[cfg(target_os = "ios")]
+            {
+                let _ = event_loop;
+                std::process::exit(101);
+            }
+            #[cfg(not(target_os = "ios"))]
+            event_loop.exit();
+        }
+    }
+}
+
+impl ApplicationHandler<Ready> for Guarded<'_, '_> {
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: winit::event::StartCause) {
+        self.call(event_loop, |app| app.new_events(event_loop, cause));
+    }
+
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        self.call(event_loop, |app| app.resumed(event_loop));
+    }
+
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Ready) {
+        self.call(event_loop, |app| app.user_event(event_loop, event));
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        self.call(event_loop, |app| app.window_event(event_loop, id, event));
+    }
+
+    fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
+        self.call(event_loop, |app| app.device_event(event_loop, id, event));
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.call(event_loop, |app| app.about_to_wait(event_loop));
+    }
+
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        self.call(event_loop, |app| app.suspended(event_loop));
+    }
+
+    fn exiting(&mut self, event_loop: &ActiveEventLoop) {
+        self.call(event_loop, |app| app.exiting(event_loop));
+    }
+
+    fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
+        self.call(event_loop, |app| app.memory_warning(event_loop));
+    }
+}
+
 /// iOS and Android: no audio stream runs while the app is away, or (on
 /// Android) while a phone call has the audio. The output closes, and opens
 /// again on return with every sound and the music going on from where they
@@ -1298,5 +1408,52 @@ mod audio_away_tests {
         assert!(ctx.audio.backend.output_held(), "a call has the audio");
         hold_audio_while_away(&mut ctx, false);
         assert!(!ctx.audio.backend.output_held());
+    }
+}
+
+#[cfg(test)]
+mod caught_panic_tests {
+    use super::*;
+
+    /// What a game's setup does when its picture is not in `assets/`.
+    fn load_a_missing_picture() {
+        let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(800.0, 600.0));
+        ctx.gfx.load_texture("no-such-crab.png");
+    }
+
+    fn message(panic: &(dyn std::any::Any + Send)) -> String {
+        panic
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| panic.downcast_ref::<&str>().map(ToString::to_string))
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_panic_in_a_callback_stops_the_loop_and_later_callbacks_do_not_run() {
+        let mut caught = CaughtPanic::default();
+        assert!(!caught.call(|| {}), "no panic: the loop goes on");
+        assert!(caught.call(load_a_missing_picture), "a panic stops the loop");
+        let mut ran = false;
+        assert!(caught.call(|| ran = true), "still stopping");
+        assert!(!ran, "no callback runs after the panic");
+    }
+
+    #[test]
+    fn the_kept_panic_resumes_with_the_missing_asset_message() {
+        let mut caught = CaughtPanic::default();
+        caught.call(load_a_missing_picture);
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| caught.resume())).unwrap_err();
+        let text = message(&*panic);
+        assert!(
+            text.starts_with("ponko: \"no-such-crab.png\" not found in assets/. Looked in:\n  "),
+            "{text}"
+        );
+        assert!(
+            text.contains("Check spelling and case, or place the file under one of these assets/ folders."),
+            "{text}"
+        );
+        // Resumed once: nothing is kept for a second time.
+        caught.resume();
     }
 }

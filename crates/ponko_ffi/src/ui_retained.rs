@@ -18,13 +18,13 @@
 //! Text insertion and keyboard capture are context-wide input operations.
 use std::ffi::c_char;
 
+use ponko::text::TextAlign;
 use ponko::ui::ScreenMode;
 use ponko::ui::Ui;
 use ponko::ui::UiEvent;
 use ponko::ui::UiId;
 use ponko::ui::UiLayout;
 use ponko::ui::UiPaint;
-use ponko::ui::UiTextAlign;
 use ponko::ui::UiTheme;
 use ponko::ui::UiWidget;
 use ponko::ui::unstable_taffy::{
@@ -292,7 +292,7 @@ pub enum PonkoUiTextAlign {
     /// End of each line.
     PONKO_UI_TEXT_ALIGN_END,
 }
-const TEXT_ALIGNS: [UiTextAlign; 3] = [UiTextAlign::Start, UiTextAlign::Center, UiTextAlign::End];
+const TEXT_ALIGNS: [TextAlign; 3] = [TextAlign::Start, TextAlign::Center, TextAlign::End];
 
 /// Which kind of event a `PonkoUiEvent` is.
 /// ```

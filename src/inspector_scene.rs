@@ -19,7 +19,7 @@ use crate::reflect::WorldReflect;
 
 /// Where Ctrl+D puts a 3D copy, from the original (world units).
 #[cfg(feature = "3d")]
-const DUPLICATE_OFFSET3: glam::Vec3 = glam::Vec3::new(1.0, 0.0, 1.0);
+pub(super) const DUPLICATE_OFFSET3: glam::Vec3 = glam::Vec3::new(1.0, 0.0, 1.0);
 /// Fly camera speed, world units per second (Shift: four times that).
 #[cfg(feature = "3d")]
 const FLY_SPEED: f32 = 8.0;

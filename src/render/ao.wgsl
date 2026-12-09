@@ -1,12 +1,14 @@
 // GTAO: horizon search in view-aligned slices and analytic cosine-weighted
 // integration (Jimenez et al., Practical Realtime Strategies for Accurate
-// Indirect Occlusion, 2016). World positions/normals reconstructed from depth.
+// Indirect Occlusion, 2016). Positions and normals reconstructed from depth,
+// relative to the camera (see `Ao::prepare`): every matrix maps or yields
+// positions with the camera at the origin.
 struct Settings {
     inverse: mat4x4<f32>,
     projection: mat4x4<f32>,
     previous: mat4x4<f32>,
     temporal: vec4<f32>, // weight, rotation, half resolution, 1 with temporal accumulation
-    camera: vec4<f32>,
+    camera: vec4<f32>, // xyz: the camera, the origin (0, 0, 0)
     params: vec4<f32>, // radius, intensity (0: no AO), slices, steps
     sun: vec4<f32>,    // xyz: toward the sun; w: contact shadow length (0: none)
 };
@@ -30,6 +32,19 @@ fn coordinate(p: vec2<i32>) -> vec2<i32> {
 }
 fn safe_normalize(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
     return select(fallback, v / max(length(v), 0.00001), dot(v, v) > 0.00000001);
+}
+// The unit normal of the plane through steps `a` and `b`, whatever their
+// length (see `surface_at`), or `fallback` where either step is empty (a
+// neighbour clamped to the pixel itself at the edge of the screen) or the
+// two are parallel.
+fn plane_normal(a: vec3<f32>, b: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
+    // The floor is relative to the steps' lengths (the sine of the angle
+    // between them under 1e-6): millimetre steps have a cross product of
+    // about 1e-6, its square 1e-12, far above what f32 keeps.
+    let c = cross(a, b);
+    let cc = dot(c, c);
+    if cc <= 1e-12 * dot(a, a) * dot(b, b) { return fallback; }
+    return c * inverseSqrt(cc);
 }
 fn z_at(p: vec2<i32>) -> f32 { return textureLoad(depth, coordinate(p), 0); }
 // The depth is reverse-Z: 1 at the near plane, 0 at the far plane and the
@@ -77,9 +92,16 @@ fn surface_at(p: vec2<i32>, center: vec3<f32>, view: vec3<f32>) -> Surface {
     let right = position(p + vec2<i32>(1, 0)) - center;
     let up = center - position(p - vec2<i32>(0, 1));
     let down = position(p + vec2<i32>(0, 1)) - center;
-    let dx = select(left, right, dot(right, right) < dot(left, left));
-    let dy = select(up, down, dot(down, down) < dot(up, up));
-    let normal = safe_normalize(cross(dx, dy), view);
+    // On the screen's edge the neighbour beyond it is the pixel itself (an
+    // empty step): the step on the other side is the only one there is.
+    let last = vec2<i32>(textureDimensions(depth)) - 1;
+    let dx = select(left, right, p.x <= 0 || (p.x < last.x && dot(right, right) < dot(left, left)));
+    let dy = select(up, down, p.y <= 0 || (p.y < last.y && dot(down, down) < dot(up, up)));
+    // No absolute floor: at full resolution next to the camera, neighbouring
+    // pixels lie a millimetre or less apart and the cross product of the two
+    // steps fell under `safe_normalize`'s floor, which turned every nearby
+    // surface toward the camera and read open ground as occluded.
+    let normal = plane_normal(dx, dy, view);
     return Surface(normal * select(-1.0, 1.0, dot(normal, view) >= 0.0), sqrt(max(dot(dx, dx), dot(dy, dy))));
 }
 // Steps of the march toward the sun for contact shadows.
@@ -153,9 +175,15 @@ fn interleave(p: vec2<i32>) -> f32 {
     for (var slice = 0u; slice < u32(settings.params.z); slice++) {
         let phi = (f32(slice) + 0.5 + turn) * 3.14159265 / settings.params.z;
         let direction = vec2<f32>(cos(phi), sin(phi));
-        let neighbor = position(p + vec2<i32>(round(direction * 2.0)));
+        // The surface's direction along the slice, from the pixel two away;
+        // where that one is off the screen, from the pixel two away the
+        // other way (the same line through this one).
+        let reach = vec2<i32>(round(direction * 2.0));
+        let ahead = p + reach;
+        let side = select(-1, 1, all(ahead >= vec2<i32>(0)) && all(ahead < vec2<i32>(textureDimensions(depth))));
+        let along = (position(p + reach * side) - center) * f32(side);
         let fallback = safe_normalize(cross(view, vec3<f32>(0.0, 1.0, 0.0)), vec3<f32>(1.0, 0.0, 0.0));
-        let tangent = safe_normalize(neighbor - center - view * dot(neighbor - center, view), fallback);
+        let tangent = safe_normalize(along - view * dot(along, view), fallback);
         let axis = normalize(cross(tangent, view));
         let projected = normal - axis * dot(normal, axis);
         let projected_length = max(length(projected), 0.0001);
@@ -232,8 +260,11 @@ fn resolve_ao(in: Full) -> Resolved {
     if settings.temporal.z > 0.0 {
         // Half resolution: the four traced pixels around `p`, two pixels
         // apart, which also give the surface (no more depth reads).
-        let base = vec2<i32>(floor((vec2<f32>(p) + 0.5) / 2.0 - 0.5));
+        // On the first and last row and column the four stay inside the
+        // image (no pair collapses into one pixel, which left no step to
+        // rebuild the surface from); the weights follow their real places.
         let limit = vec2<i32>(textureDimensions(image)) - 1;
+        let base = clamp(vec2<i32>(floor((vec2<f32>(p) + 0.5) / 2.0 - 0.5)), vec2<i32>(0), max(limit - 1, vec2<i32>(0)));
         let q00 = clamp(base, vec2<i32>(0), limit);
         let q10 = clamp(base + vec2<i32>(1, 0), vec2<i32>(0), limit);
         let q01 = clamp(base + vec2<i32>(0, 1), vec2<i32>(0), limit);
@@ -251,7 +282,7 @@ fn resolve_ao(in: Full) -> Resolved {
         dy = shorter(dy, t11.xyz - t10.xyz, t10.w * t11.w > 0.0);
         var surface = Surface(view, 0.0);
         if dot(dx, dx) > 0.0 && dot(dy, dy) > 0.0 {
-            let normal = safe_normalize(cross(dx, dy), view);
+            let normal = plane_normal(dx, dy, view);
             // Two pixels apart: the footprint of one.
             surface = Surface(normal * select(-1.0, 1.0, dot(normal, view) >= 0.0), 0.5 * sqrt(max(dot(dx, dx), dot(dy, dy))));
         }
@@ -264,9 +295,13 @@ fn resolve_ao(in: Full) -> Resolved {
         total = w00 + w10 + w01 + w11;
     } else {
         let surface = surface_at(p, center, view);
+        let size = vec2<i32>(textureDimensions(image));
         for (var y = -2; y <= 2; y++) {
             for (var x = -2; x <= 2; x++) {
-                let q = coordinate(p + vec2<i32>(x, y));
+                let q = p + vec2<i32>(x, y);
+                // Off the screen: no tap (a clamped one would count the
+                // edge pixel again, as if it lay closer).
+                if any(q < vec2<i32>(0)) || any(q >= size) { continue; }
                 let w = neighbour_weight(p, q, 1, traced(q), center, surface, near);
                 sum += textureLoad(image, q, 0).rg * w;
                 total += w;

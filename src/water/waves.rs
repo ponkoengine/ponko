@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use glam::{Vec2, Vec3};
+use glam::{DVec2, Vec2, Vec3};
 
 use super::spectrum::{SpectrumField, WaveSpectrum};
 
@@ -140,7 +140,22 @@ pub struct Waves {
     waves: Vec<Wave>,
     /// Waves from a spectrum instead of the table.
     spectrum: Option<Arc<SpectrumField>>,
+    /// Where the spectrum's field is read: a ground point `p` reads it at
+    /// `p + spectrum_offset`, within one tile (a world origin shift moves
+    /// it, see [`shift_origin`](Self::shift_origin)). Zero until one does.
+    spectrum_offset: Vec2,
+    /// Where the surface's small patterns (wind ripples, foam, caustics)
+    /// are read: at `p + detail_offset`. A shift moves it, within
+    /// [`DETAIL_PERIOD`] metres.
+    detail_offset: Vec2,
 }
+
+/// The span the small patterns' offset is kept within after world origin
+/// shifts (see [`Waves::shift_origin`]): their coordinates stay below
+/// about 66 km, precise to 4 mm against ripples 25 cm long and more. The
+/// patterns don't repeat, so each time the shifts add up past it they
+/// change once (not the waves, which follow exactly).
+pub(crate) const DETAIL_PERIOD: f64 = 65536.0;
 
 impl Default for Waves {
     fn default() -> Self {
@@ -156,6 +171,8 @@ impl Waves {
             terms: Vec::new(),
             waves: Vec::new(),
             spectrum: None,
+            spectrum_offset: Vec2::ZERO,
+            detail_offset: Vec2::ZERO,
         }
     }
 
@@ -178,6 +195,8 @@ impl Waves {
             terms: Vec::new(),
             waves: Vec::new(),
             spectrum: Some(Arc::new(SpectrumField::new(spectrum))),
+            spectrum_offset: Vec2::ZERO,
+            detail_offset: Vec2::ZERO,
         }
     }
 
@@ -229,6 +248,8 @@ impl Waves {
             terms,
             waves,
             spectrum: None,
+            spectrum_offset: Vec2::ZERO,
+            detail_offset: Vec2::ZERO,
         }
     }
 
@@ -316,12 +337,46 @@ impl Waves {
         &self.terms
     }
 
+    /// Where a spectrum's field is read from (see the field's docs).
+    pub(crate) fn spectrum_offset(&self) -> Vec2 {
+        self.spectrum_offset
+    }
+
+    /// Where the small patterns are read from (see the field's docs).
+    pub(crate) fn detail_offset(&self) -> Vec2 {
+        self.detail_offset
+    }
+
+    /// The same waves in coordinates moved by `-delta` (x, z), for a world
+    /// origin shift: the surface at a ground point stays what it was at
+    /// that point before. Each wave's phase takes `k · direction · delta`
+    /// (worked out in `f64` and kept within a turn, so no precision is
+    /// lost however far the origin goes); a spectrum's field is read
+    /// `delta` further on, within its tile (it repeats every tile).
+    pub(crate) fn shift_origin(&mut self, delta: DVec2) {
+        let turn = |phase: f32, k: f32, dir: Vec2| {
+            (f64::from(phase) + f64::from(k) * dir.as_dvec2().dot(delta)).rem_euclid(std::f64::consts::TAU) as f32
+        };
+        for (term, wave) in self.terms.iter_mut().zip(&mut self.waves) {
+            term.phase = turn(term.phase, term.k, term.dir);
+            wave.phase = term.phase;
+        }
+        if let Some(s) = &self.spectrum {
+            let tile = f64::from(s.settings.tile.max(1.0));
+            let o = self.spectrum_offset.as_dvec2() + delta;
+            self.spectrum_offset = DVec2::new(o.x.rem_euclid(tile), o.y.rem_euclid(tile)).as_vec2();
+        }
+        let o = self.detail_offset.as_dvec2() + delta;
+        self.detail_offset = DVec2::new(o.x.rem_euclid(DETAIL_PERIOD), o.y.rem_euclid(DETAIL_PERIOD)).as_vec2();
+    }
+
     /// Where the water at rest point `p` (x, z) is at time `t`: moved
     /// sideways and up. This is what the vertex shader does to each vertex.
     #[must_use]
     pub fn displace(&self, p: Vec2, t: f32) -> Vec3 {
         if let Some(s) = &self.spectrum {
-            return s.field(t, false).displace(p, s.settings.tile.max(1.0));
+            let o = self.spectrum_offset;
+            return s.field(t, false).displace(p + o, s.settings.tile.max(1.0)) - Vec3::new(o.x, 0.0, o.y);
         }
         let mut out = Vec3::new(p.x, 0.0, p.y);
         for w in &self.terms {
@@ -340,7 +395,8 @@ impl Waves {
     #[must_use]
     pub fn rest_point(&self, at: Vec2, t: f32) -> Vec2 {
         if let Some(s) = &self.spectrum {
-            return s.field(t, false).rest_point(at, s.settings.tile.max(1.0));
+            let o = self.spectrum_offset;
+            return s.field(t, false).rest_point(at + o, s.settings.tile.max(1.0)) - o;
         }
         if self.terms.is_empty() {
             return at;
@@ -379,6 +435,7 @@ impl Waves {
     pub fn height_at(&self, at: Vec2, t: f32) -> f32 {
         if let Some(s) = &self.spectrum {
             let (field, tile) = (s.field(t, false), s.settings.tile.max(1.0));
+            let at = at + self.spectrum_offset;
             return field.displace(field.rest_point(at, tile), tile).y;
         }
         if self.terms.is_empty() {
@@ -393,7 +450,7 @@ impl Waves {
     pub fn sample(&self, at: Vec2, t: f32) -> WaveSample {
         if let Some(s) = &self.spectrum {
             let (field, tile) = (s.field(t, true), s.settings.tile.max(1.0));
-            return field.sample_rest(field.rest_point(at, tile), tile);
+            return field.sample_rest(field.rest_point(at + self.spectrum_offset, tile), tile);
         }
         let p = self.rest_point(at, t);
         self.sample_rest(p, t)
@@ -402,7 +459,9 @@ impl Waves {
     /// [`sample`](Self::sample) at rest point `p`.
     pub(crate) fn sample_rest(&self, p: Vec2, t: f32) -> WaveSample {
         if let Some(s) = &self.spectrum {
-            return s.field(t, true).sample_rest(p, s.settings.tile.max(1.0));
+            return s
+                .field(t, true)
+                .sample_rest(p + self.spectrum_offset, s.settings.tile.max(1.0));
         }
         let mut height = 0.0;
         let mut n = Vec3::Y;
@@ -489,6 +548,71 @@ mod tests {
         let b = sea.displace(p, 2.0 + dt);
         let v = sea.sample_rest(p, 2.0 + dt / 2.0).velocity;
         assert!(((b - a) / dt - v).length() < 0.01, "{:?} vs {v}", (b - a) / dt);
+    }
+
+    /// A shift 48 km out, by whole metres.
+    const FAR: DVec2 = DVec2::new(40960.0, -24576.0);
+
+    #[test]
+    fn after_an_origin_shift_gerstner_waves_show_at_each_place_what_they_showed_there() {
+        let before = Waves::sea(Vec2::new(0.6, -1.0), 1.4);
+        let mut after = before.clone();
+        after.shift_origin(FAR);
+        let far = FAR.as_vec2();
+        for i in 0..100 {
+            let p = Vec2::new((i as f32 * 0.37).sin() * 30.0, (i as f32 * 0.91).cos() * 30.0);
+            let t = i as f32 * 0.13;
+            // Before, worked out in f64 at the far point; after, at the near one.
+            let exact: f64 = before
+                .terms()
+                .iter()
+                .map(|w| {
+                    let rest = p.as_dvec2() + FAR;
+                    let theta =
+                        f64::from(w.k) * w.dir.as_dvec2().dot(rest) - f64::from(w.omega * t) + f64::from(w.phase);
+                    f64::from(w.amplitude) * theta.sin()
+                })
+                .sum();
+            let near = after.displace(p, t).y;
+            assert!(
+                (f64::from(near) - exact).abs() < 1e-4,
+                "{p} at {t}: {near} after, {exact} before"
+            );
+            // The same rest point lands in the same place.
+            let a = before.displace(p + far, t) - Vec3::new(far.x, 0.0, far.y);
+            assert!((after.displace(p, t) - a).length() < 0.02, "{p}: {a} before");
+        }
+        assert_eq!(after.waves().len(), before.waves().len());
+        assert!(
+            after
+                .terms()
+                .iter()
+                .all(|w| (0.0..std::f32::consts::TAU + 1e-6).contains(&w.phase))
+        );
+    }
+
+    #[test]
+    fn after_an_origin_shift_a_spectrum_shows_at_each_place_what_it_showed_there() {
+        let before = Waves::spectrum(WaveSpectrum::new(Vec2::new(8.0, 0.0), 1.0).with_tile(64.0, 32));
+        let mut after = before.clone();
+        after.shift_origin(FAR);
+        let far = FAR.as_vec2();
+        assert!(after.spectrum_offset().cmplt(Vec2::splat(64.0)).all());
+        for i in 0..50 {
+            let p = Vec2::new((i as f32 * 0.37).sin() * 30.0, (i as f32 * 0.91).cos() * 30.0);
+            let (a, b) = (before.height_at(p + far, 1.5), after.height_at(p, 1.5));
+            assert!((a - b).abs() < 1e-3, "{p}: {a} before, {b} after");
+            let rest = after.rest_point(p, 1.5);
+            let back = before.rest_point(p + far, 1.5) - far;
+            assert!(
+                (rest - back).length() < 1e-2,
+                "{p}: rest point {rest} after, {back} before"
+            );
+        }
+        // Unshifted waves read the field where they always did.
+        assert_eq!(before.spectrum_offset(), Vec2::ZERO);
+        assert_eq!(before.detail_offset(), Vec2::ZERO);
+        assert_eq!(after.detail_offset(), Vec2::new(40960.0, 65536.0 - 24576.0));
     }
 
     #[test]

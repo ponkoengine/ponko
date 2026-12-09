@@ -114,7 +114,7 @@ pub fn two_bone_ik(s: &mut Skeleton, model: &Transform3D, chain: [usize; 3], tar
 ///
 /// ```
 /// use ponko::prelude::*;
-/// let mut s = ponko::anim::Skeleton::new(vec![ponko::anim::Joint::new("head", None)]);
+/// let mut s = ponko::anim::Skeleton::new(vec![ponko::anim::SkeletonJoint::new("head", None)]);
 /// ponko::anim::look_at_joint(&mut s, &ponko::d3::Transform::default(), 0, Vec3::Z, Vec3::X, 1.0, 0.5);
 /// ```
 #[allow(clippy::too_many_arguments)]
@@ -209,12 +209,12 @@ impl crate::ctx::Ctx {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::anim::Joint;
+    use crate::anim::SkeletonJoint;
     fn arm() -> Skeleton {
         Skeleton::new(
             (0usize..3)
                 .map(|i| {
-                    Joint::new(i.to_string(), i.checked_sub(1)).with_rest(Transform3D::at(if i == 0 {
+                    SkeletonJoint::new(i.to_string(), i.checked_sub(1)).with_rest(Transform3D::at(if i == 0 {
                         Vec3::ZERO
                     } else {
                         Vec3::X
@@ -240,7 +240,7 @@ mod tests {
         let mut joints = s.joints().to_vec();
         joints.insert(
             0,
-            Joint::new("parent", None).with_rest(Transform3D {
+            SkeletonJoint::new("parent", None).with_rest(Transform3D {
                 rotation: Quat::from_rotation_z(0.7),
                 ..Transform3D::default()
             }),

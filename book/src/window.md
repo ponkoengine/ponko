@@ -1,12 +1,14 @@
 # Window service
 
-> **Maturity: [proven](maturity.md).** Game: Coin Dash and Ember Hop, packaged
+> **Maturity: [tested](maturity.md).** Game: Coin Dash and Ember Hop, packaged
 > and played by the list of checks (recorded on macOS), in a window. Tests:
 > `tests/window_service.rs`. Platforms: Linux, macOS and Windows, headless
 > (the workspace tests in the list of checks); the packaged games also open a
 > real window on each. Graphics: the packaged games run in a window on Linux
 > (software Vulkan under Xvfb), macOS and Windows (DirectX 12, WARP when there
 > is no GPU); Coin Dash also runs in headless Chromium and WebKit on WebGL2.
+> Missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 `Game::new("Play", 800, 600).run(...)` opens the ordinary window; nothing on this
 page is needed for that. When a game wants an options menu (fullscreen, a mode
@@ -52,7 +54,7 @@ The calls, all on `ctx.window`:
 | Call | What it does |
 |---|---|
 | `set_mode(WindowMode)` | `Windowed`, `Borderless(Some(monitor) or None)`, or `Exclusive(monitor, VideoMode)` |
-| `request(WindowRequest::Settings(settings.borderless_window(&monitor, size)))` | A borderless window of `size` physical pixels (a chosen resolution) centered on a monitor, without changing the display's mode; on the web it is refused, as other desktop-only settings are |
+| `request(WindowRequest::Settings(settings.borderless_window(&monitor, size)))` | Not in 0.2.0 (on `main`, for 0.2.1). A borderless window of `size` physical pixels (a chosen resolution) centered on a monitor, without changing the display's mode; on the web it is refused, as other desktop-only settings are |
 | `mode()`, `current_monitor()` | How the window is shown now, and the index of the monitor it is on |
 | `monitors()`, `exclusive_modes(monitor)` | The connected monitors (with each one's `variable_refresh` range, if it reports one) and the exclusive modes one of them advertises |
 | `set_title`, `set_size`, `set_position` | Title; logical client size (`Vec2`); physical desktop position (`IVec2`, can be negative) |
@@ -251,6 +253,9 @@ to a monitor with another scale, `ScaleFactorChanged` arrives.
   display that gives uneven pixels. Recompute the scale on `ScaleFactorChanged`.
 
 ### Scaled display modes
+
+> **Not in 0.2.0.** On `main`, for 0.2.1. With 0.2.0 from crates.io,
+> [depend on `main`](getting-started.md#your-first-game) to use it now.
 
 On macOS a display can run in a scaled mode ("looks like" a size larger than
 half its panel). The system then backs windows with more pixels than the panel

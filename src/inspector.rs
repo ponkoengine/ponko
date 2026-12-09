@@ -39,6 +39,8 @@ pub(crate) mod author;
 #[cfg(all(test, feature = "editor"))]
 #[path = "inspector_author_harness.rs"]
 pub(crate) mod author_harness;
+#[path = "inspector_clipboard.rs"]
+mod clipboard;
 #[path = "inspector_debug.rs"]
 mod debug_panel;
 #[cfg(feature = "editor")]
@@ -173,6 +175,8 @@ pub(crate) struct Panels {
     prefab_path: String,
     /// What the last scene or prefab action did.
     status: Option<String>,
+    /// What Copy or Cut took last.
+    clipboard: Option<clipboard::Held>,
     /// `Ctx::scene_loads` when the panels last ran: a load since then
     /// replaced the entities, so the selection may name another one.
     scene_loads: u64,
@@ -455,7 +459,7 @@ impl Panels {
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
-        if self.selection_keys(ui, ctx) {
+        if self.clipboard_keys(ui, ctx) || self.selection_keys(ui, ctx) {
             return;
         }
         if self.scene.active3d {

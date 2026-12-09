@@ -215,12 +215,12 @@ side by side: a soldier moves to cover *and* aims. Your systems ask for
 each by name, as before, and report each on its own:
 
 ```rust
-use ponko::ai::{BehaviorTree, Blackboard, Brain, Key};
+use ponko::ai::{BehaviorTree, Blackboard, Brain, BlackboardKey};
 use std::sync::Arc;
 
-const MOVE: Key = Key::new("move");
-const AIM: Key = Key::new("aim");
-const SPREAD: Key = Key::new("spread");
+const MOVE: BlackboardKey = BlackboardKey::new("move");
+const AIM: BlackboardKey = BlackboardKey::new("aim");
+const SPREAD: BlackboardKey = BlackboardKey::new("spread");
 
 let tree = Arc::new(BehaviorTree::from_json(r#"{"root": {"sequence": [
     {"parallel": [{"do": "move", "to": [4, 2]}, {"do": "aim", "spread": 0.5}]},
@@ -236,7 +236,7 @@ brain.think(&tree, &mut bb, 1, 1.0 / 60.0);
 assert_eq!(brain.actions().collect::<Vec<_>>(), [MOVE]);
 brain.succeed_action(MOVE);                                 // in cover: both done
 brain.think(&tree, &mut bb, 2, 1.0 / 60.0);
-assert!(brain.doing(Key::new("fire")));
+assert!(brain.doing(BlackboardKey::new("fire")));
 ```
 
 How it is designed, and why:
@@ -303,11 +303,11 @@ whether the signal came at this think.
 with no system of your own:
 
 ```rust
-use ponko::ai::{self, Key, Signal};
+use ponko::ai::{self, BlackboardKey, Signal};
 use ponko::prelude::*;
 
 struct Shot { by: Entity, at: Entity }
-const SHOT_AT: Key = Key::new("shot_at");
+const SHOT_AT: BlackboardKey = BlackboardKey::new("shot_at");
 
 Game::new("guards", 640, 480)
     .sim_system(ai::forward(|shot: &Shot| Some(Signal::to(shot.at, SHOT_AT).with(shot.by))))
@@ -332,10 +332,10 @@ so two close options don't swap every tick.
 The same helpers work in plain systems:
 
 ```rust
-use ponko::ai::{best, combine, Blackboard, Consideration, Curve, Key};
+use ponko::ai::{best, combine, Blackboard, Consideration, Curve, BlackboardKey};
 
-const HUNGER: Key = Key::new("hunger");
-const DANGER: Key = Key::new("danger");
+const HUNGER: BlackboardKey = BlackboardKey::new("hunger");
+const DANGER: BlackboardKey = BlackboardKey::new("danger");
 
 let bb = Blackboard::new().with(HUNGER, 80.0).with(DANGER, 0.5);
 let eat = combine(&[
@@ -403,11 +403,11 @@ itself (`ponko_behavior_tree_new`, `ponko_brain_new`, `ponko_brain_think`,
 <div>
 
 ```rust
-use ponko::ai::{BehaviorTree, Blackboard, Brain, Key};
+use ponko::ai::{BehaviorTree, Blackboard, Brain, BlackboardKey};
 use std::sync::Arc;
 
-const ALERT: Key = Key::new("alert");
-const CHASE: Key = Key::new("chase");
+const ALERT: BlackboardKey = BlackboardKey::new("alert");
+const CHASE: BlackboardKey = BlackboardKey::new("chase");
 
 let tree = Arc::new(BehaviorTree::from_json(r#"{"root": {"selector": [
     {"sequence": [{"check": "alert"}, {"do": "chase", "speed": 120}]},
@@ -465,12 +465,12 @@ getters: `ponko_brain_entity`, `_vec2`, `_vec3`).
 <div>
 
 ```rust
-use ponko::ai::{self, BehaviorTree, Blackboard, Brain, Key, Signal};
+use ponko::ai::{self, BehaviorTree, Blackboard, Brain, BlackboardKey, Signal};
 use ponko::prelude::*;
 
-const ALARM: Key = Key::new("alarm");
-const SHOUT: Key = Key::new("shout");
-const RUN: Key = Key::new("run");
+const ALARM: BlackboardKey = BlackboardKey::new("alarm");
+const SHOUT: BlackboardKey = BlackboardKey::new("shout");
+const RUN: BlackboardKey = BlackboardKey::new("run");
 
 Game::new("sentries", 640, 480)
     .sim_system(|ctx: &mut Ctx| {                     // signals, before think

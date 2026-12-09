@@ -142,7 +142,7 @@ mod before {
                     wrap: true,
                     border_width: 1.0,
                     // A button's text is centred across by default.
-                    align: crate::ui::UiTextAlign::Center,
+                    align: crate::text::TextAlign::Center,
                     ..Default::default()
                 },
             );

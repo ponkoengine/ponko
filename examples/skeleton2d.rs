@@ -19,7 +19,7 @@ use ponko::anim::{AnimationCondition, AnimationParameter, AnimationTransition, P
 use ponko::d2::Transform;
 use ponko::prelude::*;
 use ponko::skeleton2d::{
-    BonePose, BoneTrack, Clip, IkConstraint, Key as Frame, MeshVertex, Skeleton, SkeletonData, SkeletonGraph,
+    BonePose, BoneTrack, Clip, IkConstraint, Keyframe as Frame, MeshVertex, Skeleton, SkeletonData, SkeletonGraph,
     SkeletonMotion, SkeletonState, SkinnedMesh, SpritePart,
 };
 

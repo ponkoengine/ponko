@@ -2,7 +2,7 @@
 //! through a game's own frame (`Ctx::render_frame` with the offscreen
 //! renderer). Each test has its negative control. Skips without a GPU.
 use super::render_test_support::{Image, keep_image, offscreen_ctx};
-use crate::anim::{Joint, Skeleton};
+use crate::anim::{Skeleton, SkeletonJoint};
 use crate::prelude::*;
 use crate::render::{MaterialDesc, Mesh, MeshData, Model, RenderTarget, TargetCamera};
 
@@ -37,7 +37,7 @@ impl Scene {
         Some(Self {
             ctx,
             target,
-            skeleton: Skeleton::new(vec![Joint::new("root", None)]),
+            skeleton: Skeleton::new(vec![SkeletonJoint::new("root", None)]),
         })
     }
 

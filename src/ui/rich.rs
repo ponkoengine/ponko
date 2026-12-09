@@ -11,7 +11,7 @@
 //! found when parsing.
 
 use super::retained::*;
-use crate::{camera::Rect, color::Color, text::Font, texture::Texture};
+use crate::{camera::Rect, color::Color, text::Font, text::TextAlign, texture::Texture};
 use glam::Vec2;
 use std::collections::HashMap;
 
@@ -151,7 +151,7 @@ pub(crate) struct Base {
 /// How lines are placed across the text box.
 #[derive(Clone, Copy)]
 pub(crate) struct Align {
-    pub align: UiTextAlign,
+    pub align: TextAlign,
     /// The text box's width. `None` starts every line at the left edge,
     /// for its drawing to align it in whatever width the box has then
     /// ([`Item::line_x`]): a node that moves and whose width changes in
@@ -163,7 +163,7 @@ pub(crate) struct Align {
 
 impl Align {
     pub(crate) const MEASURE: Align = Align {
-        align: UiTextAlign::Start,
+        align: TextAlign::Start,
         width: None,
         directional: false,
     };
@@ -173,9 +173,9 @@ impl Align {
     /// paragraph's direction.
     fn along(self, rtl: bool) -> f32 {
         match (self.align, rtl) {
-            (UiTextAlign::Start, false) | (UiTextAlign::End, true) => 0.0,
-            (UiTextAlign::Center, _) => 0.5,
-            (UiTextAlign::End, false) | (UiTextAlign::Start, true) => 1.0,
+            (TextAlign::Start, false) | (TextAlign::End, true) => 0.0,
+            (TextAlign::Center, _) => 0.5,
+            (TextAlign::End, false) | (TextAlign::Start, true) => 1.0,
         }
     }
 }
@@ -1198,7 +1198,7 @@ mod tests {
         );
         // Right-aligned lines end at the box's right edge.
         let align = Align {
-            align: UiTextAlign::End,
+            align: TextAlign::End,
             width: Some(200.0),
             directional: false,
         };
