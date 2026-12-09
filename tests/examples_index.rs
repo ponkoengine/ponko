@@ -41,7 +41,11 @@ fn every_example_starts_with_a_doc_comment_of_what_it_shows() {
     for (name, path) in examples() {
         let source = std::fs::read_to_string(&path).unwrap();
         let first = source.lines().next().unwrap_or_default();
-        assert!(first.starts_with("//! "), "{name}: start {} with a `//!` line", path.display());
+        assert!(
+            first.starts_with("//! "),
+            "{name}: start {} with a `//!` line",
+            path.display()
+        );
         // The repository has no CI; "Build only in CI" told readers not to run it.
         assert!(!source.contains("only in CI"), "{name}: say how to run it instead");
     }
