@@ -844,7 +844,8 @@ impl Renderer {
         // In a browser, a WebGPU device lost while the game runs (the GPU
         // process crashed or was reset) stops it for good: the page hears
         // of it through `onPonkoFailure`, kind `DeviceLost`, with whether it
-        // was destroyed or lost for another reason. On WebGL2 the
+        // was destroyed or lost for another reason. Lost before startup
+        // finished, it is the startup's error instead (`web::device_lost`). On WebGL2 the
         // canvas's lost context reports it instead (`ContextLost`).
         // Everywhere, a lost device stops the GPU timing, and the profiler
         // says so (`GpuUntimed::DeviceLost`).
@@ -856,8 +857,7 @@ impl Renderer {
             lost.store(true, std::sync::atomic::Ordering::Release);
             #[cfg(target_arch = "wasm32")]
             if report_to_page {
-                let reason = crate::web::DeviceLostReason::from_wgpu(reason);
-                crate::web::report_failure(crate::web::device_lost_while_playing(reason, &message));
+                crate::web::device_lost(crate::web::DeviceLostReason::from_wgpu(reason), &message);
             }
             #[cfg(not(target_arch = "wasm32"))]
             let _ = (reason, message);
@@ -961,6 +961,17 @@ impl Renderer {
                 renderer.config.format
             );
             renderer = renderer.with_srgb_encode();
+        }
+        // A WebGPU device the browser loses as the game's canvas takes it
+        // (configured, the first resources made) can't fall back to WebGL2
+        // any more: wait for one round trip, and make that the startup's
+        // error rather than run setup on a dead device.
+        #[cfg(target_arch = "wasm32")]
+        if report_to_page {
+            browser_gpu::round_trip(&renderer.queue).await;
+            if let Some(lost) = crate::web::take_device_lost_at_start() {
+                return Err(lost);
+            }
         }
         Ok(renderer.with_hdr(hdr_state, open_hdr.is_some()))
     }

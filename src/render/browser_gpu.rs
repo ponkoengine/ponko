@@ -147,7 +147,7 @@ fn words(message: &str) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(super) use web::{Opened, open};
+pub(super) use web::{Opened, open, round_trip};
 
 #[cfg(target_arch = "wasm32")]
 mod web {
@@ -414,6 +414,23 @@ mod web {
         web_sys::window()
             .and_then(|window| js_sys::Reflect::get(&window.navigator(), &JsValue::from_str("gpu")).ok())
             .is_some_and(|gpu| !gpu.is_undefined() && !gpu.is_null())
+    }
+
+    /// Waits for the work sent to `queue` so far to finish on the GPU (at
+    /// most about a second), then for one more task: a device lost
+    /// meanwhile has had its `lost` promise settle, and its device-lost
+    /// callback run, by then.
+    pub(in crate::render) async fn round_trip(queue: &wgpu::Queue) {
+        let done = Arc::new(AtomicBool::new(false));
+        let done_in_callback = done.clone();
+        queue.on_submitted_work_done(move || done_in_callback.store(true, Ordering::Relaxed));
+        for _ in 0..250 {
+            if done.load(Ordering::Relaxed) {
+                break;
+            }
+            next_task().await;
+        }
+        next_task().await;
     }
 
     /// Waits for the browser's next task (a zero-delay timer), so promises

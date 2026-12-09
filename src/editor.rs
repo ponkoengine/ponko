@@ -445,12 +445,7 @@ impl Editor {
     /// The entities of `snapshot` came back as `back`: components of the
     /// other entities that still name one of them by its old id (a prefab
     /// instance brought back before its deleted part) name the new one.
-    fn repoint(
-        &self,
-        ctx: &mut Ctx,
-        snapshot: &[(Entity, Value)],
-        back: &[Entity],
-    ) -> Result<(), crate::error::Error> {
+    fn repoint(&self, ctx: &mut Ctx, snapshot: &[(Entity, Value)], back: &[Entity]) -> Result<(), crate::error::Error> {
         let old: HashSet<u64> = snapshot.iter().map(|(e, _)| e.to_bits()).collect();
         let fresh: HashSet<Entity> = back.iter().copied().collect();
         let mut stale = Vec::new();
@@ -2374,7 +2369,11 @@ mod tests {
             parts.iter().all(|&p| ctx.world.is_alive(p)),
             "every part listed is an entity of the world: {parts:?}"
         );
-        assert_eq!(ancestors(&ctx.world, parts[0]), [root], "the wheel is the first part again");
+        assert_eq!(
+            ancestors(&ctx.world, parts[0]),
+            [root],
+            "the wheel is the first part again"
+        );
         // Saved and loaded, the instance keeps both parts.
         let save = ctx.world.save();
         ctx.replace_world(&save).unwrap();

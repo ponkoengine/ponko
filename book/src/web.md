@@ -389,8 +389,12 @@ nowhere; panics appear in the browser's developer console and on the page
 
 The generated page keeps “Loading…” visible until window creation, graphics
 initialization and setup finish. It displays the engine's error if neither
-WebGPU nor WebGL2 can start, the WebGL2 context is lost during startup, or
-setup returns an error. Use `try_setup` with fallible loading calls for assets
+WebGPU nor WebGL2 can start, the WebGL2 context or the WebGPU device is lost
+during startup, or setup returns an error. (A WebGPU device lost after the
+engine chose WebGPU but before setup ran can't fall back to WebGL2 any more,
+because the canvas keeps its WebGPU context: setup doesn't run on it, and the
+error, kind `Unsupported`, reads like the one while playing, “The WebGPU
+device was destroyed during startup: … Reload the page to try again.”) Use `try_setup` with fallible loading calls for assets
 the game needs to start:
 
 ```rust,no_run
