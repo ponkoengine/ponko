@@ -2,6 +2,7 @@
 //! Rust `NavMesh::crowd_stats`): one step a tick while an agent avoids
 //! others, its agents and work added up, so a test can check the crowd's
 //! cost by counting rather than timing.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 use common::last_error;
 use ponko_ffi::*;

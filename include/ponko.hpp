@@ -41,6 +41,17 @@
 #include <variant>
 #include <vector>
 
+// The wrapper calls C functions that ponko.h marks deprecated (the ones ABI 3
+// replaces; see the guide's "The 1.0 C ABI"), behind methods that stay. Keep
+// those marks from warning in programs that define PONKO_WARN_DEPRECATED.
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#elif defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#endif
+
 // ---- math on the C types (global, so it works without `using namespace`) ----
 /// Component-wise arithmetic on the C vector types (global, so it works without `using namespace ponko`);
 /// `==` compares exactly, with no tolerance.
@@ -2666,7 +2677,7 @@ public:
     /// `e`'s 2D collider with its groups and polygon corners. Throws (kind not found) if it has none.
     collider_ex get_collider_ex(entity e) const {
         collider_ex c = collider_ex_header();
-        detail::check(ponko_get_collider_ex(raw_, e, &c));
+        detail::check(ponko_collider_ex(raw_, e, &c));
         return c;
     }
     /// `e`'s 2D collider groups.
@@ -12940,7 +12951,7 @@ inline std::string spawn_point_name(ctx& c, entity e) {
 /// "transform", "world", "extras", "mesh", "light"}], "spawn_points":
 /// [{"name", "transform"}]}. Throws with the file and node on an error.
 inline std::string gltf_scene_json(ctx& c, const char* path) {
-    return detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_gltf_scene_load(c.raw(), path, b, n, len); });
+    return detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_ctx_load_gltf_scene(c.raw(), path, b, n, len); });
 }
 /// The JSON Schema of the custom properties the game reads (the ponko:
 /// keys and every reflected component), as `ponko schema` writes it.
@@ -13783,4 +13794,9 @@ inline void counted_delete(void* p) noexcept {
     void operator delete[](void* p) noexcept { ::ponko::detail::counted_delete(p); } \
     void operator delete(void* p, std::size_t) noexcept { ::ponko::detail::counted_delete(p); } \
     void operator delete[](void* p, std::size_t) noexcept { ::ponko::detail::counted_delete(p); }
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#elif defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 #endif

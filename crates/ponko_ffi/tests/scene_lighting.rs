@@ -1,6 +1,7 @@
 //! glTF light units and HDR environments through the C API: a file's lights
 //! placed with an EV100 exposure, one light placed the same way, and the
 //! scene's environment set from a panorama, six faces or the studio.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 use common::{last_error, run_ctx};
 use ponko_ffi::*;

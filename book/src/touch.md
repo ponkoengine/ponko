@@ -486,7 +486,7 @@ binds gestures with the `PONKO_ACTION_GESTURE`, `PONKO_ACTION_GESTURE_AXIS` and
 `PONKO_ACTION_DRAG` sources (the binding's `deadzone` field holds the scale,
 0 meaning 1), reads `ponko_ctx_touches`, `ponko_ctx_gesture_events` and
 `ponko_ctx_gesture_deltas`, and sets controls with
-`ponko_ctx_set_touch_controls` and its neighbours; C++ wraps them as
+`ponko_ctx_set_touch_controls_ex` and its neighbours; C++ wraps them as
 `action_binding::gesture`, `gesture_axis` and `drag`, `ponko::touch_controls`
 and `ctx.feed_touch`. The scenario builders are
 `ponko_input_scenario_tap`, `_touch_hold` and `_touch_drag` (C++

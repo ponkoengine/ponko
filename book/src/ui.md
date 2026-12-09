@@ -139,7 +139,7 @@ styles the immediate widgets: `set_theme` updates `ctx.ui.immediate.style`
 the same way (`UiTheme::style()` is the style it gives them), keeping fields
 set there by hand, and so do their font and button border (`UiTheme::font`,
 `UiTheme::border_width`). C++: `tree.theme()`, `tree.set_theme(t)` with a `ui::theme`;
-C: `ponko_ctx_ui_theme`, `ponko_ctx_ui_set_theme` with a `PonkoUiTheme`.
+C: `ponko_ctx_ui_theme_ex`, `ponko_ctx_ui_set_theme_ex` with a `PonkoUiThemeEx`.
 `ui.paint(id)` (C++: `resolved_paint(id)`, C: `ponko_ctx_ui_paint`) reads what
 a node is drawn with.
 
@@ -425,8 +425,8 @@ in the whole window by default (Rust-only so far).
 `events()` takes `Clicked`, `Changed`, `Submitted` and `ScreenPopped` events,
 oldest first, and events left untaken (stopping early) stay queued for the
 frame; `ui.next_event()` takes one at a time, for a loop that changes the tree
-(C++: `tree.events()` or `tree.next_event()`; C: `ponko_ctx_ui_next_event`, one
-tagged `PonkoUiEvent` at a time, `PONKO_NOT_FOUND` when none are left).
+(C++: `tree.events()` or `tree.next_event()`; C: `ponko_ctx_ui_next_event_ex`, one
+tagged `PonkoUiEventEx` at a time, `PONKO_NOT_FOUND` when none are left).
 Unread events expire at the next UI frame. `UiEvent` and `UiWidget` are
 `#[non_exhaustive]`: a `match` on them needs a `_` arm. Event IDs avoid callbacks borrowing
 the context and game state simultaneously.
@@ -1110,7 +1110,7 @@ IME composition has the same calls in C: `ponko_ctx_ui_set_ime_allowed`,
 `ponko_ctx_ui_frame_ime` runs a frame with a `PonkoUiComposition`, and
 `ponko_input_scenario_ime` adds a scenario step.
 
-`ponko_ctx_ui_frame` runs a frame by hand with a `PonkoUiInput`, like
+`ponko_ctx_ui_frame_ex` runs a frame by hand with a `PonkoUiInputEx`, like
 `Ui::frame`, which is how the C and C++ tests click buttons without a window.
 
 This chapter's Rust and C++ examples build the same shop: the C++ one is

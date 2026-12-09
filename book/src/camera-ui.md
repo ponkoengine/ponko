@@ -536,7 +536,7 @@ A theme field left at its default keeps the immediate widgets' own default
 as `ctx.ui.immediate.style.text_size = 14.0`, stays through a later
 `set_theme`. The retained theme has no spacing besides `border_width`: the
 immediate `style.padding` is its own, and scales with the screen. From C,
-`ponko_ctx_ui_set_scale` and `ponko_ctx_ui_set_theme` do the same; C++:
+`ponko_ctx_ui_set_scale` and `ponko_ctx_ui_set_theme_ex` do the same; C++:
 `ctx.ui_retained().set_scale(..)` and `.set_theme(..)`. The snippet is
 written in Rust; the C and C++ calls above do the same. The immediate
 widgets' own font, border and scale read back and change on their own too:

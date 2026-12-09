@@ -1,6 +1,7 @@
 //! Debug drawing from C: every shape lands in the buffer as 2D or 3D lines
 //! or labels, drawing turned off records nothing, the built-in views
 //! round-trip, and bad input is refused without drawing.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 
 use common::{run_ctx, run_game};

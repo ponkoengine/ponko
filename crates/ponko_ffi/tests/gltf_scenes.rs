@@ -1,6 +1,7 @@
 //! glTF files as scenes through the C API: the guide's courtyard spawned,
 //! its nodes found by path, their custom properties and spawn points read,
 //! and the scene despawned.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 use common::{last_error, run_game};
 use ponko_ffi::*;

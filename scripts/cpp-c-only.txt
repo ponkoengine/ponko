@@ -64,4 +64,6 @@ ponko_ctx_set_particle_emitter3d  # ctx::set_particle_emitter3d calls ponko_ctx_
 ponko_ctx_set_touch_controls  # ctx::set_touch_controls calls ponko_ctx_set_touch_controls_ex, which also takes the styles and places
 
 ponko_ctx_ui_push_screen # ui::push_screen uses ponko_ctx_ui_push_screen_with_mode, including its deprecated bool overload
+ponko_get_collider_ex # the old name of ponko_collider_ex (ABI 3 removes it); world_view::get_collider_ex calls ponko_collider_ex
+ponko_gltf_scene_load # the old name of ponko_ctx_load_gltf_scene (ABI 3 removes it); ponko::gltf_scene_json calls ponko_ctx_load_gltf_scene
 ponko_ctx_ui_next_event # ui::tree::next_event calls ponko_ctx_ui_next_event_ex, which also gives the widget set's events
