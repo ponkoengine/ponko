@@ -82,6 +82,9 @@ struct PassUniform {
     params: [f32; 4],
     size: [f32; 4],
     step: [f32; 4],
+    /// xy: how far the billows have drifted, measured from the march's
+    /// origin (`CloudPass::billows`).
+    billows: [f32; 4],
 }
 
 /// The cloud image's size for a frame of `size`: half its width and height.
@@ -480,13 +483,17 @@ impl Clouds {
     }
 
     /// This frame's volumetric settings, for a frame of `size` seen through
-    /// `view_proj` (without jitter): sizes the images, swaps the history.
+    /// `view_proj` (without jitter) from `origin` (camera-relative
+    /// rendering's render origin, else zero), with the billows drifted by
+    /// `billows` (measured from that origin too): sizes the images, swaps
+    /// the history.
     pub fn prepare_volume(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         size: (u32, u32),
         (view_proj, origin): (Mat4, Vec3),
+        billows: glam::Vec2,
         quality: CloudQuality,
     ) {
         #[cfg(test)]
@@ -529,6 +536,7 @@ impl Clouds {
                 let (x, y) = interleave_step(v.frames);
                 [x as f32, y as f32, f32::from(interleaved), 0.0]
             },
+            billows: [billows.x, billows.y, 0.0, 0.0],
         };
         v.mirror
             .upload(queue, Upload::Uniforms, &v.buffer, 0, bytemuck::bytes_of(&uniform));

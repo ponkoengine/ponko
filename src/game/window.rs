@@ -1337,53 +1337,6 @@ impl ApplicationHandler<Ready> for Guarded<'_, '_> {
     }
 }
 
-#[cfg(test)]
-mod caught_panic_tests {
-    use super::*;
-
-    /// What a game's setup does when its picture is not in `assets/`.
-    fn load_a_missing_picture() {
-        let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(800.0, 600.0));
-        ctx.gfx.load_texture("no-such-crab.png");
-    }
-
-    fn message(panic: &(dyn std::any::Any + Send)) -> String {
-        panic
-            .downcast_ref::<String>()
-            .cloned()
-            .or_else(|| panic.downcast_ref::<&str>().map(ToString::to_string))
-            .unwrap_or_default()
-    }
-
-    #[test]
-    fn a_panic_in_a_callback_stops_the_loop_and_later_callbacks_do_not_run() {
-        let mut caught = CaughtPanic::default();
-        assert!(!caught.call(|| {}), "no panic: the loop goes on");
-        assert!(caught.call(load_a_missing_picture), "a panic stops the loop");
-        let mut ran = false;
-        assert!(caught.call(|| ran = true), "still stopping");
-        assert!(!ran, "no callback runs after the panic");
-    }
-
-    #[test]
-    fn the_kept_panic_resumes_with_the_missing_asset_message() {
-        let mut caught = CaughtPanic::default();
-        caught.call(load_a_missing_picture);
-        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| caught.resume())).unwrap_err();
-        let text = message(&*panic);
-        assert!(
-            text.starts_with("ponko: \"no-such-crab.png\" not found in assets/. Looked in:\n  "),
-            "{text}"
-        );
-        assert!(
-            text.contains("Check spelling and case, or place the file under one of these assets/ folders."),
-            "{text}"
-        );
-        // Resumed once: nothing is kept for a second time.
-        caught.resume();
-    }
-}
-
 /// iOS and Android: no audio stream runs while the app is away, or (on
 /// Android) while a phone call has the audio. The output closes, and opens
 /// again on return with every sound and the music going on from where they
@@ -1455,5 +1408,52 @@ mod audio_away_tests {
         assert!(ctx.audio.backend.output_held(), "a call has the audio");
         hold_audio_while_away(&mut ctx, false);
         assert!(!ctx.audio.backend.output_held());
+    }
+}
+
+#[cfg(test)]
+mod caught_panic_tests {
+    use super::*;
+
+    /// What a game's setup does when its picture is not in `assets/`.
+    fn load_a_missing_picture() {
+        let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(800.0, 600.0));
+        ctx.gfx.load_texture("no-such-crab.png");
+    }
+
+    fn message(panic: &(dyn std::any::Any + Send)) -> String {
+        panic
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| panic.downcast_ref::<&str>().map(ToString::to_string))
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_panic_in_a_callback_stops_the_loop_and_later_callbacks_do_not_run() {
+        let mut caught = CaughtPanic::default();
+        assert!(!caught.call(|| {}), "no panic: the loop goes on");
+        assert!(caught.call(load_a_missing_picture), "a panic stops the loop");
+        let mut ran = false;
+        assert!(caught.call(|| ran = true), "still stopping");
+        assert!(!ran, "no callback runs after the panic");
+    }
+
+    #[test]
+    fn the_kept_panic_resumes_with_the_missing_asset_message() {
+        let mut caught = CaughtPanic::default();
+        caught.call(load_a_missing_picture);
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| caught.resume())).unwrap_err();
+        let text = message(&*panic);
+        assert!(
+            text.starts_with("ponko: \"no-such-crab.png\" not found in assets/. Looked in:\n  "),
+            "{text}"
+        );
+        assert!(
+            text.contains("Check spelling and case, or place the file under one of these assets/ folders."),
+            "{text}"
+        );
+        // Resumed once: nothing is kept for a second time.
+        caught.resume();
     }
 }

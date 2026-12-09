@@ -19,6 +19,7 @@ in their first hour, and how to choose between a panic and an `Error`.
 | Started the game from a folder without `assets/` | why each folder is searched, where to start it | [Started from another folder](#started-from-another-folder) |
 | Gave a loader the wrong kind of file, or an empty one | what the bytes are, and the call that loads them | [A file that isn't what its name says](#a-file-that-isnt-what-its-name-says) |
 | Used a format or subsystem the build leaves out | the cargo feature to turn on | [A feature the build leaves out](#a-feature-the-build-leaves-out) |
+| Used a 3D, physics or networking name without its feature | a compiler error; the table names the feature | [The compiler can't find a 3D, physics or networking name](#the-compiler-cant-find-a-3d-physics-or-networking-name) |
 | Loaded a save slot that is missing, damaged or newer | which, the slots there are, how to get on | [A save that won't load](#a-save-that-wont-load) |
 | Named a component the game never registered | the entity, the call to register it, near names | [A component not registered for reflection](#a-component-not-registered-for-reflection) |
 | Opened a scene as a prefab, or the other way round | what the file is and which call loads it | [A scene, save or prefab of the wrong kind](#a-scene-save-or-prefab-of-the-wrong-kind) |
@@ -245,6 +246,37 @@ The same holds for KTX2 textures (`compressed-textures`), glTF extensions,
 system fonts (`system-fonts`), code mods (`mods-wasm`), and `Game::run` in a
 build without the `window` feature, which returns `ErrorKind::Unsupported`
 from `try_run` and says to use `Game::run_headless`.
+
+Without the `audio` feature every sound call still works and is silent, so
+a server or a test needs no special case. A game with a window that plays a
+sound in such a build says so once, on the first sound (**not in 0.2.0**):
+
+```text
+ponko: a sound was played, but this build has no sound: the `audio` cargo feature is off. It is a default feature: a dependency with `default-features = false` needs `features = ["audio", ...]` (with "window" and the others it uses). Every sound call stays silent until then.
+```
+
+### The compiler can't find a 3D, physics or networking name
+
+Whole subsystems are features too, and their names don't exist without
+them, so the compiler stops before the engine can say anything: "cannot
+find type `Model` in this scope", "no field `physics3d` on type `Ctx`", "no
+method named `physics` found for struct `Game`", "could not find `lobby` in
+`net`". The name tells the feature:
+
+| The name the compiler can't find | Turn on |
+|---|---|
+| `ponko::d3`, `Model`, `Mat4`, `ctx.scene3d`, `ctx.gfx.load_mesh`, `create_material`, `load_shader`, terrain, water | `3d` |
+| `ponko::d2::{RigidBody, Collider, Velocity, Physics}`, `Game::physics`, `ctx.physics` | `physics` |
+| `ponko::d3::{RigidBody, Collider, Physics}`, `ctx.physics3d` | `physics3d` (turns on `3d`) |
+| `ponko::d3::{NavMesh, NavAgent}` | `navmesh` (turns on `3d`) |
+| `ponko::net::lobby` | `lobby` |
+| WebRTC endpoints in `ponko::net` | `webrtc` |
+| `ponko::steam` | `steam` |
+| sound you can't hear (no compile error) | `audio` (on by default) |
+
+In `Cargo.toml`: `ponko = { version = "0.2", features = ["3d"] }`, or
+`cargo add ponko --features 3d`. The API reference on docs.rs marks each
+item with the feature it needs ("Available on crate feature `3d` only").
 
 ## No GPU to draw with
 
