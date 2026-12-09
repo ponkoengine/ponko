@@ -54,14 +54,29 @@ makes the same edits through the same undo history (see
 | Part | What it has |
 |---|---|
 | Menu bar | **File** (New scene, Open, Open recent, Save, Save as, Save selection as prefab, Reload from disk), **Edit** (Undo, Redo, Copy, Cut, Paste, Duplicate, Rename, Delete, New entity), **Author** (the [authoring windows](#authoring-particles-tiles-animation-graphs-materials-and-terrain)), **Window** (the asset panel on or off), **Help** (Shortcuts), the [play bar](#play-mode), the view (2D or 3D) and the gizmo's mode, axes and snapping |
-| Hierarchy (left) | Every entity under what it hangs off. Click to select, Shift or Ctrl+click to add to the selection, drag onto another row to attach (the whole selection moves with the dragged row), drag onto *drop here to detach* to make a root. Double-click or F2 renames; a right click has Rename, Duplicate, New child, Detach and Delete |
-| Inspector (right) | A prefab instance's [overrides](#prefab-instances-and-overrides), then the selected entity's components, editable in place, **Add component** and **Remove**; below them resources and performance, as in the [inspector](inspector.md) |
+| Hierarchy (left) | Every entity under what it hangs off, with a [search](#finding-things) field above. Click to select, Shift or Ctrl+click to add to the selection, drag onto another row to attach (the whole selection moves with the dragged row), drag onto *drop here to detach* to make a root. Double-click or F2 renames; a right click has Rename, Duplicate, New child, Detach and Delete |
+| Inspector (right) | A prefab instance's [overrides](#prefab-instances-and-overrides), then the selected entity's components, editable in place, **Add component** (a list you [search](#finding-things) by typing) and **Remove**; below them resources and performance, as in the [inspector](inspector.md) |
 | Assets (bottom) | The [asset panel](#the-asset-panel): the assets folder as a tree, thumbnails, search, and the selected asset's details and import settings |
 | Viewport (middle) | The world as the game draws it, with the gizmo on the selection (drawn only in the viewport, never over a panel). The 2D and 3D cameras draw into the free part of the window between the panels (their `rect`), so what the camera looks at is in the middle of the viewport; resizing or hiding a panel moves the view with it, never during a drag. A camera rect the game set itself (a split screen) is left alone |
 | Status bar | The document (`untitled scene`, `scene levels/one.json`, `prefab prefabs/crab.json`), *unsaved changes*, and what the last action did |
 
 The window title shows the document's name, with `*` while it has unsaved
 changes.
+
+### Finding things
+
+The field above the hierarchy (Ctrl+Shift+F) searches it. Type words
+separated by spaces, in any case: an entity is found when every word is
+part of its name (or of what its row shows) or of one of its components'
+names, so `crab` finds the crabs and `sprite body` what has both. The
+hierarchy then shows what was found, outlined, with the rows above each so
+the tree still reads; **Select all** selects everything found, to move,
+copy or delete it together. Esc in the field clears it. A search changes
+nothing in the scene.
+
+**Add component** opens with a field that has the keyboard: typing narrows
+the list (names that start with what you typed first, then the others that
+contain it), and Enter adds the first name left, as one undo step.
 
 ### Keys
 
@@ -77,6 +92,7 @@ changes.
 | F | Frame the selection (3D) |
 | Ctrl+P, Ctrl+Shift+P, F10, Ctrl+. | Play (or resume), pause, step one tick, stop |
 | Ctrl+F | Search the assets |
+| Ctrl+Shift+F | [Search the hierarchy](#finding-things) |
 | F1 | The shortcuts window |
 | Esc | Stop placing a prefab, close a dialog |
 | Right or middle drag, wheel | Pan and zoom (2D); in 3D see [Editing in 3D](inspector.md#editing-in-3d) |
@@ -710,10 +726,13 @@ the same way, and so are the sections and buttons of the
 
 Everything behind the panels is tested without a window: the history and
 its merged drags, the unsaved marker, scene and prefab round trips, the
-file watch, copy, cut and paste (into the same scene and another one, through
+file watch, the hierarchy's search (the rows it keeps and the order of
+component names), copy, cut and paste (into the same scene and another one, through
 the clipboard's text, saved and opened again, and undone back to the very
 file saved before), the gizmos' math, and the panels themselves driven by fake
-mouse and keyboard input: Ctrl+S, F2, the close question, dragging a hierarchy row onto another, dragging a number
+mouse and keyboard input: Ctrl+S, F2, the close question, a search typed into the
+hierarchy and **Select all**, a component added by typing its name and Enter
+(undone back to the very file saved before), dragging a hierarchy row onto another, dragging a number
 in the inspector, and snapped move, rotate and scale drags in 2D and in a
 3D game, each one undo step. The newer parts are tested the same way:
 dragging an asset into the view places it (one undo step), an image
