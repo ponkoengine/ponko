@@ -5,7 +5,8 @@
 //! The frame is drawn as usual, except that the 3D picture and the UI go
 //! into images of their own instead of the window's. Then:
 //!
-//! 1. The generator (a back end: MetalFX's frame interpolator on macOS)
+//! 1. The generator (a back end: MetalFX's frame interpolator on macOS,
+//!    AMD's FSR frame generation ported to WGSL elsewhere, `fsr_fg.rs`)
 //!    makes the picture halfway between the last frame's 3D picture and
 //!    this one's, from both, this frame's depth and motion and the camera,
 //!    and lays this frame's UI over it (so text and the HUD never smear).
@@ -61,6 +62,9 @@ pub(crate) struct FrameGen {
     pub asked: bool,
     /// Whether this device can generate frames, asked once.
     supported: Option<bool>,
+    /// Whether AMD's generator (`fsr_fg.rs`) makes the frames rather than
+    /// MetalFX's.
+    fsr: bool,
     images: Option<Images>,
     passes: Option<Passes>,
     /// Which of the two scene images this frame draws into.
@@ -105,10 +109,29 @@ fn fs_copy(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 
 impl FrameGen {
     /// Whether this device can generate frames (asked once).
+    /// MetalFX's interpolator where it runs (macOS), else AMD's generator
+    /// where the GPU has compute shaders; `PONKO_FRAME_GENERATION=fsr`
+    /// picks AMD's where both run.
     pub(crate) fn supported(&mut self, device: &wgpu::Device) -> bool {
-        *self
-            .supported
-            .get_or_insert_with(|| crate::render::metalfx::interpolation_support(device).is_ok())
+        if let Some(s) = self.supported {
+            return s;
+        }
+        let force_fsr = std::env::var("PONKO_FRAME_GENERATION").is_ok_and(|v| v.eq_ignore_ascii_case("fsr"));
+        let metalfx = !force_fsr && crate::render::metalfx::interpolation_support(device).is_ok();
+        let fsr = !metalfx && crate::render::fsr_fg::support(device).is_ok();
+        self.fsr = fsr;
+        self.supported = Some(metalfx || fsr);
+        metalfx || fsr
+    }
+
+    /// Whether AMD's generator makes the frames (after `supported`).
+    pub(crate) fn uses_fsr(&self) -> bool {
+        self.fsr
+    }
+
+    /// The window format the images were made for.
+    pub(crate) fn format(&self) -> Option<wgpu::TextureFormat> {
+        self.images.as_ref().map(|i| i.format)
     }
 
     /// Forgets the last frame's picture: the next frame is shown alone.
@@ -135,7 +158,7 @@ impl FrameGen {
         let Some(passes) = &self.passes else {
             return false;
         };
-        self.images = Images::new(device, passes, size, format);
+        self.images = Images::new(device, passes, size, format, self.fsr);
         self.images.is_some()
     }
 
@@ -308,7 +331,13 @@ impl Passes {
 }
 
 impl Images {
-    fn new(device: &wgpu::Device, passes: &Passes, size: (u32, u32), format: wgpu::TextureFormat) -> Option<Self> {
+    fn new(
+        device: &wgpu::Device,
+        passes: &Passes,
+        size: (u32, u32),
+        format: wgpu::TextureFormat,
+        fsr: bool,
+    ) -> Option<Self> {
         let image = |label| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -327,7 +356,11 @@ impl Images {
         };
         let scene = [image("frame generation picture"), image("frame generation picture")];
         let ui = image("frame generation ui");
-        let output = output_texture(device, size, format, &scene[0])?;
+        let output = if fsr {
+            fsr_output_texture(device, size)
+        } else {
+            output_texture(device, size, format, &scene[0])?
+        };
         let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
         let scene_views = [view(&scene[0]), view(&scene[1])];
         let ui_view = view(&ui);
@@ -367,6 +400,27 @@ impl Images {
             output,
         })
     }
+}
+
+/// AMD's generator's output: four half floats (linear), written by a
+/// compute pass and copied into the window's image.
+fn fsr_output_texture(device: &wgpu::Device, size: (u32, u32)) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("frame generation output"),
+        size: wgpu::Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::STORAGE_BINDING
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
 }
 
 /// The generator's output: written by MetalFX on macOS (a Metal texture
