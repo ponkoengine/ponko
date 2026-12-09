@@ -1006,4 +1006,36 @@ mod tests {
         );
         assert!(bad.contains("translate, rotate or scale"), "{bad}");
     }
+
+    #[test]
+    fn a_move_or_scale_out_of_range_is_refused_so_the_scene_still_saves() {
+        let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::new(800.0, 600.0));
+        let a = ctx.world.spawn((Transform2D::at(glam::vec2(3.0, 5.0)),)).to_bits();
+        let at = |ctx: &Ctx| *ctx.world.get::<Transform2D>(Entity::from_bits(a)).unwrap();
+        let before = at(&ctx);
+        let bad = err(&mut ctx, "editor.transform", json!({ "entities": [a], "translate": [1e39, 0] }));
+        assert!(bad.contains("too large"), "{bad}");
+        // Each factor fits an f32; the scale they make doesn't.
+        call(&mut ctx, "editor.transform", json!({ "entities": [a], "scale": 1e30 }));
+        let bad = err(&mut ctx, "editor.transform", json!({ "entities": [a], "scale": 1e30 }));
+        assert!(bad.contains("too large"), "{bad}");
+        assert_eq!(at(&ctx).position, before.position);
+        assert_eq!(at(&ctx).scale, glam::Vec2::splat(1e30), "the first scale stays");
+        call(&mut ctx, "editor.undo", json!({}));
+        assert_eq!(at(&ctx), before, "refused edits aren't steps");
+        let save = ctx.world.save();
+        ctx.replace_world(&save).unwrap();
+    }
+
+    #[cfg(feature = "3d")]
+    #[test]
+    fn a_3d_move_or_placement_out_of_range_is_refused() {
+        use crate::d3::Transform as T3;
+        let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::new(800.0, 600.0));
+        let a = ctx.world.spawn((T3::default(),)).to_bits();
+        let bad = err(&mut ctx, "editor.transform", json!({ "entities": [a], "translate": [0, 1e39, 0] }));
+        assert!(bad.contains("too large"), "{bad}");
+        assert_eq!(*ctx.world.get::<T3>(Entity::from_bits(a)).unwrap(), T3::default());
+        assert!(!ctx.editor.can_undo());
+    }
 }
