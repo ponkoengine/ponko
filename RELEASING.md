@@ -53,6 +53,15 @@ one list of commands for the 0.2 cut (rc.1, a week, 0.2.0).
    try a real agent on it ("The agent acceptance suite" in the guide's agents
    chapter) and put the scores in the pull request.
 
+   For a minor release, every guide chapter is read against the release's
+   code first: `python3 scripts/guide-review.py --stale` lists the chapters
+   with no review for this minor and must print none. A review and what it
+   fixed go in [the guide review record](book/src/check-results/guide-review.md)
+   (what a review checks is written there); `python3 scripts/guide-review.py
+   --changed` lists the chapters whose text or cited tests moved since their
+   last review, which are the ones to read again for a patch release or a
+   candidate, and the cheap place to start for the next minor.
+
    For every release, including candidates and patches, run the
    [workspace coverage measurement](book/src/test-coverage.md) on the
    release revision. Record the executed and mapped line counts, coverage

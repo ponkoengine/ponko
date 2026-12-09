@@ -1174,6 +1174,12 @@ jobs:
         run: |
           python3 scripts/maturity.py
           python3 scripts/maturity.py --selftest
+      # The record of guide reviews has one row per chapter
+      # (book/src/check-results/guide-review.md). `--stale` is a release step.
+      - name: Guide review record
+        run: |
+          python3 scripts/guide-review.py
+          python3 scripts/guide-review.py --selftest
       - run: mdbook build book
         local-requires: [mdbook]
       # The guide's inline Rust snippets: one `cargo check` of every block as a
