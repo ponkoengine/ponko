@@ -2286,4 +2286,43 @@ mod tests {
             "every link is taken back"
         );
     }
+
+    #[test]
+    fn undoing_two_deletes_points_the_instance_at_its_part_again() {
+        use crate::scene::PrefabParts;
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let root = ctx.world.spawn((Transform2D::default(),));
+        let wheel = ctx
+            .world
+            .spawn((Transform2D::at(vec2(-24.0, 20.0)), crate::attach::Attached::to(root)));
+        let body = ctx
+            .world
+            .spawn((Transform2D::at(vec2(0.0, -28.0)), crate::attach::Attached::to(root)));
+        ctx.world.insert(root, PrefabParts(vec![wheel, body]));
+        settle(&mut ctx.world);
+        // A part deleted, then the whole instance; both undone.
+        ed.delete(&mut ctx, wheel).unwrap();
+        ed.delete(&mut ctx, root).unwrap();
+        ed.undo(&mut ctx).unwrap();
+        ed.undo(&mut ctx).unwrap();
+        assert_eq!(ctx.world.len(), 3);
+        let (root, parts) = ctx
+            .world
+            .query::<(Entity, &PrefabParts)>()
+            .iter()
+            .map(|(e, p)| (e, p.0.clone()))
+            .next()
+            .unwrap();
+        assert!(
+            parts.iter().all(|&p| ctx.world.is_alive(p)),
+            "every part listed is an entity of the world: {parts:?}"
+        );
+        assert_eq!(ancestors(&ctx.world, parts[0]), [root], "the wheel is the first part again");
+        // Saved and loaded, the instance keeps both parts.
+        let save = ctx.world.save();
+        ctx.replace_world(&save).unwrap();
+        let parts = ctx.world.query::<&PrefabParts>().iter().next().unwrap().0.clone();
+        assert!(parts.iter().all(|&p| ctx.world.is_alive(p)), "{parts:?}");
+    }
 }
