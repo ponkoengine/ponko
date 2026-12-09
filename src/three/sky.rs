@@ -242,7 +242,10 @@ pub struct Sky {
 /// The pass draws into an image of 16 bytes per block (8.3 MB at half of
 /// 1920 x 1080, 2.1 MB at a quarter), made only while the shafts are on in
 /// that mode; nothing is made in [`InMaterial`](Self::InMaterial) or with
-/// the shafts off.
+/// the shafts off. Material shaders have the read of that image only in
+/// `Half` and `Quarter`: switching between those and `InMaterial` composes
+/// them again and rebuilds their pipelines, as a new sample count does, so
+/// choose the mode once (a setting), not from frame to frame.
 ///
 /// Where it can't run, the surfaces march as with `InMaterial`, the same
 /// picture: on WebGL2 and on GPUs whose material shaders have no texture

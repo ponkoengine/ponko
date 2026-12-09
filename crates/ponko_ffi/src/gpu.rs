@@ -74,8 +74,9 @@ pub enum PonkoGpuFeature {
     /// macOS, on a GPU MetalFX supports; the render scales it takes are the
     /// report's `metalfx_temporal_render_scale`.
     PONKO_GPU_FEATURE_METALFX_TEMPORAL_UPSCALING = 14,
-    /// Frame generation: today MetalFX's frame interpolation, on macOS 26 or
-    /// later, on a GPU it supports.
+    /// Frame generation: MetalFX's frame interpolation on macOS 26 or later
+    /// on a GPU it supports, else AMD's FSR frame generation on a GPU with
+    /// compute shaders and five storage buffers (not in a browser).
     PONKO_GPU_FEATURE_FRAME_GENERATION = 15,
     /// AMD FSR 3.1's temporal upscaler (`PONKO_UPSCALER_FSR`): every GPU
     /// with compute shaders.

@@ -622,6 +622,7 @@ impl Panels {
                     ui.close();
                 }
             });
+            self.arrange_menu(ui, ctx);
             self.author_menu(ui);
             ui.menu_button("Window", |ui| {
                 let mut layout = self.layout();
@@ -2074,6 +2075,64 @@ mod tests {
             start + step,
             "opened where it was moved"
         );
+    }
+
+    #[test]
+    fn an_arrange_command_is_one_undo_step_that_saves_and_undoes_to_the_exact_file() {
+        use crate::edit2d::arrange::Arrange;
+        let file = TempAsset::new("arrange");
+        let (egui, mut p, mut ctx, e) = busy_editor(&file);
+        let start = ctx.world.get::<T2>(e).unwrap().position;
+        let others: Vec<Entity> = [Vec2::new(40.0, 30.0), Vec2::new(90.0, -12.0)]
+            .into_iter()
+            .map(|d| ctx.edit(|ed, ctx| ed.spawn_empty(ctx, start + d)))
+            .collect();
+        // A child of the second, selected too: it moves with its parent.
+        let child = ctx.edit(|ed, ctx| ed.spawn_child(ctx, others[1])).unwrap();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        let before = std::fs::read_to_string(&file.file).unwrap();
+        for &o in others.iter().chain([&child]) {
+            p.select(Some(o), true);
+        }
+        frame(&egui, &mut p, &mut ctx, vec![]);
+        p.arrange_selection(&mut ctx, Arrange::Top);
+        let ys: Vec<f32> = [e, others[0], others[1]]
+            .iter()
+            .map(|&o| ctx.world.get::<T2>(o).unwrap().position.y)
+            .collect();
+        assert_eq!(ys, [start.y - 12.0; 3], "all at the topmost");
+        assert_eq!(
+            ctx.world.get::<T2>(child).unwrap().position.y,
+            start.y - 12.0,
+            "carried by its parent"
+        );
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        let arranged = std::fs::read_to_string(&file.file).unwrap();
+        ctx.edit(|ed, ctx| ed.undo(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file.file).unwrap(),
+            before,
+            "one step, the exact file"
+        );
+        ctx.edit(|ed, ctx| ed.redo(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        assert_eq!(std::fs::read_to_string(&file.file).unwrap(), arranged);
+        ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
+        let e = the_entity(&mut ctx);
+        assert_eq!(
+            ctx.world.get::<T2>(e).unwrap().position.y,
+            start.y - 12.0,
+            "opened arranged"
+        );
+        // Already arranged: nothing to do, nothing recorded.
+        p.select(None, false);
+        let all: Vec<Entity> = ctx.world.query::<(Entity, &T2)>().iter().map(|(e, _)| e).collect();
+        for o in all {
+            p.select(Some(o), true);
+        }
+        p.arrange_selection(&mut ctx, Arrange::Top);
+        assert!(!ctx.editor.can_undo(), "{:?}", p.status);
     }
 
     #[test]
@@ -3960,7 +4019,7 @@ mod tests {
     fn every_menu_entry_is_listed_here_and_does_what_it_says() {
         let file = TempAsset::new("menus");
         let author: Vec<&str> = super::super::author::Tool::all().iter().map(|t| t.label()).collect();
-        let menus: [(&str, Vec<&str>); 5] = [
+        let menus: [(&str, Vec<&str>); 6] = [
             (
                 "File",
                 vec![
@@ -3987,6 +4046,10 @@ mod tests {
                     "New entity",
                 ],
             ),
+            (
+                "Arrange",
+                crate::edit2d::arrange::Arrange::ALL.map(|a| a.label()).to_vec(),
+            ),
             ("Author", author),
             ("Window", vec!["Assets panel"]),
             ("Help", vec!["Shortcuts…"]),
@@ -4006,6 +4069,16 @@ mod tests {
                 if name == "Paste" {
                     frame(&egui, &mut p, &mut ctx, vec![command(Key::C)]);
                     assert!(p.can_paste());
+                }
+                // Arrange needs three entities selected, not in a line.
+                let mut arranged = vec![e];
+                if menu == "Arrange" {
+                    let at = ctx.world.get::<T2>(e).unwrap().position;
+                    for d in [Vec2::new(37.0, -50.0), Vec2::new(100.0, 23.0)] {
+                        let o = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, at + d));
+                        p.select(Some(o), true);
+                        arranged.push(o);
+                    }
                 }
                 let count = ctx.world.len();
                 open_menu(&egui, &mut p, &mut ctx, menu);
@@ -4049,6 +4122,29 @@ mod tests {
                     "New entity" => assert_eq!(ctx.world.len(), count + 1, "{what}"),
                     "Assets panel" => assert!(!p.layout().assets, "{what}"),
                     "Shortcuts…" => assert!(app.prefs.shortcuts.is_some(), "{what}"),
+                    arrange if menu == "Arrange" => {
+                        let at: Vec<Vec2> = arranged
+                            .iter()
+                            .map(|&o| ctx.world.get::<T2>(o).unwrap().position)
+                            .collect();
+                        let axis = usize::from(
+                            arrange.contains("tops")
+                                || arrange.contains("middles")
+                                || arrange.contains("bottoms")
+                                || arrange.contains("vertically"),
+                        );
+                        let mut along: Vec<f32> = at.iter().map(|v| v[axis]).collect();
+                        if arrange.starts_with("Distribute") {
+                            along.sort_by(f32::total_cmp);
+                            assert!(
+                                ((along[1] - along[0]) - (along[2] - along[1])).abs() < 1e-3,
+                                "{what}: {at:?}"
+                            );
+                        } else {
+                            assert!(along.iter().all(|&v| (v - along[0]).abs() < 1e-3), "{what}: {at:?}");
+                        }
+                        assert!(ctx.editor.can_undo(), "{what}");
+                    }
                     tool => {
                         let picked = app.author.picking.as_ref().map(|(t, _)| t.label());
                         assert_eq!(picked, Some(tool), "{what}");

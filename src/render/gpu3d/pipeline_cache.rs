@@ -53,6 +53,14 @@ pub(crate) struct Features {
     /// The terrain height map's binding is in the frame bind groups (see
     /// `GpuLimits::terrain_height`); without, `ponko_terrain_height()` reads 0.
     pub height: bool,
+    /// The sun shadows' tent filters (`ShadowFilter::Tent5`, `Tent7`) are
+    /// drawn: their code is in material shaders only while one is chosen,
+    /// since having it costs every pixel that looks the sun's shadow up.
+    pub tents: bool,
+    /// The light shafts have their own pass (`LightShaftMode::Half`,
+    /// `Quarter`): material shaders read its image (with [`shafts`](Self::shafts))
+    /// only while it runs, since having the read costs every opaque pixel.
+    pub shaft_read: bool,
 }
 
 /// Which shader module a set is built from: the game's code and the
@@ -361,6 +369,8 @@ mod tests {
                 spread: false,
                 shafts: false,
                 height: true,
+                tents: true,
+                shaft_read: true,
             },
         }
     }
