@@ -313,6 +313,10 @@ fn parse_header(text: &str) -> BTreeMap<String, Item> {
             if name != "PONKO_H" {
                 items.insert(format!("define {name}"), Item::Define(norm(parts.next().unwrap_or(""))));
             }
+        } else if t.starts_with("PONKO_DEPRECATED") {
+            // A deprecation mark (`PONKO_DEPRECATED_WITH_NOTE("...")` on the line
+            // above a declaration) changes no layout or signature, and its note
+            // may hold a `;`: it is not part of the ABI (#390).
         } else if !t.starts_with('#') && t != "}" {
             // A lone `}` closes the `extern "C" {` block (`} // extern "C"` once its
             // comment is stripped); struct and enum blocks close with `} Name;`.
@@ -569,7 +573,7 @@ fn marked_unstable(header: &str) -> BTreeSet<String> {
         if let Some(name) = lines
             .by_ref()
             .map(str::trim)
-            .find(|l| !l.is_empty() && !l.starts_with("/*"))
+            .find(|l| !l.is_empty() && !l.starts_with("/*") && !l.starts_with("PONKO_DEPRECATED"))
             .and_then(|decl| decl.split('(').next())
             .and_then(|head| head.split_whitespace().last())
         {
@@ -617,6 +621,21 @@ fn unstable_marks_name_the_function_below_them() {
         BTreeSet::from(["ponko_ctx_set_thing".to_string(), "ponko_name_of".to_string()])
     );
     assert_eq!(header_abi_version("#define PONKO_ABI_VERSION 7\n"), 7);
+}
+
+#[test]
+fn deprecation_marks_are_not_part_of_the_abi() {
+    let plain = "enum PonkoStatus ponko_get_thing(struct PonkoWorld *world, uint64_t entity);\n";
+    let marked = format!(
+        "#ifndef PONKO_DEPRECATED_WITH_NOTE\n#  define PONKO_DEPRECATED_WITH_NOTE(note)\n#endif\n\
+         PONKO_DEPRECATED_WITH_NOTE(\"renamed ponko_thing; ABI 3 removes this name\")\n{plain}"
+    );
+    assert_eq!(parse_header(&marked), parse_header(plain));
+    let unstable = format!("/* Unstable: x */\nPONKO_DEPRECATED_WITH_NOTE(\"use ponko_thing\")\n{plain}");
+    assert_eq!(
+        marked_unstable(&unstable),
+        BTreeSet::from(["ponko_get_thing".to_string()])
+    );
 }
 
 #[test]

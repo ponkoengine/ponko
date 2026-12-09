@@ -2,6 +2,7 @@
 //! idle input, the 2D and 3D camera maths, the spatial grid, textures and
 //! texture arrays, 2D gravity. What needs a real window (the pixels drawn)
 //! is on the allowlist of `scripts/check-ffi-coverage.py`.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};

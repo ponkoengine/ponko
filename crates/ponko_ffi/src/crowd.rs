@@ -269,6 +269,7 @@ pub unsafe extern "C" fn ponko_crowd_animation_clip(
 /// let o = ponko_ffi::PonkoCrowdOptions { cast_shadows: true };
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_create_crowd(std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), 0, std::ptr::null(), 0, o, std::ptr::null_mut()) } as u32, 1);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_create_crowd_ex")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_create_crowd(

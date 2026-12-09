@@ -1,6 +1,7 @@
 //! Camera rigs through the C ABI: the smoothing helpers, the shake, the 2D
 //! follow camera and pixel-perfect 2D, the 3D orbit, first- and
 //! third-person cameras, and screen/world conversion, in headless games.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};

@@ -279,7 +279,8 @@ The C functions are `ponko_ctx_debug_line2d`, `ponko_ctx_debug_line3d` and
 the like (`ray`, `arrow`, `box`, `circle2d`, `sphere3d`, `capsule`,
 `polyline`, `grid`, `frustum3d`, `text`, `axes3d`), each with a
 `PonkoDebugStyle*` (null for the defaults, or from
-`ponko_debug_style_default()`), plus `ponko_ctx_debug_set_enabled`,
+`ponko_debug_style_default()`; the 2D ones also come as `..._ex` with a
+versioned `PonkoDebugStyleEx`, the form that stays in ABI 3), plus `ponko_ctx_debug_set_enabled`,
 `ponko_ctx_debug_show` with a `PONKO_DEBUG_VIEW_*`, `ponko_ctx_debug_clear` and
 `ponko_ctx_debug_stats`. `ponko_ctx_debug_text3d_depth_tested` draws a
 depth-tested 3D label, `ponko_ctx_debug_set_collider_distance` sets how far the

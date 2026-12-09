@@ -1,6 +1,7 @@
 //! Touch through the C API (gl#61): fingers fed by hand and by a scenario,
 //! gestures bound to actions and read back, gesture thresholds, and
 //! on-screen controls, in headless runs.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 use common::*;
 use ponko_ffi::*;

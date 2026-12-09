@@ -1,5 +1,6 @@
 //! One handle lifecycle through the C API: `ponko_ctx_handle_is_live`,
 //! `ponko_ctx_handle_free` and `ponko_ctx_live_counts` for every kind.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 
 use ponko_ffi::*;

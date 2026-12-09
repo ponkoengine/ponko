@@ -132,7 +132,8 @@ accepts the drop, it moves the node with `set_parent`.
 C reads these events with `ponko_ctx_ui_next_event_ex`. Its
 `PonkoUiEventEx` also holds the drop target (`other`) and the chosen
 entry (`index`). The older `ponko_ctx_ui_next_event` still works but
-skips those kinds, and both functions read from the same queue.
+skips those kinds, and both functions read from the same queue; ABI 3
+removes it ([The 1.0 C ABI](c-abi-1.0.md)).
 
 ```c
 {{#include ../../examples/cpp/guide.c:ui_widgets_c}}

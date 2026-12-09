@@ -1,6 +1,7 @@
 //! Skeletons from C: building one joint by joint or loading it from a glTF
 //! file, posing joints, joint matrices, IK and look-at, clips, skinned mesh
 //! data, and attachments. All headless: no window or GPU is involved.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::{CString, c_void};
 use std::ptr::{null, null_mut};

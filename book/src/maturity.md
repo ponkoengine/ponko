@@ -202,6 +202,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 - [Troubleshooting](troubleshooting.md): The first problems people hit and their fixes; the features involved carry their own levels.
 - [Coming from Bevy](from-bevy.md): A translation table for Bevy users; the features it maps to carry their own levels.
 - [Ponko vs Bevy vs Unity](comparison.md): A comparison with other engines; the levels of the features it names are on their own chapters and in the list of levels.
+- [The 1.0 C ABI](c-abi-1.0.md): A design decision for the C ABI that 1.0 freezes (issue #390).
 - [API reference](api.md): Where the API reference is.
 - [Performance and benchmarks](performance.md): Benchmarks and how they were measured; the features measured carry their own levels.
 - [Security: what reads untrusted bytes](security.md): Which code reads untrusted bytes and how it is guarded; the features it names carry their own levels.

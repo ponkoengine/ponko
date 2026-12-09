@@ -1,6 +1,7 @@
 //! 2D physics queries from C: all-hit rays, shape casts, overlaps, closest
 //! points, penetrations and collision groups, with the Rust rules.
 #![cfg(feature = "physics")]
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::c_void;
 use std::ptr::null_mut;

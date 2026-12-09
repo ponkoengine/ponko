@@ -27,11 +27,15 @@ use std::mem::{offset_of, size_of};
 use ponko::render::{Lighting, MaterialInputs, MaterialLayers, Sky, TextureMap, TextureTransform};
 
 use crate::ctx::{ctx_access, out};
-use crate::nav3d::{PonkoNavBakeSettings, PonkoNavSources, ponko_ctx_bake_navmesh, ponko_nav_bake_settings_default};
+#[allow(deprecated)] // the _ex forms forward to these until ABI 3
+use crate::nav3d::ponko_ctx_bake_navmesh;
+use crate::nav3d::{PonkoNavBakeSettings, PonkoNavSources, ponko_nav_bake_settings_default};
 use crate::stencil::{PonkoStencil, ponko_stencil_default, stencil_from_c};
+#[allow(deprecated)] // the _ex form forwards to it until ABI 3
+use crate::three::ponko_ctx_set_lighting;
 use crate::three::{
     PonkoLighting, PonkoMaterial, PonkoMaterialDesc, PonkoTextureArray, array_from_c, lighting_to_c, material_from_c,
-    ponko_ctx_set_lighting, ponko_material_desc,
+    ponko_material_desc,
 };
 use crate::types::{PonkoColor, PonkoTexture, texture_from_c, texture_to_c, to_c};
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, invalid, invalid_owned};
@@ -861,6 +865,7 @@ pub unsafe extern "C" fn ponko_nav_bake_settings_ex_defaults(settings: *mut Ponk
 /// let s = unsafe { ponko_ffi::ponko_ctx_bake_navmesh_ex(std::ptr::null_mut(), std::ptr::null(), std::ptr::null()) };
 /// assert_eq!(s, ponko_ffi::PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_bake_navmesh_ex(
     ctx: *mut PonkoCtx,
@@ -997,6 +1002,7 @@ pub unsafe extern "C" fn ponko_ctx_lighting_ex(ctx: *mut PonkoCtx, out_lighting:
 /// let s = unsafe { ponko_ffi::ponko_ctx_set_lighting_ex(std::ptr::null_mut(), std::ptr::null()) };
 /// assert_eq!(s, ponko_ffi::PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_set_lighting_ex(
     ctx: *mut PonkoCtx,
@@ -1079,6 +1085,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // compares with the fixed-layout form ABI 3 removes
     fn version_one_covers_every_field_and_no_tail_padding() {
         // A version's length ends at its last field: the header plus fields.
         assert_eq!(
