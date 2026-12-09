@@ -46,7 +46,8 @@
 //!   forms by [`PluralCategory`] name (`zero`, `one`, `two`, `few`, `many`,
 //!   `other`); the `count` argument picks one with the language's rules.
 //! - `{name}` in a text is replaced by the argument `name`; `{name:2}` shows a
-//!   number with two decimals; `{{` and `}}` are literal braces.
+//!   number with two decimals (at most 20: a placeholder that asks for more
+//!   gets 20); `{{` and `}}` are literal braces.
 //! - Optional: `direction` (`"rtl"` or `"ltr"`, default from the language
 //!   code), `plural` (the code whose plural rules apply, default the
 //!   language's own), `decimal` and `group` (the decimal and thousands
@@ -481,6 +482,11 @@ pub struct StringTable {
 
 /// Languages written right to left, by code.
 const RTL: &[&str] = &["ar", "he", "iw", "fa", "ur", "ps", "sd", "ug", "yi", "dv", "ckb"];
+
+/// The most decimals a placeholder (`{time:2}`) shows; one asking for more
+/// gets this many. A table is data, and Rust panics formatting more than
+/// `u16::MAX`.
+const MAX_PLACEHOLDER_DECIMALS: usize = 20;
 
 impl StringTable {
     /// An empty table for `language`.
@@ -1435,7 +1441,10 @@ fn fill(template: &str, args: &[(&str, Arg)], numbers: &StringTable, out: &mut S
         };
         let inner = &after[..close];
         let (name, decimals) = match inner.split_once(':') {
-            Some((name, d)) => (name, d.trim().parse::<usize>().ok()),
+            // The table is data (a mod's or a download's language file): a
+            // count past what Rust formats (u16::MAX) would panic, so it is
+            // capped at more decimals than an f64 has.
+            Some((name, d)) => (name, d.trim().parse::<usize>().ok().map(|d| d.min(MAX_PLACEHOLDER_DECIMALS))),
             None => (inner, None),
         };
         match args.iter().find(|(n, _)| *n == name) {
