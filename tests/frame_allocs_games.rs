@@ -4,6 +4,9 @@
 //! headless frames under the counting allocator; see `tests/frame_allocs.rs`
 //! for the smaller scenes and why this file has a single test.
 #![cfg(all(feature = "physics", feature = "navmesh", feature = "physics3d"))]
+// Coin Dash and Ember Hop each include the examples' shared layout helper
+// (`examples/common/fit2d.rs`) as a module of their own.
+#![allow(clippy::duplicate_mod)]
 
 #[path = "../examples/coin_dash/game.rs"]
 mod coin_dash;

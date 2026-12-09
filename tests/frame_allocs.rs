@@ -178,7 +178,7 @@ fn audio() -> (Count, PerfReport) {
     }
     struct Blip(ponko::audio::Sound);
     fn blip(ctx: &mut Ctx) {
-        if ctx.time.frame() % 30 == 0 {
+        if ctx.time.frame().is_multiple_of(30) {
             let sound = ctx.world.resource::<Blip>().0;
             ctx.audio.play(sound);
         }
