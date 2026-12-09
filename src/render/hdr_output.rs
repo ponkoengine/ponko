@@ -904,9 +904,8 @@ mod tests {
                 "{:?} draws in EDR",
                 choice.encoding
             );
-            assert_eq!(
-                configure(sdr.format, sdr.color_space).0,
-                false,
+            assert!(
+                !configure(sdr.format, sdr.color_space).0,
                 "back to SDR after {:?}",
                 choice.encoding
             );
