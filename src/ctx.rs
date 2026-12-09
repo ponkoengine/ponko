@@ -675,9 +675,9 @@ impl Ctx {
     /// gamepad poll; headless runs have none) and before any system:
     /// reloads changed asset files, runs the asset group step, then the
     /// streaming and residency step, and moves mixer snapshot fades along. Windowed and headless loops both run it.
-    pub(crate) fn frame_prepare_services(&mut self) {
+    pub(crate) fn frame_prepare_services(&mut self, now: web_time::Instant) {
         self.follow_window_size();
-        self.reload_changed_assets();
+        self.reload_changed_assets(now);
         self.pump_asset_groups();
         self.pump_streaming();
         self.audio.advance_mixer(self.time.frame_dt());
@@ -1186,14 +1186,14 @@ impl Ctx {
     }
 
     /// Reloads textures, fonts, sounds and data files that changed (checked a few times a second).
-    pub(crate) fn reload_changed_assets(&mut self) {
+    fn reload_changed_assets(&mut self, now: web_time::Instant) {
         self.assets.reloaded_textures.clear();
         self.assets.reloaded_files.clear();
         if !self.assets.watcher.on() {
             return;
         }
         let mut changed = std::mem::take(&mut self.assets.reload_pending);
-        self.assets.watcher.changed(web_time::Instant::now(), &mut changed);
+        self.assets.watcher.changed(now, &mut changed);
         for (asset, file, name) in changed.drain(..) {
             let texture = match asset {
                 Asset::Texture(t) => t,

@@ -1,7 +1,8 @@
 //! Asset hot reload: edited image files come back under the same handle.
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use ponko::assets::MemorySource;
 use ponko::prelude::*;
@@ -19,28 +20,24 @@ fn temp_png(name: &str) -> PathBuf {
     path
 }
 
-/// Runs a headless game that loads `path`, calls `edit` on tick 2 (then
-/// waits past the next check), and returns the texture and what was
+/// Runs a headless game that loads `path`, calls `edit` on tick 2, and returns the texture and what was
 /// reloaded on each tick.
 fn run(path: &Path, hot_reload: bool, edit: impl Fn() + 'static) -> (Texture, Vec<(u64, Vec<Texture>)>) {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = seen.clone();
     let mut tex = None;
     let name = path.to_str().unwrap().to_string();
+    let path = path.to_path_buf();
     Game::new("hot", 1, 1)
         .hot_reload(hot_reload)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             let reloaded = ctx.assets.reloaded_textures().to_vec();
             if !reloaded.is_empty() {
                 log.lock().unwrap().push((ctx.time.sim_tick(), reloaded));
             }
             if ctx.time.sim_tick() == 2 {
-                // Windows file times move in ~16 ms steps, and headless ticks
-                // are much faster: without this, an edit of the same length can
-                // land on the same time as the first write and look unchanged.
-                std::thread::sleep(Duration::from_millis(50));
-                edit();
-                std::thread::sleep(Duration::from_millis(400));
+                common::reload::edit(&path, &edit);
             }
         })
         .run_headless(5, |ctx| tex = Some(ctx.gfx.load_texture(&name)));
@@ -88,14 +85,13 @@ fn a_file_overridden_by_an_asset_source_is_not_reloaded_but_the_folders_copy_is(
     let mut loaded = None;
     Game::new("hot", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             log.lock()
                 .unwrap()
                 .extend(ctx.assets.reloaded_textures().iter().copied());
             if ctx.time.sim_tick() == 2 {
-                std::thread::sleep(Duration::from_millis(50));
-                write_png(&p, 4, 4, [0, 0, 255, 255]);
-                std::thread::sleep(Duration::from_millis(400));
+                common::reload::edit(&p, || write_png(&p, 4, 4, [0, 0, 255, 255]));
             }
         })
         .run_headless(5, |ctx| {
@@ -140,13 +136,12 @@ fn run_rules(path: &Path, edit: &'static str) -> Vec<(f32, Vec<String>)> {
     let file = path.to_path_buf();
     Game::new("data", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             let speed = ctx.world.resource::<Rules>().speed;
             log.lock().unwrap().push((speed, ctx.assets.reloaded_files().to_vec()));
             if ctx.time.sim_tick() == 2 {
-                std::thread::sleep(Duration::from_millis(50)); // see `run`
-                std::fs::write(&file, edit).unwrap();
-                std::thread::sleep(Duration::from_millis(400));
+                common::reload::rewrite(&file, edit);
             }
         })
         .run_headless(5, |ctx| ctx.assets.load_resource::<Rules>(&mut ctx.world, &name));
@@ -231,14 +226,13 @@ fn reload_ticks(name: &str, before: &[u8], after: Vec<u8>, load: fn(&mut Ctx, &s
     let watched = file.clone();
     Game::new("media", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             if ctx.assets.reloaded_files().contains(&watched) {
                 log.lock().unwrap().push(ctx.time.sim_tick());
             }
             if ctx.time.sim_tick() == 1 {
-                std::thread::sleep(Duration::from_millis(50)); // see `run`
-                std::fs::write(&path, &after).unwrap();
-                std::thread::sleep(Duration::from_millis(400));
+                common::reload::rewrite(&path, &after);
             }
         })
         .run_headless(4, move |ctx| load(ctx, &file));
@@ -318,6 +312,7 @@ fn repeated_edits_reload_in_place_without_growth() {
     let base: Arc<Mutex<Option<ponko::inventory::AssetInventory>>> = Arc::default();
     Game::new("reload stress", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();
             {
@@ -338,17 +333,14 @@ fn repeated_edits_reload_in_place_without_growth() {
             }
             if tick % 2 == 1 && tick < 2 * EDITS {
                 let n = tick / 2;
-                std::thread::sleep(Duration::from_millis(50)); // see `run`
                 let level = [0, 64, 128, 192, 255][n as usize % 5];
-                write_png(&image, 8, 8, [level, 0, 255 - level, 255]);
-                std::fs::write(&sound, wav(800, 1000 + 100 * n as i16)).unwrap();
+                common::reload::edit(&image, || write_png(&image, 8, 8, [level, 0, 255 - level, 255]));
+                common::reload::rewrite(&sound, wav(800, 1000 + 100 * n as i16));
                 #[cfg(feature = "3d")]
-                std::fs::write(
+                common::reload::rewrite(
                     &shader,
                     format!("fn surface(s: Surface) -> Surface {{ var o = s; o.roughness = 0.{n}; return o; }}"),
-                )
-                .unwrap();
-                std::thread::sleep(Duration::from_millis(400));
+                );
             }
         })
         .run_headless(2 * EDITS + 2, move |ctx| {

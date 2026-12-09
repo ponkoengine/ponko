@@ -1,8 +1,9 @@
 //! The mixer from a data file: loading, hot reload, and saving its state
 //! with the settings.
+mod common;
+
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use ponko::audio::MixerState;
 use ponko::prelude::*;
@@ -24,17 +25,15 @@ fn saved_mixer_file_reloads_into_the_running_game() {
     let log = seen.clone();
     Game::new("mixer", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             let music = ctx.audio.bus("music");
             log.lock().unwrap().push(ctx.audio.bus_volume(music));
             if ctx.time.sim_tick() == 2 {
-                std::thread::sleep(Duration::from_millis(50));
-                std::fs::write(
+                common::reload::rewrite(
                     &edited,
                     r#"{"buses": [{"name": "master"}, {"name": "music", "parent": "master", "volume": 0.25}]}"#,
-                )
-                .unwrap();
-                std::thread::sleep(Duration::from_millis(400));
+                );
             }
         })
         .run_headless(5, |ctx| ctx.audio.load_mixer(&name));
@@ -51,17 +50,15 @@ fn a_broken_save_keeps_the_mixer_as_it_was() {
     let log = seen.clone();
     Game::new("mixer", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             let music = ctx.audio.bus("music");
             log.lock().unwrap().push(ctx.audio.bus_volume(music));
             if ctx.time.sim_tick() == 2 {
-                std::thread::sleep(Duration::from_millis(50));
-                std::fs::write(
+                common::reload::rewrite(
                     &edited,
                     r#"{"buses": [{"name": "music", "parent": "nowhere", "volume": 0.1}]}"#,
-                )
-                .unwrap();
-                std::thread::sleep(Duration::from_millis(400));
+                );
             }
         })
         .run_headless(4, |ctx| ctx.audio.load_mixer(&name));

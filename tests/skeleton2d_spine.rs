@@ -1,9 +1,10 @@
 //! 2D skeletons from Spine: bezier curves evaluated exactly (checked against
 //! hand-computed values), texture atlases (rotated and trimmed regions), and
 //! a warning or error for every Spine feature the importer doesn't read.
+mod common;
+
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use ponko::assets::MemorySource;
 use ponko::prelude::*;
@@ -359,15 +360,14 @@ fn editing_an_atlas_reloads_the_skeletons_using_it() {
     let log = seen.clone();
     Game::new("hot", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             ponko::systems::update_skeletons2d(ctx);
             for s in ctx.world.query::<&Skeleton>().iter() {
                 log.lock().unwrap().push(head(s.data()).region.unwrap().min.x);
             }
             if ctx.time.sim_tick() == 2 {
-                std::thread::sleep(Duration::from_millis(50));
-                write(&atlas, &ATLAS_4.replace("bounds: 2, 4", "bounds: 6, 4"));
-                std::thread::sleep(Duration::from_millis(400));
+                common::reload::rewrite(&atlas, ATLAS_4.replace("bounds: 2, 4", "bounds: 6, 4"));
             }
         })
         .run_headless(5, move |ctx| {

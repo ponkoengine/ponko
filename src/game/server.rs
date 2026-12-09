@@ -207,7 +207,7 @@ impl Game {
 
             let tick_start = Instant::now();
             ctx.begin_frame(timing);
-            ctx.frame_prepare_services();
+            ctx.frame_prepare_services(Instant::now());
             if self.headless_frames {
                 self.run_headless_frame(&mut ctx);
             } else {
