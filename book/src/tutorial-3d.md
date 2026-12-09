@@ -31,9 +31,8 @@ cd lantern_yard
 cargo run
 ```
 
-A window opens with a spinning cube. This tutorial needs Ponko 0.2
-(0.2.0, the release on crates.io, has everything it uses). For the engine's
-`main` branch instead, add
+A window opens with a spinning cube. This tutorial needs Ponko 0.2. For
+the engine's `main` branch instead, add
 `--git https://github.com/ponkoengine/ponko` to `ponko new`.
 
 The game uses 3D physics, which includes 3D. In `Cargo.toml`:

@@ -1,6 +1,6 @@
 # Drawing
 
-> **Maturity: [proven](maturity.md).** Game: Coin Dash and Ember Hop, packaged
+> **Maturity: [tested](maturity.md).** Game: Coin Dash and Ember Hop, packaged
 > and played by the list of checks (recorded on macOS). Tests: the 2D render tests
 > (`draw_order_render_test.rs`, `views2d_render_test.rs`,
 > `atlas_render_test.rs`, ...). Platforms: Linux, macOS and Windows, headless
@@ -10,6 +10,8 @@
 > Chromium and WebKit on WebGL2; offscreen render tests, required on Windows
 > (DirectX 12 on the WARP software adapter) and run on Linux and macOS only
 > where a GPU is found.
+> Missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 There are two ways to put things on screen. Both end up in the same batched
 renderer.

@@ -24,10 +24,6 @@ ponko new my_game
 cd my_game && cargo run
 ```
 
-The guide follows the `main` branch, which can be ahead of the latest
-release on crates.io (0.2.0): the note under each chapter's title says by how
-many changes.
-
 To start by hand, run `cargo new my_game && cd my_game && cargo add ponko`,
 save a picture as `assets/crab.png` next to `Cargo.toml` (for example
 [the engine's own](https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/crab.png)),
@@ -58,12 +54,16 @@ pages of their own, to play in the browser.
 ## What you get
 
 The word in bold is the feature's [maturity level](book/src/maturity.md).
+Nothing is **proven** today: that needs the reference games' runs recorded on
+Linux, macOS and Windows, and only macOS and a Linux container are recorded
+(#474, #500), so the features the reference games use are **tested** until
+then.
 
-- **Proven:** an archetype ECS, systems and a fixed-step clock ([Entities, components, queries](book/src/ecs.md)).
-- **Proven:** 2D drawing, sprite sheets, Tiled tilemaps, text and the camera ([Drawing](book/src/drawing.md)).
-- **Proven:** 2D physics; **tested:** 3D physics, characters and vehicles ([Physics](book/src/physics.md), [3D physics](book/src/physics3d.md)).
+- **Tested:** an archetype ECS, systems and a fixed-step clock ([Entities, components, queries](book/src/ecs.md)).
+- **Tested:** 2D drawing, sprite sheets, Tiled tilemaps, text and the camera ([Drawing](book/src/drawing.md)).
+- **Tested:** 2D physics, 3D physics, characters and vehicles ([Physics](book/src/physics.md), [3D physics](book/src/physics3d.md)).
 - **Tested:** a 3D renderer with PBR materials, glTF, skinned animation, shadows, terrain and water ([3D](book/src/3d.md)).
-- **Proven:** retained UI, saves and headless runs; **tested:** sound ([UI](book/src/ui.md), [Headless runs and testing](book/src/headless.md), [Sound](book/src/audio.md)).
+- **Tested:** retained UI, saves, headless runs and sound ([UI](book/src/ui.md), [Headless runs and testing](book/src/headless.md), [Sound](book/src/audio.md)).
 - **Tested:** lockstep, rollback and replication on loopback; web builds; a C API and C++17 wrapper ([Multiplayer](book/src/multiplayer.md), [Web builds](book/src/web.md), [C and C++](book/src/c-cpp.md)).
 
 ## Measured
@@ -89,7 +89,7 @@ on the [benchmarks page](book/src/performance.md).
 
 ## Status, and when not to use it
 
-Ponko is at 0.2.0, released on 2026-12-07. Its first
+Ponko is at 0.2.0, released on 2026-12-07; `main` becomes 0.2.1. Its first
 commit is from 2026-11-02 and its first release, 0.0.1, from 2026-11-08.
 [STABILITY.md](STABILITY.md) says what a release may change.
 

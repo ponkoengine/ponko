@@ -37,7 +37,7 @@ and the numbers for the 3D tutorial and release builds. After that,
 change on the same machine. If the build or the window fails, see
 [Troubleshooting](troubleshooting.md).
 
-`ponko_cli` is new in 0.2. The newest from the repository: `cargo install ponko_cli --git https://github.com/ponkoengine/ponko`.
+`ponko_cli` is new in 0.2. The newest from the repository instead: `cargo install ponko_cli --git https://github.com/ponkoengine/ponko`.
 [The `ponko` command](cli.md) lists every command and option.
 
 | Template | Engine features | What's in it |

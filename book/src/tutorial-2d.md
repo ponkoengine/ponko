@@ -39,8 +39,7 @@ cargo run
 ```
 
 A window opens with an orange square you can move with the arrow keys.
-This tutorial needs Ponko 0.2 (0.2.0, the release on crates.io, has
-everything it uses). For the engine's `main` branch instead, make the project with
+This tutorial needs Ponko 0.2. For the engine's `main` branch instead, make the project with
 `ponko new crab_cove --git https://github.com/ponkoengine/ponko`.
 
 The crab falls and collides, so turn on 2D physics in `Cargo.toml`:

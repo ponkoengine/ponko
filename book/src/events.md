@@ -1,9 +1,11 @@
 # Events: messages between systems
 
-> **Maturity: [proven](maturity.md).** Game: Coin Dash and Ember Hop, packaged
+> **Maturity: [tested](maturity.md).** Game: Coin Dash and Ember Hop, packaged
 > and played by the list of checks (recorded on macOS). Tests: `tests/events.rs`. Platforms:
 > Linux, macOS and Windows, headless (the workspace tests in the list of
 > checks). Graphics: not involved.
+> Missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 A system often needs to tell other systems that something happened: a unit
 died, a building finished, the player scored. Send an event and let whoever

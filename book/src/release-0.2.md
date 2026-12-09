@@ -69,25 +69,25 @@ code before and after.
 
 ## Every change, by area
 
-The [CHANGELOG](../../CHANGELOG.md) lists each of these 1458 changes under its area; the numbers count its entries.
+The [CHANGELOG](../../CHANGELOG.md) lists each of these 1466 changes under its area; the numbers count its entries.
 
 | Area | Breaking | Added | Changed | Fixed | Removed | Deprecated | Security |
 |---|---|---|---|---|---|---|---|
 | API and crate layout | 14 | 32 | 16 | 2 |  | 8 |  |
 | ECS and systems | 8 | 39 | 32 | 8 |  |  |  |
-| Rendering | 6 | 146 | 78 | 65 |  |  |  |
+| Rendering | 6 | 146 | 78 | 67 |  |  |  |
 | Animation | 9 | 35 | 11 | 2 |  |  |  |
 | Assets, scenes and saves | 5 | 115 | 43 | 13 |  |  | 3 |
 | UI, text and input | 8 | 94 | 28 | 8 |  | 2 |  |
 | Audio | 1 | 24 | 4 | 5 |  |  |  |
-| Physics, navigation and AI | 2 | 43 | 14 | 9 |  |  |  |
+| Physics, navigation and AI | 2 | 43 | 14 | 10 |  |  |  |
 | Networking | 2 | 60 | 9 | 3 |  |  | 4 |
-| Web, mobile and platforms |  | 60 | 15 | 25 |  |  |  |
+| Web, mobile and platforms |  | 61 | 15 | 26 |  |  |  |
 | Tools: editor, inspector and agents |  | 66 | 21 | 18 |  |  | 1 |
 | C and C++ | 1 | 46 | 6 | 4 |  |  |  |
-| Guide and examples |  | 25 | 22 | 11 |  |  |  |
-| Development and releases | 1 | 60 | 28 | 36 | 2 |  |  |
-| **All** | **57** | **845** | **327** | **209** | **2** | **10** | **8** |
+| Guide and examples |  | 25 | 23 | 11 |  |  |  |
+| Development and releases | 1 | 60 | 28 | 38 | 2 |  |  |
+| **All** | **57** | **846** | **328** | **215** | **2** | **10** | **8** |
 
 ## Breaking changes at a glance
 
