@@ -118,8 +118,9 @@ const BOUNDS: [(&str, f32, &str); 4] = [
     ),
     (
         "Shard Grove walk-through",
-        61.0,
-        "rapier's contact manifolds, navmesh-rs's queries (the crawlers and the smoke player), the save file check",
+        68.0,
+        "rapier's contact manifolds, navmesh-rs's queries (the crawlers and the smoke player), the save file check, \
+         the 3D UI panels",
     ),
 ];
 
