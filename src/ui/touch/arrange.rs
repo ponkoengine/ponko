@@ -9,7 +9,8 @@ use super::{Spec, TouchLayout};
 use crate::camera::Rect;
 use crate::color::Color;
 use crate::ctx::Ctx;
-use crate::ui::{UiEvent, UiId, UiLayout, UiTextAlign};
+use crate::text::TextAlign;
+use crate::ui::{UiEvent, UiId, UiLayout};
 
 /// The panel's width at most, in UI units.
 const CARD_WIDTH: f32 = 360.0;
@@ -142,13 +143,13 @@ impl Ctx {
         ui.title(card, "Arrange the controls")
             .layout(UiLayout::row(ROWS[0]))
             .size(TITLE_SIZE)
-            .align(UiTextAlign::Center)
+            .align(TextAlign::Center)
             .name("touch.arrange.title");
         let note = ui
             .label(card, NOTE)
             .layout(UiLayout::row(ROWS[1]))
             .size(13.0)
-            .align(UiTextAlign::Center)
+            .align(TextAlign::Center)
             .name("touch.arrange.note")
             .id();
         let row = |ui: &mut crate::ui::Ui, height: f32| {
@@ -172,7 +173,7 @@ impl Ctx {
         let own_size = ui
             .label(pick_row, "")
             .layout(UiLayout::fixed(56.0, LINE).top((ROWS[2] - LINE) / 2.0))
-            .align(UiTextAlign::Center)
+            .align(TextAlign::Center)
             .name("touch.arrange.picked_size")
             .id();
         let bigger = ui

@@ -5,8 +5,8 @@
 use std::ffi::{CStr, c_char};
 
 use ponko::anim::AttachToJoint;
-use ponko::anim::Joint;
 use ponko::anim::Skeleton;
+use ponko::anim::SkeletonJoint;
 use ponko::anim::SkinOf;
 use ponko::d3::Transform as Transform3D;
 use ponko::prelude::{Ctx, Entity};
@@ -19,7 +19,7 @@ use crate::types::PonkoColor;
 use crate::types::to_c;
 use crate::{Failure, PonkoCtx, PonkoStatus, boundary, error, invalid, invalid_owned};
 
-/// One joint of a skeleton (Rust `Joint`): its name, the index of the
+/// One joint of a skeleton (Rust `SkeletonJoint`): its name, the index of the
 /// joint it hangs from (earlier in the list; -1 for a root) and where it
 /// sits relative to that joint at rest.
 #[repr(C)]
@@ -163,7 +163,7 @@ pub unsafe extern "C" fn ponko_ctx_set_skeleton(
                         )));
                     }
                 };
-                list.push(Joint::new(name.to_string(), parent).with_rest(transform_from_c(j.rest)));
+                list.push(SkeletonJoint::new(name.to_string(), parent).with_rest(transform_from_c(j.rest)));
             }
             c.world.insert(e, Skeleton::try_new(list).map_err(invalid_owned)?);
             Ok(())

@@ -7,7 +7,7 @@
 //! (the old behaviour: the model moved only by its matrix) and must fail
 //! the same checks. Skips without a GPU or without TAA.
 use super::*;
-use crate::anim::{Joint, MorphTarget, MorphWeights, Skeleton};
+use crate::anim::{MorphTarget, MorphWeights, Skeleton, SkeletonJoint};
 use crate::d3::Transform as Transform3D;
 use crate::prelude::*;
 use crate::render::render_test_support::{self as support, Image};
@@ -90,8 +90,8 @@ impl Rig {
         let material = ctx.gfx.create_material(glow);
         let data = two_boxes(morph);
         let skeleton = Skeleton::new(vec![
-            Joint::new("base", None),
-            Joint::new("top", 0).with_rest(Transform3D::at(PIVOT)),
+            SkeletonJoint::new("base", None),
+            SkeletonJoint::new("top", 0).with_rest(Transform3D::at(PIVOT)),
         ]);
         let bar = if morph {
             let mesh = ctx.gfx.create_mesh(&data, material);

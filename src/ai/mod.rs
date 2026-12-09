@@ -140,13 +140,13 @@
 //! # Use
 //!
 //! ```
-//! use ponko::ai::{self, Blackboard, Brain, Key};
+//! use ponko::ai::{self, Blackboard, Brain, BlackboardKey};
 //! use ponko::assets::MemorySource;
 //! use ponko::prelude::*;
 //!
-//! const ALERT: Key = Key::new("alert");
-//! const CHASE: Key = Key::new("chase");
-//! const PATROL: Key = Key::new("patrol");
+//! const ALERT: BlackboardKey = BlackboardKey::new("alert");
+//! const CHASE: BlackboardKey = BlackboardKey::new("chase");
+//! const PATROL: BlackboardKey = BlackboardKey::new("patrol");
 //!
 //! let mut world = Game::new("guards", 640, 480)
 //!     .sim_system(|ctx: &mut Ctx| {
@@ -188,7 +188,17 @@ use std::sync::Arc;
 use ponko_ecs::{Component, Entity, With, Without, World};
 use serde::{Deserialize, Serialize};
 
-pub use blackboard::{Blackboard, Key, Value};
+pub use blackboard::{Blackboard, BlackboardKey, Value};
+
+/// The 0.2.0 name of [`BlackboardKey`]. Renamed because `use ponko::prelude::*;`
+/// with `use ponko::ai::*;` brought two `Key`s (the keyboard's and this one), and
+/// the first use of either was an error. Goes in 0.3.0.
+#[deprecated(
+    since = "0.2.1",
+    note = "renamed `ponko::ai::BlackboardKey`: `Key` clashed with the keyboard `Key` of the prelude"
+)]
+pub type Key = BlackboardKey;
+
 pub use tree::BehaviorTree;
 pub use utility::{Consideration, Curve, best, combine, normalize};
 
@@ -268,7 +278,7 @@ impl BehaviorTrees {
     /// more than 65,535 nodes.
     /// A tree already shared (`Arc<BehaviorTree>`) goes in as it is.
     pub fn try_insert(&mut self, name: &str, tree: impl Into<Arc<BehaviorTree>>) -> Result<(), crate::error::Error> {
-        let name = Key::named(name).name();
+        let name = BlackboardKey::named(name).name();
         let tree = tree.into();
         let mut sources = self.sources.clone();
         sources.insert(name, tree);
@@ -391,7 +401,7 @@ impl crate::assets::Assets {
     /// [`BehaviorTree::from_json`]'s errors, with `path`. A failed load adds
     /// nothing and doesn't watch the file.
     pub fn try_load_behavior_tree(&mut self, world: &mut World, path: &str) -> Result<(), crate::error::Error> {
-        let name = Key::named(path).name();
+        let name = BlackboardKey::named(path).name();
         let sources = self.asset_sources.clone();
         self.load_data(
             world,
@@ -519,7 +529,7 @@ pub struct Brain {
     /// tree. Until then its tick stays the one after the save.
     restore: Option<Box<Memory>>,
     /// Signals heard since the last think.
-    signals: Vec<(Key, Option<Value>)>,
+    signals: Vec<(BlackboardKey, Option<Value>)>,
     /// The seed for `random` and `chance` nodes when the game runs the
     /// brain itself ([`think`](Self::think)); [`ai::think`](crate::ai::think) uses the
     /// game's.
@@ -531,7 +541,7 @@ impl Brain {
     /// `assets/`), thinking every tick.
     pub fn new(tree: &str) -> Brain {
         Brain {
-            tree_name: Key::named(tree).name(),
+            tree_name: BlackboardKey::named(tree).name(),
             bound: None,
             generation: u64::MAX,
             period: 1,
@@ -574,7 +584,7 @@ impl Brain {
     /// sent to a brain this way.
     ///
     /// ```
-    /// use ponko::ai::{BehaviorTree, Blackboard, Brain, Key};
+    /// use ponko::ai::{BehaviorTree, Blackboard, Brain, BlackboardKey};
     /// use std::sync::Arc;
     /// let tree = Arc::new(BehaviorTree::from_json(r#"{"root": {"sequence": [
     ///     {"wait_for": "door_opened"}, {"do": "enter"}
@@ -582,18 +592,18 @@ impl Brain {
     /// let (mut brain, mut bb) = (Brain::new("guest"), Blackboard::new());
     /// brain.think(&tree, &mut bb, 0, 0.1);
     /// assert_eq!(brain.action(), None); // waiting
-    /// brain.signal(Key::new("door_opened"));
+    /// brain.signal(BlackboardKey::new("door_opened"));
     /// brain.think(&tree, &mut bb, 1, 0.1);
-    /// assert!(brain.doing(Key::new("enter")));
+    /// assert!(brain.doing(BlackboardKey::new("enter")));
     /// ```
-    pub fn signal(&mut self, signal: Key) {
+    pub fn signal(&mut self, signal: BlackboardKey) {
         hear(&mut self.signals, signal, None);
         self.wake = true;
     }
 
     /// [`signal`](Self::signal) with a value, which a `wait_for` node with
     /// `"store": "key"` writes to the blackboard (who shouted, where).
-    pub fn signal_with(&mut self, signal: Key, value: impl Into<Value>) {
+    pub fn signal_with(&mut self, signal: BlackboardKey, value: impl Into<Value>) {
         hear(&mut self.signals, signal, Some(value.into()));
         self.wake = true;
     }
@@ -630,7 +640,7 @@ impl Brain {
 
     /// The action it is doing, if any; with [several at
     /// once](Self::actions), the first in tree order.
-    pub fn action(&self) -> Option<Key> {
+    pub fn action(&self) -> Option<BlackboardKey> {
         self.key_of(self.actions.first()?)
     }
 
@@ -639,10 +649,10 @@ impl Brain {
     /// names differ (a tree where two could share one is refused).
     ///
     /// ```
-    /// use ponko::ai::{BehaviorTree, Blackboard, Brain, Key};
+    /// use ponko::ai::{BehaviorTree, Blackboard, Brain, BlackboardKey};
     /// use std::sync::Arc;
-    /// const MOVE: Key = Key::new("move");
-    /// const AIM: Key = Key::new("aim");
+    /// const MOVE: BlackboardKey = BlackboardKey::new("move");
+    /// const AIM: BlackboardKey = BlackboardKey::new("aim");
     /// let tree = Arc::new(BehaviorTree::from_json(r#"{"root": {"parallel": [
     ///     {"do": "move", "to": [4, 2]}, {"do": "aim"}
     /// ]}}"#).unwrap());
@@ -655,16 +665,16 @@ impl Brain {
     /// brain.think(&tree, &mut bb, 1, 0.1);
     /// assert_eq!(brain.actions().collect::<Vec<_>>(), []); // all must succeed
     /// ```
-    pub fn actions(&self) -> impl Iterator<Item = Key> + '_ {
+    pub fn actions(&self) -> impl Iterator<Item = BlackboardKey> + '_ {
         self.actions.iter().filter_map(|a| self.key_of(a))
     }
 
-    fn key_of(&self, act: &Act) -> Option<Key> {
+    fn key_of(&self, act: &Act) -> Option<BlackboardKey> {
         self.bound.as_ref()?.action_of(act.node as usize)
     }
 
     /// The running action called `action`.
-    fn act(&self, action: Key) -> Option<&Act> {
+    fn act(&self, action: BlackboardKey) -> Option<&Act> {
         let tree = self.bound.as_ref()?;
         self.actions
             .iter()
@@ -675,8 +685,8 @@ impl Brain {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// # use ponko::ai::{Brain, Key};
-    /// const FLEE: Key = Key::new("flee");
+    /// # use ponko::ai::{Brain, BlackboardKey};
+    /// const FLEE: BlackboardKey = BlackboardKey::new("flee");
     /// # fn act(ctx: &mut Ctx) {
     /// ctx.world.query::<&mut Brain>().for_each(|brain| {
     ///     if brain.doing(FLEE) {
@@ -686,7 +696,7 @@ impl Brain {
     /// });
     /// # }
     /// ```
-    pub fn doing(&self, action: Key) -> bool {
+    pub fn doing(&self, action: BlackboardKey) -> bool {
         self.act(action).is_some()
     }
 
@@ -698,7 +708,7 @@ impl Brain {
     }
 
     /// Whether it is doing `action` and that started at this tick's think.
-    pub fn started_action(&self, action: Key) -> bool {
+    pub fn started_action(&self, action: BlackboardKey) -> bool {
         self.act(action).is_some_and(|a| a.started)
     }
 
@@ -713,21 +723,21 @@ impl Brain {
     /// The parameter `key` of the current action (its `do` node's other
     /// fields: `{"do": "chase", "speed": 4.5}`); with several actions, of
     /// the first ([`action_param`](Self::action_param) names one).
-    pub fn param(&self, key: Key) -> Option<Value> {
+    pub fn param(&self, key: BlackboardKey) -> Option<Value> {
         let tree = self.bound.as_ref()?;
         let node = self.actions.first()?.node as usize;
         tree.params(node).iter().find(|(k, _)| *k == key).map(|&(_, v)| v)
     }
 
     /// The parameter `key` of the running action `action`.
-    pub fn action_param(&self, action: Key, key: Key) -> Option<Value> {
+    pub fn action_param(&self, action: BlackboardKey, key: BlackboardKey) -> Option<Value> {
         let tree = self.bound.as_ref()?;
         let node = self.act(action)?.node as usize;
         tree.params(node).iter().find(|(k, _)| *k == key).map(|&(_, v)| v)
     }
 
     /// The parameter `key` of the current action, if it is a number.
-    pub fn param_num(&self, key: Key) -> Option<f32> {
+    pub fn param_num(&self, key: BlackboardKey) -> Option<f32> {
         self.param(key).and_then(Value::as_num)
     }
 
@@ -747,7 +757,7 @@ impl Brain {
 
     /// Reports the running action `action` done and worked (nothing if it
     /// isn't doing it); its other actions carry on.
-    pub fn succeed_action(&mut self, action: Key) {
+    pub fn succeed_action(&mut self, action: BlackboardKey) {
         if let Some(n) = self.position(action) {
             self.report(n, Status::Success);
         }
@@ -755,13 +765,13 @@ impl Brain {
 
     /// Reports the running action `action` done and failed (nothing if it
     /// isn't doing it); its other actions carry on.
-    pub fn fail_action(&mut self, action: Key) {
+    pub fn fail_action(&mut self, action: BlackboardKey) {
         if let Some(n) = self.position(action) {
             self.report(n, Status::Failure);
         }
     }
 
-    fn position(&self, action: Key) -> Option<usize> {
+    fn position(&self, action: BlackboardKey) -> Option<usize> {
         let tree = self.bound.as_ref()?;
         self.actions
             .iter()
@@ -823,17 +833,17 @@ impl Brain {
     /// over, and sets its blackboard defaults.
     ///
     /// ```
-    /// use ponko::ai::{BehaviorTree, Blackboard, Brain, Key};
+    /// use ponko::ai::{BehaviorTree, Blackboard, Brain, BlackboardKey};
     /// use std::sync::Arc;
     /// let tree = Arc::new(BehaviorTree::from_json(r#"{"root": {"sequence": [
     ///     {"do": "aim"}, {"do": "fire"}
     /// ]}}"#).unwrap());
     /// let (mut brain, mut bb) = (Brain::new("gun"), Blackboard::new());
     /// brain.think(&tree, &mut bb, 0, 1.0 / 60.0);
-    /// assert!(brain.doing(Key::new("aim")) && brain.started());
+    /// assert!(brain.doing(BlackboardKey::new("aim")) && brain.started());
     /// brain.succeed();
     /// brain.think(&tree, &mut bb, 1, 1.0 / 60.0);
-    /// assert!(brain.doing(Key::new("fire")));
+    /// assert!(brain.doing(BlackboardKey::new("fire")));
     /// ```
     pub fn think(&mut self, tree: &Arc<BehaviorTree>, bb: &mut Blackboard, tick: u64, dt: f32) {
         let now = self.pass(tick);
@@ -1072,7 +1082,7 @@ impl Memory {
 }
 
 /// Adds `signal` to what a brain heard, once (the latest value wins).
-fn hear(heard: &mut Vec<(Key, Option<Value>)>, signal: Key, value: Option<Value>) {
+fn hear(heard: &mut Vec<(BlackboardKey, Option<Value>)>, signal: BlackboardKey, value: Option<Value>) {
     match heard.iter_mut().find(|(k, _)| *k == signal) {
         Some(entry) => entry.1 = value.or(entry.1),
         None => heard.push((signal, value)),
@@ -1086,11 +1096,11 @@ fn hear(heard: &mut Vec<(Key, Option<Value>)>, signal: Key, value: Option<Value>
 /// [`forward`]. Brains whose tree doesn't wait for it don't hear it.
 ///
 /// ```
-/// use ponko::ai::{self, Blackboard, Brain, Key, Signal};
+/// use ponko::ai::{self, Blackboard, Brain, BlackboardKey, Signal};
 /// use ponko::assets::MemorySource;
 /// use ponko::prelude::*;
 ///
-/// const ALARM: Key = Key::new("alarm");
+/// const ALARM: BlackboardKey = BlackboardKey::new("alarm");
 /// let mut world = Game::new("t", 1, 1)
 ///     .sim_system(|ctx: &mut Ctx| {
 ///         if ctx.time.sim_tick() == 5 {
@@ -1109,21 +1119,21 @@ fn hear(heard: &mut Vec<(Key, Option<Value>)>, signal: Key, value: Option<Value>
 ///         ctx.world.spawn((Brain::new("ai/guard.json").with_period(100), Blackboard::new()));
 ///     });
 /// let bb = world.query::<&Blackboard>().single().unwrap();
-/// assert!(bb.flag(Key::new("alerted")));
+/// assert!(bb.flag(BlackboardKey::new("alerted")));
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Signal {
     /// The brain's entity; `None` for every brain.
     pub target: Option<Entity>,
     /// What happened.
-    pub name: Key,
+    pub name: BlackboardKey,
     /// A value a `wait_for` node with `"store"` writes to the blackboard.
     pub value: Option<Value>,
 }
 
 impl Signal {
     /// `name`, for the brain of entity `target`.
-    pub fn to(target: Entity, name: Key) -> Signal {
+    pub fn to(target: Entity, name: BlackboardKey) -> Signal {
         Signal {
             target: Some(target),
             name,
@@ -1132,7 +1142,7 @@ impl Signal {
     }
 
     /// `name`, for every brain that waits for it.
-    pub fn broadcast(name: Key) -> Signal {
+    pub fn broadcast(name: BlackboardKey) -> Signal {
         Signal {
             target: None,
             name,
@@ -1153,11 +1163,11 @@ impl Signal {
 /// [`think`].
 ///
 /// ```
-/// use ponko::ai::{self, Key, Signal};
+/// use ponko::ai::{self, BlackboardKey, Signal};
 /// use ponko::prelude::*;
 ///
 /// struct Shot { by: Entity, at: Entity }
-/// const SHOT_AT: Key = Key::new("shot_at");
+/// const SHOT_AT: BlackboardKey = BlackboardKey::new("shot_at");
 /// Game::new("t", 1, 1)
 ///     .sim_system(ai::forward(|shot: &Shot| Some(Signal::to(shot.at, SHOT_AT).with(shot.by))))
 ///     .sim_system(ai::think)

@@ -8,7 +8,7 @@ use std::time::Duration;
 use ponko::anim::{AnimationCondition, AnimationParameter, AnimationTransition, ParamId, StateId};
 use ponko::prelude::*;
 use ponko::skeleton2d::{
-    BonePose, BoneTrack, Clip, Curve, IkConstraint, Key, MeshVertex, Skeleton, SkeletonData, SkeletonGraph,
+    BonePose, BoneTrack, Clip, Curve, IkConstraint, Keyframe, MeshVertex, Skeleton, SkeletonData, SkeletonGraph,
     SkeletonMotion, SkeletonState, SkinnedMesh, SlotTrack, SpritePart,
 };
 
@@ -41,13 +41,13 @@ fn arm() -> SkeletonData {
     data
 }
 
-fn rotate(bone: usize, keys: Vec<Key<f32>>) -> BoneTrack {
+fn rotate(bone: usize, keys: Vec<Keyframe<f32>>) -> BoneTrack {
     let mut t = BoneTrack::new(bone);
     t.rotate = keys;
     t
 }
 
-fn translate(bone: usize, keys: Vec<Key<Vec2>>) -> BoneTrack {
+fn translate(bone: usize, keys: Vec<Keyframe<Vec2>>) -> BoneTrack {
     let mut t = BoneTrack::new(bone);
     t.translate = keys;
     t
@@ -81,7 +81,7 @@ fn clip_keys_are_offsets_from_the_rest_pose_and_interpolate_linearly() {
     let mut data = arm();
     let clip = Clip::new("move", 1.0).with_bone_track(translate(
         1,
-        vec![Key::new(0.0, Vec2::ZERO), Key::new(1.0, vec2(0.0, 10.0))],
+        vec![Keyframe::new(0.0, Vec2::ZERO), Keyframe::new(1.0, vec2(0.0, 10.0))],
     ));
     data.add_clip(clip);
     let mut s = Skeleton::new(Arc::new(data));
@@ -94,7 +94,10 @@ fn clip_keys_are_offsets_from_the_rest_pose_and_interpolate_linearly() {
 #[test]
 fn stepped_keys_hold_until_the_next_key() {
     let mut data = arm();
-    let keys = vec![Key::new(0.0, 0.0).with_curve(Curve::Stepped), Key::new(1.0, 1.0)];
+    let keys = vec![
+        Keyframe::new(0.0, 0.0).with_curve(Curve::Stepped),
+        Keyframe::new(1.0, 1.0),
+    ];
     data.add_clip(Clip::new("snap", 2.0).with_bone_track(rotate(1, keys)));
     let mut s = Skeleton::new(Arc::new(data));
     s.play_once("snap");
@@ -107,7 +110,11 @@ fn stepped_keys_hold_until_the_next_key() {
 #[test]
 fn rotation_keys_go_straight_through_their_values() {
     let mut data = arm();
-    let keys = vec![Key::new(0.0, 3.0), Key::new(1.0, -3.0), Key::new(2.0, -3.0 + 2.0 * PI)];
+    let keys = vec![
+        Keyframe::new(0.0, 3.0),
+        Keyframe::new(1.0, -3.0),
+        Keyframe::new(2.0, -3.0 + 2.0 * PI),
+    ];
     data.add_clip(Clip::new("spin", 2.0).with_bone_track(rotate(1, keys)));
     let mut s = Skeleton::new(Arc::new(data));
     s.play_once("spin");
@@ -122,7 +129,7 @@ fn rotation_keys_go_straight_through_their_values() {
 #[test]
 fn looping_clips_wrap_and_once_clips_hold_their_last_pose() {
     let mut data = arm();
-    let keys = vec![Key::new(0.0, 0.0), Key::new(1.0, 1.0)];
+    let keys = vec![Keyframe::new(0.0, 0.0), Keyframe::new(1.0, 1.0)];
     data.add_clip(Clip::new("swing", 1.0).with_bone_track(rotate(1, keys)));
     let data = Arc::new(data);
     let mut looping = Skeleton::new(data.clone());
@@ -144,7 +151,7 @@ fn looping_clips_wrap_and_once_clips_hold_their_last_pose() {
 #[test]
 fn a_looping_clip_keeps_its_speed_and_events_after_ten_hours() {
     let mut data = arm();
-    let keys = vec![Key::new(0.0, 0.0), Key::new(1.0, 1.0)];
+    let keys = vec![Keyframe::new(0.0, 0.0), Keyframe::new(1.0, 1.0)];
     data.add_clip(
         Clip::new("swing", 1.0)
             .with_bone_track(rotate(1, keys))
@@ -175,7 +182,9 @@ fn a_looping_clip_keeps_its_speed_and_events_after_ten_hours() {
 #[test]
 fn speed_scales_the_clock() {
     let mut data = arm();
-    data.add_clip(Clip::new("swing", 2.0).with_bone_track(rotate(1, vec![Key::new(0.0, 0.0), Key::new(2.0, 2.0)])));
+    data.add_clip(
+        Clip::new("swing", 2.0).with_bone_track(rotate(1, vec![Keyframe::new(0.0, 0.0), Keyframe::new(2.0, 2.0)])),
+    );
     let mut s = Skeleton::new(Arc::new(data));
     s.speed = 2.0;
     s.play("swing");
@@ -186,8 +195,8 @@ fn speed_scales_the_clock() {
 #[test]
 fn crossfades_blend_from_the_old_pose_to_the_new_over_their_duration() {
     let mut data = arm();
-    data.add_clip(Clip::new("left", 1.0).with_bone_track(rotate(1, vec![Key::new(0.0, -1.0)])));
-    data.add_clip(Clip::new("right", 1.0).with_bone_track(rotate(1, vec![Key::new(0.0, 1.0)])));
+    data.add_clip(Clip::new("left", 1.0).with_bone_track(rotate(1, vec![Keyframe::new(0.0, -1.0)])));
+    data.add_clip(Clip::new("right", 1.0).with_bone_track(rotate(1, vec![Keyframe::new(0.0, 1.0)])));
     let mut s = Skeleton::new(Arc::new(data));
     s.play("left");
     s.update(0.1);
@@ -204,8 +213,8 @@ fn crossfades_blend_from_the_old_pose_to_the_new_over_their_duration() {
 }
 
 fn blend_graph(data: &mut SkeletonData) -> Arc<SkeletonGraph> {
-    let walk = data.add_clip(Clip::new("walk", 1.0).with_bone_track(rotate(1, vec![Key::new(0.0, 0.0)])));
-    let run = data.add_clip(Clip::new("run", 0.5).with_bone_track(rotate(1, vec![Key::new(0.0, 1.0)])));
+    let walk = data.add_clip(Clip::new("walk", 1.0).with_bone_track(rotate(1, vec![Keyframe::new(0.0, 0.0)])));
+    let run = data.add_clip(Clip::new("run", 0.5).with_bone_track(rotate(1, vec![Keyframe::new(0.0, 1.0)])));
     SkeletonGraph::new(
         vec![("speed", AnimationParameter::Float(0.0))],
         vec![SkeletonState::new(
@@ -442,11 +451,11 @@ fn slot_tracks_swap_attachments_hide_slots_and_reorder_drawing() {
     let tex = pixel();
     data.add_attachment(0, "fist", SpritePart::new(tex));
     let mut slot = SlotTrack::new(0);
-    slot.attachment = vec![Key::new(0.5, Some("fist".into()))];
+    slot.attachment = vec![Keyframe::new(0.5, Some("fist".into()))];
     let mut hand = SlotTrack::new(1);
-    hand.visible = vec![Key::new(0.0, true), Key::new(0.5, false)];
+    hand.visible = vec![Keyframe::new(0.0, true), Keyframe::new(0.5, false)];
     let mut clip = Clip::new("punch", 1.0).with_slot_track(slot).with_slot_track(hand);
-    clip.draw_order = vec![Key::new(0.5, Some(Arc::from([1u16, 0].as_slice())))];
+    clip.draw_order = vec![Keyframe::new(0.5, Some(Arc::from([1u16, 0].as_slice())))];
     data.add_clip(clip);
     let mut s = Skeleton::new(Arc::new(data));
     assert_eq!(s.attachment(0), Some("arm"), "the first attachment is the rest one");
@@ -893,7 +902,9 @@ fn skeletons_built_in_code_are_not_saved_but_the_entity_is() {
 #[test]
 fn the_built_in_update_advances_skeletons_and_skips_manual_ones() {
     let mut data = arm();
-    data.add_clip(Clip::new("swing", 1.0).with_bone_track(rotate(1, vec![Key::new(0.0, 0.0), Key::new(1.0, 1.0)])));
+    data.add_clip(
+        Clip::new("swing", 1.0).with_bone_track(rotate(1, vec![Keyframe::new(0.0, 0.0), Keyframe::new(1.0, 1.0)])),
+    );
     let data = Arc::new(data);
     Game::new("t", 1, 1).run_headless(0, |ctx| {
         let mut auto = Skeleton::new(data.clone());
@@ -983,7 +994,7 @@ fn deform_tracks_need_a_mesh_to_move() {
     use ponko::skeleton2d::DeformTrack;
     let mut data = arm();
     let mut bend = DeformTrack::new(0, 0, "arm");
-    bend.keys = vec![Key::new(0.0, Arc::from([Vec2::ZERO; 4]))];
+    bend.keys = vec![Keyframe::new(0.0, Arc::from([Vec2::ZERO; 4]))];
     data.add_clip(Clip::new("bend", 1.0).with_deform_track(bend));
 }
 
@@ -999,7 +1010,7 @@ fn deform_keys_carry_four_offsets_per_vertex() {
         ClippingMask::new(vec![corner(Vec2::ZERO), corner(Vec2::X)], None),
     );
     let mut bend = DeformTrack::new(0, 0, "mask");
-    bend.keys = vec![Key::new(0.0, Arc::from([Vec2::ZERO; 2]))];
+    bend.keys = vec![Keyframe::new(0.0, Arc::from([Vec2::ZERO; 2]))];
     data.add_clip(Clip::new("bend", 1.0).with_deform_track(bend));
 }
 
@@ -1027,7 +1038,7 @@ fn transform_constraints_cant_follow_their_own_bone() {
 #[test]
 fn clip_ids_play_like_names_and_a_typo_lists_the_clips() {
     let mut data = arm();
-    let keys = vec![Key::new(0.0, 0.0), Key::new(1.0, 1.0)];
+    let keys = vec![Keyframe::new(0.0, 0.0), Keyframe::new(1.0, 1.0)];
     data.add_clip(Clip::new("idle", 1.0));
     data.add_clip(Clip::new("swing", 1.0).with_bone_track(rotate(1, keys)));
     let data = Arc::new(data);
@@ -1092,7 +1103,7 @@ fn a_rig_built_in_code_sets_its_rest_slots_and_shears() {
 fn a_graph_lists_its_parameters_and_states_and_can_be_switched_by_hand() {
     let mut data = arm();
     let idle = data.add_clip(Clip::new("idle", 1.0));
-    let wave = data.add_clip(Clip::new("wave", 1.0).with_bone_track(rotate(1, vec![Key::new(0.0, 1.0)])));
+    let wave = data.add_clip(Clip::new("wave", 1.0).with_bone_track(rotate(1, vec![Keyframe::new(0.0, 1.0)])));
     let graph = SkeletonGraph::new(
         vec![("happy", AnimationParameter::Bool(false))],
         vec![

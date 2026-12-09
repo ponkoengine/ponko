@@ -1154,8 +1154,8 @@ impl Graphics {
     /// # use ponko::prelude::*;
     /// Game::new("t", 1, 1).run_headless(0, |ctx| {
     ///     let skeleton = ponko::anim::Skeleton::new(vec![
-    ///         ponko::anim::Joint::new("base", None),
-    ///         ponko::anim::Joint::new("top", 0).with_rest(ponko::d3::Transform::at(vec3(0.0, 1.0, 0.0))),
+    ///         ponko::anim::SkeletonJoint::new("base", None),
+    ///         ponko::anim::SkeletonJoint::new("top", 0).with_rest(ponko::d3::Transform::at(vec3(0.0, 1.0, 0.0))),
     ///     ]);
     ///     let mut post = ponko::render::MeshData::cube(0.2);
     ///     // Corners above the middle follow the top joint.

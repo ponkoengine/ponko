@@ -7,13 +7,13 @@ use std::sync::Arc;
 
 use ponko::anim::{
     AnimationClip, AnimationEvent, AnimationGraph, AnimationGraphError, AnimationLayer, AnimationParameter,
-    AnimationState, AnimationTrack, Animator, Interpolation, Joint, JointAnimation, LayerId, Motion, MotionChild,
-    ParamId, Skeleton, StateId,
+    AnimationState, AnimationTrack, Animator, Interpolation, JointAnimation, LayerId, Motion, MotionChild, ParamId,
+    Skeleton, SkeletonJoint, StateId,
 };
 use ponko::prelude::*;
 
 fn skeleton() -> Skeleton {
-    Skeleton::new(vec![Joint::new("root", None)])
+    Skeleton::new(vec![SkeletonJoint::new("root", None)])
 }
 
 /// A one-second clip holding the root at `x`.

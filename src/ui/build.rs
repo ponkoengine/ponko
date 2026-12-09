@@ -5,7 +5,8 @@
 //! [`UiBuilder::id`] hands back its [`UiId`]. Nothing new is stored in the
 //! tree except the theme, which gives new nodes their [`UiPaint`].
 
-use super::retained::{Ui, UiId, UiPaint, UiTextAlign, UiWidget};
+use super::retained::{Ui, UiId, UiPaint, UiWidget};
+use crate::text::TextAlign;
 use crate::ui::UiStyle;
 use crate::{color::Color, text::Font, texture::Texture};
 use taffy::prelude::*;
@@ -714,12 +715,12 @@ impl UiTheme {
     /// field's text is centred.
     /// ```
     /// use ponko::prelude::*;
-    /// use ponko::ui::{UiTextAlign, UiWidget};
+    /// use ponko::{text::TextAlign, ui::UiWidget};
     /// let theme = ponko::ui::UiTheme::default();
     /// assert_eq!(theme.paint(UiWidget::Label).background.a, 0.0);
     /// assert_eq!(theme.paint(UiWidget::Button).background, theme.control);
-    /// assert_eq!(theme.paint(UiWidget::Button).align, UiTextAlign::Center);
-    /// assert_eq!(theme.paint(UiWidget::Label).align, UiTextAlign::Start);
+    /// assert_eq!(theme.paint(UiWidget::Button).align, TextAlign::Center);
+    /// assert_eq!(theme.paint(UiWidget::Label).align, TextAlign::Start);
     /// ```
     pub fn paint(&self, widget: UiWidget) -> UiPaint {
         let (background, border_width) = match widget {
@@ -749,8 +750,8 @@ impl UiTheme {
         // A button's, a number field's and a key-binding field's text is
         // centred; the rest start at their left.
         let align = match widget {
-            UiWidget::Button | UiWidget::NumberField | UiWidget::KeyBinding => UiTextAlign::Center,
-            _ => UiTextAlign::Start,
+            UiWidget::Button | UiWidget::NumberField | UiWidget::KeyBinding => TextAlign::Center,
+            _ => TextAlign::Start,
         };
         UiPaint {
             background,
@@ -995,10 +996,10 @@ impl UiBuilder<'_> {
     /// use ponko::prelude::*;
     /// let mut ui = ponko::ui::Ui::default();
     /// let root = ui.root().id();
-    /// let id = ui.label(root, "Hi").align(ponko::ui::UiTextAlign::Center).id();
-    /// assert_eq!(ui.paint(id).unwrap().align, ponko::ui::UiTextAlign::Center);
+    /// let id = ui.label(root, "Hi").align(ponko::text::TextAlign::Center).id();
+    /// assert_eq!(ui.paint(id).unwrap().align, ponko::text::TextAlign::Center);
     /// ```
-    pub fn align(self, align: UiTextAlign) -> Self {
+    pub fn align(self, align: TextAlign) -> Self {
         self.paint_with(|p| p.align = align)
     }
     /// Image or background texture; `slice > 0` draws it as nine patches

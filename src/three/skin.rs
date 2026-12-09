@@ -16,8 +16,8 @@ use ponko_ecs::{Component, Entity, Without, World};
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// let shoulder = ponko::anim::Joint::new("shoulder", None);
-/// let elbow = ponko::anim::Joint::new("elbow", 0).with_rest(ponko::d3::Transform::at(vec3(0.0, -0.3, 0.0)));
+/// let shoulder = ponko::anim::SkeletonJoint::new("shoulder", None);
+/// let elbow = ponko::anim::SkeletonJoint::new("elbow", 0).with_rest(ponko::d3::Transform::at(vec3(0.0, -0.3, 0.0)));
 /// let arm = ponko::anim::Skeleton::new(vec![shoulder, elbow]);
 /// assert_eq!(arm.find("elbow"), Some(1));
 /// ```
@@ -26,7 +26,7 @@ use ponko_ecs::{Component, Entity, Without, World};
 /// [`new`](Self::new) and [`with_rest`](Self::with_rest).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Joint {
+pub struct SkeletonJoint {
     /// Its name, for finding it and for binding meshes made for another
     /// skeleton with the same names.
     pub name: String,
@@ -41,14 +41,14 @@ pub struct Joint {
     pub visible: bool,
 }
 
-impl Joint {
+impl SkeletonJoint {
     /// A joint called `name` hanging from `parent` (an earlier joint's
     /// index, or `None` for a root), at rest where its parent is; place it
     /// with [`with_rest`](Self::with_rest).
     /// ```
-    /// use ponko::anim::Joint;
-    /// let hip = Joint::new("hip", None);
-    /// let knee = Joint::new("knee", 0);
+    /// use ponko::anim::SkeletonJoint;
+    /// let hip = SkeletonJoint::new("hip", None);
+    /// let knee = SkeletonJoint::new("knee", 0);
     /// assert_eq!((hip.parent, knee.parent), (None, Some(0)));
     /// ```
     #[must_use]
@@ -96,7 +96,7 @@ impl Joint {
 /// ```
 #[derive(Debug, Clone, Component)]
 pub struct Skeleton {
-    joints: Arc<[Joint]>,
+    joints: Arc<[SkeletonJoint]>,
     pub(crate) morphs: MorphPose,
     /// Where each joint sits relative to its parent, as the next frame
     /// draws it; starts at the rest pose. Joints past its end stay at rest.
@@ -113,7 +113,7 @@ impl Skeleton {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let root = ponko::anim::Joint::new("root", None).with_rest(ponko::d3::Transform::at(vec3(0.0, 1.0, 0.0)));
+    /// let root = ponko::anim::SkeletonJoint::new("root", None).with_rest(ponko::d3::Transform::at(vec3(0.0, 1.0, 0.0)));
     /// let s = ponko::anim::Skeleton::new(vec![root]);
     /// assert_eq!(s.joint_matrix(0), Mat4::from_translation(vec3(0.0, 1.0, 0.0)));
     /// ```
@@ -123,7 +123,7 @@ impl Skeleton {
     /// If a joint's parent isn't an earlier joint, or there are more than
     /// 65536 joints; [`try_new`](Self::try_new) returns those as errors.
     #[must_use]
-    pub fn new(joints: Vec<Joint>) -> Self {
+    pub fn new(joints: Vec<SkeletonJoint>) -> Self {
         Self::try_new(joints).unwrap_or_else(|e| panic!("Skeleton::new: {}", e.message()))
     }
 
@@ -139,12 +139,12 @@ impl Skeleton {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// use ponko::anim::{Joint, Skeleton};
-    /// let orphan = Joint::new("hand", 3);
+    /// use ponko::anim::{SkeletonJoint, Skeleton};
+    /// let orphan = SkeletonJoint::new("hand", 3);
     /// let err = Skeleton::try_new(vec![orphan]).unwrap_err();
     /// assert_eq!(err.kind(), ErrorKind::Invalid);
     /// ```
-    pub fn try_new(joints: Vec<Joint>) -> Result<Self, crate::error::Error> {
+    pub fn try_new(joints: Vec<SkeletonJoint>) -> Result<Self, crate::error::Error> {
         use crate::error::{Error, ErrorKind};
         if joints.len() > 1 << 16 {
             return Err(Error::new(
@@ -168,7 +168,7 @@ impl Skeleton {
         Ok(Self::from_shared(joints.into()))
     }
 
-    pub(crate) fn from_shared(joints: Arc<[Joint]>) -> Self {
+    pub(crate) fn from_shared(joints: Arc<[SkeletonJoint]>) -> Self {
         let pose = joints.iter().map(|j| j.rest).collect();
         let rest_hidden = joints.iter().any(|j| !j.visible);
         let mut s = Self {
@@ -186,11 +186,11 @@ impl Skeleton {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let s = ponko::anim::Skeleton::new(vec![ponko::anim::Joint::new("hip", None)]);
+    /// let s = ponko::anim::Skeleton::new(vec![ponko::anim::SkeletonJoint::new("hip", None)]);
     /// assert_eq!(s.joints()[0].name, "hip");
     /// ```
     #[must_use]
-    pub fn joints(&self) -> &[Joint] {
+    pub fn joints(&self) -> &[SkeletonJoint] {
         &self.joints
     }
 
@@ -198,7 +198,7 @@ impl Skeleton {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let s = ponko::anim::Skeleton::new(vec![ponko::anim::Joint::new("hip", None)]);
+    /// let s = ponko::anim::Skeleton::new(vec![ponko::anim::SkeletonJoint::new("hip", None)]);
     /// assert_eq!(s.find("hip"), Some(0));
     /// assert_eq!(s.find("tail"), None);
     /// ```
@@ -211,7 +211,7 @@ impl Skeleton {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let mut s = ponko::anim::Skeleton::new(vec![ponko::anim::Joint::new("hip", None)]);
+    /// let mut s = ponko::anim::Skeleton::new(vec![ponko::anim::SkeletonJoint::new("hip", None)]);
     /// s.pose[0].position.y = 3.0;
     /// s.reset_pose();
     /// assert_eq!(s.pose[0], ponko::d3::Transform::default());
@@ -242,8 +242,8 @@ impl Skeleton {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let root = ponko::anim::Joint::new("root", None).with_rest(ponko::d3::Transform::at(vec3(0.0, 1.0, 0.0)));
-    /// let tip = ponko::anim::Joint::new("tip", 0).with_rest(ponko::d3::Transform::at(vec3(0.0, 2.0, 0.0)));
+    /// let root = ponko::anim::SkeletonJoint::new("root", None).with_rest(ponko::d3::Transform::at(vec3(0.0, 1.0, 0.0)));
+    /// let tip = ponko::anim::SkeletonJoint::new("tip", 0).with_rest(ponko::d3::Transform::at(vec3(0.0, 2.0, 0.0)));
     /// let mut s = ponko::anim::Skeleton::new(vec![root, tip]);
     /// s.pose[0].rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
     /// let at = s.joint_matrix(1).transform_point3(Vec3::ZERO);
@@ -276,8 +276,8 @@ impl Skeleton {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// use ponko::anim::{AnimatedProperty, AnimationClip, AnimationTrack, Interpolation, Joint, PropertyAnimation, Skeleton};
-    /// let mut s = Skeleton::new(vec![Joint::new("lamp", None)]);
+    /// use ponko::anim::{AnimatedProperty, AnimationClip, AnimationTrack, Interpolation, SkeletonJoint, PropertyAnimation, Skeleton};
+    /// let mut s = Skeleton::new(vec![SkeletonJoint::new("lamp", None)]);
     /// let off = AnimationTrack::new(vec![0.0, 1.0], vec![Vec4::X, Vec4::ZERO], Interpolation::Step);
     /// let blink = AnimationClip::new("blink", &s, vec![])
     ///     .with_property_tracks(vec![PropertyAnimation::new(AnimatedProperty::JointVisible(0), off)]);
@@ -298,8 +298,8 @@ impl Skeleton {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// use ponko::anim::{AnimatedProperty, Joint, Skeleton};
-    /// let mut s = Skeleton::new(vec![Joint::new("lamp", None)]);
+    /// use ponko::anim::{AnimatedProperty, SkeletonJoint, Skeleton};
+    /// let mut s = Skeleton::new(vec![SkeletonJoint::new("lamp", None)]);
     /// s.set_property(AnimatedProperty::JointVisible(0), Vec4::ZERO);
     /// assert!(!s.joint_visible(0));
     /// ```
@@ -308,12 +308,12 @@ impl Skeleton {
     }
 
     /// Whether joint `joint` itself shows this frame: its rest visibility
-    /// ([`Joint::visible`]) unless a clip keys it. A shown joint under a
+    /// ([`SkeletonJoint::visible`]) unless a clip keys it. A shown joint under a
     /// hidden one still isn't drawn. Joints past the end show.
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// let s = ponko::anim::Skeleton::new(vec![ponko::anim::Joint::new("lid", None).with_visible(false)]);
+    /// let s = ponko::anim::Skeleton::new(vec![ponko::anim::SkeletonJoint::new("lid", None).with_visible(false)]);
     /// assert!(!s.joint_visible(0));
     /// assert!(s.joint_visible(7));
     /// ```
@@ -352,11 +352,11 @@ impl Skeleton {
         &self.matrices
     }
 
-    pub(crate) fn shares_joints(&self, joints: &Arc<[Joint]>) -> bool {
+    pub(crate) fn shares_joints(&self, joints: &Arc<[SkeletonJoint]>) -> bool {
         Arc::ptr_eq(&self.joints, joints)
     }
 
-    pub(crate) fn shared_joints(&self) -> &Arc<[Joint]> {
+    pub(crate) fn shared_joints(&self) -> &Arc<[SkeletonJoint]> {
         &self.joints
     }
 }
@@ -441,7 +441,7 @@ impl AttachToJoint {
 /// modelled, and a sphere around the corners it moves.
 #[derive(Debug)]
 pub(crate) struct MeshSkin {
-    pub joints: Arc<[Joint]>,
+    pub joints: Arc<[SkeletonJoint]>,
     /// Per slot: index into `joints`.
     pub slots: Vec<u16>,
     pub inverse_binds: Vec<Mat4>,
@@ -451,7 +451,7 @@ pub(crate) struct MeshSkin {
 }
 
 impl MeshSkin {
-    pub fn new(joints: Arc<[Joint]>, slots: Vec<u16>, inverse_binds: Vec<Mat4>, data: &MeshData) -> Self {
+    pub fn new(joints: Arc<[SkeletonJoint]>, slots: Vec<u16>, inverse_binds: Vec<Mat4>, data: &MeshData) -> Self {
         let n = slots.len();
         let mut boxes = vec![(Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)); n];
         for_each_influence(data, |corner, slot| {
@@ -1091,8 +1091,8 @@ mod tests {
 
     fn arm() -> Skeleton {
         Skeleton::new(vec![
-            Joint::new("root", None),
-            Joint::new("tip", 0).with_rest(Transform3D::at(vec3(0.0, 1.0, 0.0))),
+            SkeletonJoint::new("root", None),
+            SkeletonJoint::new("tip", 0).with_rest(Transform3D::at(vec3(0.0, 1.0, 0.0))),
         ])
     }
 
@@ -1167,10 +1167,10 @@ mod tests {
     #[test]
     fn a_hidden_joint_zeroes_its_matrix_and_those_under_it() {
         let mut s = Skeleton::new(vec![
-            Joint::new("root", None),
-            Joint::new("arm", 0).with_rest(Transform3D::at(vec3(0.0, 1.0, 0.0))),
-            Joint::new("hand", 1),
-            Joint::new("other", 0),
+            SkeletonJoint::new("root", None),
+            SkeletonJoint::new("arm", 0).with_rest(Transform3D::at(vec3(0.0, 1.0, 0.0))),
+            SkeletonJoint::new("hand", 1),
+            SkeletonJoint::new("other", 0),
         ]);
         s.update();
         assert!(s.matrices().iter().all(|m| *m != Mat4::ZERO));
@@ -1189,7 +1189,10 @@ mod tests {
 
     #[test]
     fn a_joint_hidden_at_rest_stays_hidden_until_a_clip_shows_it() {
-        let mut s = Skeleton::new(vec![Joint::new("root", None), Joint::new("lid", 0).with_visible(false)]);
+        let mut s = Skeleton::new(vec![
+            SkeletonJoint::new("root", None),
+            SkeletonJoint::new("lid", 0).with_visible(false),
+        ]);
         s.update();
         assert_eq!(s.matrices()[1], Mat4::ZERO);
         s.set_property(AnimatedProperty::JointVisible(1), glam::Vec4::X);
@@ -1453,7 +1456,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "doesn't come before it")]
     fn parents_come_first() {
-        let _ = Skeleton::new(vec![Joint::new("loop", 0)]);
+        let _ = Skeleton::new(vec![SkeletonJoint::new("loop", 0)]);
     }
 }
 

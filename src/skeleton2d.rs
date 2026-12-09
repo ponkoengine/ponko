@@ -44,7 +44,7 @@
 //!
 //! ```
 //! use ponko::prelude::*;
-//! use ponko::skeleton2d::{BonePose, BoneTrack, Clip, Key, Skeleton, SkeletonData, SpritePart};
+//! use ponko::skeleton2d::{BonePose, BoneTrack, Clip, Keyframe, Skeleton, SkeletonData, SpritePart};
 //! use std::sync::Arc;
 //!
 //! Game::new("puppet", 320, 240).run_headless(0, |ctx| {
@@ -56,7 +56,7 @@
 //!     let part = SpritePart::new(pixel).with_size(vec2(24.0, 6.0)).with_pivot(vec2(0.0, 0.5));
 //!     data.add_attachment(slot, "arm", part);
 //!     let mut wave = BoneTrack::new(arm);
-//!     wave.rotate = vec![Key::new(0.0, -0.5), Key::new(0.5, 0.5), Key::new(1.0, -0.5)];
+//!     wave.rotate = vec![Keyframe::new(0.0, -0.5), Keyframe::new(0.5, 0.5), Keyframe::new(1.0, -0.5)];
 //!     data.add_clip(Clip::new("wave", 1.0).with_bone_track(wave));
 //!
 //!     let mut puppet = Skeleton::new(Arc::new(data));
@@ -85,9 +85,18 @@ mod spine;
 
 pub use atlas::SpineAtlas;
 pub use clip::{
-    Bezier, BoneChannel, BoneTrack, ChannelTrack, Clip, Curve, DeformTrack, IkTrack, Key, PathTrack, PhysicsTrack,
+    Bezier, BoneChannel, BoneTrack, ChannelTrack, Clip, Curve, DeformTrack, IkTrack, Keyframe, PathTrack, PhysicsTrack,
     SlotTrack, TransformTrack,
 };
+
+/// The 0.2.0 name of [`Keyframe`]. Renamed because `skeleton2d::Key` and
+/// the keyboard `Key` of the prelude clashed when both modules were glob-imported.
+/// Goes in 0.3.0.
+#[deprecated(
+    since = "0.2.1",
+    note = "renamed `ponko::skeleton2d::Keyframe`: `Key` clashed with the keyboard `Key` of the prelude"
+)]
+pub type Key<T> = Keyframe<T>;
 pub use data::{
     Attachment, Bone, BonePose, ClipId, ClipRef, ClippingMask, IkConstraint, MeshVertex, SkeletonData, SkeletonError,
     SkinnedMesh, Slot, SpritePart, TransformConstraint,

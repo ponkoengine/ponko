@@ -201,14 +201,14 @@ impl Channels for Color {
 /// A value at a time, in seconds from the clip's start.
 ///
 /// ```
-/// use ponko::skeleton2d::{Curve, Key};
-/// let up = Key::new(0.5, 30f32.to_radians());
-/// let snap = Key::new(1.0, 0.0).with_curve(Curve::Stepped);
+/// use ponko::skeleton2d::{Curve, Keyframe};
+/// let up = Keyframe::new(0.5, 30f32.to_radians());
+/// let snap = Keyframe::new(1.0, 0.0).with_curve(Curve::Stepped);
 /// assert_eq!(up.curve, Curve::Linear);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct Key<T> {
+pub struct Keyframe<T> {
     /// Seconds from the clip's start.
     pub time: f32,
     /// The value.
@@ -217,7 +217,7 @@ pub struct Key<T> {
     pub curve: Curve,
 }
 
-impl<T> Key<T> {
+impl<T> Keyframe<T> {
     /// `value` at `time` seconds, going linearly to the next key.
     #[must_use]
     pub fn new(time: f32, value: T) -> Self {
@@ -243,15 +243,15 @@ pub struct BoneTrack {
     /// The bone.
     pub bone: usize,
     /// Added to the rest translation.
-    pub translate: Vec<Key<Vec2>>,
+    pub translate: Vec<Keyframe<Vec2>>,
     /// Added to the rest rotation, in radians. Values go straight from one
     /// key to the next (from 0 to 2π is a full turn), not the shorter way.
-    pub rotate: Vec<Key<f32>>,
+    pub rotate: Vec<Keyframe<f32>>,
     /// Multiplies the rest scale.
-    pub scale: Vec<Key<Vec2>>,
+    pub scale: Vec<Keyframe<Vec2>>,
     /// Added to the rest shear, in radians (see
     /// [`BonePose::shear`](super::BonePose::shear)).
-    pub shear: Vec<Key<Vec2>>,
+    pub shear: Vec<Keyframe<Vec2>>,
     /// One axis of the translation, scale or shear keyed on its own, with
     /// its own key times (Spine's `translatex`, `scaley`... timelines).
     /// Applied after the tracks above: a channel replaces that axis of
@@ -280,14 +280,14 @@ pub enum BoneChannel {
 /// Keys of one axis of a bone's pose.
 ///
 /// ```
-/// use ponko::skeleton2d::{BoneChannel, BoneTrack, ChannelTrack, Key};
+/// use ponko::skeleton2d::{BoneChannel, BoneTrack, ChannelTrack, Keyframe};
 /// let mut hop = BoneTrack::new(1);
 /// // Up and down twice while x is keyed once: y alone, its own times.
 /// hop.channels.push(ChannelTrack::new(
 ///     BoneChannel::TranslateY,
-///     vec![Key::new(0.0, 0.0), Key::new(0.25, -8.0), Key::new(0.5, 0.0), Key::new(0.75, -8.0), Key::new(1.0, 0.0)],
+///     vec![Keyframe::new(0.0, 0.0), Keyframe::new(0.25, -8.0), Keyframe::new(0.5, 0.0), Keyframe::new(0.75, -8.0), Keyframe::new(1.0, 0.0)],
 /// ));
-/// hop.channels.push(ChannelTrack::new(BoneChannel::TranslateX, vec![Key::new(0.0, 0.0), Key::new(1.0, 40.0)]));
+/// hop.channels.push(ChannelTrack::new(BoneChannel::TranslateX, vec![Keyframe::new(0.0, 0.0), Keyframe::new(1.0, 40.0)]));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -295,13 +295,13 @@ pub struct ChannelTrack {
     /// The axis it keys.
     pub channel: BoneChannel,
     /// Its keys.
-    pub keys: Vec<Key<f32>>,
+    pub keys: Vec<Keyframe<f32>>,
 }
 
 impl ChannelTrack {
     /// Keys `keys` of axis `channel`.
     #[must_use]
-    pub fn new(channel: BoneChannel, keys: Vec<Key<f32>>) -> Self {
+    pub fn new(channel: BoneChannel, keys: Vec<Keyframe<f32>>) -> Self {
         Self { channel, keys }
     }
 }
@@ -327,7 +327,7 @@ pub struct DeformTrack {
     /// The mesh's name in the slot.
     pub attachment: Arc<str>,
     /// The offsets from each key on.
-    pub keys: Vec<Key<Arc<[Vec2]>>>,
+    pub keys: Vec<Keyframe<Arc<[Vec2]>>>,
 }
 
 impl DeformTrack {
@@ -349,9 +349,9 @@ impl DeformTrack {
 /// the constraint's own; crossfades and blends mix the mix.
 ///
 /// ```
-/// use ponko::skeleton2d::{IkTrack, Key};
+/// use ponko::skeleton2d::{IkTrack, Keyframe};
 /// let mut reach = IkTrack::new(0);
-/// reach.mix = vec![Key::new(0.0, 0.0), Key::new(0.5, 1.0)]; // IK fades in
+/// reach.mix = vec![Keyframe::new(0.0, 0.0), Keyframe::new(0.5, 1.0)]; // IK fades in
 /// ```
 #[derive(Debug, Clone, PartialEq, Default)]
 #[non_exhaustive]
@@ -359,10 +359,10 @@ pub struct IkTrack {
     /// The IK constraint, by index.
     pub constraint: usize,
     /// How much it applies, 0 to 1.
-    pub mix: Vec<Key<f32>>,
+    pub mix: Vec<Keyframe<f32>>,
     /// Which way two bones bend, from each key on (from the stronger side
     /// of a crossfade).
-    pub bend_positive: Vec<Key<bool>>,
+    pub bend_positive: Vec<Keyframe<bool>>,
 }
 
 impl IkTrack {
@@ -385,13 +385,13 @@ pub struct TransformTrack {
     /// The transform constraint, by index.
     pub constraint: usize,
     /// Its rotate mix.
-    pub mix_rotate: Vec<Key<f32>>,
+    pub mix_rotate: Vec<Keyframe<f32>>,
     /// Its x and y translate mixes.
-    pub mix_translate: Vec<Key<Vec2>>,
+    pub mix_translate: Vec<Keyframe<Vec2>>,
     /// Its x and y scale mixes.
-    pub mix_scale: Vec<Key<Vec2>>,
+    pub mix_scale: Vec<Keyframe<Vec2>>,
     /// Its y shear mix.
-    pub mix_shear_y: Vec<Key<f32>>,
+    pub mix_shear_y: Vec<Keyframe<f32>>,
 }
 
 impl TransformTrack {
@@ -414,13 +414,13 @@ pub struct PathTrack {
     /// The path constraint, by index.
     pub constraint: usize,
     /// Where the first bone goes along the path.
-    pub position: Vec<Key<f32>>,
+    pub position: Vec<Keyframe<f32>>,
     /// The gap between bones.
-    pub spacing: Vec<Key<f32>>,
+    pub spacing: Vec<Keyframe<f32>>,
     /// Its rotate mix.
-    pub mix_rotate: Vec<Key<f32>>,
+    pub mix_rotate: Vec<Keyframe<f32>>,
     /// Its x and y translate mixes.
-    pub mix_translate: Vec<Key<Vec2>>,
+    pub mix_translate: Vec<Keyframe<Vec2>>,
 }
 
 impl PathTrack {
@@ -443,19 +443,19 @@ pub struct PhysicsTrack {
     /// The physics constraint, by index; `None`: every one.
     pub constraint: Option<usize>,
     /// Its inertia.
-    pub inertia: Vec<Key<f32>>,
+    pub inertia: Vec<Keyframe<f32>>,
     /// Its strength.
-    pub strength: Vec<Key<f32>>,
+    pub strength: Vec<Keyframe<f32>>,
     /// Its damping.
-    pub damping: Vec<Key<f32>>,
+    pub damping: Vec<Keyframe<f32>>,
     /// Its mass.
-    pub mass: Vec<Key<f32>>,
+    pub mass: Vec<Keyframe<f32>>,
     /// Its wind.
-    pub wind: Vec<Key<f32>>,
+    pub wind: Vec<Keyframe<f32>>,
     /// Its gravity.
-    pub gravity: Vec<Key<f32>>,
+    pub gravity: Vec<Keyframe<f32>>,
     /// Its mix.
-    pub mix: Vec<Key<f32>>,
+    pub mix: Vec<Keyframe<f32>>,
     /// Seconds from the clip's start at which its springs start over from
     /// where the bone is (in time order).
     pub reset: Vec<f32>,
@@ -519,11 +519,11 @@ pub struct SlotTrack {
     /// The slot.
     pub slot: usize,
     /// The attachment it shows from each key on (`None`: nothing).
-    pub attachment: Vec<Key<Option<Arc<str>>>>,
+    pub attachment: Vec<Keyframe<Option<Arc<str>>>>,
     /// Whether it is drawn, from each key on.
-    pub visible: Vec<Key<bool>>,
+    pub visible: Vec<Keyframe<bool>>,
     /// Its tint, replacing the slot's rest color.
-    pub color: Vec<Key<Color>>,
+    pub color: Vec<Keyframe<Color>>,
 }
 
 impl SlotTrack {
@@ -542,9 +542,9 @@ impl SlotTrack {
 ///
 /// ```
 /// use ponko::prelude::*;
-/// use ponko::skeleton2d::{BoneTrack, Clip, Key};
+/// use ponko::skeleton2d::{BoneTrack, Clip, Keyframe};
 /// let mut wave = BoneTrack::new(1);
-/// wave.rotate = vec![Key::new(0.0, 0.0), Key::new(0.5, 1.0), Key::new(1.0, 0.0)];
+/// wave.rotate = vec![Keyframe::new(0.0, 0.0), Keyframe::new(0.5, 1.0), Keyframe::new(1.0, 0.0)];
 /// let clip = Clip::new("wave", 1.0).with_bone_track(wave).with_event(0.5, "peak");
 /// assert_eq!(clip.events[0].time, 0.5); // normalized: half way
 /// ```
@@ -561,7 +561,7 @@ pub struct Clip {
     pub slots: Vec<SlotTrack>,
     /// Draw orders: from each key on, the slots drawn bottom to top (every
     /// slot once); `None` goes back to the rest order.
-    pub draw_order: Vec<Key<Option<Arc<[u16]>>>>,
+    pub draw_order: Vec<Keyframe<Option<Arc<[u16]>>>>,
     /// Mesh deforms, at most one per mesh.
     pub deform: Vec<DeformTrack>,
     /// IK constraint keys, at most one track per constraint.
@@ -806,7 +806,7 @@ impl Clip {
     /// Writes the constraint values it keys at `seconds` over `out` (laid
     /// out as `layout` says).
     pub(crate) fn sample_constraints(&self, seconds: f32, layout: &ConstraintLayout, out: &mut [f32]) {
-        let mut put = |at: usize, keys: &[Key<f32>]| {
+        let mut put = |at: usize, keys: &[Keyframe<f32>]| {
             if let Some(v) = sample(keys, seconds) {
                 out[at] = v;
             }
@@ -848,7 +848,7 @@ impl Clip {
                 }
             }
         }
-        let mut pair = |at: usize, keys: &[Key<Vec2>]| {
+        let mut pair = |at: usize, keys: &[Keyframe<Vec2>]| {
             if let Some(v) = sample(keys, seconds) {
                 out[at] = v.x;
                 out[at + 1] = v.y;
@@ -871,10 +871,10 @@ impl Clip {
     /// given (IK, transform, path, physics) and has numbers in time order.
     pub(crate) fn check_constraints(&self, counts: [usize; 4]) -> Result<(), SkeletonError> {
         let name = &self.name;
-        let ok1 = |keys: &[Key<f32>]| {
+        let ok1 = |keys: &[Keyframe<f32>]| {
             keys.iter().all(|k| k.value.is_finite() && k.curve.is_valid()) && in_order(keys.iter().map(|k| k.time))
         };
-        let ok2 = |keys: &[Key<Vec2>]| {
+        let ok2 = |keys: &[Keyframe<Vec2>]| {
             keys.iter().all(|k| k.value.is_finite() && k.curve.is_valid()) && in_order(keys.iter().map(|k| k.time))
         };
         let bad = |what: &str, i: usize| {
@@ -942,7 +942,7 @@ fn in_order(times: impl Iterator<Item = f32>) -> bool {
 
 /// The value of `keys` at `time`: the first key's before it, the last's
 /// after it, between two keys their curve's. `None` without keys.
-pub(crate) fn sample<T: Channels>(keys: &[Key<T>], time: f32) -> Option<T> {
+pub(crate) fn sample<T: Channels>(keys: &[Keyframe<T>], time: f32) -> Option<T> {
     let next = keys.partition_point(|k| k.time <= time);
     if next == 0 {
         return keys.first().map(|k| k.value.clone());
@@ -962,7 +962,7 @@ pub(crate) fn sample<T: Channels>(keys: &[Key<T>], time: f32) -> Option<T> {
 
 /// Writes the offsets of deform `keys` at `time` into `out` (resized to
 /// them). `false` without keys.
-pub(crate) fn sample_deform(keys: &[Key<Arc<[Vec2]>>], time: f32, out: &mut Vec<Vec2>) -> bool {
+pub(crate) fn sample_deform(keys: &[Keyframe<Arc<[Vec2]>>], time: f32, out: &mut Vec<Vec2>) -> bool {
     if keys.is_empty() {
         return false;
     }
@@ -981,7 +981,7 @@ pub(crate) fn sample_deform(keys: &[Key<Arc<[Vec2]>>], time: f32, out: &mut Vec<
 }
 
 /// The key of `keys` in effect at `time` (the last at or before it).
-pub(crate) fn step<T>(keys: &[Key<T>], time: f32) -> Option<&T> {
+pub(crate) fn step<T>(keys: &[Keyframe<T>], time: f32) -> Option<&T> {
     let next = keys.partition_point(|k| k.time <= time);
     next.checked_sub(1).map(|i| &keys[i].value)
 }
