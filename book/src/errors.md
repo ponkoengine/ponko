@@ -22,6 +22,7 @@ in their first hour, and how to choose between a panic and an `Error`.
 | Loaded a save slot that is missing, damaged or newer | which, the slots there are, how to get on | [A save that won't load](#a-save-that-wont-load) |
 | Named a component the game never registered | the entity, the call to register it, near names | [A component not registered for reflection](#a-component-not-registered-for-reflection) |
 | Opened a scene as a prefab, or the other way round | what the file is and which call loads it | [A scene, save or prefab of the wrong kind](#a-scene-save-or-prefab-of-the-wrong-kind) |
+| Left a comma or a quote out of a scene or prefab | the file, line and column, the line with a caret, what JSON allows | [A scene or prefab that isn't valid JSON](#a-scene-or-prefab-that-isnt-valid-json) |
 | Ran on a machine with no usable GPU | the GPU's words, the driver, backend and headless fixes | [No GPU to draw with](#no-gpu-to-draw-with) |
 | Queried or ordered systems in a way the schedule refuses | the system, the component, the call to make instead | [Systems the schedule refuses](#systems-the-schedule-refuses) |
 
@@ -169,6 +170,27 @@ A file from a newer ponko says to update the engine (`unsupported save
 version 99 (this engine reads 1): the save was written by a newer ponko: ...`,
 and the same for prefabs), and one with no `format` field at all says it isn't
 a file ponko wrote.
+
+## A scene or prefab that isn't valid JSON
+
+Scenes and prefabs are JSON, which allows less than Rust or RON: names in
+double quotes, a comma between entries and none after the last, no
+comments. A file edited by hand that breaks one of those rules names the
+file, the line and the column, shows the line with a caret under the
+place, and says what JSON allows (**not in 0.2.0**, which gives the first
+line only):
+
+```text
+ponko: levels/one.json: trailing comma at line 5 column 1
+ 5 | }
+   | ^
+Hint: scenes and prefabs are JSON: names in double quotes, a comma between entries and none after the last, no comments
+```
+
+The caret marks where the reader gave up, which is the place the slip
+shows: a trailing comma is reported at the `}` after it, a missing one at
+the name that follows. A file cut short ends with "Hint: the file ends
+before every `{` and `[` in it is closed".
 
 ## A save that won't load
 

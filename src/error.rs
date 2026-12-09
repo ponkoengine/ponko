@@ -228,6 +228,37 @@ impl From<crate::nav::NavBakeError> for Error {
     }
 }
 
+/// A scene's or prefab's JSON that doesn't parse: serde_json's words (which
+/// end "at line 3 column 5"), then that line of `text` with a caret under
+/// the column, and for a syntax slip what JSON allows. The caller adds the
+/// file's name with [`Error::context`].
+pub(crate) fn json_syntax(text: &str, e: &serde_json::Error) -> Error {
+    use serde_json::error::Category;
+    let mut message = e.to_string();
+    let hint = match e.classify() {
+        Category::Syntax => {
+            "Hint: scenes and prefabs are JSON: names in double quotes, a comma between entries and none after \
+             the last, no comments"
+        }
+        Category::Eof => "Hint: the file ends before every `{` and `[` in it is closed",
+        Category::Io | Category::Data => return Error::new(ErrorKind::Json, message),
+    };
+    if let Some(source) = e.line().checked_sub(1).and_then(|n| text.lines().nth(n)) {
+        let number = e.line().to_string();
+        // Tabs stay tabs, so the caret lines up however they are shown.
+        let indent: String = source
+            .chars()
+            .take(e.column().saturating_sub(1))
+            .map(|c| if c == '\t' { '\t' } else { ' ' })
+            .collect();
+        let gutter = " ".repeat(number.len());
+        message.push_str(&format!("\n {number} | {source}\n {gutter} | {indent}^"));
+    }
+    message.push('\n');
+    message.push_str(hint);
+    Error::new(ErrorKind::Json, message)
+}
+
 /// `unwrap` for the panicking twin of a `try_*` call: panics with the
 /// error's own message. With `#[track_caller]` on the calling function too,
 /// the panic names the game's line (`src/main.rs:4:28`), not the engine's,
