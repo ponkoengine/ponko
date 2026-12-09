@@ -2293,6 +2293,138 @@ impl Renderer3D {
     }
 }
 
+/// What composing the material shaders again for new parts (see
+/// `Shaders::set_parts`) needs to build their crowd pipelines off the frame
+/// too, so the first frame drawing the new sets builds none: the crowd
+/// layouts and the crowd entries drawn now.
+pub(super) struct CrowdParts {
+    layouts: (wgpu::PipelineLayout, wgpu::PipelineLayout),
+    input_layouts: [Option<(wgpu::PipelineLayout, wgpu::PipelineLayout)>; 2],
+    height_layouts: [Option<(wgpu::PipelineLayout, wgpu::PipelineLayout)>; 3],
+    /// Each drawn entry's material set, sides, crossfade, and which of its
+    /// prepass pipelines with the reflections' normals were built.
+    drawn: Vec<(Weak<ShaderPipelines>, Sides, bool, [bool; 2])>,
+}
+
+/// One crowd entry built off the frame for a set composed with new parts.
+pub(super) struct CrowdBuilt {
+    sides: Sides,
+    fade: bool,
+    pipelines: Option<(Pipelines, super::shaders::SideBuilder)>,
+    prepass_normals: [Option<wgpu::RenderPipeline>; 2],
+}
+
+impl Crowds {
+    /// The crowd entries drawn now and what building them needs, for a
+    /// composition built off the frame; `None` without crowds on the GPU.
+    pub(super) fn parts(&self) -> Option<CrowdParts> {
+        let shared = self.shared.as_ref()?;
+        if self.sets.is_empty() {
+            return None;
+        }
+        Some(CrowdParts {
+            layouts: shared.layouts.clone(),
+            input_layouts: shared.input_layouts.clone(),
+            height_layouts: shared.height_layouts.clone(),
+            drawn: self
+                .sets
+                .iter()
+                .filter(|s| s.pipelines.is_some())
+                .map(|s| {
+                    let built = [
+                        s.prepass_normals[0].get().is_some(),
+                        s.prepass_normals[1].get().is_some(),
+                    ];
+                    (s.set.clone(), s.sides, s.fade, built)
+                })
+                .collect(),
+        })
+    }
+
+    /// Takes the entries built for `set` (composed with new parts): its
+    /// crowds draw with them from now on.
+    pub(super) fn adopt(&mut self, set: &Arc<ShaderPipelines>, targets: TargetKey, built: Vec<CrowdBuilt>) {
+        for b in built {
+            let prepass_normals: [std::sync::OnceLock<wgpu::RenderPipeline>; 2] = Default::default();
+            for (slot, pipeline) in prepass_normals.iter().zip(b.prepass_normals) {
+                if let Some(pipeline) = pipeline {
+                    let _ = slot.set(pipeline);
+                }
+            }
+            let (pipelines, builder) = b.pipelines.unzip();
+            self.sets.push(CrowdSet {
+                set: Arc::downgrade(set),
+                sides: b.sides,
+                fade: b.fade,
+                targets,
+                pipelines,
+                builder,
+                prepass_normals,
+            });
+        }
+    }
+}
+
+impl CrowdParts {
+    /// The crowd entries `old` had, built for `new` (the same material
+    /// shader composed with new parts, from `source`: its crowd module as
+    /// `Shaders::compose_like` makes it), on the calling thread.
+    pub(super) fn build_for(
+        &self,
+        device: &wgpu::Device,
+        old: &ShaderPipelines,
+        new: &ShaderPipelines,
+        source: &str,
+    ) -> Vec<CrowdBuilt> {
+        let wanted: Vec<_> = self
+            .drawn
+            .iter()
+            .filter(|(set, ..)| std::ptr::eq(set.as_ptr(), old))
+            .collect();
+        if wanted.is_empty() {
+            return Vec::new();
+        }
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("crowd material"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let layouts = if new.height_slot {
+            self.height_layouts[new.inputs.layout_index()].as_ref()
+        } else {
+            new.inputs.index().and_then(|i| self.input_layouts[i].as_ref())
+        };
+        let (layout, shadow_layout) = layouts.unwrap_or(&self.layouts);
+        let builder = super::shaders::SideBuilder {
+            module,
+            layout: layout.clone(),
+            shadow_layout: shadow_layout.clone(),
+            crowd: true,
+            ..new.builder.clone()
+        };
+        let mut out = Vec::with_capacity(wanted.len());
+        for &&(_, sides, fade, normals) in &wanted {
+            let instancing = if fade { Instancing::Crossfade } else { Instancing::Plain };
+            let variant = ShaderVariant::new(sides, instancing);
+            let pipelines = builder.build(variant);
+            let prepass_normals = [false, true]
+                .map(|cutout| normals[usize::from(cutout)].then(|| builder.build_prepass_normals(variant, cutout)));
+            out.push(CrowdBuilt {
+                sides,
+                fade,
+                pipelines: Some((pipelines, builder.clone())),
+                prepass_normals,
+            });
+        }
+        match super::end_scope(scope, false) {
+            Ok(None) | Err(_) => out,
+            // The old set's crowd module built; this one may not: its
+            // crowds are built on the frame as before, which says why.
+            Ok(Some(_)) => Vec::new(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

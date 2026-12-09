@@ -272,19 +272,38 @@ impl Renderer3D {
     /// Composes the material shaders with the parts this frame draws (see
     /// `Shaders::set_parts`): the tent filters while `Lighting::shadow_filter`
     /// is one, and the read of the light shafts' own pass while
-    /// `Sky::light_shaft_mode` runs it. Like a new sample count, it waits
-    /// for pending shader verdicts, which could otherwise bring back sets
+    /// `Sky::light_shaft_mode` runs it. The new sets are built off the
+    /// frame; like a new sample count, putting them in place waits for
+    /// pending shader verdicts, which could otherwise bring back sets
     /// composed the old way.
     fn prepare_shader_parts(&mut self, scene: &crate::three::Scene3D<'_>) {
-        if !self.shader_checks.is_empty() {
-            return;
-        }
         let tents = matches!(
             scene.lighting.shadow_filter,
             crate::render::ShadowFilter::Tent5 | crate::render::ShadowFilter::Tent7
         );
         let shaft_read = scene.sky.light_shaft_mode.pass_scale().is_some();
-        self.shaders.set_parts(tents, shaft_read);
+        let (crowds, stencil) = (&self.crowds, &self.stencil);
+        if self
+            .shaders
+            .set_parts(tents, shaft_read, self.shader_checks.is_empty(), || {
+                super::shaders::Companions {
+                    crowds: crowds.parts(),
+                    stencil: stencil.parts(),
+                }
+            })
+        {
+            self.adopt_crowd_parts();
+        }
+    }
+
+    /// The crowd pipelines built with material sets composed for new parts
+    /// (see `Shaders::set_parts`), taken by the crowds.
+    pub(super) fn adopt_crowd_parts(&mut self) {
+        let targets = self.shaders.cache.targets;
+        for (old, new, with) in self.shaders.take_adopted() {
+            self.crowds.adopt(&new, targets, with.crowds);
+            self.stencil.adopt(&old, &new, with.stencil);
+        }
     }
 
     /// Rebuilds what draws into the scene depth apart from the material

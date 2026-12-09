@@ -30,6 +30,14 @@ use crate::three::{Instance3D, ShaderDiagnostic, ShaderKind};
 
 pub(super) use super::vertex_motion::VertexPast;
 
+mod parts;
+pub(super) use parts::{Companions, OffFrame, Wait};
+
+/// The most shader sets the first frame's parts are composed for inside
+/// that frame (see [`Shaders::set_parts`]); with more they are built off
+/// the frame like any later change.
+const FIRST_FRAME_SETS: usize = 8;
+
 /// Every material shader's pipelines, and what they are built with.
 pub(super) struct Shaders {
     /// Pipeline layouts of the material shaders: lit passes, and the
@@ -64,6 +72,9 @@ pub(super) struct Shaders {
     /// Whether the scene depth is read as a float texture (see
     /// [`reads_depth_as_float`]).
     float_depth: bool,
+    /// The composition the frames ask for, built off the frame (see
+    /// [`Shaders::set_parts`]).
+    parts: parts::Parts,
 }
 
 impl Shaders {
@@ -127,6 +138,7 @@ impl Shaders {
             #[cfg(not(target_arch = "wasm32"))]
             disk_file: None,
             float_depth,
+            parts: Default::default(),
         }
     }
 
@@ -159,71 +171,70 @@ impl Shaders {
     /// or without them, as this frame draws: each costs every pixel that
     /// has it, used or not (see [`with_tent_filters`], [`with_light_shafts`]).
     /// When either changes, every material shader is composed again and its
-    /// pipelines rebuilt, as for a new sample count; returns whether that
-    /// happened. Until then a frame that wants a part draws without it: the
-    /// tents as the fixed 3x3 filter, the shafts marched in the material.
-    pub(super) fn set_parts(&mut self, tents: bool, shaft_read: bool) -> bool {
-        let features = Features {
+    /// pipelines built again, on threads of their own while the frames keep
+    /// drawing with the sets they have; the new sets are put in place in
+    /// the frame after all are built, and the old ones are kept for a
+    /// switch back (see `shaders/parts.rs`). Until then a frame that wants
+    /// a part draws without it: the tents as the fixed 3x3 filter, the
+    /// shafts marched in the material. Returns whether the sets frames draw
+    /// with changed. `adopt`: no shader verdict is pending that could bring
+    /// back a set composed the old way.
+    ///
+    /// The first frame's parts are composed at once, inside it, while there
+    /// are few shader sets (a scene set up before its first frame, a game's
+    /// menu before its world loads): nothing was drawn before that could
+    /// keep drawing. Shaders made while a composition is built off the
+    /// frame are composed for the parts it builds (see
+    /// [`Shaders::compose_features`]).
+    pub(super) fn set_parts(
+        &mut self,
+        tents: bool,
+        shaft_read: bool,
+        adopt: bool,
+        with: impl FnOnce() -> parts::Companions,
+    ) -> bool {
+        let first = !self.parts_asked();
+        let wanted = Features {
             tents,
             // Only a device with the image's slot ever reads it.
             shaft_read: shaft_read && self.features.shafts,
             ..self.features
         };
-        if features == self.features {
-            return false;
+        self.want_parts(wanted);
+        if first && adopt && wanted != self.features && self.cache.live().count() <= FIRST_FRAME_SETS {
+            self.rebuild(self.samples, self.cache.targets.depth, wanted);
+            return true;
         }
-        self.rebuild(self.samples, self.cache.targets.depth, features);
-        true
+        self.settle_parts(Wait::No, adopt, with)
     }
 
-    /// Every set's pipelines built again for `samples` and `depth`, and with
-    /// `features` (its module composed again where those changed).
+    /// Every set's pipelines built again for `samples` and `depth`, at once.
     fn rebuild(&mut self, samples: u32, depth: wgpu::TextureFormat, features: Features) {
-        let recompose = features != self.features;
+        // What was being built or kept for other parts is for the old targets.
+        self.parts.reset();
         let mut cache = MaterialCache::new(TargetKey {
             samples,
             depth,
             ..self.cache.targets
         });
         cache.counters = self.cache.counters.clone();
+        let reuse = features == self.features;
         for (key, old) in self.cache.live() {
-            let module = if recompose {
-                let start = crate::perf::Instant::now();
-                let drawn = super::vertex_motion::with_past(&key.module.source);
-                let source = with_device_parts(
-                    compose_storage(&drawn, features.decals, features.gi, features.storage),
-                    features,
-                );
-                let module = old.builder.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                    label: Some("material"),
-                    source: wgpu::ShaderSource::Wgsl(for_samples(&source, samples, self.float_depth)),
-                });
-                cache.counters.compiled(start.elapsed());
-                module
+            let new = if reuse {
+                let builder = SideBuilder {
+                    samples,
+                    depth,
+                    ..old.builder.clone()
+                };
+                old.rebuilt_with(builder, &cache.counters)
             } else {
-                old.builder.module.clone()
-            };
-            let builder = SideBuilder {
-                samples,
-                depth,
-                module,
-                ..old.builder.clone()
-            };
-            let new = ShaderPipelines {
-                sides: Sides::ALL
-                    .map(|sides| builder.timed_build(ShaderVariant::new(sides, Instancing::Plain), &cache.counters)),
-                fade: Default::default(),
-                shared: Default::default(),
-                view_model_cutout: Default::default(),
-                prepass_normals: Default::default(),
-                drawn: std::sync::atomic::AtomicU8::new(old.drawn.load(std::sync::atomic::Ordering::Relaxed)),
-                builder,
-                counters: cache.counters.clone(),
-                in_use: true,
-                inputs: old.inputs,
-                height_slot: old.height_slot,
-                reads_scene: old.reads_scene,
-                moves_vertices: old.moves_vertices,
+                let at = Composition {
+                    features,
+                    samples,
+                    depth,
+                    float_depth: self.float_depth,
+                };
+                recomposed(&key.module.source, &old, at, &cache.counters, None)
             };
             // Keep warmed variants warm, and retain sharing between shader ids.
             for variant in ShaderVariant::ALL {
@@ -331,8 +342,24 @@ impl Shaders {
     /// from now on every new shader's with it. Returns how many variant
     /// sets are built and how many there are (see
     /// `Renderer3D::warm_pipelines_until`).
-    pub(super) fn warm_step(&mut self, deadline: Option<crate::perf::Instant>) -> (usize, usize) {
+    /// A composition being built for new parts (see [`Shaders::set_parts`])
+    /// is waited for first, as far as `deadline` allows, and counted: the
+    /// sets it replaces aren't warmed. `adopt` as for `set_parts`.
+    pub(super) fn warm_step(
+        &mut self,
+        deadline: Option<crate::perf::Instant>,
+        adopt: bool,
+        with: impl FnOnce() -> parts::Companions,
+    ) -> (usize, usize) {
         self.warm_variants = true;
+        if !self.parts_settled() {
+            self.settle_parts(deadline.map_or(Wait::Done, Wait::Until), adopt, with);
+            if !self.parts_settled() {
+                let per_set = ShaderVariant::ALL.len();
+                let (built, total) = self.parts_progress().unwrap_or((0, 1));
+                return (built * per_set, total.max(built + 1) * per_set);
+            }
+        }
         let mut sets: Vec<&Arc<ShaderPipelines>> = Vec::with_capacity(self.sets.len());
         for set in &self.sets {
             if !sets.iter().any(|other| Arc::ptr_eq(other, set)) {
@@ -378,7 +405,7 @@ impl Shaders {
     ) -> Result<(Arc<ShaderPipelines>, shader_checks::LaterVerdict), Box<ShaderDiagnostic>> {
         let key = self.cache.key(ModuleKey {
             source: user.into(),
-            features: self.features,
+            features: self.compose_features(),
         });
         if let Some(shared) = self.cache.get(&key) {
             // A reload with unchanged code finds its own set: nothing shared.
@@ -419,9 +446,13 @@ impl Shaders {
         compose: impl Fn(&str, bool, bool) -> String,
     ) -> Option<String> {
         let (key, _) = self.cache.live().find(|(_, s)| Arc::ptr_eq(s, set))?;
-        let drawn = super::vertex_motion::with_past(&key.module.source);
-        let source = with_device_parts(compose(&drawn, self.features.decals, self.features.gi), self.features);
-        Some(for_samples(&source, self.samples, self.float_depth).into_owned())
+        Some(composed_like(
+            &key.module.source,
+            self.features,
+            self.samples,
+            self.float_depth,
+            compose,
+        ))
     }
 
     /// Compiles a material shader that no other shader shares.
@@ -432,8 +463,9 @@ impl Shaders {
         user: &str,
         defer: bool,
     ) -> Result<(ShaderPipelines, shader_checks::LaterVerdict), Box<ShaderDiagnostic>> {
-        let storage = self.features.storage;
-        let (decals, gi) = (self.features.decals, self.features.gi);
+        let features = self.compose_features();
+        let storage = features.storage;
+        let (decals, gi) = (features.decals, features.gi);
         let variant = material_variant(decals, gi, storage);
         if !storage {
             crate::render::shader_diagnostics::require_material_storage(name, &variant, user)?;
@@ -441,17 +473,17 @@ impl Shaders {
         // Checked as the game wrote it, so messages quote its own code;
         // drawn with its reads of the last frame (see `vertex_motion.rs`).
         let drawn = super::vertex_motion::with_past(user);
-        let source = with_device_parts(compose_storage(user, decals, gi, storage), self.features);
+        let source = with_device_parts(compose_storage(user, decals, gi, storage), features);
         crate::render::diagnose(name, ShaderKind::Material, &variant, &source)?;
         let source = match drawn {
             std::borrow::Cow::Borrowed(_) => source,
             std::borrow::Cow::Owned(ref code) => {
-                with_device_parts(compose_storage(code, decals, gi, storage), self.features)
+                with_device_parts(compose_storage(code, decals, gi, storage), features)
             }
         };
         let past = super::vertex_motion::vertex_past(&drawn, &source);
         let inputs = MaterialInputMode::of(user);
-        let height_slot = height_in_material(user, self.features);
+        let height_slot = height_in_material(user, features);
         let layouts = if height_slot {
             self.height_layouts[inputs.layout_index()].as_ref()
         } else {
@@ -485,6 +517,60 @@ impl Shaders {
             Err(verdict) => Ok((pipelines, Some((variant, verdict)))),
         }
     }
+}
+
+/// What a set is composed and built for.
+#[derive(Clone, Copy)]
+pub(super) struct Composition {
+    pub(super) features: Features,
+    pub(super) samples: u32,
+    pub(super) depth: wgpu::TextureFormat,
+    pub(super) float_depth: bool,
+}
+
+/// The game's code `source` composed by `compose` (from the code as drawn,
+/// with decals and global illumination as `features` have them) and the
+/// device parts `features` name, for `samples` per pixel.
+fn composed_like(
+    source: &str,
+    features: Features,
+    samples: u32,
+    float_depth: bool,
+    compose: impl Fn(&str, bool, bool) -> String,
+) -> String {
+    let drawn = super::vertex_motion::with_past(source);
+    let composed = with_device_parts(compose(&drawn, features.decals, features.gi), features);
+    for_samples(&composed, samples, float_depth).into_owned()
+}
+
+/// `old`'s set (made from the game's code `source`) composed again with
+/// `features` and built for `samples` and `depth`: its plain variants only,
+/// built on the calling thread while `off_frame` is active.
+fn recomposed(
+    source: &str,
+    old: &ShaderPipelines,
+    at: Composition,
+    counters: &Arc<pipeline_cache::Counters>,
+    off_frame: Option<Arc<OffFrame>>,
+) -> ShaderPipelines {
+    let start = crate::perf::Instant::now();
+    let storage = at.features.storage;
+    let composed = composed_like(source, at.features, at.samples, at.float_depth, |user, decals, gi| {
+        compose_storage(user, decals, gi, storage)
+    });
+    let module = old.builder.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("material"),
+        source: wgpu::ShaderSource::Wgsl(composed.into()),
+    });
+    counters.compiled(start.elapsed());
+    let builder = SideBuilder {
+        samples: at.samples,
+        depth: at.depth,
+        module,
+        off_frame,
+        ..old.builder.clone()
+    };
+    old.rebuilt_with(builder, counters)
 }
 
 /// The shader source for a frame of `samples` per pixel. Sources are written
@@ -798,6 +884,26 @@ impl ShaderPipelines {
             }
             self.builder.timed_build(variant, &self.counters)
         })
+    }
+
+    /// A set like this one, built by `builder`: its plain variants now,
+    /// the others when first drawn.
+    fn rebuilt_with(&self, builder: SideBuilder, counters: &Arc<pipeline_cache::Counters>) -> ShaderPipelines {
+        ShaderPipelines {
+            sides: Sides::ALL.map(|sides| builder.timed_build(ShaderVariant::new(sides, Instancing::Plain), counters)),
+            fade: Default::default(),
+            shared: Default::default(),
+            view_model_cutout: Default::default(),
+            prepass_normals: Default::default(),
+            drawn: std::sync::atomic::AtomicU8::new(self.drawn.load(std::sync::atomic::Ordering::Relaxed)),
+            builder,
+            counters: counters.clone(),
+            in_use: true,
+            inputs: self.inputs,
+            height_slot: self.height_slot,
+            reads_scene: self.reads_scene,
+            moves_vertices: self.moves_vertices,
+        }
     }
 
     /// Whether a frame drew `variant` (not only warming built it).
@@ -1591,6 +1697,7 @@ pub(super) fn build_pipelines(
         past,
         crowd: false,
         cache,
+        off_frame: None,
     };
     ShaderPipelines {
         sides: Sides::ALL.map(|sides| builder.timed_build(ShaderVariant::new(sides, Instancing::Plain), counters)),
@@ -1631,9 +1738,18 @@ pub(super) struct SideBuilder {
     /// The driver's pipeline cache, where the backend has one (see
     /// `Renderer3D::open_pipeline_cache`).
     pub(super) cache: Option<wgpu::PipelineCache>,
+    /// Set while it builds off the frame (see `shaders/parts.rs`): its
+    /// pipelines are then built on the calling thread, never on the frame
+    /// pool, whose threads the frames need meanwhile.
+    pub(super) off_frame: Option<Arc<OffFrame>>,
 }
 
 impl SideBuilder {
+    /// Whether it builds off the frame now.
+    fn off_frame(&self) -> bool {
+        self.off_frame.as_ref().is_some_and(|o| o.active())
+    }
+
     /// The pipeline of `role` in `variant` with a material's stencil state
     /// (see `stencil.rs`): the same as [`SideBuilder::build`]'s but for
     /// the stencil. Only the color roles have one (`None` for the others).
@@ -2177,14 +2293,18 @@ impl SideBuilder {
         .map(AtOnce::new);
         let mut coverage = (samples > 1).then(|| [&prepass_coverage as Job, &opaque_coverage].map(AtOnce::new));
         let mut still = (self.past.any() && !self.crowd).then(|| AtOnce::new(&velocity_still));
-        build_at_once(
-            device,
-            fixed
-                .iter_mut()
-                .chain(coverage.iter_mut().flatten())
-                .chain(still.as_mut())
-                .collect(),
-        );
+        // Off the frame they are built one after another on this thread
+        // (`AtOnce::take`): the frame pool's threads are the frames'.
+        if !self.off_frame() {
+            build_at_once(
+                device,
+                fixed
+                    .iter_mut()
+                    .chain(coverage.iter_mut().flatten())
+                    .chain(still.as_mut())
+                    .collect(),
+            );
+        }
         let [
             prepass,
             prepass_cutout,

@@ -2168,7 +2168,14 @@ impl Renderer3D {
         // switch to it now, as the next frame would, so nothing built here
         // is rebuilt for the new format.
         self.prepare_stencil(device);
-        let (built, total) = self.shaders.warm_step(deadline);
+        let (crowds, stencil) = (&self.crowds, &self.stencil);
+        let (built, total) = self
+            .shaders
+            .warm_step(deadline, self.shader_checks.is_empty(), || shaders::Companions {
+                crowds: crowds.parts(),
+                stencil: stencil.parts(),
+            });
+        self.adopt_crowd_parts();
         // Then the stencil materials' own pipelines, all at once (few).
         let (stencil_built, stencil_total) = if built >= total { self.stencil.warm() } else { (0, 0) };
         (built + stencil_built, total + stencil_total)
@@ -2201,6 +2208,30 @@ impl Renderer3D {
     /// Saves the driver's pipeline cache (see `Graphics::save_pipeline_cache`).
     pub fn save_pipeline_cache(&self) -> std::io::Result<usize> {
         self.shaders.save_disk_cache()
+    }
+
+    /// Waits for the material shaders' composition the frames last asked
+    /// for (see `Shaders::set_parts`) and puts it in place: what the next
+    /// frame draws is then composed with the parts it wants.
+    #[cfg(test)]
+    pub fn settle_shader_parts(&mut self) -> bool {
+        let (crowds, stencil) = (&self.crowds, &self.stencil);
+        let changed = self
+            .shaders
+            .settle_parts(shaders::Wait::Done, self.shader_checks.is_empty(), || {
+                shaders::Companions {
+                    crowds: crowds.parts(),
+                    stencil: stencil.parts(),
+                }
+            });
+        self.adopt_crowd_parts();
+        changed
+    }
+
+    /// Whether the material shaders are composed as the frames last asked.
+    #[cfg(test)]
+    pub fn shader_parts_settled(&self) -> bool {
+        self.shaders.parts_settled()
     }
 
     /// Whether every variant of shader `id` is built.

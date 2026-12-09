@@ -633,7 +633,10 @@ impl Graphics {
     /// frame until [`PipelineWarmup::done`](crate::render::PipelineWarmup::done),
     /// drawing the bar from [`PipelineWarmup::fraction`](crate::render::PipelineWarmup::fraction).
     /// A build in progress finishes, so a call can run past `budget` by one
-    /// build. Done at once in headless runs.
+    /// build. Done at once in headless runs. Material shaders being composed
+    /// again for a new shadow filter or light shaft mode (see
+    /// [`ShadowFilter`](crate::render::ShadowFilter)) count too: it isn't
+    /// done until their new pipelines are drawn with.
     ///
     /// ```
     /// # use ponko::prelude::*;

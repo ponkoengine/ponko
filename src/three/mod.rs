@@ -1660,9 +1660,16 @@ pub(crate) const MAX_SHADOW_SUN_SIZE: f32 = 10.0;
 ///
 /// Material shaders have the tents' code only while a tent is chosen, since
 /// having it costs every lit pixel even when unused: switching between a
-/// tent and another filter composes them again and rebuilds their pipelines,
-/// as a new sample count does, so choose the filter once (a setting), not
-/// from frame to frame.
+/// tent and another filter composes them again and builds their pipelines
+/// again, on threads of their own while the frames go on (a tent chosen
+/// meanwhile draws as [`Softest`](Self::Softest)'s 3x3 filter), and the new
+/// set is drawn once all of it is built. Shaders made meanwhile are
+/// composed for the new filter at once. The set drawn before is kept, so
+/// switching back draws at once. A loading screen can wait for it with
+/// [`Graphics::warm_render_pipelines_for`](crate::gfx::Graphics::warm_render_pipelines_for).
+/// The first frame's filter is composed inside that frame while there are
+/// only a few shaders (a scene set up before it, a menu before a world).
+/// Choose the filter once (a setting), not from frame to frame.
 /// ```
 /// use ponko::render::{Lighting, ShadowFilter};
 /// assert_eq!(Lighting::default().shadow_filter, ShadowFilter::Softest);
