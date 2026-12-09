@@ -56,6 +56,7 @@ struct Frame {
     sky_kit: array<vec4<f32>, 6>, // the sky kit's clouds, moon and cloud shadows (zero without it)
     fog_tint: array<vec4<f32>, 2>, // the height fog's tint toward the sun and away from it (rgb); [0].w: 1 when either isn't white
     terrain_height: array<vec4<f32>, 2>, // the terrain height map: [0] corner x, corner z, 1 / width, 1 / depth (0 without a map); [1] steps along x, steps along z, the height outside, 0
+    render_origin: vec4<f32>, // xyz: camera-relative rendering's render origin (see ponko_render_origin), 0 with it off; w: 0
 };
 
 struct MaterialData {
@@ -236,6 +237,16 @@ var<private> motion_past_items: bool;
 // `material.custom`) can pick the last frame's here.
 fn drawing_last_frame() -> bool {
     return motion_past_time;
+}
+
+// Where the world positions a material sees are measured from: the render
+// origin of camera-relative rendering (`Graphics::set_camera_relative`), a
+// point near the camera on a 1,024 m grid, or zero with it off (the
+// default) and in target cameras, window views and probe views. `vertex`
+// and `surface` see `position` and `world` minus it; add it back for a
+// pattern fixed to the world (at the precision of the absolute position).
+fn ponko_render_origin() -> vec3<f32> {
+    return frame.render_origin.xyz;
 }
 
 // This model's own emissive strength: a `ModelEmissive` on its entity, or

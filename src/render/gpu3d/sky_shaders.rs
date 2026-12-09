@@ -316,7 +316,7 @@ impl Renderer3D {
         queue: &wgpu::Queue,
         (to_sun, camera, stars): (glam::Vec3, glam::Vec3, f32),
         size: (u32, u32),
-        unjittered: glam::Mat4,
+        unjittered: (glam::Mat4, glam::Vec3),
     ) -> [[f32; 4]; 6] {
         let Some(kit) = self.kit else {
             return [[0.0; 4]; 6];

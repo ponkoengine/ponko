@@ -2898,6 +2898,7 @@ impl Ctx {
         }
         {
             crate::profile_scope!("render/collect/main");
+            self.gfx.frame3d.camera_relative = self.gfx.camera_relative;
             self.gfx.frame3d.collect(
                 &mut self.world,
                 &self.gfx.assets3d,
