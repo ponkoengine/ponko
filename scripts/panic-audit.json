@@ -3269,17 +3269,17 @@
     "reason": "Internal invariant: .iter()             .filter(|f| f.channel == frame.channel)             .max_by(|a, b| a.weight.total_cmp(&b.weight))             .unwrap();",
     "site": "src/three/skin.rs:1377"
   },
+  "src/three/skin.rs:10cb2fb59c2e833b": {
+    "classification": "forwarded-error",
+    "construction": "panic!(\"Skeleton::new: {}\", e.message())",
+    "reason": "Skeleton::new, the panicking twin of try_new (documented under Panics): re-raises the Error's own message.",
+    "site": "src/three/skin.rs:127"
+  },
   "src/three/skin.rs:2d815b5269fcf623": {
     "classification": "invariant",
     "construction": ".unwrap()",
     "reason": "Internal invariant: .iter()             .filter(|f| f.channel == frame.channel)             .min_by(|a, b| a.weight.total_cmp(&b.weight))             .unwrap();",
     "site": "src/three/skin.rs:1372"
-  },
-  "src/three/skin.rs:527cdf3a83e2b038": {
-    "classification": "forwarded-error",
-    "construction": "panic!(\"Skeleton::new: {}\", e.message())",
-    "reason": "Preserves setup/runtime policy; displays the checked operation error. /// 65536 joints; [`try_new`](Self::try_new) returns those as errors.     #[must_use]     pub fn new(joints: Vec<Joint>) -> Self {         Self::try_new(joints).unwrap_or_else(|e| panic!(\"Skeleton::new: {}\", e.message()))",
-    "site": "src/three/skin.rs:117"
   },
   "src/three/sky_shader.rs:e3f3ca4a1246a2f3": {
     "classification": "invariant",
