@@ -24,8 +24,9 @@
 //! **What it needs:** the `audio` feature and an output device to be heard.
 //! The device opens the first time a sound is loaded or played. If there is
 //! none (servers, CI), the feature is off, or the run is headless,
-//! everything here still works and is simply silent, so game code never
-//! needs a special case. Positional sound needs the `3d` feature.
+//! everything here still works and is simply silent (a game with a window
+//! built without the feature says so once, on its first sound), so game
+//! code never needs a special case. Positional sound needs the `3d` feature.
 
 #![deny(missing_docs)]
 
@@ -1120,6 +1121,47 @@ mod backend {
     }
 }
 
+/// What a game with a window hears about a sound it played in a build
+/// without the `audio` feature (said once, on the first sound).
+#[cfg_attr(feature = "audio", allow(dead_code))]
+const AUDIO_OFF: &str = "ponko: a sound was played, but this build has no sound: the `audio` cargo feature is off. \
+     It is a default feature: a dependency with `default-features = false` needs `features = [\"audio\", ...]` \
+     (with \"window\" and the others it uses). Every sound call stays silent until then.";
+
+#[cfg(test)]
+mod audio_off_tests {
+    #[test]
+    fn a_sound_in_a_build_without_audio_names_the_feature_and_how_to_turn_it_on() {
+        assert_eq!(
+            super::AUDIO_OFF,
+            "ponko: a sound was played, but this build has no sound: the `audio` cargo feature is off. It is a \
+             default feature: a dependency with `default-features = false` needs `features = [\"audio\", ...]` \
+             (with \"window\" and the others it uses). Every sound call stays silent until then."
+        );
+    }
+
+    /// Without the feature, a played sound is still a handle and still
+    /// listed, and only says so once.
+    #[cfg(not(feature = "audio"))]
+    #[test]
+    fn a_sound_in_a_build_without_audio_plays_silently() {
+        let mut backend = super::backend::Audio::default();
+        let first = backend.play_on(
+            0,
+            super::SoundParams::default(),
+            super::AudioBus::default(),
+            Default::default(),
+        );
+        let second = backend.play_on(
+            0,
+            super::SoundParams::default(),
+            super::AudioBus::default(),
+            Default::default(),
+        );
+        assert_ne!(first, second);
+    }
+}
+
 #[cfg(not(feature = "audio"))]
 mod backend {
     use super::{AudioBus, AudioEffects, BusRegistry, SoundParams};
@@ -1193,6 +1235,10 @@ mod backend {
             (self.make(), samples.len() as f32 / sample_rate.max(1) as f32)
         }
         pub fn play_on(&mut self, _sound: u32, _p: SoundParams, _bus: AudioBus, _effects: AudioEffects) -> u64 {
+            // Headless runs don't get here (`silent_output`): a game with a
+            // window played a sound it will never hear. Said once.
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| eprintln!("{}", super::AUDIO_OFF));
             self.next += 1;
             self.next
         }

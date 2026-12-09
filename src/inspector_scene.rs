@@ -103,6 +103,12 @@ pub(crate) struct SceneEdit {
     pub gizmo2: Gizmo2,
     /// The entity being renamed in the hierarchy, and the name typed so far.
     pub renaming: Option<(Entity, String)>,
+    /// What the hierarchy is searched for (empty: every row).
+    pub search: String,
+    /// The hierarchy's search field takes the keyboard next frame.
+    pub(super) focus_search: bool,
+    /// The hierarchy's search field had the keyboard last frame.
+    search_focused: bool,
     /// The asset browser's list, until refreshed.
     pub(super) assets: Option<AssetList>,
 }
@@ -116,6 +122,9 @@ pub(crate) struct Gizmo2 {
     pub drag: Option<(crate::edit2d::Drag, editor::Before)>,
     /// The handle under the mouse, drawn highlighted.
     pub hover: Option<crate::edit2d::Handle>,
+    /// Where the move being dragged lined up with another entity: the x
+    /// of a vertical guide and the y of a horizontal one (world units).
+    pub guides: [Option<f32>; 2],
 }
 
 impl Default for Gizmo2 {
@@ -126,8 +135,46 @@ impl Default for Gizmo2 {
             snap: crate::edit2d::Snap::pixels(),
             drag: None,
             hover: None,
+            guides: [None; 2],
         }
     }
+}
+
+/// How close (screen pixels) a moved entity's line comes to another
+/// entity's before the move lines them up.
+pub(super) const ALIGN_PIXELS: f32 = 8.0;
+
+/// Where entity `e`'s lines are with world transform `t`: its position,
+/// and its sprite's rectangle (unturned) if it has one.
+pub(super) fn shape2d(world: &ponko_ecs::World, e: Entity, t: crate::d2::Transform) -> crate::edit2d::align::Shape {
+    use crate::edit2d::align::Shape;
+    match world.get::<crate::ecs::Sprite>(e) {
+        Some(s) => {
+            let size = s.region.map_or(s.texture.size(), |r| r.size()) * t.scale.abs();
+            let min = t.position - size * s.pivot;
+            Shape {
+                position: t.position,
+                min,
+                max: min + size,
+            }
+        }
+        None => Shape::point(t.position),
+    }
+}
+
+/// The lines of every 2D entity a move of `moved` can line up with: all
+/// but those moved and what hangs off them.
+fn others2d(ctx: &mut Ctx, moved: &[(Entity, crate::d2::Transform)]) -> Vec<crate::edit2d::align::Shape> {
+    let roots: Vec<Entity> = moved.iter().map(|&(e, _)| e).collect();
+    let carried: std::collections::HashSet<Entity> = editor::tree(&ctx.world, &roots).into_iter().collect();
+    let placed: Vec<(Entity, crate::d2::Transform)> = ctx
+        .world
+        .query::<(Entity, &crate::d2::Transform)>()
+        .iter()
+        .filter(|(e, _)| !carried.contains(e))
+        .map(|(e, t)| (e, *t))
+        .collect();
+    placed.into_iter().map(|(e, t)| shape2d(&ctx.world, e, t)).collect()
 }
 
 /// The 3D gizmo's settings and the drag in progress.
@@ -486,6 +533,7 @@ impl Panels {
             hints: &[String; 3],
             step_max: f32,
             unit: &str,
+            align: bool,
         ) {
             ui.horizontal(|ui| {
                 ui.selectable_value(mode, Mode::Translate, "Move")
@@ -500,6 +548,11 @@ impl Panels {
             });
             ui.horizontal(|ui| {
                 ui.checkbox(&mut snap.on, "Snap");
+                if align {
+                    ui.checkbox(&mut snap.to_entities, "To entities").on_hover_text(
+                        "Moves line up with other entities' centres and sprite edges when they come close",
+                    );
+                }
                 ui.add(
                     egui::DragValue::new(&mut snap.step)
                         .range(0.01..=step_max)
@@ -532,11 +585,18 @@ impl Panels {
         #[cfg(feature = "3d")]
         if self.scene.active3d {
             let g = &mut self.scene.gizmo;
-            rows(ui, (&mut g.mode, &mut g.space, &mut g.snap), &hints, 100.0, "");
+            rows(ui, (&mut g.mode, &mut g.space, &mut g.snap), &hints, 100.0, "", false);
             return;
         }
         let g = &mut self.scene.gizmo2;
-        rows(ui, (&mut g.mode, &mut g.space, &mut g.snap), &hints, 1000.0, " px");
+        rows(
+            ui,
+            (&mut g.mode, &mut g.space, &mut g.snap),
+            &hints,
+            1000.0,
+            " px",
+            true,
+        );
     }
 
     /// The hierarchy: every entity under what it hangs off. Drag a row onto
@@ -551,6 +611,7 @@ impl Panels {
     /// is in it), and the right button opens a menu.
     pub(crate) fn hierarchy_rows(&mut self, ui: &mut Ui, ctx: &mut Ctx, max_height: f32) {
         let nodes = editor::hierarchy(&ctx.world);
+        let (rows, matches) = self.hierarchy_search(ui, ctx, &nodes);
         let labels = {
             use super::keys::Action;
             [
@@ -587,8 +648,8 @@ impl Panels {
             .id_salt("inspector-hierarchy")
             .max_height(max_height)
             .auto_shrink([false, true])
-            .show_rows(ui, ROW_HEIGHT, nodes.len(), |ui, range| {
-                for n in &nodes[range] {
+            .show_rows(ui, ROW_HEIGHT, rows.len(), |ui, range| {
+                for n in rows[range].iter().map(|&i| &nodes[i]) {
                     let e = n.entity;
                     let indent = depth[&e] as f32 * 14.0;
                     if let Some((renamed, text)) = &mut self.scene.renaming
@@ -619,9 +680,18 @@ impl Panels {
                         text = format!("{text}  ({})", link.name().replace('_', " "));
                     }
                     let selected = selection.contains(&e);
+                    let found = matches.contains(&e);
                     ui.horizontal(|ui| {
                         ui.add_space(indent);
                         let row = hierarchy_row(ui, e, selected, &format!("{text}  #{}", e.to_bits()));
+                        if found {
+                            ui.painter().rect_stroke(
+                                row.rect,
+                                2.0,
+                                Stroke::new(1.0, Color32::from_rgb(120, 190, 255)),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
                         if row.double_clicked() {
                             action = Some(RowAction::StartRename(e));
                         } else if row.clicked() {
@@ -672,6 +742,54 @@ impl Panels {
         if let Some(action) = action {
             self.row_action(ctx, action);
         }
+    }
+
+    /// The hierarchy's search field, and the rows it leaves (indices into
+    /// `nodes`, the matches with the rows above them) and the matches.
+    /// **Select all** selects the matches; Esc in the field clears it.
+    fn hierarchy_search(&mut self, ui: &mut Ui, ctx: &Ctx, nodes: &[editor::Node]) -> (Vec<usize>, Vec<Entity>) {
+        if !ui.ctx().egui_wants_keyboard_input()
+            && ui.input(|i| self.keys.pressed(i, super::keys::Action::FindEntities))
+        {
+            self.scene.focus_search = true;
+        }
+        let mut select_all = false;
+        let mut found = (Vec::new(), Vec::new());
+        ui.horizontal(|ui| {
+            let field = ui.add(
+                TextEdit::singleline(&mut self.scene.search)
+                    .id_salt("hierarchy-search")
+                    .hint_text("Search name or component")
+                    .desired_width(170.0),
+            );
+            if std::mem::take(&mut self.scene.focus_search) {
+                field.request_focus();
+            }
+            // The field lets the keyboard go on Esc itself: it had it
+            // last frame.
+            if self.scene.search_focused && ui.input(|i| i.key_pressed(Key::Escape)) {
+                self.scene.search.clear();
+                field.surrender_focus();
+            }
+            self.scene.search_focused = field.has_focus();
+            // After the field, so what was typed this frame counts.
+            found = editor::find::filter_hierarchy(&ctx.world, nodes, &self.scene.search, |e| label(ctx, e));
+            if !self.scene.search.trim().is_empty() {
+                let n = found.1.len();
+                ui.label(RichText::new(format!("{n} found")).weak());
+                select_all = ui
+                    .add_enabled(n > 0, egui::Button::new("Select all").small())
+                    .on_hover_text("Select every entity found")
+                    .clicked();
+            }
+        });
+        if select_all {
+            self.select(None, false);
+            for &e in &found.1 {
+                self.select(Some(e), true);
+            }
+        }
+        found
     }
 
     /// What a drag of `e` in the hierarchy moves: the selection if `e` is
@@ -1008,8 +1126,22 @@ impl Panels {
         let Some((drag, _)) = &self.scene.gizmo2.drag else {
             return;
         };
-        let world_at = Self::camera2d_at(ctx, at).screen_to_world(at);
-        for (e, t) in drag.update(world_at, self.scene.gizmo2.snap) {
+        let camera = Self::camera2d_at(ctx, at);
+        let world_at = camera.screen_to_world(at);
+        let mut moved = drag.update(world_at, self.scene.gizmo2.snap);
+        self.scene.gizmo2.guides = [None; 2];
+        if self.scene.gizmo2.snap.to_entities
+            && let Some(axes) = drag.align_axes()
+            && let Some(&(first, t)) = moved.first()
+        {
+            let reach = ALIGN_PIXELS / camera.zoom.max(1e-6);
+            let lined = crate::edit2d::align::align(shape2d(&ctx.world, first, t), &others2d(ctx, &moved), reach, axes);
+            for (_, t) in &mut moved {
+                t.position += lined.shift;
+            }
+            self.scene.gizmo2.guides = lined.guides;
+        }
+        for (e, t) in moved {
             editor::place_world2d(&mut ctx.world, e, t);
         }
         editor::settle(&mut ctx.world);
@@ -1018,6 +1150,7 @@ impl Panels {
     /// Ends a 2D drag: one undo step for everything it changed (none if
     /// nothing moved).
     pub(super) fn end_gizmo_drag2(&mut self, ctx: &mut Ctx) {
+        self.scene.gizmo2.guides = [None; 2];
         if let Some((_, before)) = self.scene.gizmo2.drag.take() {
             ctx.edit(|ed, ctx| ed.changed(&ctx.world, before));
         }
@@ -1048,6 +1181,22 @@ impl Panels {
     }
 
     /// The 2D gizmo, over the world.
+    /// The lines a dragged move lined up on (see
+    /// [`Gizmo2::guides`]), across the view.
+    pub(super) fn draw_guides2(&self, painter: &egui::Painter, ctx: &Ctx) {
+        let [x, y] = self.scene.gizmo2.guides;
+        let clip = painter.clip_rect();
+        let stroke = Stroke::new(1.0, Color32::from_rgb(255, 80, 200));
+        if let Some(x) = x {
+            let at = ctx.camera.world_to_screen(Vec2::new(x, 0.0)).x;
+            painter.line_segment([egui::pos2(at, clip.top()), egui::pos2(at, clip.bottom())], stroke);
+        }
+        if let Some(y) = y {
+            let at = ctx.camera.world_to_screen(Vec2::new(0.0, y)).y;
+            painter.line_segment([egui::pos2(clip.left(), at), egui::pos2(clip.right(), at)], stroke);
+        }
+    }
+
     pub(super) fn draw_gizmo2(&self, painter: &egui::Painter, ctx: &Ctx) {
         use crate::edit2d::{Handle, Mode};
         let Some(l) = self.gizmo_layout2(ctx) else {
@@ -1495,6 +1644,32 @@ mod tests {
         Panels::default().reparent(&mut ctx, child, Some(parent));
         assert!(ctx.world.get::<crate::hierarchy::Children>(parent).is_some());
         assert_eq!(label(&ctx, parent), "entity");
+    }
+
+    #[test]
+    fn a_sprites_edges_are_lines_a_move_lines_up_with() {
+        let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(1280.0, 720.0));
+        // A 16 by 16 sprite (the texture is never drawn here).
+        let tile = |_: &mut Ctx| {
+            let mut s = crate::ecs::Sprite::new(crate::texture::Texture::new(0, 64, 64));
+            s.region = Some(crate::camera::Rect {
+                min: Vec2::ZERO,
+                max: Vec2::new(16.0, 16.0),
+            });
+            s
+        };
+        let (a, b) = (tile(&mut ctx), tile(&mut ctx));
+        let left = ctx.world.spawn((crate::d2::Transform::at(Vec2::new(0.0, 0.0)), a));
+        let right = ctx.world.spawn((crate::d2::Transform::at(Vec2::new(19.0, 2.0)), b));
+        let t = *ctx.world.get::<crate::d2::Transform>(right).unwrap();
+        let shape = shape2d(&ctx.world, right, t);
+        assert_eq!((shape.min, shape.max), (Vec2::new(11.0, -6.0), Vec2::new(27.0, 10.0)));
+        let others = others2d(&mut ctx, &[(right, t)]);
+        assert_eq!(others.len(), 1, "not itself");
+        let lined = crate::edit2d::align::align(shape, &others, 4.0, [true; 2]);
+        // Its left edge meets the other's right edge; the centres line up.
+        assert_eq!(lined.shift, Vec2::new(-3.0, -2.0));
+        let _ = left;
     }
 
     #[cfg(feature = "3d")]

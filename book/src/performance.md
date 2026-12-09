@@ -1412,6 +1412,77 @@ On macOS, a game in a window is shown at most once per display refresh
 even with vsync off. To measure past 120 FPS, run fullscreen
 (`Game::fullscreen(true)`).
 
+## Allocations per frame
+
+A game that allocates heap memory every frame stutters on weak hardware:
+the allocator takes locks, touches cold memory and now and then asks the
+system for more. The rule the engine follows is no allocation per frame
+in steady state, and three tests count them, each scene's average over
+its frames held to a bound so that an allocation slipping into a hot path
+fails a test instead of shipping:
+
+- `tests/frame_allocs.rs` (`--features physics`): whole headless frames
+  (simulation, frame systems, the retained UI and the draw lists, no
+  window or GPU) under the [counting allocator](profiling.md#count-allocations),
+  120 frames of warm-up, then 240 counted. The whole process counts.
+- `tests/frame_allocs_games.rs` (`--features physics,physics3d,navmesh`):
+  the three reference games played by their packaged smoke tests' players
+  from the title screen to the end, headless, and an animated skinned
+  scene of Shard Grove's characters. A walk-through loads levels, saves and
+  changes screens, so its average is over play, not a pure steady state.
+- `src/render/frame_alloc_render_test.rs` (the library's tests, with the
+  `3d` feature): whole drawn frames offscreen with GPU timing off, the
+  game's thread only. The bound is checked on Metal; other backends print
+  their counts.
+
+Measured on an Apple M4 Max, macOS 27, Rust 1.100, the test profile
+(optimized, with debug assertions), on a machine under heavy load from
+other builds (load average about 45). Allocation counts don't depend on
+the load; these numbers make no claim about time. "Before" is `main` at
+`08a39bc`.
+
+| Scene | Before | After | What is left |
+|---|---|---|---|
+| Empty game | 0.00 | 0.00 | |
+| 2D: 2,000 sprites, 200 falling bodies, a 64 x 64 tile map | 0.74 | 0.74 | rapier's own step as bodies fall asleep (and its debug-build graph checks) |
+| UI screen: a menu, a label changed every frame, drawn text | 0.00 | 0.00 | |
+| Particles: three emitters | 0.00 | 0.00 | |
+| Audio: two looping sounds, a short one twice a second | 0.00 | 0.00 | |
+| Animated skinned 3D: twelve walking characters | 0.03 | 0.03 | none every frame (now and then another thread of the process) |
+| Coin Dash walk-through | 13.04 | 13.04 | the HUD: its lines are formatted into new strings in a new list every frame |
+| Ember Hop walk-through | 36.68 | 36.68 | loading levels, saving at braziers, the HUD's strings, rapier |
+| Shard Grove walk-through | 57.61 | 57.61 | rapier's contact manifolds, `navmesh-rs` queries |
+| Drawn 2D frame (sprites, tile map, particles, UI, text) | 106.30 | 106.30 | wgpu and Metal |
+| Drawn 3D frame (64 cubes, six skinned characters) | 65.02 | 65.02 | wgpu and Metal |
+
+Per frame, averaged; `cargo test -p ponko --features physics,physics3d,navmesh --test frame_allocs --test frame_allocs_games -- --nocapture`
+prints the tables with each system's share, and
+`cargo test -p ponko --features 3d --lib frame_alloc_render_test -- --nocapture`
+the drawn frames'.
+
+What can't go to zero, and why:
+
+- **The graphics library.** A drawn frame's allocations on the game's
+  thread are all wgpu's and Metal's: a command encoder per frame, resource
+  trackers sized per pass, render pass state, staging writes. In builds
+  with debug assertions about a third are objc2 checking each Metal
+  method's signature, which a release build skips. The engine's own
+  drawing (sprite batches, the UI's lists, the 3D frame's parts) keeps its
+  buffers between frames.
+- **The physics engines.** rapier allocates inside its step when contacts
+  change (islands, manifolds against triangle meshes, continuous collision
+  candidates) and, in debug builds, for its graph checks. `tests/physics3d_alloc.rs`
+  checks that the engine adds nothing on top of rapier's own.
+- **Navigation queries.** Each path query builds `navmesh-rs` node pools,
+  and its surface walks and nearest-polygon searches collect into vectors
+  of their own. A crawler that re-plans every frame pays that every frame.
+- **Game code.** Formatting a new `String` per line of HUD text, `clone()`
+  of resources holding vectors, and `remove_resource` followed by
+  `insert_resource` (which boxes the value again) each allocate. Write into
+  a string kept between frames (`write!`, [`Strings::format_into`](localization.md)),
+  read in place, and lend a resource out of an `Option` slot or with
+  `World::resource_scope`.
+
 ## Memory
 
 Speed is half of scale; the other half is what each entity costs. The

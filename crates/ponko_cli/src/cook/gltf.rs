@@ -1,7 +1,7 @@
 //! Model cooking: glTF and GLB files with their meshes optimized, written
 //! as one self-contained GLB under the same name.
 //!
-//! For every indexed triangle primitive, [`cook`] reorders the triangles for
+//! For every indexed triangle primitive, [`cook_owning`] reorders the triangles for
 //! the GPU's vertex cache and then for less overdraw, and the vertices in
 //! the order the triangles first use them (meshoptimizer's algorithms;
 //! unused vertices are dropped). Normals become 16-bit normalized integers
@@ -32,7 +32,7 @@ mod kept;
 #[cfg(feature = "textures")]
 mod textures;
 
-/// What [`cook`] does.
+/// Counts of the changes made by [`cook_owning`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
     /// Reorder triangles and vertices.
@@ -44,7 +44,7 @@ pub struct Options {
     pub images: Option<Images>,
 }
 
-/// How [`cook`] compresses a model's images.
+/// How [`cook_owning`] compresses a model's images.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Images {
     /// Basis Universal UASTC (mobile) instead of BC blocks.
@@ -313,12 +313,11 @@ pub fn cook(
     cook_owning(name, bytes, deps, options, &BTreeSet::new()).map(|r| r.map(|(cooked, _)| cooked))
 }
 
-/// [`cook`] for a model that is the only reader of the external buffer
-/// files in `owned` (paths among the assets). A model whose geometry
-/// compression is kept drops the bytes of the images it replaced from those
-/// buffers too, and returns each shortened one as a companion for the cook
-/// to write in place of the original. A buffer another model reads must not
-/// be in `owned`.
+/// Cooks one glTF or GLB file. The model must be the only reader of the
+/// external buffers in `owned`, given by path among the assets. A model
+/// that keeps its geometry compression drops replaced image bytes from
+/// those buffers and returns each shortened buffer for the cook to write
+/// in place of the original.
 pub fn cook_owning(
     name: &str,
     bytes: &[u8],

@@ -1,7 +1,6 @@
-//! Reads Unity projects saved as text (Force Text serialization), for
-//! importing them into Ponko: scenes, prefabs, materials and mesh
-//! assets as [`UnityFile`]s of [`UnityObject`]s, the GUIDs in `.meta`
-//! files as a [`Project`], and mesh vertex data as [`UnityMesh`].
+//! Read Unity assets for import into Ponko. A [`Project`] maps GUIDs from
+//! `.meta` files to asset paths, [`UnityFile`] reads scenes, prefabs and
+//! other serialized assets, and [`UnityMesh`] exposes mesh vertex data.
 //!
 //! The guide's [Unity chapter](https://ponko.dev/guide/unity.html) shows the
 //! whole import, from a project folder to files the engine loads, through

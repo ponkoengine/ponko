@@ -177,6 +177,8 @@ pub(crate) struct Panels {
     status: Option<String>,
     /// What Copy or Cut took last.
     clipboard: Option<clipboard::Held>,
+    /// What **Add component**'s list is filtered by.
+    add_search: String,
     /// `Ctx::scene_loads` when the panels last ran: a load since then
     /// replaced the entities, so the selection may name another one.
     scene_loads: u64,
@@ -855,19 +857,38 @@ impl Panels {
                 self.report(removed);
             }
         }
-        let mut addable: Vec<&String> = self.reflected.iter().filter(|n| !has.contains(*n)).collect();
-        addable.sort();
+        let addable: Vec<&String> = self.reflected.iter().filter(|n| !has.contains(*n)).collect();
         let mut add = None;
         egui::ComboBox::from_id_salt("inspector-add")
             .selected_text("Add component")
             .show_ui(ui, |ui| {
-                for name in addable {
-                    if ui.selectable_label(false, name).clicked() {
-                        add = Some(name.clone());
+                // Typing filters the list; Enter adds the first name left.
+                let field = ui.add(
+                    TextEdit::singleline(&mut self.add_search)
+                        .id_salt("inspector-add-search")
+                        .hint_text("Search")
+                        .desired_width(160.0),
+                );
+                if !field.has_focus() && !field.lost_focus() {
+                    field.request_focus();
+                }
+                // After the field, so what was typed this frame counts.
+                let found = crate::editor::find::components_matching(addable.iter().copied(), &self.add_search);
+                if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    add = found.first().map(|n| (*n).clone());
+                    ui.close();
+                }
+                if found.is_empty() {
+                    ui.label(RichText::new("no component by that name").weak());
+                }
+                for name in &found {
+                    if ui.selectable_label(false, name.as_str()).clicked() {
+                        add = Some((*name).clone());
                     }
                 }
             });
         if let Some(name) = add {
+            self.add_search.clear();
             let added = ctx.edit(|ed, ctx| ed.add(ctx, e, &name));
             self.report(added);
         }
@@ -897,6 +918,7 @@ impl Panels {
         }
         if self.editing {
             self.draw_gizmo2(&painter, ctx);
+            self.draw_guides2(&painter, ctx);
         }
     }
 }
