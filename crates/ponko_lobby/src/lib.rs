@@ -2,6 +2,9 @@
 //! matchmaking queues, host migration, and a relay for players who can't
 //! connect to each other directly.
 //!
+//! The [lobby guide](https://ponko.dev/guide/lobby.html) shows how a game
+//! connects, creates a room, and joins by code.
+//!
 //! The `ponko-lobby` program runs it as a dedicated server; this library is
 //! the same server for a program of your own, with your own
 //! [`Matchmaker`] or [`HostMigration`] rule. Clients are the engine's
