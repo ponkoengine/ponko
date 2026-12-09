@@ -2102,7 +2102,8 @@ impl Renderer {
         listed: &[(u64, u8)],
         deadline: Option<crate::perf::Instant>,
     ) -> (usize, usize) {
-        self.three().warm_pipelines_listed(listed, deadline)
+        let device = self.device.clone();
+        self.three().warm_pipelines_listed(&device, listed, deadline)
     }
 
     /// The pipeline variants built beyond the plain ones (see

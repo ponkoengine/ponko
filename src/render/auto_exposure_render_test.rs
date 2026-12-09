@@ -581,6 +581,44 @@ fn off_it_makes_no_pass_or_image_and_changes_no_pixel() {
     stage.finish();
 }
 
+/// Auto exposure's passes are built by warming, so the frame that turns it
+/// on builds nothing; without warming that frame builds them and counts
+/// them as built while drawing (`RenderStats::pipelines_built`).
+#[test]
+fn warming_builds_its_passes_so_turning_it_on_builds_nothing() {
+    for warm in [false, true] {
+        let Some(mut stage) = walls(Setup::default()) else {
+            return;
+        };
+        stage.ctx.scene3d.post.auto_exposure.enabled = false;
+        let off = stage.image();
+        if warm {
+            let (built, total) = stage.renderer.warm_pipelines_until(&stage.device, None);
+            assert_eq!(built, total, "warming finishes, the effect passes too");
+        }
+        let _ = stage.renderer.take_pipelines_created();
+        let _ = stage.renderer.take_pipelines_built();
+        stage.ctx.scene3d.post.auto_exposure.enabled = true;
+        let on = stage.image();
+        let built = stage.renderer.take_pipelines_built();
+        let (created, _) = stage.renderer.take_pipelines_created();
+        if warm {
+            assert_eq!((built, created), (0, 0), "warmed: turning it on builds nothing");
+        } else {
+            assert_eq!(built, 1, "cold: the frame builds auto exposure's passes");
+            assert_eq!(created, 1);
+        }
+        assert!(diff(&off, &on, 0).max_channel > 50, "on, the dark wall brightens");
+        // Off and on again builds nothing either way.
+        stage.ctx.scene3d.post.auto_exposure.enabled = false;
+        stage.image();
+        stage.ctx.scene3d.post.auto_exposure.enabled = true;
+        stage.image();
+        assert_eq!(stage.renderer.take_pipelines_built(), 0);
+        stage.finish();
+    }
+}
+
 /// What auto exposure costs on the GPU at 1920x1080 and 2560x1440, from
 /// timestamp queries: its passes (meter, reductions, adaptation) and the
 /// tone mapping pass with it off and on. For numbers, not a check:

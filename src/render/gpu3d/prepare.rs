@@ -638,6 +638,11 @@ impl Renderer3D {
                     .blur_from(post.motion_blur_on(), frame.motion.reset, frame.view_proj),
             ),
         );
+        if let Some(took) = self.post.take_built_while_drawing() {
+            // Auto exposure turned on before warming built its passes.
+            self.shaders.cache.counters.missed();
+            self.shaders.cache.counters.built(took);
+        }
         self.post
             .prepare_depth_of_field(device, &self.scene_layout, self.samples, self.float_depth);
         // The platform's temporal upscaler (MetalFX) where it runs at this
