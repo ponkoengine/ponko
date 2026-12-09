@@ -285,6 +285,8 @@ impl Renderer3D {
         let wind = kit.clouds.wind;
         if wind.is_finite() && scene.time.1.is_finite() {
             self.cloud_drift += wind * scene.time.1.max(0.0);
+            // The billows drift a little faster than the weather.
+            self.billow_drift += wind * (1.3 * scene.time.1.max(0.0));
         }
         let volumetric = kit.quality.is_volumetric() && volumetric_clouds(device);
         let clouds = self
@@ -326,7 +328,11 @@ impl Renderer3D {
             return kit.frame_params(to_sun, camera, self.cloud_drift, false, stars);
         };
         if clouds.volumetric {
-            clouds.prepare_volume(device, queue, size, unjittered, kit.quality);
+            // Measured from the march's coordinates: the render origin's
+            // (camera-relative rendering) and the kit's own offset added.
+            let origin = unjittered.1;
+            let billows = self.billow_drift + kit.clouds.offset * 1.3 + glam::Vec2::new(origin.x, origin.z);
+            clouds.prepare_volume(device, queue, size, unjittered, billows, kit.quality);
         }
         let params = kit.frame_params(to_sun, camera, self.cloud_drift, clouds.volumetric, stars);
         if clouds.shadows {
@@ -341,6 +347,14 @@ impl Renderer3D {
     #[cfg(test)]
     pub(crate) fn set_full_cloud_march(&mut self, on: bool) -> bool {
         self.clouds.as_deref_mut().map(|c| c.full_march = on).is_some()
+    }
+
+    /// Moves the volumetric clouds' billows by `by` alone (for tests: what
+    /// an origin shift did to them before they followed it, 0.3 times the
+    /// shift).
+    #[cfg(test)]
+    pub(crate) fn nudge_billows(&mut self, by: glam::Vec2) {
+        self.billow_drift += by;
     }
 
     /// Whether this renderer's device marches the kit's volumetric clouds

@@ -29,7 +29,8 @@
 //! - sounds playing at a fixed place;
 //! - the renderer: instance batches and instance cells, crowds (their
 //!   clips play on), 3D particles,
-//!   [`Trail3D`](crate::d3::Trail) points, the terrain height map, far
+//!   [`Trail3D`](crate::d3::Trail) points, the sky kit's clouds, the
+//!   terrain height map, far
 //!   terrain's meshes, and what the renderer keeps from the last frame.
 //!   A [`LargeTerrain`](crate::terrain::LargeTerrain)'s tiles are entities,
 //!   so they move with the transforms, and its next update reads the new

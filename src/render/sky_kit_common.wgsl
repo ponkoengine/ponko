@@ -9,6 +9,9 @@ struct CloudLayer {
     coverage: f32,
     kind: f32,
     drift: vec2<f32>,
+    // How far the billows have drifted: by default a little faster than
+    // the weather (1.3 times its drift); the cloud march hands its own.
+    billows: vec2<f32>,
     base: f32,
     thickness: f32,
     density: f32,
@@ -21,6 +24,7 @@ fn kit_layer(k: array<vec4<f32>, 6>) -> CloudLayer {
     layer.coverage = k[1].x;
     layer.kind = k[1].y;
     layer.drift = k[1].zw;
+    layer.billows = k[1].zw * 1.3;
     layer.base = k[2].x;
     layer.thickness = k[2].y;
     layer.density = k[2].z;
@@ -122,7 +126,7 @@ fn kit_density(p: vec3<f32>, layer: CloudLayer) -> f32 {
         return 0.0;
     }
     // The billows drift a little faster than the weather, and rise.
-    let q = (p + vec3<f32>(layer.drift.x * 1.3, -h * 200.0, layer.drift.y * 1.3)) / KIT_DETAIL_SCALE;
+    let q = (p + vec3<f32>(layer.billows.x, -h * 200.0, layer.billows.y)) / KIT_DETAIL_SCALE;
     let billows = kit_noise3(q) * 0.65 + kit_noise3(q * 2.7) * 0.35;
     let erode = mix(0.35, 0.7, layer.kind) * (1.0 - coarse);
     return clamp((coarse - billows * erode) / max(1.0 - erode, 0.1), 0.0, 1.0) * layer.density;
