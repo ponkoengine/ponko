@@ -417,6 +417,24 @@ static void three_d() {
         ctx.clear_decal_textures();
     });
     CHECK(decals.size() == 1);
+    {
+        // Far cells and clustered meshes: plain CPU work, no game needed.
+        auto sphere = ponko::mesh_data::sphere(5, 16);
+        auto far = sphere.clustered(3);
+        CHECK(far.view().index_count > 0 && far.view().index_count < sphere.view().index_count);
+        throws([&] { (void)sphere.clustered(0); });
+        ponko::far_cell cell({100, 0, 0});
+        std::vector<std::array<float, 16>> street;
+        for (int i = 0; i < 10; ++i) street.push_back({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, float(i) * 15, 5, 0, 1});
+        cell.add(sphere, ponko::colors::white, street);
+        throws([&] { cell.add(sphere, ponko::colors::white, street, {ponko::colors::white}); });
+        CHECK(cell.copies() == 10 && cell.triangles() == 10 * sphere.view().index_count / 3);
+        CHECK(cell.center().x == 100 && cell.radius() > 100);
+        CHECK(cell.switch_distance(2000) == 2000 - cell.radius());
+        auto merged = cell.build(ponko::far_cell::pixel_size(3000, 0.1f, 128));
+        CHECK(merged.view().index_count / 3 < cell.triangles());
+        throws([&] { (void)cell.build(-1); });
+    }
     ponko::world lights;
     auto lamp = lights.spawn(ponko::transform3d_at({1, 2, 3}), ponko::point_light3d{ponko::colors::red, 20, 12, false, 0});
     auto beam = lights.spawn(ponko::transform3d_at({0, 3, 0}), ponko::spot_light3d{ponko::colors::white, 40, 25, .2f, .5f, true, 256});
@@ -1945,6 +1963,43 @@ static void streamed_worlds() {
         CHECK(far.mesh_count() == 0);
     });
     throws([] { ponko::far_terrain(std::vector<float>(16, 0.0f), 4, {5, 0}, 10, 10, ponko::material{}); });
+    // A large terrain: heights from a function on worker threads, settled
+    // around an eye, then queried, shifted and cleared.
+    ponko::game("large", 640, 360).run_headless(0, [](ponko::ctx& ctx) {
+        auto desc = ponko::large_terrain_of({-4096, -4096}, 8192, 6);
+        desc.resolution = 17;
+        desc.max_uploads = 64;
+        std::atomic<int> calls{0};
+        auto height = [](double x, double z) { return float(std::sin(x * 0.01) * 30 + std::cos(z * 0.013) * 20); };
+        ponko::large_terrain terrain(desc, ctx.default_material(),
+            [&](const ponko::terrain_region& r, float* out, std::size_t count) {
+                calls++;
+                for (std::size_t k = 0; k < count; k++) {
+                    out[k] = height(r.corner_x + double(k % r.count) * r.spacing, r.corner_z + double(k / r.count) * r.spacing);
+                }
+            });
+        CHECK(!terrain.height_at(0, 0));
+        for (int i = 0; i < 60000 && !terrain.is_settled(); i++) {  // at most a minute
+            terrain.update(ctx, {100, 80, 100});
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        CHECK(terrain.is_settled() && calls > 0);
+        auto stats = terrain.stats();
+        CHECK(stats.drawn > 0 && stats.finest_level == 5 && stats.gpu_bytes > 0);
+        auto h = terrain.height_at(96, 112);
+        CHECK(h && std::fabs(*h - height(96, 112)) < 1e-3f && terrain.normal_at(96, 112)->y > 0);
+        auto tile = terrain.finest_tile(96, 112);
+        CHECK(tile && tile->level == 5 && tile->size == 256 && tile->count == 17 * 17);
+        terrain.set_offset(ctx, {1000, 0, 0});
+        CHECK(terrain.height_at(-904, 112) == h);
+        terrain.clear(ctx);
+        CHECK(terrain.stats().loaded == 0);
+    });
+    throws([] {
+        auto desc = ponko::large_terrain_of({0, 0}, 1000, 4);
+        desc.resolution = 20;
+        ponko::large_terrain(desc, ponko::material{}, [](const ponko::terrain_region&, float*, std::size_t) {});
+    });
     throws([] { ponko::collision_mesh_data::heightfield(std::vector<float>(8, 0.0f), 4); });
     throws([] { ponko::collision_mesh_data::convex_hull({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}); });
     // A ball on terrain built on another thread; a far wall that comes in
@@ -6208,7 +6263,9 @@ static void steam_services_without_steam() {
 static void joystick_inputs_and_effects() {
     ponko::game("joystick", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         ponko::action_map map;
-        PonkoJoystickBinding binding{};
+        ponko::joystick_binding binding;
+        CHECK(binding.struct_size == sizeof(PonkoJoystickBinding) && binding.version == PONKO_JOYSTICK_BINDING_VERSION);
+        CHECK(binding.saturation == 1.0f && binding.deadzone == 0.0f);
         binding.source = PONKO_JOYSTICK_BIND_AXIS;
         binding.range = PONKO_JOYSTICK_AXIS_UNIPOLAR;
         binding.saturation = 1.0f;
@@ -6224,10 +6281,16 @@ static void joystick_inputs_and_effects() {
         CHECK(ctx.action_axis("pedal") == 0.25f);
         CHECK(ctx.joystick_button(0, 19).pressed);
         CHECK(ctx.joystick_hat(0, 0).y == -1);
-        PonkoForceFeedback force{};
+        ponko::force_feedback force;
         force.spring = 0.1f;
         ctx.set_force_feedback(0, force);
-        ctx.set_force_feedback(0, {});
+        ctx.set_force_feedback(0, ponko::force_feedback{});
+        // A request whose header nobody set is refused.
+        PonkoForceFeedback unset{};
+        throws([&] { ctx.set_force_feedback(0, unset); });
+        auto newer = ponko::joystick_binding{};
+        newer.version = PONKO_JOYSTICK_BINDING_VERSION + 1;
+        throws([&] { map.add_joystick_binding("pedal", newer); });
     });
 }
 

@@ -1875,7 +1875,7 @@ impl Renderer3D {
                     *bound_buffers = Some((vertices, indices, previous));
                 }
                 if *bound_material != *material {
-                    pass.set_bind_group(1, &m.bind_group, &[]);
+                    pass.set_bind_group(1, m.bind_group_for(shader.height_slot), &[]);
                     n.bind_groups += 1;
                     *bound_material = *material;
                 }

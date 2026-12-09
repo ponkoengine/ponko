@@ -55,6 +55,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [reflection_refresh](reflection_refresh.rs) | Reflection probes that refresh themselves as the sun moves | `3d` |
 | [terrain](terrain/) | Heightfield terrain with blended ground and a lake | `3d` |
 | [streaming](streaming.rs) | An endless landscape streamed in around the camera | `3d` |
+| [large_terrain](large_terrain.rs) | A 256 km procedural world drawn by one streamed terrain quadtree | `3d` |
 | [scene_viewer](scene_viewer.rs) | Looks around a saved 3D scene, such as one the Unity importer writes | `3d` |
 | [split_screen](split_screen.rs) | Two players, two cameras and a minimap | `3d` |
 | [hdr_display](hdr_display.rs) | Compare a 3D highlight and paper-white UI while switching between SDR and HDR | `3d` |

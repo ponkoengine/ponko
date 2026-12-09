@@ -198,7 +198,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 - [Introduction](introduction.md): This page introduces the guide; each feature chapter carries its own level.
 - [Getting started](getting-started.md): Setup steps; the features it uses carry their own levels.
 - [Key concepts](key-concepts.md): An overview of the ideas the other chapters build on; each feature it names carries its level on its own chapter.
-- [Cookbook: fifty small recipes](cookbook/index.md): An index of recipes; each recipe page carries its level.
+- [Cookbook: small recipes](cookbook/index.md): An index of recipes; each recipe page carries its level.
 - [Troubleshooting](troubleshooting.md): The first problems people hit and their fixes; the features involved carry their own levels.
 - [Coming from Bevy](from-bevy.md): A translation table for Bevy users; the features it maps to carry their own levels.
 - [Ponko vs Bevy vs Unity](comparison.md): A comparison with other engines; the levels of the features it names are on their own chapters and in the list of levels.
@@ -214,3 +214,4 @@ The level each top-level module of `ponko` gives in its rustdoc.
 - [Well-known content](known-content.md): How the 3D loader and renderer are checked against content other people made.
 - [Workspace test coverage](test-coverage.md): How test coverage is measured.
 - [Check results: macOS](check-results/macos.md): A record of runs of the list of checks on a Mac.
+- [Check results: Linux](check-results/linux.md): A record of runs of the list of checks on Linux.

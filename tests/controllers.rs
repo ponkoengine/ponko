@@ -790,3 +790,38 @@ fn input_injection_is_off_unless_the_game_allows_it() {
         .input_injection(true)
         .run_headless(1, |ctx| assert!(ctx.input.injection_allowed()));
 }
+
+#[test]
+fn growable_force_feedback_types_are_built_with_constructors() {
+    use ponko::input::{
+        ExtendedForceFeedbackSupport, ForceFeedback, ForceFeedbackEffects, ForceRamp, ForceWaveform, PeriodicForce,
+    };
+    let base = ForceFeedback {
+        spring: 0.3,
+        ..ForceFeedback::OFF
+    };
+    let effects = ForceFeedbackEffects::new(base)
+        .with_periodic(PeriodicForce::new(ForceWaveform::Square, 0.2, 8.0))
+        .with_ramp(ForceRamp::new(-0.5, 0.5, 1.5))
+        .with_gain(0.25);
+    assert_eq!(effects.base, base);
+    let periodic = effects.periodic.unwrap();
+    assert_eq!(
+        (periodic.waveform, periodic.strength, periodic.hz),
+        (ForceWaveform::Square, 0.2, 8.0)
+    );
+    let ramp = effects.ramp.unwrap();
+    assert_eq!(
+        (ramp.start, ramp.end, ramp.seconds),
+        (-0.5, 0.5, 1.5),
+        "a ramp's length is in seconds"
+    );
+    assert_eq!(effects.gain, Some(0.25));
+    assert_eq!(ForceFeedbackEffects::new(ForceFeedback::OFF), ForceFeedbackEffects::OFF);
+
+    let support = ExtendedForceFeedbackSupport::default()
+        .with_waveform(ForceWaveform::Triangle)
+        .with_ramp();
+    assert!(support.supports_waveform(ForceWaveform::Triangle) && support.ramp);
+    assert!(!support.supports_waveform(ForceWaveform::Sine) && !support.gain);
+}

@@ -183,6 +183,12 @@ pub(crate) enum Effect {
     },
 }
 
+/// A ramp's length in the milliseconds SDL takes: at least 1 (a ramp the
+/// game asks for is clamped to a positive length that fits).
+fn ramp_ms(seconds: f32) -> u32 {
+    ((seconds * 1000.0).round() as u32).max(1)
+}
+
 /// The effects a joystick plays at once, one per slot:
 /// constant, spring, damper, friction, periodic and ramp.
 pub(crate) const EFFECT_SLOTS: usize = 6;
@@ -815,7 +821,7 @@ impl<S: PadSystem> GamepadBackend for SdlGamepads<S> {
             want[5] = Some(Effect::Ramp {
                 start: force_level(ramp.start),
                 end: force_level(ramp.end),
-                duration_ms: ramp.duration_ms,
+                duration_ms: ramp_ms(ramp.seconds),
             });
         }
         let gain = effects.gain.map(|gain| (gain * 100.0).round() as u8);
@@ -1184,7 +1190,7 @@ mod tests {
             ramp: Some(ForceRamp {
                 start: -1.0,
                 end: 1.0,
-                duration_ms: 500,
+                seconds: 0.5,
             }),
             gain: Some(0.25),
             ..ForceFeedbackEffects::OFF

@@ -400,3 +400,84 @@ fn the_terrain_height_helpers_translate_to_glsl_es_300() {
         );
     }
 }
+
+/// What WebGL2 composes a material with: no decals, global illumination,
+/// storage, reflection spread or light shafts, and no frame slot for the
+/// terrain height map.
+fn webgl2_device_material(user: &str) -> String {
+    let features = crate::render::gpu3d::pipeline_cache::Features {
+        decals: false,
+        gi: false,
+        storage: false,
+        spread: false,
+        shafts: false,
+        height: false,
+    };
+    for_samples(
+        &with_device_parts(compose_shader_storage(user, false, false, false), features),
+        1,
+        true,
+    )
+    .into_owned()
+}
+
+#[test]
+fn on_webgl2_a_material_reads_the_terrain_height_map_in_its_first_arrays_slot_within_sixteen_units() {
+    // The map in both stages, with every other material image a game can
+    // read beside it on WebGL2 (both textures, the second and third arrays'
+    // slots are the baked lighting's) and the scene depth.
+    let busy = "
+fn vertex(v: Vertex) -> Vertex {
+    var o = v;
+    o.position.y = ponko_terrain_height(v.position.xz) + textureSampleLevel(custom_texture0, material_sampler, v.uv, 0.0).r;
+    return o;
+}
+fn surface(s: Surface) -> Surface {
+    var o = s;
+    o.albedo = textureSample(custom_texture0, material_sampler, s.uv).rgb + textureSample(custom_texture1, material_sampler, s.uv).rgb
+        + vec3<f32>(scene_distance(s.screen) + ponko_terrain_height(s.world.xz));
+    return o;
+}";
+    for (name, user) in [("ground reader", GROUND_READER), ("busy ground reader", busy)] {
+        let source = webgl2_device_material(user);
+        assert!(
+            source.contains("@group(1) @binding(8) var ponko_terrain_height_texture"),
+            "{name}"
+        );
+        assert!(!source.contains("var custom_array0"), "{name}: the slot is the map's");
+        let stages = translate(name, &source, WEBGL2).unwrap();
+        let reads = |s: &&String| s.contains("_group_1_binding_8") && s.contains("texelFetch");
+        let (vertex, fragment): (Vec<&String>, Vec<&String>) = stages.iter().partition(|s| s.contains("gl_Position"));
+        assert!(vertex.iter().any(reads), "{name}: the vertex stage reads the map");
+        assert!(fragment.iter().any(reads), "{name}: the fragment stage reads the map");
+        let units = stages.iter().map(|s| texture_units(s)).max().unwrap_or(0);
+        eprintln!("{name}: {units} texture units on WebGL2 with the map in a material slot");
+        assert!(units <= 16, "{name}: WebGL2 has 16 texture units a stage: {units}");
+    }
+    // The control: a material that reads its first array keeps it, and the
+    // helpers read nothing.
+    let own = "fn surface(s: Surface) -> Surface {
+    var o = s;
+    o.albedo = textureSample(custom_array0, material_sampler, s.uv, 0).rgb * ponko_terrain_height(s.world.xz);
+    return o;
+}";
+    let source = webgl2_device_material(own);
+    assert!(source.contains("var custom_array0"));
+    assert!(!source.contains("ponko_terrain_height_texture"));
+    translate("own first array", &source, WEBGL2).unwrap();
+    // And the built-in shader, which reads no map, is as it was.
+    assert_eq!(
+        webgl2_device_material(""),
+        for_samples(
+            &with_light_shafts(
+                with_terrain_height(
+                    with_reflection_spread(compose_shader_storage("", false, false, false), false),
+                    false
+                ),
+                false
+            ),
+            1,
+            true
+        )
+    );
+}

@@ -58,7 +58,7 @@ pub unsafe extern "C" fn ponko_ctx_world_origin(
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
-            let origin = c.world_origin();
+            let origin = c.gfx.world_origin();
             out(out_origin, origin.position().into())?;
             if !out_shifts.is_null() {
                 out(out_shifts, origin.shifts())?;
@@ -68,7 +68,7 @@ pub unsafe extern "C" fn ponko_ctx_world_origin(
     })
 }
 
-/// Moves local zero by `delta` (Rust `Ctx::shift_origin`): every 3D position
+/// Moves local zero by `delta` (Rust `ponko::origin::shift`): every 3D position
 /// the engine holds (entity transforms, cameras, physics, positional sound,
 /// particles, trails, instance batches and cells, the terrain height map)
 /// becomes `position - delta` at once. A zero or non-finite delta does
@@ -83,14 +83,14 @@ pub unsafe extern "C" fn ponko_ctx_shift_origin(ctx: *mut PonkoCtx, delta: Ponko
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
-            c.shift_origin(vec3(delta));
+            ponko::origin::shift(c, vec3(delta));
             Ok(())
         })
     })
 }
 
 /// Keeps `focus` within `radius` of local zero (Rust
-/// `Ctx::keep_origin_near`): once an axis of it is farther, shifts the
+/// `ponko::origin::keep_near`): once an axis of it is farther, shifts the
 /// origin by whole steps toward it. `out_shift` (may be null) gets the
 /// shift, zero when there was none.
 /// # Safety
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn ponko_ctx_keep_origin_near(
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
-            let shift = c.keep_origin_near(vec3(focus), radius).unwrap_or_default();
+            let shift = ponko::origin::keep_near(c, vec3(focus), radius).unwrap_or_default();
             if !out_shift.is_null() {
                 out(out_shift, to_c(shift))?;
             }

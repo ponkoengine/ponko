@@ -18,9 +18,16 @@
 //!
 //! **Slots.** The map is a texture the mesh pipelines sample in the vertex
 //! and the fragment stage: the last of the sampled textures a stage reads
-//! (`GpuLimits::terrain_height`). A device that has no slot left for it (any
-//! with 16 per stage: WebGL2 and a browser's WebGPU) makes none and
-//! `create_terrain_height_map` returns an error naming the limit.
+//! (`GpuLimits::terrain_height`), bound in the frame group. A device that has
+//! no slot left for it there (any with 16 per stage: WebGL2 and a browser's
+//! WebGPU) reads it in a material slot instead: a material shader that reads
+//! the map has it in place of its first texture array (`custom_array0`,
+//! which the engine never reads), in layouts that count as many textures
+//! as the usual ones (see `shaders::height_in_material`). Its materials
+//! draw with a bind group of their own in that layout
+//! (`Resources::height_group`), made again when the map changes. A shader
+//! that reads `custom_array0` itself, screen effects, the sky and compute
+//! passes read no map there (the height outside, 0).
 
 use super::Renderer3D;
 use crate::error::{Error, ErrorKind};
@@ -32,6 +39,26 @@ use crate::three::TerrainHeightMapDesc;
 pub(super) struct TerrainHeightGpu {
     pub(super) desc: TerrainHeightMapDesc,
     texture: wgpu::Texture,
+}
+
+/// The material binding a material shader reads the map in where the frame
+/// group has no slot for it: its first texture array's (`custom_array0`).
+pub(super) const MATERIAL_SLOT: u32 = 8;
+
+/// The material layouts' entry for the map in [`MATERIAL_SLOT`]: as the
+/// frame group's (`targets::frame_entries`), unfiltered, in the vertex and
+/// the fragment stage.
+pub(super) fn material_slot_entry() -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding: MATERIAL_SLOT,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
 }
 
 impl TerrainHeightGpu {
@@ -47,34 +74,14 @@ impl Renderer3D {
     ///
     /// # Errors
     ///
-    /// A message naming the limit that makes it impossible on this device: no
-    /// texture slot left for it, or the image wider than the device's
-    /// textures go.
+    /// A message naming the limit that makes it impossible on this device:
+    /// the image wider than the device's textures go.
     pub(crate) fn create_terrain_height_map(
         &mut self,
         device: &wgpu::Device,
         desc: TerrainHeightMapDesc,
     ) -> Result<(), Error> {
         let limits = GpuLimits::of(device);
-        if !self.frame_sources.height {
-            let slots = limits.terrain_height_slots();
-            let have = limits.max_sampled_textures_per_shader_stage;
-            // A device with room for the map, but only just enough for the extra
-            // material images (see `GpuLimits::terrain_height`), keeps those.
-            let why = if have >= slots {
-                "and the extra material images (`// ponko: material inputs + textures`) need that slot"
-            } else {
-                "and the mesh pipelines already read all the others (WebGL2 and a browser's WebGPU have 16)"
-            };
-            return Err(Error::new(
-                ErrorKind::Unsupported,
-                format!(
-                    "this device has {have} sampled textures per shader stage \
-                     (max_sampled_textures_per_shader_stage), and the terrain height map would be the {slots}th, \
-                     {why}. Sample a height texture of your own as a material texture (custom_texture0) instead"
-                ),
-            ));
-        }
         let widest = limits.max_texture_dimension_2d;
         if desc.texels.iter().any(|&n| n > widest) {
             return Err(Error::new(
@@ -122,6 +129,15 @@ impl Renderer3D {
         // The probes' stand-in: nothing is read where there is no map.
         self.frame_sources.height_view = self.no_gi.clone();
         self.rebind_terrain_height(device);
+    }
+
+    /// Makes the materials' bind groups in the map's material-slot layouts
+    /// from now on (see [`HeightMaterials`](super::resources::HeightMaterials)),
+    /// for a set of pipelines that reads the map there.
+    pub(super) fn height_slot_used(&mut self, device: &wgpu::Device, height_slot: bool) {
+        if height_slot {
+            self.resources.make_height_groups(device);
+        }
     }
 
     /// Writes a `size` block of texels at `at` (heights minus `outside`,
@@ -181,6 +197,9 @@ impl Renderer3D {
     /// Makes the frame bind groups, and the shadow passes', again after the
     /// map's image changed.
     fn rebind_terrain_height(&mut self, device: &wgpu::Device) {
+        // Without the frame slot, materials read it in a material slot.
+        let view = self.frame_sources.height_view.clone();
+        self.resources.set_height_view(device, &view);
         self.rebind_frames(device);
         let view = self.terrain_height.as_ref().map(|_| &self.frame_sources.height_view);
         self.shadows.bind_group = self.shadows.stand_ins.bind_group(device, view);

@@ -371,7 +371,17 @@ pub enum ForceWaveform {
 }
 
 /// Force feedback beyond the original directional effects.
+///
+/// It can gain fields in a minor release, so a custom backend builds it from
+/// `default()` (nothing supported) and the `with_*` methods:
+///
+/// ```
+/// use ponko::input::{ExtendedForceFeedbackSupport, ForceWaveform};
+/// let support = ExtendedForceFeedbackSupport::default().with_waveform(ForceWaveform::Sine).with_ramp().with_gain();
+/// assert!(support.sine && support.ramp && support.gain && !support.square);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct ExtendedForceFeedbackSupport {
     /// Sine waves.
     pub sine: bool,
@@ -390,6 +400,33 @@ pub struct ExtendedForceFeedbackSupport {
 }
 
 impl ExtendedForceFeedbackSupport {
+    /// The same, with `waveform` supported too.
+    #[must_use]
+    pub const fn with_waveform(mut self, waveform: ForceWaveform) -> Self {
+        match waveform {
+            ForceWaveform::Sine => self.sine = true,
+            ForceWaveform::Square => self.square = true,
+            ForceWaveform::Triangle => self.triangle = true,
+            ForceWaveform::SawtoothUp => self.sawtooth_up = true,
+            ForceWaveform::SawtoothDown => self.sawtooth_down = true,
+        }
+        self
+    }
+
+    /// The same, with finite ramps supported.
+    #[must_use]
+    pub const fn with_ramp(mut self) -> Self {
+        self.ramp = true;
+        self
+    }
+
+    /// The same, with a device-wide gain setting.
+    #[must_use]
+    pub const fn with_gain(mut self) -> Self {
+        self.gain = true;
+        self
+    }
+
     /// Whether this device supports the given waveform.
     pub fn supports_waveform(self, waveform: ForceWaveform) -> bool {
         match waveform {
@@ -402,8 +439,10 @@ impl ExtendedForceFeedbackSupport {
     }
 }
 
-/// A repeating force along the steering axis.
+/// A repeating force along the steering axis, made with [`new`](Self::new)
+/// (it can gain fields in a minor release).
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct PeriodicForce {
     /// The shape of the force over a cycle.
     pub waveform: ForceWaveform,
@@ -413,19 +452,60 @@ pub struct PeriodicForce {
     pub hz: f32,
 }
 
-/// A one-shot force that changes linearly along the steering axis.
+impl PeriodicForce {
+    /// A `waveform` of amplitude `strength` (0 to 1) repeating `hz` times a second.
+    #[must_use]
+    pub const fn new(waveform: ForceWaveform, strength: f32, hz: f32) -> Self {
+        Self { waveform, strength, hz }
+    }
+}
+
+/// A one-shot force that changes linearly along the steering axis, made with
+/// [`new`](Self::new) (it can gain fields in a minor release).
+///
+/// ```
+/// use ponko::input::ForceRamp;
+/// let ramp = ForceRamp::new(-0.1, 0.1, 0.75);
+/// assert_eq!(ramp.seconds, 0.75);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct ForceRamp {
     /// Initial force, from -1 to 1.
     pub start: f32,
     /// Final force, from -1 to 1.
     pub end: f32,
-    /// Duration in milliseconds. Zero disables the ramp.
-    pub duration_ms: u32,
+    /// How long it takes, in seconds. Zero (or less, or NaN) disables the ramp.
+    pub seconds: f32,
 }
 
+impl ForceRamp {
+    /// A force going from `start` to `end` (each -1 to 1) over `seconds`.
+    #[must_use]
+    pub const fn new(start: f32, end: f32, seconds: f32) -> Self {
+        Self { start, end, seconds }
+    }
+}
+
+/// The longest ramp a device is asked to play: what fits a `u32` of
+/// milliseconds, the unit drivers take.
+const MAX_RAMP_SECONDS: f32 = (u32::MAX - 1) as f32 / 1000.0;
+
 /// A joystick's complete force feedback request. Unsupported settings are ignored.
+///
+/// It can gain fields in a minor release, so build it from
+/// [`new`](Self::new) (or [`OFF`](Self::OFF)) and the `with_*` methods:
+///
+/// ```
+/// use ponko::input::{ForceFeedback, ForceFeedbackEffects, ForceRamp, ForceWaveform, PeriodicForce};
+/// let effects = ForceFeedbackEffects::new(ForceFeedback { spring: 0.3, ..ForceFeedback::OFF })
+///     .with_periodic(PeriodicForce::new(ForceWaveform::Triangle, 0.1, 12.0))
+///     .with_ramp(ForceRamp::new(-0.1, 0.1, 0.75))
+///     .with_gain(0.5);
+/// assert_eq!(effects.gain, Some(0.5));
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
 pub struct ForceFeedbackEffects {
     /// Constant, spring, damper, friction, legacy sine and autocenter.
     pub base: ForceFeedback,
@@ -446,6 +526,34 @@ impl ForceFeedbackEffects {
         gain: None,
     };
 
+    /// The directional effects `base`, with no repeating force, no ramp and
+    /// the device's default gain.
+    #[must_use]
+    pub const fn new(base: ForceFeedback) -> Self {
+        Self { base, ..Self::OFF }
+    }
+
+    /// The same, with the repeating force `periodic`.
+    #[must_use]
+    pub const fn with_periodic(mut self, periodic: PeriodicForce) -> Self {
+        self.periodic = Some(periodic);
+        self
+    }
+
+    /// The same, with the one-shot `ramp`.
+    #[must_use]
+    pub const fn with_ramp(mut self, ramp: ForceRamp) -> Self {
+        self.ramp = Some(ramp);
+        self
+    }
+
+    /// The same, with the overall gain `gain` (0 to 1) instead of the device's default.
+    #[must_use]
+    pub const fn with_gain(mut self, gain: f32) -> Self {
+        self.gain = Some(gain);
+        self
+    }
+
     pub(crate) fn clamped(self) -> Self {
         let clamp = |v: f32, min, max| if v.is_nan() { 0.0 } else { v.clamp(min, max) };
         let mut base = self.base.clamped();
@@ -463,11 +571,11 @@ impl ForceFeedbackEffects {
                 }),
             ramp: self
                 .ramp
-                .filter(|r| r.duration_ms > 0)
+                .filter(|r| r.seconds > 0.0)
                 .map(|r| ForceRamp {
                     start: clamp(r.start, -1.0, 1.0),
                     end: clamp(r.end, -1.0, 1.0),
-                    duration_ms: r.duration_ms.min(u32::MAX - 1),
+                    seconds: r.seconds.min(MAX_RAMP_SECONDS),
                 })
                 .filter(|r| r.start != 0.0 || r.end != 0.0),
             gain: self.gain.map(|gain| clamp(gain, 0.0, 1.0)),
@@ -832,6 +940,29 @@ mod tests {
         assert_eq!(ff.damper, 1.0);
         assert_eq!(ff.vibration, Vibration::default());
         assert!(ForceFeedback::OFF.vibration(0.0, 50.0).is_off());
+    }
+
+    #[test]
+    fn a_ramp_needs_a_positive_duration_in_seconds_and_is_capped() {
+        let ramp = |seconds| {
+            ForceFeedbackEffects::OFF
+                .with_ramp(ForceRamp::new(-2.0, 0.5, seconds))
+                .clamped()
+                .ramp
+        };
+        for off in [0.0, -1.0, f32::NAN] {
+            assert_eq!(ramp(off), None, "{off}");
+        }
+        assert_eq!(ramp(0.75), Some(ForceRamp::new(-1.0, 0.5, 0.75)));
+        assert_eq!(ramp(f32::INFINITY).unwrap().seconds, MAX_RAMP_SECONDS);
+        assert_eq!(
+            ForceFeedbackEffects::OFF
+                .with_ramp(ForceRamp::new(0.0, 0.0, 1.0))
+                .clamped()
+                .ramp,
+            None,
+            "a ramp of no force is no ramp"
+        );
     }
 
     #[test]

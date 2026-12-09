@@ -1317,7 +1317,7 @@ fn an_origin_shift_keeps_the_history_and_a_still_model_writes_no_motion() {
         rig.draw();
         rig.draw();
         let delta = vec3(4096.0, 0.0, -2048.0);
-        rig.ctx.shift_origin(delta);
+        crate::origin::shift(&mut rig.ctx, delta);
         if whole {
             rig.frame.shift_origin(delta);
             rig.renderer

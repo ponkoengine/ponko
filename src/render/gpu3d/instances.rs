@@ -118,6 +118,8 @@ macro_rules! gpu {
 pub(super) struct SlotView {
     pub(super) planes: [glam::Vec4; 6],
     pub(super) eye: Vec3,
+    /// An icon draws a world of its own, without the game's batches or crowds.
+    pub(super) isolated: bool,
     /// A target camera's culling box `(min, max)`: batches, cells and
     /// crowds that don't touch it aren't drawn in this view.
     pub(super) cull_box: Option<(Vec3, Vec3)>,
@@ -2375,10 +2377,7 @@ impl Renderer3D {
         let batching = &mut self.batching;
         batching.slots.clear();
         for slot in 0..slots {
-            let cull_box = (targets..gi_slot)
-                .contains(&slot)
-                .then(|| frame.views[slot - targets].cull_box)
-                .flatten();
+            let target_view = (targets..gi_slot).contains(&slot).then(|| &frame.views[slot - targets]);
             let (matrix, eye) = if slot == 0 {
                 (frame.view_proj, camera)
             } else if slot <= MAX_CASCADES {
@@ -2396,7 +2395,8 @@ impl Renderer3D {
             batching.slots.push(SlotView {
                 planes: planes(matrix),
                 eye,
-                cull_box,
+                isolated: target_view.is_some_and(|view| view.isolated),
+                cull_box: target_view.and_then(|view| view.cull_box),
             });
         }
         let grid = frame
@@ -2498,6 +2498,9 @@ impl Renderer3D {
             passing.clear();
             if h.live && !h.dropped {
                 for (slot, view) in batching.slots.iter().enumerate() {
+                    if view.isolated {
+                        continue;
+                    }
                     // The probes' sun shadow map is a shadow view too. Their
                     // faces' views: batches culled on the GPU take one per
                     // face direction (each of their views keeps a list as
@@ -3380,7 +3383,7 @@ impl Renderer3D {
                 state.mesh = buffer_key;
             }
             if state.material != material {
-                gpu!(pass.set_bind_group(1, &m.bind_group, &[]));
+                gpu!(pass.set_bind_group(1, m.bind_group_for(shader.height_slot), &[]));
                 n.bind_groups += 1;
                 state.material = material;
             }
@@ -3875,6 +3878,7 @@ mod tests {
         let open = SlotView {
             planes: [glam::Vec4::ZERO; 6],
             eye: Vec3::ZERO,
+            isolated: false,
             cull_box: None,
         };
         assert!(

@@ -99,5 +99,6 @@ differ. Ponko is at 0.x:
 says what a release may change and what it keeps (API and ABI, MSRV, saved
 worlds, MCP and determinism).
 
-Help improve the engine through
-[Contributing](../../CONTRIBUTING.md).
+Ask a question, share an idea or show what you made in
+[GitHub Discussions](https://github.com/ponkoengine/ponko/discussions). Help
+improve the engine through [Contributing](../../CONTRIBUTING.md).

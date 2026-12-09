@@ -340,7 +340,7 @@ fn cells_replaced_in_a_burst_draw_what_cells_added_fresh_draw() {
 
 #[test]
 fn an_origin_shift_changes_no_pixel_and_uploads_no_instance_record() {
-    // `Ctx::shift_origin` moves everything by -delta: the camera, the
+    // `origin::shift` moves everything by -delta: the camera, the
     // target camera, the lights and the ground with the cells. GPU-driven
     // rows move where they are (a compute dispatch); CPU-path ones are
     // written again. Either way every view draws what it drew.

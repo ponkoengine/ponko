@@ -21,6 +21,11 @@ the last release on crates.io. What a break means depends on the branch:
              break: the label promises a migration note, and the tool does
              not see every break (behaviour, defaults).
 
+From 1.0 on (the newest `v*` tag is 1.0.0 or later), a break this change
+adds on `main` also needs `main`'s version to be the next major already:
+only a major release breaks (STABILITY.md, "After 1.0"). Before 1.0 the
+label and the fragment decide alone.
+
 Versioned C descriptors grow by design (STABILITY.md, "Versioned
 descriptors"), and `ponko_ffi`'s versions cover its C ABI, not its Rust API:
 a `ponko_ffi` struct that starts with `struct_size` and `version` and gains
@@ -146,6 +151,31 @@ def verdict(mode, breaks, new_breaks, errors, labeled, fragment):
         return False, lines + ['Missing: ' + ' and '.join(missing) + '.',
                                'Or undo the break: MAINTAINING.md, "Semver checks".']
     return True, lines + [f'Allowed: `{LABEL}` label and a `### {HEADING}` fragment are there.']
+
+
+def major(version):
+    """The major number of `1.2.3`, `v1.2.3` or `1.2.0-rc.1`."""
+    return int(version.lstrip('v').split('.')[0])
+
+
+def major_verdict(version, tag, new_breaks):
+    """(ok, message lines) for the rule that holds from 1.0 on: only a major
+    release breaks (STABILITY.md, "After 1.0").
+
+    version: the workspace's version on this branch; tag: the newest release
+    tag (None without one); new_breaks: the crates this change breaks. Before
+    1.0 a minor release may break, and the label and fragment decide alone.
+    From 1.0 on, a break this change adds needs `main` to be on the next major
+    already (its version's major above the newest release's).
+    """
+    if not new_breaks or tag is None or major(tag) < 1:
+        return True, []
+    if major(version) > major(tag):
+        return True, [f'Allowed by version: `main` is {version}, the next major after {tag}.']
+    return False, [f'This change breaks {", ".join(new_breaks)}, and from 1.0 on only a major release '
+                   f'breaks (STABILITY.md, "After 1.0"). `main` is {version} and the newest release '
+                   f'{tag}: undo the break (deprecate and add instead), or wait until the maintainers '
+                   f'open the next major by setting the version to {major(tag) + 1}.0.0.']
 
 
 def label_verdict(mode, labeled, fragment):
@@ -640,6 +670,10 @@ def main_run(args):
     ok, lines = verdict(mode, breaks, new_breaks, errors, is_labeled, has_fragment)
     label_ok, label_lines = label_verdict(mode, is_labeled, has_fragment)
     ok, lines = ok and label_ok, lines + label_lines
+    if mode == 'main' and new_breaks:
+        version = next(p['version'] for p in pkgs if p['name'] == 'ponko')
+        major_ok, major_lines = major_verdict(version, newest_tag(base), new_breaks)
+        ok, lines = ok and major_ok, lines + major_lines
     print()
     summary(mode, checked, skipped, results, lines)
     sys.exit(0 if ok else 1)
@@ -691,6 +725,16 @@ def selftest():
     assert label_verdict('main', False, True)[0] and 'label' in ' '.join(label_verdict('main', False, True)[1])
     assert not label_verdict('release', True, True)[0], 'no break goes into a patch release'
     assert label_verdict('release', False, False) == (True, [])
+
+    # From 1.0 on only a major breaks: main must be on the next major already.
+    assert major('v0.2.0-rc.1') == 0 and major('1.4.2') == 1
+    assert major_verdict('0.3.0', 'v0.2.0', ['ponko']) == (True, []), 'before 1.0 a minor may break'
+    assert major_verdict('1.1.0', 'v1.0.0', []) == (True, []), 'no break, nothing to decide'
+    assert not major_verdict('1.1.0', 'v1.0.0', ['ponko'])[0]
+    assert 'only a major release' in ' '.join(major_verdict('1.0.1', 'v1.0.0', ['ponko'])[1])
+    assert major_verdict('2.0.0', 'v1.3.0', ['ponko'])[0]
+    assert major_verdict('2.0.0-rc.1', 'v1.3.0', ['ponko'])[0]
+    assert major_verdict('1.0.0', None, ['ponko']) == (True, [])
 
     # Experimental items: a break of listed items only is not a break.
     only_experimental = lambda output: ([], [('x', 'HdrOutput')])

@@ -523,7 +523,7 @@ impl ParticleEmitter3D {
         self.emission.burst(count, self.settings.max_particles);
     }
 
-    /// Moves world-space particles by `-delta` (see `Ctx::shift_origin`);
+    /// Moves world-space particles by `-delta` (see `origin::shift`);
     /// local ones follow their entity already.
     #[cfg(test)]
     pub(crate) fn positions(&self) -> impl Iterator<Item = Vec3> + '_ {
@@ -1424,28 +1424,37 @@ mod tests {
     fn the_default_direction_and_turbulence_change_nothing_from_before() {
         // A hash of every particle's numbers after 70 frames of each shape in
         // both spaces, from a transform that moves, turns and scales, taken
-        // from the engine before directions and turbulence existed.
-        const BEFORE: u64 = 459_871_957_231_516_590;
-        assert_eq!(simulation_hash(ParticleSettings3D::default()), BEFORE);
+        // from the engine before directions and turbulence existed. It hashes
+        // the floats' bits, so it holds only where it was recorded (macOS on
+        // Apple silicon): another platform's math functions may round a last
+        // bit differently (on Linux arm64 the same run gives
+        // 9_692_473_537_506_698_075). Everywhere, the settings below must
+        // give the default's hash.
+        let default = simulation_hash(ParticleSettings3D::default());
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        {
+            const BEFORE: u64 = 459_871_957_231_516_590;
+            assert_eq!(default, BEFORE);
+        }
         // Strength 0 is off whatever else it says.
         let off = ParticleTurbulence3D::new(0.0, 7.0).with_scroll(Vec3::new(3.0, 1.0, 2.0));
         assert_eq!(
             simulation_hash(ParticleSettings3D::default().with_turbulence(off)),
-            BEFORE
+            default
         );
         assert_eq!(
             simulation_hash(ParticleSettings3D::default().with_direction(ParticleDirection3D::Shape)),
-            BEFORE
+            default
         );
         // Negative control: the hash does notice turbulence and directions.
         let on = ParticleTurbulence3D::new(1.0, 1.0);
         assert_ne!(
             simulation_hash(ParticleSettings3D::default().with_turbulence(on)),
-            BEFORE
+            default
         );
         assert_ne!(
             simulation_hash(ParticleSettings3D::default().with_direction(ParticleDirection3D::Random)),
-            BEFORE
+            default
         );
     }
 

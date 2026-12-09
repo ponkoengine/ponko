@@ -322,7 +322,7 @@ pub enum GpuFeature {
 impl GpuFeature {
     /// The thirteen features `v0.2.0` had, in declaration order. It is
     /// frozen: features added since are not in it, so it is not "every
-    /// feature". Use [`GpuFeature::all`].
+    /// feature". Use [`GpuFeature::all`]. 0.3.0 removes it.
     #[deprecated(
         since = "0.2.1",
         note = "frozen at the 13 features of 0.2.0; use `GpuFeature::all()`, which lists every feature"
@@ -794,8 +794,10 @@ impl GpuLimits {
     }
 
     /// Whether the mesh pipelines have a texture slot for the terrain height
-    /// map past all the others (see [`terrain_height_slots`](Self::terrain_height_slots)).
-    /// WebGL2's 16 have none.
+    /// map past all the others (see [`terrain_height_slots`](Self::terrain_height_slots)),
+    /// in the frame group. WebGL2's 16 have none: there, a material shader
+    /// that reads the map has it in its first texture array's slot instead
+    /// (see `gpu3d::shaders::height_in_material`).
     ///
     /// Material shaders that opt into extra images (`// ponko: material
     /// inputs + textures`) read three more textures and are available

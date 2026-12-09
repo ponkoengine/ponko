@@ -57,11 +57,18 @@ impl Socket for UdpSocket {
         UdpSocket::send_to(self, bytes, to).map(|_| ())
     }
     fn recv_from(&mut self, buf: &mut [u8]) -> io::Result<Option<(usize, SocketAddr)>> {
-        match UdpSocket::recv_from(self, buf) {
-            Ok(got) => Ok(Some(got)),
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(None),
-            Err(e) => Err(e),
+        // Windows reports an earlier send to a closed port (a candidate
+        // that isn't there) as `ConnectionReset` on the next receive; skip
+        // those, as the message endpoints' UDP receive does.
+        for _ in 0..64 {
+            match UdpSocket::recv_from(self, buf) {
+                Ok(got) => return Ok(Some(got)),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+                Err(e) if e.kind() == io::ErrorKind::ConnectionReset => {}
+                Err(e) => return Err(e),
+            }
         }
+        Ok(None)
     }
 }
 

@@ -5,3 +5,6 @@
 tests/fixtures/render/*.png binary
 # Binary world saves: compared byte for byte, never text-converted.
 *.save binary
+# Release fixtures (tests/fixtures/releases): hashed in their manifests and
+# compared byte for byte, so never text-converted.
+tests/fixtures/releases/** -text

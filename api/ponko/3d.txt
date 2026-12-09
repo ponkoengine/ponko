@@ -4420,6 +4420,8 @@ pub fn ponko::gfx::Graphics::stream_mesh(&mut self, &str) -> core::option::Optio
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::try_load_environment(&self, &str) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_load_environment_cube(&self, [&str; 6]) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
+impl ponko::gfx::Graphics
+pub fn ponko::gfx::Graphics::world_origin(&self) -> ponko::origin::WorldOrigin
 #[non_exhaustive] pub struct ponko::gfx::PresentSupport
 pub ponko::gfx::PresentSupport::adaptive: bool
 pub ponko::gfx::PresentSupport::immediate: bool
@@ -5067,7 +5069,7 @@ impl core::hash::Hash for ponko::input::DeviceKey
 pub fn ponko::input::DeviceKey::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::DeviceKey
 impl core::marker::StructuralPartialEq for ponko::input::DeviceKey
-pub struct ponko::input::ExtendedForceFeedbackSupport
+#[non_exhaustive] pub struct ponko::input::ExtendedForceFeedbackSupport
 pub ponko::input::ExtendedForceFeedbackSupport::gain: bool
 pub ponko::input::ExtendedForceFeedbackSupport::ramp: bool
 pub ponko::input::ExtendedForceFeedbackSupport::sawtooth_down: bool
@@ -5077,6 +5079,9 @@ pub ponko::input::ExtendedForceFeedbackSupport::square: bool
 pub ponko::input::ExtendedForceFeedbackSupport::triangle: bool
 impl ponko::input::ExtendedForceFeedbackSupport
 pub fn ponko::input::ExtendedForceFeedbackSupport::supports_waveform(self, ponko::input::ForceWaveform) -> bool
+pub const fn ponko::input::ExtendedForceFeedbackSupport::with_gain(self) -> Self
+pub const fn ponko::input::ExtendedForceFeedbackSupport::with_ramp(self) -> Self
+pub const fn ponko::input::ExtendedForceFeedbackSupport::with_waveform(self, ponko::input::ForceWaveform) -> Self
 impl core::clone::Clone for ponko::input::ExtendedForceFeedbackSupport
 pub fn ponko::input::ExtendedForceFeedbackSupport::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::ExtendedForceFeedbackSupport
@@ -5143,13 +5148,17 @@ impl core::fmt::Debug for ponko::input::ForceFeedback
 pub fn ponko::input::ForceFeedback::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::input::ForceFeedback
 impl core::marker::StructuralPartialEq for ponko::input::ForceFeedback
-pub struct ponko::input::ForceFeedbackEffects
+#[non_exhaustive] pub struct ponko::input::ForceFeedbackEffects
 pub ponko::input::ForceFeedbackEffects::base: ponko::input::ForceFeedback
 pub ponko::input::ForceFeedbackEffects::gain: core::option::Option<f32>
 pub ponko::input::ForceFeedbackEffects::periodic: core::option::Option<ponko::input::PeriodicForce>
 pub ponko::input::ForceFeedbackEffects::ramp: core::option::Option<ponko::input::ForceRamp>
 impl ponko::input::ForceFeedbackEffects
 pub const ponko::input::ForceFeedbackEffects::OFF: Self
+pub const fn ponko::input::ForceFeedbackEffects::new(ponko::input::ForceFeedback) -> Self
+pub const fn ponko::input::ForceFeedbackEffects::with_gain(self, f32) -> Self
+pub const fn ponko::input::ForceFeedbackEffects::with_periodic(self, ponko::input::PeriodicForce) -> Self
+pub const fn ponko::input::ForceFeedbackEffects::with_ramp(self, ponko::input::ForceRamp) -> Self
 impl core::clone::Clone for ponko::input::ForceFeedbackEffects
 pub fn ponko::input::ForceFeedbackEffects::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::input::ForceFeedbackEffects
@@ -5184,10 +5193,12 @@ impl serde_core::ser::Serialize for ponko::input::ForceFeedbackSupport
 pub fn ponko::input::ForceFeedbackSupport::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::ForceFeedbackSupport where ponko::input::ForceFeedbackSupport: core::default::Default
 pub fn ponko::input::ForceFeedbackSupport::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
-pub struct ponko::input::ForceRamp
-pub ponko::input::ForceRamp::duration_ms: u32
+#[non_exhaustive] pub struct ponko::input::ForceRamp
 pub ponko::input::ForceRamp::end: f32
+pub ponko::input::ForceRamp::seconds: f32
 pub ponko::input::ForceRamp::start: f32
+impl ponko::input::ForceRamp
+pub const fn ponko::input::ForceRamp::new(f32, f32, f32) -> Self
 impl core::clone::Clone for ponko::input::ForceRamp
 pub fn ponko::input::ForceRamp::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::input::ForceRamp
@@ -5601,10 +5612,12 @@ impl core::fmt::Debug for ponko::input::MotorLevels
 pub fn ponko::input::MotorLevels::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::input::MotorLevels
 impl core::marker::StructuralPartialEq for ponko::input::MotorLevels
-pub struct ponko::input::PeriodicForce
+#[non_exhaustive] pub struct ponko::input::PeriodicForce
 pub ponko::input::PeriodicForce::hz: f32
 pub ponko::input::PeriodicForce::strength: f32
 pub ponko::input::PeriodicForce::waveform: ponko::input::ForceWaveform
+impl ponko::input::PeriodicForce
+pub const fn ponko::input::PeriodicForce::new(ponko::input::ForceWaveform, f32, f32) -> Self
 impl core::clone::Clone for ponko::input::PeriodicForce
 pub fn ponko::input::PeriodicForce::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::input::PeriodicForce
@@ -7305,7 +7318,7 @@ pub fn ponko::net::replicated_bits<T: ponko::net::Replicate>() -> u32
 pub const fn ponko::net::seq_diff(u16, u16) -> i16
 pub const fn ponko::net::seq_newer(u16, u16) -> bool
 pub mod ponko::origin
-pub struct ponko::origin::OriginShifted
+#[non_exhaustive] pub struct ponko::origin::OriginShifted
 pub ponko::origin::OriginShifted::delta: glam::f32::vec3::Vec3
 pub ponko::origin::OriginShifted::origin: glam::f64::dvec3::DVec3
 impl core::clone::Clone for ponko::origin::OriginShifted
@@ -7332,6 +7345,8 @@ impl core::fmt::Debug for ponko::origin::WorldOrigin
 pub fn ponko::origin::WorldOrigin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::origin::WorldOrigin
 impl core::marker::StructuralPartialEq for ponko::origin::WorldOrigin
+pub fn ponko::origin::keep_near(&mut ponko::prelude::Ctx, glam::f32::vec3::Vec3, f32) -> core::option::Option<glam::f32::vec3::Vec3>
+pub fn ponko::origin::shift(&mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
 pub mod ponko::particles
 pub enum ponko::particles::ParticleSpace
 pub ponko::particles::ParticleSpace::Local
@@ -10005,10 +10020,6 @@ pub fn ponko::prelude::Ctx::live_counts(&self) -> ponko::handle::LiveCounts
 impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::immediate_ui(&mut self) -> ponko::ui::UiImmediateFrame<'_>
 impl ponko::prelude::Ctx
-pub fn ponko::prelude::Ctx::keep_origin_near(&mut self, glam::f32::vec3::Vec3, f32) -> core::option::Option<glam::f32::vec3::Vec3>
-pub fn ponko::prelude::Ctx::shift_origin(&mut self, glam::f32::vec3::Vec3)
-pub fn ponko::prelude::Ctx::world_origin(&self) -> ponko::origin::WorldOrigin
-impl ponko::prelude::Ctx
 pub fn ponko::prelude::Ctx::load_skeleton2d(&mut self, &str) -> alloc::rcs::arc::Arc<ponko::skeleton2d::SkeletonData>
 pub fn ponko::prelude::Ctx::try_load_skeleton2d(&mut self, &str) -> core::result::Result<alloc::rcs::arc::Arc<ponko::skeleton2d::SkeletonData>, ponko::error::Error>
 impl ponko::prelude::Ctx
@@ -11917,6 +11928,21 @@ impl core::clone::Clone for ponko::render::EnvironmentMap
 pub fn ponko::render::EnvironmentMap::clone(&self) -> Self
 impl core::fmt::Debug for ponko::render::EnvironmentMap
 pub fn ponko::render::EnvironmentMap::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ponko::render::FarCellBuilder
+impl ponko::render::FarCellBuilder
+pub fn ponko::render::FarCellBuilder::add(&mut self, &ponko::render::MeshData, ponko::color::Color, &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color]) -> &mut Self
+pub fn ponko::render::FarCellBuilder::build(&self, f32) -> ponko::render::MeshData
+pub fn ponko::render::FarCellBuilder::center(&self) -> glam::f32::vec3::Vec3
+pub fn ponko::render::FarCellBuilder::copies(&self) -> usize
+pub fn ponko::render::FarCellBuilder::new(glam::f32::vec3::Vec3) -> Self
+pub fn ponko::render::FarCellBuilder::pixel_size(f32, f32, f32) -> f32
+pub fn ponko::render::FarCellBuilder::radius(&self) -> f32
+pub fn ponko::render::FarCellBuilder::switch_distance(&self, f32) -> f32
+pub fn ponko::render::FarCellBuilder::triangles(&self) -> usize
+impl core::clone::Clone for ponko::render::FarCellBuilder
+pub fn ponko::render::FarCellBuilder::clone(&self) -> Self
+impl core::fmt::Debug for ponko::render::FarCellBuilder
+pub fn ponko::render::FarCellBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub struct ponko::render::FrameGenerationStats
 pub ponko::render::FrameGenerationStats::drawn: u64
 pub ponko::render::FrameGenerationStats::generating: bool
@@ -12650,6 +12676,8 @@ pub fn ponko::render::MeshData::heightfield(&[f32], f32, usize) -> Self
 pub fn ponko::render::MeshData::plane(f32) -> Self
 pub fn ponko::render::MeshData::sphere(f32, u32) -> Self
 pub fn ponko::render::MeshData::triangles(&self) -> &[[u32; 3]]
+impl ponko::render::MeshData
+pub fn ponko::render::MeshData::clustered(&self, f32) -> ponko::render::MeshData
 impl ponko::render::MeshData
 pub fn ponko::render::MeshData::decal(&self, glam::f32::sse2::mat4::Mat4, f32) -> ponko::render::MeshData
 impl ponko::render::MeshData
@@ -15036,6 +15064,82 @@ pub fn ponko::terrain::Heightfield::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::terrain::Heightfield
 pub fn ponko::terrain::Heightfield::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::terrain::Heightfield
+pub struct ponko::terrain::LargeTerrain
+impl ponko::terrain::LargeTerrain
+pub fn ponko::terrain::LargeTerrain::clear(&mut self, &mut ponko::prelude::Ctx)
+pub fn ponko::terrain::LargeTerrain::desc(&self) -> &ponko::terrain::LargeTerrainDesc
+pub fn ponko::terrain::LargeTerrain::drawn_tiles(&self) -> impl core::iter::traits::iterator::Iterator<Item = ponko::terrain::LargeTerrainTile<'_>> + '_
+pub fn ponko::terrain::LargeTerrain::finest_tile_at(&self, f32, f32) -> core::option::Option<ponko::terrain::LargeTerrainTile<'_>>
+pub fn ponko::terrain::LargeTerrain::height_at(&self, f32, f32) -> core::option::Option<f32>
+pub fn ponko::terrain::LargeTerrain::is_settled(&self) -> bool
+pub fn ponko::terrain::LargeTerrain::layers(&self) -> ponko::camera::RenderLayers
+pub fn ponko::terrain::LargeTerrain::new(ponko::terrain::LargeTerrainDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [f32]) + core::marker::Send + core::marker::Sync + 'static) -> Self
+pub fn ponko::terrain::LargeTerrain::normal_at(&self, f32, f32) -> core::option::Option<glam::f32::vec3::Vec3>
+pub fn ponko::terrain::LargeTerrain::offset(&self) -> glam::f32::vec3::Vec3
+pub fn ponko::terrain::LargeTerrain::set_layers(&mut self, &mut ponko::prelude::Ctx, ponko::camera::RenderLayers)
+pub fn ponko::terrain::LargeTerrain::set_offset(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
+pub fn ponko::terrain::LargeTerrain::stats(&self) -> ponko::terrain::LargeTerrainStats
+pub fn ponko::terrain::LargeTerrain::try_new(ponko::terrain::LargeTerrainDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [f32]) + core::marker::Send + core::marker::Sync + 'static) -> core::result::Result<Self, ponko::error::Error>
+pub fn ponko::terrain::LargeTerrain::update(&mut self, &mut ponko::prelude::Ctx)
+pub fn ponko::terrain::LargeTerrain::update_from(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
+impl core::fmt::Debug for ponko::terrain::LargeTerrain
+pub fn ponko::terrain::LargeTerrain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct ponko::terrain::LargeTerrainDesc
+pub ponko::terrain::LargeTerrainDesc::corner: glam::f32::vec2::Vec2
+pub ponko::terrain::LargeTerrainDesc::levels: u32
+pub ponko::terrain::LargeTerrainDesc::max_loading: u32
+pub ponko::terrain::LargeTerrainDesc::max_screen_error: f32
+pub ponko::terrain::LargeTerrainDesc::max_uploads: u32
+pub ponko::terrain::LargeTerrainDesc::resolution: u32
+pub ponko::terrain::LargeTerrainDesc::shadows: bool
+pub ponko::terrain::LargeTerrainDesc::size: f32
+impl ponko::terrain::LargeTerrainDesc
+pub fn ponko::terrain::LargeTerrainDesc::finest_spacing(&self) -> f32
+pub fn ponko::terrain::LargeTerrainDesc::levels_for(f32, u32, f32) -> u32
+pub fn ponko::terrain::LargeTerrainDesc::new(glam::f32::vec2::Vec2, f32, u32) -> Self
+pub fn ponko::terrain::LargeTerrainDesc::with_max_loading(self, u32) -> Self
+pub fn ponko::terrain::LargeTerrainDesc::with_max_screen_error(self, f32) -> Self
+pub fn ponko::terrain::LargeTerrainDesc::with_max_uploads(self, u32) -> Self
+pub fn ponko::terrain::LargeTerrainDesc::with_resolution(self, u32) -> Self
+pub fn ponko::terrain::LargeTerrainDesc::with_shadows(self, bool) -> Self
+impl core::clone::Clone for ponko::terrain::LargeTerrainDesc
+pub fn ponko::terrain::LargeTerrainDesc::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::terrain::LargeTerrainDesc
+pub fn ponko::terrain::LargeTerrainDesc::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::terrain::LargeTerrainDesc
+pub fn ponko::terrain::LargeTerrainDesc::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::terrain::LargeTerrainDesc
+impl core::marker::StructuralPartialEq for ponko::terrain::LargeTerrainDesc
+#[non_exhaustive] pub struct ponko::terrain::LargeTerrainStats
+pub ponko::terrain::LargeTerrainStats::cpu_bytes: u64
+pub ponko::terrain::LargeTerrainStats::drawn: usize
+pub ponko::terrain::LargeTerrainStats::finest_level: u32
+pub ponko::terrain::LargeTerrainStats::frees: u32
+pub ponko::terrain::LargeTerrainStats::gpu_bytes: u64
+pub ponko::terrain::LargeTerrainStats::loaded: usize
+pub ponko::terrain::LargeTerrainStats::loading: usize
+pub ponko::terrain::LargeTerrainStats::update_ms: f32
+pub ponko::terrain::LargeTerrainStats::uploads: u32
+impl core::clone::Clone for ponko::terrain::LargeTerrainStats
+pub fn ponko::terrain::LargeTerrainStats::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::terrain::LargeTerrainStats
+pub fn ponko::terrain::LargeTerrainStats::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::terrain::LargeTerrainStats
+pub fn ponko::terrain::LargeTerrainStats::default() -> Self
+impl core::fmt::Debug for ponko::terrain::LargeTerrainStats
+pub fn ponko::terrain::LargeTerrainStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::terrain::LargeTerrainStats
+impl core::marker::StructuralPartialEq for ponko::terrain::LargeTerrainStats
+#[non_exhaustive] pub struct ponko::terrain::LargeTerrainTile<'a>
+pub ponko::terrain::LargeTerrainTile::corner: glam::f32::vec3::Vec3
+pub ponko::terrain::LargeTerrainTile::heightfield: &'a ponko::terrain::Heightfield
+pub ponko::terrain::LargeTerrainTile::level: u32
+pub ponko::terrain::LargeTerrainTile::size: f32
+impl<'a> core::clone::Clone for ponko::terrain::LargeTerrainTile<'a>
+pub fn ponko::terrain::LargeTerrainTile<'a>::clone(&self) -> Self
+impl<'a> core::fmt::Debug for ponko::terrain::LargeTerrainTile<'a>
+pub fn ponko::terrain::LargeTerrainTile<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for ponko::terrain::LargeTerrainTile<'a>
 #[non_exhaustive] pub struct ponko::terrain::TerrainFile
 pub ponko::terrain::TerrainFile::path: alloc::string::String
 impl ponko::terrain::TerrainFile
@@ -15094,6 +15198,21 @@ impl core::fmt::Debug for ponko::terrain::TerrainMaterialDesc
 pub fn ponko::terrain::TerrainMaterialDesc::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::terrain::TerrainMaterialDesc
 impl core::marker::StructuralPartialEq for ponko::terrain::TerrainMaterialDesc
+pub struct ponko::terrain::TerrainRegion
+impl ponko::terrain::TerrainRegion
+pub fn ponko::terrain::TerrainRegion::corner(&self) -> glam::f32::vec2::Vec2
+pub fn ponko::terrain::TerrainRegion::count(&self) -> usize
+pub fn ponko::terrain::TerrainRegion::level(&self) -> u32
+pub fn ponko::terrain::TerrainRegion::point(&self, usize, usize) -> glam::f32::vec2::Vec2
+pub fn ponko::terrain::TerrainRegion::spacing(&self) -> f32
+impl core::clone::Clone for ponko::terrain::TerrainRegion
+pub fn ponko::terrain::TerrainRegion::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::terrain::TerrainRegion
+pub fn ponko::terrain::TerrainRegion::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::terrain::TerrainRegion
+pub fn ponko::terrain::TerrainRegion::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::terrain::TerrainRegion
+impl core::marker::StructuralPartialEq for ponko::terrain::TerrainRegion
 #[repr(C)] pub struct ponko::terrain::TerrainTile
 impl ponko::terrain::TerrainTile
 pub const ponko::terrain::TerrainTile::LAYERS: usize
@@ -15147,6 +15266,7 @@ impl core::marker::StructuralPartialEq for ponko::terrain::TextureArray
 impl ponko::handle::GfxHandle for ponko::terrain::TextureArray
 impl ponko::handle::Handle for ponko::terrain::TextureArray
 pub const ponko::terrain::TextureArray::NONE: Self
+pub const ponko::terrain::LARGE_TERRAIN_MAX_LEVELS: u32
 pub mod ponko::text
 #[repr(u32)] pub enum ponko::text::TextShaping
 pub ponko::text::TextShaping::Always = 1

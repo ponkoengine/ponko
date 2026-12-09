@@ -1476,7 +1476,7 @@ impl Physics3D {
     }
 
     /// Moves every body and collider by `-delta`, and the poses physics
-    /// draws between, for [`Ctx::shift_origin`](crate::prelude::Ctx::shift_origin):
+    /// draws between, for [`origin::shift`](crate::origin::shift):
     /// nothing is made again, so velocities, contacts and sleep carry on,
     /// and queries see the moved world at once.
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {

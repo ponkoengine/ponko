@@ -3601,9 +3601,9 @@ pub unsafe extern "C" fn ponko_terrain_height_map_desc(
     boundary(|| unsafe { write_desc(out_desc, &desc) })
 }
 
-/// An engine error from the height map calls: `PONKO_UNSUPPORTED` where the
-/// device has no texture slot for the map (see Rust `TerrainHeightMapDesc`),
-/// else invalid argument; the kind is in `ponko_last_error_kind`.
+/// An engine error from the height map calls: `PONKO_UNSUPPORTED` for an
+/// unsupported kind (no renderer yet), else invalid argument; the kind is in
+/// `ponko_last_error_kind`.
 fn height_map_error(e: ponko::prelude::Error) -> crate::Failure {
     let unsupported = e.kind() == ponko::prelude::ErrorKind::Unsupported;
     let mut failure = invalid_owned(e);
@@ -3616,9 +3616,10 @@ fn height_map_error(e: ponko::prelude::Error) -> crate::Failure {
 /// Makes the terrain height map `desc` describes (Rust
 /// `Graphics::create_terrain_height_map`), replacing the last one: custom
 /// material shaders then read it as `ponko_terrain_height(xz)` and
-/// `ponko_terrain_normal(xz)`. It reads `desc.outside` until written. Without a
-/// texture slot to spare (WebGL2, a browser's WebGPU) it is
-/// `PONKO_UNSUPPORTED` naming the limit.
+/// `ponko_terrain_normal(xz)`. It reads `desc.outside` until written. On a
+/// device without a texture slot to spare (WebGL2, a browser's WebGPU), a
+/// material shader reads it in place of `custom_array0` (see Rust
+/// `TerrainHeightMapDesc`). Before the game runs it is `PONKO_UNSUPPORTED`.
 /// # Safety
 /// `ctx` null or live; `desc` null or a readable descriptor with its header set.
 /// ```

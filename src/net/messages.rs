@@ -712,12 +712,24 @@ fn udp_send(s: &UdpSocket, addr: SocketAddr, bytes: &[u8]) -> io::Result<bool> {
     }
 }
 fn udp_recv(s: &UdpSocket, buf: &mut [u8]) -> io::Result<Option<(SocketAddr, usize)>> {
-    match s.recv_from(buf) {
-        Ok((n, addr)) => Ok(Some((addr, n))),
-        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(None),
-        Err(e) => Err(e),
+    // Windows reports an earlier send to a port nobody listens on (an ICMP
+    // "port unreachable") as `ConnectionReset` on the next receive of an
+    // unconnected UDP socket; other systems drop it. It is not an error of
+    // this socket: a client whose server isn't up yet would otherwise get
+    // an error from every poll. Skip those, a bounded number in a row so a
+    // socket that only fails can't hold the game thread.
+    for _ in 0..UDP_RESET_SKIPS {
+        match s.recv_from(buf) {
+            Ok((n, addr)) => return Ok(Some((addr, n))),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::ConnectionReset => {}
+            Err(e) => return Err(e),
+        }
     }
+    Ok(None)
 }
+/// How many `ConnectionReset`s in a row [`udp_recv`] skips in one call.
+const UDP_RESET_SKIPS: usize = 64;
 fn local_addr(index: usize) -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], (index + 1) as u16))
 }
@@ -1695,6 +1707,33 @@ impl NetMessages {
 mod tests {
     use super::*;
 
+    /// A send to a port nobody listens on comes back on Windows as a
+    /// `ConnectionReset` from the next receive; the receive skips it and
+    /// still delivers the datagram behind it.
+    #[test]
+    fn a_send_to_a_closed_port_does_not_fail_the_next_receive() {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_nonblocking(true).unwrap();
+        // A port that was just free: bind one, note it, close it.
+        let closed = UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        socket.send_to(b"anyone?", closed).unwrap();
+        let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sender.send_to(b"hello", socket.local_addr().unwrap()).unwrap();
+        let mut buf = [0u8; 64];
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let got = loop {
+            match udp_recv(&socket, &mut buf) {
+                Ok(Some((from, n))) => break (from, n),
+                Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+                other => panic!("no datagram, or an error: {other:?}"),
+            }
+        };
+        assert_eq!(got, (sender.local_addr().unwrap(), 5));
+        assert_eq!(&buf[..5], b"hello");
+        // Nothing else waits, and the reset (if any) is gone.
+        assert!(matches!(udp_recv(&socket, &mut buf), Ok(None)));
+    }
+
     /// Datagrams 0..1000 from endpoint 1 to endpoint 0 of a loopback over
     /// `link`, one per 60 Hz frame; the numbers in the order they arrived.
     fn through(link: LoopbackLink) -> Vec<u32> {
@@ -2115,6 +2154,92 @@ mod tests {
             net.poll_elapsed(Duration::MAX).unwrap();
             assert_eq!(net.next_event(), None);
             assert_eq!(net.connected_peers(), 1);
+        }
+    }
+
+    /// The client nonce of the unknown-version hello the release generator
+    /// sent (`scripts/release-fixtures/generate.rs`): the refusal echoes it.
+    const RELEASE_REFUSAL_NONCE: u64 = 0x0102_0304_0506_0708;
+
+    /// STABILITY.md, "After 1.0", "Network protocols", over the first
+    /// datagram each release's client sent
+    /// (`tests/fixtures/releases/<tag>/messages-hello.bin`): a hello of this
+    /// version is taken, any other gets one refusal and leaves nothing, and
+    /// a release of this minor speaks this version.
+    #[test]
+    fn every_releases_message_hello_is_taken_or_refused_by_its_version() {
+        use super::super::scripted::{release_datagrams, same_minor};
+        let current = env!("CARGO_PKG_VERSION");
+        for release in release_datagrams("messages-hello.bin") {
+            let (tag, hello) = (&release.tag, &release.bytes);
+            assert_eq!(
+                &hello[..3],
+                MAGIC_FAMILY,
+                "{tag}: every version starts with the family magic"
+            );
+            assert_eq!(hello[4], HELLO, "{tag}: a hello");
+            if same_minor(&release.version, current) {
+                assert_eq!(
+                    hello[3], MAGIC[3],
+                    "{tag} is of this minor ({current}): a patch release never changes the message protocol"
+                );
+            }
+            let mut host = NetMessages::loopback(2).remove(0);
+            host.poll_elapsed(Duration::ZERO).unwrap();
+            host.receive(forged(1), hello).unwrap();
+            if hello[3] == MAGIC[3] {
+                assert_eq!(host.links.len(), 1, "{tag} speaks this version: its hello is taken");
+            } else {
+                assert!(host.links.is_empty(), "{tag}: another version leaves nothing behind");
+                assert_eq!(host.stats().packets_sent, 1, "{tag}: one refusal");
+                assert_eq!(
+                    host.stats().bytes_sent,
+                    HEADER as u64,
+                    "{tag}: the refusal is a bare header"
+                );
+            }
+        }
+    }
+
+    /// Every release's refusal of an unknown version
+    /// (`tests/fixtures/releases/<tag>/messages-refusal.bin`) has the layout
+    /// any client reads, and this build's client reads it as the end of its
+    /// join.
+    #[test]
+    fn every_releases_version_refusal_is_read_by_this_client() {
+        use super::super::scripted::release_datagrams;
+        for release in release_datagrams("messages-refusal.bin") {
+            let tag = &release.tag;
+            let mut refusal = release.bytes.clone();
+            assert_eq!(refusal.len(), HEADER, "{tag}: a bare header");
+            assert_eq!(&refusal[..3], MAGIC_FAMILY, "{tag}");
+            assert!(refusal[3].is_ascii_digit(), "{tag}: the host's version digit");
+            assert_eq!(refusal[4], WRONG_VERSION, "{tag}");
+            assert_eq!(
+                refusal[5..13],
+                RELEASE_REFUSAL_NONCE.to_le_bytes(),
+                "{tag}: the hello's nonce, echoed"
+            );
+            assert_eq!(refusal[13..21], [0; 8], "{tag}: no session nonce");
+
+            // A host refuses only hellos of another version than its own,
+            // so a refusal from this version's host is read as one from a
+            // host of some other version.
+            if refusal[3] == MAGIC[3] {
+                refusal[3] = b'9';
+            }
+            let mut client = NetMessages::loopback(2).remove(1);
+            client.poll_elapsed(Duration::ZERO).unwrap();
+            let cn = client.links[&PeerId::HOST].client_nonce;
+            refusal[5..13].copy_from_slice(&cn.to_le_bytes());
+            client.receive(local_addr(0), &refusal).unwrap();
+            match client.next_event() {
+                Some(MessageEvent::Disconnected(PeerId::HOST, reason)) => {
+                    assert!(reason.starts_with("version mismatch"), "{tag}: {reason}");
+                }
+                other => panic!("{tag}: expected the refusal to end the join, got {other:?}"),
+            }
+            assert!(client.links.is_empty(), "{tag}");
         }
     }
 }

@@ -840,6 +840,11 @@ static void sweep_uses_world_distance_uvs(void) {
     small.struct_size = 8;
     CHECK(ponko_mesh_data_sweep(path, 2, profile, 2, &small) == NULL);
 }
+/* Flat ground 2 high, for a large terrain; called on worker threads. */
+static void flat_fill(void* user, const PonkoTerrainRegion* region, float* out, size_t count) {
+    (void)user; (void)region;
+    for (size_t k = 0; k < count; ++k) out[k] = 2.0f;
+}
 static void far_ground(PonkoCtx* ctx, void* user) {
     (void)user;
     PonkoMaterial ground; CHECK(ponko_ctx_default_material(ctx, &ground) == PONKO_OK);
@@ -855,6 +860,28 @@ static void far_ground(PonkoCtx* ctx, void* user) {
     CHECK(ponko_far_terrain_is_cut(far, cell, &cut, NULL) == PONKO_OK && cut);
     CHECK(ponko_far_terrain_clear(far, ctx) == PONKO_OK);
     ponko_far_terrain_free(far);
+    PonkoLargeTerrainDesc desc = {0};
+    desc.struct_size = sizeof desc; desc.version = PONKO_LARGE_TERRAIN_DESC_VERSION;
+    PonkoVec2 origin = {0, 0};
+    CHECK(ponko_large_terrain_desc(origin, 1024, 3, &desc) == PONKO_OK);
+    desc.resolution = 17;
+    PonkoLargeTerrain* large = ponko_large_terrain_new(&desc, ground, flat_fill, NULL); CHECK(large);
+    PonkoLargeTerrainStats stats = {0};
+    stats.struct_size = sizeof stats; stats.version = PONKO_LARGE_TERRAIN_STATS_VERSION;
+    bool settled = false;
+    PonkoVec3 eye = {500, 20, 500};
+    /* Spins while the workers fill the tiles: generous for a loaded machine. */
+    for (long i = 0; i < 20000000 && !settled; ++i) {
+        CHECK(ponko_large_terrain_update(large, ctx, eye) == PONKO_OK);
+        CHECK(ponko_large_terrain_stats(large, &stats, &settled) == PONKO_OK);
+    }
+    CHECK(settled && stats.drawn > 0);
+    bool found = false; float h = 0;
+    CHECK(ponko_large_terrain_height_at(large, 500, 500, &found, &h, NULL) == PONKO_OK && found && h == 2.0f);
+    CHECK(ponko_large_terrain_clear(large, ctx) == PONKO_OK);
+    ponko_large_terrain_free(large);
+    desc.resolution = 20;
+    CHECK(ponko_large_terrain_new(&desc, ground, flat_fill, NULL) == NULL);
     PonkoCollisionMeshData* data = ponko_collision_mesh_data_heightfield(heights, 33 * 33, 64); CHECK(data);
     PonkoCollisionMesh mesh;
     CHECK(ponko_ctx_physics3d_add_mesh(ctx, data, &mesh) == PONKO_OK);
@@ -4528,9 +4555,10 @@ static void sprite_flips(void) {
 
 static void joystick_setup(PonkoCtx* ctx, void* user) {
     (void)user;
-    PonkoJoystickInfo info = {0};
+    PonkoJoystickInfo info = {.struct_size = sizeof info, .version = PONKO_JOYSTICK_INFO_VERSION};
     PonkoJoystickHat hat = {0};
-    PonkoForceFeedback effects = {0};
+    PonkoForceFeedback effects = {.struct_size = sizeof effects, .version = PONKO_FORCE_FEEDBACK_VERSION};
+    CHECK(ponko_force_feedback_defaults(&effects) == PONKO_OK && effects.waveform == PONKO_FORCE_WAVE_OFF);
     CHECK(ponko_ctx_feed_input(ctx, 9, 0, 0, 0) == PONKO_OK);
     CHECK(ponko_ctx_joystick_info(ctx, 0, &info) == PONKO_OK);
     CHECK(info.connected && info.connected_this_frame);
@@ -4540,7 +4568,19 @@ static void joystick_setup(PonkoCtx* ctx, void* user) {
     effects.waveform = PONKO_FORCE_WAVE_TRIANGLE;
     effects.strength = 0.1f;
     effects.hz = 12.0f;
-    CHECK(ponko_ctx_set_force_feedback(ctx, 0, effects) == PONKO_OK);
+    CHECK(ponko_ctx_set_force_feedback(ctx, 0, &effects) == PONKO_OK);
+    /* An unset or unknown header is refused, for the request and the info output alike. */
+    PonkoForceFeedback unset = {0};
+    CHECK(ponko_force_feedback_defaults(&unset) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_set_force_feedback(ctx, 0, &unset) == PONKO_INVALID_ARGUMENT);
+    CHECK(ponko_ctx_set_force_feedback(ctx, 0, NULL) == PONKO_INVALID_ARGUMENT);
+    PonkoJoystickInfo newer = info;
+    newer.version = PONKO_JOYSTICK_INFO_VERSION + 1;
+    CHECK(ponko_ctx_joystick_info(ctx, 0, &newer) == PONKO_INVALID_ARGUMENT);
+    PonkoJoystickBinding binding = {.struct_size = sizeof binding, .version = PONKO_JOYSTICK_BINDING_VERSION};
+    CHECK(ponko_joystick_binding_defaults(&binding) == PONKO_OK && binding.saturation == 1.0f);
+    binding.struct_size = 8;
+    CHECK(ponko_joystick_binding_defaults(&binding) == PONKO_INVALID_ARGUMENT);
 }
 
 static void joystick_input(void) {
