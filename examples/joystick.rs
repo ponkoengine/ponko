@@ -1,6 +1,6 @@
 //! Inspect raw controls and try short, low-strength force feedback effects.
 //! Run with: cargo run --features gamepad-sdl --example joystick
-use ponko::input::{ForceFeedback, ForceFeedbackEffects, ForceRamp, ForceWaveform, MAX_JOYSTICKS, PeriodicForce};
+use ponko::input::{ForceFeedback, ForceRamp, ForceWaveform, MAX_JOYSTICKS, PeriodicForce};
 use ponko::prelude::*;
 
 #[derive(Default)]
@@ -51,11 +51,7 @@ fn main() {
                         "{slot} connected: {} {:?}, USB {:?}:{:?}, {} axes, {} buttons, {} hats",
                         info.name, info.kind, info.vendor_id, info.product_id, info.axes, info.buttons, info.hats
                     );
-                    println!(
-                        "  {:?}, {:?}",
-                        info.force_feedback,
-                        input.extended_force_feedback_support(joystick)
-                    );
+                    println!("  {:?}", info.force_feedback);
                     last.axes = vec![f32::INFINITY; info.axes];
                     last.hats = vec![glam::IVec2::splat(2); info.hats];
                 }
@@ -84,9 +80,9 @@ fn main() {
                 let effects = if selected == Some(joystick) {
                     effects_for_keys(input)
                 } else {
-                    ForceFeedbackEffects::OFF
+                    ForceFeedback::OFF
                 };
-                input.set_force_feedback_effects(joystick, effects);
+                input.set_force_feedback(joystick, effects);
             }
             if input.key_pressed(Key::Escape) {
                 ctx.quit();
@@ -95,7 +91,7 @@ fn main() {
         .run(|_| {});
 }
 
-fn effects_for_keys(input: &ponko::input::Input) -> ForceFeedbackEffects {
+fn effects_for_keys(input: &ponko::input::Input) -> ForceFeedback {
     let strength = |key| if input.key_down(key) { 0.15 } else { 0.0 };
     let periodic = [
         (Key::Num5, ForceWaveform::Sine),
@@ -107,15 +103,12 @@ fn effects_for_keys(input: &ponko::input::Input) -> ForceFeedbackEffects {
     .into_iter()
     .find(|&(key, _)| input.key_down(key))
     .map(|(_, waveform)| PeriodicForce::new(waveform, 0.10, 12.0));
-    let mut effects = ForceFeedbackEffects::new(ForceFeedback {
-        spring: strength(Key::Num1),
-        spring_center: 0.2,
-        constant: strength(Key::Num2),
-        damper: strength(Key::Num3),
-        friction: strength(Key::Num4),
-        autocenter: strength(Key::A),
-        ..ForceFeedback::OFF
-    });
+    let mut effects = ForceFeedback::OFF
+        .spring(strength(Key::Num1), 0.2)
+        .constant(strength(Key::Num2))
+        .damper(strength(Key::Num3))
+        .friction(strength(Key::Num4))
+        .autocenter(strength(Key::A));
     effects.periodic = periodic;
     effects.ramp = input.key_down(Key::Num0).then_some(ForceRamp::new(-0.10, 0.10, 0.75));
     effects.gain = input.key_down(Key::G).then_some(0.5);

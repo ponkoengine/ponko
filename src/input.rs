@@ -47,9 +47,8 @@ pub use gamepad_extras::{GamepadTouchpadFinger, TriggerEffect};
 pub use glyphs::{Glyph, GlyphAtlas, Glyphs};
 pub use ime::ImeEvent;
 pub use joystick::{
-    ExtendedForceFeedbackSupport, ForceFeedback, ForceFeedbackEffects, ForceFeedbackSupport, ForceRamp, ForceWaveform,
-    Joystick, JoystickInfo, JoystickKind, MAX_JOYSTICK_AXES, MAX_JOYSTICK_BUTTONS, MAX_JOYSTICK_HATS, MAX_JOYSTICKS,
-    PeriodicForce, Vibration, hat_from_bits,
+    ForceFeedback, ForceFeedbackSupport, ForceRamp, ForceWaveform, Joystick, JoystickInfo, JoystickKind,
+    MAX_JOYSTICK_AXES, MAX_JOYSTICK_BUTTONS, MAX_JOYSTICK_HATS, MAX_JOYSTICKS, PeriodicForce, Vibration, hat_from_bits,
 };
 pub use key_labels::KeyLabels;
 pub(crate) mod touch;

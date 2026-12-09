@@ -6047,30 +6047,6 @@ impl core::hash::Hash for ponko::input::DeviceKey
 pub fn ponko::input::DeviceKey::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::input::DeviceKey
 impl core::marker::StructuralPartialEq for ponko::input::DeviceKey
-#[non_exhaustive] pub struct ponko::input::ExtendedForceFeedbackSupport
-pub ponko::input::ExtendedForceFeedbackSupport::gain: bool
-pub ponko::input::ExtendedForceFeedbackSupport::ramp: bool
-pub ponko::input::ExtendedForceFeedbackSupport::sawtooth_down: bool
-pub ponko::input::ExtendedForceFeedbackSupport::sawtooth_up: bool
-pub ponko::input::ExtendedForceFeedbackSupport::sine: bool
-pub ponko::input::ExtendedForceFeedbackSupport::square: bool
-pub ponko::input::ExtendedForceFeedbackSupport::triangle: bool
-impl ponko::input::ExtendedForceFeedbackSupport
-pub fn ponko::input::ExtendedForceFeedbackSupport::supports_waveform(self, ponko::input::ForceWaveform) -> bool
-pub const fn ponko::input::ExtendedForceFeedbackSupport::with_gain(self) -> Self
-pub const fn ponko::input::ExtendedForceFeedbackSupport::with_ramp(self) -> Self
-pub const fn ponko::input::ExtendedForceFeedbackSupport::with_waveform(self, ponko::input::ForceWaveform) -> Self
-impl core::clone::Clone for ponko::input::ExtendedForceFeedbackSupport
-pub fn ponko::input::ExtendedForceFeedbackSupport::clone(&self) -> Self
-impl core::cmp::Eq for ponko::input::ExtendedForceFeedbackSupport
-impl core::cmp::PartialEq for ponko::input::ExtendedForceFeedbackSupport
-pub fn ponko::input::ExtendedForceFeedbackSupport::eq(&self, &Self) -> bool
-impl core::default::Default for ponko::input::ExtendedForceFeedbackSupport
-pub fn ponko::input::ExtendedForceFeedbackSupport::default() -> Self
-impl core::fmt::Debug for ponko::input::ExtendedForceFeedbackSupport
-pub fn ponko::input::ExtendedForceFeedbackSupport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Copy for ponko::input::ExtendedForceFeedbackSupport
-impl core::marker::StructuralPartialEq for ponko::input::ExtendedForceFeedbackSupport
 pub struct ponko::input::FakeGamepads
 impl ponko::input::FakeGamepads
 pub fn ponko::input::FakeGamepads::connect(&self, ponko::input::GamepadInfo) -> ponko::input::DeviceKey
@@ -6098,24 +6074,34 @@ pub fn ponko::input::FakeGamepads::fmt(&self, &mut core::fmt::Formatter<'_>) -> 
 impl ponko::input::GamepadBackend for ponko::input::FakeGamepads
 pub fn ponko::input::FakeGamepads::poll(&mut self, &mut ponko::input::GamepadEvents<'_>)
 pub fn ponko::input::FakeGamepads::set_force_feedback(&mut self, ponko::input::DeviceKey, ponko::input::ForceFeedback)
-pub fn ponko::input::FakeGamepads::set_force_feedback_effects(&mut self, ponko::input::DeviceKey, ponko::input::ForceFeedbackEffects)
 pub fn ponko::input::FakeGamepads::set_light(&mut self, ponko::input::DeviceKey, [u8; 3])
 pub fn ponko::input::FakeGamepads::set_player_leds(&mut self, ponko::input::DeviceKey, core::option::Option<u8>)
 pub fn ponko::input::FakeGamepads::set_rumble(&mut self, ponko::input::DeviceKey, ponko::input::MotorLevels)
 pub fn ponko::input::FakeGamepads::set_trigger_effects(&mut self, ponko::input::DeviceKey, [ponko::input::TriggerEffect; 2])
-pub struct ponko::input::ForceFeedback
+#[non_exhaustive] pub struct ponko::input::ForceFeedback
 pub ponko::input::ForceFeedback::autocenter: f32
 pub ponko::input::ForceFeedback::constant: f32
 pub ponko::input::ForceFeedback::damper: f32
 pub ponko::input::ForceFeedback::friction: f32
+pub ponko::input::ForceFeedback::gain: core::option::Option<f32>
+pub ponko::input::ForceFeedback::periodic: core::option::Option<ponko::input::PeriodicForce>
+pub ponko::input::ForceFeedback::ramp: core::option::Option<ponko::input::ForceRamp>
 pub ponko::input::ForceFeedback::spring: f32
 pub ponko::input::ForceFeedback::spring_center: f32
 pub ponko::input::ForceFeedback::vibration: ponko::input::Vibration
 impl ponko::input::ForceFeedback
 pub const ponko::input::ForceFeedback::OFF: ponko::input::ForceFeedback
+pub const fn ponko::input::ForceFeedback::autocenter(self, f32) -> Self
 pub fn ponko::input::ForceFeedback::clamped(&self) -> Self
+pub const fn ponko::input::ForceFeedback::constant(self, f32) -> Self
+pub const fn ponko::input::ForceFeedback::damper(self, f32) -> Self
+pub const fn ponko::input::ForceFeedback::friction(self, f32) -> Self
+pub const fn ponko::input::ForceFeedback::gain(self, f32) -> Self
 pub fn ponko::input::ForceFeedback::is_off(&self) -> bool
-pub fn ponko::input::ForceFeedback::vibration(self, f32, f32) -> Self
+pub const fn ponko::input::ForceFeedback::periodic(self, ponko::input::PeriodicForce) -> Self
+pub const fn ponko::input::ForceFeedback::ramp(self, ponko::input::ForceRamp) -> Self
+pub const fn ponko::input::ForceFeedback::spring(self, f32, f32) -> Self
+pub const fn ponko::input::ForceFeedback::vibration(self, f32, f32) -> Self
 impl core::clone::Clone for ponko::input::ForceFeedback
 pub fn ponko::input::ForceFeedback::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::input::ForceFeedback
@@ -6126,36 +6112,32 @@ impl core::fmt::Debug for ponko::input::ForceFeedback
 pub fn ponko::input::ForceFeedback::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::input::ForceFeedback
 impl core::marker::StructuralPartialEq for ponko::input::ForceFeedback
-#[non_exhaustive] pub struct ponko::input::ForceFeedbackEffects
-pub ponko::input::ForceFeedbackEffects::base: ponko::input::ForceFeedback
-pub ponko::input::ForceFeedbackEffects::gain: core::option::Option<f32>
-pub ponko::input::ForceFeedbackEffects::periodic: core::option::Option<ponko::input::PeriodicForce>
-pub ponko::input::ForceFeedbackEffects::ramp: core::option::Option<ponko::input::ForceRamp>
-impl ponko::input::ForceFeedbackEffects
-pub const ponko::input::ForceFeedbackEffects::OFF: Self
-pub const fn ponko::input::ForceFeedbackEffects::new(ponko::input::ForceFeedback) -> Self
-pub const fn ponko::input::ForceFeedbackEffects::with_gain(self, f32) -> Self
-pub const fn ponko::input::ForceFeedbackEffects::with_periodic(self, ponko::input::PeriodicForce) -> Self
-pub const fn ponko::input::ForceFeedbackEffects::with_ramp(self, ponko::input::ForceRamp) -> Self
-impl core::clone::Clone for ponko::input::ForceFeedbackEffects
-pub fn ponko::input::ForceFeedbackEffects::clone(&self) -> Self
-impl core::cmp::PartialEq for ponko::input::ForceFeedbackEffects
-pub fn ponko::input::ForceFeedbackEffects::eq(&self, &Self) -> bool
-impl core::default::Default for ponko::input::ForceFeedbackEffects
-pub fn ponko::input::ForceFeedbackEffects::default() -> Self
-impl core::fmt::Debug for ponko::input::ForceFeedbackEffects
-pub fn ponko::input::ForceFeedbackEffects::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Copy for ponko::input::ForceFeedbackEffects
-impl core::marker::StructuralPartialEq for ponko::input::ForceFeedbackEffects
-pub struct ponko::input::ForceFeedbackSupport
+#[non_exhaustive] pub struct ponko::input::ForceFeedbackSupport
 pub ponko::input::ForceFeedbackSupport::autocenter: bool
 pub ponko::input::ForceFeedbackSupport::constant: bool
 pub ponko::input::ForceFeedbackSupport::damper: bool
 pub ponko::input::ForceFeedbackSupport::friction: bool
+pub ponko::input::ForceFeedbackSupport::gain: bool
+pub ponko::input::ForceFeedbackSupport::ramp: bool
+pub ponko::input::ForceFeedbackSupport::sawtooth_down: bool
+pub ponko::input::ForceFeedbackSupport::sawtooth_up: bool
+pub ponko::input::ForceFeedbackSupport::sine: bool
 pub ponko::input::ForceFeedbackSupport::spring: bool
+pub ponko::input::ForceFeedbackSupport::square: bool
+pub ponko::input::ForceFeedbackSupport::triangle: bool
 pub ponko::input::ForceFeedbackSupport::vibration: bool
 impl ponko::input::ForceFeedbackSupport
 pub fn ponko::input::ForceFeedbackSupport::any(&self) -> bool
+pub fn ponko::input::ForceFeedbackSupport::supports_waveform(self, ponko::input::ForceWaveform) -> bool
+pub const fn ponko::input::ForceFeedbackSupport::with_autocenter(self) -> Self
+pub const fn ponko::input::ForceFeedbackSupport::with_constant(self) -> Self
+pub const fn ponko::input::ForceFeedbackSupport::with_damper(self) -> Self
+pub const fn ponko::input::ForceFeedbackSupport::with_friction(self) -> Self
+pub const fn ponko::input::ForceFeedbackSupport::with_gain(self) -> Self
+pub const fn ponko::input::ForceFeedbackSupport::with_ramp(self) -> Self
+pub const fn ponko::input::ForceFeedbackSupport::with_spring(self) -> Self
+pub const fn ponko::input::ForceFeedbackSupport::with_vibration(self) -> Self
+pub const fn ponko::input::ForceFeedbackSupport::with_waveform(self, ponko::input::ForceWaveform) -> Self
 impl core::clone::Clone for ponko::input::ForceFeedbackSupport
 pub fn ponko::input::ForceFeedbackSupport::clone(&self) -> Self
 impl core::cmp::Eq for ponko::input::ForceFeedbackSupport
@@ -6238,11 +6220,10 @@ pub fn ponko::input::GamepadEvents<'_>::joystick_axis(&mut self, ponko::input::D
 pub fn ponko::input::GamepadEvents<'_>::joystick_button(&mut self, ponko::input::DeviceKey, usize, bool)
 pub fn ponko::input::GamepadEvents<'_>::joystick_connected(&mut self, ponko::input::DeviceKey, ponko::input::JoystickInfo) -> core::option::Option<ponko::input::Joystick>
 pub fn ponko::input::GamepadEvents<'_>::joystick_disconnected(&mut self, ponko::input::DeviceKey)
-pub fn ponko::input::GamepadEvents<'_>::joystick_extended_force_feedback(&mut self, ponko::input::DeviceKey, ponko::input::ExtendedForceFeedbackSupport)
 pub fn ponko::input::GamepadEvents<'_>::joystick_hat(&mut self, ponko::input::DeviceKey, usize, glam::i32::ivec2::IVec2)
 pub fn ponko::input::GamepadEvents<'_>::motion(&mut self, ponko::input::DeviceKey, ponko::input::GamepadMotion)
 pub fn ponko::input::GamepadEvents<'_>::touchpad_finger(&mut self, ponko::input::DeviceKey, u8, ponko::input::GamepadTouchpadFinger)
-pub struct ponko::input::GamepadInfo
+#[non_exhaustive] pub struct ponko::input::GamepadInfo
 pub ponko::input::GamepadInfo::capabilities: ponko::input::GamepadCapabilities
 pub ponko::input::GamepadInfo::family: ponko::input::ControllerFamily
 pub ponko::input::GamepadInfo::name: alloc::string::String
@@ -6442,7 +6423,6 @@ pub fn ponko::input::Input::preedit_cursor(&self) -> core::option::Option<(usize
 pub fn ponko::input::Input::set_ime_allowed(&mut self, bool)
 pub fn ponko::input::Input::set_ime_cursor_area(&mut self, ponko::camera::Rect)
 impl ponko::input::Input
-pub fn ponko::input::Input::extended_force_feedback_support(&self, ponko::input::Joystick) -> ponko::input::ExtendedForceFeedbackSupport
 pub fn ponko::input::Input::feed_joystick_connected(&mut self, ponko::input::Joystick, ponko::input::JoystickInfo)
 pub fn ponko::input::Input::force_feedback(&self, ponko::input::Joystick) -> ponko::input::ForceFeedback
 pub fn ponko::input::Input::joystick_axis(&self, ponko::input::Joystick, usize) -> f32
@@ -6455,7 +6435,6 @@ pub fn ponko::input::Input::joysticks(&self) -> &[ponko::input::Joystick]
 pub fn ponko::input::Input::joysticks_connected(&self) -> impl core::iter::traits::iterator::Iterator<Item = ponko::input::Joystick> + '_
 pub fn ponko::input::Input::joysticks_disconnected(&self) -> impl core::iter::traits::iterator::Iterator<Item = ponko::input::Joystick> + '_
 pub fn ponko::input::Input::set_force_feedback(&mut self, ponko::input::Joystick, ponko::input::ForceFeedback)
-pub fn ponko::input::Input::set_force_feedback_effects(&mut self, ponko::input::Joystick, ponko::input::ForceFeedbackEffects)
 impl ponko::input::Input
 pub fn ponko::input::Input::gamepad_axis(&self, ponko::input::Gamepad, ponko::input::GamepadAxis) -> f32
 pub fn ponko::input::Input::gamepad_down(&self, ponko::input::Gamepad, ponko::input::GamepadButton) -> bool
@@ -6525,7 +6504,7 @@ impl serde_core::ser::Serialize for ponko::input::Joystick
 pub fn ponko::input::Joystick::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::input::Joystick
 pub fn ponko::input::Joystick::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
-pub struct ponko::input::JoystickInfo
+#[non_exhaustive] pub struct ponko::input::JoystickInfo
 pub ponko::input::JoystickInfo::axes: usize
 pub ponko::input::JoystickInfo::buttons: usize
 pub ponko::input::JoystickInfo::force_feedback: ponko::input::ForceFeedbackSupport
@@ -6572,7 +6551,7 @@ pub fn ponko::input::KeyLabels::default() -> Self
 impl core::fmt::Debug for ponko::input::KeyLabels
 pub fn ponko::input::KeyLabels::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::input::KeyLabels
-pub struct ponko::input::MotorLevels
+#[non_exhaustive] pub struct ponko::input::MotorLevels
 pub ponko::input::MotorLevels::left_trigger: f32
 pub ponko::input::MotorLevels::right_trigger: f32
 pub ponko::input::MotorLevels::strong: f32
@@ -6580,6 +6559,8 @@ pub ponko::input::MotorLevels::weak: f32
 impl ponko::input::MotorLevels
 pub const ponko::input::MotorLevels::OFF: ponko::input::MotorLevels
 pub fn ponko::input::MotorLevels::is_off(&self) -> bool
+pub const fn ponko::input::MotorLevels::new(f32, f32) -> Self
+pub const fn ponko::input::MotorLevels::triggers(self, f32, f32) -> Self
 impl core::clone::Clone for ponko::input::MotorLevels
 pub fn ponko::input::MotorLevels::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::input::MotorLevels
@@ -6604,7 +6585,7 @@ impl core::fmt::Debug for ponko::input::PeriodicForce
 pub fn ponko::input::PeriodicForce::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::input::PeriodicForce
 impl core::marker::StructuralPartialEq for ponko::input::PeriodicForce
-pub struct ponko::input::Rumble
+#[non_exhaustive] pub struct ponko::input::Rumble
 pub ponko::input::Rumble::left_trigger: f32
 pub ponko::input::Rumble::right_trigger: f32
 pub ponko::input::Rumble::seconds: f32
@@ -6637,11 +6618,12 @@ impl core::fmt::Debug for ponko::input::Touch
 pub fn ponko::input::Touch::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::input::Touch
 impl core::marker::StructuralPartialEq for ponko::input::Touch
-pub struct ponko::input::Vibration
+#[non_exhaustive] pub struct ponko::input::Vibration
 pub ponko::input::Vibration::hz: f32
 pub ponko::input::Vibration::strength: f32
 impl ponko::input::Vibration
 pub fn ponko::input::Vibration::is_off(&self) -> bool
+pub const fn ponko::input::Vibration::new(f32, f32) -> Self
 impl core::clone::Clone for ponko::input::Vibration
 pub fn ponko::input::Vibration::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::input::Vibration
@@ -6661,7 +6643,6 @@ pub const ponko::input::MAX_PLAYERS: usize
 pub trait ponko::input::GamepadBackend: core::marker::Send + 'static
 pub fn ponko::input::GamepadBackend::poll(&mut self, &mut ponko::input::GamepadEvents<'_>)
 pub fn ponko::input::GamepadBackend::set_force_feedback(&mut self, ponko::input::DeviceKey, ponko::input::ForceFeedback)
-pub fn ponko::input::GamepadBackend::set_force_feedback_effects(&mut self, ponko::input::DeviceKey, ponko::input::ForceFeedbackEffects)
 pub fn ponko::input::GamepadBackend::set_light(&mut self, ponko::input::DeviceKey, [u8; 3])
 pub fn ponko::input::GamepadBackend::set_player_leds(&mut self, ponko::input::DeviceKey, core::option::Option<u8>)
 pub fn ponko::input::GamepadBackend::set_rumble(&mut self, ponko::input::DeviceKey, ponko::input::MotorLevels)
@@ -6669,7 +6650,6 @@ pub fn ponko::input::GamepadBackend::set_trigger_effects(&mut self, ponko::input
 impl ponko::input::GamepadBackend for ponko::input::FakeGamepads
 pub fn ponko::input::FakeGamepads::poll(&mut self, &mut ponko::input::GamepadEvents<'_>)
 pub fn ponko::input::FakeGamepads::set_force_feedback(&mut self, ponko::input::DeviceKey, ponko::input::ForceFeedback)
-pub fn ponko::input::FakeGamepads::set_force_feedback_effects(&mut self, ponko::input::DeviceKey, ponko::input::ForceFeedbackEffects)
 pub fn ponko::input::FakeGamepads::set_light(&mut self, ponko::input::DeviceKey, [u8; 3])
 pub fn ponko::input::FakeGamepads::set_player_leds(&mut self, ponko::input::DeviceKey, core::option::Option<u8>)
 pub fn ponko::input::FakeGamepads::set_rumble(&mut self, ponko::input::DeviceKey, ponko::input::MotorLevels)
