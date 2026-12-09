@@ -1,4 +1,4 @@
-//! Rust reference for examples/cpp/benchmark.cpp; release builds only.
+//! Rust reference for examples/cpp/bench.cpp; release builds only.
 //! One million positions, 10 warmups, 200 measured full-column updates.
 use ponko::prelude::Component;
 use ponko_ecs::World;
