@@ -1,10 +1,12 @@
 //! The entity hierarchy: parents, ordered children, and transforms that
 //! follow their parent, in 2D and 3D.
 //!
-//! **Maturity: proven**, from the guide chapter `hierarchy.md`. Game: Coin Dash and Ember Hop,
+//! **Maturity: tested**, from the guide chapter `hierarchy.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS) (Ember Hop's prefabs with
 //! children). Tests: `tests/hierarchy.rs`. Platforms: Linux, macOS and Windows, headless (the
-//! workspace tests in the list of checks). Graphics: not involved.
+//! workspace tests in the list of checks). Graphics: not involved. Missing: a run on Linux and
+//! Windows recorded under `check-results/` for this release (#500, #528); the level is tested until
+//! it lands (#474).
 //!
 //! The link from a child to its parent is its attachment:
 //! [`Attached`] in 2D, `Attached3D` in 3D (with the

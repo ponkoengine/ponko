@@ -10,9 +10,10 @@ struct WaterWave {
 };
 
 // The field at ground point `p`, filtered between texels and wrapped
-// around the square (as the CPU's `Field::at`).
+// around the square (as the CPU's `Field::at`), read WATER_FIELD_OFFSET
+// further on (world origin shifts move it, within a tile).
 fn water_field(p: vec2<f32>) -> vec4<f32> {
-    let g = p / WATER_TILE * f32(WATER_CELLS);
+    let g = (p + WATER_FIELD_OFFSET) / WATER_TILE * f32(WATER_CELLS);
     let c = floor(g);
     let f = g - c;
     let n = WATER_CELLS;

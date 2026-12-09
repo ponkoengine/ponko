@@ -36,11 +36,21 @@ const UNDERWATER: &str = include_str!("underwater.wgsl");
 /// each the CPU's [`Waves`] function of the same name, unrolled over the
 /// table.
 pub(crate) fn wave_library(waves: &Waves) -> String {
+    // Where the small patterns are read, moved by world origin shifts.
+    let detail = waves.detail_offset();
+    let detail = format!(
+        "const WATER_DETAIL_OFFSET = vec2<f32>({}, {});\n",
+        lit(detail.x),
+        lit(detail.y)
+    );
     if let Some(s) = waves.spectrum_settings() {
+        let o = waves.spectrum_offset();
         return format!(
-            "// The waves (from a spectrum's field).\nconst WATER_TILE: f32 = {};\nconst WATER_CELLS: i32 = {};\n{SPECTRUM_WAVES}",
+            "// The waves (from a spectrum's field).\nconst WATER_TILE: f32 = {};\nconst WATER_CELLS: i32 = {};\nconst WATER_FIELD_OFFSET = vec2<f32>({}, {});\n{detail}{SPECTRUM_WAVES}",
             lit(s.tile.max(1.0)),
-            s.cells()
+            s.cells(),
+            lit(o.x),
+            lit(o.y)
         );
     }
     // Every coefficient is worked out here and written as one literal
@@ -90,7 +100,7 @@ pub(crate) fn wave_library(waves: &Waves) -> String {
     }
     format!(
         "// The waves (generated from the game's wave table).
-struct WaterWave {{
+{detail}struct WaterWave {{
     height: f32,      // above the rest level
     normal: vec3<f32>,
     squeeze: f32,     // 1 on flat water, towards 0 on sharp crests

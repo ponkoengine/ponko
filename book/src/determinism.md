@@ -1,10 +1,12 @@
 # Randomness, determinism and saving
 
-> **Maturity: [proven](maturity.md).** Game: Ember Hop's autopilot gives the
+> **Maturity: [tested](maturity.md).** Game: Ember Hop's autopilot gives the
 > same result on Linux, macOS and Windows with `physics-determinism`. Tests:
 > `tests/determinism.rs`, `tests/world_hash.rs`, `tests/physics.rs`.
 > Platforms: Linux, macOS and Windows, headless (the workspace tests in the
 > list of checks). Graphics: not involved.
+> Missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 A simulation that comes out the same every time it runs with the same
 inputs is easy to debug, test and compare: replay a bug, check a balance
