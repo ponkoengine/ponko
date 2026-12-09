@@ -1245,19 +1245,18 @@ fn water_far_from_the_origin_follows_a_shift_and_draws_as_the_same_water_at_the_
         let lit = home_image.fraction(0..SIDE, SIDE / 2..SIDE, |p| p[2] > 40);
         assert!(lit > 0.3, "{what}: the water draws ({lit})");
         let d = support::diff_within(&after, &home_image, SAME_WATER);
+        // Before the shift the same water is drawn from f32 positions 48 km
+        // out, which is what the shift is for: its small ripples and the
+        // waves' phases lose precision there, so it is only reported.
         let across = support::diff_within(&after, &before, SAME_WATER);
         eprintln!("{what}: after the shift against at the origin {d}; against before the shift {across}");
         assert!(
             d.within(SAME_WATER),
             "{what}: shifted from 48 km it isn't the water at the origin: {d}"
         );
-        assert!(
-            across.within(SAME_WATER),
-            "{what}: the water jumps across the shift: {across}"
-        );
         // Negative control: water that doesn't follow is told apart.
         let (_, stuck) = water_across_a_shift(sea, false).expect("a GPU, as above");
-        let control = support::diff_within(&stuck, &before, SAME_WATER);
+        let control = support::diff_within(&stuck, &home_image, SAME_WATER);
         assert!(
             !control.within(SAME_WATER),
             "{what}: water that didn't follow passes ({control}): the check compares nothing"
