@@ -8146,6 +8146,16 @@ enum PonkoStatus ponko_resource_get(struct PonkoWorld *world,
 
 enum PonkoStatus ponko_resource_remove(struct PonkoWorld *world, const char *name);
 
+enum PonkoStatus ponko_resource_json(struct PonkoWorld *world,
+                                     const char *name,
+                                     char *buffer,
+                                     size_t capacity,
+                                     size_t *out_len);
+
+enum PonkoStatus ponko_resource_set_json(struct PonkoWorld *world,
+                                         const char *name,
+                                         const char *json);
+
 enum PonkoStatus ponko_resource_reflect(struct PonkoWorld *world,
                                         const char *name,
                                         size_t size,

@@ -342,11 +342,23 @@ that the settings come back from the browser's storage.
 | `ponko_ctx_save_world`, `ponko_ctx_load_world` | `save_world(slot)`, `load_world(slot)` |
 | `ponko_ctx_storage_world_slots` (slots, one per line), `ponko_ctx_delete_world` | `storage_world_slots()`, `delete_world(slot)` |
 | `ponko_ctx_storage_is_persistent`, `ponko_ctx_storage_is_saving` | `storage_is_persistent()`, `storage_is_saving()` |
+| `ponko_resource_json`, `ponko_resource_set_json` with `ponko_ctx_storage_write` and `_read` | `storage_write_json<T>(name)`, `storage_read_json<T>(name)`; `world_view::resource_json<T>()`, `set_resource_json<T>(text)` |
 
-`Storage::write_json` and `read_json` are Rust-only (see
-[Still Rust-only](c-cpp.md#still-rust-only)): they are generic over serde
-types, so C and C++ keep bytes with `storage_write` and `storage_read`, and
-parse them themselves.
+`Storage::write_json` and `read_json` are generic over serde types, so they
+are Rust's (see [Still Rust-only](c-cpp.md#still-rust-only)). C and C++ save a
+**resource** as JSON instead: describe its fields once with
+`reflect_resource` (C `ponko_resource_reflect`), then
+`storage_write_json<T>(name)` writes the world's `T` and
+`storage_read_json<T>(name)` reads the file back into it. A missing file
+returns `false` (a first run); a damaged one throws a `ponko::error` of kind
+`PONKO_ERROR_JSON` and leaves the resource as it was; the file's fields merge
+into the resource, so a file saved before a field existed loads with that
+field's current value. C composes the same from `ponko_resource_json` (the
+resource as JSON text) and `ponko_resource_set_json` with the byte calls.
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:storage_json}}
+```
 
 The C reads take a buffer and always set the length: call with a null buffer
 to learn the size, then again with one that big. A missing file is
