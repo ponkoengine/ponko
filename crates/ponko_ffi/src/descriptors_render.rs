@@ -201,6 +201,8 @@ pub enum PonkoUpscaler {
     PONKO_UPSCALER_METALFX_TEMPORAL = 3,
     /// AMD FSR 3.1's temporal upscaler (compute shaders; elsewhere the temporal upscaler).
     PONKO_UPSCALER_FSR = 4,
+    /// NVIDIA DLSS (experimental, feature `dlss`, Vulkan on an RTX GPU; elsewhere FSR).
+    PONKO_UPSCALER_DLSS = 5,
 }
 
 fn upscaler_to_c(u: Upscaler) -> u32 {
@@ -209,6 +211,7 @@ fn upscaler_to_c(u: Upscaler) -> u32 {
         Upscaler::MetalFxSpatial => PonkoUpscaler::PONKO_UPSCALER_METALFX_SPATIAL,
         Upscaler::MetalFxTemporal => PonkoUpscaler::PONKO_UPSCALER_METALFX_TEMPORAL,
         Upscaler::Fsr => PonkoUpscaler::PONKO_UPSCALER_FSR,
+        Upscaler::Dlss => PonkoUpscaler::PONKO_UPSCALER_DLSS,
         _ => PonkoUpscaler::PONKO_UPSCALER_BILINEAR,
     }) as u32
 }
@@ -220,6 +223,7 @@ fn upscaler_from_c(u: u32) -> Result<Upscaler, Failure> {
         u if u == PonkoUpscaler::PONKO_UPSCALER_METALFX_SPATIAL as u32 => Ok(Upscaler::MetalFxSpatial),
         u if u == PonkoUpscaler::PONKO_UPSCALER_METALFX_TEMPORAL as u32 => Ok(Upscaler::MetalFxTemporal),
         u if u == PonkoUpscaler::PONKO_UPSCALER_FSR as u32 => Ok(Upscaler::Fsr),
+        u if u == PonkoUpscaler::PONKO_UPSCALER_DLSS as u32 => Ok(Upscaler::Dlss),
         _ => Err(invalid("upscaler is not a PonkoUpscaler")),
     }
 }

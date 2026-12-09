@@ -1450,6 +1450,9 @@ enum class upscaler : std::uint32_t {
     metalfx_temporal = PONKO_UPSCALER_METALFX_TEMPORAL,
     /// AMD FSR 3.1's temporal upscaler: any GPU with compute shaders; elsewhere the temporal upscaler.
     fsr = PONKO_UPSCALER_FSR,
+    /// NVIDIA DLSS (experimental, built with the `dlss` feature): Vulkan on an NVIDIA RTX GPU;
+    /// elsewhere FSR.
+    dlss = PONKO_UPSCALER_DLSS,
 };
 /// Whether a camera draws `ctx.debug`'s 3D lines and labels (the `debug_draw` of camera3d_ex and
 /// target_camera_ex, Rust `Camera::debug_draw`); set it with `static_cast<std::uint32_t>(...)`.

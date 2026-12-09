@@ -572,6 +572,11 @@ impl Renderer3D {
             self.fsr.record(&mut encoder, view);
             buffers.push(encoder.finish());
         }
+        // DLSS's, likewise.
+        #[cfg(feature = "dlss")]
+        if self.dlss_on && !self.extra {
+            self.dlss.record(device, view, &mut buffers);
+        }
         buffers
     }
 
@@ -1191,7 +1196,7 @@ impl Renderer3D {
                     if let Some(mask) = targets
                         .reactive
                         .as_ref()
-                        .filter(|_| (self.platform_upscale_on || self.fsr_on) && !self.extra)
+                        .filter(|_| (self.platform_upscale_on || self.fsr_on || self.dlss_on) && !self.extra)
                     {
                         passes::mark("reactive mask");
                         mask.record(encoder, time("reactive mask"));

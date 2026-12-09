@@ -830,24 +830,57 @@ impl Renderer {
             // A test takes one of the places GPU tests share (render_test_support).
             #[cfg(all(test, feature = "window", feature = "3d"))]
             crate::render::render_test_support::take_gpu_place();
-            let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(
-                display,
-            )));
-            let surface = startup::result(instance.create_surface(window.clone()), startup::Step::Surface)?;
-            let adapter = startup::result(
-                instance
+            // Feature `dlss`: Vulkan, with the instance and device
+            // extensions NVIDIA's NGX asks for, where Vulkan is among the
+            // backends asked for (see `dlss.rs`); else as usual.
+            #[cfg(all(feature = "dlss", windows))]
+            let mut with_ngx = None;
+            #[cfg(all(feature = "dlss", windows))]
+            if let Some(instance) = crate::render::dlss::vulkan_instance()
+                && let Ok(surface) = instance.create_surface(window.clone())
+                && let Ok(adapter) = instance
                     .request_adapter(&wgpu::RequestAdapterOptions {
                         power_preference: wgpu::PowerPreference::HighPerformance,
                         compatible_surface: Some(&surface),
                         ..Default::default()
                     })
-                    .await,
-                startup::Step::Adapter,
-            )?;
-            let (device, queue) = startup::result(
-                adapter.request_device(&device_descriptor(&adapter)).await,
-                startup::Step::Device,
-            )?;
+                    .await
+            {
+                with_ngx = Some((instance, surface, adapter));
+            }
+            #[cfg(not(all(feature = "dlss", windows)))]
+            let with_ngx: Option<(wgpu::Instance, wgpu::Surface<'static>, wgpu::Adapter)> = None;
+            let (instance, surface, adapter) = match with_ngx {
+                Some(opened) => opened,
+                None => {
+                    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle_from_env(
+                        Box::new(display),
+                    ));
+                    let surface = startup::result(instance.create_surface(window.clone()), startup::Step::Surface)?;
+                    let adapter = startup::result(
+                        instance
+                            .request_adapter(&wgpu::RequestAdapterOptions {
+                                power_preference: wgpu::PowerPreference::HighPerformance,
+                                compatible_surface: Some(&surface),
+                                ..Default::default()
+                            })
+                            .await,
+                        startup::Step::Adapter,
+                    )?;
+                    (instance, surface, adapter)
+                }
+            };
+            #[cfg(all(feature = "dlss", windows))]
+            let with_ngx = crate::render::dlss::request_vulkan_device(&adapter, &device_descriptor(&adapter));
+            #[cfg(not(all(feature = "dlss", windows)))]
+            let with_ngx: Option<Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError>> = None;
+            let (device, queue) = match with_ngx {
+                Some(opened) => startup::result(opened, startup::Step::Device)?,
+                None => startup::result(
+                    adapter.request_device(&device_descriptor(&adapter)).await,
+                    startup::Step::Device,
+                )?,
+            };
             (instance, surface, adapter, device, queue)
         };
         // In a browser, a WebGPU device lost while the game runs (the GPU

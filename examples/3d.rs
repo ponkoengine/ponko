@@ -9,9 +9,10 @@
 //!   3 second warmup, prints the averages as JSON and quits (the same
 //!   measurement as the Unity version of this scene).
 //! - `RENDER_SCALE=0.5` draws the 3D view at that share of the window's
-//!   size; `UPSCALER=bilinear|temporal|metalfx-spatial|metalfx-temporal`
+//!   size; `UPSCALER=bilinear|temporal|metalfx-spatial|metalfx-temporal|fsr|dlss`
 //!   picks how it is brought up to the window (`temporal` turns TAA on;
-//!   the MetalFX ones are macOS only). U cycles the upscalers.
+//!   the MetalFX ones are macOS only; `dlss` needs the `dlss` feature and
+//!   an RTX GPU, else FSR stands in). U cycles the upscalers.
 //! - `FRAME_GENERATION=1` shows a generated frame between each two drawn
 //!   ones where the GPU can (MetalFX on macOS 26 or later, else AMD's FSR
 //!   frame generation); with `BENCH_SECONDS` the JSON also says how many
@@ -57,6 +58,7 @@ fn orbit(ctx: &mut Ctx) {
             Upscaler::Temporal => Upscaler::MetalFxSpatial,
             Upscaler::MetalFxSpatial => Upscaler::MetalFxTemporal,
             Upscaler::MetalFxTemporal => Upscaler::Fsr,
+            Upscaler::Fsr => Upscaler::Dlss,
             _ => Upscaler::Bilinear,
         };
         use_upscaler(ctx, next);
@@ -175,6 +177,10 @@ fn use_upscaler(ctx: &mut Ctx, upscaler: Upscaler) {
             .gfx
             .gpu_capabilities()
             .is_some_and(|c| c.available(GpuFeature::FsrUpscaling)),
+        Upscaler::Dlss => ctx
+            .gfx
+            .gpu_capabilities()
+            .is_some_and(|c| c.available(GpuFeature::DlssSuperResolution)),
         _ => true,
     };
     println!(
@@ -214,6 +220,7 @@ fn main() {
                 "metalfx-spatial" => Upscaler::MetalFxSpatial,
                 "metalfx-temporal" => Upscaler::MetalFxTemporal,
                 "fsr" => Upscaler::Fsr,
+                "dlss" => Upscaler::Dlss,
                 _ => Upscaler::Bilinear,
             };
             use_upscaler(ctx, upscaler);

@@ -315,8 +315,9 @@ pub enum GpuFeature {
     /// compute shaders.
     FsrUpscaling,
     /// NVIDIA DLSS Super Resolution could run here (cargo feature `dlss`,
-    /// experimental): Direct3D 12 on an NVIDIA RTX GPU with NGX in its
-    /// driver. Only detected: the engine doesn't upscale with it yet.
+    /// experimental, untested on supported hardware): an NVIDIA RTX GPU
+    /// with NGX in its driver, asked on Vulkan or Direct3D 12. It upscales
+    /// (`Upscaler::Dlss`) on Vulkan only; on Direct3D 12 it is only detected.
     DlssSuperResolution,
 }
 
@@ -937,9 +938,9 @@ pub(crate) fn report(
                     // A real device's report asks NGX (`of_device`).
                     GpuFeature::DlssSuperResolution => (
                         false,
-                        "no DLSS: another upscaler is used".into(),
+                        "no DLSS: FSR upscales instead (Upscaler::Dlss)".into(),
                         if cfg!(feature = "dlss") {
-                            "only a real Direct3D 12 device can be asked".into()
+                            "only a real Vulkan or Direct3D 12 device can be asked".into()
                         } else {
                             "the engine was built without the `dlss` feature".into()
                         },

@@ -1381,7 +1381,7 @@ impl Renderer3D {
             .filter(|_| self.screen.upscale_on && !self.screen.platform_temporal)
             .zip(targets.upscaler.as_ref())
             .map(|(taa, histories)| (taa, histories, self.history.taa_frame_read));
-        let platform = (self.platform_upscale_on || self.fsr_on) && !self.extra;
+        let platform = (self.platform_upscale_on || self.fsr_on || self.dlss_on) && !self.extra;
         self.post
             .record(encoder, &targets.post, in_hdr, view, textures, time, temporal, platform);
     }
