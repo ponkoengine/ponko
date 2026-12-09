@@ -2048,4 +2048,27 @@ mod tests {
         assert_eq!(ctx.world.get::<T3>(b).unwrap().position, vec3(2.0, 0.0, 0.0));
         assert!(!ed.can_undo());
     }
+
+    #[test]
+    fn a_number_too_large_for_its_field_is_refused_so_the_scene_still_saves() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let a = ed.spawn_empty(&mut ctx, vec2(1.0, 2.0));
+        ed.set(&mut ctx, a, "Hp", json!(5.0)).unwrap();
+        // Typed into the inspector: fine for its f64 field, infinite as an f32.
+        let refused = ed.set(&mut ctx, a, "Hp", json!(1e39));
+        assert!(refused.is_err(), "{:?}", ctx.world.get::<Hp>(a));
+        assert_eq!(ctx.world.get::<Hp>(a), Some(&Hp(5.0)), "the value it had");
+        let refused = ed.set(&mut ctx, a, "Transform2D", json!({ "position": [1e39, 0.0] }));
+        assert!(refused.is_err());
+        assert_eq!(at(&ctx, a), vec2(1.0, 2.0));
+        assert!(ed.set_merged(&mut ctx, a, "Hp", json!(-1e39)).is_err());
+        assert_eq!(ctx.world.get::<Hp>(a), Some(&Hp(5.0)));
+        assert_eq!(ed.undo.len(), 2, "refused edits aren't steps");
+        // A large value that fits is taken.
+        ed.set(&mut ctx, a, "Hp", json!(3e38)).unwrap();
+        // Everything still saves and loads back.
+        let save = ctx.world.save();
+        ctx.replace_world(&save).unwrap();
+    }
 }
