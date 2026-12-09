@@ -57,11 +57,20 @@ makes the same edits through the same undo history (see
 | Hierarchy (left) | Every entity under what it hangs off, with a [search](#finding-things) field above. Click to select, Shift or Ctrl+click to add to the selection, drag onto another row to attach (the whole selection moves with the dragged row), drag onto *drop here to detach* to make a root. Double-click or F2 renames; a right click has Rename, Duplicate, New child, Detach and Delete |
 | Inspector (right) | A prefab instance's [overrides](#prefab-instances-and-overrides), then the selected entity's components, editable in place, **Add component** (a list you [search](#finding-things) by typing) and **Remove**; below them resources and performance, as in the [inspector](inspector.md) |
 | Assets (bottom) | The [asset panel](#the-asset-panel): the assets folder as a tree, thumbnails, search, and the selected asset's details and import settings |
-| Viewport (middle) | The world as the game draws it, with the gizmo on the selection (drawn only in the viewport, never over a panel). The 2D and 3D cameras draw into the free part of the window between the panels (their `rect`), so what the camera looks at is in the middle of the viewport; resizing or hiding a panel moves the view with it, never during a drag. A camera rect the game set itself (a split screen) is left alone |
+| Viewport (middle) | The world as the game draws it, with the gizmo on the selection; in 2D, a drag that starts on empty space [selects with a box](#selecting-with-a-box) (drawn only in the viewport, never over a panel). The 2D and 3D cameras draw into the free part of the window between the panels (their `rect`), so what the camera looks at is in the middle of the viewport; resizing or hiding a panel moves the view with it, never during a drag. A camera rect the game set itself (a split screen) is left alone |
 | Status bar | The document (`untitled scene`, `scene levels/one.json`, `prefab prefabs/crab.json`), *unsaved changes*, and what the last action did |
 
 The window title shows the document's name, with `*` while it has unsaved
 changes.
+
+### Selecting with a box
+
+In the 2D view, press on empty space and drag: a box follows the mouse,
+and letting go selects every entity whose sprite rectangle (or position,
+without a sprite) touches it. With Shift or Ctrl (⌘) held when you press,
+what the box catches is added to the selection. A press on empty space
+without moving clears the selection, as before. Then move, copy or delete
+what was selected together; selecting is not a step in the history.
 
 ### Finding things
 
@@ -743,7 +752,9 @@ component names), copy, cut and paste (into the same scene and another one, thro
 the clipboard's text, saved and opened again, and undone back to the very
 file saved before), the gizmos' math, and the panels themselves driven by fake
 mouse and keyboard input: Ctrl+S, F2, the close question, a search typed into the
-hierarchy and **Select all**, a move dragged near another entity with **To
+hierarchy and **Select all**, a box dragged over two of three entities
+(and with Shift over the third) then moved as one undo step, saved and
+opened again, a move dragged near another entity with **To
 entities** on (lined up, one undo step back to the very file saved before,
 saved and opened again where it landed), a component added by typing its name and Enter
 (undone back to the very file saved before), dragging a hierarchy row onto another, dragging a number

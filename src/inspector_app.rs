@@ -1978,6 +1978,105 @@ mod tests {
     }
 
     #[test]
+    fn a_box_dragged_over_empty_space_selects_what_it_touches_to_move_together() {
+        let file = TempAsset::new("box");
+        let (egui, mut p, mut ctx, e) = busy_editor(&file);
+        let start = ctx.world.get::<T2>(e).unwrap().position;
+        let near = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, start + Vec2::new(100.0, 0.0)));
+        let far = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, start + Vec2::new(300.0, 0.0)));
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        let before = std::fs::read_to_string(&file.file).unwrap();
+        p.select(None, false);
+        frame(&egui, &mut p, &mut ctx, vec![]);
+        let screen = |ctx: &Ctx, e| ctx.camera.world_to_screen(ctx.world.get::<T2>(e).unwrap().position);
+        // From empty space above and left of the first to below and right
+        // of the second: the third is outside.
+        let from = screen(&ctx, e) - Vec2::splat(40.0);
+        let to = screen(&ctx, near) + Vec2::splat(40.0);
+        frame(&egui, &mut p, &mut ctx, vec![moved(from)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(from, true)]);
+        frame(&egui, &mut p, &mut ctx, vec![moved(to)]);
+        assert!(p.scene.gizmo2.boxing.is_some(), "a box while the button is down");
+        assert!(p.selection().is_empty(), "nothing selected until it's let go");
+        frame(&egui, &mut p, &mut ctx, vec![button(to, false)]);
+        let mut picked = p.selection();
+        picked.sort_by_key(|e| e.to_bits());
+        assert_eq!(picked, [e, near]);
+        assert!(p.scene.gizmo2.boxing.is_none());
+        assert!(!ctx.editor.can_redo() && !ctx.editor.dirty(), "a box edits nothing");
+
+        // Shift adds a second box's catch to the selection.
+        let from = screen(&ctx, far) - Vec2::splat(40.0);
+        let to = screen(&ctx, far) + Vec2::splat(40.0);
+        let shift = egui::Modifiers::SHIFT;
+        frame(&egui, &mut p, &mut ctx, vec![moved(from)]);
+        frame(
+            &egui,
+            &mut p,
+            &mut ctx,
+            vec![egui::Event::ModifiersChanged(shift), button(from, true)],
+        );
+        frame(&egui, &mut p, &mut ctx, vec![moved(to)]);
+        frame(
+            &egui,
+            &mut p,
+            &mut ctx,
+            vec![button(to, false), egui::Event::ModifiersChanged(egui::Modifiers::NONE)],
+        );
+        assert_eq!(p.selection().len(), 3, "{:?}", p.selection());
+        // A click on empty space without moving clears it.
+        frame(&egui, &mut p, &mut ctx, vec![moved(from)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(from, true)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(from, false)]);
+        assert!(p.selection().is_empty());
+
+        // Box the first two again and drag them 40 pixels right together.
+        let from = screen(&ctx, e) - Vec2::splat(40.0);
+        let to = screen(&ctx, near) + Vec2::splat(40.0);
+        frame(&egui, &mut p, &mut ctx, vec![moved(from)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(from, true)]);
+        frame(&egui, &mut p, &mut ctx, vec![moved(to)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(to, false)]);
+        let grab = screen(&ctx, near);
+        frame(&egui, &mut p, &mut ctx, vec![moved(grab)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(grab, true)]);
+        let drop = grab + Vec2::new(40.0, 0.0);
+        frame(&egui, &mut p, &mut ctx, vec![moved(drop)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(drop, false)]);
+        let step = Vec2::new(40.0 / ctx.camera.zoom, 0.0);
+        assert_eq!(ctx.world.get::<T2>(e).unwrap().position, start + step);
+        assert_eq!(
+            ctx.world.get::<T2>(near).unwrap().position,
+            start + Vec2::new(100.0, 0.0) + step
+        );
+        assert_eq!(
+            ctx.world.get::<T2>(far).unwrap().position,
+            start + Vec2::new(300.0, 0.0)
+        );
+        let moved_file = {
+            ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+            std::fs::read_to_string(&file.file).unwrap()
+        };
+        frame(&egui, &mut p, &mut ctx, vec![command(Key::Z)]);
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file.file).unwrap(),
+            before,
+            "one step, back to the exact file"
+        );
+        ctx.edit(|ed, ctx| ed.redo(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
+        assert_eq!(std::fs::read_to_string(&file.file).unwrap(), moved_file);
+        let e = the_entity(&mut ctx);
+        assert_eq!(
+            ctx.world.get::<T2>(e).unwrap().position,
+            start + step,
+            "opened where it was moved"
+        );
+    }
+
+    #[test]
     fn a_file_changed_on_disk_with_nothing_unsaved_is_opened_again() {
         let file = TempAsset::new("watch");
         let (egui, mut p, mut ctx) = editor(None);
