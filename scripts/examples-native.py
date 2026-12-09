@@ -29,8 +29,8 @@ Every run fails on a panic, a wgpu validation error or a flood of warnings
 Results go to <out>/<example>/ (stderr.log, shot-1.png, shot-2.png) and a
 table in <out>/summary.md. Exit code 0 when every example passed, 1 if any
 failed, 3 for bad arguments. With ``--keep`` the example binaries stay;
-otherwise each batch's binaries are deleted once it has run, so the whole run
-needs the engine's build and one batch of examples on disk at a time.
+otherwise each batch's binaries and the incremental cache are deleted once it
+has run, so the whole run needs about 7 GB of build output at a time.
 """
 
 import argparse
@@ -139,7 +139,7 @@ EXAMPLES = {
     "ui_menu": {"keys": ["Tab", "Down", "Enter", "Escape"]},
     "ui_panel": {"keys": []},
     "ui_shop": {"keys": ["Tab", "Right", "Enter", "Escape"]},
-    "ui_widgets": {"keys": ["Tab", "Down", "T", "T"]},
+    "ui_widgets": {"keys": ["Tab", "Down", "T", "T", "Escape"]},
     "validation_bundle": {"mode": "cli", "args": ["--out", "{out}/bundle", "--variant", "fixed"]},
     "vehicle": {"keys": ["W", "A", "Space", "R"]},
     # Without `video` (and a file) it shows how to run it: one line of text.
@@ -569,6 +569,9 @@ def main(argv):
             rows.append((name, features, verdict, detail))
             print(f"{verdict} {name}: {detail}", flush=True)
         if not args.keep:
+            # Each feature set rebuilds the engine: its incremental cache is
+            # gigabytes no later batch uses.
+            shutil.rmtree(ROOT / "target" / "debug" / "incremental", ignore_errors=True)
             for name in names:
                 for path in (ROOT / "target" / "debug" / "examples").glob(f"{name}*"):
                     if path.is_file():
