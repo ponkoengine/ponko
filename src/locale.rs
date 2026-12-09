@@ -1,10 +1,12 @@
 //! Localization: string tables, arguments, plural rules and switching the
 //! language while the game runs.
 //!
-//! **Maturity: proven**, from the guide chapter `localization.md`. Game: Coin Dash, packaged and
+//! **Maturity: tested**, from the guide chapter `localization.md`. Game: Coin Dash, packaged and
 //! played by the list of checks (recorded on macOS). Tests: `tests/locale.rs`,
 //! `tests/coin_dash_languages.rs`. Platforms: Linux, macOS and Windows, headless (the workspace
-//! tests in the list of checks). Graphics: not involved.
+//! tests in the list of checks). Graphics: not involved. Missing: a run on Linux and Windows
+//! recorded under `check-results/` for this release (#500, #528); the level is tested until it
+//! lands (#474).
 //!
 //! **What lives here.** [`Strings`], a resource holding one [`StringTable`]
 //! per language: keyed lookup ([`Strings::get`]), arguments and plural forms
