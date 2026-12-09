@@ -983,8 +983,10 @@ impl Renderer3D {
                             ops: wgpu::Operations {
                                 load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                                 // Kept for the held items' motion, drawn
-                                // over it after the color pass.
-                                store: if self.view_model_motion() {
+                                // over it after the color pass, and with one
+                                // sample, where this is the image the later
+                                // passes read (nothing resolves into it).
+                                store: if self.view_model_motion() || taa.resolve().is_none() {
                                     wgpu::StoreOp::Store
                                 } else {
                                     wgpu::StoreOp::Discard

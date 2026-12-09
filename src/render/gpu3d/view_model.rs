@@ -323,7 +323,13 @@ impl Renderer3D {
                 resolve_target: velocity.resolve(),
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Discard,
+                    // With one sample this is the image the later passes
+                    // read: kept. Multisampled, the resolve keeps it.
+                    store: if velocity.resolve().is_none() {
+                        wgpu::StoreOp::Store
+                    } else {
+                        wgpu::StoreOp::Discard
+                    },
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
