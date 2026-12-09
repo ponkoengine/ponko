@@ -644,7 +644,6 @@ pub fn ponko::ai::forward<T: 'static>(impl core::ops::function::Fn(&T) -> core::
 pub fn ponko::ai::lod_period(f32, &[(f32, u32)], u32) -> u32
 pub fn ponko::ai::normalize(f32, f32, f32) -> f32
 pub fn ponko::ai::think(&mut ponko::prelude::Ctx)
-pub type ponko::ai::Key = ponko::ai::BlackboardKey
 pub mod ponko::anim
 #[non_exhaustive] pub enum ponko::anim::AnimatedProperty
 pub ponko::anim::AnimatedProperty::JointVisible(usize)
@@ -1264,7 +1263,6 @@ impl core::marker::Copy for ponko::anim::StateId
 impl core::marker::StructuralPartialEq for ponko::anim::StateId
 pub fn ponko::anim::look_at_joint(&mut ponko::anim::Skeleton, &ponko::d3::Transform, usize, glam::f32::vec3::Vec3, glam::f32::vec3::Vec3, f32, f32)
 pub fn ponko::anim::two_bone_ik(&mut ponko::anim::Skeleton, &ponko::d3::Transform, [usize; 3], glam::f32::vec3::Vec3, glam::f32::vec3::Vec3, f32)
-pub type ponko::anim::Joint = ponko::anim::SkeletonJoint
 pub mod ponko::aseprite
 pub struct ponko::aseprite::Aseprite(_)
 impl ponko::aseprite::Aseprite
@@ -5227,6 +5225,10 @@ impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::bake_reflection_probe(&mut self, &mut ponko_ecs::world::World, ponko_ecs::entity::Entity) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::gfx::Graphics::refresh_reflection_probe(&mut self, &mut ponko_ecs::world::World, ponko_ecs::entity::Entity) -> core::result::Result<(), ponko::error::Error>
 impl ponko::gfx::Graphics
+pub fn ponko::gfx::Graphics::camera_relative(&self) -> bool
+pub fn ponko::gfx::Graphics::set_camera_relative(&mut self, bool)
+pub fn ponko::gfx::Graphics::world_origin(&self) -> ponko::origin::WorldOrigin
+impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::clear_terrain_heights(&mut self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2) -> core::result::Result<usize, ponko::error::Error>
 pub fn ponko::gfx::Graphics::create_terrain_height_map(&mut self, &ponko::terrain::TerrainHeightMapDesc) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::gfx::Graphics::free_terrain_height_map(&mut self)
@@ -5398,10 +5400,6 @@ pub fn ponko::gfx::Graphics::stream_mesh(&mut self, &str) -> core::option::Optio
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::try_load_environment(&self, &str) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_load_environment_cube(&self, [&str; 6]) -> core::result::Result<ponko::render::EnvironmentMap, ponko::error::Error>
-impl ponko::gfx::Graphics
-pub fn ponko::gfx::Graphics::camera_relative(&self) -> bool
-pub fn ponko::gfx::Graphics::set_camera_relative(&mut self, bool)
-pub fn ponko::gfx::Graphics::world_origin(&self) -> ponko::origin::WorldOrigin
 #[non_exhaustive] pub struct ponko::gfx::PresentSupport
 pub ponko::gfx::PresentSupport::adaptive: bool
 pub ponko::gfx::PresentSupport::immediate: bool
@@ -17191,7 +17189,6 @@ impl core::marker::StructuralPartialEq for ponko::skeleton2d::TransformTrack
 pub trait ponko::skeleton2d::ClipRef: ponko::skeleton2d::data::sealed::Sealed + core::marker::Copy
 impl ponko::skeleton2d::ClipRef for ponko::skeleton2d::ClipId
 impl<T: core::convert::AsRef<str> + ?core::marker::Sized> ponko::skeleton2d::ClipRef for &T
-pub type ponko::skeleton2d::Key<T> = ponko::skeleton2d::Keyframe<T>
 pub mod ponko::spatial
 #[repr(C)] pub struct ponko::spatial::GridEntry<T>
 pub ponko::spatial::GridEntry::data: T
@@ -19293,7 +19290,6 @@ pub fn ponko::ui::UiTween::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fm
 impl core::marker::Copy for ponko::ui::UiTween
 impl core::marker::StructuralPartialEq for ponko::ui::UiTween
 pub fn ponko::ui::binding_label(&ponko::actions::ButtonBinding) -> alloc::string::String
-pub type ponko::ui::UiTextAlign = ponko::text::TextAlign
 pub mod ponko::video
 pub struct ponko::video::Video
 impl ponko::video::Video
