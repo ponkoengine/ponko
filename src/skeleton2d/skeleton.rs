@@ -60,12 +60,12 @@ struct Fade {
 ///
 /// ```
 /// use ponko::prelude::*;
-/// use ponko::skeleton2d::{BonePose, BoneTrack, Clip, Key, Skeleton, SkeletonData};
+/// use ponko::skeleton2d::{BonePose, BoneTrack, Clip, Keyframe, Skeleton, SkeletonData};
 /// let mut data = SkeletonData::new();
 /// let root = data.add_bone("root", None, BonePose::IDENTITY, 0.0);
 /// let arm = data.add_bone("arm", Some(root), BonePose::at(vec2(10.0, 0.0)), 20.0);
 /// let mut swing = BoneTrack::new(arm);
-/// swing.rotate = vec![Key::new(0.0, 0.0), Key::new(1.0, 1.0)];
+/// swing.rotate = vec![Keyframe::new(0.0, 0.0), Keyframe::new(1.0, 1.0)];
 /// data.add_clip(Clip::new("swing", 1.0).with_bone_track(swing));
 ///
 /// let mut skeleton = Skeleton::new(std::sync::Arc::new(data));
@@ -1522,7 +1522,7 @@ mod tests {
     use super::Skeleton;
     use crate::anim::{AnimationParameter, ParamId, StateId};
     use crate::skeleton2d::{
-        BonePose, Clip, DeformTrack, Key, MeshVertex, SkeletonData, SkeletonGraph, SkeletonMotion, SkeletonState,
+        BonePose, Clip, DeformTrack, Keyframe, MeshVertex, SkeletonData, SkeletonGraph, SkeletonMotion, SkeletonState,
         SkinnedMesh,
     };
     use crate::texture::Texture;
@@ -1541,7 +1541,7 @@ mod tests {
         let mut push = DeformTrack::new(slot, 0, "skin");
         let mut moved = vec![Vec2::ZERO; 4];
         moved[0] = Vec2::new(10.0, 0.0);
-        push.keys = vec![Key::new(0.0, Arc::from(moved))];
+        push.keys = vec![Keyframe::new(0.0, Arc::from(moved))];
         data.add_clip(Clip::new("pushed", 1.0).with_deform_track(push));
         data.add_clip(Clip::new("still", 1.0));
         let graph = SkeletonGraph::new(

@@ -31,7 +31,7 @@ doc = false
 # crc32fast), so packaging needs no `zip` or `tar` program on any OS.
 [dependencies]
 ponko_image_diff = { path = "../ponko_image_diff", version = "0.2.0" }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 flate2 = "1.1.10"
 crc32fast = "1.5.0"
 # `ponko textures` (feature `textures`, on by default): Basis Universal's

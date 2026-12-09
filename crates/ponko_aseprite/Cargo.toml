@@ -13,4 +13,4 @@ homepage.workspace = true
 # tiles.rs compensates for the 0.4.2 X/Y tile-mask parser order.
 aseprite-loader = "=0.4.2"
 flate2 = "1.1.10"
-serde_json = "1.0.154"
+serde_json = "1.0.157"

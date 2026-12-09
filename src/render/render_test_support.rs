@@ -493,6 +493,7 @@ fn open(
     if info.backend == wgpu::Backend::Dx12 {
         kept::keep(&device, &queue);
     }
+    remember_downlevel(&info, adapter.get_downlevel_capabilities().flags);
     OPENED_A_DEVICE.store(true, std::sync::atomic::Ordering::Relaxed);
     match forced_tier() {
         Some(tier) => eprintln!(
@@ -503,6 +504,46 @@ fn open(
         None => eprintln!("render test ran [{}] on {}", test_name(), describe_adapter(&info)),
     }
     Some((adapter, TestGpu { info, device, queue }))
+}
+
+/// The downlevel flags of every adapter [`open`] opened a device on, by its
+/// info: a device can name its adapter ([`wgpu::Device::adapter_info`]) but
+/// not the adapter's downlevel capabilities.
+static DOWNLEVEL: std::sync::Mutex<Vec<(wgpu::AdapterInfo, wgpu::DownlevelFlags)>> = std::sync::Mutex::new(Vec::new());
+
+fn remember_downlevel(info: &wgpu::AdapterInfo, flags: wgpu::DownlevelFlags) {
+    let mut known = DOWNLEVEL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !known.iter().any(|(seen, _)| seen == info) {
+        known.push((info.clone(), flags));
+    }
+}
+
+/// Whether `device` can give a texture views in other formats
+/// (`DownlevelFlags::VIEW_FORMATS`): the engine's window device asks the
+/// adapter the same (`Renderer::new_async`). Without them (OpenGL, WebGL2) a
+/// texture made with `view_formats` fails validation, so the engine makes its
+/// images with none and its 3D pass reads them without linear views; the
+/// fixtures follow it through [`image_view_formats`] and `Renderer3D::new`.
+/// A device not opened by [`open`] is judged by its backend: wgpu's OpenGL
+/// backend is the one without them.
+pub(crate) fn has_view_formats(device: &wgpu::Device) -> bool {
+    let info = device.adapter_info();
+    let known = DOWNLEVEL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    match known.iter().find(|(seen, _)| *seen == info) {
+        Some((_, flags)) => flags.contains(wgpu::DownlevelFlags::VIEW_FORMATS),
+        None => info.backend != wgpu::Backend::Gl,
+    }
+}
+
+/// The `view_formats` the engine gives an sRGB image texture on `device`
+/// (`Renderer::image_view_formats`): its linear format where the device has
+/// view formats, none where it hasn't (see [`has_view_formats`]).
+pub(super) fn image_view_formats(device: &wgpu::Device) -> &'static [wgpu::TextureFormat] {
+    if has_view_formats(device) {
+        &[wgpu::TextureFormat::Rgba8Unorm]
+    } else {
+        &[]
+    }
 }
 
 /// Game context with the production renderer drawing to a texture, no window.
@@ -607,7 +648,7 @@ pub(super) fn white_textures(
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+        view_formats: image_view_formats(device),
     });
     queue.write_texture(
         white.as_image_copy(),

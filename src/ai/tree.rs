@@ -6,7 +6,7 @@ use serde_json::{Map, Value as Json};
 use smallvec::SmallVec;
 
 use super::utility::{Consideration, Curve, combine_n};
-use super::{Blackboard, Key, Status, Value};
+use super::{Blackboard, BlackboardKey, Status, Value};
 use crate::error::{Error, ErrorKind};
 use crate::random::{Random, Rng};
 
@@ -50,9 +50,9 @@ pub struct BehaviorTree {
     id: u64,
     pub(crate) nodes: Vec<Node>,
     kids: Vec<u16>,
-    params: Vec<(Key, Value)>,
+    params: Vec<(BlackboardKey, Value)>,
     terms: Vec<Term>,
-    pub(crate) defaults: Vec<(Key, Value)>,
+    pub(crate) defaults: Vec<(BlackboardKey, Value)>,
     /// The JSON it was compiled from, to link its subtrees again when one
     /// of them changes.
     source: Arc<Json>,
@@ -60,7 +60,7 @@ pub struct BehaviorTree {
     /// itself, and once linked, the ones those name too.
     subtrees: Vec<&'static str>,
     /// The signals its `wait_for` nodes wait for, each once.
-    listens: Vec<Key>,
+    listens: Vec<BlackboardKey>,
     /// A hash of its shape, so a saved brain's memory is used only with the
     /// tree it was saved with.
     fingerprint: u64,
@@ -95,15 +95,15 @@ pub(crate) enum Kind {
     Invert,
     Succeed,
     Check {
-        key: Key,
+        key: BlackboardKey,
         test: Test,
     },
     Set {
-        key: Key,
+        key: BlackboardKey,
         value: Value,
     },
     Do {
-        action: Key,
+        action: BlackboardKey,
         params: (u32, u16),
     },
     Wait {
@@ -130,16 +130,16 @@ pub(crate) enum Kind {
     /// Running until the brain hears `signal`; fails after `timeout`
     /// seconds if that is 0 or more.
     WaitFor {
-        signal: Key,
+        signal: BlackboardKey,
         timeout: f32,
-        store: Option<Key>,
+        store: Option<BlackboardKey>,
     },
 }
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Operand {
     Lit(Value),
-    Key(Key),
+    Key(BlackboardKey),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -208,7 +208,7 @@ pub(crate) struct Tick<'a> {
     pub(crate) actions: &'a mut Acts,
     pub(crate) prev: usize,
     /// The signals the brain heard since its last think.
-    pub(crate) signals: &'a [(Key, Option<Value>)],
+    pub(crate) signals: &'a [(BlackboardKey, Option<Value>)],
     /// Where `random` and `chance` draw from: the game's seed (or the
     /// brain's) and the entity, with `now`.
     pub(crate) seed: u64,
@@ -331,8 +331,10 @@ impl BehaviorTree {
                 .as_object()
                 .ok_or_else(|| bad("blackboard", "must be an object from names to values"))?;
             for (name, value) in defaults {
-                tree.defaults
-                    .push((Key::named(name), value_of(value, &format!("blackboard/{name}"))?));
+                tree.defaults.push((
+                    BlackboardKey::named(name),
+                    value_of(value, &format!("blackboard/{name}"))?,
+                ));
             }
         }
         let root = top.get("root").ok_or_else(|| bad("the tree", "has no \"root\" node"))?;
@@ -375,7 +377,7 @@ impl BehaviorTree {
 
     /// The signals its `wait_for` nodes wait for, each once: [`think`](super::think)
     /// delivers only these to its brains.
-    pub fn signals(&self) -> &[Key] {
+    pub fn signals(&self) -> &[BlackboardKey] {
         &self.listens
     }
 
@@ -398,13 +400,13 @@ impl BehaviorTree {
 
     /// The blackboard values it starts agents with (its `"blackboard"`
     /// object), set on an agent's blackboard where it has no value yet.
-    pub fn defaults(&self) -> impl Iterator<Item = (Key, Value)> + '_ {
+    pub fn defaults(&self) -> impl Iterator<Item = (BlackboardKey, Value)> + '_ {
         self.defaults.iter().copied()
     }
 
     /// The names of every action its `do` nodes ask for, each once.
-    pub fn actions(&self) -> Vec<Key> {
-        let mut out: Vec<Key> = Vec::new();
+    pub fn actions(&self) -> Vec<BlackboardKey> {
+        let mut out: Vec<BlackboardKey> = Vec::new();
         for node in &self.nodes {
             if let Kind::Do { action, .. } = node.kind
                 && !out.contains(&action)
@@ -429,7 +431,7 @@ impl BehaviorTree {
         &self.kids[start as usize..start as usize + len as usize]
     }
 
-    pub(crate) fn params(&self, i: usize) -> &[(Key, Value)] {
+    pub(crate) fn params(&self, i: usize) -> &[(BlackboardKey, Value)] {
         match self.nodes[i].kind {
             Kind::Do {
                 params: (start, len), ..
@@ -439,7 +441,7 @@ impl BehaviorTree {
     }
 
     /// The action key of `do` node `i`.
-    pub(crate) fn action_of(&self, i: usize) -> Option<Key> {
+    pub(crate) fn action_of(&self, i: usize) -> Option<BlackboardKey> {
         match self.nodes[i].kind {
             Kind::Do { action, .. } => Some(action),
             _ => None,
@@ -706,7 +708,7 @@ impl BehaviorTree {
                     }
                     let value = value_of(v, &format!("{path}/{k}"))?;
                     shown.push(format!("{k}: {value}"));
-                    self.params.push((Key::named(k), value));
+                    self.params.push((BlackboardKey::named(k), value));
                 }
                 let params = (start, (self.params.len() as u32 - start) as u16);
                 let label = if shown.is_empty() {
@@ -776,7 +778,7 @@ impl BehaviorTree {
     }
 
     /// The actions of the `do` nodes in node `k`'s subtree.
-    fn actions_below(&self, k: usize) -> impl Iterator<Item = Key> + '_ {
+    fn actions_below(&self, k: usize) -> impl Iterator<Item = BlackboardKey> + '_ {
         self.nodes[k..self.nodes[k].end as usize]
             .iter()
             .filter_map(|n| match n.kind {
@@ -1129,9 +1131,9 @@ fn bad(path: &str, message: impl std::fmt::Display) -> Error {
     Error::new(ErrorKind::Json, format!("behaviour tree: {path}: {message}"))
 }
 
-fn key_of(json: &Json, path: &str) -> Result<Key, Error> {
+fn key_of(json: &Json, path: &str) -> Result<BlackboardKey, Error> {
     match json {
-        Json::String(s) if !s.is_empty() => Ok(Key::named(s)),
+        Json::String(s) if !s.is_empty() => Ok(BlackboardKey::named(s)),
         _ => Err(bad(path, "expects a name (a non-empty string)")),
     }
 }
@@ -1143,7 +1145,7 @@ fn value_of(json: &Json, path: &str) -> Result<Value, Error> {
 /// A literal, or a string: the name of another blackboard entry.
 fn operand(json: &Json, path: &str) -> Result<Operand, Error> {
     match json {
-        Json::String(s) if !s.is_empty() => Ok(Operand::Key(Key::named(s))),
+        Json::String(s) if !s.is_empty() => Ok(Operand::Key(BlackboardKey::named(s))),
         _ => value_of(json, path).map(Operand::Lit),
     }
 }

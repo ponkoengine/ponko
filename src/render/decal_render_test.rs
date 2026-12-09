@@ -209,7 +209,7 @@ fn texture(
         dimension: wgpu::TextureDimension::D2,
         format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+        view_formats: super::render_test_support::image_view_formats(device),
     });
     queue.write_texture(
         texture.as_image_copy(),

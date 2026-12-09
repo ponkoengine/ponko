@@ -62,6 +62,7 @@
 //! 3. **Create** the GPU resource on the game thread (`Graphics::create_texture`).
 #![deny(missing_docs)]
 
+use crate::error::OrPanic as _;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1965,13 +1966,13 @@ impl Assets {
     ///     }
     /// });
     /// ```
+    #[track_caller]
     pub fn load_resource<R: Send + Sync + 'static + serde::de::DeserializeOwned>(
         &mut self,
         world: &mut World,
         path: &str,
     ) {
-        self.try_load_resource::<R>(world, path)
-            .unwrap_or_else(|e| panic!("{e}"));
+        self.try_load_resource::<R>(world, path).or_panic();
     }
 
     /// Loads and replaces a deserialized resource, with the same hot reload
@@ -2024,8 +2025,9 @@ impl Assets {
     /// If the file is missing or isn't a string table, with the engine's
     /// message (it starts with `ponko:`). [`try_load_strings`](Self::try_load_strings)
     /// returns the error instead.
+    #[track_caller]
     pub fn load_strings(&mut self, world: &mut World, path: &str) {
-        self.try_load_strings(world, path).unwrap_or_else(|e| panic!("{e}"));
+        self.try_load_strings(world, path).or_panic();
     }
 
     /// [`load_strings`](Self::load_strings), returning the error instead of

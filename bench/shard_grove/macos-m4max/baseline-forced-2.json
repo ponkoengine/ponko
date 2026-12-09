@@ -1,0 +1,305 @@
+{
+  "collect_ms": 0.03445900231599808,
+  "cpu_ms": {
+    "display_wait": 0.44447118043899536,
+    "render": 0.6680917143821716,
+    "systems": 0.057586949318647385
+  },
+  "draw_calls": 49,
+  "fps": 821.0267944335938,
+  "frame_ms": {
+    "avg": 1.217987060546875,
+    "max": 2.916749954223633,
+    "p50": 1.2137079238891602,
+    "p95": 1.4441249370574951,
+    "p99": 1.7370409965515137
+  },
+  "frames": 600,
+  "gpu_ms": null,
+  "gpu_passes": [],
+  "instances": 7,
+  "pipelines_created": {
+    "count": 0,
+    "frames": 0,
+    "ms": 0.0,
+    "worst_frame_ms": 0.0
+  },
+  "prepare_ms": 0.03929100185632706,
+  "record_ms": 0.3550409972667694,
+  "see_through_changes": {
+    "bind_groups": 2,
+    "draws": 1,
+    "index_buffers": 1,
+    "pipelines": 1,
+    "vertex_buffers": 2
+  },
+  "shadow_instances": 0,
+  "shadow_triangles": 0,
+  "slowest_frames": [
+    {
+      "buffers_created": 0,
+      "collect_ms": 0.049584001302719116,
+      "frame": 697,
+      "frame_ms": 2.916749954223633,
+      "pipeline_ms": 0.0,
+      "pipelines_built": 0,
+      "pipelines_created": 0,
+      "prepare_ms": 0.09149999916553497,
+      "reallocations": 0,
+      "record_ms": 0.4002079963684082,
+      "render_ms": 0.7717080116271973,
+      "shadow_maps_drawn": 1,
+      "submit_ms": 0.07016699761152267,
+      "systems_ms": 0.08845899999141693,
+      "upload_bytes": 12480
+    },
+    {
+      "buffers_created": 0,
+      "collect_ms": 0.07395800203084946,
+      "frame": 243,
+      "frame_ms": 2.175916910171509,
+      "pipeline_ms": 0.0,
+      "pipelines_built": 0,
+      "pipelines_created": 0,
+      "prepare_ms": 0.163332998752594,
+      "reallocations": 0,
+      "record_ms": 0.8452079892158508,
+      "render_ms": 1.5897090435028076,
+      "shadow_maps_drawn": 0,
+      "submit_ms": 0.225832998752594,
+      "systems_ms": 0.14537499845027924,
+      "upload_bytes": 12480
+    },
+    {
+      "buffers_created": 0,
+      "collect_ms": 0.05666700005531311,
+      "frame": 275,
+      "frame_ms": 2.061958074569702,
+      "pipeline_ms": 0.0,
+      "pipelines_built": 0,
+      "pipelines_created": 0,
+      "prepare_ms": 0.06891599297523499,
+      "reallocations": 0,
+      "record_ms": 0.42879199981689453,
+      "render_ms": 0.7734589576721191,
+      "shadow_maps_drawn": 1,
+      "submit_ms": 0.09583299607038498,
+      "systems_ms": 0.07999999821186066,
+      "upload_bytes": 12480
+    },
+    {
+      "buffers_created": 0,
+      "collect_ms": 0.07904200255870819,
+      "frame": 274,
+      "frame_ms": 1.8485000133514404,
+      "pipeline_ms": 0.0,
+      "pipelines_built": 0,
+      "pipelines_created": 0,
+      "prepare_ms": 0.19300000369548798,
+      "reallocations": 0,
+      "record_ms": 0.7955419421195984,
+      "render_ms": 1.4473750591278076,
+      "shadow_maps_drawn": 1,
+      "submit_ms": 0.13120800256729126,
+      "systems_ms": 0.12629199028015137,
+      "upload_bytes": 12480
+    },
+    {
+      "buffers_created": 0,
+      "collect_ms": 0.04870900139212608,
+      "frame": 244,
+      "frame_ms": 1.8367080688476562,
+      "pipeline_ms": 0.0,
+      "pipelines_built": 0,
+      "pipelines_created": 0,
+      "prepare_ms": 0.055709000676870346,
+      "reallocations": 0,
+      "record_ms": 0.38600000739097595,
+      "render_ms": 0.6483740210533142,
+      "shadow_maps_drawn": 0,
+      "submit_ms": 0.0572500005364418,
+      "systems_ms": 0.06737499684095383,
+      "upload_bytes": 12480
+    },
+    {
+      "buffers_created": 0,
+      "collect_ms": 0.04324999824166298,
+      "frame": 246,
+      "frame_ms": 1.7457499504089355,
+      "pipeline_ms": 0.0,
+      "pipelines_built": 0,
+      "pipelines_created": 0,
+      "prepare_ms": 0.04333299770951271,
+      "reallocations": 0,
+      "record_ms": 0.34049999713897705,
+      "render_ms": 0.5497499704360962,
+      "shadow_maps_drawn": 1,
+      "submit_ms": 0.04137500002980232,
+      "systems_ms": 0.0617079995572567,
+      "upload_bytes": 12480
+    },
+    {
+      "buffers_created": 0,
+      "collect_ms": 0.049041997641325,
+      "frame": 259,
+      "frame_ms": 1.7370409965515137,
+      "pipeline_ms": 0.0,
+      "pipelines_built": 0,
+      "pipelines_created": 0,
+      "prepare_ms": 0.06183299794793129,
+      "reallocations": 0,
+      "record_ms": 0.4600839912891388,
+      "render_ms": 0.7835829854011536,
+      "shadow_maps_drawn": 2,
+      "submit_ms": 0.08591599762439728,
+      "systems_ms": 0.09183299541473389,
+      "upload_bytes": 12480
+    },
+    {
+      "buffers_created": 0,
+      "collect_ms": 0.0598750002682209,
+      "frame": 742,
+      "frame_ms": 1.6671249866485596,
+      "pipeline_ms": 0.0,
+      "pipelines_built": 0,
+      "pipelines_created": 0,
+      "prepare_ms": 0.08100000023841858,
+      "reallocations": 0,
+      "record_ms": 0.4071660041809082,
+      "render_ms": 0.792542040348053,
+      "shadow_maps_drawn": 1,
+      "submit_ms": 0.07041700184345245,
+      "systems_ms": 0.08666599541902542,
+      "upload_bytes": 12480
+    },
+    {
+      "buffers_created": 0,
+      "collect_ms": 0.049084000289440155,
+      "frame": 819,
+      "frame_ms": 1.6446670293807983,
+      "pipeline_ms": 0.0,
+      "pipelines_built": 0,
+      "pipelines_created": 0,
+      "prepare_ms": 0.07724999636411667,
+      "reallocations": 0,
+      "record_ms": 0.3623329997062683,
+      "render_ms": 0.7073750495910645,
+      "shadow_maps_drawn": 1,
+      "submit_ms": 0.07020799815654755,
+      "systems_ms": 0.07404199987649918,
+      "upload_bytes": 12480
+    },
+    {
+      "buffers_created": 0,
+      "collect_ms": 0.046083003282547,
+      "frame": 745,
+      "frame_ms": 1.627166986465454,
+      "pipeline_ms": 0.0,
+      "pipelines_built": 0,
+      "pipelines_created": 0,
+      "prepare_ms": 0.047540999948978424,
+      "reallocations": 0,
+      "record_ms": 0.33637499809265137,
+      "render_ms": 0.6178770065307617,
+      "shadow_maps_drawn": 0,
+      "submit_ms": 0.05620799958705902,
+      "systems_ms": 0.07962500303983688,
+      "upload_bytes": 12480
+    }
+  ],
+  "state_changes": {
+    "bind_groups": 11,
+    "draws": 8,
+    "index_buffers": 2,
+    "pipelines": 2,
+    "vertex_buffers": 5
+  },
+  "submit_ms": 0.061416998505592346,
+  "systems": [
+    {
+      "ms": 0.0210601217020303,
+      "name": "shard_grove::game::update_screens"
+    },
+    {
+      "ms": 0.003984428338784104,
+      "name": "ponko::ecs::draw_sprites"
+    },
+    {
+      "ms": 0.003900221688284849,
+      "name": "shard_grove::game::present"
+    },
+    {
+      "ms": 0.0033166650094790385,
+      "name": "ponko::systems::update_particles"
+    },
+    {
+      "ms": 0.0028111866677257543,
+      "name": "ponko::systems::update_animators"
+    },
+    {
+      "ms": 0.0015615933384591093,
+      "name": "ponko::systems::update_camera_rigs"
+    },
+    {
+      "ms": 0.001502246672171168,
+      "name": "ponko::systems::update_skeletons2d"
+    },
+    {
+      "ms": 0.0010257700015790761,
+      "name": "ponko::systems::update_audio3d"
+    },
+    {
+      "ms": 0.0009864000035546875,
+      "name": "ponko::sheet::animate_sprites"
+    },
+    {
+      "ms": 0.0008261816701512241,
+      "name": "shard_grove::game::read_input"
+    },
+    {
+      "ms": 0.0007794666685852766,
+      "name": "ponko::tilemap::draw_tilemaps"
+    },
+    {
+      "ms": 0.0006214533370318046,
+      "name": "ponko::systems::draw_particles"
+    },
+    {
+      "ms": 0.000503426669104859,
+      "name": "ponko::physics3d::interpolate_physics3d"
+    },
+    {
+      "ms": 0.00017243166930711596,
+      "name": "shard_grove::game::menus"
+    },
+    {
+      "ms": 0.00006409999972674996,
+      "name": "shard_grove::game::rules"
+    },
+    {
+      "ms": 0.00004131999987293966,
+      "name": "ponko::physics3d::step_physics3d"
+    },
+    {
+      "ms": 0.00001896000017344098,
+      "name": "shard_grove::game::step_crawlers"
+    }
+  ],
+  "triangles": 476,
+  "uploads": {
+    "buffer_bytes_created": 0,
+    "buffers_created": 0,
+    "bytes": 12480,
+    "instances": 0,
+    "lights": 0,
+    "materials": 0,
+    "meshes": 0,
+    "other": 0,
+    "reallocations": 0,
+    "skins": 0,
+    "sprites": 0,
+    "static_batches": 0,
+    "textures": 0,
+    "uniforms": 12480
+  }
+}

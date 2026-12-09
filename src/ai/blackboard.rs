@@ -15,9 +15,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// thousands of agents compares two numbers:
 ///
 /// ```
-/// use ponko::ai::Key;
-/// const HEALTH: Key = Key::new("health");
-/// assert_eq!(HEALTH, Key::named("health"));
+/// use ponko::ai::BlackboardKey;
+/// const HEALTH: BlackboardKey = BlackboardKey::new("health");
+/// assert_eq!(HEALTH, BlackboardKey::named("health"));
 /// assert_eq!(HEALTH.name(), "health");
 /// ```
 ///
@@ -25,15 +25,15 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// two different names could in theory collide; for the dozens of names
 /// a game uses the chance is below one in 10^15.)
 #[derive(Clone, Copy)]
-pub struct Key {
+pub struct BlackboardKey {
     hash: u64,
     name: &'static str,
 }
 
-impl Key {
+impl BlackboardKey {
     /// The key for `name`, at compile time.
-    pub const fn new(name: &'static str) -> Key {
-        Key {
+    pub const fn new(name: &'static str) -> BlackboardKey {
+        BlackboardKey {
             hash: fnv1a(name.as_bytes()),
             name,
         }
@@ -42,8 +42,8 @@ impl Key {
     /// The key for a name known only at run time (read from a file). Each
     /// distinct name is stored once for the life of the program, so call it
     /// when loading, not per agent per tick.
-    pub fn named(name: &str) -> Key {
-        Key {
+    pub fn named(name: &str) -> BlackboardKey {
+        BlackboardKey {
             hash: fnv1a(name.as_bytes()),
             name: intern(name),
         }
@@ -65,33 +65,33 @@ impl Key {
     /// or blackboard).
     ///
     /// ```
-    /// use ponko::ai::Key;
-    /// let home = Key::named("home");
-    /// assert_eq!(Key::from_id(home.id()), Some(home));
-    /// assert_eq!(Key::from_id(12345), None);
+    /// use ponko::ai::BlackboardKey;
+    /// let home = BlackboardKey::named("home");
+    /// assert_eq!(BlackboardKey::from_id(home.id()), Some(home));
+    /// assert_eq!(BlackboardKey::from_id(12345), None);
     /// ```
-    pub fn from_id(id: u64) -> Option<Key> {
-        names().by_id.get(&id).map(|&name| Key { hash: id, name })
+    pub fn from_id(id: u64) -> Option<BlackboardKey> {
+        names().by_id.get(&id).map(|&name| BlackboardKey { hash: id, name })
     }
 }
 
-impl PartialEq for Key {
-    fn eq(&self, other: &Key) -> bool {
+impl PartialEq for BlackboardKey {
+    fn eq(&self, other: &BlackboardKey) -> bool {
         self.hash == other.hash
     }
 }
-impl Eq for Key {}
-impl std::hash::Hash for Key {
+impl Eq for BlackboardKey {}
+impl std::hash::Hash for BlackboardKey {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         state.write_u64(self.hash);
     }
 }
-impl fmt::Debug for Key {
+impl fmt::Debug for BlackboardKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Key({:?})", self.name)
+        write!(f, "BlackboardKey({:?})", self.name)
     }
 }
-impl fmt::Display for Key {
+impl fmt::Display for BlackboardKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.name)
     }
@@ -331,17 +331,17 @@ impl<'de> Deserialize<'de> for Value {
 /// from names to values, `{"health": 0.5, "alert": true}`.
 ///
 /// ```
-/// use ponko::ai::{Blackboard, Key, Value};
-/// const HEALTH: Key = Key::new("health");
+/// use ponko::ai::{Blackboard, BlackboardKey, Value};
+/// const HEALTH: BlackboardKey = BlackboardKey::new("health");
 /// let mut bb = Blackboard::new().with(HEALTH, 1.0);
 /// bb.set(HEALTH, 0.25);
 /// assert_eq!(bb.num(HEALTH), 0.25);
-/// assert_eq!(bb.get(Key::new("missing")), None);
+/// assert_eq!(bb.get(BlackboardKey::new("missing")), None);
 /// assert_eq!(serde_json::to_string(&bb).unwrap(), r#"{"health":0.25}"#);
 /// ```
 #[derive(Component, Clone, Default, Debug, PartialEq)]
 pub struct Blackboard {
-    entries: Vec<(Key, Value)>,
+    entries: Vec<(BlackboardKey, Value)>,
 }
 
 impl Blackboard {
@@ -351,18 +351,18 @@ impl Blackboard {
     }
 
     /// This blackboard with `key` set to `value` (for spawning).
-    pub fn with(mut self, key: Key, value: impl Into<Value>) -> Blackboard {
+    pub fn with(mut self, key: BlackboardKey, value: impl Into<Value>) -> Blackboard {
         self.set(key, value);
         self
     }
 
     /// The value of `key`, if it has one.
-    pub fn get(&self, key: Key) -> Option<Value> {
+    pub fn get(&self, key: BlackboardKey) -> Option<Value> {
         self.entries.iter().find(|(k, _)| *k == key).map(|&(_, v)| v)
     }
 
     /// Sets `key` (adding it the first time).
-    pub fn set(&mut self, key: Key, value: impl Into<Value>) {
+    pub fn set(&mut self, key: BlackboardKey, value: impl Into<Value>) {
         let value = value.into();
         match self.entries.iter_mut().find(|(k, _)| *k == key) {
             Some(entry) => entry.1 = value,
@@ -371,50 +371,50 @@ impl Blackboard {
     }
 
     /// Sets `key` only if it has no value yet (the tree's defaults).
-    pub(crate) fn set_default(&mut self, key: Key, value: Value) {
+    pub(crate) fn set_default(&mut self, key: BlackboardKey, value: Value) {
         if !self.contains(key) {
             self.entries.push((key, value));
         }
     }
 
     /// Removes `key`, returning its value.
-    pub fn remove(&mut self, key: Key) -> Option<Value> {
+    pub fn remove(&mut self, key: BlackboardKey) -> Option<Value> {
         let i = self.entries.iter().position(|(k, _)| *k == key)?;
         Some(self.entries.remove(i).1)
     }
 
     /// Whether `key` has a value.
-    pub fn contains(&self, key: Key) -> bool {
+    pub fn contains(&self, key: BlackboardKey) -> bool {
         self.entries.iter().any(|(k, _)| *k == key)
     }
 
     /// The number at `key`, or 0 if it has none or isn't a number.
-    pub fn num(&self, key: Key) -> f32 {
+    pub fn num(&self, key: BlackboardKey) -> f32 {
         self.get(key).and_then(Value::as_num).unwrap_or(0.0)
     }
 
     /// The flag at `key`, or `false` if it has none or isn't a flag.
-    pub fn flag(&self, key: Key) -> bool {
+    pub fn flag(&self, key: BlackboardKey) -> bool {
         self.get(key).and_then(Value::as_bool).unwrap_or(false)
     }
 
     /// The 2D point at `key`, if it holds one.
-    pub fn vec2(&self, key: Key) -> Option<Vec2> {
+    pub fn vec2(&self, key: BlackboardKey) -> Option<Vec2> {
         self.get(key).and_then(Value::as_vec2)
     }
 
     /// The 3D point at `key`, if it holds one.
-    pub fn vec3(&self, key: Key) -> Option<Vec3> {
+    pub fn vec3(&self, key: BlackboardKey) -> Option<Vec3> {
         self.get(key).and_then(Value::as_vec3)
     }
 
     /// The entity at `key`, if it holds one.
-    pub fn entity(&self, key: Key) -> Option<Entity> {
+    pub fn entity(&self, key: BlackboardKey) -> Option<Entity> {
         self.get(key).and_then(Value::as_entity)
     }
 
     /// Every entry, in the order they were first set.
-    pub fn iter(&self) -> impl Iterator<Item = (Key, Value)> + '_ {
+    pub fn iter(&self) -> impl Iterator<Item = (BlackboardKey, Value)> + '_ {
         self.entries.iter().copied()
     }
 
@@ -450,7 +450,7 @@ impl<'de> Deserialize<'de> for Blackboard {
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Blackboard, A::Error> {
                 let mut bb = Blackboard::new();
                 while let Some((name, value)) = map.next_entry::<String, Value>()? {
-                    bb.set(Key::named(&name), value);
+                    bb.set(BlackboardKey::named(&name), value);
                 }
                 Ok(bb)
             }

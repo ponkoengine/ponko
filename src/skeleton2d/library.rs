@@ -1,5 +1,6 @@
 //! Loading skeleton files through the asset system, with hot reload.
 
+use crate::error::OrPanic as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -86,8 +87,9 @@ impl Ctx {
     /// If the file or an image is missing or the file isn't a skeleton,
     /// with what is wrong. [`try_load_skeleton2d`](Self::try_load_skeleton2d)
     /// returns the error instead.
+    #[track_caller]
     pub fn load_skeleton2d(&mut self, path: &str) -> Arc<SkeletonData> {
-        self.try_load_skeleton2d(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_skeleton2d(path).or_panic()
     }
 
     /// [`load_skeleton2d`](Self::load_skeleton2d) that returns what went wrong.

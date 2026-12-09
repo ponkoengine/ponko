@@ -5,7 +5,7 @@
 use super::gpu::GpuTexture;
 use super::gpu3d::*;
 #[allow(unused_imports)]
-use crate::anim::{Joint, MorphTarget, MorphWeights, Skeleton};
+use crate::anim::{MorphTarget, MorphWeights, Skeleton, SkeletonJoint};
 #[allow(unused_imports)]
 use crate::d3::Transform as Transform3D;
 use crate::prelude::*;
@@ -98,7 +98,7 @@ fn draw_bent(morph: bool, mixed: bool, downlevel: bool, grow: bool) {
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+        view_formats: super::render_test_support::image_view_formats(&device),
     });
     queue.write_texture(
         white.as_image_copy(),
@@ -151,8 +151,8 @@ fn draw_bent(morph: bool, mixed: bool, downlevel: bool, grow: bool) {
     // upper half on joint 1 (1 up). Glowing, so light doesn't matter.
     let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
     let skeleton = Skeleton::new(vec![
-        Joint::new("base", None),
-        Joint::new("top", 0).with_rest(Transform3D::at(vec3(0.0, 1.0, 0.0))),
+        SkeletonJoint::new("base", None),
+        SkeletonJoint::new("top", 0).with_rest(Transform3D::at(vec3(0.0, 1.0, 0.0))),
     ]);
     let mut bar = MeshData::cube(1.0);
     for p in &mut bar.positions {

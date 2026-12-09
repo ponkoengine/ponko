@@ -3,11 +3,13 @@
 //! and the panicking constructors keep their behaviour and messages.
 #![cfg(feature = "3d")]
 
-use ponko::anim::{AnimationClip, AnimationTrack, Interpolation, Joint, JointAnimation, MorphAnimation, Skeleton};
+use ponko::anim::{
+    AnimationClip, AnimationTrack, Interpolation, JointAnimation, MorphAnimation, Skeleton, SkeletonJoint,
+};
 use ponko::prelude::*;
 
-fn joint(name: &str, parent: Option<usize>) -> Joint {
-    Joint::new(name, parent)
+fn joint(name: &str, parent: Option<usize>) -> SkeletonJoint {
+    SkeletonJoint::new(name, parent)
 }
 
 fn step(times: Vec<f32>, values: Vec<Vec4>) -> Result<AnimationTrack, Error> {
@@ -99,7 +101,7 @@ fn more_than_65536_joints_is_a_limit_error() {
     let joints = (0..=1 << 16).map(|i| joint(&i.to_string(), None)).collect();
     let err = Skeleton::try_new(joints).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Limit);
-    let joints: Vec<Joint> = (0..1 << 16).map(|_| joint("j", None)).collect();
+    let joints: Vec<SkeletonJoint> = (0..1 << 16).map(|_| joint("j", None)).collect();
     assert!(Skeleton::try_new(joints).is_ok());
 }
 
@@ -184,13 +186,13 @@ fn errors_work_with_the_question_mark_operator() {
 
 #[test]
 fn joint_builder_defaults_to_rest_at_the_parent_and_takes_an_index_or_none() {
-    let root = Joint::new("hip", None);
+    let root = SkeletonJoint::new("hip", None);
     assert_eq!((root.name.as_str(), root.parent), ("hip", None));
     assert_eq!(root.rest, ponko::d3::Transform::default());
-    let knee = Joint::new(String::from("knee"), 0).with_rest(ponko::d3::Transform::at(Vec3::NEG_Y));
+    let knee = SkeletonJoint::new(String::from("knee"), 0).with_rest(ponko::d3::Transform::at(Vec3::NEG_Y));
     assert_eq!(knee.parent, Some(0));
     assert_eq!(knee.rest.position, Vec3::NEG_Y);
-    assert_eq!(Joint::new("knee", Some(0)), Joint::new("knee", 0));
+    assert_eq!(SkeletonJoint::new("knee", Some(0)), SkeletonJoint::new("knee", 0));
 }
 
 #[test]
