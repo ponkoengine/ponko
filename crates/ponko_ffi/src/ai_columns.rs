@@ -9,7 +9,7 @@
 //!
 //! The blackboard getters for entities and points (`*_entity`, `*_vec2`,
 //! `*_vec3`) are here too, for every kind of brain.
-use ponko::ai::{Blackboard, Brain, Key, Value};
+use ponko::ai::{Blackboard, BlackboardKey, Brain, Value};
 use ponko::prelude::{Entity, Vec2, Vec3};
 
 use crate::ai::{PonkoAiStatus, action_param_num, finish_action, key_of, named_action};
@@ -186,7 +186,12 @@ pub unsafe extern "C" fn ponko_ai_brain_action(
     out_key: *mut u64,
 ) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
-    boundary(|| unsafe { out(out_key, brain_ref(brain)?.actions().nth(index).map_or(0, Key::id)) })
+    boundary(|| unsafe {
+        out(
+            out_key,
+            brain_ref(brain)?.actions().nth(index).map_or(0, BlackboardKey::id),
+        )
+    })
 }
 
 /// Whether running action `action` (a key id; 0 for the first) started at
@@ -491,7 +496,7 @@ pub(crate) fn board_value<T>(
     pick: fn(Value) -> Option<T>,
     what: &'static str,
 ) -> Result<T, Failure> {
-    Key::from_id(key)
+    BlackboardKey::from_id(key)
         .and_then(|k| board.get(k))
         .and_then(pick)
         .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, what))

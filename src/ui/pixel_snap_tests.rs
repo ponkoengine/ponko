@@ -8,8 +8,9 @@ use glam::{Vec2, vec2};
 use crate::color::Color;
 use crate::ctx::Ctx;
 use crate::text::Font;
+use crate::text::TextAlign;
 use crate::texture::Texture;
-use crate::ui::{UiLayout, UiTextAlign};
+use crate::ui::UiLayout;
 
 /// The texture id of the glyph atlas (`stand_in_textures`).
 const ATLAS: u32 = 1;
@@ -57,7 +58,7 @@ fn label(ctx: &mut Ctx, offset: Vec2, width: f32, text: &str, rich: bool) -> cra
         .ui
         .label(root, text)
         .size(17.0)
-        .align(UiTextAlign::Center)
+        .align(TextAlign::Center)
         .background(Color::TRANSPARENT)
         .layout(layout)
         .id();
@@ -477,7 +478,7 @@ fn styled_label(
         ctx.ui
             .label(root, "Wave 12: ready")
             .size(17.0)
-            .align(UiTextAlign::Center)
+            .align(TextAlign::Center)
             .background(Color::TRANSPARENT)
             .layout(UiLayout::fixed(60.0, 40.0).left(10.0).top(5.0)),
     )

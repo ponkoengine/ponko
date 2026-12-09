@@ -166,7 +166,9 @@ are, so a typo shows where it was made instead of as a `None` later (C++:
 `PONKO_NOT_FOUND` with the names in `ponko_last_error`).
 
 `UiPaint` supplies background colors for normal/hover/pressed/disabled states,
-borders, font, line height, text color, wrapping and horizontal alignment.
+borders, font, line height, text color, wrapping and horizontal alignment
+(`align`, a `text::TextAlign`:
+`Start`, `Center` or `End` of the line, following its writing direction).
 Controls (buttons, checkboxes, text fields, ...) draw their text in the
 middle of their height, at least ¾ of the theme's `spacing` in from their
 sides; buttons centre it across too (`align` is `Center` in their default

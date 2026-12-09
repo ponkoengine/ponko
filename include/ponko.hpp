@@ -205,7 +205,7 @@ using transform3d = PonkoTransform3D;
 /// The built-in `Attached3D` component (Rust `attach::Attached3D`): keeps an entity at `offset` (a transform in the
 /// other's space) from another; see attach3d_to. Same layout as Rust, so it is a query column.
 using attached3d = PonkoAttached3D;
-/// One joint of a skeleton (Rust `Joint`): its name, the joint it hangs
+/// One joint of a skeleton (Rust `SkeletonJoint`): its name, the joint it hangs
 /// from (an earlier index; -1 for a root) and where it sits relative to it
 /// at rest.
 struct joint {
@@ -617,6 +617,10 @@ using rect = PonkoRect;
 using safe_insets = PonkoSafeInsets;
 /// A font handle (Rust `Font`) from ctx::load_font; `{0}` is the built-in font.
 using font = PonkoFont;
+/// Where each line of a text block sits across its width (Rust `text::TextAlign`): the start of the line,
+/// centered, or its end, following each line's writing direction. UI paint takes it (`ui::text_align` is
+/// the same type); world text moves to it in 0.3.0.
+enum class text_align : std::uint32_t { start = 0, center = 1, end = 2 };
 /// Alignment within a world text block.
 enum class text_align3d : uint32_t { left = 0, center = 1, right = 2 };
 /// Which strings are shaped (Rust `TextShaping`), for ctx::set_text_shaping: `automatic` shapes every
@@ -4662,8 +4666,8 @@ enum class wrap : std::uint32_t { no_wrap = 0, wrap = 1, wrap_reverse = 2 };
 enum class align : std::uint32_t { normal = 0, start = 1, end = 2, flex_start = 3, flex_end = 4, center = 5, baseline = 6, stretch = 7 };
 /// How lines or items share the free space.
 enum class content : std::uint32_t { normal = 0, start = 1, end = 2, flex_start = 3, flex_end = 4, center = 5, stretch = 6, space_between = 7, space_evenly = 8, space_around = 9 };
-/// Horizontal text alignment within a node.
-enum class text_align : std::uint32_t { start = 0, center = 1, end = 2 };
+/// Horizontal text alignment within a node: the shared ponko::text_align.
+using text_align = ponko::text_align;
 
 /// A node's layout (Rust `ui_layout::Style`), built by chaining:
 /// `ui::layout().column().size(ui::percent(1), ui::points(40)).padding(8).gap(4)`.
@@ -13165,7 +13169,7 @@ inline std::size_t tilemap_spawn_colliders(ctx& c, entity map, const std::vector
 /// storage, thinking when it calls brain::think. The format of a tree is in
 /// the guide's "Game AI".
 namespace ai {
-/// The id of key `name` (Rust `Key::named(name).id()`): blackboard entries,
+/// The id of key `name` (Rust `BlackboardKey::named(name).id()`): blackboard entries,
 /// actions and parameters go by id. Make each once and keep it.
 inline std::uint64_t key(const char* name) {
     std::uint64_t k = 0;

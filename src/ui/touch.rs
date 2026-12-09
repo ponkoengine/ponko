@@ -46,8 +46,9 @@ use crate::color::Color;
 use crate::ctx::Ctx;
 pub use crate::input::touch::TouchShow;
 use crate::input::touch::{Zone, ZoneKind};
+use crate::text::TextAlign;
 use crate::texture::Texture;
-use crate::ui::{UiId, UiLayout, UiPaint, UiTextAlign, UiWidget};
+use crate::ui::{UiId, UiLayout, UiPaint, UiWidget};
 
 /// Side of the texture the controls are drawn with, in pixels.
 pub(crate) const DISC: u32 = 64;
@@ -585,7 +586,7 @@ impl Ctx {
                         .label(button, label)
                         .background(Color::TRANSPARENT)
                         .color(style.label)
-                        .align(UiTextAlign::Center)
+                        .align(TextAlign::Center)
                         // A long label ("Jump", "Flare") shrinks to stay on its disc.
                         .label_fit(LABEL_MIN_SIZE)
                         .id();

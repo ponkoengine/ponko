@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use super::gpu::GpuTexture;
 use super::gpu3d::*;
 use super::render_test_support::*;
-use crate::anim::{Joint, Skeleton};
+use crate::anim::{Skeleton, SkeletonJoint};
 use crate::d3::Transform as Transform3D;
 use crate::prelude::*;
 use crate::render::{GpuTier, MaterialDesc, Mesh, MeshData, Model, Shader, Tonemap};
@@ -632,8 +632,8 @@ pub(super) fn shadowed(stage: &mut Stage) -> (Entity, Vec3, Vec3) {
 pub(super) fn skinned(stage: &mut Stage) -> Entity {
     stage.floor();
     let skeleton = Skeleton::new(vec![
-        Joint::new("base", None),
-        Joint::new("top", 0).with_rest(Transform3D::at(vec3(0.0, 1.0, 0.0))),
+        SkeletonJoint::new("base", None),
+        SkeletonJoint::new("top", 0).with_rest(Transform3D::at(vec3(0.0, 1.0, 0.0))),
     ]);
     // Two boxes on top of each other, each wholly on its joint, so the
     // bar bends at the joint and not along its whole length.

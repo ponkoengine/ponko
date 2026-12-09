@@ -10,7 +10,7 @@
 use super::gpu3d::*;
 use super::render_test_support as support;
 use super::static_batch_render_test::{BatchRig, RigSetup};
-use crate::anim::{Joint, Skeleton};
+use crate::anim::{Skeleton, SkeletonJoint};
 use crate::d3::Transform as Transform3D;
 use crate::prelude::*;
 use crate::render::{
@@ -190,8 +190,8 @@ fn glowing(color: Color) -> MaterialDesc {
 /// Two joints: a base, and a top 1 up.
 fn arm() -> Skeleton {
     Skeleton::new(vec![
-        Joint::new("base", None),
-        Joint::new("top", 0).with_rest(Transform3D::at(vec3(0.0, 1.0, 0.0))),
+        SkeletonJoint::new("base", None),
+        SkeletonJoint::new("top", 0).with_rest(Transform3D::at(vec3(0.0, 1.0, 0.0))),
     ])
 }
 
