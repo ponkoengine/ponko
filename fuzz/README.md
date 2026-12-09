@@ -33,6 +33,13 @@ in this table; `python3 scripts/check-fuzz-list.py` fails when one is missing.
 | `sound` | A sound file in any compiled format (WAV, AIFF, ADPCM, OGG Vorbis, FLAC, MP3): decoded whole, decoded in slices, streamed from memory, run through the desktop's streaming decoder (decoding and seeking, as Kira's decoder thread does) and played as the web streams it, which must refuse absurd headers and stop at the length limit |
 | `navmesh` | A baked 3D navmesh (`NavMesh3D::from_bytes`), as a file and as the body of a file with a good checksum (a fuzzer can't compute SHA-256), then queried, carved, walked on by agents with and without crowd avoidance and saved again |
 | `webm_audio` | The sound of a WebM file (feature `video`): the tracks a video reads first, then its soundtrack's header and a little of it played, with seeks and a loop, as a video plays it |
+| `rollback` | Packets from a hostile peer to a running three-player rollback session (`Rollback::receive`), between honest packets and ticks |
+| `save` | A world save slot (`ctx.load_world`), JSON or the binary format (LZ4 and MessagePack) |
+| `locale` | A translation table (`StringTable::from_json`), made the current language and every string formatted with arguments |
+| `font` | A font file (TrueType, OpenType, a collection) loaded from an asset source and laid out |
+| `skeleton2d` | A 2D skeleton: ponko's JSON, a Spine export and a Spine atlas, every clip played |
+| `stun` | STUN binding requests as the lobby server answers them, and responses as a client reads them (`ponko::net::stun`) |
+| `mcp` | One JSON-RPC message from an agent to the MCP server (`ponko_mcp::Server::handle`, read-only), then what a fake game answers each request it makes |
 
 The network targets reach the packet parsers behind a connected session
 through `ponko::__fuzz`, which only exists in builds with `--cfg fuzzing`
