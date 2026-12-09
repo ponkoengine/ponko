@@ -2,7 +2,8 @@
 
 > **Maturity: [tested](maturity.md).** Game: none. Tests: `tests/errors.rs`,
 > `tests/error_messages.rs`, `tests/error_messages_files.rs`,
-> `tests/startup_errors.rs`, `tests/loader_convention.rs`. Platforms: Linux, macOS and Windows, headless
+> `tests/startup_errors.rs`, `tests/loader_convention.rs`,
+> `tests/panic_locations.rs`. Platforms: Linux, macOS and Windows, headless
 > (the workspace tests in the list of checks). Graphics: not involved.
 > Missing: a reference game that uses it.
 
@@ -31,6 +32,11 @@ is a bug to fix now. The `try_` twin returns `Result<_, Error>` for files
 that may legitimately be missing, such as mods or user content. Both carry
 the same message. Match on `err.kind()`, never on the text; the text is for
 people and may get better between versions.
+
+A panic names the line of your code that made the call, not a file inside
+the engine: `panicked at src/main.rs:4:28` is the `load_texture` to fix,
+and the same goes for `Game::run` and `run_headless` when a setup step or a
+plugin fails (**not in 0.2.0**, where it names the engine's file).
 
 ```rust
 fn icon(ctx: &mut Ctx, name: &str) -> Texture {

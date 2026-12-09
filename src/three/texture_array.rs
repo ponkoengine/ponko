@@ -2,6 +2,7 @@
 //! 3D materials that pick between many (terrain layers, foliage variants).
 
 use crate::assets;
+use crate::error::OrPanic as _;
 use crate::gfx::Graphics;
 use crate::handle::{INDEX_MASK, write_slot};
 
@@ -94,6 +95,7 @@ impl Graphics {
     ///
     /// If there are no layers, the size is zero or larger than the GPU
     /// takes, or a layer isn't `width * height * 4` bytes.
+    #[track_caller]
     pub fn create_texture_array(
         &mut self,
         width: u32,
@@ -101,8 +103,7 @@ impl Graphics {
         layers: &[&[u8]],
         kind: TextureKind,
     ) -> TextureArray {
-        self.try_create_texture_array(width, height, layers, kind)
-            .unwrap_or_else(|e| panic!("{e}"))
+        self.try_create_texture_array(width, height, layers, kind).or_panic()
     }
 
     /// [`create_texture_array`](Self::create_texture_array) with errors as
@@ -193,9 +194,9 @@ impl Graphics {
     ///
     /// With a clear message if a file is missing or not an image, or the
     /// sizes differ.
+    #[track_caller]
     pub fn load_texture_array(&mut self, paths: &[&str], kind: TextureKind) -> TextureArray {
-        self.try_load_texture_array(paths, kind)
-            .unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_texture_array(paths, kind).or_panic()
     }
 
     /// [`load_texture_array`](Self::load_texture_array) with errors as values.
@@ -419,8 +420,9 @@ impl Graphics {
     /// # Panics
     ///
     /// If the array wasn't made by this context or isn't `TextureKind::Data`.
+    #[track_caller]
     pub fn set_decal_textures(&mut self, array: Option<TextureArray>) {
-        self.try_set_decal_textures(array).unwrap_or_else(|e| panic!("{e}"))
+        self.try_set_decal_textures(array).or_panic()
     }
 
     /// [`set_decal_textures`](Self::set_decal_textures) with errors as values.

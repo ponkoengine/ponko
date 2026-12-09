@@ -3,6 +3,7 @@
 //! [`ReflectionRefresh3D`]: then the engine captures it again by itself, a
 //! step per frame, and blends the new capture in over the old one.
 use crate::d3::Transform as Transform3D;
+use crate::error::OrPanic as _;
 use crate::gfx::Graphics;
 use crate::texture::Texture;
 use glam::Vec3;
@@ -577,6 +578,7 @@ impl Graphics {
 
     /// The probe's slot (allocated when it has none: `filled` says whether
     /// its maps will hold something this frame) and its center.
+    #[track_caller]
     fn probe_slot(
         &mut self,
         world: &mut World,
@@ -606,11 +608,7 @@ impl Graphics {
                 "four reflection environments are already allocated",
             ));
         }
-        let faces = std::array::from_fn(|_| {
-            self.make_render_target(128, 128)
-                .unwrap_or_else(|e| panic!("{e}"))
-                .texture
-        });
+        let faces = std::array::from_fn(|_| self.make_render_target(128, 128).or_panic().texture);
         self.assets3d.probes.captures.push(faces);
         let slot = self.assets3d.probes.captures.len() as u32;
         world.get_mut::<ReflectionProbe3D>(entity).unwrap().content = slot;
@@ -703,9 +701,9 @@ impl Graphics {
     /// If the file is missing or not a 2:1 image, or the probe can't be
     /// baked; use [`try_load_reflection_probe`](Self::try_load_reflection_probe)
     /// to handle that.
+    #[track_caller]
     pub fn load_reflection_probe(&mut self, world: &mut World, entity: Entity, name: &str) {
-        self.try_load_reflection_probe(world, entity, name)
-            .unwrap_or_else(|e| panic!("{e}"));
+        self.try_load_reflection_probe(world, entity, name).or_panic();
     }
 
     /// [`load_reflection_probe`](Self::load_reflection_probe) with errors as
