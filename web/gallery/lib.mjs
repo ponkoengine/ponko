@@ -40,14 +40,16 @@ export const GALLERY_URL = parseGalleryUrl(readFileSync(join(ROOT, "GALLERY_URL"
 export const KINDS = { "2d": "2D", "3d": "3D" };
 export const WEBGPU = ["optional", "required"];
 
-const KEYS = ["example", "title", "kind", "features", "webgpu", "shows", "controls", "moves"];
+const KEYS = ["example", "title", "kind", "features", "webgpu", "shows", "controls", "moves", "keys"];
+// The keys a `keys` list may press: KeyboardEvent.code values the examples read.
+export const KEY_CODE = /^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right)|Space|Enter|Escape|Tab|Period|ShiftLeft)$/;
 const REQUIRED = ["example", "title", "kind", "webgpu", "shows", "controls"];
 
 export class ManifestError extends Error {}
 
 /**
  * Parses examples.json: an array with one object per example, in the order
- * of the index page. Every field but `features` and `moves` is required; unknown fields,
+ * of the index page. Every field but `features`, `moves` and `keys` is required; unknown fields,
  * duplicates and bad values are refused with the example's name.
  */
 export function parseManifest(text) {
@@ -78,6 +80,9 @@ export function parseManifest(text) {
     if (!WEBGPU.includes(entry.webgpu)) fail(`"webgpu" must be one of ${WEBGPU.join(", ")}`);
     if (entry.moves !== undefined && (typeof entry.moves !== "string" || !entry.moves.trim())) {
       fail('"moves" must say what moves by itself (text)');
+    }
+    if (entry.keys !== undefined && (!Array.isArray(entry.keys) || !entry.keys.length || !entry.keys.every((k) => KEY_CODE.test(k)))) {
+      fail('"keys" must be a list of key codes such as "Space", "KeyW" or "ArrowLeft"');
     }
     const features = entry.features ?? [];
     if (!Array.isArray(features) || !features.every((f) => typeof f === "string" && /^[\w-]+$/.test(f))) {
