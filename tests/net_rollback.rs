@@ -409,7 +409,10 @@ fn inputs_packet(first: u64, inputs: &[i8]) -> Vec<u8> {
 #[test]
 fn a_packet_whose_tick_range_runs_past_the_last_tick_is_rejected() {
     let mut a: Rollback<i8, Sum> = Rollback::new(2, 0).input_delay(0);
-    assert!(a.receive(&inputs_packet(0, &[1])), "the packet the test builds is a good one");
+    assert!(
+        a.receive(&inputs_packet(0, &[1])),
+        "the packet the test builds is a good one"
+    );
     assert!(!a.receive(&inputs_packet(u64::MAX, &[1, 2])));
     assert!(!a.receive(&inputs_packet(u64::MAX - 1, &[1, 2, 3])));
     assert_eq!(a.stats().rejected, 2);

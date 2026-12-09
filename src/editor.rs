@@ -379,7 +379,9 @@ impl Editor {
 
     /// How many steps of the history were recorded since `mark`.
     fn since(&self, mark: usize) -> usize {
-        (self.evicted + self.undo.len()).saturating_sub(mark).min(self.undo.len())
+        (self.evicted + self.undo.len())
+            .saturating_sub(mark)
+            .min(self.undo.len())
     }
 
     /// The change started at `mark` ends.
@@ -2159,7 +2161,10 @@ mod tests {
         let a = ctx.world.spawn((Transform2D::at(vec2(5.0, 0.0)),));
         // `parent` under `a` and then `a` under `parent` would loop.
         assert!(ed.set_parents(&mut ctx, &[parent, a], Some(a)).is_err());
-        assert!(ancestors(&ctx.world, parent).is_empty(), "the first link was taken back");
+        assert!(
+            ancestors(&ctx.world, parent).is_empty(),
+            "the first link was taken back"
+        );
         assert_eq!(ed.undo.len(), MAX_UNDO - 1, "only the evicted step is gone");
     }
 
