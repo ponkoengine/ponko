@@ -36,6 +36,10 @@ impl Renderer {
         match *self {}
     }
     #[cfg(feature = "3d")]
+    pub fn shader_rebuild_progress(&self) -> Option<(usize, usize)> {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
     pub fn open_pipeline_cache(&mut self, _dir: &std::path::Path) -> super::PipelineDiskCache {
         match *self {}
     }

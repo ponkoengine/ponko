@@ -264,8 +264,19 @@ fn switching_to_a_tent_and_back_draws_each_filter() {
         !stage.renderer.shader_parts_settled(),
         "the tents' sets are built off the frame"
     );
+    // A settings screen sees the rebuild running, and how far it is.
+    let (built, total) = stage
+        .renderer
+        .shader_rebuild_progress()
+        .expect("the rebuild reports its progress");
+    assert!(total > 0 && built <= total, "{built} of {total}");
     assert!(stage.renderer.settle_shader_parts(), "the tents' sets are put in place");
     assert!(stage.renderer.shader_parts_settled());
+    assert_eq!(
+        stage.renderer.shader_rebuild_progress(),
+        None,
+        "nothing runs once in place"
+    );
     // Everything the scene draws was built with them: the first frame
     // drawing the new sets builds no pipeline.
     let builds = stage.renderer.pipeline_stats().builds;
