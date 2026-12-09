@@ -1133,3 +1133,134 @@ fn water_quality_gpu_cost() {
         );
     }
 }
+
+/// Far from the origin: 48 km out, at whole metres, so a shift by it loses nothing.
+const FAR: Vec3 = vec3(40960.0, 0.0, -24576.0);
+
+/// A lake (its area at `at`, 1.5 m up) over a sand bed, or with `sea` a
+/// sea following the camera, with Gerstner waves, seen from 6 m off.
+fn water_at(rig: &mut Rig, at: Vec3, sea: bool, waves_shifted: Option<glam::DVec2>) {
+    rig.block(
+        at + vec3(-20.0, -4.0, -20.0),
+        at + vec3(20.0, -0.5, 20.0),
+        Quat::IDENTITY,
+        sand(),
+    );
+    rig.ctx.scene3d.camera.position = at + vec3(1.0, 4.2, 6.5);
+    rig.ctx.scene3d.camera.look_at(at + vec3(-1.0, 1.5, -4.0));
+    let mut desc = if sea {
+        WaterDesc::sea(1.5, vec2(0.6, -1.0), 1.4)
+    } else {
+        WaterDesc::lake(vec2(at.x, at.z), vec2(30.0, 30.0), 1.5)
+    };
+    desc = WaterDesc {
+        ripples: false,
+        underwater: false,
+        ..desc
+            .with_reflection(WaterReflection::Sky)
+            .with_quality(WaterQuality::High)
+    };
+    if let Some(d) = waves_shifted {
+        desc.waves.shift_origin(d);
+    }
+    rig.water(desc);
+}
+
+/// Hands what the water made again after following an origin shift (its
+/// surface shader and material) to the GPU, as `Graphics` does.
+fn mirror_followed_water(rig: &mut Rig) {
+    let e = rig.ctx.world.query::<(Entity, &Water)>().iter().next().unwrap().0;
+    let water = rig.ctx.world.get::<Water>(e).unwrap();
+    let (desc, parts) = (water.desc().clone(), water.parts);
+    let source = shaders::surface(&desc, parts.reflection.is_some(), parts.ripples.is_some());
+    rig.gpu_shader(parts.shader.id, "water surface", &source);
+    let surface = surface_material(
+        &desc,
+        parts.shader,
+        parts.reflection,
+        parts.ripples.map(|r| r.target),
+        parts.flow,
+    );
+    rig.renderer.update_material(
+        &rig.device,
+        &rig.queue,
+        parts.material.id,
+        &GpuMaterialDesc::new(&surface),
+        &rig.textures,
+    );
+}
+
+/// The water of [`water_at`] 48 km out after three frames, then the world
+/// origin shifted there and the third frame's moment drawn again: (before,
+/// after). With `follow` false the water is told it moved already, so it
+/// doesn't follow (the negative control).
+fn water_across_a_shift(sea: bool, follow: bool) -> Option<(Image, Image)> {
+    let mut rig = Rig::new((SIDE, SIDE), false)?;
+    water_at(&mut rig, FAR, sea, None);
+    let before = rig.image(3);
+    rig.time -= 1.0 / 60.0;
+    crate::origin::shift(&mut rig.ctx, FAR);
+    rig.renderer
+        .shift_origin(&rig.device, &rig.queue, FAR, &rig.ctx.gfx.assets3d.instance_batches);
+    if !follow {
+        let origin = rig.ctx.gfx.world_origin().position();
+        let e = rig.ctx.world.query::<(Entity, &Water)>().iter().next().unwrap().0;
+        rig.ctx.world.get_mut::<Water>(e).unwrap().origin = origin;
+    }
+    rig.update_water();
+    if follow {
+        mirror_followed_water(&mut rig);
+    }
+    let after = rig.image(1);
+    rig.finish();
+    Some((before, after))
+}
+
+/// How close the water shifted from 48 km away comes to the same water
+/// drawn at the origin: the small wind ripples are drawn from noise read
+/// in f32 at 48 km before the shift (4 mm apart), so a few pixels differ.
+const SAME_WATER: support::Tolerance = support::Tolerance {
+    channel: 24,
+    outliers: 0.03,
+    edge: 1,
+};
+
+#[test]
+fn water_far_from_the_origin_follows_a_shift_and_draws_as_the_same_water_at_the_origin() {
+    for sea in [false, true] {
+        let what = if sea { "sea" } else { "lake" };
+        let Some((before, after)) = water_across_a_shift(sea, true) else {
+            return;
+        };
+        // The same water at the origin, its waves where the far water's are.
+        let mut home = Rig::new((SIDE, SIDE), false).expect("a GPU, as above");
+        water_at(
+            &mut home,
+            Vec3::ZERO,
+            sea,
+            Some(glam::DVec2::new(f64::from(FAR.x), f64::from(FAR.z))),
+        );
+        let home_image = home.image(3);
+        home.finish();
+        let lit = home_image.fraction(0..SIDE, SIDE / 2..SIDE, |p| p[2] > 40);
+        assert!(lit > 0.3, "{what}: the water draws ({lit})");
+        let d = support::diff_within(&after, &home_image, SAME_WATER);
+        let across = support::diff_within(&after, &before, SAME_WATER);
+        eprintln!("{what}: after the shift against at the origin {d}; against before the shift {across}");
+        assert!(
+            d.within(SAME_WATER),
+            "{what}: shifted from 48 km it isn't the water at the origin: {d}"
+        );
+        assert!(
+            across.within(SAME_WATER),
+            "{what}: the water jumps across the shift: {across}"
+        );
+        // Negative control: water that doesn't follow is told apart.
+        let (_, stuck) = water_across_a_shift(sea, false).expect("a GPU, as above");
+        let control = support::diff_within(&stuck, &before, SAME_WATER);
+        assert!(
+            !control.within(SAME_WATER),
+            "{what}: water that didn't follow passes ({control}): the check compares nothing"
+        );
+    }
+}
