@@ -124,8 +124,9 @@ ponko = "0.2"
 Its API reference is [on docs.rs](https://docs.rs/ponko/latest/ponko/).
 **This guide matches the `main` branch**, which can be ahead of the release on
 crates.io: the note under every page's title names the version `main` is at and
-says how many changes it has that no release has yet. A page can describe an API
-that is only on `main`, and the tutorials need the newest release (or `main`).
+says how many changes it has that no release has yet. A section or call that is
+only on `main` says so: **not in 0.2.0**, on `main` for 0.2.1. Everything else,
+the tutorials included, works with the newest release from crates.io.
 To use `main`, depend on it instead:
 `ponko = { git = "https://github.com/ponkoengine/ponko" }` (or
 `cargo add ponko --git https://github.com/ponkoengine/ponko`); the guide's
@@ -134,8 +135,10 @@ what each release added. [The API reference](api.md#which-version-the-guide-matc
 says how to build the reference for `main` locally, with the features the
 3D, physics and navigation chapters need.
 
-Then in `src/main.rs` (Rust) or `main.cpp` (C++, see [C and C++](c-cpp.md)
-for building):
+Then in `src/main.rs` (Rust) or `main.cpp` (C++: the function below, with
+`#include "ponko.hpp"` above it and a `main` that calls it; [C and
+C++](c-cpp.md#get-the-library) has the whole file, the library to download and
+the build):
 
 <div class="lang-pair">
 <div>
@@ -177,8 +180,19 @@ mkdir -p assets
 curl -L -o assets/crab.png https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/crab.png
 ```
 
-Without the file, `load_texture` stops the game at start with an error that
-the asset was not found. A project from `ponko new` (above) needs no
+Without the file, `load_texture` stops the game at start with a message
+that names the file, the folders it looked in and what to do:
+
+```text
+ponko: "crab.png" not found in assets/. Looked in:
+  /home/you/my_game/assets
+Check spelling and case, or place the file under one of these assets/ folders. Nearby names: (none)
+```
+
+With 0.2.0 on macOS, a second panic follows it ("panic in a function that
+cannot unwind") with a backtrace, and the game aborts: the first message is
+the one that says what is wrong. On `main` (**not in 0.2.0**) the message
+comes once and the game exits with an error code. A project from `ponko new` (above) needs no
 picture: its square is drawn in code.
 
 `setup` runs once and returns a closure that runs every frame. In C++, the

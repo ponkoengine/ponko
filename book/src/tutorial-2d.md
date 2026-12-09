@@ -58,7 +58,15 @@ from the engine's repository into your project's `assets/`, so you have
 `assets/tutorial_2d/cove.tmx` and its neighbours: a level, its tileset
 (`cove.tsx` and `tiles.png`), the crab (`crab.png`) and two sounds
 (`coin.wav`, `flag.wav`). They were made for this tutorial and are under the
-engine's license (MIT or Apache-2.0); use them however you like.
+engine's license (MIT or Apache-2.0); use them however you like. Without a
+clone of the repository, download them from the project's folder:
+
+```sh
+mkdir -p assets/tutorial_2d
+for f in cove.tmx cove.tsx tiles.png crab.png coin.wav flag.wav; do
+  curl -L -o assets/tutorial_2d/$f https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/tutorial_2d/$f
+done
+```
 
 **Start from a clean `src/lib.rs`.** The template's square, its `Settings`
 and `assets/settings.json` aren't used here: delete `src/lib.rs`'s contents
@@ -270,16 +278,23 @@ Then a helper that plays a scenario, and the first tests:
 {{#include ../../tests/tutorial_2d.rs:play}}
 ```
 
-Saving and loading, with the storage in a folder of the test's own
+Saving and loading needs the crab at the flag, so a second helper moves it
+there: a system of the test's own puts it at given places on given ticks.
+Add it under `play`:
+
+```rust
+{{#include ../../tests/tutorial_2d.rs:play_moved}}
+```
+
+Then the save test, with the storage in a folder of the test's own
 (`data_dir`), so tests never touch the player's real saves:
 
 ```rust
 {{#include ../../tests/tutorial_2d.rs:save_test}}
 ```
 
-The `play_moved` helper it uses puts the crab at given places on given
-ticks; it and the other tests (walls, jumping, coins, the flag, the water,
-the menu) are in
+The other tests (walls, jumping, coins, the flag, the water, the menu) are
+in
 [`tests/tutorial_2d.rs`](../../tests/tutorial_2d.rs).
 `cargo test` runs them all in a fraction of a second.
 

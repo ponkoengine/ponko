@@ -78,7 +78,7 @@ impl Editor {
             })
             .collect();
         self.stop(ctx)?;
-        let mark = self.undo.len();
+        let mark = self.mark();
         for (edit, now) in values {
             match edit {
                 PlayEdit::Component(e, name) => {

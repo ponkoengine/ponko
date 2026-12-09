@@ -195,7 +195,7 @@ fn surface(s: Surface) -> Surface {
     let footprint = water_footprint(s.world, s.view);
     let wave = water_wave_seen(s.uv1, t, footprint);
     let flow = water_flow(s.world.xz);
-    let slope = water_detail(s.world.xz, flow, t, footprint) + water_contact_slope(s.world.xz);
+    let slope = water_detail(s.world.xz + WATER_DETAIL_OFFSET, flow, t, footprint) + water_contact_slope(s.world.xz);
     let n = normalize(wave.normal + vec3<f32>(-slope.x, 0.0, -slope.y) * wave.normal.y);
     let view = s.view;
     let own = distance(s.world, frame.camera.xyz);
@@ -264,7 +264,7 @@ fn surface(s: Surface) -> Surface {
         if WATER_CREST_FOAM {
             crest = smoothstep(0.8, 0.35, wave.squeeze);
         }
-        let drift = s.world.xz - flow * t;
+        let drift = s.world.xz + WATER_DETAIL_OFFSET - flow * t;
         let pattern = 0.6 * noise2(drift * 2.7) + 0.4 * noise2(drift * 6.1 + 13.0);
         let cover = max(shore, crest);
         let foam = smoothstep(1.0 - cover, 1.15 - cover * 0.9, pattern) * cover * material.custom[1].w;
