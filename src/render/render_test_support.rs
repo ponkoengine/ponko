@@ -1650,7 +1650,7 @@ mod reference_workflow {
     }
 
     /// The files that may open a GPU device themselves, and why.
-    const OWN_DEVICE: [(&str, &str); 11] = [
+    const OWN_DEVICE: [(&str, &str); 12] = [
         ("src/render/gpu.rs", "the engine's own device"),
         (
             "src/render/hdr_metadata.rs",
@@ -1686,6 +1686,10 @@ mod reference_workflow {
             "src/render/lights2d_bench.rs",
             "benchmark support: `Lights2DBench::new` opens the high-performance adapter the benchmark \
              reports and applies PONKO_GPU_TIER; its test reports a missing one through no_gpu",
+        ),
+        (
+            "src/render/hdr_output.rs",
+            "a surface on a bare CAMetalLayer needs an adapter compatible with it; no adapter goes through no_gpu",
         ),
     ];
 
