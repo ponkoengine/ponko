@@ -2,8 +2,9 @@
 //! why, and whether a hot reload took effect ([`Graphics::shader_status`](ponko::gfx::Graphics::shader_status)).
 #![cfg(all(feature = "3d", feature = "window"))]
 
+mod common;
+
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use ponko::prelude::*;
 #[allow(unused_imports)]
@@ -108,6 +109,7 @@ fn a_failed_reload_keeps_the_old_shader_and_a_fix_reloads() {
     let file = path.clone();
     Game::new("shader", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             let status = ctx.gfx.shader_status().iter().find(|s| s.kind == ShaderKind::Material);
             log.lock().unwrap().push(status.unwrap().clone());
@@ -117,9 +119,7 @@ fn a_failed_reload_keeps_the_old_shader_and_a_fix_reloads() {
                 _ => None,
             };
             if let Some(text) = edit {
-                std::thread::sleep(Duration::from_millis(50)); // a new modified time
-                std::fs::write(&file, text).unwrap();
-                std::thread::sleep(Duration::from_millis(400)); // past the next check
+                common::reload::rewrite(&file, text);
             }
         })
         .run_headless(6, move |ctx| {
@@ -167,6 +167,7 @@ fn shader_files_that_fail_at_first_load_are_watched_and_a_fix_loads_them() {
     let edits = files.clone();
     Game::new("shader", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             log.lock().unwrap().push(ctx.gfx.shader_status().to_vec());
             let fix = match ctx.time.sim_tick() {
@@ -175,16 +176,14 @@ fn shader_files_that_fail_at_first_load_are_watched_and_a_fix_loads_them() {
                 3 => true,
                 _ => return,
             };
-            std::thread::sleep(Duration::from_millis(50)); // a new modified time
             for (path, broken, good) in &edits {
                 let text = if fix {
                     good.to_string()
                 } else {
                     format!("// still\n{broken}")
                 };
-                std::fs::write(path, text).unwrap();
+                common::reload::rewrite(path, text);
             }
-            std::thread::sleep(Duration::from_millis(400)); // past the next check
         })
         .run_headless(6, move |ctx| {
             let shader = ctx.gfx.load_shader(&names[0]);

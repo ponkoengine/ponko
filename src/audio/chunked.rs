@@ -487,6 +487,8 @@ impl ChunkedSound {
                 self.skip -= dropped as u64;
                 continue;
             }
+            #[cfg(all(test, feature = "video"))]
+            tests::count_fixture_packet_read();
             // A panic inside a decoder ends the sound instead of the game.
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.read_packet(&mut reopened))) {
                 Ok(Some(())) => {}
@@ -725,6 +727,22 @@ pub(crate) fn fuzz_stream(bytes: &[u8]) {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "video")]
+    thread_local! {
+        static FIXTURE_PACKET_BUDGET: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// The empty soundtrack must reach the end in bounded decoder work.
+    #[cfg(feature = "video")]
+    pub(super) fn count_fixture_packet_read() {
+        FIXTURE_PACKET_BUDGET.with(|budget| {
+            if let Some(left) = budget.get() {
+                assert!(left > 0, "the empty soundtrack did not stop reading packets");
+                budget.set(Some(left - 1));
+            }
+        });
+    }
+
     /// A mono 16-bit WAV of `samples` at `rate` Hz.
     fn wav(rate: u32, samples: &[i16]) -> Arc<[u8]> {
         let data = samples.len() as u32 * 2;
@@ -830,7 +848,25 @@ mod tests {
         let bytes: Arc<[u8]> = include_bytes!("../../tests/fixtures/video/no-frames-soundtrack.webm")
             .as_slice()
             .into();
+        FIXTURE_PACKET_BUDGET.with(|budget| budget.set(Some(128)));
+        let data = ChunkedData::new(bytes, 1.0, 1.0, true).start_position(0.5);
+        let (mut sound, _) = ChunkedSound::new(data).expect("its header is fine");
+        run(&mut sound, 1024, 1.0 / 44_100.0);
+        assert!(sound.finished(), "it ends");
+        FIXTURE_PACKET_BUDGET.with(|budget| {
+            assert!(budget.take().unwrap() < 128, "the fixture exercised the decoder");
+        });
+    }
+
+    // ROUND TWO BASELINE START
+    #[cfg(feature = "video")]
+    #[test]
+    fn round_two_audio_elapsed_budget_with_delay() {
+        let bytes: Arc<[u8]> = include_bytes!("../../tests/fixtures/video/no-frames-soundtrack.webm")
+            .as_slice()
+            .into();
         let started = std::time::Instant::now();
+        std::thread::sleep(std::time::Duration::from_secs(6));
         let data = ChunkedData::new(bytes, 1.0, 1.0, true).start_position(0.5);
         let (mut sound, _) = ChunkedSound::new(data).expect("its header is fine");
         run(&mut sound, 1024, 1.0 / 44_100.0);
@@ -842,6 +878,24 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "video")]
+    #[test]
+    fn round_two_audio_packet_budget_with_delay() {
+        let bytes: Arc<[u8]> = include_bytes!("../../tests/fixtures/video/no-frames-soundtrack.webm")
+            .as_slice()
+            .into();
+        FIXTURE_PACKET_BUDGET.with(|budget| budget.set(Some(128)));
+        std::thread::sleep(std::time::Duration::from_secs(6));
+        let data = ChunkedData::new(bytes, 1.0, 1.0, true).start_position(0.5);
+        let (mut sound, _) = ChunkedSound::new(data).expect("its header is fine");
+        run(&mut sound, 1024, 1.0 / 44_100.0);
+        assert!(sound.finished(), "it ends");
+        FIXTURE_PACKET_BUDGET.with(|budget| {
+            assert!(budget.take().unwrap() < 128, "the fixture exercised the decoder");
+        });
+    }
+
+    // ROUND TWO BASELINE END
     #[test]
     fn chunked_stream_resamples_to_the_output_rate() {
         let bytes = wav(8000, &ramp(800));

@@ -4,8 +4,9 @@
 //! look draw is tested in `src/sprite_material.rs`.)
 #![cfg(feature = "window")]
 
+mod common;
+
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use ponko::prelude::*;
 use ponko::render::{ShaderKind, ShaderOutcome, ShaderStatus};
@@ -178,12 +179,11 @@ fn reload(file: &str, first: &str, edits: &'static [&'static str], hot_reload: b
     let edit_path = path.clone();
     Game::new("hot", 1, 1)
         .hot_reload(hot_reload)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick() as usize;
             if tick >= 2 && tick.is_multiple_of(2) && tick / 2 <= edits.len() {
-                std::thread::sleep(Duration::from_millis(50));
-                std::fs::write(&edit_path, edits[tick / 2 - 1]).unwrap();
-                std::thread::sleep(Duration::from_millis(400));
+                common::reload::rewrite(&edit_path, edits[tick / 2 - 1]);
             }
             if tick >= 3 && !tick.is_multiple_of(2) {
                 log.lock().unwrap().push(ctx.gfx.shader_status()[0].clone());

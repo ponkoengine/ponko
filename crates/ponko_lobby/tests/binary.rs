@@ -102,19 +102,32 @@ fn the_program_serves_clients_and_stops_cleanly_on_sigterm() {
     // SAFETY: signals a child process this test started and still owns.
     assert_eq!(unsafe { libc::kill(child.0.id() as i32, libc::SIGTERM) }, 0);
     let mut left = false;
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(30) {
-        client.poll().unwrap();
-        while let Some(event) = client.next_event() {
-            left |= event == ponko::net::lobby::LobbyEvent::Left(ponko::net::lobby::LeaveReason::ServerStopping);
+    let mut exit = None;
+    let watchdog = Instant::now() + Duration::from_secs(30);
+    while !left || exit.is_none() {
+        // A successful process exit and receipt of its final UDP datagram
+        // are independent observations. The datagram can arrive last.
+        if !left {
+            client.poll().unwrap();
+            while let Some(event) = client.next_event() {
+                left |= event == ponko::net::lobby::LobbyEvent::Left(ponko::net::lobby::LeaveReason::ServerStopping);
+            }
         }
-        if let Some(status) = child.0.try_wait().unwrap() {
+        if exit.is_none() {
+            exit = child.0.try_wait().unwrap();
+        }
+        if let Some(status) = exit {
             assert!(status.success(), "{status:?}");
-            break;
+            if left {
+                break;
+            }
         }
+        assert!(
+            Instant::now() < watchdog,
+            "server did not stop cleanly: {exit:?}, member left: {left}"
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert!(left, "the member heard that the server stops");
     let rest: Vec<String> = lines.map_while(Result::ok).collect();
     assert!(rest.iter().any(|l| l.contains("\"lobby_stopped\"")), "{rest:?}");
     assert!(rest.iter().any(|l| l.contains("\"server_stopped\"")), "{rest:?}");

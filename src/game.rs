@@ -4005,7 +4005,7 @@ impl Game {
 
         let frame_duration = self.headless_frame_duration.filter(|_| self.headless_frames);
         let frame_seconds = frame_duration.map_or(fixed_dt, |duration| duration.as_secs_f64());
-        let mut frame_clock = Instant::now();
+        let mut frame_clock = frame_duration.map(|_| Instant::now());
         let timing = FrameTiming {
             dt: frame_seconds as f32,
             seconds: frame_seconds,
@@ -4045,9 +4045,9 @@ impl Game {
             ran += 1;
             let tick_start = Instant::now();
             ctx.begin_frame(timing);
-            ctx.frame_prepare_services(frame_duration.map_or_else(Instant::now, |_| frame_clock));
-            if let Some(duration) = frame_duration {
-                frame_clock += duration;
+            ctx.frame_prepare_services(frame_clock.unwrap_or_else(Instant::now));
+            if let (Some(now), Some(duration)) = (frame_clock, frame_duration) {
+                frame_clock = now.checked_add(duration);
             }
             if self.headless_frames {
                 self.run_headless_frame(&mut ctx);

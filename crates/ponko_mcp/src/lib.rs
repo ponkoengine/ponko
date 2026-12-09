@@ -2166,6 +2166,65 @@ mod tests {
     }
 
     #[test]
+    fn repeated_discovery_and_tool_calls_reuse_the_same_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let pid = std::process::id();
+        let info = json!({ "name": "fake", "pid": pid, "port": port, "token": "token" });
+        std::fs::write(dir.path().join(format!("{pid}-{port}.json")), info.to_string()).unwrap();
+
+        let game = std::thread::spawn(move || {
+            // The first connection checks discovery; it carries no request.
+            let (probe, _) = listener.accept().unwrap();
+            let mut probe = BufReader::new(probe);
+            let mut line = String::new();
+            assert_eq!(probe.read_line(&mut line).unwrap(), 0);
+
+            let (stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+            let mut reader = BufReader::new(&stream);
+            for call in 0..200 {
+                line.clear();
+                assert_ne!(reader.read_line(&mut line).unwrap(), 0, "tool call {call}");
+                let request: Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(request["method"], "info");
+                assert_eq!(request["token"], "token");
+                writeln!(
+                    &stream,
+                    "{}",
+                    json!({ "id": request["id"], "result": { "tick": call } })
+                )
+                .unwrap();
+            }
+
+            // After the final tool response, the server drops its connection.
+            line.clear();
+            assert_eq!(reader.read_line(&mut line).unwrap(), 0);
+            listener.set_nonblocking(true).unwrap();
+            assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        });
+        let mut server = Server::new(Config {
+            instances_dir: dir.path().to_path_buf(),
+            logs_dir: dir.path().join("logs"),
+            read_only: false,
+        });
+        for call in 0..200 {
+            let reply = server
+                .handle(&json!({
+                    "jsonrpc": "2.0", "id": call, "method": "tools/call",
+                    "params": { "name": "instance_info", "arguments": {} }
+                }))
+                .unwrap();
+            assert_eq!(reply["result"]["isError"], false, "{reply}");
+            let info: Value = serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+            assert_eq!(info["tick"], call);
+        }
+        drop(server);
+        game.join().unwrap();
+    }
+
+    #[test]
     fn calls_share_one_connection() {
         let (game, server) = fake_game(1, usize::MAX, |connection, request, msg| {
             answer(msg, json!({ "connection": connection, "request": request }))
