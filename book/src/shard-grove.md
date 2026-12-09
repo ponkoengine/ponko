@@ -3,11 +3,12 @@
 > **Maturity: [tested](maturity.md).** Game: Shard Grove itself, played
 > headless. Tests: `tests/shard_grove.rs`. Platforms: Linux, macOS and
 > Windows, headless (the workspace tests in the list of checks), its
-> package, played headless from an unrelated folder (`package-smoke`), and
-> its web build, played in headless Chromium on WebGPU and WebGL2 on a Mac's
-> GPU (`web-examples`). Graphics: not involved. Missing: a frame-time baseline
-> per GPU tier, and the game opened in a visible WebGPU browser and in a
-> window on each OS (#454).
+> package, played from an unrelated folder headless and in a window
+> (`package-smoke`), and its web build, played in headless Chromium on WebGPU
+> and WebGL2 on a Mac's GPU (`web-examples`). Graphics: not involved. Missing:
+> a frame-time baseline for the `baseline` and `webgl2` tiers and a browser
+> (the `desktop` tier is recorded on Windows and macOS), and the game opened
+> in a visible WebGPU browser and played in a window on each OS (#454).
 
 [`examples/shard_grove`](../../examples/shard_grove)
 is the engine's 3D reference game. The other 3D examples each show one
@@ -204,7 +205,10 @@ navmesh,physics3d` builds it, runs its own smoke run and archives it.
 `shard_grove --smoke headless|window [--report report.json]` plays the
 walk-through: a new game, three shards, a shrine, a pause and back to the
 title, "continue", the other shards, the gate, and back to the title. It
-writes what it saw as JSON and exits with 0 only if it got to the end.
+writes what it saw as JSON and exits with 0 only if it got to the end. The
+list of checks (`package-smoke`) packages the game on Linux, macOS and
+Windows and plays the package's walk-through from an unrelated folder with a
+data folder of its own: headless, then in a window (a windowed check).
 
 ## The web build
 
@@ -246,9 +250,15 @@ the machine, are in `bench/shard_grove/<machine>/`:
 |---|---|---|---|---|
 | Windows 11, Ryzen 5 3600, Radeon RX Vega | DirectX 12 | 3.95 ms (253 fps) | 3.83 ms | 0.0% |
 | Windows 11, Ryzen 5 3600, Radeon RX Vega | Vulkan | 3.75 ms (266 fps) | 3.60 ms | 1.3% |
+| macOS 27, Apple M4 Max (integrated), 2560 x 1440 pixels | Metal | 5.38 ms (186 fps) | 5.37 ms | 5.1% |
 
-The game is GPU-bound there; screen-space reflections are the slowest pass.
-Other GPU tiers (an integrated GPU, a browser) are still to be measured.
+The game is GPU-bound on both machines; screen-space reflections are the
+slowest pass on the Radeon, the opaque pass and GTAO on the M4 Max. The Mac's
+window is Retina, so it draws four times the pixels, and its runs were taken
+while another program drew on the same GPU: the row is the median of the four
+runs it left alone (of eight; [its README](../../bench/shard_grove/macos-m4max/README.md)
+has all of them, and a forced `baseline` tier run at 821 fps). Still to be
+measured: a machine whose own tier is `baseline` or `webgl2`, and a browser.
 
 ## Gap list
 
@@ -258,9 +268,9 @@ What the game found missing or awkward, and what is not covered yet:
 |---|---|
 | 3D physics had no pause like the 2D `ctx.physics.set_paused`; the game held the warden's velocity at zero on menus. | Fixed by `ctx.physics3d.set_paused` (#452) |
 | `NavAgent` had private fields, so it couldn't be built with `..Default::default()`; the game set fields on a default. | Fixed: its progress moved into `NavAgent::state`, so it builds with struct-update syntax (#453) |
-| A frame-rate performance baseline per GPU tier (`PONKO_BENCH`) needs runs on real GPUs with a window. | Desktop tier recorded on Windows, DirectX 12 and Vulkan ([Performance baseline](#performance-baseline)); the other tiers need a person ([the sheet](../../scripts/checklists/shard-grove.md), #454) |
-| Opened once in a WebGPU browser and in a window on each OS. | The web build is played headless in Chromium on WebGPU and WebGL2 by the list of checks (`web-examples`: its keys and the whole walk-through, [The web build](#the-web-build)). Open: a person opening it in a visible browser and in a window on each OS ([the sheet](../../scripts/checklists/shard-grove.md), #454) |
-| The list of checks packaged and played it on every OS, as it does Ember Hop. | Fixed: `package-smoke` packages it with `ponko package --example shard_grove` and plays the package headless from an unrelated folder (#454); its headless tests also run in the test job on Linux, macOS and Windows |
+| A frame-rate performance baseline per GPU tier (`PONKO_BENCH`) needs runs on real GPUs with a window. | Desktop tier recorded on Windows (DirectX 12 and Vulkan) and on macOS (Metal, Apple M4 Max) ([Performance baseline](#performance-baseline)); the other tiers need a person ([the sheet](../../scripts/checklists/shard-grove.md), #454) |
+| Opened once in a WebGPU browser and in a window on each OS. | The web build is played headless in Chromium on WebGPU and WebGL2 by the list of checks (`web-examples`: its keys and the whole walk-through, [The web build](#the-web-build)). The packaged game's walk-through in a window is a step of `package-smoke` (windowed; passed on macOS, Metal, 3072 frames drawn). Opened in a visible Chromium-based browser on macOS (Chrome 152, Apple M4 Max) with `?smoke=walkthrough`: `ponko: drawing with WebGPU`, no fallback or error, the level, the characters and the sun's shadows drawn, the walk-through finished (6 shards, a save, a load, the win) and its records still there after a reload (agent run, 2026-12-09). Open: a person playing it by hand in a browser (with sound) and in a window on each OS ([the sheet](../../scripts/checklists/shard-grove.md), #454) |
+| The list of checks packaged and played it on every OS, as it does Ember Hop. | Fixed: `package-smoke` packages it with `ponko package --example shard_grove` and plays the package from an unrelated folder, headless and in a window (#454); its headless tests also run in the test job on Linux, macOS and Windows |
 | One level: level streaming isn't part of the game. | Open |
 | Rust only; no C or C++ counterpart. | No native port planned yet |
 

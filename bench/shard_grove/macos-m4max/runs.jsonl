@@ -1,0 +1,11 @@
+{"backend": "metal", "tier": "desktop", "run": 1, "exit": 0, "load_before": 58.91, "load_after": 57.75, "date": "2026-12-09"}
+{"backend": "metal", "tier": "baseline (forced)", "run": 1, "exit": 0, "load_before": 57.75, "load_after": 61.26, "date": "2026-12-09"}
+{"backend": "metal", "tier": "desktop", "run": 2, "exit": 0, "load_before": 61.26, "load_after": 60.84, "date": "2026-12-09"}
+{"backend": "metal", "tier": "baseline (forced)", "run": 2, "exit": 0, "load_before": 60.84, "load_after": 60.45, "date": "2026-12-09"}
+{"backend": "metal", "tier": "desktop", "run": 3, "exit": 0, "load_before": 60.45, "load_after": 60.1, "date": "2026-12-09"}
+{"backend": "metal", "tier": "baseline (forced)", "run": 3, "exit": 0, "load_before": 60.1, "load_after": 60.09, "date": "2026-12-09"}
+{"backend": "metal", "tier": "desktop", "run": 4, "exit": 0, "load_before": 54.73, "load_after": 54.99, "date": "2026-12-09"}
+{"backend": "metal", "tier": "desktop", "run": 5, "exit": 0, "load_before": 54.99, "load_after": 55.07, "date": "2026-12-09"}
+{"backend": "metal", "tier": "desktop", "run": 6, "exit": 0, "load_before": 55.07, "load_after": 56.82, "date": "2026-12-09"}
+{"backend": "metal", "tier": "desktop", "run": 7, "exit": 0, "load_before": 56.82, "load_after": 56.68, "date": "2026-12-09"}
+{"backend": "metal", "tier": "desktop", "run": 8, "exit": 0, "load_before": 56.68, "load_after": 56.78, "date": "2026-12-09"}

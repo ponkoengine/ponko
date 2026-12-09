@@ -492,6 +492,9 @@ capture its microphone or send voice-coil waveforms.
 
 ## Wheels and joysticks
 
+> **Not in 0.2.0.** On `main`, for 0.2.1. With 0.2.0 from crates.io,
+> [depend on `main`](getting-started.md#your-first-game) to use it now.
+
 Read the raw axes, buttons and hats of wheels, pedals, shifters, flight
 sticks, throttles and button boxes through `ctx.input.joysticks()`. SDL
 keeps the gamepad view of mapped devices and also exposes a joystick
@@ -591,7 +594,7 @@ JSON, where a `gamepad_connected` step takes the same `info` object.
 Custom backends (`GamepadBackend`) and `FakeGamepads` are Rust-only: a
 native game uses the built-in backend, and its tests feed events.
 
-For raw controllers, C uses `ponko_ctx_joystick_info`,
+For raw controllers (not in 0.2.0: on `main`, for 0.2.1), C uses `ponko_ctx_joystick_info`,
 `ponko_ctx_joystick_name`, `ponko_ctx_joystick_axis`, `ponko_ctx_joystick_button`
 and `ponko_ctx_joystick_hat`. Read slot metadata and hot-plug flags from
 slots 0 through `PONKO_MAX_JOYSTICKS - 1`. Build the library with
