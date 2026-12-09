@@ -219,11 +219,16 @@ pub(crate) fn multisamples(adapter: &wgpu::Adapter, samples: u32) -> bool {
     })
 }
 
-/// Whether `backend` is the browser's WebGL2, which wgpu can't give
-/// multisampled textures (`texStorage2DMultisample` is missing from WebGL2, and
-/// glow's browser binding panics on it). The 3D frame then uses one sample.
-pub(crate) fn browser_gl_has_no_multisampled_textures(backend: wgpu::Backend) -> bool {
-    cfg!(target_arch = "wasm32") && backend == wgpu::Backend::Gl
+/// Whether `backend` is wgpu's OpenGL backend, which can't make the 3D
+/// frame's multisampled textures: in a browser `texStorage2DMultisample` is
+/// missing from WebGL2 (glow's browser binding panics on it), and on native
+/// OpenGL wgpu gives a multisampled texture that is more than a render
+/// attachment the `TEXTURE_2D` target, which `glTexStorage2DMultisample`
+/// refuses (`GL_INVALID_ENUM`): its depth attachment is then incomplete and
+/// every 3D draw into it fails, leaving the frame black. The 3D frame uses
+/// one sample there.
+pub(crate) fn gl_has_no_multisampled_textures(backend: wgpu::Backend) -> bool {
+    backend == wgpu::Backend::Gl
 }
 
 /// The layers to make a texture with that is read through a `D2Array` view
@@ -567,6 +572,14 @@ impl Renderer3D {
         solid_prepass: bool,
     ) -> Self {
         debug_assert_eq!(passes::check_passes(&passes::FRAME_PASSES), Ok(()));
+        // The window asks for one sample on OpenGL (`msaa_counts`); a
+        // renderer made with more there (an offscreen one, a test's) draws
+        // with one too instead of leaving its frame black.
+        let samples = if gl_has_no_multisampled_textures(device.adapter_info().backend) {
+            1
+        } else {
+            samples
+        };
         // The material shaders' bindings are seen by compute passes too
         // (they read the frame and their material), where there are any.
         let compute = can_compute(device);
