@@ -32,17 +32,14 @@ impl Editor {
     /// again, a link to a parent in another scene that isn't there
     /// forgotten. Nothing changes if one of them fails.
     pub fn revert_gltf(&mut self, ctx: &mut Ctx, root: Entity, which: &[GltfOverride]) -> Result<(), Error> {
-        let mark = self.undo.len();
+        let mark = self.mark();
         // Deleted nodes first: the others may name them (a node put back
         // on a parent that was deleted).
         let (deleted, others): (Vec<&GltfOverride>, Vec<&GltfOverride>) =
             which.iter().partition(|o| o.kind == GltfOverrideKind::Deleted);
         for o in deleted.into_iter().chain(others) {
             if let Err(e) = self.revert_gltf_one(ctx, root, o) {
-                while self.undo.len() > mark {
-                    self.undo(ctx)?;
-                }
-                self.redo.clear();
+                self.roll_back(ctx, mark)?;
                 return Err(e);
             }
         }
