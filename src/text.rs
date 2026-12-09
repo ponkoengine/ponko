@@ -195,7 +195,7 @@ pub enum TextShaping {
 /// the right edge.
 ///
 /// UI labels take it in [`UiPaint::align`](crate::ui::UiPaint::align) (and
-/// `.align(...)` on a label). It was `text::TextAlign` in 0.2.0; that name is a
+/// `.align(...)` on a label). It was `ui::UiTextAlign` in 0.2.0; that name is a
 /// deprecated alias of this enum until 0.3.0.
 ///
 /// ```
