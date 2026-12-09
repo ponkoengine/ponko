@@ -311,7 +311,42 @@ fn not_a_font(bytes: &[u8], detail: impl std::fmt::Display) -> crate::error::Err
 /// The bytes of a font file as a font; not one this engine reads is
 /// [`ErrorKind::Decode`](crate::error::ErrorKind::Decode).
 fn decode_font(bytes: &[u8]) -> Result<fontdue::Font, crate::error::Error> {
-    fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default()).map_err(|e| not_a_font(bytes, e))
+    decode_font_at(bytes, 0)
+}
+
+/// [`decode_font`] for face `index` of a font collection (0 for a single
+/// font).
+fn decode_font_at(bytes: &[u8], index: u32) -> Result<fontdue::Font, crate::error::Error> {
+    check_font_name(bytes, index).map_err(|e| not_a_font(bytes, e))?;
+    let settings = fontdue::FontSettings {
+        collection_index: index,
+        ..Default::default()
+    };
+    fontdue::Font::from_bytes(bytes, settings).map_err(|e| not_a_font(bytes, e))
+}
+
+/// Refuses a face whose full name (name ID 4, the first record in a Unicode
+/// encoding) isn't UTF-16, before fontdue reads it: fontdue decodes that
+/// record without checking it, so an odd length or a lone surrogate reads
+/// past the record (a panic) or makes an invalid `char` (undefined
+/// behaviour in a release build). A font file from a mod or a download can
+/// hold either. A face ttf-parser can't read is left to fontdue, whose error
+/// says why.
+fn check_font_name(bytes: &[u8], index: u32) -> Result<(), &'static str> {
+    let Ok(face) = ttf_parser::Face::parse(bytes, index) else {
+        return Ok(());
+    };
+    // fontdue takes the first such record; so does this.
+    let Some(name) = face.names().into_iter().find(|n| n.name_id == 4 && n.is_unicode()) else {
+        return Ok(());
+    };
+    let text = name.name;
+    let units = text.as_chunks::<2>().0.iter().map(|&pair| u16::from_be_bytes(pair));
+    if text.len() % 2 == 0 && char::decode_utf16(units).all(|c| c.is_ok()) {
+        Ok(())
+    } else {
+        Err("its name table's full name isn't UTF-16")
+    }
 }
 
 impl Text {
@@ -404,18 +439,7 @@ impl Text {
     /// [`add_font`](Self::add_font) for face `index` of a font collection
     /// (`.ttc`); 0 for a single font.
     pub fn add_font_at(&mut self, bytes: &[u8], index: u32) -> Result<Font, crate::error::Error> {
-        let font = if index == 0 {
-            decode_font(bytes)?
-        } else {
-            fontdue::Font::from_bytes(
-                bytes,
-                fontdue::FontSettings {
-                    collection_index: index,
-                    ..Default::default()
-                },
-            )
-            .map_err(|e| not_a_font(bytes, e))?
-        };
+        let font = decode_font_at(bytes, index)?;
         let id = self.ids.make(self.fonts.len(), "font");
         let slot = (id & crate::handle::INDEX_MASK) as usize;
         if slot == self.fonts.len() {
@@ -1165,6 +1189,56 @@ impl WrapRoom {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A copy of the built-in font with its full name (the first name ID 4
+    /// record in a Unicode encoding, the one fontdue decodes) changed by
+    /// `edit`, which gets the font, the record's offset and the string's.
+    fn with_full_name(edit: impl Fn(&mut Vec<u8>, usize, usize)) -> Vec<u8> {
+        let mut font = epaint_default_fonts::UBUNTU_LIGHT.to_vec();
+        let u16_at = |f: &[u8], at: usize| usize::from(u16::from_be_bytes([f[at], f[at + 1]]));
+        let u32_at = |f: &[u8], at: usize| u32::from_be_bytes([f[at], f[at + 1], f[at + 2], f[at + 3]]) as usize;
+        let tables = u16_at(&font, 4);
+        let name = (0..tables)
+            .map(|i| 12 + 16 * i)
+            .find(|&at| &font[at..at + 4] == b"name")
+            .map(|at| u32_at(&font, at + 8))
+            .expect("the built-in font has a name table");
+        let (count, strings) = (u16_at(&font, name + 2), name + u16_at(&font, name + 4));
+        let record = (0..count)
+            .map(|i| name + 6 + 12 * i)
+            .find(|&at| {
+                let (platform, encoding, id) = (u16_at(&font, at), u16_at(&font, at + 2), u16_at(&font, at + 6));
+                id == 4 && (platform == 0 || (platform == 3 && encoding <= 1))
+            })
+            .expect("the built-in font has a Unicode full name");
+        let string = strings + u16_at(&font, record + 10);
+        edit(&mut font, record, string);
+        font
+    }
+
+    #[test]
+    fn a_font_whose_full_name_has_an_odd_length_is_a_decode_error() {
+        let font = with_full_name(|f, record, _| {
+            let len = u16::from_be_bytes([f[record + 8], f[record + 9]]);
+            f[record + 8..record + 10].copy_from_slice(&(len - 1).to_be_bytes());
+        });
+        let e = Text::new().add_font(&font).unwrap_err();
+        assert_eq!(e.kind(), crate::error::ErrorKind::Decode);
+        assert!(e.message().contains("full name isn't UTF-16"), "{e}");
+    }
+
+    #[test]
+    fn a_font_whose_full_name_has_a_lone_surrogate_is_a_decode_error() {
+        for unit in [[0xDC, 0x00], [0xDF, 0xFF], [0xD8, 0x00]] {
+            let font = with_full_name(|f, _, string| f[string..string + 2].copy_from_slice(&unit));
+            let mut text = Text::new();
+            assert!(text.add_font(&font).is_err(), "{unit:x?} first");
+            assert!(text.add_font_at(&font, 0).is_err(), "{unit:x?} first, by index");
+        }
+        // The same edit with a real character loads: only the name changed.
+        let font = with_full_name(|f, _, string| f[string..string + 2].copy_from_slice(&[0x00, 0x41]));
+        assert!(Text::new().add_font(&font).is_ok());
+    }
 
     /// A font loaded and freed again and again keeps one slot, every load
     /// is a new handle, a freed font stays dead, and a font in a reused
