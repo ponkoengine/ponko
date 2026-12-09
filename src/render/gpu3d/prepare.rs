@@ -109,6 +109,7 @@ impl Renderer3D {
             self.shadow_cache.invalidate();
         }
         self.resources.mesh_arena.flush(device, queue);
+        self.prepare_shader_parts(input.scene);
         self.prepare_stencil(device);
         let &Prepare3D {
             scene,
@@ -250,6 +251,24 @@ impl Renderer3D {
         // Keep the old targets until prepare: targets_stale observes their
         // count and History::decide resets every temporal consumer together.
         true
+    }
+
+    /// Composes the material shaders with the parts this frame draws (see
+    /// `Shaders::set_parts`): the tent filters while `Lighting::shadow_filter`
+    /// is one, and the read of the light shafts' own pass while
+    /// `Sky::light_shaft_mode` runs it. Like a new sample count, it waits
+    /// for pending shader verdicts, which could otherwise bring back sets
+    /// composed the old way.
+    fn prepare_shader_parts(&mut self, scene: &crate::three::Scene3D<'_>) {
+        if !self.shader_checks.is_empty() {
+            return;
+        }
+        let tents = matches!(
+            scene.lighting.shadow_filter,
+            crate::render::ShadowFilter::Tent5 | crate::render::ShadowFilter::Tent7
+        );
+        let shaft_read = scene.sky.light_shaft_mode.pass_scale().is_some();
+        self.shaders.set_parts(tents, shaft_read);
     }
 
     /// Rebuilds what draws into the scene depth apart from the material

@@ -234,3 +234,31 @@ fn the_tent_filters_draw_the_same_on_the_gl_backends_shaders() {
     let seven = edge_of(ShadowFilter::Tent7).unwrap();
     assert!(seven.texels > five.texels + 0.5, "{five:?} vs {seven:?}");
 }
+
+#[test]
+fn switching_to_a_tent_and_back_draws_each_filter() {
+    // The tents' code is in the material shaders only while one is chosen
+    // (`Shaders::set_parts`): switching recomposes them before the frame
+    // draws. One stage goes Soft, Tent7, Soft; each edge must be the one a
+    // stage made with that filter draws.
+    let Some(mut stage) = new_stage(MEASURE) else { return };
+    plate(&mut stage, ShadowFilter::Soft);
+    let soft = measure(&mut stage);
+    stage.ctx.scene3d.lighting.shadow_filter = ShadowFilter::Tent7;
+    let tent = measure(&mut stage);
+    stage.ctx.scene3d.lighting.shadow_filter = ShadowFilter::Soft;
+    let soft_again = measure(&mut stage);
+    stage.finish();
+    let fresh_tent = edge_of(ShadowFilter::Tent7).unwrap();
+    eprintln!("soft {soft:?}, tent {tent:?}, soft again {soft_again:?}, a fresh tent {fresh_tent:?}");
+    assert!(
+        (tent.texels - fresh_tent.texels).abs() < EXACT_TOLERANCE,
+        "the tent after switching is the tent: {tent:?} vs {fresh_tent:?}"
+    );
+    assert!(
+        (soft_again.texels - soft.texels).abs() < EXACT_TOLERANCE,
+        "back to Soft draws Soft: {soft_again:?} vs {soft:?}"
+    );
+    // Negative control: the two filters measure apart.
+    assert!(tent.texels > soft.texels + 1.5, "{soft:?} vs {tent:?}");
+}

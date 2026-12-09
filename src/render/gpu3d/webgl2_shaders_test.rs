@@ -412,6 +412,8 @@ fn webgl2_device_material(user: &str) -> String {
         spread: false,
         shafts: false,
         height: false,
+        tents: true,
+        shaft_read: true,
     };
     for_samples(
         &with_device_parts(compose_shader_storage(user, false, false, false), features),

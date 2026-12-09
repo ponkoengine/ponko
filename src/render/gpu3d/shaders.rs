@@ -151,6 +151,35 @@ impl Shaders {
     }
 
     fn retarget(&mut self, samples: u32, depth: wgpu::TextureFormat) {
+        self.rebuild(samples, depth, self.features);
+    }
+
+    /// Composes material shaders with the sun shadows' tent filters
+    /// (`tents`) and the read of the light shafts' own pass (`shaft_read`)
+    /// or without them, as this frame draws: each costs every pixel that
+    /// has it, used or not (see [`with_tent_filters`], [`with_light_shafts`]).
+    /// When either changes, every material shader is composed again and its
+    /// pipelines rebuilt, as for a new sample count; returns whether that
+    /// happened. Until then a frame that wants a part draws without it: the
+    /// tents as the fixed 3x3 filter, the shafts marched in the material.
+    pub(super) fn set_parts(&mut self, tents: bool, shaft_read: bool) -> bool {
+        let features = Features {
+            tents,
+            // Only a device with the image's slot ever reads it.
+            shaft_read: shaft_read && self.features.shafts,
+            ..self.features
+        };
+        if features == self.features {
+            return false;
+        }
+        self.rebuild(self.samples, self.cache.targets.depth, features);
+        true
+    }
+
+    /// Every set's pipelines built again for `samples` and `depth`, and with
+    /// `features` (its module composed again where those changed).
+    fn rebuild(&mut self, samples: u32, depth: wgpu::TextureFormat, features: Features) {
+        let recompose = features != self.features;
         let mut cache = MaterialCache::new(TargetKey {
             samples,
             depth,
@@ -158,9 +187,26 @@ impl Shaders {
         });
         cache.counters = self.cache.counters.clone();
         for (key, old) in self.cache.live() {
+            let module = if recompose {
+                let start = crate::perf::Instant::now();
+                let drawn = super::vertex_motion::with_past(&key.module.source);
+                let source = with_device_parts(
+                    compose_storage(&drawn, features.decals, features.gi, features.storage),
+                    features,
+                );
+                let module = old.builder.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("material"),
+                    source: wgpu::ShaderSource::Wgsl(for_samples(&source, samples, self.float_depth).into()),
+                });
+                cache.counters.compiled(start.elapsed());
+                module
+            } else {
+                old.builder.module.clone()
+            };
             let builder = SideBuilder {
                 samples,
                 depth,
+                module,
                 ..old.builder.clone()
             };
             let new = ShaderPipelines {
@@ -192,10 +238,17 @@ impl Shaders {
                     *slot = new.clone();
                 }
             }
-            cache.insert(cache.key(key.module.clone()), &new);
+            cache.insert(
+                cache.key(ModuleKey {
+                    source: key.module.source.clone(),
+                    features,
+                }),
+                &new,
+            );
         }
         self.cache = cache;
         self.samples = samples;
+        self.features = features;
     }
 
     /// Opens the driver's pipeline cache in `dir`: shaders made from now
@@ -1026,6 +1079,34 @@ pub(super) fn with_terrain_height(source: String, height: bool) -> String {
     out
 }
 
+/// The first and last lines of the sun shadows' tent filters in the cascade
+/// lookup (`mesh.wgsl`).
+const TENTS_BEGIN: &str = "// ---- tent filters: begin ----";
+const TENTS_END: &str = "// ---- tent filters: end ----";
+
+/// A material shader `source` with (`tents`) or without the sun shadows'
+/// tent filters (`ShadowFilter::Tent5`, `Tent7`): without, the cascade
+/// lookup's branch to them is left out, and the shader has only the fixed
+/// filters' code. Only while a tent is chosen does a material have it (see
+/// `Shaders::set_parts`): its mere presence costs every pixel that looks
+/// up the sun's shadow, and the depth passes of materials whose `surface`
+/// calls `sunlight`. The lines don't move.
+pub(super) fn with_tent_filters(source: String, tents: bool) -> String {
+    if tents {
+        return source;
+    }
+    let (Some(begin), Some(end)) = (source.find(TENTS_BEGIN), source.find(TENTS_END)) else {
+        return source;
+    };
+    let end = end + TENTS_END.len();
+    let lines = source[begin..end].matches('\n').count();
+    let mut out = String::with_capacity(source.len());
+    out.push_str(&source[..begin]);
+    out.extend(std::iter::repeat_n('\n', lines));
+    out.push_str(&source[end..]);
+    out
+}
+
 /// Whether `device` has a texture slot for the light shafts' image in the
 /// material shaders, and so can run their own pass.
 pub(crate) fn supports_light_shaft_pass(device: &wgpu::Device) -> bool {
@@ -1064,7 +1145,8 @@ pub(super) fn with_device_parts(source: String, features: Features) -> String {
     } else {
         with_terrain_height(source, features.height)
     };
-    with_light_shafts(source, features.shafts)
+    let source = with_light_shafts(source, features.shafts && features.shaft_read);
+    with_tent_filters(source, features.tents)
 }
 
 /// The game's code in a composed material shader: between
