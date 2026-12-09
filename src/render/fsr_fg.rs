@@ -71,6 +71,9 @@ const STEPS: u64 = 64;
 
 /// Why the generator can't run on `device` (`Err`), or `Ok`.
 pub(crate) fn support(device: &wgpu::Device) -> Result<(), &'static str> {
+    if cfg!(target_arch = "wasm32") {
+        return Err(crate::render::capabilities::BROWSER_ONE_IMAGE);
+    }
     let limits = device.limits();
     if limits.max_compute_workgroup_size_x < 256
         || limits.max_compute_invocations_per_workgroup < 256

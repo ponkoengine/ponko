@@ -158,6 +158,7 @@ fails when it is out of date; `PONKO_UPDATE_BOOK=1 cargo test -p ponko
 | `global_illumination` | no, off: sky and ambient light only | no, off: sky and ambient light only |
 | `decals` | no, decals are not drawn | no, decals are not drawn |
 | `multisampling` | yes | no, no multisampling: edges are smoothed only by FXAA or SMAA, if chosen |
+| `frame_generation` | no, every frame shown is a drawn one (a browser shows one image per animation frame) | no, every frame shown is a drawn one |
 | `fsr_upscaling` | yes | no, the engine's temporal upscaler (Upscaler::Temporal) scales the frame |
 <!-- web-backend-table:end -->
 

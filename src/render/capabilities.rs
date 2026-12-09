@@ -711,6 +711,8 @@ const CULLING_STORAGE_BUFFERS: u32 = 4;
 const SKINNING_STORAGE_BUFFERS: u32 = 6;
 /// Storage buffers AMD's frame generator binds at once (see `fsr_fg.rs`).
 pub(crate) const FRAME_GENERATION_STORAGE_BUFFERS: u32 = 5;
+/// Why there is no frame generation in a browser.
+pub(crate) const BROWSER_ONE_IMAGE: &str = "a browser shows one image per animation frame";
 
 impl GpuLimits {
     /// Whether the device runs compute passes: WebGL2 has no compute
@@ -944,10 +946,15 @@ pub(crate) fn report(
                     ),
                     // A real device's report asks MetalFX (`of_device`).
                     // AMD's generator where MetalFX's isn't: compute shaders.
+                    // Not in a browser: it shows one image per animation frame.
                     GpuFeature::FrameGeneration => (
-                        limits.frame_generation(),
+                        limits.frame_generation() && !cfg!(target_arch = "wasm32"),
                         metalfx_fallback(feature).into(),
-                        storage_reason(&limits, FRAME_GENERATION_STORAGE_BUFFERS, no_compute),
+                        if cfg!(target_arch = "wasm32") {
+                            BROWSER_ONE_IMAGE.into()
+                        } else {
+                            storage_reason(&limits, FRAME_GENERATION_STORAGE_BUFFERS, no_compute)
+                        },
                     ),
                     GpuFeature::MetalFxSpatialUpscaling | GpuFeature::MetalFxTemporalUpscaling => (
                         false,
@@ -1513,7 +1520,13 @@ mod tests {
         assert_eq!(GpuTier::WebGl2.unavailable_features(), expect(&all_but_msaa));
         assert_eq!(
             GpuTier::Baseline.unavailable_features(),
-            expect(&[F::Timestamps, F::GpuSkinning, F::GlobalIllumination, F::Decals])
+            expect(&[
+                F::Timestamps,
+                F::GpuSkinning,
+                F::GlobalIllumination,
+                F::Decals,
+                F::FrameGeneration,
+            ])
         );
         assert_eq!(GpuTier::Desktop.unavailable_features(), expect(&[F::Timestamps]));
     }
@@ -1656,10 +1669,17 @@ mod tests {
             table += &format!("| {label} | {} | {} |\n", value(&webgpu.limits), value(&webgl2.limits));
         }
         for feature in GpuFeature::all().iter().copied().filter(|f| !f.is_platform()) {
+            // The browser's own limit, which the tier's limits don't show
+            // (the report says so on wasm32).
+            let webgpu_cell = if feature == GpuFeature::FrameGeneration {
+                format!("no, {} ({BROWSER_ONE_IMAGE})", metalfx_fallback(feature))
+            } else {
+                cell(&webgpu, feature)
+            };
             table += &format!(
                 "| `{}` | {} | {} |\n",
                 name(feature),
-                cell(&webgpu, feature),
+                webgpu_cell,
                 cell(&webgl2, feature)
             );
         }
