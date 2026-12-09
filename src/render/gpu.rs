@@ -898,7 +898,11 @@ impl Renderer {
         }
         // HDR output, where the game turned it on and the surface offers an
         // HDR color space: its format and color space instead.
-        let hdr_choice = super::hdr_output::choose_output(adapter.get_info().backend, &caps.format_capabilities);
+        let hdr_choice = super::hdr_output::choose_output_as(
+            adapter.get_info().backend,
+            &caps.format_capabilities,
+            super::hdr_output::encoding_override(),
+        );
         let sdr_format = config.format;
         let open_hdr = hdr_choice.filter(|_| hdr.enabled);
         if let Some(choice) = open_hdr {

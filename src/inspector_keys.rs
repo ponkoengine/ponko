@@ -33,12 +33,13 @@ pub(crate) enum Action {
     Step,
     Stop,
     Search,
+    FindEntities,
     Shortcuts,
 }
 
 impl Action {
     /// Every action, in the order the shortcuts list shows them.
-    pub const ALL: [Action; 23] = [
+    pub const ALL: [Action; 24] = [
         Action::New,
         Action::Open,
         Action::Save,
@@ -61,6 +62,7 @@ impl Action {
         Action::Step,
         Action::Stop,
         Action::Search,
+        Action::FindEntities,
         Action::Shortcuts,
     ];
 
@@ -89,6 +91,7 @@ impl Action {
             Action::Step => "step",
             Action::Stop => "stop",
             Action::Search => "search",
+            Action::FindEntities => "find_entities",
             Action::Shortcuts => "shortcuts",
         }
     }
@@ -118,6 +121,7 @@ impl Action {
             Action::Step => "Step one tick",
             Action::Stop => "Stop: put the world back",
             Action::Search => "Search the assets",
+            Action::FindEntities => "Search the hierarchy",
             Action::Shortcuts => "Show the shortcuts",
         }
     }
@@ -155,6 +159,7 @@ impl Action {
             Action::Step => vec![k(none, Key::F10)],
             Action::Stop => vec![k(c, Key::Period)],
             Action::Search => vec![k(c, Key::F)],
+            Action::FindEntities => vec![k(cs, Key::F)],
             Action::Shortcuts => vec![k(none, Key::F1)],
         }
     }

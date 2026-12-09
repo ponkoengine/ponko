@@ -2,8 +2,9 @@
 
 > **Maturity: [experimental](maturity.md).** Game: none. Tests: format
 > selection, reference math and offscreen GPU rendering. Platforms: live
-> compositor capture on macOS, other backends reviewed in wgpu's source.
-> Graphics: Metal scRGB on Liquid Retina XDR. Missing: a person checking
+> compositor capture on macOS, Windows and Linux type-checked and
+> unit-tested, other backends reviewed in wgpu's source. Graphics: Metal
+> scRGB, extended sRGB and PQ on Liquid Retina XDR. Missing: a person checking
 > the image on the panel and live display checks on other systems.
 
 On an HDR display a game can show highlights (the sun on metal, a fire, a
@@ -86,7 +87,7 @@ is paper white, and one full-screen pass encodes it for the display:
 | Encoding | Image | Where | 1.0 is |
 |---|---|---|---|
 | scRGB (linear, BT.709) | 16-bit float | Windows (DX12, Vulkan), macOS (Metal EDR) | 80 nits on Windows, so paper white is written as `paper / 80`; the system's SDR white on macOS |
-| PQ (HDR10, BT.2020) | 10-bit, or float on Vulkan where offered | Windows and Vulkan without scRGB, macOS as a fallback | absolute nits: paper white is written as `paper_white_nits` |
+| PQ (HDR10, BT.2020) | 10-bit, or float on Vulkan where offered | Windows and Vulkan without scRGB, macOS as a fallback | absolute nits: paper white is written as `paper_white_nits`; on macOS at 100 nits, where the system puts its SDR white |
 | Extended sRGB | 16-bit float | Browsers with an HDR canvas (WebGPU, `toneMapping: "extended"`), Metal and Vulkan fallback | system SDR white on macOS and the web, 80 nits on the Vulkan path |
 
 The renderer picks the first the surface offers, in that order per backend
@@ -122,6 +123,15 @@ space, DXGI's `SetColorSpace1`, Vulkan's `VkColorSpaceKHR`, the canvas's
   test compares the UI, debug lines (2D and 3D) and an inspector panel
   with HDR on against the SDR frame (`hdr_render_test.rs`); the largest
   difference is under a fifth of the tolerance (0.004 + 3%).
+- **Clipping**: the frame image is floating point and doesn't clip to
+  white as an SDR target does, so the tone mapping pass clamps to the
+  headroom (at a headroom of 1, as macOS reports before it grants any, the
+  frame is exactly the SDR one). An antialiased edge against the
+  background stays within white, and above white within the model's
+  highlight in proportion to its coverage. Without these bounds the edges
+  of a bright emissive model reached 33 times SDR white on the display
+  next to a highlight at 1.0 (`an_hdr_frame_at_no_headroom_clips_to_white_like_sdr`,
+  `a_bright_models_edges_stay_within_the_peak_in_an_hdr_frame`).
 - **Screenshots** of an HDR frame are SDR: what is brighter than white clips.
 - **Cost** while HDR is active is one full-screen pass and one
   8-byte-per-pixel image (16 MB at 1920×1080). Opening the inspector adds a
@@ -146,7 +156,9 @@ paper white), each at most the peak, again whenever they change:
 
 On macOS scRGB, the engine's first choice there, is relative to the
 system's SDR white and the system tone maps it to the display itself, so it
-takes no metadata. `hdr_status().metadata` says what was sent; on Vulkan,
+takes no metadata. macOS PQ is written with paper white at 100 nits (the
+metadata's optical output scale, where macOS puts SDR white), so its
+metadata is in those nits: the peak is 100 nits times the headroom. `hdr_status().metadata` says what was sent; on Vulkan,
 in browsers, on macOS scRGB and in SDR it is `None`.
 
 ## Platform matrix
@@ -164,9 +176,9 @@ describes the backend mappings.
 
 | Platform | Choice logic | Encoding math | Live display evidence |
 |---|---|---|---|
-| macOS (Metal EDR, scRGB) | unit test with the Metal capabilities from wgpu-hal | offscreen, on Apple M-series (Metal) | window compositor capture on XDR, human panel check pending |
-| Windows (DX12, scRGB or PQ) | unit test with the DX12 backend's report (source) | offscreen (same shader; run on Metal) | no: needs a person |
-| Vulkan (Windows, Linux) | unit tests: scRGB, then PQ, then extended sRGB, or SDR when the driver exposes none | offscreen (same shader) | no: needs a person |
+| macOS (Metal EDR: scRGB, extended sRGB, PQ) | unit test with the Metal capabilities from wgpu-hal; a bare `CAMetalLayer` takes EDR for each pair and drops it for SDR (headless) | offscreen, on Apple M-series (Metal) | window compositor capture on XDR for every encoding and the fallback, human panel check pending |
+| Windows (DX12, scRGB or PQ) | unit test with the DX12 backend's report (source); lib and tests pass clippy for `x86_64-pc-windows-msvc` | offscreen (same shader; run on Metal) | no: needs a person |
+| Vulkan (Windows, Linux) | unit tests: scRGB, then PQ, then extended sRGB, or SDR when the driver exposes none; lib and tests pass clippy for `x86_64-unknown-linux-gnu` | offscreen (same shader) | no: needs a person |
 | Web, WebGPU (extended sRGB canvas) | unit test with what wgpu's WebGPU backend reports (source) | offscreen (same shader) | no: needs a person; wasm not built for this |
 | Web, WebGL2; OpenGL | unit test: no HDR (wgpu reports sRGB only), status `Unsupported` | — | — |
 | iOS, Android | not checked | — | — |
@@ -186,7 +198,23 @@ patches, values were:
 
 The highlight also measured about 2.0 and 5.0 at manual peaks of 400
 and 1000 with reference white set to 200. Both engine PNGs clipped the
-highlight to white. The compositor capture gives signal ratios, while
+highlight to white.
+
+A second session on the same machine checked each encoding on its own
+with `PONKO_HDR_ENCODING`. The session had been idle for hours, and macOS
+kept the current EDR headroom at 1.0 with EDR content on screen
+(`NSScreen` reported 1.0 current and 16.0 potential; `display_headroom`
+was `Some(1.0)`). That run showed two engine bugs, both fixed and covered
+by tests: at a headroom of 1 the highlight cube's edge pixels reached
+33.3 (scRGB and extended sRGB), and PQ put UI white at 1.98. Afterwards:
+
+| Path | UI white | 3D mid-tone (green) | 3D highlight | Brightest pixel |
+|---|---:|---:|---:|---:|
+| SDR | 1.000 | 0.0263 | 1.000 | 1.011 (title bar) |
+| scRGB | 1.000 | 0.0258 | 1.000 | 1.011 (title bar) |
+| Extended sRGB | 0.999 | 0.0258 | 0.999 | 1.011 (title bar) |
+| PQ, HDR10 metadata at 100 nits | 0.998 | 0.0296 | 0.998 | 1.011 (title bar) |
+| `sdr` (fallback, `Unsupported`) | 1.000 | 0.0263 | 1.000 | 1.011 (title bar) | The compositor capture gives signal ratios, while
 the panel's perceived brightness and the appearance of the transition
 still need an in-person check.
 
@@ -235,8 +263,19 @@ the left and a bright 3D highlight on the right. It periodically prints
    clips HDR highlights. Use a person looking at the panel to judge
    brightness, color, and how the switches feel.
 
-This example picks the renderer's preferred format. For a separate PQ
-check, use a test build that selects the PQ pair first and inspect the
+The example takes the renderer's preferred format. To check one path
+on its own, pin the encoding with `PONKO_HDR_ENCODING` (any game reads it
+when its window opens):
+
+```sh
+# HDR10: PQ on Rgb10a2Unorm, with HDR10 metadata on DX12 and Metal
+PONKO_HDR_ENCODING=pq cargo run -p ponko --features 3d --example hdr_display -- --hdr
+```
+
+It takes `scrgb`, `pq` (or `hdr10`), `extended-srgb`, or `sdr`, which
+behaves like a display system without HDR (status `Unsupported`, the
+automatic fallback). An encoding the surface doesn't offer also leaves the
+window in SDR. With PQ, check `metadata` in the printed status and the
 monitor's HDR info, including the MaxCLL and MaxFALL where the monitor
 shows them. Report the OS, display, backend, status, and what you saw.
 

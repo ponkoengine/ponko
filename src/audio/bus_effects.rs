@@ -479,6 +479,99 @@ mod tests {
         assert_eq!(open.lerp(&shut, 1.0), shut);
     }
 
+    fn near(a: f32, b: f32) {
+        assert!((a - b).abs() < 1e-4, "{a} != {b}");
+    }
+
+    #[test]
+    fn reverb_and_compressor_settings_blend_linearly() {
+        let dry = BusEffect::Reverb(ReverbEffect {
+            feedback: 0.2,
+            damping: 0.0,
+            stereo_width: 0.0,
+            mix: 0.0,
+        });
+        let wet = BusEffect::Reverb(ReverbEffect {
+            feedback: 0.8,
+            damping: 1.0,
+            stereo_width: 1.0,
+            mix: 0.5,
+        });
+        let BusEffect::Reverb(r) = dry.lerp(&wet, 0.25) else {
+            unreachable!()
+        };
+        near(r.feedback, 0.35);
+        near(r.damping, 0.25);
+        near(r.stereo_width, 0.25);
+        near(r.mix, 0.125);
+
+        let soft = BusEffect::Compressor(CompressorEffect::default());
+        let hard = BusEffect::Compressor(CompressorEffect {
+            threshold_db: -30.0,
+            ratio: 8.0,
+            attack: 0.03,
+            release: 0.3,
+            makeup_db: 6.0,
+            mix: 0.5,
+        });
+        let BusEffect::Compressor(c) = soft.lerp(&hard, 0.5) else {
+            unreachable!()
+        };
+        near(c.threshold_db, -24.0);
+        near(c.ratio, 6.0);
+        near(c.attack, 0.02);
+        near(c.release, 0.2);
+        near(c.makeup_db, 3.0);
+        near(c.mix, 0.75);
+        assert_eq!(soft.lerp(&hard, 1.0), hard);
+    }
+
+    #[test]
+    fn a_delay_blends_its_feedback_and_mix_but_keeps_its_time() {
+        let short = BusEffect::Delay(DelayEffect {
+            delay: 0.1,
+            feedback_db: -12.0,
+            mix: 0.2,
+        });
+        let long = BusEffect::Delay(DelayEffect {
+            delay: 0.5,
+            feedback_db: -4.0,
+            mix: 0.6,
+        });
+        let BusEffect::Delay(d) = short.lerp(&long, 0.5) else {
+            unreachable!()
+        };
+        // The time is fixed when the bus is built: a blend can't move it.
+        assert_eq!(d.delay, 0.1);
+        near(d.feedback_db, -8.0);
+        near(d.mix, 0.4);
+        let BusEffect::Delay(d) = short.lerp(&long, 1.0) else {
+            unreachable!()
+        };
+        assert_eq!(d.delay, 0.1);
+    }
+
+    #[test]
+    fn a_pitch_shift_blends_evenly_in_pitch() {
+        let low = BusEffect::PitchShift(PitchShiftEffect::semitones(-12.0));
+        let high = BusEffect::PitchShift(PitchShiftEffect { ratio: 2.0, mix: 0.0 });
+        let BusEffect::PitchShift(p) = low.lerp(&high, 0.5) else {
+            unreachable!()
+        };
+        // Half way between an octave down and an octave up is no shift.
+        near(p.ratio, 1.0);
+        near(p.mix, 0.5);
+        let BusEffect::PitchShift(p) = low.lerp(&high, 0.75) else {
+            unreachable!()
+        };
+        near(p.ratio, 2f32.sqrt());
+        // The ends are exact, and a blend past them stops there.
+        assert_eq!(low.lerp(&high, 0.0), low);
+        assert_eq!(low.lerp(&high, 1.0), high);
+        assert_eq!(low.lerp(&high, 3.0), high);
+        assert_eq!(low.lerp(&high, -1.0), low);
+    }
+
     #[test]
     fn different_effect_kinds_never_blend() {
         let filter = BusEffect::Filter(FilterEffect::default());
