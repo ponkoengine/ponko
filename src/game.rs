@@ -2958,6 +2958,7 @@ impl Game {
     /// is one fixed-step interval per frame. With an explicit duration,
     /// frame time advances by that duration and the simulation still runs
     /// one tick per frame at the rate set by [`Game::fixed_hz`].
+    /// Asset hot-reload checks also use this frame clock during the run.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -4040,10 +4041,9 @@ impl Game {
         ctx.apply_commands();
         ctx.gfx.discard_draws();
 
-        let frame_seconds = self
-            .headless_frame_duration
-            .filter(|_| self.headless_frames)
-            .map_or(fixed_dt, |duration| duration.as_secs_f64());
+        let frame_duration = self.headless_frame_duration.filter(|_| self.headless_frames);
+        let frame_seconds = frame_duration.map_or(fixed_dt, |duration| duration.as_secs_f64());
+        let mut frame_clock = frame_duration.map(|_| Instant::now());
         let timing = FrameTiming {
             dt: frame_seconds as f32,
             seconds: frame_seconds,
@@ -4083,7 +4083,10 @@ impl Game {
             ran += 1;
             let tick_start = Instant::now();
             ctx.begin_frame(timing);
-            ctx.frame_prepare_services();
+            ctx.frame_prepare_services(frame_clock.unwrap_or_else(Instant::now));
+            if let (Some(now), Some(duration)) = (frame_clock, frame_duration) {
+                frame_clock = now.checked_add(duration);
+            }
             if self.headless_frames {
                 self.run_headless_frame(&mut ctx);
             } else {

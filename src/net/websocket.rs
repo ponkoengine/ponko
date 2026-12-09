@@ -419,7 +419,11 @@ mod native {
 
         /// The next packet from any connection, after accepting new ones.
         pub(in crate::net) fn recv(&mut self, buf: &mut [u8]) -> Option<(SocketAddr, usize)> {
-            self.accept();
+            self.recv_at(buf, Instant::now())
+        }
+
+        pub(super) fn recv_at(&mut self, buf: &mut [u8], now: Instant) -> Option<(SocketAddr, usize)> {
+            self.accept(now);
             // Round robin from the cursor, without collecting the ids: this
             // runs every poll.
             let mut next = self.cursor;
@@ -438,7 +442,7 @@ mod native {
                 match read(ws, buf) {
                     Ok(Some(n)) => {
                         self.cursor = next;
-                        self.heard.insert(id, Instant::now());
+                        self.heard.insert(id, now);
                         return Some((conn_addr(id), n));
                     }
                     Ok(None) => {}
@@ -452,8 +456,7 @@ mod native {
         }
 
         /// Takes new connections and moves their handshakes along.
-        fn accept(&mut self) {
-            let now = Instant::now();
+        fn accept(&mut self, now: Instant) {
             while self.handshakes.len() < MAX_HANDSHAKES {
                 let Ok((stream, remote)) = self.listener.accept() else {
                     break;
@@ -473,6 +476,7 @@ mod native {
                 self.handshake(
                     pending,
                     tungstenite::accept_hdr_with_config(stream, capture, Some(config())),
+                    now,
                 );
             }
             for (pending, mid) in std::mem::take(&mut self.handshakes) {
@@ -480,7 +484,7 @@ mod native {
                     continue;
                 }
                 let result = mid.handshake();
-                self.handshake(pending, result);
+                self.handshake(pending, result, now);
             }
             // Gone connections (closed elsewhere) and silent ones.
             let (conns, peers, silence) = (&mut self.conns, &mut self.peers, self.silence);
@@ -510,11 +514,12 @@ mod native {
             &mut self,
             pending: Pending,
             result: Result<WebSocket<TcpStream>, HandshakeError<ServerHandshake<TcpStream, Capture>>>,
+            now: Instant,
         ) {
             match result {
                 Ok(ws) => {
                     self.conns.insert(self.next_id, ws);
-                    self.heard.insert(self.next_id, Instant::now());
+                    self.heard.insert(self.next_id, now);
                     self.peers.insert(self.next_id, pending.peer());
                     self.next_id += 1;
                 }
@@ -628,18 +633,32 @@ mod native {
     /// The connect thread: TCP, then the WebSocket handshake, retrying while
     /// nobody listens yet.
     fn connect(url: &str, target: (&str, u16), stop: &AtomicBool) -> Result<WebSocket<TcpStream>, String> {
+        connect_with(
+            url,
+            stop,
+            || TcpStream::connect(target),
+            || std::thread::sleep(CONNECT_RETRY),
+        )
+    }
+
+    fn connect_with(
+        url: &str,
+        stop: &AtomicBool,
+        mut dial: impl FnMut() -> io::Result<TcpStream>,
+        mut retry: impl FnMut(),
+    ) -> Result<WebSocket<TcpStream>, String> {
         let start = Instant::now();
         loop {
             if stop.load(Ordering::Relaxed) {
                 return Err("stopped".into());
             }
-            let stream = match TcpStream::connect(target) {
+            let stream = match dial() {
                 Ok(s) => s,
                 Err(e) => {
                     if start.elapsed() > CONNECT_PATIENCE {
                         return Err(format!("could not connect to {url}: {e}"));
                     }
-                    std::thread::sleep(CONNECT_RETRY);
+                    retry();
                     continue;
                 }
             };
@@ -652,6 +671,34 @@ mod native {
                 .map_err(|e| format!("could not use the connection to {url}: {e}"))?;
             return Ok(ws);
         }
+    }
+    #[test]
+    fn a_connection_refused_before_the_host_starts_is_retried() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let host = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+            tungstenite::accept(stream).unwrap();
+        });
+        let mut attempts = 0;
+        let mut retries = 0;
+        connect_with(
+            &format!("ws://{addr}"),
+            &AtomicBool::new(false),
+            || {
+                attempts += 1;
+                if attempts == 1 {
+                    Err(io::ErrorKind::ConnectionRefused.into())
+                } else {
+                    TcpStream::connect(addr)
+                }
+            },
+            || retries += 1,
+        )
+        .unwrap();
+        host.join().unwrap();
+        assert_eq!((attempts, retries), (2, 1));
     }
 }
 
@@ -684,18 +731,17 @@ mod tests {
             )
             .unwrap();
         let mut buf = [0u8; 2048];
-        let poll = |listener: &mut WebListener, buf: &mut [u8]| while listener.recv(buf).is_some() {};
-        let start = std::time::Instant::now();
+        let now = std::time::Instant::now();
+        let watchdog = now + Duration::from_secs(30);
         while listener.connections() == 0 {
-            assert!(start.elapsed() < Duration::from_secs(5), "the handshake finished");
-            poll(&mut listener, &mut buf);
-            std::thread::sleep(Duration::from_millis(5));
+            listener.recv_at(&mut buf, now);
+            assert!(std::time::Instant::now() < watchdog, "the handshake did not finish");
+            std::thread::yield_now();
         }
-        // Open, then silent: dropped once the timeout passes, not before.
-        poll(&mut listener, &mut buf);
+        // Open, then silent: the connection survives up to the timeout.
+        listener.recv_at(&mut buf, now + Duration::from_millis(200));
         assert_eq!(listener.connections(), 1);
-        std::thread::sleep(Duration::from_millis(300));
-        poll(&mut listener, &mut buf);
+        listener.recv_at(&mut buf, now + Duration::from_millis(201));
         assert_eq!(listener.connections(), 0, "a silent connection kept its slot");
         // The client sees the socket closed: the 101 reply, then the end.
         socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();

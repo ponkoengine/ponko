@@ -433,15 +433,14 @@ fn reexport_spawned(
     let path = file.path();
     let world = game()
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             if ctx.assets.reloaded_files().contains(&name) {
                 log.lock().unwrap().push(ctx.time.sim_tick());
             }
             if ctx.time.sim_tick() == 2 {
                 keep(&mut ctx.world);
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                std::fs::write(&path, &after).unwrap();
-                std::thread::sleep(std::time::Duration::from_millis(400));
+                common::reload::rewrite(&path, &after);
             }
         })
         .run_headless(5, {
@@ -851,12 +850,11 @@ fn a_bad_export_keeps_the_old_scene_drawing_its_meshes() {
     let path = file.path();
     game()
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();
             if tick == 2 {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                std::fs::write(&path, &broken).unwrap();
-                std::thread::sleep(std::time::Duration::from_millis(400));
+                common::reload::rewrite(&path, &broken);
             }
             if tick == 4 {
                 let door = node(&mut ctx.world, "Door");
@@ -1146,6 +1144,7 @@ fn reexporting_frees_the_old_collision_shapes_and_shares_the_new_ones() {
     let name = file.name().to_string();
     game()
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .physics3d(Vec3::ZERO)
         .sim_system(move |ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();
@@ -1160,9 +1159,7 @@ fn reexporting_frees_the_old_collision_shapes_and_shares_the_new_ones() {
                 log.lock()
                     .unwrap()
                     .push((ctx.live_counts().collision_meshes, old, false));
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                std::fs::write(&path, &after).unwrap();
-                std::thread::sleep(std::time::Duration::from_millis(400));
+                common::reload::rewrite(&path, &after);
             }
             if tick == 4 {
                 let new: Vec<_> = roots.iter().map(|&r| collision_mesh(ctx, r, "B")).collect();

@@ -424,7 +424,7 @@ impl App<'_> {
         // In a browser, what the hidden IME text box saw since the last frame.
         #[cfg(target_arch = "wasm32")]
         crate::web::ime::drain(&mut self.ctx.input);
-        self.ctx.frame_prepare_services();
+        self.ctx.frame_prepare_services(Instant::now());
         #[cfg(feature = "3d")]
         self.ctx.gfx.apply_shader_checks();
         let systems_start = Instant::now();
