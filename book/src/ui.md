@@ -544,7 +544,7 @@ align and shape together as one paragraph:
 |---|---|
 | `[color=#ffcc00]…[/color]` | the text in a color: `#rgb`, `#rrggbb`, `#rrggbbaa`, or `white`, `black`, `gray`, `red`, `green`, `blue`, `yellow` |
 | `[b]…[/b]` | bold: the font named `bold`, else the node's font drawn heavier |
-| `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted |
+| `[i]…[/i]` | italic: the font named `italic`, else the run's own font slanted (not in 0.2.0, where `[font=italic]…[/font]` with an italic face is the way) |
 | `[font=name]…[/font]` | a font named with `ui.set_inline_font(name, font)` |
 | `[size=24]…[/size]` | a font size in UI units; the line grows to fit it |
 | `[u]…[/u]` | underlined |
@@ -552,7 +552,8 @@ align and shape together as one paragraph:
 | `[img=name]`, `[img=name alt="A"]` | an image named with `ui.set_inline_image(name, texture)`, as tall as the text; a screen reader reads `alt` (else the name) |
 | `[[` | a `[` |
 
-`[b]` and `[i]` work with one font file. Name a bold or an italic face with
+`[b]` and `[i]` work with one font file (the slant and `.italic()` below are
+not in 0.2.0: on `main`, for 0.2.1). Name a bold or an italic face with
 `ui.set_inline_font("bold", bold_font)` or `ui.set_inline_font("italic",
 italic_font)` and they use it; without one, bold draws the run's font
 heavier and italic slants it (12 degrees to the right, from the baseline;

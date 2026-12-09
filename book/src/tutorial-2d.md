@@ -61,7 +61,15 @@ from the engine's repository into your project's `assets/`, so you have
 `assets/tutorial_2d/cove.tmx` and its neighbours: a level, its tileset
 (`cove.tsx` and `tiles.png`), the crab (`crab.png`) and two sounds
 (`coin.wav`, `flag.wav`). They were made for this tutorial and are under the
-engine's license (MIT or Apache-2.0); use them however you like.
+engine's license (MIT or Apache-2.0); use them however you like. Without a
+clone of the repository, download them from the project's folder:
+
+```sh
+mkdir -p assets/tutorial_2d
+for f in cove.tmx cove.tsx tiles.png crab.png coin.wav flag.wav; do
+  curl -L -o assets/tutorial_2d/$f https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/tutorial_2d/$f
+done
+```
 
 **Start from a clean `src/lib.rs`.** The template's square, its `Settings`
 and `assets/settings.json` aren't used here: delete `src/lib.rs`'s contents
