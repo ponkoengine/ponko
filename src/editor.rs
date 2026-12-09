@@ -1265,7 +1265,9 @@ fn write_resource(ctx: &mut Ctx, name: &str, value: Value, before: &Value) -> Re
 fn too_large(field: &str) -> crate::error::Error {
     crate::error::Error::new(
         crate::error::ErrorKind::Invalid,
-        format!("{field}: the number is too large for this field (it would be saved as null and the scene wouldn't load)"),
+        format!(
+            "{field}: the number is too large for this field (it would be saved as null and the scene wouldn't load)"
+        ),
     )
 }
 
