@@ -420,6 +420,44 @@ jobs:
           key: clippy-desktop-${{ matrix.name }}
       - run: cargo clippy ${{ matrix.scope || '--workspace' }} --all-targets ${{ matrix.args }}
 
+  # The Windows-only code (the window backend, DXGI video memory, the
+  # registry, crash reports, the accessibility adapter) linted from a
+  # Mac or Linux machine, so it isn't left unlinted until someone runs the
+  # Windows legs above. cargo-xwin (`cargo install cargo-xwin`) downloads
+  # the MSVC CRT and the Windows SDK headers on its first run; it needs
+  # clang (clang-cl), llvm-ar and lld-link on PATH (Homebrew's `llvm` and
+  # `lld`). Without cargo-xwin or the target the job is skipped with the
+  # reason. It only compiles: nothing Windows runs here. `--features dlss`
+  # isn't here: for a Windows target its build script reads NVIDIA's DLSS
+  # SDK (PONKO_DLSS_SDK), which isn't in this repository.
+  clippy-windows-cross:
+    local-os: [Linux, macOS]
+    local-tags: [lint]
+    local-requires: [cargo-xwin, clang, llvm-ar, lld-link, target:stable/x86_64-pc-windows-msvc]
+    name: Clippy, Windows code cross-compiled (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: default features
+            args: --workspace --all-targets
+          - name: 3d feature
+            args: -p ponko --all-targets --features 3d
+          - name: accessibility adapter
+            args: -p ponko --all-targets --features accessibility
+          - name: engine without default features
+            args: -p ponko --all-targets --no-default-features
+          - name: C library
+            args: -p ponko_ffi --all-targets --features control-env,webrtc
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: x86_64-pc-windows-msvc
+      - run: cargo xwin clippy --target x86_64-pc-windows-msvc ${{ matrix.args }}
+
   # Reduced engine builds must not pull in optional subsystems (renderer,
   # audio devices, inspector, glTF, physics, navigation, dev tools); see the
   # script for each build's contract. It only resolves the dependency graph.
