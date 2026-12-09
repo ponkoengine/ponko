@@ -372,7 +372,11 @@ impl ShadowCache {
     /// marked in `marks`, in one pass over the maps (a texture many materials
     /// read changes them all at once).
     pub fn materials_changed(&mut self, marks: &[bool]) {
-        let reads = |materials: &[u32]| materials.iter().any(|&m| marks.get(m as usize).copied().unwrap_or(false));
+        let reads = |materials: &[u32]| {
+            materials
+                .iter()
+                .any(|&m| marks.get(m as usize).copied().unwrap_or(false))
+        };
         for content in self.drawn.iter_mut().chain(&mut self.pending) {
             if content.epoch != 0 && reads(&content.materials) {
                 content.epoch = 0;
