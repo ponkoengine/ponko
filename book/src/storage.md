@@ -1,10 +1,12 @@
 # Saves and settings
 
-> **Maturity: [proven](maturity.md).** Game: Coin Dash and Ember Hop, packaged
+> **Maturity: [tested](maturity.md).** Game: Coin Dash and Ember Hop, packaged
 > and played by the list of checks (recorded on macOS) (their saves and progress files, from
 > the package). Tests: `tests/storage.rs`. Platforms: Linux, macOS and
 > Windows, headless (the workspace tests in the list of checks). Graphics: not
 > involved. Missing: browser storage is not part of a recorded browser run.
+> Also missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 `ctx.storage` keeps the player's own files: settings, progress, save games.
 On the desktop they live in the player's data folder; in a web build, in the
