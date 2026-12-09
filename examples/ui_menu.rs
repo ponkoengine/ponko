@@ -11,7 +11,8 @@
 //! With the `accessibility` feature the engine gives `ctx.ui` to the
 //! system's accessibility API (macOS: VoiceOver, Cmd-F5). Without it the
 //! menu works the same with the keyboard, a gamepad and the mouse: Tab and
-//! the arrow keys move focus, Enter presses, Escape closes the dialog.
+//! the arrow keys move focus, Enter presses, Escape closes the dialog (and
+//! leaves the menu open).
 
 use ponko::prelude::*;
 use ponko::ui::{Ui, UiEvent, UiId, UiLayout, UiLive};
@@ -101,6 +102,8 @@ pub fn react(ui: &mut Ui, menu: &Menu, event: UiEvent) -> bool {
             ui.pop_screen();
         }
         UiEvent::Clicked(id) if id == menu.yes => return true,
+        // Escape pops even the last screen; the menu is the whole game here.
+        UiEvent::ScreenPopped(id) if id == menu.root => ui.push_modeless(menu.root),
         UiEvent::Changed(id) if id == menu.volume => {
             let percent = (ui.value(id).unwrap_or(0.0) * 100.0).round();
             ui.set_text(menu.status, format!("Volume {percent}%"));

@@ -9,7 +9,7 @@
 //! between the light theme and a custom dark one.
 //!
 //! Everything works with the mouse, the keyboard (Tab and arrows move,
-//! Enter activates, Escape closes) and a gamepad, and every widget has a
+//! Enter activates, Escape closes a pop-up or the dialog) and a gamepad, and every widget has a
 //! screen-reader role.
 
 use ponko::prelude::*;
@@ -17,6 +17,7 @@ use ponko::ui::{Ui, UiAxis, UiEvent, UiId, UiLayout, UiTheme};
 
 /// The gallery's nodes.
 pub struct Gallery {
+    pub root: UiId,
     pub quality: UiId,
     pub status: UiId,
     pub bag: UiId,
@@ -87,6 +88,7 @@ pub fn build(ui: &mut Ui) -> Gallery {
     ui.button(dialog, "Cancel").layout(UiLayout::row(36.0)).closes_screen();
     // ANCHOR_END: dialog
     Gallery {
+        root,
         quality,
         status,
         bag,
@@ -119,6 +121,8 @@ pub fn react(ui: &mut Ui, g: &Gallery, event: UiEvent) {
             ui.set_selected(g.quality, Some(1));
             ui.set_text(g.status, "Reset");
         }
+        // Escape pops even the last screen; the settings page is the whole game here.
+        UiEvent::ScreenPopped(id) if id == g.root => ui.push_modeless(g.root),
         _ => {}
     }
 }
