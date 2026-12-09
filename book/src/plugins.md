@@ -58,7 +58,9 @@ A plugin is known by its name: `Plugin::name`, the path of its type
 - **Dependencies are explicit.** `Plugin::dependencies` lists the names
   of the plugins that must be added before this one; the default name of
   a type `P` is `std::any::type_name::<P>()`. A missing one fails startup
-  the same way, with a message that names what to add first.
+  the same way, with a message that names what to add first and says
+  whether the game adds it later (move its `.plugin(...)` call up) or not
+  at all (add it); the second part is **not in 0.2.0**.
 - **A plugin may bring a dependency along**, when the game hasn't added
   it: `game.has_plugin(name)` says whether it did.
 
