@@ -2492,7 +2492,9 @@ impl Graphics {
             .filter::<(ponko_ecs::With<Skeleton>, ponko_ecs::Without<super::SkinOf>)>()
             .for_each(&mut push);
         for e in entities.iter().copied() {
-            let mesh = world.get::<super::Model>(e).unwrap().mesh;
+            let Some(mesh) = world.get::<super::Model>(e).map(|m| m.mesh) else {
+                continue;
+            };
             let Some(morph) = self.assets3d.morphs.get(mesh.slot() as usize).and_then(|m| m.clone()) else {
                 continue;
             };
