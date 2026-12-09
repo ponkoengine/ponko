@@ -443,8 +443,7 @@ impl Editor {
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn set(&mut self, ctx: &mut Ctx, e: Entity, name: &str, value: Value) -> Result<(), crate::error::Error> {
         let before = ctx.world.get_json(e, name).ok();
-        ctx.load_scene_assets(&json!({ name: &value }))?;
-        ctx.world.set_json(e, name, value)?;
+        write_component(ctx, e, name, value, &before)?;
         self.record(Undo::Component {
             e,
             name: name.to_string(),
@@ -471,8 +470,8 @@ impl Editor {
             self.open = Some(key);
             return Ok(());
         }
-        ctx.load_scene_assets(&json!({ name: &value }))?;
-        ctx.world.set_json(e, name, value)?;
+        let now = ctx.world.get_json(e, name).ok();
+        write_component(ctx, e, name, value, &now)?;
         // The step keeps the value from before the drag; the world is in
         // a state it wasn't in before.
         self.state = self.new_state();
@@ -484,7 +483,7 @@ impl Editor {
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn set_resource(&mut self, ctx: &mut Ctx, name: &str, value: Value) -> Result<(), crate::error::Error> {
         let before = ctx.world.resource_json(name)?;
-        ctx.world.set_resource_json(name, value)?;
+        write_resource(ctx, name, value, &before)?;
         self.record(Undo::Resource {
             name: name.to_string(),
             before,
@@ -502,7 +501,8 @@ impl Editor {
             self.open = Some(key);
             return Ok(());
         }
-        ctx.world.set_resource_json(name, value)?;
+        let now = ctx.world.resource_json(name)?;
+        write_resource(ctx, name, value, &now)?;
         self.state = self.new_state();
         Ok(())
     }
@@ -1224,6 +1224,67 @@ fn restore_terrain(ctx: &mut Ctx) -> Result<(), crate::error::Error> {
     crate::three::restore_terrain_tiles(ctx, Default::default())?;
     let _ = ctx;
     Ok(())
+}
+
+/// Writes component `name` of `e` (`before` is its value now, `None` if
+/// it has none), refusing a number its field can't hold: an `f32` given
+/// 1e39 would be infinite, which a save writes as `null` and can't load.
+fn write_component(
+    ctx: &mut Ctx,
+    e: Entity,
+    name: &str,
+    value: Value,
+    before: &Option<Value>,
+) -> Result<(), crate::error::Error> {
+    ctx.load_scene_assets(&json!({ name: &value }))?;
+    let given = value.clone();
+    ctx.world.set_json(e, name, value)?;
+    let stored = ctx.world.get_json(e, name).ok();
+    let Some(field) = stored.as_ref().and_then(|s| lost_number(&given, s, name)) else {
+        return Ok(());
+    };
+    match before {
+        Some(v) => ctx.world.set_json(e, name, v.clone())?,
+        None => drop(ctx.world.remove_json(e, name)?),
+    }
+    Err(too_large(&field))
+}
+
+/// [`write_component`] for resource `name`.
+fn write_resource(ctx: &mut Ctx, name: &str, value: Value, before: &Value) -> Result<(), crate::error::Error> {
+    let given = value.clone();
+    ctx.world.set_resource_json(name, value)?;
+    let stored = ctx.world.resource_json(name)?;
+    let Some(field) = lost_number(&given, &stored, name) else {
+        return Ok(());
+    };
+    ctx.world.set_resource_json(name, before.clone())?;
+    Err(too_large(&field))
+}
+
+fn too_large(field: &str) -> crate::error::Error {
+    crate::error::Error::new(
+        crate::error::ErrorKind::Invalid,
+        format!("{field}: the number is too large for this field (it would be saved as null and the scene wouldn't load)"),
+    )
+}
+
+/// The first number of `given` that reads back from the world as
+/// something else than a number (`null`: out of its type's range), as
+/// a path under `at`.
+fn lost_number(given: &Value, stored: &Value, at: &str) -> Option<String> {
+    match (given, stored) {
+        (Value::Number(_), Value::Null) => Some(at.to_string()),
+        (Value::Object(given), Value::Object(stored)) => given
+            .iter()
+            .find_map(|(k, v)| stored.get(k).and_then(|s| lost_number(v, s, &format!("{at}.{k}")))),
+        (Value::Array(given), Value::Array(stored)) => given
+            .iter()
+            .zip(stored)
+            .enumerate()
+            .find_map(|(i, (v, s))| lost_number(v, s, &format!("{at}[{i}]"))),
+        _ => None,
+    }
 }
 
 /// Places every attachment now (the simulation may be paused while
@@ -2124,6 +2185,34 @@ mod tests {
         assert_eq!(ctx.world.get::<T3>(a).unwrap().position, glam::Vec3::ZERO);
         assert_eq!(ctx.world.get::<T3>(b).unwrap().position, vec3(2.0, 0.0, 0.0));
         assert!(!ed.can_undo());
+    }
+
+    #[test]
+    fn a_number_too_large_for_its_field_is_refused_so_the_scene_still_saves() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let a = ed.spawn_empty(&mut ctx, vec2(1.0, 2.0));
+        ed.set(&mut ctx, a, "Hp", json!(5.0)).unwrap();
+        // Typed into the inspector: fine for its f64 field, infinite as an f32.
+        let refused = ed.set(&mut ctx, a, "Hp", json!(1e39));
+        assert!(refused.is_err(), "{:?}", ctx.world.get::<Hp>(a));
+        assert_eq!(ctx.world.get::<Hp>(a), Some(&Hp(5.0)), "the value it had");
+        let refused = ed.set(&mut ctx, a, "Transform2D", json!({ "position": [1e39, 0.0] }));
+        assert!(refused.is_err());
+        assert_eq!(at(&ctx, a), vec2(1.0, 2.0));
+        assert!(ed.set_merged(&mut ctx, a, "Hp", json!(-1e39)).is_err());
+        assert_eq!(ctx.world.get::<Hp>(a), Some(&Hp(5.0)));
+        assert_eq!(ed.undo.len(), 2, "refused edits aren't steps");
+        // A large value that fits is taken.
+        ed.set(&mut ctx, a, "Hp", json!(3e38)).unwrap();
+        // Everything still saves and loads back.
+        let save = ctx.world.save();
+        ctx.replace_world(&save).unwrap();
+        // What the refusal prevents: an infinite field is saved as null,
+        // and that save doesn't load.
+        ctx.world.get_mut::<Hp>(a).unwrap().0 = f32::INFINITY;
+        let save = ctx.world.save();
+        assert!(ctx.replace_world(&save).is_err());
     }
 
     /// Fills the history to its limit with renames of a scratch entity.
