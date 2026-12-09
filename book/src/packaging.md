@@ -1,12 +1,14 @@
 # A complete game, packaged
 
-> **Maturity: [proven](maturity.md).** Game: Coin Dash and Ember Hop, packaged
+> **Maturity: [tested](maturity.md).** Game: Coin Dash and Ember Hop, packaged
 > and played by the list of checks (recorded on macOS); Shard Grove packages, but its
 > package is not played. Tests: `scripts/package-coin-dash.py selftest` and
 > the package smoke runs. Platforms: Linux, macOS and Windows (the
 > `package-smoke` job). Graphics: the packaged games run in a window on Linux
 > (software Vulkan under Xvfb), macOS and Windows (DirectX 12, WARP when there
 > is no GPU); Coin Dash also runs in headless Chromium and WebKit on WebGL2.
+> Missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 [`examples/coin_dash`](../../examples/coin_dash)
 is the engine's reference for a small *finished* game: title screen, settings,
@@ -26,8 +28,7 @@ the command that packages any game.
 ## Packaging any game: `ponko package`
 
 `ponko package` turns a game into what players download, with one command in
-the game's folder (`cargo install ponko_cli --version 0.2.0-rc.1` gives the `ponko` command
-until 0.2.0 is released; in the
+the game's folder (`cargo install ponko_cli` gives the `ponko` command; in the
 engine's repository, `cargo run -p ponko_cli -- package` runs it):
 
 ```sh

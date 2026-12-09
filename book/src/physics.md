@@ -1,18 +1,20 @@
 # Physics: bodies that fall, stack and bounce
 
-> **Maturity: [proven](maturity.md).** Game: Ember Hop, packaged and played by
+> **Maturity: [tested](maturity.md).** Game: Ember Hop, packaged and played by
 > the list of checks (recorded on macOS). Tests: `tests/physics.rs`,
 > `tests/physics2d_queries.rs`, `tests/tilemap_physics.rs`; with
 > `physics-determinism` the same pile and Ember Hop's autopilot give the same
 > result on each OS. Platforms: Linux, macOS and Windows, headless (the
 > workspace tests in the list of checks). Graphics: not involved.
+> Missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 Crates that tumble, balls that bounce, doors that push things, triggers that
 notice who walked in: 2D rigid-body physics, built on
 [rapier](https://rapier.rs). It's behind the `physics` feature:
 
 ```toml
-ponko = { version = "0.2.0-rc.1", features = ["physics"] }
+ponko = { version = "0.2", features = ["physics"] }
 ```
 
 (The C library, `ponko_ffi`, has it on by default.) For 3D bodies, terrain

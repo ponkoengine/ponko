@@ -22,6 +22,22 @@ fn game() -> Game {
 /// it can be long enough for a machine that stalls threads for seconds.
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// Keep driving the game's frames until the expected state is visible.
+fn quit_when(mut done: impl FnMut(&mut Ctx) -> bool) -> impl FnMut(&mut Ctx) {
+    let deadline = Instant::now() + PATIENCE;
+    move |ctx| {
+        if done(ctx) {
+            ctx.quit();
+        } else {
+            assert!(
+                Instant::now() < deadline,
+                "the asset loading condition was never reached"
+            );
+            std::thread::yield_now();
+        }
+    }
+}
+
 /// A source that takes `delay` to read each file, counting reads; it may
 /// be read on any thread.
 #[derive(Clone)]
@@ -399,7 +415,7 @@ fn group_uploads_stay_within_the_upload_budget_each_frame() {
     let seen = std::rc::Rc::new(std::cell::RefCell::new((0u64, 0u32, None::<u64>, 0u64)));
     let log = seen.clone();
     game()
-        .sim_system(move |ctx: &mut Ctx| {
+        .sim_system(quit_when(move |ctx| {
             let id = ctx.assets.group("textures").unwrap();
             let mut seen = log.borrow_mut();
             let frame = ctx.gfx.upload_stats().frame_bytes;
@@ -407,14 +423,14 @@ fn group_uploads_stay_within_the_upload_budget_each_frame() {
             if frame > 0 {
                 seen.1 += 1;
             }
-            if seen.2.is_none() && ctx.assets.group_state(id) == GroupState::Ready {
+            let ready = ctx.assets.group_state(id) == GroupState::Ready;
+            if ready {
                 seen.2 = Some(ctx.time.sim_tick());
                 seen.3 = ctx.gfx.upload_stats().total_bytes;
             }
-            drop(seen);
-            std::thread::sleep(Duration::from_millis(2));
-        })
-        .run_headless(400, move |ctx| {
+            ready
+        }))
+        .run_headless(u64::MAX, move |ctx| {
             let mut source = MemorySource::new("mem");
             for (name, bytes) in &files {
                 source.insert(name.clone(), bytes.clone());
@@ -593,15 +609,18 @@ fn a_loading_state_leaves_when_its_group_is_ready() {
             let level: Vec<u8> = ctx.assets.take_group_value(id, "level.bin").unwrap();
             ctx.world.insert_resource(level);
         })
-        .sim_system(|_ctx: &mut Ctx| std::thread::sleep(Duration::from_millis(5)))
-        .run_headless(200, move |ctx| ctx.assets.add_background_source(source));
+        .sim_system(quit_when(|ctx| {
+            ctx.world.resource::<ponko::state::State<Screen>>().get() == &Screen::Playing
+        }))
+        .run_headless(u64::MAX, move |ctx| ctx.assets.add_background_source(source));
     assert_eq!(world.resource::<ponko::state::State<Screen>>().get(), &Screen::Playing);
     assert_eq!(world.resource::<Vec<u8>>(), &vec![7; 32]);
 }
 
 #[test]
 fn leaving_a_loading_state_early_cancels_its_group() {
-    let source = level_source(Duration::from_millis(200));
+    let source = level_source(Duration::ZERO).gated();
+    let gate = source.clone();
     let world = game()
         .state(Screen::Loading)
         .loading_state(
@@ -615,9 +634,11 @@ fn leaving_a_loading_state_early_cancels_its_group() {
             }
         })
         .run_headless(5, move |ctx| ctx.assets.add_background_source(source));
+    gate.open();
     assert_eq!(world.resource::<ponko::state::State<Screen>>().get(), &Screen::Title);
     // The world has no `Assets`; check the cancel through a fresh game.
-    let source = level_source(Duration::from_millis(200));
+    let source = level_source(Duration::ZERO).gated();
+    let gate = source.clone();
     game()
         .state(Screen::Loading)
         .loading_state(
@@ -634,6 +655,7 @@ fn leaving_a_loading_state_early_cancels_its_group() {
             _ => {}
         })
         .run_headless(4, move |ctx| ctx.assets.add_background_source(source));
+    gate.open();
 }
 
 #[test]
@@ -891,15 +913,15 @@ fn a_loading_screen_retries_a_failed_group_and_moves_on() {
             Screen::Playing,
         )
         // The loading screen's "try again": restart the group once it failed.
-        .sim_system(|ctx: &mut Ctx| {
+        .sim_system(quit_when(|ctx| {
             if let Some(id) = ctx.assets.group("level")
                 && ctx.assets.group_state(id) == GroupState::Failed
             {
                 ctx.assets.restart_group(id);
             }
-            std::thread::sleep(Duration::from_millis(2));
-        })
-        .run_headless(200, move |ctx| ctx.assets.add_background_source(flaky));
+            ctx.world.resource::<ponko::state::State<Screen>>().get() == &Screen::Playing
+        }))
+        .run_headless(u64::MAX, move |ctx| ctx.assets.add_background_source(flaky));
     assert_eq!(world.resource::<ponko::state::State<Screen>>().get(), &Screen::Playing);
     let reads = reads.lock().unwrap();
     assert_eq!((reads["level.bin"], reads["tiles.png"]), (2, 1));
@@ -1067,8 +1089,10 @@ mod guide {
         );
         let world = level_game()
             .hot_reload(false)
-            .sim_system(|_: &mut Ctx| std::thread::sleep(Duration::from_millis(2)))
-            .run_headless(200, move |ctx| ctx.assets.add_background_source(files));
+            .sim_system(quit_when(|ctx| {
+                ctx.world.resource::<ponko::state::State<Stage>>().get() == &Stage::Playing
+            }))
+            .run_headless(u64::MAX, move |ctx| ctx.assets.add_background_source(files));
         assert_eq!(world.resource::<ponko::state::State<Stage>>().get(), &Stage::Playing);
         assert_eq!(*world.resource::<f32>(), 3.5);
     }

@@ -3812,7 +3812,7 @@ dependencies = [
 
 [[package]]
 name = "ponko"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -3919,7 +3919,7 @@ dependencies = [
 
 [[package]]
 name = "ponko_aseprite"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "aseprite-loader",
  "flate2",
@@ -3945,7 +3945,7 @@ dependencies = [
 
 [[package]]
 name = "ponko_cli"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "basis-universal",
  "crc32fast",
@@ -3965,7 +3965,7 @@ dependencies = [
 
 [[package]]
 name = "ponko_ecs"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "ponko_macros",
  "rayon",
@@ -3975,7 +3975,7 @@ dependencies = [
 
 [[package]]
 name = "ponko_ffi"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "cbindgen",
  "js-sys",
@@ -3990,7 +3990,7 @@ dependencies = [
 
 [[package]]
 name = "ponko_image_diff"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "image",
  "serde",
@@ -3998,7 +3998,7 @@ dependencies = [
 
 [[package]]
 name = "ponko_lobby"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "libc",
  "ponko",
@@ -4007,7 +4007,7 @@ dependencies = [
 
 [[package]]
 name = "ponko_macros"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "ponko_ecs",
  "proc-macro-crate",
@@ -4018,7 +4018,7 @@ dependencies = [
 
 [[package]]
 name = "ponko_mcp"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "data-encoding",
  "getrandom 0.4.3",
@@ -4032,7 +4032,7 @@ dependencies = [
 
 [[package]]
 name = "ponko_unity"
-version = "0.2.0-rc.1"
+version = "0.2.0"
 dependencies = [
  "glam 0.34.2",
  "gltf",
