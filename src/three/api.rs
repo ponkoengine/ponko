@@ -605,7 +605,8 @@ impl Graphics {
     /// Builds, now, the render pipelines the renderer would otherwise build
     /// the first time a frame draws them: the variants of every material
     /// shader for crossfading [`LodGroup`](crate::render::LodGroup) levels and for
-    /// buffer-driven instances. Each takes several milliseconds, a visible
+    /// buffer-driven instances, and the passes of screen effects a game may
+    /// turn on later ([`AutoExposure`](crate::render::AutoExposure)). Each takes several milliseconds, a visible
     /// hitch if it happens mid-game (the first time a crossfade shows). Call
     /// it at the end of loading; shaders made afterwards then build theirs
     /// when they're made. Startup takes longer, so games that use neither

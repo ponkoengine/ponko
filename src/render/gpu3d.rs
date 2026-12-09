@@ -2171,16 +2171,23 @@ impl Renderer3D {
         let (built, total) = self.shaders.warm_step(deadline);
         // Then the stencil materials' own pipelines, all at once (few).
         let (stencil_built, stencil_total) = if built >= total { self.stencil.warm() } else { (0, 0) };
-        (built + stencil_built, total + stencil_total)
+        // And the screen effects' passes built when an effect first turns
+        // on (auto exposure), which no material shader covers.
+        let (post_built, post_total) = if built >= total { self.post.warm(device) } else { (0, 1) };
+        (built + stencil_built + post_built, total + stencil_total + post_total)
     }
 
     /// Builds the listed pipeline variants until `deadline`: (built, total).
     pub fn warm_pipelines_listed(
         &mut self,
+        device: &wgpu::Device,
         listed: &[(u64, u8)],
         deadline: Option<crate::perf::Instant>,
     ) -> (usize, usize) {
-        self.shaders.warm_listed(listed, deadline)
+        let (built, total) = self.shaders.warm_listed(listed, deadline);
+        // The screen effects' passes too (see `warm_pipelines_until`).
+        let (post_built, post_total) = if built >= total { self.post.warm(device) } else { (0, 1) };
+        (built + post_built, total + post_total)
     }
 
     /// The pipeline variants built beyond the plain ones.
