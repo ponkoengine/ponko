@@ -15,7 +15,7 @@ in their first hour, and how to choose between a panic and an `Error`.
 
 | You did | The message says | Section |
 |---|---|---|
-| Misspelled an asset, or put `assets/` in its name | the folders searched, near names, the name without the folder | [A missing asset](#a-missing-asset) |
+| Misspelled an asset, or put `assets/` in its name | the folders searched, near names, the closest name, the name without the folder | [A missing asset](#a-missing-asset) |
 | Started the game from a folder without `assets/` | why each folder is searched, where to start it | [Started from another folder](#started-from-another-folder) |
 | Gave a loader the wrong kind of file, or an empty one | what the bytes are, and the call that loads them | [A file that isn't what its name says](#a-file-that-isnt-what-its-name-says) |
 | Used a format or subsystem the build leaves out | the cargo feature to turn on | [A feature the build leaves out](#a-feature-the-build-leaves-out) |
@@ -59,13 +59,16 @@ fails.
 
 The message lists every folder it searched, then the names in the requested
 folder that look close: the same name in another case, the same name with
-another extension, or a name with the same start.
+another extension, or a name with the same start. When one name is a few
+edits away (two letters swapped, one missing or extra, another case), the
+last line asks for it by its whole path, ready to paste (**not in 0.2.0**).
 
 ```text
 ponko: "crab.pgn" not found in assets/. Looked in:
   /home/me/game/assets (next to Cargo.toml, in the working directory)
   /home/me/game/target/debug/assets (next to the program; no such folder)
 Check spelling and case, or place the file under one of these assets/ folders. Nearby names: crab.png
+Did you mean "crab.png"?
 ```
 
 Each folder says why it is searched: next to `Cargo.toml` (with `cargo
