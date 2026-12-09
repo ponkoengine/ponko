@@ -788,14 +788,31 @@ impl Net {
     }
 
     /// The clock half of [`wait`](Self::wait): gives up on connecting once
-    /// nobody answered for [`timeout`](Self::timeout). False once lost.
+    /// the session didn't start within [`timeout`](Self::timeout), with a
+    /// reason that says who joined. False once lost.
     fn waited(&mut self, now: Instant) -> bool {
         if self.state == NetState::Connecting {
             // Connecting has its own patience: the other side may still be starting.
             let s = self.session.as_deref_mut().expect("online");
             let since = *s.connecting_since.get_or_insert(now);
             if now - since > self.timeout {
-                return self.lose("nobody answered".into());
+                // Another engine version's packets are ignored, not refused
+                // (STABILITY.md): say so, as it looks like silence.
+                let why = match s.role {
+                    Role::Client(host) => format!(
+                        "nobody answered at {host} within {:?}: no host there, a firewall in the way, \
+                         or a host of another Ponko version (lockstep needs the same engine version on every peer)",
+                        self.timeout
+                    ),
+                    Role::Host => format!(
+                        "{} of {} players joined within {:?}; the others never reached this host \
+                         (a firewall, a wrong address, or another Ponko version)",
+                        s.peers.len() + 1,
+                        self.players,
+                        self.timeout
+                    ),
+                };
+                return self.lose(why);
             }
         }
         self.state != NetState::Lost
