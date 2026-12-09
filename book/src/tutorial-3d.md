@@ -48,7 +48,13 @@ from the engine's repository into your project's `assets/tutorial_3d/`. It is
 a small glTF scene made for this tutorial (under the engine's license, MIT
 or Apache-2.0): ground, walls, a platform with a ramp, stairs up to a ledge
 and a pillar, in three materials. Any glTF file works the same way; Blender
-and most 3D editors export them.
+and most 3D editors export them. Without a clone of the repository, from the
+project's folder:
+
+```sh
+mkdir -p assets/tutorial_3d
+curl -L -o assets/tutorial_3d/yard.glb https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/tutorial_3d/yard.glb
+```
 
 **Start from a clean `src/lib.rs`.** Delete the template's cube code and
 `assets/settings.json`, and start `src/lib.rs` with:
@@ -222,8 +228,9 @@ Add `.plugin(Hud)`. Light every lantern to see the panel.
 Like the 2D game, this one runs without a window or GPU in `cargo test`
 ([Headless runs and testing](headless.md)): `headless_frames(true)` runs the
 frame systems and the UI, and an [input scenario](actions.md#input-scenarios)
-holds keys and clicks buttons on given ticks. In `tests/game.rs`, after
-`use lantern_yard::*;`:
+holds keys and clicks buttons on given ticks. Replace `tests/game.rs` (the
+template's tests are about the cube, which is gone) with tests like these;
+it starts with `use lantern_yard::*;` and:
 
 ```rust
 {{#include ../../tests/tutorial_3d.rs:uses}}

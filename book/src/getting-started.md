@@ -124,8 +124,9 @@ ponko = "0.2"
 Its API reference is [on docs.rs](https://docs.rs/ponko/latest/ponko/).
 **This guide matches the `main` branch**, which can be ahead of the release on
 crates.io: the note under every page's title names the version `main` is at and
-says how many changes it has that no release has yet. A page can describe an API
-that is only on `main`, and the tutorials need the newest release (or `main`).
+says how many changes it has that no release has yet. A section or call that is
+only on `main` says so: **not in 0.2.0**, on `main` for 0.2.1. Everything else,
+the tutorials included, works with the newest release from crates.io.
 To use `main`, depend on it instead:
 `ponko = { git = "https://github.com/ponkoengine/ponko" }` (or
 `cargo add ponko --git https://github.com/ponkoengine/ponko`); the guide's
@@ -134,8 +135,10 @@ what each release added. [The API reference](api.md#which-version-the-guide-matc
 says how to build the reference for `main` locally, with the features the
 3D, physics and navigation chapters need.
 
-Then in `src/main.rs` (Rust) or `main.cpp` (C++, see [C and C++](c-cpp.md)
-for building):
+Then in `src/main.rs` (Rust) or `main.cpp` (C++: the function below, with
+`#include "ponko.hpp"` above it and a `main` that calls it; [C and
+C++](c-cpp.md#get-the-library) has the whole file, the library to download and
+the build):
 
 <div class="lang-pair">
 <div>
