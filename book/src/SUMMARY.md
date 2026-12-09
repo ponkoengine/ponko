@@ -135,6 +135,7 @@
 # Other languages
 
 - [C and C++](c-cpp.md)
+  - [The 1.0 C ABI](c-abi-1.0.md)
 
 # Reference
 
@@ -160,3 +161,4 @@
   - [Workspace test coverage](test-coverage.md)
   - [Check results: macOS](check-results/macos.md)
   - [Check results: Linux](check-results/linux.md)
+  - [Check results: guide review](check-results/guide-review.md)

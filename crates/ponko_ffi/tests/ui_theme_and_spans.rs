@@ -1,4 +1,5 @@
 //! The UI theme and named grid spans through the C API.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 use common::*;
 use ponko_ffi::*;

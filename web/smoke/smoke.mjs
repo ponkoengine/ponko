@@ -490,7 +490,7 @@ async function main() {
     // calling a backend unsupported.
     step = "probing the browser's WebGPU and WebGL2";
     if (args.case !== "no-graphics") {
-      const backend = args.case === "context-lost" ? "webgl2" : args.backend;
+      const backend = args.case === "context-lost" ? "webgl2" : args.case === "device-lost-at-start" ? "webgpu" : args.backend;
       for (let attempt = 1; ; attempt++) {
         const probeContext = await browser.newContext();
         report.capabilities = await probe(probeContext, url, backend);
@@ -542,6 +542,20 @@ async function main() {
             await lost;
           }
           return fetchAsset(url, ...options);
+        };
+      });
+    }
+    if (args.case === "device-lost-at-start") {
+      // The browser destroys the WebGPU device as the game's canvas is
+      // configured with it: after the engine chose WebGPU (the canvas is
+      // its now), before setup ran.
+      await context.addInitScript(() => {
+        if (!globalThis.GPUCanvasContext) return;
+        const configure = GPUCanvasContext.prototype.configure;
+        GPUCanvasContext.prototype.configure = function (config) {
+          const result = configure.call(this, config);
+          if (this.canvas?.id === "ponko") config.device.destroy();
+          return result;
         };
       });
     }
@@ -609,6 +623,7 @@ async function main() {
     const expectedStartup = {
       "no-graphics": ["Unsupported", "WebGPU or WebGL2"],
       "context-lost": ["Unsupported", "WebGL2 context was lost during startup"],
+      "device-lost-at-start": ["Unsupported", "The WebGPU device was destroyed during startup"],
       "missing-asset": args.fixture === "web_smoke" ? ["NotFound", args.asset] : null,
     }[args.case];
     let snapshot;

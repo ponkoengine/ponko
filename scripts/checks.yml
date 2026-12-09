@@ -1174,6 +1174,12 @@ jobs:
         run: |
           python3 scripts/maturity.py
           python3 scripts/maturity.py --selftest
+      # The record of guide reviews has one row per chapter
+      # (book/src/check-results/guide-review.md). `--stale` is a release step.
+      - name: Guide review record
+        run: |
+          python3 scripts/guide-review.py
+          python3 scripts/guide-review.py --selftest
       - run: mdbook build book
         local-requires: [mdbook]
       # The guide's inline Rust snippets: one `cargo check` of every block as a
@@ -1649,6 +1655,15 @@ jobs:
         run: >-
           node web/smoke/runtime-failures.mjs --case device-lost --chromium-mode new
           --browser-arg --use-webgpu-adapter=swiftshader --allow-unsupported --out target/web-smoke/runtime-failures-webgpu
+      # A WebGPU device lost after the engine chose WebGPU but before setup
+      # ran (smoke.mjs --case device-lost-at-start): a startup error, not a
+      # game that runs setup on a dead device. Same browser setup as above.
+      - name: Chromium, a WebGPU device lost during startup is the startup's error (new headless mode)
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        run: >-
+          node web/smoke/smoke.mjs --fixture web_smoke --case device-lost-at-start --chromium-mode new
+          --browser-arg --use-webgpu-adapter=swiftshader --allow-unsupported --out target/web-smoke/device-lost-at-start
       # WebGPU first, WebGL2 as the fallback (web/smoke/webgpu-fallback.mjs,
       # the guide's "WebGPU first"): no navigator.gpu, no adapter, a device
       # that won't open, one lost as it opens, a real one the browser
@@ -1914,6 +1929,9 @@ jobs:
             node web/smoke/smoke.mjs --fixture "$fixture" --browser chromium --chromium-mode new --backend webgpu \
               --require-gpu --out "target/web-smoke/gpu-$fixture-webgpu" || status=1
           done
+          # A WebGPU device lost during startup is the startup's error.
+          node web/smoke/smoke.mjs --fixture web_smoke --browser chromium --chromium-mode new \
+            --case device-lost-at-start --out target/web-smoke/gpu-device-lost-at-start || status=1
           exit $status
       # The 3D fixture also reads a half-float (`Rgba16Float`) render target
       # back on the CPU and checks its values (`readback` in

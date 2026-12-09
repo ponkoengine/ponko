@@ -1,6 +1,7 @@
 //! What a headless C game can play and see: the pointer moved by hand or
 //! by a scenario, the sounds it started, whether it asked to quit, zooming
 //! at a point, and drawing and sounds from inside a query callback.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};

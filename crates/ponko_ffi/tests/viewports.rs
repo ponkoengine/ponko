@@ -1,6 +1,7 @@
 //! Several cameras through the C ABI: split screens, the views' lists,
 //! picking through the camera under a point, and render layers, in
 //! headless games.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};

@@ -187,11 +187,11 @@ pub unsafe extern "C" fn ponko_set_collider_ex(
 /// with its header set.
 /// ```
 /// use ponko_ffi::*;
-/// let s = unsafe { ponko_get_collider_ex(std::ptr::null_mut(), 0, std::ptr::null_mut()) };
+/// let s = unsafe { ponko_collider_ex(std::ptr::null_mut(), 0, std::ptr::null_mut()) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_get_collider_ex(
+pub unsafe extern "C" fn ponko_collider_ex(
     world: *mut PonkoWorld,
     entity: u64,
     out: *mut PonkoColliderEx,
@@ -223,6 +223,28 @@ pub unsafe extern "C" fn ponko_get_collider_ex(
         }
     };
     run().err().unwrap_or(PonkoStatus::PONKO_OK)
+}
+
+/// The old name of `ponko_collider_ex`, which does the same: C getters are
+/// the noun, without `get_` (the guide's "The 1.0 C ABI", "Renamed now").
+/// ABI 3 removes this name.
+/// # Safety
+/// As `ponko_collider_ex`.
+/// ```
+/// # #![allow(deprecated)]
+/// use ponko_ffi::*;
+/// let s = unsafe { ponko_get_collider_ex(std::ptr::null_mut(), 0, std::ptr::null_mut()) };
+/// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
+/// ```
+#[deprecated(note = "renamed ponko_collider_ex; ABI 3 removes this name")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_get_collider_ex(
+    world: *mut PonkoWorld,
+    entity: u64,
+    out: *mut PonkoColliderEx,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { ponko_collider_ex(world, entity, out) }
 }
 
 // ---- query filter -----------------------------------------------------------
@@ -339,6 +361,7 @@ unsafe fn filter_3d(filter: *const PonkoQueryFilterEx) -> Result<PonkoQueryFilte
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_cast_ray2d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_ray2d_ex(
@@ -363,6 +386,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray2d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_cast_ray2d_all`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_ray2d_all_ex(
@@ -400,6 +424,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray2d_all_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_cast_circle2d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_circle2d_ex(
@@ -425,6 +450,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_circle2d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_cast_box2d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_box2d_ex(
@@ -464,6 +490,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_box2d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_cast_capsule2d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_capsule2d_ex(
@@ -503,6 +530,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_capsule2d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_overlap_point2d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_point2d_ex(
@@ -526,6 +554,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_point2d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_overlap_circle2d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_circle2d_ex(
@@ -550,6 +579,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_circle2d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_overlap_box2d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_box2d_ex(
@@ -575,6 +605,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_box2d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_overlap_capsule2d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_capsule2d_ex(
@@ -600,6 +631,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_capsule2d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_closest_point2d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_closest_point2d_ex(
@@ -623,6 +655,7 @@ pub unsafe extern "C" fn ponko_ctx_closest_point2d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_penetrations2d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_penetrations2d_ex(
@@ -660,6 +693,7 @@ pub unsafe extern "C" fn ponko_ctx_penetrations2d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_cast_ray3d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_ray3d_ex(
@@ -684,6 +718,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray3d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_cast_ray3d_all`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_ray3d_all_ex(
@@ -709,6 +744,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_ray3d_all_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_cast_sphere3d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_sphere3d_ex(
@@ -734,6 +770,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_sphere3d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_cast_capsule3d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_capsule3d_ex(
@@ -772,6 +809,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_capsule3d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_cast_box3d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_box3d_ex(
@@ -810,6 +848,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_box3d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_overlap_point3d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_point3d_ex(
@@ -833,6 +872,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_point3d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_overlap_sphere3d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_sphere3d_ex(
@@ -857,6 +897,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_sphere3d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_overlap_box3d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_box3d_ex(
@@ -882,6 +923,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_box3d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_overlap_capsule3d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_overlap_capsule3d_ex(
@@ -907,6 +949,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_capsule3d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_closest_point3d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_closest_point3d_ex(
@@ -930,6 +973,7 @@ pub unsafe extern "C" fn ponko_ctx_closest_point3d_ex(
 /// the defaults, as `ponko_query_filter_ex_defaults`).
 /// # Safety
 /// As `ponko_ctx_penetrations3d`; `filter` null or a readable descriptor.
+#[allow(deprecated)] // forwards to the fixed-layout form until ABI 3
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_penetrations3d_ex(

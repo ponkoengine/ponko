@@ -14,6 +14,7 @@ export const CASES = {
   "missing-asset": "asset",
   "no-graphics": "startup",
   "context-lost": "startup",
+  "device-lost-at-start": "startup",
   panic: "panic",
   stall: "stall",
 };
@@ -55,7 +56,8 @@ export class UsageError extends Error {}
 
 export const USAGE =
   "usage: smoke.mjs (--dir <built site> | --fixture <name> [--build]) [--browser chromium|firefox|webkit]\n" +
-  "                 [--backend auto|webgpu|webgl2] [--case ok|missing-asset|no-graphics|context-lost|panic|stall]\n" +
+  "                 [--backend auto|webgpu|webgl2] [--case ok|missing-asset|no-graphics|context-lost|\n" +
+  "                                                               device-lost-at-start|panic|stall]\n" +
   "                 [--out <artifacts dir>] [--timeout <startup seconds>] [--run-timeout <seconds>]\n" +
   "                 [--allow-unsupported | --require-gpu]\n" +
   "                 [--asset <file under assets/>] [--asset-size <W>x<H>|none]\n" +

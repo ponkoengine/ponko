@@ -905,6 +905,12 @@ impl ApplicationHandler<Ready> for App<'_> {
         if self.started || self.error.is_some() {
             return;
         }
+        // A WebGPU device lost since it was chosen: setup doesn't run on it.
+        #[cfg(target_arch = "wasm32")]
+        let renderer = match crate::web::take_device_lost_at_start() {
+            Some(lost) => renderer.and(Err(lost)),
+            None => renderer,
+        };
         match renderer {
             Ok(renderer) => self.start(renderer),
             Err(error) => self.error = Some(error),

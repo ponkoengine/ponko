@@ -1,6 +1,7 @@
 //! Residency budgets and asset streaming through the C API: textures and
 //! meshes streamed without waiting, their states and errors, budgets,
 //! upload stats, and a LOD group whose level streams in.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use std::ffi::{CString, c_void};
 use std::ptr::null_mut;
 

@@ -1,6 +1,7 @@
 //! The 3D queries 2D also has, from C: oriented box casts, point overlaps,
 //! closest points and penetrations, with the Rust rules.
 #![cfg(feature = "physics3d")]
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::c_void;
 use std::ptr::null_mut;

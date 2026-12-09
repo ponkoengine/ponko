@@ -1,6 +1,7 @@
 //! The sky kit and the day-night driver from C: `ponko_ctx_set_sky_kit`
 //! and `ponko_ctx_sky_kit` round-trip every field, and `PonkoDayNight`
 //! moves the sun and the moon as Rust's `DayNight` does.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use std::ffi::c_void;
 use std::ptr::null_mut;
 

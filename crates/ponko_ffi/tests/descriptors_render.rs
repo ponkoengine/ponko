@@ -4,6 +4,7 @@
 //! rules for the particle and camera descriptors. What the particle and
 //! camera descriptors do inside the engine is checked in
 //! `src/descriptors_render.rs`, which can look at the Rust context.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 
 use PonkoStatus::*;

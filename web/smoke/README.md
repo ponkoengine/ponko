@@ -111,10 +111,14 @@ Build `web/build.sh web_smoke` once, then run these cases on the same build:
 for case in missing-asset no-graphics context-lost; do
   node web/smoke/smoke.mjs --fixture web_smoke --backend webgl2 --case "$case"
 done
+node web/smoke/smoke.mjs --fixture web_smoke --chromium-mode new --case device-lost-at-start
 ```
 
 The runner returns HTTP 404 for the required texture, blocks both graphics
-backends, or loses the real WebGL2 context before setup, respectively. Each
+backends, loses the real WebGL2 context before setup, or destroys the WebGPU
+device as the game's canvas is configured with it (after the engine chose
+WebGPU, before setup ran; it needs a browser that draws WebGPU canvases),
+respectively. Each
 case checks the error from the generated callback and the visible text in
 the template. The runner records both in `report.json`.
 

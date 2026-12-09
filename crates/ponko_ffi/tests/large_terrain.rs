@@ -1,6 +1,7 @@
 //! Large terrain through the C API: heights from a C callback on worker
 //! threads, updates until settled, ground queries, stats, the origin, and
 //! the errors.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};

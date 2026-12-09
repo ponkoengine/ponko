@@ -1,5 +1,6 @@
 //! Plain value helpers of the 3D C API (quaternions, transforms, mesh data,
 //! tyre curves) and morph writing: pure functions, no window needed.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::f32::consts::FRAC_PI_2;
 use std::ffi::c_void;

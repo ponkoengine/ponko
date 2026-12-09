@@ -1,6 +1,5 @@
 //! Plays a WebM video (AV1 pictures, Vorbis sound) into a texture, drawn to
-//! fit the window, with its sound on a "cutscene" bus. Build only in CI;
-//! running it opens a window and plays sound:
+//! fit the window, with its sound on a "cutscene" bus:
 //!
 //! ```sh
 //! cargo run --example video_player --features video -- intro.webm

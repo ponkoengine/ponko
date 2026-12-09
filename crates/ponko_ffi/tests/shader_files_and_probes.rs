@@ -1,6 +1,7 @@
 //! Shader, effect and compute shader files, and reflection probes, from C.
 //! Shaders are validated at load time without a GPU, and probes bake into
 //! headless render targets, so both run here.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::{CString, c_void};
 use std::path::PathBuf;

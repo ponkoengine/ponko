@@ -1,6 +1,7 @@
 //! The scene stage of the custom passes from C: compute passes that read
 //! this frame's lit image (`RenderPasses::scene_compute`) and effects that
 //! write render targets (`RenderPasses::target_effects`).
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 
 use PonkoStatus::*;
