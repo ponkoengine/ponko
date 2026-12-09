@@ -614,8 +614,8 @@ put back.
 
 Save and Save as wait for Stop: while the game plays, the world is what
 the game made of it, not the scene you are editing, and saving it would
-write the game's moves into the level. To save what playing made, press
-**Keep** first.
+write the game's moves into the level. Stop, keep the edits you want,
+then save.
 
 ## Layout, recent projects and settings
 
