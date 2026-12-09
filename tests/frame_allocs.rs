@@ -186,10 +186,7 @@ fn audio() -> (Count, PerfReport) {
     let game = Game::new("audio", 320, 240).system(blip);
     measure(game, |ctx| {
         let rate = 44_100;
-        let looping = SoundParams {
-            looping: true,
-            ..Default::default()
-        };
+        let looping = SoundParams::default().with_looping(true);
         let song = ctx.audio.create(rate, &tone(rate, 2.0, 220.0));
         ctx.audio.play_ex(song, looping);
         let wind = ctx.audio.create(rate, &tone(rate, 1.0, 90.0));
