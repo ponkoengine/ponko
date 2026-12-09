@@ -1,0 +1,439 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 0.0
+        },
+        "Transform2D": {
+          "position": [
+            1096.73974609375,
+            155.9332275390625
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Walker": {
+          "heading": 2.9740664958953857,
+          "speed": 31.902137756347656
+        }
+      },
+      "entity": 2
+    },
+    {
+      "components": {
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 0.0
+        },
+        "Transform2D": {
+          "position": [
+            240.5539093017578,
+            230.2396240234375
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Walker": {
+          "heading": 1.7108571529388428,
+          "speed": 73.72512817382812
+        }
+      },
+      "entity": 3
+    },
+    {
+      "components": {
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 0.0
+        },
+        "Transform2D": {
+          "position": [
+            735.7455444335938,
+            422.56549072265625
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Walker": {
+          "heading": 4.218527793884277,
+          "speed": 79.74343872070312
+        }
+      },
+      "entity": 4
+    },
+    {
+      "components": {
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 0.0
+        },
+        "Transform2D": {
+          "position": [
+            170.64300537109375,
+            453.2401123046875
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Walker": {
+          "heading": 2.0269863605499268,
+          "speed": 59.32255554199219
+        }
+      },
+      "entity": 5
+    },
+    {
+      "components": {
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 0.0
+        },
+        "Transform2D": {
+          "position": [
+            570.9727783203125,
+            222.0265655517578
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Walker": {
+          "heading": 3.3948261737823486,
+          "speed": 88.76011657714844
+        }
+      },
+      "entity": 6
+    },
+    {
+      "components": {
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 0.0
+        },
+        "Transform2D": {
+          "position": [
+            919.1990966796875,
+            266.63140869140625
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Walker": {
+          "heading": 4.611429691314697,
+          "speed": 82.50274658203125
+        }
+      },
+      "entity": 7
+    },
+    {
+      "components": {
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 0.0
+        },
+        "Transform2D": {
+          "position": [
+            1097.5421142578125,
+            353.78375244140625
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Walker": {
+          "heading": 4.74031925201416,
+          "speed": 86.0256118774414
+        }
+      },
+      "entity": 8
+    },
+    {
+      "components": {
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 0.0
+        },
+        "Transform2D": {
+          "position": [
+            949.32177734375,
+            523.008056640625
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Walker": {
+          "heading": 2.6579813957214355,
+          "speed": 67.36671447753906
+        }
+      },
+      "entity": 9
+    },
+    {
+      "components": {
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 0.0
+        },
+        "Transform2D": {
+          "position": [
+            1025.306396484375,
+            405.59783935546875
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Walker": {
+          "heading": 1.3227730989456177,
+          "speed": 78.31549835205078
+        }
+      },
+      "entity": 10
+    },
+    {
+      "components": {
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 0.0
+        },
+        "Transform2D": {
+          "position": [
+            1013.834228515625,
+            577.7352294921875
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Walker": {
+          "heading": 2.6645257472991943,
+          "speed": 56.656585693359375
+        }
+      },
+      "entity": 11
+    },
+    {
+      "components": {
+        "Attached": {
+          "offset": [
+            14.17376708984375,
+            -436.0880432128906
+          ],
+          "rotation": 0.0,
+          "to": 4294967309
+        },
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 0.0
+        },
+        "Transform2D": {
+          "position": [
+            1220.14208984375,
+            -54.2369384765625
+          ],
+          "rotation": 0.7853981852531433,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Walker": {
+          "heading": 4.628573417663574,
+          "speed": 68.3660888671875
+        }
+      },
+      "entity": 4294967308
+    },
+    {
+      "components": {
+        "Children": [
+          4294967308
+        ],
+        "Sprite": {
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "region": null,
+          "texture": "crab.png",
+          "z": 0.0
+        },
+        "Transform2D": {
+          "position": [
+            583.3757934570312,
+            542.43994140625
+          ],
+          "rotation": 0.7853981852531433,
+          "scale": [
+            2.0,
+            2.0
+          ]
+        },
+        "Walker": {
+          "heading": 5.443452835083008,
+          "speed": 70.61253356933594
+        }
+      },
+      "entity": 4294967309
+    }
+  ],
+  "format": "ponko-world",
+  "not_saved": {},
+  "resources": {},
+  "version": 1
+}
