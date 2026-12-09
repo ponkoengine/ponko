@@ -638,3 +638,49 @@ mod declared_replication_misuse {
         });
     }
 }
+
+// ---- 2D transforms past the last snapshot --------------------------------
+
+mod transform_2d_extrapolation {
+    use std::f32::consts::PI;
+
+    use ponko::net::Interpolate;
+    use ponko::prelude::{Vec2, vec2};
+
+    type Transform = ponko::d2::Transform;
+
+    fn near(a: f32, b: f32) {
+        assert!((a - b).abs() < 1e-4, "{a} != {b}");
+    }
+
+    #[test]
+    fn a_2d_transform_keeps_its_last_speed_and_spin_and_its_scale() {
+        // 0.1 s apart: moved 2 right and turned 0.3 rad.
+        let prev = Transform::at(vec2(0.0, 0.0)).rotated(0.1).scaled(Vec2::splat(1.0));
+        let last = Transform::at(vec2(2.0, 0.0)).rotated(0.4).scaled(Vec2::splat(2.0));
+        // Half a span ahead: another 1 right and 0.15 rad.
+        let ahead = Transform::extrapolate(&prev, &last, 0.1, 0.05);
+        assert!(ahead.position.distance(vec2(3.0, 0.0)) < 1e-4, "{:?}", ahead.position);
+        near(ahead.rotation, 0.55);
+        // The scale isn't guessed: the last one stays.
+        assert_eq!(ahead.scale, Vec2::splat(2.0));
+    }
+
+    #[test]
+    fn a_2d_transform_spinning_through_the_half_turn_keeps_spinning_the_same_way() {
+        // From just short of +π to just past it (stored as -π + 0.1): a spin
+        // of +0.2 rad, not -6.08 the long way.
+        let prev = Transform::at(Vec2::ZERO).rotated(PI - 0.1);
+        let last = Transform::at(Vec2::ZERO).rotated(-PI + 0.1);
+        let ahead = Transform::extrapolate(&prev, &last, 1.0, 1.0);
+        near(ahead.rotation, -PI + 0.3);
+    }
+
+    #[test]
+    fn a_2d_transform_without_a_time_between_its_snapshots_stays_at_the_last() {
+        let prev = Transform::at(vec2(0.0, 0.0));
+        let last = Transform::at(vec2(5.0, 1.0)).rotated(1.0);
+        assert_eq!(Transform::extrapolate(&prev, &last, 0.0, 0.5), last);
+        assert_eq!(Transform::extrapolate(&prev, &last, -1.0, 0.5), last);
+    }
+}

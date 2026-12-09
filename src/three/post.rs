@@ -1470,12 +1470,15 @@ impl PostUniform {
 
     /// The same, for HDR output reaching `headroom` times SDR white:
     /// the tone mapped highlights open up to it, and the scaling pass
-    /// clamps to it instead of to white. `None` (or a headroom of 1 or less)
-    /// keeps the SDR frame exactly as it was.
+    /// clamps to it instead of to white. `None` keeps the SDR frame exactly
+    /// as it was. A headroom of 1 or less keeps the SDR curve, and only
+    /// records the headroom as 1: HDR output draws into a float image,
+    /// which doesn't clip to white as an SDR target does, so the tone
+    /// mapping pass clamps to it (`post.wgsl`'s `fs_tonemap`).
     pub fn hdr(mut self, headroom: Option<f32>) -> Self {
-        if let Some(h) = headroom.filter(|h| h.is_finite() && *h > 1.0) {
-            self.mode[3] = 1;
-            self.camera[2] = h;
+        if let Some(h) = headroom.filter(|h| h.is_finite()) {
+            self.mode[3] = u32::from(h > 1.0);
+            self.camera[2] = h.max(1.0);
         }
         self
     }

@@ -17,6 +17,9 @@ pub(crate) enum Action {
     SaveAs,
     Undo,
     Redo,
+    Copy,
+    Cut,
+    Paste,
     Duplicate,
     Delete,
     Rename,
@@ -35,13 +38,16 @@ pub(crate) enum Action {
 
 impl Action {
     /// Every action, in the order the shortcuts list shows them.
-    pub const ALL: [Action; 20] = [
+    pub const ALL: [Action; 23] = [
         Action::New,
         Action::Open,
         Action::Save,
         Action::SaveAs,
         Action::Undo,
         Action::Redo,
+        Action::Copy,
+        Action::Cut,
+        Action::Paste,
         Action::Duplicate,
         Action::Delete,
         Action::Rename,
@@ -67,6 +73,9 @@ impl Action {
             Action::SaveAs => "save_as",
             Action::Undo => "undo",
             Action::Redo => "redo",
+            Action::Copy => "copy",
+            Action::Cut => "cut",
+            Action::Paste => "paste",
             Action::Duplicate => "duplicate",
             Action::Delete => "delete",
             Action::Rename => "rename",
@@ -93,6 +102,9 @@ impl Action {
             Action::SaveAs => "Save as",
             Action::Undo => "Undo",
             Action::Redo => "Redo",
+            Action::Copy => "Copy the selection",
+            Action::Cut => "Cut the selection",
+            Action::Paste => "Paste what was copied or cut",
             Action::Duplicate => "Duplicate the selection",
             Action::Delete => "Delete the selection",
             Action::Rename => "Rename the selection",
@@ -127,6 +139,9 @@ impl Action {
             Action::SaveAs => vec![k(cs, Key::S)],
             Action::Undo => vec![k(c, Key::Z)],
             Action::Redo => vec![k(cs, Key::Z), k(c, Key::Y)],
+            Action::Copy => vec![k(c, Key::C)],
+            Action::Cut => vec![k(c, Key::X)],
+            Action::Paste => vec![k(c, Key::V)],
             Action::Duplicate => vec![k(c, Key::D)],
             Action::Delete => vec![k(none, Key::Delete), k(none, Key::Backspace)],
             Action::Rename => vec![k(none, Key::F2)],
@@ -185,7 +200,21 @@ impl Keymap {
                 && i.modifiers.command == s.modifiers.command
                 && i.modifiers.shift == s.modifiers.shift
                 && i.modifiers.alt == s.modifiers.alt
-        })
+        }) || self.clipboard_event(i, action)
+    }
+
+    /// The window turns the platform's Ctrl+C, Ctrl+X and Ctrl+V (⌘ on
+    /// macOS, and the Copy, Cut and Paste keys) into clipboard events
+    /// instead of key presses. They count as Copy, Cut and Paste while
+    /// those still have their default key; rebound, only the new key does.
+    fn clipboard_event(&self, i: &egui::InputState, action: Action) -> bool {
+        let wanted: fn(&egui::Event) -> bool = match action {
+            Action::Copy => |e| matches!(e, egui::Event::Copy),
+            Action::Cut => |e| matches!(e, egui::Event::Cut),
+            Action::Paste => |e| matches!(e, egui::Event::Paste(_)),
+            _ => return false,
+        };
+        action.defaults().iter().all(|d| self.keys(action).contains(d)) && i.events.iter().any(wanted)
     }
 
     /// The other actions already bound to `shortcut`.
@@ -345,6 +374,32 @@ mod tests {
         assert_eq!(press(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT), (false, true));
         assert_eq!(press(Key::Y, Modifiers::COMMAND), (false, true));
         assert_eq!(press(Key::Z, Modifiers::NONE), (false, false));
+    }
+
+    #[test]
+    fn the_windows_copy_cut_and_paste_events_count_until_rebound() {
+        let fired = |map: &Keymap, event: egui::Event| {
+            let egui = egui::Context::default();
+            let mut hit = Vec::new();
+            let input = egui::RawInput {
+                events: vec![event],
+                ..Default::default()
+            };
+            let mut out = egui.run_ui(input, |ui| {
+                hit = [Action::Copy, Action::Cut, Action::Paste]
+                    .into_iter()
+                    .filter(|&a| ui.input(|i| map.pressed(i, a)))
+                    .collect();
+            });
+            out.textures_delta.clear();
+            hit
+        };
+        let mut map = Keymap::default();
+        assert_eq!(fired(&map, egui::Event::Copy), [Action::Copy]);
+        assert_eq!(fired(&map, egui::Event::Cut), [Action::Cut]);
+        assert_eq!(fired(&map, egui::Event::Paste("x".into())), [Action::Paste]);
+        map.set(Action::Copy, vec![parse("Ctrl+K").unwrap()]);
+        assert!(fired(&map, egui::Event::Copy).is_empty(), "rebound: only Ctrl+K copies");
     }
 
     #[test]

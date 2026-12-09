@@ -976,6 +976,7 @@ fn nearby_assets(name: &str, roots: &[PathBuf]) -> String {
         .to_string_lossy()
         .to_lowercase();
     let mut nearby = Vec::new();
+    let mut every = Vec::new();
     for root in roots {
         let folder = root.join(requested.parent().unwrap_or_else(|| Path::new("")));
         if let Ok(entries) = std::fs::read_dir(folder) {
@@ -984,16 +985,33 @@ fn nearby_assets(name: &str, roots: &[PathBuf]) -> String {
                 let lower = candidate.to_lowercase();
                 let common = lower.chars().zip(filename.chars()).take_while(|(a, b)| a == b).count();
                 if lower == filename || common >= 2 || Path::new(&candidate).file_stem() == requested.file_stem() {
-                    nearby.push(candidate);
+                    nearby.push(candidate.clone());
                 }
+                every.push(candidate);
             }
         }
     }
+    // The closest name by edits (a swapped pair of letters, one missing or
+    // extra, another case), whatever it starts with.
+    let known: Vec<&str> = every.iter().map(String::as_str).collect();
+    let closest = crate::suggest::suggestions(&filename, &known)
+        .first()
+        .map(ToString::to_string);
+    nearby.extend(closest.clone());
     nearby.sort();
     nearby.dedup();
     nearby.truncate(8);
+    let did_you_mean = closest.map_or(String::new(), |closest| {
+        let parent = name.rsplit_once('/').map_or("", |(parent, _)| parent);
+        let path = if parent.is_empty() {
+            closest
+        } else {
+            format!("{parent}/{closest}")
+        };
+        format!("\nDid you mean \"{path}\"?")
+    });
     format!(
-        "\nCheck spelling and case, or place the file under one of these assets/ folders. Nearby names: {}",
+        "\nCheck spelling and case, or place the file under one of these assets/ folders. Nearby names: {}{did_you_mean}",
         if nearby.is_empty() {
             "(none)".into()
         } else {

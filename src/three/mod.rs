@@ -47,7 +47,7 @@ pub use bake::{
     Lightmapped, MAX_LIGHTMAP_PAGES, Unbaked, WorldBake, bake_lighting,
 };
 mod clip;
-mod collect;
+pub(crate) mod collect;
 mod compute;
 mod effect;
 mod environment_map;

@@ -14,7 +14,10 @@ fn surface(s: Surface) -> Surface {
     let count = i32(material.custom[0].x);
     // The weights, clamped half a texel in so the edges don't wrap around.
     let half = 0.5 / vec2<f32>(textureDimensions(custom_array2));
-    let area = clamp((s.world.xz - material.custom[3].xy) * material.custom[3].zw, half, 1.0 - half);
+    // Where the surface is in the world (camera-relative rendering draws
+    // from `ponko_render_origin()`): the weights and textures are fixed there.
+    let world = s.world + ponko_render_origin();
+    let area = clamp((world.xz - material.custom[3].xy) * material.custom[3].zw, half, 1.0 - half);
     let last = i32(textureNumLayers(custom_array2)) - 1;
     let low = textureSample(custom_array2, material_sampler, area, 0);
     let high = textureSample(custom_array2, material_sampler, area, min(1, last));
@@ -56,7 +59,7 @@ fn surface(s: Surface) -> Surface {
         let k = scales[i];
         // From above: u along +X, the image's up along -Z.
         if tri.y > 0.02 {
-            let uv = s.world.xz * k;
+            let uv = world.xz * k;
             albedo += textureSampleGrad(custom_array0, material_sampler, uv, i, dx.xz * k, dy.xz * k).rgb * (w * tri.y);
             if normals {
                 let m = textureSampleGrad(custom_array1, material_sampler, uv, i, dx.xz * k, dy.xz * k).xyz * 2.0 - 1.0;
@@ -66,7 +69,7 @@ fn surface(s: Surface) -> Surface {
         }
         // From the side facing X: u along Z (mirrored on the -X side), up along +Y.
         if tri.x > 0.02 {
-            let uv = vec2<f32>(s.world.z * flip.x, -s.world.y) * k;
+            let uv = vec2<f32>(world.z * flip.x, -world.y) * k;
             let gx = vec2<f32>(dx.z * flip.x, -dx.y) * k;
             let gy = vec2<f32>(dy.z * flip.x, -dy.y) * k;
             albedo += textureSampleGrad(custom_array0, material_sampler, uv, i, gx, gy).rgb * (w * tri.x);
@@ -78,7 +81,7 @@ fn surface(s: Surface) -> Surface {
         }
         // From the side facing Z: u along X (mirrored on the +Z side), up along +Y.
         if tri.z > 0.02 {
-            let uv = vec2<f32>(-s.world.x * flip.y, -s.world.y) * k;
+            let uv = vec2<f32>(-world.x * flip.y, -world.y) * k;
             let gx = vec2<f32>(-dx.x * flip.y, -dx.y) * k;
             let gy = vec2<f32>(-dy.x * flip.y, -dy.y) * k;
             albedo += textureSampleGrad(custom_array0, material_sampler, uv, i, gx, gy).rgb * (w * tri.z);

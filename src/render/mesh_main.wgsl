@@ -51,7 +51,10 @@ fn world_vertex(input: VertexIn) -> Vertex {
     let in = static_instance(input);
     // The matrix's last row is (0, 0, 0, 1); the first slot of it carries the
     // model's decal layers instead (see instance_decal_layers).
-    let model = mat4x4<f32>(vec4<f32>(in.m0.xyz, 0.0), vec4<f32>(in.m1.xyz, 0.0), vec4<f32>(in.m2.xyz, 0.0), vec4<f32>(in.m3.xyz, 1.0));
+    // Camera-relative rendering: the translation from the render origin
+    // (exact in f32 near the camera), so nothing large is multiplied.
+    let at = in.m3.xyz - frame.render_origin.xyz;
+    let model = mat4x4<f32>(vec4<f32>(in.m0.xyz, 0.0), vec4<f32>(in.m1.xyz, 0.0), vec4<f32>(in.m2.xyz, 0.0), vec4<f32>(at, 1.0));
     // For a scale-rotate matrix M = R S, the normal matrix R S^-1 is M S^-2.
     let scale = vec3<f32>(length(in.m0.xyz), length(in.m1.xyz), length(in.m2.xyz));
     let normal = mat3x3<f32>(in.m0.xyz, in.m1.xyz, in.m2.xyz) * (in.normal / max(scale * scale, vec3<f32>(1e-12)));
@@ -62,7 +65,7 @@ fn world_vertex(input: VertexIn) -> Vertex {
     v.uv = material_uv(in.uv);
     v.color = tinted(in.color, in.vertex_color);
     v.uv1 = in.uv1;
-    v.origin = in.m3.xyz;
+    v.origin = at;
     var out = vertex(v);
     out.origin = v.origin;
     return out;

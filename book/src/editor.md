@@ -53,7 +53,7 @@ makes the same edits through the same undo history (see
 
 | Part | What it has |
 |---|---|
-| Menu bar | **File** (New scene, Open, Open recent, Save, Save as, Save selection as prefab, Reload from disk), **Edit** (Undo, Redo, Duplicate, Rename, Delete, New entity), **Author** (the [authoring windows](#authoring-particles-tiles-animation-graphs-materials-and-terrain)), **Window** (the asset panel on or off), **Help** (Shortcuts), the [play bar](#play-mode), the view (2D or 3D) and the gizmo's mode, axes and snapping |
+| Menu bar | **File** (New scene, Open, Open recent, Save, Save as, Save selection as prefab, Reload from disk), **Edit** (Undo, Redo, Copy, Cut, Paste, Duplicate, Rename, Delete, New entity), **Author** (the [authoring windows](#authoring-particles-tiles-animation-graphs-materials-and-terrain)), **Window** (the asset panel on or off), **Help** (Shortcuts), the [play bar](#play-mode), the view (2D or 3D) and the gizmo's mode, axes and snapping |
 | Hierarchy (left) | Every entity under what it hangs off. Click to select, Shift or Ctrl+click to add to the selection, drag onto another row to attach (the whole selection moves with the dragged row), drag onto *drop here to detach* to make a root. Double-click or F2 renames; a right click has Rename, Duplicate, New child, Detach and Delete |
 | Inspector (right) | A prefab instance's [overrides](#prefab-instances-and-overrides), then the selected entity's components, editable in place, **Add component** and **Remove**; below them resources and performance, as in the [inspector](inspector.md) |
 | Assets (bottom) | The [asset panel](#the-asset-panel): the assets folder as a tree, thumbnails, search, and the selected asset's details and import settings |
@@ -70,6 +70,7 @@ changes.
 | Ctrl+N, Ctrl+O | New scene, open a scene or prefab |
 | Ctrl+S, Ctrl+Shift+S | Save (an untitled document asks for a file), save as |
 | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y | Undo, redo |
+| Ctrl+C, Ctrl+X, Ctrl+V | [Copy, cut and paste](#copy-and-paste) the selection, also into another scene |
 | Ctrl+D, Delete | Duplicate, delete the selection (with what hangs off it) |
 | F2 | Rename the selection |
 | W, E, R | The move, rotate and scale gizmo |
@@ -125,6 +126,37 @@ gone). Opening or reloading a file starts a fresh history.
 
 Closing the window with unsaved changes asks first: **Save**, **Don't
 save** or **Cancel**.
+
+## Copy and paste
+
+**Edit → Copy** (Ctrl+C) takes the selection with what hangs off it, as
+Duplicate and Delete do: what is attached to it, a prefab instance's
+parts, skins and joints. **Paste** (Ctrl+V) spawns copies of it, as one
+undo step, and selects them; **Cut** (Ctrl+X) copies, then deletes the
+selection as one undo step.
+
+What was copied stays when you open another scene or prefab, so this is
+how things move from one level to another. Pasted into the scene they
+came from while the originals are still there, the copies go a little to
+the side (further with each paste); into another scene, or after a cut,
+they land exactly where the originals were.
+
+- Links between the copied entities (attachments, prefab parts, a
+  component of your game that names another copied entity) name the
+  copies.
+- A copied entity that hung off something you didn't copy is pasted as a
+  root, where it was in the world.
+- A component that names an entity you didn't copy still names it when
+  pasted into the same scene; pasted into another scene it names no
+  entity, never whatever has that id there.
+
+The copy is kept as text, a small versioned JSON document
+(`"format": "ponko-clipboard"`), on the editor window's clipboard. That
+clipboard is the editor's own, not the operating system's, so a copy
+pastes within one editor, into any scene or prefab it opens. Text that
+isn't a copy of entities is refused with a message, and a text field that
+has the keyboard keeps Ctrl+C and Ctrl+V for itself. Pasted entities save like any other: scene
+and prefab files don't change.
 
 ## Scenes and prefabs
 
@@ -678,7 +710,9 @@ the same way, and so are the sections and buttons of the
 
 Everything behind the panels is tested without a window: the history and
 its merged drags, the unsaved marker, scene and prefab round trips, the
-file watch, the gizmos' math, and the panels themselves driven by fake
+file watch, copy, cut and paste (into the same scene and another one, through
+the clipboard's text, saved and opened again, and undone back to the very
+file saved before), the gizmos' math, and the panels themselves driven by fake
 mouse and keyboard input: Ctrl+S, F2, the close question, dragging a hierarchy row onto another, dragging a number
 in the inspector, and snapped move, rotate and scale drags in 2D and in a
 3D game, each one undo step. The newer parts are tested the same way:

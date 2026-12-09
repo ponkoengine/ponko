@@ -369,7 +369,17 @@ impl Renderer3D {
             return;
         };
         let mut theirs = *main;
-        let unjittered = vm_frame.view_proj;
+        // Camera-relative rendering: the held items' camera from the main
+        // view's render origin too (they share its lights).
+        let origin = glam::Vec3::from_slice(&main.render_origin[..3]);
+        let unjittered = if origin == glam::Vec3::ZERO {
+            vm_frame.view_proj
+        } else {
+            Mat4::from_cols_array_2d(&super::frame::from_origin(
+                vm_frame.view_proj.to_cols_array_2d(),
+                origin,
+            ))
+        };
         let view_proj = jitter * unjittered;
         theirs.view_proj = view_proj.to_cols_array_2d();
         theirs.inv_view_proj = view_proj.inverse().to_cols_array_2d();
@@ -378,8 +388,14 @@ impl Renderer3D {
         {
             pass.jittered = view_proj;
         }
-        let previous = pass.previous.filter(|_| past).unwrap_or(unjittered);
-        pass.previous = Some(unjittered);
+        // Kept absolute, so a render origin that moved since restates it.
+        let previous = pass.previous.filter(|_| past).unwrap_or(vm_frame.view_proj);
+        pass.previous = Some(vm_frame.view_proj);
+        let previous = if origin == glam::Vec3::ZERO {
+            previous
+        } else {
+            Mat4::from_cols_array_2d(&super::frame::from_origin(previous.to_cols_array_2d(), origin))
+        };
         theirs.previous_view_proj = previous.to_cols_array_2d();
         theirs.reprojection = sliver_reprojection(
             Mat4::from_cols_array_2d(&main.unjittered_view_proj),

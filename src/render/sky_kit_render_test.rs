@@ -598,6 +598,61 @@ fn interleaved_presets_march_a_quarter_and_settle_on_the_same_clouds() {
     stage.finish();
 }
 
+/// The clouds seen after a world origin shift of `delta` (the camera and
+/// the ground move with it), with the billows also nudged by `nudge` (the
+/// negative control: where they went before they followed a shift).
+fn clouds_after_a_shift(stage: &mut Stage, delta: Vec3, nudge: Vec2) -> Image {
+    crate::origin::shift(&mut stage.ctx, delta);
+    stage.renderer.shift_origin(
+        &stage.device,
+        &stage.queue,
+        delta,
+        &stage.ctx.gfx.assets3d.instance_batches,
+    );
+    stage.renderer.nudge_billows(nudge);
+    let image = stage.settled(SETTLE);
+    // Back where it started, for the next look.
+    stage.renderer.nudge_billows(-nudge);
+    crate::origin::shift(&mut stage.ctx, -delta);
+    stage.renderer.shift_origin(
+        &stage.device,
+        &stage.queue,
+        -delta,
+        &stage.ctx.gfx.assets3d.instance_batches,
+    );
+    image
+}
+
+#[test]
+fn volumetric_clouds_stay_where_they_were_in_the_sky_across_an_origin_shift() {
+    let Some(mut stage) = stage((96, 64), None) else { return };
+    if !marches_clouds(&stage) {
+        return;
+    }
+    set_time(&mut stage, 15.0, SkyKit::default());
+    look(&mut stage, vec3(0.0, 2.0, 0.0), -Vec3::Z, 30.0);
+    let before = stage.settled(SETTLE * 2);
+    let delta = vec3(4096.0, 0.0, -2048.0);
+    let same = Tolerance {
+        channel: 12,
+        outliers: 0.03,
+        edge: 0,
+    };
+    let after = clouds_after_a_shift(&mut stage, delta, Vec2::ZERO);
+    let d = diff_within(&after, &before, same);
+    // Negative control: billows that moved by 0.3 times the shift, as
+    // they did before they followed it.
+    let jumped = clouds_after_a_shift(&mut stage, delta, vec2(delta.x, delta.z) * 0.3);
+    let control = diff_within(&jumped, &before, same);
+    eprintln!("after the shift against before: {d}; billows jumped by 0.3 of it: {control}");
+    assert!(d.within(same), "the clouds move across an origin shift: {d}");
+    assert!(
+        !control.within(same),
+        "billows that jumped pass too ({control}): the check compares nothing"
+    );
+    stage.finish();
+}
+
 // ---------------------------------------------------------------------------
 // Cost.
 
