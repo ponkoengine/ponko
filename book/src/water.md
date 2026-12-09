@@ -78,6 +78,9 @@ stretches; floating bodies drift with the current too.
 
 ### The sun's glint
 
+> **Not in 0.2.0.** On `main`, for 0.2.1. With 0.2.0 from crates.io,
+> [depend on `main`](getting-started.md#your-first-game) to use it now.
+
 The sun's glint on the surface (the bright, broken pillar a low sun draws
 over wavy water) has two settings, a `WaterGlint`, fixed when the water is
 spawned with `Water::spawn_with_glint(ctx, desc, glint)` (`try_spawn_with_glint`

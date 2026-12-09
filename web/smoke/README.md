@@ -13,9 +13,10 @@ order:
    (HTTP 200); a texture also decoded at its real size. In the 2D fixture, an
    image and streamed music from the game's in-memory asset source loaded by
    name without being fetched.
-3. **Progress**: the fixed-step simulation keeps ticking (at least 60 ticks
-   in 3 seconds, a third of the 60 Hz rate; a coarse bound, not a frame-rate
-   assertion, kept above the `stall` self-test's 20 ticks).
+3. **Progress**: the game draws another frame and advances at least 60 ticks.
+   Three seconds without a new tick while waiting for the target counts as a
+   stall. The `stall` self-test stops at tick 20 even if it keeps drawing.
+   In editor mode only the new frame is required.
 4. **Input**: a click on the canvas reaches the game, then each `--press` key.
    **Music** (`--music required`, the 2D fixture): music the game started
    during setup waits for that click. Before it, the game reports

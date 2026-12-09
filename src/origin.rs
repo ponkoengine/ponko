@@ -27,13 +27,16 @@
 //!   draws between (moved, not made again: contacts, velocities and sleep
 //!   carry on);
 //! - sounds playing at a fixed place;
-//! - the renderer: instance batches and instance cells, 3D particles,
+//! - the renderer: instance batches and instance cells, crowds (their
+//!   clips play on), 3D particles,
 //!   [`Trail3D`](crate::d3::Trail) points, the terrain height map, far
 //!   terrain's meshes, and what the renderer keeps from the last frame.
 //!   A [`LargeTerrain`](crate::terrain::LargeTerrain)'s tiles are entities,
 //!   so they move with the transforms, and its next update reads the new
 //!   origin; a [`FarTerrain`](crate::terrain::FarTerrain)'s next update
-//!   does the same.
+//!   does the same, and so does a [`Water`](crate::water::Water) body's
+//!   (its waves, ripples and detail patterns stay where they were on the
+//!   ground; it builds its shaders again).
 //!
 //! The rule for engine types: one whose update takes the [`Ctx`] follows
 //! the origin by itself, with no call. One that never sees the `Ctx` has a

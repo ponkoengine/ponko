@@ -7,6 +7,8 @@ it to 0.x; [STABILITY.md](STABILITY.md) says what that covers.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
 Ponko 0.2 grows the engine from "a fast 2D and 3D core" into one you can
 ship a whole game with. It adds the tools around the code (an editor, an
 asset cooker, packaging, crash reports), the systems most games need
@@ -67,6 +69,41 @@ code before and after.
   [Coming from Bevy](https://ponko.dev/guide/from-bevy.html), [maturity levels](https://ponko.dev/guide/maturity.html) on every
   chapter, and three reference games: [Ember Hop](https://ponko.dev/guide/ember-hop.html),
   [Shard Grove](https://ponko.dev/guide/shard-grove.html) and [Legions](https://ponko.dev/guide/legions.html).
+
+**How 0.2.0 was cut and checked**
+
+- **From the candidate.** 0.2.0 is `v0.2.0-rc.1` with five fixes found
+  during the candidate week (#816, #819, #836, #837, #854), the gallery's
+  address (#721) and three render test fixes, on the `release-0.2` branch
+  (#787). The maintainer decided to release it without a second candidate
+  and without another week of testing, so the fixes since rc.1 were not
+  published as a candidate first. `main` is released as 0.2.1 after it.
+- **Checked on macOS only**, at `d5167d62` (this release's revision except
+  for these notes): macOS 27.2.1 on an Apple M4 Max, Metal, Rust 1.100.1.
+  The list of checks (`scripts/run-checks.py`, every job that runs on
+  macOS, no windowed steps): 85 steps passed, 1 failed, 87 skipped (the
+  Windows and Linux jobs, the jobs the list runs on Linux only such as
+  clippy, Miri, the Semver check, docs and the API snapshots, the windowed
+  steps, the iOS and Android builds, and the steps that need a pull
+  request). The failure was the 3D page of the WebGPU browser check,
+  which stalled on a machine at a load average of 150 to 180 (16 ticks in
+  3 s); run alone it stalled once more and then passed. The offscreen
+  render tests on the `webgl2` tier: 938 passed, 0 failed. `cargo publish
+  --workspace --dry-run`, the agent acceptance suite's replay (11 of 11
+  tasks, 36 of 36 checks, 50 of 50 negative controls) and
+  `release-check.py check v0.2.0` passed.
+- **Not done for this release:** the list of checks on Windows and on
+  Linux at this revision (the last Windows runs were on `main` before the
+  candidate, #528; Linux has no recorded run, #500); the four-hour soaks
+  of the reference games; a real agent on the acceptance suite (only its
+  replay ran); the wall-clock benchmark baseline on an idle machine; and
+  the coverage measurement's line counts: the instrumented workspace run
+  finished (11,729 tests passed, 0 failed, 74 ignored, on the same
+  machine with the nightly of 2026-12-05) but was stopped while writing
+  its report to free disk space, so no percentage is recorded.
+- **Maturity.** No chapter is "proven" in 0.2.0: proven needs a recorded
+  run on Linux, macOS and Windows, and only macOS is recorded, so the
+  chapters that were proven are "tested" until those records land (#474).
 
 ### Breaking changes
 
@@ -3579,6 +3616,9 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
 - Web games expose their startup result through `ponko::web::on_startup` in
   Rust and `onPonkoStartup` in the generated JavaScript. Startup errors include
   the engine's error kind and message.
+- `web/smoke/safari.mjs`: plays the gallery's 3D pages in the Safari app on
+  a Mac, each with a cold shader cache, and checks that each draws and keeps
+  drawing (a windowed step of the `web-examples` check).
 
 **Tools: editor, inspector and agents**
 - `ponko_cli`, a new crate with the `ponko` command: `ponko new <path>
@@ -5943,6 +5983,10 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
   the 3D walker straight from its loops.
 - C++: the `set_sim_speed` documentation says what it accepts (any speed of 0
   or more; 0.25 is slow motion), not "1 to 64".
+- The web gallery of the examples is published to Cloudflare Pages at
+  https://examples.ponko.dev/ with `wrangler pages deploy`, instead of a
+  `gh-pages` branch on GitHub Pages. Its address is the one line in
+  `GALLERY_URL`, which the gallery and the release notes read.
 
 **Development and releases**
 - Benchmark baselines and the numbers quoted in the docs were measured again
@@ -6531,6 +6575,20 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
   ("mapped GPU buffer is 0 bytes"). Safari there sometimes gives an empty
   range for a buffer made mapped, so on WebGPU new buffers are now made
   empty and filled through the queue. Native builds still map them.
+- Screen effects, target effects and target cameras now run when they are
+  the only content in a 3D scene, including on the WebGL2 tier.
+- A pass taken off `ctx.scene3d.passes` (a compute pass of either stage, a
+  screen or target effect, a target camera) no longer runs one more frame
+  when the scene has nothing else 3D in it (no meshes, particles, lines or
+  3D text). The frame
+  was skipped, so the renderer drew the last frame's lists again; a scene
+  that just emptied is now prepared once, empty, to take them back.
+- `bake_lighting_gpu` no longer leaks shadowed sun and lamp light into its
+  lightmaps and probes on Direct3D 12 with AMD's driver: that driver compiled
+  the shader's local traversal stack wrong, so shadow rays missed what they
+  should hit and a closed room baked several times too bright. The stack is
+  now a per-invocation private array; other backends and drivers bake the
+  same light as before.
 
 **Animation**
 - A wall nearer than a hundredth of the near plane's distance beyond it no
@@ -6668,6 +6726,11 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
 - The water's CPU wave field kept its last moments by the time folded into
   the 200 s period but looked them up by the time asked, so after the first
   200 s of a game every query worked out its moment again.
+- A `d3::NavAgent` without avoidance no longer stands still when its route
+  crosses a navmesh tile border at a point that falls exactly on the seam,
+  for example a straight route along X or Z through a border, or one whose
+  corner or destination lies on it (#797). The route now steps to that point
+  on the polygon it is on. Routes that worked before are unchanged.
 
 **Networking**
 - The networking guide said `libsteam_api` was in `target/<profile>/` to
@@ -6678,6 +6741,11 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
 - Message endpoints attempt the first hello on their first poll, even after a
   long startup. Polling caps the time charged toward peer silence so one
   stalled frame cannot consume the whole timeout.
+- On Windows, `NetMessages::poll` and `LobbyClient::poll` no longer fail
+  with `ConnectionReset` (os error 10054) after a packet went to a port
+  nobody listens on, for example while a client waits for a server or a
+  lobby that isn't up yet; the WebRTC endpoints' socket skips it too. In C++
+  this was an uncaught `ponko::error` from `lobby::poll()`.
 
 **Web, mobile and platforms**
 - `examples/cpp` links the threads library, which programs on glibc before
@@ -6781,6 +6849,17 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
 - Tests run startup on a thread with 512 KB of stack: the headless startup
   always, the whole windowed one on Windows as an opt-in check (it opens a
   window).
+- 3D games in Safari on WebGPU no longer freeze, or lose the device, right
+  after setup on a first visit. Safari compiles each pipeline in its GPU
+  process, and a frame shown while about 15 seconds of compiling was queued
+  ahead of it left the canvas stuck. Now, while the browser compiles, the
+  engine draws offscreen and holds frames back until the GPU reports the work
+  done. The console notes how long it waited. The upload timer also no longer
+  maps its staging buffers on a browser's WebGPU, so they can't come back
+  empty (`RangeError: Length out of range of buffer`).
+- `ponko package --target android` on Windows sets `CC_<target>` and the
+  linker to the NDK clang path with backslashes only, not
+  `toolchains/llvm/prebuilt\<host>\bin` with both kinds of separator.
 
 **Tools: editor, inspector and agents**
 - The editor's **Window → Assets panel** hid and showed nothing: the frame wrote back the layout it
@@ -7005,6 +7084,25 @@ Each entry has its code, before and after, in the [migration guide](https://ponk
   `+simd128` in `RUSTFLAGS`: with the list's own `RUSTFLAGS` set, Cargo
   ignored `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS` and the feature
   refused to build.
+- The offscreen render tests pass under `PONKO_GPU_TIER=webgl2` again: the
+  ones that asserted what a compute-capable desktop device does (the
+  sky kit's volumetric clouds, crowds and instance cells on the GPU path,
+  TAA history, MetalFX's temporal scaler, the screen reflections the
+  allocation budget's control turns on, the water kit's GPU FFT, the CPU
+  route of instance batches and cells) skip with
+  the reason or expect the tier's own path. The split-screen spot light
+  test sizes the lights' shadow atlas within the device's largest texture
+  as a game's frame does, so it now draws (and passes) on the `baseline`
+  and `webgl2` tiers, and the video memory test's probe texture fits a
+  2048-texel limit.
+- The last three offscreen render tests that failed under
+  `PONKO_GPU_TIER=webgl2` on the 0.2 branch pass there: the water rig booked
+  the ripples' compute pass on a headless `Ctx` and then built it on a device
+  without compute shaders, where a game's `Ctx` takes the CPU's ripples
+  instead, and the mipmapped target test pushed a compute pass the tier
+  can't run. The ripple test skips without compute, the water-free test's
+  control uses a lake without ripples there, and the mipmap test skips only
+  its compute half.
 
 ### Security
 
@@ -7895,6 +7993,7 @@ macOS and Windows attached to the GitHub release. Everything below is new.
 - C API (`ponko_ffi`) with a generated header, and a header-only C++17
   wrapper (`include/crabby.hpp`) covering nearly the whole engine.
 
-[Unreleased]: https://github.com/ponkoengine/ponko/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ponkoengine/ponko/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ponkoengine/ponko/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ponkoengine/ponko/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/ponkoengine/ponko/releases/tag/v0.0.1

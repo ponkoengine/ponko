@@ -1,11 +1,13 @@
 # Scenes and prefabs
 
-> **Maturity: [proven](maturity.md).** Game: Coin Dash and Ember Hop, packaged
+> **Maturity: [tested](maturity.md).** Game: Coin Dash and Ember Hop, packaged
 > and played by the list of checks (recorded on macOS) (Ember Hop's prefabs, title scene and
 > world save slots). Tests: `tests/scenes.rs`, `tests/scene_lifecycle.rs`,
 > `tests/save_compat.rs`, `tests/prefab_compat.rs`. Platforms: Linux, macOS
 > and Windows, headless (the workspace tests in the list of checks). Graphics:
 > not involved.
+> Missing: a run on Linux and Windows recorded under `check-results/` for
+> this release (#500, #528); the level is tested until it lands (#474).
 
 A **scene** is a whole world kept in a file: a level, a menu, a test
 setup. A **prefab** is an entity (or a [tree of them](#prefabs-with-children)),

@@ -1,10 +1,11 @@
 //! The engine's built-in systems, as plain functions.
 //!
-//! **Maturity: proven**, from the guide chapter `systems.md`. Game: Coin Dash and Ember Hop,
+//! **Maturity: tested**, from the guide chapter `systems.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS). Tests:
 //! `tests/system_registration.rs`, `tests/phases.rs`, `tests/schedule_barriers.rs`. Platforms:
 //! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not
-//! involved.
+//! involved. Missing: a run on Linux and Windows recorded under `check-results/` for this release
+//! (#500, #528); the level is tested until it lands (#474).
 //!
 //! What lives here: every step the engine runs by itself, or adds when you
 //! turn a feature on (`Game::physics`, `Game::spatial_grid`), is an ordinary

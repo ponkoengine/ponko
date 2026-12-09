@@ -141,11 +141,14 @@ def first_run(version, root, templates, window, dry_run):
     game = os.path.join(root, "my_game")
     r.run(["cargo", "new", "my_game"], cwd=root)
     r.run(["cargo", "add", f"ponko@={version}"], cwd=game)
-    print(f"# write the guide's first program to {game}/src/main.rs and a crab.png")
+    # The guide saves the picture in assets/ next to Cargo.toml, where the
+    # engine looks for it; anywhere else `--window` stops at "not found".
+    print(f"# write the guide's first program to {game}/src/main.rs and assets/crab.png")
     if not dry_run:
         with open(os.path.join(game, "src", "main.rs"), "w", encoding="utf-8") as f:
             f.write(FIRST_GAME)
-        with open(os.path.join(game, "crab.png"), "wb") as f:
+        os.makedirs(os.path.join(game, "assets"), exist_ok=True)
+        with open(os.path.join(game, "assets", "crab.png"), "wb") as f:
             f.write(pixel_png())
     r.run(["cargo", "build"], cwd=game)
     if window:
