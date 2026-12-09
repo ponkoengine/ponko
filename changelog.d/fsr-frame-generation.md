@@ -12,3 +12,10 @@
   intervals between the refreshes the images were shown on (the swap
   chain's statistics); elsewhere the intervals at which frame generation
   handed images to the swap chain.
+### Fixed
+- Frame generation lists the models that moved for their motion vectors,
+  as TAA does: without them a model moving with the camera (a car's
+  interior) was placed as if it stood still.
+- With one sample per pixel the motion passes keep the motion image they
+  draw into (it was discarded at the end of the pass, so later passes could
+  read nothing there).

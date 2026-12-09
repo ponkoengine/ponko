@@ -118,9 +118,14 @@ fn bench(ctx: &mut Ctx) {
     if done {
         if ctx.gfx.frame_generation() {
             let g = ctx.gfx.frame_generation_stats();
+            // How evenly the images were shown: percentiles of the last
+            // intervals between them.
+            let mut shown = g.shown_intervals_ms.clone();
+            shown.sort_by(f32::total_cmp);
+            let at = |q: f32| shown.get(((shown.len() as f32 * q) as usize).min(shown.len().saturating_sub(1))).copied().unwrap_or(0.0);
             println!(
-                "{{\"frame_generation\":{{\"drawn\":{},\"shown\":{},\"generating\":{},\"generation_gpu_ms\":{:.3}}}}}",
-                g.drawn, g.shown, g.generating, g.generation_gpu_ms
+                "{{\"frame_generation\":{{\"drawn\":{},\"shown\":{},\"generating\":{},\"generation_gpu_ms\":{:.3},\"shown_interval_ms\":{{\"p5\":{:.2},\"p50\":{:.2},\"p95\":{:.2}}}}}}}",
+                g.drawn, g.shown, g.generating, g.generation_gpu_ms, at(0.05), at(0.5), at(0.95)
             );
         }
         let n = frames as f64;
