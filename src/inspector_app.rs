@@ -563,6 +563,27 @@ impl Panels {
                 ui.separator();
                 let selection = self.selection();
                 if ui
+                    .add_enabled(!selection.is_empty(), Button::new(self.labelled("Copy", Action::Copy)))
+                    .clicked()
+                {
+                    self.copy_selection(ui.ctx(), ctx);
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(!selection.is_empty(), Button::new(self.labelled("Cut", Action::Cut)))
+                    .clicked()
+                {
+                    self.cut_selection(ui.ctx(), ctx);
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(self.can_paste(), Button::new(self.labelled("Paste", Action::Paste)))
+                    .clicked()
+                {
+                    self.paste(ctx, None);
+                    ui.close();
+                }
+                if ui
                     .add_enabled(
                         !selection.is_empty(),
                         Button::new(self.labelled("Duplicate", Action::Duplicate)),
@@ -3810,7 +3831,17 @@ mod tests {
             ),
             (
                 "Edit",
-                vec!["Undo", "Redo", "Duplicate", "Rename", "Delete", "New entity"],
+                vec![
+                    "Undo",
+                    "Redo",
+                    "Copy",
+                    "Cut",
+                    "Paste",
+                    "Duplicate",
+                    "Rename",
+                    "Delete",
+                    "New entity",
+                ],
             ),
             ("Author", author),
             ("Window", vec!["Assets panel"]),
@@ -3827,6 +3858,10 @@ mod tests {
                 if name == "Redo" {
                     frame(&egui, &mut p, &mut ctx, vec![command(Key::Z)]);
                     assert!(ctx.editor.can_redo());
+                }
+                if name == "Paste" {
+                    frame(&egui, &mut p, &mut ctx, vec![command(Key::C)]);
+                    assert!(p.can_paste());
                 }
                 let count = ctx.world.len();
                 open_menu(&egui, &mut p, &mut ctx, menu);
@@ -3858,6 +3893,12 @@ mod tests {
                     "Reload from disk" => assert!(!ctx.editor.dirty() && !ctx.editor.can_undo(), "{what}"),
                     "Undo" => assert!(ctx.editor.can_redo(), "{what}"),
                     "Redo" => assert!(!ctx.editor.can_redo(), "{what}"),
+                    "Copy" => {
+                        assert!(p.can_paste() && ctx.world.len() == count, "{what}");
+                        assert_eq!(p.status.as_deref(), Some("Copied 1 entity"), "{what}");
+                    }
+                    "Cut" => assert!(!ctx.world.is_alive(e) && p.can_paste(), "{what}"),
+                    "Paste" => assert_eq!(ctx.world.len(), count + 1, "{what}"),
                     "Duplicate" => assert_eq!(ctx.world.len(), count + 1, "{what}"),
                     "Rename" => assert_eq!(p.scene.renaming.as_ref().map(|r| r.0), Some(e), "{what}"),
                     "Delete" => assert_eq!(ctx.world.len(), count - 1, "{what}"),
@@ -4007,6 +4048,7 @@ mod tests {
             };
             match action {
                 Action::Redo => press(&egui, &mut p, &mut ctx, Action::Undo),
+                Action::Paste => press(&egui, &mut p, &mut ctx, Action::Copy),
                 Action::Pause | Action::Stop => press(&egui, &mut p, &mut ctx, Action::Play),
                 Action::Cancel => p.set_dialog(Some(Dialog::New)),
                 Action::Move => p.scene.gizmo2.mode = crate::edit2d::Mode::Scale,
@@ -4036,6 +4078,9 @@ mod tests {
                 Action::SaveAs => matches!(app.dialog, Some(Dialog::SaveAs { .. })),
                 Action::Undo => ctx.editor.can_redo(),
                 Action::Redo => !ctx.editor.can_redo(),
+                Action::Copy => p.can_paste() && ctx.world.len() == count,
+                Action::Cut => p.can_paste() && !ctx.world.is_alive(e),
+                Action::Paste => ctx.world.len() == count + 1,
                 Action::Duplicate => ctx.world.len() == count + 1,
                 Action::Delete => !ctx.world.is_alive(e),
                 Action::Rename => p.scene.renaming.is_some(),
