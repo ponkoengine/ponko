@@ -43,6 +43,7 @@ impl Renderer3D {
             clouds.shift_origin(delta);
         }
         self.cloud_drift += glam::Vec2::new(delta.x, delta.z);
+        self.billow_drift += glam::Vec2::new(delta.x, delta.z);
         self.occlusion.shift_origin(delta);
         self.shadow_cache.invalidate();
     }

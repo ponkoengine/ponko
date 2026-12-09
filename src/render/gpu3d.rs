@@ -444,6 +444,10 @@ pub(crate) struct Renderer3D {
     clouds: Option<Box<super::clouds::Clouds>>,
     /// How far the kit's clouds have drifted with the wind so far.
     cloud_drift: glam::Vec2,
+    /// How far the volumetric clouds' billows have drifted: 1.3 times the
+    /// wind's drift, plus every origin shift once (a shift moves the
+    /// weather and the billows alike, by the shift).
+    billow_drift: glam::Vec2,
     /// How many models in view the frame culled as hidden.
     pub occluded: usize,
     /// This frame has more instances than the device's largest buffer
@@ -1287,6 +1291,7 @@ impl Renderer3D {
             kit: None,
             clouds: None,
             cloud_drift: glam::Vec2::ZERO,
+            billow_drift: glam::Vec2::ZERO,
             frame_bind_group,
             lights,
             frame_sources,
