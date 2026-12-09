@@ -196,7 +196,7 @@ impl Shaders {
                 );
                 let module = old.builder.device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("material"),
-                    source: wgpu::ShaderSource::Wgsl(for_samples(&source, samples, self.float_depth).into()),
+                    source: wgpu::ShaderSource::Wgsl(for_samples(&source, samples, self.float_depth)),
                 });
                 cache.counters.compiled(start.elapsed());
                 module
