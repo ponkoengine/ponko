@@ -121,7 +121,7 @@ static void names_and_reflection() {
     throws([&] { n.reflect<Pos>("Position", {ponko::field("x", &Pos::x)}); });
 }
 
-namespace game { struct Score { std::uint32_t red, blue; }; }
+namespace game { struct Score { std::uint32_t red, blue; }; struct Tally { std::uint32_t n; }; }
 static void resources() {
     ponko::world w;
     CHECK(!w.try_resource<game::Score>());
@@ -143,6 +143,49 @@ static void resources() {
     CHECK(w.remove_resource<game::Score>());
     CHECK(!w.remove_resource<game::Score>());
     CHECK(!w.try_resource<game::Score>());
+    // As JSON text: what a save file holds. Missing, it's not found; set, it's added.
+    throws_kind([&] { w.resource_json<game::Score>(); }, PONKO_ERROR_NOT_FOUND);
+    w.set_resource_json<game::Score>(R"({"red": 4, "blue": 5})");
+    CHECK(w.resource<game::Score>().red == 4 && w.resource<game::Score>().blue == 5);
+    CHECK(w.resource_json<game::Score>().find("\"red\": 4") != std::string::npos);
+    // A file without a field keeps the field; a damaged one changes nothing.
+    w.set_resource_json<game::Score>(R"({"blue": 6})");
+    CHECK(w.resource<game::Score>().red == 4 && w.resource<game::Score>().blue == 6);
+    throws_kind([&] { w.set_resource_json<game::Score>(R"({"red": )"); }, PONKO_ERROR_JSON);
+    throws_kind([&] { w.set_resource_json<game::Score>(R"({"red": "many"})"); }, PONKO_ERROR_JSON);
+    CHECK(w.resource<game::Score>().red == 4 && w.resource<game::Score>().blue == 6);
+    // Not reflected: nothing to read or write it by.
+    throws_kind([&] { w.set_resource_json<game::Tally>(R"({"n": 1})"); }, PONKO_ERROR_NOT_FOUND);
+}
+
+namespace game { struct Progress { std::uint32_t best, wins; }; }
+// The best score in the player's storage, saved and loaded as JSON (Rust `Storage::write_json`/`read_json`).
+static void saves_as_json() {
+    const auto dir = std::filesystem::temp_directory_path() / "ponko-cpp-saves-json";
+    std::filesystem::remove_all(dir);
+    const std::string folder = dir.string();
+    auto reflect = [](ponko::world_view w) {
+        w.reflect_resource<game::Progress>({ponko::field("best", &game::Progress::best), ponko::field("wins", &game::Progress::wins)});
+    };
+    ponko::game first("saves", 1, 1);
+    first.data_dir(folder.c_str()).run_headless(0, [&](ponko::ctx& ctx) {
+        reflect(ctx.world());
+        CHECK(!ctx.storage_read_json<game::Progress>("progress.json"));   // a first run: no file
+        CHECK(!ctx.world().try_resource<game::Progress>());
+        ctx.world().set_resource(game::Progress{7, 2});
+        ctx.storage_write_json<game::Progress>("progress.json");
+    });
+    ponko::game second("saves", 1, 1);
+    auto w = second.data_dir(folder.c_str()).run_headless(0, [&](ponko::ctx& ctx) {
+        reflect(ctx.world());
+        CHECK(ctx.storage_read_json<game::Progress>("progress.json"));
+        CHECK(ctx.storage_read_text("progress.json")->find("\"best\": 7") != std::string::npos);
+        // A damaged file throws and leaves the loaded values.
+        ctx.storage_write("progress.json", std::string("{\"best\": 1"));
+        throws_kind([&] { ctx.storage_read_json<game::Progress>("progress.json"); }, PONKO_ERROR_JSON);
+    });
+    CHECK(w.resource<game::Progress>().best == 7 && w.resource<game::Progress>().wins == 2);
+    std::filesystem::remove_all(dir);
 }
 
 namespace game { struct Tuning { float speed; std::uint32_t waves; }; }
@@ -6337,6 +6380,7 @@ int main() {
     worlds();
     names_and_reflection();
     resources();
+    saves_as_json();
     data_files();
     described_schemas_reach_capabilities();
     scenes_and_prefabs();

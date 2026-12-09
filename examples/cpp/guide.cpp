@@ -1738,6 +1738,34 @@ static void quick_save(ponko::ctx& ctx) { ctx.save_world("quick"); }   // saves/
 static void quick_load(ponko::ctx& ctx) { ctx.load_world("quick"); }
 // ANCHOR_END: storage
 
+// ANCHOR: storage_json
+// The player's progress: a plain struct, described once so it reads and writes as JSON.
+struct Progress { std::uint32_t best = 0, wins = 0; };
+
+static void load_progress(ponko::ctx& ctx) {
+    ctx.world().reflect_resource<Progress>({ponko::field("best", &Progress::best), ponko::field("wins", &Progress::wins)});
+    ctx.world().set_resource(Progress{});
+    try {
+        ctx.storage_read_json<Progress>("progress.json");   // false on a first run: the defaults stay
+    } catch (const ponko::error& e) {
+        std::fprintf(stderr, "progress.json is damaged (%s); starting over\n", e.what());
+    }
+}
+
+static void save_progress(ponko::ctx& ctx) { ctx.storage_write_json<Progress>("progress.json"); }
+// ANCHOR_END: storage_json
+
+static void progress_is_saved_as_json() {
+    ponko::game("guide", 1, 1).data_dir("guide-storage-json").run_headless(0, [](ponko::ctx& ctx) {
+        ctx.storage_delete("progress.json");
+        load_progress(ctx);
+        ctx.world().set_resource(Progress{12, 3});
+        save_progress(ctx);
+    });
+    auto world = ponko::game("guide", 1, 1).data_dir("guide-storage-json").run_headless(0, load_progress);
+    if (world.resource<Progress>().best != 12 || world.resource<Progress>().wins != 3) std::abort();
+}
+
 static void storage_keeps_files_between_runs() {
     // A folder of the test's own (beside the test binary), not the player's data folder.
     ponko::game("guide", 1, 1).data_dir("guide-storage").run_headless(0, [](ponko::ctx& ctx) {
@@ -5712,6 +5740,7 @@ int main() {
     the_dive_adds_one_effect();
     the_beach_has_five_palms();
     storage_keeps_files_between_runs();
+    progress_is_saved_as_json();
     old_saves::old_saves_still_load();
     a_cart_comes_and_goes_whole();
     the_courtyard_spawns();

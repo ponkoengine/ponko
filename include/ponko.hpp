@@ -2952,6 +2952,22 @@ public:
         for (const auto& f : fields) raw.push_back(f.raw);
         detail::check(ponko_resource_reflect(raw_, detail::type_name<T>().c_str(), sizeof(T), alignof(T), raw.data(), raw.size()));
     }
+    /// The world's resource `T` as JSON text (an object of the fields reflect_resource described):
+    /// what storage_write_json saves. Throws ponko::error (kind PONKO_ERROR_NOT_FOUND) if `T` isn't
+    /// reflected or the world has none.
+    template<class T> std::string resource_json() const {
+        valid();
+        const std::string name = detail::type_name<T>();
+        return detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_resource_json(raw_, name.c_str(), b, c, n); });
+    }
+    /// Sets the world's resource `T` from JSON text, adding it if missing: an object changes only the
+    /// fields it names, so a file saved before a field existed keeps that field's value. Throws
+    /// ponko::error (kind PONKO_ERROR_JSON) for text that isn't JSON or doesn't fit `T`'s reflected
+    /// fields, leaving the resource as it was; kind PONKO_ERROR_NOT_FOUND if `T` isn't reflected.
+    template<class T> void set_resource_json(const std::string& json) {
+        valid();
+        detail::check(ponko_resource_set_json(raw_, detail::type_name<T>().c_str(), json.c_str()));
+    }
     /// Every entity with reflected components as JSON, with its id.
     std::string save() const {
         valid(); std::size_t len = 0;
@@ -8480,6 +8496,19 @@ public:
         auto bytes = storage_read(name);
         if (!bytes) return std::nullopt;
         return std::string(bytes->begin(), bytes->end());
+    }
+    /// Saves the world's resource `T` (described with world().reflect_resource) as the stored JSON file
+    /// `name`, safely, like storage_write (Rust `Storage::write_json`). Throws ponko::error if `T` isn't
+    /// reflected or present, or the write fails.
+    template<class T> void storage_write_json(const char* name) { storage_write(name, world().resource_json<T>()); }
+    /// Loads the stored JSON file `name` into the world's resource `T` (Rust `Storage::read_json`), adding
+    /// it if missing; the file's fields merge into it. False if there is no such file (a first run).
+    /// Throws ponko::error (kind PONKO_ERROR_JSON) for a damaged file, leaving `T` as it was.
+    template<class T> bool storage_read_json(const char* name) {
+        auto text = storage_read_text(name);
+        if (!text) return false;
+        world().set_resource_json<T>(*text);
+        return true;
     }
     /// Whether the game can keep files at all (Rust `storage.is_available`): false without an app id or
     /// data folder, when every other storage call throws.
