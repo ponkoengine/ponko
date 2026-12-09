@@ -61,8 +61,8 @@ pub(crate) struct Aligned {
 /// world units. The nearest pair wins; ties go to the first found.
 pub(crate) fn align(moving: Shape, others: &[Shape], reach: f32, axes: [bool; 2]) -> Aligned {
     let mut out = Aligned::default();
-    for i in 0..2 {
-        if !axes[i] {
+    for (i, &on) in axes.iter().enumerate() {
+        if !on {
             continue;
         }
         let mut best: Option<(f32, f32)> = None;

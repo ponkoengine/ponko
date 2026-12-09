@@ -213,7 +213,14 @@ fn struct_fields(text: &str, name: &str) -> Vec<(String, String)> {
     let end = body.find(&format!("}} {name};")).unwrap_or(0);
     let body = &body[body.find('{').map_or(0, |b| b + 1).min(end)..end];
     body.lines()
-        .map(|l| l.split("//").next().unwrap_or("").trim().trim_end_matches(';').to_owned())
+        .map(|l| {
+            l.split("//")
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_end_matches(';')
+                .to_owned()
+        })
         .filter(|l| !l.is_empty())
         .map(|l| split_param(&l))
         .collect()
@@ -228,7 +235,10 @@ fn image_view_resource(text: &str) -> String {
     let expect = |name: &str, want: &[(&str, &str)]| {
         let got = struct_fields(text, name);
         let got: Vec<(&str, &str)> = got.iter().map(|(t, f)| (t.as_str(), f.as_str())).collect();
-        assert_eq!(got, want, "the DLSS SDK's {name} changed: the engine's layout of it must be updated");
+        assert_eq!(
+            got, want,
+            "the DLSS SDK's {name} changed: the engine's layout of it must be updated"
+        );
     };
     expect(
         "NVSDK_NGX_ImageViewInfo_VK",
@@ -241,7 +251,10 @@ fn image_view_resource(text: &str) -> String {
             ("unsigned int", "Height"),
         ],
     );
-    expect("NVSDK_NGX_BufferInfo_VK", &[("VkBuffer", "Buffer"), ("unsigned int", "SizeInBytes")]);
+    expect(
+        "NVSDK_NGX_BufferInfo_VK",
+        &[("VkBuffer", "Buffer"), ("unsigned int", "SizeInBytes")],
+    );
     // The resource: a union of the two (the image view's is the larger),
     // the kind of resource, and whether it is written.
     let start = text

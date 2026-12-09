@@ -466,7 +466,14 @@ impl Renderer3D {
     /// DLSS's frame (`Upscaler::Dlss`, see `dlss.rs`), when it is `wanted`:
     /// the same inputs as FSR. Where DLSS refuses the frame it gives up,
     /// and FSR upscales from the next frame on (see `prepare_frame`).
-    fn prepare_dlss(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, view: &FrameView, previous: Mat4, wanted: bool) {
+    fn prepare_dlss(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        view: &FrameView,
+        previous: Mat4,
+        wanted: bool,
+    ) {
         #[cfg(feature = "dlss")]
         {
             let targets = self.targets.as_ref().filter(|_| wanted && !self.extra);
@@ -620,8 +627,11 @@ impl Renderer3D {
         // upscaler stands in.
         let smaller = size.0 < window.0 || size.1 < window.1;
         use crate::render::Upscaler;
-        let platform_asked =
-            matches!(post.upscaler, Upscaler::MetalFxTemporal | Upscaler::Fsr | Upscaler::Dlss) && smaller && !self.extra;
+        let platform_asked = matches!(
+            post.upscaler,
+            Upscaler::MetalFxTemporal | Upscaler::Fsr | Upscaler::Dlss
+        ) && smaller
+            && !self.extra;
         let range = if platform_asked {
             if self
                 .screen

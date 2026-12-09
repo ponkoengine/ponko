@@ -260,8 +260,11 @@ impl Renderer3D {
                     && targets.upscaler.is_some()
                     && targets.post.upscaled().is_some(),
             ),
-            Features::PLATFORM_UPSCALE
-                .only_if((self.platform_upscale_on || self.fsr_on || self.dlss_on) && !self.extra && targets.post.upscaled().is_some()),
+            Features::PLATFORM_UPSCALE.only_if(
+                (self.platform_upscale_on || self.fsr_on || self.dlss_on)
+                    && !self.extra
+                    && targets.post.upscaled().is_some(),
+            ),
             Features::REACTIVE_MASK.only_if(
                 (self.platform_upscale_on || self.fsr_on || self.dlss_on)
                     && !self.extra

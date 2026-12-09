@@ -507,11 +507,7 @@ mod vk {
                 NVSDK_NGX_Version_API,
             )
         };
-        if ok(init) {
-            Ok(())
-        } else {
-            Err(super::NGX_DIDNT_START)
-        }
+        if ok(init) { Ok(()) } else { Err(super::NGX_DIDNT_START) }
     }
 
     /// Whether super sampling is available on `hal` (NGX started and shut
@@ -772,15 +768,14 @@ mod vk {
             let render = (input.color.width(), input.color.height());
             let window = input.window;
             let quality = super::quality_for_scale(render.0 as f32 / window.0.max(1) as f32);
-            let hdr = !input.output_format.is_srgb() && input.output_format != wgpu::TextureFormat::Bgra8Unorm
+            let hdr = !input.output_format.is_srgb()
+                && input.output_format != wgpu::TextureFormat::Bgra8Unorm
                 && input.output_format != wgpu::TextureFormat::Rgba8Unorm;
             let fresh = self.feature.get_mut().map_or(true, |f| {
-                f.as_ref().is_none_or(|f| {
-                    f.render != render || f.window != window || f.quality != quality || f.hdr != hdr
-                })
+                f.as_ref()
+                    .is_none_or(|f| f.render != render || f.window != window || f.quality != quality || f.hdr != hdr)
             });
-            if fresh && !self.takes(quality, render, window)
-            {
+            if fresh && !self.takes(quality, render, window) {
                 if self.failed.is_none() {
                     eprintln!(
                         "ponko: DLSS doesn't take a {}x{} frame for {}x{}: FSR upscales instead",
@@ -800,7 +795,11 @@ mod vk {
                 self.passes = Some(Passes::new(device, multisampled, input.output_format));
                 self.groups = None;
             }
-            if self.images.as_ref().is_none_or(|i| i.render != render || i.window != window) {
+            if self
+                .images
+                .as_ref()
+                .is_none_or(|i| i.render != render || i.window != window)
+            {
                 self.images = Some(Images::new(device, render, window));
                 self.groups = None;
             }
@@ -946,9 +945,9 @@ mod vk {
                 return false;
             };
             let (quality, hdr) = self.want;
-            let stale = feature.as_ref().is_some_and(|f| {
-                f.render != i.render || f.window != i.window || f.quality != quality || f.hdr != hdr
-            });
+            let stale = feature
+                .as_ref()
+                .is_some_and(|f| f.render != i.render || f.window != i.window || f.quality != quality || f.hdr != hdr);
             if stale {
                 // A new size or mode: the old feature goes once the GPU is
                 // done with it (rare: a resize or a settings change).
@@ -966,9 +965,12 @@ mod vk {
             unsafe {
                 let raw_image = |t: &wgpu::Texture| t.as_hal::<Vulkan>().map(|h| h.raw_handle());
                 let raw_view = |v: &wgpu::TextureView| v.as_hal::<Vulkan>().map(|h| h.raw_handle());
-                let (Some(depth), Some(motion), Some(color), Some(output)) =
-                    (raw_image(&i.depth), raw_image(&i.motion), raw_image(&i.color), raw_image(&i.output))
-                else {
+                let (Some(depth), Some(motion), Some(color), Some(output)) = (
+                    raw_image(&i.depth),
+                    raw_image(&i.motion),
+                    raw_image(&i.color),
+                    raw_image(&i.output),
+                ) else {
                     return false;
                 };
                 let (Some(depth_view), Some(motion_view), Some(color_view), Some(output_view)) = (
@@ -979,24 +981,25 @@ mod vk {
                 ) else {
                     return false;
                 };
-                let resource = |view: raw::ImageView, image: raw::Image, format: raw::Format, size: (u32, u32), write| {
-                    ResourceVk {
-                        info: ImageViewInfo {
-                            view: view.as_raw(),
-                            image: image.as_raw(),
-                            aspect: raw::ImageAspectFlags::COLOR.as_raw(),
-                            base_mip: 0,
-                            mips: 1,
-                            base_layer: 0,
-                            layers: 1,
-                            format: format.as_raw(),
-                            width: size.0,
-                            height: size.1,
-                        },
-                        kind: NVSDK_NGX_RESOURCE_VK_TYPE_VK_IMAGEVIEW,
-                        read_write: write,
-                    }
-                };
+                let resource =
+                    |view: raw::ImageView, image: raw::Image, format: raw::Format, size: (u32, u32), write| {
+                        ResourceVk {
+                            info: ImageViewInfo {
+                                view: view.as_raw(),
+                                image: image.as_raw(),
+                                aspect: raw::ImageAspectFlags::COLOR.as_raw(),
+                                base_mip: 0,
+                                mips: 1,
+                                base_layer: 0,
+                                layers: 1,
+                                format: format.as_raw(),
+                                width: size.0,
+                                height: size.1,
+                            },
+                            kind: NVSDK_NGX_RESOURCE_VK_TYPE_VK_IMAGEVIEW,
+                            read_write: write,
+                        }
+                    };
                 let mut depth_r = resource(depth_view, depth, raw::Format::R32_SFLOAT, i.render, false);
                 let mut motion_r = resource(motion_view, motion, raw::Format::R32G32_SFLOAT, i.render, false);
                 let mut color_r = resource(color_view, color, raw::Format::R16G16B16A16_SFLOAT, i.render, false);
@@ -1009,7 +1012,13 @@ mod vk {
                 encoder.as_hal_mut::<Vulkan, _, _>(|hal| {
                     let Some(hal) = hal else { return };
                     let cmd = hal.raw_handle();
-                    barriers(&session.raw, cmd, &inputs, raw::ImageLayout::GENERAL, raw::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
+                    barriers(
+                        &session.raw,
+                        cmd,
+                        &inputs,
+                        raw::ImageLayout::GENERAL,
+                        raw::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                    );
                     if created.is_none() {
                         let set_ui = |name: &CStr, v: u32| NVSDK_NGX_Parameter_SetUI(params, name.as_ptr(), v);
                         let set_i = |name: &CStr, v: i32| NVSDK_NGX_Parameter_SetI(params, name.as_ptr(), v);
@@ -1077,7 +1086,13 @@ mod vk {
                             std::ptr::null_mut(),
                         ));
                     }
-                    barriers(&session.raw, cmd, &inputs, raw::ImageLayout::SHADER_READ_ONLY_OPTIMAL, raw::ImageLayout::GENERAL);
+                    barriers(
+                        &session.raw,
+                        cmd,
+                        &inputs,
+                        raw::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                        raw::ImageLayout::GENERAL,
+                    );
                 });
                 if feature.is_none()
                     && let Some(handle) = created
