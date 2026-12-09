@@ -23,6 +23,7 @@ documentation = "https://docs.rs/ponko/"
 include = [
     "/src/**",
     "/build.rs",
+    "/build/**",
     "/examples/**",
     "!/examples/cpp/**",
     "/assets/**",
