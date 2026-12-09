@@ -788,6 +788,10 @@ impl Renderer {
                     })
                 } else if cfg!(target_arch = "wasm32") {
                     adapter.limits()
+                } else if let Some(tier) = super::GpuTier::of_backend(adapter.get_info().backend) {
+                    // Native OpenGL draws as WebGL2 does (see `of_backend`),
+                    // with a surface as large as the window.
+                    tier.window_limits(wgpu::Limits::default().or_worse_values_from(&adapter.limits()))
                 } else {
                     // One more sampled texture than the default 16, where
                     // the adapter has it: projected decals' images. No
@@ -1059,12 +1063,19 @@ impl Renderer {
                 & (wgpu::Features::TIMESTAMP_QUERY
                     | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
                     | wgpu::Features::INDIRECT_FIRST_INSTANCE),
-            required_limits: wgpu::Limits {
-                max_sampled_textures_per_shader_stage: adapter
-                    .limits()
-                    .max_sampled_textures_per_shader_stage
-                    .clamp(16, 24),
-                ..wgpu::Limits::default()
+            required_limits: {
+                let limits = wgpu::Limits {
+                    max_sampled_textures_per_shader_stage: adapter
+                        .limits()
+                        .max_sampled_textures_per_shader_stage
+                        .clamp(16, 24),
+                    ..wgpu::Limits::default()
+                };
+                // As the window's device: native OpenGL as WebGL2.
+                match super::GpuTier::of_backend(info.backend) {
+                    Some(tier) => tier.window_limits(limits),
+                    None => limits,
+                }
             },
             ..Default::default()
         };

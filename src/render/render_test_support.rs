@@ -331,9 +331,14 @@ pub(super) fn forced_tier() -> Option<crate::render::GpuTier> {
 }
 
 /// `descriptor` as the forced tier opens it (unchanged without one): that
-/// tier's limits, and no timestamp queries below `desktop`. Every suite
-/// opens its device through this.
-pub(super) fn forced<'a>(descriptor: &wgpu::DeviceDescriptor<'a>) -> wgpu::DeviceDescriptor<'a> {
+/// tier's limits, and no timestamp queries below `desktop`. Without a
+/// forced tier, a device on `backend` gets the limits the engine gives it
+/// there (`GpuTier::of_backend`: WebGL2's on OpenGL), as the window's
+/// device does. Every suite opens its device through this.
+pub(super) fn forced<'a>(
+    descriptor: &wgpu::DeviceDescriptor<'a>,
+    backend: wgpu::Backend,
+) -> wgpu::DeviceDescriptor<'a> {
     let mut d = descriptor.clone();
     if let Some(tier) = forced_tier() {
         // CI checks for these lines: a run where nothing opened a device on
@@ -341,6 +346,8 @@ pub(super) fn forced<'a>(descriptor: &wgpu::DeviceDescriptor<'a>) -> wgpu::Devic
         eprintln!("render test opens a device [{}] as the {tier} tier", test_name());
         d.required_limits = tier.device_limits(d.required_limits);
         d.required_features = tier.device_features(d.required_features);
+    } else if let Some(tier) = crate::render::GpuTier::of_backend(backend) {
+        d.required_limits = tier.device_limits(d.required_limits);
     }
     d
 }
@@ -481,7 +488,7 @@ fn open(
             return None;
         }
     };
-    let mut descriptor = forced(&descriptor);
+    let mut descriptor = forced(&descriptor, info.backend);
     adjust(&mut descriptor);
     let (device, queue) = match pollster::block_on(adapter.request_device(&descriptor)) {
         Ok(pair) => pair,

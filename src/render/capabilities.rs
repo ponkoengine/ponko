@@ -677,6 +677,20 @@ impl GpuTier {
         }
     }
 
+    /// The tier whose limits the engine opens a device with on `backend`
+    /// when none is forced: WebGL2 on wgpu's OpenGL
+    /// backend (native OpenGL and OpenGL ES; the browser's WebGL2 already
+    /// gives them), `None` elsewhere. Desktop OpenGL drivers report compute
+    /// shaders and more, but wgpu's GL backend numbers a pipeline's textures
+    /// and samplers across all its bind groups in 16 slots, and its shading
+    /// language can't load a texel of a depth texture: the passes that need
+    /// a compute-class device (temporal antialiasing, ambient occlusion,
+    /// occlusion culling, compute passes) fail there. The engine draws on
+    /// OpenGL as on WebGL2, where it has a fallback for each of them.
+    pub(crate) fn of_backend(backend: wgpu::Backend) -> Option<GpuTier> {
+        (backend == wgpu::Backend::Gl).then_some(GpuTier::WebGl2)
+    }
+
     /// The limits the engine opens its window's device with when this tier
     /// is forced: [`device_limits`](Self::device_limits), but keeping the
     /// requested largest 2D texture. The window's surface and its
@@ -1025,7 +1039,11 @@ fn storage_reason(limits: &GpuLimits, needed: u32, no_compute: &str) -> String {
 impl GpuLimits {
     /// The limits `device` was opened with.
     pub(crate) fn of(device: &wgpu::Device) -> Self {
-        let l = device.limits();
+        Self::from_wgpu(&device.limits())
+    }
+
+    /// The engine's view of wgpu's `l`.
+    fn from_wgpu(l: &wgpu::Limits) -> Self {
         Self {
             max_texture_dimension_2d: l.max_texture_dimension_2d,
             max_texture_array_layers: l.max_texture_array_layers,
@@ -1438,6 +1456,35 @@ mod tests {
         assert!(!lacks(wgpu::Backend::Vulkan));
         assert!(!lacks(wgpu::Backend::BrowserWebGpu));
         assert_eq!(lacks(wgpu::Backend::Gl), cfg!(target_arch = "wasm32"));
+    }
+
+    #[cfg(feature = "window")]
+    #[test]
+    fn opengl_alone_opens_at_the_webgl2_tier_and_has_none_of_its_missing_features() {
+        assert_eq!(GpuTier::of_backend(wgpu::Backend::Gl), Some(GpuTier::WebGl2));
+        for backend in [
+            wgpu::Backend::Vulkan,
+            wgpu::Backend::Metal,
+            wgpu::Backend::Dx12,
+            wgpu::Backend::BrowserWebGpu,
+        ] {
+            assert_eq!(GpuTier::of_backend(backend), None, "{backend:?}");
+        }
+        // A desktop OpenGL driver's limits, cut to the tier's as the engine
+        // opens it: no compute-class feature is left on (they fail on wgpu's
+        // GL backend), so each takes its fallback.
+        let limits = GpuTier::WebGl2.device_limits(wgpu::Limits::default());
+        let r = report(GpuAdapter::default(), GpuLimits::from_wgpu(&limits), true, (4, 4), true);
+        for feature in [
+            GpuFeature::Compute,
+            GpuFeature::OcclusionCulling,
+            GpuFeature::TemporalAntialiasing,
+            GpuFeature::AmbientOcclusion,
+            GpuFeature::ScreenSpaceReflections,
+        ] {
+            assert!(!r.available(feature), "{feature:?}");
+            assert!(r.feature(feature).unwrap().fallback.is_some(), "{feature:?}");
+        }
     }
 
     #[test]

@@ -398,6 +398,9 @@ impl SceneBench {
         if let Some(tier) = GpuTier::forced() {
             descriptor.required_features = tier.device_features(descriptor.required_features);
             descriptor.required_limits = tier.device_limits(descriptor.required_limits);
+        } else if let Some(tier) = GpuTier::of_backend(info.backend) {
+            // As the window's device: native OpenGL as WebGL2.
+            descriptor.required_limits = tier.device_limits(descriptor.required_limits);
         }
         let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
             .map_err(|e| format!("no GPU device on {} ({e})", info.name))?;
