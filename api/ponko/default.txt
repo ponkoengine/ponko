@@ -644,7 +644,6 @@ pub fn ponko::ai::forward<T: 'static>(impl core::ops::function::Fn(&T) -> core::
 pub fn ponko::ai::lod_period(f32, &[(f32, u32)], u32) -> u32
 pub fn ponko::ai::normalize(f32, f32, f32) -> f32
 pub fn ponko::ai::think(&mut ponko::prelude::Ctx)
-pub type ponko::ai::Key = ponko::ai::BlackboardKey
 pub mod ponko::anim
 #[non_exhaustive] pub enum ponko::anim::AnimationCondition
 pub ponko::anim::AnimationCondition::Bool(ponko::anim::ParamId, bool)
@@ -10373,7 +10372,6 @@ impl core::marker::StructuralPartialEq for ponko::skeleton2d::TransformTrack
 pub trait ponko::skeleton2d::ClipRef: ponko::skeleton2d::data::sealed::Sealed + core::marker::Copy
 impl ponko::skeleton2d::ClipRef for ponko::skeleton2d::ClipId
 impl<T: core::convert::AsRef<str> + ?core::marker::Sized> ponko::skeleton2d::ClipRef for &T
-pub type ponko::skeleton2d::Key<T> = ponko::skeleton2d::Keyframe<T>
 pub mod ponko::spatial
 #[repr(C)] pub struct ponko::spatial::GridEntry<T>
 pub ponko::spatial::GridEntry::data: T
@@ -12086,7 +12084,6 @@ pub fn ponko::ui::UiTween::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fm
 impl core::marker::Copy for ponko::ui::UiTween
 impl core::marker::StructuralPartialEq for ponko::ui::UiTween
 pub fn ponko::ui::binding_label(&ponko::actions::ButtonBinding) -> alloc::string::String
-pub type ponko::ui::UiTextAlign = ponko::text::TextAlign
 pub mod ponko::window
 #[non_exhaustive] pub enum ponko::window::Cursor
 pub ponko::window::Cursor::Custom(ponko::window::WindowImage, glam::u32::uvec2::UVec2)

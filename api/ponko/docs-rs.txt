@@ -644,7 +644,6 @@ pub fn ponko::ai::forward<T: 'static>(impl core::ops::function::Fn(&T) -> core::
 pub fn ponko::ai::lod_period(f32, &[(f32, u32)], u32) -> u32
 pub fn ponko::ai::normalize(f32, f32, f32) -> f32
 pub fn ponko::ai::think(&mut ponko::prelude::Ctx)
-pub type ponko::ai::Key = ponko::ai::BlackboardKey
 pub mod ponko::anim
 #[non_exhaustive] pub enum ponko::anim::AnimatedProperty
 pub ponko::anim::AnimatedProperty::JointVisible(usize)
@@ -1264,7 +1263,6 @@ impl core::marker::Copy for ponko::anim::StateId
 impl core::marker::StructuralPartialEq for ponko::anim::StateId
 pub fn ponko::anim::look_at_joint(&mut ponko::anim::Skeleton, &ponko::d3::Transform, usize, glam::f32::vec3::Vec3, glam::f32::vec3::Vec3, f32, f32)
 pub fn ponko::anim::two_bone_ik(&mut ponko::anim::Skeleton, &ponko::d3::Transform, [usize; 3], glam::f32::vec3::Vec3, glam::f32::vec3::Vec3, f32)
-pub type ponko::anim::Joint = ponko::anim::SkeletonJoint
 pub mod ponko::aseprite
 pub struct ponko::aseprite::Aseprite(_)
 impl ponko::aseprite::Aseprite
@@ -3161,21 +3159,6 @@ impl serde_core::ser::Serialize for ponko::d3::Shape
 pub fn ponko::d3::Shape::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::d3::Shape
 pub fn ponko::d3::Shape::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
-#[repr(u32)] pub enum ponko::d3::TextAlign
-pub ponko::d3::TextAlign::Center = 1
-pub ponko::d3::TextAlign::Left = 0
-pub ponko::d3::TextAlign::Right = 2
-impl core::clone::Clone for ponko::d3::TextAlign
-pub fn ponko::d3::TextAlign::clone(&self) -> Self
-impl core::cmp::Eq for ponko::d3::TextAlign
-impl core::cmp::PartialEq for ponko::d3::TextAlign
-pub fn ponko::d3::TextAlign::eq(&self, &Self) -> bool
-impl core::default::Default for ponko::d3::TextAlign
-pub fn ponko::d3::TextAlign::default() -> Self
-impl core::fmt::Debug for ponko::d3::TextAlign
-pub fn ponko::d3::TextAlign::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Copy for ponko::d3::TextAlign
-impl core::marker::StructuralPartialEq for ponko::d3::TextAlign
 pub struct ponko::d3::AudioListener
 pub ponko::d3::AudioListener::position: glam::f32::vec3::Vec3
 pub ponko::d3::AudioListener::rotation: glam::f32::sse2::quat::Quat
@@ -4195,7 +4178,7 @@ pub fn ponko::d3::TerrainCollider::serialize<__S>(&self, __S) -> core::result::R
 impl<'de> serde_core::de::Deserialize<'de> for ponko::d3::TerrainCollider
 pub fn ponko::d3::TerrainCollider::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 pub struct ponko::d3::Text
-pub ponko::d3::Text::align: ponko::d3::TextAlign
+pub ponko::d3::Text::align: ponko::text::TextAlign
 pub ponko::d3::Text::billboard: bool
 pub ponko::d3::Text::color: ponko::color::Color
 pub ponko::d3::Text::font: ponko::text::Font
@@ -10363,21 +10346,6 @@ impl serde_core::ser::Serialize for ponko::d3::Shape
 pub fn ponko::d3::Shape::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::d3::Shape
 pub fn ponko::d3::Shape::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
-#[repr(u32)] pub enum ponko::prelude::d3::TextAlign
-pub ponko::prelude::d3::TextAlign::Center = 1
-pub ponko::prelude::d3::TextAlign::Left = 0
-pub ponko::prelude::d3::TextAlign::Right = 2
-impl core::clone::Clone for ponko::d3::TextAlign
-pub fn ponko::d3::TextAlign::clone(&self) -> Self
-impl core::cmp::Eq for ponko::d3::TextAlign
-impl core::cmp::PartialEq for ponko::d3::TextAlign
-pub fn ponko::d3::TextAlign::eq(&self, &Self) -> bool
-impl core::default::Default for ponko::d3::TextAlign
-pub fn ponko::d3::TextAlign::default() -> Self
-impl core::fmt::Debug for ponko::d3::TextAlign
-pub fn ponko::d3::TextAlign::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Copy for ponko::d3::TextAlign
-impl core::marker::StructuralPartialEq for ponko::d3::TextAlign
 pub struct ponko::prelude::d3::AudioListener
 pub ponko::prelude::d3::AudioListener::position: glam::f32::vec3::Vec3
 pub ponko::prelude::d3::AudioListener::rotation: glam::f32::sse2::quat::Quat
@@ -11397,7 +11365,7 @@ pub fn ponko::d3::TerrainCollider::serialize<__S>(&self, __S) -> core::result::R
 impl<'de> serde_core::de::Deserialize<'de> for ponko::d3::TerrainCollider
 pub fn ponko::d3::TerrainCollider::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 pub struct ponko::prelude::d3::Text
-pub ponko::prelude::d3::Text::align: ponko::d3::TextAlign
+pub ponko::prelude::d3::Text::align: ponko::text::TextAlign
 pub ponko::prelude::d3::Text::billboard: bool
 pub ponko::prelude::d3::Text::color: ponko::color::Color
 pub ponko::prelude::d3::Text::font: ponko::text::Font
@@ -17156,7 +17124,6 @@ impl core::marker::StructuralPartialEq for ponko::skeleton2d::TransformTrack
 pub trait ponko::skeleton2d::ClipRef: ponko::skeleton2d::data::sealed::Sealed + core::marker::Copy
 impl ponko::skeleton2d::ClipRef for ponko::skeleton2d::ClipId
 impl<T: core::convert::AsRef<str> + ?core::marker::Sized> ponko::skeleton2d::ClipRef for &T
-pub type ponko::skeleton2d::Key<T> = ponko::skeleton2d::Keyframe<T>
 pub mod ponko::spatial
 #[repr(C)] pub struct ponko::spatial::GridEntry<T>
 pub ponko::spatial::GridEntry::data: T
@@ -19258,7 +19225,6 @@ pub fn ponko::ui::UiTween::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fm
 impl core::marker::Copy for ponko::ui::UiTween
 impl core::marker::StructuralPartialEq for ponko::ui::UiTween
 pub fn ponko::ui::binding_label(&ponko::actions::ButtonBinding) -> alloc::string::String
-pub type ponko::ui::UiTextAlign = ponko::text::TextAlign
 pub mod ponko::video
 pub struct ponko::video::Video
 impl ponko::video::Video
