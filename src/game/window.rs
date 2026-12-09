@@ -1289,7 +1289,10 @@ impl Guarded<'_, '_> {
             // iOS ignores `exit`: an app may not quit itself. The panic's
             // message is printed and reported, so the process ends here.
             #[cfg(target_os = "ios")]
-            std::process::exit(101);
+            {
+                let _ = event_loop;
+                std::process::exit(101);
+            }
             #[cfg(not(target_os = "ios"))]
             event_loop.exit();
         }
