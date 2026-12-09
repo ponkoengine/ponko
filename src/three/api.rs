@@ -2621,7 +2621,7 @@ impl Ctx {
             fallback,
         };
         let (cameras_views, icon_views) = views.split_at_mut(count);
-        for (view, camera) in cameras_views.iter_mut().zip(cameras) {
+        for (view, camera) in cameras_views.iter_mut().zip(cameras.clone()) {
             fill.view(view, camera, &mut self.world, false);
         }
         // Icons: each from its own world, with no skinned models.
@@ -2633,6 +2633,16 @@ impl Ctx {
         for (view, icon) in icon_views.iter_mut().zip(&mut self.gfx.icons) {
             fill.view(view, &icon.camera, &mut icon.world, true);
             icon.sent = true;
+        }
+        // Collect-only cameras are kept up to date but not drawn: their
+        // views wait with the others not drawing this frame.
+        let mut moved = 0;
+        for (i, camera) in cameras.enumerate() {
+            if camera.collect_only {
+                let view = frame3d.views.remove(i - moved);
+                frame3d.spare_views.push(view);
+                moved += 1;
+            }
         }
         for icon in dropped {
             self.gfx.free(icon.material);
@@ -3051,6 +3061,12 @@ pub(crate) fn collect_window_views(
 }
 
 /// What every target camera's view is collected with (`Ctx::collect_views`).
+/// How many frames a target camera's view keeps the world's removal logs
+/// while it is not drawn (see `Frame3D::hold_changes`): a camera on a
+/// cadence (a reflection drawn every second frame) then carries on from
+/// what changed when it draws again, rather than compare every model.
+const TARGET_VIEW_HOLD: u32 = 16;
+
 #[derive(Clone, Copy)]
 struct FillView<'a> {
     assets: &'a super::Assets3D,
@@ -3085,6 +3101,12 @@ impl FillView<'_> {
         swaps.sort_unstable_by_key(|s| s.0);
         swaps.dedup_by_key(|s| s.0);
         view.frame.layer_reach = camera.layer_reach.map(|(layers, distance)| (layers.0, distance));
+        // A view of the game's world follows its changes as the main view
+        // does (the game loop keeps the removal logs it has not read, also
+        // across the few frames a camera on a cadence skips); an icon's
+        // world is its own, and compares every model.
+        view.frame.follow_changes(!isolated);
+        view.frame.hold_changes(if isolated { 0 } else { TARGET_VIEW_HOLD });
         view.frame.collect(world, self.assets, self.skins, &eye, self.lighting);
         view.target = camera.target.texture.id;
         view.size = size;

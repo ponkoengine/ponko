@@ -53,7 +53,8 @@
 //! the world (despawned, or without its components now) because it finds
 //! fewer models than are tracked.
 //!
-//! The main view's collection (`Frame3D::follow_changes`) also uses the
+//! The collections of the game's world (the main view's and the target
+//! cameras', `Frame3D::follow_changes`) also use the
 //! ECS's change ticks, on several cores: once a frame has compared every
 //! model, the next ones look only at the models whose components were
 //! written since (`Changed` filters, which skip runs of 64 rows nobody
@@ -62,9 +63,10 @@
 //! numbered otherwise (as skinned draws come and go), at the models with
 //! one. When the views changed, every model is
 //! culled again from its kept spheres in a pass over what is kept, not
-//! through the ECS. A still world costs next to nothing, whatever its
-//! size. Every other frame compares every model, as before: the first, a
-//! frame whose meshes or camera layers changed, one
+//! through the ECS; when some meshes' facts changed (meshes streamed in or
+//! out), at the models drawing one of them. A still world costs next to
+//! nothing, whatever its size. Every other frame compares every model, as
+//! before: the first, a frame whose camera layers changed, one
 //! with an occlusion grid (it is new every frame), a rush and the frame
 //! after one, one after most models were written, and one whose tick is
 //! older than what the world's removal logs still hold
@@ -1090,6 +1092,11 @@ pub(crate) struct Tracked {
     /// Whether a frame looked since [`changes_seen`](Self::changes_seen)
     /// was last asked.
     looked: bool,
+    /// How many asks without a look the logs are still held for (see
+    /// `Frame3D::hold_changes`), and how many there have been since the
+    /// last look.
+    pub hold: u32,
+    idle: u32,
     /// The camera's layer bits the models were last worked out with
     /// (whether a model is drawn only into the shadow maps depends on them).
     mask: u32,
@@ -1459,7 +1466,6 @@ impl Tracked {
         let incremental = !full
             && !rush
             && !how.force
-            && how.stale.is_none()
             && self.live > 0
             && self.mask == culler.layers()
             && !culler.occludes();
@@ -1497,11 +1503,17 @@ impl Tracked {
     /// The change tick up to which this collection has seen the world's
     /// removals, which the next frame reads: the game loop keeps the
     /// removal logs from there on. `None` (and the next frame looks at
-    /// every model) if no frame looked since the last time this was asked,
-    /// so a collection that stopped doesn't hold the logs back.
+    /// every model) once no frame looked for more than `hold` asks in a
+    /// row (at the first with `hold` 0), so a collection that stopped
+    /// doesn't hold the logs back.
     pub fn changes_seen(&mut self, world: &World) -> Option<Tick> {
         let (id, tick) = self.since?;
-        if id != world.id() || !std::mem::take(&mut self.looked) {
+        if std::mem::take(&mut self.looked) {
+            self.idle = 0;
+        } else {
+            self.idle += 1;
+        }
+        if id != world.id() || self.idle > self.hold {
             self.since = None;
             return None;
         }
@@ -1600,6 +1612,24 @@ impl Tracked {
                 .filter::<Or<(With<ModelMaterial>, With<ModelMaterials>)>>()
                 .for_each(|entity| suspects.push(entity));
         }
+        // Some meshes' facts changed (meshes streamed in or out, a slot
+        // given to another mesh): the models drawing one of them, and only
+        // they, are worked out again.
+        if let Some(stale) = how.stale {
+            let is = |id: u32| stale.get((id & SLOT_MASK) as usize).copied().unwrap_or(false);
+            world
+                .query::<(ponko_ecs::Entity, &Model, Option<&ShadowMesh>)>()
+                .filter::<(With<Transform3D>, Without<SkinOf>)>()
+                .for_each(|(entity, model, shadow)| {
+                    let swapped = culler.swap(model.mesh.id).filter(|&m| m != super::collect::SWAPPED_OUT);
+                    if is(model.mesh.id)
+                        || swapped.is_some_and(is)
+                        || matches!(shadow, Some(ShadowMesh(Some(m))) if is(m.id))
+                    {
+                        suspects.push(entity);
+                    }
+                });
+        }
         suspects.sort_unstable_by_key(|entity| entity.to_bits());
         suspects.dedup();
         visits += suspects.len();
@@ -1608,6 +1638,7 @@ impl Tracked {
         {
             let renumbered = How {
                 renumbered: how.renumbered,
+                stale: how.stale,
                 ..rest
             };
             let pass = self.pass(assets, culler, overrides, renumbered, false, lists, &[]);
@@ -2161,6 +2192,7 @@ impl Tracked {
             (false, false) => results.len() - new,
         };
         if new > 0 {
+            crate::profile_scope!("three/new_models");
             // Each new model (spawned, or with the components now) is given
             // an object.
             self.reserve(new, lists, true);
@@ -2392,6 +2424,7 @@ impl Tracked {
     /// which, by going through the models once more, and takes them out of
     /// the lists.
     fn sweep(&mut self, world: &mut World, lists: &mut Lists, arena: &mut Vec<Instance3D>) {
+        crate::profile_scope!("three/sweep_models");
         let mut seen = std::mem::take(&mut self.seen);
         seen.clear();
         seen.resize(self.entities.len(), false);
