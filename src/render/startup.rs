@@ -8,7 +8,10 @@ use crate::error::{Error, ErrorKind};
 /// The step of opening the GPU that failed.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Step {
-    /// The window refused a drawing surface.
+    /// The window refused a drawing surface. (In a browser the WebGL2
+    /// path says why in the browser's own words instead: `Webgl2Refusal`
+    /// in `browser_gpu.rs`.)
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Surface,
     /// No adapter can draw to the window's surface.
     Adapter,
@@ -21,10 +24,6 @@ impl Step {
     fn message(self, detail: &str) -> String {
         let web = cfg!(target_arch = "wasm32");
         match self {
-            Step::Surface if web => format!(
-                "could not create a GPU surface ({detail}): the page's canvas has no WebGPU or WebGL2 context; \
-                 use a current browser with hardware acceleration turned on"
-            ),
             Step::Surface => format!(
                 "could not create a GPU surface ({detail}): the window was refused a drawing surface; \
                  update the graphics driver, and on Linux check that a Wayland or X11 session is running"
