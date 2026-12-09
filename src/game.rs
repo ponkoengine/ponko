@@ -4335,6 +4335,8 @@ mod tests {
         let mut camera = Camera3D::new(Vec2::new(800.0, 600.0));
         camera.position = glam::Vec3::new(0.0, 10.0, 40.0);
         camera.look_at(glam::Vec3::ZERO);
+        // No GPU: the target is a headless one.
+        ctx.gfx.headless = true;
         let target = ctx.gfx.create_render_target(64, 64);
         // The frame's collection: the target camera drawn, collected only,
         // or not pushed; then its view's (visible, incremental) and whether

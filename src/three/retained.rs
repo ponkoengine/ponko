@@ -1611,6 +1611,7 @@ impl Tracked {
         // Some meshes' facts changed (meshes streamed in or out, a slot
         // given to another mesh): the models drawing one of them, and only
         // they, are worked out again.
+        let before_stale = suspects.len();
         if let Some(stale) = how.stale {
             let is = |id: u32| stale.get((id & SLOT_MASK) as usize).copied().unwrap_or(false);
             world
@@ -1626,6 +1627,9 @@ impl Tracked {
                     }
                 });
         }
+        // Models looked at only because their mesh changed weren't written:
+        // they don't say the world is changing everywhere (see `full_next`).
+        let stale_visits = suspects.len() - before_stale;
         suspects.sort_unstable_by_key(|entity| entity.to_bits());
         suspects.dedup();
         visits += suspects.len();
@@ -1714,7 +1718,7 @@ impl Tracked {
         self.stats.incremental = true;
         // Most models were written: the next frame compares them all, and
         // rushes if they keep changing.
-        self.full_next = visits * 2 > self.live;
+        self.full_next = visits.saturating_sub(stale_visits) * 2 > self.live;
         true
     }
 
