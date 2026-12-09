@@ -2,7 +2,7 @@
 
 Ponko aims to support complete 2D and 3D games through an integrated, high-performance, code-first engine with useful AI development tools. The direction is broad capability with low incidental complexity, preserving the custom archetype ECS, wgpu renderer, headless simulation and Rust/C++ workflows. See [PROJECT_VISION.md](PROJECT_VISION.md) and the current [ARCHITECTURE.md](ARCHITECTURE.md).
 
-This roadmap is directional. Ordering changes with correctness evidence, measurements and real developer needs; a release is defined by its scope, and any date here is a target. An issue describes intended work, not a delivery promise. P1 issues define a release; P2 issues ship when ready and otherwise move to the next one; P3 is research or lower-priority work that never holds a release and may end in rejection. [STABILITY.md](STABILITY.md#releases) says how releases are cut; the index issue (#433) lists every planned item, and the [`0.2.0` milestone](https://github.com/ponkoengine/ponko/milestones) holds the live state.
+This roadmap is directional. Ordering changes with correctness evidence, measurements and real developer needs; a release is defined by its scope, and any date here is a target. An issue describes intended work, not a delivery promise. P1 issues define a release; P2 issues ship when ready and otherwise move to the next one; P3 is research or lower-priority work that never holds a release and may end in rejection. [STABILITY.md](STABILITY.md#releases) says how releases are cut; the index issue (#433) lists every planned item, and the [milestones](https://github.com/ponkoengine/ponko/milestones) (`0.2.x`, `0.3.0`, `1.0`) hold the live state.
 
 ## Current capability inventory
 
@@ -30,32 +30,31 @@ This roadmap is directional. Ordering changes with correctness evidence, measure
 | AI development and runtime control | Partial | [MCP](crates/ponko_mcp/src/lib.rs), [control](src/control.rs), [agent guide](book/src/agents.md): state, stepping, launch, screenshots, logs and profiling exist. The [agent acceptance suite](book/src/agents.md#the-agent-acceptance-suite) (#416; [tests](crates/ponko_mcp/tests/agent_suite.rs)) replays six game-development tasks through the tools and scores them; its baseline is recorded, and a first run of a real agent (6/6 tasks, 2026-11-26) is in the [macOS record](book/src/check-results/macos.md). Reliable autonomous complete-game production is not established. |
 | End-to-end shipping reference workflow | Partial | Two packaged, smoke-tested 2D reference games. [Coin Dash](examples/coin_dash): menus, rebinding, sound and its own saves ([packaging](book/src/packaging.md)). [Ember Hop](examples/ember_hop), a platformer: Tiled levels with autotiled ground and tile colliders, 2D physics with sensors as its rules, prefabs with children, a title scene, world save slots at checkpoints, sound files and streamed music, particles, a following camera, keyboard and gamepad ([its chapter](book/src/ember-hop.md)). Both are packaged by `ponko package`, the list of checks plays each package, and both build for the web. [Shard Grove](examples/shard_grove), the 3D reference: a glTF level that is drawn, solid and baked into a navigation mesh, skinned glTF characters with animation state machines, a character controller, enemies on the navmesh, positional sound, menus, a world-space sign, quality presets and saves ([its chapter](book/src/shard-grove.md)); it packages and builds for the web; its package is played headless by the list of checks (#593), and its GPU baseline is recorded on Windows with an AMD GPU ([DirectX 12 and Vulkan](bench/shard_grove/windows-ryzen5-3600-rx-vega/README.md)); opening it in a window and a WebGPU browser on each OS, and the baselines for other GPUs, are open and need a person (#454). The web gallery that publishes the examples (#373), the 3D reference game (#375) and the gaps the platformer found (#437–#439) are closed; #440 (flipping sprites without a negative scale) is closed. |
 
-## After 0.1.0: one release, 0.2.0
+## 0.2.0: released 2026-12-07
 
 0.1.0 closed the foundations backlog (#132 to #207): benchmarks and
 differential tests, the access-checked parallel scheduler, change detection,
 the renderer split into subsystems, incremental extraction, GPU tiers,
 residency budgets, custom passes, and the API reshaped around services and
-one prelude. What a review of 0.1.0 found missing is mostly what turns a
+one prelude. What a review of 0.1.0 found missing was mostly what turns a
 game into a shipped product.
 
 That was first planned as four releases (0.2 for 2D, 0.3 for 3D and text,
 0.4 for multiplayer and platforms, and a "Later" list). On 2026-11-25 they
-were merged: **0.2.0 carries everything after 0.1.0 except the 1.0 freeze
-work.** A release candidate tests it as a whole, so what shipped in the
-middle of the plan is not left waiting for a second tag. Breaking changes are
-still allowed, each with its migration note, and 0.2.0 keeps the right to
-change the API: the freeze review comes after it.
+were merged: **0.2.0 carried everything after 0.1.0 except the 1.0 freeze
+work.** It was released on 2026-12-07 ([tag `v0.2.0`](https://github.com/ponkoengine/ponko/releases/tag/v0.2.0),
+every crate at 0.2.0 on crates.io, [what's new](book/src/release-0.2.md),
+[migration guide](book/src/migrating-to-0.2.md)).
 
-0.2.0 is meant to be a finished product, not a preview. Besides the scope
-below, the release is held to a bar (tracker #528): no open issue labelled
-`bug`; every check in [scripts/checks.yml](scripts/checks.yml) run and green
-on Windows, macOS and Linux; the numbers measured; the guide matching the
-crate; and the two 2D reference games, the 3D one, and localized text shown
-working from an empty project to a package and a web build. Tagging and
-publishing are done by a maintainer ([release steps](RELEASING.md)),
-and the mechanical cut is #474. Target: early 2027, when the scope is done.
-Each outcome below names its issues; the GitHub milestone has their state.
+How it was cut (#787): `main` kept taking features after `v0.2.0-rc.1`, so
+0.2.0 is that candidate plus the fixes found during the candidate week,
+tagged on the `release-0.2` branch. Its notes (`CHANGELOG.md`, "How 0.2.0
+was cut and checked") say what was and was not run: the list of checks on
+macOS and on Windows (AMD) for the release branch, no run on Linux
+hardware, no soaks, no second candidate. The release bar of #528 was not
+met in full; what it still asks for (#484, #497, #500, #501, #505, #788)
+moved to `0.2.x`, and no chapter is "proven" until Linux and Windows runs
+are recorded (#474). The tables below are the scope it shipped.
 
 ### Ship a small game
 
@@ -123,15 +122,57 @@ what is captured are in the guide's "Rollback" section
 What was parked as "Later", and is now closed or in scope: fuzzing the loaders #362,
 2D skeletal animation #382 (evaluated), batched structural moves #349 and
 cached query columns #350, and the platform and rendering items listed above
-(#363, #376, #395, #402, #417, #429, #431, #440). P3 issues still never hold
-the release: one that is not done moves out of 0.2.0 in writing, in #528,
-with the reason.
+(#363, #376, #395, #402, #417, #431, #440). P3 issues never hold a
+release: the two that were not done when 0.2.0 shipped, HDR display output
+(#429, the code is in and needs a person with an HDR display) and recorded
+real-OS checks for IME typing and screen readers (#460), went back to
+"Later".
+
+## Next releases
+
+### 0.2.1, from `main`
+
+Everything merged to `main` since `v0.2.0-rc.1` that 0.2.0 did not take:
+additive features and fixes only, so code written for 0.2.0 keeps
+compiling and keeps drawing the same picture (#787). Among them: MetalFX
+spatial and temporal upscaling and frame interpolation, the FSR 3.1
+upscaler, experimental DLSS detection, adaptive vsync and present modes,
+pipeline warm-up with a disk cache, compact mesh vertices, kept shadow
+maps, per-material fog limits, italic text, window placement, large
+terrain with one rule for the world origin (#899), texture compute passes
+as fragment passes on WebGL2 (#698), light shafts in their own pass (#736),
+mesh sweeps (#744) and per-instance emissive (#743); the
+[`0.2.x` milestone](https://github.com/ponkoengine/ponko/milestone/7) lists
+them. The types added since the candidate were made growable before the
+tag (#861, #897, #898), so they need no break in 0.3.0. `CHANGELOG.md`'s
+`[Unreleased]` section and `changelog.d/` hold the notes.
+
+It is tagged from `main` after the full list of checks on Linux, macOS and
+Windows and a Semver check that finds no break against 0.2.0 (RELEASING.md,
+"Patch releases and backports"). The release proof 0.2.0 did not get is
+`0.2.x` work: a Linux run on real hardware (#500), the Windows failures on
+NVIDIA (#788, #497), the checks that need a person (#484), the scoreboard
+on more GPUs (#501), the 3D reference game's baselines (#454), the
+newcomer test (#505). After 0.2.1, patch releases come from `release-0.2`.
 
 ### 0.3.0
 
-Removing what 0.2.0 deprecated (#485; 140 items are marked `since = "0.2.0"`).
-Nothing else is planned for 0.3.0 until 0.2.0 is out, so what a real game
-finds goes into its plan then.
+The first release that may break 0.2 code, each break with its migration
+entry:
+
+- Removing what 0.2.0 deprecated (#485; 140 items are marked
+  `since = "0.2.0"`; the pull request #873 waits until 0.2.1 is tagged).
+- Making the types that will grow non-exhaustive, so later additions are
+  not breaks: settings and descriptors (#901), stats and reports (#902),
+  extensible enums (#903), the joystick, gamepad and force-feedback types
+  (#900), and deciding when `GpuFeature::ALL` goes (#906).
+- Cleaning the names the 1.0 review found: one text-align vocabulary
+  (#904) and no clashes between the documented glob imports (#905).
+
+What real games find after 0.2.0 joins this list. 0.3.0 is the last minor
+whose breaks are not mechanical, so the C ABI decision of 1.0 (#390) is
+prepared beside it: new names land additively in 0.2.x and 0.3.0, the old
+ones go only at 1.0.
 
 ### 1.0: the API freeze
 
@@ -139,10 +180,10 @@ finds goes into its plan then.
 API has gone two minor releases with only mechanical breaks, reference
 games in 2D and 3D and games by other people have shipped on it, every named
 platform passes the list of checks, and the compatibility policy for after
-1.0 is written. These stay out of 0.2.0 because 0.2.0 keeps the right to change the API: the
-C ABI decision #390, the second API freeze review #478, the compatibility
-policy after 1.0 #479 and the readiness checklist #480. The last 0.x release carries every remaining break; 1.0.0
-breaks nothing.
+1.0 is written. The second API freeze review (#478) and the compatibility policy
+after 1.0 (#479) are done; the C ABI decision (#390) and the readiness checklist
+(#480) remain, with a public game made outside this repository (#504). The
+last 0.x release carries every remaining break; 1.0.0 breaks nothing.
 
 ### Not scheduled
 

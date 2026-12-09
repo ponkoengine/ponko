@@ -642,6 +642,23 @@ fn check_instances(instances: &[CrowdInstance], clips: u32) -> Result<(), Error>
 }
 
 impl CrowdData {
+    /// Moves every character by `-delta`, for a world origin shift (see
+    /// `Graphics::shift_origin`): its record's translation and culling box,
+    /// and the crowd's box. The animation words stay as they are.
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        for r in &mut self.records {
+            let t = &mut r.instance.model[3];
+            t[0] -= delta.x;
+            t[1] -= delta.y;
+            t[2] -= delta.z;
+        }
+        for b in &mut self.boxes {
+            b.center -= delta;
+        }
+        self.min -= delta;
+        self.max -= delta;
+    }
+
     /// Clip `clip`'s row of the clip table (first frame, frames, fps,
     /// looping), the last clip's past the end, as the shaders read it.
     pub(crate) fn clip_row(&self, clip: u32) -> [f32; 4] {

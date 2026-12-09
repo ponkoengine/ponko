@@ -937,6 +937,13 @@ jobs:
           # Built, not run: the engine's own window needs a person
           # (`ui_access_window -- --ignored`, see the file's header).
           cargo test -p ponko --features accessibility --test ui_access_window --no-run
+      # A missing asset in setup, in a real window (issue #939): the game's
+      # message once and exit code 101, not an abort from a callback that
+      # cannot unwind. Every run builds it and skips it (it opens a window).
+      - name: Tests, a panic in setup in a window ends with its message
+        local-tags: [windowed]
+        if: ${{ !cancelled() && runner.os != 'Linux' }}
+        run: cargo test -p ponko --test startup_panic_window -- --ignored
       # Linux: the AT-SPI adapter on a private session bus with the
       # accessibility bus launcher (at-spi2-core), read and operated over
       # D-Bus as Orca does. No display is needed.

@@ -133,6 +133,14 @@ pub(crate) struct Editor {
     /// terrain), with what is saved of each.
     #[cfg(feature = "editor")]
     pub(crate) docs: author::Docs,
+    /// Steps dropped from the front of `undo` to keep it at [`MAX_UNDO`]:
+    /// step `undo[i]` is the `evicted + i`th of the history, which is what
+    /// a [`mark`](Self::mark) counts in.
+    evicted: usize,
+    /// The mark of the oldest change of several steps still being made:
+    /// its steps aren't dropped until [`group_since`](Self::group_since)
+    /// has made them one.
+    grouping: Option<usize>,
 }
 
 /// What Play saved for Stop.
@@ -181,6 +189,9 @@ impl Ctx {
             editor.doc.opened(path, document::Kind::Scene, editor.state);
         }
         let out = f(&mut editor, self);
+        // A change of several steps that returned early is over too.
+        editor.grouping = None;
+        editor.trim();
         self.editor = editor;
         out
     }
@@ -202,6 +213,7 @@ impl Editor {
 
     fn forget_history(&mut self) {
         self.undo.clear();
+        self.grouping = None;
         self.redo.clear();
         self.remap.clear();
         self.open = None;
@@ -326,17 +338,72 @@ impl Editor {
 
     /// A new change: it can be undone, and what was undone can't be redone.
     fn record(&mut self, step: Undo) {
-        if self.undo.len() == MAX_UNDO {
-            self.undo.remove(0);
-            if let Some(played) = &mut self.played_from {
-                played.steps = played.steps.saturating_sub(1);
-            }
-        }
         let state = self.state;
         self.undo.push(Step { undo: step, state });
+        self.trim();
         self.state = self.new_state();
         self.redo.clear();
         self.open = None;
+    }
+
+    /// Drops the oldest steps beyond [`MAX_UNDO`], but none of a change of
+    /// several steps still being made (see [`mark`](Self::mark)).
+    fn trim(&mut self) {
+        // The steps of a change still being made count as the one step
+        // they will be.
+        let len = self.undo.len();
+        let free = self
+            .grouping
+            .map_or(len, |mark| mark.saturating_sub(self.evicted).min(len));
+        let steps = free + usize::from(free < len);
+        let drop = steps.saturating_sub(MAX_UNDO).min(free);
+        if drop == 0 {
+            return;
+        }
+        self.undo.drain(..drop);
+        self.evicted += drop;
+        if let Some(played) = &mut self.played_from {
+            played.steps = played.steps.saturating_sub(drop);
+        }
+    }
+
+    /// Starts a change made of several steps: what
+    /// [`group_since`](Self::group_since) makes one step, or
+    /// [`roll_back`](Self::roll_back) takes back. Its steps stay in the
+    /// history until then, however many there are.
+    fn mark(&mut self) -> usize {
+        let mark = self.evicted + self.undo.len();
+        self.grouping = Some(self.grouping.map_or(mark, |m| m.min(mark)));
+        mark
+    }
+
+    /// How many steps of the history were recorded since `mark`.
+    fn since(&self, mark: usize) -> usize {
+        (self.evicted + self.undo.len()).saturating_sub(mark).min(self.undo.len())
+    }
+
+    /// The change started at `mark` ends.
+    fn end_group(&mut self, mark: usize) {
+        if self.grouping.is_some_and(|m| m >= mark) {
+            self.grouping = None;
+        }
+        self.trim();
+    }
+
+    /// Takes back the steps recorded since `mark`, a change of several
+    /// steps that failed part way: none of it can be redone.
+    fn roll_back(&mut self, ctx: &mut Ctx, mark: usize) -> Result<(), crate::error::Error> {
+        let result = (|| {
+            while self.since(mark) > 0 {
+                if !self.undo(ctx)? {
+                    break;
+                }
+            }
+            Ok(())
+        })();
+        self.redo.clear();
+        self.end_group(mark);
+        result
     }
 
     /// Ends the step that [`set_merged`](Self::set_merged) and
@@ -727,13 +794,10 @@ impl Editor {
         children: &[Entity],
         parent: Option<Entity>,
     ) -> Result<(), crate::error::Error> {
-        let mark = self.undo.len();
+        let mark = self.mark();
         for &child in children {
             if let Err(e) = self.set_parent(ctx, child, parent) {
-                while self.undo.len() > mark {
-                    self.undo(ctx)?;
-                }
-                self.redo.clear();
+                self.roll_back(ctx, mark)?;
                 return Err(e);
             }
         }
@@ -751,12 +815,15 @@ impl Editor {
                 format!("no entity {}", parent.to_bits()),
             ));
         }
-        let mark = self.undo.len();
+        let mark = self.mark();
         #[cfg(feature = "3d")]
         if let Some(&t) = ctx.world.get::<crate::d3::Transform>(parent) {
             let e = ctx.world.spawn((crate::d3::Transform::at(t.position),));
             self.record(Undo::Spawned(vec![e]));
-            self.set_parent(ctx, e, Some(parent))?;
+            if let Err(err) = self.set_parent(ctx, e, Some(parent)) {
+                self.roll_back(ctx, mark)?;
+                return Err(err);
+            }
             self.group_since(mark);
             return Ok(e);
         }
@@ -765,24 +832,32 @@ impl Editor {
             .get::<crate::d2::Transform>(parent)
             .map_or(Vec2::ZERO, |t| t.position);
         let e = self.spawn_empty(ctx, at);
-        if ctx.world.get::<crate::d2::Transform>(parent).is_some() {
-            self.set_parent(ctx, e, Some(parent))?;
+        if ctx.world.get::<crate::d2::Transform>(parent).is_some()
+            && let Err(err) = self.set_parent(ctx, e, Some(parent))
+        {
+            self.roll_back(ctx, mark)?;
+            return Err(err);
         }
         self.group_since(mark);
         Ok(e)
     }
 
-    /// Makes the steps recorded since the history had `mark` steps one step.
+    /// Makes the steps recorded since `mark` (see [`mark`](Self::mark))
+    /// one step.
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     fn group_since(&mut self, mark: usize) {
-        if self.undo.len() <= mark + 1 {
+        let n = self.since(mark);
+        if n <= 1 {
+            self.end_group(mark);
             return;
         }
-        let steps: Vec<Step> = self.undo.drain(mark..).collect();
+        let from = self.undo.len() - n;
+        let steps: Vec<Step> = self.undo.drain(from..).collect();
         let state = steps[0].state;
         // Undone last first: `apply` of a group runs its parts in reverse.
         let group = Undo::Group(steps.into_iter().map(|s| s.undo).collect());
         self.undo.push(Step { undo: group, state });
+        self.end_group(mark);
     }
 
     /// Moves, turns or scales 2D entities to these world transforms, as
@@ -2047,5 +2122,72 @@ mod tests {
         assert_eq!(ctx.world.get::<T3>(a).unwrap().position, glam::Vec3::ZERO);
         assert_eq!(ctx.world.get::<T3>(b).unwrap().position, vec3(2.0, 0.0, 0.0));
         assert!(!ed.can_undo());
+    }
+
+    /// Fills the history to its limit with renames of a scratch entity.
+    fn fill_history(ctx: &mut Ctx, ed: &mut Editor) {
+        let e = ctx.world.spawn((Transform2D::default(),));
+        for i in 0..MAX_UNDO {
+            ed.rename(ctx, e, &format!("step {i}")).unwrap();
+        }
+        assert_eq!(ed.undo.len(), MAX_UNDO);
+    }
+
+    #[test]
+    fn a_reparent_of_several_is_one_step_with_a_full_history() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        fill_history(&mut ctx, &mut ed);
+        let parent = ctx.world.spawn((Transform2D::default(),));
+        let a = ctx.world.spawn((Transform2D::at(vec2(5.0, 0.0)),));
+        let b = ctx.world.spawn((Transform2D::at(vec2(0.0, 5.0)),));
+        ed.set_parents(&mut ctx, &[a, b], Some(parent)).unwrap();
+        assert_eq!(ed.undo.len(), MAX_UNDO, "the oldest step made room");
+        ed.undo(&mut ctx).unwrap();
+        assert!(
+            ancestors(&ctx.world, a).is_empty() && ancestors(&ctx.world, b).is_empty(),
+            "one undo takes the whole reparent back"
+        );
+    }
+
+    #[test]
+    fn a_refused_reparent_changes_nothing_with_a_full_history() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        fill_history(&mut ctx, &mut ed);
+        let parent = ctx.world.spawn((Transform2D::default(),));
+        let a = ctx.world.spawn((Transform2D::at(vec2(5.0, 0.0)),));
+        // `parent` under `a` and then `a` under `parent` would loop.
+        assert!(ed.set_parents(&mut ctx, &[parent, a], Some(a)).is_err());
+        assert!(ancestors(&ctx.world, parent).is_empty(), "the first link was taken back");
+        assert_eq!(ed.undo.len(), MAX_UNDO - 1, "only the evicted step is gone");
+    }
+
+    #[test]
+    fn a_new_child_undoes_in_one_step_with_a_full_history() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        fill_history(&mut ctx, &mut ed);
+        let parent = ctx.world.spawn((Transform2D::at(vec2(7.0, 3.0)),));
+        let child = ed.spawn_child(&mut ctx, parent).unwrap();
+        ed.undo(&mut ctx).unwrap();
+        assert!(!ctx.world.is_alive(child), "one undo removes the new child");
+    }
+
+    #[test]
+    fn a_reparent_of_more_entities_than_the_history_holds_undoes_completely() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let parent = ctx.world.spawn((Transform2D::default(),));
+        let children: Vec<Entity> = (0..MAX_UNDO + 50)
+            .map(|i| ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),)))
+            .collect();
+        ed.set_parents(&mut ctx, &children, Some(parent)).unwrap();
+        assert_eq!(ed.undo.len(), 1);
+        ed.undo(&mut ctx).unwrap();
+        assert!(
+            children.iter().all(|&c| ancestors(&ctx.world, c).is_empty()),
+            "every link is taken back"
+        );
     }
 }

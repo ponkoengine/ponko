@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   BrowserHang,
+  SimulationProgress,
   UsageError,
   canvasBackendOf,
   checkEngineGpu,
@@ -36,6 +37,30 @@ import {
 
 const fixtures = parseFixtures(readFileSync(new URL("./fixtures.json", import.meta.url), "utf8"));
 const parse = (...argv) => parseArgs(argv, fixtures);
+
+test("simulation progress keeps the 60-tick target on a slow browser", () => {
+  const progress = new SimulationProgress({ ticks: 10, frames: 4 }, 0, false);
+  assert.equal(progress.sample({ ticks: 25, frames: 5 }, 1500), "waiting");
+  assert.equal(progress.sample({ ticks: 40, frames: 6 }, 3000), "waiting");
+  assert.equal(progress.sample({ ticks: 69, frames: 7 }, 5900), "waiting");
+  assert.equal(progress.sample({ ticks: 70, frames: 8 }, 6000), "ready");
+});
+
+test("drawing does not hide a stalled simulation", () => {
+  const progress = new SimulationProgress({ ticks: 1, frames: 1 }, 0, false);
+  assert.equal(progress.sample({ ticks: 20, frames: 2 }, 1000), "waiting");
+  assert.equal(progress.sample({ ticks: 20, frames: 3 }, 3999), "waiting");
+  assert.equal(progress.sample({ ticks: 20, frames: 4 }, 4000), "ticks-stopped");
+});
+
+test("the editor needs a rendered frame while a game needs both a frame and ticks", () => {
+  const before = { ticks: 1, frames: 1 };
+  const editor = new SimulationProgress(before, 0, true);
+  assert.equal(editor.sample(before, 2999), "waiting");
+  assert.equal(editor.sample({ ticks: 1, frames: 2 }, 3000), "ready");
+  const game = new SimulationProgress(before, 0, false);
+  assert.equal(game.sample({ ticks: 61, frames: 1 }, 3000), "frames-stopped");
+});
 
 test("a fixture supplies its example, features, asset and expectations", () => {
   const args = parse("--fixture", "web_smoke_3d");

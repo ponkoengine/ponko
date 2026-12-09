@@ -99,6 +99,7 @@ fn space_jumps_from_the_ground_only() {
     assert!((crab(&world).y - 201.0).abs() < 1.5, "landed: {}", crab(&world));
 }
 
+// ANCHOR: play_moved
 /// Moves the crab: each `(tick, place)` puts it there on that tick (setting
 /// a body's transform moves it). Play (tick 1) starts the level over, so
 /// moves come after it.
@@ -127,6 +128,7 @@ fn play_moved(dir: &PathBuf, scenario: InputScenario, list: &[(u64, Vec2)]) -> W
     report.assert_passed();
     world
 }
+// ANCHOR_END: play_moved
 
 #[test]
 fn touching_a_coin_collects_it_and_touching_the_flag_finishes() {
