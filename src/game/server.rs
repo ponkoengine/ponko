@@ -2,6 +2,7 @@
 //! signals, a tick-rate report and structured logs. The public types are in
 //! [`crate::server`].
 
+use crate::error::OrPanic as _;
 use std::time::Duration;
 
 use serde_json::json;
@@ -67,6 +68,7 @@ impl Game {
     ///
     /// # Panics
     /// If a stored setup callback or plugin fails, or a system panics.
+    #[track_caller]
     pub fn run_server<S, U>(mut self, config: ServerConfig, setup: S) -> World
     where
         S: FnOnce(&mut Ctx) -> U,
@@ -94,7 +96,7 @@ impl Game {
             ..ServerStatus::default()
         });
         ctx.set_in_setup(true);
-        run_setups(std::mem::take(&mut self.setups), &mut ctx).unwrap_or_else(|e| panic!("{e}"));
+        run_setups(std::mem::take(&mut self.setups), &mut ctx).or_panic();
         let frame_fn = setup(&mut ctx).into_frame_fn();
         match frame_fn {
             Some(f) if self.headless_frames => self.add_setup_closure(f),

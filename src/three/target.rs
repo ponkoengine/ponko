@@ -3,6 +3,7 @@
 //! portals). A [`RenderTarget`] is its own handle type, so a plain texture
 //! can't be handed to what writes one.
 
+use crate::error::OrPanic as _;
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
 use super::{Camera3D, Mesh, ScreenEffect};
@@ -476,9 +477,9 @@ impl Graphics {
     /// # Panics
     ///
     /// If the size is zero or larger than the GPU takes.
+    #[track_caller]
     pub fn create_render_target(&mut self, width: u32, height: u32) -> RenderTarget {
-        self.try_create_render_target(width, height)
-            .unwrap_or_else(|e| panic!("{e}"))
+        self.try_create_render_target(width, height).or_panic()
     }
 
     /// [`create_render_target`](Self::create_render_target) with errors as
@@ -529,9 +530,9 @@ impl Graphics {
     /// # Panics
     ///
     /// If the size is zero or larger than the GPU takes.
+    #[track_caller]
     pub fn create_mipmapped_render_target(&mut self, width: u32, height: u32) -> RenderTarget {
-        self.try_create_mipmapped_render_target(width, height)
-            .unwrap_or_else(|e| panic!("{e}"))
+        self.try_create_mipmapped_render_target(width, height).or_panic()
     }
 
     /// [`create_mipmapped_render_target`](Self::create_mipmapped_render_target)

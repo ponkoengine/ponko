@@ -3,6 +3,7 @@
 
 use super::Material;
 use super::target::RenderTarget;
+use crate::error::OrPanic as _;
 use crate::gfx::Graphics;
 use crate::handle::INDEX_MASK;
 
@@ -185,8 +186,9 @@ impl Graphics {
     /// With hot reload on, a file that doesn't compile doesn't panic: it
     /// gets a stand-in and stays watched until a saved fix compiles
     /// ([`ShaderOutcome::Failed`](crate::render::ShaderOutcome::Failed), [`Graphics::shader_status`](crate::gfx::Graphics::shader_status)).
+    #[track_caller]
     pub fn load_effect(&mut self, path: &str) -> Effect {
-        self.try_load_effect(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_effect(path).or_panic()
     }
 
     /// [`load_effect`](Self::load_effect) with errors as values.
@@ -262,8 +264,9 @@ impl Graphics {
     /// # Panics
     ///
     /// If it doesn't compile (the message says where).
+    #[track_caller]
     pub fn create_effect(&mut self, name: &str, source: &str) -> Effect {
-        self.try_create_effect(name, source).unwrap_or_else(|e| panic!("{e}"))
+        self.try_create_effect(name, source).or_panic()
     }
 
     /// [`create_effect`](Self::create_effect) with errors as values.

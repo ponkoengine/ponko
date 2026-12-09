@@ -220,6 +220,32 @@ What stays out, and why:
   (`anim`), translation (`locale`), navigation (`nav`), rendering details
   (`render`), debug drawing (`debug`, used through `ctx.debug`).
 
+### Names that two globs would both bring
+
+Two glob imports that bring different items under one name make that name
+an error at its first use (E0659, ambiguous). The engine keeps the globs it
+recommends together, the prelude with `d2::*` or `d3::*` and a topic module
+(`ai`, `anim`, `skeleton2d`, `text`, `ui`, ...), free of such pairs:
+
+- The blackboard key is `ai::BlackboardKey`, not `Key`, which is the
+  keyboard key of the prelude. A 2D skeleton's keyframe is
+  `skeleton2d::Keyframe`.
+- A skeleton's joint is `anim::SkeletonJoint`. `d3::Joint` stays the physics
+  joint, the name the 0.1 renames gave it (`Joint3D` to `d3::Joint`).
+- Text alignment has one enum, `text::TextAlign`.
+
+The 0.2.0 names `ai::Key`, `skeleton2d::Key`, `anim::Joint` and
+`ui::UiTextAlign` are deprecated aliases of the same types until 0.3.0.
+
+Some pairs stay, because they are rarely glob-imported together and both
+names read best in their own module: `ai::Curve` and `skeleton2d::Curve`
+(the shape of a utility score, a keyframe's easing), `audio::Quantize` and
+`net::Quantize` (when a music change happens, how finely a replicated
+number is sent), and
+`anim::Skeleton` and `skeleton2d::Skeleton` (3D and 2D skeletons). A game that
+globs both modules of such a pair names that type with its module
+(`ai::Curve`).
+
 `tests/first_game_imports.rs` lists every import the two tutorials and the
 three reference games need beyond the prelude and their dimension module,
 each with its reason, so the list can't grow unnoticed.

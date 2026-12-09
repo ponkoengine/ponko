@@ -147,13 +147,13 @@ compiling in its patch releases. So do what a plugin adds through:
 
 - **A release is scope, not a date.** P1 issues define a minor; what is not
   ready moves to the next one instead of delaying or rushing the release.
-- **What each minor holds.** 0.2.0 carries everything planned after 0.1.0
-  (2D, 3D production and text, multiplayer and platforms, and the research
-  that was waiting) except the 1.0 freeze work: the roadmap
-  ([ROADMAP.md](ROADMAP.md)) names its scope by outcome, and the milestone
-  `0.2.0` has the live list. 0.3.0 starts as the release that removes what
-  0.2.0 deprecates, and gets its further scope when 0.2.0 is out. 0.2.0
-  keeps the right to change the API; the freeze review comes after it.
+- **What each minor holds.** 0.2.0 (released 2026-12-07) carried
+  everything planned after 0.1.0 (2D, 3D production and text, multiplayer
+  and platforms, and the research that was waiting) except the 1.0 freeze
+  work. 0.2.1 is what `main` added since then, additive only. 0.3.0 removes
+  what 0.2.0 deprecated and makes the types that will grow non-exhaustive;
+  the roadmap ([ROADMAP.md](ROADMAP.md)) names each release's scope, and the
+  milestones `0.2.x` and `0.3.0` have the live lists.
 - **Release candidates.** From 0.2.0 on, a minor is published as
   `0.y.0-rc.1` at least a week before the release. Cargo never selects a
   release candidate unless the version is written out
@@ -170,7 +170,11 @@ compiling in its patch releases. So do what a plugin adds through:
   procedure).
 - **Deprecation.** Where it is cheap, a replaced item stays as
   `#[deprecated]`, naming its replacement, until the next minor removes it.
-  Where it is not, it goes at once, with its migration entry.
+  Where it is not, it goes at once, with its migration entry. That holds for
+  an item deprecated in a patch release too: one deprecated in 0.2.1 or
+  later 0.2.x is removed in 0.3.0. 0.3.0 is the last release that may break
+  before 1.0, and 1.0 breaks nothing, so an item 0.3.0 kept would stay,
+  deprecated, for all of 1.x.
 - **Yanking.** A release is yanked only if it loses data, fails to build or
   has a security problem, and a fixed patch release goes out with it.
 - **After 1.0.** Minor releases only add, major releases break, and majors

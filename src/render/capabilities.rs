@@ -322,7 +322,7 @@ pub enum GpuFeature {
 impl GpuFeature {
     /// The thirteen features `v0.2.0` had, in declaration order. It is
     /// frozen: features added since are not in it, so it is not "every
-    /// feature". Use [`GpuFeature::all`].
+    /// feature". Use [`GpuFeature::all`]. 0.3.0 removes it.
     #[deprecated(
         since = "0.2.1",
         note = "frozen at the 13 features of 0.2.0; use `GpuFeature::all()`, which lists every feature"

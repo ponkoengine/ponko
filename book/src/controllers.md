@@ -492,6 +492,9 @@ capture its microphone or send voice-coil waveforms.
 
 ## Wheels and joysticks
 
+> **Not in 0.2.0.** On `main`, for 0.2.1. With 0.2.0 from crates.io,
+> [depend on `main`](getting-started.md#your-first-game) to use it now.
+
 Read the raw axes, buttons and hats of wheels, pedals, shifters, flight
 sticks, throttles and button boxes through `ctx.input.joysticks()`. SDL
 keeps the gamepad view of mapped devices and also exposes a joystick
@@ -539,7 +542,12 @@ play. Send `ForceFeedbackEffects::OFF` to clear the effects and reset gain.
 Build a request with `ForceFeedbackEffects::new(base)` and its `with_periodic`,
 `with_ramp` and `with_gain` methods; `PeriodicForce::new` and `ForceRamp::new`
 make the parts. A ramp's length is in seconds, like every other gameplay
-duration:
+duration. In C++, `ponko::joystick_binding` and `ponko::force_feedback`
+start from the defaults; the right column binds the same throttle pedal and
+plays the same kerb effect:
+
+<div class="lang-pair">
+<div>
 
 ```rust
 use ponko::input::{ForceFeedback, ForceFeedbackEffects, ForceRamp, ForceWaveform, Joystick, PeriodicForce};
@@ -550,6 +558,16 @@ let kerb = ForceFeedbackEffects::new(ForceFeedback { spring: 0.3, ..ForceFeedbac
 ctx.input.set_force_feedback_effects(wheel, kerb);
 # }
 ```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:wheel}}
+```
+
+</div>
+</div>
 
 These types are `#[non_exhaustive]`, so they can gain fields (an envelope, a
 phase) in a minor release: build them with these calls, not struct literals.
@@ -591,7 +609,7 @@ JSON, where a `gamepad_connected` step takes the same `info` object.
 Custom backends (`GamepadBackend`) and `FakeGamepads` are Rust-only: a
 native game uses the built-in backend, and its tests feed events.
 
-For raw controllers, C uses `ponko_ctx_joystick_info`,
+For raw controllers (not in 0.2.0: on `main`, for 0.2.1), C uses `ponko_ctx_joystick_info`,
 `ponko_ctx_joystick_name`, `ponko_ctx_joystick_axis`, `ponko_ctx_joystick_button`
 and `ponko_ctx_joystick_hat`. Read slot metadata and hot-plug flags from
 slots 0 through `PONKO_MAX_JOYSTICKS - 1`. Build the library with

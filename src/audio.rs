@@ -31,6 +31,7 @@
 
 #[cfg(feature = "3d")]
 pub(crate) mod spatial;
+use crate::error::OrPanic as _;
 #[cfg(feature = "3d")]
 pub use spatial::AudioRolloff;
 #[cfg(feature = "3d")]
@@ -1406,8 +1407,9 @@ impl Audio {
     /// ctx.audio.play(hit);
     /// # }
     /// ```
+    #[track_caller]
     pub fn load(&mut self, path: &str) -> Sound {
-        self.try_load(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load(path).or_panic()
     }
 
     /// [`load`](Self::load) with errors as values.

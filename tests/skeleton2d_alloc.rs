@@ -16,7 +16,7 @@ use std::sync::Arc;
 use ponko::perf::CountingAllocator;
 use ponko::prelude::*;
 use ponko::skeleton2d::{
-    BonePose, BoneTrack, Clip, ClippingMask, DeformTrack, IkConstraint, IkTrack, Key, MeshVertex, PathConstraint,
+    BonePose, BoneTrack, Clip, ClippingMask, DeformTrack, IkConstraint, IkTrack, Keyframe, MeshVertex, PathConstraint,
     PathRotate, PathShape, PathTrack, PhysicsConstraint, PhysicsTrack, Skeleton, SkeletonData, SkinnedMesh, SpritePart,
     TransformConstraint, TransformTrack,
 };
@@ -101,25 +101,29 @@ fn rig(texture: Texture) -> Arc<SkeletonData> {
     data.add_attachment(skin, "skin", SkinnedMesh::new(texture, vertices, vec![0, 1, 2]));
     data.add_attachment(part, "part", SpritePart::new(texture).with_size(vec2(4.0, 4.0)));
     let mut swing = BoneTrack::new(upper);
-    swing.rotate = vec![Key::new(0.0, 0.0), Key::new(0.5, 1.0), Key::new(1.0, 0.0)];
+    swing.rotate = vec![
+        Keyframe::new(0.0, 0.0),
+        Keyframe::new(0.5, 1.0),
+        Keyframe::new(1.0, 0.0),
+    ];
     let mut bulge = DeformTrack::new(skin, 0, "skin");
     let still: Arc<[Vec2]> = vec![Vec2::ZERO; 12].into();
     let mut moved = vec![Vec2::ZERO; 12];
     moved[8] = vec2(0.0, 3.0);
     bulge.keys = vec![
-        Key::new(0.0, still.clone()),
-        Key::new(0.5, moved.into()),
-        Key::new(1.0, still),
+        Keyframe::new(0.0, still.clone()),
+        Keyframe::new(0.5, moved.into()),
+        Keyframe::new(1.0, still),
     ];
     let mut reach = IkTrack::new(0);
-    reach.mix = vec![Key::new(0.0, 1.0), Key::new(1.0, 0.5)];
-    reach.bend_positive = vec![Key::new(0.5, false)];
+    reach.mix = vec![Keyframe::new(0.0, 1.0), Keyframe::new(1.0, 0.5)];
+    reach.bend_positive = vec![Keyframe::new(0.5, false)];
     let mut follows = TransformTrack::new(0);
-    follows.mix_translate = vec![Key::new(0.0, Vec2::ZERO), Key::new(1.0, Vec2::ONE)];
+    follows.mix_translate = vec![Keyframe::new(0.0, Vec2::ZERO), Keyframe::new(1.0, Vec2::ONE)];
     let mut slide = PathTrack::new(0);
-    slide.position = vec![Key::new(0.0, 0.0), Key::new(1.0, 0.5)];
+    slide.position = vec![Keyframe::new(0.0, 0.0), Keyframe::new(1.0, 0.5)];
     let mut gust = PhysicsTrack::new(Some(0));
-    gust.wind = vec![Key::new(0.0, 0.0), Key::new(1.0, 30.0)];
+    gust.wind = vec![Keyframe::new(0.0, 0.0), Keyframe::new(1.0, 30.0)];
     gust.reset = vec![0.5];
     data.add_clip(
         Clip::new("wave", 1.0)
@@ -131,9 +135,9 @@ fn rig(texture: Texture) -> Arc<SkeletonData> {
             .with_physics_track(gust),
     );
     let mut rest = IkTrack::new(0);
-    rest.mix = vec![Key::new(0.0, 0.25)];
+    rest.mix = vec![Keyframe::new(0.0, 0.25)];
     let mut back = PathTrack::new(0);
-    back.position = vec![Key::new(0.0, 1.0), Key::new(0.7, 0.2)];
+    back.position = vec![Keyframe::new(0.0, 1.0), Keyframe::new(0.7, 0.2)];
     data.add_clip(Clip::new("rest", 0.7).with_ik_track(rest).with_path_track(back));
     Arc::new(data)
 }

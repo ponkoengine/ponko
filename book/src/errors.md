@@ -2,7 +2,8 @@
 
 > **Maturity: [tested](maturity.md).** Game: none. Tests: `tests/errors.rs`,
 > `tests/error_messages.rs`, `tests/error_messages_files.rs`,
-> `tests/startup_errors.rs`, `tests/loader_convention.rs`. Platforms: Linux, macOS and Windows, headless
+> `tests/startup_errors.rs`, `tests/loader_convention.rs`,
+> `tests/panic_locations.rs`. Platforms: Linux, macOS and Windows, headless
 > (the workspace tests in the list of checks). Graphics: not involved.
 > Missing: a reference game that uses it.
 
@@ -15,6 +16,7 @@ in their first hour, and how to choose between a panic and an `Error`.
 | You did | The message says | Section |
 |---|---|---|
 | Misspelled an asset, or put `assets/` in its name | the folders searched, near names, the name without the folder | [A missing asset](#a-missing-asset) |
+| Started the game from a folder without `assets/` | why each folder is searched, where to start it | [Started from another folder](#started-from-another-folder) |
 | Gave a loader the wrong kind of file, or an empty one | what the bytes are, and the call that loads them | [A file that isn't what its name says](#a-file-that-isnt-what-its-name-says) |
 | Used a format or subsystem the build leaves out | the cargo feature to turn on | [A feature the build leaves out](#a-feature-the-build-leaves-out) |
 | Loaded a save slot that is missing, damaged or newer | which, the slots there are, how to get on | [A save that won't load](#a-save-that-wont-load) |
@@ -31,6 +33,11 @@ is a bug to fix now. The `try_` twin returns `Result<_, Error>` for files
 that may legitimately be missing, such as mods or user content. Both carry
 the same message. Match on `err.kind()`, never on the text; the text is for
 people and may get better between versions.
+
+A panic names the line of your code that made the call, not a file inside
+the engine: `panicked at src/main.rs:4:28` is the `load_texture` to fix,
+and the same goes for `Game::run` and `run_headless` when a setup step or a
+plugin fails (**not in 0.2.0**, where it names the engine's file).
 
 ```rust
 fn icon(ctx: &mut Ctx, name: &str) -> Texture {
@@ -56,9 +63,14 @@ another extension, or a name with the same start.
 
 ```text
 ponko: "crab.pgn" not found in assets/. Looked in:
-  /home/me/game/assets
+  /home/me/game/assets (next to Cargo.toml, in the working directory)
+  /home/me/game/target/debug/assets (next to the program; no such folder)
 Check spelling and case, or place the file under one of these assets/ folders. Nearby names: crab.png
 ```
+
+Each folder says why it is searched: next to `Cargo.toml` (with `cargo
+run`), next to the program, in a macOS app bundle, or in the working
+directory, the folder the game was started from.
 
 Only the requested folder is listed, and at most eight names, so a typo in a
 big asset folder stays quick to read. Asset sources added with
@@ -75,6 +87,25 @@ ponko: "assets/crab.png" not found in assets/. Looked in:
 Check spelling and case, or place the file under one of these assets/ folders. Nearby names: (none)
 Hint: names are relative to the assets/ folder, so drop the leading `assets/`: try "crab.png" (it exists there)
 ```
+
+### Started from another folder
+
+A game started on its own (from an IDE, a file manager or
+`target/debug/my_game`) has no `Cargo.toml` to go by: it looks next to the
+program and in the folder it was started from. When none of the folders
+exists, the name is not the problem, and the message says so (**not in
+0.2.0**):
+
+```text
+ponko: "crab.png" not found in assets/. Looked in:
+  /home/me/game/target/debug/assets (next to the program; no such folder)
+  /home/me/assets (in the working directory; no such folder)
+Check spelling and case, or place the file under one of these assets/ folders. Nearby names: (none)
+Hint: none of these assets/ folders exists: the game was likely started from another folder. Start it from the folder that holds assets/ (here /home/me), or put assets/ next to the program (`ponko package` does); with `cargo run` it is found next to Cargo.toml.
+```
+
+Under `cargo run` the hint says to make the `assets/` folder next to
+`Cargo.toml` instead.
 
 ## A file that isn't what its name says
 

@@ -4,6 +4,7 @@
 
 use super::Material;
 use super::target::RenderTarget;
+use crate::error::OrPanic as _;
 use crate::gfx::Graphics;
 use crate::handle::INDEX_MASK;
 use glam::Vec3;
@@ -188,8 +189,9 @@ impl Graphics {
     /// With hot reload on, a file that doesn't compile doesn't panic: it
     /// gets a stand-in and stays watched until a saved fix compiles
     /// ([`crate::render::ShaderOutcome::Failed`], [`Graphics::shader_status`](crate::gfx::Graphics::shader_status)).
+    #[track_caller]
     pub fn load_compute(&mut self, path: &str) -> Compute {
-        self.try_load_compute(path).unwrap_or_else(|e| panic!("{e}"))
+        self.try_load_compute(path).or_panic()
     }
 
     /// [`load_compute`](Self::load_compute) with errors as values.
@@ -293,8 +295,9 @@ impl Graphics {
     /// # Panics
     ///
     /// If it doesn't compile (the message says where).
+    #[track_caller]
     pub fn create_compute(&mut self, name: &str, source: &str) -> Compute {
-        self.try_create_compute(name, source).unwrap_or_else(|e| panic!("{e}"))
+        self.try_create_compute(name, source).or_panic()
     }
 
     /// [`create_compute`](Self::create_compute) with errors as values.

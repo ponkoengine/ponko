@@ -32,24 +32,21 @@ Install the `ponko` command and make a 2D project
 ([Getting started](getting-started.md#a-new-project) has the details):
 
 ```sh
-cargo install ponko_cli --version 0.2.0-rc.1
+cargo install ponko_cli
 ponko new crab_cove
 cd crab_cove
 cargo run
 ```
 
 A window opens with an orange square you can move with the arrow keys.
-This tutorial needs Ponko 0.2. Until 0.2.0 is released, the install command
-names the release candidate (plain `cargo install ponko_cli` finds no
-version yet), and the project depends on it. For the engine's `main` branch
-instead, make the project with
+This tutorial needs Ponko 0.2. For the engine's `main` branch instead, make the project with
 `ponko new crab_cove --git https://github.com/ponkoengine/ponko`.
 
 The crab falls and collides, so turn on 2D physics in `Cargo.toml`:
 
 ```toml
 [dependencies]
-ponko = { version = "0.2.0-rc.1", features = ["physics"] }
+ponko = { version = "0.2", features = ["physics"] }
 ```
 
 (With `--git`, keep the `git = ...` the template wrote and add the
@@ -61,7 +58,15 @@ from the engine's repository into your project's `assets/`, so you have
 `assets/tutorial_2d/cove.tmx` and its neighbours: a level, its tileset
 (`cove.tsx` and `tiles.png`), the crab (`crab.png`) and two sounds
 (`coin.wav`, `flag.wav`). They were made for this tutorial and are under the
-engine's license (MIT or Apache-2.0); use them however you like.
+engine's license (MIT or Apache-2.0); use them however you like. Without a
+clone of the repository, download them from the project's folder:
+
+```sh
+mkdir -p assets/tutorial_2d
+for f in cove.tmx cove.tsx tiles.png crab.png coin.wav flag.wav; do
+  curl -L -o assets/tutorial_2d/$f https://raw.githubusercontent.com/ponkoengine/ponko/main/assets/tutorial_2d/$f
+done
+```
 
 **Start from a clean `src/lib.rs`.** The template's square, its `Settings`
 and `assets/settings.json` aren't used here: delete `src/lib.rs`'s contents
@@ -273,16 +278,23 @@ Then a helper that plays a scenario, and the first tests:
 {{#include ../../tests/tutorial_2d.rs:play}}
 ```
 
-Saving and loading, with the storage in a folder of the test's own
+Saving and loading needs the crab at the flag, so a second helper moves it
+there: a system of the test's own puts it at given places on given ticks.
+Add it under `play`:
+
+```rust
+{{#include ../../tests/tutorial_2d.rs:play_moved}}
+```
+
+Then the save test, with the storage in a folder of the test's own
 (`data_dir`), so tests never touch the player's real saves:
 
 ```rust
 {{#include ../../tests/tutorial_2d.rs:save_test}}
 ```
 
-The `play_moved` helper it uses puts the crab at given places on given
-ticks; it and the other tests (walls, jumping, coins, the flag, the water,
-the menu) are in
+The other tests (walls, jumping, coins, the flag, the water, the menu) are
+in
 [`tests/tutorial_2d.rs`](../../tests/tutorial_2d.rs).
 `cargo test` runs them all in a fraction of a second.
 

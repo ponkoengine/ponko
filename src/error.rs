@@ -3,8 +3,9 @@
 //!
 //! **Maturity: tested**, from the guide chapter `errors.md`. Game: none. Tests: `tests/errors.rs`,
 //! `tests/error_messages.rs`, `tests/error_messages_files.rs`, `tests/startup_errors.rs`,
-//! `tests/loader_convention.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests
-//! in the list of checks). Graphics: not involved. Missing: a reference game that uses it.
+//! `tests/loader_convention.rs`, `tests/panic_locations.rs`. Platforms: Linux, macOS and Windows,
+//! headless (the workspace tests in the list of checks). Graphics: not involved. Missing: a
+//! reference game that uses it.
 #![deny(missing_docs)]
 
 use std::fmt;
@@ -224,6 +225,26 @@ impl From<serde_json::Error> for Error {
 impl From<crate::nav::NavBakeError> for Error {
     fn from(e: crate::nav::NavBakeError) -> Self {
         Self::new(ErrorKind::Invalid, e.to_string())
+    }
+}
+
+/// `unwrap` for the panicking twin of a `try_*` call: panics with the
+/// error's own message. With `#[track_caller]` on the calling function too,
+/// the panic names the game's line (`src/main.rs:4:28`), not the engine's,
+/// so a missing file doesn't read as a crash inside the engine.
+pub(crate) trait OrPanic<T> {
+    /// The value, or a panic with the error's message at the caller.
+    fn or_panic(self) -> T;
+}
+
+impl<T, E: fmt::Display> OrPanic<T> for Result<T, E> {
+    #[track_caller]
+    #[inline]
+    fn or_panic(self) -> T {
+        match self {
+            Ok(value) => value,
+            Err(e) => panic!("{e}"),
+        }
     }
 }
 

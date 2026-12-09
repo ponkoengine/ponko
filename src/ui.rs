@@ -1,6 +1,6 @@
 //! [`Ui`]: the screen's UI, as `ctx.ui`.
 //!
-//! **Maturity: proven**, from the guide chapter `ui.md`. Game: Coin Dash and Ember Hop, packaged
+//! **Maturity: tested**, from the guide chapter `ui.md`. Game: Coin Dash and Ember Hop, packaged
 //! and played by the list of checks (recorded on macOS) (Coin Dash's menus and settings). Tests:
 //! `tests/ui_retained.rs`, `tests/ui.rs`, `tests/coin_dash_menus.rs`, `ui_render_test.rs`.
 //! Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks).
@@ -8,7 +8,8 @@
 //! Windows (DirectX 12, WARP when there is no GPU); Coin Dash also runs in headless Chromium and
 //! WebKit on WebGL2; offscreen render tests, required on Windows (DirectX 12 on the WARP software
 //! adapter) and run on Linux and macOS only where a GPU is found. Missing: screen readers are
-//! checked by hand (Screen reader records).
+//! checked by hand (Screen reader records). Also missing: a run on Linux and Windows recorded under
+//! `check-results/` for this release (#500, #528); the level is tested until it lands (#474).
 //!
 //! **What lives here.** The retained widget tree with its screen stack,
 //! focus and queued events ([`Ui`]); who has the pointer and the keyboard
@@ -186,7 +187,9 @@ pub use access_native::UiAccessAdapter;
 pub use anim::{UiDrawn, UiProperty, UiRepeat, UiScreenTransition, UiTimeline, UiTransition, UiTween, UiValue};
 pub use build::{UiBuilder, UiLayout, UiTheme};
 pub use immediate::{UiImmediate, UiImmediateFrame};
-pub use retained::{ScreenMode, Ui, UiEvent, UiId, UiInput, UiPaint, UiTextAlign, UiWidget};
+#[allow(deprecated)]
+pub use retained::UiTextAlign;
+pub use retained::{ScreenMode, Ui, UiEvent, UiId, UiInput, UiPaint, UiWidget};
 pub use widgets::{UiAxis, binding_label};
 
 /// Unstable: the [Taffy](https://docs.rs/taffy/0.15.1/taffy/) layout crate

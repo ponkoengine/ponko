@@ -2,7 +2,7 @@
 //! brains thinking at their period, hot reload, reflection and determinism.
 use std::sync::Arc;
 
-use ponko::ai::{self, BehaviorTree, BehaviorTrees, Blackboard, Brain, Key, Status, Value};
+use ponko::ai::{self, BehaviorTree, BehaviorTrees, Blackboard, BlackboardKey, Brain, Status, Value};
 use ponko::assets::MemorySource;
 use ponko::d2::Transform;
 use ponko::error::ErrorKind;
@@ -10,9 +10,9 @@ use ponko::prelude::*;
 use ponko::reflect::WorldReflect;
 
 const DT: f32 = 1.0 / 60.0;
-const ALERT: Key = Key::new("alert");
-const HEALTH: Key = Key::new("health");
-const HUNGER: Key = Key::new("hunger");
+const ALERT: BlackboardKey = BlackboardKey::new("alert");
+const HEALTH: BlackboardKey = BlackboardKey::new("health");
+const HUNGER: BlackboardKey = BlackboardKey::new("hunger");
 
 fn tree(json: &str) -> Arc<BehaviorTree> {
     Arc::new(BehaviorTree::from_json(json).unwrap_or_else(|e| panic!("{e}")))
@@ -21,7 +21,7 @@ fn tree(json: &str) -> Arc<BehaviorTree> {
 /// Thinks once at tick `tick` and returns the action's name.
 fn think(brain: &mut Brain, tree: &Arc<BehaviorTree>, bb: &mut Blackboard, tick: u64) -> Option<&'static str> {
     brain.think(tree, bb, tick, DT);
-    brain.action().map(Key::name)
+    brain.action().map(BlackboardKey::name)
 }
 
 #[test]
@@ -91,11 +91,14 @@ fn actions_read_their_parameters() {
     let t = tree(r#"{"root": {"do": "chase", "speed": 4.5, "goal": [1, 2], "loud": true}}"#);
     let (mut brain, mut bb) = (Brain::new("guard"), Blackboard::new());
     brain.think(&t, &mut bb, 0, DT);
-    assert_eq!(brain.param_num(Key::new("speed")), Some(4.5));
-    assert_eq!(brain.param(Key::new("goal")), Some(Value::Vec2(vec2(1.0, 2.0))));
-    assert_eq!(brain.param(Key::new("loud")), Some(Value::Bool(true)));
-    assert_eq!(brain.param(Key::new("missing")), None);
-    assert_eq!(t.actions(), [Key::new("chase")]);
+    assert_eq!(brain.param_num(BlackboardKey::new("speed")), Some(4.5));
+    assert_eq!(
+        brain.param(BlackboardKey::new("goal")),
+        Some(Value::Vec2(vec2(1.0, 2.0)))
+    );
+    assert_eq!(brain.param(BlackboardKey::new("loud")), Some(Value::Bool(true)));
+    assert_eq!(brain.param(BlackboardKey::new("missing")), None);
+    assert_eq!(t.actions(), [BlackboardKey::new("chase")]);
 }
 
 #[test]
@@ -111,15 +114,15 @@ fn checks_compare_with_numbers_and_other_entries_and_set_writes_the_blackboard()
     let mut brain = Brain::new("unit");
     let mut bb = Blackboard::new().with(HEALTH, 1.0);
     assert_eq!(think(&mut brain, &t, &mut bb, 0), Some("idle"));
-    bb.set(Key::new("stance"), 2.0);
+    bb.set(BlackboardKey::new("stance"), 2.0);
     assert_eq!(think(&mut brain, &t, &mut bb, 1), Some("guard"));
-    bb.set(Key::new("enemies"), 5.0);
-    bb.set(Key::new("friends"), 3.0);
+    bb.set(BlackboardKey::new("enemies"), 5.0);
+    bb.set(BlackboardKey::new("friends"), 3.0);
     assert_eq!(think(&mut brain, &t, &mut bb, 2), Some("regroup"));
     bb.set(HEALTH, 0.2);
-    assert!(!bb.flag(Key::new("fled")));
+    assert!(!bb.flag(BlackboardKey::new("fled")));
     assert_eq!(think(&mut brain, &t, &mut bb, 3), Some("flee"));
-    assert!(bb.flag(Key::new("fled")), "set wrote the blackboard");
+    assert!(bb.flag(BlackboardKey::new("fled")), "set wrote the blackboard");
     // A check on a missing entry, or one of another type, fails.
     let t = tree(r#"{"root": {"selector": [{"check": "nothing", "below": 1}, {"check": "health", "is": true}]}}"#);
     brain.think(&t, &mut bb, 4, DT);
@@ -137,18 +140,20 @@ fn utility_picks_the_highest_score_and_falls_back_when_it_fails() {
         ]}}"#,
     );
     let mut brain = Brain::new("villager");
-    let mut bb = Blackboard::new().with(HUNGER, 50.0).with(Key::new("tired"), 90.0);
+    let mut bb = Blackboard::new()
+        .with(HUNGER, 50.0)
+        .with(BlackboardKey::new("tired"), 90.0);
     // eat 0.5, sleep 0.81, work 0.6 (but no work: fails), idle 0.05.
     assert_eq!(think(&mut brain, &t, &mut bb, 0), Some("sleep"));
     let scores: Vec<_> = brain.trace().iter().filter_map(|l| l.score).collect();
     assert_eq!(scores.len(), 4);
     assert!((scores[1] - 0.81).abs() < 1e-5, "{scores:?}");
-    bb.set(Key::new("tired"), 0.0);
+    bb.set(BlackboardKey::new("tired"), 0.0);
     // work scores 0.6 > eat 0.5, but its check fails: eat runs.
     assert_eq!(think(&mut brain, &t, &mut bb, 1), Some("eat"));
     bb.set(HUNGER, 0.0);
     assert_eq!(think(&mut brain, &t, &mut bb, 2), Some("idle"));
-    bb.set(Key::new("has_work"), true);
+    bb.set(BlackboardKey::new("has_work"), true);
     assert_eq!(think(&mut brain, &t, &mut bb, 3), Some("work"));
     // Nothing above 0: the utility node fails.
     let t = tree(r#"{"root": {"utility": [{"score": 0, "do": "never"}]}}"#);
@@ -226,7 +231,7 @@ fn tree_defaults_fill_only_missing_entries() {
     let mut bb = Blackboard::new().with(HEALTH, 0.5);
     brain.think(&t, &mut bb, 0, DT);
     assert_eq!(bb.num(HEALTH), 0.5);
-    assert_eq!(bb.vec3(Key::new("home")), Some(vec3(3.0, 4.0, 5.0)));
+    assert_eq!(bb.vec3(BlackboardKey::new("home")), Some(vec3(3.0, 4.0, 5.0)));
 }
 
 #[test]
@@ -301,7 +306,7 @@ fn think_runs_every_brain_in_the_world_on_its_blackboard() {
     let mut actions: Vec<Option<&str>> = world
         .query::<&Brain>()
         .iter()
-        .map(|b| b.action().map(Key::name))
+        .map(|b| b.action().map(BlackboardKey::name))
         .collect();
     actions.sort();
     assert_eq!(actions, [None, Some("chase"), Some("patrol"), Some("patrol")]);
@@ -389,7 +394,7 @@ fn a_finished_action_wakes_a_slow_brain_at_the_next_tick() {
             ctx.world.spawn((Brain::new("t").with_period(1000), Blackboard::new()));
         });
     let brain = world.query::<&Brain>().single().unwrap();
-    assert_eq!(brain.action(), Some(Key::new("b")));
+    assert_eq!(brain.action(), Some(BlackboardKey::new("b")));
     assert_eq!(brain.thinks(), 2, "bound at tick 0, woken at tick 3");
 }
 
@@ -411,7 +416,7 @@ fn crowd_run() -> Vec<(Option<&'static str>, u32)> {
             ctx.world.query::<(Entity, &mut Blackboard)>().for_each(|(e, bb)| {
                 let x = (e.index() as u64 * 2_654_435_761 + tick * 40_503) % 1000;
                 bb.set(HUNGER, (x % 100) as f32);
-                bb.set(Key::new("danger"), (x % 7) as f32 / 7.0);
+                bb.set(BlackboardKey::new("danger"), (x % 7) as f32 / 7.0);
                 bb.set(HEALTH, (x % 13) as f32 / 12.0);
             });
         })
@@ -434,7 +439,7 @@ fn crowd_run() -> Vec<(Option<&'static str>, u32)> {
     world
         .query::<&Brain>()
         .iter()
-        .map(|b| (b.action().map(Key::name), b.thinks()))
+        .map(|b| (b.action().map(BlackboardKey::name), b.thinks()))
         .collect()
 }
 
@@ -459,8 +464,8 @@ fn blackboard_and_brain_read_and_write_as_json() {
             Blackboard::new()
                 .with(ALERT, false)
                 .with(HEALTH, 0.5)
-                .with(Key::new("home"), vec2(1.0, 2.0))
-                .with(Key::new("target"), target),
+                .with(BlackboardKey::new("home"), vec2(1.0, 2.0))
+                .with(BlackboardKey::new("target"), target),
         ));
     });
     let e = world.query::<Entity>().filter::<With<Brain>>().single().unwrap();
@@ -511,7 +516,7 @@ fn editing_a_tree_file_swaps_it_in_the_running_game() {
                 .query::<&Brain>()
                 .iter()
                 .next()
-                .and_then(|b| b.action().map(Key::name));
+                .and_then(|b| b.action().map(BlackboardKey::name));
             ctx.world.resource_mut::<Seen>().0.push(action);
             match ctx.time.sim_tick() {
                 1 => {
@@ -576,7 +581,7 @@ fn a_subtree_runs_another_tree_with_its_blackboard_defaults() {
     let (mut brain, mut bb) = (Brain::new("guard"), Blackboard::new());
     assert_eq!(think(&mut brain, &guard, &mut bb, 0), Some("walk"));
     // The subtree's defaults fill in, the outer tree's win.
-    assert_eq!(bb.num(Key::new("legs")), 4.0);
+    assert_eq!(bb.num(BlackboardKey::new("legs")), 4.0);
     assert!(!bb.flag(ALERT));
     let labels: Vec<_> = brain.trace().iter().map(|l| (l.depth, l.label)).collect();
     assert!(
@@ -714,7 +719,7 @@ fn editing_a_subtree_file_reaches_the_trees_that_run_it() {
                 .query::<&Brain>()
                 .iter()
                 .next()
-                .and_then(|b| b.action().map(Key::name));
+                .and_then(|b| b.action().map(BlackboardKey::name));
             ctx.world.resource_mut::<Seen>().0.push(action);
             if ctx.time.sim_tick() == 1 {
                 std::thread::sleep(std::time::Duration::from_millis(50));
@@ -782,9 +787,9 @@ fn a_parallel_counts_successes_and_failures_by_its_policy() {
         )
     };
     let bb = Blackboard::new()
-        .with(Key::new("a"), true)
-        .with(Key::new("b"), true)
-        .with(Key::new("c"), true);
+        .with(BlackboardKey::new("a"), true)
+        .with(BlackboardKey::new("b"), true)
+        .with(BlackboardKey::new("c"), true);
     let result = |a, b, c| {
         let t = tree(&json(a, b, c));
         let mut brain = Brain::new("p");
@@ -799,10 +804,13 @@ fn a_parallel_counts_successes_and_failures_by_its_policy() {
     let (mut brain, mut bb) = (Brain::new("p"), Blackboard::new());
     brain.think(&t, &mut bb, 0, DT);
     assert_eq!(brain.trace()[0].status, Some(Status::Running));
-    bb.remove(Key::new("x"));
+    bb.remove(BlackboardKey::new("x"));
     brain.think(&t, &mut bb, 3, DT);
     assert_eq!(brain.trace()[0].status, Some(Status::Success));
-    assert!(!bb.contains(Key::new("x")), "the finished set didn't run again");
+    assert!(
+        !bb.contains(BlackboardKey::new("x")),
+        "the finished set didn't run again"
+    );
 }
 
 #[test]
@@ -823,16 +831,16 @@ fn bad_parallel_nodes_name_the_node_and_the_problem() {
     let t = tree(r#"{"root": {"do": "attack", "chance": 0.5, "random": true}}"#);
     let (mut brain, mut bb) = (Brain::new("x"), Blackboard::new());
     brain.think(&t, &mut bb, 0, DT);
-    assert_eq!(brain.param_num(Key::new("chance")), Some(0.5));
+    assert_eq!(brain.param_num(BlackboardKey::new("chance")), Some(0.5));
 }
 
 // ---- several actions at once -----------------------------------------------
 
-const MOVE: Key = Key::new("move");
-const AIM: Key = Key::new("aim");
+const MOVE: BlackboardKey = BlackboardKey::new("move");
+const AIM: BlackboardKey = BlackboardKey::new("aim");
 
 fn actions(brain: &Brain) -> Vec<&'static str> {
-    brain.actions().map(Key::name).collect()
+    brain.actions().map(BlackboardKey::name).collect()
 }
 
 #[test]
@@ -850,9 +858,12 @@ fn a_parallel_runs_the_actions_of_several_children_at_once() {
     assert!(brain.started_action(MOVE) && brain.started_action(AIM));
     // Each action has its own parameters; the single-action calls are
     // about the first.
-    assert_eq!(brain.action_param(AIM, Key::new("spread")), Some(Value::Num(0.5)));
-    assert_eq!(brain.action_param(MOVE, Key::new("spread")), None);
-    assert_eq!(brain.param_num(Key::new("to")), Some(3.0));
+    assert_eq!(
+        brain.action_param(AIM, BlackboardKey::new("spread")),
+        Some(Value::Num(0.5))
+    );
+    assert_eq!(brain.action_param(MOVE, BlackboardKey::new("spread")), None);
+    assert_eq!(brain.param_num(BlackboardKey::new("to")), Some(3.0));
     assert_eq!(brain.action(), Some(MOVE));
     // The move ends; the aim carries on, not started again.
     brain.succeed_action(MOVE);
@@ -871,7 +882,7 @@ fn an_action_reported_for_another_name_changes_nothing() {
     let t = tree(r#"{"root": {"parallel": [{"do": "move"}, {"do": "aim"}]}}"#);
     let (mut brain, mut bb) = (Brain::new("s"), Blackboard::new());
     brain.think(&t, &mut bb, 0, DT);
-    brain.fail_action(Key::new("dance"));
+    brain.fail_action(BlackboardKey::new("dance"));
     brain.think(&t, &mut bb, 1, DT);
     assert_eq!(actions(&brain), ["move", "aim"]);
     assert_eq!(brain.status(), Status::Running);
@@ -892,8 +903,8 @@ fn a_parallel_drops_every_action_below_it_when_it_ends() {
     brain.succeed_action(AIM);
     brain.think(&t, &mut bb, 1, DT);
     assert_eq!(actions(&brain), ["move", "shoot"]);
-    assert!(!brain.started_action(MOVE) && brain.started_action(Key::new("shoot")));
-    brain.fail_action(Key::new("shoot"));
+    assert!(!brain.started_action(MOVE) && brain.started_action(BlackboardKey::new("shoot")));
+    brain.fail_action(BlackboardKey::new("shoot"));
     brain.think(&t, &mut bb, 2, DT);
     assert_eq!(actions(&brain), ["hide"]);
     // A higher branch taking over drops them too.
@@ -984,7 +995,7 @@ fn a_saved_brain_carries_on_with_all_its_actions() {
     brain.succeed_action(AIM);
     brain.think(&t, &mut bb, 1, DT);
     // The game reported the shout done but the brain hasn't thought since.
-    brain.succeed_action(Key::new("shout"));
+    brain.succeed_action(BlackboardKey::new("shout"));
     assert_eq!(actions(&brain), ["move", "fire", "shout"]);
     let json = serde_json::to_value(&brain).unwrap();
     assert_eq!(json["actions"], serde_json::json!(["move", "fire", "shout"]));
@@ -995,7 +1006,7 @@ fn a_saved_brain_carries_on_with_all_its_actions() {
     brain.think(&t, &mut bb, 2, DT);
     assert_eq!(actions(&back), ["move", "fire"]);
     assert_eq!(actions(&back), actions(&brain));
-    assert!(!back.started_action(MOVE) && !back.started_action(Key::new("fire")));
+    assert!(!back.started_action(MOVE) && !back.started_action(BlackboardKey::new("fire")));
     // One action: the memory has no "also", as before.
     let one = tree(r#"{"root": {"do": "idle"}}"#);
     let mut idle = Brain::new("one");
@@ -1061,18 +1072,18 @@ fn wait_for_ends_when_the_brain_hears_its_signal() {
             {"do": "look"}
         ]}}"#,
     );
-    assert_eq!(t.signals(), [Key::new("noise")]);
+    assert_eq!(t.signals(), [BlackboardKey::new("noise")]);
     let (mut brain, mut bb) = (Brain::new("g"), Blackboard::new());
     for tick in 0..5 {
         assert_eq!(think(&mut brain, &t, &mut bb, tick), None);
         assert_eq!(brain.trace()[1].status, Some(Status::Running));
     }
     // Another signal doesn't end it.
-    brain.signal(Key::new("other"));
+    brain.signal(BlackboardKey::new("other"));
     assert_eq!(think(&mut brain, &t, &mut bb, 5), None);
-    brain.signal_with(Key::new("noise"), vec2(3.0, 4.0));
+    brain.signal_with(BlackboardKey::new("noise"), vec2(3.0, 4.0));
     assert_eq!(think(&mut brain, &t, &mut bb, 6), Some("look"));
-    assert_eq!(bb.vec2(Key::new("heard_at")), Some(vec2(3.0, 4.0)));
+    assert_eq!(bb.vec2(BlackboardKey::new("heard_at")), Some(vec2(3.0, 4.0)));
     // Heard once: forgotten after that think.
     brain.succeed();
     assert_eq!(think(&mut brain, &t, &mut bb, 7), None);
@@ -1127,7 +1138,10 @@ fn signal_run(send: fn(&mut Ctx, &[Entity])) -> Vec<(u32, bool)> {
         .iter()
         .map(|&e| {
             let thinks = world.get::<Brain>(e).unwrap().thinks();
-            (thinks, world.get::<Blackboard>(e).unwrap().flag(Key::new("rang")))
+            (
+                thinks,
+                world.get::<Blackboard>(e).unwrap().flag(BlackboardKey::new("rang")),
+            )
         })
         .collect()
 }
@@ -1135,12 +1149,12 @@ fn signal_run(send: fn(&mut Ctx, &[Entity])) -> Vec<(u32, bool)> {
 #[test]
 fn a_signal_wakes_its_brain_at_once_and_reaches_only_its_target() {
     // Bound at tick 0, then asleep for 1,000 ticks: only the signal wakes it.
-    let to_one = signal_run(|ctx, guards| ctx.events.send(ai::Signal::to(guards[1], Key::new("alarm"))));
+    let to_one = signal_run(|ctx, guards| ctx.events.send(ai::Signal::to(guards[1], BlackboardKey::new("alarm"))));
     assert_eq!(to_one, [(1, false), (2, true), (1, false)]);
-    let to_all = signal_run(|ctx, _| ctx.events.send(ai::Signal::broadcast(Key::new("alarm"))));
+    let to_all = signal_run(|ctx, _| ctx.events.send(ai::Signal::broadcast(BlackboardKey::new("alarm"))));
     assert_eq!(to_all, [(2, true), (2, true), (2, true)]);
     // A signal no tree waits for wakes no one.
-    let other = signal_run(|ctx, _| ctx.events.send(ai::Signal::broadcast(Key::new("lunch"))));
+    let other = signal_run(|ctx, _| ctx.events.send(ai::Signal::broadcast(BlackboardKey::new("lunch"))));
     assert_eq!(other, [(1, false), (1, false), (1, false)]);
 }
 
@@ -1162,7 +1176,7 @@ fn forward_turns_engine_events_into_signals() {
             }
         })
         .sim_system(ai::forward(|hit: &Hit| {
-            Some(ai::Signal::to(hit.target, Key::new("hit")).with(hit.by))
+            Some(ai::Signal::to(hit.target, BlackboardKey::new("hit")).with(hit.by))
         }))
         .sim_system(ai::think)
         .run_headless(4, |ctx| {
@@ -1179,9 +1193,12 @@ fn forward_turns_engine_events_into_signals() {
         .single()
         .map(|(e, b)| (e, b.clone()))
         .unwrap();
-    assert!(brain.doing(Key::new("fight_back")));
+    assert!(brain.doing(BlackboardKey::new("fight_back")));
     assert_eq!(
-        world.get::<Blackboard>(e).unwrap().entity(Key::new("attacker")),
+        world
+            .get::<Blackboard>(e)
+            .unwrap()
+            .entity(BlackboardKey::new("attacker")),
         Some(e)
     );
 }
@@ -1220,14 +1237,14 @@ fn memory_run(load_from: Option<&serde_json::Value>, ticks: u64, save_at: u64) -
             // of work (state that is saved, unlike the sim tick).
             let mut ring = Vec::new();
             ctx.world.query::<(Entity, &mut Blackboard)>().for_each(|(e, bb)| {
-                let n = bb.num(Key::new("work")) + 1.0;
-                bb.set(Key::new("work"), n);
+                let n = bb.num(BlackboardKey::new("work")) + 1.0;
+                bb.set(BlackboardKey::new("work"), n);
                 if (n as u32).is_multiple_of(25) {
                     ring.push(e);
                 }
             });
             for e in ring {
-                ctx.events.send(ai::Signal::to(e, Key::new("bell")));
+                ctx.events.send(ai::Signal::to(e, BlackboardKey::new("bell")));
             }
         })
         .sim_system(ai::think)
@@ -1237,8 +1254,8 @@ fn memory_run(load_from: Option<&serde_json::Value>, ticks: u64, save_at: u64) -
                 .query::<(&mut Brain, &mut Blackboard)>()
                 .for_each(|(brain, bb)| {
                     if brain.action().is_some() {
-                        let steps = bb.num(Key::new("steps")) + 1.0;
-                        bb.set(Key::new("steps"), steps);
+                        let steps = bb.num(BlackboardKey::new("steps")) + 1.0;
+                        bb.set(BlackboardKey::new("steps"), steps);
                         if (steps as u32).is_multiple_of(3) {
                             brain.succeed();
                         }
@@ -1248,7 +1265,7 @@ fn memory_run(load_from: Option<&serde_json::Value>, ticks: u64, save_at: u64) -
                 .world
                 .query::<&Brain>()
                 .iter()
-                .map(|b| (b.action().map(Key::name), b.status()))
+                .map(|b| (b.action().map(BlackboardKey::name), b.status()))
                 .collect();
             let save = (ctx.time.sim_tick() == ctx.world.resource::<Run>().2).then(|| ctx.world.save());
             let run = ctx.world.resource_mut::<Run>();
@@ -1266,7 +1283,7 @@ fn memory_run(load_from: Option<&serde_json::Value>, ticks: u64, save_at: u64) -
                     for i in 0..12u32 {
                         ctx.world.spawn((
                             Brain::new("ai/memory.json").with_period(1 + i % 3),
-                            Blackboard::new().with(Key::new("work"), i as f32),
+                            Blackboard::new().with(BlackboardKey::new("work"), i as f32),
                         ));
                     }
                 }
@@ -1308,7 +1325,7 @@ fn a_saved_brain_starts_over_when_its_tree_changed() {
     think(&mut brain, &t, &mut bb, 0);
     brain.succeed();
     think(&mut brain, &t, &mut bb, 1);
-    assert_eq!(brain.action(), Some(Key::new("b")));
+    assert_eq!(brain.action(), Some(BlackboardKey::new("b")));
     let json = serde_json::to_value(&brain).unwrap();
     assert_eq!(json["memory"]["running"], 2);
     // Same tree: carries on with b, not started again.
@@ -1353,7 +1370,7 @@ fn decisions(seed: u64) -> Vec<u64> {
                 }
             });
             for e in shout {
-                ctx.events.send(ai::Signal::to(e, Key::new("shout")));
+                ctx.events.send(ai::Signal::to(e, BlackboardKey::new("shout")));
             }
         })
         .sim_system(ai::think)
@@ -1361,7 +1378,7 @@ fn decisions(seed: u64) -> Vec<u64> {
             let tick = ctx.time.sim_tick();
             let mut h: u64 = 0xcbf2_9ce4_8422_2325;
             ctx.world.query::<(Entity, &mut Brain)>().for_each(|(e, b)| {
-                for byte in b.action().map_or("", Key::name).bytes() {
+                for byte in b.action().map_or("", BlackboardKey::name).bytes() {
                     h = (h ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
                 }
                 h = (h ^ 0xff).wrapping_mul(0x0100_0000_01b3);

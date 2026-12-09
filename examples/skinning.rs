@@ -2,7 +2,7 @@
 //! Escape quits. All visible geometry is built in code.
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
-use ponko::anim::Joint;
+use ponko::anim::SkeletonJoint;
 use ponko::anim::{
     AnimationCondition, AnimationGraph, AnimationLayer, AnimationParameter, AnimationState, AnimationTrack,
     AnimationTransition, Animator, AttachToJoint, Interpolation, JointAnimation, Motion, ParamId, Skeleton, SkinOf,
@@ -26,7 +26,7 @@ fn chain() -> Skeleton {
     Skeleton::new(
         (0..JOINTS)
             .map(|i| {
-                Joint::new(format!("joint_{i}"), i.checked_sub(1))
+                SkeletonJoint::new(format!("joint_{i}"), i.checked_sub(1))
                     .with_rest(Transform::at(Vec3::Y * if i == 0 { 0.0 } else { STEP }))
             })
             .collect(),

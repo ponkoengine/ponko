@@ -655,6 +655,9 @@ where
         let (check_frame, check_sum, check_flag) = (r.u64()?, r.u64()?, r.u8()?);
         let first = r.u64()?;
         let count = r.u16()?;
+        // Ticks past the last one a u64 counts are no session's: a packet
+        // whose range runs past it is malformed, not a wrap to tick 0.
+        first.checked_add(u64::from(count))?;
         // Parse everything before changing anything.
         let mut inputs = std::mem::take(&mut self.incoming);
         inputs.clear();
@@ -670,9 +673,14 @@ where
         // What they have of ours (acknowledgements only grow; a stale
         // packet can't take one back).
         self.acked[from] = self.acked[from].max(acks[self.player].min(self.have[self.player]));
-        for (tick, input) in (first..).zip(inputs.drain(..)) {
-            if tick != self.have[from] {
-                continue; // a repeat, or past a gap (inputs come in order)
+        // An honest peer is never more than input delay + max prediction
+        // (and the input delay again) ticks ahead of us, far below half the
+        // ring: an input further ahead would overwrite one this session
+        // hasn't run yet, so it waits until the peer sends it again.
+        let horizon = self.frame + RING as u64 / 2;
+        for (input, tick) in inputs.drain(..).zip(first..) {
+            if tick != self.have[from] || tick >= horizon {
+                continue; // a repeat, past a gap (inputs come in order) or too far ahead
             }
             if tick < self.frame && self.used[from][slot(tick)] != input {
                 self.wrong = Some(self.wrong.map_or(tick, |w| w.min(tick)));

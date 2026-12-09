@@ -706,7 +706,7 @@ impl Ui {
     pub fn number_field(&mut self, parent: UiId, value: f64) -> UiBuilder<'_> {
         let builder = self
             .build(parent, UiWidget::NumberField)
-            .align(super::UiTextAlign::Center);
+            .align(crate::text::TextAlign::Center);
         builder.ui.set_number(builder.id, value);
         builder
     }
@@ -832,7 +832,7 @@ impl Ui {
     pub fn key_binding(&mut self, parent: UiId, binding: Option<ButtonBinding>) -> UiBuilder<'_> {
         let builder = self
             .build(parent, UiWidget::KeyBinding)
-            .align(super::UiTextAlign::Center);
+            .align(crate::text::TextAlign::Center);
         builder.ui.set_binding(builder.id, binding);
         builder
     }
