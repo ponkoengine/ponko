@@ -238,8 +238,11 @@ use crate::{color::Color, texture::Texture};
 use ponko_ecs::Component;
 
 /// Position, rotation and scale of a 3D entity.
-/// The position is in world units. For attached entities the hierarchy
-/// writes the world pose here after applying the parent and local offset.
+/// The position is in world units. For an entity attached to another
+/// ([`Attached3D`](crate::attach::Attached3D)),
+/// [`follow_attachments`](crate::systems::follow_attachments), when the game
+/// runs it, writes its world pose here from the parent's transform and the
+/// offset.
 ///
 /// ```
 /// # use ponko::prelude::*;
@@ -250,7 +253,8 @@ use ponko_ecs::Component;
 #[serde(default)]
 #[repr(C, align(16))] // shared with C/C++ (`PonkoTransform3D`): 48 bytes everywhere
 pub struct Transform3D {
-    /// Which way it faces.
+    /// Which way it faces. The identity faces -Z with +Y up;
+    /// [`forward`](Self::forward) is the turned -Z axis.
     pub rotation: Quat,
     /// Where it is, in world units.
     pub position: Vec3,

@@ -3373,6 +3373,22 @@ impl Game {
     /// let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     /// Game::new("Roguelike", 800, 600).seed(seed).run(|_| {});
     /// ```
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// fn roll(seed: u64) -> f32 {
+    ///     let world = Game::new("Dice", 1, 1)
+    ///         .seed(seed)
+    ///         .sim_system(|ctx| {
+    ///             let roll = ctx.random().stream(0).f32();
+    ///             ctx.world.insert_resource(roll);
+    ///         })
+    ///         .run_headless(1, |_| {});
+    ///     *world.resource::<f32>()
+    /// }
+    /// assert_eq!(roll(7), roll(7)); // same seed, same roll
+    /// ```
     pub fn seed(mut self, seed: u64) -> Self {
         self.seed = seed;
         self
@@ -3384,9 +3400,12 @@ impl Game {
     /// # Panics
     /// If `hz` is 0.
     ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// Game::new("Physics", 800, 600).fixed_hz(120).run(|_| |_: &mut Ctx| {});
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Physics", 800, 600).fixed_hz(120).run_headless(0, |ctx| {
+    ///     assert_eq!(ctx.time.fixed_dt(), 1.0 / 120.0);
+    /// });
     /// ```
     pub fn fixed_hz(mut self, hz: u32) -> Self {
         assert!(hz > 0, "Game::fixed_hz: the rate must be at least 1 Hz");
@@ -4119,8 +4138,7 @@ impl Game {
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
-    /// Game::new("Counter", 800, 600).run(|ctx| {
-    ///     assert!(ctx.window_size().x > 0.0);
+    /// Game::new("Counter", 800, 600).run(|_ctx| {
     ///     let mut clicks = 0;
     ///     move |ctx: &mut Ctx| {
     ///         if ctx.input.mouse_pressed(MouseButton::Left) {

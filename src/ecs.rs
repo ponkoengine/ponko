@@ -23,7 +23,8 @@ use ponko_ecs::Component;
 #[serde(default)]
 #[repr(C)] // shared with C/C++ (`PonkoTransform2D`)
 pub struct Transform2D {
-    /// Where the entity is, in world pixels.
+    /// Where the entity is, in 2D world units (window pixels while the
+    /// camera is at its default position and zoom).
     pub position: Vec2,
     /// Radians, clockwise on screen.
     pub rotation: f32,

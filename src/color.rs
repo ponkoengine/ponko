@@ -75,6 +75,8 @@ impl Color {
     /// ```
     /// # use ponko::prelude::*;
     /// let shadow = Color::rgba(0.0, 0.0, 0.0, 0.3);
+    /// assert_eq!(shadow.a, 0.3);
+    /// assert_eq!(shadow, Color::BLACK.with_alpha(0.3));
     /// ```
     #[must_use]
     pub const fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color {
@@ -117,11 +119,13 @@ impl Color {
         )
     }
 
-    /// The same color with a different alpha.
+    /// The same color with a different alpha. The red, green and blue
+    /// channels are kept as they are, not premultiplied.
     ///
     /// ```
     /// # use ponko::prelude::*;
     /// let faded = Color::RED.with_alpha(0.25);
+    /// assert_eq!((faded.r, faded.a), (Color::RED.r, 0.25));
     /// ```
     #[must_use]
     pub const fn with_alpha(self, a: f32) -> Color {

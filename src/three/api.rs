@@ -1033,14 +1033,18 @@ impl Graphics {
         Ok(())
     }
 
-    /// A plain white material, made once and shared.
+    /// A plain white material, made once and shared: every call returns the
+    /// same handle.
     ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let white = ctx.gfx.default_material();
-    /// let ball = ctx.gfx.create_mesh(&ponko::render::MeshData::sphere(0.5, 32), white);
-    /// # }
+    /// ```
+    /// use ponko::{prelude::*, render::MeshData};
+    ///
+    /// Game::new("Balls", 1, 1).run_headless(0, |ctx| {
+    ///     let white = ctx.gfx.default_material();
+    ///     let ball = ctx.gfx.create_mesh(&MeshData::sphere(0.5, 32), white);
+    ///     assert_eq!(ctx.gfx.default_material(), white);
+    ///     assert!(ctx.is_live(ball));
+    /// });
     /// ```
     pub fn default_material(&mut self) -> Material {
         if let Some(m) = self.assets3d.default_material {

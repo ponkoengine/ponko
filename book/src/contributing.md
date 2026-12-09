@@ -537,6 +537,25 @@ ctx.world.despawn(enemy);
 - The check enables the `3d`, `physics`, `physics3d`, `navmesh` and `steam`
   features, so snippets for those compile without extra setup.
 
+### The API reference builds as docs.rs builds it
+
+docs.rs builds each published crate with the features in its Cargo.toml's
+`[package.metadata.docs.rs]` table. `scripts/check-docsrs.py` does the same
+for every published crate, one at a time, with rustdoc warnings denied, so a
+broken intra-doc link or an unclosed code block fails before a release:
+
+```sh
+python3 scripts/check-docsrs.py                      # stable, every published crate
+python3 scripts/check-docsrs.py --toolchain nightly  # adds the table's rustdoc-args, as docs.rs does
+python3 scripts/check-docsrs.py ponko_ecs            # one crate
+python3 scripts/check-docsrs.py --list               # the commands, without running them
+```
+
+It is a step of the `docs` job in `scripts/checks.yml`. Run it after changing
+doc comments, renaming a public item, or adding a crate or a docs.rs feature.
+Doc examples are tests: run them with `cargo test -p <crate> --doc` (the
+`3d` examples need `--features 3d`).
+
 ## Runs of the list of checks
 
 Nothing runs `scripts/checks.yml` by itself: a maintainer runs it on their own

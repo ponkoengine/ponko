@@ -133,7 +133,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 
 | Module | Level | From |
 |---|---|---|
-| `ponko::access` | **tested** | [Screen reader records](ui-accessibility.md) |
+| `ponko::access` | **tested** | [Declared system access](system-access.md) |
 | `ponko::actions` | **tested** | [Named input actions](actions.md) |
 | `ponko::ai` | **tested** | [Game AI: behaviour trees and utility scoring](ai.md) |
 | `ponko::anim` | **tested** | [3D: meshes, materials and the sun](3d.md) |

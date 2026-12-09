@@ -281,6 +281,24 @@ impl UiStep {
 /// let jump = ponko::scenario::InputScenario::new()
 ///     .at(2, ponko::actions::InputEvent::Key(Key::Space, true))
 ///     .at(5, ponko::actions::InputEvent::Key(Key::Space, false));
+/// assert_eq!(jump.step_count(), 2);
+/// ```
+///
+/// Run one with [`Game::run_headless_scenario`](crate::game::Game::run_headless_scenario):
+///
+/// ```
+/// use ponko::actions::InputEvent;
+/// use ponko::prelude::*;
+/// use ponko::scenario::{InputScenario, ScenarioCheck};
+///
+/// let scenario = InputScenario::new()
+///     .at(1, InputEvent::Key(Key::Space, true))
+///     .expect(1, ScenarioCheck::action("jump").pressed(true).down(true))
+///     .expect(2, ScenarioCheck::action("jump").pressed(false).down(true));
+/// let (_world, report) = Game::new("Jump", 1, 1).run_headless_scenario(scenario, |ctx| {
+///     ctx.input.set_action("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
+/// });
+/// assert!(report.passed());
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct InputScenario {
@@ -306,9 +324,10 @@ pub struct InputScenario {
 }
 
 impl InputScenario {
-    /// An empty scenario.
+    /// An empty scenario: no input, no checks, zero ticks long.
     /// ```
     /// let scenario = ponko::scenario::InputScenario::new();
+    /// assert_eq!((scenario.step_count(), scenario.ticks()), (0, 0));
     /// ```
     pub fn new() -> Self {
         Self::default()

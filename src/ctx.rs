@@ -1622,6 +1622,17 @@ impl Ctx {
     /// }
     /// # }
     /// ```
+    ///
+    /// ```
+    /// use ponko::{actions::InputEvent, prelude::*};
+    ///
+    /// Game::new("Aim", 800, 600).run_headless(0, |ctx| {
+    ///     ctx.camera.position = vec2(1000.0, 0.0); // scrolled right
+    ///     ctx.camera.zoom = 2.0;
+    ///     ctx.input.feed(InputEvent::MouseMove(vec2(100.0, 50.0)));
+    ///     assert_eq!(ctx.mouse_world(), vec2(1050.0, 25.0));
+    /// });
+    /// ```
     pub fn mouse_world(&self) -> Vec2 {
         let mouse = self.input.mouse_pos();
         crate::d2::View::camera_at(&self.camera, &self.views2d, mouse).screen_to_world(mouse)

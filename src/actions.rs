@@ -616,6 +616,8 @@ struct State {
 /// map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
 /// let json = map.to_json().unwrap();
 /// let restored = ActionMap::from_json(&json).unwrap();
+/// assert_eq!(restored, map);
+/// assert!(restored.get("jump").is_some());
 /// ```
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ActionMap {
