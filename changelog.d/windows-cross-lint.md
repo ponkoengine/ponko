@@ -1,4 +1,4 @@
-<!-- area: Tooling -->
+<!-- area: Development and releases -->
 ### Added
 - The checks lint the Windows-only code from a Mac or Linux machine: the
   `clippy-windows-cross` job runs `cargo xwin clippy --target
