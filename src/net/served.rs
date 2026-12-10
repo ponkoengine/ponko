@@ -61,9 +61,12 @@
 //!
 //! A tick's body is a list of entries: player `u16`, length `u16`, bytes;
 //! length `0xFFFF` means the player joined in this tick, `0xFFFE` that they
-//! left, and `0xFFFD` introduces a `u32` input length. A peer transfers one
-//! large input or tick at a time in each direction. The usual cumulative
-//! acknowledgements advance only when the whole input or tick arrives.
+//! left, and `0xFFFD` introduces a `u32` input length. An input or a tick
+//! body larger than its packet goes in `ORDER_PART` or `TICK_PART` chunks,
+//! acknowledged with `PART_ACK` like state chunks, one at a time in each
+//! direction; `ORDERS` and `TICKS` skip it, and their cumulative
+//! acknowledgements pass it once all of it arrived. The server builds a
+//! tick larger than a packet only once every client has the last one.
 //! Clients acknowledge state chunks with the classic `SNAP_ACK`, and
 //! both sides use the classic `HELLO`, `CHECK`, `REJECT` and `BYE`.
 
@@ -174,7 +177,7 @@ fn part(total: usize, index: u32) -> Option<std::ops::Range<usize>> {
 }
 
 struct Parts {
-    /// The order's requested tick, or the tick stream's resync number.
+    /// The order's requested tick, or the tick's number.
     tag: u64,
     data: join::Download,
 }
@@ -871,6 +874,9 @@ impl Remote {
         if tick < built {
             self.late_window = self.late_window.saturating_add(1);
         }
+        if data.len() > MAX_INPUT_BYTES {
+            self.queued_large += data.len();
+        }
         self.inputs.push_back(Queued { tick, data });
     }
 
@@ -1298,14 +1304,12 @@ impl Server {
         if epoch == remote.resyncs {
             // Never more than was built: a forged acknowledgement must not
             // let the server forget ticks the client lacks.
-            let have = have
-                .min(built)
-                .min(remote.sent + u64::from(remote.tick_parts.is_some()));
+            let have = have.min(built);
             if have > remote.acked {
                 remote.acked = have;
+                remote.sent = remote.sent.max(have);
                 if remote.tick_parts.as_ref().is_some_and(|s| s.tick < have) {
                     remote.tick_parts = None;
-                    remote.sent = remote.sent.max(have);
                 }
                 remote.rto = remote.base_rto(tick_len);
                 remote.retx_at = (remote.acked < remote.sent).then(|| now + remote.rto);
@@ -1402,7 +1406,6 @@ impl Server {
         }
         if Parts::put(&mut remote.order_parts, tick, total, index, r.0) {
             if let Some((tick, data)) = Parts::finish(&mut remote.order_parts) {
-                remote.queued_large += data.len();
                 remote.queue(tick, data, built);
                 remote.order_ack_due = false;
             } else {
@@ -1702,12 +1705,8 @@ impl Server {
             }
             let r = &self.remotes[i];
             let (acked, sent) = (r.acked, r.sent);
-            let next_is_large = self
-                .ticks
-                .get(sent.saturating_sub(self.base) as usize)
-                .is_some_and(|b| b.len() > TICK_BUDGET);
             let mut wrote = false;
-            if sent < built && !next_is_large {
+            if sent < built {
                 let end = self.send_ticks(i, sent, built, FLUSH_PACKETS, now);
                 let r = &mut self.remotes[i];
                 r.sent = end;
@@ -1723,8 +1722,12 @@ impl Server {
                 // so a stalled client costs little.
                 r.rto = (r.rto * 2).min(MAX_RTO);
                 wrote = true;
-            } else if sent < built && acked >= sent {
-                self.send_tick_parts(i, sent, now);
+            }
+            // The large tick it lacks goes in parts beside the others (the
+            // server builds the next only once every client has it).
+            let r = &self.remotes[i];
+            if let Some(large) = self.last_large.filter(|&t| r.acked <= t && t < r.sent) {
+                self.send_tick_parts(i, large, now);
             }
             let r = &self.remotes[i];
             if !wrote && (r.ack_due || r.last_sent.is_none_or(|t| now - t >= KEEPALIVE)) {
@@ -1774,9 +1777,15 @@ impl Server {
             (r.addr, r.next_seq, r.delay)
         };
         let mut t = from.max(self.base);
+        let base = self.base;
+        let large = |ticks: &VecDeque<Vec<u8>>, t: u64| ticks[(t - base) as usize].len() > TICK_BUDGET;
         for k in 0..packets.max(1) {
-            // A large tick goes in parts (`send_tick_parts`).
-            if k > 0 && self.ticks[(t - self.base) as usize].len() > TICK_BUDGET {
+            // A large tick goes in parts (`send_tick_parts`): the packets
+            // around it skip it.
+            while t < to && large(&self.ticks, t) {
+                t += 1;
+            }
+            if k > 0 && t >= to {
                 break;
             }
             self.begin(TICKS);
@@ -1789,7 +1798,7 @@ impl Server {
             let mut count = 0u8;
             while t < to && count < u8::MAX {
                 let body = &self.ticks[(t - self.base) as usize];
-                if self.out.len() + 2 + body.len() > PACKET {
+                if body.len() > TICK_BUDGET || self.out.len() + 2 + body.len() > PACKET {
                     break;
                 }
                 self.out.extend_from_slice(&(body.len() as u16).to_le_bytes());
@@ -2465,12 +2474,13 @@ impl Client {
         else {
             return;
         };
+        // Only for a tick still missing: the ticks after it come meanwhile.
         if !self.known
             || connection != self.connection
             || epoch != u64::from(self.resync_number)
-            || tick != self.have
-            || tick.saturating_sub(self.base) >= MAX_KEPT
-            || tick == u64::MAX
+            || tick < self.have
+            || tick - self.base >= MAX_KEPT
+            || self.ticks.get((tick - self.base) as usize).is_some_and(Option::is_some)
         {
             return;
         }
@@ -2483,7 +2493,7 @@ impl Client {
         if total <= TICK_BUDGET || self.large_bytes + total > LARGE_HISTORY {
             return;
         }
-        if Parts::put(&mut self.tick_parts, epoch, total, index, r.0) {
+        if Parts::put(&mut self.tick_parts, tick, total, index, r.0) {
             self.tick_ack_due = true;
             if let Some((_, body)) = Parts::finish(&mut self.tick_parts) {
                 self.tick_ack_due = false;
@@ -2513,7 +2523,7 @@ impl Client {
             return;
         }
         let at = (tick - self.base) as usize;
-        if self.ticks.get(at).is_some_and(Option::is_some) || (tick == self.have && self.tick_parts.is_some()) {
+        if self.ticks.get(at).is_some_and(Option::is_some) || self.tick_parts.as_ref().is_some_and(|p| p.tag == tick) {
             return;
         }
         let mut buf = self.spare.pop().unwrap_or_else(|| Vec::with_capacity(TICK_BUDGET));
@@ -2591,7 +2601,8 @@ impl Client {
             self.tick_ack_due = false;
             self.begin(PART_ACK);
             if let Some(parts) = &self.tick_parts {
-                write_part_ack(&mut self.out, self.connection, self.have, parts.tag, &parts.data);
+                let epoch = u64::from(self.resync_number);
+                write_part_ack(&mut self.out, self.connection, parts.tag, epoch, &parts.data);
                 self.emit();
             }
         }
@@ -3432,6 +3443,42 @@ mod tests {
     }
 
     #[test]
+    fn ticks_after_a_large_one_go_out_beside_its_parts() {
+        use super::super::scripted::{Shared, addr, port};
+        let network: Shared = Default::default();
+        let options = ServeOptions::default().with_dedicated(true).with_max_players(3);
+        let mut s = Server::new(port(&network, 0), options);
+        let now = s.epoch;
+        let mut r = Remote::new(addr(1), 1, 3, now);
+        r.member = true;
+        s.remotes.push(r);
+        s.build(0);
+        s.remotes[0].queue(1, vec![7; 4000], 0);
+        s.build(1);
+        s.build(2);
+        s.flush(now);
+        let log = &network.lock().unwrap().log;
+        let u64_at = |b: &[u8], at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
+        // (first tick, count) of every TICKS packet, and the tick of every part.
+        let ticks: Vec<_> = log
+            .iter()
+            .filter(|d| d.bytes[5] == TICKS)
+            .map(|d| (u64_at(&d.bytes, 15), u64::from(d.bytes[23])))
+            .collect();
+        let parts: Vec<_> = log
+            .iter()
+            .filter(|d| d.bytes[5] == TICK_PART)
+            .map(|d| u64_at(&d.bytes, 10))
+            .collect();
+        assert!(ticks.iter().any(|&(first, n)| first <= 2 && 2 < first + n), "{ticks:?}");
+        assert!(
+            ticks.iter().all(|&(first, n)| !(first <= 1 && 1 < first + n)),
+            "{ticks:?}"
+        );
+        assert_eq!(parts, vec![1; 4000_usize.div_ceil(PART_CHUNK)]);
+    }
+
+    #[test]
     fn a_client_ignores_unknown_and_finished_tick_fragments_and_bounds_the_next_tick() {
         let now = Instant::now();
         let host = SocketAddr::from(([127, 0, 0, 1], 1));
@@ -3445,8 +3492,14 @@ mod tests {
         c.receive(host, &next, now, &mut log);
         assert!(c.error.is_none(), "no capture announced yet");
         c.known = true;
-        for (id, epoch) in [(20, 0), (22, 0), (21, 1)] {
-            c.receive(host, &part_packet(TICK_PART, 9, id, epoch, too_large, 0), now, &mut log);
+        // A tick it ran, one too far ahead, another resync's, another connection's.
+        for (connection, id, epoch) in [(9, 20, 0), (9, 21 + MAX_KEPT, 0), (9, 21, 1), (8, 21, 0)] {
+            c.receive(
+                host,
+                &part_packet(TICK_PART, connection, id, epoch, too_large, 0),
+                now,
+                &mut log,
+            );
             assert!(c.error.is_none());
             assert!(c.tick_parts.is_none());
         }
