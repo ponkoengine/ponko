@@ -274,7 +274,7 @@ impl NavMesh3D {
     /// let mut bytes = baked.to_bytes();
     /// bytes[8..12].copy_from_slice(&0u32.to_le_bytes());
     /// let message = ponko::d3::NavMesh::from_bytes(&bytes).err().unwrap().to_string();
-    /// assert!(message.contains("format version 0") && message.contains("reads version 1"), "{message}");
+    /// assert!(message.contains("format version 0") && message.contains("reads version 2"), "{message}");
     /// ```
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         NavState::from_bytes(bytes).map(|state| Self { state: Some(state) })
