@@ -140,6 +140,23 @@ pub struct SceneSettings {
     /// # }
     /// ```
     pub view_model: Option<crate::d3::ViewModel>,
+    /// Rain or snow falling round the camera: see
+    /// [`Precipitation`](super::Precipitation). `None` by default, which
+    /// costs nothing; to let a shower end gradually, set its `intensity` to
+    /// 0 rather than `None`.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// ctx.scene3d.precipitation = Some(ponko::render::Precipitation::snow().with_intensity(0.4));
+    /// # }
+    /// ```
+    pub precipitation: Option<super::Precipitation>,
+    /// What the [`precipitation`](Self::precipitation) has done so far: how
+    /// hard it falls now and how wet and snowy things are (see
+    /// [`Weather`](super::Weather)). The engine advances it once a frame;
+    /// material shaders read it as `ponko_weather()`.
+    pub weather: super::Weather,
     /// Automatic quality's policy, freeze and pins (the running controller
     /// lives on the context).
     pub(crate) autotune: AutotuneSettings,
@@ -165,6 +182,8 @@ impl SceneSettings {
             passes: RenderPasses::default(),
             views: Vec::new(),
             view_model: None,
+            precipitation: None,
+            weather: super::Weather::default(),
             autotune: AutotuneSettings::default(),
         }
     }
