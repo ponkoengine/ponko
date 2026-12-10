@@ -57,6 +57,8 @@ fn support(extension: &str) -> Option<Support> {
         | "KHR_materials_iridescence"
         | "KHR_node_visibility"
         | "KHR_animation_pointer"
+        // A node's cheaper versions: levels of detail (see `gltf_levels.rs`).
+        | "MSFT_lod"
         | SPECULAR_GLOSSINESS
         | INSTANCING
         | QUANTIZED_POSITIONS

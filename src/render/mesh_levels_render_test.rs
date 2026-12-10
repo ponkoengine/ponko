@@ -8,7 +8,7 @@
 use super::render_test_support::{Image, keep_image, offscreen_ctx};
 use crate::assets::MemorySource;
 use crate::prelude::*;
-use crate::render::{BatchCulling, InstanceBatchOptions, MeshLevels};
+use crate::render::{BatchCulling, InstanceBatchOptions, MeshData, MeshLevels};
 
 const SIZE: (u32, u32) = (128, 128);
 
@@ -44,12 +44,17 @@ struct Shot {
 /// `file`'s levels drawn as `draw`, the camera `distance` from the ball,
 /// under a level-of-detail `bias`.
 fn shot(file: &str, draw: Draw, distance: f32, bias: f32) -> Option<Shot> {
+    shot_of(sources(), file, draw, distance, bias)
+}
+
+/// [`shot`] of `file` in `memory`.
+fn shot_of(memory: MemorySource, file: &str, draw: Draw, distance: f32, bias: f32) -> Option<Shot> {
     let mut ctx = offscreen_ctx(SIZE)?;
     ctx.scene3d.sky.atmosphere = false;
     ctx.scene3d.lighting.shadows = false;
     ctx.gfx.clear_color = Color::rgb(0.1, 0.1, 0.1);
     ctx.scene3d.lod.bias = bias;
-    ctx.assets.add_source(sources());
+    ctx.assets.add_source(memory);
     let levels = ctx.gfx.load_mesh_levels(file);
     let group = levels.lod_group();
     let mut camera = ctx.scene3d.camera;
@@ -224,4 +229,148 @@ fn an_instance_batch_of_the_levels_draws_the_same_on_both_culling_paths() {
             "{culling:?}: the entity's level: {n:.4}, {f:.4} vs {apart:.4}"
         );
     }
+}
+
+/// A rock of three authored levels (`MSFT_lod`): a fine ball, a coarse one
+/// and a box, switching at a third and a tenth of the screen's height. Or,
+/// for the negative control, the fine ball alone (no extension).
+fn authored_rock(authored: bool) -> MemorySource {
+    use crate::three::gltf_levels::scene_files::SceneFile;
+    let mut file = SceneFile::default();
+    let stone = file.material([0.6, 0.6, 0.6]);
+    let meshes = [
+        file.mesh(&MeshData::sphere(1.0, 32), stone),
+        file.mesh(&MeshData::sphere(1.0, 8), stone),
+        file.mesh(&MeshData::cube(1.6), stone),
+    ];
+    let mut rock = serde_json::json!({ "name": "Rock", "mesh": meshes[0] });
+    if authored {
+        rock["extensions"] = serde_json::json!({ "MSFT_lod": { "ids": [1, 2] } });
+        rock["extras"] = serde_json::json!({ "MSFT_screencoverage": [0.3, 0.1, 0.0] });
+    }
+    let nodes = serde_json::json!([rock, { "mesh": meshes[1] }, { "mesh": meshes[2] }]);
+    let mut memory = MemorySource::new("authored rock");
+    memory.insert("rock.gltf", file.file(nodes, &[0]).into_bytes());
+    memory
+}
+
+/// The distance at which a model of `size` covers `height` of the screen.
+fn at_height(size: f32, height: f32) -> f32 {
+    crate::render::LodGroup::distance_at(size, height, 60f32.to_radians())
+}
+
+#[test]
+fn authored_levels_are_drawn_where_their_screen_coverage_says() {
+    let Some(near) = shot_of(authored_rock(true), "rock.gltf", Draw::Group, 5.0, 1.0) else {
+        return;
+    };
+    assert_eq!(near.levels.levels.len(), 3, "the rock and its two authored levels");
+    let size = near.levels.size;
+    for (height, level) in [(0.5, 0), (0.2, 1), (0.05, 2)] {
+        let shot = shot_of(
+            authored_rock(true),
+            "rock.gltf",
+            Draw::Group,
+            at_height(size, height),
+            1.0,
+        )
+        .unwrap();
+        let drawn: Vec<usize> = (0..3).filter(|&k| shot.per_level[k] > 0).collect();
+        assert_eq!(drawn, vec![level], "at {height} of the screen: {:?}", shot.per_level);
+        assert!(covered(&shot.image) > 0, "at {height}: something drawn");
+    }
+    // The box is twelve triangles.
+    let far = shot_of(
+        authored_rock(true),
+        "rock.gltf",
+        Draw::Group,
+        at_height(size, 0.05),
+        1.0,
+    )
+    .unwrap();
+    assert_eq!(far.per_level[2], 12);
+    // Negative control: without the extension the fine ball is drawn far away too.
+    let plain = shot_of(
+        authored_rock(false),
+        "rock.gltf",
+        Draw::Group,
+        at_height(size, 0.05),
+        1.0,
+    )
+    .unwrap();
+    assert_eq!(plain.levels.levels.len(), 1);
+    assert_eq!(plain.per_level[0], near.per_level[0], "the fine ball's every triangle");
+}
+
+/// A cart: a 2 m body, four wheels 0.6 m across and forty rivets 2 cm
+/// across, each a node of its own; or the body alone.
+fn cart(parts: bool) -> MemorySource {
+    use crate::three::gltf_levels::scene_files::SceneFile;
+    let mut file = SceneFile::default();
+    let paint = file.material([0.8, 0.2, 0.2]);
+    let rubber = file.material([0.1, 0.1, 0.1]);
+    let body = file.mesh(&MeshData::sphere(1.0, 24), paint);
+    let wheel = file.mesh(&MeshData::sphere(0.3, 16), rubber);
+    let rivet = file.mesh(&MeshData::sphere(0.01, 6), paint);
+    let mut nodes = vec![serde_json::json!({ "name": "Body", "mesh": body })];
+    if parts {
+        for k in 0..4 {
+            let at = [
+                if k % 2 == 0 { -0.7 } else { 0.7 },
+                -0.8,
+                if k < 2 { -0.7 } else { 0.7 },
+            ];
+            nodes.push(serde_json::json!({ "mesh": wheel, "translation": at }));
+        }
+        for k in 0..40 {
+            let a = k as f32 * std::f32::consts::TAU / 40.0;
+            nodes.push(serde_json::json!({ "mesh": rivet, "translation": [a.cos(), 0.0, a.sin()] }));
+        }
+    }
+    let roots: Vec<usize> = (0..nodes.len()).collect();
+    let mut memory = MemorySource::new("cart");
+    memory.insert(
+        "cart.gltf",
+        file.file(serde_json::Value::Array(nodes), &roots).into_bytes(),
+    );
+    memory
+}
+
+#[test]
+fn a_far_model_of_parts_draws_without_its_small_parts() {
+    let Some(near) = shot_of(cart(true), "cart.gltf", Draw::Group, 6.0, 1.0) else {
+        return;
+    };
+    let body = shot_of(cart(false), "cart.gltf", Draw::Group, 6.0, 1.0).unwrap();
+    let levels = &near.levels;
+    assert_eq!(levels.levels.len(), 3, "all, without the rivets, the body alone");
+    assert!(near.per_level[0] > body.per_level[0] && near.per_level[1..].iter().all(|&t| t == 0));
+    // Where the wheels are less than a line tall: the body alone, as
+    // many triangles as the body drawn by itself.
+    let group = levels.lod_group();
+    let far = shot_of(
+        cart(true),
+        "cart.gltf",
+        Draw::Group,
+        at_height(group.size, group.levels[1].screen_height * 0.8),
+        1.0,
+    )
+    .unwrap();
+    assert_eq!(far.per_level[..2], [0, 0], "{:?}", far.per_level);
+    assert_eq!(far.per_level[2], body.per_level[0], "the body alone");
+    // Between: the body and the wheels, no rivets.
+    let between = (group.levels[0].screen_height + group.levels[1].screen_height) / 2.0;
+    let mid = shot_of(
+        cart(true),
+        "cart.gltf",
+        Draw::Group,
+        at_height(group.size, between),
+        1.0,
+    )
+    .unwrap();
+    assert!(mid.per_level[1] > body.per_level[0], "{:?}", mid.per_level);
+    let rivets = 40 * MeshData::sphere(0.01, 6).indices.len() / 3;
+    assert_eq!(mid.per_level[1], near.per_level[0] - rivets, "{:?}", mid.per_level);
+    // Negative control: the body alone has nothing to leave out.
+    assert_eq!(body.levels.levels.len(), 1);
 }

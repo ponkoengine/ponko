@@ -205,7 +205,7 @@ const SAVES: f64 = 0.1;
 /// its authored levels if it has any, else those `ponko cook` made; in
 /// each, the parts no larger than its error left out; then further levels
 /// leaving out larger parts, while that saves a tenth of the triangles,
-/// up to parts a quarter of the model's size. Never the largest part. The
+/// up to parts half the model's size. Never the largest part. The
 /// indices are into the materials' corners placed one after another, as
 /// `merge_by_material` places them.
 pub(crate) fn plan(materials: &[(usize, MeshData)], prims: &[Prim], groups: &[Group]) -> Vec<LoadedLevel> {
@@ -330,7 +330,7 @@ pub(crate) fn plan(materials: &[(usize, MeshData)], prims: &[Prim], groups: &[Gr
             error: 0.0,
         },
     };
-    let cap = size / 4.0;
+    let cap = size / 2.0;
     loop {
         let before = triangles(&last.drawn);
         let smallest = last
