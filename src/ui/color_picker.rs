@@ -1224,7 +1224,7 @@ pub(crate) struct ColorTextures {
     pixels: Vec<u8>,
     /// Every texture made or updated, with its pixels, for the offscreen
     /// render tests, whose rig has no renderer to make them.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "window", feature = "3d"))]
     pub(crate) uploads: Vec<(crate::texture::Texture, Vec<u8>)>,
 }
 
@@ -1335,7 +1335,7 @@ impl crate::ctx::Ctx {
     /// size-only handles with no renderer, recording their pixels in
     /// [`ColorTextures::uploads`]: the offscreen render tests' rig uploads
     /// them before drawing.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "window", feature = "3d"))]
     pub(crate) fn make_color_textures_for_tests(&mut self) {
         if self.ui.pickers.list.is_empty() {
             return;
@@ -1374,7 +1374,7 @@ impl crate::ctx::Ctx {
         }
         let texture = self.gfx.make_texture(STRIP, 1, &pixels);
         let colors = &mut self.ui_state.colors;
-        #[cfg(test)]
+        #[cfg(all(test, feature = "window", feature = "3d"))]
         colors.uploads.push((texture, pixels.clone()));
         colors.pixels = pixels;
         if hue {
@@ -1429,7 +1429,7 @@ impl crate::ctx::Ctx {
         }
         self.gfx.update_engine_texture(texture, &pixels);
         let colors = &mut self.ui_state.colors;
-        #[cfg(test)]
+        #[cfg(all(test, feature = "window", feature = "3d"))]
         colors.uploads.push((texture, pixels.clone()));
         colors.pixels = pixels;
         colors.squares[index].hue = h;
