@@ -77,6 +77,8 @@ mod paced_present;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod particles;
 mod pipeline_stats;
+#[cfg(all(feature = "window", feature = "3d"))]
+mod precipitation;
 #[cfg(feature = "window")]
 mod query_sets;
 #[cfg(all(feature = "window", feature = "3d"))]
@@ -597,6 +599,10 @@ mod oit_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod pass_timing_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod planet_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod precipitation_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod readback_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod regression_render_test;
@@ -661,6 +667,10 @@ mod instance_custom_render_test;
 mod instance_emissive_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod instance_moves_bench;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod instance_paths_bench;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod instance_paths_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod known_content_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
@@ -806,13 +816,14 @@ pub use crate::three::{
     AmbientOcclusion, AntiAliasing, AutoExposure, AutoExposureResponse, BatchCulling, Blend, Compute, ComputePass,
     Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, DepthOfField, Effect, EnvironmentMap,
     FarCellBuilder, GlobalIllumination, GpuBuffer, GraphicsQuality, Icon, IconPart, InstanceBatch,
-    InstanceBatchOptions, InstanceLevel, LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis, LodLevel,
-    LodPick, LodRenderer, LodSettings, LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, Material, MaterialDesc,
-    MaterialInputs, Mesh, MeshCost, MeshData, MeshLevel, MeshLevels, Model, ModelCamera, ModelEmissive, ModelLight,
-    ModelLightKind, ModelMaterial, ModelMaterials, ModelProjection, Post, PostVolume, Readback, ReceivesDecals,
-    RenderPasses, RenderTarget, SceneSettings, ScreenEffect, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky,
-    SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod, SweepFrame, SweepOptions,
-    TargetCamera, TargetEffect, TextureMap, TextureTransform, TextureTransformOverrides, Tonemap,
+    InstanceBatchOptions, InstanceLevel, InstancePath, LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis,
+    LodLevel, LodPick, LodRenderer, LodSettings, LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, MAX_INSTANCE_PATHS,
+    Material, MaterialDesc, MaterialInputs, Mesh, MeshCost, MeshData, MeshLevel, MeshLevels, Model, ModelCamera,
+    ModelEmissive, ModelLight, ModelLightKind, ModelMaterial, ModelMaterials, ModelProjection, PathEnd, PathMotion,
+    Post, PostVolume, Readback, ReceivesDecals, RenderPasses, RenderTarget, SceneSettings, ScreenEffect, Shader,
+    ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp,
+    StreamedLod, SweepFrame, SweepOptions, TargetCamera, TargetEffect, TextureMap, TextureTransform,
+    TextureTransformOverrides, Tonemap,
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{
@@ -827,6 +838,8 @@ pub use crate::three::{CloudQuality, Clouds, DayNight, KitSun, Moon, SkyKit};
 pub use crate::three::{ExtractionBench, ExtractionSample};
 #[cfg(feature = "3d")]
 pub use crate::three::{InstanceCell, InstanceCellData};
+#[cfg(feature = "3d")]
+pub use crate::three::{MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, Weather};
 #[cfg(feature = "3d")]
 pub use crate::three::{MaterialLayers, Transmission};
 #[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]

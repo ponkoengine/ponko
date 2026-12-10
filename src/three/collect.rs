@@ -137,6 +137,10 @@ pub(crate) struct Frame3D {
     /// This frame's steps of automatic probe refreshes.
     pub probe_refresh: Vec<super::probe::RefreshStep>,
     pub particles: super::particles::ParticleFrame,
+    /// The rain or snow round the main camera (`SceneSettings::precipitation`).
+    pub precipitation: Option<super::PrecipitationDraw>,
+    /// What material shaders read as `ponko_weather()` (`Weather::shader_values`).
+    pub weather: [f32; 4],
     pub lights: super::lights::LightGrid,
     /// Projected decals, in the lights' grid.
     pub decals: super::projected::DecalGrid,

@@ -274,6 +274,10 @@ deprecated alias.
   ones.
 - A major release may stop reading a format version only if no release of
   the major before it wrote that version, and its CHANGELOG says so.
+- A slot saved by region (`Storage::save_world_by_region`) is a folder: a
+  manifest (`ponko-world-regions`, version 1) and region files, each a
+  saved world in the same formats. The manifest follows the same rule.
+  The bytes of a `SaveSection` are the game's own.
 - Your own components and resources are yours to migrate
   ([Saved worlds](#saved-worlds)).
 - Not covered: the files tools write for themselves (the editor's settings,
@@ -291,8 +295,8 @@ deprecated alias.
 - **Lockstep, rollback and replays** need the same engine version and game
   build on every peer ([Determinism](#determinism)): a patch release may
   change their packets. Lockstep speaks protocol 3 since 0.3.0 (joining a
-  running session, vacant slots, rejoin tokens); peers of protocol 2
-  (0.2.x) and 3 ignore each other. The state a joiner downloads (the
+  running session, vacant slots, rejoin tokens, resyncs after a desync);
+  peers of protocol 2 (0.2.x) and 3 ignore each other. The state a joiner downloads (the
   world save, its arrangement, a game's `JoinState`) only has to be read
   by the same build that wrote it.
 - **Replication** (on top of messages) needs the same engine version on
@@ -427,6 +431,7 @@ unrelated programmer invariants. Available methods depend on cargo features.
 | `Graphics::load_texture` | `Texture` | Panics; `try_load_texture` returns `Result<Texture, Error>` |
 | `Graphics::load_font`, `load_system_font` | `Font` | Panics; matching `try_load_*` returns `Result<Font, Error>` |
 | `Graphics::load_mesh` | `Mesh` | Panics; `try_load_mesh` returns `Result<Mesh, Error>` |
+| `Graphics::load_mesh_levels` | `MeshLevels` | Panics; `try_load_mesh_levels` returns `Result<MeshLevels, Error>` |
 | `Graphics::load_mesh_data` | `MeshData` | Panics; `try_load_mesh_data` returns `Result<MeshData, Error>` |
 | `Graphics::load_skeleton` | `Skeleton` | Panics; `try_load_skeleton` returns `Result<Skeleton, Error>` |
 | `Graphics::load_clip` | `AnimationClip` | Panics; `try_load_clip` returns `Result<AnimationClip, Error>` |

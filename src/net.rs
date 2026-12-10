@@ -10,7 +10,7 @@
 //!
 //! | Pick | For | Start with | Example |
 //! |---|---|---|---|
-//! | **Lockstep** ([`Net`]) | Deterministic simulations with 2–8 players (strategy, fighting, co-op puzzles): every peer runs the same ticks from the same inputs, so only inputs cross the network | [`Game::lockstep`](crate::game::Game::lockstep), then `ctx.net.set_input` / `ctx.net.input` | [`examples/lockstep.rs`](https://github.com/ponkoengine/ponko/blob/main/examples/lockstep.rs) |
+//! | **Lockstep** ([`Net`]) | Deterministic simulations with 2–8 players (strategy, fighting, co-op puzzles), or up to 256 with a server that orders every tick ([`Net::serve`]): every peer runs the same ticks from the same inputs, so only inputs cross the network | [`Game::lockstep`](crate::game::Game::lockstep), then `ctx.net.set_input` / `ctx.net.input` | [`examples/lockstep.rs`](https://github.com/ponkoengine/ponko/blob/main/examples/lockstep.rs) |
 //! | **Messages** ([`NetMessages`]) | Everything else: your own packets on reliable and unreliable lanes between a host and its clients (chat, lobbies, events, your own replication) | [`Game::messages`](crate::game::Game::messages), then `ctx.net.messages` | [`examples/net_messages.rs`](https://github.com/ponkoengine/ponko/blob/main/examples/net_messages.rs) |
 //! | **Snapshots** ([`NetSnapshots`], [`SnapshotStream`], [`Interest`], [`Authority`]) | Server-authoritative worlds on top of messages: the owner sends timestamped states, everyone else shows them a little in the past | `ctx.net.snapshots` and `ctx.net.interest` | [`examples/net_replication.rs`](https://github.com/ponkoengine/ponko/blob/main/examples/net_replication.rs) |
 //!
@@ -55,8 +55,10 @@
 //! Every packet repeats what the other side hasn't acknowledged, so lost
 //! packets cost nothing but a little bandwidth. Every
 //! [`checksum_every`](Net::checksum_every) ticks the peers compare a hash of
-//! every reflected component and resource and report a [`Desync`] naming the
-//! components that differ.
+//! every reflected component and resource, and of the game's own state
+//! ([`StateHash`]), and report a [`Desync`] naming the components and
+//! sections that differ. A host can [resync](Net::resyncs) a player whose
+//! game went its own way.
 //!
 //! Plain UDP on std sockets (and WebSocket for browser players), polled
 //! from the game thread: no async runtime, no extra thread.
@@ -73,7 +75,6 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::perf::Instant;
-use crate::reflect::WorldHashParts;
 use ponko_ecs::World;
 
 #[cfg(any(test, fuzzing))]
@@ -91,6 +92,7 @@ mod replication_conformance;
 mod scripted;
 pub use messages::{Lane, LoopbackLink, MAX_MESSAGE_BYTES, MessageEvent, MessageStats, NetMessages, PeerId};
 
+mod desync;
 mod game_rollback;
 mod interest;
 mod join;
@@ -108,6 +110,7 @@ mod rtc_native;
 #[cfg(all(test, feature = "webrtc", not(target_arch = "wasm32")))]
 mod rtc_tests;
 mod sequence;
+mod served;
 mod service;
 pub(crate) mod snapshots;
 #[cfg(any(feature = "lobby", feature = "webrtc"))]
@@ -118,6 +121,7 @@ mod websocket;
 pub use websocket::WebPeer;
 #[cfg(target_arch = "wasm32")]
 mod websocket_browser;
+pub use desync::{StateHash, StateSections};
 pub use game_rollback::GameRollback;
 pub(crate) use game_rollback::{GameState, Runner, Session as RollbackSession};
 pub use interest::{
@@ -134,6 +138,7 @@ pub use replicate::{
 };
 pub use rollback::{Advance, Rollback, RollbackDesync, RollbackGame, RollbackStats};
 pub use sequence::{Authority, AuthorityCheck, LatestWins, UpdateStamp, seq_diff, seq_newer};
+pub use served::{DropReason, MAX_SERVED_PLAYERS, PendingInput, PlayerDrop, PlayerLink, ServeOptions};
 pub use service::{NetSnapshots, Networking};
 #[cfg(feature = "3d")]
 pub use snapshots::NetPose;
@@ -183,6 +188,10 @@ const SNAP_ACK: u8 = 9;
 const READY: u8 = 10;
 /// Host to joiner: your inputs count from this tick.
 const ACTIVATE: u8 = 11;
+/// Host to player: your game differs from mine; take my state again.
+const RESYNC: u8 = 12;
+/// Player to host: I keep my inputs from this tick on; capture from there.
+const RESYNC_FROM: u8 = 13;
 
 /// The length an input is sent with when its slot has no player at that
 /// tick (inputs are at most [`MAX_INPUT_BYTES`]).
@@ -271,32 +280,58 @@ impl PlayerChange {
     }
 }
 
-/// The peers' worlds stopped matching: from `tick` on, they're different games.
+/// The peers' games stopped matching: from `tick` on, they're different
+/// games. [`Net::desync`] keeps the first one (until a resync), and
+/// [`Net::desyncs`] says which were found since the tick before.
+///
+/// It names what differs: the world's reflected components and resources
+/// ([`components`](Self::components)) and the game's own sections
+/// ([`sections`](Self::sections), from its [`StateHash`]).
 ///
 /// ```
 /// # use ponko::prelude::*;
-/// let d = ponko::net::Desync { tick: 120, player: 1, components: vec!["Transform2D".into()] };
-/// assert!(d.to_string().contains("Transform2D"));
+/// fn watch(ctx: &mut Ctx) {
+///     for d in ctx.net.desyncs() {
+///         println!("tick {}: player {} differs in {:?} {:?}", d.tick, d.player, d.components, d.sections);
+///     }
+/// }
+/// # Game::new("t", 1, 1).system(watch).run_headless(1, |_| {});
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Desync {
     /// The first checked tick that differed.
     pub tick: u64,
-    /// The player whose world differs from ours.
+    /// The player whose game differs from ours.
     pub player: usize,
     /// Reflected components (and `resource:Name`s) whose values differ.
     pub components: Vec<String>,
+    /// Whether the world's reflected state differs (even if no component
+    /// could be named: a check names 64 parts at most).
+    pub world: bool,
+    /// The game's own sections ([`StateSections`]) whose hashes differ.
+    pub sections: Vec<String>,
+    /// Our hash of the tick: the world's and the game's sections together.
+    pub ours: u64,
+    /// Theirs.
+    pub theirs: u64,
+    /// The report written about it ([`Net::desync_reports`]), if any.
+    pub report: Option<std::path::PathBuf>,
 }
 
 impl std::fmt::Display for Desync {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "desync with player {} at tick {}: {} differ",
-            self.player,
-            self.tick,
-            self.components.join(", ")
-        )
+        write!(f, "desync with player {} at tick {}: ", self.player, self.tick)?;
+        let mut names: Vec<String> = self.components.clone();
+        names.extend(self.sections.iter().map(|s| format!("section {s}")));
+        if names.is_empty() {
+            names.push(if self.world {
+                "the world".into()
+            } else {
+                "the state".into()
+            });
+        }
+        write!(f, "{} differ", names.join(", "))
     }
 }
 
@@ -313,6 +348,9 @@ pub struct NetStats {
     pub packets_sent: u64,
     /// Bytes sent (UDP payload), to all peers.
     pub bytes_sent: u64,
+    /// Time the session's own work took on the game thread so far:
+    /// receiving, packing and sending packets, checks and captures.
+    pub busy: Duration,
 }
 
 /// How far a player joining a running session is ([`Net::join_progress`]).
@@ -362,6 +400,8 @@ pub struct JoinProgress {
 /// ```
 pub struct Net {
     session: Option<Box<Session>>,
+    /// A server-ordered session ([`Net::serve`]), in place of `session`.
+    served: Option<served::Served>,
     /// This player's input for the next tick it can go into.
     pending: Vec<u8>,
     /// Everyone's input for the tick that ran last.
@@ -377,7 +417,14 @@ pub struct Net {
     timeout: Duration,
     state: NetState,
     error: Option<String>,
-    desync: Option<Desync>,
+    /// Desyncs found, and where their reports go.
+    log: desync::DesyncLog,
+    /// The game's own part of the checks, if it has one.
+    state_hash: Option<Box<dyn StateHash>>,
+    /// Its sections, reused from check to check.
+    sections: StateSections,
+    /// Resyncs this peer loaded.
+    resynced: u32,
     /// The game's own state for joiners, if it has one.
     join_state: Option<Box<dyn join::JoinState>>,
     /// A state that arrived and waits for the game loop to load it.
@@ -395,6 +442,7 @@ impl Default for Net {
     fn default() -> Self {
         Self {
             session: None,
+            served: None,
             pending: Vec::new(),
             current: vec![Vec::new()],
             present: 1,
@@ -406,7 +454,10 @@ impl Default for Net {
             timeout: Duration::from_secs(10),
             state: NetState::Offline,
             error: None,
-            desync: None,
+            log: desync::DesyncLog::default(),
+            state_hash: None,
+            sections: StateSections::default(),
+            resynced: 0,
             join_state: None,
             arrival: None,
             join_stats: None,
@@ -513,6 +564,10 @@ impl Net {
     /// `InvalidInput` unless this is a UDP host; `Unsupported` in a browser
     /// (it can't listen); the socket's error if `addr` can't be bound.
     pub fn accept_web(mut self, addr: impl ToSocketAddrs) -> io::Result<Net> {
+        if let Some(served::Served::Server(server)) = self.served.as_mut() {
+            server.transport.accept_web(&mut addr.to_socket_addrs()?)?;
+            return Ok(self);
+        }
         let Some(session) = self.session.as_deref_mut().filter(|s| matches!(s.role, Role::Host)) else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -571,18 +626,10 @@ impl Net {
             (2..=MAX_PLAYERS).contains(&players),
             "Net: expected 2 to 8 players; pass a player count in that range"
         );
-        let (txs, rxs): (Vec<_>, Vec<_>) = (0..players).map(|_| mpsc::channel()).unzip();
-        let txs = std::sync::Arc::new(txs);
-        rxs.into_iter()
+        Local::network(players, drop_one_in, LoopbackLink::new())
+            .into_iter()
             .enumerate()
-            .map(|(i, rx)| {
-                let transport = Local {
-                    me: Local::addr(i),
-                    rx,
-                    peers: txs.clone(),
-                    drop_one_in,
-                    sent: i as u32,
-                };
+            .map(|(i, transport)| {
                 if i == 0 {
                     Self::with(Session::new(Box::new(transport), Role::Host), 0, players)
                 } else {
@@ -655,6 +702,70 @@ impl Net {
     #[must_use]
     pub fn checksum_every(mut self, ticks: u32) -> Self {
         self.checksum_every = ticks;
+        self
+    }
+
+    /// Adds the game's own state to the checks ([`StateHash`]): every
+    /// [`checksum_every`](Self::checksum_every) ticks its sections are
+    /// hashed with the world, and a [`Desync`] names those that differ.
+    /// Give every peer the same kind of hook, the host too.
+    ///
+    /// ```
+    /// use ponko::net::{Net, StateSections};
+    /// use ponko::prelude::*;
+    ///
+    /// struct Economy {
+    ///     hash: u64,
+    /// }
+    ///
+    /// let net = Net::host("127.0.0.1:0", 2)
+    ///     .unwrap()
+    ///     .state_hash(|world: &World, sections: &mut StateSections| {
+    ///         sections.hash("economy", world.resource::<Economy>().hash);
+    ///     });
+    /// # let _ = net;
+    /// ```
+    #[must_use]
+    pub fn state_hash(mut self, hook: impl StateHash) -> Self {
+        self.state_hash = Some(Box::new(hook));
+        self
+    }
+
+    /// Resynchronises a player whose game differs from the host's, up to
+    /// `max` times per player (default 0: a desync is only reported). The
+    /// host's state counts: the player takes it again the way a joiner
+    /// does (with the game's [`JoinState`], if it has one), runs the ticks
+    /// since and goes on, without leaving the session; the others don't
+    /// wait. A player who desyncs again after `max` resyncs is dropped
+    /// (its slot goes vacant, and its session is lost with the reason).
+    /// Set on the host.
+    ///
+    /// ```
+    /// let net = ponko::net::Net::host("127.0.0.1:0", 4).unwrap().resyncs(3);
+    /// # let _ = net;
+    /// ```
+    #[must_use]
+    pub fn resyncs(mut self, max: u32) -> Self {
+        if let Some(s) = self.session.as_deref_mut() {
+            s.max_resyncs = max;
+        }
+        self
+    }
+
+    /// Writes a report of every desync this peer finds into `dir` (made if
+    /// missing), named `desync-t<tick>-p<this player>-vs-p<other>.txt`:
+    /// the tick, both hashes part by part, and the game's
+    /// [`dump`](StateHash::dump) after that tick. Both peers of a desync
+    /// write one, so the two can be compared. With a dump, every check
+    /// also takes one, so keep it cheap or check less often.
+    ///
+    /// ```
+    /// let net = ponko::net::Net::join("127.0.0.1:7777").unwrap().desync_reports("desyncs");
+    /// # let _ = net;
+    /// ```
+    #[must_use]
+    pub fn desync_reports(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.log.reports = Some(dir.into());
         self
     }
 
@@ -732,6 +843,9 @@ impl Net {
     /// host's own slot has none.
     #[must_use]
     pub fn token(&self) -> Option<u64> {
+        if let Some(served) = &self.served {
+            return served.token();
+        }
         self.session.as_ref().map(|s| s.token).filter(|&t| t != 0)
     }
 
@@ -748,10 +862,11 @@ impl Net {
     /// [`join_web`](Self::join_web) client, which listens on nothing).
     #[must_use]
     pub fn local_addr(&self) -> Option<SocketAddr> {
-        self.session
-            .as_ref()
-            .map(|s| s.transport.local_addr())
-            .filter(|a| a.port() != 0)
+        let transport = match &self.served {
+            Some(served) => Some(served.transport()),
+            None => self.session.as_ref().map(|s| &*s.transport),
+        };
+        transport.map(|t| t.local_addr()).filter(|a| a.port() != 0)
     }
 
     /// The address browser players connect to, once
@@ -764,7 +879,10 @@ impl Net {
     /// ```
     #[must_use]
     pub fn web_addr(&self) -> Option<SocketAddr> {
-        self.session.as_ref().and_then(|s| s.transport.web_addr())
+        match &self.served {
+            Some(served) => served.transport().web_addr(),
+            None => self.session.as_ref().and_then(|s| s.transport.web_addr()),
+        }
     }
 
     /// Which player this is: 0 is the host (and the offline player).
@@ -789,12 +907,34 @@ impl Net {
     }
     /// Packets and bytes sent so far.
     pub fn stats(&self) -> NetStats {
+        if let Some(served) = &self.served {
+            return served.stats();
+        }
         self.session.as_ref().map_or_else(NetStats::default, |s| s.stats)
     }
-    /// The first desync found, if any.
+    /// The first desync found since the last resync, if any: from then on
+    /// this game and the other player's differ. A resync clears it (on the
+    /// player once it loaded the host's state, on the host once it sent
+    /// it).
     #[must_use]
     pub fn desync(&self) -> Option<&Desync> {
-        self.desync.as_ref()
+        self.log.first.as_ref()
+    }
+
+    /// The desyncs found since the tick before the one that ran last: read
+    /// them in a system to react (show a warning, collect reports). They
+    /// are this peer's findings, not the same on every peer, so they must
+    /// not change the simulation.
+    #[must_use]
+    pub fn desyncs(&self) -> &[Desync] {
+        &self.log.events
+    }
+
+    /// How many times this player took the host's state again after a
+    /// desync ([`resyncs`](Self::resyncs)).
+    #[must_use]
+    pub fn resync_count(&self) -> u32 {
+        self.resynced
     }
 
     /// Sets this player's input for the next tick it can go into (encoded
@@ -864,6 +1004,9 @@ impl Net {
     /// ```
     #[must_use]
     pub fn is_present(&self, player: usize) -> bool {
+        if let Some(served) = &self.served {
+            return served.is_present(player);
+        }
         player < MAX_PLAYERS && self.present >> player & 1 != 0
     }
 
@@ -894,6 +1037,9 @@ impl Net {
     /// running session, or once it caught up.
     #[must_use]
     pub fn join_progress(&self) -> Option<JoinProgress> {
+        if let Some(served) = &self.served {
+            return served.join_progress();
+        }
         let s = self.session.as_deref()?;
         if !s.late || s.caught_up {
             return None;
@@ -915,13 +1061,17 @@ impl Net {
         self.join_stats
     }
 
-    /// True while this peer, having joined a running session, runs the
-    /// ticks the others ran since its state was captured. The game loop
-    /// runs extra ticks per frame then.
+    /// True while this peer, having joined a running session (or taken
+    /// the host's state again after a desync), runs the ticks the others
+    /// ran since its state was captured. The game loop runs extra ticks
+    /// per frame then.
+    /// In a server-ordered session ([`Net::serve`]), also while a client
+    /// has more than one tick from the server it hasn't run.
     pub(crate) fn catching_up(&self) -> bool {
-        self.session
-            .as_deref()
-            .is_some_and(|s| s.late && s.loaded && !s.caught_up)
+        if let Some(served) = &self.served {
+            return served.backlog() > 1;
+        }
+        self.session.as_deref().is_some_and(|s| s.loaded && !s.caught_up)
     }
 
     /// Called once before the first tick: the game's seed must match the host's.
@@ -929,23 +1079,49 @@ impl Net {
         if let Some(s) = self.session.as_deref_mut() {
             s.seed = seed;
         }
+        if let Some(served) = &mut self.served {
+            served.begin(seed);
+        }
+    }
+
+    /// Called once before the first tick: a server-ordered server paces its
+    /// ticks to the game's `hz`.
+    pub(crate) fn pace(&mut self, hz: u32) {
+        if let Some(served) = &mut self.served {
+            served.pace(hz);
+        }
     }
 
     /// Gets ready for `tick`: true once every player's input for it is in.
     pub(crate) fn ready(&mut self, tick: u64) -> bool {
-        if self.session.is_none() {
+        if self.session.is_none() && self.served.is_none() {
             // Offline never reads the clock.
             std::mem::swap(&mut self.current[0], &mut self.pending);
             self.pending.clear();
             return true;
         }
-        self.ready_at(tick, Instant::now())
+        let started = Instant::now();
+        let ready = self.ready_at(tick, started);
+        self.add_busy(started.elapsed());
+        ready
+    }
+
+    /// Counts `time` as the session's own work ([`NetStats::busy`]).
+    fn add_busy(&mut self, time: Duration) {
+        if let Some(served) = &mut self.served {
+            served.stats_mut().busy += time;
+        } else if let Some(s) = self.session.as_deref_mut() {
+            s.stats.busy += time;
+        }
     }
 
     /// [`ready`](Self::ready) at a time the caller chooses. Every protocol
     /// timer (resends, hellos, the silence timeout) is measured against
     /// `now`, so a scripted test owns the clock.
     fn ready_at(&mut self, tick: u64, now: Instant) -> bool {
+        if self.served.is_some() {
+            return self.served_ready(tick, now);
+        }
         let Some(s) = self.session.as_deref_mut() else {
             std::mem::swap(&mut self.current[0], &mut self.pending);
             self.pending.clear();
@@ -961,10 +1137,14 @@ impl Net {
                 players: &mut self.players,
                 delay: &mut self.delay,
                 checksum_every: &mut self.checksum_every,
-                desync: &mut self.desync,
+                log: &mut self.log,
                 present: &mut self.present,
             },
         );
+        if let Some(welcome) = s.served_welcome.take() {
+            self.become_served_client(&welcome, now);
+            return self.served_ready(tick, now);
+        }
         if let Some(e) = s.error.take() {
             return self.lose(e);
         }
@@ -972,7 +1152,7 @@ impl Net {
             let stats = self.join_stats.get_or_insert_with(Default::default);
             stats.tick = tick;
             stats.bytes = blob.len() as u64;
-            stats.download = s.welcomed.map_or(Duration::ZERO, |w| now - w);
+            stats.download = s.resync_asked.or(s.welcomed).map_or(Duration::ZERO, |w| now - w);
             match join::Arrival::open(&blob, tick) {
                 Ok(arrival) => self.arrival = Some(arrival),
                 Err(e) => return self.lose(e),
@@ -1046,6 +1226,7 @@ impl Net {
             return false;
         }
         self.waits = 0;
+        self.log.tick_ran();
         self.changes.clear();
         let mut present = 0u8;
         for (p, st) in s.streams.iter().enumerate() {
@@ -1098,45 +1279,76 @@ impl Net {
         if let Some(stats) = &mut self.join_stats {
             stats.load = load;
         }
+        let resync = self.session.as_deref().is_some_and(|s| s.retain_from.is_some());
+        let what = if resync { "resyncing" } else { "joining" };
         if let Err(e) = result {
-            self.lose(format!("joining at tick {} failed: {e}", arrival.tick));
+            self.lose(format!("{what} at tick {} failed: {e}", arrival.tick));
             return;
         }
-        // The first check: the loaded world against the host's.
-        let ours = WorldHashParts::of(world);
+        // The first check: the loaded state against the host's.
+        let (world_total, ours) = desync::full_hash(world, self.state_hash.as_deref_mut(), &mut self.sections);
         if ours.total != arrival.hash.total {
-            let desync = Desync {
-                tick: arrival.tick,
-                player: 0,
-                components: ours.differing(&arrival.hash),
-            };
+            let desync = desync::desync(arrival.tick, 0, (world_total, &ours), (arrival.world, &arrival.hash));
             let error = format!(
-                "joining at tick {} failed: the loaded world differs from the host's ({desync})",
+                "{what} at tick {} failed: the loaded state differs from the host's ({desync})",
                 arrival.tick
             );
-            self.desync = Some(desync);
+            self.log.first = None;
+            self.log.found_without_checks(desync);
             self.lose(error);
+            return;
+        }
+        if self.served.is_some() {
+            self.served_arrived(arrival);
             return;
         }
         self.present = arrival.present;
         let Some(s) = self.session.as_deref_mut() else { return };
+        let now = Instant::now();
+        if resync {
+            // Back in step from the captured tick on: run the ticks since
+            // with the inputs kept, as a joiner does.
+            s.retain_from = None;
+            s.resync_asked = None;
+            s.epoch += 1;
+            s.diverged = false;
+            s.caught_up = false;
+            s.own_checks.clear();
+            self.resynced += 1;
+            self.log.first = None;
+        }
         s.loaded = true;
-        s.loaded_at = Some(Instant::now());
+        s.loaded_at = Some(now);
         s.started = true;
         s.next_tick = arrival.tick;
-        let now = Instant::now();
         for p in &mut s.peers {
             p.last_heard = now;
         }
     }
 
     /// After a tick ran: compares worlds when it's time, and captures the
-    /// state for players joining before the next tick.
+    /// state for players joining (or resyncing) before the next tick.
     pub(crate) fn end_tick(&mut self, world: &World, tick: u64) {
+        if self.served.is_some() {
+            let started = Instant::now();
+            self.served_end_tick(world, tick);
+            self.add_busy(started.elapsed());
+            return;
+        }
+        if self.session.is_none() {
+            return;
+        }
+        let started = Instant::now();
+        self.classic_end_tick(world, tick);
+        self.add_busy(started.elapsed());
+    }
+
+    fn classic_end_tick(&mut self, world: &World, tick: u64) {
         let Some(s) = self.session.as_deref_mut() else { return };
-        if s.capture_wanted && s.capturing.is_none() {
+        if (s.capture_wanted || s.resync_due(tick + 1)) && s.capturing.is_none() {
             s.capture_wanted = false;
             s.joins += 1;
+            let sections = desync::game_sections(world, self.state_hash.as_deref_mut(), &mut self.sections).to_vec();
             let capture = join::Capture::take(
                 s.joins,
                 world,
@@ -1145,6 +1357,7 @@ impl Net {
                 self.join_state.as_deref_mut(),
                 // Scripted sessions encode on their own clock.
                 !self.linger,
+                sections,
             );
             self.join_stats = Some(join::JoinStats {
                 tick: tick + 1,
@@ -1157,15 +1370,17 @@ impl Net {
         if self.checksum_every == 0 || !(tick + 1).is_multiple_of(u64::from(self.checksum_every)) {
             return;
         }
-        let check = Check::of(world, tick);
+        let check = desync::Check::of(
+            world,
+            tick,
+            s.epoch,
+            self.state_hash.as_deref_mut(),
+            &mut self.sections,
+            self.log.dumps(),
+        );
         // Queued on a relay transport until the next tick's poll.
         s.send_check(&check);
-        if self.desync.is_none() {
-            self.desync = s.compare_stored(&check);
-            if let Some(d) = &self.desync {
-                eprintln!("ponko lockstep: {d}");
-            }
-        }
+        s.compare_stored(&check, self.player, &mut self.log);
         s.own_checks.push_back(check);
         if s.own_checks.len() > 16 {
             s.own_checks.pop_front();
@@ -1175,6 +1390,9 @@ impl Net {
     /// Waits a little for packets (headless runs, between ticks). False
     /// once the session is lost.
     pub(crate) fn wait(&mut self) -> bool {
+        if self.served.is_some() {
+            return self.served_wait();
+        }
         // Peers are usually only microseconds behind (fast-forward, loopback):
         // yield first, sleep only if the wait drags on.
         self.waits += 1;
@@ -1235,7 +1453,7 @@ impl Net {
                 players: &mut self.players,
                 delay: &mut self.delay,
                 checksum_every: &mut self.checksum_every,
-                desync: &mut self.desync,
+                log: &mut self.log,
                 present: &mut self.present,
             },
         );
@@ -1259,6 +1477,10 @@ impl Drop for Net {
     /// the others still miss, because a packet got lost: it keeps resending
     /// until every peer has them, has left too, or a second passed.
     fn drop(&mut self) {
+        if self.served.is_some() {
+            self.served_drop();
+            return;
+        }
         let Some(s) = self.session.as_deref() else { return };
         if !self.linger || !s.started || self.state == NetState::Lost {
             return;
@@ -1284,7 +1506,7 @@ struct Settings<'a> {
     players: &'a mut usize,
     delay: &'a mut u32,
     checksum_every: &'a mut u32,
-    desync: &'a mut Option<Desync>,
+    log: &'a mut desync::DesyncLog,
     /// The players present before the first tick.
     present: &'a mut u8,
 }
@@ -1421,6 +1643,27 @@ struct Peer {
     /// The state on its way to this joiner (host).
     transfer: Option<Box<join::Transfer>>,
     last_activate: Option<Instant>,
+    /// Host: where taking the host's state again after a desync is.
+    resync: Resync,
+    /// Host: resyncs this player was given; its checks from before the
+    /// last one are stale.
+    resyncs: u32,
+    /// Host: this player's game differs from ours; compare no more until
+    /// it resynced.
+    diverged: bool,
+}
+
+/// Where a player taking the host's state again is, as the host sees it.
+enum Resync {
+    None,
+    /// Told to resync, with our check of the tick that differed; resent
+    /// until the player answers.
+    Asking(Box<desync::Check>, Option<Instant>),
+    /// The player keeps its inputs from this tick; the next capture from
+    /// there on is its.
+    Await(u64),
+    /// The capture is on its way.
+    Sending,
 }
 
 struct Session {
@@ -1434,9 +1677,20 @@ struct Session {
     last_start: Option<Instant>,
     connecting_since: Option<Instant>,
     error: Option<String>,
-    own_checks: VecDeque<Check>,
+    own_checks: VecDeque<desync::Check>,
     /// Peers' checks for ticks we haven't checked yet: (player, check).
-    their_checks: VecDeque<(usize, Check)>,
+    their_checks: VecDeque<(usize, desync::Check)>,
+    /// Host: resyncs a player gets before a desync drops it.
+    max_resyncs: u32,
+    /// Client: resyncs loaded; our checks carry it.
+    epoch: u32,
+    /// Client: our game differs from the host's; compare no more until a
+    /// resync.
+    diverged: bool,
+    /// Client: resyncing; keep every input from this tick on.
+    retain_from: Option<u64>,
+    /// Client: when the host asked for the resync under way.
+    resync_asked: Option<Instant>,
     out: Vec<u8>,
     buf: Vec<u8>,
     stats: NetStats,
@@ -1480,6 +1734,9 @@ struct Session {
     got_chunks: bool,
     /// Chunk numbers to send, reused.
     due: Vec<u32>,
+    /// Client: a server-ordered host welcomed us ([`Net::serve`]); the
+    /// session turns into a server-ordered client with this packet.
+    served_welcome: Option<Vec<u8>>,
 }
 
 impl Session {
@@ -1497,6 +1754,11 @@ impl Session {
             error: None,
             own_checks: VecDeque::new(),
             their_checks: VecDeque::new(),
+            max_resyncs: 0,
+            epoch: 0,
+            diverged: false,
+            retain_from: None,
+            resync_asked: None,
             out: Vec::with_capacity(PACKET),
             buf: vec![0; 64 * 1024],
             stats: NetStats::default(),
@@ -1523,6 +1785,7 @@ impl Session {
             finished_capture: None,
             got_chunks: false,
             due: Vec::new(),
+            served_welcome: None,
         }
     }
 
@@ -1539,6 +1802,10 @@ impl Session {
             let packet = std::mem::take(&mut self.buf);
             self.receive(from, &packet[..n], now, settings);
             self.buf = packet;
+            if self.served_welcome.is_some() {
+                // The rest is for the server-ordered client this becomes.
+                return;
+            }
         }
         // A player who is gone leaves a vacant slot; a host who is gone
         // ends the session.
@@ -1583,6 +1850,7 @@ impl Session {
                     self.emit(host);
                 }
                 self.join_steps(now, host);
+                self.resync_steps(now, host);
             }
         }
     }
@@ -1604,6 +1872,23 @@ impl Session {
             self.finished_capture = Some((len as u64, encode));
         }
         for i in 0..self.peers.len() {
+            let p = &mut self.peers[i];
+            match &mut p.resync {
+                Resync::Sending => self.send_chunks(i, now),
+                Resync::Asking(check, last) if last.is_none_or(|t| now - t >= RESEND) => {
+                    *last = Some(now);
+                    let mut out = std::mem::take(&mut self.out);
+                    out.clear();
+                    out.extend_from_slice(&MAGIC);
+                    out.extend([VERSION, RESYNC]);
+                    out.extend_from_slice(&p.resyncs.to_le_bytes());
+                    check.write(&mut out);
+                    self.out = out;
+                    let addr = self.peers[i].addr;
+                    self.emit(addr);
+                }
+                _ => {}
+            }
             match self.peers[i].phase {
                 Phase::Syncing => self.send_chunks(i, now),
                 Phase::Activating(tick) if self.peers[i].last_activate.is_none_or(|t| now - t >= RESEND) => {
@@ -1658,6 +1943,12 @@ impl Session {
         }
         self.got_chunks = false;
         self.last_ready = Some(now);
+        self.send_snap_ack(host);
+    }
+
+    /// Client: says which chunks of the state it has (all of the last
+    /// one once it is complete).
+    fn send_snap_ack(&mut self, host: SocketAddr) {
         let (capture, base) = match &self.download {
             Some(d) => (d.capture, d.base),
             // All of it: the download is complete.
@@ -1747,6 +2038,9 @@ impl Session {
                 }
                 self.peers.push(Peer::new(from, 0, now));
             }
+            (served::WELCOME, Role::Client(host)) if from == *host && self.peers.is_empty() => {
+                self.served_welcome = Some(packet.to_vec());
+            }
             (START, Role::Client(host)) if from == *host && !self.peers.is_empty() && !self.started && !self.late => {
                 *settings.present = r.u8().unwrap_or(u8::MAX);
                 self.start(now, settings);
@@ -1756,6 +2050,9 @@ impl Session {
                     Some(1) => "the host uses a different Game::seed".into(),
                     Some(3) => "the host dropped this player from the session (it went quiet for too long); \
                                 rejoin with Net::rejoin and the token"
+                        .into(),
+                    Some(4) => "the host dropped this player from the session: its game desynced again after \
+                                the resyncs the host allows (Net::resyncs)"
                         .into(),
                     _ => "the session is full".into(),
                 });
@@ -1779,26 +2076,91 @@ impl Session {
             }
             (CHECK, _) => {
                 let Some(i) = known else { return };
-                let Some(check) = Check::read(&mut r) else { return };
-                let player = self.peers[i].player;
-                if settings.desync.is_none() {
+                let Some(check) = desync::Check::read(&mut r) else {
+                    return;
+                };
+                self.receive_check(i, check, *settings.player, settings.log);
+            }
+            (RESYNC, Role::Client(host))
+                if from == *host && self.started && (!self.late || self.activated.is_some()) =>
+            {
+                let host = *host;
+                let Some(epoch) = r.u32() else { return };
+                let Some(check) = desync::Check::read(&mut r) else {
+                    return;
+                };
+                // Asks for a resync we already loaded: stale.
+                if epoch <= self.epoch {
+                    return;
+                }
+                if !self.diverged {
+                    self.diverged = true;
                     match self.own_checks.iter().find(|c| c.tick == check.tick) {
                         Some(own) => {
-                            *settings.desync = own.compare(&check, player);
-                            if let Some(d) = settings.desync.as_ref() {
-                                eprintln!("ponko lockstep: {d}");
+                            if let Some(d) = own.compare(&check, 0) {
+                                settings.log.found(d, own, &check, *settings.player);
                             }
                         }
-                        None => {
-                            self.their_checks.push_back((player, check));
-                            if self.their_checks.len() > 64 {
-                                self.their_checks.pop_front();
-                            }
-                        }
+                        None => eprintln!(
+                            "ponko lockstep: the host found this game differs at tick {}",
+                            check.tick
+                        ),
                     }
                 }
+                // Inputs from the next tick to run on stay until the state
+                // arrives, so the ticks since its capture can run again.
+                let from_tick = *self.retain_from.get_or_insert(self.next_tick);
+                self.resync_asked.get_or_insert(now);
+                self.begin(RESYNC_FROM);
+                self.out.extend_from_slice(&from_tick.to_le_bytes());
+                self.out.extend_from_slice(&epoch.to_le_bytes());
+                self.emit(host);
             }
-            (SNAP, Role::Client(host)) if from == *host && self.late && !self.loaded && self.downloaded.is_none() => {
+            (RESYNC_FROM, Role::Host) => {
+                let (Some(i), Some(tick), Some(epoch)) = (known, r.u64(), r.u32()) else {
+                    return;
+                };
+                let p = &mut self.peers[i];
+                if matches!(p.resync, Resync::Asking(..)) && epoch == p.resyncs {
+                    p.resync = Resync::Await(tick);
+                }
+            }
+            (SNAP, Role::Client(host)) if from == *host && !self.late_download() => {
+                let (Some(capture), Some(tick), Some(total), Some(index)) = (r.u32(), r.u64(), r.u64(), r.u32()) else {
+                    return;
+                };
+                if self.retain_from.is_none() || self.downloaded.is_some() || capture == self.joins {
+                    // A chunk of a state we have: say so again.
+                    self.got_chunks |= capture == self.joins;
+                    return;
+                }
+                if self.download.as_ref().is_none_or(|d| d.capture != capture) {
+                    // A resync captures from a tick whose inputs we kept.
+                    if self.retain_from.is_some_and(|from| tick < from) {
+                        return;
+                    }
+                    let Some(d) = join::Download::new(capture, tick, total, CHUNK) else {
+                        self.error = Some(format!(
+                            "the host's state is {total} bytes, more than a player takes ({} at most)",
+                            join::MAX_STATE
+                        ));
+                        return;
+                    };
+                    self.download = Some(d);
+                }
+                let Some(d) = self.download.as_mut() else { return };
+                if d.put(index, r.0, CHUNK) {
+                    self.got_chunks = true;
+                }
+                if d.done()
+                    && let Some(d) = self.download.take()
+                {
+                    let tick = d.tick;
+                    self.joins = d.capture;
+                    self.downloaded = Some((d.into_bytes(), tick));
+                }
+            }
+            (SNAP, Role::Client(host)) if from == *host && self.late_download() && self.downloaded.is_none() => {
                 let (Some(capture), Some(tick), Some(total), Some(index)) = (r.u32(), r.u64(), r.u64(), r.u32()) else {
                     return;
                 };
@@ -1835,6 +2197,10 @@ impl Session {
                 let Some(bits) = r.take(WINDOW / 8) else { return };
                 if let Some(t) = self.peers[i].transfer.as_mut().filter(|t| t.capture == capture) {
                     t.ack(base, bits);
+                    // A resync is over once the player has all of it.
+                    if t.done() && matches!(self.peers[i].resync, Resync::Sending) {
+                        self.finish_resync(i, settings.log);
+                    }
                 }
             }
             (READY, Role::Host) => {
@@ -1922,6 +2288,10 @@ impl Session {
     /// player waiting for one; their inputs start at that tick.
     fn begin_transfers(&mut self, capture: &join::Capture) {
         for p in &mut self.peers {
+            if matches!(p.resync, Resync::Await(from) if capture.tick >= from) {
+                p.resync = Resync::Sending;
+                p.transfer = Some(Box::new(join::Transfer::new(capture.id, capture.tick)));
+            }
             if p.phase == Phase::AwaitCapture {
                 p.phase = Phase::Syncing;
                 p.transfer = Some(Box::new(join::Transfer::new(capture.id, capture.tick)));
@@ -2153,7 +2523,8 @@ impl Session {
     /// them to has.
     fn trim(&mut self, tick: u64, me: usize) {
         for s in 0..self.streams.len() {
-            let mut floor = tick;
+            // A resyncing player runs the ticks since the capture again.
+            let mut floor = self.retain_from.map_or(tick, |from| tick.min(from));
             for p in &self.peers {
                 if p.phase != Phase::AwaitCapture && self.relays(p, s, me) {
                     floor = floor.min(p.acked[s]);
@@ -2179,7 +2550,7 @@ impl Session {
         self.peers.iter().position(|p| now - p.last_heard > timeout)
     }
 
-    fn send_check(&mut self, check: &Check) {
+    fn send_check(&mut self, check: &desync::Check) {
         self.begin(CHECK);
         check.write(&mut self.out);
         for i in 0..self.peers.len() {
@@ -2189,18 +2560,134 @@ impl Session {
     }
 
     /// Compares a fresh own check with peers' checks that arrived first.
-    fn compare_stored(&mut self, own: &Check) -> Option<Desync> {
-        let mut found = None;
-        self.their_checks.retain(|(player, theirs)| {
+    fn compare_stored(&mut self, own: &desync::Check, me: usize, log: &mut desync::DesyncLog) {
+        let mut stored = std::mem::take(&mut self.their_checks);
+        stored.retain(|(player, theirs)| {
             if theirs.tick != own.tick {
                 return theirs.tick > own.tick;
             }
-            if found.is_none() {
-                found = own.compare(theirs, *player);
-            }
+            self.compare(*player, own, theirs, me, log);
             false
         });
-        found
+        self.their_checks = stored;
+    }
+
+    /// A peer's check arrived: compared with ours of its tick, or kept
+    /// until we have that.
+    fn receive_check(&mut self, i: usize, check: desync::Check, me: usize, log: &mut desync::DesyncLog) {
+        let p = &mut self.peers[i];
+        let player = p.player;
+        if matches!(self.role, Role::Host) {
+            // From before the player's last resync: stale.
+            if check.epoch < p.resyncs {
+                return;
+            }
+            // From after it, with the last acknowledgement lost: it is over.
+            if !matches!(p.resync, Resync::None | Resync::Asking(..)) {
+                self.finish_resync(i, log);
+            }
+        }
+        if self.diverged_from(player) {
+            return;
+        }
+        let own_checks = std::mem::take(&mut self.own_checks);
+        match own_checks.iter().find(|c| c.tick == check.tick) {
+            Some(own) => self.compare(player, own, &check, me, log),
+            None => {
+                self.their_checks.push_back((player, check));
+                if self.their_checks.len() > 64 {
+                    self.their_checks.pop_front();
+                }
+            }
+        }
+        self.own_checks = own_checks;
+    }
+
+    /// Host: peer `i` has the state it resyncs from; compare with it again.
+    fn finish_resync(&mut self, i: usize, log: &mut desync::DesyncLog) {
+        let p = &mut self.peers[i];
+        p.transfer = None;
+        p.resync = Resync::None;
+        p.diverged = false;
+        let player = p.player;
+        if log.first.as_ref().is_some_and(|d| d.player == player) {
+            log.first = None;
+        }
+    }
+
+    /// Whether we stopped comparing with `player` (its game differs, until
+    /// a resync).
+    fn diverged_from(&self, player: usize) -> bool {
+        match self.role {
+            Role::Host => self.peers.iter().any(|p| p.player == player && p.diverged),
+            Role::Client(_) => self.diverged,
+        }
+    }
+
+    /// Our check against `player`'s of the same tick: a desync is
+    /// reported, and the host asks the player to resync (or drops it).
+    fn compare(
+        &mut self,
+        player: usize,
+        own: &desync::Check,
+        theirs: &desync::Check,
+        me: usize,
+        log: &mut desync::DesyncLog,
+    ) {
+        if self.diverged_from(player) {
+            return;
+        }
+        let Some(d) = own.compare(theirs, player) else { return };
+        log.found(d, own, theirs, me);
+        let Some(i) = self.peers.iter().position(|p| p.player == player) else {
+            self.diverged = true;
+            return;
+        };
+        if matches!(self.role, Role::Client(_)) {
+            self.diverged = true;
+            return;
+        }
+        let p = &mut self.peers[i];
+        p.diverged = true;
+        // Only a player whose inputs count resyncs; a joiner's own load
+        // check fails its join instead.
+        if self.max_resyncs == 0 || p.phase != Phase::Active {
+            return;
+        }
+        if p.resyncs >= self.max_resyncs {
+            let (addr, n) = (p.addr, p.resyncs);
+            self.reject(addr, 4);
+            self.drop_peer(i, &format!("player {player} desynced again after {n} resyncs"));
+            return;
+        }
+        p.resyncs += 1;
+        p.resync = Resync::Asking(Box::new(own.copy()), None);
+    }
+
+    /// Host: a player resyncing waits for a capture before tick `tick`.
+    fn resync_due(&self, tick: u64) -> bool {
+        self.peers
+            .iter()
+            .any(|p| matches!(p.resync, Resync::Await(from) if tick >= from))
+    }
+
+    /// Client: downloading the state of the running session it joins.
+    fn late_download(&self) -> bool {
+        self.late && !self.loaded
+    }
+
+    /// Client: acknowledges the chunks of a resync's state.
+    fn resync_steps(&mut self, now: Instant, host: SocketAddr) {
+        if self.late_download() {
+            return;
+        }
+        let due = self.download.is_some() && self.last_ready.is_none_or(|t| now - t >= RESEND);
+        if !due && !self.got_chunks {
+            return;
+        }
+        self.got_chunks = false;
+        self.last_ready = Some(now);
+        self.send_snap_ack(host);
     }
 }
 
@@ -2218,66 +2705,10 @@ impl Peer {
             phase: Phase::Active,
             transfer: None,
             last_activate: None,
+            resync: Resync::None,
+            resyncs: 0,
+            diverged: false,
         }
-    }
-}
-
-/// A hash of the reflected world at one tick, per component: the public
-/// [`world_hash`](crate::reflect::world_hash), part by part.
-struct Check {
-    tick: u64,
-    hash: WorldHashParts,
-}
-
-/// Parts a check message carries at most; a desync names only these.
-const CHECK_PARTS: usize = 64;
-
-impl Check {
-    fn of(world: &World, tick: u64) -> Check {
-        Check {
-            tick,
-            hash: WorldHashParts::of(world),
-        }
-    }
-    fn write(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.tick.to_le_bytes());
-        out.extend_from_slice(&self.hash.total.to_le_bytes());
-        let parts = self.hash.parts.len().min(CHECK_PARTS);
-        out.push(parts as u8);
-        for (name, hash) in &self.hash.parts[..parts] {
-            let name = &name.as_bytes()[..name.len().min(255)];
-            out.push(name.len() as u8);
-            out.extend_from_slice(name);
-            out.extend_from_slice(&hash.to_le_bytes());
-        }
-    }
-    fn read(r: &mut Reader) -> Option<Check> {
-        let tick = r.u64()?;
-        let total = r.u64()?;
-        let n = r.u8()?;
-        let mut parts = Vec::with_capacity(n as usize);
-        for _ in 0..n {
-            let len = r.u8()?;
-            let name = String::from_utf8_lossy(r.take(len as usize)?).into_owned();
-            parts.push((name, r.u64()?));
-        }
-        Some(Check {
-            tick,
-            hash: WorldHashParts { total, parts },
-        })
-    }
-    fn compare(&self, theirs: &Check, player: usize) -> Option<Desync> {
-        if self.hash.total == theirs.hash.total {
-            return None;
-        }
-        // Only the parts a message carries can be compared.
-        let mut ours = self.hash.clone();
-        ours.parts.truncate(CHECK_PARTS);
-        Some(Desync {
-            tick: self.tick,
-            player,
-            components: ours.differing(&theirs.hash),
-        })
     }
 }
 
@@ -2433,6 +2864,19 @@ impl Transport for Udp {
     }
 }
 
+/// No transport: what a session keeps once its transport moved on (a
+/// client that turned into a server-ordered one).
+struct Gone;
+impl Transport for Gone {
+    fn send(&mut self, _to: SocketAddr, _data: &[u8]) {}
+    fn recv(&mut self, _buf: &mut [u8]) -> Option<(SocketAddr, usize)> {
+        None
+    }
+    fn local_addr(&self) -> SocketAddr {
+        SocketAddr::from(([0, 0, 0, 0], 0))
+    }
+}
+
 /// A client's WebSocket to its host: every packet goes to the host, and
 /// everything heard comes from [`websocket::HOST`].
 struct WebClientTransport(websocket::WebClient);
@@ -2452,8 +2896,9 @@ impl Transport for WebClientTransport {
     }
 }
 
-/// A packet in memory: who sent it, and its bytes.
-type Packet = (SocketAddr, Vec<u8>);
+/// A packet in memory: who sent it, its bytes, and when it may arrive
+/// (since the network's start; zero: at once).
+type Packet = (SocketAddr, Vec<u8>, Duration);
 
 struct Local {
     me: SocketAddr,
@@ -2461,10 +2906,36 @@ struct Local {
     peers: std::sync::Arc<Vec<mpsc::Sender<Packet>>>,
     drop_one_in: u32,
     sent: u32,
+    /// What the link does to packets (`Net::serve_loopback`): loss, delay
+    /// and jitter on the wall clock from `epoch`.
+    link: LoopbackLink,
+    epoch: Instant,
+    /// Packets received from the channel that may not arrive yet.
+    held: Vec<Packet>,
 }
 impl Local {
     fn addr(i: usize) -> SocketAddr {
         SocketAddr::from(([127, 0, 0, 1], 1 + i as u16))
+    }
+    /// `endpoints` transports connected in memory, endpoint `i` at
+    /// [`addr`](Self::addr)`(i)`.
+    fn network(endpoints: usize, drop_one_in: u32, link: LoopbackLink) -> Vec<Local> {
+        let (txs, rxs): (Vec<_>, Vec<_>) = (0..endpoints).map(|_| mpsc::channel()).unzip();
+        let txs = std::sync::Arc::new(txs);
+        let epoch = Instant::now();
+        rxs.into_iter()
+            .enumerate()
+            .map(|(i, rx)| Local {
+                me: Local::addr(i),
+                rx,
+                peers: txs.clone(),
+                drop_one_in,
+                sent: i as u32,
+                link,
+                epoch,
+                held: Vec::new(),
+            })
+            .collect()
     }
 }
 impl Transport for Local {
@@ -2477,12 +2948,35 @@ impl Transport for Local {
         if self.drop_one_in > 0 && (mix >> 40).is_multiple_of(u64::from(self.drop_one_in)) {
             return;
         }
+        let due = if self.link.is_perfect() {
+            Duration::ZERO
+        } else {
+            let index = usize::from(self.me.port()) - 1;
+            match self.link.arrival(index, u64::from(self.sent), self.epoch.elapsed()) {
+                Some(due) => due,
+                None => return,
+            }
+        };
         if let Some(tx) = self.peers.get(to.port() as usize - 1) {
-            let _ = tx.send((self.me, data.to_vec()));
+            let _ = tx.send((self.me, data.to_vec(), due));
         }
     }
     fn recv(&mut self, buf: &mut [u8]) -> Option<(SocketAddr, usize)> {
-        let (from, data) = self.rx.try_recv().ok()?;
+        let (from, data) = if self.link.is_perfect() {
+            let (from, data, _) = self.rx.try_recv().ok()?;
+            (from, data)
+        } else {
+            // A delayed link: the packet due first among those that arrived.
+            while let Ok(packet) = self.rx.try_recv() {
+                self.held.push(packet);
+            }
+            let now = self.epoch.elapsed();
+            let first = (0..self.held.len())
+                .filter(|&i| self.held[i].2 <= now)
+                .min_by_key(|&i| (self.held[i].2, i))?;
+            let (from, data, _) = self.held.remove(first);
+            (from, data)
+        };
         let n = data.len().min(buf.len());
         buf[..n].copy_from_slice(&data[..n]);
         Some((from, n))
@@ -2551,15 +3045,15 @@ mod tests {
         let mut b = World::new();
         b.reflect::<crate::d2::Transform>();
         b.spawn((crate::d2::Transform::at(glam::vec2(1.0, 0.0)),));
-        let (ca, cb) = (Check::of(&a, 5), Check::of(&b, 5));
+        let (ca, cb) = (desync::Check::plain(&a, 5), desync::Check::plain(&b, 5));
         // The check is the public world hash, part by part.
         assert_eq!(ca.hash.total, crate::reflect::world_hash(&a));
-        assert!(ca.compare(&Check::of(&a, 5), 1).is_none());
+        assert!(ca.compare(&desync::Check::plain(&a, 5), 1).is_none());
         let d = ca.compare(&cb, 1).expect("different");
         assert_eq!(d.components, ["Transform2D"]);
         let mut out = Vec::new();
         cb.write(&mut out);
-        let back = Check::read(&mut Reader(&out)).unwrap();
+        let back = desync::Check::read(&mut Reader(&out)).unwrap();
         assert_eq!((back.tick, back.hash), (cb.tick, cb.hash));
     }
 
@@ -2575,11 +3069,15 @@ mod tests {
             w
         };
         let (a, mut b) = (make(1), make(2));
-        let d = Check::of(&a, 9).compare(&Check::of(&b, 9), 2).expect("different");
+        let d = desync::Check::plain(&a, 9)
+            .compare(&desync::Check::plain(&b, 9), 2)
+            .expect("different");
         assert_eq!(d.components, ["resource:Score"]);
         b.insert_resource(Score(1));
         b.spawn((crate::d2::Transform::default(),));
-        let d = Check::of(&a, 9).compare(&Check::of(&b, 9), 2).expect("different");
+        let d = desync::Check::plain(&a, 9)
+            .compare(&desync::Check::plain(&b, 9), 2)
+            .expect("different");
         assert_eq!(d.components, ["Transform2D"], "a component only one side has");
     }
 }

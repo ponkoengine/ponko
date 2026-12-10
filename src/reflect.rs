@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 
 mod animation;
 mod builtin_schemas;
+mod capture;
 mod hash;
 mod migrate;
 mod particles;
@@ -32,6 +33,7 @@ mod particles3d;
 mod save_format;
 mod skeleton2d;
 pub(crate) use animation::reflect_animation;
+pub use capture::WorldCapture;
 pub use hash::{WorldHashParts, world_hash};
 pub(crate) use migrate::migrate as migrate_save;
 pub use migrate::{Migration, SaveMigrations};
@@ -258,7 +260,12 @@ struct ReflectedResource {
 }
 
 /// The reflected components and resources of a world, stored in it as a resource.
-#[derive(Default)]
+///
+/// A [`WorldCapture`] saves from a copy of the world that holds a clone of
+/// this and of the resources the reflected getters read (see
+/// `capture::copy_context`): a getter that reads another resource must
+/// have it added there.
+#[derive(Clone, Default)]
 struct Registry {
     list: Vec<Reflected>,
     by_name: HashMap<String, usize>,
@@ -1157,6 +1164,150 @@ fn bad_value(component: &str) -> impl FnOnce(String) -> ReflectError + '_ {
     }
 }
 
+/// [`WorldReflect::save`] of `world`'s entities, with its reflected
+/// resources (`resources`, from [`resources_json`]) and game version given:
+/// a [`WorldCapture`] makes those at the capture, from the world it copied,
+/// and the entities later, from its copy.
+pub(crate) fn save_of(
+    world: &World,
+    resources: serde_json::Map<String, Value>,
+    game_version: Option<u32>,
+    on: SaveOn,
+) -> JsonValue {
+    let reflected = world.reflected_components();
+    let mut entities: Vec<Entity> = Vec::new();
+    let mut not_saved: std::collections::BTreeMap<String, usize> = Default::default();
+    let left_out = world.component_id::<NotSaved>();
+    for a in world
+        .raw_ref()
+        .archetypes()
+        .iter()
+        .filter(|a| !a.is_empty() && left_out.is_none_or(|id| !a.component_ids().contains(&id)))
+    {
+        for &id in a.component_ids() {
+            // Rust components are reflected under their short name, C ones
+            // under the name they were registered with ("game::Health").
+            let full = world.component_info(id).name();
+            let name = short_name(full);
+            if !reflected.contains(&name.as_str()) && !reflected.contains(&full) {
+                *not_saved.entry(name).or_default() += a.len();
+            }
+        }
+        entities.extend_from_slice(a.entities());
+    }
+    // Each entity's JSON on its own, in id order. The text is the same on
+    // any number of threads.
+    entities.sort_unstable_by_key(|e| e.to_bits());
+    let one = |&e: &Entity| match world.entity_json(e) {
+        Ok(Value::Object(components)) if !components.is_empty() => {
+            Some(serde_json::json!({ "entity": e.to_bits(), "components": components }))
+        }
+        _ => None,
+    };
+    if on == SaveOn::OwnThreads {
+        let entities = on_own_threads(&entities, one);
+        return assemble(entities, resources, not_saved, game_version);
+    }
+    // On the frame pool, as parallel queries run, where the threads
+    // allocate without waiting for each other (see `SAVE_SHARED`).
+    let entities: Vec<Value> = if crate::frame_pool::share(|| SAVE_SHARED) {
+        crate::frame_pool::run(|| {
+            crate::profile_scope!("reflect/shared_save");
+            entities.par_iter().filter_map(one).collect()
+        })
+    } else {
+        crate::profile_scope!("reflect/save");
+        entities.iter().filter_map(one).collect()
+    };
+    assemble(entities, resources, not_saved, game_version)
+}
+
+/// The save around its entities' JSON.
+fn assemble(
+    entities: Vec<Value>,
+    resources: serde_json::Map<String, Value>,
+    not_saved: std::collections::BTreeMap<String, usize>,
+    game_version: Option<u32>,
+) -> JsonValue {
+    let mut save = serde_json::json!({
+        "format": SAVE_FORMAT,
+        "version": SAVE_VERSION,
+        "entities": entities,
+        "resources": resources,
+        "not_saved": not_saved,
+    });
+    if let Some(version) = game_version {
+        save[migrate::GAME_VERSION] = version.into();
+    }
+    save
+}
+
+/// Where [`save_of`] turns entities into JSON.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SaveOn {
+    /// The frame pool, as parallel queries run: a save on the game thread.
+    FramePool,
+    /// The calling thread and scoped threads of its own: a save made off
+    /// the game thread, in a [`Job`](crate::streaming::Job). Rayon there
+    /// would let a thread that waits for its part of the save steal another
+    /// job, one that may wait for this save to be written (background saves
+    /// are written in order): a deadlock.
+    OwnThreads,
+}
+
+/// Entities at least each extra thread of [`on_own_threads`] takes.
+const ENTITIES_PER_THREAD: usize = 8192;
+
+/// `entities.iter().filter_map(one)`, in order, cut into pieces for up to
+/// half the cores (the job pool's share): the first piece on this thread,
+/// the others on scoped threads. On the web, all of it on this thread.
+fn on_own_threads(entities: &[Entity], one: impl Fn(&Entity) -> Option<Value> + Sync) -> Vec<Value> {
+    let cores = if cfg!(target_arch = "wasm32") {
+        1
+    } else {
+        std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+    };
+    let pieces = (cores / 2).clamp(1, (entities.len() / ENTITIES_PER_THREAD).max(1));
+    if pieces == 1 {
+        return entities.iter().filter_map(one).collect();
+    }
+    let size = entities.len().div_ceil(pieces);
+    let one = &one;
+    std::thread::scope(|s| {
+        let rest: Vec<_> = entities
+            .chunks(size)
+            .skip(1)
+            .map(|piece| {
+                let work = move || piece.iter().filter_map(one).collect::<Vec<Value>>();
+                // A thread that can't start: its piece is made here, below.
+                std::thread::Builder::new()
+                    .name("ponko-save".into())
+                    .spawn_scoped(s, work)
+                    .map_err(|_| piece)
+            })
+            .collect();
+        let mut out: Vec<Value> = entities[..size].iter().filter_map(one).collect();
+        for piece in rest {
+            match piece {
+                Ok(thread) => out.extend(thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))),
+                Err(piece) => out.extend(piece.iter().filter_map(one)),
+            }
+        }
+        out
+    })
+}
+
+/// `world`'s reflected resources as JSON, by name, as a save holds them.
+pub(crate) fn resources_json(world: &World) -> serde_json::Map<String, Value> {
+    let mut resources = serde_json::Map::new();
+    for r in registry(world).map_or(&[][..], |r| &r.resources) {
+        if let Some(Ok(v)) = (r.get)(world) {
+            resources.insert(r.name.clone(), v);
+        }
+    }
+    resources
+}
+
 impl WorldReflect for World {
     #[track_caller]
     fn reflect<T: Component + Serialize + DeserializeOwned>(&mut self) {
@@ -1455,64 +1606,12 @@ impl WorldReflect for World {
     }
 
     fn save(&self) -> JsonValue {
-        let reflected = self.reflected_components();
-        let mut entities: Vec<Entity> = Vec::new();
-        let mut not_saved: std::collections::BTreeMap<String, usize> = Default::default();
-        let left_out = self.component_id::<NotSaved>();
-        for a in self
-            .raw_ref()
-            .archetypes()
-            .iter()
-            .filter(|a| !a.is_empty() && left_out.is_none_or(|id| !a.component_ids().contains(&id)))
-        {
-            for &id in a.component_ids() {
-                // Rust components are reflected under their short name, C ones
-                // under the name they were registered with ("game::Health").
-                let full = self.component_info(id).name();
-                let name = short_name(full);
-                if !reflected.contains(&name.as_str()) && !reflected.contains(&full) {
-                    *not_saved.entry(name).or_default() += a.len();
-                }
-            }
-            entities.extend_from_slice(a.entities());
-        }
-        // Each entity's JSON on its own, in id order. The text is the same on
-        // any number of threads.
-        entities.sort_unstable_by_key(|e| e.to_bits());
-        let one = |&e: &Entity| match self.entity_json(e) {
-            Ok(Value::Object(components)) if !components.is_empty() => {
-                Some(serde_json::json!({ "entity": e.to_bits(), "components": components }))
-            }
-            _ => None,
-        };
-        // On the frame pool, as parallel queries run, where the threads
-        // allocate without waiting for each other (see `SAVE_SHARED`).
-        let entities: Vec<Value> = if crate::frame_pool::share(|| SAVE_SHARED) {
-            crate::frame_pool::run(|| {
-                crate::profile_scope!("reflect/shared_save");
-                entities.par_iter().filter_map(one).collect()
-            })
-        } else {
-            crate::profile_scope!("reflect/save");
-            entities.iter().filter_map(one).collect()
-        };
-        let mut resources = serde_json::Map::new();
-        for r in registry(self).map_or(&[][..], |r| &r.resources) {
-            if let Some(Ok(v)) = (r.get)(self) {
-                resources.insert(r.name.clone(), v);
-            }
-        }
-        let mut save = serde_json::json!({
-            "format": SAVE_FORMAT,
-            "version": SAVE_VERSION,
-            "entities": entities,
-            "resources": resources,
-            "not_saved": not_saved,
-        });
-        if let Some(version) = migrate::game_version(self) {
-            save[migrate::GAME_VERSION] = version.into();
-        }
-        save
+        save_of(
+            self,
+            resources_json(self),
+            migrate::game_version(self),
+            SaveOn::FramePool,
+        )
     }
 
     fn load(&mut self, save: &JsonValue) -> Result<(), ReflectError> {
@@ -2496,7 +2595,7 @@ pub(crate) fn reflect_model(world: &mut World) {
 /// 1], "convex": false}`), so their colliders are saved the same way. A
 /// resource of the game's world.
 #[cfg(feature = "physics3d")]
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ColliderFiles {
     pub(crate) by_mesh: HashMap<crate::physics3d_impl::CollisionMesh, Value>,
     pub(crate) by_file: HashMap<String, crate::physics3d_impl::CollisionMesh>,

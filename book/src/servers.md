@@ -110,6 +110,11 @@ these differences:
   quiet holds the others up for at most the session's timeout, then their
   slot is freed. Capturing the state for a joiner holds up the tick it
   follows (see the numbers there).
+  For many players, serve a
+  [server-ordered session](networking.md#server-ordered-sessions) instead
+  (`Game::lockstep(Net::serve(addr, ServeOptions::default().with_dedicated(true))?)`):
+  the server plays no slot, orders every tick itself and never waits for a
+  late or slow client.
 - **Smoke runs.** With `PONKO_SMOKE=<ticks>` it runs that many ticks as
   fast as it can and prints `ponko: smoke run passed`, which is how
   `ponko package` checks a packaged server starts.
