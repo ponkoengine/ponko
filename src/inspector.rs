@@ -1284,6 +1284,7 @@ impl Inspector {
     /// Runs the panels for this frame and hands their drawing to the renderer.
     pub fn frame(&mut self, window: &winit::window::Window, ctx: &mut Ctx) {
         ctx.ui.overlay_has_pointer = false;
+        ctx.ui.overlay_wants_keyboard = false;
         if !self.open {
             return;
         }
@@ -1291,6 +1292,7 @@ impl Inspector {
         let panels = &mut self.panels;
         let output = panels.run(&self.egui, raw, ctx);
         ctx.ui.overlay_has_pointer = self.egui.is_pointer_over_egui();
+        ctx.ui.overlay_wants_keyboard = self.egui.egui_wants_keyboard_input();
         self.input.handle_platform_output(window, output.platform_output);
         let primitives = self.egui.tessellate(output.shapes, output.pixels_per_point);
         if let Some(renderer) = ctx.gfx.renderer.as_mut() {

@@ -300,6 +300,36 @@ impl Ctx {
         drawn
     }
 
+    /// `ponko_bench`: the retained UI's work after a frame's systems, up to
+    /// its draw list (not ordered nor batched). Unstable (`bench-internals`).
+    #[doc(hidden)]
+    #[cfg(feature = "bench-internals")]
+    pub fn bench_ui_draw_list(&mut self) -> usize {
+        self.gfx.ui_list.clear();
+        self.draw_retained_ui();
+        self.gfx.ui_list.len()
+    }
+
+    /// `ponko_bench`: orders and batches the draw list
+    /// [`bench_ui_draw_list`](Self::bench_ui_draw_list) made, as the
+    /// renderer does: the sprites' bytes and the batches (draw calls).
+    /// Unstable (`bench-internals`).
+    #[doc(hidden)]
+    #[cfg(feature = "bench-internals")]
+    pub fn bench_ui_finish(&mut self) -> (&[u8], usize) {
+        let (sprites, batches) = self.gfx.ui_list.finish();
+        (bytemuck::cast_slice(sprites), batches.len())
+    }
+
+    /// `ponko_bench`: how many times the screen's UI was laid out, and how
+    /// many of its nodes were drawn again rather than replayed, so far.
+    /// Unstable (`bench-internals`).
+    #[doc(hidden)]
+    #[cfg(feature = "bench-internals")]
+    pub fn bench_ui_counts(&self) -> (u64, u64) {
+        (self.ui.layout_passes(), self.ui.node_redraws())
+    }
+
     pub(crate) fn draw_retained_ui(&mut self) {
         // The language may have changed in this frame's systems.
         self.localize_ui();
@@ -349,6 +379,13 @@ impl Ctx {
             }
             let id = ui.visible[order];
             let Some(n) = ui.node(id) else { continue };
+            // Scrolled out of its scroll area or its window, or inside a
+            // collapsed one: every sprite it draws is clipped away (a modal
+            // root's backdrop aside), so it pushes none. It keeps what it
+            // drew for when it comes back into view.
+            if clipped_away(ui, id, n) {
+                continue;
+            }
             let key = DrawKey::of(ui, n);
             shown_text(ui, n, &mut text);
             // A spinner's dots go round with the clock.
@@ -360,6 +397,15 @@ impl Ctx {
             }
             let start = self.gfx.ui_list.len();
             self.draw_ui_node(ui, id, order, viewport);
+            // Its text and parts are clipped to it inside its clip: what
+            // fits in it needs only the clip, and then batches with the
+            // nodes around it.
+            if let Some(n) = ui.node(id) {
+                let inner = intersect(n.motion.shown_clip, n.motion.xf.map_rect(n.rect));
+                self.gfx
+                    .ui_list
+                    .widen_clips_from(start, inner, Some(n.motion.shown_clip));
+            }
             ui.draw_cache.redraws += 1;
             let glyphs = &mut self.ui_state.glyphs;
             if keep && let Some(n) = ui.node_mut(id) {
@@ -1311,10 +1357,21 @@ pub(super) struct DrawCache {
     overlays: super::widgets_draw::OverlayText,
 }
 
+/// Whether everything node `n` (`id`) draws is clipped away: its sprites
+/// are cut by its clip on the screen (its fill and image) and by that clip
+/// cut by its rectangle where its animation shows it (its parts and text),
+/// so when those two don't overlap it shows nothing. A modal root also
+/// darkens the whole window under it, unclipped.
+fn clipped_away(ui: &crate::ui::Ui, id: UiId, n: &Node) -> bool {
+    let shown = intersect(n.motion.shown_clip, n.motion.xf.map_rect(n.rect));
+    let empty = shown.max.x <= shown.min.x || shown.max.y <= shown.min.y;
+    empty && !ui.modal_root(id) && !ui.exiting_modal(id)
+}
+
 impl crate::ui::Ui {
     /// How many times a node was drawn rather than repeated from its last
     /// frame: a still screen adds none.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "bench-internals"))]
     pub(crate) fn node_redraws(&self) -> u64 {
         self.draw_cache.redraws
     }
@@ -1910,7 +1967,9 @@ mod tests {
     fn moving(ctx: &mut Ctx) -> Moving {
         ctx.ui.set_inline_image("coin", Texture::new(10, 32, 32));
         let ui = &mut ctx.ui;
-        let menu = ui.root().layout(UiLayout::centered(420.0, 560.0).gap(4.0)).id();
+        // Inside the window at every scale tried: a node outside it is
+        // clipped away and not drawn.
+        let menu = ui.root().layout(UiLayout::centered(420.0, 460.0).gap(4.0)).id();
         let row = ui.panel(menu).layout(UiLayout::row(28.0).gap(6.0)).id();
         let grow = ui.panel(row).layout(UiLayout::fixed(40.0, 20.0)).id();
         let moved = ui.label(row, "Moves along").id();
@@ -1943,6 +2002,53 @@ mod tests {
     /// at: text snaps to physical pixels, which are fractions of a unit.
     const SCALES: [(f32, f32); 4] = [(1.0, 1.0), (1.5, 1.0), (1.25, 1.25), (2.0, 0.9)];
 
+    /// A scroll area 100 units tall over `rows` labelled buttons, at the
+    /// top of the window; returns it and the rows.
+    fn tall_list(ctx: &mut Ctx, rows: usize, height: f32) -> (UiId, Vec<UiId>) {
+        let ui = &mut ctx.ui;
+        let root = ui.root().layout(UiLayout::fill()).id();
+        let list = ui.scroll_area(root).layout(UiLayout::fixed(300.0, height)).id();
+        let rows = (0..rows)
+            .map(|i| ui.button(list, format!("Row {i}")).layout(UiLayout::row(25.0)).id())
+            .collect();
+        ui.push_modeless(root);
+        (list, rows)
+    }
+
+    #[test]
+    fn nodes_scrolled_out_of_view_push_no_sprites() {
+        let mut ctx = ctx();
+        let (list, rows) = tall_list(&mut ctx, 200, 100.0);
+        let (_, sprites, batches) = frame(&mut ctx, &UiInput::default());
+        // Four rows in view, and one more on its edge: their fills and
+        // glyphs, the list's scroll bar.
+        let shown = sprites.len();
+        assert!(shown < 120, "{shown} sprites for 5 rows in view");
+        assert!(batches.len() < 20, "{} batches", batches.len());
+        // Ten times the rows push the same sprites; the control: a list
+        // that shows five times the rows pushes about five times as many.
+        let sprites_for = |rows: usize, height: f32| {
+            let mut other = super::tests::ctx();
+            tall_list(&mut other, rows, height);
+            frame(&mut other, &UiInput::default()).1.len()
+        };
+        assert_eq!(sprites_for(2000, 100.0), shown, "the rows out of view cost nothing");
+        let taller = sprites_for(200, 500.0);
+        assert!(taller > 4 * shown, "{taller} sprites for 21 rows in view");
+        // Scrolled, a row out of view comes in: drawn where it is now.
+        let last = *rows.last().unwrap();
+        ctx.ui.set_scroll(list, vec2(0.0, 200.0 * 25.0));
+        same_as_drawn_anew(&mut ctx, &UiInput::default(), "scrolled to the end");
+        let (_, sprites, _) = frame(&mut ctx, &UiInput::default());
+        let r = ctx.ui.rect(last).unwrap();
+        assert!(r.max.y <= 100.5, "the last row is in view: {r:?}");
+        let on_it = sprites
+            .iter()
+            .filter(|s| (s.pos[1] - r.min.y).abs() < 1.0 && s.size[1] > 10.0)
+            .count();
+        assert!(on_it >= 1, "the last row's fill is drawn");
+    }
+
     #[test]
     fn scrolled_nodes_keep_their_text_laid_out() {
         for (pixels, scale) in SCALES {
@@ -1954,6 +2060,14 @@ mod tests {
             let still = UiInput::default();
             same_as_drawn_anew(&mut ctx, &still, &what);
             assert_eq!(frame(&mut ctx, &still).0, 0, "{what}: still");
+            // Rows out of view are not drawn until they come into it: shown
+            // once, as far as the scrolling below goes, they keep their text.
+            ctx.ui.set_scroll(m.scroll, vec2(0.0, 12.0 * 0.37 * 3.0));
+            ctx.ui.set_scroll(m.list, vec2(0.0, 12.0 * 0.37));
+            frame(&mut ctx, &still);
+            ctx.ui.set_scroll(m.scroll, Vec2::ZERO);
+            ctx.ui.set_scroll(m.list, Vec2::ZERO);
+            frame(&mut ctx, &still);
             // Scrolled by fractions of a pixel, the list within its first
             // row: every row moves, and its glyphs land on other physical
             // pixels, but no text is laid out.
@@ -1963,7 +2077,9 @@ mod tests {
                 ctx.ui.set_scroll(m.list, vec2(0.0, y));
                 let before = layouts(&ctx);
                 let (redrawn, ..) = frame(&mut ctx, &still);
-                assert!(redrawn > 40, "{what}: the rows moved, {redrawn} drawn");
+                // The rows in view of the scroll area and the list; those
+                // scrolled out of them are clipped away and not drawn.
+                assert!(redrawn > 20, "{what}: the rows moved, {redrawn} drawn");
                 assert_eq!(layouts(&ctx), before, "{what}: scrolled to {y}: no text laid out");
                 same_as_drawn_anew(&mut ctx, &still, &what);
             }
@@ -2188,7 +2304,19 @@ mod tests {
                 }
                 let before = layouts(&ctx);
                 let (redrawn, ..) = frame(&mut ctx, &still);
-                assert!(redrawn >= 12, "{what}: the panels and the labels: {redrawn}");
+                // The rows inside the window (the menu is taller than it at
+                // the larger scales): each one's panel and label.
+                let in_window = |id: UiId| {
+                    let r = ctx.ui.rect(id).unwrap();
+                    r.min.y < VIEW.y && r.max.y > 0.0
+                };
+                let shown = labels.iter().filter(|&&(l, _)| in_window(l)).count();
+                let panels = grows.iter().filter(|&&g| in_window(g)).count();
+                assert!(shown >= 4, "{what}: rows in the window: {shown}");
+                assert!(
+                    redrawn >= (shown + panels) as u64,
+                    "{what}: the panels and the labels: {redrawn}"
+                );
                 assert_eq!(layouts(&ctx), before, "{what}: pushed by {width}: no text laid out");
                 for (was, now) in before_rects.iter().zip(at(&ctx)) {
                     assert_ne!(was.min.x, now.min.x, "{what}: every label moved sideways");
@@ -2297,6 +2425,19 @@ mod tests {
             let what = format!("scale factor {pixels}, UI scale {scale}");
             let still = UiInput::default();
             same_as_drawn_anew(&mut ctx, &still, &what);
+            // The rows in the window: at the larger scales the menu is taller
+            // than it, and a row out of view is clipped away, its glyphs
+            // never laid out.
+            let in_window = |ctx: &Ctx, id: UiId| {
+                let r = ctx.ui.rect(id).unwrap();
+                r.min.y < VIEW.y && r.max.y > 0.0
+            };
+            labels.retain(|&(label, ..)| in_window(&ctx, label));
+            assert!(labels.len() >= 4, "{what}: rows in the window: {}", labels.len());
+            assert!(
+                labels.iter().any(|l| l.2) && labels.iter().any(|l| !l.2),
+                "{what}: both scripts in the window"
+            );
             // The range of widths that break a label's lines the same way is
             // in physical pixels for plain text, window pixels for rich text.
             let per_unit = |rich: bool| if rich { scale } else { scale * pixels };
@@ -2337,7 +2478,9 @@ mod tests {
                 }
                 let before = layouts(&ctx);
                 let (redrawn, ..) = frame(&mut ctx, &still);
-                assert!(redrawn >= 16, "{what}: the panels and the labels: {redrawn}");
+                let panels = grows.iter().filter(|&&g| in_window(&ctx, g)).count();
+                let shown = (labels.len() + panels) as u64;
+                assert!(redrawn >= shown, "{what}: the panels and the labels: {redrawn}");
                 assert_eq!(layouts(&ctx), before, "{what}: pushed by {width}: no text laid out");
                 for (i, (was, now)) in before_rects.iter().zip(at(&ctx)).enumerate() {
                     assert_ne!(was.min.x, now.min.x, "{what}: every label moved sideways");

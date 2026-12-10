@@ -2002,6 +2002,11 @@ impl Graphics {
 
     /// A filled screen-space rectangle (UI building block).
     pub(crate) fn ui_fill(&mut self, rect: Rect, color: Color, z: f32) {
+        // A clear fill (a label's background) changes no pixel: pushing it
+        // would cost a sprite, and a draw call where it splits a batch.
+        if color.to_rgba8()[3] == 0 {
+            return;
+        }
         let white = self.white_texture().id;
         self.shape(Layer::Screen, white, rect.min, rect.size(), 0.0, Vec2::ZERO, color, z);
     }
@@ -2012,7 +2017,7 @@ impl Graphics {
     pub(crate) fn ui_fill_rounded(&mut self, rect: Rect, color: Color, z: f32, radius: f32) {
         let size = rect.size();
         let r = radius.min(size.x * 0.5).min(size.y * 0.5);
-        if r < 0.5 || size.cmple(Vec2::ZERO).any() {
+        if r < 0.5 || size.cmple(Vec2::ZERO).any() || color.to_rgba8()[3] == 0 {
             self.ui_fill(rect, color, z);
             return;
         }

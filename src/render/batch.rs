@@ -194,10 +194,15 @@ pub(crate) struct DrawList {
     /// This frame's clipped states (clipped or not on the default layer):
     /// the clip, the style key and the render layers.
     clipped: Vec<Clipped>,
+    /// Where each of `clipped` is, by its bits: a UI pushes a clip of its
+    /// own for many nodes, and looking each up along the list cost more
+    /// than drawing them. Keeps its memory when cleared.
+    clipped_at: std::collections::HashMap<ClipKey, u32, std::hash::BuildHasherDefault<ClipHasher>>,
     clip: Option<crate::camera::Rect>,
     /// The render layers sprites are pushed on; `None`: the default one.
     layers: Option<u32>,
-    /// True once two different `z` values have been pushed this frame.
+    /// True once a sprite was pushed deeper than the one before it this
+    /// frame: the list must be sorted by depth to draw.
     needs_sort: bool,
 
     // Scratch space for the sorted path.
@@ -280,6 +285,53 @@ impl Slots {
 /// layers.
 type Clipped = (Option<crate::camera::Rect>, u32, u32);
 
+/// A [`Clipped`] state by its bits, to look it up in a map: the same
+/// rectangle, style and layers give the same key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct ClipKey {
+    clip: Option<[u32; 4]>,
+    style: u32,
+    layers: u32,
+}
+
+impl ClipKey {
+    fn of((clip, style, layers): Clipped) -> Self {
+        Self {
+            clip: clip.map(|c| [c.min.x, c.min.y, c.max.x, c.max.y].map(f32::to_bits)),
+            style,
+            layers,
+        }
+    }
+}
+
+/// Hashes a [`ClipKey`]'s words, one multiply each (as Firefox's hasher):
+/// rectangles' bits are spread well enough.
+#[derive(Default)]
+struct ClipHasher(u64);
+
+impl std::hash::Hasher for ClipHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(u64::from(b));
+        }
+    }
+    fn write_u32(&mut self, n: u32) {
+        self.write_u64(u64::from(n));
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_usize(&mut self, n: usize) {
+        self.write_u64(n as u64);
+    }
+    fn write_isize(&mut self, n: isize) {
+        self.write_u64(n as u64);
+    }
+}
+
 /// The render layers of a sprite without any (`RenderLayers::DEFAULT`).
 const DEFAULT_LAYERS: u32 = 1;
 
@@ -333,8 +385,11 @@ impl DrawList {
     // `push`, and a call per sprite made plain sprites ~20% slower.
     #[inline(always)]
     pub fn push_styled(&mut self, texture: u32, style: u32, z: f32, instance: SpriteInstance) {
-        if let Some(&first_z) = self.zs.first()
-            && first_z != z
+        // Pushed in order of depth (the UI pushes node after node, each
+        // above the last), the list is drawn as pushed: only a sprite
+        // deeper than the one before needs the sort.
+        if let Some(&last) = self.zs.last()
+            && z_key(z) < z_key(last)
         {
             self.needs_sort = true;
         }
@@ -367,17 +422,17 @@ impl DrawList {
     #[inline(never)]
     fn clipped_state(&mut self, clip: Option<crate::camera::Rect>, style: u32, layers: u32) -> u32 {
         let wanted = (clip, style, layers);
-        let at = match self.clipped.last() {
-            Some(last) if *last == wanted => self.clipped.len() - 1,
-            _ => match self.clipped.iter().position(|c| *c == wanted) {
-                Some(at) => at,
-                None => {
-                    self.clipped.push(wanted);
-                    self.clipped.len() - 1
-                }
-            },
-        };
-        CLIPPED | at as u32
+        if let Some(last) = self.clipped.last()
+            && *last == wanted
+        {
+            return CLIPPED | (self.clipped.len() - 1) as u32;
+        }
+        let next = self.clipped.len() as u32;
+        let at = *self.clipped_at.entry(ClipKey::of(wanted)).or_insert(next);
+        if at == next {
+            self.clipped.push(wanted);
+        }
+        CLIPPED | at
     }
 
     /// The clip, style and render layers of `state`.
@@ -427,10 +482,9 @@ impl DrawList {
             self.textures.set_len(start + n);
             self.zs.set_len(start + n);
         }
-        if !self.needs_sort
-            && let Some(&first_z) = self.zs.first()
-        {
-            self.needs_sort = self.zs[start..].iter().any(|&z| z != first_z);
+        if !self.needs_sort {
+            let from = start.saturating_sub(1);
+            self.needs_sort = self.zs[from..].windows(2).any(|w| z_key(w[1]) < z_key(w[0]));
         }
     }
 
@@ -473,6 +527,56 @@ impl DrawList {
             self.push_styled(s.texture, s.style, shifted(s.z, dz), s.instance);
         }
         self.clip = clip;
+    }
+
+    /// When every sprite pushed from index `start` on that is clipped to
+    /// `inner` lies inside it, they are clipped to `outer` instead, which
+    /// must hold `inner`: they draw the same pixels (the renderer rounds
+    /// clips out to whole pixels, and a pixel such a sprite covers is
+    /// inside both), but share their clip with their neighbours, so they
+    /// batch with them. A UI node's text is clipped to the node inside its
+    /// scroll area; text that fits its node needs only the scroll area's
+    /// clip. All or none: some sprites widened and others not would split
+    /// the node's batch more. A turned sprite or a mesh keeps them all.
+    pub fn widen_clips_from(&mut self, start: usize, inner: crate::camera::Rect, outer: Option<crate::camera::Rect>) {
+        let inside = |s: &SpriteInstance, style: u32| {
+            if style & MESH != 0 || s.rotation != 0.0 {
+                return false;
+            }
+            let pivot = [f16_value(s.pivot[0]), f16_value(s.pivot[1])];
+            let (mut lo, mut hi) = ([0.0; 2], [0.0; 2]);
+            for k in 0..2 {
+                let (a, b) = (-pivot[k] * s.size[k], (1.0 - pivot[k]) * s.size[k]);
+                (lo[k], hi[k]) = (s.pos[k] + a.min(b), s.pos[k] + a.max(b));
+            }
+            lo[0] >= inner.min.x && lo[1] >= inner.min.y && hi[0] <= inner.max.x && hi[1] <= inner.max.y
+        };
+        let clipped_inner = |state: u32, clipped: &[Clipped]| {
+            (state & CLIPPED != 0)
+                .then(|| clipped[(state & !CLIPPED) as usize])
+                .filter(|c| c.0 == Some(inner))
+        };
+        let mut any = false;
+        for i in start..self.instances.len() {
+            if let Some((_, style, _)) = clipped_inner(self.states[i], &self.clipped) {
+                if !inside(&self.instances[i], style) {
+                    return;
+                }
+                any = true;
+            }
+        }
+        if !any {
+            return;
+        }
+        for i in start..self.instances.len() {
+            if let Some((_, style, layers)) = clipped_inner(self.states[i], &self.clipped) {
+                self.states[i] = if outer.is_none() && layers == DEFAULT_LAYERS {
+                    style
+                } else {
+                    self.clipped_state(outer, style, layers)
+                };
+            }
+        }
     }
 
     /// Sprite `i` as pushed, to change it in place before the list is
@@ -561,6 +665,7 @@ impl DrawList {
         self.zs.clear();
         self.states.clear();
         self.clipped.clear();
+        self.clipped_at.clear();
         self.clip = None;
         self.layers = None;
         self.needs_sort = false;
@@ -605,8 +710,9 @@ impl DrawList {
         self.batches.clear();
 
         if !self.needs_sort {
-            // Fast path (the common case): everything shares one z, so
-            // submission order is already the draw order.
+            // Fast path (the common case): every sprite is at the depth of
+            // the one before or above it, so submission order is already
+            // the draw order.
             Self::build_batches(&mut self.batches, &self.textures, &self.states, &self.clipped);
             return (&self.instances, &self.batches);
         }
@@ -692,6 +798,83 @@ impl Offscreen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sprites_pushed_in_order_of_depth_are_drawn_as_pushed_without_a_sort() {
+        let mut list = DrawList::default();
+        for (i, z) in [1.0, 2.0, 2.0, 3.5, 3.5, 7.0].into_iter().enumerate() {
+            list.push(i as u32 % 2, z, inst(i as f32));
+        }
+        assert!(!list.needs_sort, "never deeper than the sprite before");
+        let (sprites, batches) = list.finish();
+        let tags: Vec<f32> = sprites.iter().map(|s| s.pos[0]).collect();
+        assert_eq!(tags, [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
+        assert_eq!(batches.len(), 6, "alternating textures");
+        // The control: one sprite deeper than the one before it sorts.
+        list.clear();
+        list.push(0, 2.0, inst(0.0));
+        list.push(0, 1.0, inst(1.0));
+        assert!(list.needs_sort);
+        let tags: Vec<f32> = list.finish().0.iter().map(|s| s.pos[0]).collect();
+        assert_eq!(tags, [1.0, 0.0]);
+    }
+
+    #[test]
+    fn many_clips_keep_one_state_each() {
+        let mut list = DrawList::default();
+        let clip = |i: usize| crate::camera::Rect::new(i as f32, 0.0, 10.0, 10.0);
+        // Each clip pushed twice, a thousand others between the two.
+        for round in 0..2 {
+            for i in 0..1000 {
+                list.set_clip(Some(clip(i)));
+                list.push(1, 0.0, inst((round * 1000 + i) as f32));
+            }
+        }
+        assert_eq!(list.clipped.len(), 1000);
+        for i in 0..1000 {
+            assert_eq!(list.states[i], list.states[1000 + i], "clip {i}");
+        }
+        let (_, batches) = list.finish();
+        assert_eq!(batches.len(), 2000);
+        assert_eq!(batches[1500].clip, Some(clip(500)));
+        // Cleared, the states start over.
+        list.clear();
+        list.set_clip(Some(clip(7)));
+        list.push(1, 0.0, inst(0.0));
+        assert_eq!(list.states[0], CLIPPED);
+    }
+
+    #[test]
+    fn sprites_inside_their_clip_take_the_wider_one_all_or_none() {
+        let outer = crate::camera::Rect::new(0.0, 0.0, 100.0, 100.0);
+        let inner = crate::camera::Rect::new(10.0, 10.0, 30.0, 20.0);
+        let at = |x: f32, y: f32, w: f32| SpriteInstance::new([x, y], [w, 4.0], [0.0, 0.0], 0.0, [255; 4]);
+        let mut list = DrawList::default();
+        list.set_clip(Some(outer));
+        list.push(0, 0.0, at(0.0, 0.0, 100.0));
+        list.set_clip(Some(inner));
+        list.push(1, 0.0, at(12.0, 12.0, 8.0));
+        list.push(1, 0.0, at(20.0, 12.0, 8.0));
+        list.widen_clips_from(1, inner, Some(outer));
+        let (_, batches) = list.finish();
+        assert_eq!(batches.len(), 2, "the fill, then both glyphs with its clip");
+        assert_eq!(batches[1].clip, Some(outer));
+        // The control: one glyph past the inner clip's edge keeps them all.
+        let mut list = DrawList::default();
+        list.set_clip(Some(inner));
+        list.push(1, 0.0, at(12.0, 12.0, 8.0));
+        list.push(1, 0.0, at(36.0, 12.0, 8.0));
+        list.widen_clips_from(0, inner, Some(outer));
+        let (_, batches) = list.finish();
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].clip, Some(inner));
+        // Widened to no clip at all: plain sprites again.
+        let mut list = DrawList::default();
+        list.set_clip(Some(inner));
+        list.push(1, 0.0, at(12.0, 12.0, 8.0));
+        list.widen_clips_from(0, inner, None);
+        assert_eq!(list.states[0], 0);
+    }
 
     fn inst(tag: f32) -> SpriteInstance {
         SpriteInstance::new([tag, 0.0], [1.0, 1.0], [0.5, 0.5], 0.0, [255; 4])

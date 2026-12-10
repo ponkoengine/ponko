@@ -263,6 +263,9 @@ impl Ctx {
         self.world
             .query::<(Entity, &UiPanel3D, &Transform3D)>()
             .for_each(|(e, _, _)| entities.push(e));
+        // Which panel has the pointer or the keyboard is worked out anew.
+        self.ui.panel_has_pointer = false;
+        self.ui.panel_wants_keyboard = false;
         if entities.is_empty() {
             self.ui_state.panels.entities = entities;
             return;
@@ -289,7 +292,13 @@ impl Ctx {
         }
         if self.input.mouse_pressed(MouseButton::Left) {
             self.ui_state.panels.active = nearest.map(|n| n.0);
+            if nearest.is_some() {
+                // Pressed on a panel: the UI's, not the game's.
+                self.ui.panel_took_press();
+            }
         }
+        let mut over_panel = false;
+        let mut typing = false;
         let active = self.ui_state.panels.active;
         for &e in &entities {
             let Some(mut ui) = self.take_panel_ui(e) else {
@@ -319,8 +328,16 @@ impl Ctx {
             let viewport = panel.target.size();
             panel.pointer = pointer;
             ui.frame_with_text(viewport, &input, &mut self.gfx.text);
+            // On one of its widgets, or a press or drag on it held.
+            over_panel |= ui.wants_pointer();
+            typing |= active == Some(e)
+                && ui
+                    .focus()
+                    .is_some_and(|f| ui.node(f).is_some_and(|n| n.widget == crate::ui::UiWidget::TextInput));
             self.put_panel_ui(e, ui);
         }
+        self.ui.panel_has_pointer = over_panel;
+        self.ui.panel_wants_keyboard = typing;
         self.ui_state.panels.entities = entities;
     }
 

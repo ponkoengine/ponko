@@ -536,12 +536,70 @@ panels show no preedit and don't place the candidate window. The scripted
 tests check everything after the window system's events; each OS's own IME,
 and each browser's, is checked by hand.
 
-`ctx.ui.wants_pointer()` includes immediate and retained UI, including captured
-drags. `ctx.ui.wants_keyboard()` reports retained keyboard/gamepad ownership
-while any screen is open (a HUD doesn't count, nor a desk while no window on
-it has the focus). These queries do not erase raw game input: game code
-uses them to suppress world actions. UI screen changes cancel pointer capture,
-so releasing a dialog button cannot activate an underlying screen.
+### Who has the pointer, the keyboard and the wheel
+
+A game that is clicked and dragged in under its UI asks three questions
+of `ctx.ui` before it reacts to input in the world. They cover the
+retained tree and the immediate widgets alike, and answer for the current
+frame from its first system on: the UI takes the frame's input before
+any system runs.
+
+- `wants_pointer()`: the pointer is the UI's. True over a widget of the
+  top screen or a HUD that takes the pointer (a window, an open pop-up or
+  menu), over an immediate widget, the inspector or a world-space panel,
+  and while a modal screen is open. A node made with
+  `pointer_events(false)` lets the pointer through: a desk's bare area
+  between its windows, a see-through overlay. A press belongs to where it
+  went down until it is let go: a drag that starts on a window, a slider
+  or an immediate widget stays the UI's wherever it goes, and a drag that
+  starts in the world (a selection box, a camera pan) stays the game's
+  while it crosses windows.
+- `wants_keyboard()`: the keys are the UI's: a screen is open and takes
+  them, or a text field has the focus (on a desk, a window's text field;
+  a desk with nothing focused leaves the keys to the game). A HUD never
+  takes them. A click that focuses a text field takes the keys in the
+  same frame.
+- `wheel_consumed()`: the scroll wheel moved this frame and went to the
+  UI (it scrolled a list, a table or a scroll area, or the pointer is over
+  UI that stands between it and the world). Zoom the camera only when it
+  is false.
+
+On a touch screen the pointer is the first finger. Between touches there
+is no pointer: `wants_pointer()` is true in the frame a finger lifts from
+a button and false after it, wherever that finger was.
+
+```rust
+# use ponko::prelude::*;
+struct Tool {
+    zoom: f32,
+    selecting: Option<Vec2>,
+}
+
+fn world_input(ctx: &mut Ctx, tool: &mut Tool) {
+    // A click on a window, or a drag that began on one, is the UI's.
+    if ctx.input.mouse_pressed(MouseButton::Left) && !ctx.ui.wants_pointer() {
+        tool.selecting = Some(ctx.mouse_world());
+    }
+    if ctx.input.mouse_released(MouseButton::Left) {
+        tool.selecting = None;
+    }
+    // The wheel scrolls the list under the pointer, or zooms the map.
+    let wheel = ctx.input.mouse_wheel().y;
+    if wheel != 0.0 && !ctx.ui.wheel_consumed() {
+        tool.zoom = (tool.zoom * 1.1f32.powf(wheel)).clamp(0.25, 8.0);
+    }
+    // Typing a name into a window's text field doesn't move the camera.
+    if !ctx.ui.wants_keyboard() && ctx.input.key_down(Key::W) {
+        ctx.camera.position.y -= 4.0;
+    }
+}
+```
+
+These queries do not erase raw game input: game code uses them to
+suppress world actions. UI screen changes cancel pointer capture, so
+releasing a dialog button cannot activate an underlying screen.
+`tests/ui_pointer_ownership.rs` drives each case headless, with the mouse
+and with a finger.
 
 ## Rich text
 
@@ -774,6 +832,56 @@ an idle Apple M4 Max (2026-11-22, revision `9235ea05`, load average 2.2,
 within 10% of each other) a frame costs 0.022 ms still, 0.028 ms fading,
 0.025 ms pulsing, 0.024 ms adding a slot, 0.026 ms scrolling, 0.021 ms
 with a tooltip and 0.026 ms resizing.
+
+### Dense screens
+
+A management screen keeps many windows open over the world: tables of
+thousands of rows, grids of hundreds of buttons, charts, logs. Only what
+can show costs anything:
+
+- A node scrolled out of its scroll area or window, or outside the game
+  window, pushes no sprites; it keeps what it drew and lays its text out
+  the first time it comes into view. A list and a table keep nodes only
+  for the rows on screen.
+- A label's clear background pushes no sprite.
+- A node's text that fits inside it shares its scroll area's clip with
+  the nodes around it, so they go to the GPU in one draw call where
+  their textures allow.
+- The UI pushes its sprites back to front, so the renderer draws them in
+  the order they came without sorting them, and uploads only the sprites
+  that changed since the last frame.
+
+The `ui/dense-...` benchmarks of `ponko_bench` time such a screen at
+1920 × 1080: eight windows holding a table of 10,000 rows the game fills
+every frame, 500 buttons with an icon and a caption in a scrolling grid,
+three charts, a log of 200 lines and text in five sizes. Each frame is
+split into the UI's frame (input and layout), its draw list, the ordering
+and batching, and the comparison the renderer makes to upload only what
+changed. On an Apple M4 Max (2026-12-10, `cargo run --release -p
+ponko_bench -- ui/dense`, medians of 300 frames, the median of three runs):
+
+| | Before | After |
+|---|---|---|
+| A still frame | 0.96 ms | 0.25 ms |
+| UI frame (input, layout) | 0.14 ms | 0.12 ms |
+| Draw list | 0.63 ms | 0.12 ms |
+| Ordering and batching | 0.16 ms | 0.002 ms |
+| Upload comparison | 0.036 ms | 0.013 ms |
+| Sprites | 15,223 | 5,814 |
+| Draw calls | 2,873 | 234 |
+| Allocations in a still frame | 0 | 0 |
+| A frame where one label changes | 0.92 ms | 0.27 ms |
+
+A still frame allocates nothing and uploads nothing.
+A frame where one label changes lays out that label and the containers
+around it, draws that label alone again and uploads about 40 bytes; Taffy's
+layout allocates a few scratch vectors for each container it lays out
+(12 allocations in this screen). `src/ui/dense_alloc_tests.rs` holds a
+still frame of a screen like it to no allocation. A button whose background
+is clear pushes no sprite until it is hovered, so the sprites after it move
+along by one when the pointer enters or leaves it: on this screen about
+20 KB of the list is uploaded again in such a frame (the comparison costs
+the same).
 
 The `frame2d/...` benchmarks of `ponko_bench` time a whole 2D frame without a
 window (2,000 sprites under a HUD and a settings screen of about 150 nodes):

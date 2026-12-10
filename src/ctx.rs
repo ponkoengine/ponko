@@ -1355,12 +1355,15 @@ impl Ctx {
     /// positional sound update.
     /// Engine side, before each system: gives the services the state of
     /// their neighbours they answer from (the camera for the 3D listener,
-    /// the mouse for the UI's pointer), so they need no borrow of `Ctx`.
+    /// the mouse or finger for the UI's pointer), so they need no borrow
+    /// of `Ctx`.
     #[inline]
     pub(crate) fn sync_services(&mut self) {
         #[cfg(feature = "3d")]
         self.sync_audio_camera();
-        self.ui.set_pointer(self.input.mouse_pos());
+        // The pointer the UI takes its input from: the mouse, or the first
+        // finger, or none once that finger is lifted.
+        self.ui.set_pointer(self.input.ui_pointer_shown().unwrap_or(Vec2::NAN));
         self.gfx.sim_tick = self.time.sim_tick();
     }
 

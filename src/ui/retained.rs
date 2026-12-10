@@ -882,12 +882,42 @@ pub struct Ui {
     pub immediate: super::UiImmediate,
     /// The mouse is over the inspector overlay.
     pub(crate) overlay_has_pointer: bool,
+    /// The inspector overlay is typing (one of its text fields has the
+    /// focus).
+    pub(crate) overlay_wants_keyboard: bool,
+    /// Who the pointer's press this frame or still held belongs to
+    /// ([`Ui::wants_pointer`]).
+    pub(super) owner: PointerOwner,
+    /// This frame's input moved the scroll wheel ([`Ui::wheel_consumed`]).
+    pub(super) wheel_moved: bool,
+    /// The pointer is over a world-space panel (`d3::UiPanel`) or presses
+    /// one: set by the screen's UI after the panels' frame.
+    pub(crate) panel_has_pointer: bool,
+    /// A world-space panel's text field has the keyboard.
+    pub(crate) panel_wants_keyboard: bool,
     /// The ray the mouse uses on world panels instead of the camera's through it.
     #[cfg(feature = "3d")]
     pub(crate) pointer_ray: Option<(glam::Vec3, glam::Vec3)>,
     /// A second pass in the same frame, for input a system fed.
     pub(super) same_frame: super::same_frame::SameFrame,
 }
+/// Who a press of the pointer belongs to, from the moment it goes down
+/// until it is let go: the UI when it went down on UI (a widget, a window,
+/// an immediate widget, an open pop-up, a modal screen), the game when it
+/// went down anywhere else. A drag keeps its owner wherever it goes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum PointerOwner {
+    /// No press is held.
+    #[default]
+    Nobody,
+    /// The press went down on the retained UI or an overlay.
+    Ui,
+    /// The press went down on an immediate widget.
+    Immediate,
+    /// The press went down where no UI was: the game's, until let go.
+    Game,
+}
+
 // SAFETY: the only part that isn't `Send`/`Sync` is taffy's `CompactLength`,
 // which may hold an opaque `calc()` handle as a raw pointer. The engine
 // never turns on taffy's `calc` feature or makes such values, so every
@@ -934,6 +964,11 @@ impl Default for Ui {
             names: std::collections::HashMap::new(),
             immediate: super::UiImmediate::default(),
             overlay_has_pointer: false,
+            overlay_wants_keyboard: false,
+            owner: PointerOwner::default(),
+            wheel_moved: false,
+            panel_has_pointer: false,
+            panel_wants_keyboard: false,
             #[cfg(feature = "3d")]
             pointer_ray: None,
             same_frame: Default::default(),
@@ -1859,13 +1894,36 @@ impl Ui {
     pub fn next_event(&mut self) -> Option<UiEvent> {
         self.events.pop_front()
     }
-    /// The pointer belongs to UI: it is over a widget of the tree or an
-    /// [immediate](Self::immediate) one drawn this frame or the previous
-    /// one, a drag is captured, or a modal screen is open (it captures
-    /// outside too). Check it before reacting to clicks in the world, so
-    /// clicking a button doesn't also select a unit behind it.
+    /// The pointer belongs to the UI this frame: check it before reacting
+    /// to the pointer in the world, so clicking a button doesn't also
+    /// select a unit behind it. One of three questions game code asks
+    /// the screen's UI, with [`wants_keyboard`](Self::wants_keyboard) and
+    /// [`wheel_consumed`](Self::wheel_consumed); they cover the retained
+    /// tree and the [immediate](Self::immediate) widgets alike.
     ///
-    /// The pointer is where the mouse was when the running system started.
+    /// It is true while the pointer is over a widget of the top screen or
+    /// a HUD that takes the pointer (a window, its title bar, an open
+    /// pop-up or menu), over an immediate widget drawn this frame or the
+    /// last, over the inspector overlay or a world-space panel, while a
+    /// modal screen is open (it takes clicks outside too), and in the
+    /// frame the UI used the input (Escape, a press closing a pop-up).
+    /// A node made with `pointer_events(false)`, such as a desk's bare
+    /// area between its windows or a see-through overlay, lets the pointer
+    /// through to the game.
+    ///
+    /// A press belongs to where it went down until it is let go: a drag
+    /// that starts on a window, a slider or an immediate widget keeps
+    /// this true wherever the pointer goes, and one that starts in the
+    /// world keeps it false while the pointer crosses windows (a modal
+    /// screen opening takes it still).
+    ///
+    /// It answers for this frame as soon as the UI has taken the frame's
+    /// input, which is before the first system: a click on a button is
+    /// the UI's in the same frame, in every system. The pointer is the
+    /// mouse, or the first finger on a touch screen; between systems it
+    /// is where the mouse was when the running system started. After a
+    /// finger is lifted there is no pointer: false, but in the frame it
+    /// was lifted.
     /// ```
     /// use ponko::prelude::*;
     /// assert!(!ponko::ui::Ui::default().wants_pointer());
@@ -1877,13 +1935,77 @@ impl Ui {
     /// # }
     /// ```
     pub fn wants_pointer(&self) -> bool {
-        self.consumed
-            || self.pressed.is_some()
-            || self.drag.is_some()
-            || self.hit_test(self.pointer).is_some()
-            || self.screens.last().is_some_and(|s| s.modal)
+        let modal = self.screens.last().is_some_and(|s| s.modal);
+        match self.owner {
+            PointerOwner::Ui | PointerOwner::Immediate => true,
+            // A drag that began in the game stays the game's over UI.
+            PointerOwner::Game => self.consumed || modal,
+            PointerOwner::Nobody => {
+                self.consumed
+                    || self.pressed.is_some()
+                    || self.drag.is_some()
+                    || modal
+                    || self.pointer_on_ui(self.pointer)
+            }
+        }
+    }
+    /// The scroll wheel moved this frame and the UI takes it: the pointer
+    /// is the UI's ([`wants_pointer`](Self::wants_pointer)), so a list,
+    /// table or scroll area under it scrolled, or the UI under it has no
+    /// use for the wheel but stands between it and the world. Check it
+    /// before zooming the camera with the wheel. It never counts a wheel
+    /// turned while a drag that began in the game is held.
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert!(!ponko::ui::Ui::default().wheel_consumed());
+    /// # fn zoom(ctx: &mut Ctx, distance: &mut f32) {
+    /// let wheel = ctx.input.mouse_wheel().y;
+    /// if wheel != 0.0 && !ctx.ui.wheel_consumed() {
+    ///     *distance *= 1.0 - wheel * 0.1;
+    /// }
+    /// # }
+    /// ```
+    pub fn wheel_consumed(&self) -> bool {
+        self.wheel_moved && self.wants_pointer()
+    }
+    /// Whether `point` (window units) is on UI: a widget of the top screen
+    /// or a HUD that takes the pointer, an immediate widget drawn this
+    /// frame or the last, the inspector overlay or a world-space panel.
+    fn pointer_on_ui(&self, point: Vec2) -> bool {
+        self.hit_test(point).is_some()
             || self.overlay_has_pointer
-            || self.immediate.covers(self.pointer)
+            || self.panel_has_pointer
+            || self.immediate.covers(point)
+    }
+    /// The start of a frame's input: a press takes its owner (the UI when
+    /// it lands on UI or an open pop-up or a listening key field takes it,
+    /// the game otherwise), kept until the pointer is let go; the wheel is
+    /// noted.
+    fn take_pointer_owner(&mut self, input: &UiInput, again: bool) {
+        if !again {
+            self.wheel_moved = false;
+        }
+        self.wheel_moved |= input.wheel != Vec2::ZERO;
+        if input.pressed {
+            let modal = self.screens.last().is_some_and(|s| s.modal);
+            self.owner = if self.immediate.covers(input.pointer) {
+                PointerOwner::Immediate
+            } else if modal || self.widgets.popup.is_some() || self.capturing() || self.pointer_on_ui(input.pointer) {
+                PointerOwner::Ui
+            } else {
+                PointerOwner::Game
+            };
+        } else if !input.held && !input.released {
+            self.owner = PointerOwner::Nobody;
+        }
+    }
+    /// Engine side: a world-space panel took this frame's press, which the
+    /// screen's UI saw land on nothing of its own.
+    #[cfg(feature = "3d")]
+    pub(crate) fn panel_took_press(&mut self) {
+        if self.owner == PointerOwner::Game {
+            self.owner = PointerOwner::Ui;
+        }
     }
     /// Engine side: where the mouse is now, between frames of the tree.
     pub(crate) fn set_pointer(&mut self, at: Vec2) {
@@ -1908,8 +2030,13 @@ impl Ui {
     }
     /// Keyboard/gamepad belongs to UI while a screen is open (including text
     /// focus); a [HUD](Self::show_hud) doesn't count, nor does a
-    /// [desk](Self::desk) on top with nothing in its windows focused. Check it before the game's own movement and actions, just as
-    /// [`wants_pointer`](Self::wants_pointer) guards the mouse.
+    /// [desk](Self::desk) on top with nothing in its windows focused (a
+    /// focused text field in one of them does). A text field focused on a
+    /// world-space panel, and the inspector overlay typing, count too.
+    /// Check it before the game's own movement and actions, just as
+    /// [`wants_pointer`](Self::wants_pointer) guards the mouse. Like it,
+    /// it answers for this frame from the first system on: a click that
+    /// focuses a text field takes the keys in the same frame.
     /// ```
     /// use ponko::prelude::*;
     /// assert!(!ponko::ui::Ui::default().wants_keyboard());
@@ -1918,7 +2045,10 @@ impl Ui {
     /// # }
     /// ```
     pub fn wants_keyboard(&self) -> bool {
-        self.consumed || (!self.screens.is_empty() && !self.desk_idle())
+        self.consumed
+            || (!self.screens.is_empty() && !self.desk_idle())
+            || self.overlay_wants_keyboard
+            || self.panel_wants_keyboard
     }
     pub(super) fn interactive(&self, id: UiId) -> bool {
         let mut at = Some(id);
@@ -2283,6 +2413,7 @@ impl Ui {
         self.widgets.advance(if again { 0.0 } else { input.dt });
         self.advance_motion(self.widgets.dt);
         self.layout(viewport);
+        self.take_pointer_owner(input, again);
         let access_moved_focus = self.apply_access_actions();
         // Mid-composition, Enter, Escape and the arrows belong to the IME.
         let ime_keys = self.ime_owns_keys(input);
