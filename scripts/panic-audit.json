@@ -863,6 +863,12 @@
     "reason": "Tells the caller to keep the same ctx.world while a rollback session runs; unchanged from #74, moved into load_world",
     "site": "src/game.rs:1015"
   },
+  "src/game.rs:8086a7e148c93aad": {
+    "classification": "caller-contract",
+    "construction": "assert!(hz > 0, \"Game::fixed_hz: the rate must be at least 1 Hz\")",
+    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// Game::new(\"Physics\", 800, 600).fixed_hz(120).run(|_| |_: &mut Ctx| {});     /// ```     pub fn fixed_hz(mut self, hz: u32) -> Self {         assert!(hz > 0, \"Game::fixed_hz: the rate must be at least 1 Hz\");",
+    "site": "src/game.rs:2438"
+  },
   "src/game.rs:816eb36b84325d82": {
     "classification": "invariant",
     "construction": ".expect(\"a batch gives its systems back\")",
@@ -2746,6 +2752,12 @@
     "construction": ".unwrap()",
     "reason": "Internal invariant: }             world                 .get::<Skeleton>(owner)                 .unwrap()",
     "site": "src/three/api.rs:1671"
+  },
+  "src/three/api.rs:62a6232e776e263f": {
+    "classification": "invariant",
+    "construction": ".unwrap()",
+    "reason": "Internal invariant: }         });         for e in entities.iter().copied() {             let mesh = world.get::<super::Model>(e).unwrap().mesh;",
+    "site": "src/three/api.rs:1643"
   },
   "src/three/api.rs:767a6d4556d7c2b8": {
     "classification": "caller-contract",
