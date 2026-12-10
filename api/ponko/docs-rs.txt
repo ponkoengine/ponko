@@ -8230,6 +8230,7 @@ pub fn ponko::net::Net::desync(&self) -> core::option::Option<&ponko::net::Desyn
 pub fn ponko::net::Net::desync_reports(self, impl core::convert::Into<std::path::PathBuf>) -> Self
 pub fn ponko::net::Net::desyncs(&self) -> &[ponko::net::Desync]
 pub fn ponko::net::Net::error(&self) -> core::option::Option<&str>
+pub fn ponko::net::Net::game_state_only(self) -> Self
 pub fn ponko::net::Net::host(impl std::net::socket_addr::ToSocketAddrs, usize) -> core::io::error::Result<ponko::net::Net>
 pub fn ponko::net::Net::input<T: serde_core::de::DeserializeOwned>(&self, usize) -> core::option::Option<T>
 pub fn ponko::net::Net::input_bytes(&self, usize) -> &[u8]
