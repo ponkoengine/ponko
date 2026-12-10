@@ -119,6 +119,14 @@ impl Store {
         bytes
     }
 
+    /// Whether `key` is held or being compiled (a lookup would not compile it).
+    pub fn holds(&self, key: u128) -> bool {
+        self.entries
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(&key)
+    }
+
     /// Forgets `key`'s bytecode (the GPU refused it): compiled again next
     /// time, and not saved.
     pub fn forget(&self, key: u128) {

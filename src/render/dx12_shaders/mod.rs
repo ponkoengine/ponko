@@ -72,6 +72,16 @@ pub(crate) struct Dx12Shaders {
     fallback: AtomicU64,
 }
 
+/// A stage ready to compile: its HLSL, entry point in it, profile, the
+/// module's label (DXC's file name) and the key of all of it.
+struct Prepared {
+    key: u128,
+    code: String,
+    entry: String,
+    profile: String,
+    name: Option<String>,
+}
+
 /// A pipeline layout's parts and its HLSL binding options.
 struct Layout {
     options: hlsl::Options,
@@ -345,29 +355,59 @@ impl Dx12Shaders {
         fragment: Option<(&ModuleSource, &str)>,
         layout: &Layout,
     ) -> Option<(u128, Arc<[u8]>, String)> {
-        let hlsl = self.hlsl(source, stage, entry, compilation, fragment, layout)?;
-        let (code, hlsl_entry) = hlsl;
+        let prepared = self.prepare(source, stage, entry, compilation, fragment, layout)?;
+        let bytes = self.compile(&prepared)?;
+        Some((prepared.key, bytes, prepared.code))
+    }
+
+    /// One stage's HLSL, DXC arguments and key, before compiling.
+    fn prepare(
+        &self,
+        source: &ModuleSource,
+        stage: naga::ShaderStage,
+        entry: &str,
+        compilation: &wgpu::PipelineCompilationOptions<'_>,
+        fragment: Option<(&ModuleSource, &str)>,
+        layout: &Layout,
+    ) -> Option<Prepared> {
+        let (code, entry) = self.hlsl(source, stage, entry, compilation, fragment, layout)?;
         let profile = format!(
             "{}_{}",
             hlsl::shader_stage_to_hlsl_str(stage),
             self.shader_model.to_str()
         );
-        let args = dxc::CompileArgs {
-            name: source.label.as_deref(),
-            entry: &hlsl_entry,
-            profile: &profile,
-            debug: self.debug,
-            sixteen_bit: self.sixteen_bit,
+        let mut prepared = Prepared {
+            key: 0,
+            code,
+            entry,
+            profile,
+            name: source.label.clone(),
         };
         let mut hasher = xxhash_rust::xxh3::Xxh3::new();
-        hasher.update(code.as_bytes());
-        for arg in args.strings() {
+        hasher.update(prepared.code.as_bytes());
+        for arg in self.args(&prepared).strings() {
             hasher.update(&[0]);
             hasher.update(arg.as_bytes());
         }
-        let key = hasher.digest128();
-        let bytes = self.store.get_or_compile(key, || self.dxc.compile(&code, &args).ok())?;
-        Some((key, bytes, code))
+        prepared.key = hasher.digest128();
+        Some(prepared)
+    }
+
+    fn args<'a>(&self, prepared: &'a Prepared) -> dxc::CompileArgs<'a> {
+        dxc::CompileArgs {
+            name: prepared.name.as_deref(),
+            entry: &prepared.entry,
+            profile: &prepared.profile,
+            debug: self.debug,
+            sixteen_bit: self.sixteen_bit,
+        }
+    }
+
+    /// A prepared stage's bytecode: from the store, or compiled now.
+    fn compile(&self, prepared: &Prepared) -> Option<Arc<[u8]>> {
+        self.store.get_or_compile(prepared.key, || {
+            self.dxc.compile(&prepared.code, &self.args(prepared)).ok()
+        })
     }
 
     /// The HLSL wgpu-hal makes for this stage (`dx12::Device::load_shader`)
@@ -470,7 +510,7 @@ impl Dx12Shaders {
             (None, _) => None,
             (Some(_), None) => return None,
         };
-        let (vs_key, vs_code, vs_hlsl) = self.stage(
+        let vs = self.prepare(
             vertex,
             naga::ShaderStage::Vertex,
             vs_entry,
@@ -478,8 +518,8 @@ impl Dx12Shaders {
             fs.map(|(_, source, entry)| (source, entry)),
             &layout,
         )?;
-        let fs_code = match fs {
-            Some((state, source, entry)) => Some(self.stage(
+        let fs_prepared = match fs {
+            Some((state, source, entry)) => Some(self.prepare(
                 source,
                 naga::ShaderStage::Fragment,
                 entry,
@@ -487,6 +527,23 @@ impl Dx12Shaders {
                 None,
                 &layout,
             )?),
+            None => None,
+        };
+        // Both stages to compile (a first launch): at once, on this thread
+        // and one more, as each takes DXC up to a second or so.
+        let (vs_bytes, fs_bytes) = match &fs_prepared {
+            Some(fsp) if !self.store.holds(vs.key) && !self.store.holds(fsp.key) => std::thread::scope(|scope| {
+                let fragment = scope.spawn(|| self.compile(fsp));
+                let vertex = self.compile(&vs);
+                (vertex, fragment.join().ok().flatten())
+            }),
+            Some(fsp) => (self.compile(&vs), self.compile(fsp)),
+            None => (self.compile(&vs), None),
+        };
+        let vs_code = vs_bytes?;
+        let (vs_key, vs_hlsl) = (vs.key, vs.code);
+        let fs_code = match fs_prepared {
+            Some(p) => Some((p.key, fs_bytes?, p.code)),
             None => None,
         };
         let vs_module = self.module(desc.label, vs_entry, &vs_code);
