@@ -533,17 +533,40 @@ struct Stats {
     position_error: f32,
 }
 
+/// Whether a file authors its own levels of detail, as the engine reads
+/// them: a node with `MSFT_lod`, a `ponko:lod` group, or nodes named
+/// `<name>_LOD<n>`.
+fn authored_levels(json: &Value) -> bool {
+    let named = |name: &str| {
+        let digits = name.bytes().rev().take_while(u8::is_ascii_digit).count();
+        let stem = &name[..name.len() - digits];
+        digits > 0
+            && stem.len() > 4
+            && stem.is_char_boundary(stem.len() - 4)
+            && stem[stem.len() - 4..].eq_ignore_ascii_case("_lod")
+    };
+    json["nodes"].as_array().into_iter().flatten().any(|n| {
+        n["extensions"]["MSFT_lod"].is_object()
+            || !n["extras"]["ponko:lod"].is_null()
+            || !n["extras"]["ponko"]["lod"].is_null()
+            || n["name"].as_str().is_some_and(named)
+    })
+}
+
 fn optimize(doc: &mut Doc, options: Options) -> Result<Stats, String> {
     let uses = accessor_uses(&doc.json);
     let mut stats = Stats::default();
     let meshes = doc.json["meshes"].as_array().map_or(0, Vec::len);
     let mut quantization = false;
     let mut any_levels = false;
+    // A file that authors its own levels keeps them: the engine reads
+    // those instead of made ones.
+    let wanted = if authored_levels(&doc.json) { 0 } else { options.lods };
     for m in 0..meshes {
         let primitives = doc.json["meshes"][m]["primitives"].as_array().map_or(0, Vec::len);
         // Where the mesh's primitives (its materials) meet: those corners
         // stay put in every level, so no gap opens between them.
-        let seams = if options.lods > 0 {
+        let seams = if wanted > 0 {
             mesh_seams(doc, m)?
         } else {
             HashMap::new()
@@ -598,7 +621,7 @@ fn optimize(doc: &mut Doc, options: Options) -> Result<Stats, String> {
             }
             let positions = doc.elements(&pos)?;
             stats.primitives += 1;
-            let mut lods = if options.lods > 0 {
+            let mut lods = if wanted > 0 {
                 let attributes = level_attributes(doc, &prim, vertex_count)?;
                 let locks: Vec<bool> = positions
                     .as_chunks::<12>()
@@ -606,7 +629,7 @@ fn optimize(doc: &mut Doc, options: Options) -> Result<Stats, String> {
                     .iter()
                     .map(|c| seams.get(&position_key(c)).is_some_and(|&shared| shared))
                     .collect();
-                levels(&indices, &positions, &attributes, &locks, options.lods)?
+                levels(&indices, &positions, &attributes, &locks, wanted)?
             } else {
                 Vec::new()
             };

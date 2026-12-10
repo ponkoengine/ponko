@@ -108,6 +108,7 @@ struct Material MaterialDesc src/three/mod.rs PonkoMaterialDesc,PonkoMaterialDes
 Material.texture_transform  -  # not bound yet: a file's texture transform plays from C; set by hand from Rust
 Material.alpha_cutoff       -  # not bound yet: C cutout materials cut at a file's alphaCutoff, or 0.5
 Material.fog_limit          -  # not bound yet: C materials take the fog in full
+Material.weathering        -  # not bound yet: C materials take no snow or wetness
 
 struct SweepOptions SweepOptions src/three/sweep.rs PonkoSweepOptions
 

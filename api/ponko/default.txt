@@ -4721,6 +4721,8 @@ pub fn ponko::net::AuthorityCheck::fmt(&self, &mut core::fmt::Formatter<'_>) -> 
 impl core::marker::Copy for ponko::net::AuthorityCheck
 impl core::marker::StructuralPartialEq for ponko::net::AuthorityCheck
 #[non_exhaustive] pub enum ponko::net::DropReason
+pub ponko::net::DropReason::Desynced
+pub ponko::net::DropReason::Desynced::resyncs: u32
 pub ponko::net::DropReason::FellBehind
 pub ponko::net::DropReason::FellBehind::behind: u64
 pub ponko::net::DropReason::FellBehind::limit: u64
@@ -5484,6 +5486,7 @@ pub ponko::net::PlayerLink::behind: u64
 pub ponko::net::PlayerLink::input_delay: u32
 pub ponko::net::PlayerLink::joining: bool
 pub ponko::net::PlayerLink::late_inputs: u64
+pub ponko::net::PlayerLink::resyncs: u32
 pub ponko::net::PlayerLink::rtt: core::time::Duration
 impl core::clone::Clone for ponko::net::PlayerLink
 pub fn ponko::net::PlayerLink::clone(&self) -> Self

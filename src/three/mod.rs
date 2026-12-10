@@ -59,6 +59,7 @@ pub use extraction_bench::{ExtractionBench, ExtractionSample};
 pub(crate) mod gi;
 pub(crate) mod gltf;
 mod gltf_ext;
+pub(crate) mod gltf_levels;
 mod gltf_props;
 mod gltf_scene;
 mod ik;
@@ -103,6 +104,7 @@ pub(crate) mod shadow_atlas;
 pub(crate) use shadow_atlas::{MAX_LIGHT_SHADOW_ATLAS, MIN_LIGHT_SHADOW_ATLAS};
 pub(crate) mod depth_sort;
 pub(crate) mod particles;
+pub(crate) mod planet;
 pub use particles::{
     ParticleBlend3D, ParticleDirection3D, ParticleEmitter3D, ParticleSettings3D, ParticleShape3D, ParticleTurbulence3D,
 };
@@ -161,8 +163,11 @@ mod terrain;
 pub(crate) mod terrain_file;
 mod terrain_height;
 pub use far_terrain::FarTerrain;
+#[cfg(feature = "physics3d")]
+pub use large_terrain::LargeTerrainColliders;
 pub use large_terrain::{
-    LARGE_TERRAIN_MAX_LEVELS, LargeTerrain, LargeTerrainDesc, LargeTerrainStats, LargeTerrainTile, TerrainRegion,
+    LARGE_TERRAIN_MAX_LEVELS, LargeTerrain, LargeTerrainDesc, LargeTerrainStats, LargeTerrainTile, TerrainHit,
+    TerrainRegion, TerrainSample,
 };
 mod texture_array;
 mod texture_transforms;
@@ -210,8 +215,10 @@ pub use post::{
 pub(crate) use post::{MAX_RENDER_SCALE, MIN_RENDER_SCALE};
 #[cfg(feature = "window")]
 pub(crate) use post::{PostUniform, scaled_size_with_cap};
-pub(crate) use precipitation::PrecipitationDraw;
-pub use precipitation::{MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, Weather};
+pub use precipitation::{
+    MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, PrecipitationMap, Weather,
+};
+pub(crate) use precipitation::{MapWindow, PrecipitationDraw, PrecipitationLayer};
 pub use quality::GraphicsQuality;
 pub use readback::Readback;
 pub use settings::{RenderPasses, SceneSettings};
@@ -699,6 +706,19 @@ pub struct MaterialDesc {
     /// The alpha below which a [`Blend::Cutout`] material's pixels are cut
     /// out (glTF's `alphaCutoff`). Default 0.5. Other blend modes ignore it.
     pub alpha_cutoff: f32,
+    /// How much the rain and snow ([`Weather`]) show on it, 0 to 1: wet,
+    /// it darkens and turns glossy with [`Weather::wetness`]; snow settles
+    /// on its upward faces with [`Weather::snow_cover`] (in patches while
+    /// it is thin, all over once it is deep), each scaled by the
+    /// precipitation's [`map`](Precipitation::map) where the surface is.
+    /// Default 0: none, as a material indoors or a screen wants. Give it to
+    /// the ground, roads, roofs and walls. It works on the built-in shader
+    /// and after a custom shader's `surface` (the terrain's too), on every
+    /// model, instance batch and terrain tile drawn with the material; a
+    /// roof's [`PrecipitationCover`] doesn't keep it off what is under the
+    /// roof, so leave it 0 on floors indoors. Costs a few instructions per
+    /// pixel while the weather has wetness or snow, nothing otherwise.
+    pub weathering: f32,
 }
 
 /// How a material's texture coordinates are moved before its maps are
@@ -810,6 +830,7 @@ impl Default for MaterialDesc {
             texture_transform_overrides: TextureTransformOverrides::default(),
             orm_maps: OrmMaps::Both,
             alpha_cutoff: 0.5,
+            weathering: 0.0,
         }
     }
 }
@@ -893,6 +914,9 @@ impl MaterialDesc {
         /// Sets [`alpha_cutoff`](Self::alpha_cutoff): where a cut-out
         /// material's alpha cuts.
         alpha_cutoff: f32 => with_alpha_cutoff;
+        /// Sets [`weathering`](Self::weathering): how much wetness and
+        /// settled snow show on it, 0 to 1.
+        weathering: f32 => with_weathering;
     }
 }
 
@@ -997,6 +1021,89 @@ impl ModelEmissive {
     /// not finite one.
     pub(crate) fn strength(&self) -> f32 {
         if self.0.is_finite() { self.0.max(0.0) } else { 0.0 }
+    }
+}
+
+/// Draws only a share of the entity's model's pixels, in a fine dither
+/// pattern that changes from pixel to pixel: the cheap way to fade a model
+/// in or out, or to cross-fade two of them (a building replaced, a detailed
+/// map taking over from a coarse one, a picture of another view shown over
+/// the scene), without a material update or a see-through pass. Changing it
+/// uploads only that model's instance, so fading thousands of models costs
+/// what moving them would.
+///
+/// The value is the share of pixels drawn, from 0 to 1. A negative value
+/// draws the other pixels: `ModelFade(-s)` keeps a share `s`, exactly the
+/// pixels `ModelFade(1.0 - s)` leaves out. So for a cross-fade at `t` (0 to
+/// 1), [`incoming(t)`](Self::incoming) on the new model and
+/// [`outgoing(t)`](Self::outgoing) on the old one draw every pixel once:
+/// no pixel shows both or neither. 1 (or more, or not finite) draws the
+/// model whole, as one without the component; 0 draws nothing (the model
+/// is still drawn and its pixels thrown away: hide or remove it once it has
+/// faded out).
+///
+/// It works on plain and skinned models and on [`LodGroup`]s (a group's own
+/// crossfade between two levels wins while it lasts), in every camera and
+/// in the shadow maps, whatever the material. The pattern is fixed to the
+/// screen, so it doesn't crawl over a still model; temporal antialiasing
+/// smooths it into a blend. Instance batches fade their levels by distance
+/// instead.
+///
+/// ```
+/// # use ponko::prelude::*;
+/// # use ponko::render::{MaterialDesc, MeshData, Model, ModelFade};
+/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+///     let material = ctx.gfx.create_material(MaterialDesc::default());
+///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+///     let old = ctx.world.spawn((ponko::d3::Transform::default(), Model::new(mesh)));
+///     let new = ctx.world.spawn((ponko::d3::Transform::default(), Model::new(mesh)));
+///     // A quarter of the way from the old to the new.
+///     let t = 0.25;
+///     ctx.world.insert(old, ModelFade::outgoing(t));
+///     ctx.world.insert(new, ModelFade::incoming(t));
+/// });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Component)]
+#[repr(transparent)]
+pub struct ModelFade(pub f32);
+
+impl Default for ModelFade {
+    /// 1: drawn whole.
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+impl ModelFade {
+    /// The model coming in, `t` (0 to 1) of the way through a cross-fade:
+    /// a share `t` of its pixels.
+    #[must_use]
+    pub fn incoming(t: f32) -> Self {
+        Self(t.clamp(0.0, 1.0))
+    }
+
+    /// The model going out, `t` (0 to 1) of the way through a cross-fade:
+    /// the pixels [`incoming(t)`](Self::incoming) leaves out.
+    #[must_use]
+    pub fn outgoing(t: f32) -> Self {
+        let t = t.clamp(0.0, 1.0);
+        if t <= 0.0 { Self(1.0) } else { Self(t - 1.0) }
+    }
+
+    /// What the shader reads (see `Instance3D::with_fade`): 0 for a model
+    /// drawn whole, else the share of pixels kept, negative for the other
+    /// pattern.
+    pub(crate) fn dither(&self) -> f32 {
+        let v = self.0;
+        if !v.is_finite() || v.abs() >= 1.0 {
+            0.0
+        } else if v == 0.0 {
+            // Nothing: the other pattern's smallest share keeps the pixels
+            // at 1 and above, and the pattern's values are below 1.
+            -f32::MIN_POSITIVE
+        } else {
+            v
+        }
     }
 }
 
@@ -1197,7 +1304,8 @@ pub struct Camera3D {
     /// Draw particles, trails and lines. Default on. Turn it off for a
     /// [`TargetCamera`](crate::render::TargetCamera) that should show the
     /// scene without them (a security monitor, a map view): see
-    /// [`TargetCamera::with_particles`](crate::render::TargetCamera::with_particles).
+    /// [`TargetCamera::with_particles`](crate::render::TargetCamera::with_particles),
+    /// which also leaves out the rain and snow round that camera.
     pub particles: bool,
     /// Whether it draws `ctx.debug`'s 3D lines and labels: `Some(true)`
     /// always, `Some(false)` never. `None`, the default, keeps what cameras
@@ -1353,7 +1461,7 @@ impl Camera3D {
     }
 
     /// The ray from the camera through window point `screen` (logical
-    /// pixels, as [`Ctx::mouse_pos`](crate::ctx::Ctx::mouse_pos)): its start and
+    /// pixels, as [`Input::mouse_pos`](crate::input::Input::mouse_pos)): its start and
     /// unit direction. For picking things in the world with the mouse.
     ///
     /// ```no_run
@@ -2351,6 +2459,7 @@ mod c_api_mirror {
             texture_transform_overrides: _,
             orm_maps: _,     // glTF import bookkeeping, not an authored setting.
             alpha_cutoff: _, // glTF only in C.
+            weathering: _,   // Not bound in C yet.
         } = MaterialDesc::default();
         // C: `PonkoMaterialLayers`, with a `has_*` before each map.
         let MaterialLayers {
@@ -2422,6 +2531,7 @@ mod c_api_mirror {
             weights_size: _,
             layer_size: _,
             roughness: _,
+            weathering: _, // Not bound in C yet.
         } = TerrainMaterialDesc::new(texture, texture, glam::Vec2::ZERO, glam::Vec2::ONE);
     }
 }

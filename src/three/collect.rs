@@ -137,10 +137,15 @@ pub(crate) struct Frame3D {
     /// This frame's steps of automatic probe refreshes.
     pub probe_refresh: Vec<super::probe::RefreshStep>,
     pub particles: super::particles::ParticleFrame,
-    /// The rain or snow round the main camera (`SceneSettings::precipitation`).
+    /// The rain or snow round this frame's camera
+    /// (`SceneSettings::precipitation`): the main view's, a window view's
+    /// or a target camera's own.
     pub precipitation: Option<super::PrecipitationDraw>,
     /// What material shaders read as `ponko_weather()` (`Weather::shader_values`).
     pub weather: [f32; 4],
+    /// The part of the precipitation's map round this frame's camera
+    /// (`ponko_weather_amount` in material shaders).
+    pub weather_map: super::MapWindow,
     pub lights: super::lights::LightGrid,
     /// Projected decals, in the lights' grid.
     pub decals: super::projected::DecalGrid,
@@ -499,6 +504,10 @@ pub(crate) struct ViewFrame {
     pub eye: Option<Camera3D>,
     /// What it draws with: the camera's, tilted onto the clip plane.
     pub view_proj: Mat4,
+    /// The same measured from its frame's render origin
+    /// (`Frame3D::render_origin`, camera-relative rendering), built from
+    /// the camera's position less it; `view_proj` with it off.
+    pub relative_view_proj: Mat4,
     /// Only what reaches into this world box `(min, max)` is drawn
     /// (`TargetCamera::cull_box`).
     pub cull_box: Option<(Vec3, Vec3)>,
@@ -1056,10 +1065,26 @@ impl Frame3D {
                 Option<&ModelMaterial>,
                 Option<&ModelMaterials>,
                 Option<&crate::camera::RenderLayers>,
-                (Option<&super::Lightmapped>, Option<&super::ModelEmissive>),
+                (
+                    Option<&super::Lightmapped>,
+                    Option<&super::ModelEmissive>,
+                    Option<&super::ModelFade>,
+                ),
             )>()
             .for_each(
-                |(entity, t, g, decals, (hysteresis, fade_time), material, parts, layers, (lightmap, emissive))| {
+                |(
+                    entity,
+                    t,
+                    g,
+                    decals,
+                    (hysteresis, fade_time),
+                    material,
+                    parts,
+                    layers,
+                    (lightmap, emissive, own_fade),
+                )| {
+                    // A `ModelFade` dithers the levels that aren't crossfading.
+                    let own_fade = own_fade.map_or(0.0, super::ModelFade::dither);
                     // On none of the camera's layers: only its shadows are drawn.
                     let keep = if layers.copied().unwrap_or_default().0 & camera.layers.0 == 0 {
                         !1
@@ -1135,6 +1160,7 @@ impl Frame3D {
                         let ordinals = !posed.1.is_empty() || lightmapped.is_some();
                         lod_draws(g, pick, ordinals, |r, drawn, casts, fade, ordinal| {
                             renderer += 1;
+                            let fade = if fade == 0.0 { own_fade } else { fade };
                             if !posed.1.is_empty() && assets.skin(r.mesh.id).is_some() {
                                 // Its materials come with the skinned draw.
                                 let found = skinned(posed, ordinal, drawn, casts);

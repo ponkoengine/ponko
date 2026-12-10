@@ -393,9 +393,10 @@ impl TargetCamera {
         self
     }
 
-    /// The same camera, drawing particles, trails and lines or not (its
-    /// camera's [`particles`](crate::d3::Camera::particles)). A camera
-    /// copied from the main one draws them as the main one does.
+    /// The same camera, drawing particles, trails, lines and the rain and
+    /// snow round it ([`Precipitation`](crate::render::Precipitation)) or
+    /// not (its camera's [`particles`](crate::d3::Camera::particles)). A
+    /// camera copied from the main one draws them as the main one does.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;
@@ -489,6 +490,13 @@ pub(crate) fn oblique(view_proj: Mat4, view: Mat4, plane: Vec4) -> Mat4 {
     let z = Vec4::from_array(rows[3]) - c / c.dot(q);
     rows[2] = z.to_array();
     Mat4::from_cols_array_2d(&rows).transpose() * view
+}
+
+/// `plane` (`n · p + d >= 0` kept) measured from `origin`: the same plane
+/// for points `p - origin`, its distance worked out in `f64`.
+pub(crate) fn plane_from(plane: Vec4, origin: Vec3) -> Vec4 {
+    let d = f64::from(plane.w) + plane.truncate().as_dvec3().dot(origin.as_dvec3());
+    plane.truncate().extend(d as f32)
 }
 
 /// Whether `p` is on the kept side of `plane`.

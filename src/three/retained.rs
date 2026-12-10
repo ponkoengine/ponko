@@ -566,6 +566,9 @@ struct Source<'a> {
     /// Its [`ModelEmissive`](super::ModelEmissive) strength, 1 without (the
     /// shader reads it from the model matrix's spare fourth slot).
     emissive: f32,
+    /// Its [`ModelFade`](super::ModelFade) dither, 0 without (see
+    /// [`Instance3D::with_fade`]).
+    fade: f32,
     /// Its [`ShadowMesh`]: [`OWN_SHADOW`] without one, [`NO_SHADOW`] for
     /// `ShadowMesh(None)`.
     shadow: u32,
@@ -587,8 +590,8 @@ struct Source<'a> {
 }
 
 /// What a model's instance is made from: rotation, position, scale, tint,
-/// decal layers, lightmap entry, emissive strength.
-const KEPT: usize = 17;
+/// decal layers, lightmap entry, emissive strength, fade.
+const KEPT: usize = 18;
 
 const OWN_SHADOW: u32 = u32::MAX;
 const NO_SHADOW: u32 = u32::MAX - 1;
@@ -605,7 +608,7 @@ type ModelItem<'a> = (
     Option<&'a ShadowOnly>,
     Option<&'a crate::camera::RenderLayers>,
     Option<&'a super::Lightmapped>,
-    Option<&'a super::ModelEmissive>,
+    (Option<&'a super::ModelEmissive>, Option<&'a super::ModelFade>),
 );
 
 impl<'a> Source<'a> {
@@ -622,7 +625,7 @@ impl<'a> Source<'a> {
         shadow_only: Option<&ShadowOnly>,
         (layers, culler): (Option<&crate::camera::RenderLayers>, &Culler<'_>),
         lightmap: Option<&super::Lightmapped>,
-        emissive: Option<&super::ModelEmissive>,
+        (emissive, fade): (Option<&super::ModelEmissive>, Option<&super::ModelFade>),
     ) -> Self {
         let bits = layers.copied().unwrap_or_default().0;
         let swap = culler.swap(model.mesh.id);
@@ -632,6 +635,7 @@ impl<'a> Source<'a> {
             receives: super::projected::receiver_mask(receives),
             lightmap: lightmap_slot(lightmap),
             emissive: emissive.map_or(1.0, super::ModelEmissive::strength),
+            fade: fade.map_or(0.0, super::ModelFade::dither),
             shadow: match shadow {
                 None => OWN_SHADOW,
                 Some(ShadowMesh(None)) => NO_SHADOW,
@@ -689,6 +693,7 @@ impl<'a> Source<'a> {
             self.receives,
             self.lightmap,
             self.emissive,
+            self.fade,
         ]
     }
 
@@ -731,6 +736,7 @@ impl<'a> Source<'a> {
             receives,
             lightmap,
             emissive,
+            fade,
         ] = self.kept();
         let words = [
             pair(qx, qy),
@@ -741,7 +747,9 @@ impl<'a> Source<'a> {
             pair(r, g),
             pair(b, a),
             join(receives.to_bits(), self.mesh()) ^ u64::from(emissive.to_bits()).rotate_left(41),
-            join(self.shadow, self.material) ^ u64::from(lightmap.to_bits()).rotate_left(23),
+            join(self.shadow, self.material)
+                ^ u64::from(lightmap.to_bits()).rotate_left(23)
+                ^ u64::from(fade.to_bits()).rotate_left(7),
             // The part list by its content (most models have none).
             u64::from(self.skeleton)
                 | u64::from(self.shadow_only) << 1 ^ u64::from(self.reach.to_bits()).rotate_left(32)
@@ -765,6 +773,7 @@ impl<'a> Source<'a> {
     fn instance(&self) -> Instance3D {
         let mut model = self.transform.matrix().to_cols_array_2d();
         model[0][3] = self.receives;
+        model[1][3] = self.fade;
         model[2][3] = self.lightmap;
         model[3][3] = self.emissive;
         Instance3D {
@@ -782,8 +791,8 @@ pub(crate) fn lightmap_slot(lightmap: Option<&super::Lightmapped>) -> f32 {
 
 /// The model as the GPU reads it, from what was kept to make its instance
 /// (see [`Source::kept`]). The matrix's fourth row would be (0, 0, 0, 1): its
-/// first slot holds the decal layers the model takes, its third the lightmap
-/// entry and its fourth the emissive strength.
+/// first slot holds the decal layers the model takes, its second the fade,
+/// its third the lightmap entry and its fourth the emissive strength.
 fn instance_of(kept: [f32; KEPT]) -> Instance3D {
     let [
         qx,
@@ -803,6 +812,7 @@ fn instance_of(kept: [f32; KEPT]) -> Instance3D {
         receives,
         lightmap,
         emissive,
+        fade,
     ] = kept;
     let transform = Transform3D {
         rotation: Quat::from_xyzw(qx, qy, qz, qw),
@@ -811,6 +821,7 @@ fn instance_of(kept: [f32; KEPT]) -> Instance3D {
     };
     let mut model = transform.matrix().to_cols_array_2d();
     model[0][3] = receives;
+    model[1][3] = fade;
     model[2][3] = lightmap;
     model[3][3] = emissive;
     Instance3D {
@@ -1198,7 +1209,7 @@ type ModelChanged = Or<(
     )>,
     Changed<crate::camera::RenderLayers>,
     Changed<super::Lightmapped>,
-    Changed<super::ModelEmissive>,
+    Or<(Changed<super::ModelEmissive>, Changed<super::ModelFade>)>,
 )>;
 
 /// Turns on change tracking for every component a model is collected from.
@@ -1214,6 +1225,7 @@ fn track_model_changes(world: &mut World) {
     world.track_changes::<crate::camera::RenderLayers>();
     world.track_changes::<super::Lightmapped>();
     world.track_changes::<super::ModelEmissive>();
+    world.track_changes::<super::ModelFade>();
     world.track_changes::<SkinOf>();
 }
 
@@ -1231,6 +1243,7 @@ fn removed_models(world: &World, since: Tick, out: &mut Vec<ponko_ecs::Entity>) 
     out.extend_from_slice(world.removed_since::<crate::camera::RenderLayers>(since));
     out.extend_from_slice(world.removed_since::<super::Lightmapped>(since));
     out.extend_from_slice(world.removed_since::<super::ModelEmissive>(since));
+    out.extend_from_slice(world.removed_since::<super::ModelFade>(since));
     out.extend_from_slice(world.removed_since::<SkinOf>(since));
 }
 

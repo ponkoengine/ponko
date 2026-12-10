@@ -233,7 +233,7 @@ impl SpatialState {
     }
 }
 
-fn gain(distance: f32, settings: AudioSettings3D) -> f32 {
+pub(super) fn gain(distance: f32, settings: AudioSettings3D) -> f32 {
     let min = settings.min_distance.max(0.001);
     let max = settings.max_distance.max(min + 0.001);
     if distance >= max {
@@ -260,10 +260,10 @@ fn gain(distance: f32, settings: AudioSettings3D) -> f32 {
         }
     }
 }
-fn pan(offset: Vec3, rotation: Quat) -> f32 {
+pub(super) fn pan(offset: Vec3, rotation: Quat) -> f32 {
     offset.normalize_or_zero().dot(rotation * Vec3::X).clamp(-1.0, 1.0)
 }
-fn doppler(direction: Vec3, emitter: Vec3, listener: Vec3, factor: f32) -> f32 {
+pub(super) fn doppler(direction: Vec3, emitter: Vec3, listener: Vec3, factor: f32) -> f32 {
     let factor = factor.max(0.0);
     let radial = |velocity: Vec3| (velocity.dot(direction) * factor).clamp(-300.0, 300.0);
     ((343.0 + radial(listener)) / (343.0 + radial(emitter))).clamp(0.25, 4.0)
@@ -385,6 +385,9 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
             });
         }
     }
+    // Ambient emitters are placed in absolute coordinates: the ears too.
+    let ears = ctx.gfx.world_origin().to_absolute(listener.position);
+    ctx.audio.update_ambient(ears, listener.rotation, velocity, dt);
     let mut i = 0;
     while i < ctx.audio.backend.spatial.voices.len() {
         let voice = &mut ctx.audio.backend.spatial.voices[i];

@@ -459,6 +459,11 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<RenderLayers>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::camera::CameraTarget>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);
+        let _ = crate::reflect::WorldReflect::describe_component(
+            &mut world,
+            "SaveRegion",
+            crate::reflect::ValueSchema::Unsigned,
+        );
         crate::reflect::reflect_sprite(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::PointLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::SpotLight2D>(&mut world);

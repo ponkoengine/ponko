@@ -13,7 +13,7 @@
 //! `PONKO_RENDER_SAMPLES`, `PONKO_RENDER_QUALITY`, `PONKO_RENDER_SCALE`,
 //! `PONKO_RENDER_MATCHED`, `PONKO_RENDER_TAA`, `PONKO_RENDER_SHADOW_FILTER`,
 //! `PONKO_RENDER_VIEWS`, `PONKO_RENDER_GPU_EVERY`, `PONKO_RENDER_SHADOW_REFRESH`,
-//! `PONKO_RENDER_SHADOW_LAG`, `PONKO_SHADOW_WORKLOAD`,
+//! `PONKO_RENDER_SHADOW_LAG`, `PONKO_RENDER_UPDATE_MATERIAL`, `PONKO_SHADOW_WORKLOAD`,
 //! and the outputs `PONKO_RENDER_CSV`, `PONKO_RENDER_FRAMES_CSV` and
 //! `PONKO_RENDER_PNG`. `PONKO_GPU_TIER` opens the device as a weaker GPU.
 //! `PONKO_ALLOC_SITES=n` draws `n` more frames and prints where their
@@ -87,6 +87,11 @@ fn settings() -> Result<Settings, String> {
     setup.gpu_timing_every = match number("PONKO_RENDER_GPU_EVERY", 1)? {
         0 => return Err("PONKO_RENDER_GPU_EVERY=0 is not a number of frames: 1 times every frame".to_owned()),
         n => u32::try_from(n).map_err(|_| format!("PONKO_RENDER_GPU_EVERY={n} is too large"))?,
+    };
+    setup.update_material = match env("PONKO_RENDER_UPDATE_MATERIAL").as_deref().map(str::trim) {
+        None | Some("0") => false,
+        Some("1") => true,
+        Some(other) => return Err(format!("PONKO_RENDER_UPDATE_MATERIAL={other} is not 0 or 1")),
     };
     let frames = number("PONKO_RENDER_FRAMES", 600)?;
     if frames == 0 {

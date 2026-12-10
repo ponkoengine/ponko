@@ -70,6 +70,9 @@ pub struct TerrainMaterialDesc {
     pub layer_size: [f32; TERRAIN_LAYERS],
     /// 0 is mirror-smooth, 1 fully rough. Default 0.9.
     pub roughness: f32,
+    /// How much wetness and settled snow show on the ground
+    /// ([`MaterialDesc::weathering`]), 0 to 1. Default 0.
+    pub weathering: f32,
 }
 
 impl TerrainMaterialDesc {
@@ -93,6 +96,7 @@ impl TerrainMaterialDesc {
             weights_size: size,
             layer_size: [4.0; TERRAIN_LAYERS],
             roughness: 0.9,
+            weathering: 0.0,
         }
     }
 
@@ -105,6 +109,8 @@ impl TerrainMaterialDesc {
         layer_size: [f32; TERRAIN_LAYERS] => with_layer_size;
         /// Sets [`roughness`](Self::roughness).
         roughness: f32 => with_roughness;
+        /// Sets [`weathering`](Self::weathering): how much wetness and snow show.
+        weathering: f32 => with_weathering;
     }
 
     /// Says what's wrong, if anything.
@@ -380,6 +386,7 @@ impl Graphics {
         ];
         Ok(MaterialDesc {
             roughness: desc.roughness,
+            weathering: desc.weathering,
             shader: Some(shader),
             custom,
             custom_arrays: arrays,
@@ -551,6 +558,14 @@ impl Heightfield {
             n,
             size,
         }
+    }
+
+    /// [`new`](Self::new) keeping `heights` instead of copying them; for
+    /// heights the caller checked already.
+    pub(crate) fn from_vec(heights: Vec<f32>, size: f32) -> Self {
+        let n = (heights.len() as f64).sqrt() as usize;
+        debug_assert!(n >= 2 && n * n == heights.len() && size > 0.0);
+        Self { heights, n, size }
     }
 
     /// How wide the tile is.

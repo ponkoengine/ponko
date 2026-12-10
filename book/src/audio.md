@@ -534,7 +534,9 @@ frees up (a louder sound ends, the player walks closer) they are heard
 again from where they would be by then. A sound nobody can hear (beyond its
 maximum distance, on a muted bus, at volume 0) is always virtual. A heard
 sound keeps its place until a virtual one is clearly louder, so two sounds
-of about the same loudness don't take turns.
+of about the same loudness don't take turns. Going virtual fades a sound out
+over 10 ms, and being heard again from the middle of the sound fades it in
+over 10 ms, so a steal doesn't click.
 
 A positional source's `priority` can change while it plays: the frame's
 positional update passes the new value on, so a sound that becomes
@@ -592,6 +594,93 @@ on an idle machine (2026-11-20), medians:
 The game side is moving every source to the listener and ranking the
 voices; the mix runs on the audio thread. The 95th percentiles are close to
 the medians (0.93 and 1.36 ms for the mix).
+
+## Ambience across a large world
+
+Entity sources suit a level: each is a voice, followed every frame. A
+world of thousands of square kilometres has thousands of rivers, coasts,
+forests, town squares and machines, and only a few dozen of them are ever
+in earshot. Register those as **ambient emitters** (feature `3d`), once,
+and the engine decides each frame which ones play:
+
+```rust
+# use ponko::prelude::*;
+use ponko::audio::{AmbientEmitter, AmbientShape};
+use ponko::math::DVec3;
+# fn setup(ctx: &mut Ctx, surf: Sound, birds: Sound, pump: Sound) {
+let settings = ponko::d3::AudioSettings::default().with_min_distance(20.0).with_max_distance(600.0);
+// A coast, heard from its nearest point as the player travels along it.
+let coast = AmbientShape::polyline(vec![
+    DVec3::new(1_000_000.0, 0.0, 20_000.0),
+    DVec3::new(1_004_000.0, 0.0, 20_900.0),
+    DVec3::new(1_009_000.0, 0.0, 20_400.0),
+]);
+ctx.audio.add_ambient(AmbientEmitter::new(surf, coast).with_settings(settings));
+// A forest: from its edge outside, all around inside.
+let forest = AmbientShape::region(DVec3::new(1_002_000.0, 0.0, 18_000.0), DVec3::new(1_006_000.0, 40.0, 19_500.0));
+ctx.audio.add_ambient(AmbientEmitter::new(birds, forest).with_settings(settings.with_max_distance(300.0)));
+// A machine on a vehicle: move it each frame with `set_ambient_shape`.
+let at = DVec3::new(1_003_000.0, 0.0, 19_800.0);
+let engine = ctx.audio.add_ambient(AmbientEmitter::new(pump, AmbientShape::point(at)).with_priority(200));
+ctx.audio.set_ambient_shape(engine, AmbientShape::point(at + DVec3::X));
+# }
+```
+
+- An emitter costs nothing while it is out of earshot: no voice and no
+  decoding. Within its `max_distance` (at most 100 km) it gets a voice,
+  and the [voice limits](#voice-limits) rank it with every other sound;
+  past them it is virtual.
+- The engine files each emitter in a grid of 256 m cells on the ground
+  plane, in every cell it can be heard from, and each frame measures only
+  the emitters filed under the listener's cell. A long river is filed by
+  segment, along a band, so the frame measures only its segments nearby.
+- Shapes: `point`, `line`, `polyline` (in order) and `region` (an
+  axis-aligned box). An area is heard from its point nearest the
+  listener; inside a region the sound is all around. Within the minimum
+  distance the panning narrows to the middle, so walking along a river
+  bank or out of a forest doesn't swing the sound from ear to ear.
+- `settings` are a positional sound's: volume, speed, bus, effects, the
+  minimum and maximum distance and the rolloff (logarithmic, which is
+  inverse distance, linear or a keyed curve). An emitter always loops,
+  and starts where its loop would be had it played all along, each at its
+  own offset, so twenty forests of one recording don't play in step.
+  Doppler applies to points; an area's nearest point sliding along isn't
+  motion.
+- Positions are absolute `DVec3`s. The listener is put among them
+  through the [world origin](3d.md#large-worlds), so a game that shifts
+  the origin moves nothing here. With the origin kept near the player,
+  distances and directions stay exact to well under a millimetre 1,000 km
+  out; without shifting, the listener's own `f32` position is 6 cm apart
+  there, as everything else in the game is.
+- `ambient_heard(id)` says how an emitter in earshot is heard (its voice,
+  nearest point, distance, gain and pan), `ambient_stats()` how many there
+  are, how many grid entries the last frame measured and how many are in
+  earshot. `set_ambient_settings`, `set_ambient_priority` and
+  `remove_ambient` change or remove one; a voice leaving earshot or
+  removed fades out over 0.1 s.
+- No allocation happens in a frame unless a voice starts.
+
+Measured with `cargo run --release -p ponko_bench --features audio --
+audio-world`: looping sources scattered over a 40 × 40 km world, each heard
+up to 100–600 m away, a listener driving through at 30 m/s, the mix
+rendered offline at 48 kHz. Apple M4 Max, a machine shared with other
+builds (2026-12-10), medians of three runs:
+
+| Sources | As | Game side of a frame | Heap kept | Heard / virtual |
+|---|---|---|---|---|
+| 10,000 | entity sources | 0.70 ms | 17.3 MiB | 5 / 9,995 |
+| 10,000 | ambient emitters | 0.00046 ms | 7.5 MiB | 5 / 0 |
+| 100,000 | entity sources | 18 ms | 130 MiB | 30 / 99,970 |
+| 100,000 | ambient emitters | 0.0027 ms | 47 MiB | 30 / 1 |
+
+The ambient frame measured 11 grid entries for 10,000 emitters and 59 for
+100,000. Registering 100,000 entity sources took 5 to 25 s (each start
+looks at every voice); 100,000 ambient emitters took 36 to 150 ms. Mixing
+costs the same either way (0.09 ms for 5 voices, 0.41 ms for 31): only the
+heard voices are mixed. The few allocations a frame (0.6 and 1.4 on
+average) are voices starting as emitters come into earshot.
+
+There are no C or C++ functions for ambient emitters yet.
 
 ## Output devices
 

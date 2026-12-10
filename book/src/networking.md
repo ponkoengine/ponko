@@ -417,10 +417,56 @@ fn show_pending(ctx: &mut Ctx) {
 }
 ```
 
+**Desyncs and resyncs** work as [in a classic session](#staying-in-sync),
+with the server as the reference: every client sends its check
+(`checksum_every`, with the game's `StateHash` sections) to the server,
+which compares it with its own and sends its own back. A difference is
+named on the server and on the client, each naming the other, with the
+section and the tick, in `ctx.net.desync()`, in `ctx.net.desyncs()` for
+that one tick and in a report with `desync_reports`. With
+`Net::resyncs(max)` on the server, a client whose game differs takes the
+server's state again through the same capture and download as a join,
+runs the ticks since and keeps its slot; the server and the other clients
+never wait for it. `ctx.net.player_link(player).resyncs` counts them on
+the server. After `max` resyncs the next desync drops the client: the
+server lists it in `ctx.net.drops()` with `DropReason::Desynced`, every
+peer sees it leave in the same tick, and the client's session ends with
+that reason; it may rejoin with its token. A joiner whose loaded state
+differs from the server's is refused, as in a classic session.
+
+```rust
+use ponko::net::{Net, ServeOptions, StateSections};
+# use ponko::prelude::*;
+# struct Economy { hash: u64 }
+# fn main() -> std::io::Result<()> {
+let options = ServeOptions::default().with_dedicated(true).with_max_players(64);
+let server = Net::serve("0.0.0.0:7777", options)?
+    .checksum_every(60)
+    .state_hash(|world: &World, sections: &mut StateSections| {
+        sections.hash("economy", world.resource::<Economy>().hash);
+    })
+    .resyncs(3)
+    .desync_reports("desync-reports");
+# let _ = server;
+# Ok(())
+# }
+```
+
+**Many joins at once.** Joins and resyncs that ask within about two
+seconds of each other share one capture of the state: the game thread
+copies it once, a background job encodes it, and every client downloads
+the same bytes. The server sends each client its chunks at a pace it
+learns from that client's acknowledgements (a window that grows while
+chunks arrive and halves when they are lost), so a slow link doesn't take
+bandwidth from the others, and it spreads a flush over the clients in
+turn. While a capture is shared, the server keeps the ticks since it.
+
 `Net::serve_loopback(clients, options, link)` connects a server and its
 clients in memory over a `LoopbackLink` that loses, delays and reorders
-packets, for tests: `tests/net_served.rs` runs 64 players, a client that
-stalls, late inputs and a drop and rejoin with it.
+packets, for tests: `tests/net_served.rs` runs 64 and 128 players, a
+client that stalls, late inputs and a drop and rejoin with it;
+`tests/net_desync.rs` a served client that diverges and resyncs, and one
+dropped after its resyncs.
 
 What it costs and what it doesn't do yet:
 
@@ -436,6 +482,15 @@ What it costs and what it doesn't do yet:
   160 µs with 64, on one desktop machine running every client as well.
 - A warm server and client allocate nothing per tick
   (`tests/net_served_alloc.rs`).
+- Thirty-two clients joining a running server with a 50 MiB state within
+  one second (`many_joins_cost` in `tests/net_served_joins.rs`, release
+  build, in memory with 2 ms each way): one capture, which held the game
+  thread about 1 ms and encoded in 12 ms on a job; the server's memory
+  grew by 52 MiB, about the state once; the joins took 1.2 to 2.7 s, and
+  the longest gap between ticks on the server and the clients already in
+  stayed at 19 to 24 ms (17 ms before the joins). Before captures were
+  shared it took 25 captures and 1.2 GiB. Over UDP on one loaded machine
+  the same burst moved about 67 MiB/s, so the last joiner took 24 s.
 
 - Over UDP and WebSocket (`accept_web`) only: not yet through Steam or the
   lobby relay, and Rust only (no C or C++ binding yet).

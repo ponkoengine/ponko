@@ -121,7 +121,7 @@ fn apply_decals(s_in: Surface, geometric: vec3<f32>, layers: u32, dp_x: vec3<f32
 // the light tiles in the camera's view too (tests), z unused, w the probe
 // spacing; frame.gi[1]: xyz probes along each axis, w the
 // intensity (0: off); frame.gi[2]: xyz the grid's lowest probe (in probe
-// cells), w the rows of tiles.
+// cells, from zero also with camera-relative rendering), w the rows of tiles.
 @group(0) @binding(10) var gi_atlas: texture_2d<f32>;
 
 // The octahedral map of unit direction `d`: -1 to 1 in each axis.
@@ -160,12 +160,18 @@ fn gi_light(world: vec3<f32>, n: vec3<f32>, view: vec3<f32>) -> vec4<f32> {
     }
     let spacing = frame.gi[0].w;
     let counts = frame.gi[1].xyz;
-    let lowest = frame.gi[2].xyz;
     let rows = frame.gi[2].w;
+    // `world` is measured from the render origin (camera-relative
+    // rendering; zero with it off): that is whole probe cells, `shift`, and
+    // the rest, `rest`. Cells are counted from the render origin's below,
+    // and turned back into the grid's own (from zero) where they pick slots.
+    let shift = round(frame.render_origin.xyz / spacing);
+    let rest = frame.render_origin.xyz - shift * spacing;
+    let lowest = frame.gi[2].xyz - shift;
     // Looked up a little off the surface, towards the normal and the
     // viewer, so a surface doesn't shadow itself in its probes' distances.
     let p = world + (n * 0.2 + view * 0.1) * spacing;
-    let local = p / spacing - lowest;
+    let local = (p + rest) / spacing - lowest;
     let base = clamp(floor(local), vec3<f32>(0.0), counts - 2.0);
     let t = clamp(local - base, vec3<f32>(0.0), vec3<f32>(1.0));
     // The settled tiles (64 tiles of 8 texels to the right), except in the
@@ -176,8 +182,9 @@ fn gi_light(world: vec3<f32>, n: vec3<f32>, view: vec3<f32>) -> vec4<f32> {
     var covered = 0.0;
     for (var i = 0u; i < 8u; i++) {
         let offset = vec3<f32>(f32(i & 1u), f32((i >> 1u) & 1u), f32((i >> 2u) & 1u));
-        let cell = lowest + base + offset;
-        let probe = cell * spacing;
+        let near = lowest + base + offset;
+        let probe = near * spacing - rest;
+        let cell = near + shift;
         let corner = mix(1.0 - t, t, offset);
         let trilinear = corner.x * corner.y * corner.z;
         // The probe's slot and tiles (the grid wraps around in its slots).
@@ -636,8 +643,64 @@ fn surface_at(in: VertexOut, front: bool) -> Surface {
     ponko_translucency_value = vec3<f32>(0.0);
     ponko_specular_occlusion_value = 1.0;
     s = surface(s);
+    s = ponko_weathered(s, geometric);
     s.roughness = clamp(s.roughness, 0.03, 1.0);
     s.metallic = clamp(s.metallic, 0.0, 1.0);
+    return s;
+}
+
+// A number in 0..1 for lattice point `i`, repeating every `n` points.
+fn ponko_weather_hash(i: vec2<f32>, n: f32) -> f32 {
+    let w = vec2<u32>(i - floor(i / n) * n);
+    var h = w.x * 0x27d4eb2du ^ (w.y * 0x165667b1u + 0x9e3779b9u);
+    h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
+    h = (h ^ (h >> 12u)) * 0x297a2d39u;
+    return f32((h ^ (h >> 15u)) >> 8u) / 16777216.0;
+}
+
+// Smooth value noise in 0..1 over cells `cell` metres wide that repeats
+// every 1,024 m (the render origin's grid), so a pattern fixed to the
+// world stays put when camera-relative rendering moves its origin.
+fn ponko_weather_noise(xz: vec2<f32>, cell: f32) -> f32 {
+    let n = round(1024.0 / cell);
+    let p = xz / cell;
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = ponko_weather_hash(i, n);
+    let b = ponko_weather_hash(i + vec2<f32>(1.0, 0.0), n);
+    let c = ponko_weather_hash(i + vec2<f32>(0.0, 1.0), n);
+    let d = ponko_weather_hash(i + vec2<f32>(1.0, 1.0), n);
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// The rain and snow on a surface whose material has weathering
+// (`MaterialDesc::weathering`, `material.uv_transform[1].w`): wet, it
+// darkens (less where it is metal) and turns glossy, most on its upward
+// faces, where water lies; snow settles on its upward faces, in patches
+// while thin, filling in the surface's bumps. `geometric`: the face's
+// normal before any normal map. Each amount is scaled by the
+// precipitation's map at the surface (`ponko_weather_at`).
+fn ponko_weathered(s_in: Surface, geometric: vec3<f32>) -> Surface {
+    var s = s_in;
+    let k = material.uv_transform[1].w;
+    if k <= 0.0 || drawing_shadows() || s.unlit || (frame.weather.y <= 0.0 && frame.weather.z <= 0.0) {
+        return s;
+    }
+    let weather = ponko_weather_at(s.world) * k;
+    let up = smoothstep(0.3, 0.85, geometric.y);
+    // Patches first in hollows of the noise, then everywhere.
+    let lumps = 0.65 * ponko_weather_noise(s.world.xz, 1.7) + 0.35 * ponko_weather_noise(s.world.xz, 0.37);
+    let threshold = lumps * 0.8;
+    let snow = smoothstep(threshold, threshold + 0.2, weather.z * up);
+    let wet = weather.y * (1.0 - snow);
+    let porous = 1.0 - s.metallic;
+    s.albedo *= 1.0 - 0.5 * wet * porous;
+    s.roughness = mix(s.roughness, s.roughness * mix(0.45, 0.15, up), wet);
+    s.albedo = mix(s.albedo, vec3<f32>(0.86, 0.89, 0.93), snow);
+    s.roughness = mix(s.roughness, 0.8, snow);
+    s.metallic = mix(s.metallic, 0.0, snow);
+    s.normal = normalize(mix(s.normal, geometric, snow));
     return s;
 }
 

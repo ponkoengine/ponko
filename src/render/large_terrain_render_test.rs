@@ -2,11 +2,17 @@
 //! ground: tiles of different levels meet without a crack, and without
 //! their skirts (the negative control) the cracks show. From above: tiles
 //! show colours of their own at every level, and without them (the
-//! negative control) the ground is one colour. Skips without a GPU.
+//! negative control) the ground is one colour. A marker put where a ray
+//! through the middle of the picture meets the ground sits on the drawn
+//! ground from near and far, and one put where `f32` world coordinates
+//! would have it (the negative control) does not. A terrain that took its
+//! detail from the camera fading in over another (`update_for`) looks the
+//! same when that camera takes over: no pop; one that took it from the
+//! main camera (the negative control) changes. Skips without a GPU.
 use super::gpu::GpuTexture;
 use super::gpu3d::*;
 use crate::prelude::*;
-use crate::render::{Material, MaterialDesc};
+use crate::render::{Material, MaterialDesc, MeshData, Model};
 use crate::terrain::{LargeTerrain, LargeTerrainDesc, TerrainRegion};
 use crate::three::large_terrain::TestUpload;
 use crate::three::{Frame3D, GpuMaterialDesc, Scene3D, SkinFrame, SkyLight};
@@ -219,11 +225,29 @@ impl Rig {
     /// Updates `terrain` from `eye` until it has everything it wants,
     /// putting each mesh, image and material it makes on the GPU too.
     fn settle(&mut self, terrain: &mut LargeTerrain, eye: Vec3) {
+        self.settle_freeing(terrain, eye, false);
+    }
+
+    /// [`settle`](Self::settle), letting tiles go when `frees`: for a
+    /// terrain without colours, whose freed mesh slots the next meshes
+    /// made on the `Ctx` (and here on the GPU) take over.
+    fn settle_freeing(&mut self, terrain: &mut LargeTerrain, eye: Vec3, frees: bool) {
+        self.settle_with(terrain, frees, |terrain, ctx| terrain.update_from(ctx, eye));
+    }
+
+    /// [`settle_freeing`](Self::settle_freeing) with `update` as each
+    /// update.
+    fn settle_with(
+        &mut self,
+        terrain: &mut LargeTerrain,
+        frees: bool,
+        mut update: impl FnMut(&mut LargeTerrain, &mut Ctx),
+    ) {
         for _ in 0..60_000 {
-            terrain.update_from(&mut self.ctx, eye);
+            update(terrain, &mut self.ctx);
             let stats = terrain.stats();
             assert_eq!(
-                (stats.frees, stats.swaps),
+                (if frees { 0 } else { stats.frees }, stats.swaps),
                 (0, 0),
                 "a freed mesh would renumber the GPU's meshes"
             );
@@ -566,4 +590,243 @@ fn tiles_show_their_own_colours_at_every_level() {
             "one colour without them: {seen:?}"
         );
     }
+}
+
+/// What the marker test saw from one distance: the red pixels of a marker
+/// at the picked point and their middle, and those of the same marker a
+/// little further along the ray (behind the ground, if the point is on it).
+#[derive(Debug)]
+#[allow(dead_code)] // printed
+struct Marked {
+    distance: f32,
+    level: u32,
+    on: usize,
+    middle: Vec2,
+    behind: usize,
+    /// The marker where `f32` world coordinates put it: its red pixels' middle.
+    rounded: Option<Vec2>,
+}
+
+/// The red pixels of `pixels` and where their middle is.
+fn red_pixels(pixels: &[u8]) -> (usize, Vec2) {
+    let (mut count, mut sum) = (0, Vec2::ZERO);
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let i = ((y * SIZE + x) * 4) as usize;
+            let [r, g, b] = [0, 1, 2].map(|c| i32::from(pixels[i + c]));
+            if r > g + 80 && r > b + 80 {
+                count += 1;
+                sum += vec2(x as f32 + 0.5, y as f32 + 0.5);
+            }
+        }
+    }
+    (count, sum / count.max(1) as f32)
+}
+
+/// Ridged ground 2 km wide placed 30,000 km out (where `f32` keeps only
+/// every other metre) and drawn near the origin by the terrain's offset,
+/// seen along one line of sight from 6 m to 3 km from the ground. At each
+/// distance a ray through the middle of the picture is cast, and a red
+/// marker 6 pixels across is drawn where it meets the ground: on the
+/// point, then 4 radii (12 pixels' width) further along the ray. `None` without a GPU.
+fn marked() -> Option<Vec<Marked>> {
+    let mut rig = Rig::new()?;
+    let ground = rig.material(MaterialDesc::color(Color::rgb(0.1, 0.85, 0.1)).with_roughness(1.0));
+    let red = rig.material(MaterialDesc::color(Color::rgb(1.0, 0.0, 0.0)).with_unlit(true));
+    let far = 30_000_000.0f32;
+    let desc = LargeTerrainDesc::new(vec2(far, far), 2048.0, 6)
+        .with_resolution(9)
+        .with_max_uploads(1000)
+        .with_shadows(false);
+    let mut terrain = LargeTerrain::new(desc, ground, move |region: &TerrainRegion, out: &mut [f32]| {
+        let (corner, spacing) = region.exact();
+        let n = region.count();
+        for (k, h) in out.iter_mut().enumerate() {
+            let x = corner[0] + (k % n) as f64 * spacing - f64::from(far);
+            let z = corner[1] + (k / n) as f64 * spacing - f64::from(far);
+            *h = height(x as f32, z as f32);
+        }
+    });
+    // The terrain's middle drawn at the origin.
+    let offset = vec3(far + 1024.0, 0.0, far + 1024.0);
+    terrain.set_offset(&mut rig.ctx, offset);
+    let sphere = MeshData::sphere(1.0, 24);
+    let marker_mesh = rig.ctx.gfx.create_mesh(&sphere, red);
+    rig.renderer.create_mesh_at(
+        &rig.device,
+        marker_mesh.id,
+        &sphere,
+        &[(0..sphere.indices.len() as u32, red)],
+        false,
+    );
+    let scene = &mut rig.ctx.scene3d;
+    scene.lighting.shadows = false;
+    scene.lighting.sun_direction = vec3(0.3, -1.0, 0.2);
+    scene.sky.fog_density = 0.0;
+    scene.camera.far = 20_000.0;
+    let target = vec3(37.3, height(1061.3, 1005.9), -18.1);
+    let along = vec3(0.45, -0.6, 0.35).normalize();
+    let mut seen = Vec::new();
+    // Far first: coming closer mostly adds finer tiles.
+    for distance in [3000.0f32, 600.0, 60.0, 6.0] {
+        let eye = target - along * distance;
+        let camera = &mut rig.ctx.scene3d.camera;
+        camera.position = eye;
+        camera.look_at(target);
+        rig.settle_freeing(&mut terrain, eye, true);
+        let (from, dir) = rig.ctx.scene3d.camera.screen_ray(vec2(SIZE as f32, SIZE as f32) * 0.5);
+        let hit = terrain
+            .cast_ray(from, dir, f32::INFINITY)
+            .expect("the ray meets the ground");
+        // 6 pixels across at that distance.
+        let pixel = 2.0 * hit.distance * (rig.ctx.scene3d.camera.fov_y * 0.5).tan() / SIZE as f32;
+        let radius = 3.0 * pixel;
+        let draw_at = |rig: &mut Rig, at: Vec3| {
+            let marker = rig.ctx.world.spawn((
+                crate::d3::Transform {
+                    position: at,
+                    scale: Vec3::splat(radius),
+                    ..Default::default()
+                },
+                Model::new(marker_mesh),
+                crate::render::ShadowMesh(None),
+            ));
+            let pixels = rig.draw();
+            rig.ctx.world.despawn(marker);
+            pixels
+        };
+        let pixels = draw_at(&mut rig, hit.point);
+        if let Ok(dir) = std::env::var("PONKO_TEST_SHOTS") {
+            let path = format!("{dir}/large_terrain_marker_{distance}.png");
+            image::save_buffer(&path, &pixels, SIZE, SIZE, image::ExtendedColorType::Rgba8).unwrap();
+        }
+        let (on, middle) = red_pixels(&pixels);
+        let (behind, _) = red_pixels(&draw_at(&mut rig, hit.point + dir * radius * 4.0));
+        // Where it would be had the world position been kept in f32.
+        let rounded_point = hit.world.as_vec3() - offset;
+        let rounded = (rounded_point - hit.point).length() > pixel * 4.0;
+        let rounded = rounded.then(|| red_pixels(&draw_at(&mut rig, rounded_point)).1);
+        seen.push(Marked {
+            distance,
+            level: hit.level,
+            on,
+            middle,
+            behind,
+            rounded,
+        });
+    }
+    Some(seen)
+}
+
+#[test]
+fn a_marker_at_a_picked_point_sits_on_the_drawn_ground_from_near_and_far() {
+    let Some(seen) = marked() else {
+        return;
+    };
+    let centre = Vec2::splat(SIZE as f32 * 0.5);
+    for m in &seen {
+        println!("{m:?}");
+        // Not buried: the marker shows, round the middle of the picture.
+        assert!(m.on > 2, "the marker is hidden: {m:?}");
+        assert!((m.middle - centre).length() < 2.0, "the marker is off the ray: {m:?}");
+        // Not floating: a little further along the ray it is behind the ground.
+        assert_eq!(m.behind, 0, "the marker floats in front of the ground: {m:?}");
+    }
+    assert_eq!(
+        seen.last().map(|m| m.level),
+        Some(5),
+        "the finest level answers near the ground"
+    );
+    // The negative control: kept in f32, 30,000 km out, the point lands
+    // metres off, many pixels from the ray when seen from close by.
+    let near = seen.last().unwrap();
+    let rounded = near.rounded.expect("f32 rounding moves the near point by pixels");
+    assert!((rounded - centre).length() > 4.0, "{near:?}");
+}
+
+/// The flat side of a hand-over: a terrain seen from `fading` (a low
+/// camera looking along the ground) while the main camera is `main`, high
+/// above and far off, as a globe's camera is during a fade. Returns the
+/// picture `fading` draws at the end of the fade, with the detail taken
+/// from `fading` (`update_for`) or, for the negative control, from the
+/// main camera (`update`), then the picture once `fading` is the main
+/// camera and the terrain has settled for it. `None` without a GPU.
+fn handed_over(detail_from_fading: bool) -> Option<(Vec<u8>, Vec<u8>)> {
+    let mut rig = Rig::new()?;
+    rig.ctx.scene3d.lighting.sun_direction = vec3(0.3, -1.0, 0.2);
+    rig.ctx.scene3d.lighting.shadows = false;
+    rig.ctx.scene3d.sky.fog_density = 0.0;
+    let ground = rig.material(MaterialDesc::color(Color::rgb(0.9, 0.85, 0.7)));
+    let desc = LargeTerrainDesc::new(vec2(-4000.0, -4000.0), 8000.0, 9)
+        .with_resolution(33)
+        .with_max_screen_error(2.0)
+        .with_shadows(false);
+    let mut terrain = LargeTerrain::new(desc, ground, |region: &TerrainRegion, out: &mut [f32]| {
+        let n = region.count();
+        for j in 0..n {
+            for i in 0..n {
+                let p = region.point(i, j);
+                out[j * n + i] = 40.0 * (p.x / 300.0).sin() * (p.y / 230.0).cos() + height(p.x, p.y);
+            }
+        }
+    });
+    let mut fading = rig.ctx.scene3d.camera;
+    fading.position = vec3(30.0, 140.0, 200.0);
+    fading.look_at(vec3(-200.0, 0.0, -400.0));
+    fading.far = 20_000.0;
+    let mut main = rig.ctx.scene3d.camera;
+    main.position = vec3(30_000.0, 60_000.0, 0.0);
+    main.look_at(Vec3::ZERO);
+    main.far = 200_000.0;
+    rig.ctx.scene3d.camera = main;
+    if detail_from_fading {
+        rig.settle_with(&mut terrain, false, |terrain, ctx| terrain.update_for(ctx, &fading));
+    } else {
+        rig.settle_with(&mut terrain, false, |terrain, ctx| terrain.update(ctx));
+    }
+    // The last frame of the fade, drawn by the fading camera (in a game,
+    // into a target shown over the main camera's picture).
+    rig.ctx.scene3d.camera = fading;
+    let before = rig.draw();
+    // It takes over: the terrain follows the main camera, now `fading`.
+    rig.settle_with(&mut terrain, true, |terrain, ctx| terrain.update(ctx));
+    let after = rig.draw();
+    Some((before, after))
+}
+
+/// How many pixels differ by more than a few steps in any channel.
+fn changed_pixels(a: &[u8], b: &[u8]) -> usize {
+    a.as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.as_chunks::<4>().0)
+        .filter(|(p, q)| p.iter().zip(q.iter()).take(3).any(|(x, y)| x.abs_diff(*y) > 6))
+        .count()
+}
+
+#[test]
+fn a_terrain_detailed_for_the_fading_camera_does_not_pop_when_it_takes_over() {
+    let Some((before, after)) = handed_over(true) else {
+        return;
+    };
+    let ground = before
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[0] > 10 || p[1] > 10)
+        .count();
+    assert!(
+        ground > (SIZE * SIZE / 3) as usize,
+        "the ground fills the picture: {ground}"
+    );
+    let popped = changed_pixels(&before, &after);
+    assert_eq!(popped, 0, "nothing changes when the fading camera takes over");
+    // Negative control: detail chosen for the far main camera is coarse,
+    // and the picture changes as the fine tiles come in.
+    let (coarse, fine) = handed_over(false).expect("a GPU, as above");
+    let popped = changed_pixels(&coarse, &fine);
+    assert!(
+        popped > (SIZE * SIZE / 20) as usize,
+        "detail from the main camera pops at the hand-over: {popped} pixels"
+    );
 }

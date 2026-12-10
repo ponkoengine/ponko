@@ -11,6 +11,8 @@ mod alloc;
 mod archetypes;
 #[cfg(feature = "audio")]
 mod audio3d;
+#[cfg(feature = "audio")]
+mod audio_world;
 mod debug_draw;
 mod determinism;
 mod ecs_suite;
@@ -333,6 +335,8 @@ fn main() {
     skeleton2d::run(&mut b);
     #[cfg(feature = "audio")]
     audio3d::run(&mut b);
+    #[cfg(feature = "audio")]
+    audio_world::run(&mut b);
     ai::run(&mut b);
     #[cfg(feature = "video")]
     video::run(&mut b);

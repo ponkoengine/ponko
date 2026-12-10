@@ -738,7 +738,9 @@ impl Net {
     /// since and goes on, without leaving the session; the others don't
     /// wait. A player who desyncs again after `max` resyncs is dropped
     /// (its slot goes vacant, and its session is lost with the reason).
-    /// Set on the host.
+    /// Set on the host, or on the server of a server-ordered session
+    /// ([`Net::serve`]), where the server's state counts and a client it
+    /// drops is also in [`drops`](Self::drops) and may rejoin.
     ///
     /// ```
     /// let net = ponko::net::Net::host("127.0.0.1:0", 4).unwrap().resyncs(3);
@@ -747,6 +749,9 @@ impl Net {
     #[must_use]
     pub fn resyncs(mut self, max: u32) -> Self {
         if let Some(s) = self.session.as_deref_mut() {
+            s.max_resyncs = max;
+        }
+        if let Some(served::Served::Server(s)) = self.served.as_mut() {
             s.max_resyncs = max;
         }
         self
@@ -1153,7 +1158,7 @@ impl Net {
             stats.tick = tick;
             stats.bytes = blob.len() as u64;
             stats.download = s.resync_asked.or(s.welcomed).map_or(Duration::ZERO, |w| now - w);
-            match join::Arrival::open(&blob, tick) {
+            match join::Arrival::open(blob, tick) {
                 Ok(arrival) => self.arrival = Some(arrival),
                 Err(e) => return self.lose(e),
             }
@@ -1279,18 +1284,29 @@ impl Net {
         if let Some(stats) = &mut self.join_stats {
             stats.load = load;
         }
-        let resync = self.session.as_deref().is_some_and(|s| s.retain_from.is_some());
+        let resync = self.session.as_deref().is_some_and(|s| s.retain_from.is_some())
+            || matches!(&self.served, Some(served::Served::Client(c)) if c.resyncing());
         let what = if resync { "resyncing" } else { "joining" };
         if let Err(e) = result {
             self.lose(format!("{what} at tick {} failed: {e}", arrival.tick));
             return;
         }
-        // The first check: the loaded state against the host's.
+        // The first check: the loaded state against the host's (or the
+        // server's).
+        let (reference, whose) = match &self.served {
+            Some(served::Served::Client(c)) => (c.server(), "server's"),
+            _ => (0, "host's"),
+        };
         let (world_total, ours) = desync::full_hash(world, self.state_hash.as_deref_mut(), &mut self.sections);
         if ours.total != arrival.hash.total {
-            let desync = desync::desync(arrival.tick, 0, (world_total, &ours), (arrival.world, &arrival.hash));
+            let desync = desync::desync(
+                arrival.tick,
+                reference,
+                (world_total, &ours),
+                (arrival.world, &arrival.hash),
+            );
             let error = format!(
-                "{what} at tick {} failed: the loaded state differs from the host's ({desync})",
+                "{what} at tick {} failed: the loaded state differs from the {whose} ({desync})",
                 arrival.tick
             );
             self.log.first = None;
@@ -1909,7 +1925,7 @@ impl Session {
             return;
         };
         let Some(bytes) = t.bytes.clone() else { return };
-        t.due(now, WINDOW, CHUNK_RESEND, &mut self.due);
+        t.due(now, WINDOW, CHUNK_RESEND, usize::MAX, &mut self.due);
         let (capture, tick, addr) = (t.capture, t.tick, self.peers[i].addr);
         for k in 0..self.due.len() {
             let index = self.due[k] as usize;

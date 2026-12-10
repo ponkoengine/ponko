@@ -15,7 +15,7 @@
 use glam::{Mat4, Vec3, Vec4};
 
 use super::Mesh;
-use super::instances::{Batch, InstanceBatch, InstanceBatchOptions};
+use super::instances::{Batch, InstanceBatch, InstanceBatchOptions, InstanceLevel};
 use crate::color::Color;
 use crate::gfx::Graphics;
 
@@ -704,7 +704,8 @@ impl Batch {
     /// travel together share a cell; each cell's box holds the paths its
     /// instances follow (the compute pass works out tighter ones each frame).
     pub(crate) fn paths(
-        mesh: Mesh,
+        levels: &[super::InstanceLevel],
+        legacy_distance: bool,
         paths: &[InstancePath],
         motion: &[PathMotion],
         colors: &[Color],
@@ -738,22 +739,15 @@ impl Batch {
                 [m.path as i32, along.clamp(i32::MIN as f32, i32::MAX as f32) as i32, 0]
             })
             .collect();
-        let level = super::InstanceLevel {
-            mesh,
-            min_distance: 0.0,
-            max_distance: options.max_distance,
-            camera: true,
-            shadows: true,
-        };
         let mut batch = Batch::keyed(
-            &[level],
+            levels,
             &transforms,
             colors,
             &[],
             &[],
             options,
             bounds,
-            true,
+            legacy_distance,
             Some(&keys),
         );
         state.motion = vec![[[0.0; 4]; 2]; given.len()];
@@ -923,7 +917,69 @@ impl Graphics {
             .assets3d
             .live_bounds(mesh.id)
             .expect("path batch: mesh is freed or foreign; create a live mesh in this game");
-        let batch = Batch::paths(mesh, paths, motion, colors, options, bounds);
+        let level = InstanceLevel {
+            mesh,
+            min_distance: 0.0,
+            max_distance: options.max_distance,
+            camera: true,
+            shadows: true,
+        };
+        let batch = Batch::paths(&[level], true, paths, motion, colors, options, bounds);
+        self.add_instance_batch(batch)
+    }
+
+    /// [`create_path_batch`](Self::create_path_batch) with distance levels:
+    /// each instance draws the level whose band holds its distance from
+    /// the camera, as in a batch made with
+    /// [`create_instance_batch_levels`](Self::create_instance_batch_levels)
+    /// (the bands, `camera` and `shadows` mean the same, and
+    /// `options.max_distance` isn't used). [`MeshLevels`](crate::render::MeshLevels)
+    /// and [`LodGroup::instance_levels`](crate::render::LodGroup::instance_levels)
+    /// make the bands from a mesh's levels:
+    /// `levels.lod_group().instance_levels(1.0, fov, &ctx.scene3d.lod)`.
+    ///
+    /// Where the device has compute culling, the level is picked for each
+    /// instance on the GPU, in the culling pass that follows the one that
+    /// places it, so a frame still uploads no instance data and the CPU does
+    /// nothing per instance. Levels switch at once at their band's edge.
+    /// On WebGL2, or with [`BatchCulling::PreferCpu`](crate::render::BatchCulling),
+    /// the engine places the instances on the CPU and picks their levels
+    /// there, as for a batch of standing instances.
+    ///
+    /// # Panics
+    ///
+    /// Those of [`create_path_batch`](Self::create_path_batch), and those of
+    /// `create_instance_batch_levels` for the levels.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// use ponko::render::{InstanceBatchOptions, InstanceLevel, InstancePath, MaterialDesc, MeshData, PathMotion};
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     let mat = ctx.gfx.create_material(MaterialDesc::default());
+    ///     let detailed = ctx.gfx.create_mesh(&MeshData::sphere(1.0, 32), mat);
+    ///     let cheap = ctx.gfx.create_mesh(&MeshData::cube(2.0), mat);
+    ///     let levels = [
+    ///         InstanceLevel { mesh: detailed, min_distance: 0.0, max_distance: 80.0, camera: true, shadows: true },
+    ///         InstanceLevel { mesh: cheap, min_distance: 80.0, max_distance: f32::INFINITY, camera: true, shadows: true },
+    ///     ];
+    ///     let road = InstancePath::polyline(vec![Vec3::ZERO, vec3(1000.0, 0.0, 0.0)]).with_closed(true);
+    ///     let cars: Vec<PathMotion> = (0..50).map(|i| PathMotion::new(0, i as f32 * 40.0, 15.0)).collect();
+    ///     let traffic = ctx.gfx.create_path_batch_levels(&levels, &[road], &cars, &[], InstanceBatchOptions::default());
+    ///     assert_eq!(ctx.gfx.instance_batch_len(traffic), Some(50));
+    /// });
+    /// ```
+    pub fn create_path_batch_levels(
+        &mut self,
+        levels: &[InstanceLevel],
+        paths: &[InstancePath],
+        motion: &[PathMotion],
+        colors: &[Color],
+        options: InstanceBatchOptions,
+    ) -> InstanceBatch {
+        let bounds = self
+            .instance_level_bounds(levels)
+            .expect("path batch: a level's mesh is freed or foreign; create live meshes in this game");
+        let batch = Batch::paths(levels, false, paths, motion, colors, options, bounds);
         self.add_instance_batch(batch)
     }
 
