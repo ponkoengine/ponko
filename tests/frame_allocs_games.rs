@@ -108,8 +108,8 @@ const BOUNDS: [(&str, f32, &str); 4] = [
     ),
     (
         "Coin Dash walk-through",
-        14.0,
-        "the HUD's lines (formatted strings in a new list each frame), the smoke player",
+        9.0,
+        "the HUD's lines (`Strings::format` into new strings, in a new list each frame), the smoke player",
     ),
     (
         "Ember Hop walk-through",
@@ -118,9 +118,9 @@ const BOUNDS: [(&str, f32, &str); 4] = [
     ),
     (
         "Shard Grove walk-through",
-        68.0,
-        "rapier's contact manifolds, navmesh-rs's queries (the crawlers and the smoke player), the save file check, \
-         the 3D UI panels",
+        57.0,
+        "rapier's contact manifolds, navmesh-rs's queries (each builds its node pools: the crawlers and the smoke \
+         player), the HUD's screens and notices (cloned and formatted each frame)",
     ),
 ];
 

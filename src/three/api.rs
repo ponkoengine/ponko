@@ -1139,6 +1139,125 @@ impl Graphics {
         Ok(self.mesh_from_parts(data, &[(0..data.indices.len() as u32, material)], None, Vec::new()))
     }
 
+    /// Replaces `mesh`'s triangles with `data`, keeping the handle: every
+    /// [`Model`](crate::render::Model), [`LodGroup`](crate::render::LodGroup),
+    /// [`ShadowMesh`](crate::render::ShadowMesh), instance batch and batch
+    /// level that shows it draws the new geometry from the next frame, with
+    /// its shadows, bounds and culling following. For geometry redrawn as
+    /// the player works (a road or wall being dragged out, a selection
+    /// outline, a preview of something about to be built, ground being
+    /// dug), without making a mesh, pointing every user at it and freeing
+    /// the old one each frame.
+    ///
+    /// The new geometry goes where the old was in the shared mesh storage
+    /// when it fits (the rest is freed), and moves when it doesn't (the old
+    /// place is freed), so updating every frame neither grows the storage
+    /// nor uses new handles. It is drawn with the mesh's material.
+    ///
+    /// Instance batches showing the mesh (in any of their levels) are built
+    /// again around its new bounds and uploaded whole, as
+    /// [`update_instance_batch`](Self::update_instance_batch) would, at a cost
+    /// that grows with their instances: keep a mesh updated every frame out
+    /// of large batches.
+    ///
+    /// ```
+    /// use ponko::{prelude::*, render::MeshData};
+    ///
+    /// Game::new("Preview", 1, 1).run_headless(0, |ctx| {
+    ///     let material = ctx.gfx.default_material();
+    ///     let preview = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+    ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(preview)));
+    ///     // Later, as the player drags: same handle, new shape.
+    ///     ctx.gfx.update_mesh(preview, &MeshData::sphere(2.0, 16));
+    ///     assert!(ctx.is_live(preview));
+    /// });
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// For the cases [`try_update_mesh`](Self::try_update_mesh) returns as errors.
+    #[track_caller]
+    pub fn update_mesh(&mut self, mesh: Mesh, data: &MeshData) {
+        self.try_update_mesh(mesh, data).or_panic();
+    }
+
+    /// [`update_mesh`](Self::update_mesh) with errors as values. On an error
+    /// the mesh keeps its geometry.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if the data
+    /// doesn't fit together (see [`MeshData::check`]) or has joints or morph
+    /// targets; [`BadHandle`](crate::error::ErrorKind::BadHandle) for a
+    /// freed mesh (or an evicted resident one) or one from another game;
+    /// [`Unsupported`](crate::error::ErrorKind::Unsupported) for a skinned
+    /// or morphing mesh, a mesh of several materials (some loaded files),
+    /// or a [resident](Self::resident_mesh) mesh, which loads from its file
+    /// again after eviction: make a new mesh for those.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     let material = ctx.gfx.default_material();
+    ///     let mesh = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), material);
+    ///     let mut broken = ponko::render::MeshData::plane(1.0);
+    ///     broken.indices.pop();
+    ///     assert_eq!(ctx.gfx.try_update_mesh(mesh, &broken).unwrap_err().kind(), ErrorKind::Invalid);
+    ///     ctx.gfx.free(mesh);
+    ///     let plane = ponko::render::MeshData::plane(1.0);
+    ///     assert_eq!(ctx.gfx.try_update_mesh(mesh, &plane).unwrap_err().kind(), ErrorKind::BadHandle);
+    /// });
+    /// ```
+    pub fn try_update_mesh(&mut self, mesh: Mesh, data: &MeshData) -> Result<(), crate::error::Error> {
+        use crate::error::{Error, ErrorKind};
+        data.problem()
+            .map_err(|e| Error::new(ErrorKind::Invalid, format!("update_mesh: {e}")))?;
+        if !data.joints.is_empty() || !data.morph_targets.is_empty() {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                "update_mesh: the data has joints or morph targets; make skinned and morphing meshes anew",
+            ));
+        }
+        let Some(slot) = self
+            .assets3d
+            .mesh_slot(mesh.id)
+            .filter(|_| self.assets3d.live_bounds(mesh.id).is_some())
+        else {
+            return Err(Error::new(
+                ErrorKind::BadHandle,
+                "update_mesh: that mesh was freed or isn't from this game",
+            ));
+        };
+        let unsupported = |why: &str| {
+            Err(Error::new(
+                ErrorKind::Unsupported,
+                format!("update_mesh: {why}; make a new mesh"),
+            ))
+        };
+        if self.assets3d.skin(mesh.id).is_some() || self.assets3d.morph(mesh.id).is_some() {
+            return unsupported("the mesh is skinned or has morph targets");
+        }
+        let Some(material) = self.assets3d.mesh_materials.get(slot).copied().flatten() else {
+            return unsupported("the mesh has several materials");
+        };
+        if self.is_resident_mesh(mesh.id) {
+            return unsupported("a resident mesh loads from its file again after eviction");
+        }
+        let parts = [(0..data.indices.len() as u32, material)];
+        self.assets3d.bounds[slot] = data.bounds();
+        self.assets3d.mesh_bytes[slot] = super::mesh_gpu_bytes(data);
+        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+            sources.mesh_made(mesh.id, data, &parts);
+        }
+        if let Some(renderer) = self.renderer.as_mut()
+            && !self.headless
+        {
+            renderer.update_mesh(mesh.slot(), data, &parts);
+        }
+        self.rebound_instance_batches(mesh);
+        Ok(())
+    }
+
     /// Puts triangles on the GPU as a [`Mesh`] with no material of its own:
     /// [`create_mesh`](Self::create_mesh) with the
     /// [default material](Self::default_material). For meshes whose look
@@ -2116,6 +2235,13 @@ impl Graphics {
             self.assets3d.mesh_bytes.resize(slot + 1, 0);
         }
         self.assets3d.mesh_bytes[slot] = super::mesh_gpu_bytes(data);
+        if self.assets3d.mesh_materials.len() <= slot {
+            self.assets3d.mesh_materials.resize(slot + 1, None);
+        }
+        self.assets3d.mesh_materials[slot] = match parts {
+            [(range, material)] if range.start == 0 && range.end as usize == data.indices.len() => Some(*material),
+            _ => None,
+        };
         let posed = skin.is_some() || !data.morph_targets.is_empty();
         if let Some(skin) = skin {
             if self.assets3d.skins.len() <= slot {
@@ -2223,6 +2349,9 @@ impl Graphics {
         self.assets3d.bounds[slot] = (Vec3::ZERO, -1.0);
         if let Some(bytes) = self.assets3d.mesh_bytes.get_mut(slot) {
             *bytes = 0;
+        }
+        if let Some(material) = self.assets3d.mesh_materials.get_mut(slot) {
+            *material = None;
         }
         self.assets3d.gpu_mesh_bounds.remove(&mesh.slot());
         self.assets3d.mesh_ids.release(mesh.id);
@@ -3053,7 +3182,7 @@ impl Ctx {
             prepared
         } else {
             renderer.drop_3d_views();
-            renderer.prepare_3d(&scene, collect_ms)
+            renderer.prepare_3d(&scene, self.gfx.clear_color, collect_ms)
         };
         if prepared {
             self.gfx.frame3d.prepared_content = !empty;
@@ -3155,6 +3284,9 @@ impl FillView<'_> {
         swaps.sort_unstable_by_key(|s| s.0);
         swaps.dedup_by_key(|s| s.0);
         view.frame.layer_reach = camera.layer_reach.map(|(layers, distance)| (layers.0, distance));
+        // Not drawn this frame: only what it keeps between frames follows
+        // the world (see `Frame3D::models_only`).
+        view.frame.models_only = camera.collect_only && !isolated;
         // A view of the game's world follows its changes as the main view
         // does (the game loop keeps the removal logs it has not read, also
         // across the few frames a camera on a cadence skips); an icon's
@@ -3287,5 +3419,34 @@ mod texture_uv_tests {
         assert_eq!(entry(TextureMap::MetallicRoughness), 3);
         assert_eq!(entry(TextureMap::Occlusion), 0);
         assert_eq!(gpu.uniform.uv_transform[0], [1.0, 0.0, 0.0, 0.0]);
+    }
+}
+
+#[cfg(test)]
+mod update_mesh_tests {
+    use crate::prelude::*;
+    use crate::render::MeshData;
+
+    #[test]
+    fn a_mesh_of_several_materials_keeps_its_geometry() {
+        Game::new("t", 1, 1).run_headless(0, |ctx| {
+            let (a, b) = (ctx.gfx.default_material(), ctx.gfx.create_material(Default::default()));
+            let cube = MeshData::cube(1.0);
+            let two = ctx
+                .gfx
+                .mesh_from_parts(&cube, &[(0..18, a), (18..36, b)], None, Vec::new());
+            let err = ctx.gfx.try_update_mesh(two, &MeshData::cube(2.0)).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::Unsupported, "{err}");
+            // One part over every triangle counts as one material.
+            let one = ctx.gfx.mesh_from_parts(&cube, &[(0..36, b)], None, Vec::new());
+            assert!(ctx.gfx.try_update_mesh(one, &MeshData::plane(1.0)).is_ok());
+            assert_eq!(ctx.gfx.assets3d.mesh_materials[one.slot() as usize], Some(b));
+            assert_eq!(
+                ctx.gfx.assets3d.live_bounds(one.id),
+                Some(MeshData::plane(1.0).bounds())
+            );
+            ctx.gfx.free(one);
+            assert_eq!(ctx.gfx.assets3d.mesh_materials[one.slot() as usize], None);
+        });
     }
 }

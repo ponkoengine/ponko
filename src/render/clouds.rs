@@ -70,7 +70,7 @@ pub(crate) fn shadow_source() -> String {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct ShadowUniform {
-    kit: [[f32; 4]; 6],
+    kit: [[f32; 4]; 8],
     sun: [f32; 4],
 }
 
@@ -308,7 +308,7 @@ impl Clouds {
 
     /// This frame's cloud shadow settings: the kit's (`frame_params`) and
     /// the direction toward the sun.
-    pub fn prepare_shadows(&mut self, queue: &wgpu::Queue, kit: [[f32; 4]; 6], to_sun: Vec3) {
+    pub fn prepare_shadows(&mut self, queue: &wgpu::Queue, kit: [[f32; 4]; 8], to_sun: Vec3) {
         let uniform = ShadowUniform {
             kit,
             sun: to_sun.extend(0.0).to_array(),

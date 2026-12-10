@@ -2074,7 +2074,8 @@ fn quality_follows_the_gpu_tier() {
                 GpuFeature::Timestamps,
                 GpuFeature::GpuSkinning,
                 GpuFeature::GlobalIllumination,
-                GpuFeature::Decals
+                GpuFeature::Decals,
+                GpuFeature::FrameGeneration
             ]
         );
     });

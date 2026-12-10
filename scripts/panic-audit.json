@@ -863,17 +863,17 @@
     "reason": "Tells the caller to keep the same ctx.world while a rollback session runs; unchanged from #74, moved into load_world",
     "site": "src/game.rs:1015"
   },
-  "src/game.rs:8086a7e148c93aad": {
-    "classification": "caller-contract",
-    "construction": "assert!(hz > 0, \"Game::fixed_hz: the rate must be at least 1 Hz\")",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// Game::new(\"Physics\", 800, 600).fixed_hz(120).run(|_| |_: &mut Ctx| {});     /// ```     pub fn fixed_hz(mut self, hz: u32) -> Self {         assert!(hz > 0, \"Game::fixed_hz: the rate must be at least 1 Hz\");",
-    "site": "src/game.rs:2438"
-  },
   "src/game.rs:816eb36b84325d82": {
     "classification": "invariant",
     "construction": ".expect(\"a batch gives its systems back\")",
     "reason": "Internal invariant: }     match &mut s.run {         Run::Ctx(f) => f(ctx),         Run::View(runner) => runner.as_mut().expect(\"a batch gives its systems back\").run_alone(ctx),",
     "site": "src/game.rs:889"
+  },
+  "src/game.rs:8dbaa7430e93b5dd": {
+    "classification": "caller-contract",
+    "construction": "assert!(hz > 0, \"Game::fixed_hz: the rate must be at least 1 Hz\")",
+    "reason": "The message names the misuse (a 0 Hz fixed rate) and the fix (at least 1 Hz); documented under # Panics and pinned by tests/error_messages.rs.",
+    "site": "src/game.rs:3412"
   },
   "src/game.rs:b3e277ce0083a6e5": {
     "classification": "caller-contract",
@@ -1871,6 +1871,12 @@
     "reason": "Internal invariant: occlusion_query_set: None,                 multiview_mask: None,             });             pass.set_pipeline(self.target_pipelines[effect as usize].as_ref().unwrap());",
     "site": "src/render/gpu3d/effects.rs:117"
   },
+  "src/render/gpu3d/frame_checks.rs:0bae8ff280e35868": {
+    "classification": "invariant",
+    "construction": "panic!(\"invalid 3d frame: {error}\")",
+    "reason": "Debug-only renderer consistency check: a part of the frame recorded steps its pass doesn't declare for this frame (for a target camera's half, for its own camera's features), or missed one; never reached by a caller.",
+    "site": "src/render/gpu3d/frame_checks.rs:65"
+  },
   "src/render/gpu3d/frame_checks.rs:1ae64dfb01f759bd": {
     "classification": "invariant",
     "construction": "debug_assert!(targets.scene_view.texture() == &targets.scene_texture)",
@@ -1900,12 +1906,6 @@
     "construction": "panic!(\"invalid 3d frame order: {error}\")",
     "reason": "Internal renderer/storage consistency check: // The order must keep what each pass declares it reads and writes,         // in the frames it declares it for.         if let Err(error) = passes::check_frame(&passes::FRAME_PASSES, parts.iter().map(|p| p.pass()), features) {             panic!(\"invalid 3d frame order: {error}\");",
     "site": "src/render/gpu3d/frame_checks.rs:327"
-  },
-  "src/render/gpu3d/frame_checks.rs:b3aa459b7e9b537b": {
-    "classification": "invariant",
-    "construction": "panic!(\"invalid 3d frame: {error}\")",
-    "reason": "Internal renderer/storage consistency check: let steps = passes::recorded(outer);             let features = part_features(part, self.features);             if let Err(error) = passes::check_recorded(&passes::FRAME_PASSES, part.pass(), features, steps) {                 panic!(\"invalid 3d frame: {error}\");",
-    "site": "src/render/gpu3d/frame_checks.rs:48"
   },
   "src/render/gpu3d/instances.rs:0252f8fbf794d8fa": {
     "classification": "invariant",
@@ -2753,12 +2753,6 @@
     "reason": "Internal invariant: }             world                 .get::<Skeleton>(owner)                 .unwrap()",
     "site": "src/three/api.rs:1671"
   },
-  "src/three/api.rs:62a6232e776e263f": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: }         });         for e in entities.iter().copied() {             let mesh = world.get::<super::Model>(e).unwrap().mesh;",
-    "site": "src/three/api.rs:1643"
-  },
   "src/three/api.rs:767a6d4556d7c2b8": {
     "classification": "caller-contract",
     "construction": "assert!( self.assets3d.materials_live.was_made(material.id), \"ponko: create_skinned_mesh: that material wasn't made by this game; create it with create_material in this game\" )",
@@ -3166,6 +3160,18 @@
     "construction": "assert!( m.is_finite() && m.row(3) == Vec4::W, \"instances require finite affine transforms\" )",
     "reason": "Documented under Panics of set_instance_transforms; the same message create_instance_batch gives; should_panic test in tests/three.rs.",
     "site": "src/three/instances.rs:529"
+  },
+  "src/three/large_terrain.rs:08697db14d74a6d7": {
+    "classification": "caller-contract",
+    "construction": "assert!( self.frame == 0, \"ponko: LargeTerrain::with_colors: call it where you make the terrain, before its first update\" )",
+    "reason": "Documented under Panics: tells the caller to add colours where the terrain is made, before its first update.",
+    "site": "src/three/large_terrain.rs:696"
+  },
+  "src/three/large_terrain.rs:40d571880c46f903": {
+    "classification": "caller-contract",
+    "construction": "assert!( (2..=MAX_COLOR_SIZE).contains(&size), \"ponko: LargeTerrain::with_colors: a tile's colour image is 2 to {MAX_COLOR_SIZE} pixels along a side (got {size})\" )",
+    "reason": "Documented under Panics: names the allowed image sizes and the size given.",
+    "site": "src/three/large_terrain.rs:692"
   },
   "src/three/large_terrain.rs:8db6eddf378eaa5b": {
     "classification": "forwarded-error",

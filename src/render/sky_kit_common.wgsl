@@ -2,7 +2,7 @@
 // flat layer and the sky texture), the cloud march (sky_kit_clouds.wgsl)
 // and the cloud shadow map (sky_kit_shadow.wgsl), so all three agree on
 // where the clouds are. It reads no bindings: each caller hands it the
-// settings (`SkyKit::frame_params`, as an array of six vec4s).
+// settings (`SkyKit::frame_params`, as an array of eight vec4s).
 
 // The cloud layer's settings (meters, world space).
 struct CloudLayer {
@@ -19,7 +19,7 @@ struct CloudLayer {
     silver: f32,
 };
 
-fn kit_layer(k: array<vec4<f32>, 6>) -> CloudLayer {
+fn kit_layer(k: array<vec4<f32>, 8>) -> CloudLayer {
     var layer: CloudLayer;
     layer.coverage = k[1].x;
     layer.kind = k[1].y;

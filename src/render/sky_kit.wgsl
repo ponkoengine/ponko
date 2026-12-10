@@ -11,6 +11,17 @@
 
 const KIT_MOON_TINT: vec3<f32> = vec3<f32>(1.0, 0.95, 0.86);
 
+// Toward the sun the sky is drawn for: the directional light's, or
+// `SkyKit::sun`'s while the directional light is something else (the moon).
+fn kit_sun_dir() -> vec3<f32> {
+    return select(frame.sun_dir.xyz, frame.sky_kit[6].xyz, frame.sky_kit[6].w > 0.5);
+}
+
+// That sun's light (color times intensity) before the air.
+fn kit_sun_light() -> vec3<f32> {
+    return select(frame.sky_light.rgb, frame.sky_kit[7].rgb, frame.sky_kit[6].w > 0.5);
+}
+
 // The share of the moon's face lit at its phase.
 fn kit_moon_lit(phase: f32) -> f32 {
     return 0.5 - 0.5 * cos(phase * 2.0 * PI);
@@ -27,18 +38,18 @@ fn kit_moonlight() -> vec3<f32> {
 // is near or above the horizon, the moon at night.
 fn kit_key_light(at_height: f32) -> vec4<f32> {
     let k = frame.sky_kit;
-    let sun = frame.sun_dir.xyz;
+    let sun = kit_sun_dir();
     let night = smoothstep(-0.04, -0.12, sun.y);
     // The sun's light at the clouds, through the air above them.
     let origin = vec3<f32>(0.0, GROUND + max(at_height, 0.0) / 1000.0, 0.0);
-    let sunlight = transmittance(origin, sun) * frame.sky_light.rgb * (1.0 - night);
+    let sunlight = transmittance(origin, sun) * kit_sun_light() * (1.0 - night);
     let light = sunlight + kit_moonlight() * night;
     // The direction goes in w's sign: positive the sun, negative the moon.
     return vec4<f32>(light, select(1.0, -1.0, night > 0.5));
 }
 
 fn kit_key_dir(key: vec4<f32>) -> vec3<f32> {
-    return select(frame.sky_kit[0].xyz, frame.sun_dir.xyz, key.w > 0.0);
+    return select(frame.sky_kit[0].xyz, kit_sun_dir(), key.w > 0.0);
 }
 
 // Light from the sky around the clouds (the ambient light).
@@ -96,7 +107,7 @@ fn kit_moon(dir: vec3<f32>) -> vec4<f32> {
 // faint band of the galaxy, in the background only.
 fn kit_stars(dir: vec3<f32>) -> vec3<f32> {
     let k = frame.sky_kit;
-    let dark = smoothstep(0.02, -0.12, frame.sun_dir.y) * k[5].z;
+    let dark = smoothstep(0.02, -0.12, kit_sun_dir().y) * k[5].z;
     if dark <= 0.0 || dir.y < -0.05 || !drawing_background() {
         return vec3<f32>(0.0);
     }
@@ -137,10 +148,16 @@ fn kit_sun(dir: vec3<f32>) -> vec3<f32> {
     if !drawing_background() {
         return vec3<f32>(0.0);
     }
-    let sun = dot(dir, frame.sun_dir.xyz);
+    let sun = dot(dir, kit_sun_dir());
     let edge = 1.0 - frame.atmosphere.z;
     let disk = smoothstep(frame.atmosphere.z - edge * 0.2, frame.atmosphere.z + edge * 0.2, sun);
-    return frame.sun_color.rgb * disk * 40.0 * step(-0.02, dir.y);
+    // The disk's color: the directional light's at the ground, or for a sun
+    // of the kit's own its light through the air.
+    var color = frame.sun_color.rgb;
+    if frame.sky_kit[6].w > 0.5 {
+        color = transmittance(vec3<f32>(0.0, GROUND + 0.002, 0.0), kit_sun_dir()) * kit_sun_light();
+    }
+    return color * disk * 40.0 * step(-0.02, dir.y);
 }
 
 // How much an overcast layer shades the air under it from the sun, 0
@@ -153,7 +170,7 @@ fn kit_overcast() -> f32 {
 // The light of the air alone in direction `dir`: the atmosphere (shaded by
 // an overcast) and the night's glow.
 fn kit_air(dir: vec3<f32>) -> vec3<f32> {
-    let air = scattered(dir, frame.sun_dir.xyz) * frame.sky_light.rgb * SKY_GAIN * (1.0 - kit_overcast());
+    let air = scattered(dir, kit_sun_dir()) * kit_sun_light() * SKY_GAIN * (1.0 - kit_overcast());
     return air + frame.night.rgb * 0.5;
 }
 

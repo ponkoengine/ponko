@@ -66,6 +66,66 @@ pub struct SkyKit {
     pub moon: Moon,
     /// How finely the clouds are drawn. Default [`CloudQuality::Medium`].
     pub quality: CloudQuality,
+    /// The sun the sky is drawn for, when [`Lighting`]'s directional light
+    /// is not the sun: on a moonlit night a game can point
+    /// [`Lighting::sun_direction`] along the moonlight (so the moon lights
+    /// the scene and casts its shadows) while the sky's colors, its
+    /// twilight glow, the clouds' lighting and the stars still follow the
+    /// sun below the horizon. `None` (the default): the directional light
+    /// is the sun. See [`KitSun`].
+    pub sun: Option<KitSun>,
+}
+
+/// The sun the sky kit draws the sky for when the scene's directional light
+/// is something else ([`SkyKit::sun`]), such as the moon at night.
+///
+/// ```
+/// # use ponko::prelude::*;
+/// use ponko::render::{KitSun, Sky, SkyKit};
+/// # fn f(ctx: &mut Ctx) {
+/// // Two in the morning: the moon lights the scene and casts the shadows,
+/// // the sky stays dark for the sun far below the horizon.
+/// let moonlight = vec3(0.3, -0.8, 0.5).normalize();
+/// ctx.scene3d.lighting.sun_direction = moonlight;
+/// ctx.scene3d.lighting.sun_color = Color::rgb(0.6, 0.7, 1.0);
+/// ctx.scene3d.lighting.sun_intensity = 0.3;
+/// let mut kit = SkyKit::default();
+/// kit.moon.direction = Some(moonlight);
+/// kit.sun = Some(KitSun::new(Sky::sun_direction_at(2.0)));
+/// ctx.scene3d.sky.kit = Some(kit);
+/// # }
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct KitSun {
+    /// Which way sunlight travels, as [`Lighting::sun_direction`].
+    pub direction: Vec3,
+    /// The sun's color (before the atmosphere reddens it near the horizon).
+    /// Default as [`Lighting`]'s.
+    pub color: Color,
+    /// The sun's brightness (before the atmosphere dims it near the
+    /// horizon). Default as [`Lighting`]'s.
+    pub intensity: f32,
+}
+
+impl KitSun {
+    /// The sun travelling along `direction`, with [`Lighting`]'s default
+    /// color and brightness.
+    ///
+    /// ```
+    /// use ponko::render::{KitSun, Lighting, Sky};
+    /// let sun = KitSun::new(Sky::sun_direction_at(23.0));
+    /// assert_eq!(sun.intensity, Lighting::default().sun_intensity);
+    /// ```
+    #[must_use]
+    pub fn new(direction: Vec3) -> Self {
+        let lighting = Lighting::default();
+        Self {
+            direction,
+            color: lighting.sun_color,
+            intensity: lighting.sun_intensity,
+        }
+    }
 }
 
 impl Default for SkyKit {
@@ -74,6 +134,7 @@ impl Default for SkyKit {
             clouds: Clouds::default(),
             moon: Moon::default(),
             quality: CloudQuality::Medium,
+            sun: None,
         }
     }
 }
@@ -512,10 +573,19 @@ impl SkyKit {
         (center / texel).round() * texel
     }
 
-    /// What the kit's shaders read (`frame.sky_kit` in WGSL), for the sun
-    /// toward `to_sun`, the camera at `camera`, clouds blown `drift` so far,
-    /// and whether the background's clouds come from the cloud passes
-    /// (`volumetric`) or the flat layer.
+    /// Toward the sun the sky is drawn for: [`sun`](Self::sun)'s when set,
+    /// else `to_light` (toward the scene's directional light, the sun).
+    pub(crate) fn toward_sky_sun(&self, to_light: Vec3) -> Vec3 {
+        match self.sun.and_then(|s| (-s.direction).try_normalize()) {
+            Some(d) => d,
+            None => to_light,
+        }
+    }
+
+    /// What the kit's shaders read (`frame.sky_kit` in WGSL), for the
+    /// directional light toward `to_light`, the camera at `camera`, clouds
+    /// blown `drift` so far, and whether the background's clouds come from
+    /// the cloud passes (`volumetric`) or the flat layer.
     ///
     /// - 0: toward the moon (xyz), its phase;
     /// - 1: coverage, kind, drift (x, z);
@@ -525,21 +595,34 @@ impl SkyKit {
     /// - 4: the shadow map's center (x, z), 1 / its extent, shadow strength
     ///   (0: no cloud shadows);
     /// - 5: 1 when the cloud passes draw the background's clouds, 1 (the
-    ///   kit is on), the stars' brightness ([`Sky::stars`]), 0.
+    ///   kit is on), the stars' brightness ([`Sky::stars`]), 0;
+    /// - 6: toward the sun the sky is drawn for (xyz), 1 when that is
+    ///   [`sun`](Self::sun) rather than the directional light;
+    /// - 7: that sun's light (rgb, linear: color times intensity), 0.
     pub(crate) fn frame_params(
         &self,
-        to_sun: Vec3,
+        to_light: Vec3,
         camera: Vec3,
         drift: Vec2,
         volumetric: bool,
         stars: f32,
-    ) -> [[f32; 4]; 6] {
+    ) -> [[f32; 4]; 8] {
         let c = &self.clouds;
+        let to_sun = self.toward_sky_sun(to_light);
         let moon = self.to_moon(to_sun);
-        let center = self.shadow_center(to_sun, camera);
+        // The clouds' shadows fall along the light that lights the scene.
+        let center = self.shadow_center(to_light, camera);
         let drift = drift + c.offset;
         let radius = (self.moon.size.clamp(0.05, 30.0) * 0.5).to_radians();
         let shadows = if self.casts_shadows() { c.shadows.min(1.0) } else { 0.0 };
+        let (own, light) = match self.sun {
+            Some(s) => {
+                let [r, g, b, _] = super::linear(s.color);
+                let k = s.intensity.max(0.0);
+                (1.0, [r * k, g * k, b * k])
+            }
+            None => (0.0, [0.0; 3]),
+        };
         [
             [moon.x, moon.y, moon.z, self.moon.phase.rem_euclid(1.0)],
             [c.coverage.clamp(0.0, 1.0), c.kind.clamp(0.0, 1.0), drift.x, drift.y],
@@ -557,6 +640,8 @@ impl SkyKit {
             ],
             [center.x, center.y, 1.0 / CLOUD_SHADOW_EXTENT, shadows],
             [f32::from(volumetric), 1.0, stars.max(0.0), 0.0],
+            [to_sun.x, to_sun.y, to_sun.z, own],
+            [light[0], light[1], light[2], 0.0],
         ]
     }
 
@@ -646,12 +731,38 @@ mod tests {
         assert!(kit.casts_shadows());
         let params = kit.frame_params(Vec3::Y, Vec3::ZERO, Vec2::ZERO, true, 1.0);
         assert!(params[4][3] > 0.0 && params[5][0] == 1.0);
+        assert_eq!(params[6], [0.0, 1.0, 0.0, 0.0], "the light is the sun");
         kit.clouds.coverage = 0.0;
         assert!(!kit.casts_shadows());
         assert_eq!(kit.frame_params(Vec3::Y, Vec3::ZERO, Vec2::ZERO, false, 1.0)[4][3], 0.0);
         kit.clouds.coverage = 0.5;
         kit.clouds.shadows = 0.0;
         assert!(!kit.casts_shadows());
+    }
+
+    #[test]
+    fn a_kit_sun_leads_the_sky_while_the_moon_lights_the_scene() {
+        let mut kit = SkyKit::default();
+        let to_moonlight = Vec3::new(0.2, 0.9, 0.1).normalize();
+        let sun = Sky::sun_direction_at(1.0);
+        kit.sun = Some(KitSun {
+            direction: sun,
+            color: Color::WHITE,
+            intensity: 2.0,
+        });
+        let p = kit.frame_params(to_moonlight, Vec3::ZERO, Vec2::ZERO, false, 1.0);
+        assert!(
+            (Vec3::new(p[6][0], p[6][1], p[6][2]) + sun).length() < 1e-5,
+            "toward the sky's sun"
+        );
+        assert_eq!(p[6][3], 1.0);
+        assert!((p[7][0] - 2.0).abs() < 1e-5, "its light: {:?}", p[7]);
+        // The stars turn with the sky's sun, not with the moonlight.
+        assert!((p[3][1] - hour_angle(-sun)).abs() < 1e-5);
+        // A full moon stands opposite the sky's sun.
+        assert!((Vec3::new(p[0][0], p[0][1], p[0][2]) - sun).length() < 1e-4);
+        // The cloud shadows fall along the moonlight.
+        assert_eq!(Vec2::new(p[4][0], p[4][1]), kit.shadow_center(to_moonlight, Vec3::ZERO));
     }
 
     #[test]

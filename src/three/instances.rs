@@ -415,6 +415,84 @@ impl Batch {
         batch
     }
 }
+impl Batch {
+    /// Works the cells, spheres and box out again for level meshes now
+    /// within `bounds` (`Graphics::update_mesh`): each instance stays in
+    /// its cell, whose box and reach grow or shrink to hold it. No
+    /// allocation unless the spheres are shared with the renderer.
+    pub(crate) fn rebound(&mut self, bounds: (Vec3, f32)) {
+        self.bounds = bounds;
+        self.min = Vec3::splat(f32::INFINITY);
+        self.max = Vec3::splat(f32::NEG_INFINITY);
+        let spheres = std::sync::Arc::make_mut(&mut self.spheres);
+        for cell in &mut self.cells {
+            cell.min = Vec3::splat(f32::INFINITY);
+            cell.max = Vec3::splat(f32::NEG_INFINITY);
+            cell.reach = 0.0;
+            for at in cell.start as usize..(cell.start + cell.count) as usize {
+                let m = &self.instances[at].model;
+                // Column 0's w holds the receiver mask and column 3's the
+                // emissive strength; the transform is affine.
+                let axis = |c: usize| Vec3::new(m[c][0], m[c][1], m[c][2]);
+                let origin = axis(3);
+                let center = axis(0) * bounds.0.x + axis(1) * bounds.0.y + axis(2) * bounds.0.z + origin;
+                let radius = bounds.1 * Vec3::new(axis(0).length(), axis(1).length(), axis(2).length()).length();
+                cell.min = cell.min.min(center - radius);
+                cell.max = cell.max.max(center + radius);
+                if !self.legacy_distance {
+                    cell.min = cell.min.min(origin);
+                    cell.max = cell.max.max(origin);
+                }
+                let reach = if self.legacy_distance {
+                    radius
+                } else {
+                    center.distance(origin) + radius
+                };
+                cell.reach = cell.reach.max(reach);
+                spheres[at] = center.extend(radius).to_array();
+            }
+            self.min = self.min.min(cell.min);
+            self.max = self.max.max(cell.max);
+        }
+    }
+}
+
+impl Graphics {
+    /// Builds the instance batches (and instance cells) with `mesh` in a
+    /// level again around its new bounds, and hands the renderer the live
+    /// ones, whose draws read the mesh's new place (`update_mesh`).
+    pub(crate) fn rebound_instance_batches(&mut self, mesh: Mesh) {
+        let mut changed = false;
+        for row in 0..self.assets3d.instance_batches.len() {
+            let Some(batch) = &self.assets3d.instance_batches[row] else {
+                continue;
+            };
+            if !batch.levels.iter().any(|l| l.mesh == mesh) {
+                continue;
+            }
+            let bounds = if batch.legacy_distance {
+                self.assets3d.live_bounds(batch.levels[0].mesh.id)
+            } else {
+                self.instance_level_bounds(&batch.levels)
+            };
+            // A level's mesh is freed: the batch is withdrawn until it is
+            // live again, built with the bounds it has.
+            let (Some(bounds), Some(batch)) = (bounds, self.assets3d.instance_batches[row].as_mut()) else {
+                continue;
+            };
+            batch.rebound(bounds);
+            if !batch.suspended
+                && let Some(r) = self.renderer.as_mut()
+            {
+                r.set_instance_batch(row as u32, Some(batch));
+            }
+            changed = true;
+        }
+        if changed {
+            self.assets3d.instance_batch_revision = self.assets3d.instance_batch_revision.wrapping_add(1);
+        }
+    }
+}
 
 /// Panics for a custom value a shader can't be given exactly: one with a
 /// component that is not finite (a GPU may change a NaN's bits).
@@ -1216,6 +1294,68 @@ impl super::Assets3D {
 mod tests {
     use super::*;
     use glam::{Quat, vec3};
+    /// A cell as `rebound` works it out: box, reach, first instance, count.
+    type CellExtent = (Vec3, Vec3, f32, u32, u32);
+
+    /// Every field `rebound` works out: the boxes, reaches and spheres.
+    fn extent(b: &Batch) -> (Vec3, Vec3, Vec<CellExtent>, Vec<[f32; 4]>) {
+        let cells = b
+            .cells
+            .iter()
+            .map(|c| (c.min, c.max, c.reach, c.start, c.count))
+            .collect();
+        (b.min, b.max, cells, b.spheres.to_vec())
+    }
+
+    #[test]
+    fn rebounding_a_batch_matches_building_it_with_the_new_bounds() {
+        let transforms: Vec<Mat4> = (0..600)
+            .map(|i| {
+                let f = i as f32;
+                Mat4::from_scale_rotation_translation(
+                    Vec3::splat(0.5 + (i % 3) as f32),
+                    glam::Quat::from_rotation_y(f),
+                    Vec3::new((f * 7.3) % 90.0, (i % 5) as f32, (f * 3.1) % 70.0),
+                )
+            })
+            .collect();
+        let options = InstanceBatchOptions::default().with_cell_size(16.0);
+        for legacy in [true, false] {
+            let level = InstanceLevel {
+                mesh: Mesh { id: 0 },
+                min_distance: 0.0,
+                max_distance: 0.0,
+                camera: true,
+                shadows: true,
+            };
+            let build = |bounds| Batch::levels(&[level], &transforms, &[], &[], &[], options, bounds, legacy);
+            // Same centre, other radius: every instance stays in its cell,
+            // so the rebound batch is the one built with the new bounds.
+            let (old, new) = ((Vec3::new(0.0, 0.5, 0.0), 1.0), (Vec3::new(0.0, 0.5, 0.0), 4.0));
+            let mut rebound = build(old);
+            rebound.rebound(new);
+            assert_eq!(extent(&rebound), extent(&build(new)), "legacy {legacy}");
+            assert_eq!(rebound.bounds, new);
+            // A moved centre: each cell still holds each of its spheres.
+            let moved = (Vec3::new(5.0, -2.0, 3.0), 2.0);
+            rebound.rebound(moved);
+            let reference = build(moved);
+            for cell in &rebound.cells {
+                for at in cell.start..cell.start + cell.count {
+                    let [x, y, z, r] = rebound.spheres[at as usize];
+                    let (c, r) = (Vec3::new(x, y, z), Vec3::splat(r));
+                    assert!(cell.min.cmple(c - r + 1e-3).all() && cell.max.cmpge(c + r - 1e-3).all());
+                }
+            }
+            let mut spheres = rebound.spheres.to_vec();
+            let mut want = reference.spheres.to_vec();
+            let key = |s: &[f32; 4]| s.map(f32::to_bits);
+            spheres.sort_by_key(key);
+            want.sort_by_key(key);
+            assert_eq!(spheres, want, "the same spheres, legacy {legacy}");
+        }
+    }
+
     #[test]
     fn dense_cells_split_into_bounded_clusters() {
         let b = Batch::new(

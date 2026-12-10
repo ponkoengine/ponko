@@ -2529,6 +2529,16 @@ pub(crate) fn recording(pass: usize) -> (usize, u64) {
     RECORDING.with(|recording| recording.replace((pass, 0)))
 }
 
+/// The bits of steps `names` of `FRAME_PASSES[pass]` (see [`recorded`]).
+pub(crate) fn step_bits(pass: usize, names: &[&str]) -> u64 {
+    FRAME_PASSES[pass]
+        .steps
+        .iter()
+        .enumerate()
+        .filter(|(_, step)| names.contains(&step.name))
+        .fold(0, |bits, (bit, _)| bits | 1 << bit)
+}
+
 /// The steps noted since [`recording`], as a bit per step of the pass.
 pub(crate) fn recorded(outer: (usize, u64)) -> u64 {
     RECORDING.with(|recording| recording.replace(outer)).1
@@ -2536,10 +2546,24 @@ pub(crate) fn recorded(outer: (usize, u64)) -> u64 {
 
 /// Checks the steps a part of pass `pass` recorded (see [`recorded`])
 /// against the ones the pass declares for a frame with `features`.
+#[cfg(test)]
 pub(crate) fn check_recorded(table: &[Pass], pass: usize, features: Features, steps: u64) -> Result<(), PassError> {
+    check_recorded_steps(table, pass, features, steps, u64::MAX)
+}
+
+/// [`check_recorded`] for a part that records only some of its pass's
+/// steps (a bit per step in `own`): the others must not be recorded, and
+/// of its own, those declared must be.
+pub(crate) fn check_recorded_steps(
+    table: &[Pass],
+    pass: usize,
+    features: Features,
+    steps: u64,
+    own: u64,
+) -> Result<(), PassError> {
     let pass = &table[pass];
     for (bit, step) in pass.steps.iter().enumerate() {
-        let declared = pass.when.and(step.when).holds(features);
+        let declared = own & 1 << bit != 0 && pass.when.and(step.when).holds(features);
         let done = steps & 1 << bit != 0;
         if done && !declared {
             return Err(PassError::UnexpectedStep {

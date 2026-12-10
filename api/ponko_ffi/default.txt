@@ -7160,6 +7160,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub c fn ponko_ffi::ponko_collider_capsule(f32, f32) -> ponko_ffi::PonkoCollider
 #[no_mangle] pub c fn ponko_ffi::ponko_collider_circle(f32) -> ponko_ffi::PonkoCollider
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_collider_component(*mut ponko_ffi::PonkoWorld, *mut u32) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_collider_ex(*mut ponko_ffi::PonkoWorld, u64, *mut ponko_ffi::PonkoColliderEx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_collider_ex_from(ponko_ffi::PonkoCollider, *mut ponko_ffi::PonkoColliderEx) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub c fn ponko_ffi::ponko_collider_focus(f32, f32) -> ponko_ffi::PonkoColliderFocus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_collider_focus_component(*mut ponko_ffi::PonkoWorld, *mut u32) -> ponko_ffi::PonkoStatus
@@ -7563,6 +7564,7 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_environment(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_environment_cube(*mut ponko_ffi::PonkoCtx, *const *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_font(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *mut ponko_ffi::PonkoFont) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_gltf_scene(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_json(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, u64, u32) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_mesh(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *mut ponko_ffi::PonkoMesh) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_ctx_load_mesh_data(*mut ponko_ffi::PonkoCtx, *const core::ffi::primitives::c_char, *mut *mut ponko_ffi::PonkoMeshData) -> ponko_ffi::PonkoStatus
@@ -8698,10 +8700,12 @@ pub const ponko_ffi::PONKO_WINDOW_VIDEO_MODE_EX_VERSION: u32
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_removed(*mut ponko_ffi::PonkoWorld, u32, u64, *mut u64, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub c fn ponko_ffi::ponko_replicated_default() -> ponko_ffi::PonkoReplicated
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_resource_get(*mut ponko_ffi::PonkoWorld, *const core::ffi::primitives::c_char, *mut core::ffi::c_void, usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_resource_json(*mut ponko_ffi::PonkoWorld, *const core::ffi::primitives::c_char, *mut core::ffi::primitives::c_char, usize, *mut usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_resource_reflect(*mut ponko_ffi::PonkoWorld, *const core::ffi::primitives::c_char, usize, usize, *const ponko_ffi::PonkoField, usize) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_resource_remove(*mut ponko_ffi::PonkoWorld, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_resource_scope(*mut ponko_ffi::PonkoWorld, *const core::ffi::primitives::c_char, usize, ponko_ffi::PonkoResourceScopeFn, *mut core::ffi::c_void) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_resource_set(*mut ponko_ffi::PonkoWorld, *const core::ffi::primitives::c_char, *const core::ffi::c_void, usize, usize) -> ponko_ffi::PonkoStatus
+#[no_mangle] pub unsafe c fn ponko_ffi::ponko_resource_set_json(*mut ponko_ffi::PonkoWorld, *const core::ffi::primitives::c_char, *const core::ffi::primitives::c_char) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_retarget_clip(*mut ponko_ffi::PonkoRetargeter, *const ponko_ffi::PonkoClip, *mut *mut ponko_ffi::PonkoClip) -> ponko_ffi::PonkoStatus
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_retargeter_free(*mut ponko_ffi::PonkoRetargeter)
 #[no_mangle] pub unsafe c fn ponko_ffi::ponko_retargeter_scale(*const ponko_ffi::PonkoRetargeter, *mut f32) -> ponko_ffi::PonkoStatus

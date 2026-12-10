@@ -122,6 +122,8 @@ impl AssetState {
     /// assert_eq!(AssetState::Streaming.name(), "streaming");
     /// assert_eq!(AssetState::Evicted.name(), "evicted");
     /// ```
+    ///
+    /// Also what [`Display`](std::fmt::Display) writes.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -133,6 +135,12 @@ impl AssetState {
             AssetState::Evicted => "evicted",
             AssetState::Failed => "failed",
         }
+    }
+}
+
+impl std::fmt::Display for AssetState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
     }
 }
 
@@ -1834,6 +1842,21 @@ fn write_streamed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asset_state_display_is_its_name() {
+        for v in [
+            AssetState::Unknown,
+            AssetState::Loading,
+            AssetState::Uploading,
+            AssetState::Streaming,
+            AssetState::Resident,
+            AssetState::Evicted,
+            AssetState::Failed,
+        ] {
+            assert_eq!(v.to_string(), v.name());
+        }
+    }
 
     /// The formats a texture decode targets (a unit struct without compressed
     /// textures, a set of supported formats with them).

@@ -381,6 +381,15 @@ impl Renderer {
         match *self {}
     }
     #[cfg(feature = "3d")]
+    pub fn update_mesh(
+        &mut self,
+        _id: u32,
+        _data: &crate::render::MeshData,
+        _parts: &[(std::ops::Range<u32>, crate::render::Material)],
+    ) {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
     pub fn free_mesh(&mut self, _id: u32) {
         match *self {}
     }
@@ -393,7 +402,7 @@ impl Renderer {
         None
     }
     #[cfg(feature = "3d")]
-    pub fn prepare_3d(&mut self, _scene: &crate::three::Scene3D<'_>, _collect_ms: f32) -> bool {
+    pub fn prepare_3d(&mut self, _scene: &crate::three::Scene3D<'_>, _clear: Color, _collect_ms: f32) -> bool {
         match *self {}
     }
     #[cfg(feature = "3d")]
