@@ -162,6 +162,25 @@ pub enum UiWidget {
     /// A field that shows a key, mouse button or gamepad button and records
     /// the next one pressed after it is activated ([`Ui::key_binding`]).
     KeyBinding,
+    /// A floating window the player moves, resizes, collapses, closes and
+    /// brings to the front ([`Ui::window`]).
+    Window,
+    /// A [`Window`](Self::Window)'s title bar: dragged to move the window;
+    /// confirm picks the window up to move it with the arrows.
+    WindowBar,
+    /// A colour picker, inline ([`Ui::color_picker`]) or the pop-up of a
+    /// colour button ([`Ui::color_button`]).
+    ColorPicker,
+    /// A [`ColorPicker`](Self::ColorPicker)'s saturation and value square.
+    ColorArea,
+    /// A [`ColorPicker`](Self::ColorPicker)'s hue or opacity strip.
+    ColorSlider,
+    /// Rows of any length under a header of columns the player sorts by and
+    /// resizes; only the rows on screen are nodes ([`Ui::table`]).
+    Table,
+    /// A line chart, a bar chart or a sparkline of number series
+    /// ([`Ui::line_chart`], [`Ui::bar_chart`], [`Ui::sparkline`]).
+    Chart,
 }
 
 /// Visual style, independent of Taffy's layout style. A texture with
@@ -397,6 +416,80 @@ pub enum UiEvent {
     /// assert!(ui.events().any(|e| e == UiEvent::AnimationDone(root)));
     /// ```
     AnimationDone(UiId),
+    /// The player closed a floating window ([`Ui::window`]) with its close
+    /// button, or with cancel while the focus was inside it. It is hidden,
+    /// not removed: [`Ui::set_window_open`] shows it again.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::ui::{Ui, UiEvent, UiInput, UiWindowOptions};
+    /// let mut ui = Ui::default();
+    /// let desk = ui.desk();
+    /// let window = ui.window(desk, "Map", UiWindowOptions::default()).id();
+    /// ui.set_focus(ui.window_bar(window).unwrap());
+    /// ui.frame(vec2(640.0, 480.0), &UiInput { cancel: true, ..Default::default() });
+    /// assert!(ui.events().any(|e| e == UiEvent::Closed(window)));
+    /// assert!(!ui.is_window_open(window));
+    /// ```
+    Closed(UiId),
+    /// A colour picker's colour ([`Ui::color`]) changes: sent on every
+    /// change, each frame of a drag included. Follow it to preview the
+    /// colour live.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::ui::{Ui, UiColorPickerOptions, UiEvent, UiInput};
+    /// let mut ui = Ui::default();
+    /// let root = ui.root().id();
+    /// let paint = ui.color_picker(root, Color::RED, UiColorPickerOptions::default()).id();
+    /// ui.push_modeless(root);
+    /// ui.frame(vec2(640.0, 480.0), &UiInput::default());
+    /// ui.set_focus(ui.color_picker_parts(paint).unwrap().hue);
+    /// ui.frame(vec2(640.0, 480.0), &UiInput { direction: vec2(1.0, 0.0), ..Default::default() });
+    /// assert!(ui.events().any(|e| e == UiEvent::ColorChanged(paint)));
+    /// ```
+    ColorChanged(UiId),
+    /// A colour picker's colour was chosen: the pointer let go after a drag,
+    /// or a key, a field, a swatch or assistive technology set it. Follow it
+    /// to apply the colour or record an undo step.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::ui::{Ui, UiColorPickerOptions, UiEvent, UiInput};
+    /// let mut ui = Ui::default();
+    /// let root = ui.root().id();
+    /// let paint = ui.color_picker(root, Color::RED, UiColorPickerOptions::default()).id();
+    /// ui.push_modeless(root);
+    /// ui.frame(vec2(640.0, 480.0), &UiInput::default());
+    /// ui.set_focus(ui.color_picker_parts(paint).unwrap().area);
+    /// ui.frame(vec2(640.0, 480.0), &UiInput { direction: vec2(0.0, 1.0), ..Default::default() });
+    /// assert!(ui.events().any(|e| e == UiEvent::ColorCommitted(paint)));
+    /// assert!(ui.color(paint).unwrap().r < 1.0, "darker");
+    /// ```
+    ColorCommitted(UiId),
+    /// The player chose how a table ([`Ui::table`]) is sorted: clicked a
+    /// column's header (or confirmed it with the keyboard or a gamepad).
+    /// The table orders nothing itself: sort the rows and fill them again.
+    /// [`Ui::table_sort`] reads it back.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::ui::{Ui, UiColumn, UiEvent, UiInput, UiLayout, UiSortDirection};
+    /// let mut ui = Ui::default();
+    /// let root = ui.root().layout(UiLayout::fill()).id();
+    /// let table = ui.table(root, [UiColumn::new("Name"), UiColumn::new("Gold")]).layout(UiLayout::fill()).id();
+    /// ui.push_modeless(root);
+    /// ui.layout(vec2(320.0, 240.0));
+    /// let gold = ui.table_header(table, 1).unwrap();
+    /// ui.set_focus(gold);
+    /// ui.frame(vec2(320.0, 240.0), &UiInput { confirm: true, ..Default::default() });
+    /// let sorted = UiEvent::Sorted { table, column: 1, direction: UiSortDirection::Ascending };
+    /// assert!(ui.events().any(|e| e == sorted));
+    /// ```
+    Sorted {
+        /// The table.
+        table: UiId,
+        /// The column, counted from 0.
+        column: u32,
+        /// Which way.
+        direction: super::UiSortDirection,
+    },
 }
 
 impl UiEvent {
@@ -682,6 +775,13 @@ pub(super) enum Drag {
     Split(UiId),
     /// A draggable node pressed at a point, not yet moved far enough to drag.
     Item(UiId, Vec2),
+    /// A floating window's title bar or edge, held.
+    Window(UiId, super::window::Grab),
+    /// A colour picker's square or strip, held.
+    Color(UiId),
+    /// A table's column edge, held: the table, the column, the pointer's
+    /// x and the column's width when it was pressed.
+    Column(UiId, usize, f32, f32),
 }
 
 /// The screen's UI: `ctx.ui`. An owned widget tree and screen stack: build
@@ -744,6 +844,10 @@ pub struct Ui {
     pub(super) widgets: super::widgets::WidgetState,
     /// The animations: the UI clock, playing tracks, screens going off.
     pub(super) motion: super::anim::Motion,
+    /// The floating windows and their desks.
+    pub(super) windows: super::window::Windows,
+    /// The colour pickers and colour buttons, and the recent colours.
+    pub(super) pickers: super::color_picker::Pickers,
     pub(super) scale: f32,
     /// Physical pixels per window pixel where the tree is drawn (the
     /// window's scale factor; 1 for a world panel). Text is measured at
@@ -811,6 +915,8 @@ impl Default for Ui {
             drag: None,
             widgets: Default::default(),
             motion: Default::default(),
+            windows: Default::default(),
+            pickers: Default::default(),
             scale: 1.0,
             pixels: 1.0,
             viewport: Vec2::ZERO,
@@ -966,7 +1072,14 @@ impl Ui {
         self.huds.retain(|&h| h != id);
         self.visible.retain(|&n| n != id);
         if self.drag.is_some_and(|d| match d {
-            Drag::Scroll(n, _, _) | Drag::Bar(n, _, _) | Drag::Text(n) | Drag::Split(n) | Drag::Item(n, _) => n == id,
+            Drag::Scroll(n, _, _)
+            | Drag::Bar(n, _, _)
+            | Drag::Text(n)
+            | Drag::Split(n)
+            | Drag::Item(n, _)
+            | Drag::Window(n, _)
+            | Drag::Color(n)
+            | Drag::Column(n, ..) => n == id,
         }) {
             self.drag = None;
         }
@@ -985,10 +1098,16 @@ impl Ui {
             | UiEvent::LinkClicked(n, _)
             | UiEvent::Chosen(n, _)
             | UiEvent::RowsShown(n)
-            | UiEvent::AnimationDone(n) => *n != id,
+            | UiEvent::AnimationDone(n)
+            | UiEvent::Closed(n)
+            | UiEvent::ColorChanged(n)
+            | UiEvent::ColorCommitted(n) => *n != id,
             UiEvent::Dropped(a, b) => *a != id && *b != id,
+            UiEvent::Sorted { table, .. } => *table != id,
         });
         self.widget_removed(id);
+        self.window_removed(id);
+        self.picker_removed(id);
         self.motion_removed(id);
     }
     /// Replace the node's layout (flex, grid, absolute positioning and
@@ -1788,7 +1907,8 @@ impl Ui {
         self.pointer_ray = ray;
     }
     /// Keyboard/gamepad belongs to UI while a screen is open (including text
-    /// focus); a [HUD](Self::show_hud) doesn't count. Check it before the game's own movement and actions, just as
+    /// focus); a [HUD](Self::show_hud) doesn't count, nor does a
+    /// [desk](Self::desk) on top with nothing in its windows focused. Check it before the game's own movement and actions, just as
     /// [`wants_pointer`](Self::wants_pointer) guards the mouse.
     /// ```
     /// use ponko::prelude::*;
@@ -1798,7 +1918,7 @@ impl Ui {
     /// # }
     /// ```
     pub fn wants_keyboard(&self) -> bool {
-        self.consumed || !self.screens.is_empty()
+        self.consumed || (!self.screens.is_empty() && !self.desk_idle())
     }
     pub(super) fn interactive(&self, id: UiId) -> bool {
         let mut at = Some(id);
@@ -1852,11 +1972,30 @@ impl Ui {
         self.update_states();
         // Split panes take their divider's place before Taffy runs.
         self.sync_splits();
+        // Windows take their place, pickers show their colour.
+        self.sync_windows();
+        self.sync_pickers();
         self.compute_layout(viewport);
-        // A list that shows other items than its rows held is laid out again.
-        if self.sync_lists() {
+        // Windows are kept inside a parent that changed size.
+        if self.window_areas_changed() {
+            self.sync_windows();
             self.compute_layout(viewport);
         }
+        // A list that shows other items than its rows held is laid out
+        // again, as is a table whose columns or rows changed.
+        let lists = self.sync_lists();
+        let tables = self.sync_tables();
+        if tables | lists {
+            self.compute_layout(viewport);
+        }
+        // A table that restyled itself (its first layout, new columns) gave
+        // its rows another height: they are counted again, in this layout.
+        if tables && self.sync_lists() {
+            self.sync_tables();
+            self.compute_layout(viewport);
+        }
+        // Charts fit their data to where they were laid out.
+        self.sync_charts();
         if self.focus.is_some_and(|id| !self.focusable(id)) {
             self.focus = None;
         }
@@ -2157,6 +2296,8 @@ impl Ui {
             // number being typed before it closes a screen.
             if self.cancel_widget() {
                 self.consumed = true;
+            } else if self.desk_on_top() {
+                // A desk leaves Escape to the game.
             } else if let Some(root) = self.pop_screen() {
                 self.screen_closed(root);
             }
@@ -2169,6 +2310,7 @@ impl Ui {
             return;
         }
         let direction = if ime_keys { Vec2::ZERO } else { input.direction };
+        self.window_keys(input);
         self.hovered = self.hit_test(input.pointer);
         if input.next || input.previous {
             self.tab_focus(input.previous);
@@ -2182,6 +2324,7 @@ impl Ui {
             self.drag = None;
             self.widgets.focus_by_keys = false;
             if let Some(id) = self.hovered {
+                self.raise_windows_at(id);
                 self.focus = self.focusable(id).then_some(id);
                 let n = self.node(id).unwrap();
                 if n.widget == UiWidget::TextInput {
@@ -2254,6 +2397,13 @@ impl Ui {
                         self.node_mut(id).unwrap().caret = caret;
                     }
                     Drag::Split(id) => self.drag_split(id, input.pointer),
+                    Drag::Window(id, grab) => self.drag_window(id, grab, input.pointer),
+                    Drag::Color(id) => self.drag_color(id, input.pointer),
+                    Drag::Column(table, column, start, width) => {
+                        // A column's edge resizes it: letting go doesn't sort.
+                        self.drag_column(table, column, input.pointer.x - start, width);
+                        self.pressed = None;
+                    }
                     Drag::Item(id, start) => {
                         if (input.pointer - start).length() > 6.0 * self.scale {
                             self.widgets.dragging = Some(id);
@@ -2284,6 +2434,11 @@ impl Ui {
             } else if let Some(id) = released {
                 self.release_on(id, input.pointer);
             }
+            match self.drag {
+                Some(Drag::Window(id, grab)) => self.release_window(id, grab),
+                Some(Drag::Color(id)) => self.release_color(id, input.pointer),
+                _ => {}
+            }
             self.drag = None;
         }
         let focused = self.focus.and_then(|id| Some((id, self.node(id)?.widget)));
@@ -2298,7 +2453,7 @@ impl Ui {
             && direction != Vec2::ZERO
             && self.widget_direction(id, direction)
         {
-        } else if direction != Vec2::ZERO {
+        } else if direction != Vec2::ZERO && !self.desk_idle() {
             self.navigate(direction);
             self.widgets.focus_by_keys = true;
         }
@@ -2315,6 +2470,7 @@ impl Ui {
         }
         self.apply_composition(input);
         self.frame_widgets();
+        self.frame_data_widgets(input);
     }
     /// The end of a frame cut short (a cancel, a listening field, a press
     /// outside a pop-up): fresh layout, the IME, the widgets' bookkeeping.
@@ -2322,6 +2478,7 @@ impl Ui {
         self.layout(viewport);
         self.apply_composition(input);
         self.frame_widgets();
+        self.frame_data_widgets(input);
     }
     fn reveal_focus(&mut self) {
         let Some(id) = self.focus else { return };

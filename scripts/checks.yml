@@ -287,6 +287,11 @@ jobs:
           - name: compressed textures and geometry
             scope: -p ponko
             args: --features 3d,basis-universal,gltf-meshopt
+          # Mesh simplification into levels of detail (meshoptimizer's C++
+          # simplifier), its tests and its example.
+          - name: mesh simplification
+            scope: -p ponko
+            args: --features mesh-simplify
           # The block-compressed textures alone, without 3D (2D games load
           # KTX2 and DDS too; what only glTF models use must stay gated).
           - name: compressed textures without 3D
@@ -833,6 +838,12 @@ jobs:
       - name: Tests, glTF with compressed geometry
         if: ${{ !cancelled() }}
         run: cargo test -p ponko --no-fail-fast --features 3d,gltf-meshopt --lib three::gltf
+      # Meshes simplified into levels of detail at run time (meshoptimizer's
+      # C++ simplifier). Loading cooked levels needs no feature: the
+      # workspace tests (tests/mesh_levels.rs, the offscreen render test).
+      - name: Tests, mesh simplification
+        if: ${{ !cancelled() }}
+        run: cargo test -p ponko --no-fail-fast --features mesh-simplify --test mesh_simplify
       # The wasm-simd feature does nothing natively: the CPU wave spectrum's
       # tests must pass with it on all the same.
       - name: Tests, water spectrum with wasm-simd
@@ -1021,7 +1032,7 @@ jobs:
       # (RUSTDOCFLAGS denies them).
       - name: Docs with every public feature
         run: |
-          cargo doc -p ponko --no-deps --features physics,physics3d,physics-determinism,steam,3d,navmesh,accessibility,control-env,profiling,video,lobby,webrtc,mods-wasm,editor
+          cargo doc -p ponko --no-deps --features physics,physics3d,physics-determinism,steam,3d,navmesh,accessibility,control-env,profiling,video,lobby,webrtc,mods-wasm,mesh-simplify,editor
           cargo doc -p ponko_ecs -p ponko_ffi --no-deps --all-features
       # Every published crate as docs.rs builds it: the features of its
       # [package.metadata.docs.rs] table, warnings denied, one crate at a
@@ -1469,6 +1480,9 @@ jobs:
       # meshoptimizer (C++) is left out there too: meshopt-compressed glTF
       # files load on the web only from their uncompressed fallback.
       - run: cargo clippy -p ponko --target wasm32-unknown-unknown --features 3d,gltf-meshopt
+      # So is its simplifier: the feature builds there, without
+      # `MeshData::simplified`.
+      - run: cargo clippy -p ponko --target wasm32-unknown-unknown --features mesh-simplify
       # rustfft's WASM SIMD for the water spectrum, with simd128 for the whole
       # module (the feature refuses to compile without it, and that refusal
       # is checked too: the first command must fail on its message).

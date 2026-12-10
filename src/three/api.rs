@@ -13,6 +13,10 @@ use super::{
     TextureMap, gltf, linear,
 };
 use crate::gfx::Graphics;
+
+/// A level of detail's index ranges, each with its material's index in
+/// the file.
+type LevelParts = Vec<(Range<u32>, usize)>;
 use crate::{assets, ctx::Ctx};
 use ponko_ecs::World;
 
@@ -1139,6 +1143,125 @@ impl Graphics {
         Ok(self.mesh_from_parts(data, &[(0..data.indices.len() as u32, material)], None, Vec::new()))
     }
 
+    /// Replaces `mesh`'s triangles with `data`, keeping the handle: every
+    /// [`Model`](crate::render::Model), [`LodGroup`](crate::render::LodGroup),
+    /// [`ShadowMesh`](crate::render::ShadowMesh), instance batch and batch
+    /// level that shows it draws the new geometry from the next frame, with
+    /// its shadows, bounds and culling following. For geometry redrawn as
+    /// the player works (a road or wall being dragged out, a selection
+    /// outline, a preview of something about to be built, ground being
+    /// dug), without making a mesh, pointing every user at it and freeing
+    /// the old one each frame.
+    ///
+    /// The new geometry goes where the old was in the shared mesh storage
+    /// when it fits (the rest is freed), and moves when it doesn't (the old
+    /// place is freed), so updating every frame neither grows the storage
+    /// nor uses new handles. It is drawn with the mesh's material.
+    ///
+    /// Instance batches showing the mesh (in any of their levels) are built
+    /// again around its new bounds and uploaded whole, as
+    /// [`update_instance_batch`](Self::update_instance_batch) would, at a cost
+    /// that grows with their instances: keep a mesh updated every frame out
+    /// of large batches.
+    ///
+    /// ```
+    /// use ponko::{prelude::*, render::MeshData};
+    ///
+    /// Game::new("Preview", 1, 1).run_headless(0, |ctx| {
+    ///     let material = ctx.gfx.default_material();
+    ///     let preview = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+    ///     ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(preview)));
+    ///     // Later, as the player drags: same handle, new shape.
+    ///     ctx.gfx.update_mesh(preview, &MeshData::sphere(2.0, 16));
+    ///     assert!(ctx.is_live(preview));
+    /// });
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// For the cases [`try_update_mesh`](Self::try_update_mesh) returns as errors.
+    #[track_caller]
+    pub fn update_mesh(&mut self, mesh: Mesh, data: &MeshData) {
+        self.try_update_mesh(mesh, data).or_panic();
+    }
+
+    /// [`update_mesh`](Self::update_mesh) with errors as values. On an error
+    /// the mesh keeps its geometry.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if the data
+    /// doesn't fit together (see [`MeshData::check`]) or has joints or morph
+    /// targets; [`BadHandle`](crate::error::ErrorKind::BadHandle) for a
+    /// freed mesh (or an evicted resident one) or one from another game;
+    /// [`Unsupported`](crate::error::ErrorKind::Unsupported) for a skinned
+    /// or morphing mesh, a mesh of several materials (some loaded files),
+    /// or a [resident](Self::resident_mesh) mesh, which loads from its file
+    /// again after eviction: make a new mesh for those.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     let material = ctx.gfx.default_material();
+    ///     let mesh = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), material);
+    ///     let mut broken = ponko::render::MeshData::plane(1.0);
+    ///     broken.indices.pop();
+    ///     assert_eq!(ctx.gfx.try_update_mesh(mesh, &broken).unwrap_err().kind(), ErrorKind::Invalid);
+    ///     ctx.gfx.free(mesh);
+    ///     let plane = ponko::render::MeshData::plane(1.0);
+    ///     assert_eq!(ctx.gfx.try_update_mesh(mesh, &plane).unwrap_err().kind(), ErrorKind::BadHandle);
+    /// });
+    /// ```
+    pub fn try_update_mesh(&mut self, mesh: Mesh, data: &MeshData) -> Result<(), crate::error::Error> {
+        use crate::error::{Error, ErrorKind};
+        data.problem()
+            .map_err(|e| Error::new(ErrorKind::Invalid, format!("update_mesh: {e}")))?;
+        if !data.joints.is_empty() || !data.morph_targets.is_empty() {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                "update_mesh: the data has joints or morph targets; make skinned and morphing meshes anew",
+            ));
+        }
+        let Some(slot) = self
+            .assets3d
+            .mesh_slot(mesh.id)
+            .filter(|_| self.assets3d.live_bounds(mesh.id).is_some())
+        else {
+            return Err(Error::new(
+                ErrorKind::BadHandle,
+                "update_mesh: that mesh was freed or isn't from this game",
+            ));
+        };
+        let unsupported = |why: &str| {
+            Err(Error::new(
+                ErrorKind::Unsupported,
+                format!("update_mesh: {why}; make a new mesh"),
+            ))
+        };
+        if self.assets3d.skin(mesh.id).is_some() || self.assets3d.morph(mesh.id).is_some() {
+            return unsupported("the mesh is skinned or has morph targets");
+        }
+        let Some(material) = self.assets3d.mesh_materials.get(slot).copied().flatten() else {
+            return unsupported("the mesh has several materials");
+        };
+        if self.is_resident_mesh(mesh.id) {
+            return unsupported("a resident mesh loads from its file again after eviction");
+        }
+        let parts = [(0..data.indices.len() as u32, material)];
+        self.assets3d.bounds[slot] = data.bounds();
+        self.assets3d.mesh_bytes[slot] = super::mesh_gpu_bytes(data);
+        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+            sources.mesh_made(mesh.id, data, &parts);
+        }
+        if let Some(renderer) = self.renderer.as_mut()
+            && !self.headless
+        {
+            renderer.update_mesh(mesh.slot(), data, &parts);
+        }
+        self.rebound_instance_batches(mesh);
+        Ok(())
+    }
+
     /// Puts triangles on the GPU as a [`Mesh`] with no material of its own:
     /// [`create_mesh`](Self::create_mesh) with the
     /// [default material](Self::default_material). For meshes whose look
@@ -1532,6 +1655,110 @@ impl Graphics {
     /// ```
     pub fn try_load_mesh(&mut self, path: &str) -> Result<Mesh, crate::error::Error> {
         self.load_mesh_from(path).map(|(mesh, _)| mesh)
+    }
+
+    /// Loads a glTF model as [`load_mesh`](Self::load_mesh) does, with the
+    /// levels of detail `ponko cook` made of it (its `"lods"` setting in
+    /// `cook.json`): the full mesh first (the same [`Mesh`] `load_mesh`
+    /// returns), then each cheaper level with the same materials, and how
+    /// far each level's surface moved. A file without levels (one not
+    /// cooked, as while a game runs its source assets) gives the full mesh
+    /// alone, so the same code works before and after cooking.
+    /// [`MeshLevels::lod_group`](crate::render::MeshLevels::lod_group)
+    /// turns them into a [`LodGroup`](crate::render::LodGroup) with
+    /// switch distances worked out from each level's error and the mesh's
+    /// size, and that group's
+    /// [`instance_levels`](crate::render::LodGroup::instance_levels) into
+    /// the levels of an instance batch.
+    ///
+    /// Loading the same file again returns the same meshes. The levels are
+    /// made when this is first called for a file: a file loaded with
+    /// `load_mesh` first is read again then. [`unload_mesh`](Self::unload_mesh)
+    /// frees them with the full mesh. A file changed on disk while the game
+    /// runs reloads its full mesh but keeps its old levels.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// Game::new("Town", 1280, 720).run(|ctx| {
+    ///     let house = ctx.gfx.load_mesh_levels("models/house.glb");
+    ///     ctx.world.spawn((ponko::d3::Transform::default(), house.lod_group()));
+    /// });
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// As [`load_mesh`](Self::load_mesh) does.
+    #[track_caller]
+    pub fn load_mesh_levels(&mut self, path: &str) -> crate::render::MeshLevels {
+        self.try_load_mesh_levels(path).or_panic()
+    }
+
+    /// [`load_mesh_levels`](Self::load_mesh_levels) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`try_load_mesh`](Self::try_load_mesh), and
+    /// [`Decode`](crate::error::ErrorKind::Decode) for levels that don't fit
+    /// the mesh they belong to.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     let err = ctx.gfx.try_load_mesh_levels("models/missing.glb").unwrap_err();
+    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
+    /// });
+    /// ```
+    pub fn try_load_mesh_levels(&mut self, path: &str) -> Result<crate::render::MeshLevels, crate::error::Error> {
+        if let Some(origin) = self.asset_sources.locate(path)
+            && let Some(levels) = self.assets3d.loaded_levels.get(&origin)
+            && levels.levels.iter().all(|l| self.is_live(l.mesh))
+        {
+            return Ok(levels.clone());
+        }
+        let found = self.asset_sources.find(path)?;
+        let file = found.origin.clone();
+        let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
+        let (mut loaded, image_keys) = self.decode_gltf(path, &bytes)?;
+        let cheaper = std::mem::take(&mut loaded.levels);
+        let size = loaded.data.extent();
+        // Each level's corners and parts, before `loaded` goes to make
+        // the full mesh.
+        let made: Vec<(MeshData, LevelParts, f32)> = cheaper
+            .into_iter()
+            .map(|level| (loaded.data.subset(&level.indices, None), level.parts, level.error))
+            .collect();
+        let skin = loaded
+            .skin
+            .as_ref()
+            .map(|s| (s.joints.clone(), s.slots.clone(), s.inverse_binds.clone()));
+        let morph_defaults = loaded.morph_defaults.clone();
+        let full = match self.assets3d.loaded.get(&file).copied().filter(|m| self.is_live(*m)) {
+            Some(mesh) => mesh,
+            None => self.mesh_from_loaded(path, file.clone(), loaded, image_keys),
+        };
+        let materials = self.assets3d.file_materials.get(&file).cloned().unwrap_or_default();
+        let mut levels = vec![crate::render::MeshLevel::new(full, 0.0)];
+        // Levels made before whose meshes were freed since: free the rest.
+        if let Some(old) = self.assets3d.loaded_levels.remove(&file) {
+            for level in old.levels.into_iter().skip(1) {
+                self.free(level.mesh);
+            }
+        }
+        for (data, parts, error) in made {
+            let parts: Vec<(Range<u32>, Material)> = parts
+                .into_iter()
+                .filter_map(|(range, m)| Some((range, *materials.get(m)?)))
+                .collect();
+            let skin = skin
+                .as_ref()
+                .map(|(joints, slots, binds)| MeshSkin::new(joints.clone(), slots.clone(), binds.clone(), &data));
+            let mesh = self.mesh_from_parts(&data, &parts, skin, morph_defaults.clone());
+            self.asset_ledger.own(crate::inventory::AssetClass::Mesh, mesh.id, path);
+            levels.push(crate::render::MeshLevel::new(mesh, error));
+        }
+        let levels = crate::render::MeshLevels::new(size, levels);
+        self.assets3d.loaded_levels.insert(file, levels.clone());
+        Ok(levels)
     }
 
     /// Loads (or returns the cached) mesh `path`, and says where it was
@@ -2003,6 +2230,11 @@ impl Graphics {
             return false;
         };
         let mesh = self.assets3d.loaded.get(&file).copied();
+        if let Some(levels) = self.assets3d.loaded_levels.remove(&file) {
+            for level in levels.levels.into_iter().skip(1) {
+                self.free(level.mesh);
+            }
+        }
         let materials = self.assets3d.file_materials.remove(&file);
         let textures = self.assets3d.file_textures.remove(&file);
         if mesh.is_none() && materials.is_none() && textures.is_none() {
@@ -2116,6 +2348,13 @@ impl Graphics {
             self.assets3d.mesh_bytes.resize(slot + 1, 0);
         }
         self.assets3d.mesh_bytes[slot] = super::mesh_gpu_bytes(data);
+        if self.assets3d.mesh_materials.len() <= slot {
+            self.assets3d.mesh_materials.resize(slot + 1, None);
+        }
+        self.assets3d.mesh_materials[slot] = match parts {
+            [(range, material)] if range.start == 0 && range.end as usize == data.indices.len() => Some(*material),
+            _ => None,
+        };
         let posed = skin.is_some() || !data.morph_targets.is_empty();
         if let Some(skin) = skin {
             if self.assets3d.skins.len() <= slot {
@@ -2223,6 +2462,9 @@ impl Graphics {
         self.assets3d.bounds[slot] = (Vec3::ZERO, -1.0);
         if let Some(bytes) = self.assets3d.mesh_bytes.get_mut(slot) {
             *bytes = 0;
+        }
+        if let Some(material) = self.assets3d.mesh_materials.get_mut(slot) {
+            *material = None;
         }
         self.assets3d.gpu_mesh_bounds.remove(&mesh.slot());
         self.assets3d.mesh_ids.release(mesh.id);
@@ -2881,6 +3123,9 @@ impl Ctx {
     }
 
     pub(crate) fn prepare_3d(&mut self) {
+        // Instances moved since the last frame: their cells follow (in a
+        // headless run too), and the renderer writes them where they are.
+        self.gfx.flush_instance_moves();
         if self.gfx.renderer.is_none() {
             return;
         }
@@ -3071,7 +3316,7 @@ impl Ctx {
             prepared
         } else {
             renderer.drop_3d_views();
-            renderer.prepare_3d(&scene, collect_ms)
+            renderer.prepare_3d(&scene, self.gfx.clear_color, collect_ms)
         };
         if prepared {
             self.gfx.frame3d.prepared_content = !empty;
@@ -3308,5 +3553,34 @@ mod texture_uv_tests {
         assert_eq!(entry(TextureMap::MetallicRoughness), 3);
         assert_eq!(entry(TextureMap::Occlusion), 0);
         assert_eq!(gpu.uniform.uv_transform[0], [1.0, 0.0, 0.0, 0.0]);
+    }
+}
+
+#[cfg(test)]
+mod update_mesh_tests {
+    use crate::prelude::*;
+    use crate::render::MeshData;
+
+    #[test]
+    fn a_mesh_of_several_materials_keeps_its_geometry() {
+        Game::new("t", 1, 1).run_headless(0, |ctx| {
+            let (a, b) = (ctx.gfx.default_material(), ctx.gfx.create_material(Default::default()));
+            let cube = MeshData::cube(1.0);
+            let two = ctx
+                .gfx
+                .mesh_from_parts(&cube, &[(0..18, a), (18..36, b)], None, Vec::new());
+            let err = ctx.gfx.try_update_mesh(two, &MeshData::cube(2.0)).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::Unsupported, "{err}");
+            // One part over every triangle counts as one material.
+            let one = ctx.gfx.mesh_from_parts(&cube, &[(0..36, b)], None, Vec::new());
+            assert!(ctx.gfx.try_update_mesh(one, &MeshData::plane(1.0)).is_ok());
+            assert_eq!(ctx.gfx.assets3d.mesh_materials[one.slot() as usize], Some(b));
+            assert_eq!(
+                ctx.gfx.assets3d.live_bounds(one.id),
+                Some(MeshData::plane(1.0).bounds())
+            );
+            ctx.gfx.free(one);
+            assert_eq!(ctx.gfx.assets3d.mesh_materials[one.slot() as usize], None);
+        });
     }
 }

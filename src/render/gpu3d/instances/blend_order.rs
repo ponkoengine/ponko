@@ -21,6 +21,8 @@ use super::*;
 pub(crate) struct BlendOrder {
     /// The batch's instances, as uploaded.
     instances: Vec<Instance3D>,
+    /// Their custom values, for a batch with them.
+    custom: Option<Vec<[f32; 4]>>,
     /// (level, instance) of each visible instance, level by level.
     items: Vec<(u32, u32)>,
     /// One key per item: the inverted bits of its squared distance (far
@@ -34,14 +36,21 @@ pub(crate) struct BlendOrder {
     pub(in crate::render::gpu3d) runs: Vec<(u32, u32, u32)>,
     /// `sorted` on the GPU.
     pub(super) buffer: Option<wgpu::Buffer>,
+    /// The visible instances' custom values in the same order, and on the
+    /// GPU, for a batch with them.
+    sorted_custom: Vec<[f32; 4]>,
+    pub(super) custom_buffer: Option<wgpu::Buffer>,
     /// The eye the order was made for; `None` when it must be made again.
     eye: Option<Vec3>,
 }
 
 impl BlendOrder {
-    pub(super) fn new(instances: &[Instance3D]) -> Self {
+    pub(super) fn new(instances: &[Instance3D], custom: Option<&[[f32; 4]]>) -> Self {
         Self {
             instances: instances.to_vec(),
+            custom: custom.map(<[_]>::to_vec),
+            sorted_custom: Vec::new(),
+            custom_buffer: None,
             items: Vec::new(),
             keys: Vec::new(),
             scratch: Vec::new(),
@@ -52,11 +61,14 @@ impl BlendOrder {
         }
     }
 
-    /// Instances from `start` on look different (their emissive strength
-    /// changed): copied over the kept ones, and sorted and uploaded again
-    /// this frame.
-    pub(super) fn set(&mut self, start: usize, instances: &[Instance3D]) {
+    /// Instances from `start` on changed (their emissive strength, custom
+    /// value or place): copied over the kept ones, and sorted and uploaded
+    /// again this frame.
+    pub(super) fn set(&mut self, start: usize, instances: &[Instance3D], custom: Option<&[[f32; 4]]>) {
         self.instances[start..start + instances.len()].copy_from_slice(instances);
+        if let (Some(kept), Some(custom)) = (&mut self.custom, custom) {
+            kept[start..start + custom.len()].copy_from_slice(custom);
+        }
         self.eye = None;
     }
 
@@ -105,6 +117,23 @@ impl BlendOrder {
             0,
             bytemuck::cast_slice(&self.sorted),
         );
+        if self.custom.is_some() {
+            let bytes = (self.sorted_custom.len() * size_of::<[f32; 4]>()) as u64;
+            if self.custom_buffer.as_ref().is_none_or(|b| b.size() < bytes) {
+                let room = self.buffer.as_ref().map_or(bytes, |b| b.size() / VERTEX * CUSTOM);
+                self.custom_buffer = Some(device.new_buffer(&wgpu::BufferDescriptor {
+                    label: Some("static instance custom values, far to near"),
+                    size: room.max(bytes),
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }));
+            }
+            queue.uploading(Upload::StaticBatches).write_buffer(
+                self.custom_buffer.as_ref().unwrap(),
+                0,
+                bytemuck::cast_slice(&self.sorted_custom),
+            );
+        }
     }
 
     /// Fills `sorted` and `runs` from `visible`, far to near from `eye`.
@@ -139,6 +168,11 @@ impl BlendOrder {
         let (items, instances) = (&self.items, &self.instances);
         let copy = |&key: &u64| instances[items[(key & u64::from(u32::MAX)) as usize].1 as usize];
         self.sorted.extend(self.keys.iter().map(copy));
+        self.sorted_custom.clear();
+        if let Some(custom) = &self.custom {
+            let copy = |&key: &u64| custom[items[(key & u64::from(u32::MAX)) as usize].1 as usize];
+            self.sorted_custom.extend(self.keys.iter().map(copy));
+        }
     }
 
     /// The visible instances, far to near, as uploaded.
@@ -163,7 +197,7 @@ impl BlendOrder {
 
     /// Counts the far-to-near copy as instance batches (see `memory.rs`).
     pub(super) fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
-        if let Some(buffer) = &self.buffer {
+        for buffer in [&self.buffer, &self.custom_buffer].into_iter().flatten() {
             t.buffer(
                 crate::render::memory::MemoryClass::InstanceBatches,
                 "static batch blend order",
@@ -187,7 +221,7 @@ mod tests {
     fn visible_instances_sort_far_to_near_across_levels() {
         // Cell order: near, far, middle; level 1 shows one between them.
         let instances = [at(0.0, -1.0), at(0.0, -9.0), at(0.0, -5.0), at(0.0, -7.0)];
-        let mut order = BlendOrder::new(&instances);
+        let mut order = BlendOrder::new(&instances, None);
         order.sort(&[vec![(0, 3)], vec![(3, 1)]], Vec3::ZERO);
         assert_eq!(order.order(), [(0, 1), (1, 3), (0, 2), (0, 0)]);
         assert_eq!(order.runs, [(0, 0, 1), (1, 1, 1), (0, 2, 2)]);
@@ -200,7 +234,7 @@ mod tests {
     #[test]
     fn equally_far_instances_keep_the_batch_order() {
         let instances = [at(1.0, 0.0), at(-1.0, 0.0), at(0.0, 1.0)];
-        let mut order = BlendOrder::new(&instances);
+        let mut order = BlendOrder::new(&instances, None);
         order.sort(&[vec![(0, 3)]], Vec3::ZERO);
         assert_eq!(order.order(), [(0, 0), (0, 1), (0, 2)]);
         assert_eq!(order.runs, [(0, 0, 3)]);

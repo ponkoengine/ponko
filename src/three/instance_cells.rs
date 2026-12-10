@@ -19,7 +19,7 @@ use crate::color::Color;
 use crate::gfx::Graphics;
 use crate::handle::{Handle, SlotIds};
 use crate::streaming::{AssetState, Job, Step};
-use glam::Mat4;
+use glam::{Mat4, Vec4};
 
 /// One cell of an [`InstanceBatch`]: instances an open world adds, replaces
 /// and removes on their own, without uploading the batch's other instances
@@ -69,6 +69,7 @@ pub struct InstanceCellData {
     transforms: Vec<Mat4>,
     colors: Vec<Color>,
     emissive: Vec<f32>,
+    custom: Vec<Vec4>,
 }
 
 impl InstanceCellData {
@@ -79,6 +80,7 @@ impl InstanceCellData {
             transforms,
             colors: Vec::new(),
             emissive: Vec::new(),
+            custom: Vec::new(),
         }
     }
 
@@ -106,6 +108,25 @@ impl InstanceCellData {
     #[must_use]
     pub fn with_emissive(mut self, emissive: Vec<f32>) -> Self {
         self.emissive = emissive;
+        self
+    }
+
+    /// One custom value per instance for material shaders (empty: none,
+    /// which shaders read as zero), as
+    /// [`Graphics::set_instance_cell_custom`] sets them. The counts are
+    /// checked when the cell is uploaded, which panics if they differ or a
+    /// value is not finite. A world origin shift leaves them as they are.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// // Two robots in the colours of teams 0 and 3 of the shader's palette.
+    /// let data = ponko::render::InstanceCellData::new(vec![Mat4::IDENTITY; 2])
+    ///     .with_custom(vec![vec4(0.0, 0.0, 0.0, 0.0), vec4(3.0, 0.0, 0.0, 0.0)]);
+    /// assert_eq!(data.len(), 2);
+    /// ```
+    #[must_use]
+    pub fn with_custom(mut self, custom: Vec<Vec4>) -> Self {
+        self.custom = custom;
         self
     }
 
@@ -210,7 +231,7 @@ impl Graphics {
         let Some(cell) = self.new_instance_cell(batch) else {
             return InstanceCell::NONE;
         };
-        self.upload_instance_cell(cell, transforms, colors, &[]);
+        self.upload_instance_cell(cell, transforms, colors, &[], &[]);
         cell
     }
 
@@ -278,7 +299,7 @@ impl Graphics {
         if self.assets3d.instance_cells.slot(cell).is_none() {
             return false;
         }
-        self.upload_instance_cell(cell, transforms, colors, &[]);
+        self.upload_instance_cell(cell, transforms, colors, &[], &[]);
         true
     }
 
@@ -330,6 +351,70 @@ impl Graphics {
             .get(row as usize)?
             .as_ref()?
             .emissive(index)
+    }
+
+    /// Moves instances of `cell`: `transforms[i]` becomes the transform of
+    /// its instance at index `first + i`, in the order its transforms were
+    /// given, as [`set_instance_transforms`](Self::set_instance_transforms)
+    /// does for a batch's own instances. Only the moved instances and the
+    /// boxes of the parts of the cell they are in are uploaded, once a
+    /// frame. Returns false for a freed cell, or a streamed one not
+    /// uploaded yet.
+    ///
+    /// # Panics
+    ///
+    /// If `first + transforms.len()` is more than the cell's instances, or a
+    /// transform isn't finite and affine.
+    pub fn set_instance_cell_transforms(&mut self, cell: InstanceCell, first: usize, transforms: &[Mat4]) -> bool {
+        match self.assets3d.instance_cells.entry(cell).and_then(|e| e.row) {
+            Some(row) => self.set_row_transforms(row, first, transforms),
+            None => false,
+        }
+    }
+
+    /// The transform of `cell`'s instance at `index`, as made or last
+    /// moved. `None` for a freed cell, one not uploaded yet, or an index
+    /// past its instances.
+    #[must_use]
+    pub fn instance_cell_transform(&self, cell: InstanceCell, index: usize) -> Option<Mat4> {
+        let row = self.assets3d.instance_cells.entry(cell)?.row?;
+        self.assets3d
+            .instance_batches
+            .get(row as usize)?
+            .as_ref()?
+            .transform_at(index)
+    }
+
+    /// Sets the custom values material shaders read for instances of
+    /// `cell` (`ponko_instance_custom()`): `values[i]` for its instance at
+    /// index `first + i`, as [`set_instance_custom`](Self::set_instance_custom)
+    /// does for a batch's own instances. A streamed cell can bring them
+    /// with its data ([`InstanceCellData::with_custom`]); replacing a
+    /// cell's instances without them sets them back to zero. Returns false
+    /// for a freed cell, or a streamed one not uploaded yet.
+    ///
+    /// # Panics
+    ///
+    /// If `first + values.len()` is more than the cell's instances, or a
+    /// value is not finite.
+    pub fn set_instance_cell_custom(&mut self, cell: InstanceCell, first: usize, values: &[Vec4]) -> bool {
+        match self.assets3d.instance_cells.entry(cell).and_then(|e| e.row) {
+            Some(row) => self.set_row_custom(row, first, values),
+            None => false,
+        }
+    }
+
+    /// The custom value of `cell`'s instance at `index`: zero unless set.
+    /// `None` for a freed cell, one not uploaded yet, or an index past its
+    /// instances.
+    #[must_use]
+    pub fn instance_cell_custom(&self, cell: InstanceCell, index: usize) -> Option<Vec4> {
+        let row = self.assets3d.instance_cells.entry(cell)?.row?;
+        self.assets3d
+            .instance_batches
+            .get(row as usize)?
+            .as_ref()?
+            .custom_at(index)
     }
 
     /// How many instances `cell` draws (0 while a streamed one is being
@@ -395,7 +480,14 @@ impl Graphics {
     }
 
     /// Builds live `cell`'s row from its batch and hands it to the renderer.
-    fn upload_instance_cell(&mut self, cell: InstanceCell, transforms: &[Mat4], colors: &[Color], emissive: &[f32]) {
+    fn upload_instance_cell(
+        &mut self,
+        cell: InstanceCell,
+        transforms: &[Mat4],
+        colors: &[Color],
+        emissive: &[f32],
+        custom: &[Vec4],
+    ) {
         let a = &mut self.assets3d;
         let slot = a.instance_cells.slot(cell).expect("a live cell");
         let entry = a.instance_cells.entries[slot].as_ref().expect("a live cell");
@@ -413,6 +505,7 @@ impl Graphics {
             transforms,
             colors,
             emissive,
+            custom,
             parent.options,
             parent.bounds,
             parent.legacy_distance,
@@ -551,7 +644,7 @@ impl Graphics {
             return Step::NotReady;
         }
         let data = entry.ready.take().expect("built");
-        self.upload_instance_cell(cell, &data.transforms, &data.colors, &data.emissive);
+        self.upload_instance_cell(cell, &data.transforms, &data.colors, &data.emissive, &data.custom);
         Step::Uploaded { bytes, again: false }
     }
 }

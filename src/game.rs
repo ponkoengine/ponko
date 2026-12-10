@@ -46,6 +46,8 @@ const PIXELS_PER_SCROLL_LINE: f32 = 20.0;
 
 /// How often to check whether a hidden/minimized window is visible again.
 const OCCLUDED_POLL: Duration = Duration::from_millis(100);
+/// Time a frame spends at most running the ticks a lockstep joiner missed.
+const CATCH_UP_PER_FRAME: Duration = Duration::from_millis(8);
 
 /// Execution buckets, ordered independently of builder call order.
 ///
@@ -3591,10 +3593,18 @@ impl Game {
         ctx.set_in_sim(true);
         for _ in 0..fixed_steps {
             // Lockstep: a tick waits for everyone's input; the frame goes on.
-            if !ctx.net.lockstep.ready(ctx.time.sim_tick()) {
+            if !self.lockstep_ready(ctx) {
                 break;
             }
             self.run_sim_tick(ctx);
+        }
+        // A player who joined a running session runs the ticks the others
+        // ran since, for up to half of a 60 Hz frame each frame.
+        if ctx.net.lockstep.catching_up() {
+            let until = Instant::now() + CATCH_UP_PER_FRAME;
+            while ctx.net.lockstep.catching_up() && Instant::now() < until && self.lockstep_ready(ctx) {
+                self.run_sim_tick(ctx);
+            }
         }
         ctx.set_in_sim(false);
         ctx.net
@@ -3630,6 +3640,31 @@ impl Game {
         if !ticked {
             ctx.advance_tick();
         }
+    }
+
+    /// Lockstep: loads the state a player joining a running session
+    /// downloaded, then says whether the next tick can run.
+    fn lockstep_ready(&mut self, ctx: &mut Ctx) -> bool {
+        if let Some((arrival, mut join_state)) = ctx.net.lockstep.take_arrival() {
+            let started = Instant::now();
+            let result = crate::net::load_join(ctx, &arrival, join_state.as_deref_mut());
+            // The session goes on from the captured tick.
+            ctx.time.set_sim_tick(arrival.tick);
+            ctx.events.set_tick(arrival.tick);
+            ctx.gfx.sim_tick = arrival.tick;
+            // What the load changed isn't news to simulation systems: on the
+            // host they saw none of it as changed.
+            let seen = ChangesSeen {
+                world: ctx.world.id(),
+                tick: ctx.world.advance_change_tick(),
+            };
+            for s in &mut self.sim_systems {
+                s.changes_seen = seen;
+            }
+            let load = started.elapsed();
+            ctx.net.lockstep.arrived(&ctx.world, &arrival, join_state, result, load);
+        }
+        ctx.net.lockstep.ready(ctx.time.sim_tick())
     }
 
     /// The simulation systems for tick `tick`, or, with a rollback session,
@@ -4074,7 +4109,7 @@ impl Game {
                     continue;
                 }
             }
-            if !ctx.net.lockstep.ready(ctx.time.sim_tick()) {
+            if !self.lockstep_ready(&mut ctx) {
                 if !ctx.net.lockstep.wait() {
                     break;
                 }

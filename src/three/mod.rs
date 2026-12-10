@@ -79,7 +79,9 @@ pub use gi::GlobalIllumination;
 #[cfg(feature = "window")]
 pub(crate) use gi::MAX_GI_PROBES_PER_FRAME;
 pub use ik::{look_at_joint, two_bone_ik};
-pub use lod::{LodFadeTime, LodGroup, LodHysteresis, LodLevel, LodPick, LodRenderer, LodSettings, LodShadow};
+pub use lod::{
+    LodFadeTime, LodGroup, LodHysteresis, LodLevel, LodPick, LodRenderer, LodSettings, LodShadow, MeshLevel, MeshLevels,
+};
 pub use retarget::{HumanBone, HumanoidMap, RetargetError, Retargeter};
 mod animated_material;
 pub(crate) mod lights;
@@ -136,8 +138,12 @@ pub(crate) mod text3d;
 pub use text3d::Text3D;
 mod far_cells;
 mod far_terrain;
-mod large_terrain;
+pub(crate) mod large_terrain;
 pub use far_cells::FarCellBuilder;
+#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
+mod simplify;
+#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
+pub use simplify::{SimplifiedMesh, SimplifyOptions};
 mod shader_status;
 pub(crate) use crate::render::{ShaderDiagnostic, ShaderKind};
 pub(crate) use shader_status::{COMPUTE_STAND_IN, EFFECT_STAND_IN};
@@ -218,7 +224,7 @@ pub use sky::{LightShaftMode, Sky, SkyShader};
 #[cfg(feature = "window")]
 pub(crate) use sky_kit::CLOUD_SHADOW_TEXELS;
 pub use sky_kit::{CloudQuality, Clouds, DayNight, KitSun, Moon, SkyKit};
-pub use sweep::SweepOptions;
+pub use sweep::{SweepFrame, SweepOptions};
 pub use target::{RenderTarget, TargetCamera};
 pub use terrain::{Heightfield, TERRAIN_LODS, TerrainMaterialDesc, TerrainTile, TerrainTileData};
 pub use terrain_file::TerrainFile;
@@ -1806,6 +1812,11 @@ pub(crate) struct Assets3D {
     pub reuse_mesh_id: Option<u32>,
     /// Each mesh's estimated GPU bytes (`asset_inventory`), by id; 0 once freed.
     pub mesh_bytes: Vec<u64>,
+    /// The material of each mesh drawn with one material over all its
+    /// triangles, by slot (`Graphics::update_mesh` keeps it); `None` for a
+    /// mesh of several parts, or freed. Shorter than `bounds` when the last
+    /// ones have none.
+    pub mesh_materials: Vec<Option<Material>>,
     /// How many times a glTF file was parsed for a scene
     /// (`Graphics::load_node_meshes`): spawns of an unchanged file don't.
     pub gltf_scene_parses: u64,
@@ -1820,6 +1831,10 @@ pub(crate) struct Assets3D {
     pub loaded_clips: std::collections::HashMap<crate::assets::Origin, Vec<AnimationClip>>,
     /// The joints of skinned glTF files, by where they were found (file or asset source).
     pub loaded_skeletons: std::collections::HashMap<crate::assets::Origin, Skeleton>,
+    /// The levels of detail of glTF files loaded with
+    /// `Graphics::load_mesh_levels`, by where they were found; the first
+    /// level is the file's mesh in `loaded`.
+    pub loaded_levels: std::collections::HashMap<crate::assets::Origin, MeshLevels>,
     /// The lights and cameras glTF files place, by where they were found.
     pub loaded_placed: std::collections::HashMap<crate::assets::Origin, (Vec<ModelLight>, Vec<ModelCamera>)>,
     /// Meshes set to cast no shadow (`Graphics::set_mesh_shadows`), by id;
@@ -1890,6 +1905,12 @@ pub(crate) struct Assets3D {
     /// emissive strength changed (kept, so setting it every frame doesn't
     /// allocate).
     pub(crate) emissive_changed: Vec<u32>,
+    /// Rows of `instance_batches` with instances moved since the last
+    /// frame (`Graphics::set_instance_transforms`), and scratch for the
+    /// cells they moved in (both kept, so moving instances every frame
+    /// doesn't allocate).
+    pub(crate) moved_rows: Vec<u32>,
+    pub(crate) moved_cells: Vec<u32>,
     /// Crowds (`Graphics::create_crowd`), by id; `None` once freed.
     pub crowds: Vec<Option<crowd::CrowdData>>,
     /// Instance cells: their handles, and which rows of `instance_batches` they have.

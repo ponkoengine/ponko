@@ -1,0 +1,17 @@
+{
+  "name": "ui_windows_color_picker",
+  "scene": "UiTheme::dark(), 256x232, an inline colour picker 240 wide with 8 unit padding at hsv(210, 0.6, 0.8) and half opacity: a 110 high saturation-value square in that hue (white top left, the pure hue top right, black along the bottom) with a ring thumb; the hue strip with its thumb at 210 degrees; the opacity strip over a grey checkerboard, clear on the left, the opaque colour on the right, thumb half way; the preview and \"#528fcc80\" in the hex field; four palette swatches red, green, blue, yellow; UI scale 1, drawn with the window's sprite pipeline into an sRGB target",
+  "width": 256,
+  "height": 232,
+  "format": "rgba8-srgb",
+  "tolerance": {
+    "channel": 24,
+    "outliers": 0.004,
+    "edge": 1
+  },
+  "adapter": "Apple M4 Max",
+  "backend": "Metal",
+  "driver": "unknown",
+  "checksum": "91caadbdbd70775b",
+  "reason": "New: floating windows and the colour picker"
+}

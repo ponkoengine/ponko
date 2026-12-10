@@ -535,6 +535,8 @@ mod crash_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod crowd_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod crowd_look_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod crowd_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod debug_lines_render_test;
@@ -630,6 +632,8 @@ mod views2d_render_test;
 mod views_render_test;
 
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod camera_relative_bench;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod camera_relative_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "editor"))]
 mod editor_author_render_test;
@@ -652,11 +656,17 @@ mod instance_cells_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod instance_cells_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod instance_custom_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod instance_emissive_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod instance_moves_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod known_content_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod material_layers_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod mesh_levels_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod normal_map_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
@@ -706,11 +716,15 @@ mod transparency_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod ui_animation_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod ui_data_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod ui_group_fade_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod ui_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod ui_widgets_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod ui_windows_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod upload_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
@@ -725,6 +739,8 @@ mod water_render_test;
 mod write_batch_render_test;
 
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod aa_edge_grading_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod ao_aa_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod taa_render_test;
@@ -737,6 +753,8 @@ mod sky_kit_render_test;
 mod terrain_example_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod water_kit_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod water_look_render_test;
 
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod decal_render_test;
@@ -771,6 +789,9 @@ mod long_run_render_test;
 mod mesh_arena_render_test;
 
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod mesh_update_render_test;
+
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod ray_query_prototype_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod ray_tracing_probe_render_test;
@@ -787,11 +808,11 @@ pub use crate::three::{
     FarCellBuilder, GlobalIllumination, GpuBuffer, GraphicsQuality, Icon, IconPart, InstanceBatch,
     InstanceBatchOptions, InstanceLevel, LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis, LodLevel,
     LodPick, LodRenderer, LodSettings, LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, Material, MaterialDesc,
-    MaterialInputs, Mesh, MeshCost, MeshData, Model, ModelCamera, ModelEmissive, ModelLight, ModelLightKind,
-    ModelMaterial, ModelMaterials, ModelProjection, Post, PostVolume, Readback, ReceivesDecals, RenderPasses,
-    RenderTarget, SceneSettings, ScreenEffect, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader,
-    SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod, SweepOptions, TargetCamera,
-    TargetEffect, TextureMap, TextureTransform, TextureTransformOverrides, Tonemap,
+    MaterialInputs, Mesh, MeshCost, MeshData, MeshLevel, MeshLevels, Model, ModelCamera, ModelEmissive, ModelLight,
+    ModelLightKind, ModelMaterial, ModelMaterials, ModelProjection, Post, PostVolume, Readback, ReceivesDecals,
+    RenderPasses, RenderTarget, SceneSettings, ScreenEffect, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky,
+    SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod, SweepFrame, SweepOptions,
+    TargetCamera, TargetEffect, TextureMap, TextureTransform, TextureTransformOverrides, Tonemap,
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{
@@ -810,6 +831,8 @@ pub use crate::three::{InstanceCell, InstanceCellData};
 pub use crate::three::{MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, Weather};
 #[cfg(feature = "3d")]
 pub use crate::three::{MaterialLayers, Transmission};
+#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
+pub use crate::three::{SimplifiedMesh, SimplifyOptions};
 
 /// Shared additive JSON shape for the inspector and frame benchmarks.
 pub(crate) fn state_changes_json(changes: Option<[u32; 5]>) -> serde_json::Value {

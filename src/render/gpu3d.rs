@@ -1907,6 +1907,16 @@ impl Renderer3D {
             .create_mesh_at(device, id, data, parts, skinned, &mut self.skinning);
     }
 
+    /// Puts `data` in place of mesh `id`'s geometry (`Graphics::update_mesh`):
+    /// the mesh's draws, shadows and bounds follow from the next frame.
+    /// Instance batches that draw it are handed over again by the engine.
+    pub fn update_mesh(&mut self, device: &wgpu::Device, id: u32, data: &MeshData, parts: &[(Range<u32>, Material)]) {
+        self.shadow_cache.invalidate();
+        self.batching.order_stale = true;
+        self.batching.hot_stale = true;
+        self.resources.update_mesh(device, id, data, parts, &mut self.skinning);
+    }
+
     /// Meshes with GPU buffers and their bytes, then GPU buffers and
     /// theirs (`Ctx::asset_inventory`).
     pub fn residency(&self) -> (usize, u64, usize, u64) {
@@ -2280,7 +2290,9 @@ impl Renderer3D {
     #[cfg(test)]
     pub fn shader_warm(&self, id: u32) -> bool {
         let shader = &self.shaders.sets[id as usize];
-        ShaderVariant::ALL.iter().all(|&v| shader.built(v))
+        ShaderVariant::ALL
+            .iter()
+            .all(|&v| shader.built(v) || !shader.has_own_set(v))
     }
 
     /// The pipeline shader `id` draws `role` of `variant` with, building
@@ -2664,6 +2676,14 @@ impl Renderer3D {
     /// frames prepared from now on; `None` tone maps for SDR.
     pub(crate) fn set_hdr_headroom(&mut self, headroom: Option<f32>) {
         self.post.hdr_headroom = headroom;
+    }
+
+    /// The color (linear) [`draw`](Self::draw) clears the frames prepared
+    /// from now on to: the tone mapping pass keeps it as it is and grades
+    /// only the share of each pixel that models cover, so antialiased
+    /// edges are graded like the rest of the picture. Black until set.
+    pub(crate) fn set_background(&mut self, clear: wgpu::Color) {
+        self.post.background = clear;
     }
 
     pub fn draw_calls(&self) -> usize {

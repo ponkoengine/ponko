@@ -201,6 +201,7 @@ fn surface(file: &[u8]) -> Vec<[[f32; 8]; 3]> {
 const ALL: Options = Options {
     optimize: true,
     quantize: true,
+    lods: 0,
     images: Some(Images { basis: false }),
 };
 
@@ -315,6 +316,7 @@ fn cooked_plain(json: &Value, bin: &[u8]) -> (Vec<u8>, String) {
         Options {
             optimize: true,
             quantize: false,
+            lods: 0,
             images: None,
         },
     )
@@ -873,6 +875,7 @@ fn level_positions(file: &[u8], p: usize) -> Vec<[f32; 3]> {
 const QUANTIZE_ONLY: Options = Options {
     optimize: false,
     quantize: true,
+    lods: 0,
     images: None,
 };
 
@@ -927,6 +930,7 @@ fn a_level_too_big_for_one_range_gets_a_range_per_primitive() {
         &bin,
         Options {
             quantize: false,
+            lods: 0,
             ..QUANTIZE_ONLY
         },
     );
@@ -1418,4 +1422,302 @@ fn base64_written_for_kept_buffers_reads_back_for_every_length() {
     assert_eq!(base64_encode(b"Ma"), "TWE=");
     assert_eq!(base64_encode(b"M"), "TQ==");
     assert_eq!(base64_encode(&[0xfb, 0xff, 0xfe]), "+//+");
+}
+
+/// A bumpy ball of `segments` around as glTF JSON and its buffer: two
+/// primitives with materials of their own (the top half and the bottom
+/// half), each with its own positions, normals and texture coordinates,
+/// meeting at the equator where their corners are at the same places, as
+/// exporters write a model of two materials. Corners are snapped to a
+/// tenth of a millimetre, so those split along the texture seam and at the
+/// poles are at exactly one place.
+pub fn ball(segments: u32) -> (Value, Vec<u8>) {
+    let around = segments;
+    let rings = segments / 2;
+    let corner = |ring: u32, step: u32| {
+        let polar = ring as f32 / rings as f32 * std::f32::consts::PI;
+        let azimuth = step as f32 / around as f32 * std::f32::consts::TAU;
+        let d = [polar.sin() * azimuth.cos(), polar.cos(), -polar.sin() * azimuth.sin()];
+        let r = 1.0 + 0.15 * (3.0 * d[0]).sin() * (2.0 * d[1]).cos();
+        let p = d.map(|c| (c * r * 1e4).round() / 1e4);
+        (p, d, [step as f32 / around as f32, ring as f32 / rings as f32])
+    };
+    let mut bin = Vec::new();
+    let mut views = Vec::new();
+    let mut accessors = Vec::new();
+    let mut primitives = Vec::new();
+    for (material, ring_range) in [(0u32, 0..rings / 2), (1, rings / 2..rings)] {
+        let (mut pos, mut nrm, mut uv) = (Vec::new(), Vec::new(), Vec::new());
+        let first = ring_range.start;
+        for ring in ring_range.start..=ring_range.end {
+            for step in 0..=around {
+                let (p, n, t) = corner(ring, step);
+                pos.extend(p);
+                nrm.extend(n);
+                uv.extend(t);
+            }
+        }
+        let row = around + 1;
+        let mut indices = Vec::new();
+        for ring in ring_range.clone() {
+            for step in 0..around {
+                let a = (ring - first) * row + step;
+                let b = a + row;
+                if ring > 0 {
+                    indices.extend([a, b, a + 1]);
+                }
+                if ring + 1 < rings {
+                    indices.extend([a + 1, b, b + 1]);
+                }
+            }
+        }
+        let count = pos.len() / 3;
+        let (lo, hi) = pos
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| {
+                (
+                    std::array::from_fn(|k| lo[k].min(p[k])),
+                    std::array::from_fn(|k| hi[k].max(p[k])),
+                )
+            });
+        let f32s = |v: &[f32]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+        let base = accessors.len();
+        for (bytes, target) in [
+            (f32s(&pos), 34962),
+            (f32s(&nrm), 34962),
+            (f32s(&uv), 34962),
+            (indices.iter().flat_map(|&i| (i as u16).to_le_bytes()).collect(), 34963),
+        ] {
+            while !bin.len().is_multiple_of(4) {
+                bin.push(0);
+            }
+            views.push(json!({"buffer": 0, "byteOffset": bin.len(), "byteLength": bytes.len(), "target": target}));
+            bin.extend(bytes);
+        }
+        accessors.extend([
+            json!({"bufferView": base, "componentType": 5126, "count": count, "type": "VEC3", "min": lo, "max": hi}),
+            json!({"bufferView": base + 1, "componentType": 5126, "count": count, "type": "VEC3"}),
+            json!({"bufferView": base + 2, "componentType": 5126, "count": count, "type": "VEC2"}),
+            json!({"bufferView": base + 3, "componentType": 5123, "count": indices.len(), "type": "SCALAR"}),
+        ]);
+        primitives.push(json!({
+            "attributes": {"POSITION": base, "NORMAL": base + 1, "TEXCOORD_0": base + 2},
+            "indices": base + 3,
+            "material": material
+        }));
+    }
+    let json = json!({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0, "name": "ball"}],
+        "meshes": [{"primitives": primitives}],
+        "materials": [
+            {"pbrMetallicRoughness": {"baseColorFactor": [0.9, 0.2, 0.2, 1.0]}},
+            {"pbrMetallicRoughness": {"baseColorFactor": [0.2, 0.2, 0.9, 1.0]}}
+        ],
+        "accessors": accessors,
+        "bufferViews": views,
+        "buffers": [{"byteLength": bin.len()}]
+    });
+    (json, bin)
+}
+
+/// A cooked GLB as a [`Doc`].
+fn doc_of(file: &[u8]) -> Doc {
+    let (json, bin) = split_glb(file).unwrap();
+    Doc {
+        json,
+        buffers: vec![bin.unwrap_or_default()],
+    }
+}
+
+/// Primitive `p` of a cooked file's first mesh: its full triangles' and
+/// each level's indices, the levels' errors, and its vertex count.
+fn primitive_levels(doc: &Doc, p: usize) -> (Vec<u32>, Vec<Vec<u32>>, Vec<f32>, usize) {
+    let prim = &doc.json["meshes"][0]["primitives"][p];
+    let full = doc
+        .indices(prim["indices"].as_u64().unwrap() as usize)
+        .unwrap()
+        .unwrap();
+    let ext = &prim["extensions"][LEVELS_EXTENSION];
+    let levels = ext["indices"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .map(|a| doc.indices(a.as_u64().unwrap() as usize).unwrap().unwrap())
+                .collect()
+        })
+        .unwrap_or_default();
+    let errors = ext["errors"]
+        .as_array()
+        .map(|list| list.iter().map(|e| e.as_f64().unwrap() as f32).collect())
+        .unwrap_or_default();
+    let vertices = doc.json["accessors"][prim["attributes"]["POSITION"].as_u64().unwrap() as usize]["count"]
+        .as_u64()
+        .unwrap() as usize;
+    (full, levels, errors, vertices)
+}
+
+const LODS: Options = Options { lods: 3, ..ALL };
+
+#[test]
+fn lods_add_levels_with_fewer_triangles_and_growing_errors() {
+    let (json, bin) = ball(64);
+    let (out, note) = cooked(&json, &bin, LODS);
+    assert!(note.contains("6 levels of detail"), "{note}");
+    let doc = doc_of(&out);
+    // Optional: a reader without it draws the full meshes.
+    assert!(
+        doc.json["extensionsUsed"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(LEVELS_EXTENSION))
+    );
+    let required = doc.json["extensionsRequired"].as_array().cloned().unwrap_or_default();
+    assert!(!required.contains(&json!(LEVELS_EXTENSION)));
+    for p in 0..2 {
+        let (full, levels, errors, vertices) = primitive_levels(&doc, p);
+        assert_eq!(levels.len(), 3, "primitive {p}");
+        assert_eq!(errors.len(), 3);
+        let mut before = full.len();
+        for (k, level) in levels.iter().enumerate() {
+            assert!(level.len().is_multiple_of(3) && !level.is_empty());
+            assert!(
+                level.iter().all(|&i| (i as usize) < vertices),
+                "primitive {p} level {k}: past the vertices"
+            );
+            // About half the triangles of the one before, within the error.
+            assert!(
+                level.len() * 10 <= before * 6,
+                "primitive {p} level {k}: {} -> {}",
+                before,
+                level.len()
+            );
+            before = level.len();
+        }
+        assert!(errors[0] < errors[1] && errors[1] < errors[2], "{errors:?}");
+        assert!(
+            errors.iter().all(|e| *e > 0.0 && *e <= LOD_MAX_ERROR * 2.3),
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn levels_keep_the_seam_between_materials_closed() {
+    let (json, bin) = ball(64);
+    let (out, _) = cooked(
+        &json,
+        &bin,
+        Options {
+            quantize: false,
+            ..LODS
+        },
+    );
+    let doc = doc_of(&out);
+    // Each primitive's equator corners (y near 0 where the halves meet): the
+    // cheapest level of each keeps every one of them.
+    let equator = |p: usize, indices: &[u32]| -> BTreeSet<[u32; 3]> {
+        let prim = &doc.json["meshes"][0]["primitives"][p];
+        let layout = doc
+            .layout(prim["attributes"]["POSITION"].as_u64().unwrap() as usize)
+            .unwrap()
+            .unwrap();
+        let positions = doc.elements(&layout).unwrap();
+        let corners = positions.as_chunks::<12>().0;
+        let y_of = |c: &[u8; 12]| f32::from_le_bytes([c[4], c[5], c[6], c[7]]);
+        // The ring where the halves meet is the top half's last and the
+        // bottom half's first: the ring of corners both primitives have.
+        indices
+            .iter()
+            .map(|&i| corners[i as usize])
+            .filter(|c| y_of(c).abs() < 0.2)
+            .map(|c| position_key(&c))
+            .collect()
+    };
+    let (full0, levels0, _, _) = primitive_levels(&doc, 0);
+    let (full1, levels1, _, _) = primitive_levels(&doc, 1);
+    let shared: BTreeSet<_> = equator(0, &full0).intersection(&equator(1, &full1)).copied().collect();
+    assert_eq!(shared.len(), 64, "the 64 corners of the equator");
+    for (l0, l1) in levels0.iter().zip(&levels1) {
+        assert!(shared.is_subset(&equator(0, l0)), "the top half lost an equator corner");
+        assert!(
+            shared.is_subset(&equator(1, l1)),
+            "the bottom half lost an equator corner"
+        );
+    }
+}
+
+#[test]
+fn a_flat_mesh_simplifies_to_almost_nothing_and_stops_early() {
+    // A grid that's flat: every level could be two triangles, so after
+    // the first (which is) the next can't take any more away.
+    let (mut json, bin) = grid(8);
+    json["accessors"][0]["min"] = json!([0.0, 0.0, 0.0]);
+    let mut bin = bin;
+    // Flatten the heights (the second float of each position) and point
+    // every normal up: positions and normals come first in the buffer.
+    for k in 0..81 {
+        let at = k * 12 + 4;
+        bin[at..at + 4].copy_from_slice(&0.0f32.to_le_bytes());
+        let at = 81 * 12 + k * 12;
+        for (c, v) in [0.0f32, 1.0, 0.0].iter().enumerate() {
+            bin[at + c * 4..at + c * 4 + 4].copy_from_slice(&v.to_le_bytes());
+        }
+    }
+    let (out, _) = cooked(&json, &bin, Options { lods: 8, ..ALL });
+    let doc = doc_of(&out);
+    let (full, levels, errors, _) = primitive_levels(&doc, 0);
+    assert_eq!(full.len(), 128 * 3);
+    assert!(!levels.is_empty() && levels.len() < 8, "{} levels", levels.len());
+    assert!(
+        levels.last().unwrap().len() <= 2 * 3,
+        "{} indices",
+        levels.last().unwrap().len()
+    );
+    // Next to nothing moved: well under the 0.2 (5% of 4 m) allowed.
+    assert!(errors.iter().all(|e| *e < 1e-3), "{errors:?}");
+}
+
+#[test]
+fn without_lods_a_model_gets_no_levels() {
+    let (json, bin) = ball(32);
+    let (out, note) = cooked(&json, &bin, ALL);
+    assert!(!note.contains("levels of detail"), "{note}");
+    let doc = doc_of(&out);
+    let used = doc.json["extensionsUsed"].as_array().cloned().unwrap_or_default();
+    assert!(!used.contains(&json!(LEVELS_EXTENSION)));
+    assert!(doc.json["meshes"][0]["primitives"][0]["extensions"][LEVELS_EXTENSION].is_null());
+}
+
+#[test]
+fn a_model_with_levels_already_is_kept_as_it_is() {
+    let (json, bin) = ball(32);
+    let (once, _) = cooked(&json, &bin, LODS);
+    let again = cook("ball.glb", &once, &[], LODS).unwrap();
+    let reason = again.unwrap_err();
+    assert!(reason.contains(LEVELS_EXTENSION), "{reason}");
+}
+
+#[test]
+fn a_mesh_with_unused_vertices_cooks_without_them() {
+    // The ball's pole rows have a corner no triangle uses: the vertex
+    // fetch remap used to stop at the vertices used and index past its end.
+    let (json, bin) = ball(16);
+    let (out, _) = cooked(&json, &bin, ALL);
+    let doc = doc_of(&out);
+    for p in 0..2 {
+        let (full, _, _, vertices) = primitive_levels(&doc, p);
+        let source = json["accessors"][json["meshes"][0]["primitives"][p]["attributes"]["POSITION"]
+            .as_u64()
+            .unwrap() as usize]["count"]
+            .as_u64()
+            .unwrap() as usize;
+        let used: BTreeSet<u32> = full.iter().copied().collect();
+        assert_eq!(used.len(), vertices, "primitive {p}: every vertex kept is used");
+        assert!(vertices < source, "primitive {p}: {vertices} of {source}");
+    }
 }

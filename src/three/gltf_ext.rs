@@ -59,7 +59,8 @@ fn support(extension: &str) -> Option<Support> {
         | "KHR_animation_pointer"
         | SPECULAR_GLOSSINESS
         | INSTANCING
-        | QUANTIZED_POSITIONS => Support::Always,
+        | QUANTIZED_POSITIONS
+        | MESH_LEVELS => Support::Always,
         "EXT_meshopt_compression" | "KHR_meshopt_compression" => Support::Feature("gltf-meshopt", MESHOPT),
         // KTX2 images: block formats upload as they are; Basis Universal
         // UASTC ones also need `basis-universal` (they fail to read without
@@ -732,6 +733,85 @@ pub(super) fn accessor_values(json: &Value, buffers: &[Vec<u8>], index: usize, c
         }
     }
     Some(out)
+}
+
+/// The extension `ponko cook` puts on a primitive it simplified into levels
+/// of detail (its `"lods"` setting): `{"indices": [accessor, ...],
+/// "errors": [e, ...]}`, one index accessor per level, cheapest last, each
+/// into the primitive's own corners, and how far each level's surface is
+/// from the full one's at most, in the mesh's units before its positions
+/// were quantized. Optional: a reader without it draws the full mesh.
+pub(super) const MESH_LEVELS: &str = "PONKO_lod";
+
+/// A primitive's levels of detail ([`MESH_LEVELS`]): each level's indices
+/// (into the primitive's `corners` corners) and error. Empty without the
+/// extension.
+pub(super) fn mesh_levels(
+    json: &Value,
+    document: &gltf::Document,
+    buffers: &[Vec<u8>],
+    (mesh, primitive): (usize, usize),
+    corners: usize,
+    name: &str,
+) -> Result<Vec<(Vec<u32>, f32)>, String> {
+    let Some(ext) = extension(&json["meshes"][mesh]["primitives"][primitive], MESH_LEVELS) else {
+        return Ok(Vec::new());
+    };
+    let bad = |why: &str| format!("{name}: mesh {mesh} primitive {primitive}: {MESH_LEVELS} {why}");
+    let accessors = ext["indices"].as_array().ok_or_else(|| bad("has no indices"))?;
+    let errors = ext["errors"].as_array().ok_or_else(|| bad("has no errors"))?;
+    if accessors.len() != errors.len() {
+        return Err(bad("has a different number of indices and errors"));
+    }
+    let mut out = Vec::with_capacity(accessors.len());
+    for (a, e) in accessors.iter().zip(errors) {
+        let error = e
+            .as_f64()
+            .map(|e| e as f32)
+            .filter(|e| e.is_finite() && *e >= 0.0)
+            .ok_or_else(|| bad("has an error that isn't a number of 0 or more"))?;
+        let accessor = a
+            .as_u64()
+            .and_then(|a| document.accessors().nth(a as usize))
+            .ok_or_else(|| bad("names an accessor the file doesn't have"))?;
+        let indices = read_indices(&accessor, buffers).ok_or_else(|| bad("has indices that can't be read"))?;
+        if !indices.len().is_multiple_of(3) || indices.iter().any(|&i| i as usize >= corners) {
+            return Err(bad(
+                "has indices that aren't whole triangles of the primitive's corners",
+            ));
+        }
+        out.push((indices, error));
+    }
+    Ok(out)
+}
+
+/// An index accessor's values (unsigned bytes, shorts or ints, packed or
+/// strided), `None` if it isn't one or runs past its buffer.
+fn read_indices(accessor: &gltf::Accessor, buffers: &[Vec<u8>]) -> Option<Vec<u32>> {
+    use gltf::accessor::DataType;
+    if accessor.dimensions() != gltf::accessor::Dimensions::Scalar || accessor.sparse().is_some() {
+        return None;
+    }
+    let size = match accessor.data_type() {
+        DataType::U8 => 1,
+        DataType::U16 => 2,
+        DataType::U32 => 4,
+        _ => return None,
+    };
+    let view = accessor.view()?;
+    let data = view_bytes(&view, buffers)?;
+    let stride = view.stride().unwrap_or(size);
+    (0..accessor.count())
+        .map(|i| {
+            let at = accessor.offset().checked_add(i.checked_mul(stride)?)?;
+            let b = data.get(at..at.checked_add(size)?)?;
+            Some(match size {
+                1 => u32::from(b[0]),
+                2 => u32::from(u16::from_le_bytes([b[0], b[1]])),
+                _ => u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+            })
+        })
+        .collect()
 }
 
 /// The extension `ponko cook` marks the node a quantized mesh hangs from

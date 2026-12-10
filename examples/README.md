@@ -49,6 +49,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [post_volumes](post_volumes.rs) | Post-processing that blends between volumes as the camera moves | `3d` |
 | [skinning](skinning.rs) | Procedural tentacles: skinned meshes built in code | `3d` |
 | [crowd](crowd.rs) | 10,000 animated people in one crowd | `3d` |
+| [crowd_animals](crowd_animals.rs) | Five kinds of animals in crowds, rigs and clips built in code: grazers and flapping birds, a tint and trim colour each | `3d` |
 | [particles](particles.rs) | CPU billboard particles | `3d` |
 | [ribbons](ribbons.rs) | Ribbon trails, lines and decals | `3d` |
 | [stylized_sky](stylized_sky.rs) | A painted sky shader through a day | `3d` |
@@ -58,6 +59,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [terrain](terrain/) | Heightfield terrain with blended ground and a lake | `3d` |
 | [streaming](streaming.rs) | An endless landscape streamed in around the camera | `3d` |
 | [large_terrain](large_terrain.rs) | A 256 km procedural world drawn by one streamed terrain quadtree | `3d` |
+| [mesh_levels](mesh_levels.rs) | 4,900 detailed rocks with levels of detail simplified from their mesh | `mesh-simplify` |
 | [scene_viewer](scene_viewer.rs) | Looks around a saved 3D scene, such as one the Unity importer writes | `3d` |
 | [split_screen](split_screen.rs) | Two players, two cameras and a minimap | `3d` |
 | [hdr_display](hdr_display.rs) | Compare a 3D highlight and paper-white UI while switching between SDR and HDR | `3d` |
@@ -81,6 +83,8 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 |---|---|---|
 | [ui](ui.rs) | Camera, shapes, text and UI in one small scene | – |
 | [ui_widgets](ui_widgets.rs) | The retained UI's widgets: a settings page and an inventory | – |
+| [ui_windows](ui_windows.rs) | Floating windows and colour pickers over a game: drag, resize, snap, save the layout | – |
+| [ui_data](ui_data.rs) | The retained UI's data widgets: a sortable table of 100 000 rows, a line chart, a bar chart and a sparkline | – |
 | [ui_menu](ui_menu.rs) | A settings menu a screen reader can read (add `accessibility` for the screen reader) | – |
 | [ui_shop](ui_shop.rs) | A shop: item grid, scrolling, input and a confirmation dialog | – |
 | [ui_panel](ui_panel.rs) | Retained UI on a screen in the 3D world | `3d` |

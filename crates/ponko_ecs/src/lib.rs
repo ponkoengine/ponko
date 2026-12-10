@@ -148,6 +148,7 @@ mod seal {
     pub struct Seal;
 }
 mod access;
+mod arrangement;
 mod borrow;
 mod bundle;
 mod change;
@@ -165,6 +166,7 @@ mod view;
 mod world;
 
 pub use access::AccessLog;
+pub use arrangement::ArrangementError;
 pub use borrow::{Lookup, QueryLookup, QueryResources, ReadOnlyQueryData, ResourceSet, ResourceTuple};
 pub use bundle::{Bundle, Component};
 pub use change::{Added, Changed, ChunkQuery, Tick};

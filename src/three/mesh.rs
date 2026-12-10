@@ -1,7 +1,7 @@
 //! [`MeshData`]: triangles on the CPU, before they go to the GPU.
 
 use crate::color::Color;
-use glam::{Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 
 /// Triangles to make a [`Mesh`](crate::render::Mesh) from: corners with their
 /// normals and texture coordinates, and three indices per triangle
@@ -167,6 +167,102 @@ impl MeshData {
                 .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
         }
         mesh
+    }
+
+    /// Adds `part`, placed by `transform`, to this mesh as a rigid piece
+    /// of joint `joint` of a skeleton: every corner it adds moves with that
+    /// joint alone. The way to build a skinned mesh in code from simple
+    /// shapes (a body, legs, wings) for
+    /// [`create_skinned_mesh`](crate::gfx::Graphics::create_skinned_mesh)
+    /// or a crowd: place each shape where it sits in the skeleton's rest
+    /// pose and name the joint that carries it.
+    ///
+    /// Positions and normals are transformed (a mirroring transform keeps
+    /// the triangles facing out); texture coordinates, second texture
+    /// coordinates and corner colors are kept, filled in with their
+    /// defaults on whichever side had none (zero, zero, white), and
+    /// normals are computed from the triangles where one side gave none.
+    /// The part's own joints, weights and morph targets are not carried
+    /// over; this mesh's morph targets don't move the corners added.
+    ///
+    /// # Panics
+    ///
+    /// If `part` doesn't fit together (see [`check`](Self::check)), or
+    /// `transform` is not finite or not invertible.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::anim::{Skeleton, SkeletonJoint};
+    /// use ponko::d3::Transform;
+    /// use ponko::render::MeshData;
+    /// // A body on the root joint, and a head on a neck joint 0.6 above it.
+    /// let skeleton = Skeleton::new(vec![
+    ///     SkeletonJoint::new("body", None),
+    ///     SkeletonJoint::new("neck", 0).with_rest(Transform::at(vec3(0.0, 0.6, 0.0))),
+    /// ]);
+    /// let mut mesh = MeshData::default();
+    /// mesh.append_on_joint(&MeshData::cube(1.0), Mat4::from_scale(vec3(1.0, 0.6, 0.5)), 0)
+    ///     .append_on_joint(&MeshData::sphere(0.25, 12), Mat4::from_translation(vec3(0.0, 0.8, 0.0)), 1);
+    /// assert!(mesh.check().is_ok());
+    /// assert_eq!(mesh.joints[0], [0, 0, 0, 0]);
+    /// assert_eq!(mesh.joints.last(), Some(&[1, 0, 0, 0]));
+    /// assert_eq!(mesh.weights.last(), Some(&[1.0, 0.0, 0.0, 0.0]));
+    /// # let _ = skeleton;
+    /// ```
+    pub fn append_on_joint(&mut self, part: &MeshData, transform: Mat4, joint: u16) -> &mut Self {
+        if let Err(problem) = part.problem() {
+            panic!("MeshData::append_on_joint: the part doesn't fit together: {problem}; fix the part first");
+        }
+        assert!(
+            transform.is_finite() && transform.determinant() != 0.0,
+            "MeshData::append_on_joint: the transform must be finite and invertible; give a transform with no scale of 0"
+        );
+        let (before, added) = (self.positions.len(), part.positions.len());
+        // Normals: both sides', computed where one side gave none.
+        if !self.normals.is_empty() || !part.normals.is_empty() {
+            if self.normals.is_empty() {
+                self.normals = self.normals_or_computed().into_owned();
+            }
+            let normal = glam::Mat3::from_mat4(transform).inverse().transpose();
+            let theirs = part.normals_or_computed();
+            self.normals
+                .extend(theirs.iter().map(|n| (normal * *n).normalize_or(Vec3::Y)));
+        }
+        self.positions
+            .extend(part.positions.iter().map(|p| transform.transform_point3(*p)));
+        fn fill<T: Copy>(ours: &mut Vec<T>, theirs: &[T], before: usize, added: usize, default: T) {
+            if ours.is_empty() && theirs.is_empty() {
+                return;
+            }
+            ours.resize(before, default);
+            if theirs.is_empty() {
+                ours.resize(before + added, default);
+            } else {
+                ours.extend_from_slice(theirs);
+            }
+        }
+        fill(&mut self.uvs, &part.uvs, before, added, Vec2::ZERO);
+        fill(&mut self.uvs1, &part.uvs1, before, added, Vec2::ZERO);
+        fill(&mut self.colors, &part.colors, before, added, Color::WHITE);
+        // Corners before that bend with no joint stay on joint 0 (as a mesh
+        // without joints is drawn).
+        self.joints.resize(before, [0; 4]);
+        self.weights.resize(before, [1.0, 0.0, 0.0, 0.0]);
+        self.joints.resize(before + added, [joint, 0, 0, 0]);
+        self.weights.resize(before + added, [1.0, 0.0, 0.0, 0.0]);
+        for target in &mut self.morph_targets {
+            target.positions.resize(before + added, Vec3::ZERO);
+            if !target.normals.is_empty() {
+                target.normals.resize(before + added, Vec3::ZERO);
+            }
+        }
+        let base = before as u32;
+        let mirrored = transform.determinant() < 0.0;
+        for tri in part.triangles() {
+            let [a, b, c] = tri.map(|i| i + base);
+            self.indices.extend(if mirrored { [a, c, b] } else { [a, b, c] });
+        }
+        self
     }
 
     /// A flat square `size` wide on the XZ plane, facing up (+Y): ground.
@@ -357,6 +453,28 @@ impl MeshData {
         self.indices.as_chunks::<3>().0
     }
 
+    /// The largest side of the box around the corners: the mesh's size, as
+    /// [`LodGroup::size`](crate::render::LodGroup::size) takes it and as
+    /// [`SimplifyOptions::max_error`](crate::render::SimplifyOptions::max_error)
+    /// measures against. 0 without corners.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// assert_eq!(ponko::render::MeshData::cube(2.0).extent(), 2.0);
+    /// assert_eq!(ponko::render::MeshData::default().extent(), 0.0);
+    /// ```
+    #[must_use]
+    pub fn extent(&self) -> f32 {
+        let Some(&first) = self.positions.first() else {
+            return 0.0;
+        };
+        let (min, max) = self
+            .positions
+            .iter()
+            .fold((first, first), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        (max - min).max_element()
+    }
+
     /// Checks the data fits together: whole triangles, indices in range,
     /// one normal and texture coordinate per corner when given, and finite
     /// numbers.
@@ -447,6 +565,76 @@ impl MeshData {
         Ok(())
     }
 
+    /// Adds `other`'s corners and triangles to these, for one mesh (one
+    /// draw) of several pieces: a road and its kerbs swept separately, say.
+    /// A per-corner channel only one of them has is filled in for the
+    /// other: normals computed from its triangles, white colors, zero
+    /// texture coordinates.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let mut pair = ponko::render::MeshData::cube(1.0);
+    /// let mut red = ponko::render::MeshData::plane(2.0);
+    /// red.colors = vec![Color::RED; red.positions.len()];
+    /// pair.append(&red)?;
+    /// assert_eq!(pair.positions.len(), 28);
+    /// assert_eq!(pair.colors[0], Color::WHITE); // the cube's, filled in
+    /// assert_eq!(pair.triangles()[12], [24, 25, 26]); // the plane's first
+    /// # Ok::<(), ponko::error::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if either has
+    /// joints or morph targets (append those by hand), or
+    /// [`Limit`](crate::error::ErrorKind::Limit) past 2³² corners.
+    pub fn append(&mut self, other: &MeshData) -> Result<(), crate::error::Error> {
+        use crate::error::{Error, ErrorKind};
+        if !self.joints.is_empty()
+            || !other.joints.is_empty()
+            || !self.morph_targets.is_empty()
+            || !other.morph_targets.is_empty()
+        {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                "append: meshes with joints or morph targets can't be appended; join their channels by hand",
+            ));
+        }
+        let base = u32::try_from(self.positions.len())
+            .ok()
+            .filter(|base| {
+                base.checked_add(u32::try_from(other.positions.len()).unwrap_or(u32::MAX))
+                    .is_some()
+            })
+            .ok_or_else(|| Error::new(ErrorKind::Limit, "append: more than 2^32 corners"))?;
+        let (mine, theirs) = (self.positions.len(), other.positions.len());
+        if self.normals.is_empty() != other.normals.is_empty() {
+            if self.normals.is_empty() {
+                self.normals = self.normals_or_computed().into_owned();
+            }
+            self.normals.extend_from_slice(&other.normals_or_computed());
+        } else {
+            self.normals.extend_from_slice(&other.normals);
+        }
+        fn join<T: Copy>(mine: &mut Vec<T>, theirs: &[T], (n, m): (usize, usize), fill: T) {
+            if mine.is_empty() && theirs.is_empty() {
+                return;
+            }
+            mine.resize(n, fill);
+            if theirs.is_empty() {
+                mine.resize(n + m, fill);
+            } else {
+                mine.extend_from_slice(theirs);
+            }
+        }
+        join(&mut self.uvs, &other.uvs, (mine, theirs), Vec2::ZERO);
+        join(&mut self.uvs1, &other.uvs1, (mine, theirs), Vec2::ZERO);
+        join(&mut self.colors, &other.colors, (mine, theirs), Color::WHITE);
+        self.positions.extend_from_slice(&other.positions);
+        self.indices.extend(other.indices.iter().map(|&i| i + base));
+        Ok(())
+    }
+
     /// The smallest sphere around the origin-centered box that holds every
     /// corner: center and radius. For culling.
     pub(crate) fn bounds(&self) -> (Vec3, f32) {
@@ -462,6 +650,51 @@ impl MeshData {
         let center = (min + max) / 2.0;
         let radius = self.positions.iter().map(|p| p.distance(center)).fold(0.0, f32::max);
         (center, radius)
+    }
+
+    /// The corners `indices` use, in the order they are first used, with
+    /// all their attributes (`normals` in place of the mesh's own when
+    /// given), and `indices` renumbered to them: a level of detail of the
+    /// mesh as a mesh of its own. `indices` must be within the corners.
+    pub(crate) fn subset(&self, indices: &[u32], normals: Option<&[Vec3]>) -> MeshData {
+        fn pick<T: Copy>(from: &[T], order: &[usize]) -> Vec<T> {
+            if from.is_empty() {
+                Vec::new()
+            } else {
+                order.iter().map(|&i| from[i]).collect()
+            }
+        }
+        let mut remap = vec![u32::MAX; self.positions.len()];
+        let mut order: Vec<usize> = Vec::new();
+        let indices: Vec<u32> = indices
+            .iter()
+            .map(|&i| {
+                let slot = &mut remap[i as usize];
+                if *slot == u32::MAX {
+                    *slot = order.len() as u32;
+                    order.push(i as usize);
+                }
+                *slot
+            })
+            .collect();
+        MeshData {
+            positions: pick(&self.positions, &order),
+            normals: pick(normals.unwrap_or(&self.normals), &order),
+            uvs: pick(&self.uvs, &order),
+            indices,
+            colors: pick(&self.colors, &order),
+            uvs1: pick(&self.uvs1, &order),
+            joints: pick(&self.joints, &order),
+            weights: pick(&self.weights, &order),
+            morph_targets: self
+                .morph_targets
+                .iter()
+                .map(|t| {
+                    MorphTarget::new(t.name.clone(), pick(&t.positions, &order)).with_normals(pick(&t.normals, &order))
+                })
+                .collect(),
+            morph_frames: self.morph_frames.clone(),
+        }
     }
 
     /// Normals for every corner, averaged from the triangles around it,
@@ -592,6 +825,78 @@ mod tests {
         let (center, radius) = mesh.bounds();
         assert!(center.length() < 1e-6);
         assert!((radius - 3f32.sqrt()).abs() < 1e-5);
+    }
+
+    /// The outward side of triangle `t` of `mesh`: its winding's normal
+    /// against the direction from `center`.
+    fn triangle_faces_out(mesh: &MeshData, t: usize, center: Vec3) -> bool {
+        let [a, b, c] = mesh.triangles()[t].map(|i| mesh.positions[i as usize]);
+        (b - a).cross(c - a).dot((a + b + c) / 3.0 - center) > 0.0
+    }
+
+    #[test]
+    fn parts_appended_on_joints_keep_their_shape_their_attributes_and_face_out() {
+        let mut mesh = MeshData::default();
+        let mut tinted = MeshData::cube(1.0);
+        tinted.colors = vec![Color::rgb(1.0, 0.0, 0.0); tinted.positions.len()];
+        let stretch = Mat4::from_scale(vec3(4.0, 1.0, 1.0));
+        mesh.append_on_joint(&MeshData::cube(1.0), stretch, 2);
+        let mirror = Mat4::from_translation(vec3(0.0, 5.0, 0.0)) * Mat4::from_scale(vec3(-1.0, 1.0, 1.0));
+        mesh.append_on_joint(&tinted, mirror, 7);
+        assert!(mesh.check().is_ok());
+        let n = MeshData::cube(1.0).positions.len();
+        assert_eq!(mesh.positions.len(), 2 * n);
+        assert!(mesh.joints[..n].iter().all(|j| *j == [2, 0, 0, 0]));
+        assert!(mesh.joints[n..].iter().all(|j| *j == [7, 0, 0, 0]));
+        assert!(mesh.weights.iter().all(|w| *w == [1.0, 0.0, 0.0, 0.0]));
+        // The first part had no colors: white beside the second's red.
+        assert_eq!(mesh.colors.len(), 2 * n);
+        assert_eq!(
+            (mesh.colors[0], mesh.colors[n]),
+            (Color::WHITE, Color::rgb(1.0, 0.0, 0.0))
+        );
+        assert_eq!(mesh.uvs.len(), 2 * n);
+        // Stretched along x, the side faces' normals still point along x, unit length.
+        assert!(mesh.normals.iter().all(|v| (v.length() - 1.0).abs() < 1e-5));
+        assert_eq!(mesh.normals[0], Vec3::X);
+        // Every triangle faces out of its own part, the mirrored one too.
+        let triangles = mesh.triangles().len();
+        for t in 0..triangles {
+            let center = if t < triangles / 2 {
+                Vec3::ZERO
+            } else {
+                vec3(0.0, 5.0, 0.0)
+            };
+            assert!(triangle_faces_out(&mesh, t, center), "triangle {t} faces in");
+        }
+    }
+
+    #[test]
+    fn a_part_without_normals_gets_them_from_its_triangles() {
+        let mut mesh = MeshData::default();
+        mesh.append_on_joint(&MeshData::cube(1.0), Mat4::IDENTITY, 0);
+        let mut bare = MeshData::cube(1.0);
+        bare.normals.clear();
+        mesh.append_on_joint(&bare, Mat4::from_translation(Vec3::X * 3.0), 1);
+        assert_eq!(mesh.normals.len(), mesh.positions.len());
+        assert!(mesh.check().is_ok());
+    }
+
+    #[test]
+    #[should_panic(expected = "MeshData::append_on_joint: the part doesn't fit together")]
+    fn a_broken_part_is_refused() {
+        let broken = MeshData {
+            positions: vec![Vec3::ZERO],
+            indices: vec![0, 1, 2],
+            ..Default::default()
+        };
+        MeshData::default().append_on_joint(&broken, Mat4::IDENTITY, 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "the transform must be finite and invertible")]
+    fn a_flattening_transform_is_refused() {
+        MeshData::default().append_on_joint(&MeshData::cube(1.0), Mat4::from_scale(vec3(1.0, 0.0, 1.0)), 0);
     }
 
     #[test]

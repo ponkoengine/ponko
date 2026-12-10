@@ -1436,6 +1436,19 @@ impl Graphics {
         texture
     }
 
+    /// Replaces all of an engine texture's pixels (one from
+    /// [`make_texture`](Self::make_texture), which the game's
+    /// [`update_texture`](Self::update_texture) leaves alone as not the
+    /// game's). `rgba` holds the texture's width x height pixels. Nothing to
+    /// do headless.
+    pub(crate) fn update_engine_texture(&mut self, texture: Texture, rgba: &[u8]) {
+        if self.headless || rgba.len() != texture.width() as usize * texture.height() as usize * 4 {
+            return;
+        }
+        self.renderer()
+            .update_texture(texture.id, texture.width(), texture.height(), rgba);
+    }
+
     /// [`create_texture`](Self::create_texture) for the engine's own
     /// textures (UI shapes, glyph atlases): not the game's to free, and not
     /// counted by [`live_counts`](crate::ctx::Ctx::live_counts).
@@ -2002,6 +2015,27 @@ impl Graphics {
                 }
             }
         }
+    }
+
+    /// A screen-space line from `a` to `b`, `width` thick (UI building
+    /// block): one quad of the white texture, turned along the line.
+    pub(crate) fn ui_line(&mut self, a: Vec2, b: Vec2, width: f32, color: Color, z: f32) {
+        let d = b - a;
+        let length = d.length();
+        if length <= f32::EPSILON || width <= 0.0 {
+            return;
+        }
+        let white = self.white_texture().id;
+        self.shape(
+            Layer::Screen,
+            white,
+            (a + b) * 0.5,
+            Vec2::new(length, width),
+            d.y.atan2(d.x),
+            Vec2::splat(0.5),
+            color,
+            z,
+        );
     }
 
     /// A filled screen-space circle (UI building block).

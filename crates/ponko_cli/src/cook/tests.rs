@@ -117,6 +117,7 @@ fn rules_pick_an_exact_path_then_the_longest_pattern() {
             "ui/icons/big.png": "skip",
             "music/*.wav": { "audio": "keep" },
             "*.glb": { "quantize": false },
+            "town/*.glb": { "lods": 3 },
             "fx.wgsl": { "shader": "effect" }
         }}"#,
     )
@@ -130,6 +131,8 @@ fn rules_pick_an_exact_path_then_the_longest_pattern() {
     assert!(config.rule_for("ui/icons/big.png").skip);
     assert_eq!(config.rule_for("music/theme.wav").flac, Some(false));
     assert_eq!(config.rule_for("hero.glb").quantize, Some(false));
+    assert_eq!(config.rule_for("hero.glb").lods, None);
+    assert_eq!(config.rule_for("town/house.glb").lods, Some(3));
     assert_eq!(config.rule_for("fx.wgsl").shader, Some(ShaderKind::Effect));
     assert_eq!(config.rule_for("other.png"), Rule::default());
 }
@@ -145,6 +148,14 @@ fn bad_settings_name_the_asset_and_the_setting() {
         (r#"{"assets": {"a.png": "maybe"}}"#, "expected \"keep\", \"skip\""),
         (r#"{"textures": {}}"#, "unknown key \"textures\""),
         (r#"{"assets": {"a.wgsl": {"shader": "vertex"}}}"#, "unknown shader kind"),
+        (
+            r#"{"assets": {"a.glb": {"lods": 9}}}"#,
+            "\"lods\" is a whole number from 0 to 8",
+        ),
+        (
+            r#"{"assets": {"a.glb": {"lods": "many"}}}"#,
+            "\"lods\" is a whole number",
+        ),
         ("[1]", "expected an object"),
     ] {
         let err = Config::parse(text).unwrap_err();
@@ -540,6 +551,55 @@ fn the_shared_cook_fixture_is_what_cook_makes_of_its_source() {
                 "{name}"
             ),
         }
+    }
+}
+
+/// `tests/fixtures/cook-lods`: a two-material ball and a `cook.json` asking
+/// for three levels of detail, and what `ponko cook` makes of them, which
+/// the engine's `tests/mesh_levels.rs` and the offscreen
+/// `mesh_levels_render_test` load. `PONKO_UPDATE_COOK_FIXTURE=1` writes it
+/// again.
+#[cfg(feature = "meshes")]
+#[test]
+fn the_lod_fixture_is_what_cook_makes_of_its_source() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cook-lods");
+    if std::env::var_os("PONKO_UPDATE_COOK_FIXTURE").is_some() {
+        let (json, bin) = gltf::tests::ball(48);
+        let source = vec![
+            ("ball.glb".to_string(), gltf::tests::glb(&json, &bin)),
+            (
+                "cook.json".to_string(),
+                br#"{"assets": {"ball.glb": {"lods": 3}}}"#.to_vec(),
+            ),
+        ];
+        let _ = std::fs::remove_dir_all(&root);
+        for (name, bytes) in &source {
+            let path = root.join("source").join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+        let cooked = cook_files(source.clone(), &config_of(&source).unwrap(), &settings(None)).unwrap();
+        for (name, bytes) in &cooked.files {
+            let path = root.join("cooked").join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+    }
+    let source = read_folder(&root.join("source"), None).unwrap();
+    let committed = read_folder(&root.join("cooked"), None).unwrap();
+    let cooked = cook_files(source.clone(), &config_of(&source).unwrap(), &settings(None)).unwrap();
+    assert!(cooked.report().contains("levels of detail"), "{}", cooked.report());
+    assert_eq!(cooked.files.len(), committed.len(), "{}", cooked.report());
+    for ((name, now), (committed_name, then)) in cooked.files.iter().zip(&committed) {
+        assert_eq!(name, committed_name);
+        // The simplifier uses floats: another CPU may round a last bit
+        // differently, so compare the layout and the levels' sizes.
+        let (now, then) = (gltf_json(now).unwrap(), gltf_json(then).unwrap());
+        assert_eq!(
+            now["accessors"].as_array().map(Vec::len),
+            then["accessors"].as_array().map(Vec::len)
+        );
+        assert_eq!(now["meshes"], then["meshes"], "{name}");
     }
 }
 

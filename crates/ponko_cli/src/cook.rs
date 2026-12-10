@@ -104,6 +104,7 @@ path wins, then the longest pattern):
       \"heights.png\": { \"texture\": \"keep\" },
       \"music/*.wav\": { \"audio\": \"keep\" },
       \"props/*.glb\": { \"quantize\": false },
+      \"town/*.glb\": { \"lods\": 3 },
       \"sprites/hero.aseprite\": { \"layers\": true },
       \"fx/glow.wgsl\": { \"shader\": \"effect\" }
     }
@@ -113,6 +114,9 @@ path wins, then the longest pattern):
              \"basis\": true|false and \"mipmaps\": true|false
   audio      flac (default) or keep
   optimize   reorder meshes (default true);  quantize: (default true)
+  lods       simplified levels of detail added to each mesh, each with
+             about half the triangles of the one before (0 to 8, default
+             0); Graphics::load_mesh_levels loads them
   layers     an Aseprite file's frames split by layer (default false)
   shader     material, sprite, sky, effect, compute or module (default:
              found from the hooks it defines), or keep (not validated)
@@ -125,6 +129,9 @@ too.";
 /// The cooker's version, part of every cache key: bump it whenever a cooked
 /// file's bytes would change for the same input and settings.
 pub const VERSION: u32 = 5;
+
+/// The most levels of detail a model's `"lods"` setting asks for.
+pub const MAX_LODS: u32 = 8;
 
 /// The settings file's name.
 pub const CONFIG: &str = "cook.json";
@@ -346,6 +353,8 @@ pub struct Rule {
     pub optimize: Option<bool>,
     /// Quantize normals and texture coordinates (default true).
     pub quantize: Option<bool>,
+    /// Simplified levels of detail to add to a model's meshes (default 0).
+    pub lods: Option<u32>,
     /// A shader's kind.
     pub shader: Option<ShaderKind>,
     /// An Aseprite file's frames split by layer.
@@ -393,11 +402,19 @@ impl Rule {
                 }
                 "optimize" => rule.optimize = Some(flag(v, key)?),
                 "quantize" => rule.quantize = Some(flag(v, key)?),
+                "lods" => {
+                    rule.lods = Some(
+                        v.as_u64()
+                            .filter(|n| *n <= u64::from(MAX_LODS))
+                            .ok_or(format!("\"lods\" is a whole number from 0 to {}", MAX_LODS))?
+                            as u32,
+                    );
+                }
                 "shader" => rule.shader = Some(ShaderKind::parse(v.as_str().unwrap_or_default())?),
                 "layers" => rule.layers = Some(flag(v, key)?),
                 other => {
                     return Err(format!(
-                        "unknown setting \"{other}\" (the settings are texture, basis, mipmaps, audio, optimize, quantize, shader and layers)"
+                        "unknown setting \"{other}\" (the settings are texture, basis, mipmaps, audio, optimize, quantize, lods, shader and layers)"
                     ));
                 }
             }
@@ -901,9 +918,10 @@ fn cook_one(
                 let options = gltf::Options {
                     optimize: rule.optimize.unwrap_or(true),
                     quantize: rule.quantize.unwrap_or(true),
+                    lods: rule.lods.unwrap_or(0),
                     images: model_images(rule, settings),
                 };
-                if !options.optimize && !options.quantize && options.images.is_none() {
+                if !options.optimize && !options.quantize && options.lods == 0 && options.images.is_none() {
                     return Ok(Err(None));
                 }
                 let owned = owned_buffers(name, bytes, sole_buffers);
@@ -1138,8 +1156,15 @@ fn how(rule: &Rule, texture_json: Option<TextureKind>, settings: &Settings, kind
             settings.reads
         ),
         Kind::Mesh => format!(
-            "{:?} {:?} {:?} {:?} {:?} {:?}",
-            rule.optimize, rule.quantize, rule.texture, rule.basis, settings.platform, settings.reads
+            "{:?} {:?} {:?} {:?} {:?} {:?}{}",
+            rule.optimize,
+            rule.quantize,
+            rule.texture,
+            rule.basis,
+            settings.platform,
+            settings.reads,
+            // Absent when unset, so files cooked without levels keep their keys.
+            rule.lods.map_or(String::new(), |n| format!(" lods {n}"))
         ),
         Kind::Sound => String::new(),
         Kind::Shader => format!("{:?}", rule.shader),

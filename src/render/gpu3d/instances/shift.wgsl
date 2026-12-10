@@ -2,7 +2,8 @@
 // origin shift: each record's translation (its fourth vec4) and bounding
 // sphere (its sixth), and each cell's box. What the w components hold
 // (emissive strength, radius, a cell's first instance and count as bits)
-// stays as it is.
+// and a record's custom value (its seventh, where the header's w is 1)
+// stay as they are.
 //
 // `jobs`: d as three f32 bits, the job count, then three words a job: the
 // block's first vec4 in `data` (its header), its instances, its cells. A
@@ -17,11 +18,12 @@ fn main(@builtin(workgroup_id) group:vec3<u32>, @builtin(num_workgroups) groups:
     let d=vec3<f32>(bitcast<f32>(jobs[0]),bitcast<f32>(jobs[1]),bitcast<f32>(jobs[2]));
     let at=4u+job*3u;
     let block=jobs[at]; let total=jobs[at+1u]; let cells=jobs[at+2u];
+    let stride=6u+u32(data[block].w);
     for(var i=lane;i<total;i+=64u) {
-        let r=block+1u+i*6u;
+        let r=block+1u+i*stride;
         data[r+3u]=moved(data[r+3u],d);
         data[r+5u]=moved(data[r+5u],d);
     }
-    let first=block+1u+total*6u;
+    let first=block+1u+total*stride;
     for(var j=lane;j<cells*2u;j+=64u) {data[first+j]=moved(data[first+j],d);}
 }
