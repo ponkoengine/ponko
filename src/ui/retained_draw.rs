@@ -2425,6 +2425,19 @@ mod tests {
             let what = format!("scale factor {pixels}, UI scale {scale}");
             let still = UiInput::default();
             same_as_drawn_anew(&mut ctx, &still, &what);
+            // The rows in the window: at the larger scales the menu is taller
+            // than it, and a row out of view is clipped away, its glyphs
+            // never laid out.
+            let in_window = |ctx: &Ctx, id: UiId| {
+                let r = ctx.ui.rect(id).unwrap();
+                r.min.y < VIEW.y && r.max.y > 0.0
+            };
+            labels.retain(|&(label, ..)| in_window(&ctx, label));
+            assert!(labels.len() >= 4, "{what}: rows in the window: {}", labels.len());
+            assert!(
+                labels.iter().any(|l| l.2) && labels.iter().any(|l| !l.2),
+                "{what}: both scripts in the window"
+            );
             // The range of widths that break a label's lines the same way is
             // in physical pixels for plain text, window pixels for rich text.
             let per_unit = |rich: bool| if rich { scale } else { scale * pixels };
@@ -2465,7 +2478,9 @@ mod tests {
                 }
                 let before = layouts(&ctx);
                 let (redrawn, ..) = frame(&mut ctx, &still);
-                assert!(redrawn >= 16, "{what}: the panels and the labels: {redrawn}");
+                let panels = grows.iter().filter(|&&g| in_window(&ctx, g)).count();
+                let shown = (labels.len() + panels) as u64;
+                assert!(redrawn >= shown, "{what}: the panels and the labels: {redrawn}");
                 assert_eq!(layouts(&ctx), before, "{what}: pushed by {width}: no text laid out");
                 for (i, (was, now)) in before_rects.iter().zip(at(&ctx)).enumerate() {
                     assert_ne!(was.min.x, now.min.x, "{what}: every label moved sideways");
