@@ -13,12 +13,13 @@
 //! | Bytes | What |
 //! |---|---|
 //! | 4 | `PKJN` |
-//! | 1 | layout version (1) |
+//! | 1 | layout version (2) |
 //! | 1 | kind: 0 the engine's world, 1 a [`JoinState`] of the game's |
 //! | 1 | the players present at tick `C - 1` (bit per slot) |
 //! | 8 | `C` |
 //! | 8 | checksum of everything after it |
-//! | ... | the world's hash at `C` ([`WorldHashParts`]): total, part count, then name length, name, hash per part |
+//! | ... | the hash at `C` ([`WorldHashParts`], with the game's [`StateHash`](super::StateHash) sections first): total, part count, then name length, name, hash per part |
+//! | 8 | the world's own hash at `C`, without the game's sections |
 //! | ... | the payload |
 //!
 //! The engine's world as payload: the length of the world save, the save
@@ -110,7 +111,7 @@ pub struct JoinStats {
 }
 
 const MAGIC: &[u8; 4] = b"PKJN";
-const LAYOUT: u8 = 1;
+const LAYOUT: u8 = 2;
 const KIND_WORLD: u8 = 0;
 const KIND_GAME: u8 = 1;
 /// The largest state a joiner accepts, and the largest part of it.
@@ -154,7 +155,8 @@ pub(super) struct Capture {
 
 impl Capture {
     /// Captures `world` (or the game's state, with `game`) before tick
-    /// `tick`, with `present` the players present in the tick before.
+    /// `tick`, with `present` the players present in the tick before and
+    /// `hashes` its hash: the world's alone, and with the game's sections.
     /// Only the copy happens here; the encoding runs on a job, unless
     /// `inline`.
     pub(super) fn take(
@@ -164,9 +166,10 @@ impl Capture {
         present: u8,
         game: Option<&mut dyn JoinState>,
         inline: bool,
+        hashes: (u64, WorldHashParts),
     ) -> Capture {
         let started = Instant::now();
-        let hash = WorldHashParts::of(world);
+        let (ecs, hash) = hashes;
         let spawn = |work: Box<dyn FnOnce() -> Vec<u8> + Send>| {
             if inline {
                 Encoding::Done(Some(work()))
@@ -178,7 +181,7 @@ impl Capture {
             Some(game) => {
                 let mut bytes = Vec::new();
                 game.capture(world, &mut bytes);
-                spawn(Box::new(move || blob(KIND_GAME, present, tick, &hash, &bytes)))
+                spawn(Box::new(move || blob(KIND_GAME, present, tick, (ecs, &hash), &bytes)))
             }
             None => {
                 let save = world.save();
@@ -191,7 +194,7 @@ impl Capture {
                     payload.extend_from_slice(&(save.len() as u64).to_le_bytes());
                     payload.extend_from_slice(&save);
                     payload.extend_from_slice(&arrangement);
-                    blob(KIND_WORLD, present, tick, &hash, &payload)
+                    blob(KIND_WORLD, present, tick, (ecs, &hash), &payload)
                 }))
             }
         };
@@ -214,8 +217,8 @@ impl Capture {
     }
 }
 
-fn blob(kind: u8, present: u8, tick: u64, hash: &WorldHashParts, payload: &[u8]) -> Vec<u8> {
-    let mut body = Vec::with_capacity(16 + hash.parts.len() * 24 + payload.len());
+fn blob(kind: u8, present: u8, tick: u64, (ecs, hash): (u64, &WorldHashParts), payload: &[u8]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(24 + hash.parts.len() * 24 + payload.len());
     body.extend_from_slice(&hash.total.to_le_bytes());
     body.extend_from_slice(&(hash.parts.len().min(u16::MAX as usize) as u16).to_le_bytes());
     for (name, h) in hash.parts.iter().take(u16::MAX as usize) {
@@ -224,6 +227,7 @@ fn blob(kind: u8, present: u8, tick: u64, hash: &WorldHashParts, payload: &[u8])
         body.extend_from_slice(name);
         body.extend_from_slice(&h.to_le_bytes());
     }
+    body.extend_from_slice(&ecs.to_le_bytes());
     body.extend_from_slice(payload);
     let mut out = Vec::with_capacity(23 + body.len());
     out.extend_from_slice(MAGIC);
@@ -241,6 +245,8 @@ pub(crate) struct Arrival {
     /// The players present in the tick before.
     pub(super) present: u8,
     pub(super) hash: WorldHashParts,
+    /// The world's own hash, without the game's sections.
+    pub(super) world: u64,
     pub(crate) payload: Payload,
 }
 
@@ -281,6 +287,7 @@ impl Arrival {
             Some(WorldHashParts { total, parts })
         })()
         .ok_or_else(|| damaged("cut off"))?;
+        let world = r.u64().ok_or_else(|| damaged("cut off"))?;
         let payload = match kind {
             KIND_GAME => Payload::Game(r.0.to_vec()),
             KIND_WORLD => {
@@ -300,6 +307,7 @@ impl Arrival {
             tick,
             present,
             hash,
+            world,
             payload,
         })
     }
@@ -454,7 +462,7 @@ impl Transfer {
         self.bytes = Some(bytes);
     }
 
-    #[cfg(test)]
+    /// Every chunk is acknowledged.
     pub(super) fn done(&self) -> bool {
         self.bytes.is_some() && self.base as usize == self.acked.len()
     }
@@ -500,9 +508,9 @@ mod tests {
             total: 9,
             parts: vec![("Pos".into(), 4), ("resource:Score".into(), 5)],
         };
-        let b = blob(KIND_GAME, 0b101, 77, &hash, b"state");
+        let b = blob(KIND_GAME, 0b101, 77, (8, &hash), b"state");
         let a = Arrival::open(&b, 77).unwrap();
-        assert_eq!((a.tick, a.present, &a.hash), (77, 0b101, &hash));
+        assert_eq!((a.tick, a.present, &a.hash, a.world), (77, 0b101, &hash, 8));
         assert!(matches!(a.payload, Payload::Game(ref s) if s == b"state"));
         for i in [0, 5, 8, b.len() - 1] {
             let mut bad = b.clone();

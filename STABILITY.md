@@ -291,8 +291,8 @@ deprecated alias.
 - **Lockstep, rollback and replays** need the same engine version and game
   build on every peer ([Determinism](#determinism)): a patch release may
   change their packets. Lockstep speaks protocol 3 since 0.3.0 (joining a
-  running session, vacant slots, rejoin tokens); peers of protocol 2
-  (0.2.x) and 3 ignore each other. The state a joiner downloads (the
+  running session, vacant slots, rejoin tokens, resyncs after a desync);
+  peers of protocol 2 (0.2.x) and 3 ignore each other. The state a joiner downloads (the
   world save, its arrangement, a game's `JoinState`) only has to be read
   by the same build that wrote it.
 - **Replication** (on top of messages) needs the same engine version on
