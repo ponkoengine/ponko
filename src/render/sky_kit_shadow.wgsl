@@ -6,7 +6,7 @@
 
 struct CloudShadow {
     // `SkyKit::frame_params`: [4] is the map's center, 1 / extent, strength.
-    kit: array<vec4<f32>, 6>,
+    kit: array<vec4<f32>, 8>,
     // xyz: toward the sun.
     sun: vec4<f32>,
 };
