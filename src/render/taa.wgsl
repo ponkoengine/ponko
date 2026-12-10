@@ -231,16 +231,28 @@ fn fs_resolve(in: Full) -> Resolved {
         let fresh = mix(taa.params.y, 0.35, saturate(speed / 6.0));
         let w_now = fresh / (1.0 + luma(now.rgb));
         let w_old = (1.0 - fresh) / (1.0 + luma(old_rgb));
-        result = vec4<f32>((now.rgb * w_now + old_rgb * w_old) / (w_now + w_old), mix(old_alpha, now.a, fresh));
+        // Coverage (alpha: the share of the background, see the tone
+        // mapping pass) blends with the same weights as the color, so a
+        // pixel stays a mix of its models' light and the background. As a
+        // mix, so full coverage stays exactly 1 (a weighted sum divided by
+        // the weights can round below it, which would send every covered
+        // pixel down the tone mapping pass's slower edge path).
+        let w = w_now + w_old;
+        result = vec4<f32>((now.rgb * w_now + old_rgb * w_old) / w, mix(old_alpha, now.a, w_now / w));
     }
 
     // Sharpen against the mean of the neighbours now, not in the history.
+    // Not across the background's edge (coverage changing around the
+    // pixel): there the color is a mix of the models' light and the
+    // background, which the tone mapping pass grades apart, and sharpened
+    // before grading it would overshoot into ungraded light.
     let mean = rgb_sum / 9.0;
     let blurred = compress(result.rgb);
-    let sharp = uncompress(max(blurred + taa.params.x * (blurred - mean), vec3<f32>(0.0)));
+    let amount = taa.params.x * saturate(1.0 - 16.0 * (alpha_hi - alpha_lo));
+    let sharp = uncompress(max(blurred + amount * (blurred - mean), vec3<f32>(0.0)));
     var out: Resolved;
     out.history = result;
-    out.color = vec4<f32>(select(sharp, result.rgb, taa.params.x <= 0.0), result.a);
+    out.color = vec4<f32>(select(sharp, result.rgb, amount <= 0.0), result.a);
     return out;
 }
 

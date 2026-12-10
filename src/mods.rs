@@ -617,6 +617,17 @@ fn check_component(world: &World, name: &str, value: &Value, whole: bool) -> Res
 }
 
 /// Why a mod was refused. [`ModError`] says which mod and file.
+///
+/// It is a [`std::error::Error`], so it can be returned with `?` as a
+/// `Box<dyn Error>` or handed to a logging library on its own:
+///
+/// ```
+/// use ponko::mods::ModPack;
+/// let err = ModPack::from_files("empty.pack", [("readme.txt", "hi")]).unwrap_err();
+/// let boxed: Box<dyn std::error::Error> = Box::from(err.problem().clone());
+/// assert_eq!(boxed.to_string(), err.problem().to_string());
+/// assert!(boxed.to_string().starts_with("bad manifest"));
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ModProblem {
@@ -720,6 +731,8 @@ impl fmt::Display for ModProblem {
         }
     }
 }
+
+impl std::error::Error for ModProblem {}
 
 /// A mod that was refused: which one ([`mod_id`](Self::mod_id), or the
 /// pack's name before its manifest was read), which of its files, and why.

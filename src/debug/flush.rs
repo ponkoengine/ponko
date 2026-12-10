@@ -226,9 +226,18 @@ fn target_labels(scene: &crate::render::SceneSettings) -> bool {
 }
 
 /// Where `at` is in `camera`'s picture, in window pixels; `None` when it
-/// is behind the camera or nearer than its near plane.
+/// is behind the camera or nearer than its near plane. With `relative`
+/// (camera-relative rendering, `Graphics::set_camera_relative`) both are
+/// measured from the camera's render origin first, so a label far from
+/// zero stays where the scene around it is drawn.
 #[cfg(feature = "3d")]
-fn on_screen3d(camera: &crate::d3::Camera, at: glam::Vec3) -> Option<Vec2> {
+fn on_screen3d(camera: &crate::d3::Camera, at: glam::Vec3, relative: bool) -> Option<Vec2> {
+    let origin = if relative {
+        crate::three::collect::render_origin_of(camera.position)
+    } else {
+        glam::Vec3::ZERO
+    };
+    let (camera, at) = (&crate::three::collect::camera_from(camera, origin), at - origin);
     let clip = camera.view_proj() * at.extend(1.0);
     // Reverse-Z: in front of the near plane is z <= w.
     if clip.w <= 0.0 || clip.z > clip.w {
@@ -295,7 +304,7 @@ impl Out<'_> {
                 }
                 #[cfg(feature = "3d")]
                 for (camera, clip) in cameras3d(self.scene3d) {
-                    if let Some(at) = on_screen3d(camera, label.at) {
+                    if let Some(at) = on_screen3d(camera, label.at, self.gfx.camera_relative) {
                         self.gfx.ui_list.set_clip(clip);
                         self.gfx.draw_text_ex(text, at, params);
                     }

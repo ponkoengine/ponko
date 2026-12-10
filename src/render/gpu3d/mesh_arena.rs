@@ -95,6 +95,44 @@ impl<T: bytemuck::Pod + bytemuck::Zeroable> Arena<T> {
         Some(start..end)
     }
 
+    /// `range` holding `count` elements instead: in place when it shrinks
+    /// (the rest is freed), grows at the high-water mark, or grows into
+    /// free room right after it; else moved (the old range is freed, then
+    /// the new one taken first-fit, which may start where it did). `None`
+    /// when it doesn't fit under `limit`; the old range is freed then too.
+    fn resize(&mut self, range: Range<u32>, count: u32, limit: u64) -> Option<Range<u32>> {
+        let start = range.start;
+        let have = range.end - start;
+        if count <= have {
+            if count < have {
+                self.release(start + count..range.end);
+            }
+            return Some(start..start + count);
+        }
+        let extra = count - have;
+        if range.end == self.len {
+            if let Some(end) = start.checked_add(count)
+                && u64::from(end) * size_of::<T>() as u64 <= limit
+            {
+                self.len = end;
+                if let Some(mirror) = &mut self.mirror {
+                    mirror.resize(end as usize, T::zeroed());
+                }
+                return Some(start..end);
+            }
+        } else if let Some(i) = self.free.iter().position(|r| r.start == range.end)
+            && self.free[i].end - self.free[i].start >= extra
+        {
+            self.free[i].start += extra;
+            if self.free[i].is_empty() {
+                self.free.remove(i);
+            }
+            return Some(start..start + count);
+        }
+        self.release(range);
+        self.allocate(count, limit)
+    }
+
     fn release(&mut self, range: Range<u32>) {
         self.free.push(range);
         self.free.sort_unstable_by_key(|r| r.start);
@@ -272,9 +310,48 @@ impl MeshArena {
             indices: i,
         })
     }
-    pub fn release(&mut self, allocation: Allocation) {
-        self.vertices.release(allocation.vertices);
-        self.indices.release(allocation.indices);
+    /// Puts new geometry in place of `old`'s (`Graphics::update_mesh`):
+    /// in its ranges when it fits, else moved (see `Arena::resize`), with
+    /// indices rebased again. `None` when it doesn't fit in the arena; the
+    /// old ranges are freed either way, so nothing leaks.
+    pub fn replace(
+        &mut self,
+        device: &wgpu::Device,
+        old: Allocation,
+        vertices: &[Vertex],
+        indices: &[u32],
+    ) -> Option<Allocation> {
+        let limit = device.limits().max_buffer_size;
+        let counts = u32::try_from(vertices.len())
+            .ok()
+            .zip(u32::try_from(indices.len()).ok())
+            .filter(|&(v, i)| v > 0 && i > 0);
+        let Some((vertex_count, index_count)) = counts else {
+            self.release(old);
+            return None;
+        };
+        let Some(v) = self.vertices.resize(old.vertices.clone(), vertex_count, limit) else {
+            self.indices.release(old.indices);
+            self.drop_live();
+            return None;
+        };
+        let Some(i) = self.indices.resize(old.indices.clone(), index_count, limit) else {
+            self.vertices.release(v);
+            self.drop_live();
+            return None;
+        };
+        self.vertices.write(v.clone(), vertices.iter().copied());
+        self.indices
+            .write(i.clone(), indices.iter().map(|index| index + v.start));
+        Some(Allocation {
+            vertices: v,
+            indices: i,
+        })
+    }
+
+    /// One mesh fewer in the arena; with none left it starts over (its
+    /// buffers dropped).
+    fn drop_live(&mut self) {
         self.live -= 1;
         if self.live == 0 {
             *self = Self {
@@ -282,6 +359,12 @@ impl MeshArena {
                 ..Self::default()
             };
         }
+    }
+
+    pub fn release(&mut self, allocation: Allocation) {
+        self.vertices.release(allocation.vertices);
+        self.indices.release(allocation.indices);
+        self.drop_live();
     }
     pub fn flush(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         self.vertices.flush(device, queue, wgpu::BufferUsages::VERTEX);
@@ -360,6 +443,47 @@ mod tests {
         );
         arena.release(a);
         assert_eq!((arena.free.len(), arena.free.first()), (1, Some(&(0..3))));
+    }
+
+    #[test]
+    fn resizing_stays_in_place_when_it_can_and_moves_without_leaking() {
+        let mut arena = Arena::<u32>::default();
+        let free = |arena: &Arena<u32>| arena.free.iter().map(|r| (r.start, r.end)).collect::<Vec<_>>();
+        let a = arena.allocate(10, 1024).unwrap();
+        let b = arena.allocate(10, 1024).unwrap();
+        // Shrinks in place, freeing the rest.
+        let a = arena.resize(a, 6, 1024).unwrap();
+        assert_eq!((a.clone(), free(&arena)), (0..6, vec![(6, 10)]));
+        // Grows into the free room right after it.
+        let a = arena.resize(a, 10, 1024).unwrap();
+        assert_eq!((a.clone(), arena.free.is_empty()), (0..10, true));
+        // Grows at the high-water mark.
+        let b = arena.resize(b, 15, 1024).unwrap();
+        assert_eq!((b.clone(), arena.len), (10..25, 25));
+        // No room: moved to the end, its old place freed.
+        let a = arena.resize(a, 12, 1024).unwrap();
+        assert_eq!((a.clone(), free(&arena), arena.len), (25..37, vec![(0, 10)], 37));
+        // Past the limit: `None`, and its place is freed (the end lowers
+        // the high-water mark).
+        assert!(arena.resize(a, 1000, 32 * 4).is_none());
+        assert_eq!((arena.len, free(&arena)), (25, vec![(0, 10)]));
+        // Two meshes resized back and forth many times stay within what
+        // their larger sizes need, with at most one hole between.
+        let (mut x, mut y) = (arena.allocate(4, 1024).unwrap(), b);
+        for i in 0..1000u32 {
+            let (small, large) = (3 + i % 5, 20 + i % 7);
+            x = arena.resize(x, if i % 2 == 0 { large } else { small }, 1024).unwrap();
+            y = arena.resize(y, if i % 2 == 0 { small } else { large }, 1024).unwrap();
+            assert!(
+                arena.len <= 2 * (26 + 7),
+                "iteration {i}: high-water mark {}",
+                arena.len
+            );
+            assert!(arena.free.len() <= 2, "iteration {i}: {:?}", arena.free);
+        }
+        arena.release(x);
+        arena.release(y);
+        assert_eq!((arena.len, arena.free.len()), (0, 0), "everything comes back");
     }
 
     #[test]
@@ -629,6 +753,84 @@ mod tests {
         let again = arena.upload(device, &vertices, &[0, 2, 1]).unwrap();
         arena.flush(device, queue);
         check(&arena, &again, &[0, 2, 1]);
+    }
+
+    #[test]
+    fn gpu_arena_replace_writes_in_place_or_moves_keeping_neighbours() {
+        gpu_replace(false);
+    }
+    #[test]
+    fn gpu_arena_replace_with_an_index_mirror_keeps_neighbours() {
+        gpu_replace(true);
+    }
+    fn gpu_replace(index_mirror: bool) {
+        let Some(gpu) = crate::render::render_test_support::gpu() else {
+            return;
+        };
+        let (device, queue) = (&gpu.device, &gpu.queue);
+        let mut arena = MeshArena {
+            index_mirror: Some(index_mirror),
+            ..Default::default()
+        };
+        let corner = |i: usize| Vertex {
+            position: [i as f32, 0.5, 1.5],
+            ..Default::default()
+        };
+        let corners = |n: usize| (0..n).map(corner).collect::<Vec<_>>();
+        let check = |arena: &MeshArena, allocation: &Allocation, vertices: &[Vertex], indices: &[u32]| {
+            let (v, i) = arena.buffers().unwrap();
+            let got = crate::render::traffic::read_back(
+                device,
+                queue,
+                v,
+                u64::from(allocation.vertices.start) * size_of::<Vertex>() as u64,
+                size_of_val(vertices) as u64,
+            );
+            assert_eq!(got, bytemuck::cast_slice::<Vertex, u8>(vertices));
+            let got = crate::render::traffic::read_back(
+                device,
+                queue,
+                i,
+                u64::from(allocation.indices.start) * 4,
+                indices.len() as u64 * 4,
+            );
+            let expected: Vec<u32> = indices.iter().map(|i| i + allocation.vertices.start).collect();
+            assert_eq!(got, bytemuck::cast_slice::<u32, u8>(&expected));
+        };
+        // The only mesh, replaced in place: the arena keeps its buffers.
+        let (four, quad) = (corners(4), [0, 1, 2, 0, 2, 3]);
+        let a = arena.upload(device, &four, &quad).unwrap();
+        arena.flush(device, queue);
+        let a = arena.replace(device, a, &corners(3), &[2, 1, 0]).unwrap();
+        assert_eq!((a.vertices.clone(), a.indices.clone()), (0..3, 0..3));
+        arena.flush(device, queue);
+        check(&arena, &a, &corners(3), &[2, 1, 0]);
+        // A neighbour after it: growing moves the first, and both keep
+        // their geometry.
+        let b = arena.upload(device, &four, &quad).unwrap();
+        let big: Vec<u32> = (0..600).map(|i| i % 64).collect();
+        let a = arena.replace(device, a, &corners(64), &big).unwrap();
+        assert!(
+            a.vertices.start >= b.vertices.end,
+            "moved past the neighbour: {:?}",
+            a.vertices
+        );
+        arena.flush(device, queue);
+        check(&arena, &a, &corners(64), &big);
+        check(&arena, &b, &four, &quad);
+        // Replaced again in the same frame as it moves, then flushed: the
+        // newest data wins.
+        let a = arena.replace(device, a, &corners(8), &[7, 6, 5]).unwrap();
+        let a = arena.replace(device, a, &corners(70), &big).unwrap();
+        arena.flush(device, queue);
+        check(&arena, &a, &corners(70), &big);
+        check(&arena, &b, &four, &quad);
+        assert_eq!(arena.live, 2);
+        // Nothing to hold: `None`, its ranges freed, one mesh fewer.
+        assert!(arena.replace(device, a, &[], &[0]).is_none());
+        assert_eq!(arena.live, 1);
+        arena.release(b);
+        assert!(arena.buffers().is_none(), "nothing leaked: the empty arena starts over");
     }
 
     #[test]

@@ -93,6 +93,7 @@ fn run_window(mut game: Game, setup: Setup<'_>) -> Result<(), Error> {
         error: None,
         window: None,
         cursor_sources: Default::default(),
+        window_epoch: Default::default(),
         layout: None,
         ctx,
         clock,
@@ -213,6 +214,9 @@ struct App<'s> {
     error: Option<Error>,
     window: Option<Arc<Window>>,
     cursor_sources: super::window_service::CursorQueue,
+    /// Bumped as the window changes: the window service reads its state
+    /// again then (see `window_service::StateEpoch`).
+    window_epoch: super::window_service::StateEpoch,
     /// Follows the player's keyboard layout, for key labels.
     layout: Option<crate::input::key_labels::watch::LayoutWatch>,
     /// Boxed: tens of kilobytes, kept off the stack.
@@ -806,7 +810,7 @@ impl ApplicationHandler<Ready> for App<'_> {
         }
         let window = Arc::new(window);
         self.ctx.window.attach(
-            super::window_service::Backend::new(window.clone(), self.cursor_sources.clone()),
+            super::window_service::Backend::new(window.clone(), self.cursor_sources.clone(), self.window_epoch.clone()),
             settings,
         );
         self.window = Some(window.clone());
@@ -942,6 +946,16 @@ impl ApplicationHandler<Ready> for App<'_> {
         let Some(window) = self.window.clone() else {
             return;
         };
+        if matches!(
+            event,
+            WindowEvent::Resized(_)
+                | WindowEvent::Moved(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Focused(_)
+                | WindowEvent::Occluded(_)
+        ) {
+            self.window_epoch.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
 
         // Browsers allow sound only from the first click, tap or key press
         // on (the audio output opens then); on the desktop it does nothing.

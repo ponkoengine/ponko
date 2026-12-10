@@ -5,8 +5,9 @@
 //! lists; no window, no GPU) under the counting allocator, and its count
 //! per frame is held to a bound so a new allocation in a hot path shows
 //! up here. The reference games' walk-throughs are in
-//! `tests/frame_allocs_games.rs`; the renderer's own frame (GPU) is in
-//! `src/render/frame_alloc_render_test.rs`.
+//! `tests/frame_allocs_games.rs`, the 3D scenes (UI panels, instance
+//! batches, terrain, water) in `tests/frame_allocs_3d.rs`; the renderer's
+//! own frame (GPU) is in `src/render/frame_alloc_render_test.rs`.
 //!
 //! The numbers are the whole process's, so this file has a single test and
 //! nothing else runs while it counts. The guide's "Allocations per frame"

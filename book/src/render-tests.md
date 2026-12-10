@@ -96,8 +96,12 @@ almost all of that was compiling. A run of every render test there, one at
 a time, takes hours with FXC.
 
 wgpu takes DXC by itself when `dxcompiler.dll` is on `PATH` or next to the
-test binary (it comes with Microsoft's DirectXShaderCompiler releases);
-`WGPU_DX12_COMPILER=fxc` forces FXC and `=dxc` requires the DLL.
+test binary (it comes with Microsoft's DirectXShaderCompiler releases), and
+the engine loads the Windows SDK's when there is none of those (see
+[Windows shader compilation](packaging.md#windows-shader-compilation)), so
+on a machine with the MSVC build tools the tests compile with DXC.
+`WGPU_DX12_COMPILER=fxc` forces FXC, for checking that a shader still
+compiles with it, and `=dxc` requires the DLL on the search path.
 [Windows packages](packaging.md#windows-shader-compilation) bundle DXC by
 default. A test that is slow only with FXC is
 worth a look: one shader once took FXC 20 s here (over 8 minutes with a

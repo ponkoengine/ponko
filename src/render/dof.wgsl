@@ -40,7 +40,9 @@ fn fs_depth_of_field(in: Full) -> @location(0) vec4<f32> {
     // About the distance between neighbouring samples: the blend between
     // "this sample reaches here" and "it doesn't" is that wide.
     let spacing = max(largest / sqrt(f32(DOF_TAPS)), 1.0);
-    var sum = center.rgb;
+    // Coverage (alpha) is blurred with the color, so a blurred edge still
+    // holds the background's share for the tone mapping pass.
+    var sum = center;
     var total = 1.0;
     for (var i = 0; i < DOF_TAPS; i++) {
         let r = largest * sqrt((f32(i) + 0.5) / f32(DOF_TAPS));
@@ -48,7 +50,7 @@ fn fs_depth_of_field(in: Full) -> @location(0) vec4<f32> {
         // Color and depth from the same texel: a filtered color would mix
         // in a neighbour at another depth (a halo around sharp edges).
         let p = clamp(vec2<i32>(floor(in.at.xy + vec2<f32>(cos(angle), sin(angle)) * r)), vec2<i32>(0), vec2<i32>(size) - 1);
-        let color = textureLoad(source, p, 0).rgb;
+        let color = textureLoad(source, p, 0);
         let distance = dof_distance(p);
         var radius = dof_radius(distance, largest);
         // Something behind this pixel blurs over it no further than this
@@ -60,5 +62,5 @@ fn fs_depth_of_field(in: Full) -> @location(0) vec4<f32> {
         sum += mix(sum / total, color, reach);
         total += 1.0;
     }
-    return vec4<f32>(sum / total, center.a);
+    return sum / total;
 }

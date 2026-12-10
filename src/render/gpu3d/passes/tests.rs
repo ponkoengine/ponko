@@ -692,6 +692,38 @@ fn a_part_must_record_the_steps_its_pass_declares() {
 }
 
 #[test]
+fn a_part_of_a_split_pass_records_its_own_steps_only() {
+    // A target camera's depth half and color half are parts of their own.
+    let depth = step_bits(VIEWS, &["prepass", "cut-outs"]);
+    let color = step_bits(VIEWS, &["color", "effect", "effect back", "effect copy"]);
+    let frame = F::VIEWS.with(F::TARGET_CAMERAS);
+    let prepass = step_bits(VIEWS, &["prepass"]);
+    check_recorded_steps(&FRAME_PASSES, VIEWS, frame, prepass, depth).unwrap();
+    check_recorded_steps(&FRAME_PASSES, VIEWS, frame, step_bits(VIEWS, &["color"]), color).unwrap();
+    // Its own declared step missing, or another half's step recorded.
+    let missing = check_recorded_steps(&FRAME_PASSES, VIEWS, frame, 0, depth).unwrap_err();
+    assert!(
+        matches!(missing, PassError::MissingStep { step: "prepass", .. }),
+        "{missing}"
+    );
+    let other = check_recorded_steps(
+        &FRAME_PASSES,
+        VIEWS,
+        frame,
+        prepass | step_bits(VIEWS, &["color"]),
+        depth,
+    );
+    assert!(
+        matches!(other, Err(PassError::UnexpectedStep { step: "color", .. })),
+        "{other:?}"
+    );
+    // Cut-outs are declared for a half only when its camera has some.
+    let cutouts = frame.with(F::TARGET_CUTOUTS);
+    assert!(check_recorded_steps(&FRAME_PASSES, VIEWS, cutouts, prepass, depth).is_err());
+    check_recorded_steps(&FRAME_PASSES, VIEWS, cutouts, depth, depth).unwrap();
+}
+
+#[test]
 fn marks_are_noted_for_the_part_being_recorded() {
     // Outside a part, a mark does nothing.
     mark("depth");

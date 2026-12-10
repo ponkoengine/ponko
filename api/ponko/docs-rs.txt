@@ -1313,6 +1313,8 @@ impl core::cmp::PartialEq for ponko::assets::GroupState
 pub fn ponko::assets::GroupState::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::assets::GroupState
 pub fn ponko::assets::GroupState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::assets::GroupState
+pub fn ponko::assets::GroupState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::assets::GroupState
 pub fn ponko::assets::GroupState::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::assets::GroupState
@@ -2327,6 +2329,8 @@ pub fn ponko::ui::UiValue::from(ponko::color::Color) -> Self
 impl core::default::Default for ponko::color::Color
 pub fn ponko::color::Color::default() -> Self
 impl core::fmt::Debug for ponko::color::Color
+pub fn ponko::color::Color::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::color::Color
 pub fn ponko::color::Color::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::color::Color
 impl core::marker::StructuralPartialEq for ponko::color::Color
@@ -4454,6 +4458,8 @@ impl core::cmp::PartialEq for ponko::debug::DebugView
 pub fn ponko::debug::DebugView::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::debug::DebugView
 pub fn ponko::debug::DebugView::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::debug::DebugView
+pub fn ponko::debug::DebugView::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::debug::DebugView
 pub fn ponko::debug::DebugView::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::debug::DebugView
@@ -5181,7 +5187,6 @@ pub fn ponko::gfx::Graphics::set_text_shaping(&mut self, ponko::text::TextShapin
 pub fn ponko::gfx::Graphics::set_texture_filter(&mut self, ponko::texture::Texture, ponko::texture::TextureFilter)
 pub fn ponko::gfx::Graphics::set_texture_mip_limit(&mut self, u32)
 pub fn ponko::gfx::Graphics::set_vsync(&mut self, bool)
-pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::sprite_count(&self) -> usize
 pub fn ponko::gfx::Graphics::text_image(&mut self, &str, ponko::text::Font, f32, ponko::color::Color) -> ponko::text::TextImage
 pub fn ponko::gfx::Graphics::text_shaping(&self) -> ponko::text::TextShaping
@@ -5297,6 +5302,7 @@ pub fn ponko::gfx::Graphics::reset_temporal_history(&mut self)
 pub fn ponko::gfx::Graphics::save_pipeline_cache(&self) -> core::io::error::Result<usize>
 pub fn ponko::gfx::Graphics::set_material_globals(&mut self, [glam::f32::sse2::vec4::Vec4; 16])
 pub fn ponko::gfx::Graphics::set_mesh_shadows(&mut self, ponko::render::Mesh, bool)
+pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::try_create_material(&mut self, ponko::render::MaterialDesc) -> core::result::Result<ponko::render::Material, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_mesh(&mut self, &ponko::render::MeshData, ponko::render::Material) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_plain_mesh(&mut self, &ponko::render::MeshData) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
@@ -5310,8 +5316,10 @@ pub fn ponko::gfx::Graphics::try_load_mesh_data(&self, &str) -> core::result::Re
 pub fn ponko::gfx::Graphics::try_load_shader(&mut self, &str) -> core::result::Result<ponko::render::Shader, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_load_skeleton(&mut self, &str) -> core::result::Result<ponko::anim::Skeleton, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_update_material(&mut self, ponko::render::Material, ponko::render::MaterialDesc) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::gfx::Graphics::try_update_mesh(&mut self, ponko::render::Mesh, &ponko::render::MeshData) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::gfx::Graphics::unload_mesh(&mut self, &str) -> bool
 pub fn ponko::gfx::Graphics::update_material(&mut self, ponko::render::Material, ponko::render::MaterialDesc)
+pub fn ponko::gfx::Graphics::update_mesh(&mut self, ponko::render::Mesh, &ponko::render::MeshData)
 pub fn ponko::gfx::Graphics::warm_render_pipelines(&mut self)
 pub fn ponko::gfx::Graphics::warm_render_pipelines_for(&mut self, core::time::Duration) -> ponko::render::PipelineWarmup
 pub fn ponko::gfx::Graphics::warm_render_pipelines_from(&mut self, &ponko::render::PipelineManifest, core::time::Duration) -> ponko::render::PipelineWarmup
@@ -5621,6 +5629,8 @@ pub fn ponko::input::ControllerFamily::eq(&self, &Self) -> bool
 impl core::default::Default for ponko::input::ControllerFamily
 pub fn ponko::input::ControllerFamily::default() -> Self
 impl core::fmt::Debug for ponko::input::ControllerFamily
+pub fn ponko::input::ControllerFamily::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::input::ControllerFamily
 pub fn ponko::input::ControllerFamily::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::ControllerFamily
 pub fn ponko::input::ControllerFamily::hash<__H: core::hash::Hasher>(&self, &mut __H)
@@ -6937,6 +6947,8 @@ impl core::cmp::PartialOrd for ponko::locale::PluralCategory
 pub fn ponko::locale::PluralCategory::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
 impl core::fmt::Debug for ponko::locale::PluralCategory
 pub fn ponko::locale::PluralCategory::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::locale::PluralCategory
+pub fn ponko::locale::PluralCategory::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::locale::PluralCategory
 pub fn ponko::locale::PluralCategory::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::locale::PluralCategory
@@ -7052,6 +7064,7 @@ impl core::cmp::PartialEq for ponko::mods::ModProblem
 pub fn ponko::mods::ModProblem::eq(&self, &Self) -> bool
 impl core::convert::From<ponko::reflect::ReflectError> for ponko::mods::ModProblem
 pub fn ponko::mods::ModProblem::from(ponko::reflect::ReflectError) -> Self
+impl core::error::Error for ponko::mods::ModProblem
 impl core::fmt::Debug for ponko::mods::ModProblem
 pub fn ponko::mods::ModProblem::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for ponko::mods::ModProblem
@@ -12357,6 +12370,8 @@ impl core::default::Default for ponko::color::Color
 pub fn ponko::color::Color::default() -> Self
 impl core::fmt::Debug for ponko::color::Color
 pub fn ponko::color::Color::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::color::Color
+pub fn ponko::color::Color::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::color::Color
 impl core::marker::StructuralPartialEq for ponko::color::Color
 impl core::str::traits::FromStr for ponko::color::Color
@@ -14763,6 +14778,20 @@ pub fn ponko::render::InstanceLevel::clone(&self) -> Self
 impl core::fmt::Debug for ponko::render::InstanceLevel
 pub fn ponko::render::InstanceLevel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::InstanceLevel
+#[non_exhaustive] pub struct ponko::render::KitSun
+pub ponko::render::KitSun::color: ponko::color::Color
+pub ponko::render::KitSun::direction: glam::f32::vec3::Vec3
+pub ponko::render::KitSun::intensity: f32
+impl ponko::render::KitSun
+pub fn ponko::render::KitSun::new(glam::f32::vec3::Vec3) -> Self
+impl core::clone::Clone for ponko::render::KitSun
+pub fn ponko::render::KitSun::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::KitSun
+pub fn ponko::render::KitSun::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::render::KitSun
+pub fn ponko::render::KitSun::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::KitSun
+impl core::marker::StructuralPartialEq for ponko::render::KitSun
 pub struct ponko::render::LightBakeScene
 impl ponko::render::LightBakeScene
 pub fn ponko::render::LightBakeScene::add(&mut self, ponko::render::BakeModel) -> usize
@@ -15157,6 +15186,7 @@ pub ponko::render::MeshData::uvs: alloc::vec::Vec<glam::f32::vec2::Vec2>
 pub ponko::render::MeshData::uvs1: alloc::vec::Vec<glam::f32::vec2::Vec2>
 pub ponko::render::MeshData::weights: alloc::vec::Vec<[f32; 4]>
 impl ponko::render::MeshData
+pub fn ponko::render::MeshData::append(&mut self, &ponko::render::MeshData) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::render::MeshData::check(&self) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::render::MeshData::cube(f32) -> Self
 pub fn ponko::render::MeshData::heightfield(&[f32], f32, usize) -> Self
@@ -15171,6 +15201,8 @@ impl ponko::render::MeshData
 pub fn ponko::render::MeshData::generate_lightmap_uvs(&mut self, f32) -> u32
 impl ponko::render::MeshData
 pub fn ponko::render::MeshData::sweep(&[glam::f32::vec3::Vec3], &[glam::f32::vec2::Vec2], &ponko::render::SweepOptions<'_>) -> core::result::Result<Self, ponko::error::Error>
+pub fn ponko::render::MeshData::sweep_along(&[ponko::render::SweepFrame], &[glam::f32::vec2::Vec2], &ponko::render::SweepOptions<'_>) -> core::result::Result<Self, ponko::error::Error>
+pub fn ponko::render::MeshData::sweep_along_chunks(&[ponko::render::SweepFrame], &[glam::f32::vec2::Vec2], &ponko::render::SweepOptions<'_>, f32) -> core::result::Result<alloc::vec::Vec<Self>, ponko::error::Error>
 pub fn ponko::render::MeshData::sweep_chunks(&[glam::f32::vec3::Vec3], &[glam::f32::vec2::Vec2], &ponko::render::SweepOptions<'_>, f32) -> core::result::Result<alloc::vec::Vec<Self>, ponko::error::Error>
 impl core::clone::Clone for ponko::render::MeshData
 pub fn ponko::render::MeshData::clone(&self) -> Self
@@ -15742,6 +15774,7 @@ impl core::marker::StructuralPartialEq for ponko::render::Sky
 pub ponko::render::SkyKit::clouds: ponko::render::Clouds
 pub ponko::render::SkyKit::moon: ponko::render::Moon
 pub ponko::render::SkyKit::quality: ponko::render::CloudQuality
+pub ponko::render::SkyKit::sun: core::option::Option<ponko::render::KitSun>
 impl ponko::render::SkyKit
 pub fn ponko::render::SkyKit::with_coverage(self, f32) -> Self
 pub fn ponko::render::SkyKit::with_quality(self, ponko::render::CloudQuality) -> Self
@@ -15903,16 +15936,35 @@ impl core::fmt::Debug for ponko::render::StreamedLod
 pub fn ponko::render::StreamedLod::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::render::StreamedLod
 impl ponko_ecs::bundle::Component for ponko::render::StreamedLod
+#[non_exhaustive] pub struct ponko::render::SweepFrame
+pub ponko::render::SweepFrame::position: glam::f32::vec3::Vec3
+pub ponko::render::SweepFrame::right: glam::f32::vec3::Vec3
+pub ponko::render::SweepFrame::up: glam::f32::vec3::Vec3
+impl ponko::render::SweepFrame
+pub fn ponko::render::SweepFrame::along(&[glam::f32::vec3::Vec3], &ponko::render::SweepOptions<'_>) -> core::result::Result<alloc::vec::Vec<ponko::render::SweepFrame>, ponko::error::Error>
+pub fn ponko::render::SweepFrame::new(glam::f32::vec3::Vec3, glam::f32::vec3::Vec3, glam::f32::vec3::Vec3) -> Self
+impl core::clone::Clone for ponko::render::SweepFrame
+pub fn ponko::render::SweepFrame::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::SweepFrame
+pub fn ponko::render::SweepFrame::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::render::SweepFrame
+pub fn ponko::render::SweepFrame::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::SweepFrame
+impl core::marker::StructuralPartialEq for ponko::render::SweepFrame
 #[non_exhaustive] pub struct ponko::render::SweepOptions<'a>
 pub ponko::render::SweepOptions::bank: f32
 pub ponko::render::SweepOptions::cap_ends: bool
 pub ponko::render::SweepOptions::closed_path: bool
 pub ponko::render::SweepOptions::closed_profile: bool
+pub ponko::render::SweepOptions::colors: &'a [ponko::color::Color]
 pub ponko::render::SweepOptions::hard_edges: bool
 pub ponko::render::SweepOptions::height: core::option::Option<&'a dyn core::ops::function::Fn(f32, f32) -> core::option::Option<f32>>
 pub ponko::render::SweepOptions::height_offset: f32
 pub ponko::render::SweepOptions::max_segment_length: core::option::Option<f32>
 pub ponko::render::SweepOptions::miter_limit: f32
+pub ponko::render::SweepOptions::path_colors: &'a [ponko::color::Color]
+pub ponko::render::SweepOptions::roll: &'a [f32]
+pub ponko::render::SweepOptions::scale: &'a [glam::f32::vec2::Vec2]
 pub ponko::render::SweepOptions::second_uv: bool
 pub ponko::render::SweepOptions::smooth_path: bool
 pub ponko::render::SweepOptions::up: glam::f32::vec3::Vec3
@@ -15922,11 +15974,15 @@ pub fn ponko::render::SweepOptions<'a>::with_bank(self, f32) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_cap_ends(self, bool) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_closed_path(self, bool) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_closed_profile(self, bool) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_colors(self, &'a [ponko::color::Color]) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_hard_edges(self, bool) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_height(self, &'a dyn core::ops::function::Fn(f32, f32) -> core::option::Option<f32>) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_height_offset(self, f32) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_max_segment_length(self, impl core::convert::Into<core::option::Option<f32>>) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_miter_limit(self, f32) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_path_colors(self, &'a [ponko::color::Color]) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_roll(self, &'a [f32]) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_scale(self, &'a [glam::f32::vec2::Vec2]) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_second_uv(self, bool) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_smooth_path(self, bool) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_up(self, glam::f32::vec3::Vec3) -> Self
@@ -17432,6 +17488,8 @@ impl core::cmp::PartialEq for ponko::streaming::AssetState
 pub fn ponko::streaming::AssetState::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::streaming::AssetState
 pub fn ponko::streaming::AssetState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::streaming::AssetState
+pub fn ponko::streaming::AssetState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::streaming::AssetState
 pub fn ponko::streaming::AssetState::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::streaming::AssetState
@@ -17448,6 +17506,8 @@ impl core::cmp::Eq for ponko::streaming::ResidencyKind
 impl core::cmp::PartialEq for ponko::streaming::ResidencyKind
 pub fn ponko::streaming::ResidencyKind::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::streaming::ResidencyKind
+pub fn ponko::streaming::ResidencyKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::streaming::ResidencyKind
 pub fn ponko::streaming::ResidencyKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::streaming::ResidencyKind
 pub fn ponko::streaming::ResidencyKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
@@ -17672,12 +17732,14 @@ pub fn ponko::terrain::LargeTerrain::layers(&self) -> ponko::camera::RenderLayer
 pub fn ponko::terrain::LargeTerrain::new(ponko::terrain::LargeTerrainDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [f32]) + core::marker::Send + core::marker::Sync + 'static) -> Self
 pub fn ponko::terrain::LargeTerrain::normal_at(&self, f32, f32) -> core::option::Option<glam::f32::vec3::Vec3>
 pub fn ponko::terrain::LargeTerrain::offset(&self) -> glam::f32::vec3::Vec3
+pub fn ponko::terrain::LargeTerrain::refresh_region(&mut self, &ponko::prelude::Ctx, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2)
 pub fn ponko::terrain::LargeTerrain::set_layers(&mut self, &mut ponko::prelude::Ctx, ponko::camera::RenderLayers)
 pub fn ponko::terrain::LargeTerrain::set_offset(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
 pub fn ponko::terrain::LargeTerrain::stats(&self) -> ponko::terrain::LargeTerrainStats
 pub fn ponko::terrain::LargeTerrain::try_new(ponko::terrain::LargeTerrainDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [f32]) + core::marker::Send + core::marker::Sync + 'static) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::terrain::LargeTerrain::update(&mut self, &mut ponko::prelude::Ctx)
 pub fn ponko::terrain::LargeTerrain::update_from(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
+pub fn ponko::terrain::LargeTerrain::with_colors(self, u32, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [u8]) + core::marker::Send + core::marker::Sync + 'static) -> Self
 impl core::fmt::Debug for ponko::terrain::LargeTerrain
 pub fn ponko::terrain::LargeTerrain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub struct ponko::terrain::LargeTerrainDesc
@@ -17707,6 +17769,7 @@ pub fn ponko::terrain::LargeTerrainDesc::fmt(&self, &mut core::fmt::Formatter<'_
 impl core::marker::Copy for ponko::terrain::LargeTerrainDesc
 impl core::marker::StructuralPartialEq for ponko::terrain::LargeTerrainDesc
 #[non_exhaustive] pub struct ponko::terrain::LargeTerrainStats
+pub ponko::terrain::LargeTerrainStats::builds: u64
 pub ponko::terrain::LargeTerrainStats::cpu_bytes: u64
 pub ponko::terrain::LargeTerrainStats::drawn: usize
 pub ponko::terrain::LargeTerrainStats::finest_level: u32
@@ -17714,6 +17777,8 @@ pub ponko::terrain::LargeTerrainStats::frees: u32
 pub ponko::terrain::LargeTerrainStats::gpu_bytes: u64
 pub ponko::terrain::LargeTerrainStats::loaded: usize
 pub ponko::terrain::LargeTerrainStats::loading: usize
+pub ponko::terrain::LargeTerrainStats::refreshing: usize
+pub ponko::terrain::LargeTerrainStats::swaps: u32
 pub ponko::terrain::LargeTerrainStats::update_ms: f32
 pub ponko::terrain::LargeTerrainStats::uploads: u32
 impl core::clone::Clone for ponko::terrain::LargeTerrainStats

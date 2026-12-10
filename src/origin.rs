@@ -71,12 +71,15 @@
 //! model's translation, and the frame's matrices, lights, decals, probes,
 //! shadow views, volumetric clouds and temporal history are restated
 //! from it on the CPU, in `f64` where they were built from absolute
-//! positions.
+//! positions. Particles, ribbons, trails and 3D text are built measured
+//! from it, debug lines take it off their ends, and screen-space
+//! reflections and ambient occlusion rebuild positions from the depth
+//! measured from it.
 //!
 //! Some drawing keeps absolute coordinates. It still draws in the right
-//! place, but gains no precision: target cameras, window views, global
-//! illumination's probe views, particles, trails, debug lines, 3D text,
-//! screen-space reflections and ambient occlusion. A material shader sees positions measured from
+//! place, but gains no precision: target cameras, window views and global
+//! illumination's probe views, with everything drawn in them. A material
+//! shader sees positions measured from
 //! `ponko_render_origin()` and adds it back for a pattern fixed to the
 //! world.
 //!

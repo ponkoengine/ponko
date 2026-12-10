@@ -112,3 +112,53 @@ fn reports_survive_json_and_show_regressions() {
     assert!(slower.iter().any(|r| r.what.contains("steering")), "{slower:?}");
     assert!(before.regressions(&before, 0.2).is_empty());
 }
+
+/// A folder under the system's temp folder, removed when dropped (also when
+/// the test fails).
+struct TempDir(std::path::PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("ponko-perf-report-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_saved_report_loads_back_equal() {
+    let (_w, report) = Game::new("t", 1, 1)
+        .sim_system(steering)
+        .profile_headless(2, 20, |_| {});
+    let dir = TempDir::new("save");
+    let path = dir.0.join("report.json");
+    report.save(&path).unwrap();
+    assert_eq!(PerfReport::load(&path).unwrap(), report);
+
+    let broken = dir.0.join("broken.json");
+    std::fs::write(&broken, "not a report").unwrap();
+    let err = PerfReport::load(&broken).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Json);
+    let shown = broken.display().to_string();
+    assert_eq!(err.path(), Some(shown.as_str()));
+}
+
+#[test]
+fn the_slowest_frame_limit_is_checked() {
+    let (_w, report) = Game::new("t", 1, 1)
+        .sim_system(steering)
+        .profile_headless(2, 20, |_| {});
+    let tight = report.check(&Budget::new().frame_max_ms(0.0));
+    assert_eq!(tight.len(), 1, "{tight:?}");
+    assert!(tight[0].what.contains("slowest"), "{tight:?}");
+    assert_eq!(tight[0].limit, 0.0);
+    assert_eq!(tight[0].actual, Some(report.frame_ms.max));
+    assert!(report.check(&Budget::new().frame_max_ms(1.0e6)).is_empty());
+}

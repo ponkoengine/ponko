@@ -14,6 +14,10 @@
 //!   as CSV to `PONKO_BENCH_MESHES` if set. Frames are drawn offscreen, so
 //!   the display's refresh rate doesn't cap them; `PONKO_BENCH_PRESENT=1`
 //!   shows them in the window instead (where it can take them).
+//! - `PONKO_BENCH_FRAMES=<path.csv>`: during a benchmark, also write every
+//!   measured frame as a CSV row (frame time, systems, render CPU and its
+//!   parts, GPU, uploads, shadow maps drawn): where a hitch is on a route
+//!   that the slowest frames alone don't show.
 //! - `PONKO_BENCH_STEP=<ms>`: during a benchmark (warm-up included), the
 //!   game's clock advances by this many milliseconds every frame instead of
 //!   the time the frame took, so every run plays out the same way however
@@ -186,11 +190,13 @@ impl Profiler {
         let mut p = Self::new();
         p.hud = get("PONKO_HUD").is_some_and(|v| v != "0");
         if let Some(frames) = num("PONKO_BENCH").filter(|&n| n > 0) {
-            p.bench = Some(Bench::new(
+            let mut bench = Bench::new(
                 num("PONKO_BENCH_WARMUP").unwrap_or(240),
                 frames as usize,
                 get("PONKO_BENCH_OUT").map(PathBuf::from),
-            ));
+            );
+            bench.frames_csv = get("PONKO_BENCH_FRAMES").map(PathBuf::from);
+            p.bench = Some(bench);
             p.bench_step = get("PONKO_BENCH_STEP")
                 .and_then(|v| v.to_str()?.trim().parse::<f64>().ok())
                 .filter(|ms| ms.is_finite() && *ms > 0.0)
@@ -554,9 +560,14 @@ impl Trace {
         if self.taken == 0 {
             self.events.reserve(self.frames * (systems.len() + 40));
         }
-        // The frame that just ran started `frame_ms` before the next one;
-        // lay frames end to end.
-        let t0 = self.clock_us;
+        // `frame_ms` is the time since the previous frame started: frames
+        // are laid where they started (the last ended before this one).
+        let t0 = if self.taken == 0 {
+            0.0
+        } else {
+            self.clock_us + f64::from(s.frame_ms) * 1000.0
+        };
+        self.clock_us = t0;
         let span = |name: &str, tid: u32, start_ms: f32, ms: f32| {
             serde_json::json!({
                 "name": name, "ph": "X", "pid": 1, "tid": tid,
@@ -627,7 +638,6 @@ impl Trace {
                 }));
             }
         }
-        self.clock_us += f64::from(s.frame_ms.max(frame_end)) * 1000.0;
         self.taken += 1;
         if self.taken < self.frames {
             return false;
@@ -684,6 +694,8 @@ struct Bench {
     /// Each measured frame's render split and counters, for the slowest
     /// frames' table.
     rows: Vec<FrameRow>,
+    /// Where every measured frame goes as CSV (`PONKO_BENCH_FRAMES`).
+    frames_csv: Option<PathBuf>,
 }
 
 /// One measured frame of a benchmark: where its time went and what the
@@ -691,6 +703,8 @@ struct Bench {
 #[derive(Clone, Copy)]
 struct FrameRow {
     frame: u64,
+    /// The frame's length, from its start to the next frame's (for the
+    /// last frame measured, the one before it).
     ms: f32,
     systems: f32,
     render: f32,
@@ -707,6 +721,8 @@ struct FrameRow {
     outgrown: u32,
     upload_bytes: u64,
     shadow_views: u32,
+    /// The frame's slowest system and its ms (`PONKO_BENCH_FRAMES`).
+    slowest_system: (&'static str, f32),
 }
 
 /// The pipelines a benchmark's measured frames made (see
@@ -742,7 +758,37 @@ impl Bench {
             passes: Vec::with_capacity(32),
             gpu_frames: 0,
             rows: Vec::with_capacity(frames),
+            frames_csv: None,
         }
+    }
+
+    /// Every measured frame, one CSV row each (see `PONKO_BENCH_FRAMES`).
+    fn frames_csv(&self) -> String {
+        let mut csv = String::from(
+            "frame,frame_ms,systems_ms,render_ms,collect_ms,prepare_ms,record_ms,submit_ms,gpu_ms,upload_kib,shadow_maps,pipelines_built,slowest_system,slowest_system_ms
+",
+        );
+        for (r, s) in self.rows.iter().zip(&self.samples) {
+            let gpu = s.gpu_ms.map_or(String::new(), |ms| format!("{ms:.3}"));
+            let _ = writeln!(
+                csv,
+                "{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{gpu},{:.0},{},{},{},{:.3}",
+                r.frame,
+                r.ms,
+                r.systems,
+                r.render,
+                r.collect,
+                r.prepare,
+                r.record,
+                r.submit,
+                r.upload_bytes as f64 / 1024.0,
+                r.shadow_views,
+                r.pipelines,
+                r.slowest_system.0,
+                r.slowest_system.1
+            );
+        }
+        csv
     }
 
     /// What the measured frames spent making pipelines.
@@ -777,8 +823,15 @@ impl Bench {
             return false;
         }
         self.samples.push(*s);
+        // `frame_ms` measured the frame before this one, from its start to
+        // this one's: its row gets it, so a slow frame is listed with the
+        // work that made it slow.
+        if let Some(previous) = self.rows.last_mut().filter(|r| r.frame + 1 == frame) {
+            previous.ms = s.frame_ms;
+        }
         self.rows.push(FrameRow {
             frame,
+            // Until the next frame says how long this one took.
             ms: s.frame_ms,
             systems: s.systems_ms,
             render: (s.render_ms - s.wait_ms).max(0.0),
@@ -793,6 +846,11 @@ impl Bench {
             outgrown: render.uploads.reallocations,
             upload_bytes: render.uploads.bytes(),
             shadow_views,
+            slowest_system: systems
+                .iter()
+                .map(|t| (t.name, t.last_ms))
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .unwrap_or(("", 0.0)),
         });
         for t in systems {
             add(&mut self.systems, t.name, f64::from(t.last_ms));
@@ -922,6 +980,11 @@ impl Bench {
             );
         }
         eprint!("{report}");
+        if let Some(path) = &self.frames_csv
+            && let Err(e) = std::fs::write(path, self.frames_csv())
+        {
+            eprintln!("ponko: could not write the frames {}: {e}", path.display());
+        }
         if let Some(path) = &self.out {
             let json = serde_json::json!({
                 "frames": s.frames,
@@ -1232,26 +1295,65 @@ mod tests {
     }
 
     /// A benchmark lists its slowest frames, slowest first, with what the
-    /// renderer did in them.
+    /// renderer did in them. A frame's length is measured when the next one
+    /// starts: the slow frame is listed with its own work, not the next's.
     #[test]
     fn a_benchmark_lists_its_slowest_frames() {
         let out = std::env::temp_dir().join(format!("ponko-bench-slowest-{}.json", std::process::id()));
-        let mut b = Bench::new(0, 3, Some(out.clone()));
+        let mut b = Bench::new(0, 4, Some(out.clone()));
         let plain = RenderStats::default();
         let built = RenderStats {
             pipelines_built: 2,
             ..Default::default()
         };
         assert!(!b.record(1, &sample(5.0), &[], None, (&plain, 0.5, 0, (0, 0.0))));
-        assert!(!b.record(2, &sample(40.0), &[], None, (&built, 0.5, 4, (0, 0.0))));
-        assert!(b.record(3, &sample(6.0), &[], None, (&plain, 0.5, 0, (0, 0.0))));
+        // Frame 2 builds pipelines; frame 3 starts 40 ms after it did.
+        assert!(!b.record(2, &sample(6.0), &[], None, (&built, 0.5, 4, (0, 0.0))));
+        assert!(!b.record(3, &sample(40.0), &[], None, (&plain, 0.5, 0, (0, 0.0))));
+        assert!(b.record(4, &sample(7.0), &[], None, (&plain, 0.5, 0, (0, 0.0))));
         b.finish(plain, 0.5, (None, None));
         let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
         let _ = std::fs::remove_file(&out);
         let slowest = doc["slowest_frames"].as_array().unwrap();
         let frames: Vec<u64> = slowest.iter().map(|f| f["frame"].as_u64().unwrap()).collect();
-        assert_eq!(frames, [2, 3, 1]);
+        assert_eq!((frames[0], frames[3]), (2, 1), "{frames:?}");
+        assert_eq!(slowest[0]["frame_ms"], 40.0);
         assert_eq!(slowest[0]["pipelines_built"], 2);
         assert_eq!(slowest[0]["shadow_maps_drawn"], 4);
+    }
+
+    /// `PONKO_BENCH_FRAMES` lists every measured frame in order, one row
+    /// each, after a header, each with its own length.
+    #[test]
+    fn a_benchmark_lists_every_frame_as_csv() {
+        let mut b = Bench::new(1, 2, None);
+        let stats = RenderStats::default();
+        let timings = [
+            SystemTiming {
+                name: "quick",
+                sim: false,
+                last_ms: 0.2,
+                avg_ms: 0.2,
+            },
+            SystemTiming {
+                name: "slow",
+                sim: false,
+                last_ms: 3.5,
+                avg_ms: 3.5,
+            },
+        ];
+        assert!(!b.record(1, &sample(9.0), &[], None, (&stats, 0.5, 0, (0, 0.0))));
+        assert!(!b.record(2, &sample(5.0), &timings, None, (&stats, 0.5, 2, (0, 0.0))));
+        assert!(b.record(3, &sample(40.0), &[], None, (&stats, 0.5, 0, (0, 0.0))));
+        let csv = b.frames_csv();
+        let lines: Vec<&str> = csv.lines().collect();
+        assert_eq!(lines.len(), 3, "{csv}");
+        assert!(lines[0].starts_with("frame,frame_ms,"));
+        // Frame 2 lasted until frame 3 started, 40 ms later.
+        assert!(lines[1].starts_with("2,40.000,"), "{csv}");
+        assert!(lines[2].starts_with("3,40.000,"), "{csv}");
+        let fields: Vec<&str> = lines[1].split(',').collect();
+        assert_eq!(fields[10], "2", "shadow maps drawn");
+        assert_eq!(&fields[12..], ["slow", "3.500"]);
     }
 }

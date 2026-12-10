@@ -143,7 +143,7 @@ fn scene_3d(ctx: &mut Ctx) {
 /// backends' graphics libraries allocate differently: there the counts are
 /// printed, not checked.
 const METAL_2D: f64 = 106.5;
-const METAL_3D: f64 = 65.5;
+const METAL_3D: f64 = 64.5;
 
 #[test]
 fn drawn_frames_stay_within_their_allocation_bounds() {

@@ -110,7 +110,9 @@ A `Color` holds red, green, blue and alpha from 0 to 1, in sRGB: the values a
 paint program shows. `Color::hex(0xFF8800)` takes `0xRRGGBB` and
 `Color::hex_rgba(0xFF880080)` takes `0xRRGGBBAA`. Text parses too, as in a data
 file or a pasted CSS value: `#rgb`, `#rrggbb` or `#rrggbbaa`, the `#` optional,
-and a bad string is an error that says what is wrong. `lerp` mixes two colors
+and a bad string is an error that says what is wrong. Writing a color with
+`to_string()` (or `{}`) gives the text back, `#rrggbb`, or `#rrggbbaa` when it
+is not opaque, for a save file or a debug overlay. `lerp` mixes two colors
 (`t` from 0 to 1, clamped, alpha included), on the sRGB values, not in linear
 light.
 
@@ -119,13 +121,15 @@ let orange: Color = "#ff8800".parse()?;
 assert_eq!(orange, Color::hex(0xFF8800));
 assert_eq!("#f80".parse::<Color>()?, orange); // each digit doubled
 let half = Color::hex_rgba(0xFF880080); // alpha 128 of 255
+assert_eq!(half.to_string(), "#ff880080");
 // A health bar that goes from green to red as the health falls.
 let bar = Color::RED.lerp(Color::GREEN, 0.25);
 # Ok::<(), ponko::error::Error>(())
 ```
 
-`hex_rgba`, `lerp` and parsing are Rust only: a `PonkoColor` in C and C++ is
-four floats, and the games that use it mix and parse colors themselves.
+`hex_rgba`, `lerp`, parsing and writing hex text are Rust only: a `PonkoColor`
+in C and C++ is four floats, and the games that use it mix, parse and write
+colors themselves.
 
 ## Coordinate spaces
 
