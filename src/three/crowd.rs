@@ -1107,7 +1107,8 @@ impl Graphics {
     ///     let mut body = MeshData::cube(1.0);
     ///     body.joints = vec![[0; 4]; body.positions.len()];
     ///     body.weights = vec![[1.0, 0.0, 0.0, 0.0]; body.positions.len()];
-    ///     let mesh = ctx.gfx.create_skinned_mesh(&body, ctx.gfx.default_material(), &skeleton);
+    ///     let material = ctx.gfx.default_material();
+    ///     let mesh = ctx.gfx.create_skinned_mesh(&body, material, &skeleton);
     ///     let idle = AnimationClip::new("idle", &skeleton, vec![]);
     ///     let animation = CrowdAnimation::bake(&skeleton, &[idle.into()], 30.0);
     ///     let sheep: Vec<CrowdInstance> = (0..10)
