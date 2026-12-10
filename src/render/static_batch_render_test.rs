@@ -2400,3 +2400,71 @@ fn material_blend_changes_reroute_auto_batches_without_transform_updates() {
         assert_eq!(rig.renderer.batch_route(automatic.id), Some(route));
     }
 }
+
+/// A material changed every frame (a fade, a glow) by new values alone
+/// leaves the batches' order and per-row state as they were: the update
+/// costs the same however many batch rows there are. A material drawn
+/// another way (here two-sided) still orders them again.
+#[test]
+fn material_value_updates_leave_batch_rows_alone() {
+    let Some(mut rig) = BatchRig::new(RigSetup::default()) else {
+        return;
+    };
+    let rows = rig.mesh(&MeshData::cube(0.4), glow(Color::rgb(1.0, 0.0, 0.0)));
+    let fading = glow(Color::rgb(0.0, 1.0, 0.0));
+    let single = rig.mesh(&MeshData::cube(1.5), fading);
+    // 64 batch rows of red cubes on the left, one green cube on the right.
+    for k in 0..64 {
+        let at = vec3(-3.5 + (k % 8) as f32 * 0.3, -1.2 + (k / 8) as f32 * 0.3, 0.0);
+        rig.batch(rows, &[Mat4::from_translation(at)], Default::default());
+    }
+    rig.batch(
+        single,
+        &[Mat4::from_translation(vec3(2.0, 0.0, 0.0))],
+        Default::default(),
+    );
+    rig.ctx.scene3d.camera.position = vec3(0.0, 0.0, 8.0);
+    rig.ctx.scene3d.camera.look_at(Vec3::ZERO);
+    let before = rig.image();
+    let green = |p: [u8; 4]| p[1] > 150 && p[0] < 60 && p[2] < 60;
+    let blue = |p: [u8; 4]| p[2] > 150 && p[0] < 60 && p[1] < 60;
+    let red = |p: [u8; 4]| p[0] > 150 && p[1] < 60 && p[2] < 60;
+    let (right, left, middle) = (80..112, 8..56, 52..76);
+    support::assert_region(&before, right.clone(), middle.clone(), 0.5, "the green cube", green);
+    let reds = before.fraction(left.clone(), 40..88, red);
+    assert!(reds > 0.1, "the red rows show ({reds})");
+    for k in 0..4 {
+        let shade = 0.6 + 0.1 * k as f32;
+        let gpu = GpuMaterialDesc::new(&glow(Color::rgb(0.0, 0.0, shade)));
+        assert!(
+            !rig.renderer
+                .update_material(&rig.gpu.device, &rig.gpu.queue, 1, &gpu, &rig.textures),
+            "the blend stays"
+        );
+        assert!(
+            rig.renderer.batch_rows_stale() == (false, false),
+            "new values alone leave the batch order and rows as they were"
+        );
+        let after = rig.image();
+        support::assert_region(&after, right.clone(), middle.clone(), 0.5, "the cube turned blue", blue);
+        assert_eq!(
+            after.fraction(left.clone(), 40..88, red),
+            reds,
+            "the red rows are untouched"
+        );
+        rig.renderer.check_batch_order(&rig.gpu.device, &rig.gpu.queue);
+    }
+    // Negative control: drawn two-sided, its pipeline changes.
+    let gpu = GpuMaterialDesc::new(&MaterialDesc {
+        double_sided: true,
+        ..fading
+    });
+    rig.renderer
+        .update_material(&rig.gpu.device, &rig.gpu.queue, 1, &gpu, &rig.textures);
+    assert!(
+        rig.renderer.batch_rows_stale().0,
+        "a new pipeline orders the batches again"
+    );
+    let _ = rig.image();
+    rig.renderer.check_batch_order(&rig.gpu.device, &rig.gpu.queue);
+}

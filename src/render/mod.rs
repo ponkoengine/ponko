@@ -678,6 +678,8 @@ mod material_layers_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod mesh_levels_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod model_fade_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod normal_map_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod prompt_row_render_test;
@@ -819,10 +821,10 @@ pub use crate::three::{
     InstanceBatchOptions, InstanceLevel, InstancePath, LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis,
     LodLevel, LodPick, LodRenderer, LodSettings, LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, MAX_INSTANCE_PATHS,
     Material, MaterialDesc, MaterialInputs, Mesh, MeshCost, MeshData, MeshLevel, MeshLevels, Model, ModelCamera,
-    ModelEmissive, ModelLight, ModelLightKind, ModelMaterial, ModelMaterials, ModelProjection, PathEnd, PathMotion,
-    Post, PostVolume, Readback, ReceivesDecals, RenderPasses, RenderTarget, SceneSettings, ScreenEffect, Shader,
-    ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp,
-    StreamedLod, SweepFrame, SweepOptions, TargetCamera, TargetEffect, TextureMap, TextureTransform,
+    ModelEmissive, ModelFade, ModelLight, ModelLightKind, ModelMaterial, ModelMaterials, ModelProjection, PathEnd,
+    PathMotion, Post, PostVolume, Readback, ReceivesDecals, RenderPasses, RenderTarget, SceneSettings, ScreenEffect,
+    Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader, SplitToning, Stencil, StencilCompare, StencilFace,
+    StencilOp, StreamedLod, SweepFrame, SweepOptions, TargetCamera, TargetEffect, TextureMap, TextureTransform,
     TextureTransformOverrides, Tonemap,
 };
 #[cfg(feature = "3d")]
