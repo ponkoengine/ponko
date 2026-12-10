@@ -5,6 +5,8 @@
 //! the canvas's `data-pack`, fetched with range requests), or the loose
 //! files listed in `assets/index.json`.
 //!
+//! See [Web builds](https://ponko.dev/guide/web.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `web.md`. Game: Coin Dash in headless Chromium and
 //! WebKit; Ember Hop builds for the web. Tests: the browser smoke runs (`web/smoke`). Platforms:
 //! the web, through headless Chromium and WebKit. Graphics: WebGL2 in both browsers; WebGPU and
@@ -18,9 +20,7 @@ pub(crate) mod ime;
 #[cfg(target_feature = "atomics")]
 pub(crate) use failure::thread_stopped;
 pub use failure::{DeviceLostReason, Failure, FailureKind, on_failure};
-pub(crate) use failure::{
-    context_lost as context_lost_while_playing, device_lost as device_lost_while_playing, report as report_failure,
-};
+pub(crate) use failure::{context_lost as context_lost_while_playing, report as report_failure};
 
 use std::cell::RefCell;
 
@@ -43,6 +43,28 @@ struct Startup {
 
 thread_local! {
     static STARTUP: RefCell<Startup> = RefCell::default();
+    /// A WebGPU device lost before startup finished: the startup error.
+    static LOST_AT_START: RefCell<Option<Error>> = const { RefCell::new(None) };
+}
+
+/// The WebGPU device was lost (`GPUDevice.lost`). Before startup finished
+/// (setup hasn't run) it is kept as the startup's error
+/// ([`take_device_lost_at_start`]), as a WebGL2 context lost then is; after
+/// it, the game stops with [`FailureKind::DeviceLost`].
+pub(crate) fn device_lost(reason: DeviceLostReason, browser_message: &str) {
+    let started = STARTUP.with_borrow(|startup| startup.result.is_some());
+    if started {
+        failure::report(failure::device_lost(reason, browser_message));
+    } else {
+        LOST_AT_START.with_borrow_mut(|lost| {
+            lost.get_or_insert_with(|| failure::device_lost_at_start(reason, browser_message));
+        });
+    }
+}
+
+/// The startup error of a WebGPU device lost before startup finished, once.
+pub(crate) fn take_device_lost_at_start() -> Option<Error> {
+    LOST_AT_START.with_borrow_mut(Option::take)
 }
 
 /// Registers a callback for the result of starting the browser game.

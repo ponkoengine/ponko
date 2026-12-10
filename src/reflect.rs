@@ -1,5 +1,7 @@
 //! Reflection: read and write components and resources by name, as JSON.
 //!
+//! See [Reflection](https://ponko.dev/guide/reflection.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `reflection.md`. Game: none. Tests:
 //! `tests/reflect.rs`. Platforms: Linux, macOS and Windows, headless (the workspace tests in the
 //! list of checks). Graphics: not involved. Missing: a reference game that uses it.

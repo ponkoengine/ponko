@@ -91,6 +91,9 @@ add_test(NAME cpp_capability_schema COMMAND ponko_cpp_capability_schema)
 ponko_native(ponko_c_abi_baseline abi_baseline.c)
 target_include_directories(ponko_c_abi_baseline PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../crates/ponko_ffi/tests/fixtures/abi")
 add_test(NAME c_abi_baseline COMMAND ponko_c_abi_baseline)
+# The calls ABI 3 renames link and agree under both names (book/src/c-abi-1.0.md).
+ponko_native(ponko_c_abi3_names abi3_names.c)
+add_test(NAME c_abi3_names COMMAND ponko_c_abi3_names)
 ponko_native(ponko_c_dimensions dimensions.c)
 ponko_native(ponko_cpp_dimensions dimensions.cpp)
 add_test(NAME c_dimensions COMMAND ponko_c_dimensions)
@@ -100,6 +103,10 @@ ponko_native(ponko_c_guide guide.c)
 add_test(NAME c_guide COMMAND ponko_c_guide)
 ponko_native(ponko_cpp_window window.cpp)
 add_test(NAME cpp_window_headless COMMAND ponko_cpp_window)
+# The guide's first C++ game opens a window: a smoke run (PONKO_SMOKE, the
+# engine's own) runs its setup and 600 ticks without one, finding crab.png.
+add_test(NAME cpp_first_game_smoke COMMAND ponko_cpp_first_game)
+set_tests_properties(cpp_first_game_smoke PROPERTIES ENVIRONMENT "PONKO_SMOKE=600" PASS_REGULAR_EXPRESSION "smoke run passed: 600 ticks")
 # Coin Dash, the complete reference game (examples/coin_dash) ported to C++.
 # Its scenario test runs the same input scenarios as the Rust game's tests,
 # from the files they check against; the smoke run plays it through once.

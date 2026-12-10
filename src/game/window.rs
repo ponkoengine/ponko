@@ -424,7 +424,7 @@ impl App<'_> {
         // In a browser, what the hidden IME text box saw since the last frame.
         #[cfg(target_arch = "wasm32")]
         crate::web::ime::drain(&mut self.ctx.input);
-        self.ctx.frame_prepare_services();
+        self.ctx.frame_prepare_services(Instant::now());
         #[cfg(feature = "3d")]
         self.ctx.gfx.apply_shader_checks();
         let systems_start = Instant::now();
@@ -905,6 +905,12 @@ impl ApplicationHandler<Ready> for App<'_> {
         if self.started || self.error.is_some() {
             return;
         }
+        // A WebGPU device lost since it was chosen: setup doesn't run on it.
+        #[cfg(target_arch = "wasm32")]
+        let renderer = match crate::web::take_device_lost_at_start() {
+            Some(lost) => renderer.and(Err(lost)),
+            None => renderer,
+        };
         match renderer {
             Ok(renderer) => self.start(renderer),
             Err(error) => self.error = Some(error),

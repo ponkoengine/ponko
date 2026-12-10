@@ -2,6 +2,7 @@
 //! taken off entities, and bursts queue. Headless runs don't simulate the
 //! visual particle pools (there is nothing to draw), so a burst stays queued
 //! and the live count stays 0; the pools themselves are tested in the engine.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::c_void;
 use std::ptr::null_mut;

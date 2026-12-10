@@ -1152,6 +1152,7 @@ impl Ui {
     /// let mut ui = ponko::ui::Ui::default();
     /// let root = ui.root().layout(ponko::ui::UiLayout::fill()).id();
     /// ui.push_modeless(root);
+    /// assert_eq!(ui.top_screen(), Some(root));
     /// ```
     pub fn root(&mut self) -> UiBuilder<'_> {
         let id = self.add(UiWidget::Panel, UiLayout::auto());

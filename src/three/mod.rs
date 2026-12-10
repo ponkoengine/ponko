@@ -238,17 +238,23 @@ use crate::{color::Color, texture::Texture};
 use ponko_ecs::Component;
 
 /// Position, rotation and scale of a 3D entity.
+/// The position is in world units. For an entity attached to another
+/// ([`Attached3D`](crate::attach::Attached3D)),
+/// [`follow_attachments`](crate::systems::follow_attachments), when the game
+/// runs it, writes its world pose here from the parent's transform and the
+/// offset.
 ///
 /// ```
 /// # use ponko::prelude::*;
 /// let crate_box = ponko::d3::Transform::at(vec3(0.0, 0.5, -3.0)).rotated(Quat::from_rotation_y(0.3));
-/// # let _ = crate_box;
+/// assert_eq!(crate_box.position, vec3(0.0, 0.5, -3.0));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, Component)]
 #[serde(default)]
 #[repr(C, align(16))] // shared with C/C++ (`PonkoTransform3D`): 48 bytes everywhere
 pub struct Transform3D {
-    /// Which way it faces.
+    /// Which way it faces. The identity faces -Z with +Y up;
+    /// [`forward`](Self::forward) is the turned -Z axis.
     pub rotation: Quat,
     /// Where it is, in world units.
     pub position: Vec3,
@@ -267,7 +273,8 @@ impl Default for Transform3D {
 }
 
 impl Transform3D {
-    /// At `position`, not rotated, scale 1.
+    /// Places the entity at `position` with identity rotation and unit scale.
+    /// The position is in 3D world units.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -585,6 +592,14 @@ impl MaterialInputs {
 /// [`unlit`](Self::unlit) skips the lighting; [`layers`](Self::layers)
 /// draw with a second build of the built-in shader, only for the materials
 /// that have them.
+///
+/// ```
+/// use ponko::{prelude::Color, render::MaterialDesc};
+///
+/// let painted_metal = MaterialDesc::color(Color::BLUE).with_metallic(0.7);
+/// assert_eq!(painted_metal.color, Color::BLUE);
+/// assert_eq!(painted_metal.metallic, 0.7);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct MaterialDesc {
@@ -794,7 +809,8 @@ impl MaterialDesc {
     /// ```
     /// # use ponko::prelude::*;
     /// let red = ponko::render::MaterialDesc::color(Color::rgb(0.8, 0.1, 0.1));
-    /// # let _ = red;
+    /// assert_eq!(red.color.r, 0.8);
+    /// assert!(red.texture.is_none());
     /// ```
     #[must_use]
     pub fn color(color: Color) -> Self {
@@ -871,16 +887,17 @@ impl MaterialDesc {
 
 /// Draws a [`Mesh`] where the entity's [`d3::Transform`](crate::d3::Transform) is.
 ///
-/// ```no_run
-/// # use ponko::prelude::*;
-/// # fn f(ctx: &mut Ctx) {
-/// let white = ctx.gfx.default_material();
-/// let cube = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), white);
-/// for i in 0..10 {
-///     let tint = Color::rgb(i as f32 / 10.0, 0.5, 1.0);
-///     ctx.world.spawn((ponko::d3::Transform::at(vec3(i as f32 * 2.0, 0.0, 0.0)), ponko::render::Model::new(cube).with_color(tint)));
-/// }
-/// # }
+/// ```
+/// use ponko::{d3::Transform, prelude::*, render::MeshData};
+///
+/// Game::new("Models", 800, 600).run_headless(0, |ctx| {
+///     let white = ctx.gfx.default_material();
+///     let cube = ctx.gfx.create_mesh(&MeshData::cube(1.0), white);
+///     let red = ctx.world.spawn((Transform::default(), Model::new(cube).with_color(Color::RED)));
+///     let model = ctx.world.get::<Model>(red).unwrap();
+///     assert_eq!(model.mesh, cube);
+///     assert_eq!(model.color, Color::RED);
+/// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Component)]
 #[repr(C)] // shared with C/C++ (`PonkoModel`)
@@ -1092,14 +1109,19 @@ impl ModelMaterials {
 }
 
 impl Model {
-    /// Draws `mesh` as it is.
+    /// Creates a model with the mesh's materials and a white tint. Add it
+    /// to an entity with a 3D transform to draw it.
     ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let rock = ctx.gfx.load_mesh("rock.glb");
-    /// ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(rock)));
-    /// # }
+    /// ```
+    /// use ponko::{prelude::*, render::MeshData};
+    ///
+    /// Game::new("Models", 800, 600).run_headless(0, |ctx| {
+    ///     let material = ctx.gfx.default_material();
+    ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+    ///     let model = Model::new(mesh);
+    ///     assert_eq!(model.mesh, mesh);
+    ///     assert_eq!(model.color, Color::WHITE);
+    /// });
     /// ```
     #[must_use]
     pub fn new(mesh: Mesh) -> Self {
@@ -1657,6 +1679,19 @@ pub(crate) const MAX_SHADOW_SUN_SIZE: f32 = 10.0;
 /// texels: [`Sharp`](Self::Sharp) (one lookup, 0.8), [`Soft`](Self::Soft)
 /// (4, 1.6), [`Softest`](Self::Softest) (9, 2.4), [`Tent5`](Self::Tent5)
 /// (9, 2.8) and [`Tent7`](Self::Tent7) (16, 3.9).
+///
+/// Material shaders have the tents' code only while a tent is chosen, since
+/// having it costs every lit pixel even when unused: switching between a
+/// tent and another filter composes them again and builds their pipelines
+/// again, on threads of their own while the frames go on (a tent chosen
+/// meanwhile draws as [`Softest`](Self::Softest)'s 3x3 filter), and the new
+/// set is drawn once all of it is built. Shaders made meanwhile are
+/// composed for the new filter at once. The set drawn before is kept, so
+/// switching back draws at once. A loading screen can wait for it with
+/// [`Graphics::warm_render_pipelines_for`](crate::gfx::Graphics::warm_render_pipelines_for).
+/// The first frame's filter is composed inside that frame while there are
+/// only a few shaders (a scene set up before it, a menu before a world).
+/// Choose the filter once (a setting), not from frame to frame.
 /// ```
 /// use ponko::render::{Lighting, ShadowFilter};
 /// assert_eq!(Lighting::default().shadow_filter, ShadowFilter::Softest);

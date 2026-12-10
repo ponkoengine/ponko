@@ -2622,6 +2622,20 @@ static void native_coverage(void) {
     CHECK(ponko_resource_scope(w, "Points", sizeof points, add_points, &add) == PONKO_OK);
     CHECK(ponko_resource_get(w, "Points", &points, sizeof points) == PONKO_OK && points.points == 42);
     CHECK(ponko_resource_scope(w, "Nothing", 4, add_points, &add) == PONKO_NOT_FOUND);
+    /* Reflected, the resource reads and writes as JSON text: a save file. */
+    PonkoField points_field = {"points", PONKO_FIELD_U32, 0};
+    char points_json[64];
+    size_t points_len = 0;
+    CHECK(ponko_resource_json(w, "Points", points_json, sizeof points_json, &points_len) == PONKO_NOT_FOUND);
+    CHECK(ponko_resource_reflect(w, "Points", sizeof points, _Alignof(Points), &points_field, 1) == PONKO_OK);
+    CHECK(ponko_resource_json(w, "Points", NULL, 0, &points_len) == PONKO_OK && points_len > 0);
+    CHECK(ponko_resource_json(w, "Points", points_json, sizeof points_json, &points_len) == PONKO_OK);
+    CHECK(strstr(points_json, "\"points\": 42") != NULL);
+    CHECK(ponko_resource_set_json(w, "Points", "{\"points\": 7}") == PONKO_OK);
+    CHECK(ponko_resource_get(w, "Points", &points, sizeof points) == PONKO_OK && points.points == 7);
+    CHECK(ponko_resource_set_json(w, "Points", "{\"points\":") == PONKO_INVALID_ARGUMENT && ponko_last_error_kind() == PONKO_ERROR_JSON);
+    CHECK(ponko_resource_set_json(w, "Nothing", "{}") == PONKO_NOT_FOUND);
+    CHECK(ponko_resource_get(w, "Points", &points, sizeof points) == PONKO_OK && points.points == 7);
     CHECK(ponko_world_free(w) == PONKO_OK);
 
     /* Input scenarios: Space held on ticks 2-4, checked through the action. */

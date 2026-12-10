@@ -37,6 +37,16 @@ impl Shape {
     }
 }
 
+impl Shape {
+    /// Whether it touches the box between corners `a` and `b` (any two
+    /// opposite corners): its rectangle overlaps it, or, as a point, is in
+    /// it. Edges count.
+    pub fn touches(&self, a: Vec2, b: Vec2) -> bool {
+        let (min, max) = (a.min(b), a.max(b));
+        self.min.x <= max.x && self.max.x >= min.x && self.min.y <= max.y && self.max.y >= min.y
+    }
+}
+
 /// What lining up found: how far to move the selection, and the line on
 /// each axis it lines up with (a guide to draw), if any.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -51,8 +61,8 @@ pub(crate) struct Aligned {
 /// world units. The nearest pair wins; ties go to the first found.
 pub(crate) fn align(moving: Shape, others: &[Shape], reach: f32, axes: [bool; 2]) -> Aligned {
     let mut out = Aligned::default();
-    for i in 0..2 {
-        if !axes[i] {
+    for (i, &on) in axes.iter().enumerate() {
+        if !on {
             continue;
         }
         let mut best: Option<(f32, f32)> = None;
@@ -125,6 +135,18 @@ mod tests {
         );
         assert_eq!(locked.shift, vec2(-1.0, 0.0));
         assert_eq!(locked.guides[1], None);
+    }
+
+    #[test]
+    fn a_shape_touches_a_box_it_overlaps_from_either_corner() {
+        let t = tile(vec2(0.0, 0.0));
+        assert!(t.touches(vec2(6.0, 6.0), vec2(30.0, 30.0)), "a corner in the box");
+        assert!(t.touches(vec2(30.0, 30.0), vec2(6.0, 6.0)), "dragged up and left");
+        assert!(t.touches(vec2(-20.0, -20.0), vec2(20.0, 20.0)), "inside");
+        assert!(!t.touches(vec2(9.0, -20.0), vec2(30.0, 20.0)), "beside");
+        let p = Shape::point(vec2(5.0, 5.0));
+        assert!(p.touches(vec2(0.0, 0.0), vec2(5.0, 5.0)), "on the edge");
+        assert!(!p.touches(vec2(0.0, 0.0), vec2(4.0, 4.0)));
     }
 
     #[test]

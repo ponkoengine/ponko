@@ -375,6 +375,12 @@ struct NavState {
     /// The carving obstacles the cached layers are rebuilt with, in order.
     carved: Vec<NavObstacle3D>,
     carve_failed: bool,
+    /// How far the world origin has shifted since the bake
+    /// ([`ponko::origin::shift`](crate::origin::shift)): the mesh keeps the
+    /// coordinates it was baked in, and a game point is this much less than
+    /// the same point of the mesh. Positions are turned at every way in and
+    /// out (queries, agents, obstacles), so nothing is baked again.
+    offset: Vec3,
 }
 /// What the crowd of a [`NavMesh`](NavMesh3D) has done since it was baked,
 /// from [`NavMesh::crowd_stats`](NavMesh3D::crowd_stats). All three only grow.
@@ -424,7 +430,7 @@ impl NavMesh3D {
             let Some(tile) = mesh.tile(i) else { continue };
             let at = |v: u16| {
                 let i = v as usize * 3;
-                Vec3::from_slice(&tile.verts[i..i + 3])
+                Vec3::from_slice(&tile.verts[i..i + 3]) - state.offset
             };
             for poly in &tile.polys {
                 let verts = &poly.verts[..poly.vert_count as usize];
@@ -443,7 +449,9 @@ impl NavMesh3D {
     /// ```
     #[must_use]
     pub fn sample_position(&self, point: Vec3, max_distance: f32) -> Option<Vec3> {
-        self.state.as_ref()?.sample_position(point, max_distance)
+        let state = self.state.as_ref()?;
+        let o = state.offset;
+        state.sample_position(point + o, max_distance).map(|p| p - o)
     }
     /// Complete string-pulled corners; endpoints must be within two cells of a
     /// surface horizontally and `max_climb + two cell heights` vertically.
@@ -456,7 +464,13 @@ impl NavMesh3D {
     /// ```
     #[must_use]
     pub fn find_path(&self, from: Vec3, to: Vec3) -> Option<Vec<Vec3>> {
-        self.state.as_ref()?.find_path(from, to)
+        let state = self.state.as_ref()?;
+        let o = state.offset;
+        let mut path = state.find_path(from + o, to + o)?;
+        for p in &mut path {
+            *p -= o;
+        }
+        Some(path)
     }
     /// Replaces the world-space obstacles, restoring polygons when obstacles
     /// leave. Invalid obstacles fail closed by blocking every polygon. Overlap
@@ -474,7 +488,19 @@ impl NavMesh3D {
     /// ```
     pub fn set_obstacles(&mut self, obstacles: &[NavObstacle3D]) {
         if let Some(state) = &mut self.state {
-            state.set_obstacles(obstacles);
+            if state.offset == Vec3::ZERO {
+                state.set_obstacles(obstacles);
+            } else {
+                let moved: Vec<_> = obstacles.iter().map(|o| o.moved(state.offset)).collect();
+                state.set_obstacles(&moved);
+            }
+        }
+    }
+    /// The world origin moved by `delta` (`origin::shift`): the mesh's own
+    /// coordinates stay, and the game's are measured `delta` further.
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        if let Some(state) = &mut self.state {
+            state.offset += delta;
         }
     }
     /// Rebuilds at most `budget` cached layers; returns the number of update steps.
@@ -619,6 +645,7 @@ impl NavState {
             cache,
             carved: Vec::new(),
             carve_failed: false,
+            offset: Vec3::ZERO,
         }
     }
 
@@ -813,6 +840,15 @@ pub struct NavObstacle3D {
     pub carve: bool,
 }
 impl NavObstacle3D {
+    /// This obstacle `by` further along (to a nav mesh's own coordinates).
+    fn moved(mut self, by: Vec3) -> Self {
+        self.center += by;
+        self
+    }
+    /// The world origin moved by `delta` (`origin::shift`).
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        self.center -= delta;
+    }
     /// Creates an unturned box. Invalid values block the entire mesh.
     /// ```
     /// # use ponko::prelude::*;
@@ -974,6 +1010,25 @@ pub struct NavAgentState {
     expected_position: Vec3,
     velocity: f32,
 }
+impl NavAgent3D {
+    /// The world origin moved by `delta` (`origin::shift`): the destination
+    /// and the progress along the path move with the agent's transform, so
+    /// it walks on without planning again.
+    pub(crate) fn shift_origin(&mut self, delta: Vec3) {
+        if let Some(d) = &mut self.destination {
+            *d -= delta;
+        }
+        let s = &mut self.state;
+        if let Some(d) = &mut s.planned_destination {
+            *d -= delta;
+        }
+        for p in &mut s.path {
+            *p -= delta;
+        }
+        s.expected_position -= delta;
+    }
+}
+
 impl NavAgentState {
     fn new() -> Self {
         Self {
@@ -1066,7 +1121,10 @@ fn step_world(world: &mut World, dt: f32) {
 /// moves, and a positive, finite timestep.
 fn step(nav: &mut NavState, world: &mut World, dt: f32) {
     nav.scratch.clear();
-    world.query::<&NavObstacle3D>().for_each(|o| nav.scratch.push(*o));
+    let o = nav.offset;
+    world
+        .query::<&NavObstacle3D>()
+        .for_each(|ob| nav.scratch.push(ob.moved(o)));
     if nav.scratch != nav.obstacles {
         let obstacles = std::mem::take(&mut nav.scratch);
         nav.set_obstacles(&obstacles);
@@ -1103,8 +1161,8 @@ fn step(nav: &mut NavState, world: &mut World, dt: f32) {
             a.state.path.clear();
             a.state.corner = 0;
             a.state.velocity = 0.0;
-            if let Some(path) = nav.agent_route(t.position, a.destination.unwrap()) {
-                a.state.path.extend(path);
+            if let Some(path) = nav.agent_route(t.position + o, a.destination.unwrap() + o) {
+                a.state.path.extend(path.into_iter().map(|p| p - o));
             }
             a.state.revision = nav.revision;
             a.state.planned_destination = a.destination;
@@ -1160,6 +1218,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
     let Some(c) = &mut nav.crowd else {
         return;
     };
+    let o = nav.offset;
     nav.crowd_seen.fill(false);
     world
         .query::<(Entity, &mut Transform3D, &mut NavAgent3D)>()
@@ -1209,7 +1268,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
             let fresh = a.state.crowd_id.is_none();
             if fresh {
                 a.state.crowd_id = c
-                    .add_agent(&mut nav.crowd_workspace, &nav.mesh, t.position.to_array(), p)
+                    .add_agent(&mut nav.crowd_workspace, &nav.mesh, (t.position + o).to_array(), p)
                     .ok();
             }
             let Some(id) = a.state.crowd_id else {
@@ -1231,8 +1290,8 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                         ];
                         let filter = detour::DefaultFilter::default();
                         if let (Ok((from_ref, from, _)), Ok((to_ref, target, _))) = (
-                            q.find_nearest_poly(&t.position.to_array(), &ext, &filter),
-                            q.find_nearest_poly(&to.to_array(), &ext, &filter),
+                            q.find_nearest_poly(&(t.position + o).to_array(), &ext, &filter),
+                            q.find_nearest_poly(&(to + o).to_array(), &ext, &filter),
                         ) {
                             let mut path = Vec::new();
                             if from_ref != 0
@@ -1285,7 +1344,7 @@ fn step_crowd(world: &mut World, nav: &mut NavState, dt: f32) {
                     .filter(|id| nav.crowd_owners[id.0] == Some(entity))
                     .and_then(|id| c.agent(id))
             {
-                t.position = Vec3::from_array(agent.npos);
+                t.position = Vec3::from_array(agent.npos) - o;
                 a.state.expected_position = t.position;
             }
         });
@@ -1377,5 +1436,136 @@ mod tests {
         step_world(&mut world, DT);
         assert_ne!(world.get::<Transform3D>(walker).unwrap().position, start);
         assert!(world.resource::<NavMesh3D>().state.is_some());
+    }
+
+    /// The mesh of [`baked`] and the agents of [`agents`] around `at`.
+    fn far_scene(ctx: &mut Ctx, at: Vec3) -> Vec<Entity> {
+        let source = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::at(at));
+        ctx.world
+            .insert_resource(NavMesh3D::bake(&[source], NavBakeSettings::default()).unwrap());
+        let entities = agents(&mut ctx.world);
+        ctx.world.query::<&mut NavObstacle3D>().for_each(|o| o.center += at);
+        for &e in &entities {
+            ctx.world.get_mut::<Transform3D>(e).unwrap().position += at;
+            let agent = ctx.world.get_mut::<NavAgent3D>(e).unwrap();
+            agent.destination = agent.destination.map(|d| d + at);
+        }
+        entities
+    }
+
+    fn tick(ctx: &mut Ctx, n: usize) {
+        for _ in 0..n {
+            ctx.set_in_sim(true);
+            step_navmesh3d(ctx);
+            ctx.set_in_sim(false);
+        }
+    }
+
+    fn places(ctx: &Ctx, entities: &[Entity]) -> Vec<Vec3> {
+        entities
+            .iter()
+            .map(|&e| ctx.world.get::<Transform3D>(e).unwrap().position)
+            .collect()
+    }
+
+    const FAR: Vec3 = Vec3::new(40960.0, 0.0, -24576.0);
+
+    /// The agents of `far_scene` 48 km out after 100 ticks, measured from
+    /// there: with `shift` the origin shifted there after 40 (with
+    /// `follow` false the mesh is told nothing moved, the negative
+    /// control); else the origin left at zero.
+    fn walked_far(shift: bool, follow: bool) -> Vec<Vec3> {
+        let mut ctx = Ctx::new(f64::from(DT), Vec2::ZERO);
+        let far = far_scene(&mut ctx, FAR);
+        tick(&mut ctx, 40);
+        if shift {
+            crate::origin::shift(&mut ctx, FAR);
+            if !follow {
+                ctx.world.resource_mut::<NavMesh3D>().state.as_mut().unwrap().offset = Vec3::ZERO;
+            }
+        }
+        tick(&mut ctx, 60);
+        let back = if shift { Vec3::ZERO } else { FAR };
+        places(&ctx, &far).into_iter().map(|p| p - back).collect()
+    }
+
+    #[test]
+    fn agents_far_out_walk_on_across_an_origin_shift_as_at_the_origin() {
+        let shifted = walked_far(true, true);
+        let unshifted = walked_far(false, false);
+        let mut home = Ctx::new(f64::from(DT), Vec2::ZERO);
+        let near = far_scene(&mut home, Vec3::ZERO);
+        tick(&mut home, 100);
+        let home = places(&home, &near);
+        let start: Vec<Vec3> = (0..12).map(|i| Vec3::new(i as f32 - 6.0, 0.0, -6.0)).collect();
+        assert!(
+            home.iter().zip(&start).all(|(a, b)| a.distance(*b) > 1.0),
+            "every agent walked"
+        );
+        for i in 0..12 {
+            let (s, u, h) = (shifted[i], unshifted[i], home[i]);
+            if i % 2 == 0 {
+                // Crowd agents: the crowd runs in the mesh's own coordinates,
+                // so the shift changes nothing it does. (Its avoidance, run
+                // in f32 48 km out, picks other ways round than the same
+                // crowd at zero: compared with the unshifted far crowd.)
+                assert!(
+                    s.distance(u) < 1e-3,
+                    "crowd agent {i}: the shift moved it ({s} against {u})"
+                );
+            } else {
+                // Path followers walk in the game's coordinates: after the
+                // shift, as at the origin, within the far bake's f32
+                // rounding (4 mm cells 48 km out).
+                assert!(
+                    s.distance(h) < 0.05,
+                    "agent {i}: {s} after the shift, {h} at the origin"
+                );
+            }
+        }
+        // Negative control: a mesh that didn't follow loses its agents.
+        let stuck = walked_far(true, false);
+        let off = stuck
+            .iter()
+            .zip(&shifted)
+            .map(|(a, b)| a.distance(*b))
+            .fold(0.0, f32::max);
+        assert!(
+            off > 0.5,
+            "a mesh that didn't follow passes too ({off} m): the check compares nothing"
+        );
+    }
+
+    #[test]
+    fn a_shifted_nav_mesh_answers_queries_and_takes_obstacles_in_the_games_coordinates() {
+        let mut ctx = Ctx::new(f64::from(DT), Vec2::ZERO);
+        let source = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::at(Vec3::new(8192.0, 0.0, 0.0)));
+        ctx.world
+            .insert_resource(NavMesh3D::bake(&[source], NavBakeSettings::default()).unwrap());
+        crate::origin::shift(&mut ctx, Vec3::new(8192.0, 0.0, 0.0));
+        let nav = ctx.world.resource_mut::<NavMesh3D>();
+        let path = nav
+            .find_path(Vec3::new(-5.0, 0.0, 0.0), Vec3::new(5.0, 0.0, 0.0))
+            .unwrap();
+        assert!(
+            path.iter().all(|p| p.x.abs() <= 10.0),
+            "the path is near zero: {path:?}"
+        );
+        assert!(nav.sample_position(Vec3::new(1.0, 0.5, 1.0), 1.0).is_some());
+        assert!(
+            nav.sample_position(Vec3::new(8193.0, 0.5, 1.0), 1.0).is_none(),
+            "not where it was"
+        );
+        nav.set_obstacles(&[NavObstacle3D::new(Vec3::ZERO, Vec3::splat(20.0))]);
+        assert!(
+            nav.find_path(Vec3::new(-5.0, 0.0, 0.0), Vec3::new(5.0, 0.0, 0.0))
+                .is_none()
+        );
+        let mut edges = 0;
+        nav.for_each_edge(|a, _| {
+            edges += 1;
+            assert!(a.x.abs() <= 11.0, "edges are drawn near zero: {a}");
+        });
+        assert!(edges > 0);
     }
 }

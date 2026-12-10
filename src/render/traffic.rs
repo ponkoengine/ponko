@@ -355,8 +355,7 @@ pub(crate) const BATCHED_BRIDGE_BYTES: usize = 4096;
 /// [`BATCHED_BRIDGE_BYTES`] in pages of `page` bytes while a batch gathers
 /// this thread's writes, otherwise 0.
 fn batched_bridge(page: usize) -> usize {
-    let gathering = BATCH.with(|b| b.try_borrow().is_ok_and(|b| b.is_some()));
-    if gathering {
+    if gathering() {
         BATCHED_BRIDGE_BYTES / page.max(1)
     } else {
         0
@@ -846,6 +845,21 @@ impl NewBuffer for wgpu::Device {
 /// 0.27 ms with 32 and 0.17 ms with 16 (37 writes), for 98, 208, 264 and
 /// 292 KB uploaded. A few changes still upload only themselves.
 pub(crate) const MAX_WRITES: usize = 16;
+
+/// [`MAX_WRITES`] while a [`WriteBatch`] gathers the writes (see
+/// [`gathering`]): a write is then a copy command from the batch's one
+/// staging buffer, not a staging buffer of its own, and closing gaps only
+/// adds bytes. In a large world seen from a moving camera (about 75,000
+/// instance records, a thousand of them changing a frame, scattered as
+/// models enter and leave the views) 16 writes a list uploaded about 2.4 MB
+/// a frame for 75 KB of changes.
+pub(crate) const MAX_BATCHED_WRITES: usize = 128;
+
+/// Whether a [`WriteBatch`] gathers this thread's writes (see
+/// [`begin_batch`]).
+pub(crate) fn gathering() -> bool {
+    BATCH.with(|b| b.try_borrow().is_ok_and(|b| b.is_some()))
+}
 
 /// Pages [`Mirror::sync_capped`] compares in one go before it looks at
 /// them one by one: a block that is unchanged as a whole is passed over.

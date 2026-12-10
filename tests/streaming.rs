@@ -4,6 +4,8 @@
 //! residency budgets by dropping back to it. Headless: byte counts are the
 //! engine's estimates.
 
+mod common;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -638,15 +640,14 @@ fn hot_reload_gives_a_streamed_texture_the_edited_pixels_at_full_resolution() {
     let log = reloaded.clone();
     Game::new("hot", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             ctx.gfx.set_deterministic_uploads(true);
             let t = ctx.gfx.stream_texture(&name);
             match ctx.time.sim_tick() {
                 1 => assert_eq!(gpu_size(ctx, &name), [32, 32]),
                 2 => {
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                    std::fs::write(&path, png(256, 256, 200)).unwrap();
-                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    common::reload::rewrite(&path, png(256, 256, 200));
                 }
                 3 => {
                     assert_eq!(ctx.assets.reloaded_textures(), &[t.unwrap()]);

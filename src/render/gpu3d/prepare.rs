@@ -109,12 +109,29 @@ impl Renderer3D {
             self.shadow_cache.invalidate();
         }
         self.resources.mesh_arena.flush(device, queue);
+        self.prepare_shader_parts(input.scene);
         self.prepare_stencil(device);
         let &Prepare3D {
             scene,
             lut,
             size: window,
         } = input;
+        // DLSS where it can't run: FSR upscales instead.
+        let fsr_post;
+        let fsr_scene;
+        let scene = if scene.post.upscaler == crate::render::Upscaler::Dlss && !self.dlss_usable(device) {
+            fsr_post = crate::render::Post {
+                upscaler: crate::render::Upscaler::Fsr,
+                ..*scene.post
+            };
+            fsr_scene = Scene3D {
+                post: &fsr_post,
+                ..*scene
+            };
+            &fsr_scene
+        } else {
+            scene
+        };
         let &Scene3D { frame, camera, .. } = scene;
         let view = {
             crate::profile_scope!("render/prepare/view");
@@ -250,6 +267,43 @@ impl Renderer3D {
         // Keep the old targets until prepare: targets_stale observes their
         // count and History::decide resets every temporal consumer together.
         true
+    }
+
+    /// Composes the material shaders with the parts this frame draws (see
+    /// `Shaders::set_parts`): the tent filters while `Lighting::shadow_filter`
+    /// is one, and the read of the light shafts' own pass while
+    /// `Sky::light_shaft_mode` runs it. The new sets are built off the
+    /// frame; like a new sample count, putting them in place waits for
+    /// pending shader verdicts, which could otherwise bring back sets
+    /// composed the old way.
+    fn prepare_shader_parts(&mut self, scene: &crate::three::Scene3D<'_>) {
+        let tents = matches!(
+            scene.lighting.shadow_filter,
+            crate::render::ShadowFilter::Tent5 | crate::render::ShadowFilter::Tent7
+        );
+        let shaft_read = scene.sky.light_shaft_mode.pass_scale().is_some();
+        let (crowds, stencil) = (&self.crowds, &self.stencil);
+        if self
+            .shaders
+            .set_parts(tents, shaft_read, self.shader_checks.is_empty(), || {
+                super::shaders::Companions {
+                    crowds: crowds.parts(),
+                    stencil: stencil.parts(),
+                }
+            })
+        {
+            self.adopt_crowd_parts();
+        }
+    }
+
+    /// The crowd pipelines built with material sets composed for new parts
+    /// (see `Shaders::set_parts`), taken by the crowds.
+    pub(super) fn adopt_crowd_parts(&mut self) {
+        let targets = self.shaders.cache.targets;
+        for (old, new, with) in self.shaders.take_adopted() {
+            self.crowds.adopt(&new, targets, with.crowds);
+            self.stencil.adopt(&old, &new, with.stencil);
+        }
     }
 
     /// Rebuilds what draws into the scene depth apart from the material
@@ -397,7 +451,9 @@ impl Renderer3D {
             post.upscaler == crate::render::Upscaler::MetalFxSpatial && view.upscaled && !self.screen.upscale_on;
         let platform_temporal = self.screen.platform_temporal && self.screen.upscale_on;
         let fsr = platform_temporal && post.upscaler == crate::render::Upscaler::Fsr;
-        let temporal = platform_temporal && !fsr;
+        let dlss = platform_temporal && post.upscaler == crate::render::Upscaler::Dlss;
+        let temporal = platform_temporal && !fsr && !dlss;
+        self.prepare_dlss(device, queue, view, previous, dlss);
         if !self.prepare_fsr(device, queue, view, previous, fsr) && fsr {
             // FSR couldn't run: the engine's temporal upscaler takes over
             // from the next frame.
@@ -405,6 +461,7 @@ impl Renderer3D {
         }
         let reset = self.history.previous.is_none();
         self.generation_reset = reset;
+        self.generation_cameras = (view.view_proj, view.unjittered, previous, view.planes);
         let Some(targets) = self.targets.as_ref().filter(|_| !self.extra) else {
             self.platform_upscale_on = self.platform_upscale.prepare(device, queue, None, None);
             return;
@@ -441,6 +498,44 @@ impl Renderer3D {
             // MetalFX couldn't start (reason printed): the engine's temporal
             // upscaler takes over from the next frame.
             self.screen.platform_temporal_range = Some((crate::render::Upscaler::MetalFxTemporal, None));
+        }
+    }
+
+    /// DLSS's frame (`Upscaler::Dlss`, see `dlss.rs`), when it is `wanted`:
+    /// the same inputs as FSR. Where DLSS refuses the frame it gives up,
+    /// and FSR upscales from the next frame on (see `prepare_frame`).
+    fn prepare_dlss(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        view: &FrameView,
+        previous: Mat4,
+        wanted: bool,
+    ) {
+        #[cfg(feature = "dlss")]
+        {
+            let targets = self.targets.as_ref().filter(|_| wanted && !self.extra);
+            let input = targets.and_then(|t| {
+                Some(crate::render::dlss::DlssInput {
+                    color: t.post.upscaled()?.texture(),
+                    depth: &t.depth_read,
+                    velocity: t.velocity.as_ref()?.velocity(),
+                    window: view.window,
+                    output_format: self.post.output_format(),
+                    jittered: view.view_proj,
+                    current: view.unjittered,
+                    previous,
+                    jitter: view.jitter,
+                    delta_time: view.delta_time,
+                    reset: self.history.previous.is_none(),
+                })
+            });
+            self.dlss_on = self.dlss.prepare(device, queue, input.as_ref());
+        }
+        #[cfg(not(feature = "dlss"))]
+        {
+            let _ = (device, queue, view, previous, wanted);
+            self.dlss_on = false;
         }
     }
 
@@ -562,6 +657,11 @@ impl Renderer3D {
                     .blur_from(post.motion_blur_on(), frame.motion.reset, frame.view_proj),
             ),
         );
+        if let Some(took) = self.post.take_built_while_drawing() {
+            // Auto exposure turned on before warming built its passes.
+            self.shaders.cache.counters.missed();
+            self.shaders.cache.counters.built(took);
+        }
         self.post
             .prepare_depth_of_field(device, &self.scene_layout, self.samples, self.float_depth);
         // The platform's temporal upscaler (MetalFX) where it runs at this
@@ -570,8 +670,11 @@ impl Renderer3D {
         // upscaler stands in.
         let smaller = size.0 < window.0 || size.1 < window.1;
         use crate::render::Upscaler;
-        let platform_asked =
-            matches!(post.upscaler, Upscaler::MetalFxTemporal | Upscaler::Fsr) && smaller && !self.extra;
+        let platform_asked = matches!(
+            post.upscaler,
+            Upscaler::MetalFxTemporal | Upscaler::Fsr | Upscaler::Dlss
+        ) && smaller
+            && !self.extra;
         let range = if platform_asked {
             if self
                 .screen
@@ -580,7 +683,7 @@ impl Renderer3D {
             {
                 // Output-to-input factors the upscaler takes.
                 let range = match post.upscaler {
-                    Upscaler::Fsr => crate::render::fsr::support(device).ok().map(|()| {
+                    Upscaler::Fsr | Upscaler::Dlss => crate::render::fsr::support(device).ok().map(|()| {
                         let (low, high) = crate::render::fsr::RENDER_SCALE_RANGE;
                         (1.0 / high, 1.0 / low)
                     }),
@@ -593,9 +696,10 @@ impl Renderer3D {
             None
         };
         let scale = window.0 as f32 / size.0.max(1) as f32;
-        let in_range = if post.upscaler == Upscaler::Fsr {
+        let in_range = if matches!(post.upscaler, Upscaler::Fsr | Upscaler::Dlss) {
             // FSR's own check, which counts a third of the window rounded
-            // down as in range.
+            // down as in range (DLSS's quality modes span the same factors;
+            // it checks the exact sizes NGX takes itself).
             range.is_some() && crate::render::fsr::takes(window.0, size.0)
         } else {
             range.is_some_and(|(low, high)| (low - 1e-3..=high + 1e-3).contains(&scale))
@@ -1344,6 +1448,13 @@ impl Renderer3D {
         // unchanged ones between two of them, in at most `MAX_WRITES`
         // writes a list.
         let page = size_of::<Instance3D>();
+        // Gathered into the frame's batch, a write costs a copy, not a
+        // staging buffer: many more, and far fewer unchanged bytes.
+        let max_writes = if traffic::gathering() {
+            traffic::MAX_BATCHED_WRITES
+        } else {
+            MAX_WRITES
+        };
         let mut at = 0;
         let views = frame.views.iter().map(|v| &v.frame.instances);
         for instances in std::iter::once(&frame.instances)
@@ -1354,7 +1465,7 @@ impl Renderer3D {
         {
             let bytes = bytemuck::cast_slice(instances);
             self.instance_mirror
-                .sync_capped(at, bytes, (page, INSTANCE_BRIDGE), MAX_WRITES, &mut upload);
+                .sync_capped(at, bytes, (page, INSTANCE_BRIDGE), max_writes, &mut upload);
             at += bytes.len();
         }
         // Shaders whose `vertex` moves models on its own (wind, waves, a

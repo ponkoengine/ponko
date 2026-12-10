@@ -93,7 +93,8 @@ pub(crate) struct TestGpu {
 /// would never exit. A clone of each Direct3D 12 device and queue a test
 /// opens is kept here; once the test's thread has ended, the next test to
 /// open one drops them, or leaves them alive if the thread panicked (a
-/// leak in a run that already failed). Other backends are left alone:
+/// leak in a run that already failed). A test that opens another device
+/// lets go of the ones it opened before, as it got past them. Other backends are left alone:
 /// Metal's timestamp query sets are given back when their queue goes (see
 /// `query_sets`), so keeping queues there could run out.
 mod kept {
@@ -126,7 +127,12 @@ mod kept {
     }
 
     /// Keeps `device` and `queue` past this test's thread, and lets go of
-    /// those of threads that have ended.
+    /// those of threads that have ended, and of the devices this thread
+    /// opened before (unless it panicked): a test that opens a new device
+    /// got past the old ones without panicking. Keeping those too held
+    /// every device of a test that opens one per case, with all their
+    /// memory, until the test ended: 36 renderers' worth ran a 4 GB card
+    /// out of memory and Direct3D 12 removed the device.
     pub(super) fn keep(device: &wgpu::Device, queue: &wgpu::Queue) {
         watch();
         let Ok(owner) = OWNER.try_with(|o| Owner {
@@ -139,7 +145,10 @@ mod kept {
             let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
             let (ended, running) = std::mem::take(&mut *kept)
                 .into_iter()
-                .partition::<Vec<_>, _>(|(o, ..)| o.alive.strong_count() == 0);
+                .partition::<Vec<_>, _>(|(o, ..)| {
+                    o.alive.strong_count() == 0
+                        || (Weak::ptr_eq(&o.alive, &owner.alive) && !owner.panicked.load(Ordering::Relaxed))
+                });
             *kept = running;
             kept.push((owner, device.clone(), queue.clone()));
             ended
@@ -150,6 +159,16 @@ mod kept {
                 std::mem::forget(entry);
             }
         }
+    }
+
+    /// How many devices are kept for this thread.
+    #[cfg(test)]
+    pub(super) fn kept_for_this_thread() -> usize {
+        let Ok(alive) = OWNER.try_with(|o| Arc::downgrade(&o.0)) else {
+            return 0;
+        };
+        let kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.iter().filter(|(o, ..)| Weak::ptr_eq(&o.alive, &alive)).count()
     }
 
     /// Whether this thread panicked, so its devices are left alive.
@@ -331,9 +350,14 @@ pub(super) fn forced_tier() -> Option<crate::render::GpuTier> {
 }
 
 /// `descriptor` as the forced tier opens it (unchanged without one): that
-/// tier's limits, and no timestamp queries below `desktop`. Every suite
-/// opens its device through this.
-pub(super) fn forced<'a>(descriptor: &wgpu::DeviceDescriptor<'a>) -> wgpu::DeviceDescriptor<'a> {
+/// tier's limits, and no timestamp queries below `desktop`. Without a
+/// forced tier, a device on `backend` gets the limits the engine gives it
+/// there (`GpuTier::of_backend`: WebGL2's on OpenGL), as the window's
+/// device does. Every suite opens its device through this.
+pub(super) fn forced<'a>(
+    descriptor: &wgpu::DeviceDescriptor<'a>,
+    backend: wgpu::Backend,
+) -> wgpu::DeviceDescriptor<'a> {
     let mut d = descriptor.clone();
     if let Some(tier) = forced_tier() {
         // CI checks for these lines: a run where nothing opened a device on
@@ -341,6 +365,8 @@ pub(super) fn forced<'a>(descriptor: &wgpu::DeviceDescriptor<'a>) -> wgpu::Devic
         eprintln!("render test opens a device [{}] as the {tier} tier", test_name());
         d.required_limits = tier.device_limits(d.required_limits);
         d.required_features = tier.device_features(d.required_features);
+    } else if let Some(tier) = crate::render::GpuTier::of_backend(backend) {
+        d.required_limits = tier.device_limits(d.required_limits);
     }
     d
 }
@@ -481,7 +507,7 @@ fn open(
             return None;
         }
     };
-    let mut descriptor = forced(&descriptor);
+    let mut descriptor = forced(&descriptor, info.backend);
     adjust(&mut descriptor);
     let (device, queue) = match pollster::block_on(adapter.request_device(&descriptor)) {
         Ok(pair) => pair,
@@ -1327,6 +1353,21 @@ fn semantic_regions_report_the_fraction_that_holds() {
 }
 
 #[test]
+fn a_test_that_opens_device_after_device_keeps_only_its_last() {
+    // Direct3D 12 keeps them by itself; any backend's devices go through
+    // the same bookkeeping here.
+    for _ in 0..3 {
+        let Some(gpu) = gpu_with(|_| Ok(wgpu::DeviceDescriptor::default())) else {
+            return;
+        };
+        kept::keep(&gpu.device, &gpu.queue);
+        assert_eq!(kept::kept_for_this_thread(), 1, "the devices opened before are let go");
+    }
+    let other = std::thread::spawn(kept::kept_for_this_thread).join().unwrap();
+    assert_eq!(other, 0, "another thread keeps none of this one's");
+}
+
+#[test]
 fn a_test_thread_that_panics_is_marked_so_its_devices_are_left_alive() {
     kept::watch();
     let marked = std::thread::spawn(|| {
@@ -1650,7 +1691,7 @@ mod reference_workflow {
     }
 
     /// The files that may open a GPU device themselves, and why.
-    const OWN_DEVICE: [(&str, &str); 11] = [
+    const OWN_DEVICE: [(&str, &str); 13] = [
         ("src/render/gpu.rs", "the engine's own device"),
         (
             "src/render/hdr_metadata.rs",
@@ -1687,6 +1728,14 @@ mod reference_workflow {
             "benchmark support: `Lights2DBench::new` opens the high-performance adapter the benchmark \
              reports and applies PONKO_GPU_TIER; its test reports a missing one through no_gpu",
         ),
+        (
+            "src/render/hdr_output.rs",
+            "a surface on a bare CAMetalLayer needs an adapter compatible with it; no adapter goes through no_gpu",
+        ),
+        (
+            "src/render/dlss.rs",
+            "opens the window's GPU on a Vulkan instance with the extensions NGX asks for (made from wgpu-hal);              without NGX, which is the usual case, it steps aside and says so",
+        ),
     ];
 
     /// Not only the `*_render_test.rs` suites: a GPU test inside any module
@@ -1713,10 +1762,14 @@ mod reference_workflow {
                 continue; // the browser's device (no native tests), and the helpers
             }
             let text = &files.iter().find(|(file, _)| file == name).unwrap().1;
+            // An instance is made with `Instance::new`, or from wgpu-hal's
+            // own (`Instance::from_hal`).
+            let instances =
+                text.matches("wgpu::Instance::new(").count() + text.matches("wgpu::Instance::from_hal").count();
             assert_eq!(
-                text.matches("wgpu::Instance::new(").count(),
+                instances,
                 text.matches("render_test_support::take_gpu_place();").count(),
-                "{name} ({why}) opens a device without taking a place among the GPU tests first:                  call render_test_support::take_gpu_place() before each wgpu::Instance::new"
+                "{name} ({why}) opens a device without taking a place among the GPU tests first:                  call render_test_support::take_gpu_place() before each wgpu::Instance::new or from_hal"
             );
         }
         let capabilities = &files.iter().find(|(file, _)| file == OWN_DEVICE[2].0).unwrap().1;

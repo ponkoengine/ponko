@@ -31,6 +31,9 @@ use crate::{camera::Rect, ctx::Ctx, reflect::WorldReflect};
 #[path = "inspector_app.rs"]
 pub(crate) mod app;
 #[cfg(feature = "editor")]
+#[path = "inspector_arrange.rs"]
+mod arrange;
+#[cfg(feature = "editor")]
 #[path = "inspector_assets.rs"]
 mod assets_panel;
 #[cfg(feature = "editor")]
@@ -71,6 +74,8 @@ mod prefab_panel;
 mod prefs;
 #[path = "inspector_scene.rs"]
 mod scene;
+#[path = "inspector_box.rs"]
+mod select_box;
 #[cfg(feature = "editor")]
 #[path = "inspector_settings.rs"]
 pub(crate) mod settings;
@@ -411,6 +416,9 @@ impl Panels {
             }
             self.end_gizmo_drag2(ctx);
         }
+        if self.box_drag(ctx, pos, down) {
+            return;
+        }
         self.scene.gizmo2.hover = if over_ui { None } else { self.gizmo_hit2(ctx, pos) };
         if !pressed || over_ui {
             return;
@@ -445,6 +453,11 @@ impl Panels {
             return;
         }
         let picked = pick(ctx, at);
+        if picked.is_none() {
+            // Empty space: a box to select with, adding with Shift or Ctrl.
+            self.begin_box(at, add || keep_placing);
+            return;
+        }
         // Ctrl-click (or Shift-click on an entity) adds to the selection.
         let add = add || (keep_placing && picked.is_some());
         self.select(picked, add);
@@ -919,6 +932,7 @@ impl Panels {
         if self.editing {
             self.draw_gizmo2(&painter, ctx);
             self.draw_guides2(&painter, ctx);
+            self.draw_box(&painter);
         }
     }
 }

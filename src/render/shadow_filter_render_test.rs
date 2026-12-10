@@ -234,3 +234,108 @@ fn the_tent_filters_draw_the_same_on_the_gl_backends_shaders() {
     let seven = edge_of(ShadowFilter::Tent7).unwrap();
     assert!(seven.texels > five.texels + 0.5, "{five:?} vs {seven:?}");
 }
+
+#[test]
+fn switching_to_a_tent_and_back_draws_each_filter() {
+    // The tents' code is in the material shaders only while one is chosen
+    // (`Shaders::set_parts`): switching recomposes them off the frame,
+    // and the frames meanwhile draw with the sets they have. One stage
+    // goes Soft, Tent7, Soft; until the new sets are in place the tent
+    // draws as the fixed 3x3 filter, and after, each edge must be the one
+    // a stage made with that filter draws.
+    let Some(mut stage) = new_stage(MEASURE) else { return };
+    stage.renderer.build_parts_off_frame(true);
+    plate(&mut stage, ShadowFilter::Soft);
+    // A stencil material drawn beside the plate: its pipelines are built
+    // off the frame with the shader sets (see `shaders/parts.rs`).
+    let stenciled = stage.mesh(
+        &MeshData::cube(1.0),
+        MaterialDesc {
+            stencil: Some(crate::render::Stencil::once(1)),
+            ..MaterialDesc::color(Color::WHITE)
+        },
+    );
+    stage.block(stenciled, vec3(5.0, 0.0, 2.0), vec3(6.0, 1.0, 3.0));
+    let soft = measure(&mut stage);
+    stage.ctx.scene3d.lighting.shadow_filter = ShadowFilter::Tent7;
+    stage.render();
+    // The frame asked for the tents and didn't wait for them to be built.
+    assert!(
+        !stage.renderer.shader_parts_settled(),
+        "the tents' sets are built off the frame"
+    );
+    // A settings screen sees the rebuild running, and how far it is.
+    let (built, total) = stage
+        .renderer
+        .shader_rebuild_progress()
+        .expect("the rebuild reports its progress");
+    assert!(total > 0 && built <= total, "{built} of {total}");
+    assert!(stage.renderer.settle_shader_parts(), "the tents' sets are put in place");
+    assert!(stage.renderer.shader_parts_settled());
+    assert_eq!(
+        stage.renderer.shader_rebuild_progress(),
+        None,
+        "nothing runs once in place"
+    );
+    // Everything the scene draws was built with them: the first frame
+    // drawing the new sets builds no pipeline.
+    let builds = stage.renderer.pipeline_stats().builds;
+    stage.render();
+    assert_eq!(
+        stage.renderer.pipeline_stats().builds,
+        builds,
+        "the first frame after the swap builds nothing"
+    );
+    let tent = measure(&mut stage);
+    stage.ctx.scene3d.lighting.shadow_filter = ShadowFilter::Soft;
+    stage.render();
+    // Back to the sets kept from before: in place at once, nothing to build.
+    assert!(
+        stage.renderer.shader_parts_settled(),
+        "the kept sets come back in the frame"
+    );
+    let soft_again = measure(&mut stage);
+    stage.finish();
+    let fresh_tent = edge_of(ShadowFilter::Tent7).unwrap();
+    eprintln!("soft {soft:?}, tent {tent:?}, soft again {soft_again:?}, a fresh tent {fresh_tent:?}");
+    assert!(
+        (tent.texels - fresh_tent.texels).abs() < EXACT_TOLERANCE,
+        "the tent after switching is the tent: {tent:?} vs {fresh_tent:?}"
+    );
+    assert!(
+        (soft_again.texels - soft.texels).abs() < EXACT_TOLERANCE,
+        "back to Soft draws Soft: {soft_again:?} vs {soft:?}"
+    );
+    // Negative control: the two filters measure apart.
+    assert!(tent.texels > soft.texels + 1.5, "{soft:?} vs {tent:?}");
+}
+
+#[test]
+fn a_shader_made_while_the_parts_are_built_is_composed_for_them() {
+    // A shader made after a frame asked for the tents, before their sets
+    // are in place, is composed with them at once: putting the others in
+    // place builds it no second time, and it draws the tent.
+    let Some(mut stage) = new_stage(MEASURE) else { return };
+    stage.renderer.build_parts_off_frame(true);
+    let white = stage.cube(Color::WHITE);
+    stage.block(white, vec3(-12.0, -1.0, -12.0), vec3(-11.0, 0.0, -11.0));
+    stage.render();
+    stage.ctx.scene3d.lighting.shadow_filter = ShadowFilter::Tent7;
+    stage.render();
+    assert!(
+        !stage.renderer.shader_parts_settled(),
+        "the tents' sets are built off the frame"
+    );
+    plate(&mut stage, ShadowFilter::Tent7);
+    assert!(stage.renderer.settle_shader_parts(), "the tents' sets are put in place");
+    let edge = measure(&mut stage);
+    stage.finish();
+    let fresh = edge_of(ShadowFilter::Tent7).unwrap();
+    assert!(
+        (edge.texels - fresh.texels).abs() < EXACT_TOLERANCE,
+        "the shader made meanwhile draws the tent: {edge:?} vs {fresh:?}"
+    );
+    // Negative control: Soft measures apart from the tent.
+    let soft = edge_of(ShadowFilter::Soft).unwrap();
+    assert!(edge.texels > soft.texels + 1.5, "{soft:?} vs {edge:?}");
+}

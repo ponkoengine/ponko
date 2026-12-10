@@ -580,6 +580,12 @@ pub(super) trait PacketTransport: Send {
     /// After each poll's sends: for transports that queue packets for a
     /// carrier of their own (the lobby relay), so they leave in this poll.
     fn flush(&mut self) {}
+    /// A peer the carrier knows is gone, with why (the lobby relay: a
+    /// member left the room), so the endpoint drops its link at once
+    /// instead of after the silence timeout.
+    fn departed(&mut self) -> Option<(SocketAddr, &'static str)> {
+        None
+    }
     /// The signaling peer behind a session address (WebRTC).
     #[cfg(feature = "webrtc")]
     fn signal_peer(&self, _addr: SocketAddr) -> Option<u64> {
@@ -1257,6 +1263,15 @@ impl NetMessages {
             self.stats.packets_received += 1;
             self.stats.bytes_received += n as u64;
             self.receive(addr, &buf[..n])?;
+        }
+        #[cfg(any(test, feature = "steam", feature = "webrtc", feature = "lobby"))]
+        while let Wire::Custom(t) = &mut self.wire
+            && let Some((addr, why)) = t.departed()
+        {
+            if let Some(peer) = self.links.iter().find(|(_, l)| l.addr == addr).map(|(&p, _)| p) {
+                self.links.remove(&peer);
+                self.events.push_back(MessageEvent::Disconnected(peer, why.into()));
+            }
         }
         // Reuse the peer map allocation; remove expired links with retain after
         // collecting all work, without a per-frame peer snapshot.

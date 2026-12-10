@@ -1,6 +1,8 @@
 //! [`Perf`], the performance service at `ctx.perf`: where a frame's time
 //! and allocations go.
 //!
+//! See [Profiling](https://ponko.dev/guide/profiling.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `profiling.md`. Game: none. Tests:
 //! `tests/profiling.rs`, `tests/perf_report.rs`, `pass_timing_render_test.rs`. Platforms: Linux,
 //! macOS and Windows, headless (the workspace tests in the list of checks). Graphics: offscreen

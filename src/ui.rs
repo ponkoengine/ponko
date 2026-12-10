@@ -1,5 +1,7 @@
 //! [`Ui`]: the screen's UI, as `ctx.ui`.
 //!
+//! See [User interfaces](https://ponko.dev/guide/ui.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `ui.md`. Game: Coin Dash and Ember Hop, packaged
 //! and played by the list of checks (recorded on macOS) (Coin Dash's menus and settings). Tests:
 //! `tests/ui_retained.rs`, `tests/ui.rs`, `tests/coin_dash_menus.rs`, `ui_render_test.rs`.

@@ -4,6 +4,8 @@
 //! [`Audio`](crate::audio::Audio) for sounds, `Physics3D` for collision
 //! meshes) and on [`Ctx`] for any kind.
 //!
+//! See [Handles](https://ponko.dev/guide/handles.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `handles.md`. Game: none. Tests:
 //! `tests/handles.rs`, `tests/handle_layout.rs`, `tests/handle_compat.rs`, `handle_render_test.rs`.
 //! Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks).

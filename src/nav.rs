@@ -1,5 +1,7 @@
 //! Baking 3D navigation meshes (feature `navmesh`).
 //!
+//! See [3D navigation](https://ponko.dev/guide/navigation3d.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `navigation3d.md`. Game: Shard Grove (crawlers on
 //! the navmesh), headless only. Tests: `tests/navmesh3d.rs`, `tests/navmesh3d_large.rs`. Platforms:
 //! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not

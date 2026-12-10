@@ -2,6 +2,7 @@
 //! `ponko_ctx_load_navmesh_bytes`, `ponko_ctx_load_navmesh`,
 //! `ponko_nav_hash_inputs` and `ponko_ctx_navmesh_inputs_hash` (Rust
 //! `NavMesh3D::to_bytes`, `from_bytes`, `load`, `hash_inputs`, `inputs_hash`).
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 mod common;
 use common::{last_error, run_ctx};
 use ponko_ffi::*;

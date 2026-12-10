@@ -2,6 +2,8 @@
 //! declared load order, checked before anything of them is used; with the
 //! feature `mods-wasm`, a mod may also bring code (see [Code mods](#code-mods)).
 //!
+//! See [Mods](https://ponko.dev/guide/mods.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `mods.md`. Game: a sample mod for Ember Hop, run by
 //! `tests/mod_sample.rs`. Tests: `tests/mods.rs`, `tests/mod_code.rs`, `tests/mod_code_host.rs`.
 //! Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks).
@@ -97,9 +99,23 @@
 //!
 //! With the feature `mods-wasm`, a manifest may name a WebAssembly module
 //! (`"code": "code/frost.wasm"`). Mounting compiles and starts it in a
-//! sandbox, an interpreter with fuel and memory limits ([`CodeLimits`]) that
+#![cfg_attr(
+    feature = "mods-wasm",
+    doc = " sandbox, an interpreter with fuel and memory limits ([`CodeLimits`]) that"
+)]
+#![cfg_attr(
+    not(feature = "mods-wasm"),
+    doc = " sandbox, an interpreter with fuel and memory limits (`CodeLimits`) that"
+)]
 //! runs on every platform the engine builds for, the web included. The game
-//! calls the functions it exports with [`with_code`]; a module reaches only
+#![cfg_attr(
+    feature = "mods-wasm",
+    doc = " calls the functions it exports with [`with_code`]; a module reaches only"
+)]
+#![cfg_attr(
+    not(feature = "mods-wasm"),
+    doc = " calls the functions it exports with `with_code`; a module reaches only"
+)]
 //! the host functions listed there. Without the feature, a mod with code is
 //! refused with [`ModProblem::Code`].
 //!
@@ -957,7 +973,14 @@ impl ModSet {
     /// cached and stays as it was. Mods are mounted once per game.
     ///
     /// With code mods (feature `mods-wasm`), every mod's module is compiled
-    /// and started before anything is mounted, and [`ModCode`] is inserted
+    #[cfg_attr(
+        feature = "mods-wasm",
+        doc = " and started before anything is mounted, and [`ModCode`] is inserted"
+    )]
+    #[cfg_attr(
+        not(feature = "mods-wasm"),
+        doc = " and started before anything is mounted, and `ModCode` is inserted"
+    )]
     /// as a resource when at least one mod has code.
     ///
     /// # Errors

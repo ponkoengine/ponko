@@ -1202,13 +1202,13 @@ impl PerfState {
         }
     }
 
-    /// Starts a frame with `n` systems.
+    /// Starts a frame with `n` systems. The frame's allocation count runs
+    /// from where the last frame's ended (see [`end_frame`](Self::end_frame)),
+    /// not from here: the engine's work before the systems (the retained UI
+    /// and 3D panels, input, the network) is part of the frame too.
     pub fn begin_frame(&mut self, n: usize) {
         self.system_allocs.clear();
         self.system_allocs.resize(n, 0);
-        if self.on {
-            self.mark = alloc_count::alloc_counts();
-        }
     }
 
     /// Charges `n` allocations to system `i`.
@@ -1238,6 +1238,10 @@ impl PerfState {
             &self.system_allocs,
             (&self.scopes.timings, &self.scopes.allocs),
         );
+        // The next frame counts from here, so everything between two frame
+        // ends is one frame's, and the profiler's own bookkeeping above
+        // is no frame's.
+        self.mark = alloc_count::alloc_counts();
     }
 
     /// `true` about twice a second while the overlay is up: time to

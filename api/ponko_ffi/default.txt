@@ -1895,6 +1895,7 @@ impl core::marker::Copy for ponko_ffi::PonkoUiTrackKind
 impl core::marker::StructuralPartialEq for ponko_ffi::PonkoUiTrackKind
 #[repr(C)] pub enum ponko_ffi::PonkoUpscaler
 pub ponko_ffi::PonkoUpscaler::PONKO_UPSCALER_BILINEAR = 0
+pub ponko_ffi::PonkoUpscaler::PONKO_UPSCALER_DLSS = 5
 pub ponko_ffi::PonkoUpscaler::PONKO_UPSCALER_FSR = 4
 pub ponko_ffi::PonkoUpscaler::PONKO_UPSCALER_METALFX_SPATIAL = 2
 pub ponko_ffi::PonkoUpscaler::PONKO_UPSCALER_METALFX_TEMPORAL = 3

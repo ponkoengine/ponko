@@ -2,6 +2,8 @@
 //! feature the home of the 3D rendering types: meshes, materials, models,
 //! shaders and effects, levels of detail, instancing and render settings.
 //!
+//! See [3D rendering](https://ponko.dev/guide/3d.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `3d.md`. Game: Shard Grove, played headless by
 //! `tests/shard_grove.rs`; its package is played headless in the list of checks. Tests:
 //! `tests/three.rs`, `tests/lights.rs`, `tests/morph3d.rs` and the 3D render tests. Platforms:
@@ -33,6 +35,8 @@ pub(crate) mod dlss;
 mod frame_gen;
 #[cfg(all(feature = "window", feature = "3d"))]
 pub(crate) mod fsr;
+#[cfg(all(feature = "window", feature = "3d"))]
+pub(crate) mod fsr_fg;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod gi;
 #[cfg(feature = "window")]
@@ -181,10 +185,10 @@ pub struct FrameGenerationStats {
     pub shown: u64,
     /// Whether the last frame showed a generated frame.
     pub generating: bool,
-    /// Where the images' real presentation times are known (macOS's paced
-    /// presentation): the intervals between the last images that reached
-    /// the screen, in milliseconds, oldest first (up to about two seconds'
-    /// worth). Empty elsewhere.
+    /// The intervals between the last images shown, in milliseconds, oldest
+    /// first (up to about two seconds' worth): on macOS (paced presentation)
+    /// when they really reached the screen; elsewhere when they were handed
+    /// to the swap chain, which shows them on the following refreshes.
     pub shown_intervals_ms: Vec<f32>,
     /// The generator's GPU time per generated frame, in milliseconds,
     /// averaged since the stats were last read (0 where unknown).

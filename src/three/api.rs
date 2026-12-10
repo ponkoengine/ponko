@@ -336,12 +336,14 @@ impl Graphics {
     /// Puts a material on the GPU: a color (and texture), how rough and how
     /// metallic, and light it gives off.
     ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let bricks = ctx.gfx.load_texture("bricks.png");
-    /// let wall = ctx.gfx.create_material(ponko::render::MaterialDesc::default().with_texture(bricks).with_roughness(0.9));
-    /// # }
+    /// ```
+    /// use ponko::{prelude::*, render::MaterialDesc};
+    ///
+    /// Game::new("Materials", 1, 1).run_headless(0, |ctx| {
+    ///     let red_paint = MaterialDesc::color(Color::RED).with_roughness(0.9);
+    ///     let paint = ctx.gfx.create_material(red_paint);
+    ///     assert!(ctx.is_live(paint));
+    /// });
     /// ```
     ///
     /// # Panics
@@ -605,7 +607,8 @@ impl Graphics {
     /// Builds, now, the render pipelines the renderer would otherwise build
     /// the first time a frame draws them: the variants of every material
     /// shader for crossfading [`LodGroup`](crate::render::LodGroup) levels and for
-    /// buffer-driven instances. Each takes several milliseconds, a visible
+    /// buffer-driven instances, and the passes of screen effects a game may
+    /// turn on later ([`AutoExposure`](crate::render::AutoExposure)). Each takes several milliseconds, a visible
     /// hitch if it happens mid-game (the first time a crossfade shows). Call
     /// it at the end of loading; shaders made afterwards then build theirs
     /// when they're made. Startup takes longer, so games that use neither
@@ -633,7 +636,10 @@ impl Graphics {
     /// frame until [`PipelineWarmup::done`](crate::render::PipelineWarmup::done),
     /// drawing the bar from [`PipelineWarmup::fraction`](crate::render::PipelineWarmup::fraction).
     /// A build in progress finishes, so a call can run past `budget` by one
-    /// build. Done at once in headless runs.
+    /// build. Done at once in headless runs. Material shaders being composed
+    /// again for a new shadow filter or light shaft mode (see
+    /// [`ShadowFilter`](crate::render::ShadowFilter)) count too: it isn't
+    /// done until their new pipelines are drawn with.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -651,6 +657,34 @@ impl Graphics {
                 crate::render::PipelineWarmup { built, total }
             }
             _ => crate::render::PipelineWarmup::default(),
+        }
+    }
+
+    /// How far the material shaders' rebuild for a new
+    /// [`ShadowFilter`](crate::render::ShadowFilter) or light shaft mode
+    /// is, while one runs: after the first frame such a change composes
+    /// every material shader again and builds the new pipelines off the
+    /// frame, the old ones drawing meanwhile (the new look shows once all
+    /// are built). `None` when no rebuild is waiting or running, and in
+    /// headless runs. A settings screen can show that a change is still
+    /// being applied, with [`PipelineWarmup::fraction`](crate::render::PipelineWarmup::fraction)
+    /// as its progress. Only reads: it builds nothing.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx) {
+    /// if let Some(rebuild) = ctx.gfx.shader_rebuild_progress() {
+    ///     let _percent = (rebuild.fraction() * 100.0).round();
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn shader_rebuild_progress(&self) -> Option<crate::render::PipelineWarmup> {
+        match self.renderer.as_ref() {
+            Some(renderer) if !self.headless => renderer
+                .shader_rebuild_progress()
+                .map(|(built, total)| crate::render::PipelineWarmup { built, total }),
+            _ => None,
         }
     }
 
@@ -1031,14 +1065,18 @@ impl Graphics {
         Ok(())
     }
 
-    /// A plain white material, made once and shared.
+    /// A plain white material, made once and shared: every call returns the
+    /// same handle.
     ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let white = ctx.gfx.default_material();
-    /// let ball = ctx.gfx.create_mesh(&ponko::render::MeshData::sphere(0.5, 32), white);
-    /// # }
+    /// ```
+    /// use ponko::{prelude::*, render::MeshData};
+    ///
+    /// Game::new("Balls", 1, 1).run_headless(0, |ctx| {
+    ///     let white = ctx.gfx.default_material();
+    ///     let ball = ctx.gfx.create_mesh(&MeshData::sphere(0.5, 32), white);
+    ///     assert_eq!(ctx.gfx.default_material(), white);
+    ///     assert!(ctx.is_live(ball));
+    /// });
     /// ```
     pub fn default_material(&mut self) -> Material {
         if let Some(m) = self.assets3d.default_material {
@@ -1052,13 +1090,14 @@ impl Graphics {
     /// Puts triangles on the GPU as a [`Mesh`] of one material. Draw it by
     /// spawning entities with a [`Model`](crate::render::Model) of it.
     ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let stone = ctx.gfx.create_material(ponko::render::MaterialDesc::color(Color::hex(0x8A8A8A)));
-    /// let block = ctx.gfx.create_mesh(&ponko::render::MeshData::cube(1.0), stone);
-    /// ctx.world.spawn((ponko::d3::Transform::default(), ponko::render::Model::new(block)));
-    /// # }
+    /// ```
+    /// use ponko::{prelude::*, render::MeshData};
+    ///
+    /// Game::new("Meshes", 1, 1).run_headless(0, |ctx| {
+    ///     let material = ctx.gfx.default_material();
+    ///     let block = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+    ///     assert!(ctx.is_live(block));
+    /// });
     /// ```
     ///
     /// # Panics
@@ -2443,13 +2482,26 @@ impl Graphics {
             self.assets3d.morph_entities = entities;
             return;
         }
-        world.query::<(ponko_ecs::Entity, &super::Model)>().for_each(|(e, m)| {
+        // A morph is written only for a model posed by a skeleton (its own,
+        // or the one it is a `SkinOf`): only those are visited, not every
+        // model of the world.
+        let mut push = |(e, m): (ponko_ecs::Entity, &super::Model)| {
             if morphs.get(m.mesh.slot() as usize).is_some_and(Option::is_some) {
                 entities.push(e);
             }
-        });
+        };
+        world
+            .query::<(ponko_ecs::Entity, &super::Model)>()
+            .filter::<ponko_ecs::With<super::SkinOf>>()
+            .for_each(&mut push);
+        world
+            .query::<(ponko_ecs::Entity, &super::Model)>()
+            .filter::<(ponko_ecs::With<Skeleton>, ponko_ecs::Without<super::SkinOf>)>()
+            .for_each(&mut push);
         for e in entities.iter().copied() {
-            let mesh = world.get::<super::Model>(e).unwrap().mesh;
+            let Some(mesh) = world.get::<super::Model>(e).map(|m| m.mesh) else {
+                continue;
+            };
             let Some(morph) = self.assets3d.morphs.get(mesh.slot() as usize).and_then(|m| m.clone()) else {
                 continue;
             };
@@ -2620,7 +2672,7 @@ impl Ctx {
             fallback,
         };
         let (cameras_views, icon_views) = views.split_at_mut(count);
-        for (view, camera) in cameras_views.iter_mut().zip(cameras) {
+        for (view, camera) in cameras_views.iter_mut().zip(cameras.clone()) {
             fill.view(view, camera, &mut self.world, false);
         }
         // Icons: each from its own world, with no skinned models.
@@ -2632,6 +2684,16 @@ impl Ctx {
         for (view, icon) in icon_views.iter_mut().zip(&mut self.gfx.icons) {
             fill.view(view, &icon.camera, &mut icon.world, true);
             icon.sent = true;
+        }
+        // Collect-only cameras are kept up to date but not drawn: their
+        // views wait with the others not drawing this frame.
+        let mut moved = 0;
+        for (i, camera) in cameras.enumerate() {
+            if camera.collect_only {
+                let view = frame3d.views.remove(i - moved);
+                frame3d.spare_views.push(view);
+                moved += 1;
+            }
         }
         for icon in dropped {
             self.gfx.free(icon.material);
@@ -2860,8 +2922,11 @@ impl Ctx {
         let start = web_time::Instant::now();
         static COLLECT: crate::perf::ProfileScope = crate::perf::ProfileScope::new("render/collect");
         let collect = COLLECT.begin();
+        // Frame generation reads the moved models' motion too (to place them
+        // half way between two frames).
         let motion = self.scene3d.post.anti_aliasing == super::AntiAliasing::Taa
-            || (self.scene3d.post.ao_temporal && self.scene3d.post.ambient_occlusion.enabled);
+            || (self.scene3d.post.ao_temporal && self.scene3d.post.ambient_occlusion.enabled)
+            || self.gfx.frame_generation();
         // Held items in front of the camera as it is now, after every system.
         let view_model = self.scene3d.view_model;
         super::view_model::place_held_items(&mut self.world, &self.scene3d.camera, view_model.as_ref());
@@ -3047,6 +3112,12 @@ pub(crate) fn collect_window_views(
 }
 
 /// What every target camera's view is collected with (`Ctx::collect_views`).
+/// How many frames a target camera's view keeps the world's removal logs
+/// while it is not drawn (see `Frame3D::hold_changes`): a camera on a
+/// cadence (a reflection drawn every second frame) then carries on from
+/// what changed when it draws again, rather than compare every model.
+const TARGET_VIEW_HOLD: u32 = 16;
+
 #[derive(Clone, Copy)]
 struct FillView<'a> {
     assets: &'a super::Assets3D,
@@ -3081,6 +3152,12 @@ impl FillView<'_> {
         swaps.sort_unstable_by_key(|s| s.0);
         swaps.dedup_by_key(|s| s.0);
         view.frame.layer_reach = camera.layer_reach.map(|(layers, distance)| (layers.0, distance));
+        // A view of the game's world follows its changes as the main view
+        // does (the game loop keeps the removal logs it has not read, also
+        // across the few frames a camera on a cadence skips); an icon's
+        // world is its own, and compares every model.
+        view.frame.follow_changes(!isolated);
+        view.frame.hold_changes(if isolated { 0 } else { TARGET_VIEW_HOLD });
         view.frame.collect(world, self.assets, self.skins, &eye, self.lighting);
         view.target = camera.target.texture.id;
         view.size = size;

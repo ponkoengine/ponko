@@ -265,6 +265,7 @@ pub unsafe extern "C" fn ponko_ctx_handle_free(ctx: *mut PonkoCtx, kind: u32, id
 /// let mut counts = ponko_ffi::PonkoLiveCounts::default();
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_live_counts(std::ptr::null_mut(), &mut counts) } as u32, 1);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_live_counts_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_live_counts(ctx: *mut PonkoCtx, out_counts: *mut PonkoLiveCounts) -> PonkoStatus {
     // SAFETY: forwarded caller contract.

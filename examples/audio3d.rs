@@ -1,4 +1,8 @@
-//! Positional procedural audio. Build only in CI; running opens audio/window.
+//! Positional sound: a hum made in code loops 4 m to one side of the
+//! listener, following its entity, and plays once 4 m to the other side.
+//! The window stays empty; listen with headphones.
+//!
+//!   `cargo run --example audio3d --features 3d`
 #[allow(unused_imports)]
 use ponko::audio::{AudioEffects, AudioRolloff};
 #[allow(unused_imports)]

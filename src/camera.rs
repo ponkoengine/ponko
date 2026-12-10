@@ -3,6 +3,8 @@
 //! [`d2::View`](crate::d2::View) and `d3::View`), and what every camera rig shares: [`CameraShake`] and the smoothing
 //! helpers [`smooth_damp`], [`damp`] and [`damp_angle`].
 //!
+//! See [Cameras and viewports](https://ponko.dev/guide/viewports.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `viewports.md`. Game: none. Tests:
 //! `tests/viewports.rs`, `views_render_test.rs`, `views2d_render_test.rs`. Platforms: Linux, macOS
 //! and Windows, headless (the workspace tests in the list of checks). Graphics: offscreen render
@@ -56,12 +58,14 @@ pub struct Rect {
 }
 
 impl Rect {
-    /// A rectangle from its top-left corner and its size.
+    /// A rectangle from its top-left corner and its size. Use the same
+    /// units for all four values, such as logical pixels for a UI element
+    /// or world units for a region in the scene.
     ///
     /// ```
     /// # use ponko::prelude::*;
     /// let button = Rect::new(20.0, 20.0, 120.0, 32.0);
-    /// # let _ = button;
+    /// assert_eq!(button.max, vec2(140.0, 52.0));
     /// ```
     #[must_use]
     pub fn new(x: f32, y: f32, width: f32, height: f32) -> Self {

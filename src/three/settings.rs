@@ -352,7 +352,7 @@ mod tests {
             off.dot(ctx.scene3d.camera.forward()) < 0.99,
             "a 1x1 view: the center is far off"
         );
-        ctx.frame_prepare_services();
+        ctx.frame_prepare_services(web_time::Instant::now());
         let (_, ray) = ctx.scene3d.camera.screen_ray(center);
         assert!(ray.dot(ctx.scene3d.camera.forward()) > 0.9999, "{ray}");
     }

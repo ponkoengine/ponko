@@ -1,9 +1,10 @@
 //! Localization: string tables loaded from files (and reloaded), arguments,
 //! plural rules, the missing-key report, the pseudo-locale, and retained UI
 //! labels that follow the language.
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use ponko::assets::MemorySource;
 use ponko::locale::{
@@ -278,16 +279,16 @@ fn run_reloading(path: &Path, edit: impl Fn() + 'static) -> Vec<String> {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = seen.clone();
     let name = path.to_str().unwrap().to_string();
+    let path = path.to_path_buf();
     Game::new("hot", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             log.lock()
                 .unwrap()
                 .push(ctx.world.resource::<Strings>().get("menu.play").into_owned());
             if ctx.time.sim_tick() == 2 {
-                std::thread::sleep(Duration::from_millis(50));
-                edit();
-                std::thread::sleep(Duration::from_millis(400));
+                common::reload::edit(&path, &edit);
             }
         })
         .run_headless(5, move |ctx| ctx.assets.load_strings(&mut ctx.world, &name));

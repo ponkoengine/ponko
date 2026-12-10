@@ -1,6 +1,8 @@
 //! A mixer from a data file: music ducks under dialogue, and U blends to
-//! an underwater snapshot. The sounds are made in code. Build only in CI;
-//! running it opens a window and plays audio.
+//! an underwater snapshot. The sounds are made in code; the window shows
+//! the keys and the buses' levels.
+//!
+//!   `cargo run --example audio_mixer`
 //!
 //! D plays a line of "dialogue", U toggles underwater, M mutes the music.
 //! The mixer state is saved with the settings and restored at the next start.

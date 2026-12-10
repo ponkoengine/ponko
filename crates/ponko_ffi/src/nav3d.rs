@@ -195,6 +195,7 @@ pub unsafe extern "C" fn ponko_nav_sources_add_mesh(
 /// ```
 /// # Safety
 /// `ctx` null or live; `sources` null or live; `settings` null or readable.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_bake_navmesh_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_bake_navmesh(
     ctx: *mut PonkoCtx,

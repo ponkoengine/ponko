@@ -54,6 +54,13 @@ second for a 500 m square at the defaults, so use a coarser `cell_size` and
 `cell_height` (for example 0.5 and 0.25) for the largest levels. Smaller tiles
 make carving cheaper, which is why the default is not larger.
 
+A world that shifts its origin ([Large worlds](3d.md#large-worlds)) keeps its
+navmesh: `ponko::origin::shift` moves the agents' destinations and paths and
+the obstacles with everything else, and the `NavMesh` resource turns each
+position at the way in and out, so agents walk on without planning again. A
+mesh loaded from bytes is in the coordinates it was baked in, so load it
+before shifting.
+
 Sample explicitly when accepting a distant click or spawn position. Sampling
 uses Euclidean distance, including vertical distance. `find_path` accepts endpoints
 close to the surface (two cells horizontally and climb plus two cell heights

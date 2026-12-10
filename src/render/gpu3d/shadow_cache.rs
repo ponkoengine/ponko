@@ -201,6 +201,9 @@ pub(super) struct ShadowCache {
     /// Per material shader: whether it has its own `vertex` and `surface`.
     pub shaders: Vec<ShaderShadow>,
     materials: Vec<u32>,
+    /// By material slot: changed by a texture upload (`texture_alpha_changed`),
+    /// kept between calls so marking allocates nothing.
+    marks: Vec<bool>,
     /// Tests: keep views placed the same whatever their casters do (models,
     /// or instance batches' distance bands): the lag kept views used to
     /// have, a negative control for comparisons.
@@ -229,6 +232,7 @@ impl Default for ShadowCache {
             recorded: AtomicBool::new(false),
             shaders: vec![ShaderShadow::default()],
             materials: Vec::new(),
+            marks: Vec::new(),
             #[cfg(test)]
             ignore_casters: false,
             #[cfg(test)]
@@ -359,6 +363,29 @@ impl ShadowCache {
         let pending = self.pending_boxes.iter_mut().zip(&self.pending_box_materials);
         for ((epoch, _), materials) in boxes.chain(pending) {
             if materials.contains(&id) {
+                *epoch = 0;
+            }
+        }
+    }
+
+    /// [`material_changed`](Self::material_changed) for every material slot
+    /// marked in `marks`, in one pass over the maps (a texture many materials
+    /// read changes them all at once).
+    pub fn materials_changed(&mut self, marks: &[bool]) {
+        let reads = |materials: &[u32]| {
+            materials
+                .iter()
+                .any(|&m| marks.get(m as usize).copied().unwrap_or(false))
+        };
+        for content in self.drawn.iter_mut().chain(&mut self.pending) {
+            if content.epoch != 0 && reads(&content.materials) {
+                content.epoch = 0;
+            }
+        }
+        let boxes = self.boxes.iter_mut().zip(&self.box_materials);
+        let pending = self.pending_boxes.iter_mut().zip(&self.pending_box_materials);
+        for ((epoch, _), materials) in boxes.chain(pending) {
+            if *epoch != 0 && reads(materials) {
                 *epoch = 0;
             }
         }
@@ -525,6 +552,14 @@ impl Renderer3D {
     /// A texture's pixels changed: only dependent shadow views are refreshed.
     /// Built-in cutouts read alpha; custom functions may also read RGB.
     pub fn texture_alpha_changed(&mut self, id: u32, alpha_changed: bool) {
+        // The materials that read it are marked first, then the maps are
+        // looked through once: a texture updated every frame that most
+        // materials read (a game's weather or wind map) cost a pass over
+        // every map's materials per material.
+        let mut marks = std::mem::take(&mut self.shadow_cache.marks);
+        marks.clear();
+        marks.resize(self.resources.materials.len(), false);
+        let mut any = false;
         for (material, m) in self.resources.materials.iter().enumerate() {
             let shader = self
                 .shadow_cache
@@ -540,9 +575,14 @@ impl Renderer3D {
                 m.cutout && alpha_changed && m.bindings.maps[0] == Some(id)
             };
             if reads {
-                self.shadow_cache.material_changed(material as u32);
+                marks[material] = true;
+                any = true;
             }
         }
+        if any {
+            self.shadow_cache.materials_changed(&marks);
+        }
+        self.shadow_cache.marks = marks;
     }
 
     /// Picks the shadow views this frame keeps from what their maps hold,

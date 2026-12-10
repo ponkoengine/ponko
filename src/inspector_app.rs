@@ -622,6 +622,7 @@ impl Panels {
                     ui.close();
                 }
             });
+            self.arrange_menu(ui, ctx);
             self.author_menu(ui);
             ui.menu_button("Window", |ui| {
                 let mut layout = self.layout();
@@ -1975,6 +1976,163 @@ mod tests {
         ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
         let e = the_entity(&mut ctx);
         assert_eq!(ctx.world.get::<T2>(e).unwrap().position, end, "saved where it lined up");
+    }
+
+    #[test]
+    fn a_box_dragged_over_empty_space_selects_what_it_touches_to_move_together() {
+        let file = TempAsset::new("box");
+        let (egui, mut p, mut ctx, e) = busy_editor(&file);
+        let start = ctx.world.get::<T2>(e).unwrap().position;
+        let near = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, start + Vec2::new(100.0, 0.0)));
+        let far = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, start + Vec2::new(300.0, 0.0)));
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        let before = std::fs::read_to_string(&file.file).unwrap();
+        p.select(None, false);
+        frame(&egui, &mut p, &mut ctx, vec![]);
+        let screen = |ctx: &Ctx, e| ctx.camera.world_to_screen(ctx.world.get::<T2>(e).unwrap().position);
+        // From empty space above and left of the first to below and right
+        // of the second: the third is outside.
+        let from = screen(&ctx, e) - Vec2::splat(40.0);
+        let to = screen(&ctx, near) + Vec2::splat(40.0);
+        frame(&egui, &mut p, &mut ctx, vec![moved(from)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(from, true)]);
+        frame(&egui, &mut p, &mut ctx, vec![moved(to)]);
+        assert!(p.scene.gizmo2.boxing.is_some(), "a box while the button is down");
+        assert!(p.selection().is_empty(), "nothing selected until it's let go");
+        frame(&egui, &mut p, &mut ctx, vec![button(to, false)]);
+        let mut picked = p.selection();
+        picked.sort_by_key(|e| e.to_bits());
+        assert_eq!(picked, [e, near]);
+        assert!(p.scene.gizmo2.boxing.is_none());
+        assert!(!ctx.editor.can_redo() && !ctx.editor.dirty(), "a box edits nothing");
+
+        // Shift adds a second box's catch to the selection.
+        let from = screen(&ctx, far) - Vec2::splat(40.0);
+        let to = screen(&ctx, far) + Vec2::splat(40.0);
+        let shift = egui::Modifiers::SHIFT;
+        frame(&egui, &mut p, &mut ctx, vec![moved(from)]);
+        frame(
+            &egui,
+            &mut p,
+            &mut ctx,
+            vec![egui::Event::ModifiersChanged(shift), button(from, true)],
+        );
+        frame(&egui, &mut p, &mut ctx, vec![moved(to)]);
+        frame(
+            &egui,
+            &mut p,
+            &mut ctx,
+            vec![button(to, false), egui::Event::ModifiersChanged(egui::Modifiers::NONE)],
+        );
+        assert_eq!(p.selection().len(), 3, "{:?}", p.selection());
+        // A click on empty space without moving clears it.
+        frame(&egui, &mut p, &mut ctx, vec![moved(from)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(from, true)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(from, false)]);
+        assert!(p.selection().is_empty());
+
+        // Box the first two again and drag them 40 pixels right together.
+        let from = screen(&ctx, e) - Vec2::splat(40.0);
+        let to = screen(&ctx, near) + Vec2::splat(40.0);
+        frame(&egui, &mut p, &mut ctx, vec![moved(from)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(from, true)]);
+        frame(&egui, &mut p, &mut ctx, vec![moved(to)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(to, false)]);
+        let grab = screen(&ctx, near);
+        frame(&egui, &mut p, &mut ctx, vec![moved(grab)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(grab, true)]);
+        let drop = grab + Vec2::new(40.0, 0.0);
+        frame(&egui, &mut p, &mut ctx, vec![moved(drop)]);
+        frame(&egui, &mut p, &mut ctx, vec![button(drop, false)]);
+        let step = Vec2::new(40.0 / ctx.camera.zoom, 0.0);
+        assert_eq!(ctx.world.get::<T2>(e).unwrap().position, start + step);
+        assert_eq!(
+            ctx.world.get::<T2>(near).unwrap().position,
+            start + Vec2::new(100.0, 0.0) + step
+        );
+        assert_eq!(
+            ctx.world.get::<T2>(far).unwrap().position,
+            start + Vec2::new(300.0, 0.0)
+        );
+        let moved_file = {
+            ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+            std::fs::read_to_string(&file.file).unwrap()
+        };
+        frame(&egui, &mut p, &mut ctx, vec![command(Key::Z)]);
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file.file).unwrap(),
+            before,
+            "one step, back to the exact file"
+        );
+        ctx.edit(|ed, ctx| ed.redo(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
+        assert_eq!(std::fs::read_to_string(&file.file).unwrap(), moved_file);
+        let e = the_entity(&mut ctx);
+        assert_eq!(
+            ctx.world.get::<T2>(e).unwrap().position,
+            start + step,
+            "opened where it was moved"
+        );
+    }
+
+    #[test]
+    fn an_arrange_command_is_one_undo_step_that_saves_and_undoes_to_the_exact_file() {
+        use crate::edit2d::arrange::Arrange;
+        let file = TempAsset::new("arrange");
+        let (egui, mut p, mut ctx, e) = busy_editor(&file);
+        let start = ctx.world.get::<T2>(e).unwrap().position;
+        let others: Vec<Entity> = [Vec2::new(40.0, 30.0), Vec2::new(90.0, -12.0)]
+            .into_iter()
+            .map(|d| ctx.edit(|ed, ctx| ed.spawn_empty(ctx, start + d)))
+            .collect();
+        // A child of the second, selected too: it moves with its parent.
+        let child = ctx.edit(|ed, ctx| ed.spawn_child(ctx, others[1])).unwrap();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        let before = std::fs::read_to_string(&file.file).unwrap();
+        for &o in others.iter().chain([&child]) {
+            p.select(Some(o), true);
+        }
+        frame(&egui, &mut p, &mut ctx, vec![]);
+        p.arrange_selection(&mut ctx, Arrange::Top);
+        let ys: Vec<f32> = [e, others[0], others[1]]
+            .iter()
+            .map(|&o| ctx.world.get::<T2>(o).unwrap().position.y)
+            .collect();
+        assert_eq!(ys, [start.y - 12.0; 3], "all at the topmost");
+        assert_eq!(
+            ctx.world.get::<T2>(child).unwrap().position.y,
+            start.y - 12.0,
+            "carried by its parent"
+        );
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        let arranged = std::fs::read_to_string(&file.file).unwrap();
+        ctx.edit(|ed, ctx| ed.undo(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file.file).unwrap(),
+            before,
+            "one step, the exact file"
+        );
+        ctx.edit(|ed, ctx| ed.redo(ctx)).unwrap();
+        ctx.edit(|ed, ctx| ed.save(ctx)).unwrap();
+        assert_eq!(std::fs::read_to_string(&file.file).unwrap(), arranged);
+        ctx.edit(|ed, ctx| ed.open(ctx, &file.name)).unwrap();
+        let e = the_entity(&mut ctx);
+        assert_eq!(
+            ctx.world.get::<T2>(e).unwrap().position.y,
+            start.y - 12.0,
+            "opened arranged"
+        );
+        // Already arranged: nothing to do, nothing recorded.
+        p.select(None, false);
+        let all: Vec<Entity> = ctx.world.query::<(Entity, &T2)>().iter().map(|(e, _)| e).collect();
+        for o in all {
+            p.select(Some(o), true);
+        }
+        p.arrange_selection(&mut ctx, Arrange::Top);
+        assert!(!ctx.editor.can_undo(), "{:?}", p.status);
     }
 
     #[test]
@@ -3861,7 +4019,7 @@ mod tests {
     fn every_menu_entry_is_listed_here_and_does_what_it_says() {
         let file = TempAsset::new("menus");
         let author: Vec<&str> = super::super::author::Tool::all().iter().map(|t| t.label()).collect();
-        let menus: [(&str, Vec<&str>); 5] = [
+        let menus: [(&str, Vec<&str>); 6] = [
             (
                 "File",
                 vec![
@@ -3888,6 +4046,10 @@ mod tests {
                     "New entity",
                 ],
             ),
+            (
+                "Arrange",
+                crate::edit2d::arrange::Arrange::ALL.map(|a| a.label()).to_vec(),
+            ),
             ("Author", author),
             ("Window", vec!["Assets panel"]),
             ("Help", vec!["Shortcuts…"]),
@@ -3907,6 +4069,16 @@ mod tests {
                 if name == "Paste" {
                     frame(&egui, &mut p, &mut ctx, vec![command(Key::C)]);
                     assert!(p.can_paste());
+                }
+                // Arrange needs three entities selected, not in a line.
+                let mut arranged = vec![e];
+                if menu == "Arrange" {
+                    let at = ctx.world.get::<T2>(e).unwrap().position;
+                    for d in [Vec2::new(37.0, -50.0), Vec2::new(100.0, 23.0)] {
+                        let o = ctx.edit(|ed, ctx| ed.spawn_empty(ctx, at + d));
+                        p.select(Some(o), true);
+                        arranged.push(o);
+                    }
                 }
                 let count = ctx.world.len();
                 open_menu(&egui, &mut p, &mut ctx, menu);
@@ -3950,6 +4122,29 @@ mod tests {
                     "New entity" => assert_eq!(ctx.world.len(), count + 1, "{what}"),
                     "Assets panel" => assert!(!p.layout().assets, "{what}"),
                     "Shortcuts…" => assert!(app.prefs.shortcuts.is_some(), "{what}"),
+                    arrange if menu == "Arrange" => {
+                        let at: Vec<Vec2> = arranged
+                            .iter()
+                            .map(|&o| ctx.world.get::<T2>(o).unwrap().position)
+                            .collect();
+                        let axis = usize::from(
+                            arrange.contains("tops")
+                                || arrange.contains("middles")
+                                || arrange.contains("bottoms")
+                                || arrange.contains("vertically"),
+                        );
+                        let mut along: Vec<f32> = at.iter().map(|v| v[axis]).collect();
+                        if arrange.starts_with("Distribute") {
+                            along.sort_by(f32::total_cmp);
+                            assert!(
+                                ((along[1] - along[0]) - (along[2] - along[1])).abs() < 1e-3,
+                                "{what}: {at:?}"
+                            );
+                        } else {
+                            assert!(along.iter().all(|&v| (v - along[0]).abs() < 1e-3), "{what}: {at:?}");
+                        }
+                        assert!(ctx.editor.can_undo(), "{what}");
+                    }
                     tool => {
                         let picked = app.author.picking.as_ref().map(|(t, _)| t.label());
                         assert_eq!(picked, Some(tool), "{what}");

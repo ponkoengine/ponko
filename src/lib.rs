@@ -1,7 +1,8 @@
 //! # Ponko
 //!
-//! A code-first 2D and 3D game engine with integrated simulation, C++
-//! bindings, and tools for AI-assisted development.
+//! Build 2D and 3D games with drawing, input, audio, and an entity system.
+//! Follow [Getting started](https://ponko.dev/guide/getting-started.html)
+//! to make a game and run it on your machine.
 //!
 //! ```no_run
 //! use ponko::prelude::*;
@@ -22,10 +23,6 @@
 //! ```
 //!
 //! Start with `use ponko::prelude::*;`, then add dimension and service modules as needed.
-//!
-//! The [guide](https://ponko.dev/guide/) explains the engine chapter by
-//! chapter, starting with [Getting started](https://ponko.dev/guide/getting-started.html);
-//! this reference documents every item.
 //!
 //! ## Where things are
 //!
@@ -365,6 +362,7 @@ mod web_alloc;
 /// The whole ECS crate ([`ponko_ecs`]), for advanced use: component ids,
 /// read-only world views, the dynamic and C path ([`World::raw`](ponko_ecs::World::raw)), chunks
 /// and archetypes. Games normally need only the ECS types in the prelude.
+/// See the [ECS guide](https://ponko.dev/guide/ecs.html) for examples.
 ///
 /// **Maturity: tested**, from the guide chapter `ecs.md`. Game: Coin Dash and Ember Hop, packaged
 /// and played by the list of checks (recorded on macOS). Tests: `crates/ponko_ecs/tests`, and its
@@ -376,5 +374,4 @@ pub mod ecs_core {
     pub use ponko_ecs::*;
 }
 
-/// Window control and headless backend seam.
 pub mod window;

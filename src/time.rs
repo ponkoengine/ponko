@@ -369,14 +369,19 @@ impl Time {
         self.timing.alpha
     }
 
-    /// Seconds of game time since the game started (the sum of every
-    /// [`frame_dt`](Self::frame_dt)).
+    /// Seconds on the frame clock since startup, the sum of every
+    /// [`frame_dt`](Self::frame_dt). Use [`sim_time`](Self::sim_time)
+    /// to time gameplay by simulation ticks.
     ///
     /// ```
-    /// # use ponko::prelude::*;
-    /// # fn update(ctx: &mut Ctx) {
-    /// let blink_on = (ctx.time.elapsed() * 2.0) as u64 % 2 == 0;
-    /// # }
+    /// use ponko::prelude::*;
+    ///
+    /// let world = Game::new("Clock", 1, 1)
+    ///     .fixed_hz(10)
+    ///     .headless_frames(true)
+    ///     .system(|ctx| { ctx.world.insert_resource(ctx.time.elapsed()); })
+    ///     .run_headless(2, |_| {});
+    /// assert!((*world.resource::<f64>() - 0.2).abs() < 1e-6);
     /// ```
     #[must_use]
     pub fn elapsed(&self) -> f64 {
@@ -409,17 +414,16 @@ impl Time {
         self.fps
     }
 
-    /// Number of simulation ticks run so far. Use it to do work every Nth
-    /// tick, or to timestamp events deterministically.
+    /// Number of completed simulation ticks. Inside a simulation system,
+    /// this is the current tick's zero-based index.
     ///
     /// ```
-    /// # use ponko::prelude::*;
-    /// fn slow_ai(ctx: &mut Ctx) {
-    ///     if ctx.time.sim_tick() % 10 != 0 {
-    ///         return; // think 6 times per second instead of 60
-    ///     }
-    ///     // ...
-    /// }
+    /// use ponko::prelude::*;
+    ///
+    /// let world = Game::new("Tick counter", 1, 1)
+    ///     .sim_system(|ctx| ctx.world.resource_mut::<Vec<u64>>().push(ctx.time.sim_tick()))
+    ///     .run_headless(3, |ctx| { ctx.world.insert_resource(Vec::<u64>::new()); });
+    /// assert_eq!(world.resource::<Vec<u64>>(), &[0, 1, 2]);
     /// ```
     #[must_use]
     pub fn sim_tick(&self) -> u64 {

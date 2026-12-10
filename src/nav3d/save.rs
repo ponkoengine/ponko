@@ -220,7 +220,11 @@ impl NavMesh3D {
     /// runtime state, so a mesh that has been carved saves as it was baked
     /// (the cached layers of a carving bake are in the file, so the loaded
     /// mesh carves like the baked one). The same inputs and settings give the
-    /// same bytes on any machine.
+    /// same bytes on any machine. It is in the coordinates it was baked in:
+    /// a mesh loaded after the world origin has shifted
+    /// ([`origin::shift`](crate::origin::shift)) is placed as if it hadn't,
+    /// so load it before shifting, as the shifts it lived through are not
+    /// in the file.
     ///
     /// ```
     /// use ponko::prelude::*;

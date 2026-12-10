@@ -135,8 +135,12 @@ pub(super) struct PostChain {
     exposure_off: wgpu::BindGroup,
     meter_layout: wgpu::PipelineLayout,
     exposed_layout: wgpu::PipelineLayout,
-    /// Auto exposure's passes, built the first time it is on.
+    /// Auto exposure's passes, built by warming
+    /// ([`PostChain::warm`]) or else the first time it is on.
     meter_pipelines: Option<MeterPipelines>,
+    /// How long a frame spent building them, until the renderer counts it
+    /// (`RenderStats::pipelines_built`: a hitch).
+    built_while_drawing: Option<std::time::Duration>,
     /// This camera's auto exposure while it is on (each window view has its
     /// own, swapped in: see `views.rs`), and the mask texture it meters
     /// with (the white texture without one).
@@ -576,6 +580,7 @@ impl PostChain {
             meter_layout,
             exposed_layout,
             meter_pipelines: None,
+            built_while_drawing: None,
             metering: None,
             mask: white,
             white,
@@ -647,7 +652,9 @@ impl PostChain {
         }
         self.mask = auto.mask.map_or(self.white, |t| t.id);
         if self.meter_pipelines.is_none() {
+            let start = crate::perf::Instant::now();
             self.meter_pipelines = Some(self.meter_pipelines(device));
+            self.built_while_drawing = Some(start.elapsed());
         }
         let metering = self.metering.get_or_insert_with(|| {
             let states = [exposure_target(device), exposure_target(device)];
@@ -706,6 +713,23 @@ impl PostChain {
             metering.size = size;
         }
         std::mem::replace(&mut metering.jump, false) || reset
+    }
+
+    /// Builds the passes a frame would otherwise build the first time it
+    /// turns an effect on (auto exposure's meter, reduction and
+    /// adaptation), so turning it on later only makes its images. Returns
+    /// (built, total) like the material warm-up: done when equal.
+    pub(super) fn warm(&mut self, device: &wgpu::Device) -> (usize, usize) {
+        if self.meter_pipelines.is_none() {
+            self.meter_pipelines = Some(self.meter_pipelines(device));
+        }
+        (1, 1)
+    }
+
+    /// How long a frame spent building passes warming had not built, since
+    /// the last call (see [`PostChain::warm`]).
+    pub(super) fn take_built_while_drawing(&mut self) -> Option<std::time::Duration> {
+        self.built_while_drawing.take()
     }
 
     /// Auto exposure's passes (`post.wgsl`).
@@ -1381,7 +1405,7 @@ impl Renderer3D {
             .filter(|_| self.screen.upscale_on && !self.screen.platform_temporal)
             .zip(targets.upscaler.as_ref())
             .map(|(taa, histories)| (taa, histories, self.history.taa_frame_read));
-        let platform = (self.platform_upscale_on || self.fsr_on) && !self.extra;
+        let platform = (self.platform_upscale_on || self.fsr_on || self.dlss_on) && !self.extra;
         self.post
             .record(encoder, &targets.post, in_hdr, view, textures, time, temporal, platform);
     }

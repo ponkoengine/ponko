@@ -307,15 +307,17 @@ pub enum GpuFeature {
     /// on a GPU MetalFX supports; the render scales it takes are
     /// [`Graphics::metalfx_temporal_render_scale`](crate::gfx::Graphics::metalfx_temporal_render_scale).
     MetalFxTemporalUpscaling,
-    /// Frame generation (`Graphics::set_frame_generation`): today MetalFX's
-    /// frame interpolation, on macOS 26 or later, on a GPU it supports.
+    /// Frame generation (`Graphics::set_frame_generation`): MetalFX's frame
+    /// interpolation on macOS 26 or later on a GPU it supports, else AMD's
+    /// FSR frame generation on every GPU with compute shaders.
     FrameGeneration,
     /// AMD FSR 3.1's temporal upscaler (`Upscaler::Fsr`): every GPU with
     /// compute shaders.
     FsrUpscaling,
     /// NVIDIA DLSS Super Resolution could run here (cargo feature `dlss`,
-    /// experimental): Direct3D 12 on an NVIDIA RTX GPU with NGX in its
-    /// driver. Only detected: the engine doesn't upscale with it yet.
+    /// experimental, untested on supported hardware): an NVIDIA RTX GPU
+    /// with NGX in its driver, asked on Vulkan or Direct3D 12. It upscales
+    /// (`Upscaler::Dlss`) on Vulkan only; on Direct3D 12 it is only detected.
     DlssSuperResolution,
 }
 
@@ -379,7 +381,6 @@ impl GpuFeature {
             self,
             GpuFeature::MetalFxSpatialUpscaling
                 | GpuFeature::MetalFxTemporalUpscaling
-                | GpuFeature::FrameGeneration
                 | GpuFeature::DlssSuperResolution
         )
     }
@@ -655,6 +656,20 @@ impl GpuTier {
         }
     }
 
+    /// The tier whose limits the engine opens a device with on `backend`
+    /// when none is forced: WebGL2 on wgpu's OpenGL
+    /// backend (native OpenGL and OpenGL ES; the browser's WebGL2 already
+    /// gives them), `None` elsewhere. Desktop OpenGL drivers report compute
+    /// shaders and more, but wgpu's GL backend numbers a pipeline's textures
+    /// and samplers across all its bind groups in 16 slots, and its shading
+    /// language can't load a texel of a depth texture: the passes that need
+    /// a compute-class device (temporal antialiasing, ambient occlusion,
+    /// occlusion culling, compute passes) fail there. The engine draws on
+    /// OpenGL as on WebGL2, where it has a fallback for each of them.
+    pub(crate) fn of_backend(backend: wgpu::Backend) -> Option<GpuTier> {
+        (backend == wgpu::Backend::Gl).then_some(GpuTier::WebGl2)
+    }
+
     /// The limits the engine opens its window's device with when this tier
     /// is forced: [`device_limits`](Self::device_limits), but keeping the
     /// requested largest 2D texture. The window's surface and its
@@ -687,6 +702,10 @@ pub(crate) const DECAL_SAMPLED_TEXTURES: u32 = 17;
 const CULLING_STORAGE_BUFFERS: u32 = 4;
 /// Storage buffers the skinning pass binds at once (see `skinning.rs`).
 const SKINNING_STORAGE_BUFFERS: u32 = 6;
+/// Storage buffers AMD's frame generator binds at once (see `fsr_fg.rs`).
+pub(crate) const FRAME_GENERATION_STORAGE_BUFFERS: u32 = 5;
+/// Why there is no frame generation in a browser.
+pub(crate) const BROWSER_ONE_IMAGE: &str = "a browser shows one image per animation frame";
 
 impl GpuLimits {
     /// Whether the device runs compute passes: WebGL2 has no compute
@@ -734,6 +753,11 @@ impl GpuLimits {
     /// Whether the skinning pass can bind its buffers.
     pub(crate) fn gpu_skinning(&self) -> bool {
         self.compute() && self.max_storage_buffers_per_shader_stage >= SKINNING_STORAGE_BUFFERS
+    }
+
+    /// Whether AMD's frame generator can bind its storage buffers.
+    pub(crate) fn frame_generation(&self) -> bool {
+        self.compute() && self.max_storage_buffers_per_shader_stage >= FRAME_GENERATION_STORAGE_BUFFERS
     }
 
     /// Whether the mesh shaders have a texture slot to spare for decals.
@@ -906,23 +930,30 @@ pub(crate) fn report(
                     // A real device's report asks NGX (`of_device`).
                     GpuFeature::DlssSuperResolution => (
                         false,
-                        "no DLSS: another upscaler is used".into(),
+                        "no DLSS: FSR upscales instead (Upscaler::Dlss)".into(),
                         if cfg!(feature = "dlss") {
-                            "only a real Direct3D 12 device can be asked".into()
+                            "only a real Vulkan or Direct3D 12 device can be asked".into()
                         } else {
                             "the engine was built without the `dlss` feature".into()
                         },
                     ),
                     // A real device's report asks MetalFX (`of_device`).
-                    GpuFeature::MetalFxSpatialUpscaling
-                    | GpuFeature::MetalFxTemporalUpscaling
-                    | GpuFeature::FrameGeneration => (
+                    // AMD's generator where MetalFX's isn't: compute shaders.
+                    // Not in a browser: it shows one image per animation frame.
+                    GpuFeature::FrameGeneration => (
+                        limits.frame_generation() && !cfg!(target_arch = "wasm32"),
+                        metalfx_fallback(feature).into(),
+                        if cfg!(target_arch = "wasm32") {
+                            BROWSER_ONE_IMAGE.into()
+                        } else {
+                            storage_reason(&limits, FRAME_GENERATION_STORAGE_BUFFERS, no_compute)
+                        },
+                    ),
+                    GpuFeature::MetalFxSpatialUpscaling | GpuFeature::MetalFxTemporalUpscaling => (
                         false,
                         metalfx_fallback(feature).into(),
                         if cfg!(target_os = "macos") {
                             "only a real Metal device can be asked".into()
-                        } else if feature == GpuFeature::FrameGeneration {
-                            "frame generation has a back end only on macOS (MetalFX) so far".into()
                         } else {
                             "MetalFX exists only on macOS".into()
                         },
@@ -1003,7 +1034,11 @@ fn storage_reason(limits: &GpuLimits, needed: u32, no_compute: &str) -> String {
 impl GpuLimits {
     /// The limits `device` was opened with.
     pub(crate) fn of(device: &wgpu::Device) -> Self {
-        let l = device.limits();
+        Self::from_wgpu(&device.limits())
+    }
+
+    /// The engine's view of wgpu's `l`.
+    fn from_wgpu(l: &wgpu::Limits) -> Self {
         Self {
             max_texture_dimension_2d: l.max_texture_dimension_2d,
             max_texture_array_layers: l.max_texture_array_layers,
@@ -1059,7 +1094,7 @@ pub(crate) fn of_device(info: &wgpu::AdapterInfo, device: &wgpu::Device, msaa: (
         caps.set_available(GpuFeature::MetalFxTemporalUpscaling, temporal.map(|_| ()));
         caps.set_available(
             GpuFeature::FrameGeneration,
-            crate::render::metalfx::interpolation_support(device),
+            crate::render::metalfx::interpolation_support(device).or_else(|_| crate::render::fsr_fg::support(device)),
         );
         #[cfg(feature = "dlss")]
         caps.set_available(GpuFeature::DlssSuperResolution, crate::render::dlss::support(device));
@@ -1408,12 +1443,43 @@ mod tests {
 
     #[cfg(all(feature = "window", feature = "3d"))]
     #[test]
-    fn only_a_browsers_gl_lacks_multisampled_textures() {
-        use crate::render::gpu3d::browser_gl_has_no_multisampled_textures as lacks;
-        // On the desktop even GL has them; in a browser (wasm32) only GL lacks them.
+    fn only_wgpus_gl_backend_lacks_multisampled_textures() {
+        use crate::render::gpu3d::gl_has_no_multisampled_textures as lacks;
+        // In a browser and on the desktop alike (wgpu can't make them on GL).
         assert!(!lacks(wgpu::Backend::Vulkan));
+        assert!(!lacks(wgpu::Backend::Metal));
+        assert!(!lacks(wgpu::Backend::Dx12));
         assert!(!lacks(wgpu::Backend::BrowserWebGpu));
-        assert_eq!(lacks(wgpu::Backend::Gl), cfg!(target_arch = "wasm32"));
+        assert!(lacks(wgpu::Backend::Gl));
+    }
+
+    #[cfg(feature = "window")]
+    #[test]
+    fn opengl_alone_opens_at_the_webgl2_tier_and_has_none_of_its_missing_features() {
+        assert_eq!(GpuTier::of_backend(wgpu::Backend::Gl), Some(GpuTier::WebGl2));
+        for backend in [
+            wgpu::Backend::Vulkan,
+            wgpu::Backend::Metal,
+            wgpu::Backend::Dx12,
+            wgpu::Backend::BrowserWebGpu,
+        ] {
+            assert_eq!(GpuTier::of_backend(backend), None, "{backend:?}");
+        }
+        // A desktop OpenGL driver's limits, cut to the tier's as the engine
+        // opens it: no compute-class feature is left on (they fail on wgpu's
+        // GL backend), so each takes its fallback.
+        let limits = GpuTier::WebGl2.device_limits(wgpu::Limits::default());
+        let r = report(GpuAdapter::default(), GpuLimits::from_wgpu(&limits), true, (4, 4), true);
+        for feature in [
+            GpuFeature::Compute,
+            GpuFeature::OcclusionCulling,
+            GpuFeature::TemporalAntialiasing,
+            GpuFeature::AmbientOcclusion,
+            GpuFeature::ScreenSpaceReflections,
+        ] {
+            assert!(!r.available(feature), "{feature:?}");
+            assert!(r.feature(feature).unwrap().fallback.is_some(), "{feature:?}");
+        }
     }
 
     #[test]
@@ -1480,7 +1546,13 @@ mod tests {
         assert_eq!(GpuTier::WebGl2.unavailable_features(), expect(&all_but_msaa));
         assert_eq!(
             GpuTier::Baseline.unavailable_features(),
-            expect(&[F::Timestamps, F::GpuSkinning, F::GlobalIllumination, F::Decals])
+            expect(&[
+                F::Timestamps,
+                F::GpuSkinning,
+                F::GlobalIllumination,
+                F::Decals,
+                F::FrameGeneration,
+            ])
         );
         assert_eq!(GpuTier::Desktop.unavailable_features(), expect(&[F::Timestamps]));
     }
@@ -1574,7 +1646,7 @@ mod tests {
     /// `Limits::default()`, what every browser's WebGPU has) without
     /// optional features, WebGL2 at its tier's floor with the one sample a
     /// browser's WebGL2 draws the 3D frame with
-    /// (`gpu3d::browser_gl_has_no_multisampled_textures`).
+    /// (`gpu3d::gl_has_no_multisampled_textures`).
     #[cfg(all(feature = "window", feature = "3d"))]
     fn web_backend_table() -> String {
         let l = wgpu::Limits::default();
@@ -1623,10 +1695,17 @@ mod tests {
             table += &format!("| {label} | {} | {} |\n", value(&webgpu.limits), value(&webgl2.limits));
         }
         for feature in GpuFeature::all().iter().copied().filter(|f| !f.is_platform()) {
+            // The browser's own limit, which the tier's limits don't show
+            // (the report says so on wasm32).
+            let webgpu_cell = if feature == GpuFeature::FrameGeneration {
+                format!("no, {} ({BROWSER_ONE_IMAGE})", metalfx_fallback(feature))
+            } else {
+                cell(&webgpu, feature)
+            };
             table += &format!(
                 "| `{}` | {} | {} |\n",
                 name(feature),
-                cell(&webgpu, feature),
+                webgpu_cell,
                 cell(&webgl2, feature)
             );
         }

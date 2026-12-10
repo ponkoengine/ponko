@@ -179,6 +179,15 @@ was released, and 0.2 adds functions, descriptors and enum values without
 changing an existing layout or numeric value (the few calls whose behaviour
 changed are in the migration guide's C and C++ entries).
 
+The next ABI version, ABI 3, is decided: [The 1.0 C ABI](c-abi-1.0.md) lists
+everything it changes (64-bit handle ids with their kind, the ABI 2 settings
+calls that have an `_ex` form, three old names) and how to move over. Every
+function it removes is marked in `ponko.h` with
+`PONKO_DEPRECATED_WITH_NOTE`, naming what to call instead. Build with
+`-DPONKO_WARN_DEPRECATED` to see each call as a compiler warning; without it
+the marks are silent in 0.2.x. `ponko.hpp` needs nothing: the wrapper
+silences the marks on the calls it makes itself.
+
 ## A C++ game
 
 ```cpp
@@ -473,7 +482,7 @@ to it. The full rule is in
 | `PonkoMaterialGlobals` | `ponko_ctx_set_material_globals` | sixteen shared vectors for the 3D material shaders that opt in (not in 0.2.0: on `main`, for 0.2.1) |
 | `PonkoNavBakeSettingsEx` | `ponko_ctx_bake_navmesh_ex` | nothing yet: the place new bake settings go |
 | `PonkoLightingEx` | `ponko_ctx_lighting_ex`, `ponko_ctx_set_lighting_ex` | `shadow_sun_size` (the sun's size for contact-hardening shadows), `shadow_sun_step` and, in version 2, `shadow_strength` |
-| `PonkoColliderEx` | `ponko_set_collider_ex`, `ponko_get_collider_ex` | a 2D collider's collision groups and polygon corners, in one call |
+| `PonkoColliderEx` | `ponko_set_collider_ex`, `ponko_collider_ex` | a 2D collider's collision groups and polygon corners, in one call |
 | `PonkoQueryFilterEx` | the `ponko_ctx_*_ex` 2D and 3D queries | one filter for both, collision groups included |
 | `PonkoPostEx` | `ponko_ctx_post_ex`, `ponko_ctx_set_post_ex`, `ponko_post_ex_lerp`, `ponko_post_blend_volumes` | split toning, depth of field and the sample count (`msaa`); version 2: `ssr_thin_objects` (thin things whole in reflections); version 3: `upscaler` (a `PonkoUpscaler`: the stretch or temporal upscaling); version 4: `auto_exposure` and its `auto_exposure_*` settings; version 5: `ssr_transparent` (reflections on transparent surfaces); version 6: auto exposure neutral band, correction and proportional speed; blending two looks, and post volumes (`PonkoPostVolume` boxes) |
 | `PonkoParticleSettings3DEx` | `ponko_particle_settings3d_ex_defaults`, `ponko_ctx_set_particle_emitter3d_ex` | `softness`: soft particles; version 2 (not in 0.2.0: on `main`, for 0.2.1): `direction` (a `PonkoParticleDirection3D`), `direction_axis` and `turbulence_*` ([ambient effects](3d.md#ambient-effects-directions-turbulence-and-live-changes)); `ponko_ctx_particle_set_rate`, `_set_gravity`, `_set_color_keys` and `_set_turbulence` change a live emitter |
@@ -555,7 +564,9 @@ where C++ does the same thing another way:
 
 | C function | In C++ |
 |---|---|
-| `ponko_ctx_ui_push_screen` | `ui::push_screen` uses `ponko_ctx_ui_push_screen_with_mode`; the `bool` form stays in ABI 2, deprecated, and goes in ABI 3 |
+| `ponko_ctx_ui_push_screen` | `ui::push_screen`, including its deprecated bool overload, uses `ponko_ctx_ui_push_screen_with_mode` |
+| `ponko_get_collider_ex` | the old name of `ponko_collider_ex`, which `world_view::get_collider_ex` calls (ABI 3 removes the old name) |
+| `ponko_gltf_scene_load` | the old name of `ponko_ctx_load_gltf_scene`, which `ponko::gltf_scene_json` calls (ABI 3 removes the old name) |
 | `ponko_ctx_load_texture`, `ponko_ctx_load_mesh`, `ponko_ctx_load_sound`, `ponko_ctx_load_stream`, `ponko_ctx_load_font` | `ctx::load_*` call the `ponko_ctx_try_load_*` functions, so the `ponko::error` they throw has the kind and path |
 | `ponko_query`, `ponko_query_par` | `world_view::each` and `query` (and the `_par` versions) call `ponko_query_with`, `ponko_query_filtered` or `ponko_query_cached`, which also take change filters |
 | `ponko_filter_check` | `with`, `without`, `or_` and `all_of` are C++ types; the query checks them when it runs |
@@ -706,7 +717,7 @@ binding arrives:
 | `Query::with_lookup`, `World::get_many_mut` | [Entities, components, queries](ecs.md#borrowing-several-things-at-once) | Generic borrows; component pointers from `get` don't borrow |
 | `World::query_ref` | [Entities, components, queries](ecs.md#read-only-queries-on-a-shared-world) | C and C++ queries read through component pointers and need no exclusive borrow of the world |
 | `SystemView` | [Declared system access](system-access.md) | C and C++ systems take the whole `ctx`, so they run alone; declare their access by name |
-| `Storage::write_json`, `Storage::read_json` | [Saves and settings](storage.md#save-slots) | Generic over Rust types; serialize yourself and pass the bytes to `storage_write` and `storage_read` |
+| `Storage::write_json`, `Storage::read_json` | [Saves and settings](storage.md#save-slots) | Generic over Rust types; C and C++ save a reflected resource as JSON (`storage_write_json<T>`, `storage_read_json<T>`; C `ponko_resource_json`, `ponko_resource_set_json`) |
 | `SaveFormat`, `Storage::save_world_in_background` | [Saves and settings](storage.md#large-worlds) | Not bound yet: save slots are JSON, written on the game's thread by `ponko_ctx_save_world`; `ponko_ctx_load_world` reads binary slots too |
 | `UiAccessAdapter::for_ns_view` | [Retained game UI](ui.md#the-screen-reader-adapter) | It needs a Rust `Ui`; the engine's own window gets the adapter, and `ponko_ui_access_*` give a snapshot for one of your own |
 | `NavObstacleShape` | [3D navigation meshes](navigation3d.md#obstacle-shapes) | Obstacles are unturned boxes: `ponko_ctx_set_nav_obstacle` and `ponko_ctx_set_nav_carve_obstacle` |
@@ -723,7 +734,7 @@ binding arrives:
 | `Graphics::instance_cell_state` | [Streaming instance cells](3d.md#streaming-instance-cells) | The same: a cell added from C is on the GPU at once |
 | `Ui::set_rich`, `Ui::set_inline_image`, `Ui::set_inline_font`, `Ui::link`, `UiEvent::LinkClicked` | [Retained game UI](ui.md#rich-text) | Not bound yet: several labels side by side, each with its own paint; a button for each link |
 | `Ui::set_italic` | [Retained game UI](ui.md#rich-text) | Not bound yet: load an italic font file and set it as the label's font |
-| `GltfScene::nav_source` | [From Blender to the game](blender.md#navigation-meshes) | Read the nodes and their places with `ponko_gltf_scene_load`, and bake from mesh data of your own (`ponko_nav_sources_add_mesh`, `ponko_ctx_bake_navmesh`) |
+| `GltfScene::nav_source` | [From Blender to the game](blender.md#navigation-meshes) | Read the nodes and their places with `ponko_ctx_load_gltf_scene`, and bake from mesh data of your own (`ponko_nav_sources_add_mesh`, `ponko_ctx_bake_navmesh_ex`) |
 | `Graphics::load_lights`, `Graphics::load_cameras` | [3D](3d.md#gltf-extensions-lights-and-cameras) | Models load with the same glTF extensions; a file's lights and cameras aren't returned yet, so place them yourself |
 | `Graphics::set_camera_relative` | [Camera-relative rendering](3d.md#camera-relative-rendering) | Not bound yet: C and C++ games draw from zero; shift the origin (`ponko_ctx_keep_origin_near`) to stay precise |
 | `Lighting::shadow_lag` | [3D](3d.md#light-and-shadows) | Not bound yet: C and C++ far cascades are always exact (the default); `PonkoLightingEx` will carry it |
@@ -734,6 +745,7 @@ binding arrives:
 | `TargetCamera::cull_rect` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras cull with their whole view (the default) |
 | `TargetCamera::mesh_swaps` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw every model with its own mesh (the default) |
 | `TargetCamera::layer_reach` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw models out to their far plane (the default) |
+| `TargetCamera::collect_only` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras that are pushed are drawn (the default) |
 | `Material::fog_limit` | [3D](3d.md#sky-and-fog) | Not bound yet: C and C++ materials take the fog in full (the default) |
 | `Icon::parts` | [3D](3d.md#item-icons) | Not bound yet: C and C++ icons draw one mesh with its part materials |
 | `LightBakeScene::add_world`, `LightBakeScene::add_gltf`, `Graphics::keep_bake_sources`, `Unbaked` | [Baked lighting](3d.md#baked-lighting) | C and C++ components can't be listed by mesh: add each model with `ponko_light_bake_scene_add` (`light_bake_scene::add`), and leave out the ones that shouldn't bake |

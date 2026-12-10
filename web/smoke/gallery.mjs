@@ -7,7 +7,8 @@
 //
 // The index must link every example. Each example's page must then start its
 // game and keep drawing (draw calls or WebGPU submissions go on), with no
-// panic, page error, WebGL error or failed asset request; survive a click; and show a
+// panic, page error, WebGL error or failed asset request; survive a click and its
+// documented keys (`keys` in examples.json); and show a
 // canvas that isn't blank, nor one flat color or nearly black (pictureProblem
 // in gallery-lib.mjs). A demo that needs WebGPU, on a page without it
 // (`--backend webgl2` hides it), must instead say it needs WebGPU and not
@@ -292,10 +293,37 @@ async function checkExample(browser, url, entry, args, caps, report) {
       if (still) throw new Failure("still", still);
       moved = `; ${(changed * 100).toFixed(1)}% of it moved in ${MOVING_SECONDS}s`;
     }
+    // Keys: the demo's documented keys (`keys` in examples.json), each
+    // pressed and released on the canvas the click focused. The demo must
+    // survive them and still show a picture: Escape on a UI demo's only
+    // screen once left an empty window.
+    let pressed = "";
+    if (entry.keys?.length) {
+      for (const key of entry.keys) {
+        await page.keyboard.down(key);
+        await sleep(150);
+        await page.keyboard.up(key);
+        await sleep(350);
+        failure = appFailure(await pageState(page));
+        if (failure) throw failure;
+      }
+      await sleep(1000);
+      const drawn = (await pageState(page)).draws;
+      await sleep(1000);
+      state = await pageState(page);
+      failure = appFailure(state);
+      if (failure) throw failure;
+      if (state.draws <= drawn) throw new Failure("stall", `the page stopped drawing after the keys ${entry.keys.join(" ")}`);
+      report.canvas = await look();
+      const after = pictureProblem(picture(report.canvas));
+      if (after) throw new Failure("keys", `after the keys ${entry.keys.join(" ")}: ${after}; see canvas.png`);
+      report.keys = entry.keys;
+      pressed = `; kept drawing after ${entry.keys.length} keys`;
+    }
     return {
       status: EXIT.pass,
       kind: "pass",
-      message: `ran on ${report.backend} (${state.draws} draws; picture: ${(spread * 100).toFixed(0)}% spread, bright ${brightLuma.toFixed(2)}${moved})`,
+      message: `ran on ${report.backend} (${state.draws} draws; picture: ${(spread * 100).toFixed(0)}% spread, bright ${brightLuma.toFixed(2)}${moved}${pressed})`,
     };
   } catch (e) {
     const screenshot = context.pages()[0];

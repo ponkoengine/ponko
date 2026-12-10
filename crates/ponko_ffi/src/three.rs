@@ -1607,6 +1607,7 @@ pub unsafe extern "C" fn ponko_mesh_data_view(data: *const PonkoMeshData, out_vi
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_create_material(std::ptr::null_mut(), std::ptr::null(), std::ptr::null_mut()) } as u32, 1);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_create_material_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_create_material(
     ctx: *mut PonkoCtx,
@@ -1635,6 +1636,7 @@ pub unsafe extern "C" fn ponko_ctx_create_material(
 /// let m = ponko_ffi::PonkoMaterial { id: 0 };
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_update_material(std::ptr::null_mut(), m, std::ptr::null()) } as u32, 1);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_update_material_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_update_material(
     ctx: *mut PonkoCtx,
@@ -2475,6 +2477,7 @@ pub unsafe extern "C" fn ponko_ctx_reflection_camera(
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_target_cameras(std::ptr::null_mut(), std::ptr::null(), 0) } as u32, 1);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_target_cameras_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_set_target_cameras(
     ctx: *mut PonkoCtx,
@@ -2553,6 +2556,7 @@ pub unsafe extern "C" fn ponko_ctx_target_cameras(
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_camera3d(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_camera3d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_camera3d(ctx: *mut PonkoCtx, out_camera: *mut PonkoCamera3D) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
@@ -2566,6 +2570,7 @@ pub unsafe extern "C" fn ponko_ctx_camera3d(ctx: *mut PonkoCtx, out_camera: *mut
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_camera3d(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_camera3d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_set_camera3d(ctx: *mut PonkoCtx, camera: *const PonkoCamera3D) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
@@ -2661,6 +2666,7 @@ pub unsafe extern "C" fn ponko_ctx_screen_ray(
 /// Reads the sun and sky light.
 /// # Safety
 /// `ctx` null or live; output writable.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_lighting_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_lighting(ctx: *mut PonkoCtx, out_lighting: *mut PonkoLighting) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
@@ -2709,6 +2715,7 @@ pub(crate) fn lighting_to_c(l: &ponko::render::Lighting, sky: &Sky) -> PonkoLigh
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_lighting(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_lighting_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_set_lighting(ctx: *mut PonkoCtx, lighting: *const PonkoLighting) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
@@ -2927,6 +2934,7 @@ pub(crate) fn post_to_c(p: &ponko::render::Post) -> PonkoPost {
 /// Reads the 3D post-processing settings.
 /// # Safety
 /// `ctx` null or live; output writable.
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_post_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_post(ctx: *mut PonkoCtx, out_post: *mut PonkoPost) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
@@ -3045,6 +3053,7 @@ pub(crate) fn post_from_c(post: &mut ponko::render::Post, p: &PonkoPost) -> Resu
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_post(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_set_post_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_set_post(ctx: *mut PonkoCtx, post: *const PonkoPost) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
@@ -5202,6 +5211,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // the fixed-layout form ABI 3 removes
     fn setting_the_post_keeps_the_sample_count() {
         ponko::prelude::Game::new("post", 8, 8).run_headless(0, |ctx| {
             ctx.scene3d.post.msaa = 2;

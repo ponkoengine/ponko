@@ -360,3 +360,297 @@ fn quiet_caught_panics() {
         }));
     });
 }
+
+/// Rollback packets (`ponko::net::Rollback::receive`) from a hostile peer
+/// to a running three-player session, between honest packets and ticks.
+/// Records as for the network targets; flags: bit 0 writes the sender's
+/// valid header (magic, version, sender, players, delay) over the first
+/// bytes, bits 1–2 the ticks the session runs after the packet, bit 3
+/// whether an honest peer's packet arrives too.
+pub fn rollback(data: &[u8]) {
+    use ponko::net::{Rollback, RollbackGame};
+
+    #[derive(Clone, Default)]
+    struct Sum(i64);
+    impl RollbackGame<i8> for Sum {
+        type State = Sum;
+        fn save(&mut self, into: &mut Sum) {
+            into.clone_from(self);
+        }
+        fn load(&mut self, from: &Sum) {
+            self.clone_from(from);
+        }
+        fn advance(&mut self, inputs: &[i8]) {
+            for (i, x) in inputs.iter().enumerate() {
+                self.0 = self.0.wrapping_mul(31).wrapping_add(i64::from(*x) * (i as i64 + 1));
+            }
+        }
+        fn checksum(state: &Sum) -> Option<u64> {
+            Some(state.0 as u64)
+        }
+    }
+
+    let session = |player| Rollback::<i8, Sum>::new(3, player).input_delay(1).checksum_every(2);
+    let (mut me, mut honest, mut hostile) = (session(0), session(1), session(2));
+    let (mut game, mut honest_game, mut hostile_game) = (Sum::default(), Sum::default(), Sum::default());
+    // A few honest ticks first, so there are inputs to predict and roll back.
+    for tick in 0..4i8 {
+        me.advance(&mut game, tick);
+        honest.advance(&mut honest_game, -tick);
+        hostile.advance(&mut hostile_game, tick);
+        let (a, b, c) = (me.packet().to_vec(), honest.packet().to_vec(), hostile.packet().to_vec());
+        me.receive(&b);
+        me.receive(&c);
+        honest.receive(&a);
+        honest.receive(&c);
+    }
+    let header = hostile.packet()[..8].to_vec();
+    let mut packet = Vec::new();
+    for (flags, bytes) in records(data) {
+        packet.clear();
+        packet.extend_from_slice(bytes);
+        if flags & 1 != 0 {
+            let n = header.len().min(packet.len());
+            packet[..n].copy_from_slice(&header[..n]);
+        }
+        me.receive(&packet);
+        if flags & 8 != 0 {
+            me.receive(&honest.packet().to_vec());
+            honest.receive(&me.packet().to_vec());
+        }
+        for _ in 0..(flags >> 1) & 3 {
+            me.advance(&mut game, 1);
+            honest.advance(&mut honest_game, -1);
+        }
+        let _ = (me.frame(), me.confirmed_frame(), me.desync(), me.stats());
+    }
+}
+
+/// A world save slot (`ctx.load_world`) in either format: JSON, or the
+/// binary save (a header, then an LZ4 frame of MessagePack). The first
+/// byte picks the format the storage writes (its slot file's name).
+pub fn save(data: &[u8]) {
+    use ponko::reflect::SaveFormat;
+    use ponko::storage::Storage;
+
+    let Some((&format, bytes)) = data.split_first() else { return };
+    let _ = SaveFormat::decode(bytes);
+    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    let dir = DIR.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("ponko-fuzz-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder for the fuzzed save slots");
+        dir
+    });
+    headless(2, MemorySource::new("fuzz"), |ctx| {
+        ctx.storage = Storage::in_folder(dir);
+        ctx.storage.set_save_format(if format & 1 == 0 {
+            SaveFormat::Json
+        } else {
+            SaveFormat::Binary
+        });
+        let world = World::new();
+        ctx.storage.save_world(&world, "fuzz").expect("an empty world saves");
+        let slots: Vec<String> = ctx.storage.list().expect("the folder lists");
+        for name in slots.iter().filter(|n| !n.ends_with(".bak") && !n.ends_with(".tmp")) {
+            ctx.storage.write(name, bytes).expect("the slot file writes");
+        }
+        if ctx.load_world("fuzz").is_ok() {
+            let saved = ctx.world.save();
+            if let Err(e) = ctx.world.load(&saved) {
+                panic!("a loaded save must load again after a save: {e}\n{saved}");
+            }
+        }
+    });
+}
+
+/// A translation table (`StringTable::from_json`, a mod's or a download's
+/// language), made the current language and every string formatted with
+/// arguments, plural forms included.
+pub fn locale(data: &[u8]) {
+    use ponko::locale::{Arg, StringTable, Strings};
+
+    let Ok(text) = std::str::from_utf8(data) else { return };
+    let Ok(table) = StringTable::from_json(text) else { return };
+    let language = table.language().to_string();
+    let keys: Vec<String> = table.iter_keys().take(64).map(str::to_string).collect();
+    let _ = (table.name(), table.is_rtl(), table.font_path(), table.len());
+    let mut strings = Strings::default();
+    let mut english = StringTable::new("en");
+    english.set("fallback", "Fallback {n}");
+    strings.insert(english);
+    strings.insert(table);
+    strings.set_language(&language);
+    let args = [
+        ("n", Arg::from(3)),
+        ("count", Arg::from(-1)),
+        ("time", Arg::from(12.25)),
+        ("x", Arg::from(f64::NAN)),
+        ("name", Arg::from("Ada")),
+    ];
+    let mut out = String::new();
+    for key in keys.iter().map(String::as_str).chain(["fallback", "missing"]) {
+        let _ = strings.get(key);
+        strings.format_into(key, &args, &mut out);
+        assert!(out.len() < 1 << 20, "a string formats to {} bytes", out.len());
+    }
+    let _ = strings.number(1234.5, None);
+}
+
+/// A font file (TrueType, OpenType or a collection), from a mod or a
+/// download: loaded through the asset sources and laid out.
+pub fn font(data: &[u8]) {
+    headless(1, MemorySource::new("fuzz").with("f.ttf", data), |ctx| {
+        if let Ok(font) = ctx.gfx.try_load_font("f.ttf") {
+            let _ = ctx.gfx.measure_text_ex("Hello, Ünïcödé ñ 漢字 مرحبا", font, 24.0);
+            let _ = ctx.gfx.measure_text_ex("tiny", font, 1.0);
+            let _ = ctx.gfx.measure_text_ex("big", font, 200.0);
+        }
+    });
+}
+
+/// A 2D skeleton: ponko's own JSON, a Spine export, and a Spine atlas. The
+/// input is the skeleton's text, a 0 byte, then the atlas's text. Every
+/// clip of what loaded is played for a few steps.
+pub fn skeleton2d(data: &[u8]) {
+    use ponko::skeleton2d::{Skeleton, SkeletonData, SpineAtlas};
+    use std::sync::Arc;
+
+    let (json, atlas) = match data.iter().position(|&b| b == 0) {
+        Some(at) => (&data[..at], &data[at + 1..]),
+        None => (data, &[][..]),
+    };
+    let Ok(json) = std::str::from_utf8(json) else { return };
+    let atlas = std::str::from_utf8(atlas)
+        .ok()
+        .and_then(|text| SpineAtlas::parse(text, "s.atlas").ok());
+    if let Some(atlas) = &atlas {
+        let _ = (atlas.images(), atlas.has_region("head"));
+    }
+    let loaded = [
+        SkeletonData::from_json(json, "s.json").ok(),
+        SkeletonData::from_spine_json(json, "s.json").ok(),
+        atlas
+            .as_ref()
+            .and_then(|atlas| SkeletonData::from_spine_json_with_atlas(json, "s.json", atlas).ok()),
+    ];
+    for data in loaded.into_iter().flatten() {
+        let data = Arc::new(data);
+        let clips: Vec<Arc<str>> = data.clips().iter().take(8).map(|c| c.name.clone()).collect();
+        let mut skeleton = Skeleton::new(data);
+        skeleton.update(0.0);
+        for clip in &clips {
+            skeleton.play(&**clip);
+            for dt in [0.0, 0.016, 0.5, 3.0] {
+                skeleton.update(dt);
+            }
+            let _ = skeleton.draw_order();
+        }
+    }
+}
+
+/// STUN messages (`ponko::net::stun`): binding requests as the lobby
+/// server's responder answers them (from an IPv4 and an IPv6 address), and
+/// responses as a client reads its mapped address. The first 12 bytes are
+/// the transaction a client waits for.
+pub fn stun(data: &[u8]) {
+    use ponko::net::stun;
+    use std::net::SocketAddr;
+
+    let _ = stun::is_stun(data);
+    if stun::is_binding_request(data) {
+        let mut out = Vec::new();
+        for from in ["203.0.113.7:4000", "[2001:db8::1]:5000"] {
+            let from: SocketAddr = from.parse().expect("an address");
+            if stun::binding_response(data, from, &mut out) {
+                assert!(out.len() <= 64, "a binding response of {} bytes", out.len());
+                let mut tx = [0u8; 12];
+                tx.copy_from_slice(&data[8..20]);
+                assert_eq!(stun::mapped_address(&out, tx), Some(from), "a response reads back");
+            }
+        }
+    }
+    if let Some((tx, response)) = data.split_first_chunk::<12>() {
+        let _ = stun::mapped_address(response, *tx);
+    }
+}
+
+/// The MCP server (`ponko_mcp::Server::handle`): one JSON-RPC message from
+/// an agent, then what a game answers it. The input is the agent's message
+/// (one line), then one reply line for each request the server makes to
+/// the game; `$ID` in a reply is replaced with that request's id, so a
+/// reply can be one the server takes. The game is a fake one on loopback,
+/// registered in a temporary registry folder, and the server is read-only
+/// (no `launch`, no tool that changes a game). `compare_images` and
+/// `read_logs` read local files named in the request, by design, and are
+/// left out.
+pub fn mcp(data: &[u8]) {
+    use std::collections::VecDeque;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    type Replies = Arc<Mutex<VecDeque<Vec<u8>>>>;
+    struct FakeGame {
+        dir: std::path::PathBuf,
+        replies: Replies,
+    }
+    static GAME: std::sync::OnceLock<FakeGame> = std::sync::OnceLock::new();
+    let game = GAME.get_or_init(|| {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let port = listener.local_addr().expect("its address").port();
+        let pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("ponko-fuzz-mcp-{pid}"));
+        std::fs::create_dir_all(dir.join("instances")).expect("a registry folder");
+        let replies: Replies = Arc::default();
+        let queue = replies.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let queue = queue.clone();
+                std::thread::spawn(move || {
+                    let Ok(mut writer) = stream.try_clone() else { return };
+                    let mut reader = BufReader::new(stream);
+                    let mut line = String::new();
+                    while reader.read_line(&mut line).is_ok_and(|n| n > 0) {
+                        let id = serde_json::from_str::<serde_json::Value>(&line)
+                            .ok()
+                            .and_then(|v| v["id"].as_u64())
+                            .unwrap_or(0);
+                        line.clear();
+                        let Some(reply) = queue.lock().expect("replies").pop_front() else {
+                            return; // nothing more to say: hang up
+                        };
+                        let mut reply = String::from_utf8_lossy(&reply).replace("$ID", &id.to_string());
+                        reply.push('\n');
+                        if writer.write_all(reply.as_bytes()).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        let entry = format!(
+            r#"{{"pid":{pid},"port":{port},"token":"fuzz","name":"fuzz","started":1,"headless":true,"cwd":"/nonexistent"}}"#
+        );
+        std::fs::write(dir.join("instances").join(format!("{pid}-{port}.json")), entry).expect("a registry entry");
+        FakeGame { dir, replies }
+    });
+
+    let mut lines = data.split(|&b| b == b'\n');
+    let Some(request) = lines.next() else { return };
+    let Ok(mut request) = serde_json::from_slice::<serde_json::Value>(request) else {
+        return;
+    };
+    if let Some(name) = request.get_mut("params").and_then(|p| p.get_mut("name"))
+        && matches!(name.as_str(), Some("compare_images" | "read_logs"))
+    {
+        *name = serde_json::Value::from("list_instances");
+    }
+    *game.replies.lock().expect("replies") = lines.take(64).map(<[u8]>::to_vec).collect();
+    let mut server = ponko_mcp::Server::new(ponko_mcp::Config {
+        instances_dir: game.dir.join("instances"),
+        logs_dir: game.dir.join("logs"),
+        read_only: true,
+    });
+    let _ = server.handle(&request);
+    game.replies.lock().expect("replies").clear();
+}

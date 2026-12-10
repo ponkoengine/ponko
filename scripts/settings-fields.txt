@@ -76,6 +76,7 @@ TargetCamera.effects              ponko_ctx_set_target_camera_effects # a list: 
 TargetCamera.cull_rect            -                      # not bound yet: C target cameras cull with their whole view
 TargetCamera.mesh_swaps           -                      # not bound yet: a list of mesh pairs; C target cameras draw every model as it is
 TargetCamera.layer_reach          -                      # not bound yet: C target cameras draw models out to their far plane
+TargetCamera.collect_only         -                      # not bound yet: C target cameras that are pushed are drawn
 
 struct Icon Icon src/three/icon.rs PonkoIcon
 Icon.materials                    ponko_ctx_render_icon  # the parts and materials arguments

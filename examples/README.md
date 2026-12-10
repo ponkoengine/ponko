@@ -31,6 +31,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [bunnymark](bunnymark.rs) / [bunnymark_ecs](bunnymark_ecs.rs) | Sprite throughput, drawn directly and from the ECS | – |
 | [action_map](action_map.rs) | Named actions shared by keyboard and gamepad, without a window | – |
 | [gamepad](gamepad.rs) | Every connected controller moves a crab of its own | – |
+| [joystick](joystick.rs) | Wheels, flight sticks and other joysticks: raw controls and force feedback, in the terminal | `gamepad-sdl` |
 | [phone](phone.rs) | What the engine reads from a phone or tablet (used by the iOS and Android chapters) | – |
 
 ## 3D

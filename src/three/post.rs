@@ -156,6 +156,23 @@ pub enum Upscaler {
     /// upscaler stands in (and the stretch where that can't run either). At
     /// a render scale of 1 or more it changes nothing.
     Fsr = 4,
+    /// NVIDIA DLSS Super Resolution (**experimental**, cargo feature
+    /// `dlss`, untested on supported hardware): NVIDIA's temporal upscaler,
+    /// run by NGX in NVIDIA's driver on Vulkan, from the same inputs as
+    /// [`Fsr`](Self::Fsr) (the jittered frame, its depth and motion, a reset
+    /// on camera cuts and size changes); the UI is drawn after it at full
+    /// resolution. It needs an NVIDIA RTX GPU, NVIDIA's DLSS runtime
+    /// library next to the game (the engine doesn't ship it) and a build
+    /// with the `dlss` feature: see
+    /// [`GpuFeature::DlssSuperResolution`](crate::render::GpuFeature::DlssSuperResolution)
+    /// and the book's "NVIDIA DLSS (experimental)", which lists what a game
+    /// using it must do. It upscales by up to 3x, at the render sizes NGX
+    /// reports for its quality modes.
+    ///
+    /// Wherever DLSS can't run (another GPU, Direct3D 12, a build without the
+    /// feature, a render scale it doesn't take), [`Fsr`](Self::Fsr) upscales
+    /// instead.
+    Dlss = 5,
 }
 
 /// Smallest [`Post::render_scale`]: [`Post::MIN_RENDER_SCALE`].

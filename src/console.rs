@@ -1,6 +1,8 @@
 //! Registered developer commands and variables, shared by the retained
 //! console, headless games and control tools.
 //!
+//! See [Developer console](https://ponko.dev/guide/control.html#developer-console) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `control.md`. Game: none. Tests:
 //! `tests/control.rs`, `tests/console.rs`. Platforms: Linux, macOS and Windows, headless (the
 //! workspace tests in the list of checks). Graphics: not involved. Missing: a reference game that

@@ -180,12 +180,12 @@ pub unsafe extern "C" fn ponko_spawn_point_name(
 /// `{"name", "transform"}` in the file's space. Errors name the file and
 /// the node, as `ponko_ctx_spawn_gltf`'s do.
 /// ```
-/// assert_eq!(unsafe { ponko_ffi::ponko_gltf_scene_load(std::ptr::null_mut(), c"a.glb".as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_load_gltf_scene(std::ptr::null_mut(), c"a.glb".as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
 /// ```
 /// # Safety
 /// Live ctx; `path` NUL-terminated; `buffer` holds `capacity` bytes (or null with 0); `out_len` writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_gltf_scene_load(
+pub unsafe extern "C" fn ponko_ctx_load_gltf_scene(
     ctx: *mut PonkoCtx,
     path: *const c_char,
     buffer: *mut c_char,
@@ -203,6 +203,29 @@ pub unsafe extern "C" fn ponko_gltf_scene_load(
             write_text(buffer, capacity, out_len, &scene_json(&scene).to_string())
         })
     })
+}
+
+/// The old name of `ponko_ctx_load_gltf_scene`, which does the same: it
+/// takes a `PonkoCtx *`, so its name starts `ponko_ctx_`, with the other
+/// loaders (the guide's "The 1.0 C ABI", "Renamed now"). ABI 3 removes this
+/// name.
+/// ```
+/// # #![allow(deprecated)]
+/// assert_eq!(unsafe { ponko_ffi::ponko_gltf_scene_load(std::ptr::null_mut(), c"a.glb".as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// As `ponko_ctx_load_gltf_scene`.
+#[deprecated(note = "renamed ponko_ctx_load_gltf_scene; ABI 3 removes this name")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_gltf_scene_load(
+    ctx: *mut PonkoCtx,
+    path: *const c_char,
+    buffer: *mut c_char,
+    capacity: usize,
+    out_len: *mut usize,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { ponko_ctx_load_gltf_scene(ctx, path, buffer, capacity, out_len) }
 }
 
 /// The JSON Schema of the custom properties the game reads

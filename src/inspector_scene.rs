@@ -122,6 +122,9 @@ pub(crate) struct Gizmo2 {
     pub drag: Option<(crate::edit2d::Drag, editor::Before)>,
     /// The handle under the mouse, drawn highlighted.
     pub hover: Option<crate::edit2d::Handle>,
+    /// A selection box being dragged in the 2D view (see
+    /// `inspector_box.rs`).
+    pub boxing: Option<super::select_box::Boxing>,
     /// Where the move being dragged lined up with another entity: the x
     /// of a vertical guide and the y of a horizontal one (world units).
     pub guides: [Option<f32>; 2],
@@ -135,6 +138,7 @@ impl Default for Gizmo2 {
             snap: crate::edit2d::Snap::pixels(),
             drag: None,
             hover: None,
+            boxing: None,
             guides: [None; 2],
         }
     }
@@ -1067,7 +1071,7 @@ impl Panels {
     /// The selected entities the 2D gizmo moves: those with a 2D
     /// transform, without any whose parent is selected too (it carries
     /// them), with their world transforms, the primary one first.
-    fn gizmo_targets2(&self, ctx: &Ctx) -> Vec<(Entity, crate::d2::Transform)> {
+    pub(super) fn gizmo_targets2(&self, ctx: &Ctx) -> Vec<(Entity, crate::d2::Transform)> {
         let selection = self.selection();
         selection
             .iter()

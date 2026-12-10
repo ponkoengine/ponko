@@ -110,6 +110,8 @@ mod cook_shader_parts_test;
 mod resources;
 #[cfg(test)]
 pub(in crate::render) mod shader_namespace_test;
+#[cfg(test)]
+mod shader_parts_test;
 /// The bytes of one mesh corner on the GPU, for cost reports.
 #[cfg(test)]
 pub(crate) const VERTEX_SIZE: usize = size_of::<resources::Vertex>();
@@ -217,11 +219,16 @@ pub(crate) fn multisamples(adapter: &wgpu::Adapter, samples: u32) -> bool {
     })
 }
 
-/// Whether `backend` is the browser's WebGL2, which wgpu can't give
-/// multisampled textures (`texStorage2DMultisample` is missing from WebGL2, and
-/// glow's browser binding panics on it). The 3D frame then uses one sample.
-pub(crate) fn browser_gl_has_no_multisampled_textures(backend: wgpu::Backend) -> bool {
-    cfg!(target_arch = "wasm32") && backend == wgpu::Backend::Gl
+/// Whether `backend` is wgpu's OpenGL backend, which can't make the 3D
+/// frame's multisampled textures: in a browser `texStorage2DMultisample` is
+/// missing from WebGL2 (glow's browser binding panics on it), and on native
+/// OpenGL wgpu gives a multisampled texture that is more than a render
+/// attachment the `TEXTURE_2D` target, which `glTexStorage2DMultisample`
+/// refuses (`GL_INVALID_ENUM`): its depth attachment is then incomplete and
+/// every 3D draw into it fails, leaving the frame black. The 3D frame uses
+/// one sample there.
+pub(crate) fn gl_has_no_multisampled_textures(backend: wgpu::Backend) -> bool {
+    backend == wgpu::Backend::Gl
 }
 
 /// The layers to make a texture with that is read through a `D2Array` view
@@ -512,6 +519,11 @@ pub(crate) struct Renderer3D {
     /// and whether its history is dropped this frame.
     generation_camera: crate::render::metalfx::CameraInput,
     generation_reset: bool,
+    /// This frame's cameras (jittered, unjittered, last frame's) and planes,
+    /// as the FSR frame generator reads them.
+    generation_cameras: (Mat4, Mat4, Mat4, (f32, f32)),
+    /// AMD FSR frame generation (`fsr_fg.rs`), where MetalFX's isn't.
+    fsr_frame_gen: crate::render::fsr_fg::FsrFrameGen,
     /// The reactive mask's pipeline (`reactive.rs`), made when a temporal
     /// platform upscaler first runs.
     reactive_pass: Option<reactive::ReactivePass>,
@@ -519,6 +531,12 @@ pub(crate) struct Renderer3D {
     fsr: crate::render::fsr::Fsr,
     /// Whether FSR upscales this frame (as the platform upscaler would).
     fsr_on: bool,
+    /// NVIDIA DLSS (`Upscaler::Dlss`, feature `dlss`, see `dlss.rs`): NGX
+    /// started when first asked for.
+    #[cfg(feature = "dlss")]
+    dlss: crate::render::dlss::Dlss,
+    /// Whether DLSS upscales this frame.
+    dlss_on: bool,
     /// The frame's small buffer writes, gathered and uploaded by `prepare`
     /// (see `traffic::WriteBatch`); `draw` records their copies into place
     /// first (or the next `prepare` does, if the frame wasn't drawn).
@@ -554,6 +572,14 @@ impl Renderer3D {
         solid_prepass: bool,
     ) -> Self {
         debug_assert_eq!(passes::check_passes(&passes::FRAME_PASSES), Ok(()));
+        // The window asks for one sample on OpenGL (`msaa_counts`); a
+        // renderer made with more there (an offscreen one, a test's) draws
+        // with one too instead of leaving its frame black.
+        let samples = if gl_has_no_multisampled_textures(device.adapter_info().backend) {
+            1
+        } else {
+            samples
+        };
         // The material shaders' bindings are seen by compute passes too
         // (they read the frame and their material), where there are any.
         let compute = can_compute(device);
@@ -893,6 +919,10 @@ impl Renderer3D {
                 spread,
                 shafts: shafts_slot,
                 height,
+                // Until a frame says otherwise: the default filter and
+                // shaft mode (see `Shaders::set_parts`).
+                tents: false,
+                shaft_read: false,
             },
             samples,
             float_depth,
@@ -1253,10 +1283,15 @@ impl Renderer3D {
             reactive_pass: None,
             fsr: Default::default(),
             fsr_on: false,
+            #[cfg(feature = "dlss")]
+            dlss: Default::default(),
+            dlss_on: false,
             platform_upscale_on: false,
             frame_generation: false,
             generation_camera: Default::default(),
             generation_reset: true,
+            generation_cameras: (Mat4::IDENTITY, Mat4::IDENTITY, Mat4::IDENTITY, (0.1, 1000.0)),
+            fsr_frame_gen: Default::default(),
             writes: Default::default(),
             parts: Default::default(),
             unresolved: Default::default(),
@@ -1882,6 +1917,9 @@ impl Renderer3D {
         self.shadows.tally_memory(t);
         self.platform_upscale.tally_memory(t);
         self.fsr.tally_memory(t);
+        #[cfg(feature = "dlss")]
+        self.dlss.tally_memory(t);
+        self.fsr_frame_gen.tally_memory(t);
         if let Some(gi) = &self.gi {
             gi.tally_memory(t);
         }
@@ -2143,19 +2181,33 @@ impl Renderer3D {
         // switch to it now, as the next frame would, so nothing built here
         // is rebuilt for the new format.
         self.prepare_stencil(device);
-        let (built, total) = self.shaders.warm_step(deadline);
+        let (crowds, stencil) = (&self.crowds, &self.stencil);
+        let (built, total) = self
+            .shaders
+            .warm_step(deadline, self.shader_checks.is_empty(), || shaders::Companions {
+                crowds: crowds.parts(),
+                stencil: stencil.parts(),
+            });
+        self.adopt_crowd_parts();
         // Then the stencil materials' own pipelines, all at once (few).
         let (stencil_built, stencil_total) = if built >= total { self.stencil.warm() } else { (0, 0) };
-        (built + stencil_built, total + stencil_total)
+        // And the screen effects' passes built when an effect first turns
+        // on (auto exposure), which no material shader covers.
+        let (post_built, post_total) = if built >= total { self.post.warm(device) } else { (0, 1) };
+        (built + stencil_built + post_built, total + stencil_total + post_total)
     }
 
     /// Builds the listed pipeline variants until `deadline`: (built, total).
     pub fn warm_pipelines_listed(
         &mut self,
+        device: &wgpu::Device,
         listed: &[(u64, u8)],
         deadline: Option<crate::perf::Instant>,
     ) -> (usize, usize) {
-        self.shaders.warm_listed(listed, deadline)
+        let (built, total) = self.shaders.warm_listed(listed, deadline);
+        // The screen effects' passes too (see `warm_pipelines_until`).
+        let (post_built, post_total) = if built >= total { self.post.warm(device) } else { (0, 1) };
+        (built + post_built, total + post_total)
     }
 
     /// The pipeline variants built beyond the plain ones.
@@ -2176,6 +2228,48 @@ impl Renderer3D {
     /// Saves the driver's pipeline cache (see `Graphics::save_pipeline_cache`).
     pub fn save_pipeline_cache(&self) -> std::io::Result<usize> {
         self.shaders.save_disk_cache()
+    }
+
+    /// Builds a change of the material shaders' parts off the frame
+    /// (`true`, as in a game) or inside it (the tests' default).
+    #[cfg(test)]
+    pub fn build_parts_off_frame(&mut self, off_frame: bool) {
+        self.shaders.build_parts_off_frame(off_frame);
+    }
+
+    /// Waits for the material shaders' composition the frames last asked
+    /// for (see `Shaders::set_parts`) and puts it in place: what the next
+    /// frame draws is then composed with the parts it wants.
+    #[cfg(test)]
+    pub fn settle_shader_parts(&mut self) -> bool {
+        let (crowds, stencil) = (&self.crowds, &self.stencil);
+        let changed = self
+            .shaders
+            .settle_parts(shaders::Wait::Done, self.shader_checks.is_empty(), || {
+                shaders::Companions {
+                    crowds: crowds.parts(),
+                    stencil: stencil.parts(),
+                }
+            });
+        self.adopt_crowd_parts();
+        changed
+    }
+
+    /// The material shaders being composed again for new parts (a shadow
+    /// filter or light shaft mode chosen after the first frame): (sets
+    /// built, sets), `None` once they are composed as the frames last
+    /// asked. A change not yet started counts as nothing built of one.
+    pub fn shader_rebuild_progress(&self) -> Option<(usize, usize)> {
+        if self.shaders.parts_settled() {
+            return None;
+        }
+        Some(self.shaders.parts_progress().unwrap_or((0, 1)))
+    }
+
+    /// Whether the material shaders are composed as the frames last asked.
+    #[cfg(test)]
+    pub fn shader_parts_settled(&self) -> bool {
+        self.shaders.parts_settled()
     }
 
     /// Whether every variant of shader `id` is built.
@@ -2448,6 +2542,18 @@ impl Renderer3D {
         self.fsr_on
     }
 
+    /// Whether DLSS can upscale on `device` (`Upscaler::Dlss`; FSR stands in
+    /// where it can't).
+    pub(super) fn dlss_usable(&mut self, device: &wgpu::Device) -> bool {
+        #[cfg(feature = "dlss")]
+        return self.dlss.usable(device);
+        #[cfg(not(feature = "dlss"))]
+        {
+            let _ = device;
+            false
+        }
+    }
+
     /// Whether the engine's own temporal upscaler (not the platform's)
     /// scales this frame (test hook).
     #[cfg(test)]
@@ -2466,15 +2572,38 @@ impl Renderer3D {
     /// `output`: a command buffer to submit after this frame's and the UI's.
     /// `None` when it can't be made (frame generation off, no motion this
     /// frame, or the generator failing: the reason is printed once).
+    /// With `fsr`, AMD's generator (`fsr_fg.rs`) makes it, else MetalFX's.
     pub(crate) fn generate_frame(
         &mut self,
-        device: &wgpu::Device,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
         (previous, current, ui, output): (&wgpu::Texture, &wgpu::Texture, &wgpu::Texture, &wgpu::Texture),
         delta_time: f32,
+        fsr: bool,
     ) -> Option<wgpu::CommandBuffer> {
         // A cut, a resize or the first frame: nothing to generate from.
         if !self.frame_generation || self.generation_reset {
+            self.fsr_frame_gen.skip();
             return None;
+        }
+        if fsr {
+            let targets = self.targets.as_ref()?;
+            let velocity = targets.velocity.as_ref()?.velocity();
+            let (jittered, current_camera, previous_camera, planes) = self.generation_cameras;
+            let input = crate::render::fsr_fg::FgInput {
+                previous,
+                current,
+                ui,
+                output,
+                depth: &targets.depth_read,
+                velocity,
+                jittered,
+                current_camera,
+                previous_camera,
+                planes,
+                fov_y: self.generation_camera.fov_y_degrees.to_radians(),
+                reset: false,
+            };
+            return self.fsr_frame_gen.generate(device, queue, &input);
         }
         let input = crate::render::metalfx::InterpolateInput {
             previous,
@@ -2491,7 +2620,17 @@ impl Renderer3D {
     /// Frame generation's GPU time per generated frame (ms) since the last
     /// call, and the frames it covers.
     pub(crate) fn take_generation_gpu(&self) -> (f64, u32) {
+        let fsr = self.fsr_frame_gen.take_gpu();
+        if fsr.1 > 0 {
+            return fsr;
+        }
         self.platform_upscale.take_interpolation_gpu()
+    }
+
+    /// After the frame generator's commands were submitted (its GPU time is
+    /// read back).
+    pub(crate) fn generation_submitted(&self) {
+        self.fsr_frame_gen.submitted();
     }
 
     /// Whether the platform upscaler (`Upscaler::MetalFxSpatial`) scales

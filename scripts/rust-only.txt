@@ -25,8 +25,8 @@ Query::with_lookup               ecs.md            # generic borrows; component 
 World::get_many_mut              ecs.md            # same
 World::query_ref                 ecs.md            # C and C++ queries read through component pointers and need no exclusive borrow
 SystemView                       system-access.md  # C and C++ systems take the whole ctx and declare access by name
-Storage::write_json              storage.md        # generic over Rust types; serialize yourself and storage_write the bytes
-Storage::read_json               storage.md        # storage_read the bytes and parse them yourself
+Storage::write_json              storage.md        # generic over Rust types; C and C++ save a reflected resource (storage_write_json<T>, ponko_resource_json)
+Storage::read_json               storage.md        # same: storage_read_json<T> and ponko_resource_set_json load it back into the resource
 SaveFormat                       storage.md        # C and C++ save slots are JSON; a binary save goes through Rust for now
 Storage::save_world_in_background  storage.md      # C and C++ save slots on the game's thread with ponko_ctx_save_world
 UiAccessAdapter::for_ns_view     ui.md             # needs a Rust Ui; the engine's window gets the adapter; ponko_ui_access_* give a snapshot
@@ -49,7 +49,7 @@ Net::web_addr                    networking.md     # same
 NetMessages::accept_web          networking.md     # same
 NetMessages::join_web            networking.md     # same
 NetMessages::web_addr            networking.md     # same
-GltfScene::nav_source            blender.md        # read the nodes and their places with ponko_gltf_scene_load, and bake from mesh data of your own (ponko_nav_sources_add_mesh)
+GltfScene::nav_source            blender.md        # read the nodes and their places with ponko_ctx_load_gltf_scene, and bake from mesh data of your own (ponko_nav_sources_add_mesh)
 LobbyClient::join_web            lobby.md          # C and C++ lobby clients join over UDP, so a C or C++ web game has none
 Signaling                        webrtc.md         # C and C++ WebRTC endpoints are signaled through a lobby client (ponko_net_messages_rtc_host, _rtc_join)
 RtcConfig::turn                  webrtc.md         # not bound yet: C and C++ WebRTC endpoints take STUN servers only (stun_urls)
@@ -87,6 +87,7 @@ Post::film_grain_response        3d.md             # not bound yet; as film_grai
 TargetCamera::cull_rect          3d.md             # not bound yet; C and C++ target cameras cull with their whole view (the default)
 TargetCamera::mesh_swaps         3d.md             # not bound yet; C and C++ target cameras draw every model with its own mesh (the default)
 TargetCamera::layer_reach        3d.md             # not bound yet; C and C++ target cameras draw models out to their far plane (the default)
+TargetCamera::collect_only       3d.md             # not bound yet; C and C++ target cameras that are pushed are drawn (the default)
 Material::fog_limit              3d.md             # not bound yet; C and C++ materials take the fog in full (the default)
 Icon::parts                      3d.md             # not bound yet; C and C++ icons draw one mesh
 SkeletonData::add_bone           skeleton2d.md     # C and C++ skeletons come from files (Ponko's format or a Spine export) through the assets

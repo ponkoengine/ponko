@@ -64,6 +64,7 @@ pub struct PonkoPenetration3D {
 /// let s = unsafe { ponko_ctx_cast_box3d(std::ptr::null_mut(), Default::default(), Default::default(), ponko_quat_identity(), Default::default(), 1.0, ponko_query_filter3d(), &mut found, &mut hit) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_cast_box3d_ex")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_cast_box3d(
@@ -104,6 +105,7 @@ pub unsafe extern "C" fn ponko_ctx_cast_box3d(
 /// let s = unsafe { ponko_ctx_overlap_point3d(std::ptr::null_mut(), Default::default(), ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_overlap_point3d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_overlap_point3d(
     ctx: *mut PonkoCtx,
@@ -129,6 +131,7 @@ pub unsafe extern "C" fn ponko_ctx_overlap_point3d(
 /// let s = unsafe { ponko_ctx_closest_point3d(std::ptr::null_mut(), Default::default(), 10.0, ponko_query_filter3d(), &mut found, &mut hit) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_closest_point3d_ex")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_closest_point3d(
     ctx: *mut PonkoCtx,
@@ -157,6 +160,7 @@ pub unsafe extern "C" fn ponko_ctx_closest_point3d(
 /// let s = unsafe { ponko_ctx_penetrations3d(std::ptr::null_mut(), ponko_collider3d_sphere(0.5), Default::default(), ponko_quat_identity(), ponko_query_filter3d(), std::ptr::null_mut(), 0, std::ptr::null_mut()) };
 /// assert_eq!(s, PonkoStatus::PONKO_INVALID_ARGUMENT);
 /// ```
+#[deprecated(note = "ABI 3 removes this fixed-layout form; use ponko_ctx_penetrations3d_ex")]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn ponko_ctx_penetrations3d(

@@ -96,11 +96,33 @@ pub struct TextureTransformOverrides {
 
 impl TextureTransformOverrides {
     /// The override for a map, or `None` if it inherits the material's transform.
+    ///
+    /// ```
+    /// use ponko::render::{TextureMap, TextureTransform, TextureTransformOverrides};
+    ///
+    /// let mut overrides = TextureTransformOverrides::default();
+    /// assert_eq!(overrides.get(TextureMap::BaseColor), None);
+    /// overrides.set(TextureMap::BaseColor, Some(TextureTransform::IDENTITY));
+    /// assert_eq!(overrides.get(TextureMap::BaseColor), Some(TextureTransform::IDENTITY));
+    /// ```
     pub fn get(&self, map: TextureMap) -> Option<TextureTransform> {
         (self.mask & (1 << map as usize) != 0).then_some(self.transforms[map as usize])
     }
 
     /// Sets an override, or clears it with `None`.
+    /// Clearing it restores the material's transform for that map. The
+    /// choice of primary or secondary UV coordinates is separate.
+    ///
+    /// ```
+    /// use ponko::render::{TextureMap, TextureTransform, TextureTransformOverrides};
+    ///
+    /// let mut overrides = TextureTransformOverrides::default();
+    /// overrides.set_uv1(TextureMap::BaseColor, true);
+    /// overrides.set(TextureMap::BaseColor, Some(TextureTransform::IDENTITY));
+    /// overrides.set(TextureMap::BaseColor, None);
+    /// assert!(overrides.get(TextureMap::BaseColor).is_none());
+    /// assert!(overrides.uses_uv1(TextureMap::BaseColor));
+    /// ```
     pub fn set(&mut self, map: TextureMap, transform: Option<TextureTransform>) {
         let bit = 1 << map as usize;
         self.transforms[map as usize] = transform.unwrap_or_default();

@@ -424,8 +424,9 @@ fn a_recorded_manifest_warms_what_the_frames_needed() {
         return;
     };
     two_level_scene(&mut rig);
-    let (built, total) = rig.renderer.warm_pipelines_listed(&recorded, None);
-    assert_eq!((built, total), (recorded.len(), recorded.len()));
+    let (built, total) = rig.renderer.warm_pipelines_listed(&rig.device, &recorded, None);
+    // The listed variants and the screen effects' passes (one set).
+    assert_eq!((built, total), (recorded.len() + 1, recorded.len() + 1));
     camera_at(&mut rig.ctx, distance_for(0.475));
     let faded = count(&rig.draw());
     assert_eq!(

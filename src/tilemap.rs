@@ -1,6 +1,8 @@
 //! Tilemaps: grids of tiles from a [`SpriteSheet`], drawn only where the
 //! camera looks.
 //!
+//! See [Tiles](https://ponko.dev/guide/tiles.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `tiles.md`. Game: Ember Hop's Tiled levels,
 //! autotiled ground and tile colliders, packaged and played by the list of checks (recorded on
 //! macOS). Tests: `tests/tilemaps.rs`, `tests/tiles.rs`, `tests/tilemap_physics.rs`. Platforms:

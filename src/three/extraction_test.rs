@@ -1549,6 +1549,31 @@ fn a_still_scene_looks_at_no_model_and_a_moving_camera_culls_from_what_is_kept()
 }
 
 #[test]
+fn a_frame_whose_meshes_changed_looks_only_at_the_models_drawing_them() {
+    SERIAL.set(Some(false));
+    let mut scene = Scene::new(1500);
+    scene.check("first");
+    followed(&mut scene, "still", Some(0));
+    let users = (scene.models.iter())
+        .filter(|&&e| scene.world.get::<Model>(e).unwrap().mesh.id & crate::three::SLOT_MASK == 1)
+        .count();
+    assert!(users > 0 && users < scene.models.len() / 4);
+    // Mesh 1's bounds grow, then it is freed and comes back: its models,
+    // and only they, are worked out again (`check` compares with a frame
+    // built from nothing).
+    scene.assets.bounds[1] = (Vec3::ZERO, 12.0);
+    followed(&mut scene, "a mesh grew", Some(users));
+    scene.assets.bounds[1] = (Vec3::ZERO, -1.0);
+    followed(&mut scene, "a mesh freed", Some(users));
+    scene.assets.bounds[1] = (Vec3::ZERO, 1.0);
+    followed(&mut scene, "and back", Some(users));
+    // A mesh streams in that no model draws yet: nothing to look at.
+    scene.assets.bounds.push((Vec3::ZERO, 1.0));
+    followed(&mut scene, "a new mesh", Some(0));
+    followed(&mut scene, "still", Some(0));
+}
+
+#[test]
 fn every_edit_is_followed_by_a_frame_that_looks_only_at_what_changed() {
     use crate::camera::RenderLayers;
     SERIAL.set(Some(false));

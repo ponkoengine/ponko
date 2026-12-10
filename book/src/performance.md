@@ -1439,19 +1439,22 @@ Measured on an Apple M4 Max, macOS 27, Rust 1.100, the test profile
 (optimized, with debug assertions), on a machine under heavy load from
 other builds (load average about 45). Allocation counts don't depend on
 the load; these numbers make no claim about time. "Before" is `main` at
-`08a39bc`.
+`08a39bc`, counted over the whole frame: until then the profiler started
+its count after the retained UI's update at the start of the frame and
+missed what that allocated (the UI screen's relayout, Shard Grove's 3D
+panels).
 
 | Scene | Before | After | What is left |
 |---|---|---|---|
 | Empty game | 0.00 | 0.00 | |
 | 2D: 2,000 sprites, 200 falling bodies, a 64 x 64 tile map | 0.74 | 0.74 | rapier's own step as bodies fall asleep (and its debug-build graph checks) |
-| UI screen: a menu, a label changed every frame, drawn text | 0.00 | 0.00 | |
+| UI screen: a menu, a label changed every frame, drawn text | 2.00 | 2.00 | taffy lays the menu out again for the changed label: its item and line vectors |
 | Particles: three emitters | 0.00 | 0.00 | |
 | Audio: two looping sounds, a short one twice a second | 0.00 | 0.00 | |
 | Animated skinned 3D: twelve walking characters | 0.03 | 0.03 | none every frame (now and then another thread of the process) |
 | Coin Dash walk-through | 13.04 | 13.04 | the HUD: its lines are formatted into new strings in a new list every frame |
 | Ember Hop walk-through | 36.68 | 36.68 | loading levels, saving at braziers, the HUD's strings, rapier |
-| Shard Grove walk-through | 57.61 | 57.61 | rapier's contact manifolds, `navmesh-rs` queries |
+| Shard Grove walk-through | 64.67 | 64.67 | rapier's contact manifolds, `navmesh-rs` queries, the 3D UI panels |
 | Drawn 2D frame (sprites, tile map, particles, UI, text) | 106.30 | 106.30 | wgpu and Metal |
 | Drawn 3D frame (64 cubes, six skinned characters) | 65.02 | 65.02 | wgpu and Metal |
 

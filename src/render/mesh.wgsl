@@ -796,9 +796,11 @@ fn cascade_light(i: i32, c: vec4<f32>) -> f32 {
     if soft < 1.5 {
         return textureSampleCompareLevel(shadow_map, shadow_sampler, c.xy, i, c.z);
     }
+    // ---- tent filters: begin ----
     if soft > 4.5 {
         return ponko_cascade_tent(i, c, select(3, 4, soft > 5.5));
     }
+    // ---- tent filters: end ----
     if soft < 2.5 {
         var four = 0.0;
         for (var y = -1; y <= 1; y += 2) {

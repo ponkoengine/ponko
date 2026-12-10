@@ -1,6 +1,8 @@
 //! ECS diagnostics for tools and agents: archetype layouts, component
 //! storage and the system schedule, as stable, machine-readable data.
 //!
+//! See [The control endpoint](https://ponko.dev/guide/control.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `control.md`. Game: none. Tests:
 //! `tests/control.rs`, `tests/console.rs`. Platforms: Linux, macOS and Windows, headless (the
 //! workspace tests in the list of checks). Graphics: not involved. Missing: a reference game that

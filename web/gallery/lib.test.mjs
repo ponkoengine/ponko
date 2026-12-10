@@ -75,6 +75,13 @@ test("the gallery has 2D examples, a 3D scene and a compute simulation that runs
   assert.ok(compute?.moves, "the compute demo says what moves, so the check sees it simulate");
 });
 
+test("the UI demos press Escape, which once left their window empty", () => {
+  const entries = parseManifest(manifestText);
+  for (const name of ["ui_menu", "ui_shop", "ui_widgets"]) {
+    assert.ok(entries.find((e) => e.example === name)?.keys?.includes("Escape"), `${name} presses Escape`);
+  }
+});
+
 test("examples.json keeps one example per line, so adding one is a one-line change", () => {
   const lines = manifestText.trim().split("\n");
   assert.equal(lines[0], "[");
@@ -93,6 +100,9 @@ test("a manifest with a missing, unknown or bad field is refused with the exampl
   assert.throws(() => parse([entry({ features: "3d" })]), /"features" must be a list/);
   assert.throws(() => parse([entry({ moves: "" })]), /"moves" must say what moves/);
   assert.equal(parse([entry({ moves: "the ripples" })])[0].moves, "the ripples");
+  assert.throws(() => parse([entry({ keys: [] })]), /"keys" must be a list of key codes/);
+  assert.throws(() => parse([entry({ keys: ["space"] })]), /"keys" must be a list of key codes/);
+  assert.deepEqual(parse([entry({ keys: ["Space", "KeyW", "ArrowLeft", "Digit1"] })])[0].keys, ["Space", "KeyW", "ArrowLeft", "Digit1"]);
   assert.throws(() => parse([entry(), entry()]), /battle: is listed twice/);
   assert.throws(() => parse([entry({ example: "../x" })]), /may only hold/);
   assert.throws(() => parseManifest("{}"), ManifestError);

@@ -41,6 +41,17 @@
 #include <variant>
 #include <vector>
 
+// The wrapper calls C functions that ponko.h marks deprecated (the ones ABI 3
+// replaces; see the guide's "The 1.0 C ABI"), behind methods that stay. Keep
+// those marks from warning in programs that define PONKO_WARN_DEPRECATED.
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#elif defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#endif
+
 // ---- math on the C types (global, so it works without `using namespace`) ----
 /// Component-wise arithmetic on the C vector types (global, so it works without `using namespace ponko`);
 /// `==` compares exactly, with no tolerance.
@@ -1437,6 +1448,9 @@ enum class upscaler : std::uint32_t {
     metalfx_temporal = PONKO_UPSCALER_METALFX_TEMPORAL,
     /// AMD FSR 3.1's temporal upscaler: any GPU with compute shaders; elsewhere the temporal upscaler.
     fsr = PONKO_UPSCALER_FSR,
+    /// NVIDIA DLSS (experimental, built with the `dlss` feature): Vulkan on an NVIDIA RTX GPU;
+    /// elsewhere FSR.
+    dlss = PONKO_UPSCALER_DLSS,
 };
 /// Whether a camera draws `ctx.debug`'s 3D lines and labels (the `debug_draw` of camera3d_ex and
 /// target_camera_ex, Rust `Camera::debug_draw`); set it with `static_cast<std::uint32_t>(...)`.
@@ -2668,7 +2682,7 @@ public:
     /// `e`'s 2D collider with its groups and polygon corners. Throws (kind not found) if it has none.
     collider_ex get_collider_ex(entity e) const {
         collider_ex c = collider_ex_header();
-        detail::check(ponko_get_collider_ex(raw_, e, &c));
+        detail::check(ponko_collider_ex(raw_, e, &c));
         return c;
     }
     /// `e`'s 2D collider groups.
@@ -2935,6 +2949,22 @@ public:
         raw.reserve(fields.size());
         for (const auto& f : fields) raw.push_back(f.raw);
         detail::check(ponko_resource_reflect(raw_, detail::type_name<T>().c_str(), sizeof(T), alignof(T), raw.data(), raw.size()));
+    }
+    /// The world's resource `T` as JSON text (an object of the fields reflect_resource described):
+    /// what storage_write_json saves. Throws ponko::error (kind PONKO_ERROR_NOT_FOUND) if `T` isn't
+    /// reflected or the world has none.
+    template<class T> std::string resource_json() const {
+        valid();
+        const std::string name = detail::type_name<T>();
+        return detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_resource_json(raw_, name.c_str(), b, c, n); });
+    }
+    /// Sets the world's resource `T` from JSON text, adding it if missing: an object changes only the
+    /// fields it names, so a file saved before a field existed keeps that field's value. Throws
+    /// ponko::error (kind PONKO_ERROR_JSON) for text that isn't JSON or doesn't fit `T`'s reflected
+    /// fields, leaving the resource as it was; kind PONKO_ERROR_NOT_FOUND if `T` isn't reflected.
+    template<class T> void set_resource_json(const std::string& json) {
+        valid();
+        detail::check(ponko_resource_set_json(raw_, detail::type_name<T>().c_str(), json.c_str()));
     }
     /// Every entity with reflected components as JSON, with its id.
     std::string save() const {
@@ -8461,6 +8491,19 @@ public:
         if (!bytes) return std::nullopt;
         return std::string(bytes->begin(), bytes->end());
     }
+    /// Saves the world's resource `T` (described with world().reflect_resource) as the stored JSON file
+    /// `name`, safely, like storage_write (Rust `Storage::write_json`). Throws ponko::error if `T` isn't
+    /// reflected or present, or the write fails.
+    template<class T> void storage_write_json(const char* name) { storage_write(name, world().resource_json<T>()); }
+    /// Loads the stored JSON file `name` into the world's resource `T` (Rust `Storage::read_json`), adding
+    /// it if missing; the file's fields merge into it. False if there is no such file (a first run).
+    /// Throws ponko::error (kind PONKO_ERROR_JSON) for a damaged file, leaving `T` as it was.
+    template<class T> bool storage_read_json(const char* name) {
+        auto text = storage_read_text(name);
+        if (!text) return false;
+        world().set_resource_json<T>(*text);
+        return true;
+    }
     /// Whether the game can keep files at all (Rust `storage.is_available`): false without an app id or
     /// data folder, when every other storage call throws.
     bool storage_is_available() { bool a = false; detail::check(ponko_ctx_storage_is_available(raw_, &a)); return a; }
@@ -12938,7 +12981,7 @@ inline std::string spawn_point_name(ctx& c, entity e) {
 /// "transform", "world", "extras", "mesh", "light"}], "spawn_points":
 /// [{"name", "transform"}]}. Throws with the file and node on an error.
 inline std::string gltf_scene_json(ctx& c, const char* path) {
-    return detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_gltf_scene_load(c.raw(), path, b, n, len); });
+    return detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_ctx_load_gltf_scene(c.raw(), path, b, n, len); });
 }
 /// The JSON Schema of the custom properties the game reads (the ponko:
 /// keys and every reflected component), as `ponko schema` writes it.
@@ -13781,4 +13824,9 @@ inline void counted_delete(void* p) noexcept {
     void operator delete[](void* p) noexcept { ::ponko::detail::counted_delete(p); } \
     void operator delete(void* p, std::size_t) noexcept { ::ponko::detail::counted_delete(p); } \
     void operator delete[](void* p, std::size_t) noexcept { ::ponko::detail::counted_delete(p); }
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#elif defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 #endif

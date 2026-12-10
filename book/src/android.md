@@ -271,13 +271,18 @@ Debug builds on the emulator crash in its Vulkan driver, which fails on
 the names wgpu gives its objects in debug builds; packages are release
 builds, which run.
 
-**A phone's settings.** There is no separate mobile preset: a 3D game on a
-phone starts at `GraphicsQuality::Low` (two-thirds render scale with
-sharpening, two shadow cascades, no ambient occlusion, reflections or
-global illumination; [Graphics quality](3d.md#graphics-quality)) and lets
-the [quality autotuner](3d.md#optional-scene-quality-autotuning) move the
-render scale and shadow resolution to hold its frame rate. 2D games need
-nothing. Phones keep a frame rate only as long as they stay cool, so check
+**A phone's settings.** There is no separate mobile preset, and the
+engine doesn't pick one for a phone: a 3D game starts with the same scene
+settings as on a desktop. Choose in setup. `GraphicsQuality::Low`
+(`ctx.scene3d.set_quality(GraphicsQuality::Low)`: two-thirds render scale
+with sharpening, two shadow cascades, no ambient occlusion, reflections or
+global illumination; [Graphics quality](3d.md#graphics-quality)) is the
+usual start for a phone. To let the
+[quality autotuner](3d.md#optional-scene-quality-autotuning) move the
+render scale and shadow resolution to hold the frame rate instead, turn it
+on with `ctx.scene3d.set_quality_autotune`. `set_quality` pins those two
+settings, so after a preset the autotuner leaves them where the preset put
+them. 2D games need nothing. Phones keep a frame rate only as long as they stay cool, so check
 on a phone over minutes, not seconds.
 
 ## Checking on the emulator

@@ -1,4 +1,7 @@
-//! Text: fonts, a glyph atlas filled on demand, and layout.
+//! Load fonts and lay out text for drawing. Use [`TextAlign`] to align
+//! UI labels to the start, center, or end of a line.
+//!
+//! See [Cameras, text and UI](https://ponko.dev/guide/camera-ui.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `camera-ui.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS) (Ember Hop's following camera,

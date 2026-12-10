@@ -1,5 +1,7 @@
 //! The world origin: where the game's 3D coordinates sit in a larger world.
 //!
+//! See [Large worlds](https://ponko.dev/guide/3d.html#large-worlds) in the guide.
+//!
 //! **Maturity: tested**, no guide chapter. The 3D chapter's "Large worlds" section shows it. Game:
 //! none. Tests: `tests/origin.rs`, the unit tests at the bottom of this file and
 //! `crates/ponko_ffi/tests/origin.rs`. Platforms: macOS, headless. Graphics: not involved. Missing:
@@ -27,6 +29,10 @@
 //!   draws between (moved, not made again: contacts, velocities and sleep
 //!   carry on);
 //! - sounds playing at a fixed place;
+//! - with the `navmesh` feature, the `d3::NavMesh` resource (its queries
+//!   and obstacles turn positions by the shift, with nothing baked again),
+//!   every `d3::NavAgent`'s destination and path, and every
+//!   `d3::NavObstacle`;
 //! - the renderer: instance batches and instance cells, crowds (their
 //!   clips play on), 3D particles,
 //!   [`Trail3D`](crate::d3::Trail) points, the sky kit's clouds, the
@@ -112,7 +118,14 @@ pub struct WorldOrigin {
 }
 
 impl WorldOrigin {
-    /// The absolute position of local zero.
+    /// The absolute position of the local origin, in 64-bit world units.
+    /// It changes when the game shifts its origin.
+    ///
+    /// ```
+    /// use ponko::{math::DVec3, origin::WorldOrigin};
+    ///
+    /// assert_eq!(WorldOrigin::default().position(), DVec3::ZERO);
+    /// ```
     #[must_use]
     pub fn position(&self) -> DVec3 {
         self.position
@@ -248,6 +261,18 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
     }
     #[cfg(feature = "physics3d")]
     ctx.physics3d.shift_origin(delta);
+    #[cfg(feature = "navmesh")]
+    {
+        if let Some(nav) = ctx.world.get_resource_mut::<crate::d3::NavMesh>() {
+            nav.shift_origin(delta);
+        }
+        ctx.world
+            .query::<&mut crate::d3::NavAgent>()
+            .for_each(|a| a.shift_origin(delta));
+        ctx.world
+            .query::<&mut crate::d3::NavObstacle>()
+            .for_each(|o| o.shift_origin(delta));
+    }
     ctx.audio.shift_origin(delta);
     ctx.gfx.shift_origin(delta);
     let origin = ctx.gfx.world_origin().position();

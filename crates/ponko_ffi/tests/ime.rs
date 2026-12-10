@@ -1,6 +1,7 @@
 //! IME composition through the C API (#410): feeding compositions, the
 //! IME requests, the retained UI's preedit and caret area, and scenario
 //! steps, in headless runs.
+#![allow(deprecated)] // also covers the fixed-layout forms ABI 3 removes (#390)
 use ponko_ffi::*;
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};

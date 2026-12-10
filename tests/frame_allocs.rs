@@ -208,7 +208,11 @@ const BOUNDS: [(&str, f32, &str); 5] = [
         1.2,
         "rapier's own step: the bodies falling asleep, and its debug-build checks",
     ),
-    ("UI screen with text", 0.25, "none"),
+    (
+        "UI screen with text",
+        2.25,
+        "taffy's flexbox lays the menu out again for the label that changed: its item and line vectors",
+    ),
     ("particles", 0.25, "none"),
     ("audio playing", 0.25, "none"),
 ];

@@ -168,17 +168,40 @@ src/render/metalfx/macos.rs | make_temporal | src/render/upscale_render_test.rs:
 src/render/metalfx/macos.rs | temporal_support | src/render/upscale_render_test.rs::metalfx_temporal_rebuilds_detail_where_it_runs_and_hands_over_to_the_temporal_upscaler_elsewhere | gpu
 src/render/metalfx/macos.rs | with_device | src/render/upscale_render_test.rs::metalfx_spatial_scales_the_frame_where_it_runs_and_stretches_elsewhere | gpu
 src/render/memory.rs | metal_allocated_bytes | src/render/gpu_memory_render_test.rs::adapter_figure_child | gpu
+# Frame generation's presented pacing on Direct3D 12: the swap chain's
+# statistics, read through wgpu's DX12 surface.
+src/render/gpu.rs | dxgi_statistics | src/render/gpu.rs::swap_chain_statistics_are_read_without_failing | windows
 src/render/memory.rs | dxgi_video_memory | src/render/memory.rs::dxgi_reports_the_video_memory_of_a_real_adapter | windows
-# DLSS detection (feature `dlss`, experimental): NGX started, asked and shut
-# down on the Direct3D 12 device behind wgpu's. Windows only, and only with
-# NVIDIA's DLSS SDK in PONKO_DLSS_SDK (the engine has none of it), so it runs
-# on a Windows test machine with the SDK, by hand: `cargo test -p ponko
-# --features dlss --lib -- dlss` (on Direct3D 12, the default adapter there,
-# or WGPU_BACKEND=dx12). Without an NVIDIA RTX GPU NGX doesn't start, so the
-# block of ngx_query that reads NGX's capability parameters runs only on an
-# RTX GPU, which no test machine of this project has yet.
+# DLSS (feature `dlss`, experimental): NGX started, asked and shut down on
+# the Vulkan or Direct3D 12 device behind wgpu's, the window's Vulkan
+# instance and device opened with the extensions NGX asks for, and the
+# upscaler's NGX session. Windows only, and only with NVIDIA's DLSS SDK in
+# PONKO_DLSS_SDK (the engine has none of it), so it runs on a Windows test
+# machine with the SDK, by hand: `cargo test -p ponko --features dlss --lib
+# -- dlss` on Direct3D 12 (WGPU_BACKEND=dx12) and on Vulkan
+# (WGPU_BACKEND=vulkan). Without an NVIDIA RTX GPU NGX doesn't start, so
+# the blocks that read NGX's capability parameters, create and evaluate the
+# feature (availability, Dlss::takes, the evaluation's barriers and
+# commands, the release in the drop) run only on an RTX GPU, which no test
+# machine of this project has yet; `examples/dlss_probe.rs` runs the whole
+# path there.
 src/render/dlss.rs | support | src/render/dlss.rs::asking_for_dlss_answers_without_crashing | windows
-src/render/dlss.rs | ngx_query | src/render/dlss.rs::asking_for_dlss_answers_without_crashing | windows
+src/render/dlss.rs | ngx_query_d3d12 | src/render/dlss.rs::asking_for_dlss_answers_without_crashing | windows
+src/render/dlss.rs | availability | src/render/dlss.rs::asking_for_dlss_answers_without_crashing | windows
+src/render/dlss.rs | required_extensions | src/render/dlss.rs::vulkan_with_ngx_extensions_opens_or_steps_aside | windows
+src/render/dlss.rs | vulkan_instance | src/render/dlss.rs::vulkan_with_ngx_extensions_opens_or_steps_aside | windows
+src/render/dlss.rs | request_vulkan_device | src/render/dlss.rs::vulkan_with_ngx_extensions_opens_or_steps_aside | windows
+src/render/dlss.rs | start | src/render/dlss.rs::asking_for_dlss_answers_without_crashing | windows
+src/render/dlss.rs | query | src/render/dlss.rs::asking_for_dlss_answers_without_crashing | windows
+src/render/dlss.rs | impl Send for Session | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
+src/render/dlss.rs | impl Sync for Session | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
+src/render/dlss.rs | impl Send for Feature | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
+src/render/dlss.rs | impl Sync for Feature | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
+src/render/dlss.rs | Dlss::drop | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
+src/render/dlss.rs | Dlss::open | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
+src/render/dlss.rs | Dlss::takes | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
+src/render/dlss.rs | Dlss::evaluate | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
+src/render/dlss.rs | barriers | src/render/dlss.rs::without_dlss_the_upscaler_stays_off | windows
 src/render/memory.rs | metal_video_memory | src/render/gpu_memory_render_test.rs::video_memory_child | gpu
 src/render/memory.rs | physical_memory | src/render/memory.rs::the_computers_memory_is_read_from_the_system | macos
 src/render/memory.rs | vulkan_video_memory | src/render/gpu_memory_render_test.rs::video_memory_child | gpu

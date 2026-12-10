@@ -583,9 +583,9 @@ fn wall_distance(ctx: &Ctx, at: Vec3) -> Option<f32> {
 Collision meshes work as query shapes too (`penetrations` takes any
 `d3::Shape`, and a mesh keeps the offset it was made with), and every
 query sees convex hulls, triangle meshes and heightfield terrain. From C:
-`ponko_ctx_cast_box3d`, `ponko_ctx_overlap_point3d`,
-`ponko_ctx_closest_point3d` and `ponko_ctx_penetrations3d` (the shape is a
-`PonkoCollider3D`; its settings other than the shape are ignored); C++
+`ponko_ctx_cast_box3d_ex`, `ponko_ctx_overlap_point3d_ex`,
+`ponko_ctx_closest_point3d_ex` and `ponko_ctx_penetrations3d_ex` with a
+`PonkoQueryFilterEx` (the shape is a `PonkoCollider3D`; its settings other than the shape are ignored); C++
 `ctx::cast_box3d`, `overlap_point3d`, `closest_point3d` and
 `penetrations3d`.
 

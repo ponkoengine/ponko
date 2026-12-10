@@ -5,9 +5,10 @@
 //! are made by `ponko textures` from the PNGs next to them.
 #![cfg(feature = "compressed-textures")]
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use ponko::assets::MemorySource;
 use ponko::inventory::AssetClass;
@@ -197,14 +198,13 @@ fn reload(path: &Path, edit: Vec<u8>) -> (Vec<u64>, u64) {
     let file = path.to_path_buf();
     Game::new("hot", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             if !ctx.assets.reloaded_textures().is_empty() {
                 log.lock().unwrap().push(ctx.time.sim_tick());
             }
             if ctx.time.sim_tick() == 2 {
-                std::thread::sleep(Duration::from_millis(50));
-                std::fs::write(&file, &edit).unwrap();
-                std::thread::sleep(Duration::from_millis(400));
+                common::reload::rewrite(&file, &edit);
             }
             *out.lock().unwrap() = ctx.asset_inventory().get(AssetClass::Texture).bytes;
         })
