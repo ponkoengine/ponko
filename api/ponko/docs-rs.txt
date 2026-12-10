@@ -5181,7 +5181,6 @@ pub fn ponko::gfx::Graphics::set_text_shaping(&mut self, ponko::text::TextShapin
 pub fn ponko::gfx::Graphics::set_texture_filter(&mut self, ponko::texture::Texture, ponko::texture::TextureFilter)
 pub fn ponko::gfx::Graphics::set_texture_mip_limit(&mut self, u32)
 pub fn ponko::gfx::Graphics::set_vsync(&mut self, bool)
-pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::sprite_count(&self) -> usize
 pub fn ponko::gfx::Graphics::text_image(&mut self, &str, ponko::text::Font, f32, ponko::color::Color) -> ponko::text::TextImage
 pub fn ponko::gfx::Graphics::text_shaping(&self) -> ponko::text::TextShaping
@@ -5297,6 +5296,7 @@ pub fn ponko::gfx::Graphics::reset_temporal_history(&mut self)
 pub fn ponko::gfx::Graphics::save_pipeline_cache(&self) -> core::io::error::Result<usize>
 pub fn ponko::gfx::Graphics::set_material_globals(&mut self, [glam::f32::sse2::vec4::Vec4; 16])
 pub fn ponko::gfx::Graphics::set_mesh_shadows(&mut self, ponko::render::Mesh, bool)
+pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::try_create_material(&mut self, ponko::render::MaterialDesc) -> core::result::Result<ponko::render::Material, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_mesh(&mut self, &ponko::render::MeshData, ponko::render::Material) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_plain_mesh(&mut self, &ponko::render::MeshData) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
@@ -17672,12 +17672,14 @@ pub fn ponko::terrain::LargeTerrain::layers(&self) -> ponko::camera::RenderLayer
 pub fn ponko::terrain::LargeTerrain::new(ponko::terrain::LargeTerrainDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [f32]) + core::marker::Send + core::marker::Sync + 'static) -> Self
 pub fn ponko::terrain::LargeTerrain::normal_at(&self, f32, f32) -> core::option::Option<glam::f32::vec3::Vec3>
 pub fn ponko::terrain::LargeTerrain::offset(&self) -> glam::f32::vec3::Vec3
+pub fn ponko::terrain::LargeTerrain::refresh_region(&mut self, &ponko::prelude::Ctx, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2)
 pub fn ponko::terrain::LargeTerrain::set_layers(&mut self, &mut ponko::prelude::Ctx, ponko::camera::RenderLayers)
 pub fn ponko::terrain::LargeTerrain::set_offset(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
 pub fn ponko::terrain::LargeTerrain::stats(&self) -> ponko::terrain::LargeTerrainStats
 pub fn ponko::terrain::LargeTerrain::try_new(ponko::terrain::LargeTerrainDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [f32]) + core::marker::Send + core::marker::Sync + 'static) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::terrain::LargeTerrain::update(&mut self, &mut ponko::prelude::Ctx)
 pub fn ponko::terrain::LargeTerrain::update_from(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
+pub fn ponko::terrain::LargeTerrain::with_colors(self, u32, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [u8]) + core::marker::Send + core::marker::Sync + 'static) -> Self
 impl core::fmt::Debug for ponko::terrain::LargeTerrain
 pub fn ponko::terrain::LargeTerrain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub struct ponko::terrain::LargeTerrainDesc
@@ -17707,6 +17709,7 @@ pub fn ponko::terrain::LargeTerrainDesc::fmt(&self, &mut core::fmt::Formatter<'_
 impl core::marker::Copy for ponko::terrain::LargeTerrainDesc
 impl core::marker::StructuralPartialEq for ponko::terrain::LargeTerrainDesc
 #[non_exhaustive] pub struct ponko::terrain::LargeTerrainStats
+pub ponko::terrain::LargeTerrainStats::builds: u64
 pub ponko::terrain::LargeTerrainStats::cpu_bytes: u64
 pub ponko::terrain::LargeTerrainStats::drawn: usize
 pub ponko::terrain::LargeTerrainStats::finest_level: u32
@@ -17714,6 +17717,8 @@ pub ponko::terrain::LargeTerrainStats::frees: u32
 pub ponko::terrain::LargeTerrainStats::gpu_bytes: u64
 pub ponko::terrain::LargeTerrainStats::loaded: usize
 pub ponko::terrain::LargeTerrainStats::loading: usize
+pub ponko::terrain::LargeTerrainStats::refreshing: usize
+pub ponko::terrain::LargeTerrainStats::swaps: u32
 pub ponko::terrain::LargeTerrainStats::update_ms: f32
 pub ponko::terrain::LargeTerrainStats::uploads: u32
 impl core::clone::Clone for ponko::terrain::LargeTerrainStats

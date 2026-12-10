@@ -577,3 +577,69 @@ fn a_colour_image_of_one_pixel_is_refused() {
         let _ = LargeTerrain::new(desc, ctx.gfx.default_material(), |_, _| {}).with_colors(1, |_, _| {});
     });
 }
+
+// ANCHOR: large_terrain_edit
+/// Craters dug so far (centre, radius, depth), read by the fill functions.
+type Craters = std::sync::Arc<std::sync::RwLock<Vec<(Vec2, f32, f32)>>>;
+
+fn dug(craters: &Craters, p: Vec2) -> f32 {
+    let craters = craters.read().unwrap();
+    craters
+        .iter()
+        .map(|&(at, radius, depth)| depth * (1.0 - p.distance(at) / radius).max(0.0))
+        .sum()
+}
+
+fn make_painted_world(ctx: &mut Ctx, craters: &Craters) -> LargeTerrain {
+    let desc = LargeTerrainDesc::new(vec2(-32_000.0, -32_000.0), 64_000.0, 8);
+    let (heights, colors) = (craters.clone(), craters.clone());
+    LargeTerrain::new(
+        desc,
+        ctx.gfx.default_material(),
+        move |region: &TerrainRegion, out: &mut [f32]| {
+            let n = region.count();
+            for (k, h) in out.iter_mut().enumerate() {
+                let p = region.point(k % n, k / n);
+                *h = ridges(p.x, p.y) - dug(&heights, p);
+            }
+        },
+    )
+    // A 32 × 32 colour image for every tile, at every level.
+    .with_colors(32, move |region: &TerrainRegion, out: &mut [u8]| {
+        let n = region.count();
+        for (k, pixel) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let p = region.point(k % n, k / n);
+            let field = ((p.x / 400.0).floor() + (p.y / 400.0).floor()).rem_euclid(2.0) == 0.0;
+            *pixel = match (dug(&colors, p) > 0.0, field) {
+                (true, _) => [90, 70, 55, 255],   // bare earth
+                (_, true) => [110, 150, 60, 255], // grass
+                _ => [200, 180, 100, 255],        // wheat
+            };
+        }
+    })
+}
+
+/// A crater at `at`: change what the fill functions give, then refresh
+/// the ground it covers.
+fn dig(ctx: &mut Ctx, world: &mut LargeTerrain, craters: &Craters, at: Vec2) {
+    craters.write().unwrap().push((at, 40.0, 12.0));
+    world.refresh_region(ctx, at - Vec2::splat(40.0), at + Vec2::splat(40.0));
+}
+// ANCHOR_END: large_terrain_edit
+
+#[test]
+fn the_guide_crater_shows_once_swapped_in() {
+    Game::new("t", 640, 360).run_headless(0, |ctx| {
+        let craters = Craters::default();
+        let mut world = make_painted_world(ctx, &craters);
+        // On a full-resolution height (7.8 m apart), the crater's lowest point.
+        let at = vec2(1000.0, 1000.0);
+        let eye = vec3(at.x, ridges(at.x, at.y) + 50.0, at.y);
+        settle(&mut world, ctx, eye);
+        let before = world.height_at(at.x, at.y).unwrap();
+        dig(ctx, &mut world, &craters, at);
+        settle(&mut world, ctx, eye);
+        let after = world.height_at(at.x, at.y).unwrap();
+        assert!((before - after - 12.0).abs() < 0.05, "{before} to {after}");
+    });
+}

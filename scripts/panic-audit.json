@@ -3125,6 +3125,18 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. InstanceBatch { id }     }     fn check_static_instance_mesh(&self, mesh: Mesh) {         assert!(",
     "site": "src/three/instances.rs:365"
   },
+  "src/three/large_terrain.rs:08697db14d74a6d7": {
+    "classification": "caller-contract",
+    "construction": "assert!( self.frame == 0, \"ponko: LargeTerrain::with_colors: call it where you make the terrain, before its first update\" )",
+    "reason": "Documented under Panics: tells the caller to add colours where the terrain is made, before its first update.",
+    "site": "src/three/large_terrain.rs:696"
+  },
+  "src/three/large_terrain.rs:40d571880c46f903": {
+    "classification": "caller-contract",
+    "construction": "assert!( (2..=MAX_COLOR_SIZE).contains(&size), \"ponko: LargeTerrain::with_colors: a tile's colour image is 2 to {MAX_COLOR_SIZE} pixels along a side (got {size})\" )",
+    "reason": "Documented under Panics: names the allowed image sizes and the size given.",
+    "site": "src/three/large_terrain.rs:692"
+  },
   "src/three/large_terrain.rs:8db6eddf378eaa5b": {
     "classification": "forwarded-error",
     "construction": "panic!(\"ponko: LargeTerrain::new: {e}\")",
