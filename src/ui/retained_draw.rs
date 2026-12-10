@@ -75,6 +75,14 @@ impl Ctx {
         input.composing = self.input.composing();
         self.console_overlay
             .prepare(&self.console, &mut self.ui, &self.input, &mut input);
+        // F6 and Shift+F6, or the shoulder buttons, move between floating
+        // windows.
+        let pad = |b| self.input.gamepads().iter().any(|&p| self.input.gamepad_pressed(p, b));
+        if (self.input.key_pressed(Key::F6) && !input.shift) || pad(GamepadButton::RightBumper) {
+            self.ui.focus_next_window();
+        } else if (self.input.key_pressed(Key::F6) && input.shift) || pad(GamepadButton::LeftBumper) {
+            self.ui.focus_previous_window();
+        }
         self.ui.pixels = self.gfx.scale_factor;
         self.ui.safe_area = Some(self.window.safe_area());
         self.ui.frame_with_text(self.window_size(), &input, &mut self.gfx.text);

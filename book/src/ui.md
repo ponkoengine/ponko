@@ -378,6 +378,10 @@ through to the world), and it doesn't make `wants_pointer()` or
 above it as usual. `ui.hide_hud(root)` takes it down (its nodes stay) and
 `ui.is_hud(root)` tells whether it is up; assistive technology reads it,
 inert, under the screens. Anything the player clicks belongs on a screen.
+Floating windows that sit beside the game, the player moving them about
+while still playing, go on a desk (`ui.desk()`, see [Floating
+windows](ui-widgets.md#floating-windows)): a screen whose bare background
+lets the pointer and the keys through to the world.
 
 ```rust
 # use ponko::prelude::*;
@@ -532,7 +536,8 @@ and each browser's, is checked by hand.
 
 `ctx.ui.wants_pointer()` includes immediate and retained UI, including captured
 drags. `ctx.ui.wants_keyboard()` reports retained keyboard/gamepad ownership
-while any screen is open (a HUD doesn't count). These queries do not erase raw game input: game code
+while any screen is open (a HUD doesn't count, nor a desk while no window on
+it has the focus). These queries do not erase raw game input: game code
 uses them to suppress world actions. UI screen changes cancel pointer capture,
 so releasing a dialog button cannot activate an underlying screen.
 

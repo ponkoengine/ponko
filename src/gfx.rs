@@ -1436,6 +1436,19 @@ impl Graphics {
         texture
     }
 
+    /// Replaces all of an engine texture's pixels (one from
+    /// [`make_texture`](Self::make_texture), which the game's
+    /// [`update_texture`](Self::update_texture) leaves alone as not the
+    /// game's). `rgba` holds the texture's width x height pixels. Nothing to
+    /// do headless.
+    pub(crate) fn update_engine_texture(&mut self, texture: Texture, rgba: &[u8]) {
+        if self.headless || rgba.len() != texture.width() as usize * texture.height() as usize * 4 {
+            return;
+        }
+        self.renderer()
+            .update_texture(texture.id, texture.width(), texture.height(), rgba);
+    }
+
     /// [`create_texture`](Self::create_texture) for the engine's own
     /// textures (UI shapes, glyph atlases): not the game's to free, and not
     /// counted by [`live_counts`](crate::ctx::Ctx::live_counts).

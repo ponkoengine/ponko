@@ -143,6 +143,9 @@ impl Ui {
             }
             n.key = Some(key);
         }
+        // The widgets' own words: window buttons, picker fields.
+        self.localize_windows(strings);
+        self.localize_pickers(strings);
         self.parse_rich();
     }
 }
