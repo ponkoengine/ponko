@@ -590,6 +590,15 @@ used release compiler flags and took 3.63–4.18 s with FXC and 0.86–0.91 s
 with DXC. These are renderer initialization timings from the stereo render
 test. Packaged release-game startup timing is tracked in [issue #678][dxc-issue].
 
+On a GTX 1650 SUPER with a Ryzen 5 2600 (Windows 11, driver
+32.0.16.2124), the release `3d` example from launch to exit with
+`PONKO_BENCH=1`, five runs each, took 18.0–19.7 s with FXC, 3.5–5.2 s with
+the Windows SDK's DXC 1.8.2502 found by the engine (median 3.65 s) and
+1.0–3.7 s on Vulkan (median 1.08 s). The stereo render test's three tests
+(six renderers, debug test build) took 40.3 s with FXC, 24.8 s with DXC
+and 5.8 s on Vulkan; with `WGPU_DEBUG=0 WGPU_VALIDATION=0` (the flags of a
+release build) 99.9 s, 23.1 s and 6.6 s.
+
 [dxc-release]: https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.9.2609
 [dxc-issue]: https://github.com/ponkoengine/ponko/issues/678
 
