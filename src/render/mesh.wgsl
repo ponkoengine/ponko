@@ -53,7 +53,7 @@ struct Frame {
     jitter: vec4<f32>,     // xy: this frame's jitter in pixels (0 without TAA); z: the mip bias (see texture_mip_bias)
     gi: array<vec4<f32>, 3>, // global illumination's probe grid (see gi.wgsl)
     sky_params: array<vec4<f32>, 4>, // a sky shader's values (`Sky::shader_params`)
-    sky_kit: array<vec4<f32>, 6>, // the sky kit's clouds, moon and cloud shadows (zero without it)
+    sky_kit: array<vec4<f32>, 8>, // the sky kit's clouds, moon, cloud shadows and sky sun (zero without it)
     fog_tint: array<vec4<f32>, 2>, // the height fog's tint toward the sun and away from it (rgb); [0].w: 1 when either isn't white
     terrain_height: array<vec4<f32>, 2>, // the terrain height map: [0] corner x, corner z, 1 / width, 1 / depth (0 without a map); [1] steps along x, steps along z, the height outside, 0
     render_origin: vec4<f32>, // xyz: camera-relative rendering's render origin (see ponko_render_origin), 0 with it off; w: 0

@@ -319,9 +319,9 @@ impl Renderer3D {
         (to_sun, camera, stars): (glam::Vec3, glam::Vec3, f32),
         size: (u32, u32),
         unjittered: (glam::Mat4, glam::Vec3),
-    ) -> [[f32; 4]; 6] {
+    ) -> [[f32; 4]; 8] {
         let Some(kit) = self.kit else {
-            return [[0.0; 4]; 6];
+            return [[0.0; 4]; 8];
         };
         let extra = self.extra;
         let Some(clouds) = self.clouds.as_deref_mut().filter(|_| !extra) else {

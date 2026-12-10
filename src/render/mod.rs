@@ -793,7 +793,7 @@ pub use crate::three::{
     Lightmapped, MAX_LIGHTMAP_PAGES, Unbaked, WorldBake, bake_lighting,
 };
 #[cfg(feature = "3d")]
-pub use crate::three::{CloudQuality, Clouds, DayNight, Moon, SkyKit};
+pub use crate::three::{CloudQuality, Clouds, DayNight, KitSun, Moon, SkyKit};
 /// Unstable extraction benchmark driver for `ponko_bench` (feature `bench-internals`).
 #[doc(hidden)]
 #[cfg(all(feature = "3d", any(test, feature = "bench-internals")))]

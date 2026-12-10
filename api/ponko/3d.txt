@@ -12275,6 +12275,20 @@ pub fn ponko::render::InstanceLevel::clone(&self) -> Self
 impl core::fmt::Debug for ponko::render::InstanceLevel
 pub fn ponko::render::InstanceLevel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::InstanceLevel
+#[non_exhaustive] pub struct ponko::render::KitSun
+pub ponko::render::KitSun::color: ponko::color::Color
+pub ponko::render::KitSun::direction: glam::f32::vec3::Vec3
+pub ponko::render::KitSun::intensity: f32
+impl ponko::render::KitSun
+pub fn ponko::render::KitSun::new(glam::f32::vec3::Vec3) -> Self
+impl core::clone::Clone for ponko::render::KitSun
+pub fn ponko::render::KitSun::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::KitSun
+pub fn ponko::render::KitSun::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::render::KitSun
+pub fn ponko::render::KitSun::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::KitSun
+impl core::marker::StructuralPartialEq for ponko::render::KitSun
 pub struct ponko::render::LightBakeScene
 impl ponko::render::LightBakeScene
 pub fn ponko::render::LightBakeScene::add(&mut self, ponko::render::BakeModel) -> usize
@@ -13254,6 +13268,7 @@ impl core::marker::StructuralPartialEq for ponko::render::Sky
 pub ponko::render::SkyKit::clouds: ponko::render::Clouds
 pub ponko::render::SkyKit::moon: ponko::render::Moon
 pub ponko::render::SkyKit::quality: ponko::render::CloudQuality
+pub ponko::render::SkyKit::sun: core::option::Option<ponko::render::KitSun>
 impl ponko::render::SkyKit
 pub fn ponko::render::SkyKit::with_coverage(self, f32) -> Self
 pub fn ponko::render::SkyKit::with_quality(self, ponko::render::CloudQuality) -> Self
