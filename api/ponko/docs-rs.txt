@@ -19392,6 +19392,24 @@ pub fn ponko::water::FlowMap::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::water::FlowMap
 pub fn ponko::water::FlowMap::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::water::FlowMap
+#[non_exhaustive] pub struct ponko::water::LowSunGlint
+pub ponko::water::LowSunGlint::elevation: f32
+pub ponko::water::LowSunGlint::sharpness: f32
+pub ponko::water::LowSunGlint::strength: f32
+impl ponko::water::LowSunGlint
+pub fn ponko::water::LowSunGlint::with_elevation(self, f32) -> Self
+pub fn ponko::water::LowSunGlint::with_sharpness(self, f32) -> Self
+pub fn ponko::water::LowSunGlint::with_strength(self, f32) -> Self
+impl core::clone::Clone for ponko::water::LowSunGlint
+pub fn ponko::water::LowSunGlint::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::water::LowSunGlint
+pub fn ponko::water::LowSunGlint::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::water::LowSunGlint
+pub fn ponko::water::LowSunGlint::default() -> Self
+impl core::fmt::Debug for ponko::water::LowSunGlint
+pub fn ponko::water::LowSunGlint::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::water::LowSunGlint
+impl core::marker::StructuralPartialEq for ponko::water::LowSunGlint
 pub struct ponko::water::Water
 impl ponko::water::Water
 pub fn ponko::water::Water::contacts_started(&self) -> u64
@@ -19407,6 +19425,9 @@ pub fn ponko::water::Water::mesh(&self) -> ponko::render::Mesh
 pub fn ponko::water::Water::reflection_target(&self) -> core::option::Option<ponko::render::RenderTarget>
 pub fn ponko::water::Water::ripple_target(&self) -> core::option::Option<ponko::render::RenderTarget>
 pub fn ponko::water::Water::sample(&self, glam::f32::vec2::Vec2, f32) -> ponko::water::WaveSample
+pub fn ponko::water::Water::set_color(&mut self, ponko::color::Color, glam::f32::vec3::Vec3)
+pub fn ponko::water::Water::set_foam(&mut self, f32, f32)
+pub fn ponko::water::Water::set_glint(&mut self, ponko::water::WaterGlint)
 pub fn ponko::water::Water::shows_underwater(&self) -> bool
 pub fn ponko::water::Water::spawn(&mut ponko::prelude::Ctx, ponko::water::WaterDesc) -> ponko_ecs::entity::Entity
 pub fn ponko::water::Water::spawn_with_glint(&mut ponko::prelude::Ctx, ponko::water::WaterDesc, ponko::water::WaterGlint) -> ponko_ecs::entity::Entity
@@ -19454,10 +19475,12 @@ impl core::fmt::Debug for ponko::water::WaterDesc
 pub fn ponko::water::WaterDesc::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::water::WaterDesc
 #[non_exhaustive] pub struct ponko::water::WaterGlint
+pub ponko::water::WaterGlint::low_sun: core::option::Option<ponko::water::LowSunGlint>
 pub ponko::water::WaterGlint::sharpness: f32
 pub ponko::water::WaterGlint::strength: f32
 impl ponko::water::WaterGlint
 pub fn ponko::water::WaterGlint::new(f32, f32) -> Self
+pub fn ponko::water::WaterGlint::with_low_sun(self, ponko::water::LowSunGlint) -> Self
 impl core::clone::Clone for ponko::water::WaterGlint
 pub fn ponko::water::WaterGlint::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::water::WaterGlint
@@ -19570,6 +19593,7 @@ pub const ponko::water::SPECTRUM_PERIOD: f32
 pub const ponko::water::WAVE_GRAVITY: f32
 pub fn ponko::water::despawn_water(&mut ponko::prelude::Ctx, ponko_ecs::entity::Entity) -> bool
 pub fn ponko::water::float_bodies(&mut ponko::prelude::Ctx)
+pub fn ponko::water::rebuild_water(&mut ponko::prelude::Ctx, ponko_ecs::entity::Entity, ponko::water::WaterQuality, ponko::water::WaterReflection) -> core::result::Result<bool, ponko::error::Error>
 pub fn ponko::water::update_water(&mut ponko::prelude::Ctx)
 pub mod ponko::window
 #[non_exhaustive] pub enum ponko::window::Cursor

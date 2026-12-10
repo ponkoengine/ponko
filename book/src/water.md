@@ -637,3 +637,8 @@ Version 3 adds `glint` and `glint_sharpness`, the [sun's glint](#the-suns-glint)
 (the presets fill in the defaults, 1 and 600; `glint` must be finite and
 not negative, `glint_sharpness` finite and above 0). A program built
 against an older version gets the default glint.
+
+Not bound yet: `WaterGlint::low_sun` (a C or C++ glint is the same at
+every sun height, the default), the setters `Water::set_color`, `set_foam`
+and `set_glint`, and `rebuild_water`; a C or C++ game changes the look or
+the quality by despawning the water and spawning it again.
