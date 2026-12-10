@@ -2678,6 +2678,7 @@ impl Game {
             ctx.net.replication = replication;
         }
         ctx.net.lockstep.begin(ctx.seed);
+        ctx.net.lockstep.pace(self.fixed_hz);
     }
 
     /// Adds a simulation system: it runs at the fixed rate

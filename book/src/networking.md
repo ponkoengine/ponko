@@ -339,8 +339,108 @@ must register the same reflected components and resources.
   catches up is dropped after the timeout, which includes a load that
   takes longer than it.
 
-The slots stay at most 8: the input packets, their acknowledgements and
-the lobby relay count players in a byte.
+The slots stay at most 8. Every tick waits for every player, so each
+player added is one more who can hold up everyone; the host relays every
+player's input to every other player, every tick; and the input packets,
+their acknowledgements (a 64-bit one per player) and the lobby relay count
+players in a byte or a bit of one. For more players, the
+[server-ordered mode](#server-ordered-sessions) changes the first two.
+
+### Server-ordered sessions
+
+For a persistent game with tens of players on a server, one slow or late
+player must not stall the others. `Net::serve`
+starts a **server-ordered** session: the simulation is still lockstep
+(every peer runs every tick from the same inputs), but one peer, the
+server, decides what goes into each tick:
+
+- **The server never waits.** It runs on its own clock (`Game::fixed_hz`),
+  packs the inputs that have arrived into each tick and sends that one
+  package to every client. An input that arrives after the tick it asked
+  for goes into the next tick built: late inputs move, they are never
+  dropped or waited for. A tick holds one input per player and fits a
+  packet; what doesn't fit waits for the next tick.
+- **Clients run what the server sent**, as it arrives. A client that falls
+  behind (a hitch, a slow machine) runs several ticks per frame until it
+  caught up; `ctx.net.backlog()` says how many it still has, so a game can
+  skip drawing meanwhile. One that falls further behind than
+  `ServeOptions::max_behind` ticks is dropped: the server reports it in
+  `ctx.net.drops()`, every peer sees `PlayerChange::Left` in the same tick,
+  and the client is lost with an error that says why. It comes back
+  through the [rejoin flow](#leaving-and-coming-back), with its token.
+- **The server picks each client's input delay** from the round trip it
+  measures, and picks again every `renegotiate_every` ticks, within
+  `min_input_delay..=max_input_delay`. `ctx.net.current_input_delay()` is
+  the delay in use; `ctx.net.pending_inputs()` lists the client's inputs
+  that are sent but haven't run, each with the tick it runs in (the one
+  asked for until the server scheduled it), so the game can show an action
+  at once. The server sees each client's numbers with
+  `ctx.net.player_link(player)`.
+- **Up to 256 players** (`MAX_SERVED_PLAYERS`, 64 by default), and the
+  server may play no slot of its own (`with_dedicated(true)`): a headless
+  process under [`Game::run_server`](servers.md).
+
+```rust
+use ponko::net::{Net, ServeOptions};
+# fn main() -> std::io::Result<()> {
+// A dedicated server for 64 players, which drops a client 10 s behind.
+let options = ServeOptions::default()
+    .with_dedicated(true)
+    .with_max_players(64)
+    .with_max_behind(600);
+let server = Net::serve("0.0.0.0:7777", options)?;
+// Players join it like any session, and rejoin with their token.
+let player = Net::join("127.0.0.1:7777")?;
+# let _ = (server, player);
+# Ok(())
+# }
+```
+
+Every client [joins a running session](#joining-a-running-session): the
+server captures its state at the end of a tick, the client downloads it,
+loads it and is present from the next tick. The rest of the game code is
+the same as in a classic session: `set_input`, `input(player)`,
+`is_present`, `player_changes`, the world checks and `JoinState`. A game
+shows pending actions from a frame system:
+
+```rust
+# use ponko::prelude::*;
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct Build { x: i32, y: i32 }
+fn show_pending(ctx: &mut Ctx) {
+    for pending in ctx.net.pending_inputs() {
+        if let Some(Build { x, y }) = pending.input::<Build>() {
+            // Draw a ghost building at (x, y) until tick `pending.tick()`.
+            let _ = (x, y, pending.tick(), pending.scheduled());
+        }
+    }
+}
+```
+
+`Net::serve_loopback(clients, options, link)` connects a server and its
+clients in memory over a `LoopbackLink` that loses, delays and reorders
+packets, for tests: `tests/net_served.rs` runs 64 players, a client that
+stalls, late inputs and a drop and rejoin with it.
+
+What it costs and what it doesn't do yet:
+
+- Bytes per tick, measured at 60 Hz on localhost with a dedicated server
+  (`served_cost` in `tests/net_served.rs`, release build): with 8
+  players each giving an order every tick, 161 B from the server to each
+  client and 84 B back; with 64 players, 862 B and 83 B. With an order
+  every 30 ticks, 39 B and 35 B at 8 players, 60 B and 35 B at 64. The
+  server sends each client one packet per tick, so its upload grows with
+  players times the size of a tick.
+- The server's own work per tick (`NetStats::busy`, including its short
+  polls between ticks) was about 20 to 40 µs with 8 players and 80 to
+  160 µs with 64, on one desktop machine running every client as well.
+- A warm server and client allocate nothing per tick
+  (`tests/net_served_alloc.rs`).
+
+- Over UDP and WebSocket (`accept_web`) only: not yet through Steam or the
+  lobby relay, and Rust only (no C or C++ binding yet).
+- A client's inputs reach the others only through the server, so the
+  smallest delay is a round trip to the server.
 
 ### Over Steam
 
