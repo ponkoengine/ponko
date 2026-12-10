@@ -191,8 +191,19 @@ enum Rules {
 
 impl Rules {
     fn of(language: &str) -> Rules {
-        let base = language.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
-        match base.as_str() {
+        // Lowercased on the stack: every code below is at most three
+        // letters, so a longer base falls through to the default.
+        let base = language.split(['-', '_']).next().unwrap_or("");
+        let mut lower = [0u8; 3];
+        let base = match lower.get_mut(..base.len()) {
+            Some(lower) => {
+                lower.copy_from_slice(base.as_bytes());
+                lower.make_ascii_lowercase();
+                std::str::from_utf8(lower).unwrap_or("")
+            }
+            None => "",
+        };
+        match base {
             "ja" | "zh" | "ko" | "th" | "vi" | "id" | "ms" | "lo" | "my" | "km" | "yue" => Rules::OtherOnly,
             "fr" | "hi" | "fa" | "bn" | "gu" | "kn" | "am" | "zu" => Rules::ZeroAndOne,
             "pt" if !language.eq_ignore_ascii_case("pt-PT") => Rules::ZeroAndOne,
@@ -783,45 +794,114 @@ impl StringTable {
     /// Writes `value` with the table's separators and digits: `decimals`
     /// digits after the point, or `None` for as few as show it exactly.
     fn write_number(&self, out: &mut String, value: f64, decimals: Option<usize>) {
-        let mut plain = String::new();
         match decimals {
-            Some(d) => {
-                let _ = write!(plain, "{value:.d$}");
-            }
-            None => {
-                let _ = write!(plain, "{value}");
-            }
+            Some(d) => self.localize_digits(out, format_args!("{value:.d$}")),
+            None => self.localize_digits(out, format_args!("{value}")),
         }
-        self.localize_digits(out, &plain);
     }
 
     /// Copies `plain` (`-1234.5` as Rust writes it) to `out` with the
-    /// table's group and decimal separators and digits.
-    fn localize_digits(&self, out: &mut String, plain: &str) {
-        let (sign, rest) = match plain.strip_prefix('-') {
-            Some(rest) => ("-", rest),
-            None => ("", plain),
-        };
-        let (int, frac) = match rest.split_once('.') {
-            Some((i, f)) => (i, Some(f)),
-            None => (rest, None),
-        };
-        out.push_str(sign);
-        let digit = |c: char| match (self.digits, c.to_digit(10)) {
+    /// table's group and decimal separators and digits. It is formatted
+    /// twice, once to measure its whole part and once to write it, so no
+    /// text is kept in between: filling a number allocates nothing beyond
+    /// `out`'s growth.
+    fn localize_digits(&self, out: &mut String, plain: std::fmt::Arguments<'_>) {
+        let mut shape = NumberShape::default();
+        let _ = shape.write_fmt(plain);
+        let _ = Localized {
+            table: self,
+            out,
+            shape,
+            at: 0,
+            started: false,
+            fraction: false,
+        }
+        .write_fmt(plain);
+    }
+}
+
+/// A number's whole part as Rust writes it, measured without keeping its
+/// text: how many characters, and whether all of them are digits (not
+/// `inf` or `NaN`), which is when it gets group separators.
+#[derive(Clone, Copy)]
+struct NumberShape {
+    whole: usize,
+    digits: bool,
+    started: bool,
+    fraction: bool,
+}
+
+impl Default for NumberShape {
+    fn default() -> Self {
+        Self {
+            whole: 0,
+            digits: true,
+            started: false,
+            fraction: false,
+        }
+    }
+}
+
+impl std::fmt::Write for NumberShape {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        for c in s.chars() {
+            if !std::mem::replace(&mut self.started, true) && c == '-' {
+                continue;
+            }
+            if self.fraction {
+                break;
+            }
+            if c == '.' {
+                self.fraction = true;
+                continue;
+            }
+            self.whole += c.len_utf8();
+            self.digits &= c.is_ascii_digit();
+        }
+        Ok(())
+    }
+}
+
+/// Writes a number into `out` as `table` writes numbers, as it is formatted.
+struct Localized<'a> {
+    table: &'a StringTable,
+    out: &'a mut String,
+    shape: NumberShape,
+    /// Characters of the whole part written so far.
+    at: usize,
+    started: bool,
+    fraction: bool,
+}
+
+impl std::fmt::Write for Localized<'_> {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let table = self.table;
+        let digit = |c: char| match (table.digits, c.to_digit(10)) {
             (Some(d), Some(n)) => d[n as usize],
             _ => c,
         };
-        let n = int.len();
-        for (at, c) in int.chars().enumerate() {
-            if at > 0 && !self.group.is_empty() && (n - at) % 3 == 0 && int.bytes().all(|b| b.is_ascii_digit()) {
-                out.push_str(&self.group);
+        for c in s.chars() {
+            if !std::mem::replace(&mut self.started, true) && c == '-' {
+                self.out.push('-');
+                continue;
             }
-            out.push(digit(c));
+            if self.fraction {
+                self.out.push(digit(c));
+                continue;
+            }
+            if c == '.' {
+                self.out.push_str(&table.decimal);
+                self.fraction = true;
+                continue;
+            }
+            let n = self.shape.whole;
+            if self.at > 0 && !table.group.is_empty() && (n - self.at).is_multiple_of(3) && self.shape.digits {
+                self.out.push_str(&table.group);
+            }
+            self.out.push(digit(c));
+            self.at += c.len_utf8();
         }
-        if let Some(frac) = frac {
-            out.push_str(&self.decimal);
-            out.extend(frac.chars().map(digit));
-        }
+        Ok(())
     }
 }
 
@@ -1468,7 +1548,7 @@ fn fill(template: &str, args: &[(&str, Arg)], numbers: &StringTable, out: &mut S
             Some((_, Arg::Text(t))) => out.push_str(t),
             Some((_, Arg::Int(n))) => match decimals {
                 Some(_) => numbers.write_number(out, *n as f64, decimals),
-                None => numbers.localize_digits(out, &n.to_string()),
+                None => numbers.localize_digits(out, format_args!("{n}")),
             },
             Some((_, Arg::Number(n))) => numbers.write_number(out, *n, decimals),
             None => {

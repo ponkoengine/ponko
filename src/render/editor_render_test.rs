@@ -502,8 +502,10 @@ fn the_shortcuts_window_and_the_play_bar_draw_over_the_editor() {
     );
     // The play bar says "playing" in blue; editing it doesn't.
     let blue = |p: [u8; 4]| near(p, [120, 200, 255, 255], 40);
-    // After the File, Edit, Author, Window and Help menus and the play buttons.
-    let bar = (690..790, 2..22);
-    assert!(image.fraction(bar.0.clone(), bar.1.clone(), blue) > 0.02, "playing");
+    // Right of the menus and the play buttons, in the menu bar: wide, so a
+    // menu added to the bar doesn't move the label out of it, and short of
+    // the view buttons at the right end (the selected one is light blue).
+    let bar = (w / 2..w * 7 / 8, 2..22);
+    assert!(image.fraction(bar.0.clone(), bar.1.clone(), blue) > 0.004, "playing");
     assert!(editing.fraction(bar.0, bar.1, blue) < 0.001, "editing");
 }
