@@ -4202,7 +4202,6 @@ pub fn ponko::gfx::Graphics::set_text_shaping(&mut self, ponko::text::TextShapin
 pub fn ponko::gfx::Graphics::set_texture_filter(&mut self, ponko::texture::Texture, ponko::texture::TextureFilter)
 pub fn ponko::gfx::Graphics::set_texture_mip_limit(&mut self, u32)
 pub fn ponko::gfx::Graphics::set_vsync(&mut self, bool)
-pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::sprite_count(&self) -> usize
 pub fn ponko::gfx::Graphics::text_image(&mut self, &str, ponko::text::Font, f32, ponko::color::Color) -> ponko::text::TextImage
 pub fn ponko::gfx::Graphics::text_shaping(&self) -> ponko::text::TextShaping
@@ -4318,6 +4317,7 @@ pub fn ponko::gfx::Graphics::reset_temporal_history(&mut self)
 pub fn ponko::gfx::Graphics::save_pipeline_cache(&self) -> core::io::error::Result<usize>
 pub fn ponko::gfx::Graphics::set_material_globals(&mut self, [glam::f32::sse2::vec4::Vec4; 16])
 pub fn ponko::gfx::Graphics::set_mesh_shadows(&mut self, ponko::render::Mesh, bool)
+pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::try_create_material(&mut self, ponko::render::MaterialDesc) -> core::result::Result<ponko::render::Material, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_mesh(&mut self, &ponko::render::MeshData, ponko::render::Material) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_plain_mesh(&mut self, &ponko::render::MeshData) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
@@ -4331,8 +4331,10 @@ pub fn ponko::gfx::Graphics::try_load_mesh_data(&self, &str) -> core::result::Re
 pub fn ponko::gfx::Graphics::try_load_shader(&mut self, &str) -> core::result::Result<ponko::render::Shader, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_load_skeleton(&mut self, &str) -> core::result::Result<ponko::anim::Skeleton, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_update_material(&mut self, ponko::render::Material, ponko::render::MaterialDesc) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::gfx::Graphics::try_update_mesh(&mut self, ponko::render::Mesh, &ponko::render::MeshData) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::gfx::Graphics::unload_mesh(&mut self, &str) -> bool
 pub fn ponko::gfx::Graphics::update_material(&mut self, ponko::render::Material, ponko::render::MaterialDesc)
+pub fn ponko::gfx::Graphics::update_mesh(&mut self, ponko::render::Mesh, &ponko::render::MeshData)
 pub fn ponko::gfx::Graphics::warm_render_pipelines(&mut self)
 pub fn ponko::gfx::Graphics::warm_render_pipelines_for(&mut self, core::time::Duration) -> ponko::render::PipelineWarmup
 pub fn ponko::gfx::Graphics::warm_render_pipelines_from(&mut self, &ponko::render::PipelineManifest, core::time::Duration) -> ponko::render::PipelineWarmup
@@ -12669,6 +12671,7 @@ pub ponko::render::MeshData::uvs: alloc::vec::Vec<glam::f32::vec2::Vec2>
 pub ponko::render::MeshData::uvs1: alloc::vec::Vec<glam::f32::vec2::Vec2>
 pub ponko::render::MeshData::weights: alloc::vec::Vec<[f32; 4]>
 impl ponko::render::MeshData
+pub fn ponko::render::MeshData::append(&mut self, &ponko::render::MeshData) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::render::MeshData::check(&self) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::render::MeshData::cube(f32) -> Self
 pub fn ponko::render::MeshData::heightfield(&[f32], f32, usize) -> Self
@@ -12683,6 +12686,8 @@ impl ponko::render::MeshData
 pub fn ponko::render::MeshData::generate_lightmap_uvs(&mut self, f32) -> u32
 impl ponko::render::MeshData
 pub fn ponko::render::MeshData::sweep(&[glam::f32::vec3::Vec3], &[glam::f32::vec2::Vec2], &ponko::render::SweepOptions<'_>) -> core::result::Result<Self, ponko::error::Error>
+pub fn ponko::render::MeshData::sweep_along(&[ponko::render::SweepFrame], &[glam::f32::vec2::Vec2], &ponko::render::SweepOptions<'_>) -> core::result::Result<Self, ponko::error::Error>
+pub fn ponko::render::MeshData::sweep_along_chunks(&[ponko::render::SweepFrame], &[glam::f32::vec2::Vec2], &ponko::render::SweepOptions<'_>, f32) -> core::result::Result<alloc::vec::Vec<Self>, ponko::error::Error>
 pub fn ponko::render::MeshData::sweep_chunks(&[glam::f32::vec3::Vec3], &[glam::f32::vec2::Vec2], &ponko::render::SweepOptions<'_>, f32) -> core::result::Result<alloc::vec::Vec<Self>, ponko::error::Error>
 impl core::clone::Clone for ponko::render::MeshData
 pub fn ponko::render::MeshData::clone(&self) -> Self
@@ -13415,16 +13420,35 @@ impl core::fmt::Debug for ponko::render::StreamedLod
 pub fn ponko::render::StreamedLod::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::render::StreamedLod
 impl ponko_ecs::bundle::Component for ponko::render::StreamedLod
+#[non_exhaustive] pub struct ponko::render::SweepFrame
+pub ponko::render::SweepFrame::position: glam::f32::vec3::Vec3
+pub ponko::render::SweepFrame::right: glam::f32::vec3::Vec3
+pub ponko::render::SweepFrame::up: glam::f32::vec3::Vec3
+impl ponko::render::SweepFrame
+pub fn ponko::render::SweepFrame::along(&[glam::f32::vec3::Vec3], &ponko::render::SweepOptions<'_>) -> core::result::Result<alloc::vec::Vec<ponko::render::SweepFrame>, ponko::error::Error>
+pub fn ponko::render::SweepFrame::new(glam::f32::vec3::Vec3, glam::f32::vec3::Vec3, glam::f32::vec3::Vec3) -> Self
+impl core::clone::Clone for ponko::render::SweepFrame
+pub fn ponko::render::SweepFrame::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::SweepFrame
+pub fn ponko::render::SweepFrame::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::render::SweepFrame
+pub fn ponko::render::SweepFrame::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::SweepFrame
+impl core::marker::StructuralPartialEq for ponko::render::SweepFrame
 #[non_exhaustive] pub struct ponko::render::SweepOptions<'a>
 pub ponko::render::SweepOptions::bank: f32
 pub ponko::render::SweepOptions::cap_ends: bool
 pub ponko::render::SweepOptions::closed_path: bool
 pub ponko::render::SweepOptions::closed_profile: bool
+pub ponko::render::SweepOptions::colors: &'a [ponko::color::Color]
 pub ponko::render::SweepOptions::hard_edges: bool
 pub ponko::render::SweepOptions::height: core::option::Option<&'a dyn core::ops::function::Fn(f32, f32) -> core::option::Option<f32>>
 pub ponko::render::SweepOptions::height_offset: f32
 pub ponko::render::SweepOptions::max_segment_length: core::option::Option<f32>
 pub ponko::render::SweepOptions::miter_limit: f32
+pub ponko::render::SweepOptions::path_colors: &'a [ponko::color::Color]
+pub ponko::render::SweepOptions::roll: &'a [f32]
+pub ponko::render::SweepOptions::scale: &'a [glam::f32::vec2::Vec2]
 pub ponko::render::SweepOptions::second_uv: bool
 pub ponko::render::SweepOptions::smooth_path: bool
 pub ponko::render::SweepOptions::up: glam::f32::vec3::Vec3
@@ -13434,11 +13458,15 @@ pub fn ponko::render::SweepOptions<'a>::with_bank(self, f32) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_cap_ends(self, bool) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_closed_path(self, bool) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_closed_profile(self, bool) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_colors(self, &'a [ponko::color::Color]) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_hard_edges(self, bool) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_height(self, &'a dyn core::ops::function::Fn(f32, f32) -> core::option::Option<f32>) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_height_offset(self, f32) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_max_segment_length(self, impl core::convert::Into<core::option::Option<f32>>) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_miter_limit(self, f32) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_path_colors(self, &'a [ponko::color::Color]) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_roll(self, &'a [f32]) -> Self
+pub fn ponko::render::SweepOptions<'a>::with_scale(self, &'a [glam::f32::vec2::Vec2]) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_second_uv(self, bool) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_smooth_path(self, bool) -> Self
 pub fn ponko::render::SweepOptions<'a>::with_up(self, glam::f32::vec3::Vec3) -> Self

@@ -732,3 +732,86 @@ fn appending_fills_channels_only_one_side_has() {
         .push(ponko::anim::MorphTarget::new("lift", vec![Vec3::Y; 24]));
     assert_eq!(road.append(&posed).unwrap_err().kind(), ErrorKind::Invalid);
 }
+
+// ANCHOR: banked_road
+/// A bend of radius 40 m, banked into the curve, with white edge lines
+/// and a kerb along its inner edge, from frames the game laid out itself.
+fn banked_road(ctx: &mut Ctx) -> Result<ponko::render::Mesh, ponko::error::Error> {
+    // The game's own layout: a frame every 2 m along the arc, tilted 4 degrees.
+    let bank = 4f32.to_radians();
+    let frames: Vec<SweepFrame> = (0..=31)
+        .map(|i| {
+            let angle = i as f32 * 2.0 / 40.0;
+            let ahead = vec3(angle.sin(), 0.0, angle.cos());
+            let up = Quat::from_axis_angle(ahead, -bank) * Vec3::Y;
+            let at = vec3(40.0 - 40.0 * angle.cos(), 0.0, 40.0 * angle.sin());
+            SweepFrame::new(at, up.cross(ahead), up)
+        })
+        .collect();
+    // Asphalt between two white lines: one colour per profile point.
+    let (white, asphalt) = (Color::WHITE, Color::rgb(0.25, 0.25, 0.27));
+    let surface = [-3.5, -3.3, -3.28, 3.28, 3.3, 3.5].map(|x| vec2(x, 0.0));
+    let paint = [white, white, asphalt, asphalt, white, white];
+    let road_options = SweepOptions::default().with_colors(&paint).with_uv_scale(0.25);
+    let mut road = MeshData::sweep_along(&frames, &surface, &road_options)?;
+    // The kerb: a closed, capped box on the inner edge (profile +X here).
+    let kerb = [vec2(3.5, 0.0), vec2(3.75, 0.0), vec2(3.75, 0.15), vec2(3.5, 0.15)];
+    let stone = [Color::rgb(0.7, 0.7, 0.68); 4];
+    let kerb_options = SweepOptions::default()
+        .with_closed_profile(true)
+        .with_hard_edges(true)
+        .with_cap_ends(true)
+        .with_colors(&stone);
+    road.append(&MeshData::sweep_along(&frames, &kerb, &kerb_options)?)?;
+    let material = ctx.gfx.default_material();
+    let mesh = ctx.gfx.create_mesh(&road, material);
+    ctx.world
+        .spawn((ponko::d3::Transform::default(), ponko::render::Model::new(mesh)));
+    Ok(mesh)
+}
+// ANCHOR_END: banked_road
+
+#[test]
+fn the_guides_banked_road_is_coloured_banked_and_kerbed() {
+    Game::new("t", 1, 1).run_headless(0, |ctx| {
+        let mesh = banked_road(ctx).unwrap();
+        assert!(ctx.is_live(mesh));
+    });
+    // The same geometry, checked: the surface's normals lean into the
+    // bend by the bank, its edges are white and its middle grey, and the
+    // kerb stands on the inner edge.
+    let bank = 4f32.to_radians();
+    let frames: Vec<SweepFrame> = (0..=31)
+        .map(|i| {
+            let angle = i as f32 * 2.0 / 40.0;
+            let ahead = vec3(angle.sin(), 0.0, angle.cos());
+            let up = Quat::from_axis_angle(ahead, -bank) * Vec3::Y;
+            SweepFrame::new(
+                vec3(40.0 - 40.0 * angle.cos(), 0.0, 40.0 * angle.sin()),
+                up.cross(ahead),
+                up,
+            )
+        })
+        .collect();
+    let surface = [-3.5, -3.3, -3.28, 3.28, 3.3, 3.5].map(|x| vec2(x, 0.0));
+    let paint = [
+        Color::WHITE,
+        Color::WHITE,
+        Color::GRAY,
+        Color::GRAY,
+        Color::WHITE,
+        Color::WHITE,
+    ];
+    let road = MeshData::sweep_along(&frames, &surface, &SweepOptions::default().with_colors(&paint)).unwrap();
+    for (row, f) in frames.iter().enumerate() {
+        let toward_centre = (vec3(40.0, 0.0, 0.0) - f.position).normalize();
+        let n = road.normals[row * 6 + 3];
+        assert!((n.dot(toward_centre) - bank.sin()).abs() < 1e-3, "row {row}: {n}");
+        assert_eq!(road.colors[row * 6], Color::WHITE);
+        assert_eq!(road.colors[row * 6 + 3], Color::GRAY);
+        // Profile +X is the inner edge: lower, and nearer the centre.
+        let (inner, outer) = (road.positions[row * 6 + 5], road.positions[row * 6]);
+        assert!(inner.y < outer.y && inner.distance(vec3(40.0, 0.0, 0.0)) < outer.distance(vec3(40.0, 0.0, 0.0)));
+    }
+    faces_agree_with_normals(&road);
+}

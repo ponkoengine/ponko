@@ -125,3 +125,14 @@ fn update_mesh_panics_with_the_reason() {
         ctx.gfx.update_mesh(mesh, &MeshData::cube(1.0));
     });
 }
+
+#[test]
+fn a_loaded_mesh_of_several_materials_keeps_its_geometry() {
+    Game::new("t", 1, 1).run_headless(0, |ctx| {
+        // Its walls and roof have materials of their own.
+        let house = ctx.gfx.load_mesh("models/house.glb");
+        let err = ctx.gfx.try_update_mesh(house, &MeshData::cube(1.0)).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::Unsupported);
+        assert!(err.message().contains("several materials"), "{err}");
+    });
+}

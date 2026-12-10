@@ -254,3 +254,71 @@ fn an_instance_batch_on_the_cpu_path_draws_its_meshs_new_geometry() {
 fn an_instance_batch_on_the_gpu_path_draws_its_meshs_new_geometry() {
     batch_draws_the_new_geometry(super::capabilities::GPU_BATCH_MIN as usize);
 }
+
+/// What a frame that changes one model's mesh costs on the game's thread:
+/// the call that changes it (`update_mesh`, or `create_mesh`, pointing the
+/// model at the new mesh and freeing the old) and the frame that draws it
+/// (which uploads the geometry), the median of many, for meshes of about
+/// 1k, 10k and 100k triangles. Prints the numbers.
+/// `cargo test --release --lib --features 3d,window -- --ignored mesh_update_cost --nocapture`
+#[test]
+#[ignore = "a measurement: prints numbers"]
+fn mesh_update_cost() {
+    let Some(mut scene) = Scene::new() else { return };
+    let material = scene.ctx.gfx.default_material();
+    let median = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let ms = |since: std::time::Instant| since.elapsed().as_secs_f64() * 1e3;
+    for segments in [32, 100, 316] {
+        // Two shapes of the same size, alternated so every frame changes.
+        let shapes = [MeshData::sphere(1.0, segments), MeshData::sphere(1.2, segments)];
+        let triangles = shapes[0].indices.len() / 3;
+        let frames = if triangles > 50_000 { 40 } else { 200 };
+        let mesh = scene.ctx.gfx.create_mesh(&shapes[0], material);
+        let model = scene
+            .ctx
+            .world
+            .spawn((crate::d3::Transform::default(), Model::new(mesh)));
+        for _ in 0..5 {
+            scene.ctx.render_frame();
+        }
+        let (mut idle, mut update_call, mut update_frame) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..frames {
+            let t = std::time::Instant::now();
+            scene.ctx.render_frame();
+            idle.push(ms(t));
+            let t = std::time::Instant::now();
+            scene.ctx.gfx.update_mesh(mesh, &shapes[i % 2]);
+            update_call.push(ms(t));
+            let t = std::time::Instant::now();
+            scene.ctx.render_frame();
+            update_frame.push(ms(t));
+        }
+        let (mut remake_call, mut remake_frame) = (Vec::new(), Vec::new());
+        let mut current = mesh;
+        for i in 0..frames {
+            let t = std::time::Instant::now();
+            let next = scene.ctx.gfx.create_mesh(&shapes[i % 2], material);
+            scene.ctx.world.get_mut::<Model>(model).unwrap().mesh = next;
+            scene.ctx.gfx.free(current);
+            current = next;
+            remake_call.push(ms(t));
+            let t = std::time::Instant::now();
+            scene.ctx.render_frame();
+            remake_frame.push(ms(t));
+        }
+        println!(
+            "{triangles:>6} triangles: frame alone {:.3} ms | update_mesh call {:.3} ms + frame {:.3} ms | \
+             create+repoint+free call {:.3} ms + frame {:.3} ms",
+            median(idle),
+            median(update_call),
+            median(update_frame),
+            median(remake_call),
+            median(remake_frame),
+        );
+        scene.ctx.world.despawn(model);
+        scene.ctx.gfx.free(current);
+    }
+}
