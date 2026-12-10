@@ -162,8 +162,11 @@ mod terrain;
 pub(crate) mod terrain_file;
 mod terrain_height;
 pub use far_terrain::FarTerrain;
+#[cfg(feature = "physics3d")]
+pub use large_terrain::LargeTerrainColliders;
 pub use large_terrain::{
-    LARGE_TERRAIN_MAX_LEVELS, LargeTerrain, LargeTerrainDesc, LargeTerrainStats, LargeTerrainTile, TerrainRegion,
+    LARGE_TERRAIN_MAX_LEVELS, LargeTerrain, LargeTerrainDesc, LargeTerrainStats, LargeTerrainTile, TerrainHit,
+    TerrainRegion, TerrainSample,
 };
 mod texture_array;
 mod texture_transforms;

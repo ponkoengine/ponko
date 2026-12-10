@@ -18540,17 +18540,23 @@ pub fn ponko::terrain::Heightfield::fmt(&self, &mut core::fmt::Formatter<'_>) ->
 impl core::marker::StructuralPartialEq for ponko::terrain::Heightfield
 pub struct ponko::terrain::LargeTerrain
 impl ponko::terrain::LargeTerrain
+pub fn ponko::terrain::LargeTerrain::cast_ray(&self, glam::f32::vec3::Vec3, glam::f32::vec3::Vec3, f32) -> core::option::Option<ponko::terrain::TerrainHit>
+pub fn ponko::terrain::LargeTerrain::ground_at(&self, f32, f32) -> core::option::Option<ponko::terrain::TerrainSample>
+pub fn ponko::terrain::LargeTerrain::profile(&self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, &mut alloc::vec::Vec<ponko::terrain::TerrainSample>) -> bool
+impl ponko::terrain::LargeTerrain
 pub fn ponko::terrain::LargeTerrain::clear(&mut self, &mut ponko::prelude::Ctx)
 pub fn ponko::terrain::LargeTerrain::desc(&self) -> &ponko::terrain::LargeTerrainDesc
 pub fn ponko::terrain::LargeTerrain::drawn_tiles(&self) -> impl core::iter::traits::iterator::Iterator<Item = ponko::terrain::LargeTerrainTile<'_>> + '_
 pub fn ponko::terrain::LargeTerrain::finest_tile_at(&self, f32, f32) -> core::option::Option<ponko::terrain::LargeTerrainTile<'_>>
 pub fn ponko::terrain::LargeTerrain::height_at(&self, f32, f32) -> core::option::Option<f32>
+pub fn ponko::terrain::LargeTerrain::is_region_ready(&self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2) -> bool
 pub fn ponko::terrain::LargeTerrain::is_settled(&self) -> bool
 pub fn ponko::terrain::LargeTerrain::layers(&self) -> ponko::camera::RenderLayers
 pub fn ponko::terrain::LargeTerrain::new(ponko::terrain::LargeTerrainDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [f32]) + core::marker::Send + core::marker::Sync + 'static) -> Self
 pub fn ponko::terrain::LargeTerrain::normal_at(&self, f32, f32) -> core::option::Option<glam::f32::vec3::Vec3>
 pub fn ponko::terrain::LargeTerrain::offset(&self) -> glam::f32::vec3::Vec3
 pub fn ponko::terrain::LargeTerrain::refresh_region(&mut self, &ponko::prelude::Ctx, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2)
+pub fn ponko::terrain::LargeTerrain::request_region(&mut self, &ponko::prelude::Ctx, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2)
 pub fn ponko::terrain::LargeTerrain::set_layers(&mut self, &mut ponko::prelude::Ctx, ponko::camera::RenderLayers)
 pub fn ponko::terrain::LargeTerrain::set_offset(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
 pub fn ponko::terrain::LargeTerrain::stats(&self) -> ponko::terrain::LargeTerrainStats
@@ -18558,8 +18564,29 @@ pub fn ponko::terrain::LargeTerrain::try_new(ponko::terrain::LargeTerrainDesc, p
 pub fn ponko::terrain::LargeTerrain::update(&mut self, &mut ponko::prelude::Ctx)
 pub fn ponko::terrain::LargeTerrain::update_from(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
 pub fn ponko::terrain::LargeTerrain::with_colors(self, u32, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [u8]) + core::marker::Send + core::marker::Sync + 'static) -> Self
+impl ponko::terrain::LargeTerrain
+pub fn ponko::terrain::LargeTerrain::collider_at(&self, f32, f32) -> core::option::Option<ponko_ecs::entity::Entity>
+pub fn ponko::terrain::LargeTerrain::with_colliders(self, ponko::terrain::LargeTerrainColliders) -> Self
 impl core::fmt::Debug for ponko::terrain::LargeTerrain
 pub fn ponko::terrain::LargeTerrain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct ponko::terrain::LargeTerrainColliders
+pub ponko::terrain::LargeTerrainColliders::friction: f32
+pub ponko::terrain::LargeTerrainColliders::groups: ponko::d3::CollisionGroups
+pub ponko::terrain::LargeTerrainColliders::restitution: f32
+impl ponko::terrain::LargeTerrainColliders
+pub fn ponko::terrain::LargeTerrainColliders::with_friction(self, f32) -> Self
+pub fn ponko::terrain::LargeTerrainColliders::with_groups(self, ponko::d3::CollisionGroups) -> Self
+pub fn ponko::terrain::LargeTerrainColliders::with_restitution(self, f32) -> Self
+impl core::clone::Clone for ponko::terrain::LargeTerrainColliders
+pub fn ponko::terrain::LargeTerrainColliders::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::terrain::LargeTerrainColliders
+pub fn ponko::terrain::LargeTerrainColliders::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::terrain::LargeTerrainColliders
+pub fn ponko::terrain::LargeTerrainColliders::default() -> Self
+impl core::fmt::Debug for ponko::terrain::LargeTerrainColliders
+pub fn ponko::terrain::LargeTerrainColliders::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::terrain::LargeTerrainColliders
+impl core::marker::StructuralPartialEq for ponko::terrain::LargeTerrainColliders
 #[non_exhaustive] pub struct ponko::terrain::LargeTerrainDesc
 pub ponko::terrain::LargeTerrainDesc::corner: glam::f32::vec2::Vec2
 pub ponko::terrain::LargeTerrainDesc::levels: u32
@@ -18588,6 +18615,7 @@ impl core::marker::Copy for ponko::terrain::LargeTerrainDesc
 impl core::marker::StructuralPartialEq for ponko::terrain::LargeTerrainDesc
 #[non_exhaustive] pub struct ponko::terrain::LargeTerrainStats
 pub ponko::terrain::LargeTerrainStats::builds: u64
+pub ponko::terrain::LargeTerrainStats::colliders: usize
 pub ponko::terrain::LargeTerrainStats::cpu_bytes: u64
 pub ponko::terrain::LargeTerrainStats::drawn: usize
 pub ponko::terrain::LargeTerrainStats::finest_level: u32
@@ -18654,6 +18682,20 @@ impl core::fmt::Debug for ponko::terrain::TerrainHeightMapDesc
 pub fn ponko::terrain::TerrainHeightMapDesc::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::terrain::TerrainHeightMapDesc
 impl core::marker::StructuralPartialEq for ponko::terrain::TerrainHeightMapDesc
+#[non_exhaustive] pub struct ponko::terrain::TerrainHit
+pub ponko::terrain::TerrainHit::distance: f32
+pub ponko::terrain::TerrainHit::level: u32
+pub ponko::terrain::TerrainHit::normal: glam::f32::vec3::Vec3
+pub ponko::terrain::TerrainHit::point: glam::f32::vec3::Vec3
+pub ponko::terrain::TerrainHit::world: glam::f64::dvec3::DVec3
+impl core::clone::Clone for ponko::terrain::TerrainHit
+pub fn ponko::terrain::TerrainHit::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::terrain::TerrainHit
+pub fn ponko::terrain::TerrainHit::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::terrain::TerrainHit
+pub fn ponko::terrain::TerrainHit::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::terrain::TerrainHit
+impl core::marker::StructuralPartialEq for ponko::terrain::TerrainHit
 #[non_exhaustive] pub struct ponko::terrain::TerrainMaterialDesc
 pub ponko::terrain::TerrainMaterialDesc::layer_size: [f32; 8]
 pub ponko::terrain::TerrainMaterialDesc::layers: ponko::terrain::TextureArray
@@ -18692,6 +18734,19 @@ impl core::fmt::Debug for ponko::terrain::TerrainRegion
 pub fn ponko::terrain::TerrainRegion::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::terrain::TerrainRegion
 impl core::marker::StructuralPartialEq for ponko::terrain::TerrainRegion
+#[non_exhaustive] pub struct ponko::terrain::TerrainSample
+pub ponko::terrain::TerrainSample::level: u32
+pub ponko::terrain::TerrainSample::normal: glam::f32::vec3::Vec3
+pub ponko::terrain::TerrainSample::point: glam::f32::vec3::Vec3
+pub ponko::terrain::TerrainSample::world: glam::f64::dvec3::DVec3
+impl core::clone::Clone for ponko::terrain::TerrainSample
+pub fn ponko::terrain::TerrainSample::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::terrain::TerrainSample
+pub fn ponko::terrain::TerrainSample::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::terrain::TerrainSample
+pub fn ponko::terrain::TerrainSample::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::terrain::TerrainSample
+impl core::marker::StructuralPartialEq for ponko::terrain::TerrainSample
 #[repr(C)] pub struct ponko::terrain::TerrainTile
 impl ponko::terrain::TerrainTile
 pub const ponko::terrain::TerrainTile::LAYERS: usize
