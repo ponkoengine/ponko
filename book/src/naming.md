@@ -296,6 +296,7 @@ scripts/check-naming.py --modules` fails when one is missing):
 | Clips, graphs, skeletal animation, IK | `anim` |
 | 2D skeletal (cutout) animation | `skeleton2d` |
 | Heightfields, terrain tiles, terrain streaming | `terrain` |
+| Globes, latitude and longitude, map projections, the globe-to-map hand-over | `planet` |
 | Water | `water` |
 | Video playback | `video` |
 | Debug drawing | `debug` (used through `ctx.debug`) |
