@@ -9,7 +9,7 @@
   `ponko:lod` groups and siblings named `<name>_LOD<n>`, measuring the
   error of a level that gives no screen height. Each level leaves out the
   parts no larger than its error, and further levels leave out ever larger
-  parts (up to half the model's size, never the largest part).
+  parts (smaller than half the model's size, never the largest part).
 - `MSFT_lod` is a supported glTF extension.
 - `crates/ponko_bench/SCENE_LEVELS.md`: 100,000 copies of a model of
   parts with and without levels, standing and driving.

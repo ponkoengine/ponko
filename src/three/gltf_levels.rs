@@ -205,7 +205,7 @@ const SAVES: f64 = 0.1;
 /// its authored levels if it has any, else those `ponko cook` made; in
 /// each, the parts no larger than its error left out; then further levels
 /// leaving out larger parts, while that saves a tenth of the triangles,
-/// up to parts half the model's size. Never the largest part. The
+/// up to parts smaller than half the model's size. Never the largest part. The
 /// indices are into the materials' corners placed one after another, as
 /// `merge_by_material` places them.
 pub(crate) fn plan(materials: &[(usize, MeshData)], prims: &[Prim], groups: &[Group]) -> Vec<LoadedLevel> {
@@ -340,7 +340,7 @@ pub(crate) fn plan(materials: &[(usize, MeshData)], prims: &[Prim], groups: &[Gr
             .fold(f32::INFINITY, f32::min);
         let mut cut = (2.0 * last.error).max(smallest);
         let mut kept = last.drawn.clone();
-        while cut <= cap {
+        while cut < cap {
             kept.clone_from(&last.drawn);
             leave_out(&mut kept, cut);
             if (before - triangles(&kept)) as f64 >= SAVES * before as f64 {
@@ -348,7 +348,7 @@ pub(crate) fn plan(materials: &[(usize, MeshData)], prims: &[Prim], groups: &[Gr
             }
             cut *= 2.0;
         }
-        if cut > cap || kept.len() == last.drawn.len() {
+        if cut >= cap || kept.len() == last.drawn.len() {
             break;
         }
         last = Planned {
@@ -747,12 +747,12 @@ mod tests {
         let paint = file.material([0.8, 0.1, 0.1]);
         let body = file.mesh(&MeshData::cube(4.0), paint);
         let file = file.file(
-            json!([{ "mesh": body }, { "mesh": body, "translation": [5, 0, 0] }]),
+            json!([{ "mesh": body }, { "mesh": body, "translation": [4, 0, 0] }]),
             &[0, 1],
         );
         assert!(
             load(&file).levels.is_empty(),
-            "two parts of the same size: none is small"
+            "two halves of the model: neither is small"
         );
     }
 
