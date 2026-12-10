@@ -6,12 +6,16 @@
 //! - `audio-world/sources-<n>-frame`: `n` entity sources
 //!   (`d3::AudioSource`), the game side of one frame.
 //! - `audio-world/sources-<n>-mix`: mixing that frame's 1/60 s.
+//! - `audio-world/ambient-<n>-frame` and `-mix`: the same world as `n`
+//!   ambient emitters (`Audio::add_ambient`).
 //!
 //! Each prints the voices heard and virtual, the heap the sources took and
 //! the allocations per frame.
 use std::time::{Duration, Instant};
 
+use ponko::audio::{AmbientEmitter, AmbientShape};
 use ponko::d3::{AudioListener, AudioSettings, AudioSource, Transform};
+use ponko::math::DVec3;
 use ponko::prelude::*;
 
 use crate::{Bench, alloc, report};
@@ -80,7 +84,13 @@ fn report_run(b: &mut Bench, prefix: &str, m: Measured) {
     if !b.skips(&frame_name) {
         let mut record = report::Record::new(&frame_name, report::Kind::Steady, WARMUP, &mut frames);
         record.world_bytes = Some(setup_bytes.max(0) as usize);
-        record.set_allocs(alloc::Counts { count: allocs, bytes: 0 }, FRAMES);
+        record.set_allocs(
+            alloc::Counts {
+                count: allocs,
+                bytes: 0,
+            },
+            FRAMES,
+        );
         b.report(record);
     }
     let mix_name = format!("{prefix}-mix");
@@ -89,9 +99,8 @@ fn report_run(b: &mut Bench, prefix: &str, m: Measured) {
     }
 }
 
-/// `n` entity sources: the way positional sound worked before ambient
-/// emitters.
-fn sources(n: usize) -> Measured {
+/// Places `n` sources the way `kind` says, then drives through them.
+fn measure(n: usize, kind: Kind) -> Measured {
     let mut world = Game::new("audio world bench", 1, 1).run_headless(0, move |ctx| {
         ctx.audio.open_offline(RATE);
         let hums = hums(ctx);
@@ -99,18 +108,24 @@ fn sources(n: usize) -> Measured {
         let before = alloc::live_bytes();
         let start = Instant::now();
         for i in 0..n {
-            let at = vec3(
-                rng(&mut seed) * SIDE - SIDE / 2.0,
-                0.0,
-                rng(&mut seed) * SIDE - SIDE / 2.0,
-            );
+            let (x, z) = (rng(&mut seed) * SIDE - SIDE / 2.0, rng(&mut seed) * SIDE - SIDE / 2.0);
             let settings = AudioSettings::default()
                 .with_sound(SoundParams::default().with_looping(true))
                 .with_max_distance(100.0 + rng(&mut seed) * 500.0);
-            ctx.world
-                .spawn((Transform::at(at), AudioSource::new(hums[i % hums.len()], settings)));
+            let hum = hums[i % hums.len()];
+            match kind {
+                Kind::Sources => {
+                    ctx.world
+                        .spawn((Transform::at(vec3(x, 0.0, z)), AudioSource::new(hum, settings)));
+                }
+                Kind::Ambient => {
+                    let at = DVec3::new(f64::from(x), 0.0, f64::from(z));
+                    ctx.audio
+                        .add_ambient(AmbientEmitter::new(hum, AmbientShape::point(at)).with_settings(settings));
+                }
+            }
         }
-        // The first frame starts every source.
+        // The first frame starts every entity source.
         ctx.audio.set_listener(Some(AudioListener {
             position: listener_at(0),
             rotation: Quat::IDENTITY,
@@ -140,6 +155,13 @@ fn sources(n: usize) -> Measured {
             }
         }
         let count = ctx.audio.voice_count();
+        if kind == Kind::Ambient {
+            let stats = ctx.audio.ambient_stats();
+            eprintln!(
+                "audio-world/ambient-{n}: {} pieces checked in the last frame, {} in earshot",
+                stats.checked, stats.in_range
+            );
+        }
         ctx.world.insert_resource(Measured {
             frames,
             mixes,
@@ -153,13 +175,25 @@ fn sources(n: usize) -> Measured {
     world.remove_resource::<Measured>().expect("the measurements")
 }
 
+/// How the sources are placed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// Entities with `d3::AudioSource`: every one a voice, followed every
+    /// frame.
+    Sources,
+    /// Ambient emitters: a voice only in earshot.
+    Ambient,
+}
+
 pub fn run(b: &mut Bench) {
-    for n in [10_000usize, 100_000] {
-        let prefix = format!("audio-world/sources-{n}");
-        if b.skips(&format!("{prefix}-frame")) && b.skips(&format!("{prefix}-mix")) {
-            continue;
+    for (kind, name) in [(Kind::Sources, "sources"), (Kind::Ambient, "ambient")] {
+        for n in [10_000usize, 100_000] {
+            let prefix = format!("audio-world/{name}-{n}");
+            if b.skips(&format!("{prefix}-frame")) && b.skips(&format!("{prefix}-mix")) {
+                continue;
+            }
+            let m = measure(n, kind);
+            report_run(b, &prefix, m);
         }
-        let m = sources(n);
-        report_run(b, &prefix, m);
     }
 }

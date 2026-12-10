@@ -904,7 +904,7 @@ mod backend {
         /// virtually and can be heard again from there.
         fn virtualize(&mut self, id: u64) {
             if let Some(v) = self.playing.get_mut(&id)
-                && let Some(mut real) = v.real.take()
+                && let Some(real) = v.real.take()
             {
                 if let Some(at) = real.handle.position() {
                     v.position = at;
