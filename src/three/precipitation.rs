@@ -400,7 +400,7 @@ impl PrecipitationCover {
     fn usable(&self) -> bool {
         self.columns > 0
             && !self.heights.is_empty()
-            && self.heights.len() % self.columns as usize == 0
+            && self.heights.len().is_multiple_of(self.columns as usize)
             && self.cell.is_finite()
             && self.cell > 0.0
             && self.corner.is_finite()
@@ -567,7 +567,7 @@ impl PrecipitationDraw {
         let s = p.sanitized();
         let drawn = weather.intensity * s.count as f32;
         let color = super::linear(s.color);
-        if !(drawn > 0.0) || !camera.is_finite() || color[3] <= 0.0 || s.size.x <= 0.0 {
+        if drawn.is_nan() || drawn <= 0.0 || !camera.is_finite() || color[3] <= 0.0 || s.size.x <= 0.0 {
             return None;
         }
         let side = 2.0 * s.radius;

@@ -231,12 +231,6 @@ impl PrecipitationPass {
         pass.set_bind_group(1, &self.group, &[]);
         pass.draw(0..6, 0..self.instances);
     }
-
-    /// Instances drawn this frame (for tests and stats).
-    #[cfg(test)]
-    pub(super) fn instances(&self) -> u32 {
-        self.instances
-    }
 }
 
 fn bind(
