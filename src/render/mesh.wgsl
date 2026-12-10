@@ -260,6 +260,15 @@ fn ponko_instance_emissive() -> f32 {
     return ponko_instance_emissive_value;
 }
 
+// This character's custom value: what the game gave a crowd's character
+// (`CrowdInstance::custom`, `set_crowd_custom`), in `vertex` and in
+// `surface`; zero for a character nobody gave one, on devices that draw
+// crowds on the CPU (WebGL2), and for every model that isn't one.
+var<private> ponko_instance_custom_value: vec4<f32> = vec4<f32>(0.0);
+fn ponko_instance_custom() -> vec4<f32> {
+    return ponko_instance_custom_value;
+}
+
 // Thin translucency (leaves, grass blades, paper, cloth): how much light
 // the surface lets through from its back to its front, per color (see
 // `ponko_set_translucency`). Zero: opaque, the default.

@@ -4,12 +4,14 @@
 // drawn whole after a leading 0, those drawn dithered (crossfading between
 // levels) from the list's back with their dither in the top ten bits;
 // `items` their records (six vec4s each: the model matrix's columns, the
-// tint, the animation). Each corner is skinned here from the baked
+// tint, the animation); `crowd_anim` past the bake their looks (two vec4s
+// each: the tint, the custom value). Each corner is skinned here from the baked
 // animation, between its clip's two nearest frames and blended with a
 // second clip, before the material's `vertex` runs.
 @group(3) @binding(2) var<storage, read> crowd_past: array<vec4<f32>>;
 // The clip table (first frame, frames, frames a second, looping), then each
-// level's skin matrices: three rows per joint, joints of a frame together.
+// level's skin matrices: three rows per joint, joints of a frame together,
+// then from `crowd_level.looks` each character's tint and custom value.
 @group(3) @binding(3) var<storage, read> crowd_anim: array<vec4<f32>>;
 
 struct CrowdLevel {
@@ -27,6 +29,11 @@ struct CrowdLevel {
     // (1 for the whole characters, -1 for the dithered ones).
     first: u32,
     step: i32,
+    // Where the characters' looks start in `crowd_anim`.
+    looks: u32,
+    pad0: u32,
+    pad1: u32,
+    pad2: u32,
 };
 @group(3) @binding(4) var<uniform> crowd_level: CrowdLevel;
 
@@ -81,12 +88,15 @@ fn crowd_record(past: bool, i: u32) -> vec4<f32> {
 fn static_instance(v: VertexIn) -> VertexIn {
     // The motion pass runs this a second time as of the last frame.
     let past = motion_past_time;
-    let base = (crowd_entry(v.instance_index) & 0x3fffffu) * 6u;
+    let index = crowd_entry(v.instance_index) & 0x3fffffu;
+    let base = index * 6u;
     let m0 = crowd_record(past, base);
     let m1 = crowd_record(past, base + 1u);
     let m2 = crowd_record(past, base + 2u);
     let m3 = crowd_record(past, base + 3u);
-    let tint = crowd_record(past, base + 4u);
+    // Its look: changed in place (`set_crowd_colors`), without a past.
+    let look = crowd_level.looks + index * 2u;
+    ponko_instance_custom_value = crowd_anim[look + 1u];
     let anim = bitcast<vec4<u32>>(crowd_record(past, base + 5u));
     let blend = f32(anim.w & 0xffffu) / 65535.0;
     let speed = f32(bitcast<i32>(anim.w) >> 16u) / 256.0;
@@ -157,6 +167,6 @@ fn static_instance(v: VertexIn) -> VertexIn {
     out.m1 = m1;
     out.m2 = m2;
     out.m3 = m3;
-    out.color = tint;
+    out.color = crowd_anim[look];
     return out;
 }

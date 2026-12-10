@@ -294,6 +294,8 @@ impl Renderer {
     pub fn write_instance_records(&mut self, _: u32, _: &crate::three::instances::Batch, _: &[u32]) {}
     #[cfg(feature = "3d")]
     pub fn set_crowd(&mut self, _: u32, _: Option<&crate::three::crowd::CrowdData>) {}
+    #[cfg(feature = "3d")]
+    pub fn set_crowd_looks(&mut self, _: u32, _: u32, _: &[crate::three::crowd::CrowdLook]) {}
     pub fn set_mesh_gpu_buffer(&mut self, _: u32, _: u32, _: u32) {}
     #[cfg(feature = "3d")]
     pub fn create_compute(
