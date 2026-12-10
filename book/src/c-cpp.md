@@ -742,6 +742,7 @@ binding arrives:
 | `Sky::fog_sun_tint`, `Sky::fog_away_tint` | [3D](3d.md#sky-and-fog) | Not bound yet: C and C++ height fog keeps its plain color (the default) |
 | `Lighting::shadow_splits` | [3D](3d.md#light-and-shadows) | Not bound yet: C and C++ cascades take the default spacing |
 | `Post::motion_blur`, `Post::film_grain`, `Post::film_grain_response` | [3D](3d.md#post-processing) | Not bound yet: C and C++ pictures have no motion blur or film grain (the default) |
+| `WaterGlint::low_sun` | [Water](water.md#a-low-sun) | Not bound yet: C and C++ glints are the same at every sun height (the default) |
 | `TargetCamera::cull_rect` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras cull with their whole view (the default) |
 | `TargetCamera::mesh_swaps` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw every model with its own mesh (the default) |
 | `TargetCamera::layer_reach` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw models out to their far plane (the default) |

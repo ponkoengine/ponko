@@ -737,6 +737,8 @@ mod sky_kit_render_test;
 mod terrain_example_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod water_kit_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod water_look_render_test;
 
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod decal_render_test;

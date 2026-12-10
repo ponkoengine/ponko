@@ -3,7 +3,7 @@
 //! See [Water](https://ponko.dev/guide/water.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `water.md`. Game: none. Tests: `tests/water.rs`,
-//! `water_render_test.rs`, `water_kit_render_test.rs`. Platforms: Linux, macOS and Windows,
+//! `water_render_test.rs`, `water_kit_render_test.rs`, `water_look_render_test.rs`. Platforms: Linux, macOS and Windows,
 //! headless (the workspace tests in the list of checks). Graphics: offscreen render tests, required
 //! on Windows (DirectX 12 on the WARP software adapter) and run on Linux and macOS only where a GPU
 //! is found. Missing: a reference game that uses it.
@@ -30,7 +30,8 @@
 //! - **Reflection**: the sky, a march over the depth buffer
 //!   ([`WaterReflection::ScreenSpace`]) or a mirrored camera
 //!   ([`WaterReflection::Planar`]), mixed in by Fresnel, plus the sun's
-//!   glint ([`WaterGlint`] sets its strength and width).
+//!   glint ([`WaterGlint`] sets its strength and width, and how a low sun
+//!   softens it).
 //! - **Foam** where the water is shallow (the shoreline, from the scene's
 //!   depth) and on squeezed crests.
 //! - **Flow**: a current ([`WaterDesc::flow`]) or a [`FlowMap`] moves the
@@ -40,6 +41,10 @@
 //!   or on the CPU (and uploaded) on a GPU without compute shaders.
 //! - **Underwater**: when the camera dips below the surface, a screen
 //!   effect tints and dims what it sees by the water between.
+//!
+//! The colour, the foam and the glint change on running water without a
+//! rebuild ([`Water::set_color`], [`Water::set_foam`], [`Water::set_glint`]);
+//! [`rebuild_water`] changes the quality and the reflection in place.
 //!
 //! Nothing here costs anything until a water body is spawned: no pass,
 //! texture, shader or uniform is added before that.
@@ -281,19 +286,23 @@ fn quantize(v: Vec2, max: f32) -> Vec2 {
 }
 
 /// The strength and the width of the sun's glint on a water body (the
-/// bright, broken pillar a low sun draws over wavy water). The default is
-/// the look the water has always had. Give one to
-/// [`Water::spawn_with_glint`]; the shader is made from it when the water
-/// is spawned.
+/// bright, broken pillar a low sun draws over wavy water), and, if set,
+/// how a low sun softens it. The default is the look the water has always
+/// had. Give one to [`Water::spawn_with_glint`], or change it on running
+/// water with [`Water::set_glint`] (the next frame shows it; nothing is
+/// rebuilt).
 ///
 /// ```
 /// use ponko::prelude::*;
-/// use ponko::water::{Water, WaterDesc, WaterGlint};
+/// use ponko::water::{LowSunGlint, Water, WaterDesc, WaterGlint};
 /// # Game::new("sea", 320, 180).run_headless(0, |ctx| {
 /// // A softer, wider glint for a low sun over a sea.
 /// let glint = WaterGlint::new(0.4, 300.0);
 /// let sea = Water::spawn_with_glint(ctx, WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.2), glint);
 /// assert_eq!(ctx.world.get::<Water>(sea).unwrap().glint(), glint);
+/// // Or the default glint at noon, easing to a broad shimmer at sunset.
+/// let dusk = WaterGlint::default().with_low_sun(LowSunGlint::default());
+/// ctx.world.get_mut::<Water>(sea).unwrap().set_glint(dusk);
 /// # });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -309,14 +318,20 @@ pub struct WaterGlint {
     /// narrows it and brightens its peak. Held between 1 and 20000 (one
     /// that isn't finite is 600).
     pub sharpness: f32,
+    /// What a low sun does to the glint: below an elevation it eases
+    /// towards a wider, dimmer glint. `None` (the default): the glint is
+    /// the same whatever the sun's height.
+    pub low_sun: Option<LowSunGlint>,
 }
 
 impl Default for WaterGlint {
-    /// The glint the water has always had: strength 1, sharpness 600.
+    /// The glint the water has always had: strength 1, sharpness 600, the
+    /// same at every sun height.
     fn default() -> Self {
         Self {
             strength: 1.0,
             sharpness: Self::SHARPNESS,
+            low_sun: None,
         }
     }
 }
@@ -330,10 +345,23 @@ impl WaterGlint {
 
     /// A glint of `strength` (1 the default look, 0 none) and `sharpness`
     /// (the exponent of its highlight, 600 by default: lower is wider and
-    /// dimmer, higher narrower and brighter).
+    /// dimmer, higher narrower and brighter), the same at every sun height.
     #[must_use]
     pub fn new(strength: f32, sharpness: f32) -> Self {
-        Self { strength, sharpness }
+        Self {
+            strength,
+            sharpness,
+            low_sun: None,
+        }
+    }
+
+    /// The same glint, eased towards `low_sun`'s while the sun is low.
+    #[must_use]
+    pub fn with_low_sun(self, low_sun: LowSunGlint) -> Self {
+        Self {
+            low_sun: Some(low_sun),
+            ..self
+        }
     }
 
     /// The exponent and the peak brightness as the shader gets them. A
@@ -342,17 +370,127 @@ impl WaterGlint {
     /// exponent over the default (a normalized highlight), so a wider glint
     /// spreads about the same light and is dimmer in the middle.
     pub(crate) fn terms(self) -> (f32, f32) {
-        let power = if self.sharpness.is_finite() {
-            self.sharpness.clamp(1.0, 20000.0)
-        } else {
-            Self::SHARPNESS
-        };
-        let strength = if self.strength.is_finite() {
-            self.strength.max(0.0)
-        } else {
-            1.0
-        };
+        let (power, strength) = (sharpness(self.sharpness), strength(self.strength));
         (power, Self::PEAK * strength * (power / Self::SHARPNESS))
+    }
+
+    /// The glint's two material input vectors (`custom_extra[0]` and
+    /// `[1]` of the surface shader): the exponent, the peak and the
+    /// strength with the sun high; a low sun's exponent and strength and
+    /// the elevation below which they take over (in radians, 0: never).
+    pub(crate) fn inputs(self) -> [Vec4; 2] {
+        let (power, peak) = self.terms();
+        let high = Vec4::new(power, peak, strength(self.strength), 0.0);
+        let low = match self.low_sun {
+            Some(low) => {
+                let below = if low.elevation.is_finite() {
+                    low.elevation.clamp(0.0, 90.0).to_radians()
+                } else {
+                    0.0
+                };
+                Vec4::new(sharpness(low.sharpness), strength(low.strength), below, 0.0)
+            }
+            None => Vec4::ZERO,
+        };
+        [high, low]
+    }
+
+    /// The exponent and the peak brightness the shader draws with when the
+    /// sun is `elevation` degrees above the horizon (what the surface
+    /// shader works out per frame from [`inputs`](Self::inputs)).
+    #[cfg(test)]
+    pub(crate) fn terms_at(self, elevation: f32) -> (f32, f32) {
+        let [high, low] = self.inputs();
+        let e = elevation.to_radians();
+        let k = if low.z > 0.0 {
+            let x = (e / low.z).clamp(0.0, 1.0);
+            1.0 - x * x * (3.0 - 2.0 * x)
+        } else {
+            0.0
+        };
+        if k <= 0.0 {
+            return (high.x, high.y);
+        }
+        let power = (high.x.log2() + (low.x.log2() - high.x.log2()) * k).exp2();
+        let strength = high.z + (low.y - high.z) * k;
+        (power, Self::PEAK * strength * (power / Self::SHARPNESS))
+    }
+}
+
+/// A glint's exponent as the shader takes it.
+fn sharpness(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(1.0, 20000.0)
+    } else {
+        WaterGlint::SHARPNESS
+    }
+}
+
+/// A glint's strength as the shader takes it.
+fn strength(v: f32) -> f32 {
+    if v.is_finite() { v.max(0.0) } else { 1.0 }
+}
+
+/// How the sun's glint changes while the sun is low ([`WaterGlint::low_sun`]):
+/// from [`elevation`](Self::elevation) degrees above the horizon down to
+/// the horizon it eases from the glint's own strength and sharpness to
+/// these, smoothly, so a sunrise or a sunset lays a broad, soft shimmer
+/// over the water instead of a narrow, burning column. Above that
+/// elevation the glint is exactly its own.
+///
+/// ```
+/// use ponko::water::{LowSunGlint, WaterGlint};
+/// // Below 20 degrees, ease to a third of the strength and an exponent of 60.
+/// let low = LowSunGlint::default().with_elevation(20.0).with_strength(0.33).with_sharpness(60.0);
+/// let glint = WaterGlint::default().with_low_sun(low);
+/// assert_eq!(glint.low_sun.unwrap().elevation, 20.0);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct LowSunGlint {
+    /// The sun's elevation, in degrees above the horizon, below which the
+    /// glint starts to change (held between 0 and 90; 0 or one that isn't
+    /// finite: never). Default 15.
+    pub elevation: f32,
+    /// The glint's strength with the sun on the horizon (as
+    /// [`WaterGlint::strength`]). Default 0.6.
+    pub strength: f32,
+    /// The glint's sharpness with the sun on the horizon (as
+    /// [`WaterGlint::sharpness`]: lower is wider). Default 60.
+    pub sharpness: f32,
+}
+
+impl Default for LowSunGlint {
+    /// Below 15 degrees, easing to strength 0.6 and sharpness 60 at the
+    /// horizon: there the glint is about three times as wide as the default
+    /// one, a seventeenth as bright at its peak, and gives off most of its
+    /// light (0.6), spread out.
+    fn default() -> Self {
+        Self {
+            elevation: 15.0,
+            strength: 0.6,
+            sharpness: 60.0,
+        }
+    }
+}
+
+impl LowSunGlint {
+    /// The same, starting below `elevation` degrees.
+    #[must_use]
+    pub fn with_elevation(self, elevation: f32) -> Self {
+        Self { elevation, ..self }
+    }
+
+    /// The same, reaching `strength` at the horizon.
+    #[must_use]
+    pub fn with_strength(self, strength: f32) -> Self {
+        Self { strength, ..self }
+    }
+
+    /// The same, reaching `sharpness` at the horizon.
+    #[must_use]
+    pub fn with_sharpness(self, sharpness: f32) -> Self {
+        Self { sharpness, ..self }
     }
 }
 
@@ -605,8 +743,11 @@ const MAX_WAITING_CONTACTS: usize = 64;
 #[derive(Debug, Component)]
 pub struct Water {
     desc: WaterDesc,
-    /// The glint its shader was made with.
+    /// The sun's glint it draws.
     glint: WaterGlint,
+    /// Whether the look changed ([`set_color`](Self::set_color) and the
+    /// other setters) since the materials were last given to the GPU.
+    look_changed: bool,
     pub(crate) parts: WaterParts,
     /// The surface material as last given to the GPU.
     surface: MaterialDesc,
@@ -732,9 +873,9 @@ impl Water {
         let has_ripples = ripples.is_some();
         let shader = ctx.gfx.try_create_shader(
             "water surface",
-            &shaders::surface_with(&desc, reflection.is_some(), has_ripples, glint),
+            &shaders::surface(&desc, reflection.is_some(), has_ripples),
         )?;
-        let mut surface = surface_material(&desc, shader, reflection, ripples.map(|r| r.target), flow);
+        let mut surface = surface_material(&desc, glint, shader, reflection, ripples.map(|r| r.target), flow);
         surface.texture = spectrum.map(|s| s.field.texture());
         let material = ctx.gfx.try_create_material(surface)?;
         let data = water_mesh(&desc);
@@ -799,6 +940,7 @@ impl Water {
         Self {
             desc,
             glint: WaterGlint::default(),
+            look_changed: false,
             parts,
             surface,
             contacts: Vec::with_capacity(MAX_WAITING_CONTACTS),
@@ -819,16 +961,65 @@ impl Water {
         &self.desc
     }
 
-    /// The sun's glint its shader was made with (the default one for water
-    /// spawned by [`spawn`](Self::spawn)).
+    /// The sun's glint it draws (the default one for water spawned by
+    /// [`spawn`](Self::spawn), until [`set_glint`](Self::set_glint)).
     #[must_use]
     pub fn glint(&self) -> WaterGlint {
         self.glint
     }
 
-    /// Its surface material (a custom shader on the engine's hooks):
-    /// change its colours with
-    /// [`update_material`](crate::gfx::Graphics::update_material).
+    /// Changes the water's colour on running water: `scatter` its own
+    /// colour, `absorption` how fast it swallows each channel per metre (as
+    /// [`WaterDesc::with_color`]). The next frame's update by
+    /// [`WaterPlugin`] gives the surface and the underwater view their new
+    /// values: a write of a few bytes to the GPU, nothing rebuilt, so it
+    /// can change every frame (a sea going from a midday blue to a dusk
+    /// teal). [`desc`](Self::desc) has the new values at once.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::water::{Water, WaterDesc, WaterPlugin};
+    /// Game::new("sea", 320, 180).plugin(WaterPlugin).run_headless(1, |ctx| {
+    ///     let sea = Water::spawn(ctx, WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.2));
+    ///     let dusk = Color::rgb(0.02, 0.1, 0.09);
+    ///     ctx.world.get_mut::<Water>(sea).unwrap().set_color(dusk, vec3(0.4, 0.08, 0.06));
+    ///     assert_eq!(ctx.world.get::<Water>(sea).unwrap().desc().scatter, dusk);
+    /// });
+    /// ```
+    pub fn set_color(&mut self, scatter: Color, absorption: Vec3) {
+        if (self.desc.scatter, self.desc.absorption) != (scatter, absorption) {
+            self.desc.scatter = scatter;
+            self.desc.absorption = absorption;
+            self.look_changed = true;
+        }
+    }
+
+    /// Changes how much foam running water has: `foam` (0 none, 1 the
+    /// default) and `shore_foam`, how deep the water is where shore foam
+    /// ends, in metres (as [`WaterDesc::foam`] and
+    /// [`WaterDesc::shore_foam`]). Shown from the next frame, as
+    /// [`set_color`](Self::set_color).
+    pub fn set_foam(&mut self, foam: f32, shore_foam: f32) {
+        if (self.desc.foam, self.desc.shore_foam) != (foam, shore_foam) {
+            self.desc.foam = foam;
+            self.desc.shore_foam = shore_foam;
+            self.look_changed = true;
+        }
+    }
+
+    /// Changes the sun's glint on running water (see [`WaterGlint`]):
+    /// shown from the next frame, as [`set_color`](Self::set_color).
+    pub fn set_glint(&mut self, glint: WaterGlint) {
+        if self.glint != glint {
+            self.glint = glint;
+            self.look_changed = true;
+        }
+    }
+
+    /// Its surface material (a custom shader on the engine's hooks). Change
+    /// its look with [`set_color`](Self::set_color),
+    /// [`set_foam`](Self::set_foam) and [`set_glint`](Self::set_glint):
+    /// the water's update gives the material its values again after those.
     #[must_use]
     pub fn material(&self) -> Material {
         self.parts.material
@@ -998,6 +1189,14 @@ impl Water {
             self.follow_origin(gfx, scene, origin - self.origin);
             self.origin = origin;
         }
+        if self.look_changed {
+            self.look_changed = false;
+            set_look(&mut self.surface, &self.desc, self.glint);
+            gfx.update_material(self.parts.material, self.surface);
+            if let Some((_, material)) = self.parts.underwater {
+                gfx.update_material(material, self.underwater_desc());
+            }
+        }
         let camera = scene.camera;
         let mut drawn = None;
         if let Some(target) = self.parts.reflection {
@@ -1107,11 +1306,10 @@ impl Water {
         if self.parts.ripples.is_some() && self.cpu_ripples.is_none() {
             self.contacts_sent = true;
         }
-        let source = shaders::surface_with(
+        let source = shaders::surface(
             &self.desc,
             self.parts.reflection.is_some(),
             self.parts.ripples.is_some(),
-            self.glint,
         );
         if let Ok(shader) = gfx.try_create_shader("water surface", &source) {
             gfx.free(self.parts.shader);
@@ -1122,9 +1320,7 @@ impl Water {
         self.surface.custom[3] = self.desc.ripple_region().truncate().extend(strength);
         gfx.update_material(self.parts.material, self.surface);
         if let Some((old, material)) = self.parts.underwater {
-            let mut under = underwater_material(&self.desc);
-            under.texture = self.parts.spectrum.map(|s| s.field.texture());
-            gfx.update_material(material, under);
+            gfx.update_material(material, self.underwater_desc());
             if let Ok(effect) = gfx.try_create_effect("water underwater", &shaders::underwater(&self.desc)) {
                 for e in scene.passes.effects.iter_mut().filter(|e| e.effect == old) {
                     e.effect = effect;
@@ -1133,6 +1329,13 @@ impl Water {
                 self.parts.underwater = Some((effect, material));
             }
         }
+    }
+
+    /// The underwater effect's material values now.
+    fn underwater_desc(&self) -> MaterialDesc {
+        let mut under = underwater_material(&self.desc);
+        under.texture = self.parts.spectrum.map(|s| s.field.texture());
+        under
     }
 
     /// Whether any of the camera's near plane may be below the surface:
@@ -1193,6 +1396,116 @@ impl Water {
         self.surface.custom_textures[0] = Some(target.texture());
         gfx.update_material(self.parts.material, self.surface);
         target
+    }
+
+    /// Remakes, in place, what `quality` and `reflection` decide: the
+    /// surface's shader always, the mesh if the quality's cell count
+    /// differs, the planar reflection's target if one is wanted at another
+    /// size (or freed if none is wanted), and the ripple field if its size
+    /// differs. Everything new is made before anything old is freed, so an
+    /// error leaves the water as it was. The material, its values and the
+    /// ripple simulation's pass stay.
+    fn rebuild(
+        &mut self,
+        gfx: &mut crate::gfx::Graphics,
+        scene: &mut crate::render::SceneSettings,
+        window: Vec2,
+        quality: WaterQuality,
+        reflection: WaterReflection,
+    ) -> Result<(), crate::error::Error> {
+        let next = WaterDesc {
+            quality,
+            reflection,
+            ..self.desc.clone()
+        };
+        let (old, spec) = (self.parts, quality.spec());
+        // What is made anew (freed again if a later step fails).
+        let mut made: [Option<RenderTarget>; 2] = [None, None];
+        let undo = |gfx: &mut crate::gfx::Graphics, made: [Option<RenderTarget>; 2]| {
+            for t in made.into_iter().flatten() {
+                gfx.free(t);
+            }
+        };
+        let mirror = if reflection == WaterReflection::Planar {
+            let (w, h) = planar_size(window, spec.planar_scale);
+            match old.reflection {
+                Some(t) if (t.width(), t.height()) == (w, h) => Some(t),
+                _ => {
+                    let t = gfx.try_create_render_target(w, h)?;
+                    made[0] = Some(t);
+                    Some(t)
+                }
+            }
+        } else {
+            None
+        };
+        let field = match old.ripples {
+            Some(r) if r.target.width() != spec.ripple_texels => {
+                match gfx.try_create_render_target(spec.ripple_texels, spec.ripple_texels) {
+                    Ok(t) => {
+                        made[1] = Some(t);
+                        Some(t)
+                    }
+                    Err(e) => {
+                        undo(gfx, made);
+                        return Err(e);
+                    }
+                }
+            }
+            _ => None,
+        };
+        let source = shaders::surface(&next, mirror.is_some(), old.ripples.is_some());
+        let shader = match gfx.try_create_shader("water surface", &source) {
+            Ok(shader) => shader,
+            Err(e) => {
+                undo(gfx, made);
+                return Err(e);
+            }
+        };
+        let mesh = if spec.cells == self.desc.quality.spec().cells {
+            None
+        } else {
+            match gfx.try_create_mesh(&water_mesh(&next), old.material) {
+                Ok(mesh) => Some(mesh),
+                Err(e) => {
+                    undo(gfx, made);
+                    gfx.free(shader);
+                    return Err(e);
+                }
+            }
+        };
+        // Everything is made: swap the parts in and free the old ones.
+        if let Some(t) = old.reflection
+            && mirror != Some(t)
+        {
+            scene.passes.target_cameras.retain(|c| c.target != t);
+            gfx.free(t);
+        }
+        if let (Some(r), Some(t)) = (old.ripples, field) {
+            for pass in scene.passes.compute.iter_mut().filter(|c| c.target == r.target) {
+                pass.target = t;
+            }
+            gfx.free(r.target);
+            self.parts.ripples = Some(RippleParts { target: t, ..r });
+            if self.cpu_ripples.is_some() {
+                self.cpu_ripples = Some(ripples::CpuRipples::new(t.width()));
+            }
+            self.surface.custom_textures[1] = Some(t.texture());
+        }
+        gfx.free(old.shader);
+        self.parts.shader = shader;
+        self.parts.reflection = mirror;
+        self.surface.shader = Some(shader);
+        self.surface.custom_textures[0] = mirror.map(|t| t.texture());
+        gfx.update_material(old.material, self.surface);
+        if let Some(mesh) = mesh {
+            gfx.free(old.mesh);
+            self.parts.mesh = mesh;
+            let (center, radius) = mesh_bounds(&next);
+            gfx.set_mesh_gpu_bounds(mesh, center, radius);
+        }
+        self.desc = next;
+        Ok(())
     }
 
     /// Takes the water out of the frame's passes and frees everything it
@@ -1328,6 +1641,53 @@ pub fn despawn_water(ctx: &mut Ctx, entity: Entity) -> bool {
     water.free(ctx);
     ctx.world.despawn(entity);
     true
+}
+
+/// Changes the quality and the reflection of water body `entity` in place:
+/// the entity, its [`Water`] (look, glint, waiting ripple contacts, its
+/// current), its components and its place stay; only the parts that
+/// `quality` and `reflection` decide are made again (see the guide's
+/// "Changing the look while it runs" for the cost: the surface's shader
+/// is compiled again, so this is a load-time or settings-menu call, not a
+/// per-frame one). A quality whose contact ripple field has another size
+/// starts the field calm. Returns false if `entity` has no [`Water`].
+///
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::water::{Water, WaterDesc, WaterQuality, WaterReflection, rebuild_water};
+/// Game::new("pond", 320, 180).run_headless(0, |ctx| {
+///     let pond = Water::spawn(ctx, WaterDesc::lake(Vec2::ZERO, vec2(20.0, 20.0), 0.0));
+///     assert!(rebuild_water(ctx, pond, WaterQuality::High, WaterReflection::Planar).unwrap());
+///     let water = ctx.world.get::<Water>(pond).unwrap();
+///     assert_eq!(water.desc().quality, WaterQuality::High);
+///     assert!(water.reflection_target().is_some());
+/// });
+/// ```
+///
+/// # Errors
+///
+/// What making the new shader, mesh or render targets returned; the water
+/// is then left as it was.
+pub fn rebuild_water(
+    ctx: &mut Ctx,
+    entity: Entity,
+    quality: WaterQuality,
+    reflection: WaterReflection,
+) -> Result<bool, crate::error::Error> {
+    let window = ctx.window_size();
+    let Some(water) = ctx.world.get_mut::<Water>(entity) else {
+        return Ok(false);
+    };
+    water.rebuild(&mut ctx.gfx, &mut ctx.scene3d, window, quality, reflection)?;
+    let mesh = water.parts.mesh;
+    let at = mesh_position(&water.desc, ctx.scene3d.camera.position, water.origin);
+    if let Some(model) = ctx.world.get_mut::<Model>(entity) {
+        model.mesh = mesh;
+    }
+    if let Some(transform) = ctx.world.get_mut::<Transform3D>(entity) {
+        transform.position = at;
+    }
+    Ok(true)
 }
 
 /// Keeps every [`Water`] up to date for the frame: the sea's mesh follows
@@ -1495,30 +1855,46 @@ pub(crate) fn water_mesh(desc: &WaterDesc) -> MeshData {
 /// The surface material: the kit's shader, its values and textures.
 pub(crate) fn surface_material(
     desc: &WaterDesc,
+    glint: WaterGlint,
     shader: Shader,
     reflection: Option<RenderTarget>,
     ripples: Option<RenderTarget>,
     flow: Option<TextureArray>,
 ) -> MaterialDesc {
-    let [r, g, b, _] = crate::three::linear(desc.scatter);
     let region = desc.ripple_region();
     let max_flow = desc.flow_map.as_ref().map_or(0.0, FlowMap::max_speed);
-    MaterialDesc {
+    let mut out = MaterialDesc {
         color: Color::WHITE,
         roughness: 0.03,
         shader: Some(shader),
         blend: Blend::Transparent,
         double_sided: true,
         custom: [
-            desc.absorption.max(Vec3::ZERO).extend(desc.refraction.max(0.0)),
-            Vec4::new(r, g, b, desc.foam.max(0.0)),
-            Vec4::new(desc.flow.x, desc.flow.y, max_flow, desc.shore_foam.max(1e-3)),
+            Vec4::new(0.0, 0.0, 0.0, desc.refraction.max(0.0)),
+            Vec4::ZERO,
+            Vec4::new(desc.flow.x, desc.flow.y, max_flow, 0.0),
             region,
         ],
         custom_textures: [reflection.map(|t| t.texture()), ripples.map(|t| t.texture())],
         custom_arrays: [flow, None, None],
         ..Default::default()
-    }
+    };
+    set_look(&mut out, desc, glint);
+    out
+}
+
+/// Writes the surface's look that can change on running water into its
+/// material values: absorption, colour and foam from `desc`, and `glint`.
+fn set_look(m: &mut MaterialDesc, desc: &WaterDesc, glint: WaterGlint) {
+    let [r, g, b, _] = crate::three::linear(desc.scatter);
+    m.custom[0] = desc.absorption.max(Vec3::ZERO).extend(m.custom[0].w);
+    m.custom[1] = Vec4::new(r, g, b, desc.foam.max(0.0));
+    m.custom[2].w = desc.shore_foam.max(1e-3);
+    let [high, low] = glint.inputs();
+    let mut values = [Vec4::ZERO; 12];
+    values[0] = high;
+    values[1] = low;
+    m.custom_inputs = Some(crate::render::MaterialInputs::default().with_values(values));
 }
 
 /// The underwater effect's values: absorption and level, colour.
@@ -1571,9 +1947,19 @@ mod tests {
             WaterDesc::river(Vec2::ZERO, Vec2::ONE, 0.0, Vec2::X),
             WaterDesc::sea(0.0, Vec2::X, 1.0),
         ] {
+            let m = surface_material(
+                &desc,
+                WaterGlint::default(),
+                <Shader as crate::handle::Handle>::NONE,
+                None,
+                None,
+                None,
+            );
+            let values = m.custom_inputs.expect("the glint is in the material inputs").values;
+            assert_eq!(values[0], Vec4::new(600.0, 60.0, 1.0, 0.0), "the old exponent and peak");
+            assert_eq!(values[1], Vec4::ZERO, "no low-sun glint");
             let source = shaders::surface(&desc, false, false);
-            assert!(source.contains("const WATER_GLINT_POWER: f32 = 600.0;"));
-            assert!(source.contains("const WATER_GLINT_PEAK: f32 = 60.0;"));
+            assert!(source.starts_with("// ponko: material inputs\n"));
         }
     }
 
@@ -1597,5 +1983,129 @@ mod tests {
         assert_eq!(WaterGlint::new(f32::NAN, f32::NAN).terms(), (600.0, 60.0));
         assert_eq!(WaterGlint::new(1.0, 0.0).terms().0, 1.0);
         assert_eq!(WaterGlint::new(1.0, 1e9).terms().0, 20000.0);
+    }
+
+    #[test]
+    fn without_a_low_sun_the_glint_is_the_same_at_every_sun_height() {
+        for glint in [WaterGlint::default(), WaterGlint::new(0.4, 300.0)] {
+            for elevation in [0.0, 1.0, 5.0, 14.9, 15.0, 30.0, 89.0] {
+                assert_eq!(glint.terms_at(elevation), glint.terms(), "{glint:?} at {elevation}");
+            }
+        }
+        assert_eq!(WaterGlint::default().inputs()[1], Vec4::ZERO, "no low-sun values");
+    }
+
+    #[test]
+    fn a_low_sun_widens_and_dims_the_glint_down_to_the_horizon() {
+        let glint = WaterGlint::default().with_low_sun(LowSunGlint::default());
+        // Above the elevation: the glint's own, exactly.
+        for elevation in [15.0, 20.0, 60.0] {
+            assert_eq!(glint.terms_at(elevation), (600.0, 60.0), "at {elevation} degrees");
+        }
+        // At the horizon: the low sun's (sharpness 60, strength 0.6).
+        let (power, peak) = glint.terms_at(0.0);
+        assert!((power - 60.0).abs() < 1e-3, "{power}");
+        assert!((peak - 60.0 * 0.6 * 60.0 / 600.0).abs() < 1e-4, "{peak}");
+        // In between: wider and dimmer the lower the sun, smoothly.
+        let mut last = (600.0, 60.0);
+        for elevation in [12.0, 9.0, 6.0, 3.0, 0.5] {
+            let now = glint.terms_at(elevation);
+            assert!(
+                now.0 < last.0 && now.1 < last.1,
+                "{now:?} after {last:?} at {elevation}"
+            );
+            last = now;
+        }
+    }
+
+    #[test]
+    fn odd_low_sun_values_are_held_to_what_the_shader_can_take() {
+        let with = |low: LowSunGlint| WaterGlint::default().with_low_sun(low).inputs()[1];
+        assert_eq!(with(LowSunGlint::default().with_elevation(0.0)).z, 0.0, "0: never");
+        assert_eq!(
+            with(LowSunGlint::default().with_elevation(f32::NAN)).z,
+            0.0,
+            "NaN: never"
+        );
+        assert_eq!(with(LowSunGlint::default().with_elevation(-10.0)).z, 0.0);
+        assert_eq!(with(LowSunGlint::default().with_elevation(400.0)).z, 90f32.to_radians());
+        let low = with(LowSunGlint::default().with_strength(-1.0).with_sharpness(0.0));
+        assert_eq!((low.x, low.y), (1.0, 0.0), "exponent at least 1, strength not negative");
+        let low = with(
+            LowSunGlint::default()
+                .with_strength(f32::NAN)
+                .with_sharpness(f32::INFINITY),
+        );
+        assert_eq!((low.x, low.y), (600.0, 1.0), "not finite: the defaults");
+    }
+
+    /// The surface material as the GPU has it now.
+    fn sent(ctx: &Ctx, material: Material) -> MaterialDesc {
+        ctx.gfx.assets3d.material_descs[&material.id]
+    }
+
+    #[test]
+    fn the_setters_reach_the_materials_at_the_next_update_and_rebuild_nothing() {
+        crate::game::Game::new("water", 320, 180).run_headless(0, |ctx| {
+            let e = Water::spawn(ctx, WaterDesc::lake(Vec2::ZERO, Vec2::splat(20.0), 0.0));
+            update_water(ctx);
+            let water = ctx.world.get::<Water>(e).unwrap();
+            let (surface, under) = (water.material(), water.parts.underwater.unwrap().1);
+            let before = (sent(ctx, surface), sent(ctx, under), ctx.gfx.live_counts(), water.parts);
+
+            let dusk = Color::rgb(0.3, 0.1, 0.05);
+            let glint = WaterGlint::new(0.5, 200.0).with_low_sun(LowSunGlint::default());
+            let water = ctx.world.get_mut::<Water>(e).unwrap();
+            water.set_color(dusk, Vec3::new(0.1, 0.2, 0.3));
+            water.set_foam(0.25, 0.8);
+            water.set_glint(glint);
+            assert_eq!(
+                (water.desc().scatter, water.desc().foam, water.glint()),
+                (dusk, 0.25, glint),
+                "read back at once"
+            );
+            assert_eq!(sent(ctx, surface), before.0, "the GPU gets them at the update");
+
+            update_water(ctx);
+            let now = sent(ctx, surface);
+            let [r, g, b, _] = crate::three::linear(dusk);
+            assert_eq!(now.custom[0], Vec4::new(0.1, 0.2, 0.3, before.0.custom[0].w));
+            assert_eq!(now.custom[1], Vec4::new(r, g, b, 0.25));
+            assert_eq!(now.custom[2].w, 0.8);
+            assert_eq!(now.custom_inputs.unwrap().values[..2], glint.inputs());
+            let under_now = sent(ctx, under);
+            assert_eq!(under_now.custom[0].truncate(), Vec3::new(0.1, 0.2, 0.3));
+            assert_eq!(under_now.custom[1].truncate(), Vec3::new(r, g, b));
+            // Nothing else changed: the same shader, handles and counts.
+            assert_eq!(now.shader, before.0.shader);
+            assert_eq!(ctx.world.get::<Water>(e).unwrap().parts, before.3);
+            assert_eq!(ctx.gfx.live_counts(), before.2);
+
+            // The same values again send nothing.
+            let water = ctx.world.get_mut::<Water>(e).unwrap();
+            water.set_color(dusk, Vec3::new(0.1, 0.2, 0.3));
+            water.set_foam(0.25, 0.8);
+            water.set_glint(glint);
+            assert!(!water.look_changed, "no change, nothing to send");
+        });
+    }
+
+    #[test]
+    fn a_live_look_survives_an_origin_shift() {
+        crate::game::Game::new("water", 320, 180).run_headless(0, |ctx| {
+            let e = Water::spawn(ctx, WaterDesc::lake(Vec2::ZERO, Vec2::splat(20.0), 0.0));
+            let glint = WaterGlint::new(0.3, 100.0);
+            let water = ctx.world.get_mut::<Water>(e).unwrap();
+            water.set_color(Color::rgb(0.4, 0.0, 0.0), Vec3::ONE);
+            water.set_glint(glint);
+            update_water(ctx);
+            crate::origin::shift(ctx, Vec3::new(500.0, 0.0, 0.0));
+            update_water(ctx);
+            let water = ctx.world.get::<Water>(e).unwrap();
+            assert_eq!(water.origin.x, 500.0, "the water followed the shift");
+            let now = sent(ctx, water.material());
+            assert_eq!(now.custom[0].truncate(), Vec3::ONE);
+            assert_eq!(now.custom_inputs.unwrap().values[..2], glint.inputs());
+        });
     }
 }

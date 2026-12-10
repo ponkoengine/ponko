@@ -17,8 +17,8 @@ use crate::prelude::*;
 use crate::render::{Material, MaterialDesc, Mesh, MeshData, Model, RenderTarget, Shader, TargetCamera, Tonemap};
 use crate::three::{GpuMaterialDesc, Scene3D, SkinFrame, SkyLight};
 use crate::water::{
-    FlowMap, Water, WaterDesc, WaterQuality, WaterReflection, Waves, ripple_material, shaders, surface_material,
-    underwater_material, water_mesh,
+    FlowMap, Water, WaterDesc, WaterGlint, WaterQuality, WaterReflection, Waves, ripple_material, shaders,
+    surface_material, underwater_material, water_mesh,
 };
 
 /// The reference images' size: small, as the reference check asks.
@@ -274,6 +274,7 @@ impl Rig {
         self.gpu_shader(parts.shader.id, "water surface", &source);
         let surface = surface_material(
             &desc,
+            WaterGlint::default(),
             parts.shader,
             parts.reflection,
             parts.ripples.map(|r| r.target),
@@ -1178,6 +1179,7 @@ fn mirror_followed_water(rig: &mut Rig) {
     rig.gpu_shader(parts.shader.id, "water surface", &source);
     let surface = surface_material(
         &desc,
+        WaterGlint::default(),
         parts.shader,
         parts.reflection,
         parts.ripples.map(|r| r.target),
