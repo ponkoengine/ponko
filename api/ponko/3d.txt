@@ -4367,6 +4367,15 @@ pub fn ponko::gfx::Graphics::is_render_target(&self, ponko::texture::Texture) ->
 pub fn ponko::gfx::Graphics::try_create_mipmapped_render_target(&mut self, u32, u32) -> core::result::Result<ponko::render::RenderTarget, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_render_target(&mut self, u32, u32) -> core::result::Result<ponko::render::RenderTarget, ponko::error::Error>
 impl ponko::gfx::Graphics
+pub fn ponko::gfx::Graphics::create_path_batch(&mut self, ponko::render::Mesh, &[ponko::render::InstancePath], &[ponko::render::PathMotion], &[ponko::color::Color], ponko::render::InstanceBatchOptions) -> ponko::render::InstanceBatch
+pub fn ponko::gfx::Graphics::instance_path_motion(&self, ponko::render::InstanceBatch, usize) -> core::option::Option<ponko::render::PathMotion>
+pub fn ponko::gfx::Graphics::instance_path_time(&self, ponko::render::InstanceBatch) -> core::option::Option<f64>
+pub fn ponko::gfx::Graphics::set_instance_path_motion(&mut self, ponko::render::InstanceBatch, usize, &[ponko::render::PathMotion]) -> bool
+pub fn ponko::gfx::Graphics::set_instance_path_time(&mut self, ponko::render::InstanceBatch, f64) -> bool
+pub fn ponko::gfx::Graphics::set_instance_path_time_scale(&mut self, ponko::render::InstanceBatch, f32) -> bool
+pub fn ponko::gfx::Graphics::set_instance_paths(&mut self, ponko::render::InstanceBatch, &[ponko::render::InstancePath]) -> bool
+pub fn ponko::gfx::Graphics::set_instance_paths_paused(&mut self, ponko::render::InstanceBatch, bool) -> bool
+impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::create_sky_shader(&mut self, &str, &str) -> ponko::render::SkyShader
 pub fn ponko::gfx::Graphics::load_sky_shader(&mut self, &str) -> ponko::render::SkyShader
 pub fn ponko::gfx::Graphics::try_create_sky_shader(&mut self, &str, &str) -> core::result::Result<ponko::render::SkyShader, ponko::error::Error>
@@ -6053,6 +6062,9 @@ pub fn ponko::locale::Strings::fmt(&self, &mut core::fmt::Formatter<'_>) -> core
 pub fn ponko::locale::plural_categories(&str) -> &'static [ponko::locale::PluralCategory]
 pub fn ponko::locale::plural_category(&str, f64) -> ponko::locale::PluralCategory
 pub mod ponko::math
+pub use ponko::math::DMat3
+pub use ponko::math::DQuat
+pub use ponko::math::DVec2
 pub use ponko::math::DVec3
 pub use ponko::math::EulerRot
 pub use ponko::math::IVec2
@@ -6062,6 +6074,7 @@ pub use ponko::math::UVec2
 pub use ponko::math::Vec2
 pub use ponko::math::Vec3
 pub use ponko::math::Vec4
+pub use ponko::math::dvec2
 pub use ponko::math::dvec3
 pub use ponko::math::uvec2
 pub use ponko::math::vec2
@@ -6234,6 +6247,20 @@ impl core::fmt::Debug for ponko::net::AuthorityCheck
 pub fn ponko::net::AuthorityCheck::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::net::AuthorityCheck
 impl core::marker::StructuralPartialEq for ponko::net::AuthorityCheck
+#[non_exhaustive] pub enum ponko::net::DropReason
+pub ponko::net::DropReason::FellBehind
+pub ponko::net::DropReason::FellBehind::behind: u64
+pub ponko::net::DropReason::FellBehind::limit: u64
+pub ponko::net::DropReason::Silent(core::time::Duration)
+impl core::clone::Clone for ponko::net::DropReason
+pub fn ponko::net::DropReason::clone(&self) -> Self
+impl core::cmp::Eq for ponko::net::DropReason
+impl core::cmp::PartialEq for ponko::net::DropReason
+pub fn ponko::net::DropReason::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::net::DropReason
+pub fn ponko::net::DropReason::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::net::DropReason
+impl core::marker::StructuralPartialEq for ponko::net::DropReason
 pub enum ponko::net::InputPush
 pub ponko::net::InputPush::Added
 pub ponko::net::InputPush::Duplicate
@@ -6469,10 +6496,15 @@ impl core::default::Default for ponko::net::ClockSync
 pub fn ponko::net::ClockSync::default() -> Self
 impl core::fmt::Debug for ponko::net::ClockSync
 pub fn ponko::net::ClockSync::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct ponko::net::Desync
+#[non_exhaustive] pub struct ponko::net::Desync
 pub ponko::net::Desync::components: alloc::vec::Vec<alloc::string::String>
+pub ponko::net::Desync::ours: u64
 pub ponko::net::Desync::player: usize
+pub ponko::net::Desync::report: core::option::Option<std::path::PathBuf>
+pub ponko::net::Desync::sections: alloc::vec::Vec<alloc::string::String>
+pub ponko::net::Desync::theirs: u64
 pub ponko::net::Desync::tick: u64
+pub ponko::net::Desync::world: bool
 impl core::clone::Clone for ponko::net::Desync
 pub fn ponko::net::Desync::clone(&self) -> Self
 impl core::cmp::Eq for ponko::net::Desync
@@ -6726,6 +6758,8 @@ impl ponko::net::Net
 pub fn ponko::net::Net::accept_web(self, impl std::net::socket_addr::ToSocketAddrs) -> core::io::error::Result<ponko::net::Net>
 pub fn ponko::net::Net::checksum_every(self, u32) -> Self
 pub fn ponko::net::Net::desync(&self) -> core::option::Option<&ponko::net::Desync>
+pub fn ponko::net::Net::desync_reports(self, impl core::convert::Into<std::path::PathBuf>) -> Self
+pub fn ponko::net::Net::desyncs(&self) -> &[ponko::net::Desync]
 pub fn ponko::net::Net::error(&self) -> core::option::Option<&str>
 pub fn ponko::net::Net::host(impl std::net::socket_addr::ToSocketAddrs, usize) -> core::io::error::Result<ponko::net::Net>
 pub fn ponko::net::Net::input<T: serde_core::de::DeserializeOwned>(&self, usize) -> core::option::Option<T>
@@ -6743,14 +6777,26 @@ pub fn ponko::net::Net::player(&self) -> usize
 pub fn ponko::net::Net::player_changes(&self) -> &[ponko::net::PlayerChange]
 pub fn ponko::net::Net::players(&self) -> usize
 pub fn ponko::net::Net::rejoin(self, u64) -> Self
+pub fn ponko::net::Net::resync_count(&self) -> u32
+pub fn ponko::net::Net::resyncs(self, u32) -> Self
 pub fn ponko::net::Net::set_input<T: serde_core::ser::Serialize>(&mut self, &T)
 pub fn ponko::net::Net::set_input_bytes(&mut self, &[u8])
 pub fn ponko::net::Net::start_with(self, usize) -> Self
 pub fn ponko::net::Net::state(&self) -> ponko::net::NetState
+pub fn ponko::net::Net::state_hash(self, impl ponko::net::StateHash) -> Self
 pub fn ponko::net::Net::stats(&self) -> ponko::net::NetStats
 pub fn ponko::net::Net::timeout(self, core::time::Duration) -> Self
 pub fn ponko::net::Net::token(&self) -> core::option::Option<u64>
 pub fn ponko::net::Net::web_addr(&self) -> core::option::Option<core::net::socket_addr::SocketAddr>
+impl ponko::net::Net
+pub fn ponko::net::Net::backlog(&self) -> u64
+pub fn ponko::net::Net::current_input_delay(&self) -> u32
+pub fn ponko::net::Net::drops(&self) -> &[ponko::net::PlayerDrop]
+pub fn ponko::net::Net::has_player(&self) -> bool
+pub fn ponko::net::Net::pending_inputs(&self) -> &[ponko::net::PendingInput]
+pub fn ponko::net::Net::player_link(&self, usize) -> core::option::Option<ponko::net::PlayerLink>
+pub fn ponko::net::Net::serve(impl std::net::socket_addr::ToSocketAddrs, ponko::net::ServeOptions) -> core::io::error::Result<ponko::net::Net>
+pub fn ponko::net::Net::serve_loopback(usize, ponko::net::ServeOptions, ponko::net::LoopbackLink) -> alloc::vec::Vec<ponko::net::Net>
 impl core::convert::From<ponko::net::Net> for ponko::net::Networking
 pub fn ponko::net::Networking::from(ponko::net::Net) -> Self
 impl core::default::Default for ponko::net::Net
@@ -6849,6 +6895,7 @@ pub fn ponko::net::NetSnapshots::default() -> Self
 impl core::fmt::Debug for ponko::net::NetSnapshots
 pub fn ponko::net::NetSnapshots::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub struct ponko::net::NetStats
+pub ponko::net::NetStats::busy: core::time::Duration
 pub ponko::net::NetStats::bytes_sent: u64
 pub ponko::net::NetStats::packets_sent: u64
 impl core::clone::Clone for ponko::net::NetStats
@@ -6939,6 +6986,52 @@ impl core::fmt::Debug for ponko::net::PeerStats
 pub fn ponko::net::PeerStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::net::PeerStats
 impl core::marker::StructuralPartialEq for ponko::net::PeerStats
+pub struct ponko::net::PendingInput
+impl ponko::net::PendingInput
+pub fn ponko::net::PendingInput::bytes(&self) -> &[u8]
+pub fn ponko::net::PendingInput::id(&self) -> u64
+pub fn ponko::net::PendingInput::input<T: serde_core::de::DeserializeOwned>(&self) -> core::option::Option<T>
+pub fn ponko::net::PendingInput::scheduled(&self) -> bool
+pub fn ponko::net::PendingInput::tick(&self) -> u64
+impl core::clone::Clone for ponko::net::PendingInput
+pub fn ponko::net::PendingInput::clone(&self) -> Self
+impl core::cmp::Eq for ponko::net::PendingInput
+impl core::cmp::PartialEq for ponko::net::PendingInput
+pub fn ponko::net::PendingInput::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::net::PendingInput
+pub fn ponko::net::PendingInput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::net::PendingInput
+#[non_exhaustive] pub struct ponko::net::PlayerDrop
+pub ponko::net::PlayerDrop::player: usize
+pub ponko::net::PlayerDrop::reason: ponko::net::DropReason
+impl core::clone::Clone for ponko::net::PlayerDrop
+pub fn ponko::net::PlayerDrop::clone(&self) -> Self
+impl core::cmp::Eq for ponko::net::PlayerDrop
+impl core::cmp::PartialEq for ponko::net::PlayerDrop
+pub fn ponko::net::PlayerDrop::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::net::PlayerDrop
+pub fn ponko::net::PlayerDrop::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::net::PlayerDrop
+pub fn ponko::net::PlayerDrop::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::net::PlayerDrop
+impl core::marker::StructuralPartialEq for ponko::net::PlayerDrop
+#[non_exhaustive] pub struct ponko::net::PlayerLink
+pub ponko::net::PlayerLink::behind: u64
+pub ponko::net::PlayerLink::input_delay: u32
+pub ponko::net::PlayerLink::joining: bool
+pub ponko::net::PlayerLink::late_inputs: u64
+pub ponko::net::PlayerLink::rtt: core::time::Duration
+impl core::clone::Clone for ponko::net::PlayerLink
+pub fn ponko::net::PlayerLink::clone(&self) -> Self
+impl core::cmp::Eq for ponko::net::PlayerLink
+impl core::cmp::PartialEq for ponko::net::PlayerLink
+pub fn ponko::net::PlayerLink::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::net::PlayerLink
+pub fn ponko::net::PlayerLink::default() -> Self
+impl core::fmt::Debug for ponko::net::PlayerLink
+pub fn ponko::net::PlayerLink::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::net::PlayerLink
+impl core::marker::StructuralPartialEq for ponko::net::PlayerLink
 pub struct ponko::net::Pose
 pub ponko::net::Pose::position: glam::f32::vec3::Vec3
 pub ponko::net::Pose::rotation: glam::f32::sse2::quat::Quat
@@ -7182,6 +7275,31 @@ impl core::fmt::Debug for ponko::net::RollbackStats
 pub fn ponko::net::RollbackStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::net::RollbackStats
 impl core::marker::StructuralPartialEq for ponko::net::RollbackStats
+#[non_exhaustive] pub struct ponko::net::ServeOptions
+pub ponko::net::ServeOptions::dedicated: bool
+pub ponko::net::ServeOptions::max_behind: u64
+pub ponko::net::ServeOptions::max_input_delay: u32
+pub ponko::net::ServeOptions::max_players: usize
+pub ponko::net::ServeOptions::min_input_delay: u32
+pub ponko::net::ServeOptions::renegotiate_every: u32
+impl ponko::net::ServeOptions
+pub fn ponko::net::ServeOptions::new() -> Self
+pub fn ponko::net::ServeOptions::with_dedicated(self, bool) -> Self
+pub fn ponko::net::ServeOptions::with_input_delay(self, u32, u32) -> Self
+pub fn ponko::net::ServeOptions::with_max_behind(self, u64) -> Self
+pub fn ponko::net::ServeOptions::with_max_players(self, usize) -> Self
+pub fn ponko::net::ServeOptions::with_renegotiate_every(self, u32) -> Self
+impl core::clone::Clone for ponko::net::ServeOptions
+pub fn ponko::net::ServeOptions::clone(&self) -> Self
+impl core::cmp::Eq for ponko::net::ServeOptions
+impl core::cmp::PartialEq for ponko::net::ServeOptions
+pub fn ponko::net::ServeOptions::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::net::ServeOptions
+pub fn ponko::net::ServeOptions::default() -> Self
+impl core::fmt::Debug for ponko::net::ServeOptions
+pub fn ponko::net::ServeOptions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::net::ServeOptions
+impl core::marker::StructuralPartialEq for ponko::net::ServeOptions
 pub struct ponko::net::Smoothing<T: ponko::net::Smooth>
 pub ponko::net::Smoothing::half_life: f32
 pub ponko::net::Smoothing::snap: f32
@@ -7271,6 +7389,19 @@ impl<T: core::fmt::Debug + ponko::net::Interpolate> core::fmt::Debug for ponko::
 pub fn ponko::net::SnapshotStream<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<T: ponko::net::Interpolate> core::default::Default for ponko::net::SnapshotStream<T>
 pub fn ponko::net::SnapshotStream<T>::default() -> Self
+pub struct ponko::net::StateSections
+impl ponko::net::StateSections
+pub fn ponko::net::StateSections::bytes(&mut self, &'static str, &[u8]) -> &mut Self
+pub fn ponko::net::StateSections::get(&self, &str) -> core::option::Option<u64>
+pub fn ponko::net::StateSections::hash(&mut self, &'static str, u64) -> &mut Self
+pub fn ponko::net::StateSections::is_empty(&self) -> bool
+pub fn ponko::net::StateSections::len(&self) -> usize
+impl core::clone::Clone for ponko::net::StateSections
+pub fn ponko::net::StateSections::clone(&self) -> Self
+impl core::default::Default for ponko::net::StateSections
+pub fn ponko::net::StateSections::default() -> Self
+impl core::fmt::Debug for ponko::net::StateSections
+pub fn ponko::net::StateSections::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct ponko::net::UpdateStamp
 pub ponko::net::UpdateStamp::epoch: u16
 pub ponko::net::UpdateStamp::seq: u16
@@ -7309,6 +7440,7 @@ pub const ponko::net::MAX_INTEREST_TIERS: usize
 pub const ponko::net::MAX_MESSAGE_BYTES: usize
 pub const ponko::net::MAX_PLAYERS: usize
 pub const ponko::net::MAX_RAW_EVENT_BYTES: usize
+pub const ponko::net::MAX_SERVED_PLAYERS: usize
 pub trait ponko::net::Interpolate: core::marker::Copy
 pub fn ponko::net::Interpolate::extrapolate(&Self, &Self, f32, f32) -> Self
 pub fn ponko::net::Interpolate::interpolate(&Self, &Self, f32, f32) -> Self
@@ -7398,6 +7530,12 @@ impl ponko::net::Smooth for ponko::net::Pose
 pub fn ponko::net::Pose::add_offset(&Self, &Self, f32) -> Self
 pub fn ponko::net::Pose::offset(&Self, &Self) -> Self
 pub fn ponko::net::Pose::offset_size(&Self) -> f32
+pub trait ponko::net::StateHash: core::marker::Send + 'static
+pub fn ponko::net::StateHash::dump(&mut self, &ponko_ecs::world::World, &mut alloc::vec::Vec<u8>)
+pub fn ponko::net::StateHash::hash(&mut self, &ponko_ecs::world::World, &mut ponko::net::StateSections)
+impl<F: core::ops::function::FnMut(&ponko_ecs::world::World, &mut ponko::net::StateSections) + core::marker::Send + 'static> ponko::net::StateHash for F
+pub fn F::dump(&mut self, &ponko_ecs::world::World, &mut alloc::vec::Vec<u8>)
+pub fn F::hash(&mut self, &ponko_ecs::world::World, &mut ponko::net::StateSections)
 pub fn ponko::net::replicated_bits<T: ponko::net::Replicate>() -> u32
 pub const fn ponko::net::seq_diff(u16, u16) -> i16
 pub const fn ponko::net::seq_newer(u16, u16) -> bool
@@ -7969,6 +8107,262 @@ pub fn ponko::perf::note_deallocation(usize)
 pub fn ponko::perf::scope_named(&str) -> &'static ponko::perf::ProfileScope
 pub fn ponko::perf::thread_alloc_counts() -> ponko::perf::AllocCounts
 pub fn ponko::perf::thread_net_alloc_bytes() -> i64
+pub mod ponko::planet
+#[non_exhaustive] pub struct ponko::planet::GlobeCamera
+pub ponko::planet::GlobeCamera::distance: f64
+pub ponko::planet::GlobeCamera::heading: f64
+pub ponko::planet::GlobeCamera::max_distance: f64
+pub ponko::planet::GlobeCamera::max_tilt: f64
+pub ponko::planet::GlobeCamera::min_distance: f64
+pub ponko::planet::GlobeCamera::smoothing: f32
+pub ponko::planet::GlobeCamera::target: ponko::planet::LatLon
+pub ponko::planet::GlobeCamera::target_height: f64
+pub ponko::planet::GlobeCamera::tilt: f64
+pub ponko::planet::GlobeCamera::turn_speed: f64
+pub ponko::planet::GlobeCamera::zoom_step: f64
+impl ponko::planet::GlobeCamera
+pub fn ponko::planet::GlobeCamera::altitude(&self, &ponko::planet::PlanetDesc) -> f64
+pub fn ponko::planet::GlobeCamera::drag(&mut self, glam::f32::vec2::Vec2, f32, f32, &ponko::planet::PlanetDesc)
+pub fn ponko::planet::GlobeCamera::mouse_controls(&mut self, &ponko::input::Input, &ponko::d3::Camera, &ponko::planet::PlanetDesc)
+pub fn ponko::planet::GlobeCamera::new(ponko::planet::LatLon, f64) -> Self
+pub fn ponko::planet::GlobeCamera::planes(&self, &ponko::planet::PlanetDesc) -> (f64, f64)
+pub fn ponko::planet::GlobeCamera::pose(&self, &ponko::planet::PlanetDesc) -> ponko::planet::GlobePose
+pub fn ponko::planet::GlobeCamera::snap(&mut self)
+pub fn ponko::planet::GlobeCamera::turn(&mut self, f64, f64)
+pub fn ponko::planet::GlobeCamera::update(&mut self, &mut ponko::d3::Camera, &ponko::planet::PlanetDesc, ponko::origin::WorldOrigin, f32)
+pub fn ponko::planet::GlobeCamera::zoom(&mut self, f32)
+impl core::clone::Clone for ponko::planet::GlobeCamera
+pub fn ponko::planet::GlobeCamera::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::planet::GlobeCamera
+pub fn ponko::planet::GlobeCamera::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::planet::GlobeCamera
+pub fn ponko::planet::GlobeCamera::default() -> Self
+impl core::fmt::Debug for ponko::planet::GlobeCamera
+pub fn ponko::planet::GlobeCamera::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::planet::GlobeCamera
+impl core::marker::StructuralPartialEq for ponko::planet::GlobeCamera
+pub struct ponko::planet::GlobePose
+pub ponko::planet::GlobePose::position: glam::f64::dvec3::DVec3
+pub ponko::planet::GlobePose::rotation: glam::f64::dquat::DQuat
+impl ponko::planet::GlobePose
+pub fn ponko::planet::GlobePose::apply(&self, &mut ponko::d3::Camera, ponko::origin::WorldOrigin)
+pub fn ponko::planet::GlobePose::forward(&self) -> glam::f64::dvec3::DVec3
+impl core::clone::Clone for ponko::planet::GlobePose
+pub fn ponko::planet::GlobePose::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::planet::GlobePose
+pub fn ponko::planet::GlobePose::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::planet::GlobePose
+pub fn ponko::planet::GlobePose::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::planet::GlobePose
+impl core::marker::StructuralPartialEq for ponko::planet::GlobePose
+pub struct ponko::planet::Handover
+impl ponko::planet::Handover
+pub fn ponko::planet::Handover::blend(&self, f64) -> f32
+pub fn ponko::planet::Handover::flat_direction(&self, glam::f64::dvec3::DVec3, ponko::planet::LatLon) -> glam::f64::dvec3::DVec3
+pub fn ponko::planet::Handover::flat_place(&self, glam::f64::dvec3::DVec3) -> (ponko::planet::LatLon, f64)
+pub fn ponko::planet::Handover::flat_point(&self, ponko::planet::LatLon, f64) -> glam::f64::dvec3::DVec3
+pub fn ponko::planet::Handover::flat_pose(&self, ponko::planet::GlobePose, ponko::planet::LatLon, f64) -> ponko::planet::GlobePose
+pub fn ponko::planet::Handover::globe_pose(&self, ponko::planet::GlobePose, ponko::planet::LatLon, f64) -> ponko::planet::GlobePose
+pub fn ponko::planet::Handover::new(&ponko::planet::PlanetDesc, ponko::planet::MapProjection) -> Self
+pub fn ponko::planet::Handover::projection(&self) -> &ponko::planet::MapProjection
+pub fn ponko::planet::Handover::views(&self, &ponko::planet::GlobeCamera) -> ponko::planet::HandoverViews
+pub fn ponko::planet::Handover::with_fade(self, f64, f64) -> Self
+pub fn ponko::planet::Handover::with_flat_origin(self, glam::f64::dvec3::DVec3) -> Self
+impl core::clone::Clone for ponko::planet::Handover
+pub fn ponko::planet::Handover::clone(&self) -> Self
+impl core::fmt::Debug for ponko::planet::Handover
+pub fn ponko::planet::Handover::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct ponko::planet::HandoverViews
+pub ponko::planet::HandoverViews::altitude: f64
+pub ponko::planet::HandoverViews::blend: f32
+pub ponko::planet::HandoverViews::flat: ponko::planet::GlobePose
+pub ponko::planet::HandoverViews::globe: ponko::planet::GlobePose
+impl core::clone::Clone for ponko::planet::HandoverViews
+pub fn ponko::planet::HandoverViews::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::planet::HandoverViews
+pub fn ponko::planet::HandoverViews::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::planet::HandoverViews
+pub fn ponko::planet::HandoverViews::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::planet::HandoverViews
+impl core::marker::StructuralPartialEq for ponko::planet::HandoverViews
+pub struct ponko::planet::LatLon
+pub ponko::planet::LatLon::lat: f64
+pub ponko::planet::LatLon::lon: f64
+impl ponko::planet::LatLon
+pub fn ponko::planet::LatLon::direction(self) -> glam::f64::dvec3::DVec3
+pub fn ponko::planet::LatLon::distance_to(self, ponko::planet::LatLon, f64) -> f64
+pub fn ponko::planet::LatLon::east_north_up(self) -> [glam::f64::dvec3::DVec3; 3]
+pub fn ponko::planet::LatLon::from_direction(glam::f64::dvec3::DVec3) -> Self
+pub const fn ponko::planet::LatLon::new(f64, f64) -> Self
+pub fn ponko::planet::LatLon::normalized(self) -> Self
+impl core::clone::Clone for ponko::planet::LatLon
+pub fn ponko::planet::LatLon::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::planet::LatLon
+pub fn ponko::planet::LatLon::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::planet::LatLon
+pub fn ponko::planet::LatLon::default() -> Self
+impl core::fmt::Debug for ponko::planet::LatLon
+pub fn ponko::planet::LatLon::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::planet::LatLon
+impl core::marker::StructuralPartialEq for ponko::planet::LatLon
+pub struct ponko::planet::MapProjection
+impl ponko::planet::MapProjection
+pub fn ponko::planet::MapProjection::equirectangular(f64, ponko::planet::LatLon, f64) -> Self
+pub fn ponko::planet::MapProjection::lambert_conformal_conic(f64, ponko::planet::LatLon, f64, f64) -> Self
+pub fn ponko::planet::MapProjection::local_axes(&self, ponko::planet::LatLon, f64) -> [glam::f64::dvec2::DVec2; 2]
+pub fn ponko::planet::MapProjection::new(impl core::ops::function::Fn(ponko::planet::LatLon) -> glam::f64::dvec2::DVec2 + core::marker::Send + core::marker::Sync + 'static, impl core::ops::function::Fn(glam::f64::dvec2::DVec2) -> ponko::planet::LatLon + core::marker::Send + core::marker::Sync + 'static) -> Self
+pub fn ponko::planet::MapProjection::to_geo(&self, glam::f64::dvec2::DVec2) -> ponko::planet::LatLon
+pub fn ponko::planet::MapProjection::to_map(&self, ponko::planet::LatLon) -> glam::f64::dvec2::DVec2
+impl core::clone::Clone for ponko::planet::MapProjection
+pub fn ponko::planet::MapProjection::clone(&self) -> Self
+impl core::fmt::Debug for ponko::planet::MapProjection
+pub fn ponko::planet::MapProjection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct ponko::planet::PatchSamples<'a>
+pub ponko::planet::PatchSamples::colors: &'a mut [ponko::color::Color]
+pub ponko::planet::PatchSamples::heights: &'a mut [f32]
+pub ponko::planet::PatchSamples::night: &'a mut [f32]
+pub ponko::planet::PatchSamples::water: &'a mut [f32]
+impl<'a> core::fmt::Debug for ponko::planet::PatchSamples<'a>
+pub fn ponko::planet::PatchSamples<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ponko::planet::Planet
+impl ponko::planet::Planet
+pub fn ponko::planet::Planet::clear(&mut self, &mut ponko::prelude::Ctx)
+pub fn ponko::planet::Planet::desc(&self) -> &ponko::planet::PlanetDesc
+pub fn ponko::planet::Planet::drawn_patches(&self) -> impl core::iter::traits::iterator::Iterator<Item = ponko::planet::PlanetPatch> + '_
+pub fn ponko::planet::Planet::height_at(&self, ponko::planet::LatLon) -> core::option::Option<f32>
+pub fn ponko::planet::Planet::is_settled(&self) -> bool
+pub fn ponko::planet::Planet::layers(&self) -> ponko::camera::RenderLayers
+pub fn ponko::planet::Planet::new(ponko::planet::PlanetDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::planet::PlanetPatch, &mut ponko::planet::PatchSamples<'_>) + core::marker::Send + core::marker::Sync + 'static) -> Self
+pub fn ponko::planet::Planet::pick(&self, glam::f64::dvec3::DVec3, glam::f64::dvec3::DVec3) -> core::option::Option<ponko::planet::LatLon>
+pub fn ponko::planet::Planet::pick_screen(&self, &ponko::prelude::Ctx, glam::f32::vec2::Vec2) -> core::option::Option<ponko::planet::LatLon>
+pub fn ponko::planet::Planet::set_atmosphere(&mut self, &mut ponko::prelude::Ctx, core::option::Option<ponko::planet::PlanetAtmosphere>)
+pub fn ponko::planet::Planet::set_layers(&mut self, &mut ponko::prelude::Ctx, ponko::camera::RenderLayers)
+pub fn ponko::planet::Planet::set_rotation(&mut self, &mut ponko::prelude::Ctx, glam::f64::dquat::DQuat)
+pub fn ponko::planet::Planet::stats(&self) -> ponko::planet::PlanetStats
+pub fn ponko::planet::Planet::try_new(ponko::planet::PlanetDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::planet::PlanetPatch, &mut ponko::planet::PatchSamples<'_>) + core::marker::Send + core::marker::Sync + 'static) -> core::result::Result<Self, ponko::error::Error>
+pub fn ponko::planet::Planet::update(&mut self, &mut ponko::prelude::Ctx)
+pub fn ponko::planet::Planet::update_from(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
+impl core::fmt::Debug for ponko::planet::Planet
+pub fn ponko::planet::Planet::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct ponko::planet::PlanetAtmosphere
+pub ponko::planet::PlanetAtmosphere::color: ponko::color::Color
+pub ponko::planet::PlanetAtmosphere::falloff: f32
+pub ponko::planet::PlanetAtmosphere::height: f32
+pub ponko::planet::PlanetAtmosphere::strength: f32
+impl ponko::planet::PlanetAtmosphere
+pub fn ponko::planet::PlanetAtmosphere::with_color(self, ponko::color::Color) -> Self
+pub fn ponko::planet::PlanetAtmosphere::with_falloff(self, f32) -> Self
+pub fn ponko::planet::PlanetAtmosphere::with_height(self, f32) -> Self
+pub fn ponko::planet::PlanetAtmosphere::with_strength(self, f32) -> Self
+impl core::clone::Clone for ponko::planet::PlanetAtmosphere
+pub fn ponko::planet::PlanetAtmosphere::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::planet::PlanetAtmosphere
+pub fn ponko::planet::PlanetAtmosphere::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::planet::PlanetAtmosphere
+pub fn ponko::planet::PlanetAtmosphere::default() -> Self
+impl core::fmt::Debug for ponko::planet::PlanetAtmosphere
+pub fn ponko::planet::PlanetAtmosphere::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::planet::PlanetAtmosphere
+impl core::marker::StructuralPartialEq for ponko::planet::PlanetAtmosphere
+#[non_exhaustive] pub struct ponko::planet::PlanetDesc
+pub ponko::planet::PlanetDesc::center: glam::f64::dvec3::DVec3
+pub ponko::planet::PlanetDesc::levels: u32
+pub ponko::planet::PlanetDesc::max_loading: u32
+pub ponko::planet::PlanetDesc::max_point_spacing: f32
+pub ponko::planet::PlanetDesc::max_screen_error: f32
+pub ponko::planet::PlanetDesc::max_uploads: u32
+pub ponko::planet::PlanetDesc::radius: f64
+pub ponko::planet::PlanetDesc::resolution: u32
+pub ponko::planet::PlanetDesc::rotation: glam::f64::dquat::DQuat
+pub ponko::planet::PlanetDesc::shadows: bool
+impl ponko::planet::PlanetDesc
+pub fn ponko::planet::PlanetDesc::lat_lon(&self, glam::f64::dvec3::DVec3) -> (ponko::planet::LatLon, f64)
+pub fn ponko::planet::PlanetDesc::new(f64) -> Self
+pub fn ponko::planet::PlanetDesc::pick(&self, glam::f64::dvec3::DVec3, glam::f64::dvec3::DVec3) -> core::option::Option<ponko::planet::LatLon>
+pub fn ponko::planet::PlanetDesc::point(&self, ponko::planet::LatLon, f64) -> glam::f64::dvec3::DVec3
+pub fn ponko::planet::PlanetDesc::spacing(&self, u32) -> f64
+pub fn ponko::planet::PlanetDesc::to_planet(&self, glam::f64::dvec3::DVec3) -> glam::f64::dvec3::DVec3
+pub fn ponko::planet::PlanetDesc::to_world(&self, glam::f64::dvec3::DVec3) -> glam::f64::dvec3::DVec3
+pub fn ponko::planet::PlanetDesc::upright_at(ponko::planet::LatLon) -> glam::f64::dquat::DQuat
+pub fn ponko::planet::PlanetDesc::with_center(self, glam::f64::dvec3::DVec3) -> Self
+pub fn ponko::planet::PlanetDesc::with_levels(self, u32) -> Self
+pub fn ponko::planet::PlanetDesc::with_max_loading(self, u32) -> Self
+pub fn ponko::planet::PlanetDesc::with_max_point_spacing(self, f32) -> Self
+pub fn ponko::planet::PlanetDesc::with_max_screen_error(self, f32) -> Self
+pub fn ponko::planet::PlanetDesc::with_max_uploads(self, u32) -> Self
+pub fn ponko::planet::PlanetDesc::with_resolution(self, u32) -> Self
+pub fn ponko::planet::PlanetDesc::with_rotation(self, glam::f64::dquat::DQuat) -> Self
+pub fn ponko::planet::PlanetDesc::with_shadows(self, bool) -> Self
+impl core::clone::Clone for ponko::planet::PlanetDesc
+pub fn ponko::planet::PlanetDesc::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::planet::PlanetDesc
+pub fn ponko::planet::PlanetDesc::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::planet::PlanetDesc
+pub fn ponko::planet::PlanetDesc::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::planet::PlanetDesc
+impl core::marker::StructuralPartialEq for ponko::planet::PlanetDesc
+#[non_exhaustive] pub struct ponko::planet::PlanetLook
+pub ponko::planet::PlanetLook::dusk: f32
+pub ponko::planet::PlanetLook::land_roughness: f32
+pub ponko::planet::PlanetLook::night_color: ponko::color::Color
+pub ponko::planet::PlanetLook::night_strength: f32
+pub ponko::planet::PlanetLook::water_roughness: f32
+impl ponko::planet::PlanetLook
+pub fn ponko::planet::PlanetLook::with_dusk(self, f32) -> Self
+pub fn ponko::planet::PlanetLook::with_land_roughness(self, f32) -> Self
+pub fn ponko::planet::PlanetLook::with_night_color(self, ponko::color::Color) -> Self
+pub fn ponko::planet::PlanetLook::with_night_strength(self, f32) -> Self
+pub fn ponko::planet::PlanetLook::with_water_roughness(self, f32) -> Self
+impl core::clone::Clone for ponko::planet::PlanetLook
+pub fn ponko::planet::PlanetLook::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::planet::PlanetLook
+pub fn ponko::planet::PlanetLook::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::planet::PlanetLook
+pub fn ponko::planet::PlanetLook::default() -> Self
+impl core::fmt::Debug for ponko::planet::PlanetLook
+pub fn ponko::planet::PlanetLook::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::planet::PlanetLook
+impl core::marker::StructuralPartialEq for ponko::planet::PlanetLook
+pub struct ponko::planet::PlanetPatch
+impl ponko::planet::PlanetPatch
+pub fn ponko::planet::PlanetPatch::count(&self) -> usize
+pub fn ponko::planet::PlanetPatch::direction(&self, usize, usize) -> glam::f64::dvec3::DVec3
+pub fn ponko::planet::PlanetPatch::face(&self) -> u32
+pub fn ponko::planet::PlanetPatch::index(&self) -> (u32, u32)
+pub fn ponko::planet::PlanetPatch::lat_lon(&self, usize, usize) -> ponko::planet::LatLon
+pub fn ponko::planet::PlanetPatch::level(&self) -> u32
+impl core::clone::Clone for ponko::planet::PlanetPatch
+pub fn ponko::planet::PlanetPatch::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::planet::PlanetPatch
+pub fn ponko::planet::PlanetPatch::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::planet::PlanetPatch
+pub fn ponko::planet::PlanetPatch::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::planet::PlanetPatch
+impl core::marker::StructuralPartialEq for ponko::planet::PlanetPatch
+#[non_exhaustive] pub struct ponko::planet::PlanetStats
+pub ponko::planet::PlanetStats::builds: u64
+pub ponko::planet::PlanetStats::cpu_bytes: u64
+pub ponko::planet::PlanetStats::drawn: usize
+pub ponko::planet::PlanetStats::finest_level: u32
+pub ponko::planet::PlanetStats::frees: u32
+pub ponko::planet::PlanetStats::gpu_bytes: u64
+pub ponko::planet::PlanetStats::loaded: usize
+pub ponko::planet::PlanetStats::loading: usize
+pub ponko::planet::PlanetStats::mean_build_ms: f32
+pub ponko::planet::PlanetStats::update_ms: f32
+pub ponko::planet::PlanetStats::uploads: u32
+impl core::clone::Clone for ponko::planet::PlanetStats
+pub fn ponko::planet::PlanetStats::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::planet::PlanetStats
+pub fn ponko::planet::PlanetStats::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::planet::PlanetStats
+pub fn ponko::planet::PlanetStats::default() -> Self
+impl core::fmt::Debug for ponko::planet::PlanetStats
+pub fn ponko::planet::PlanetStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::planet::PlanetStats
+impl core::marker::StructuralPartialEq for ponko::planet::PlanetStats
+pub const ponko::planet::PLANET_MAX_LEVELS: u32
+pub fn ponko::planet::planet_material(&mut ponko::prelude::Ctx, ponko::planet::PlanetLook) -> ponko::render::Material
 pub mod ponko::prelude
 pub use ponko::prelude::Added
 pub use ponko::prelude::Changed
@@ -11233,6 +11627,18 @@ impl core::default::Default for ponko::reflect::SaveMigrations
 pub fn ponko::reflect::SaveMigrations::default() -> Self
 impl core::fmt::Debug for ponko::reflect::SaveMigrations
 pub fn ponko::reflect::SaveMigrations::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ponko::reflect::WorldCapture
+impl ponko::reflect::WorldCapture
+pub fn ponko::reflect::WorldCapture::capture(&mut self, &ponko_ecs::world::World)
+pub fn ponko::reflect::WorldCapture::hash_parts(&self) -> ponko::reflect::WorldHashParts
+pub fn ponko::reflect::WorldCapture::new() -> Self
+pub fn ponko::reflect::WorldCapture::save(&self) -> ponko::reflect::JsonValue
+pub fn ponko::reflect::WorldCapture::save_arrangement(&self, &mut alloc::vec::Vec<u8>)
+pub fn ponko::reflect::WorldCapture::uncopied(&self) -> core::option::Option<&str>
+impl core::default::Default for ponko::reflect::WorldCapture
+pub fn ponko::reflect::WorldCapture::default() -> Self
+impl core::fmt::Debug for ponko::reflect::WorldCapture
+pub fn ponko::reflect::WorldCapture::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct ponko::reflect::WorldHashParts
 pub ponko::reflect::WorldHashParts::parts: alloc::vec::Vec<(alloc::string::String, u64)>
 pub ponko::reflect::WorldHashParts::total: u64
@@ -11555,6 +11961,23 @@ impl core::fmt::Debug for ponko::render::ModelProjection
 pub fn ponko::render::ModelProjection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::ModelProjection
 impl core::marker::StructuralPartialEq for ponko::render::ModelProjection
+#[non_exhaustive] pub enum ponko::render::PathEnd
+pub ponko::render::PathEnd::Loop
+pub ponko::render::PathEnd::PingPong
+pub ponko::render::PathEnd::Stop
+impl core::clone::Clone for ponko::render::PathEnd
+pub fn ponko::render::PathEnd::clone(&self) -> Self
+impl core::cmp::Eq for ponko::render::PathEnd
+impl core::cmp::PartialEq for ponko::render::PathEnd
+pub fn ponko::render::PathEnd::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::PathEnd
+pub fn ponko::render::PathEnd::default() -> Self
+impl core::fmt::Debug for ponko::render::PathEnd
+pub fn ponko::render::PathEnd::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::render::PathEnd
+pub fn ponko::render::PathEnd::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::render::PathEnd
+impl core::marker::StructuralPartialEq for ponko::render::PathEnd
 #[non_exhaustive] pub enum ponko::render::PipelineDiskCache
 pub ponko::render::PipelineDiskCache::Empty
 pub ponko::render::PipelineDiskCache::Loaded(usize)
@@ -11567,6 +11990,20 @@ pub fn ponko::render::PipelineDiskCache::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::render::PipelineDiskCache
 pub fn ponko::render::PipelineDiskCache::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::render::PipelineDiskCache
+#[non_exhaustive] pub enum ponko::render::PrecipitationKind
+pub ponko::render::PrecipitationKind::Rain
+pub ponko::render::PrecipitationKind::Snow
+impl core::clone::Clone for ponko::render::PrecipitationKind
+pub fn ponko::render::PrecipitationKind::clone(&self) -> Self
+impl core::cmp::Eq for ponko::render::PrecipitationKind
+impl core::cmp::PartialEq for ponko::render::PrecipitationKind
+pub fn ponko::render::PrecipitationKind::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::PrecipitationKind
+pub fn ponko::render::PrecipitationKind::default() -> Self
+impl core::fmt::Debug for ponko::render::PrecipitationKind
+pub fn ponko::render::PrecipitationKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::PrecipitationKind
+impl core::marker::StructuralPartialEq for ponko::render::PrecipitationKind
 #[non_exhaustive] pub enum ponko::render::QualityAutotuneReason
 pub ponko::render::QualityAutotuneReason::BoundsOrPinned
 pub ponko::render::QualityAutotuneReason::Cooldown
@@ -12441,6 +12878,27 @@ pub fn ponko::render::InstanceLevel::clone(&self) -> Self
 impl core::fmt::Debug for ponko::render::InstanceLevel
 pub fn ponko::render::InstanceLevel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::InstanceLevel
+#[non_exhaustive] pub struct ponko::render::InstancePath
+pub ponko::render::InstancePath::closed: bool
+pub ponko::render::InstancePath::points: alloc::vec::Vec<glam::f32::vec3::Vec3>
+pub ponko::render::InstancePath::samples: u32
+pub ponko::render::InstancePath::smooth: bool
+impl ponko::render::InstancePath
+pub fn ponko::render::InstancePath::length(&self) -> f32
+pub fn ponko::render::InstancePath::polyline(impl core::convert::Into<alloc::vec::Vec<glam::f32::vec3::Vec3>>) -> Self
+pub fn ponko::render::InstancePath::smooth(impl core::convert::Into<alloc::vec::Vec<glam::f32::vec3::Vec3>>) -> Self
+pub fn ponko::render::InstancePath::with_closed(self, bool) -> Self
+pub fn ponko::render::InstancePath::with_samples(self, u32) -> Self
+pub fn ponko::render::InstancePath::with_smooth(self, bool) -> Self
+impl core::clone::Clone for ponko::render::InstancePath
+pub fn ponko::render::InstancePath::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::InstancePath
+pub fn ponko::render::InstancePath::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::InstancePath
+pub fn ponko::render::InstancePath::default() -> Self
+impl core::fmt::Debug for ponko::render::InstancePath
+pub fn ponko::render::InstancePath::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::render::InstancePath
 #[non_exhaustive] pub struct ponko::render::KitSun
 pub ponko::render::KitSun::color: ponko::color::Color
 pub ponko::render::KitSun::direction: glam::f32::vec3::Vec3
@@ -13009,6 +13467,34 @@ impl core::fmt::Debug for ponko::render::Moon
 pub fn ponko::render::Moon::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::Moon
 impl core::marker::StructuralPartialEq for ponko::render::Moon
+#[non_exhaustive] pub struct ponko::render::PathMotion
+pub ponko::render::PathMotion::bank: f32
+pub ponko::render::PathMotion::bob_height: f32
+pub ponko::render::PathMotion::bob_rate: f32
+pub ponko::render::PathMotion::end: ponko::render::PathEnd
+pub ponko::render::PathMotion::lane: f32
+pub ponko::render::PathMotion::offset: f32
+pub ponko::render::PathMotion::path: u32
+pub ponko::render::PathMotion::speed: f32
+impl ponko::render::PathMotion
+pub fn ponko::render::PathMotion::new(u32, f32, f32) -> Self
+pub fn ponko::render::PathMotion::with_bank(self, f32) -> Self
+pub fn ponko::render::PathMotion::with_bob(self, f32, f32) -> Self
+pub fn ponko::render::PathMotion::with_end(self, ponko::render::PathEnd) -> Self
+pub fn ponko::render::PathMotion::with_lane(self, f32) -> Self
+pub fn ponko::render::PathMotion::with_offset(self, f32) -> Self
+pub fn ponko::render::PathMotion::with_path(self, u32) -> Self
+pub fn ponko::render::PathMotion::with_speed(self, f32) -> Self
+impl core::clone::Clone for ponko::render::PathMotion
+pub fn ponko::render::PathMotion::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::PathMotion
+pub fn ponko::render::PathMotion::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::PathMotion
+pub fn ponko::render::PathMotion::default() -> Self
+impl core::fmt::Debug for ponko::render::PathMotion
+pub fn ponko::render::PathMotion::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::PathMotion
+impl core::marker::StructuralPartialEq for ponko::render::PathMotion
 pub struct ponko::render::PipelineManifest
 impl ponko::render::PipelineManifest
 pub fn ponko::render::PipelineManifest::from_text(&str) -> core::option::Option<Self>
@@ -13141,6 +13627,65 @@ impl core::fmt::Debug for ponko::render::PostVolume
 pub fn ponko::render::PostVolume::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::PostVolume
 impl core::marker::StructuralPartialEq for ponko::render::PostVolume
+#[non_exhaustive] pub struct ponko::render::Precipitation
+pub ponko::render::Precipitation::build_up: f32
+pub ponko::render::Precipitation::color: ponko::color::Color
+pub ponko::render::Precipitation::count: u32
+pub ponko::render::Precipitation::cover: core::option::Option<ponko::render::PrecipitationCover>
+pub ponko::render::Precipitation::dry_up: f32
+pub ponko::render::Precipitation::fade: f32
+pub ponko::render::Precipitation::fall_speed: f32
+pub ponko::render::Precipitation::intensity: f32
+pub ponko::render::Precipitation::kind: ponko::render::PrecipitationKind
+pub ponko::render::Precipitation::radius: f32
+pub ponko::render::Precipitation::size: glam::f32::vec2::Vec2
+pub ponko::render::Precipitation::sway: f32
+pub ponko::render::Precipitation::top: f32
+pub ponko::render::Precipitation::wind: glam::f32::vec2::Vec2
+impl ponko::render::Precipitation
+pub fn ponko::render::Precipitation::rain() -> Self
+pub fn ponko::render::Precipitation::snow() -> Self
+pub fn ponko::render::Precipitation::with_build_up(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_color(self, ponko::color::Color) -> Self
+pub fn ponko::render::Precipitation::with_count(self, u32) -> Self
+pub fn ponko::render::Precipitation::with_cover(self, impl core::convert::Into<core::option::Option<ponko::render::PrecipitationCover>>) -> Self
+pub fn ponko::render::Precipitation::with_dry_up(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_fade(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_fall_speed(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_intensity(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_kind(self, ponko::render::PrecipitationKind) -> Self
+pub fn ponko::render::Precipitation::with_radius(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_size(self, glam::f32::vec2::Vec2) -> Self
+pub fn ponko::render::Precipitation::with_sway(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_top(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_wind(self, glam::f32::vec2::Vec2) -> Self
+impl core::clone::Clone for ponko::render::Precipitation
+pub fn ponko::render::Precipitation::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::Precipitation
+pub fn ponko::render::Precipitation::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::Precipitation
+pub fn ponko::render::Precipitation::default() -> Self
+impl core::fmt::Debug for ponko::render::Precipitation
+pub fn ponko::render::Precipitation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::render::Precipitation
+#[non_exhaustive] pub struct ponko::render::PrecipitationCover
+pub ponko::render::PrecipitationCover::base: f32
+pub ponko::render::PrecipitationCover::cell: f32
+pub ponko::render::PrecipitationCover::columns: u32
+pub ponko::render::PrecipitationCover::corner: glam::f32::vec2::Vec2
+pub ponko::render::PrecipitationCover::heights: alloc::rcs::arc::Arc<[f32]>
+impl ponko::render::PrecipitationCover
+pub fn ponko::render::PrecipitationCover::height_at(&self, glam::f32::vec2::Vec2) -> core::option::Option<f32>
+pub fn ponko::render::PrecipitationCover::new(glam::f32::vec2::Vec2, f32, u32, impl core::convert::Into<alloc::rcs::arc::Arc<[f32]>>) -> Self
+pub fn ponko::render::PrecipitationCover::rows(&self) -> u32
+pub fn ponko::render::PrecipitationCover::with_base(self, f32) -> Self
+impl core::clone::Clone for ponko::render::PrecipitationCover
+pub fn ponko::render::PrecipitationCover::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::PrecipitationCover
+pub fn ponko::render::PrecipitationCover::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::render::PrecipitationCover
+pub fn ponko::render::PrecipitationCover::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::render::PrecipitationCover
 pub struct ponko::render::QualityAutotune
 pub ponko::render::QualityAutotune::max_render_scale: f32
 pub ponko::render::QualityAutotune::max_shadow_resolution: u32
@@ -13305,9 +13850,11 @@ pub ponko::render::SceneSettings::lighting: ponko::render::Lighting
 pub ponko::render::SceneSettings::lod: ponko::render::LodSettings
 pub ponko::render::SceneSettings::passes: ponko::render::RenderPasses
 pub ponko::render::SceneSettings::post: ponko::render::Post
+pub ponko::render::SceneSettings::precipitation: core::option::Option<ponko::render::Precipitation>
 pub ponko::render::SceneSettings::sky: ponko::render::Sky
 pub ponko::render::SceneSettings::view_model: core::option::Option<ponko::d3::ViewModel>
 pub ponko::render::SceneSettings::views: alloc::vec::Vec<ponko::d3::View>
+pub ponko::render::SceneSettings::weather: ponko::render::Weather
 impl ponko::render::SceneSettings
 pub fn ponko::render::SceneSettings::camera_at(&self, glam::f32::vec2::Vec2) -> &ponko::d3::Camera
 pub fn ponko::render::SceneSettings::light_gltf(&mut self, &mut ponko_ecs::world::World, &[ponko::render::ModelLight], &ponko::d3::Transform, f32) -> alloc::vec::Vec<ponko_ecs::entity::Entity>
@@ -13811,6 +14358,22 @@ pub fn ponko::render::Unbaked::fmt(&self, &mut core::fmt::Formatter<'_>) -> core
 impl core::marker::Copy for ponko::render::Unbaked
 impl core::marker::StructuralPartialEq for ponko::render::Unbaked
 impl ponko_ecs::bundle::Component for ponko::render::Unbaked
+#[non_exhaustive] pub struct ponko::render::Weather
+pub ponko::render::Weather::intensity: f32
+pub ponko::render::Weather::snow_cover: f32
+pub ponko::render::Weather::wetness: f32
+impl ponko::render::Weather
+pub fn ponko::render::Weather::advance(&mut self, core::option::Option<&ponko::render::Precipitation>, f32)
+impl core::clone::Clone for ponko::render::Weather
+pub fn ponko::render::Weather::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::Weather
+pub fn ponko::render::Weather::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::Weather
+pub fn ponko::render::Weather::default() -> Self
+impl core::fmt::Debug for ponko::render::Weather
+pub fn ponko::render::Weather::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::Weather
+impl core::marker::StructuralPartialEq for ponko::render::Weather
 pub struct ponko::render::WorldBake
 impl ponko::render::WorldBake
 pub fn ponko::render::WorldBake::entries(&self) -> &[(ponko_ecs::entity::Entity, usize)]
@@ -13827,7 +14390,9 @@ pub fn ponko::render::WorldBake::fmt(&self, &mut core::fmt::Formatter<'_>) -> co
 impl core::marker::StructuralPartialEq for ponko::render::WorldBake
 pub const ponko::render::MAX_CROWD_INSTANCES: usize
 pub const ponko::render::MAX_CROWD_LEVELS: usize
+pub const ponko::render::MAX_INSTANCE_PATHS: usize
 pub const ponko::render::MAX_LIGHTMAP_PAGES: u32
+pub const ponko::render::MAX_PRECIPITATION_COUNT: u32
 pub fn ponko::render::bake_lighting(&ponko::render::LightBakeScene, &ponko::render::LightBakeSettings) -> core::result::Result<ponko::render::BakedLighting, ponko::error::Error>
 pub fn ponko::render::bake_lighting_gpu(&ponko::render::LightBakeScene, &ponko::render::LightBakeSettings) -> core::result::Result<ponko::render::BakedLighting, ponko::error::Error>
 pub mod ponko::scenario
@@ -15037,8 +15602,44 @@ impl<T: core::clone::Clone + core::cmp::PartialEq + core::fmt::Debug + core::mar
 pub fn ponko::state::in_stack<S: ponko::state::States>(S) -> ponko::state::Condition
 pub fn ponko::state::in_state<S: ponko::state::States>(S) -> ponko::state::Condition
 pub mod ponko::storage
+#[non_exhaustive] pub struct ponko::storage::RegionSaveStats
+pub ponko::storage::RegionSaveStats::bytes_written: u64
+pub ponko::storage::RegionSaveStats::regions: usize
+pub ponko::storage::RegionSaveStats::regions_written: usize
+pub ponko::storage::RegionSaveStats::sections: usize
+pub ponko::storage::RegionSaveStats::sections_written: usize
+impl core::clone::Clone for ponko::storage::RegionSaveStats
+pub fn ponko::storage::RegionSaveStats::clone(&self) -> Self
+impl core::cmp::Eq for ponko::storage::RegionSaveStats
+impl core::cmp::PartialEq for ponko::storage::RegionSaveStats
+pub fn ponko::storage::RegionSaveStats::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::storage::RegionSaveStats
+pub fn ponko::storage::RegionSaveStats::default() -> Self
+impl core::fmt::Debug for ponko::storage::RegionSaveStats
+pub fn ponko::storage::RegionSaveStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::storage::RegionSaveStats
+pub struct ponko::storage::SaveRegion(pub u64)
+impl core::clone::Clone for ponko::storage::SaveRegion
+pub fn ponko::storage::SaveRegion::clone(&self) -> Self
+impl core::cmp::Eq for ponko::storage::SaveRegion
+impl core::cmp::PartialEq for ponko::storage::SaveRegion
+pub fn ponko::storage::SaveRegion::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::storage::SaveRegion
+pub fn ponko::storage::SaveRegion::default() -> Self
+impl core::fmt::Debug for ponko::storage::SaveRegion
+pub fn ponko::storage::SaveRegion::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::storage::SaveRegion
+pub fn ponko::storage::SaveRegion::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::storage::SaveRegion
+impl core::marker::StructuralPartialEq for ponko::storage::SaveRegion
+impl ponko_ecs::bundle::Component for ponko::storage::SaveRegion
+impl serde_core::ser::Serialize for ponko::storage::SaveRegion
+pub fn ponko::storage::SaveRegion::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::storage::SaveRegion
+pub fn ponko::storage::SaveRegion::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 pub struct ponko::storage::Storage
 impl ponko::storage::Storage
+pub fn ponko::storage::Storage::add_save_section(&mut self, &str, impl ponko::storage::SaveSection) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::storage::Storage::delete(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::storage::Storage::delete_world(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::storage::Storage::dir(&self) -> core::option::Option<&std::path::Path>
@@ -15054,6 +15655,7 @@ pub fn ponko::storage::Storage::read_backup(&self, &str) -> core::result::Result
 pub fn ponko::storage::Storage::read_json<T: serde_core::de::DeserializeOwned>(&self, &str) -> core::result::Result<T, ponko::error::Error>
 pub fn ponko::storage::Storage::save_format(&self) -> ponko::reflect::SaveFormat
 pub fn ponko::storage::Storage::save_world(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::storage::Storage::save_world_by_region(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<ponko::storage::RegionSaveStats, ponko::error::Error>>, ponko::error::Error>
 pub fn ponko::storage::Storage::save_world_in_background(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<(), ponko::error::Error>>, ponko::error::Error>
 pub fn ponko::storage::Storage::set_save_format(&mut self, ponko::reflect::SaveFormat)
 pub fn ponko::storage::Storage::world_slots(&self) -> core::result::Result<alloc::vec::Vec<alloc::string::String>, ponko::error::Error>
@@ -15064,7 +15666,11 @@ pub fn ponko::storage::Storage::default() -> Self
 impl core::fmt::Debug for ponko::storage::Storage
 pub fn ponko::storage::Storage::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub const ponko::storage::ENV_DATA_DIR: &str
+pub trait ponko::storage::SaveSection: core::marker::Send + core::marker::Sync + 'static
+pub fn ponko::storage::SaveSection::capture(&self, &ponko_ecs::world::World) -> ponko::storage::SectionWriter
+pub fn ponko::storage::SaveSection::restore(&self, &mut ponko_ecs::world::World, &[u8]) -> core::result::Result<(), alloc::string::String>
 pub fn ponko::storage::is_app_id(&str) -> bool
+pub type ponko::storage::SectionWriter = alloc::boxed::Box<(dyn core::ops::function::FnOnce(&mut alloc::vec::Vec<u8>) + core::marker::Send)>
 pub mod ponko::streaming
 #[non_exhaustive] pub enum ponko::streaming::AssetState
 pub ponko::streaming::AssetState::Evicted

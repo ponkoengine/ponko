@@ -263,14 +263,16 @@ impl DebugLines {
     }
 
     /// The target camera into render target `target` draws this frame's
-    /// lines too, seen through `view_proj` into its `size` pixels. Each
-    /// target keeps its camera's storage from frame to frame.
+    /// lines too, seen through `view_proj` measured from `origin` (its
+    /// render origin with camera-relative rendering, else zero) into its
+    /// `size` pixels. Each target keeps its camera's storage from frame to
+    /// frame.
     pub(super) fn prepare_target(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         target: u32,
-        view_proj: glam::Mat4,
+        view_proj: (glam::Mat4, glam::Vec3),
         size: (u32, u32),
     ) {
         if self.count() == 0 {
@@ -290,10 +292,7 @@ impl DebugLines {
             i = self.target_count;
             self.target_count += 1;
         }
-        // Target cameras draw from zero.
-        self.targets[i]
-            .1
-            .write(device, queue, &self.layout, (view_proj, glam::Vec3::ZERO), size);
+        self.targets[i].1.write(device, queue, &self.layout, view_proj, size);
     }
 
     /// Forgets the target cameras that didn't draw this frame (their render

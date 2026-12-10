@@ -301,6 +301,18 @@ impl Renderer {
         moves(&mut |_, _| {});
     }
     #[cfg(feature = "3d")]
+    pub fn instance_paths_on_gpu(&self, _: u32) -> bool {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
+    pub fn advance_instance_paths(
+        &mut self,
+        _: u32,
+        _: &crate::three::instances::Batch,
+        _: &crate::three::paths::PathFrame<'_>,
+    ) {
+    }
+    #[cfg(feature = "3d")]
     pub fn set_crowd(&mut self, _: u32, _: Option<&crate::three::crowd::CrowdData>) {}
     #[cfg(feature = "3d")]
     pub fn set_crowd_looks(&mut self, _: u32, _: u32, _: &[crate::three::crowd::CrowdLook]) {}

@@ -2912,6 +2912,7 @@ impl Ctx {
             lod: self.scene3d.lod,
             dt: self.time.frame_dt(),
             fallback,
+            relative: self.gfx.camera_relative,
         };
         let (cameras_views, icon_views) = views.split_at_mut(count);
         for (view, camera) in cameras_views.iter_mut().zip(cameras.clone()) {
@@ -2945,6 +2946,8 @@ impl Ctx {
     /// Advances visual particle pools after frame systems.
     pub(crate) fn update_particles(&mut self) {
         let dt = self.time.dt();
+        let scene = &mut self.scene3d;
+        scene.weather.advance(scene.precipitation.as_ref(), dt);
         let mut emitters = self
             .world
             .query::<(&mut super::ParticleEmitter3D, &super::Transform3D)>();
@@ -3114,12 +3117,24 @@ impl Ctx {
         }));
     }
 
+    /// Whether rain or snow falls this frame (`SceneSettings::precipitation`
+    /// at a drawn intensity above 0).
+    fn precipitation_shows(&self) -> bool {
+        self.scene3d.precipitation.is_some() && self.scene3d.weather.intensity > 0.0
+    }
+
     pub(crate) fn prepare_3d(&mut self) {
         // Instances moved since the last frame: their cells follow (in a
         // headless run too), and the renderer writes them where they are.
+        // Path batches first: on the CPU path their instances are placed
+        // and moved with the others.
+        self.gfx.flush_instance_paths();
         self.gfx.flush_instance_moves();
         if self.gfx.renderer.is_none() {
             return;
+        }
+        if self.precipitation_shows() {
+            self.gfx.default_material(); // also makes the 3D renderer of a scene of nothing else
         }
         let empty = self.gfx.assets3d.bounds.is_empty()
             && self.scene3d.passes.compute.is_empty()
@@ -3134,7 +3149,8 @@ impl Ctx {
             && self.world.query::<&super::Line3D>().count() == 0
             && self.gfx.frame3d.particles.texts.vertices.is_empty()
             && self.world.query::<&super::Text3D>().count() == 0
-            && self.gfx.frame3d.debug_lines.is_empty();
+            && self.gfx.frame3d.debug_lines.is_empty()
+            && !self.precipitation_shows();
         // Nothing to draw, and nothing from the frame before to take back:
         // the renderer draws what it was last prepared with, so a scene that
         // just emptied is prepared once more, empty, whatever it held (the
@@ -3217,6 +3233,11 @@ impl Ctx {
                 &self.scene3d.lighting,
             );
         }
+        self.gfx.frame3d.precipitation = self.scene3d.precipitation.as_ref().and_then(|p| {
+            let origin = self.gfx.world_origin.position();
+            super::PrecipitationDraw::new(p, &self.scene3d.weather, &self.scene3d.camera, origin)
+        });
+        self.gfx.frame3d.weather = self.scene3d.weather.shader_values();
         super::view_model::collect_view_model(
             &mut self.world,
             &self.gfx.assets3d,
@@ -3234,6 +3255,10 @@ impl Ctx {
             );
         } else {
             self.gfx.frame3d.window_views.clear();
+        }
+        let weather = self.gfx.frame3d.weather;
+        for frame in &mut self.gfx.frame3d.window_views {
+            frame.weather = weather;
         }
         // Hidden from the window's camera, the lines are still drawn by
         // target cameras that show them.
@@ -3336,6 +3361,9 @@ pub(crate) fn collect_window_views(
         // The main frame's local light shadows (planned for every camera).
         frame.lights.share_shadows(&main.lights);
         let camera = super::view_model::without_view_model(&view.camera, settings.view_model.as_ref());
+        // Camera-relative rendering measures each view from a render
+        // origin near its own camera, as the main view is.
+        frame.camera_relative = main.camera_relative;
         frame.collect(world, assets, skins, &camera, &lighting);
         frame.lights.share_with_view(&main.lights);
         frame.light_views = main.light_views;
@@ -3371,6 +3399,10 @@ struct FillView<'a> {
     lod: super::LodSettings,
     dt: f32,
     fallback: Option<Material>,
+    /// Camera-relative rendering is on (`Graphics::set_camera_relative`):
+    /// each view of the game's world is measured from a render origin
+    /// near its own camera (an icon's world is its own, and isn't).
+    relative: bool,
 }
 
 impl FillView<'_> {
@@ -3406,6 +3438,7 @@ impl FillView<'_> {
         // world is its own, and compares every model.
         view.frame.follow_changes(!isolated);
         view.frame.hold_changes(if isolated { 0 } else { TARGET_VIEW_HOLD });
+        view.frame.camera_relative = self.relative && !isolated;
         view.frame.collect(world, self.assets, self.skins, &eye, self.lighting);
         view.target = camera.target.texture.id;
         view.size = size;
@@ -3429,6 +3462,21 @@ impl FillView<'_> {
         view.view_proj = match camera.clip_plane {
             Some(plane) => super::target::oblique(eye.view_proj(), eye.view(), plane),
             None => eye.view_proj(),
+        };
+        // The same measured from the render origin: built from the
+        // camera's position less it (exact), with the clip plane moved
+        // by it, not restated from `view_proj`.
+        let origin = view.frame.render_origin;
+        view.relative_view_proj = if origin == Vec3::ZERO {
+            view.view_proj
+        } else {
+            let near = super::collect::camera_from(&eye, origin);
+            match camera.clip_plane {
+                Some(plane) => {
+                    super::target::oblique(near.view_proj(), near.view(), super::target::plane_from(plane, origin))
+                }
+                None => near.view_proj(),
+            }
         };
     }
 }

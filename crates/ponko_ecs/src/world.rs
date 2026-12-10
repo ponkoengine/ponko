@@ -171,8 +171,8 @@ impl Chunk<'_> {
 /// ```
 pub struct World {
     pub(crate) infos: Vec<ComponentInfo>,
-    by_type: TypeMap<ComponentId>,
-    by_name: HashMap<String, ComponentId>,
+    pub(crate) by_type: TypeMap<ComponentId>,
+    pub(crate) by_name: HashMap<String, ComponentId>,
     // Slots are never removed, but an empty archetype's slot may be
     // reclaimed and reused for another component set: see `slots.rs` for
     // what that means for the indices kept elsewhere.
@@ -187,7 +187,7 @@ pub struct World {
     pub(crate) archetype_by_ids: HashMap<Box<[ComponentId]>, usize>,
     pub(crate) entities: Entities,
     bundles: TypeMap<BundleInfo>,
-    resources: TypeMap<Box<dyn Any + Send + Sync>>,
+    pub(crate) resources: TypeMap<Box<dyn Any + Send + Sync>>,
     /// Resources without a Rust type (the C and C++ path), by name.
     dynamic_resources: HashMap<String, RawValue>,
     scratch_ids: Vec<ComponentId>,

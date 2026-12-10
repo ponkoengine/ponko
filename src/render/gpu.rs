@@ -2343,6 +2343,23 @@ impl Renderer {
         let (device, queue) = (self.device.clone(), self.queue.clone());
         self.three().move_instances_gathered(&device, &queue, moves);
     }
+    /// Whether path batch row `id` is placed by the GPU's compute pass
+    /// (else the engine places its instances on the CPU).
+    #[cfg(feature = "3d")]
+    pub fn instance_paths_on_gpu(&self, id: u32) -> bool {
+        self.three.as_ref().is_some_and(|t| t.instance_paths_on_gpu(id))
+    }
+    /// Hands path batch row `id` its frame (see `Graphics::flush_instance_paths`).
+    #[cfg(feature = "3d")]
+    pub fn advance_instance_paths(
+        &mut self,
+        id: u32,
+        batch: &crate::three::instances::Batch,
+        frame: &crate::three::paths::PathFrame<'_>,
+    ) {
+        let (device, queue) = (self.device.clone(), self.queue.clone());
+        self.three().advance_instance_paths(&device, &queue, id, batch, frame);
+    }
     #[cfg(feature = "3d")]
     pub fn set_crowd(&mut self, id: u32, crowd: Option<&crate::three::crowd::CrowdData>) {
         let (device, queue) = (self.device.clone(), self.queue.clone());

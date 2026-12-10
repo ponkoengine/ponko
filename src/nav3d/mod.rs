@@ -375,12 +375,37 @@ struct NavState {
     /// The carving obstacles the cached layers are rebuilt with, in order.
     carved: Vec<NavObstacle3D>,
     carve_failed: bool,
-    /// How far the world origin has shifted since the bake
-    /// ([`ponko::origin::shift`](crate::origin::shift)): the mesh keeps the
-    /// coordinates it was baked in, and a game point is this much less than
-    /// the same point of the mesh. Positions are turned at every way in and
+    /// Where the mesh's own zero is in the coordinates it was baked from:
+    /// a bake is measured from the middle of its sources on a
+    /// [`BAKE_GRID`] grid (zero for sources around zero), so the mesh, its
+    /// queries and its crowd's avoidance work in small numbers however far
+    /// from zero the level is. Saved with the bake.
+    origin: Vec3,
+    /// A game point less the same point of the mesh: minus `origin` after
+    /// the bake, and further by however far the world origin has shifted
+    /// since ([`ponko::origin::shift`](crate::origin::shift)). The mesh
+    /// keeps its own coordinates; positions are turned at every way in and
     /// out (queries, agents, obstacles), so nothing is baked again.
     offset: Vec3,
+}
+
+/// The grid a bake's own zero snaps to, in metres (see `NavState::origin`):
+/// any source point near the middle less it is exact in `f32`.
+const BAKE_GRID: f32 = 1024.0;
+
+/// Where a bake of `verts` (x, y, z after each other) measures from: the
+/// middle of their bounds across the ground on a [`BAKE_GRID`] grid, height
+/// zero; zero for sources within half a grid step of zero.
+fn bake_origin(verts: &[f32]) -> Vec3 {
+    let (mut lo, mut hi) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    for p in verts.as_chunks::<3>().0 {
+        let p = Vec3::from_array(*p);
+        lo = lo.min(p);
+        hi = hi.max(p);
+    }
+    let middle = (lo.as_dvec3() + hi.as_dvec3()) * 0.5;
+    let snap = |v: f64| ((v / f64::from(BAKE_GRID)).round() * f64::from(BAKE_GRID)) as f32;
+    Vec3::new(snap(middle.x), 0.0, snap(middle.z))
 }
 /// What the crowd of a [`NavMesh`](NavMesh3D) has done since it was baked,
 /// from [`NavMesh::crowd_stats`](NavMesh3D::crowd_stats). All three only grow.
@@ -557,6 +582,12 @@ impl NavMesh3D {
 
 impl NavState {
     fn bake(sources: &[NavSource], settings: NavBakeSettings) -> Result<Self, NavBakeError> {
+        Self::bake_from(sources, settings, None)
+    }
+
+    /// [`bake`](Self::bake) measured from `origin`, or (`None`) from the
+    /// middle of the sources (see [`origin`](Self::origin)).
+    fn bake_from(sources: &[NavSource], settings: NavBakeSettings, origin: Option<Vec3>) -> Result<Self, NavBakeError> {
         let s = settings;
         check_settings(&s)?;
         let mut verts = Vec::new();
@@ -574,6 +605,14 @@ impl NavState {
         }
         if tris.is_empty() {
             return Err(error("no source triangles"));
+        }
+        // Baked from the middle of the sources, so far from zero the
+        // mesh's numbers stay small (a whole grid step less is exact).
+        let origin = origin.unwrap_or_else(|| bake_origin(&verts));
+        if origin != Vec3::ZERO {
+            for p in verts.as_chunks_mut::<3>().0 {
+                *p = (Vec3::from_array(*p) - origin).to_array();
+            }
         }
         let mut config = bake::BakeConfig::default();
         config.recast.cs = s.cell_size;
@@ -614,16 +653,19 @@ impl NavState {
             settings,
             cache,
             NavMesh3D::hash_inputs(sources, &settings),
+            origin,
         ))
     }
 
     /// The state of a navmesh whose tiles are in place and nothing has run
-    /// yet: no obstacles, no crowd, nothing carved.
+    /// yet: no obstacles, no crowd, nothing carved. `origin`: where the
+    /// mesh's own zero is (see [`origin`](Self::origin)).
     fn assemble(
         mesh: detour::NavMesh,
         settings: NavBakeSettings,
         cache: Option<carve::LayerCache>,
         input_hash: u64,
+        origin: Vec3,
     ) -> Self {
         let mut polygons = Vec::new();
         collect_polygon_bounds(&mesh, &mut polygons);
@@ -645,7 +687,8 @@ impl NavState {
             cache,
             carved: Vec::new(),
             carve_failed: false,
-            offset: Vec3::ZERO,
+            origin,
+            offset: -origin,
         }
     }
 
@@ -1479,14 +1522,108 @@ mod tests {
         let far = far_scene(&mut ctx, FAR);
         tick(&mut ctx, 40);
         if shift {
+            let before = ctx.world.resource::<NavMesh3D>().state.as_ref().unwrap().offset;
             crate::origin::shift(&mut ctx, FAR);
             if !follow {
-                ctx.world.resource_mut::<NavMesh3D>().state.as_mut().unwrap().offset = Vec3::ZERO;
+                // The mesh keeps the offset it had before the shift.
+                ctx.world.resource_mut::<NavMesh3D>().state.as_mut().unwrap().offset = before;
             }
         }
         tick(&mut ctx, 60);
         let back = if shift { Vec3::ZERO } else { FAR };
         places(&ctx, &far).into_iter().map(|p| p - back).collect()
+    }
+
+    /// Where the crowd agents of `far_scene` around `at` are after 100
+    /// ticks, measured from `at`. `from_zero`: the mesh is baked in the
+    /// coordinates of its sources, as before bakes were measured from
+    /// their middle (the negative control).
+    fn crowd_walked(at: Vec3, from_zero: bool) -> Vec<Vec3> {
+        let mut ctx = Ctx::new(f64::from(DT), Vec2::ZERO);
+        let entities = far_scene(&mut ctx, at);
+        if from_zero {
+            let source = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::at(at));
+            let state = NavState::bake_from(&[source], NavBakeSettings::default(), Some(Vec3::ZERO)).unwrap();
+            ctx.world.insert_resource(NavMesh3D { state: Some(state) });
+        }
+        tick(&mut ctx, 100);
+        let crowd: Vec<Entity> = entities.into_iter().step_by(2).collect();
+        places(&ctx, &crowd).into_iter().map(|p| p - at).collect()
+    }
+
+    #[test]
+    fn crowd_agents_200_km_and_1000_km_out_avoid_each_other_as_at_zero() {
+        let home = crowd_walked(Vec3::ZERO, false);
+        let start: Vec<Vec3> = (0..6).map(|i| Vec3::new(2.0 * i as f32 - 6.0, 0.0, -6.0)).collect();
+        assert!(
+            home.iter().zip(&start).all(|(a, b)| a.distance(*b) > 1.0),
+            "every crowd agent walked: {home:?}"
+        );
+        // 200 km out a game position is a multiple of 1/64 m, 1,000 km out
+        // of 1/16 m: the crowd's own positions are kept in the mesh's
+        // small numbers, and only rounded when they are handed back.
+        for (at, rounding) in [
+            (Vec3::new(200_704.0, 0.0, -150_528.0), 1.0 / 64.0),
+            (Vec3::new(1_000_448.0, 0.0, -150_528.0), 1.0 / 16.0),
+        ] {
+            let far = crowd_walked(at, false);
+            let off = far.iter().zip(&home).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max);
+            // Negative control: the same mesh baked in the sources' own
+            // coordinates, where the crowd steps in f32 that far out.
+            let unbased = crowd_walked(at, true);
+            let control = unbased
+                .iter()
+                .zip(&home)
+                .map(|(a, b)| a.distance(*b))
+                .fold(0.0, f32::max);
+            eprintln!(
+                "crowd {} km out: {off} m from the crowd at zero; baked from zero: {control} m",
+                at.x / 1000.0
+            );
+            assert!(
+                off <= rounding,
+                "{} km out, the crowd walks {off} m from where it does at zero",
+                at.x / 1000.0
+            );
+            assert!(
+                control > 0.25,
+                "{} km out, a mesh baked from zero walks its crowd as at zero too ({control} m): the check compares nothing",
+                at.x / 1000.0
+            );
+        }
+    }
+
+    #[test]
+    fn a_bake_is_measured_from_the_middle_of_its_sources_on_a_grid() {
+        let at = |x: f32, z: f32| {
+            let source = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::at(Vec3::new(x, 3.0, z)));
+            let nav = NavMesh3D::bake(&[source], NavBakeSettings::default()).unwrap();
+            nav.state.unwrap().origin
+        };
+        assert_eq!(at(0.0, 0.0), Vec3::ZERO);
+        assert_eq!(at(400.0, -500.0), Vec3::ZERO, "within half a step of zero");
+        // 200,100 / 1,024 = 195.4 steps and -150,000 / 1,024 = -146.5 steps.
+        assert_eq!(at(200_100.0, -150_000.0), Vec3::new(199_680.0, 0.0, -149_504.0));
+        // Queries and edges answer in the game's coordinates all the same.
+        let source = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::at(Vec3::new(200_100.0, 0.0, 0.0)));
+        let nav = NavMesh3D::bake(&[source], NavBakeSettings::default()).unwrap();
+        let p = nav.sample_position(Vec3::new(200_101.0, 0.5, 1.0), 1.0).unwrap();
+        // On the floor in x and z; Recast's surface stands up to a cell
+        // or two above it.
+        assert!(
+            Vec2::new(p.x - 200_101.0, p.z - 1.0).length() < 0.1 && p.y.abs() < 0.25,
+            "{p}"
+        );
+        let path = nav
+            .find_path(Vec3::new(200_095.0, 0.0, 0.0), Vec3::new(200_105.0, 0.0, 0.0))
+            .unwrap();
+        assert!((path.last().unwrap().x - 200_105.0).abs() < 0.1, "{path:?}");
+        let mut edges = 0;
+        nav.for_each_edge(|a, _| {
+            edges += 1;
+            assert!((a.x - 200_100.0).abs() <= 11.0, "edges are where the floor is: {a}");
+        });
+        assert!(edges > 0);
     }
 
     #[test]
@@ -1506,12 +1643,17 @@ mod tests {
             let (s, u, h) = (shifted[i], unshifted[i], home[i]);
             if i % 2 == 0 {
                 // Crowd agents: the crowd runs in the mesh's own coordinates,
-                // so the shift changes nothing it does. (Its avoidance, run
-                // in f32 48 km out, picks other ways round than the same
-                // crowd at zero: compared with the unshifted far crowd.)
+                // measured from the middle of the bake, so it walks as the
+                // crowd at zero does, and the shift changes nothing it does.
+                // Unshifted, its positions are only rounded to the game's
+                // f32 48 km out (4 mm) when they are handed back.
                 assert!(
-                    s.distance(u) < 1e-3,
-                    "crowd agent {i}: the shift moved it ({s} against {u})"
+                    s.distance(h) < 1e-3,
+                    "crowd agent {i}: {s} after the shift, {h} at the origin"
+                );
+                assert!(
+                    u.distance(h) < 4e-3,
+                    "crowd agent {i}: {u} unshifted, {h} at the origin"
                 );
             } else {
                 // Path followers walk in the game's coordinates: after the

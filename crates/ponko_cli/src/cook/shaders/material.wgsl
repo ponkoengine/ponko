@@ -121,7 +121,7 @@ fn apply_decals(s_in: Surface, geometric: vec3<f32>, layers: u32, dp_x: vec3<f32
 // the light tiles in the camera's view too (tests), z unused, w the probe
 // spacing; frame.gi[1]: xyz probes along each axis, w the
 // intensity (0: off); frame.gi[2]: xyz the grid's lowest probe (in probe
-// cells), w the rows of tiles.
+// cells, from zero also with camera-relative rendering), w the rows of tiles.
 @group(0) @binding(10) var gi_atlas: texture_2d<f32>;
 
 // The octahedral map of unit direction `d`: -1 to 1 in each axis.
@@ -160,12 +160,18 @@ fn gi_light(world: vec3<f32>, n: vec3<f32>, view: vec3<f32>) -> vec4<f32> {
     }
     let spacing = frame.gi[0].w;
     let counts = frame.gi[1].xyz;
-    let lowest = frame.gi[2].xyz;
     let rows = frame.gi[2].w;
+    // `world` is measured from the render origin (camera-relative
+    // rendering; zero with it off): that is whole probe cells, `shift`, and
+    // the rest, `rest`. Cells are counted from the render origin's below,
+    // and turned back into the grid's own (from zero) where they pick slots.
+    let shift = round(frame.render_origin.xyz / spacing);
+    let rest = frame.render_origin.xyz - shift * spacing;
+    let lowest = frame.gi[2].xyz - shift;
     // Looked up a little off the surface, towards the normal and the
     // viewer, so a surface doesn't shadow itself in its probes' distances.
     let p = world + (n * 0.2 + view * 0.1) * spacing;
-    let local = p / spacing - lowest;
+    let local = (p + rest) / spacing - lowest;
     let base = clamp(floor(local), vec3<f32>(0.0), counts - 2.0);
     let t = clamp(local - base, vec3<f32>(0.0), vec3<f32>(1.0));
     // The settled tiles (64 tiles of 8 texels to the right), except in the
@@ -176,8 +182,9 @@ fn gi_light(world: vec3<f32>, n: vec3<f32>, view: vec3<f32>) -> vec4<f32> {
     var covered = 0.0;
     for (var i = 0u; i < 8u; i++) {
         let offset = vec3<f32>(f32(i & 1u), f32((i >> 1u) & 1u), f32((i >> 2u) & 1u));
-        let cell = lowest + base + offset;
-        let probe = cell * spacing;
+        let near = lowest + base + offset;
+        let probe = near * spacing - rest;
+        let cell = near + shift;
         let corner = mix(1.0 - t, t, offset);
         let trilinear = corner.x * corner.y * corner.z;
         // The probe's slot and tiles (the grid wraps around in its slots).
@@ -368,17 +375,28 @@ struct VertexIn {
 fn static_instance(v: VertexIn) -> VertexIn {
     if v.m0.w != -2.0 { return v; }
     let index = static_indices[1u+v.instance_index];
-    // The marker's x: a record's vec4s, 7 where its batch has custom values.
+    // The marker's x: a record's vec4s, 7 where its batch has custom values,
+    // 3 more where it keeps the last frame's transform (a path batch).
     let base = 1u+index*u32(v.m0.x);
     var out = v;
     out.m0 = items[base]; out.m1=items[base+1u]; out.m2=items[base+2u]; out.m3=items[base+3u]; out.color=items[base+4u];
+    // The motion pass's run as of the last frame takes that transform
+    // (the marker's z says where it starts; each axis carries a coordinate
+    // of the position in w). The w components keep the instance's data.
+    if motion_past_items && v.m0.z > 0.0 {
+        let past = base+u32(v.m0.z);
+        let x = items[past]; let y = items[past+1u]; let z = items[past+2u];
+        out.m0 = vec4<f32>(x.xyz, out.m0.w); out.m1 = vec4<f32>(y.xyz, out.m1.w); out.m2 = vec4<f32>(z.xyz, out.m2.w);
+        out.m3 = vec4<f32>(x.w, y.w, z.w, out.m3.w);
+    }
     return out;
 }
 // The instance's custom value: its record's seventh vec4 where its batch
-// has them, else what the entry point set (zero, or its custom vertex).
+// has them (the marker's y is 1), else what the entry point set (zero, or
+// its custom vertex).
 fn ponko_static_instance_custom(v: VertexIn) -> vec4<f32> {
-    if v.m0.w != -2.0 || v.m0.x != 7.0 { return ponko_instance_custom_value; }
-    return items[1u+static_indices[1u+v.instance_index]*7u+6u];
+    if v.m0.w != -2.0 || v.m0.y != 1.0 { return ponko_instance_custom_value; }
+    return items[1u+static_indices[1u+v.instance_index]*u32(v.m0.x)+6u];
 }
 
 

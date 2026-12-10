@@ -788,6 +788,10 @@ name = "large_terrain"
 required-features = ["3d"]
 
 [[example]]
+name = "planet"
+required-features = ["3d"]
+
+[[example]]
 name = "scene_viewer"
 required-features = ["3d"]
 
@@ -825,6 +829,10 @@ required-features = ["3d", "window"]
 
 [[example]]
 name = "sky_kit"
+required-features = ["3d"]
+
+[[example]]
+name = "precipitation"
 required-features = ["3d"]
 
 [[example]]
@@ -883,6 +891,10 @@ required-features = ["3d"]
 
 [[example]]
 name = "crowd"
+required-features = ["3d"]
+
+[[example]]
+name = "path_instances"
 required-features = ["3d"]
 
 [[example]]

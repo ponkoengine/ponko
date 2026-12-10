@@ -97,7 +97,7 @@ pub fn lockstep_packets(data: &[u8]) {
                     players: &mut net.players,
                     delay: &mut net.delay,
                     checksum_every: &mut net.checksum_every,
-                    desync: &mut net.desync,
+                    log: &mut net.log,
                     present: &mut net.present,
                 },
             );

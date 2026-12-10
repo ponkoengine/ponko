@@ -76,12 +76,16 @@
 //! reflections and ambient occlusion rebuild positions from the depth
 //! measured from it.
 //!
-//! Some drawing keeps absolute coordinates. It still draws in the right
-//! place, but gains no precision: target cameras, window views and global
-//! illumination's probe views, with everything drawn in them. A material
-//! shader sees positions measured from
-//! `ponko_render_origin()` and adds it back for a pattern fixed to the
-//! world.
+//! Target cameras and window views are measured the same way from render
+//! origins near their own cameras, and global illumination's probe views
+//! from the main view's. Only item icons, which draw a small world of their
+//! own near zero, keep absolute coordinates. A material shader sees
+//! positions measured from `ponko_render_origin()` (its view's) and adds it
+//! back for a pattern fixed to the world.
+//!
+//! A `d3::NavMesh` (with the `navmesh` feature) is baked measured from
+//! the middle of its sources on the same 1,024 m grid, so its queries and
+//! its crowd's avoidance keep `f32`'s precision far from zero too.
 //!
 //! ```
 //! use ponko::prelude::*;
@@ -249,6 +253,9 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
     ctx.debug.shift_origin(delta);
     let scene = &mut ctx.scene3d;
     scene.camera.position -= delta;
+    if let Some(p) = &mut scene.precipitation {
+        p.shift_origin(delta);
+    }
     for view in &mut scene.views {
         view.camera.position -= delta;
     }

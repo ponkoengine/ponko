@@ -47,7 +47,7 @@ pub struct Font(pub(crate) u32);
 
 impl Font {
     /// The built-in font (Ubuntu Light, Ubuntu Font Licence), used by
-    /// [`Ctx::draw_text`](crate::ctx::Ctx::draw_text).
+    /// [`Graphics::draw_text`](crate::gfx::Graphics::draw_text).
     pub const DEFAULT: Font = Font(0);
 }
 

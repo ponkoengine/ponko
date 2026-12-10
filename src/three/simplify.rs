@@ -146,9 +146,8 @@ impl MeshData {
     }
 
     /// [`simplified`](Self::simplified) for a mesh whose index ranges
-    /// `parts` each have their own material (as
-    /// [`Graphics::create_mesh_parts`](crate::gfx::Graphics::create_mesh_parts)
-    /// takes them). Each part is simplified within its range, and corners
+    /// `parts` each have their own material (as a model file's parts
+    /// do). Each part is simplified within its range, and corners
     /// where two parts meet stay where they are, so no gap opens between
     /// them. The result's [`parts`](SimplifiedMesh::parts) are the new
     /// ranges, in the same order.

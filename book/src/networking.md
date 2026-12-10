@@ -126,6 +126,82 @@ ponko lockstep: desync with player 1 at tick 119: Unit differ
 Only reflected components are compared, so reflect the ones your
 simulation changes.
 
+#### The game's own state, reports and resyncs
+
+A simulation that keeps its state outside the ECS (a graph, a grid, an
+economy in a resource the engine doesn't reflect) adds it to the check
+with a **`StateHash`**: every `checksum_every` ticks its `hash` adds named
+sections, each a 64-bit hash. A game that keeps a hash up to date as its
+state changes hands it over as it is: that costs about 70 ns per check
+(`cargo test --release --lib net::desync::tests::cost_of_a_ready_hash --
+--ignored --nocapture`, an M4 Max), so under 2 ns a tick at the default
+interval. `StateSections::bytes` hashes bytes for a game that has no hash
+of its own. A desync then says what differs:
+`desync.components` (the reflected world), `desync.world` (whether the
+world differs at all) and `desync.sections` (the game's own):
+
+```text
+ponko lockstep: desync with player 2 at tick 119: section field differ
+```
+
+`ctx.net.desyncs()` lists the desyncs found since the tick before, for a
+system that shows or collects them; `ctx.net.desync()` keeps the first one
+until a resync.
+
+**Reports.** `Net::desync_reports(dir)` writes a file for every desync
+this peer finds, on both sides of it:
+`desync-t<tick>-p<this player>-vs-p<other>.txt` with the tick, both
+totals, every part's hash on both sides (the differing ones marked) and
+the game's `StateHash::dump` after that tick. Diff the two peers' files
+to see where they went apart. With a dump, every check takes one, so keep
+it cheap or check less often.
+
+**Resyncs.** The host is the reference. With `Net::resyncs(max)` on the
+host, a player whose game differs takes the host's state again the way a
+joiner does: the host captures at a tick from which the player still has
+every input, sends the state (the game's `JoinState`, or the world save
+and arrangement), and the player loads it, checks it against the host's
+hash, runs the ticks since from the inputs it kept and goes on in its
+slot, without leaving. Nobody else waits. `ctx.net.resync_count()` counts
+them and `ctx.net.join_stats()` says what the last one cost. A player
+that desyncs again after `max` resyncs is dropped: its slot goes vacant
+and its session ends with the reason. Without `resyncs`, a desync is only
+reported, as before.
+
+```rust
+# use ponko::net::{Net, StateSections};
+# use ponko::prelude::*;
+# struct Economy { hash: u64 }
+# fn main() -> std::io::Result<()> {
+let host = Net::host("0.0.0.0:7777", 8)?
+    .start_with(1)
+    .state_hash(|world: &World, sections: &mut StateSections| {
+        sections.hash("economy", world.resource::<Economy>().hash);
+    })
+    .resyncs(3)
+    .desync_reports("desync-reports");
+# let _ = host;
+# Ok(())
+# }
+```
+
+`examples/lockstep_server.rs` is a whole game of this kind: a dedicated
+server and headless clients for a ring of cells kept in a resource. Its
+`demo` runs the server and two clients in one process, one of them
+corrupting its own field on purpose, and shows the desync, both reports
+and the resync (`cargo run --example lockstep_server -- demo`). Its state
+and hooks:
+
+```rust
+{{#include ../../examples/lockstep_server.rs:field}}
+```
+
+and the session every peer shares, with the server's:
+
+```rust
+{{#include ../../examples/lockstep_server.rs:session}}
+```
+
 ### Status
 
 `ctx.net.state()` says where the session is: `Connecting`, `Running`, or
@@ -169,8 +245,11 @@ stays deterministic.
    hash, its reflected components and resources (`World::save`, the same
    as a saved game) and its **arrangement** (`World::save_arrangement`:
    the order queries visit entities in and the ids the next spawns get, so
-   the copy goes on exactly like the original). Only the copy runs on the
-   game thread; encoding and compression run on a background job.
+   the copy goes on exactly like the original). Only a copy of the
+   reflected components (`WorldCapture`, see
+   [large worlds](storage.md#large-worlds)) is taken on the game thread;
+   the save, the hash's components, encoding and compression run on a
+   background job.
 2. From `C` on, the host **keeps every input** of every player until the
    joiner has them. The session goes on meanwhile: nobody waits for a join.
 3. The state travels in chunks of up to 1,370 bytes, at most 256 in
@@ -194,20 +273,32 @@ game thread.
 
 **What the other players see**: the capture is the only time the
 simulation waits for a join. The download and the catch-up don't hold
-anybody up. The capture takes about 1 µs per reflected entity on the
-host's game thread, most of it the world save; every player waits that
-long once, on top of a normal tick. Measured with `cargo test --release
---test net_join -- --ignored --nocapture` (an M4 Max, other builds
-running, 60 ticks a second, one small reflected component per entity):
+anybody up. The capture copies the world's reflected components on the
+host's game thread, about 10 ns per entity; every player waits that long
+once, on top of a normal tick. A world of a million entities in twelve
+archetypes, measured with `cargo run --release -p ponko_bench --bin
+capture` (an M4 Max, other builds running, median of five):
 
-| Entities | State sent | Capture (game thread) | Encode (job) | Download (loopback) | Load | Catch-up | Longest wait between two ticks for the others |
+| Entities | Before: capture on the game thread (save, hash, arrangement) | After: capture on the game thread (a copy) |
+|---|---|---|
+| 100,000 | 694 ms | 1 ms |
+| 1,000,000 | 4.2 s | 14 ms |
+
+The rest of the join (the save and encoding on the job, the download,
+the joiner's load and catch-up) is as before; for a million entities it
+takes seconds, during which only the joiner waits. Measured end to end
+with `cargo test --release --test net_join -- --ignored --nocapture` (one
+small reflected component per entity, 60 ticks a second, three runs on a
+busy machine; the job now makes the save as well as encoding it):
+
+| Entities | State sent | Capture (game thread) | Save and encode (job) | Download (loopback) | Load | Catch-up | Longest wait between two ticks for the others |
 |---|---|---|---|---|---|---|---|
-| 10,000 | 217 KiB | 9–21 ms | 7–28 ms | 35–73 ms | 13–16 ms | under 1 ms | 28–45 ms (25 ms without a join) |
-| 1,000,000 | 21 MiB | 1.6–2.7 s | 0.9–1.4 s | 3.5–5.2 s | 2.8–5.2 s | 13–23 ms for 378–619 ticks | 1.6–2.7 s |
+| 10,000 | 217 KiB | 0.2–0.4 ms | 28–38 ms | 45–54 ms | 20–30 ms | under 1 ms | 35–43 ms (25–32 ms without a join) |
+| 1,000,000 | 21 MiB | 5–7 ms | 7.0–9.6 s | 8.1–10.7 s | 6.3–15.8 s | 74–216 ms for 866–1,016 ticks | 37–138 ms (before: 1.6–2.7 s) |
 
-A world of hundreds of thousands of entities therefore makes everyone
-wait noticeably once per join: let players join between rounds, or keep
-the state that matters in a smaller `JoinState`.
+A join no longer stops the others for long, but for a world of hundreds of
+thousands of entities the joiner waits seconds: let players join between
+rounds, or keep the state that matters in a smaller `JoinState`.
 
 **The game's own state.** A simulation that keeps state outside the ECS
 world (or more than the reflected part of it) gives a `JoinState` with
@@ -248,8 +339,108 @@ must register the same reflected components and resources.
   catches up is dropped after the timeout, which includes a load that
   takes longer than it.
 
-The slots stay at most 8: the input packets, their acknowledgements and
-the lobby relay count players in a byte.
+The slots stay at most 8. Every tick waits for every player, so each
+player added is one more who can hold up everyone; the host relays every
+player's input to every other player, every tick; and the input packets,
+their acknowledgements (a 64-bit one per player) and the lobby relay count
+players in a byte or a bit of one. For more players, the
+[server-ordered mode](#server-ordered-sessions) changes the first two.
+
+### Server-ordered sessions
+
+For a persistent game with tens of players on a server, one slow or late
+player must not stall the others. `Net::serve`
+starts a **server-ordered** session: the simulation is still lockstep
+(every peer runs every tick from the same inputs), but one peer, the
+server, decides what goes into each tick:
+
+- **The server never waits.** It runs on its own clock (`Game::fixed_hz`),
+  packs the inputs that have arrived into each tick and sends that one
+  package to every client. An input that arrives after the tick it asked
+  for goes into the next tick built: late inputs move, they are never
+  dropped or waited for. A tick holds one input per player and fits a
+  packet; what doesn't fit waits for the next tick.
+- **Clients run what the server sent**, as it arrives. A client that falls
+  behind (a hitch, a slow machine) runs several ticks per frame until it
+  caught up; `ctx.net.backlog()` says how many it still has, so a game can
+  skip drawing meanwhile. One that falls further behind than
+  `ServeOptions::max_behind` ticks is dropped: the server reports it in
+  `ctx.net.drops()`, every peer sees `PlayerChange::Left` in the same tick,
+  and the client is lost with an error that says why. It comes back
+  through the [rejoin flow](#leaving-and-coming-back), with its token.
+- **The server picks each client's input delay** from the round trip it
+  measures, and picks again every `renegotiate_every` ticks, within
+  `min_input_delay..=max_input_delay`. `ctx.net.current_input_delay()` is
+  the delay in use; `ctx.net.pending_inputs()` lists the client's inputs
+  that are sent but haven't run, each with the tick it runs in (the one
+  asked for until the server scheduled it), so the game can show an action
+  at once. The server sees each client's numbers with
+  `ctx.net.player_link(player)`.
+- **Up to 256 players** (`MAX_SERVED_PLAYERS`, 64 by default), and the
+  server may play no slot of its own (`with_dedicated(true)`): a headless
+  process under [`Game::run_server`](servers.md).
+
+```rust
+use ponko::net::{Net, ServeOptions};
+# fn main() -> std::io::Result<()> {
+// A dedicated server for 64 players, which drops a client 10 s behind.
+let options = ServeOptions::default()
+    .with_dedicated(true)
+    .with_max_players(64)
+    .with_max_behind(600);
+let server = Net::serve("0.0.0.0:7777", options)?;
+// Players join it like any session, and rejoin with their token.
+let player = Net::join("127.0.0.1:7777")?;
+# let _ = (server, player);
+# Ok(())
+# }
+```
+
+Every client [joins a running session](#joining-a-running-session): the
+server captures its state at the end of a tick, the client downloads it,
+loads it and is present from the next tick. The rest of the game code is
+the same as in a classic session: `set_input`, `input(player)`,
+`is_present`, `player_changes`, the world checks and `JoinState`. A game
+shows pending actions from a frame system:
+
+```rust
+# use ponko::prelude::*;
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct Build { x: i32, y: i32 }
+fn show_pending(ctx: &mut Ctx) {
+    for pending in ctx.net.pending_inputs() {
+        if let Some(Build { x, y }) = pending.input::<Build>() {
+            // Draw a ghost building at (x, y) until tick `pending.tick()`.
+            let _ = (x, y, pending.tick(), pending.scheduled());
+        }
+    }
+}
+```
+
+`Net::serve_loopback(clients, options, link)` connects a server and its
+clients in memory over a `LoopbackLink` that loses, delays and reorders
+packets, for tests: `tests/net_served.rs` runs 64 players, a client that
+stalls, late inputs and a drop and rejoin with it.
+
+What it costs and what it doesn't do yet:
+
+- Bytes per tick, measured at 60 Hz on localhost with a dedicated server
+  (`served_cost` in `tests/net_served.rs`, release build): with 8
+  players each giving an order every tick, 161 B from the server to each
+  client and 84 B back; with 64 players, 862 B and 83 B. With an order
+  every 30 ticks, 39 B and 35 B at 8 players, 60 B and 35 B at 64. The
+  server sends each client one packet per tick, so its upload grows with
+  players times the size of a tick.
+- The server's own work per tick (`NetStats::busy`, including its short
+  polls between ticks) was about 20 to 40 µs with 8 players and 80 to
+  160 µs with 64, on one desktop machine running every client as well.
+- A warm server and client allocate nothing per tick
+  (`tests/net_served_alloc.rs`).
+
+- Over UDP and WebSocket (`accept_web`) only: not yet through Steam or the
+  lobby relay, and Rust only (no C or C++ binding yet).
+- A client's inputs reach the others only through the server, so the
+  smallest delay is a round trip to the server.
 
 ### Over Steam
 
