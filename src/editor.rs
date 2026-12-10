@@ -792,17 +792,31 @@ impl Editor {
         }
         let world = &ctx.world;
         let is3d = has3d(world, child);
-        let name = if is3d { "Attached3D" } else { "Attached" };
+        let (name, transform) = if is3d {
+            ("Attached3D", "Transform3D")
+        } else {
+            ("Attached", "Transform2D")
+        };
         let before = world.get_json(child, name).ok();
+        // One step puts back all the link changes: the child's transform
+        // (placed by the parent while linked: float math that doesn't undo
+        // to the same bits) and the children lists of the old and the new
+        // parent (their order, and a list the link made).
+        let mut was = Vec::with_capacity(4);
+        {
+            use crate::hierarchy::WorldHierarchy;
+            for p in world.parent(child).into_iter().chain(parent) {
+                was.push((p, "Children".to_string(), world.get_json(p, "Children").ok()));
+            }
+        }
+        was.push((child, transform.to_string(), world.get_json(child, transform).ok()));
+        was.push((child, name.to_string(), before.clone()));
+        let was = Before(was);
         let Some(parent) = parent else {
             if before.is_some() {
                 ctx.world.remove_json(child, name)?;
-                self.record(Undo::Component {
-                    e: child,
-                    name: name.into(),
-                    before,
-                });
                 settle(&mut ctx.world);
+                self.changed(&ctx.world, was);
             }
             return Ok(());
         };
@@ -835,12 +849,8 @@ impl Editor {
             ));
         };
         ctx.world.set_json(child, name, value)?;
-        self.record(Undo::Component {
-            e: child,
-            name: name.into(),
-            before,
-        });
         settle(&mut ctx.world);
+        self.changed(&ctx.world, was);
         Ok(())
     }
 
@@ -1996,6 +2006,79 @@ mod tests {
         assert_eq!(ctx.world.get::<crate::attach::Attached>(child), Some(&link));
         ed.undo(&mut ctx).unwrap();
         assert!(ctx.world.get::<crate::attach::Attached>(child).is_none());
+    }
+
+    #[test]
+    fn undoing_a_parent_link_puts_the_childs_transform_back_exactly() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let a = ctx.world.spawn((Transform2D {
+            position: vec2(517.3, 96.1),
+            rotation: 0.3,
+            scale: vec2(1.7, 1.7),
+        },));
+        let b = ctx.world.spawn((Transform2D::at(vec2(547.549_56, 106.351_906)),));
+        let opened = ctx.world.save();
+        let b_opened = ctx.world.get_json(b, "Transform2D").unwrap();
+        let moved = |ctx: &Ctx, f: &dyn Fn(&mut Transform2D)| {
+            let mut t = *ctx.world.get::<Transform2D>(a).unwrap();
+            f(&mut t);
+            [(a, t)]
+        };
+        let to = moved(&ctx, &|t| t.position += vec2(30.0, 10.0));
+        ed.set_transforms2d(&mut ctx, &to);
+        ed.set_parent(&mut ctx, b, Some(a)).unwrap();
+        let to = moved(&ctx, &|t| t.rotation += std::f32::consts::FRAC_PI_4);
+        ed.set_transforms2d(&mut ctx, &to);
+        let to = moved(&ctx, &|t| t.scale *= 2.0);
+        ed.set_transforms2d(&mut ctx, &to);
+        let done = ctx.world.save();
+        while ed.undo(&mut ctx).unwrap() {}
+        assert_eq!(ctx.world.get_json(b, "Transform2D").unwrap(), b_opened);
+        assert_eq!(ctx.world.save(), opened, "the world is the one opened, to the last bit");
+        // Redone, the link and where it put the child come back.
+        while ed.redo(&mut ctx).unwrap() {}
+        assert!(ctx.world.get::<crate::attach::Attached>(b).is_some());
+        assert_eq!(ctx.world.save(), done);
+    }
+
+    #[test]
+    fn undoing_an_unlink_puts_the_child_back_in_its_place_among_its_siblings() {
+        use crate::hierarchy::WorldHierarchy;
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let parent = ctx.world.spawn((Transform2D::default(),));
+        let kids: Vec<Entity> = (0..3)
+            .map(|i| ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),)))
+            .collect();
+        for &k in &kids {
+            ed.set_parent(&mut ctx, k, Some(parent)).unwrap();
+        }
+        let linked = ctx.world.save();
+        ed.set_parent(&mut ctx, kids[0], None).unwrap();
+        assert_eq!(ctx.world.children(parent).collect::<Vec<_>>(), [kids[1], kids[2]]);
+        ed.undo(&mut ctx).unwrap();
+        assert_eq!(ctx.world.children(parent).collect::<Vec<_>>(), kids, "first again");
+        assert_eq!(ctx.world.save(), linked);
+    }
+
+    #[cfg(feature = "3d")]
+    #[test]
+    fn undoing_a_3d_parent_link_puts_the_childs_transform_back_exactly() {
+        use crate::d3::Transform as Transform3D;
+        use glam::{Quat, vec3};
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let a = ctx.world.spawn((Transform3D::at(vec3(5.3, 1.7, -2.9)),));
+        let b = ctx.world.spawn((Transform3D::at(vec3(547.549_56, 106.351_906, 3.1)),));
+        let opened = ctx.world.save();
+        ed.set_parent(&mut ctx, b, Some(a)).unwrap();
+        let mut t = *ctx.world.get::<Transform3D>(a).unwrap();
+        t.rotation = Quat::from_rotation_y(0.7) * Quat::from_rotation_x(0.3);
+        t.scale = vec3(1.7, 1.7, 1.7);
+        ed.set_transforms3d(&mut ctx, &[(a, t)]);
+        while ed.undo(&mut ctx).unwrap() {}
+        assert_eq!(ctx.world.save(), opened, "the world is the one opened, to the last bit");
     }
 
     #[test]
