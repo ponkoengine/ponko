@@ -4,7 +4,7 @@
 #![cfg(feature = "3d")]
 
 use ponko::prelude::*;
-use ponko::terrain::{LargeTerrain, LargeTerrainDesc, TerrainRegion};
+use ponko::terrain::{LargeTerrain, LargeTerrainDesc, TerrainHit, TerrainRegion, TerrainSample};
 
 /// Hills with detail at every scale, each octave half the last: the
 /// kind of ground the screen-error rule assumes.
@@ -404,7 +404,7 @@ fn worst_drawn_difference(terrain: &LargeTerrain, ground: &Diggable) -> f32 {
 }
 
 #[test]
-fn a_refresh_rebuilds_the_tiles_over_its_region_at_every_level_and_no_others() {
+fn a_refresh_rebuilds_the_tiles_that_read_its_region_and_no_others() {
     Game::new("t", 1280, 720).run_headless(0, |ctx| {
         let ground = Diggable::default();
         let desc = desc();
@@ -451,9 +451,11 @@ fn a_refresh_rebuilds_the_tiles_over_its_region_at_every_level_and_no_others() {
         assert!(terrain.is_settled());
         let stats = terrain.stats();
         assert_eq!(stats.refreshing, 0);
-        // One tile per level was over the crater, and only they were built again.
-        assert_eq!(stats.builds - builds, u64::from(desc.levels));
-        assert_eq!(swaps, vec![desc.levels], "every level swapped in together");
+        // One tile per level reads heights in the crater, and only they were
+        // built again, except at level 0: its heights are 500 m apart, and
+        // none lies within the crater's 120 m.
+        assert_eq!(stats.builds - builds, u64::from(desc.levels - 1));
+        assert_eq!(swaps, vec![desc.levels - 1], "every level swapped in together");
         let new = terrain.height_at(crater.x, crater.y).unwrap();
         assert!((new - (old - 25.0)).abs() < 0.05, "{old} dug to {new}");
         assert!((new - ground.height(crater.x, crater.y)).abs() < 0.05);
@@ -502,6 +504,38 @@ fn a_refresh_while_tiles_load_ends_with_the_newest_data() {
         assert!(worst_drawn_difference(&terrain, &ground) < 0.05);
         let h = terrain.height_at(-100.0, 50.0).unwrap();
         assert!((h - ground.height(-100.0, 50.0)).abs() < 0.05);
+    });
+}
+
+#[test]
+fn a_small_refresh_rebuilds_only_the_levels_with_heights_inside_it() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let ground = Diggable::default();
+        let desc = desc();
+        let mut terrain = ground.terrain(ctx, desc);
+        // On a height of the finest two levels (7.8 m apart), between
+        // those of every coarser level (15.6 m apart and more), inside a
+        // finest tile.
+        let spacing = desc.finest_spacing();
+        let at = vec2(-32_000.0 + spacing * 4385.0, -32_000.0 + spacing * 4513.0);
+        let eye = vec3(at.x, height(at.x, at.y) + 40.0, at.y);
+        settle(&mut terrain, ctx, eye);
+        let builds = terrain.stats().builds;
+        let before = terrain.height_at(at.x, at.y).unwrap();
+        ground.dig(at, 3.0, 2.0);
+        terrain.refresh_region(ctx, at - Vec2::splat(3.0), at + Vec2::splat(3.0));
+        settle(&mut terrain, ctx, eye);
+        assert_eq!(
+            terrain.stats().builds - builds,
+            2,
+            "one tile at each of the finest two levels"
+        );
+        let after = terrain.height_at(at.x, at.y).unwrap();
+        assert!((before - after - 2.0).abs() < 1e-3, "{before} dug to {after}");
+        // The coarser tiles were right as they were: none of their heights changed.
+        assert!(worst_drawn_difference(&terrain, &ground) < 0.05);
+        settle(&mut terrain, ctx, eye + vec3(0.0, 2_000.0, 6_000.0));
+        assert!(worst_drawn_difference(&terrain, &ground) < 0.05);
     });
 }
 
@@ -641,5 +675,314 @@ fn the_guide_crater_shows_once_swapped_in() {
         settle(&mut world, ctx, eye);
         let after = world.height_at(at.x, at.y).unwrap();
         assert!((before - after - 12.0).abs() < 0.05, "{before} to {after}");
+    });
+}
+
+/// Where the ray from `from` along `dir` first goes below the ground
+/// `height_at` reports, marching `step` at a time up to `max`: the
+/// answer [`LargeTerrain::cast_ray`] must agree with.
+fn marched(terrain: &LargeTerrain, from: Vec3, dir: Vec3, step: f32, max: f32) -> Option<f32> {
+    let mut t = 0.0;
+    while t < max {
+        let p = from + dir * t;
+        if let Some(h) = terrain.height_at(p.x, p.z)
+            && p.y <= h
+        {
+            return Some(t);
+        }
+        t += step;
+    }
+    None
+}
+
+#[test]
+fn a_ray_meets_the_ground_the_finest_loaded_tiles_have() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let desc = desc();
+        let mut terrain = LargeTerrain::new(desc, ctx.gfx.default_material(), fill);
+        let eye = vec3(1_000.0, height(1_000.0, 2_000.0) + 150.0, 2_000.0);
+        settle(&mut terrain, ctx, eye);
+        let (mut finest, mut coarser) = (0, 0);
+        for k in 0..64 {
+            // Down at angles from steep to grazing, all round.
+            let yaw = k as f32 * 2.399;
+            let pitch = -0.08 - (k % 8) as f32 * 0.12;
+            let dir = vec3(yaw.cos() * pitch.cos(), pitch.sin(), yaw.sin() * pitch.cos());
+            let hit = terrain.cast_ray(eye, dir, f32::INFINITY);
+            let reference = marched(&terrain, eye, dir, 0.25, 12_000.0);
+            let (Some(hit), Some(t)) = (hit, reference) else {
+                assert_eq!(hit.map(|h| h.distance), reference, "ray {k}");
+                continue;
+            };
+            assert!(
+                hit.distance <= t + 1e-3 && hit.distance > t - 0.25 - 1e-3,
+                "ray {k}: hit at {} m, marched to {t} m",
+                hit.distance
+            );
+            // On the ground, as `height_at` and `normal_at` have it, from the level that answered.
+            let ground = terrain.ground_at(hit.point.x, hit.point.z).unwrap();
+            assert!(
+                (hit.point.y - ground.point.y).abs() < 2e-3,
+                "ray {k}: {hit:?} vs {ground:?}"
+            );
+            assert_eq!(hit.level, ground.level);
+            assert!(hit.normal.y > 0.0 && (hit.normal.length() - 1.0).abs() < 1e-5);
+            assert!((hit.point - (eye + dir * hit.distance)).length() < 2e-3);
+            if hit.level == desc.levels - 1 {
+                finest += 1;
+            } else {
+                coarser += 1;
+            }
+        }
+        assert!(
+            finest > 8 && coarser >= 4,
+            "near and far rays: {finest} finest, {coarser} coarser"
+        );
+        // A limit short of the ground, a ray up and a ray from below meet nothing.
+        let down = terrain.cast_ray(eye, Vec3::NEG_Y, f32::INFINITY).unwrap();
+        assert!((down.distance - 150.0).abs() < 1.0, "{down:?}");
+        assert!(terrain.cast_ray(eye, Vec3::NEG_Y, down.distance - 0.01).is_none());
+        assert!(terrain.cast_ray(eye, Vec3::Y, f32::INFINITY).is_none());
+        let below = down.point - Vec3::Y * 5.0;
+        assert!(
+            terrain.cast_ray(below, Vec3::Y, f32::INFINITY).is_none(),
+            "the underside"
+        );
+    });
+}
+
+#[test]
+fn a_ray_falls_back_to_coarser_tiles_before_the_fine_ones_load() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let desc = desc().with_max_uploads(1);
+        let mut terrain = LargeTerrain::new(desc, ctx.gfx.default_material(), fill);
+        let eye = vec3(0.0, height(0.0, 0.0) + 60.0, 0.0);
+        let dir = vec3(0.3, -1.0, 0.2).normalize();
+        let mut levels = Vec::new();
+        for _ in 0..60_000 {
+            terrain.update_from(ctx, eye);
+            if let Some(hit) = terrain.cast_ray(eye, dir, f32::INFINITY) {
+                if levels.last() != Some(&hit.level) {
+                    levels.push(hit.level);
+                }
+                // Whatever level answers, the point is on its ground.
+                let ground = terrain.ground_at(hit.point.x, hit.point.z).unwrap();
+                assert!((hit.point.y - ground.point.y).abs() < 2e-3);
+            }
+            if terrain.is_settled() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!(levels.first(), Some(&0), "the root answers first");
+        assert_eq!(levels.last(), Some(&(desc.levels - 1)), "the finest answers last");
+        assert!(levels.windows(2).all(|w| w[0] < w[1]), "finer and finer: {levels:?}");
+    });
+}
+
+#[test]
+fn a_hit_far_from_the_origin_keeps_double_precision() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        // 8,000 km out: f32 would keep only half a metre there.
+        let far = 8_000_000.0;
+        let desc = LargeTerrainDesc::new(vec2(far, far), 64_000.0, 8).with_max_uploads(64);
+        let shifted = move |region: &TerrainRegion, out: &mut [f32]| {
+            let (corner, spacing) = region.exact();
+            let n = region.count();
+            for (k, h) in out.iter_mut().enumerate() {
+                let x = corner[0] + (k % n) as f64 * spacing - far as f64;
+                let z = corner[1] + (k / n) as f64 * spacing - far as f64;
+                *h = height(x as f32, z as f32);
+            }
+        };
+        let mut terrain = LargeTerrain::new(desc, ctx.gfx.default_material(), shifted);
+        terrain.set_offset(ctx, vec3(far + 30_000.0, 0.0, far + 30_000.0));
+        // Drawn 30 km in from the corner, near zero.
+        let eye = vec3(100.0, height(30_100.0, 30_000.0) + 80.0, 0.0);
+        settle(&mut terrain, ctx, eye);
+        let dir = vec3(0.4, -1.0, 0.1).normalize();
+        let hit = terrain.cast_ray(eye, dir, f32::INFINITY).unwrap();
+        assert_eq!(hit.level, desc.levels - 1);
+        let world = hit.world - glam::DVec3::splat(f64::from(far) + 30_000.0) * glam::DVec3::new(1.0, 0.0, 1.0);
+        assert!(
+            (world.as_vec3() - hit.point).length() < 1e-3,
+            "{world} vs {}",
+            hit.point
+        );
+        // The same ground as near the origin, to the millimetre.
+        let truth = height(hit.point.x + 30_000.0, hit.point.z + 30_000.0);
+        let spacing = desc.finest_spacing();
+        let near = terrain.height_at(hit.point.x, hit.point.z).unwrap();
+        assert!((near - hit.point.y).abs() < 1e-3);
+        // Between the heights, the ground is the triangles', within the slope's reach of the truth.
+        assert!(
+            (hit.point.y - truth).abs() < spacing * 2.0,
+            "{} vs {truth}",
+            hit.point.y
+        );
+    });
+}
+
+#[test]
+fn ground_at_agrees_with_height_and_normal() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let desc = desc();
+        let mut terrain = LargeTerrain::new(desc, ctx.gfx.default_material(), fill);
+        settle(&mut terrain, ctx, vec3(0.0, height(0.0, 0.0) + 100.0, 0.0));
+        for (x, z) in [(3.0, 4.0), (-210.5, 77.25), (9_000.0, -12_000.0)] {
+            let g = terrain.ground_at(x, z).unwrap();
+            assert_eq!((g.point.x, g.point.z), (x, z));
+            assert_eq!(Some(g.point.y), terrain.height_at(x, z));
+            assert_eq!(Some(g.normal), terrain.normal_at(x, z));
+            assert_eq!(g.level, terrain.finest_tile_at(x, z).unwrap().level);
+            // Exactly the drawn triangles: the tile's own heightfield says the same.
+            let tile = terrain.finest_tile_at(x, z).unwrap();
+            let h = tile
+                .heightfield
+                .height_at(x - tile.corner.x, z - tile.corner.z)
+                .unwrap();
+            assert!((h - g.point.y).abs() < 1e-3, "{h} vs {}", g.point.y);
+        }
+        assert_eq!(terrain.ground_at(40_000.0, 0.0), None, "outside");
+    });
+}
+
+#[test]
+fn a_profile_follows_the_ground_exactly_between_its_points() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let desc = desc();
+        let mut terrain = LargeTerrain::new(desc, ctx.gfx.default_material(), fill);
+        let eye = vec3(0.0, height(0.0, 0.0) + 100.0, 0.0);
+        settle(&mut terrain, ctx, eye);
+        let mut profile = Vec::new();
+        // Near (finest tiles) out to far (coarser ones), at an odd angle.
+        let (from, to) = (vec2(-37.0, 12.5), vec2(4_100.0, 2_900.0));
+        assert!(terrain.profile(from, to, &mut profile));
+        assert!(profile.len() > 100, "{} points", profile.len());
+        let first = profile.first().unwrap().point;
+        let last = profile.last().unwrap().point;
+        assert!((vec2(first.x, first.z) - from).length() < 1e-3);
+        assert!((vec2(last.x, last.z) - to).length() < 1e-2);
+        let levels: std::collections::BTreeSet<u32> = profile.iter().map(|s| s.level).collect();
+        assert!(levels.len() >= 2, "several levels along it: {levels:?}");
+        let along = |p: Vec3| (vec2(p.x, p.z) - from).length();
+        for w in profile.windows(2) {
+            let (a, b) = (w[0].point, w[1].point);
+            assert!(along(b) >= along(a) - 1e-3, "in order");
+            if along(b) - along(a) < 1e-3 {
+                continue; // two levels meeting
+            }
+            // The ground between two points is the straight line between them.
+            for f in [0.25, 0.5, 0.75] {
+                let p = a.lerp(b, f);
+                let h = terrain.height_at(p.x, p.z).unwrap();
+                assert!((h - p.y).abs() < 2e-3, "{h} vs {} between {a} and {b}", p.y);
+            }
+        }
+        // Over the edge of the terrain, part of it has no ground.
+        let whole = terrain.profile(vec2(31_000.0, 0.0), vec2(33_000.0, 0.0), &mut profile);
+        assert!(!whole);
+        assert!(!profile.is_empty(), "the part over the terrain");
+    });
+}
+
+#[test]
+fn a_requested_region_loads_the_finest_tiles_and_says_when_it_is_ready() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let ground = Diggable::default();
+        let desc = desc();
+        let mut terrain = ground.terrain(ctx, desc);
+        // High up: far from the eye, the finest tiles aren't needed for drawing.
+        let eye = vec3(0.0, 3_000.0, 0.0);
+        settle(&mut terrain, ctx, eye);
+        let plot = vec2(14_000.0, -9_000.0);
+        let (min, max) = (plot - Vec2::splat(30.0), plot + Vec2::splat(30.0));
+        assert!(terrain.ground_at(plot.x, plot.y).unwrap().level < desc.levels - 1);
+        assert!(!terrain.is_region_ready(min, max), "the negative control");
+        let mut updates = 0;
+        while !terrain.is_region_ready(min, max) {
+            terrain.request_region(ctx, min, max);
+            terrain.update_from(ctx, eye);
+            updates += 1;
+            assert!(updates < 60_000, "the region didn't load");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let exact = terrain.ground_at(plot.x, plot.y).unwrap();
+        assert_eq!(exact.level, desc.levels - 1);
+        // Still drawn from coarser tiles: the request only loads.
+        assert!(terrain.stats().finest_level < desc.levels - 1);
+        // Flattening it: not ready until the refresh swaps in, then exact again.
+        ground.dig(plot, 20.0, 8.0);
+        terrain.refresh_region(ctx, plot - Vec2::splat(20.0), plot + Vec2::splat(20.0));
+        assert!(!terrain.is_region_ready(min, max));
+        while !terrain.is_region_ready(min, max) {
+            terrain.request_region(ctx, min, max);
+            terrain.update_from(ctx, eye);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let dug = terrain.height_at(plot.x, plot.y).unwrap();
+        assert!((dug - ground.height(plot.x, plot.y)).abs() < 0.05);
+        // No longer asked for: freed again.
+        settle(&mut terrain, ctx, eye);
+        assert!(terrain.ground_at(plot.x, plot.y).unwrap().level < desc.levels - 1);
+        assert!(
+            terrain.is_region_ready(vec2(50_000.0, 0.0), vec2(51_000.0, 1.0)),
+            "outside"
+        );
+    });
+}
+
+// ANCHOR: large_terrain_pick
+/// A building tool's frame: the ground under the cursor, and the plot
+/// there kept at full resolution while the tool works on it.
+fn build_tool(
+    ctx: &mut Ctx,
+    world: &mut LargeTerrain,
+    cursor: Vec2,
+    road: &mut Vec<TerrainSample>,
+) -> Option<TerrainHit> {
+    let (from, dir) = ctx.scene3d.camera.screen_ray(cursor);
+    // Where it's drawn (`hit.point`), and in double precision (`hit.world`).
+    let hit = world.cast_ray(from, dir, 10_000.0)?;
+    let plot = vec2(hit.point.x, hit.point.z);
+    let (min, max) = (plot - Vec2::splat(25.0), plot + Vec2::splat(25.0));
+    world.request_region(ctx, min, max); // before the update
+    world.update(ctx);
+    if world.is_region_ready(min, max) {
+        // Exact: the ground along a road 200 m east, point by point.
+        world.profile(plot, plot + vec2(200.0, 0.0), road);
+    }
+    Some(hit)
+}
+// ANCHOR_END: large_terrain_pick
+
+#[test]
+fn the_guide_tool_picks_the_ground_under_the_cursor_and_keeps_its_plot_exact() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let mut world = make_world(ctx);
+        let camera = &mut ctx.scene3d.camera;
+        camera.position = vec3(500.0, ridges(500.0, 800.0) + 400.0, 800.0);
+        camera.rotation = Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-0.6);
+        let eye = camera.position;
+        settle(&mut world, ctx, eye);
+        let mut road = Vec::new();
+        let centre = vec2(640.0, 360.0);
+        let mut frames = 0;
+        let hit = loop {
+            let hit = build_tool(ctx, &mut world, centre, &mut road).expect("ground under the cursor");
+            if !road.is_empty() {
+                break hit;
+            }
+            frames += 1;
+            assert!(frames < 60_000, "the plot didn't load");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        // The plot answers from the finest level, and the road starts on it.
+        let plot = world.ground_at(hit.point.x, hit.point.z).unwrap();
+        assert_eq!(plot.level, world.desc().levels - 1);
+        let start = road[0].point;
+        assert!((vec2(start.x, start.z) - vec2(hit.point.x, hit.point.z)).length() < 1e-3);
+        let end = road.last().unwrap().point;
+        assert!((end.x - hit.point.x - 200.0).abs() < 1e-2);
     });
 }

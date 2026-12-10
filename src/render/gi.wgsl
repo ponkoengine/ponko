@@ -18,7 +18,7 @@
 // the light tiles in the camera's view too (tests), z unused, w the probe
 // spacing; frame.gi[1]: xyz probes along each axis, w the
 // intensity (0: off); frame.gi[2]: xyz the grid's lowest probe (in probe
-// cells), w the rows of tiles.
+// cells, from zero also with camera-relative rendering), w the rows of tiles.
 @group(0) @binding(10) var gi_atlas: texture_2d<f32>;
 
 // The octahedral map of unit direction `d`: -1 to 1 in each axis.
@@ -57,12 +57,18 @@ fn gi_light(world: vec3<f32>, n: vec3<f32>, view: vec3<f32>) -> vec4<f32> {
     }
     let spacing = frame.gi[0].w;
     let counts = frame.gi[1].xyz;
-    let lowest = frame.gi[2].xyz;
     let rows = frame.gi[2].w;
+    // `world` is measured from the render origin (camera-relative
+    // rendering; zero with it off): that is whole probe cells, `shift`, and
+    // the rest, `rest`. Cells are counted from the render origin's below,
+    // and turned back into the grid's own (from zero) where they pick slots.
+    let shift = round(frame.render_origin.xyz / spacing);
+    let rest = frame.render_origin.xyz - shift * spacing;
+    let lowest = frame.gi[2].xyz - shift;
     // Looked up a little off the surface, towards the normal and the
     // viewer, so a surface doesn't shadow itself in its probes' distances.
     let p = world + (n * 0.2 + view * 0.1) * spacing;
-    let local = p / spacing - lowest;
+    let local = (p + rest) / spacing - lowest;
     let base = clamp(floor(local), vec3<f32>(0.0), counts - 2.0);
     let t = clamp(local - base, vec3<f32>(0.0), vec3<f32>(1.0));
     // The settled tiles (64 tiles of 8 texels to the right), except in the
@@ -73,8 +79,9 @@ fn gi_light(world: vec3<f32>, n: vec3<f32>, view: vec3<f32>) -> vec4<f32> {
     var covered = 0.0;
     for (var i = 0u; i < 8u; i++) {
         let offset = vec3<f32>(f32(i & 1u), f32((i >> 1u) & 1u), f32((i >> 2u) & 1u));
-        let cell = lowest + base + offset;
-        let probe = cell * spacing;
+        let near = lowest + base + offset;
+        let probe = near * spacing - rest;
+        let cell = near + shift;
         let corner = mix(1.0 - t, t, offset);
         let trilinear = corner.x * corner.y * corner.z;
         // The probe's slot and tiles (the grid wraps around in its slots).

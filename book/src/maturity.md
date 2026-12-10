@@ -168,6 +168,7 @@ The level each top-level module of `ponko` gives in its rustdoc.
 | `ponko::origin` | **tested** | its own rustdoc |
 | `ponko::particles` | **tested** | [Drawing](drawing.md) |
 | `ponko::perf` | **tested** | [Performance and profiling](profiling.md) |
+| `ponko::planet` | **tested** | its own rustdoc |
 | `ponko::random` | **tested** | [Randomness, determinism and saving](determinism.md) |
 | `ponko::reflect` | **tested** | [Reflection: components as JSON](reflection.md) |
 | `ponko::render` | **tested** | [3D: meshes, materials and the sun](3d.md) |

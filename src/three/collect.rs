@@ -499,6 +499,10 @@ pub(crate) struct ViewFrame {
     pub eye: Option<Camera3D>,
     /// What it draws with: the camera's, tilted onto the clip plane.
     pub view_proj: Mat4,
+    /// The same measured from its frame's render origin
+    /// (`Frame3D::render_origin`, camera-relative rendering), built from
+    /// the camera's position less it; `view_proj` with it off.
+    pub relative_view_proj: Mat4,
     /// Only what reaches into this world box `(min, max)` is drawn
     /// (`TargetCamera::cull_box`).
     pub cull_box: Option<(Vec3, Vec3)>,

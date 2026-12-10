@@ -599,6 +599,8 @@ mod oit_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod pass_timing_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod planet_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod precipitation_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod readback_render_test;
@@ -634,7 +636,11 @@ mod views_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod camera_relative_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod camera_relative_features_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod camera_relative_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod camera_relative_views_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "editor"))]
 mod editor_author_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "editor"))]

@@ -1436,6 +1436,33 @@ impl Graphics {
         texture
     }
 
+    /// [`create_texture`](Self::create_texture) with its mip chain made by
+    /// the caller (`chain`: the `width` × `height` RGBA pixels, then each
+    /// level half as large, down to 1 × 1), so a 3D material showing it
+    /// makes none on the GPU. For textures made many a
+    /// frame (terrain tiles' colours).
+    #[cfg(feature = "3d")]
+    pub(crate) fn create_texture_with_mips(&mut self, width: u32, height: u32, chain: &[u8]) -> Texture {
+        let full = width as usize * height as usize * 4;
+        debug_assert_eq!(chain.len() as u64, crate::inventory::mip_chain_bytes(width, height, 4));
+        let bytes = crate::inventory::mip_chain_bytes(width, height, 4);
+        let texture = if self.headless {
+            let id = self.headless_textures.make("texture");
+            Texture::new(id, width, height)
+        } else {
+            let id = self.renderer().create_texture_with_mips(width, height, chain);
+            Texture::new(id, width, height)
+        };
+        self.asset_ledger.textures.insert(texture.id, bytes);
+        self.asset_ledger
+            .made(crate::inventory::AssetClass::Texture, texture.id);
+        self.textures_live.insert(texture.id);
+        if let Some(sources) = self.assets3d.bake_sources.as_mut() {
+            sources.texture_made(texture.id, width, height, &chain[..full]);
+        }
+        texture
+    }
+
     /// Replaces all of an engine texture's pixels (one from
     /// [`make_texture`](Self::make_texture), which the game's
     /// [`update_texture`](Self::update_texture) leaves alone as not the

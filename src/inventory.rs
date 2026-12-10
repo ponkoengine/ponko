@@ -28,7 +28,7 @@ use crate::ctx::Ctx;
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum AssetClass {
-    /// Images from [`Graphics::create_texture`](crate::gfx::Graphics::create_texture) and [`Ctx::load_texture`],
+    /// Images from [`Graphics::create_texture`](crate::gfx::Graphics::create_texture) and [`Graphics::load_texture`](crate::gfx::Graphics::load_texture),
     /// freed with [`Graphics::free`](crate::gfx::Graphics::free). Also counts the engine's own textures
     /// (glyph atlases, UI images), which the game can't free, so it can read
     /// more than [`LiveCounts::textures`](crate::handle::LiveCounts::textures).
