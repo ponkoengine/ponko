@@ -1737,6 +1737,8 @@ impl core::default::Default for ponko::color::Color
 pub fn ponko::color::Color::default() -> Self
 impl core::fmt::Debug for ponko::color::Color
 pub fn ponko::color::Color::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::color::Color
+pub fn ponko::color::Color::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::color::Color
 impl core::marker::StructuralPartialEq for ponko::color::Color
 impl core::str::traits::FromStr for ponko::color::Color
@@ -7591,6 +7593,8 @@ pub fn ponko::ui::UiValue::from(ponko::color::Color) -> Self
 impl core::default::Default for ponko::color::Color
 pub fn ponko::color::Color::default() -> Self
 impl core::fmt::Debug for ponko::color::Color
+pub fn ponko::color::Color::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::color::Color
 pub fn ponko::color::Color::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::color::Color
 impl core::marker::StructuralPartialEq for ponko::color::Color
