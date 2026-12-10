@@ -202,6 +202,59 @@ and the session every peer shares, with the server's:
 {{#include ../../examples/lockstep_server.rs:session}}
 ```
 
+#### Each peer's own view
+
+The world check covers every reflected component of every entity, and the
+engine reflects render components such as `Model` and `d3::Transform`
+(`Transform3D`). In a windowed game every peer's world holds things of its
+own: its camera, the models it draws, the terrain tiles it streams, its
+levels of detail, effects and UI. A headless server holds none. Checked
+with the world, those differ from the first check on, and a joiner is
+refused:
+
+```text
+joining at tick 2 failed: the loaded state differs from the server's (desync with player 4 at tick 2: Model, Transform3D differ; ...)
+```
+
+A game whose simulation lives in its own state (resources it hashes
+itself) says so with **`Net::game_state_only()`** on every peer. The
+checks then compare only its `StateHash` sections, and joins and resyncs
+send only its `JoinState`. A joiner's world, and a resynced player's,
+stays as it is, view entities and all; only the game's state is restored.
+Desyncs still name the game's sections that differ.
+
+```rust
+# use ponko::net::{JoinState, Net, StateSections};
+# use ponko::prelude::*;
+# struct Economy { hash: u64 }
+# struct EconomyState;
+# impl JoinState for EconomyState {
+#     fn capture(&mut self, _: &World, _: &mut Vec<u8>) {}
+#     fn restore(&mut self, _: &mut World, _: &[u8]) -> Result<(), String> { Ok(()) }
+# }
+# fn main() -> std::io::Result<()> {
+let host = Net::host("0.0.0.0:7777", 8)?
+    .state_hash(|world: &World, sections: &mut StateSections| {
+        sections.hash("economy", world.resource::<Economy>().hash);
+    })
+    .join_state(EconomyState)
+    .game_state_only();
+# let _ = host;
+# Ok(())
+# }
+```
+
+What is then **not checked**: every entity, every component and every
+reflected resource in the world. Anything of the simulation kept there
+(entities your simulation systems spawn, a reflected resource) must go
+into the game's sections, or a desync in it goes unnoticed. Give the
+setting to every peer: a peer without it still hashes its world, so its
+checks differ from everyone else's at once rather than hiding anything.
+It needs a `StateHash` and a `JoinState` on the same peer; without
+either, the session is lost when the game starts, with a message naming
+the missing one. It works the same in classic, relayed and
+server-ordered sessions.
+
 ### Status
 
 `ctx.net.state()` says where the session is: `Connecting`, `Running`, or

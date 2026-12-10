@@ -157,9 +157,11 @@ impl Capture {
     /// Captures `world` (or the game's state, with `game`) before tick
     /// `tick`, with `present` the players present in the tick before and
     /// `sections` the game's own hashed sections at that tick (the world's
-    /// hash is worked out here: from the copy, on the job).
+    /// hash is worked out here: from the copy, on the job; none with
+    /// `game_only`, [`Net::game_state_only`](super::Net::game_state_only)).
     /// Only the copy happens here; the encoding runs on a job, unless
     /// `inline`.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn take(
         id: u32,
         world: &World,
@@ -168,6 +170,7 @@ impl Capture {
         game: Option<&mut dyn JoinState>,
         inline: bool,
         sections: Vec<(&'static str, u64)>,
+        game_only: bool,
     ) -> Capture {
         let started = Instant::now();
         let spawn = |work: Box<dyn FnOnce() -> Vec<u8> + Send>| {
@@ -181,7 +184,8 @@ impl Capture {
             Some(game) => {
                 // The game writes its state straight after the blob's
                 // header: one copy of it, sealed on the job.
-                let (ecs, hash) = super::desync::with_sections(WorldHashParts::of(world), &sections);
+                let world_parts = super::desync::world_parts(world, game_only);
+                let (ecs, hash) = super::desync::with_sections(world_parts, &sections);
                 let mut out = header(KIND_GAME, present, tick, (ecs, &hash));
                 game.capture(world, &mut out);
                 spawn(Box::new(move || seal(out)))
