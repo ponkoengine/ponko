@@ -494,6 +494,17 @@ impl GiFrame {
         &self.probes.changes
     }
 
+    /// View `face` of [`face_view_proj`](Self::face_view_proj) measured
+    /// from `origin` (camera-relative rendering's render origin): built
+    /// from its probe's position less `origin`, which is exact for a probe
+    /// near it, so no large product is left in the matrix.
+    pub(crate) fn face_view_proj_from(&self, face: usize, origin: Vec3) -> Mat4 {
+        let probe = self.updates[face / 6].position - origin;
+        let (forward, up) = GI_FACES[face % 6];
+        let projection = super::reverse_z_perspective(std::f32::consts::FRAC_PI_2, 1.0, self.near, self.far);
+        projection * glam::camera::rh::view::look_to_mat4(probe, forward, up)
+    }
+
     /// [`batch_views`](Self::batch_views), for the views' box `lo..hi`.
     ///
     /// A probe's face looking along `forward` sees a point at least as far

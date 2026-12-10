@@ -16,6 +16,14 @@ pub(crate) const DEFAULT_VOICE_LIMIT: u32 = 64;
 pub(crate) const MAX_VOICE_LIMIT: u32 = 256;
 /// Below this a voice can't be heard (-80 dB) and goes virtual.
 const SILENT: f32 = 1e-4;
+/// How long a voice fades in when it is heard again from the middle of
+/// its sound, and out when it goes virtual: long enough that neither
+/// clicks, short enough that a steal isn't heard as a gap. Kira's default
+/// tween is the same 10 ms.
+pub(crate) const VOICE_FADE: std::time::Duration = std::time::Duration::from_millis(10);
+/// How long a voice that stopped being heard keeps its track: its fade
+/// out, with room for the frame it falls in.
+pub(crate) const RETIRE_SECONDS: f32 = 0.05;
 /// A real voice keeps its place until a virtual one is this much louder,
 /// so two voices of about the same loudness don't take turns.
 const HOLD: f32 = 1.25;
@@ -205,6 +213,11 @@ impl Audio {
         }
         self.poll_output(dt);
         let dt = dt.max(0.0);
+        // Faded-out voices let their tracks go.
+        self.retiring.retain_mut(|(_, left)| {
+            *left -= dt;
+            *left > 0.0
+        });
         // Ended voices go; the others move along.
         let mut ended = std::mem::take(&mut self.limits.ended);
         ended.clear();
