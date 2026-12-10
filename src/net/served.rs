@@ -52,9 +52,9 @@
 //! |---|---|---|
 //! | `WELCOME` (12) | server → client | player `u16`, players `u16`, the server's player `u16` (players for a dedicated one), input delay `u32`, checksum interval `u32`, rejoin token `u64` |
 //! | `TICKS` (13) | server → client | next input number expected `u32`, input delay `u8`, time stamp `u32` (0: none), first tick `u64`, tick count `u8`, then per tick its length `u16` and its body |
-//! | `ORDERS` (14) | client → server | first tick missing `u64`, next tick to run `u64`, flags `u8` (1 loaded, 2 caught up), the capture the client is on `u32` (the server ignores the first three for another), echoed stamp `u32`, first input number `u32`, input count `u8`, then per input the tick it asks for `u64`, length `u16`, bytes |
+//! | `ORDERS` (14) | client → server | first tick missing `u64`, next tick to run `u64`, flags `u8` (1 loaded, 2 caught up), the resyncs the client started `u32` (the server ignores the first three from before its last), echoed stamp `u32`, first input number `u32`, input count `u8`, then per input the tick it asks for `u64`, length `u16`, bytes |
 //! | `STATE` (15) | server → client | capture `u32`, tick `u64`, total length `u64`, chunk index `u32`, roster (a bit per slot, 32 bytes), chunk |
-//! | `RESYNC` (16) | server → client | resync number `u32`, capture `u32`, tick `u64`, then the server's check that differed; resent until the client's `ORDERS` name the capture |
+//! | `RESYNC` (16) | server → client | resync number `u32`, capture `u32`, tick `u64`, then the server's check that differed; resent until the client's `ORDERS` count the resync |
 //!
 //! A tick's body is a list of entries: player `u16`, length `u16`, bytes;
 //! length `0xFFFF` means the player joined in this tick, `0xFFFE` that they
@@ -619,14 +619,14 @@ struct Remote {
     /// Its inputs that came after their tick was built, since the delay
     /// was last chosen.
     late_window: u32,
-    /// The capture it was given (joining or resyncing): its `ORDERS` say
-    /// which capture they are about, and older ones are stale.
+    /// The capture it was given (joining or resyncing).
     capture: u32,
     /// Its game differs from ours: no more comparing until it resynced.
     diverged: bool,
     /// It waits for a capture to resync from.
     resync_wanted: bool,
-    /// Resyncs it was given; its checks from before the last are stale.
+    /// Resyncs it was given; its checks and `ORDERS` from before the last
+    /// are stale.
     resyncs: u32,
     /// Our check that differed from its, until it answered the `RESYNC`
     /// (with when we sent that last).
@@ -769,6 +769,8 @@ pub(super) struct Server {
     left: Vec<usize>,
     /// Players dropped for the tick built last.
     drops: Vec<PlayerDrop>,
+    /// Players dropped since, for the next tick built.
+    dropping: Vec<PlayerDrop>,
     /// Where the next tick starts taking inputs, so no player always goes first.
     rotate: usize,
     joins: u32,
@@ -838,6 +840,7 @@ impl Server {
             joined: Vec::new(),
             left: Vec::new(),
             drops: Vec::new(),
+            dropping: Vec::new(),
             rotate: 0,
             joins: 0,
             capture_wanted: false,
@@ -1056,7 +1059,7 @@ impl Server {
 
     /// A client's acknowledgements, progress and inputs.
     fn orders(&mut self, i: usize, mut r: Reader, now: Instant, log: &mut DesyncLog) {
-        let (Some(have), Some(ran), Some(flags), Some(capture), Some(echo), Some(first_seq), Some(count)) =
+        let (Some(have), Some(ran), Some(flags), Some(epoch), Some(echo), Some(first_seq), Some(count)) =
             (r.u64(), r.u64(), r.u8(), r.u32(), r.u32(), r.u32(), r.u8())
         else {
             return;
@@ -1068,9 +1071,9 @@ impl Server {
         if !remote.member {
             return;
         }
-        // Its progress counts only for the capture it was given last: from
-        // before a resync, it had ticks it no longer has.
-        if capture == remote.capture {
+        // Its progress counts only from its latest resync on: before, it
+        // had ticks it no longer has.
+        if epoch == remote.resyncs {
             // Never more than was built: a forged acknowledgement must not
             // let the server forget ticks the client lacks.
             let have = have.min(built);
@@ -1172,7 +1175,7 @@ impl Server {
             if self.dropped.len() > MAX_SERVED_PLAYERS {
                 self.dropped.pop_front();
             }
-            self.drops.push(drop);
+            self.dropping.push(drop);
             // Tell it now, too: it may never send again.
             self.begin(REJECT);
             self.out.push(why);
@@ -1226,8 +1229,11 @@ impl Server {
         if self.ticks.is_empty() {
             self.base = tick;
         }
-        self.drops.clear();
         self.check_remotes(now, tick, turn.timeout);
+        // Dropped since the last tick (a desync found meanwhile, say), or
+        // just now: they leave in this one.
+        self.drops.clear();
+        self.drops.append(&mut self.dropping);
         if !self.options.dedicated && !turn.pending.is_empty() {
             let mut data = self
                 .spare_inputs
@@ -1834,6 +1840,8 @@ impl Client {
         self.caught_up = false;
         self.download = None;
         self.downloaded = None;
+        // Not "I have it all" for a capture this resync may share.
+        self.capture = 0;
         self.want = capture;
         self.welcomed = now;
         self.connecting_since = now;
@@ -1965,7 +1973,7 @@ impl Client {
                 };
                 let Some(check) = Check::read(&mut r) else { return };
                 // Only once, and only a resync we haven't started yet.
-                if self.ever_loaded && number > self.resync_number && capture != self.want {
+                if self.ever_loaded && number > self.resync_number {
                     self.resync(number, capture, tick, &check, now, log);
                 }
             }
@@ -2096,12 +2104,12 @@ impl Client {
         let base = self.base;
         let echo = self.echo;
         let first_seq = self.acked_seq;
-        let capture = self.want;
+        let epoch = self.resync_number;
         self.begin(ORDERS);
         self.out.extend_from_slice(&have.to_le_bytes());
         self.out.extend_from_slice(&base.to_le_bytes());
         self.out.push(flags);
-        self.out.extend_from_slice(&capture.to_le_bytes());
+        self.out.extend_from_slice(&epoch.to_le_bytes());
         self.out.extend_from_slice(&echo.to_le_bytes());
         self.out.extend_from_slice(&first_seq.to_le_bytes());
         let count_at = self.out.len();
