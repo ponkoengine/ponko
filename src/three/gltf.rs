@@ -15,6 +15,7 @@ use super::OrmMaps;
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 
 use super::gltf_ext::{self, ModelCamera, ModelLight, UvMapping};
+use super::gltf_levels;
 use super::{Blend, MeshData, MorphTarget, SkeletonJoint, Transform3D};
 use crate::color::Color;
 
@@ -71,11 +72,6 @@ pub(crate) struct LoadedLevel {
     /// space (the scene's node scales applied).
     pub error: f32,
 }
-
-/// A primitive's place among one material's triangles while a file is
-/// walked: the range of its full triangles' indices, and its levels'
-/// indices (into the material's corners) with their errors.
-type PrimitiveLevels = (Range<usize>, Vec<(Vec<u32>, f32)>);
 
 pub(crate) struct LoadedSkin {
     pub joints: std::sync::Arc<[SkeletonJoint]>,
@@ -326,8 +322,10 @@ struct Walk {
     default_material: usize,
     rig: Option<Rig>,
     by_material: Vec<(usize, MeshData)>,
-    /// For each of `by_material`, its primitives' levels of detail.
-    levels: Vec<Vec<PrimitiveLevels>>,
+    /// Every primitive walked, with its levels of detail.
+    prims: Vec<gltf_levels::Prim>,
+    /// The levels of detail the file authors.
+    authored: gltf_levels::Authored,
     /// For each of `by_material`, the sum of its primitives' node scales
     /// and their count: a volume's thickness is in mesh units, and the
     /// node's scale is baked into the merged mesh.
@@ -339,8 +337,9 @@ struct Walk {
     /// Per node: whether a clip animates its visibility, so it loads
     /// even while hidden at rest (its skeleton hides it).
     animated_visibility: Vec<bool>,
-    /// Nodes still to visit, by index, with their parents' matrix.
-    stack: Vec<(usize, Mat4)>,
+    /// Nodes still to visit, by index, with their parents' matrix and the
+    /// authored level they are part of.
+    stack: Vec<(usize, Mat4, gltf_levels::Tag)>,
     /// The node whose primitives are being added.
     node: Option<NodeWalk>,
 }
@@ -355,6 +354,8 @@ struct NodeWalk {
     binding: Binding,
     targets: Vec<String>,
     next_primitive: usize,
+    /// The authored level it is part of.
+    tag: gltf_levels::Tag,
 }
 
 impl Parse {
@@ -488,7 +489,19 @@ impl Walk {
         } else {
             None
         };
-        let stack = scene.nodes().map(|n| (n.index(), Mat4::IDENTITY)).collect();
+        let stack = scene.nodes().map(|n| (n.index(), Mat4::IDENTITY, None)).collect();
+        let authored = {
+            let count = gltf.nodes().len();
+            let mut parents = vec![None; count];
+            for node in gltf.nodes() {
+                for child in node.children() {
+                    parents[child.index()] = Some(node.index());
+                }
+            }
+            let meshes: Vec<bool> = gltf.nodes().map(|n| n.mesh().is_some()).collect();
+            let roots: Vec<usize> = scene.nodes().map(|n| n.index()).collect();
+            gltf_levels::Authored::find(&prepared.json, &roots, &parents, &meshes)
+        };
         let mut animated_visibility = vec![false; gltf.nodes().len()];
         if rig.is_some() {
             for channel in &prepared.pointers {
@@ -510,7 +523,8 @@ impl Walk {
             default_material,
             rig,
             by_material: Vec::new(),
-            levels: Vec::new(),
+            prims: Vec::new(),
+            authored,
             node_scales: Vec::new(),
             defaults: Vec::new(),
             lights: Vec::new(),
@@ -527,10 +541,10 @@ impl Walk {
         let mut added = 0usize;
         loop {
             if self.node.is_none() {
-                let Some((index, parent)) = self.stack.pop() else {
+                let Some((index, parent, tag)) = self.stack.pop() else {
                     return Ok(true);
                 };
-                self.start_node(index, parent, name)?;
+                self.start_node(index, parent, tag, name)?;
             }
             let Some(node) = self.node.as_mut() else {
                 continue;
@@ -542,10 +556,10 @@ impl Walk {
                 .and_then(|n| n.mesh())
                 .ok_or_else(|| format!("{name}: a node's mesh isn't in the file"))?;
             let Some(primitive) = mesh.primitives().nth(node.next_primitive) else {
-                let (index, children) = (node.index, node.children);
+                let (index, children, tag) = (node.index, node.children, node.tag);
                 self.node = None;
                 if let Some(n) = gltf.nodes().nth(index) {
-                    self.stack.extend(n.children().map(|c| (c.index(), children)));
+                    self.stack.extend(n.children().map(|c| (c.index(), children, tag)));
                 }
                 continue;
             };
@@ -560,7 +574,6 @@ impl Walk {
                 Some(i) => i,
                 None => {
                     self.by_material.push((material, MeshData::default()));
-                    self.levels.push(Vec::new());
                     self.node_scales.push((0.0, 0));
                     self.by_material.len() - 1
                 }
@@ -609,7 +622,19 @@ impl Walk {
                 }
                 *error *= scale;
             }
-            self.levels[at].push((first_index..out.indices.len(), levels));
+            let extent = gltf_levels::extent_of(out.positions[before..].iter().map(|p| Vec3::from(*p)));
+            let tag = node.tag;
+            self.prims.push(gltf_levels::Prim {
+                at,
+                indices: out.indices[first_index..].to_vec(),
+                cooked: levels,
+                tag,
+                extent,
+            });
+            // A cheaper authored level isn't part of the full mesh.
+            if tag.is_some_and(|t| t.1 > 0) {
+                out.indices.truncate(first_index);
+            }
             if added >= corners {
                 return Ok(false);
             }
@@ -619,7 +644,7 @@ impl Walk {
     /// Visits node `index`: its lights and cameras, and, if it has a mesh,
     /// its binding and morph targets before its primitives are added. A
     /// node without a mesh puts its children on the stack at once.
-    fn start_node(&mut self, index: usize, parent: Mat4, name: &str) -> Result<(), String> {
+    fn start_node(&mut self, index: usize, parent: Mat4, tag: gltf_levels::Tag, name: &str) -> Result<(), String> {
         let gltf = &self.prepared.document;
         let node = gltf
             .nodes()
@@ -630,6 +655,17 @@ impl Walk {
         }
         let mut matrix = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
         let children = matrix;
+        // A level of a group inside another group's level counts as the outer one's.
+        let tag = tag.or(self.authored.tag_of[index]);
+        // `MSFT_lod`'s cheaper versions stand in this node's place. Not in
+        // a file with skins or clips: they aren't joints of its skeleton.
+        if self.rig.is_none() && tag == self.authored.tag_of[index] {
+            for &(lower, lower_tag) in &self.authored.lower[index] {
+                if gltf_ext::visible(&self.prepared.json, lower) {
+                    self.stack.push((lower, parent, lower_tag));
+                }
+            }
+        }
         let joint = self
             .rig
             .as_ref()
@@ -642,7 +678,7 @@ impl Walk {
         );
         self.cameras.extend(gltf_ext::camera_of(&node, matrix));
         let Some(mesh) = node.mesh() else {
-            self.stack.extend(node.children().map(|c| (c.index(), children)));
+            self.stack.extend(node.children().map(|c| (c.index(), children, tag)));
             return Ok(());
         };
         // A skinned mesh is in the space it was bound in, whatever its
@@ -693,6 +729,7 @@ impl Walk {
             binding,
             targets,
             next_primitive: 0,
+            tag,
         });
         Ok(())
     }
@@ -708,7 +745,8 @@ impl Walk {
             default_material,
             rig,
             by_material,
-            levels: primitive_levels,
+            prims,
+            authored,
             node_scales,
             defaults,
             lights,
@@ -738,8 +776,11 @@ impl Walk {
             }
         }
 
-        let levels = merge_levels(&by_material, &primitive_levels);
-        let (mut data, parts) = merge_by_material(by_material);
+        let levels = gltf_levels::plan(&by_material, &prims, &authored.groups);
+        drop(prims);
+        let (mut data, mut parts) = merge_by_material(by_material);
+        // A material only cheaper authored levels use draws nothing in the full mesh.
+        parts.retain(|(range, _)| !range.is_empty());
         // Importer-authored in-between frames are ordinary glTF targets plus
         // a channel mapping in mesh extras. Resolve indices after name merging.
         for mesh in gltf.meshes() {
@@ -821,41 +862,6 @@ impl Walk {
             warnings,
         })
     }
-}
-
-/// The levels of detail of a file walked into `by_material`, as
-/// [`merge_by_material`] puts the materials together: level `k` holds each
-/// primitive's level `k`, its cheapest where it has fewer, or its full
-/// triangles where it has none. Empty when no primitive has levels.
-fn merge_levels(by_material: &[(usize, MeshData)], primitives: &[Vec<PrimitiveLevels>]) -> Vec<LoadedLevel> {
-    let count = primitives.iter().flatten().map(|(_, l)| l.len()).max().unwrap_or(0);
-    (0..count)
-        .map(|k| {
-            let mut level = LoadedLevel {
-                indices: Vec::new(),
-                parts: Vec::with_capacity(by_material.len()),
-                error: 0.0,
-            };
-            let mut base = 0u32;
-            for ((material, data), prims) in by_material.iter().zip(primitives) {
-                let first = level.indices.len() as u32;
-                for (full, levels) in prims {
-                    match levels.get(k).or(levels.last()) {
-                        Some((indices, error)) => {
-                            level.indices.extend(indices.iter().map(|i| i + base));
-                            level.error = level.error.max(*error);
-                        }
-                        None => level
-                            .indices
-                            .extend(data.indices[full.clone()].iter().map(|i| i + base)),
-                    }
-                }
-                level.parts.push((first..level.indices.len() as u32, *material));
-                base += data.positions.len() as u32;
-            }
-            level
-        })
-        .collect()
 }
 
 /// One node of a file's scene, read on its own by [`load_nodes`].

@@ -59,6 +59,7 @@ pub use extraction_bench::{ExtractionBench, ExtractionSample};
 pub(crate) mod gi;
 pub(crate) mod gltf;
 mod gltf_ext;
+mod gltf_levels;
 mod gltf_props;
 mod gltf_scene;
 mod ik;
