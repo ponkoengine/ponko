@@ -257,8 +257,8 @@ players in a byte or a bit of one. For more players, the
 
 ### Server-ordered sessions
 
-For a persistent building or management game with tens of players on a
-server, one slow or late player must not stall the others. `Net::serve`
+For a persistent game with tens of players on a server, one slow or late
+player must not stall the others. `Net::serve`
 starts a **server-ordered** session: the simulation is still lockstep
 (every peer runs every tick from the same inputs), but one peer, the
 server, decides what goes into each tick:
