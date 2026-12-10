@@ -4,8 +4,10 @@
 //! camera swinging sideways across a line of the render origin's grid. A full
 //! game frame (`Ctx::render_frame`: collecting, preparing, recording and
 //! submitting) is timed on the CPU, then the GPU is waited for. No window
-//! is opened. Run explicitly, in release:
-//! `cargo test --release --lib --features 3d camera_relative_frame_benchmark -- --ignored --nocapture`
+//! is opened. A second benchmark times only the CPU work the render origin
+//! adds to (collecting particles, trails and ribbons), from zero and from
+//! the origin. Run explicitly, in release:
+//! `cargo test --release --lib --features 3d camera_relative_ -- --ignored --nocapture`
 use super::render_test_support as support;
 use crate::d3::{Line as Line3D, ParticleEmitter, ParticleSettings, Text as Text3D, Trail, Transform as Transform3D};
 use crate::prelude::*;
@@ -170,6 +172,83 @@ fn camera_relative_frame_benchmark() {
             r.cpu_p95,
             r.frame,
             r.frame_p95
+        );
+    }
+}
+
+/// The fastest of many collections (ms) of 64 emitters of 512 particles,
+/// half of them in their emitter's space, 64 trails of 64 points and 64
+/// ribbons of 16, 200 km out, measured from `origin`. The fastest, not the
+/// median: a loaded machine only ever adds time.
+fn effects_collect_ms(origin: Vec3) -> f64 {
+    use crate::d3::Camera as Camera3D;
+    use crate::particles::ParticleSpace;
+    use crate::three::particles::ParticleFrame;
+    let mut world = World::new();
+    for e in 0..64 {
+        let at = FAR + vec3((e % 8) as f32 * 6.0 - 21.0, 0.5, -((e / 8) as f32) * 6.0);
+        let points: Vec<Vec3> = (0..512)
+            .map(|i| {
+                let k = (e * 512 + i) as f32;
+                vec3((k * 0.37).sin() * 2.0, (k * 0.11).cos() * 2.0, (k * 0.73).sin() * 2.0)
+            })
+            .collect();
+        let local = e % 2 == 0;
+        let settings = ParticleSettings {
+            max_particles: 512,
+            space: if local {
+                ParticleSpace::Local
+            } else {
+                ParticleSpace::World
+            },
+            ..Default::default()
+        };
+        let points: Vec<Vec3> = if local {
+            points
+        } else {
+            points.iter().map(|p| at + *p).collect()
+        };
+        world.spawn((
+            Transform3D::at(at),
+            ParticleEmitter::at_points_for_test(settings, &points),
+        ));
+        let mut trail = Trail::new(1.0e6, 0.1);
+        for k in 0..64 {
+            trail.update(0.0, at + vec3(k as f32 * 0.25, (k as f32 * 0.3).sin(), 0.0));
+        }
+        world.spawn((Transform3D::at(at + vec3(16.0, 0.0, 0.0)), trail));
+        let line: Vec<Vec3> = (0..16).map(|k| vec3(k as f32 * 0.25, 0.0, 0.0)).collect();
+        world.spawn((
+            Transform3D::at(at + vec3(0.0, 2.0, 0.0)),
+            Line3D::new(line, 0.05, Color::WHITE),
+        ));
+    }
+    let mut camera = Camera3D::new(Vec2::new(1280.0, 720.0));
+    let mut frame = ParticleFrame::default();
+    frame.origin = origin;
+    let mut best = f64::MAX;
+    for f in 0..WARM_UP + FRAMES {
+        camera.position = FAR + vec3((f as f32 * 0.1).sin(), 6.0, 12.0);
+        camera.look_at(FAR + vec3(0.0, 0.0, -20.0));
+        let start = std::time::Instant::now();
+        frame.collect(&mut world, &camera);
+        if f >= WARM_UP {
+            best = best.min(start.elapsed().as_secs_f64() * 1e3);
+        }
+        assert_eq!(frame.instances.len(), 64 * 512);
+    }
+    best
+}
+
+#[test]
+#[ignore = "a benchmark: run it in release with --ignored --nocapture"]
+fn camera_relative_effects_collect_benchmark() {
+    let origin = crate::three::collect::render_origin_of(FAR);
+    for _ in 0..3 {
+        let zero = effects_collect_ms(Vec3::ZERO);
+        let relative = effects_collect_ms(origin);
+        eprintln!(
+            "collecting 32,768 particles, 64 trails and 64 ribbons: from zero {zero:.3} ms, from the render origin {relative:.3} ms"
         );
     }
 }
