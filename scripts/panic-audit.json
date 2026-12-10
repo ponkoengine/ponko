@@ -935,6 +935,12 @@
     "reason": "The clipboard is created on the lines just above.",
     "site": "src/game/window_service.rs:243"
   },
+  "src/gfx.rs:01ec4dff92384d4f": {
+    "classification": "invariant",
+    "construction": "debug_assert_eq!(chain.len() as u64, crate::inventory::mip_chain_bytes(width, height, 4))",
+    "reason": "Crate-internal: the only caller (LargeTerrain's tile upload) passes the chain srgb_mip_chain built for exactly this size; the renderer also stops at a short chain instead of reading past it.",
+    "site": "src/gfx.rs:1447"
+  },
   "src/gfx.rs:18792468ded15963": {
     "classification": "caller-contract",
     "construction": "assert!( width > 0 && height > 0, \"ponko: texture size must not be zero (got {width} x {height})\" )",
@@ -1864,12 +1870,6 @@
     "construction": ".expect(\"live\")",
     "reason": "Internal invariant: the texture was looked up live above in the same call, with no free in between.",
     "site": "src/render/gpu.rs:1368"
-  },
-  "src/render/gpu3d/crowds.rs:326905bec6096a78": {
-    "classification": "invariant",
-    "construction": "debug_assert!( [OUT, MAIN, SHADOW, SURFACE] .iter() .all(|t| source.matches(t).count() == 1) )",
-    "reason": "Debug-only check of the engine's own mesh shader text that with_custom_varying edits; crowd_shaders_compose_on_the_mesh_shader checks the composed result in every build.",
-    "site": "src/render/gpu3d/crowds.rs:189"
   },
   "src/render/gpu3d/crowds.rs:9938224edfd4907d": {
     "classification": "invariant",
@@ -3412,6 +3412,12 @@
     "construction": ".expect(\"still there\")",
     "reason": "mesh_step looked the mesh up just above and nothing between removes it (the decode's result is only taken)",
     "site": "src/three/streamed.rs:264"
+  },
+  "src/three/terrain.rs:1206d6ae17a77f97": {
+    "classification": "invariant",
+    "construction": "debug_assert!(n >= 2 && n * n == heights.len() && size > 0.0)",
+    "reason": "Crate-internal: the only caller (LargeTerrain's tile upload) passes a tile's size x size heights, checked when the description was made, and a tile size above 0.",
+    "site": "src/three/terrain.rs:560"
   },
   "src/three/terrain.rs:37902fbeda39796f": {
     "classification": "caller-contract",

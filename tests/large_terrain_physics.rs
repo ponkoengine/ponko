@@ -242,3 +242,31 @@ fn colliders_follow_a_focus_and_the_edited_ground() {
         "the ball rests at {y} on ground at {floor}"
     );
 }
+
+// ANCHOR: large_terrain_colliders
+/// Solid ground round the player: heightfield colliders on the finest
+/// tiles within 200 m of it, kept until it's 300 m away.
+fn solid_ground(ctx: &mut Ctx, world: LargeTerrain, player: Entity) -> LargeTerrain {
+    ctx.world.insert(player, ColliderFocus::new(200.0, 300.0));
+    world.with_colliders(LargeTerrainColliders::default().with_friction(0.8))
+}
+// ANCHOR_END: large_terrain_colliders
+
+#[test]
+fn the_guide_player_stands_on_solid_ground() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let player = ctx.world.spawn((Transform::at(vec3(100.0, 0.0, -50.0)),));
+        let world = terrain(ctx, &Craters::default());
+        let mut world = solid_ground(ctx, world, player);
+        let eye = vec3(100.0, hills(100.0, -50.0) + 50.0, -50.0);
+        for _ in 0..60_000 {
+            world.update_from(ctx, eye);
+            if world.is_settled() && world.collider_at(100.0, -50.0).is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(world.collider_at(100.0, -50.0).is_some(), "ground under the player");
+        assert_eq!(world.collider_at(5_000.0, 0.0), None, "none far away");
+    });
+}

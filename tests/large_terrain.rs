@@ -4,7 +4,7 @@
 #![cfg(feature = "3d")]
 
 use ponko::prelude::*;
-use ponko::terrain::{LargeTerrain, LargeTerrainDesc, TerrainRegion};
+use ponko::terrain::{LargeTerrain, LargeTerrainDesc, TerrainHit, TerrainRegion, TerrainSample};
 
 /// Hills with detail at every scale, each octave half the last: the
 /// kind of ground the screen-error rule assumes.
@@ -929,5 +929,60 @@ fn a_requested_region_loads_the_finest_tiles_and_says_when_it_is_ready() {
             terrain.is_region_ready(vec2(50_000.0, 0.0), vec2(51_000.0, 1.0)),
             "outside"
         );
+    });
+}
+
+// ANCHOR: large_terrain_pick
+/// A building tool's frame: the ground under the cursor, and the plot
+/// there kept at full resolution while the tool works on it.
+fn build_tool(
+    ctx: &mut Ctx,
+    world: &mut LargeTerrain,
+    cursor: Vec2,
+    road: &mut Vec<TerrainSample>,
+) -> Option<TerrainHit> {
+    let (from, dir) = ctx.scene3d.camera.screen_ray(cursor);
+    // Where it's drawn (`hit.point`), and in double precision (`hit.world`).
+    let hit = world.cast_ray(from, dir, 10_000.0)?;
+    let plot = vec2(hit.point.x, hit.point.z);
+    let (min, max) = (plot - Vec2::splat(25.0), plot + Vec2::splat(25.0));
+    world.request_region(ctx, min, max); // before the update
+    world.update(ctx);
+    if world.is_region_ready(min, max) {
+        // Exact: the ground along a road 200 m east, point by point.
+        world.profile(plot, plot + vec2(200.0, 0.0), road);
+    }
+    Some(hit)
+}
+// ANCHOR_END: large_terrain_pick
+
+#[test]
+fn the_guide_tool_picks_the_ground_under_the_cursor_and_keeps_its_plot_exact() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let mut world = make_world(ctx);
+        let camera = &mut ctx.scene3d.camera;
+        camera.position = vec3(500.0, ridges(500.0, 800.0) + 400.0, 800.0);
+        camera.rotation = Quat::from_rotation_y(0.4) * Quat::from_rotation_x(-0.6);
+        let eye = camera.position;
+        settle(&mut world, ctx, eye);
+        let mut road = Vec::new();
+        let centre = vec2(640.0, 360.0);
+        let mut frames = 0;
+        let hit = loop {
+            let hit = build_tool(ctx, &mut world, centre, &mut road).expect("ground under the cursor");
+            if !road.is_empty() {
+                break hit;
+            }
+            frames += 1;
+            assert!(frames < 60_000, "the plot didn't load");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        // The plot answers from the finest level, and the road starts on it.
+        let plot = world.ground_at(hit.point.x, hit.point.z).unwrap();
+        assert_eq!(plot.level, world.desc().levels - 1);
+        let start = road[0].point;
+        assert!((vec2(start.x, start.z) - vec2(hit.point.x, hit.point.z)).length() < 1e-3);
+        let end = road.last().unwrap().point;
+        assert!((end.x - hit.point.x - 200.0).abs() < 1e-2);
     });
 }
