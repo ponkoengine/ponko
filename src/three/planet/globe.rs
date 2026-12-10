@@ -83,7 +83,7 @@ pub struct PlanetDesc {
     /// How far apart, in pixels on the screen, a patch's points may be: a
     /// patch also splits once they are farther apart. Colours, night
     /// lights and water are given at the points, so this sets how much of
-    /// their detail shows, even on flat ground. Default 16.
+    /// their detail shows, even on flat ground. Default 8.
     pub max_point_spacing: f32,
     /// How many patches may be building on worker threads at once.
     /// Default 8.
@@ -107,7 +107,7 @@ impl PlanetDesc {
             resolution: 33,
             levels: 14,
             max_screen_error: 2.0,
-            max_point_spacing: 16.0,
+            max_point_spacing: 8.0,
             max_loading: 8,
             max_uploads: 4,
             shadows: false,

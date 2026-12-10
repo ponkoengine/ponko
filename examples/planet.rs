@@ -76,7 +76,7 @@ fn ground(dir: DVec3) -> Ground {
     let mut land = 0.0;
     let (mut scale, mut amp) = (1.6, 1.0);
     for _ in 0..5 {
-        land += (noise(dir * scale + 11.0) - 0.5) * amp;
+        land += (noise(dir * scale + 37.0) - 0.5) * amp;
         scale *= 2.0;
         amp *= 0.5;
     }
@@ -114,7 +114,7 @@ fn ground(dir: DVec3) -> Ground {
     let desert = (lat - 24.0).abs() < 9.0 && noise(dir * 6.0 + 3.0) > 0.45;
     let color = if snow {
         Color::rgb(0.92, 0.94, 0.97)
-    } else if coast < 0.01 {
+    } else if coast < 0.003 {
         Color::rgb(0.76, 0.7, 0.52)
     } else if desert {
         Color::rgb(0.78, 0.62, 0.4)
@@ -317,7 +317,11 @@ fn frame(world: &mut World, ctx: &mut Ctx) {
     world.globe.update(&mut camera, &desc, origin, dt);
     let views = world.handover.views(&world.globe);
     show(world, ctx, camera, views.blend, &views);
-    world.planet.update(ctx);
+    // Under the hand-over the globe isn't drawn: it keeps what it has
+    // rather than loading ever finer patches.
+    if views.blend < 1.0 {
+        world.planet.update(ctx);
+    }
     world.terrain.update(ctx);
 }
 
@@ -379,9 +383,12 @@ fn show(
         t.rotation = cam.rotation;
         t.scale = vec3(half_w, half_h, 1.0);
     }
-    world.fade_desc.color = Color::rgba(0.0, 0.0, 0.0, blend);
-    world.fade_desc.emissive = Color::rgb(blend, blend, blend);
-    ctx.gfx.update_material(world.fade_material, world.fade_desc);
+    // Only when it changes: a material update re-sorts the draws.
+    if world.fade_desc.color.a != blend {
+        world.fade_desc.color = Color::rgba(0.0, 0.0, 0.0, blend);
+        world.fade_desc.emissive = Color::rgb(blend, blend, blend);
+        ctx.gfx.update_material(world.fade_material, world.fade_desc);
+    }
 }
 
 // ---- Benchmark and screenshots -------------------------------------------------
@@ -436,7 +443,12 @@ fn main() {
                 world.globe.snap();
             }
             frame(world, ctx);
-            if !scripted || stage >= STAGES.len() {
+            if !scripted {
+                return;
+            }
+            if stage >= STAGES.len() {
+                // A frame after the last stage, so its screenshot is saved.
+                ctx.quit();
                 return;
             }
             let frame_no = ctx.time.frame();
@@ -496,9 +508,6 @@ fn main() {
             times.clear();
             stage += 1;
             stage_start = frame_no;
-            if stage == STAGES.len() {
-                ctx.quit();
-            }
         })
         .run(|_| {});
 }
