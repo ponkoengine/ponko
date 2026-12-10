@@ -863,12 +863,6 @@
     "reason": "Tells the caller to keep the same ctx.world while a rollback session runs; unchanged from #74, moved into load_world",
     "site": "src/game.rs:1015"
   },
-  "src/game.rs:8086a7e148c93aad": {
-    "classification": "caller-contract",
-    "construction": "assert!(hz > 0, \"Game::fixed_hz: the rate must be at least 1 Hz\")",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// Game::new(\"Physics\", 800, 600).fixed_hz(120).run(|_| |_: &mut Ctx| {});     /// ```     pub fn fixed_hz(mut self, hz: u32) -> Self {         assert!(hz > 0, \"Game::fixed_hz: the rate must be at least 1 Hz\");",
-    "site": "src/game.rs:2438"
-  },
   "src/game.rs:816eb36b84325d82": {
     "classification": "invariant",
     "construction": ".expect(\"a batch gives its systems back\")",
@@ -1931,6 +1925,12 @@
     "reason": "Reduced only when more than MAX_SHADOW_BOXES boxes were just pushed, so the drain is never empty.",
     "site": "src/render/gpu3d/instances.rs:1717"
   },
+  "src/render/gpu3d/instances.rs:c613632ee8bd772d": {
+    "classification": "invariant",
+    "construction": ".expect(\"invariant: checked to be live above\")",
+    "reason": "The batch row was checked to be live at the top of move_instances; write_instance_records only writes into it.",
+    "site": "src/render/gpu3d/instances.rs:1967"
+  },
   "src/render/gpu3d/instances.rs:d682bd6286041f51": {
     "classification": "invariant",
     "construction": ".expect(\"invariant: checked to be live above\")",
@@ -1960,6 +1960,12 @@
     "construction": ".unwrap()",
     "reason": "Internal invariant: }));         }         queue.uploading(Upload::StaticBatches).write_buffer(             self.buffer.as_ref().unwrap(),",
     "site": "src/render/gpu3d/instances/blend_order.rs:95"
+  },
+  "src/render/gpu3d/instances/blend_order.rs:6fa7bfc51e0517b9": {
+    "classification": "invariant",
+    "construction": ".unwrap()",
+    "reason": "The custom buffer is made on the lines just above when it was missing or too small.",
+    "site": "src/render/gpu3d/instances/blend_order.rs:132"
   },
   "src/render/gpu3d/mesh_arena.rs:63e93d2a1f2e63df": {
     "classification": "invariant",
@@ -2741,12 +2747,6 @@
     "reason": "Internal invariant: }             world                 .get::<Skeleton>(owner)                 .unwrap()",
     "site": "src/three/api.rs:1671"
   },
-  "src/three/api.rs:62a6232e776e263f": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: }         });         for e in entities.iter().copied() {             let mesh = world.get::<super::Model>(e).unwrap().mesh;",
-    "site": "src/three/api.rs:1643"
-  },
   "src/three/api.rs:767a6d4556d7c2b8": {
     "classification": "caller-contract",
     "construction": "assert!( self.assets3d.materials_live.was_made(material.id), \"ponko: create_skinned_mesh: that material wasn't made by this game; create it with create_material in this game\" )",
@@ -3005,11 +3005,11 @@
     "reason": "Internal invariant: };             let mut job = Some(job);             let done = self.take_decoded(&mut job);             let entry = self.assets3d.instance_cells.entries[slot].as_mut().expect(\"live\");",
     "site": "src/three/instance_cells.rs:434"
   },
-  "src/three/instance_cells.rs:7105e297e6e94f3d": {
+  "src/three/instance_cells.rs:7cbb06a0f0682eef": {
     "classification": "invariant",
     "construction": ".expect(\"a live cell\")",
-    "reason": "upload_instance_cell is called only for a cell looked up live by its caller (add, replace, or the streaming step) just before",
-    "site": "src/three/instance_cells.rs:375"
+    "reason": "upload_instance_cell is called only for a cell just looked up live (a new parameter changed the context, not the check).",
+    "site": "src/three/instance_cells.rs:492"
   },
   "src/three/instance_cells.rs:8379bff227b8d92c": {
     "classification": "invariant",
@@ -3071,11 +3071,11 @@
     "reason": "Internal invariant: });                 previous = Some(key);             }             let cell = batch.cells.last_mut().unwrap();",
     "site": "src/three/instances.rs:266"
   },
-  "src/three/instances.rs:6121c6d83848e523": {
+  "src/three/instances.rs:4f8f2a8007ed8116": {
     "classification": "caller-contract",
-    "construction": "assert!( options.cell_size.is_finite() && options.cell_size > 0.0, \"instance batch: cell_size must be finite and > 0; choose a positive cell size\" )",
-    "reason": "Unchanged check that moved lines: the message names the misuse and the fix (a positive cell size)",
-    "site": "src/three/instances.rs:235"
+    "construction": "assert!( custom.iter().all(|v| v.is_finite()), \"instance custom values must be finite; pack integers as floats (exact up to 16777216), not as float bits\" )",
+    "reason": "Documented under Panics of set_instance_custom; the message says how to pack integers; should_panic test in tests/three.rs.",
+    "site": "src/three/instances.rs:422"
   },
   "src/three/instances.rs:6a18960d55b65321": {
     "classification": "caller-contract",
@@ -3113,17 +3113,47 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. ) -> InstanceBatch {         let bounds = self             .instance_level_bounds(levels)             .expect(\"instance level: mesh is freed or foreign; create a live mesh in this game\");",
     "site": "src/three/instances.rs:354"
   },
+  "src/three/instances.rs:a9f55c4a0460bbd8": {
+    "classification": "caller-contract",
+    "construction": "assert!( first .checked_add(transforms.len()) .is_some_and(|end| end <= self.order.len()), \"instance transforms: first {first} + {} transforms is past the {} instances; move the ones the batch or cell has\", transforms.len(), self.order.len() )",
+    "reason": "Documented under Panics of set_instance_transforms; names first, the count and the instances; should_panic test in tests/three.rs.",
+    "site": "src/three/instances.rs:520"
+  },
+  "src/three/instances.rs:b580b936876e9a58": {
+    "classification": "caller-contract",
+    "construction": "assert!( first .checked_add(values.len()) .is_some_and(|end| end <= self.order.len()), \"instance custom values: first {first} + {} values is past the {} instances; set the ones the batch or cell has\", values.len(), self.order.len() )",
+    "reason": "Documented under Panics of set_instance_custom; names first, the count and the instances; should_panic test in tests/three.rs.",
+    "site": "src/three/instances.rs:474"
+  },
+  "src/three/instances.rs:bf90d1e44dc8e287": {
+    "classification": "caller-contract",
+    "construction": "assert!( options.cell_size.is_finite() && options.cell_size > 0.0, \"instance batch: cell_size must be finite and > 0; choose a positive cell size\" )",
+    "reason": "Unchanged cell_size check (a new parameter above changed its context); the message names the fix.",
+    "site": "src/three/instances.rs:314"
+  },
   "src/three/instances.rs:d094a97d6809e9d7": {
     "classification": "caller-contract",
     "construction": "assert!( emissive.is_empty() || emissive.len() == transforms.len(), \"instance emissive strengths: {} given for {} instances; give one per instance, or none for 1 each\", emissive.len(), transforms.len() )",
     "reason": "The message gives both counts and the fix: one strength per instance, or none",
     "site": "src/three/instances.rs:228"
   },
+  "src/three/instances.rs:ef8a20d2a5a1950f": {
+    "classification": "caller-contract",
+    "construction": "assert!( custom.is_empty() || custom.len() == transforms.len(), \"instance custom values: {} given for {} instances; give one per instance, or none\", custom.len(), transforms.len() )",
+    "reason": "Names the count given and the instances, and the fix (one per instance, or none); should_panic test in tests/instance_cells.rs.",
+    "site": "src/three/instances.rs:307"
+  },
   "src/three/instances.rs:f5bccb1961c805c7": {
     "classification": "caller-contract",
     "construction": "assert!( self.assets3d .skins .get(mesh.slot() as usize) .is_none_or(Option::is_none), \"skinned meshes cannot use persistent instance batches: spawn Model entities with Skeleton or SkinOf so each pose is evaluated\" )",
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. InstanceBatch { id }     }     fn check_static_instance_mesh(&self, mesh: Mesh) {         assert!(",
     "site": "src/three/instances.rs:365"
+  },
+  "src/three/instances.rs:fbdeb558fc94dbc5": {
+    "classification": "caller-contract",
+    "construction": "assert!( m.is_finite() && m.row(3) == Vec4::W, \"instances require finite affine transforms\" )",
+    "reason": "Documented under Panics of set_instance_transforms; the same message create_instance_batch gives; should_panic test in tests/three.rs.",
+    "site": "src/three/instances.rs:529"
   },
   "src/three/large_terrain.rs:8db6eddf378eaa5b": {
     "classification": "forwarded-error",

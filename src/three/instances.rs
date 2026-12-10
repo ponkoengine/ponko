@@ -944,11 +944,11 @@ impl Graphics {
     ///     let mat = ctx.gfx.create_material(MaterialDesc::default());
     ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
     ///     let at: Vec<Mat4> = (0..1000).map(|i| Mat4::from_translation(vec3(i as f32, 0.0, 0.0))).collect();
-    ///     let carts = ctx.gfx.create_instance_batch(mesh, &at, InstanceBatchOptions::default());
+    ///     let drones = ctx.gfx.create_instance_batch(mesh, &at, InstanceBatchOptions::default());
     ///     // Each frame a few of them move: only those are uploaded.
     ///     let moved = Mat4::from_translation(vec3(10.0, 0.0, 5.0));
-    ///     assert!(ctx.gfx.set_instance_transforms(carts, 10, &[moved]));
-    ///     assert_eq!(ctx.gfx.instance_transform(carts, 10), Some(moved));
+    ///     assert!(ctx.gfx.set_instance_transforms(drones, 10, &[moved]));
+    ///     assert_eq!(ctx.gfx.instance_transform(drones, 10), Some(moved));
     /// });
     /// ```
     pub fn set_instance_transforms(&mut self, batch: InstanceBatch, first: usize, transforms: &[Mat4]) -> bool {
@@ -1213,6 +1213,7 @@ impl super::Assets3D {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::{Quat, vec3};
     #[test]
     fn dense_cells_split_into_bounded_clusters() {
         let b = Batch::new(
@@ -1237,6 +1238,112 @@ mod tests {
                 assert!((p - s[3]).cmpge(c.min).all() && (p + s[3]).cmple(c.max).all());
             }
         }
+    }
+
+    /// Two clusters of rotated, scaled instances given out of cell order.
+    fn scattered() -> Vec<Mat4> {
+        (0..40)
+            .map(|i| {
+                let x = if i % 2 == 0 { 100.0 } else { -50.0 } + i as f32 * 0.7;
+                Mat4::from_scale_rotation_translation(
+                    Vec3::splat(1.0 + (i % 3) as f32),
+                    Quat::from_rotation_y(i as f32),
+                    vec3(x, (i % 5) as f32, i as f32 * 0.3),
+                )
+            })
+            .collect()
+    }
+
+    fn build(at: &[Mat4], emissive: &[f32], legacy: bool) -> Batch {
+        let level = InstanceLevel {
+            mesh: Mesh { id: 0 },
+            min_distance: 0.0,
+            max_distance: 100.0,
+            camera: true,
+            shadows: true,
+        };
+        let bounds = (vec3(0.1, 0.5, 0.0), 0.9);
+        Batch::levels(&[level], at, &[], emissive, &[], Default::default(), bounds, legacy)
+    }
+
+    fn cells_of(b: &Batch) -> Vec<(Vec3, Vec3, u32)> {
+        b.cells.iter().map(|c| (c.min, c.max, c.reach.to_bits())).collect()
+    }
+
+    #[test]
+    fn moving_instances_where_they_are_matches_the_built_batch() {
+        for legacy in [false, true] {
+            let at = scattered();
+            let built = build(&at, &[], legacy);
+            let mut moved = build(&at, &[], legacy);
+            moved.move_instances(0, &at);
+            let mut cells = Vec::new();
+            moved.finish_moves(&mut cells);
+            assert_eq!(
+                cells,
+                (0..built.cells.len() as u32).collect::<Vec<_>>(),
+                "every cell touched"
+            );
+            assert_eq!(moved.spheres, built.spheres, "the constructor's spheres");
+            assert_eq!(cells_of(&moved), cells_of(&built), "and cells");
+            assert_eq!((moved.min, moved.max), (built.min, built.max));
+            assert!(moved.moved.windows(2).all(|w| w[0] < w[1]), "each once, ascending");
+        }
+    }
+
+    #[test]
+    fn moved_instances_keep_their_cell_whose_box_follows_them_and_shrinks_back() {
+        let at = scattered();
+        let mut b = build(&at, &[], false);
+        let before = (cells_of(&b), b.min, b.max);
+        let slot = b.order[7];
+        let cell = b.cells.partition_point(|c| c.start <= slot) - 1;
+        let far = Mat4::from_translation(vec3(0.0, 400.0, 0.0));
+        b.move_instances(7, &[far]);
+        let mut cells = Vec::new();
+        b.finish_moves(&mut cells);
+        assert_eq!(cells, [cell as u32], "only its own cell");
+        assert_eq!(b.order[7], slot, "the instance stays where it is");
+        assert!(b.cells[cell].max.y >= 401.0 && b.max.y >= 401.0, "the box reaches it");
+        assert_eq!(b.spheres[slot as usize], [0.1, 400.5, 0.0, 0.9 * 3f32.sqrt()]);
+        assert_eq!(b.transform_at(7), Some(far));
+        b.moved.clear();
+        b.move_instances(7, &at[7..8]);
+        b.finish_moves(&mut cells);
+        assert_eq!((cells_of(&b), b.min, b.max), before, "back where it was: as built");
+    }
+
+    #[test]
+    fn moves_keep_what_the_matrices_w_components_carry() {
+        let at = scattered();
+        let emissive: Vec<f32> = (0..at.len()).map(|i| i as f32 * 0.25).collect();
+        let mut b = build(&at, &emissive, false);
+        let w = |b: &Batch| {
+            b.instances
+                .iter()
+                .map(|i| i.model.map(|c| c[3].to_bits()))
+                .collect::<Vec<_>>()
+        };
+        let kept = w(&b);
+        let shifted: Vec<Mat4> = at.iter().map(|m| Mat4::from_translation(Vec3::X) * *m).collect();
+        b.move_instances(0, &shifted);
+        assert_eq!(w(&b), kept);
+        assert_eq!(b.transform_at(3), Some(shifted[3]));
+    }
+
+    #[test]
+    fn custom_values_take_no_room_until_one_is_not_zero() {
+        let mut b = build(&scattered(), &[], false);
+        let mut changed = Vec::new();
+        assert!(!b.set_custom(0, &[Vec4::ZERO; 40], &mut changed));
+        assert!(b.custom.is_none() && changed.is_empty(), "zero: nothing kept");
+        assert!(b.set_custom(5, &[Vec4::ONE], &mut changed), "the first value adds them");
+        assert_eq!(changed, [b.order[5]]);
+        assert!(!b.set_custom(5, &[Vec4::ONE, Vec4::ZERO], &mut changed));
+        assert!(changed.is_empty(), "unchanged values aren't written again");
+        assert_eq!(b.custom_at(5), Some(Vec4::ONE));
+        assert_eq!(b.custom_at(6), Some(Vec4::ZERO));
+        assert_eq!(b.custom_at(40), None);
     }
 }
 

@@ -119,7 +119,7 @@ impl InstanceCellData {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// // Two carts in the colours of teams 0 and 3 of the shader's palette.
+    /// // Two robots in the colours of teams 0 and 3 of the shader's palette.
     /// let data = ponko::render::InstanceCellData::new(vec![Mat4::IDENTITY; 2])
     ///     .with_custom(vec![vec4(0.0, 0.0, 0.0, 0.0), vec4(3.0, 0.0, 0.0, 0.0)]);
     /// assert_eq!(data.len(), 2);

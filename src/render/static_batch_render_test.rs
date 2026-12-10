@@ -215,7 +215,7 @@ impl BatchRig {
     }
 
     /// Hands the batch the game made to the renderer, as `Graphics` does.
-    fn upload(&mut self, batch: InstanceBatch) -> InstanceBatch {
+    pub fn upload(&mut self, batch: InstanceBatch) -> InstanceBatch {
         self.renderer.set_instance_batch(
             &self.gpu.device,
             &self.gpu.queue,
@@ -315,6 +315,13 @@ impl BatchRig {
 
     /// Collects and prepares the frame (everything before recording).
     fn prepare(&mut self) -> Frame3D {
+        // Instances moved since the last frame reach the rig's renderer, as
+        // `prepare_3d` hands them to a game's.
+        let (renderer, queue) = (&mut self.renderer, &self.gpu.queue);
+        self.ctx
+            .gfx
+            .assets3d
+            .flush_instance_moves(|row, moved| renderer.move_instances(queue, row, moved));
         let ctx = &mut self.ctx;
         let mut frame = std::mem::take(&mut self.frame);
         frame.lod = ctx.scene3d.lod;

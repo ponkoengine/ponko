@@ -3784,6 +3784,13 @@ impl StaticBatch {
                 vertices,
             );
         }
+        if let Some(custom) = &self.custom_vertices {
+            t.buffer(
+                crate::render::memory::MemoryClass::InstanceBatches,
+                "static batch custom values",
+                custom,
+            );
+        }
         if let Some(order) = &self.blend {
             order.tally_memory(t);
         }
