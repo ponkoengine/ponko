@@ -4367,6 +4367,15 @@ pub fn ponko::gfx::Graphics::is_render_target(&self, ponko::texture::Texture) ->
 pub fn ponko::gfx::Graphics::try_create_mipmapped_render_target(&mut self, u32, u32) -> core::result::Result<ponko::render::RenderTarget, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_render_target(&mut self, u32, u32) -> core::result::Result<ponko::render::RenderTarget, ponko::error::Error>
 impl ponko::gfx::Graphics
+pub fn ponko::gfx::Graphics::create_path_batch(&mut self, ponko::render::Mesh, &[ponko::render::InstancePath], &[ponko::render::PathMotion], &[ponko::color::Color], ponko::render::InstanceBatchOptions) -> ponko::render::InstanceBatch
+pub fn ponko::gfx::Graphics::instance_path_motion(&self, ponko::render::InstanceBatch, usize) -> core::option::Option<ponko::render::PathMotion>
+pub fn ponko::gfx::Graphics::instance_path_time(&self, ponko::render::InstanceBatch) -> core::option::Option<f64>
+pub fn ponko::gfx::Graphics::set_instance_path_motion(&mut self, ponko::render::InstanceBatch, usize, &[ponko::render::PathMotion]) -> bool
+pub fn ponko::gfx::Graphics::set_instance_path_time(&mut self, ponko::render::InstanceBatch, f64) -> bool
+pub fn ponko::gfx::Graphics::set_instance_path_time_scale(&mut self, ponko::render::InstanceBatch, f32) -> bool
+pub fn ponko::gfx::Graphics::set_instance_paths(&mut self, ponko::render::InstanceBatch, &[ponko::render::InstancePath]) -> bool
+pub fn ponko::gfx::Graphics::set_instance_paths_paused(&mut self, ponko::render::InstanceBatch, bool) -> bool
+impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::create_sky_shader(&mut self, &str, &str) -> ponko::render::SkyShader
 pub fn ponko::gfx::Graphics::load_sky_shader(&mut self, &str) -> ponko::render::SkyShader
 pub fn ponko::gfx::Graphics::try_create_sky_shader(&mut self, &str, &str) -> core::result::Result<ponko::render::SkyShader, ponko::error::Error>
@@ -11596,6 +11605,23 @@ impl core::fmt::Debug for ponko::render::ModelProjection
 pub fn ponko::render::ModelProjection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::ModelProjection
 impl core::marker::StructuralPartialEq for ponko::render::ModelProjection
+#[non_exhaustive] pub enum ponko::render::PathEnd
+pub ponko::render::PathEnd::Loop
+pub ponko::render::PathEnd::PingPong
+pub ponko::render::PathEnd::Stop
+impl core::clone::Clone for ponko::render::PathEnd
+pub fn ponko::render::PathEnd::clone(&self) -> Self
+impl core::cmp::Eq for ponko::render::PathEnd
+impl core::cmp::PartialEq for ponko::render::PathEnd
+pub fn ponko::render::PathEnd::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::PathEnd
+pub fn ponko::render::PathEnd::default() -> Self
+impl core::fmt::Debug for ponko::render::PathEnd
+pub fn ponko::render::PathEnd::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::render::PathEnd
+pub fn ponko::render::PathEnd::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::render::PathEnd
+impl core::marker::StructuralPartialEq for ponko::render::PathEnd
 #[non_exhaustive] pub enum ponko::render::PipelineDiskCache
 pub ponko::render::PipelineDiskCache::Empty
 pub ponko::render::PipelineDiskCache::Loaded(usize)
@@ -12496,6 +12522,27 @@ pub fn ponko::render::InstanceLevel::clone(&self) -> Self
 impl core::fmt::Debug for ponko::render::InstanceLevel
 pub fn ponko::render::InstanceLevel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::InstanceLevel
+#[non_exhaustive] pub struct ponko::render::InstancePath
+pub ponko::render::InstancePath::closed: bool
+pub ponko::render::InstancePath::points: alloc::vec::Vec<glam::f32::vec3::Vec3>
+pub ponko::render::InstancePath::samples: u32
+pub ponko::render::InstancePath::smooth: bool
+impl ponko::render::InstancePath
+pub fn ponko::render::InstancePath::length(&self) -> f32
+pub fn ponko::render::InstancePath::polyline(impl core::convert::Into<alloc::vec::Vec<glam::f32::vec3::Vec3>>) -> Self
+pub fn ponko::render::InstancePath::smooth(impl core::convert::Into<alloc::vec::Vec<glam::f32::vec3::Vec3>>) -> Self
+pub fn ponko::render::InstancePath::with_closed(self, bool) -> Self
+pub fn ponko::render::InstancePath::with_samples(self, u32) -> Self
+pub fn ponko::render::InstancePath::with_smooth(self, bool) -> Self
+impl core::clone::Clone for ponko::render::InstancePath
+pub fn ponko::render::InstancePath::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::InstancePath
+pub fn ponko::render::InstancePath::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::InstancePath
+pub fn ponko::render::InstancePath::default() -> Self
+impl core::fmt::Debug for ponko::render::InstancePath
+pub fn ponko::render::InstancePath::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::render::InstancePath
 #[non_exhaustive] pub struct ponko::render::KitSun
 pub ponko::render::KitSun::color: ponko::color::Color
 pub ponko::render::KitSun::direction: glam::f32::vec3::Vec3
@@ -13064,6 +13111,34 @@ impl core::fmt::Debug for ponko::render::Moon
 pub fn ponko::render::Moon::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::Moon
 impl core::marker::StructuralPartialEq for ponko::render::Moon
+#[non_exhaustive] pub struct ponko::render::PathMotion
+pub ponko::render::PathMotion::bank: f32
+pub ponko::render::PathMotion::bob_height: f32
+pub ponko::render::PathMotion::bob_rate: f32
+pub ponko::render::PathMotion::end: ponko::render::PathEnd
+pub ponko::render::PathMotion::lane: f32
+pub ponko::render::PathMotion::offset: f32
+pub ponko::render::PathMotion::path: u32
+pub ponko::render::PathMotion::speed: f32
+impl ponko::render::PathMotion
+pub fn ponko::render::PathMotion::new(u32, f32, f32) -> Self
+pub fn ponko::render::PathMotion::with_bank(self, f32) -> Self
+pub fn ponko::render::PathMotion::with_bob(self, f32, f32) -> Self
+pub fn ponko::render::PathMotion::with_end(self, ponko::render::PathEnd) -> Self
+pub fn ponko::render::PathMotion::with_lane(self, f32) -> Self
+pub fn ponko::render::PathMotion::with_offset(self, f32) -> Self
+pub fn ponko::render::PathMotion::with_path(self, u32) -> Self
+pub fn ponko::render::PathMotion::with_speed(self, f32) -> Self
+impl core::clone::Clone for ponko::render::PathMotion
+pub fn ponko::render::PathMotion::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::PathMotion
+pub fn ponko::render::PathMotion::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::PathMotion
+pub fn ponko::render::PathMotion::default() -> Self
+impl core::fmt::Debug for ponko::render::PathMotion
+pub fn ponko::render::PathMotion::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::PathMotion
+impl core::marker::StructuralPartialEq for ponko::render::PathMotion
 pub struct ponko::render::PipelineManifest
 impl ponko::render::PipelineManifest
 pub fn ponko::render::PipelineManifest::from_text(&str) -> core::option::Option<Self>
@@ -13959,6 +14034,7 @@ pub fn ponko::render::WorldBake::fmt(&self, &mut core::fmt::Formatter<'_>) -> co
 impl core::marker::StructuralPartialEq for ponko::render::WorldBake
 pub const ponko::render::MAX_CROWD_INSTANCES: usize
 pub const ponko::render::MAX_CROWD_LEVELS: usize
+pub const ponko::render::MAX_INSTANCE_PATHS: usize
 pub const ponko::render::MAX_LIGHTMAP_PAGES: u32
 pub const ponko::render::MAX_PRECIPITATION_COUNT: u32
 pub fn ponko::render::bake_lighting(&ponko::render::LightBakeScene, &ponko::render::LightBakeSettings) -> core::result::Result<ponko::render::BakedLighting, ponko::error::Error>

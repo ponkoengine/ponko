@@ -67,6 +67,8 @@ mod retarget;
 #[cfg(test)]
 mod shadow_tent_test;
 pub use instances::{BatchCulling, InstanceBatch, InstanceBatchOptions, InstanceLevel};
+pub(crate) mod paths;
+pub use paths::{InstancePath, MAX_INSTANCE_PATHS, PathEnd, PathMotion};
 pub(crate) mod crowd;
 pub use crowd::{
     Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS,

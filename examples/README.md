@@ -50,6 +50,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [skinning](skinning.rs) | Procedural tentacles: skinned meshes built in code | `3d` |
 | [crowd](crowd.rs) | 10,000 animated people in one crowd | `3d` |
 | [crowd_animals](crowd_animals.rs) | Five kinds of animals in crowds, rigs and clips built in code: grazers and flapping birds, a tint and trim colour each | `3d` |
+| [path_instances](path_instances.rs) | 4,000 cars on a grid of streets and 400 birds circling above, moved along paths on the GPU | `3d` |
 | [particles](particles.rs) | CPU billboard particles | `3d` |
 | [ribbons](ribbons.rs) | Ribbon trails, lines and decals | `3d` |
 | [stylized_sky](stylized_sky.rs) | A painted sky shader through a day | `3d` |
