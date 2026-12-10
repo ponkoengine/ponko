@@ -2004,7 +2004,10 @@ mod tests {
         let mut last = (600.0, 60.0);
         for elevation in [12.0, 9.0, 6.0, 3.0, 0.5] {
             let now = glint.terms_at(elevation);
-            assert!(now.0 < last.0 && now.1 < last.1, "{now:?} after {last:?} at {elevation}");
+            assert!(
+                now.0 < last.0 && now.1 < last.1,
+                "{now:?} after {last:?} at {elevation}"
+            );
             last = now;
         }
     }
@@ -2013,12 +2016,20 @@ mod tests {
     fn odd_low_sun_values_are_held_to_what_the_shader_can_take() {
         let with = |low: LowSunGlint| WaterGlint::default().with_low_sun(low).inputs()[1];
         assert_eq!(with(LowSunGlint::default().with_elevation(0.0)).z, 0.0, "0: never");
-        assert_eq!(with(LowSunGlint::default().with_elevation(f32::NAN)).z, 0.0, "NaN: never");
+        assert_eq!(
+            with(LowSunGlint::default().with_elevation(f32::NAN)).z,
+            0.0,
+            "NaN: never"
+        );
         assert_eq!(with(LowSunGlint::default().with_elevation(-10.0)).z, 0.0);
         assert_eq!(with(LowSunGlint::default().with_elevation(400.0)).z, 90f32.to_radians());
         let low = with(LowSunGlint::default().with_strength(-1.0).with_sharpness(0.0));
         assert_eq!((low.x, low.y), (1.0, 0.0), "exponent at least 1, strength not negative");
-        let low = with(LowSunGlint::default().with_strength(f32::NAN).with_sharpness(f32::INFINITY));
+        let low = with(
+            LowSunGlint::default()
+                .with_strength(f32::NAN)
+                .with_sharpness(f32::INFINITY),
+        );
         assert_eq!((low.x, low.y), (600.0, 1.0), "not finite: the defaults");
     }
 
