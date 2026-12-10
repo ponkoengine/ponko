@@ -344,3 +344,236 @@ fn tiles_follow_the_engine_origin() {
         assert_eq!(xs, expected);
     });
 }
+
+/// Ground that can be dug into: [`height`] with craters cut into it.
+#[derive(Clone, Default)]
+struct Diggable {
+    /// Each crater's centre (x, z), radius and depth.
+    craters: std::sync::Arc<std::sync::RwLock<Vec<(Vec2, f32, f32)>>>,
+}
+
+impl Diggable {
+    fn height(&self, x: f32, z: f32) -> f32 {
+        let mut h = height(x, z);
+        for &(at, radius, depth) in self.craters.read().unwrap().iter() {
+            let d = vec2(x, z).distance(at);
+            if d < radius {
+                h -= depth * (1.0 - d / radius);
+            }
+        }
+        h
+    }
+
+    fn dig(&self, at: Vec2, radius: f32, depth: f32) {
+        self.craters.write().unwrap().push((at, radius, depth));
+    }
+
+    fn terrain(&self, ctx: &mut Ctx, desc: LargeTerrainDesc) -> LargeTerrain {
+        let ground = self.clone();
+        LargeTerrain::new(
+            desc,
+            ctx.gfx.default_material(),
+            move |region: &TerrainRegion, out: &mut [f32]| {
+                let n = region.count();
+                for (k, h) in out.iter_mut().enumerate() {
+                    let p = region.point(k % n, k / n);
+                    *h = ground.height(p.x, p.y);
+                }
+            },
+        )
+    }
+}
+
+/// The largest difference between the drawn tiles' heights (every 4th of
+/// each tile's) and `ground`'s.
+fn worst_drawn_difference(terrain: &LargeTerrain, ground: &Diggable) -> f32 {
+    let n = terrain.desc().resolution as usize;
+    let mut worst = 0.0f32;
+    for tile in terrain.drawn_tiles() {
+        let s = tile.size / (n - 1) as f32;
+        for j in (0..n).step_by(4) {
+            for i in (0..n).step_by(4) {
+                let (dx, dz) = ((i as f32 * s).min(tile.size), (j as f32 * s).min(tile.size));
+                let drawn = tile.heightfield.height_at(dx, dz).unwrap();
+                let truth = ground.height(tile.corner.x + dx, tile.corner.z + dz);
+                worst = worst.max((drawn - truth).abs());
+            }
+        }
+    }
+    worst
+}
+
+#[test]
+fn a_refresh_rebuilds_the_tiles_over_its_region_at_every_level_and_no_others() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let ground = Diggable::default();
+        let desc = desc();
+        let mut terrain = ground.terrain(ctx, desc);
+        // Within one finest tile (500 m wide), clear of its edges.
+        let tile = desc.size / (1 << (desc.levels - 1)) as f32;
+        let crater = vec2(tile * 4.5, tile * 6.5);
+        let eye = vec3(crater.x, height(crater.x, crater.y) + 60.0, crater.y);
+        settle(&mut terrain, ctx, eye);
+        assert_eq!(
+            terrain.finest_tile_at(crater.x, crater.y).unwrap().level,
+            desc.levels - 1
+        );
+        let outside = [
+            crater + vec2(150.0, 0.0),
+            crater - vec2(0.0, 200.0),
+            vec2(9_000.0, -3_000.0),
+        ];
+        let before: Vec<Option<f32>> = outside.iter().map(|p| terrain.height_at(p.x, p.y)).collect();
+        let old = terrain.height_at(crater.x, crater.y).unwrap();
+        let normal_before = terrain.normal_at(crater.x + 30.0, crater.y).unwrap();
+        let builds = terrain.stats().builds;
+
+        ground.dig(crater, 60.0, 25.0);
+        terrain.refresh_region(ctx, crater - Vec2::splat(60.0), crater + Vec2::splat(60.0));
+        // The old tiles draw until the new ones swap in, all in one update.
+        assert_eq!(terrain.height_at(crater.x, crater.y), Some(old));
+        assert!(!terrain.is_settled());
+        let mut swaps = Vec::new();
+        for _ in 0..60_000 {
+            terrain.update_from(ctx, eye);
+            let stats = terrain.stats();
+            if stats.swaps > 0 {
+                swaps.push(stats.swaps);
+            } else if swaps.is_empty() {
+                assert_eq!(terrain.height_at(crater.x, crater.y), Some(old), "old until the swap");
+            }
+            assert_eq!(stats.frees, 0);
+            if terrain.is_settled() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(terrain.is_settled());
+        let stats = terrain.stats();
+        assert_eq!(stats.refreshing, 0);
+        // One tile per level was over the crater, and only they were built again.
+        assert_eq!(stats.builds - builds, u64::from(desc.levels));
+        assert_eq!(swaps, vec![desc.levels], "every level swapped in together");
+        let new = terrain.height_at(crater.x, crater.y).unwrap();
+        assert!((new - (old - 25.0)).abs() < 0.05, "{old} dug to {new}");
+        assert!((new - ground.height(crater.x, crater.y)).abs() < 0.05);
+        // The crater's east side faces west, back into it.
+        let normal = terrain.normal_at(crater.x + 30.0, crater.y).unwrap();
+        assert!(normal.x < normal_before.x - 0.2, "{normal_before} became {normal}");
+        let after: Vec<Option<f32>> = outside.iter().map(|p| terrain.height_at(p.x, p.y)).collect();
+        assert_eq!(after, before, "the ground outside the region stays");
+        assert!(worst_drawn_difference(&terrain, &ground) < 0.05);
+
+        // Far away, coarse tiles draw the crater: they were rebuilt too.
+        let far = vec3(crater.x + 12_000.0, 2_500.0, crater.y);
+        settle(&mut terrain, ctx, far);
+        let coarse = terrain
+            .drawn_tiles()
+            .find(|t| {
+                let rel = crater - vec2(t.corner.x, t.corner.z);
+                rel.x >= 0.0 && rel.y >= 0.0 && rel.x < t.size && rel.y < t.size
+            })
+            .unwrap();
+        assert!(coarse.level < desc.levels - 1, "a coarser level draws it from afar");
+        assert!(worst_drawn_difference(&terrain, &ground) < 0.05);
+    });
+}
+
+#[test]
+fn a_refresh_while_tiles_load_ends_with_the_newest_data() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let ground = Diggable::default();
+        let desc = desc().with_max_uploads(2);
+        let mut terrain = ground.terrain(ctx, desc);
+        let eye = vec3(0.0, height(0.0, 0.0) + 80.0, 0.0);
+        let everywhere = (vec2(-40_000.0, -40_000.0), vec2(40_000.0, 40_000.0));
+        // Dig and refresh every few updates while the first tiles still load,
+        // and while the refreshed tiles still build.
+        for k in 0..12 {
+            for _ in 0..3 {
+                terrain.update_from(ctx, eye);
+            }
+            ground.dig(vec2(k as f32 * 37.0 - 200.0, 50.0), 120.0, 10.0);
+            terrain.refresh_region(ctx, everywhere.0, everywhere.1);
+        }
+        settle(&mut terrain, ctx, eye);
+        assert_eq!(terrain.stats().refreshing, 0);
+        assert_covers_once(&terrain);
+        assert!(worst_drawn_difference(&terrain, &ground) < 0.05);
+        let h = terrain.height_at(-100.0, 50.0).unwrap();
+        assert!((h - ground.height(-100.0, 50.0)).abs() < 0.05);
+    });
+}
+
+#[test]
+fn a_refresh_outside_the_loaded_tiles_rebuilds_nothing() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let ground = Diggable::default();
+        let mut terrain = ground.terrain(ctx, desc());
+        let eye = vec3(0.0, height(0.0, 0.0) + 80.0, 0.0);
+        settle(&mut terrain, ctx, eye);
+        let builds = terrain.stats().builds;
+        // Outside the terrain's square: no tile is over it.
+        terrain.refresh_region(ctx, vec2(50_000.0, 50_000.0), vec2(51_000.0, 51_000.0));
+        assert!(terrain.is_settled());
+        settle(&mut terrain, ctx, eye);
+        assert_eq!(terrain.stats().builds, builds);
+    });
+}
+
+/// Colours of each tile's own: made with the tile, swapped on a refresh and
+/// freed with it.
+#[test]
+fn tile_colours_live_and_die_with_their_tiles() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        // Made on first use: before counting.
+        let ground = ctx.gfx.default_material();
+        let base = ctx.live_counts();
+        let plain = {
+            let mut terrain = LargeTerrain::new(desc(), ground, fill);
+            settle(&mut terrain, ctx, vec3(0.0, 900.0, 0.0));
+            let stats = terrain.stats();
+            terrain.clear(ctx);
+            stats
+        };
+        let sizes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = sizes.clone();
+        let mut terrain =
+            LargeTerrain::new(desc(), ground, fill).with_colors(32, move |region: &TerrainRegion, out: &mut [u8]| {
+                seen.lock().unwrap().push((region.level(), region.count(), out.len()));
+                out.fill(128);
+            });
+        settle(&mut terrain, ctx, vec3(0.0, 900.0, 0.0));
+        let stats = terrain.stats();
+        assert_eq!(stats.loaded, plain.loaded);
+        // 32 × 32 RGBA and its mipmaps down to 1 × 1, for each tile.
+        let image: u64 = [32u64, 16, 8, 4, 2, 1].iter().map(|s| s * s * 4).sum();
+        assert_eq!(stats.gpu_bytes, plain.gpu_bytes + stats.loaded as u64 * image);
+        let counts = ctx.live_counts();
+        assert_eq!(counts.textures - base.textures, stats.loaded);
+        assert_eq!(counts.materials - base.materials, stats.loaded);
+        // Every level asks for the same number of pixels.
+        let sizes = sizes.lock().unwrap().clone();
+        assert!(sizes.iter().all(|&(_, count, len)| count == 32 && len == 32 * 32 * 4));
+        assert!(sizes.iter().any(|s| s.0 == 0) && sizes.iter().any(|s| s.0 >= 4));
+        // A refresh swaps a tile's image and material for new ones, freeing the old.
+        terrain.refresh_region(ctx, vec2(-10.0, -10.0), vec2(10.0, 10.0));
+        settle(&mut terrain, ctx, vec3(0.0, 900.0, 0.0));
+        assert_eq!(ctx.live_counts().textures - base.textures, terrain.stats().loaded);
+        terrain.clear(ctx);
+        let after = ctx.live_counts();
+        assert_eq!(
+            (after.textures, after.materials, after.meshes),
+            (base.textures, base.materials, base.meshes)
+        );
+    });
+}
+
+#[test]
+#[should_panic(expected = "2 to 2048 pixels")]
+fn a_colour_image_of_one_pixel_is_refused() {
+    let _ = Game::new("t", 1, 1).run_headless(0, move |ctx| {
+        let desc = LargeTerrainDesc::new(Vec2::ZERO, 1000.0, 4);
+        let _ = LargeTerrain::new(desc, ctx.gfx.default_material(), |_, _| {}).with_colors(1, |_, _| {});
+    });
+}

@@ -11,6 +11,7 @@ use super::{Heightfield, Material, Mesh, MeshData, Model, ShadowMesh};
 use crate::ctx::Ctx;
 use crate::d3::Transform as Transform3D;
 use crate::streaming::Job;
+use crate::texture::Texture;
 
 /// The most levels a [`LargeTerrain`] can have.
 pub const LARGE_TERRAIN_MAX_LEVELS: u32 = 24;
@@ -283,6 +284,17 @@ pub struct LargeTerrainStats {
     /// Time the last update took on the game's thread, uploads included, in
     /// milliseconds.
     pub update_ms: f32,
+    /// Loaded tiles waiting for new data after
+    /// [`LargeTerrain::refresh_region`]: still to build, building, or built
+    /// and waiting for the other tiles of the same refresh. They draw their
+    /// old data meanwhile.
+    pub refreshing: usize,
+    /// Tiles the last update swapped their refreshed data in for.
+    pub swaps: u32,
+    /// Tile builds started since the terrain was made, first loads and
+    /// refreshes together: a tile no refresh touched is built once while it
+    /// stays loaded.
+    pub builds: u64,
 }
 
 /// The finest loaded tile under a point, from
@@ -312,6 +324,12 @@ pub struct LargeTerrainTile<'a> {
 
 /// Fills a region's heights; shared by the worker threads.
 type Fill = Arc<dyn Fn(&TerrainRegion, &mut [f32]) + Send + Sync>;
+
+/// Fills a tile's colours (RGBA); shared by the worker threads.
+type ColorFill = Arc<dyn Fn(&TerrainRegion, &mut [u8]) + Send + Sync>;
+
+/// The most pixels along a side of a tile's colour image.
+const MAX_COLOR_SIZE: u32 = 2048;
 
 /// A tile: level, then column and row within the level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -348,22 +366,78 @@ struct Built {
     /// Its lowest and highest heights.
     min_y: f32,
     max_y: f32,
+    /// Its colours (RGBA, the terrain's colour size squared), when the
+    /// terrain has colours.
+    colors: Option<Vec<u8>>,
 }
 
-struct Loaded {
-    /// Its entity and mesh; none for a tile that's all holes.
-    shown_as: Option<(Entity, Mesh)>,
+impl Built {
+    fn cpu_bytes(&self) -> u64 {
+        self.heights.len() as u64 * 4
+            + super::mesh_gpu_bytes(&self.mesh)
+            + self.colors.as_ref().map_or(0, |c| c.len() as u64)
+    }
+}
+
+/// What a tile has on the GPU: its mesh and, with colours, its colour
+/// image and the material that shows it.
+struct GpuTile {
+    mesh: Mesh,
+    paint: Option<(Texture, Material)>,
+    bytes: u64,
+}
+
+/// A tile's data as drawn: its GPU things (none for a tile that's all
+/// holes), its heights and what the quadtree reads of them.
+struct TileData {
+    gpu: Option<GpuTile>,
     ground: Heightfield,
     error: f32,
     min_y: f32,
     max_y: f32,
-    gpu_bytes: u64,
+}
+
+struct Loaded {
+    data: TileData,
+    /// Its entity, while it has a mesh.
+    entity: Option<Entity>,
     /// Drawn now.
     shown: bool,
     /// Draw this update.
     draw: bool,
     /// Its children are drawn instead (kept for the hysteresis).
     split: bool,
+    /// New data on the way after a refresh.
+    refresh: Option<Box<Refresh>>,
+}
+
+/// A loaded tile's refresh: newer data being built and uploaded while the
+/// old data draws. Refreshes are numbered in the order they were asked for.
+#[derive(Default)]
+struct Refresh {
+    /// The newest refresh over the tile.
+    want: u64,
+    /// The newest refresh before the tile's last build started.
+    have: u64,
+    /// The refreshes over the tile its uploaded data doesn't reflect yet.
+    calls: Vec<u64>,
+    /// The refreshes its uploaded data reflects whose other tiles aren't
+    /// all uploaded yet: it swaps in when the first of them is done.
+    done: Vec<u64>,
+    building: Option<(Job<Built>, u64)>,
+    built: Option<(Box<Built>, u64)>,
+    /// Uploaded, waiting to swap in.
+    next: Option<(Box<TileData>, u64)>,
+}
+
+impl Refresh {
+    fn finished(&self) -> bool {
+        self.have >= self.want
+            && self.calls.is_empty()
+            && self.building.is_none()
+            && self.built.is_none()
+            && self.next.is_none()
+    }
 }
 
 enum State {
@@ -402,6 +476,11 @@ const KEEP_CHILDREN_ABOVE: f32 = 0.5;
 /// gap to a coarser neighbour can be, so there are no cracks between
 /// levels.
 ///
+/// [`with_colors`](Self::with_colors) gives every tile, at every level, a
+/// colour image of its own from a second function, and
+/// [`refresh_region`](Self::refresh_region) rebuilds the loaded tiles over
+/// an area whose heights or colours changed, swapping each in when ready.
+///
 /// For a world of a few kilometres, [`TerrainTile`](crate::terrain::TerrainTile)s and a
 /// [`FarTerrain`](crate::terrain::FarTerrain) give the game more control (the guide's
 /// "Large terrain" compares them).
@@ -433,6 +512,8 @@ pub struct LargeTerrain {
     desc: LargeTerrainDesc,
     material: Material,
     fill: Fill,
+    /// Pixels along a tile's colour image and the function that fills it.
+    colors: Option<(u32, ColorFill)>,
     nodes: HashMap<Key, Node>,
     frame: u64,
     /// The terrain's own offset, on top of the engine's origin ([`LargeTerrain::set_offset`]).
@@ -443,14 +524,33 @@ pub struct LargeTerrain {
     /// Skirts on the tiles (off only for the render test's negative control).
     pub(crate) skirts: bool,
     stats: LargeTerrainStats,
+    /// Tile builds started so far.
+    builds: u64,
+    /// The last refresh's number (0: none yet).
+    last_refresh: u64,
+    /// Refreshes whose loaded tiles aren't all uploaded yet: their number
+    /// and how many tiles they still wait for.
+    refreshes: Vec<(u64, u32)>,
+    /// A refresh may have left tiles to rebuild.
+    stale: bool,
     // Kept between updates, so steady flying allocates nothing.
     stack: Vec<Key>,
     wanted: Vec<(u32, f32, Key)>,
     ready: Vec<(u32, f32, Key)>,
     gone: Vec<Key>,
-    /// Every mesh uploaded, in order (for render tests).
+    /// Refreshes all of whose tiles were uploaded this update.
+    completed: Vec<u64>,
+    /// Every texture, material and mesh made, in order (for render tests).
     #[cfg(test)]
-    pub(crate) uploaded: Vec<MeshData>,
+    pub(crate) uploaded: Vec<TestUpload>,
+}
+
+/// What a terrain made, for the render tests to make the same on their GPU.
+#[cfg(test)]
+pub(crate) enum TestUpload {
+    Texture(Texture, u32, Vec<u8>),
+    Material(Material, Box<super::MaterialDesc>),
+    Mesh(Mesh, Box<MeshData>, Material),
 }
 
 impl std::fmt::Debug for LargeTerrain {
@@ -468,7 +568,8 @@ impl LargeTerrain {
     /// material, or any other), with heights from `fill`. `fill` runs on
     /// worker threads, several at once: it fills `out` (`count²` heights)
     /// for the region it's given, and must give the same height for the
-    /// same point every time. Nothing is loaded until the first
+    /// same point every time, until a [`refresh_region`](Self::refresh_region)
+    /// over that point. Nothing is loaded until the first
     /// [`update`](Self::update).
     ///
     /// # Panics
@@ -514,6 +615,7 @@ impl LargeTerrain {
             desc,
             material,
             fill: Arc::new(fill),
+            colors: None,
             nodes: HashMap::new(),
             frame: 0,
             offset: Vec3::ZERO,
@@ -521,13 +623,82 @@ impl LargeTerrain {
             layers: crate::camera::RenderLayers::DEFAULT,
             skirts: true,
             stats: LargeTerrainStats::default(),
+            builds: 0,
+            last_refresh: 0,
+            refreshes: Vec::new(),
+            stale: false,
             stack: Vec::new(),
             wanted: Vec::new(),
             ready: Vec::new(),
             gone: Vec::new(),
+            completed: Vec::new(),
             #[cfg(test)]
             uploaded: Vec::new(),
         })
+    }
+
+    /// Gives every tile a colour image of its own, `size` × `size` pixels
+    /// whatever the tile's level, filled by `colors` on the worker threads
+    /// with the tile's heights. Near the camera, fine tiles show fine
+    /// colours; far away, coarse tiles show the same ground in fewer
+    /// pixels, so the far view is coloured too.
+    ///
+    /// `colors` fills `out` (`count² × 4` bytes, RGBA, sRGB, row after row
+    /// along +Z) for the region it's given: pixel `(i, j)` is the colour
+    /// at `region.point(i, j)`. The first and last pixels lie on the
+    /// tile's edges, so neighbours of the same level show the same colour
+    /// where they meet. It must give the same colour for the same point
+    /// every time, until a [`refresh_region`](Self::refresh_region) over it.
+    ///
+    /// Each tile is drawn with a material of its own: the terrain's
+    /// material with the tile's image as its
+    /// [`texture`](crate::render::MaterialDesc::texture), read with the
+    /// tile's texture coordinates. The built-in material multiplies its
+    /// colour by it; the [terrain material](crate::gfx::Graphics::create_terrain_material)
+    /// and custom shaders get it in `s.albedo`. The image and the material
+    /// are made with the tile's mesh (one upload of
+    /// [`max_uploads`](LargeTerrainDesc::max_uploads)) and freed with it.
+    /// Each costs about `size² × 5.3` bytes on the GPU (mipmaps included):
+    /// 22 KB at 64.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// use ponko::terrain::{LargeTerrain, LargeTerrainDesc, TerrainRegion};
+    /// # fn f(ground: ponko::render::Material) {
+    /// let desc = LargeTerrainDesc::new(Vec2::ZERO, 8192.0, 6);
+    /// let terrain = LargeTerrain::new(desc, ground, |_: &TerrainRegion, out: &mut [f32]| out.fill(0.0))
+    ///     // West of x = 4 km meadow, east of it sand.
+    ///     .with_colors(32, |region: &TerrainRegion, out: &mut [u8]| {
+    ///         let n = region.count();
+    ///         for (k, pixel) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+    ///             let p = region.point(k % n, k / n);
+    ///             let rgba = if p.x < 4096.0 { [70, 120, 40, 255] } else { [200, 180, 120, 255] };
+    ///             *pixel = rgba;
+    ///         }
+    ///     });
+    /// # }
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `size` isn't 2 to 2048, or the terrain has been updated already
+    /// (call it where you make the terrain).
+    #[must_use]
+    pub fn with_colors(
+        mut self,
+        size: u32,
+        colors: impl Fn(&TerrainRegion, &mut [u8]) + Send + Sync + 'static,
+    ) -> Self {
+        assert!(
+            (2..=MAX_COLOR_SIZE).contains(&size),
+            "ponko: LargeTerrain::with_colors: a tile's colour image is 2 to {MAX_COLOR_SIZE} pixels along a side (got {size})"
+        );
+        assert!(
+            self.frame == 0,
+            "ponko: LargeTerrain::with_colors: call it where you make the terrain, before its first update"
+        );
+        self.colors = Some((size, Arc::new(colors)));
+        self
     }
 
     /// Its description.
@@ -574,29 +745,55 @@ impl LargeTerrain {
         let uploads = self.upload_ready(ctx, world_eye);
         self.choose(world_eye, pixels, frame);
         let frees = self.apply(ctx, frame);
-        self.start_loading(frame);
+        let swaps = self.swap_completed(ctx);
+        self.start_loading(frame, world_eye);
         let elapsed = start.elapsed().as_secs_f32() * 1000.0;
-        self.refresh_stats(uploads, frees, elapsed);
+        self.refresh_stats(uploads, frees, swaps, elapsed);
     }
 
     /// Moves the built tiles that finished building out of their jobs.
     fn collect_built(&mut self) {
         for node in self.nodes.values_mut() {
-            if let State::Loading(job) = &mut node.state
-                && let Some(built) = job.take()
-            {
-                node.state = State::Ready(Box::new(built));
+            match &mut node.state {
+                State::Loading(job) => {
+                    if let Some(built) = job.take() {
+                        node.state = State::Ready(Box::new(built));
+                    }
+                }
+                State::Loaded(tile) => {
+                    if let Some(refresh) = tile.refresh.as_deref_mut()
+                        && let Some((job, after)) = &mut refresh.building
+                        && let Some(built) = job.take()
+                    {
+                        // A newer build replaces an older one not yet uploaded.
+                        refresh.built = Some((Box::new(built), *after));
+                        refresh.building = None;
+                    }
+                }
+                State::Ready(_) => {}
             }
         }
     }
 
     /// Puts up to `max_uploads` built tiles on the GPU, coarser and nearer
-    /// first; returns how many.
+    /// first (new tiles and refreshed ones alike); returns how many.
     fn upload_ready(&mut self, ctx: &mut Ctx, eye: Vec3) -> u32 {
         self.ready.clear();
         for (&key, node) in &self.nodes {
-            if let State::Ready(built) = &node.state {
-                let distance = self.distance(key, built.min_y, built.max_y, eye);
+            let bounds = match &node.state {
+                State::Ready(built) => Some((built.min_y, built.max_y)),
+                State::Loaded(tile) => match tile.refresh.as_deref() {
+                    Some(Refresh {
+                        built: Some((built, _)),
+                        next: None,
+                        ..
+                    }) => Some((built.min_y, built.max_y)),
+                    _ => None,
+                },
+                State::Loading(_) => None,
+            };
+            if let Some((min_y, max_y)) = bounds {
+                let distance = self.distance(key, min_y, max_y, eye);
                 self.ready.push((key.level, distance, key));
             }
         }
@@ -605,56 +802,127 @@ impl LargeTerrain {
         let mut uploads = 0;
         for k in 0..self.ready.len().min(self.desc.max_uploads as usize) {
             let key = self.ready[k].2;
-            let corner = self.drawn_corner(key);
-            let Some(Node {
-                state: State::Ready(built),
-                used,
-            }) = self.nodes.remove(&key)
-            else {
-                continue;
-            };
-            let Built {
-                mesh,
-                heights,
-                error,
-                min_y,
-                max_y,
-            } = *built;
-            let shown_as = (!mesh.indices.is_empty()).then(|| {
-                let made = ctx.gfx.create_mesh(&mesh, self.material);
-                let entity = ctx
-                    .world
-                    .spawn((Transform3D::at(corner), Model::new(Mesh::NONE), self.layers));
-                if !self.desc.shadows {
-                    ctx.world.insert(entity, ShadowMesh(None));
+            match self.nodes.get_mut(&key).map(|n| &mut n.state) {
+                Some(State::Ready(_)) => {
+                    let Some(Node {
+                        state: State::Ready(built),
+                        used,
+                    }) = self.nodes.remove(&key)
+                    else {
+                        continue;
+                    };
+                    let data = self.upload_tile(ctx, key, *built);
+                    let entity = data.gpu.as_ref().map(|gpu| self.spawn_tile(ctx, key, gpu.mesh, false));
+                    let state = State::Loaded(Box::new(Loaded {
+                        data,
+                        entity,
+                        shown: false,
+                        draw: false,
+                        split: false,
+                        refresh: None,
+                    }));
+                    self.nodes.insert(key, Node { state, used });
                 }
-                (entity, made)
-            });
-            let gpu_bytes = if shown_as.is_some() {
-                super::mesh_gpu_bytes(&mesh)
-            } else {
-                0
-            };
-            let tile = self.desc.tile_size(key.level);
-            let state = State::Loaded(Box::new(Loaded {
-                shown_as,
-                ground: Heightfield::new(&heights, tile),
-                error,
-                min_y,
-                max_y,
-                gpu_bytes,
-                shown: false,
-                draw: false,
-                split: false,
-            }));
-            self.nodes.insert(key, Node { state, used });
-            #[cfg(test)]
-            if shown_as.is_some() {
-                self.uploaded.push(mesh);
+                Some(State::Loaded(tile)) => {
+                    let Some((built, after)) = tile.refresh.as_deref_mut().and_then(|r| r.built.take()) else {
+                        continue;
+                    };
+                    let data = self.upload_tile(ctx, key, *built);
+                    let Some(State::Loaded(tile)) = self.nodes.get_mut(&key).map(|n| &mut n.state) else {
+                        free_gpu(ctx, data.gpu);
+                        continue;
+                    };
+                    let Some(refresh) = tile.refresh.as_deref_mut() else {
+                        free_gpu(ctx, data.gpu);
+                        continue;
+                    };
+                    refresh.next = Some((Box::new(data), after));
+                    // The refreshes up to the one its build started after
+                    // have this tile's new data now.
+                    let refreshes = &mut self.refreshes;
+                    let completed = &mut self.completed;
+                    let done = &mut refresh.done;
+                    refresh.calls.retain(|&call| {
+                        if call > after {
+                            return true;
+                        }
+                        done.push(call);
+                        tile_arrived(refreshes, completed, call);
+                        false
+                    });
+                }
+                _ => continue,
             }
             uploads += 1;
         }
         uploads
+    }
+
+    /// Puts `built`'s mesh (and colour image and material, with colours) on
+    /// the GPU.
+    fn upload_tile(&mut self, ctx: &mut Ctx, key: Key, built: Built) -> TileData {
+        let Built {
+            mesh,
+            heights,
+            error,
+            min_y,
+            max_y,
+            colors,
+        } = built;
+        let gpu = (!mesh.indices.is_empty()).then(|| {
+            let mut bytes = super::mesh_gpu_bytes(&mesh);
+            let paint = match (&self.colors, colors) {
+                (Some((size, _)), Some(rgba)) => {
+                    let texture = ctx.gfx.create_texture(*size, *size, &rgba);
+                    let mut desc = ctx
+                        .gfx
+                        .assets3d
+                        .material_descs
+                        .get(&self.material.id)
+                        .cloned()
+                        .unwrap_or_default();
+                    desc.texture = Some(texture);
+                    #[cfg(test)]
+                    self.uploaded.push(TestUpload::Texture(texture, *size, rgba));
+                    let material = ctx.gfx.create_material(desc);
+                    #[cfg(test)]
+                    self.uploaded.push(TestUpload::Material(material, Box::new(desc)));
+                    // RGBA with its mipmaps.
+                    bytes += crate::inventory::mip_chain_bytes(*size, *size, 4);
+                    Some((texture, material))
+                }
+                _ => None,
+            };
+            let material = paint.map_or(self.material, |(_, m)| m);
+            let made = ctx.gfx.create_mesh(&mesh, material);
+            #[cfg(test)]
+            self.uploaded
+                .push(TestUpload::Mesh(made, Box::new(mesh.clone()), material));
+            GpuTile {
+                mesh: made,
+                paint,
+                bytes,
+            }
+        });
+        TileData {
+            gpu,
+            ground: Heightfield::new(&heights, self.desc.tile_size(key.level)),
+            error,
+            min_y,
+            max_y,
+        }
+    }
+
+    /// A tile's entity, showing `mesh` when `shown`.
+    fn spawn_tile(&self, ctx: &mut Ctx, key: Key, mesh: Mesh, shown: bool) -> Entity {
+        let model = Model::new(if shown { mesh } else { Mesh::NONE });
+        let entity = ctx
+            .world
+            .spawn((Transform3D::at(self.drawn_corner(key)), model, self.layers));
+        if !self.desc.shadows {
+            ctx.world.insert(entity, ShadowMesh(None));
+        }
+        entity
     }
 
     /// Walks the tree from the root: marks what's needed this update and
@@ -674,7 +942,7 @@ impl LargeTerrain {
             };
             node.used = frame;
             let State::Loaded(tile) = &node.state else { continue };
-            let (error, min_y, max_y, was_split) = (tile.error, tile.min_y, tile.max_y, tile.split);
+            let (error, min_y, max_y, was_split) = (tile.data.error, tile.data.min_y, tile.data.max_y, tile.split);
             let distance = self.distance(key, min_y, max_y, eye);
             // The error assumed against full resolution: the levels below
             // add about as much again as this one's (each halving it).
@@ -723,10 +991,10 @@ impl LargeTerrain {
             if let State::Loaded(tile) = &mut node.state {
                 if tile.draw != tile.shown {
                     tile.shown = tile.draw;
-                    if let Some((entity, mesh)) = tile.shown_as
+                    if let (Some(entity), Some(gpu)) = (tile.entity, &tile.data.gpu)
                         && let Some(model) = ctx.world.get_mut::<Model>(entity)
                     {
-                        model.mesh = if tile.draw { mesh } else { Mesh::NONE };
+                        model.mesh = if tile.draw { gpu.mesh } else { Mesh::NONE };
                     }
                 }
                 // Chosen afresh every update.
@@ -740,57 +1008,187 @@ impl LargeTerrain {
                 state: State::Loaded(tile),
                 ..
             }) = self.nodes.remove(&key)
-                && let Some((entity, mesh)) = tile.shown_as
             {
-                ctx.world.despawn(entity);
-                ctx.gfx.free(mesh);
-                frees += 1;
+                let Loaded {
+                    data, entity, refresh, ..
+                } = *tile;
+                if let Some(entity) = entity {
+                    ctx.world.despawn(entity);
+                    frees += 1;
+                }
+                free_gpu(ctx, data.gpu);
+                if let Some(refresh) = refresh {
+                    // Nothing to wait for here any more.
+                    for &call in &refresh.calls {
+                        tile_arrived(&mut self.refreshes, &mut self.completed, call);
+                    }
+                    if let Some((next, _)) = refresh.next {
+                        free_gpu(ctx, next.gpu);
+                    }
+                }
             }
             // A job still building is dropped with its result.
         }
         frees
     }
 
-    /// Starts building the tiles asked for, coarser and nearer first, while
-    /// fewer than `max_loading` are on the way.
-    fn start_loading(&mut self, frame: u64) {
+    /// Swaps in the new data of every tile of the refreshes all of whose
+    /// tiles are uploaded now, at once; returns how many tiles.
+    fn swap_completed(&mut self, ctx: &mut Ctx) -> u32 {
+        if self.completed.is_empty() {
+            return 0;
+        }
+        let mut swaps = 0;
+        for (&key, node) in &mut self.nodes {
+            let State::Loaded(tile) = &mut node.state else { continue };
+            let Some(refresh) = tile.refresh.as_deref_mut() else {
+                continue;
+            };
+            if !refresh.done.iter().any(|c| self.completed.contains(c)) {
+                continue;
+            }
+            let Some((next, _)) = refresh.next.take() else { continue };
+            refresh.done.clear();
+            let old = std::mem::replace(&mut tile.data, *next);
+            // The entity stays (and keeps its place); its mesh changes in
+            // this same update, so no frame shows a hole.
+            match (tile.entity, &tile.data.gpu) {
+                (Some(entity), Some(gpu)) => {
+                    if let Some(model) = ctx.world.get_mut::<Model>(entity) {
+                        model.mesh = if tile.shown { gpu.mesh } else { Mesh::NONE };
+                    }
+                }
+                (Some(entity), None) => {
+                    ctx.world.despawn(entity);
+                    tile.entity = None;
+                }
+                (None, Some(gpu)) => {
+                    let [x, z] = corner_f64(&self.desc, key);
+                    let corner = (DVec3::new(x, 0.0, z) - self.engine_origin - self.offset.as_dvec3()).as_vec3();
+                    let model = Model::new(if tile.shown { gpu.mesh } else { Mesh::NONE });
+                    let entity = ctx.world.spawn((Transform3D::at(corner), model, self.layers));
+                    if !self.desc.shadows {
+                        ctx.world.insert(entity, ShadowMesh(None));
+                    }
+                    tile.entity = Some(entity);
+                }
+                (None, None) => {}
+            }
+            free_gpu(ctx, old.gpu);
+            if refresh.finished() {
+                tile.refresh = None;
+            }
+            swaps += 1;
+        }
+        self.refreshes.retain(|(call, _)| !self.completed.contains(call));
+        self.completed.clear();
+        swaps
+    }
+
+    /// Starts building the tiles asked for and the refreshed tiles to
+    /// rebuild, coarser and nearer first, while fewer than `max_loading`
+    /// are on the way.
+    fn start_loading(&mut self, frame: u64, eye: Vec3) {
         let busy = self
             .nodes
             .values()
-            .filter(|n| matches!(n.state, State::Loading(_) | State::Ready(_)))
+            .filter(|n| match &n.state {
+                State::Loading(_) | State::Ready(_) => true,
+                State::Loaded(tile) => tile.refresh.as_deref().is_some_and(|r| r.building.is_some()),
+            })
             .count();
         let room = (self.desc.max_loading as usize).saturating_sub(busy);
         if room == 0 {
             return;
         }
+        if self.stale {
+            // Refreshed tiles whose newest data isn't building yet.
+            self.stale = false;
+            for (&key, node) in &self.nodes {
+                if let State::Loaded(tile) = &node.state
+                    && let Some(refresh) = tile.refresh.as_deref()
+                    && refresh.have < refresh.want
+                {
+                    self.stale = true;
+                    if refresh.building.is_none() {
+                        let distance = self.distance(key, tile.data.min_y, tile.data.max_y, eye);
+                        self.wanted.push((key.level, distance, key));
+                    }
+                }
+            }
+        }
         self.wanted
             .sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
         for k in 0..self.wanted.len().min(room) {
             let key = self.wanted[k].2;
-            let region = self.region(key);
-            let fill = Arc::clone(&self.fill);
-            let (resolution, tile, skirts) = (
-                self.desc.resolution as usize,
-                self.desc.tile_size(key.level),
-                self.skirts,
-            );
-            let job = Job::spawn(move || build(&region, &*fill, resolution, tile, skirts));
-            self.nodes.insert(
-                key,
-                Node {
-                    state: State::Loading(job),
-                    used: frame,
-                },
-            );
+            let job = self.spawn_build(key);
+            self.builds += 1;
+            match self.nodes.get_mut(&key).map(|n| &mut n.state) {
+                Some(State::Loaded(tile)) => {
+                    if let Some(refresh) = tile.refresh.as_deref_mut() {
+                        // The build reads data at least as new as this refresh.
+                        refresh.have = refresh.want;
+                        refresh.building = Some((job, refresh.want));
+                    }
+                }
+                _ => {
+                    self.nodes.insert(
+                        key,
+                        Node {
+                            state: State::Loading(job),
+                            used: frame,
+                        },
+                    );
+                }
+            }
         }
     }
 
-    fn refresh_stats(&mut self, uploads: u32, frees: u32, update_ms: f32) {
+    /// Starts building `key` on a worker.
+    fn spawn_build(&self, key: Key) -> Job<Built> {
+        let region = self.region(key);
+        let fill = Arc::clone(&self.fill);
+        let colors = self.colors.as_ref().map(|(size, colors)| {
+            let tile = f64::from(self.desc.size) / f64::from(1u32 << key.level);
+            let region = TerrainRegion {
+                level: key.level,
+                corner: self.corner_f64(key),
+                spacing: tile / f64::from(size - 1),
+                count: *size as usize,
+            };
+            (region, Arc::clone(colors))
+        });
+        let (resolution, tile, skirts) = (
+            self.desc.resolution as usize,
+            self.desc.tile_size(key.level),
+            self.skirts,
+        );
+        Job::spawn(move || {
+            let mut built = build(
+                &region,
+                &*fill,
+                resolution,
+                tile,
+                skirts,
+                colors.as_ref().map(|c| c.0.count),
+            );
+            if let Some((region, colors)) = colors {
+                let mut rgba = vec![255; region.count * region.count * 4];
+                colors(&region, &mut rgba);
+                built.colors = Some(rgba);
+            }
+            built
+        })
+    }
+
+    fn refresh_stats(&mut self, uploads: u32, frees: u32, swaps: u32, update_ms: f32) {
         let n = self.desc.resolution as u64;
         let mut stats = LargeTerrainStats {
             uploads,
             frees,
+            swaps,
             update_ms,
+            builds: self.builds,
             ..Default::default()
         };
         for (key, node) in &self.nodes {
@@ -798,12 +1196,22 @@ impl LargeTerrain {
                 State::Loading(_) => stats.loading += 1,
                 State::Ready(built) => {
                     stats.loading += 1;
-                    stats.cpu_bytes += built.heights.len() as u64 * 4 + super::mesh_gpu_bytes(&built.mesh);
+                    stats.cpu_bytes += built.cpu_bytes();
                 }
                 State::Loaded(tile) => {
                     stats.loaded += 1;
                     stats.cpu_bytes += n * n * 4;
-                    stats.gpu_bytes += tile.gpu_bytes;
+                    stats.gpu_bytes += tile.data.gpu.as_ref().map_or(0, |g| g.bytes);
+                    if let Some(refresh) = tile.refresh.as_deref() {
+                        stats.refreshing += 1;
+                        if let Some((built, _)) = &refresh.built {
+                            stats.cpu_bytes += built.cpu_bytes();
+                        }
+                        if let Some((next, _)) = &refresh.next {
+                            stats.cpu_bytes += n * n * 4;
+                            stats.gpu_bytes += next.gpu.as_ref().map_or(0, |g| g.bytes);
+                        }
+                    }
                     if tile.shown {
                         stats.drawn += 1;
                         stats.finest_level = stats.finest_level.max(key.level);
@@ -815,16 +1223,97 @@ impl LargeTerrain {
     }
 
     /// Whether it has everything it wants for the last update's eye:
-    /// nothing building, waiting to upload or still to ask for. A loading
-    /// screen can update until it is.
+    /// nothing building, waiting to upload or still to ask for, and no
+    /// refresh still on the way. A loading screen can update until it is.
     #[must_use]
     pub fn is_settled(&self) -> bool {
         self.frame > 0
             && self.wanted.is_empty()
-            && !self
-                .nodes
-                .values()
-                .any(|n| matches!(n.state, State::Loading(_) | State::Ready(_)))
+            && !self.nodes.values().any(|n| match &n.state {
+                State::Loading(_) | State::Ready(_) => true,
+                State::Loaded(tile) => tile.refresh.is_some(),
+            })
+    }
+
+    /// Builds the loaded tiles over the rectangle from `min` to `max` (x,
+    /// z, where it's drawn: like [`height_at`](Self::height_at), after the
+    /// engine's world origin and the terrain's own
+    /// [`offset`](Self::offset)) again, at every level, for heights or
+    /// colours that changed there: a crater, a flattened building site, a
+    /// road's cutting, a field painted over.
+    ///
+    /// Change what the fill functions give first, then call it. Each tile
+    /// is built again on the workers (with the tiles still to load, at most
+    /// [`max_loading`](LargeTerrainDesc::max_loading) at a time) and
+    /// uploaded with them (at most
+    /// [`max_uploads`](LargeTerrainDesc::max_uploads) a frame). The old
+    /// tiles keep drawing meanwhile; once every tile of this refresh is
+    /// uploaded, they all swap in within the same update, so the ground
+    /// never shows a hole or an edge half rebuilt. From then on
+    /// [`height_at`](Self::height_at), [`normal_at`](Self::normal_at) and
+    /// [`finest_tile_at`](Self::finest_tile_at) read the new heights.
+    ///
+    /// A tile still loading when the refresh comes is asked for again, so
+    /// data read before the refresh never shows. A tile refreshed again
+    /// while it builds is built once more after. Tiles not loaded yet get
+    /// the new data when they load; tiles outside the rectangle are not
+    /// rebuilt. A tile counts as over the rectangle when the heights its
+    /// edges' normals read (one beyond it) are. Rebuilding a tile costs
+    /// what loading it did: one tile per level over a small edit.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, terrain: &mut ponko::terrain::LargeTerrain, crater: Vec3) {
+    /// // After the fill function gives the crater: the ground 30 m round it.
+    /// let at = vec2(crater.x, crater.z);
+    /// terrain.refresh_region(ctx, at - Vec2::splat(30.0), at + Vec2::splat(30.0));
+    /// # }
+    /// ```
+    pub fn refresh_region(&mut self, ctx: &Ctx, min: Vec2, max: Vec2) {
+        let origin = ctx.gfx.world_origin().position() + self.offset.as_dvec3();
+        let lo = [
+            f64::from(min.x.min(max.x)) + origin.x,
+            f64::from(min.y.min(max.y)) + origin.z,
+        ];
+        let hi = [
+            f64::from(min.x.max(max.x)) + origin.x,
+            f64::from(min.y.max(max.y)) + origin.z,
+        ];
+        let call = self.last_refresh + 1;
+        let cells = f64::from(self.desc.resolution - 1);
+        let mut tiles = 0;
+        self.gone.clear();
+        for (&key, node) in &mut self.nodes {
+            let tile = f64::from(self.desc.size) / f64::from(1u32 << key.level);
+            // One height beyond the tile, at its region's spacing (half
+            // the tile's own below the finest level).
+            let per = if key.level + 1 < self.desc.levels { 2.0 } else { 1.0 };
+            let margin = tile / (cells * per);
+            let [x, z] = corner_f64(&self.desc, key);
+            let over =
+                x - margin <= hi[0] && x + tile + margin >= lo[0] && z - margin <= hi[1] && z + tile + margin >= lo[1];
+            if !over {
+                continue;
+            }
+            match &mut node.state {
+                State::Loaded(tile) => {
+                    let refresh = tile.refresh.get_or_insert_with(Box::default);
+                    refresh.want = call;
+                    refresh.calls.push(call);
+                    tiles += 1;
+                }
+                // Read before the refresh: ask again.
+                State::Loading(_) | State::Ready(_) => self.gone.push(key),
+            }
+        }
+        for k in 0..self.gone.len() {
+            self.nodes.remove(&self.gone[k]);
+        }
+        if tiles > 0 {
+            self.last_refresh = call;
+            self.refreshes.push((call, tiles));
+            self.stale = true;
+        }
     }
 
     /// What it holds and what the last update did.
@@ -884,7 +1373,7 @@ impl LargeTerrain {
             level: key.level,
             corner: self.drawn_corner(key),
             size: self.desc.tile_size(key.level),
-            heightfield: &tile.ground,
+            heightfield: &tile.data.ground,
         })
     }
 
@@ -931,7 +1420,7 @@ impl LargeTerrain {
         self.engine_origin = ctx.gfx.world_origin().position();
         for (&key, node) in &self.nodes {
             if let State::Loaded(tile) = &node.state
-                && let Some((entity, _)) = tile.shown_as
+                && let Some(entity) = tile.entity
                 && let Some(transform) = ctx.world.get_mut::<Transform3D>(entity)
             {
                 transform.position = self.drawn_corner(key);
@@ -952,7 +1441,7 @@ impl LargeTerrain {
         self.layers = layers;
         for node in self.nodes.values() {
             if let State::Loaded(tile) = &node.state
-                && let Some((entity, _)) = tile.shown_as
+                && let Some(entity) = tile.entity
             {
                 ctx.world.insert(entity, layers);
             }
@@ -965,19 +1454,32 @@ impl LargeTerrain {
         self.layers
     }
 
-    /// Despawns every tile's entity, frees its mesh and drops the tiles
-    /// still building. The next update starts again from the root.
+    /// Despawns every tile's entity, frees its mesh (and colour image and
+    /// material) and drops the tiles still building and the refreshes on
+    /// the way. The next update starts again from the root.
     pub fn clear(&mut self, ctx: &mut Ctx) {
         for (_, node) in self.nodes.drain() {
-            if let State::Loaded(tile) = node.state
-                && let Some((entity, mesh)) = tile.shown_as
-            {
-                ctx.world.despawn(entity);
-                ctx.gfx.free(mesh);
+            if let State::Loaded(tile) = node.state {
+                let Loaded {
+                    data, entity, refresh, ..
+                } = *tile;
+                if let Some(entity) = entity {
+                    ctx.world.despawn(entity);
+                }
+                free_gpu(ctx, data.gpu);
+                if let Some((next, _)) = refresh.and_then(|r| r.next) {
+                    free_gpu(ctx, next.gpu);
+                }
             }
         }
         self.wanted.clear();
-        self.stats = LargeTerrainStats::default();
+        self.refreshes.clear();
+        self.completed.clear();
+        self.stale = false;
+        self.stats = LargeTerrainStats {
+            builds: self.builds,
+            ..LargeTerrainStats::default()
+        };
     }
 
     /// The tiles drawn now, in no particular order.
@@ -994,7 +1496,7 @@ impl LargeTerrain {
                 level: key.level,
                 corner: self.drawn_corner(key),
                 size: self.desc.tile_size(key.level),
-                heightfield: &tile.ground,
+                heightfield: &tile.data.ground,
             }),
             _ => None,
         })
@@ -1018,11 +1520,7 @@ impl LargeTerrain {
     }
 
     fn corner_f64(&self, key: Key) -> [f64; 2] {
-        let tile = f64::from(self.desc.size) / f64::from(1u32 << key.level);
-        [
-            f64::from(self.desc.corner.x) + f64::from(key.x) * tile,
-            f64::from(self.desc.corner.y) + f64::from(key.z) * tile,
-        ]
+        corner_f64(&self.desc, key)
     }
 
     /// How far `eye` is from `key`'s box (heights `min_y` to `max_y`).
@@ -1052,25 +1550,66 @@ impl LargeTerrain {
     }
 }
 
+/// Where `key`'s corner is in the world, in double precision.
+fn corner_f64(desc: &LargeTerrainDesc, key: Key) -> [f64; 2] {
+    let tile = f64::from(desc.size) / f64::from(1u32 << key.level);
+    [
+        f64::from(desc.corner.x) + f64::from(key.x) * tile,
+        f64::from(desc.corner.y) + f64::from(key.z) * tile,
+    ]
+}
+
+/// One more of refresh `call`'s tiles has its new data uploaded (or is
+/// gone); once all have, the refresh goes on `completed`.
+fn tile_arrived(refreshes: &mut [(u64, u32)], completed: &mut Vec<u64>, call: u64) {
+    if let Some((_, left)) = refreshes.iter_mut().find(|(c, _)| *c == call) {
+        *left = left.saturating_sub(1);
+        if *left == 0 && !completed.contains(&call) {
+            completed.push(call);
+        }
+    }
+}
+
+/// Frees a tile's mesh, colour image and material.
+fn free_gpu(ctx: &mut Ctx, gpu: Option<GpuTile>) {
+    if let Some(gpu) = gpu {
+        ctx.gfx.free(gpu.mesh);
+        if let Some((texture, material)) = gpu.paint {
+            ctx.gfx.free(material);
+            ctx.gfx.free(texture);
+        }
+    }
+}
+
 /// Builds the tile `region` was made for: `resolution` heights along each
-/// side over `tile` world units, with skirts when `skirts`.
+/// side over `tile` world units, with skirts when `skirts`, its texture
+/// coordinates on the pixel centres of a `colors`-pixel image when there is
+/// one.
 fn build(
     region: &TerrainRegion,
     fill: &(dyn Fn(&TerrainRegion, &mut [f32]) + Send + Sync),
     resolution: usize,
     tile: f32,
     skirts: bool,
+    colors: Option<usize>,
 ) -> Built {
     let m = region.count;
     let mut fine = vec![f32::NAN; m * m];
     fill(region, &mut fine);
-    build_from(&fine, m, resolution, tile, skirts)
+    build_from(&fine, m, resolution, tile, skirts, colors)
 }
 
 /// [`build`] from the heights `fine` (`m × m`, one beyond the tile on
 /// each side, at the tile's spacing or half of it).
-fn build_from(fine: &[f32], m: usize, n: usize, tile: f32, skirts: bool) -> Built {
+fn build_from(fine: &[f32], m: usize, n: usize, tile: f32, skirts: bool, colors: Option<usize>) -> Built {
     let cells = n - 1;
+    // Without colours, 0 to 1 over the tile; with them, from the first
+    // pixel's centre to the last's, so the repeating sampler never blends
+    // in the far edge.
+    let (uv_from, uv_span) = match colors {
+        Some(px) => (0.5 / px as f32, (px - 1) as f32 / px as f32),
+        None => (0.0, 1.0),
+    };
     let per = (m - 3) / cells;
     let s = tile / cells as f32;
     let f = s / per as f32;
@@ -1094,8 +1633,8 @@ fn build_from(fine: &[f32], m: usize, n: usize, tile: f32, skirts: bool) -> Buil
             let dz = (solid(at(a, b + 1)) - solid(at(a, b - 1))) / (2.0 * f);
             mesh.positions.push(Vec3::new(i as f32 * s, here, j as f32 * s));
             mesh.normals.push(Vec3::new(-dx, 1.0, -dz).normalize());
-            mesh.uvs
-                .push(Vec2::new(i as f32 / cells as f32, j as f32 / cells as f32));
+            let uv = Vec2::new(i as f32, j as f32) / cells as f32;
+            mesh.uvs.push(Vec2::splat(uv_from) + uv * uv_span);
         }
     }
     if min_y > max_y {
@@ -1145,6 +1684,7 @@ fn build_from(fine: &[f32], m: usize, n: usize, tile: f32, skirts: bool) -> Buil
         error,
         min_y,
         max_y,
+        colors: None,
     }
 }
 
@@ -1241,14 +1781,14 @@ mod tests {
         let r = region(0, 1.0, 4 * 2 + 3);
         // A bump at (1, 1), between the tile's corners: only the finer level sees it.
         let fine = filled(&r, |x, z| if x == 1.0 && z == 1.0 { 3.0 } else { 0.0 });
-        let built = build_from(&fine, r.count, 5, 8.0, true);
+        let built = build_from(&fine, r.count, 5, 8.0, true, None);
         assert_eq!(built.heights, vec![0.0; 25]);
         assert_eq!(built.error, 3.0);
         built.mesh.check().unwrap();
         // The finest level has nothing finer to stray from.
         let r = region(0, 2.0, 4 + 3);
         let fine = filled(&r, |x, z| (x * 0.7).sin() + z);
-        assert_eq!(build_from(&fine, r.count, 5, 8.0, true).error, 0.0);
+        assert_eq!(build_from(&fine, r.count, 5, 8.0, true, None).error, 0.0);
     }
 
     #[test]
@@ -1257,11 +1797,11 @@ mod tests {
         // height runs straight past it, 4 below.
         let r = region(0, 2.0, 4 + 3);
         let fine = filled(&r, |x, z| if x == 4.0 && z == 0.0 { 4.0 } else { 0.0 });
-        let built = build_from(&fine, r.count, 5, 8.0, true);
+        let built = build_from(&fine, r.count, 5, 8.0, true, None);
         assert_eq!(edge_gap(&built.heights, 5), 4.0);
         let lowest = built.mesh.positions.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
         assert!(lowest <= -4.0, "the skirt hangs below the gap ({lowest})");
-        let bare = build_from(&fine, r.count, 5, 8.0, false);
+        let bare = build_from(&fine, r.count, 5, 8.0, false, None);
         assert!(bare.mesh.positions.iter().all(|p| p.y >= 0.0), "no skirt");
     }
 
