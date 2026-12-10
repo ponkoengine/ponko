@@ -905,6 +905,75 @@ impl std::fmt::Write for Localized<'_> {
     }
 }
 
+/// Copies `plain` (`-1234.5` as Rust writes it) to `out` with `decimal`
+/// and `group` separators and `digits`.
+fn localize_digits(out: &mut String, plain: &str, (decimal, group, digits): (&str, &str, Option<[char; 10]>)) {
+    let (sign, rest) = match plain.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", plain),
+    };
+    let (int, frac) = match rest.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (rest, None),
+    };
+    out.push_str(sign);
+    let digit = |c: char| match (digits, c.to_digit(10)) {
+        (Some(d), Some(n)) => d[n as usize],
+        _ => c,
+    };
+    let n = int.len();
+    for (at, c) in int.chars().enumerate() {
+        if at > 0 && !group.is_empty() && (n - at) % 3 == 0 && int.bytes().all(|b| b.is_ascii_digit()) {
+            out.push_str(group);
+        }
+        out.push(digit(c));
+    }
+    if let Some(frac) = frac {
+        out.push_str(decimal);
+        out.extend(frac.chars().map(digit));
+    }
+}
+
+/// How the current language writes numbers and which way it runs, kept by
+/// a retained UI ([`crate::ui::Ui::localize`]) for the numbers its widgets
+/// write themselves (a chart's axes).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct NumberStyle {
+    decimal: String,
+    group: String,
+    digits: Option<[char; 10]>,
+    /// The language is written right to left.
+    pub(crate) rtl: bool,
+}
+
+impl Default for NumberStyle {
+    /// English with no group separator: as [`Strings::number`] writes with
+    /// no table.
+    fn default() -> Self {
+        Self {
+            decimal: ".".to_string(),
+            group: String::new(),
+            digits: None,
+            rtl: false,
+        }
+    }
+}
+
+impl NumberStyle {
+    /// Writes `value` with `decimals` digits after the point to `out`, as
+    /// the language writes it; `plain` is scratch space. Allocates only
+    /// while the two strings grow.
+    pub(crate) fn write(&self, out: &mut String, plain: &mut String, value: f64, decimals: usize) {
+        plain.clear();
+        let _ = write!(plain, "{value:.decimals$}");
+        // `-0.0` written as `-0`: no sign for zero.
+        if plain.starts_with('-') && plain[1..].bytes().all(|b| b == b'0' || b == b'.') {
+            plain.remove(0);
+        }
+        localize_digits(out, plain, (&self.decimal, &self.group, self.digits));
+    }
+}
+
 /// A gap [`Strings::missing`] found in a language's table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -1401,6 +1470,19 @@ impl Strings {
             None => StringTable::new("en").write_number(&mut out, value, decimals),
         }
         out
+    }
+
+    /// How the current language writes numbers, and its direction.
+    pub(crate) fn number_style(&self) -> NumberStyle {
+        match self.number_table() {
+            Some(t) => NumberStyle {
+                decimal: t.decimal.clone(),
+                group: t.group.clone(),
+                digits: t.digits,
+                rtl: self.is_rtl(),
+            },
+            None => NumberStyle::default(),
+        }
     }
 
     /// What `language`'s table lacks compared with the reference language:

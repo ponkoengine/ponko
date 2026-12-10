@@ -94,6 +94,19 @@ pub enum UiRole {
     /// A colour picker's saturation and value square; its description is
     /// the colour as `#rrggbb` (`#rrggbbaa` with opacity).
     ColorWell,
+    /// A table's rows ([`Ui::table`](super::Ui::table)): the part that
+    /// takes the focus and chooses rows.
+    Table,
+    /// One row of a table, or its header row; a row has its place ("3 of
+    /// 100000") and is selected when chosen.
+    TableRow,
+    /// One cell of a table's row.
+    TableCell,
+    /// One column's header: activating it sorts the table by the column.
+    ColumnHeader,
+    /// A chart ([`Ui::line_chart`](super::Ui::line_chart)): named by its
+    /// accessible name, its series by the legend's labels.
+    Chart,
 }
 
 impl UiRole {
@@ -133,6 +146,10 @@ impl UiRole {
             UiWidget::ColorPicker => Self::Group,
             UiWidget::ColorArea => Self::ColorWell,
             UiWidget::ColorSlider => Self::Slider,
+            // The rows inside are the table; the node around them and its
+            // header are a group.
+            UiWidget::Table => Self::Group,
+            UiWidget::Chart => Self::Chart,
         }
     }
     /// Lower-case name used by the snapshot text.
@@ -169,6 +186,11 @@ impl UiRole {
             Self::Splitter => "splitter",
             Self::Window => "window",
             Self::ColorWell => "color-well",
+            Self::Table => "table",
+            Self::TableRow => "table-row",
+            Self::TableCell => "table-cell",
+            Self::ColumnHeader => "column-header",
+            Self::Chart => "chart",
         }
     }
 }

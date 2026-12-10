@@ -142,6 +142,8 @@ the same way (`UiTheme::style()` is the style it gives them), keeping fields
 set there by hand, and so do their font and button border (`UiTheme::font`,
 `UiTheme::border_width`). C++: `tree.theme()`, `tree.set_theme(t)` with a `ui::theme`;
 C: `ponko_ctx_ui_theme_ex`, `ponko_ctx_ui_set_theme_ex` with a `PonkoUiThemeEx`.
+The theme's `palette` gives chart series their colors (see [Tables and
+charts](ui-widgets.md#tables-and-charts)).
 `ui.paint(id)` (C++: `resolved_paint(id)`, C: `ponko_ctx_ui_paint`) reads what
 a node is drawn with.
 

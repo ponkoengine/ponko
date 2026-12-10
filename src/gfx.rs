@@ -2017,6 +2017,27 @@ impl Graphics {
         }
     }
 
+    /// A screen-space line from `a` to `b`, `width` thick (UI building
+    /// block): one quad of the white texture, turned along the line.
+    pub(crate) fn ui_line(&mut self, a: Vec2, b: Vec2, width: f32, color: Color, z: f32) {
+        let d = b - a;
+        let length = d.length();
+        if length <= f32::EPSILON || width <= 0.0 {
+            return;
+        }
+        let white = self.white_texture().id;
+        self.shape(
+            Layer::Screen,
+            white,
+            (a + b) * 0.5,
+            Vec2::new(length, width),
+            d.y.atan2(d.x),
+            Vec2::splat(0.5),
+            color,
+            z,
+        );
+    }
+
     /// A filled screen-space circle (UI building block).
     pub(crate) fn ui_circle(&mut self, center: Vec2, radius: f32, color: Color, z: f32) {
         if radius <= 0.0 {

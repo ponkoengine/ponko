@@ -579,7 +579,27 @@ pub struct UiTheme {
     /// assert_eq!(ponko::ui::UiTheme::default().press_scale, 1.0);
     /// ```
     pub press_scale: f32,
+    /// The colors a chart gives its series, in order ([`Ui::line_chart`],
+    /// [`Ui::add_series`]): the series after the eighth start again from the
+    /// first. Every built-in theme's is the Okabe-Ito set, which readers
+    /// with the common forms of color blindness tell apart, ordered for
+    /// contrast with the theme's panels.
+    /// ```
+    /// let theme = ponko::ui::UiTheme::dark();
+    /// assert_ne!(theme.palette[0], theme.palette[1]);
+    /// assert_ne!(theme.palette, ponko::ui::UiTheme::light().palette);
+    /// ```
+    pub palette: [Color; 8],
 }
+
+/// The Okabe-Ito colors, lightest first: for dark panels.
+const PALETTE_DARK: [u32; 8] = [
+    0x56b4e9, 0xe69f00, 0x009e73, 0xf0e442, 0xcc79a7, 0xd55e00, 0x0072b2, 0xbbbbbb,
+];
+/// The Okabe-Ito colors, darkest first and without yellow: for light panels.
+const PALETTE_LIGHT: [u32; 8] = [
+    0x0072b2, 0xe69f00, 0x009e73, 0xd55e00, 0xcc79a7, 0x56b4e9, 0x000000, 0x999999,
+];
 
 impl Default for UiTheme {
     /// The engine's look: dark blue-grey controls, white text, orange
@@ -604,6 +624,7 @@ impl Default for UiTheme {
             tooltip_delay: 0.5,
             transition: super::UiTransition::NONE,
             press_scale: 1.0,
+            palette: PALETTE_DARK.map(Color::hex),
         }
     }
 }
@@ -647,6 +668,7 @@ impl UiTheme {
             title: Color::rgb(0.05, 0.06, 0.09),
             border_width: 1.0,
             radius: 4.0,
+            palette: PALETTE_LIGHT.map(Color::hex),
             ..Self::default()
         }
     }
@@ -703,6 +725,8 @@ impl UiTheme {
                 (Color::rgba(0.0, 0.0, 0.0, 0.0), 0.0)
             }
             UiWidget::List => (self.panel, self.border_width),
+            // A table's rows are a list on it; a chart is drawn on a panel.
+            UiWidget::Table | UiWidget::Chart => (self.panel, self.border_width),
             // A pop-up floats over panels: a control's color and at least a
             // one unit border.
             UiWidget::Menu => (self.control, self.border_width.max(1.0)),

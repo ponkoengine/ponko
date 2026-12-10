@@ -7505,6 +7505,10 @@ pub ponko::prelude::UiEvent::Dropped(ponko::prelude::UiId, ponko::prelude::UiId)
 pub ponko::prelude::UiEvent::LinkClicked(ponko::prelude::UiId, u32)
 pub ponko::prelude::UiEvent::RowsShown(ponko::prelude::UiId)
 pub ponko::prelude::UiEvent::ScreenPopped(ponko::prelude::UiId)
+pub ponko::prelude::UiEvent::Sorted
+pub ponko::prelude::UiEvent::Sorted::column: u32
+pub ponko::prelude::UiEvent::Sorted::direction: ponko::ui::UiSortDirection
+pub ponko::prelude::UiEvent::Sorted::table: ponko::prelude::UiId
 pub ponko::prelude::UiEvent::Submitted(ponko::prelude::UiId)
 impl ponko::prelude::UiEvent
 pub fn ponko::prelude::UiEvent::clicked(self) -> core::option::Option<ponko::prelude::UiId>
@@ -8319,6 +8323,26 @@ pub fn ponko::prelude::Ui::value(&self, ponko::prelude::UiId) -> core::option::O
 pub fn ponko::prelude::Ui::wants_keyboard(&self) -> bool
 pub fn ponko::prelude::Ui::wants_pointer(&self) -> bool
 impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::add_series(&mut self, ponko::prelude::UiId, impl core::convert::AsRef<str>) -> usize
+pub fn ponko::prelude::Ui::bar_chart(&mut self, ponko::prelude::UiId) -> ponko::ui::UiBuilder<'_>
+pub fn ponko::prelude::Ui::chart_categories(&self, ponko::prelude::UiId) -> core::option::Option<&[alloc::string::String]>
+pub fn ponko::prelude::Ui::chart_options(&self, ponko::prelude::UiId) -> core::option::Option<ponko::ui::UiChartOptions>
+pub fn ponko::prelude::Ui::chart_plot(&self, ponko::prelude::UiId) -> core::option::Option<ponko::camera::Rect>
+pub fn ponko::prelude::Ui::chart_point_at(&self, ponko::prelude::UiId, glam::f32::vec2::Vec2) -> core::option::Option<(usize, usize)>
+pub fn ponko::prelude::Ui::chart_shown_point(&self, ponko::prelude::UiId) -> core::option::Option<(usize, usize)>
+pub fn ponko::prelude::Ui::chart_x_ticks(&self, ponko::prelude::UiId) -> impl core::iter::traits::iterator::Iterator<Item = f64> + '_
+pub fn ponko::prelude::Ui::chart_y_labels(&self, ponko::prelude::UiId) -> impl core::iter::traits::iterator::Iterator<Item = &str> + '_
+pub fn ponko::prelude::Ui::chart_y_ticks(&self, ponko::prelude::UiId) -> impl core::iter::traits::iterator::Iterator<Item = f64> + '_
+pub fn ponko::prelude::Ui::line_chart(&mut self, ponko::prelude::UiId) -> ponko::ui::UiBuilder<'_>
+pub fn ponko::prelude::Ui::push_series(&mut self, ponko::prelude::UiId, usize, f64)
+pub fn ponko::prelude::Ui::series_label(&self, ponko::prelude::UiId, usize) -> core::option::Option<ponko::prelude::UiId>
+pub fn ponko::prelude::Ui::series_len(&self, ponko::prelude::UiId, usize) -> core::option::Option<usize>
+pub fn ponko::prelude::Ui::series_value(&self, ponko::prelude::UiId, usize, usize) -> core::option::Option<f64>
+pub fn ponko::prelude::Ui::set_chart_categories<S: core::convert::AsRef<str>>(&mut self, ponko::prelude::UiId, impl core::iter::traits::collect::IntoIterator<Item = S>)
+pub fn ponko::prelude::Ui::set_chart_options(&mut self, ponko::prelude::UiId, ponko::ui::UiChartOptions)
+pub fn ponko::prelude::Ui::set_series(&mut self, ponko::prelude::UiId, usize, &[f64])
+pub fn ponko::prelude::Ui::sparkline(&mut self, ponko::prelude::UiId) -> ponko::ui::UiBuilder<'_>
+impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::animate(&mut self, ponko::prelude::UiId, ponko::ui::UiTween)
 pub fn ponko::prelude::Ui::clock(&self) -> f64
 pub fn ponko::prelude::Ui::drawn(&self, ponko::prelude::UiId) -> core::option::Option<ponko::ui::UiDrawn>
@@ -8443,6 +8467,26 @@ impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::localize(&mut self, &ponko::locale::Strings)
 pub fn ponko::prelude::Ui::set_text_key(&mut self, ponko::prelude::UiId, &str, &[(&str, ponko::locale::Arg)])
 pub fn ponko::prelude::Ui::text_key(&self, ponko::prelude::UiId) -> core::option::Option<&str>
+impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::scroll_to_row(&mut self, ponko::prelude::UiId, usize)
+pub fn ponko::prelude::Ui::set_table_cells(&mut self, ponko::prelude::UiId, usize, impl core::ops::function::Fn(&mut ponko::prelude::Ui, ponko::prelude::UiId) -> ponko::prelude::UiId + core::marker::Send + core::marker::Sync + 'static)
+pub fn ponko::prelude::Ui::set_table_columns(&mut self, ponko::prelude::UiId, impl core::iter::traits::collect::IntoIterator<Item = ponko::ui::UiColumn>)
+pub fn ponko::prelude::Ui::set_table_len(&mut self, ponko::prelude::UiId, usize)
+pub fn ponko::prelude::Ui::set_table_options(&mut self, ponko::prelude::UiId, ponko::ui::UiTableOptions)
+pub fn ponko::prelude::Ui::set_table_selection(&mut self, ponko::prelude::UiId, core::ops::range::Range<usize>)
+pub fn ponko::prelude::Ui::set_table_sort(&mut self, ponko::prelude::UiId, core::option::Option<(usize, ponko::ui::UiSortDirection)>)
+pub fn ponko::prelude::Ui::table(&mut self, ponko::prelude::UiId, impl core::iter::traits::collect::IntoIterator<Item = ponko::ui::UiColumn>) -> ponko::ui::UiBuilder<'_>
+pub fn ponko::prelude::Ui::table_body(&self, ponko::prelude::UiId) -> core::option::Option<ponko::prelude::UiId>
+pub fn ponko::prelude::Ui::table_cell(&self, ponko::prelude::UiId, usize, usize) -> core::option::Option<ponko::prelude::UiId>
+pub fn ponko::prelude::Ui::table_column_width(&self, ponko::prelude::UiId, usize) -> core::option::Option<f32>
+pub fn ponko::prelude::Ui::table_columns(&self, ponko::prelude::UiId) -> core::option::Option<&[ponko::ui::UiColumn]>
+pub fn ponko::prelude::Ui::table_header(&self, ponko::prelude::UiId, usize) -> core::option::Option<ponko::prelude::UiId>
+pub fn ponko::prelude::Ui::table_len(&self, ponko::prelude::UiId) -> core::option::Option<usize>
+pub fn ponko::prelude::Ui::table_options(&self, ponko::prelude::UiId) -> core::option::Option<ponko::ui::UiTableOptions>
+pub fn ponko::prelude::Ui::table_row_of(&self, ponko::prelude::UiId) -> core::option::Option<usize>
+pub fn ponko::prelude::Ui::table_selection(&self, ponko::prelude::UiId) -> core::ops::range::Range<usize>
+pub fn ponko::prelude::Ui::table_shown(&self, ponko::prelude::UiId) -> core::ops::range::Range<usize>
+pub fn ponko::prelude::Ui::table_sort(&self, ponko::prelude::UiId) -> core::option::Option<(usize, ponko::ui::UiSortDirection)>
 impl core::default::Default for ponko::prelude::Ui
 pub fn ponko::prelude::Ui::default() -> Self
 impl core::marker::Send for ponko::prelude::Ui
@@ -11490,6 +11534,23 @@ impl core::hash::Hash for ponko::ui::UiAxis
 pub fn ponko::ui::UiAxis::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::ui::UiAxis
 impl core::marker::StructuralPartialEq for ponko::ui::UiAxis
+#[non_exhaustive] pub enum ponko::ui::UiChartKind
+pub ponko::ui::UiChartKind::Bar
+pub ponko::ui::UiChartKind::Line
+pub ponko::ui::UiChartKind::StackedBar
+impl core::clone::Clone for ponko::ui::UiChartKind
+pub fn ponko::ui::UiChartKind::clone(&self) -> Self
+impl core::cmp::Eq for ponko::ui::UiChartKind
+impl core::cmp::PartialEq for ponko::ui::UiChartKind
+pub fn ponko::ui::UiChartKind::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::ui::UiChartKind
+pub fn ponko::ui::UiChartKind::default() -> Self
+impl core::fmt::Debug for ponko::ui::UiChartKind
+pub fn ponko::ui::UiChartKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::ui::UiChartKind
+pub fn ponko::ui::UiChartKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::ui::UiChartKind
+impl core::marker::StructuralPartialEq for ponko::ui::UiChartKind
 #[non_exhaustive] pub enum ponko::ui::UiEvent
 pub ponko::ui::UiEvent::AnimationDone(ponko::prelude::UiId)
 pub ponko::ui::UiEvent::Changed(ponko::prelude::UiId)
@@ -11502,6 +11563,10 @@ pub ponko::ui::UiEvent::Dropped(ponko::prelude::UiId, ponko::prelude::UiId)
 pub ponko::ui::UiEvent::LinkClicked(ponko::prelude::UiId, u32)
 pub ponko::ui::UiEvent::RowsShown(ponko::prelude::UiId)
 pub ponko::ui::UiEvent::ScreenPopped(ponko::prelude::UiId)
+pub ponko::ui::UiEvent::Sorted
+pub ponko::ui::UiEvent::Sorted::column: u32
+pub ponko::ui::UiEvent::Sorted::direction: ponko::ui::UiSortDirection
+pub ponko::ui::UiEvent::Sorted::table: ponko::prelude::UiId
 pub ponko::ui::UiEvent::Submitted(ponko::prelude::UiId)
 impl ponko::prelude::UiEvent
 pub fn ponko::prelude::UiEvent::clicked(self) -> core::option::Option<ponko::prelude::UiId>
@@ -11570,8 +11635,10 @@ impl core::marker::Copy for ponko::ui::UiRepeat
 impl core::marker::StructuralPartialEq for ponko::ui::UiRepeat
 #[non_exhaustive] pub enum ponko::ui::UiRole
 pub ponko::ui::UiRole::Button
+pub ponko::ui::UiRole::Chart
 pub ponko::ui::UiRole::CheckBox
 pub ponko::ui::UiRole::ColorWell
+pub ponko::ui::UiRole::ColumnHeader
 pub ponko::ui::UiRole::ComboBox
 pub ponko::ui::UiRole::Dialog
 pub ponko::ui::UiRole::Grid
@@ -11594,6 +11661,9 @@ pub ponko::ui::UiRole::Splitter
 pub ponko::ui::UiRole::Tab
 pub ponko::ui::UiRole::TabList
 pub ponko::ui::UiRole::TabPanel
+pub ponko::ui::UiRole::Table
+pub ponko::ui::UiRole::TableCell
+pub ponko::ui::UiRole::TableRow
 pub ponko::ui::UiRole::TextInput
 pub ponko::ui::UiRole::Window
 impl ponko::ui::UiRole
@@ -11610,6 +11680,22 @@ impl core::hash::Hash for ponko::ui::UiRole
 pub fn ponko::ui::UiRole::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::ui::UiRole
 impl core::marker::StructuralPartialEq for ponko::ui::UiRole
+pub enum ponko::ui::UiSortDirection
+pub ponko::ui::UiSortDirection::Ascending
+pub ponko::ui::UiSortDirection::Descending
+impl ponko::ui::UiSortDirection
+pub fn ponko::ui::UiSortDirection::reversed(self) -> Self
+impl core::clone::Clone for ponko::ui::UiSortDirection
+pub fn ponko::ui::UiSortDirection::clone(&self) -> Self
+impl core::cmp::Eq for ponko::ui::UiSortDirection
+impl core::cmp::PartialEq for ponko::ui::UiSortDirection
+pub fn ponko::ui::UiSortDirection::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::ui::UiSortDirection
+pub fn ponko::ui::UiSortDirection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::ui::UiSortDirection
+pub fn ponko::ui::UiSortDirection::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::ui::UiSortDirection
+impl core::marker::StructuralPartialEq for ponko::ui::UiSortDirection
 #[non_exhaustive] pub enum ponko::ui::UiValue
 pub ponko::ui::UiValue::Color(ponko::color::Color)
 pub ponko::ui::UiValue::Number(f32)
@@ -11630,6 +11716,7 @@ impl core::marker::Copy for ponko::ui::UiValue
 impl core::marker::StructuralPartialEq for ponko::ui::UiValue
 #[non_exhaustive] pub enum ponko::ui::UiWidget
 pub ponko::ui::UiWidget::Button
+pub ponko::ui::UiWidget::Chart
 pub ponko::ui::UiWidget::ColorArea
 pub ponko::ui::UiWidget::ColorPicker
 pub ponko::ui::UiWidget::ColorSlider
@@ -11652,6 +11739,7 @@ pub ponko::ui::UiWidget::Spinner
 pub ponko::ui::UiWidget::Split
 pub ponko::ui::UiWidget::Splitter
 pub ponko::ui::UiWidget::Tab
+pub ponko::ui::UiWidget::Table
 pub ponko::ui::UiWidget::Tabs
 pub ponko::ui::UiWidget::TextInput
 pub ponko::ui::UiWidget::Toggle
@@ -11729,6 +11817,26 @@ pub fn ponko::prelude::Ui::top_screen(&self) -> core::option::Option<ponko::prel
 pub fn ponko::prelude::Ui::value(&self, ponko::prelude::UiId) -> core::option::Option<f32>
 pub fn ponko::prelude::Ui::wants_keyboard(&self) -> bool
 pub fn ponko::prelude::Ui::wants_pointer(&self) -> bool
+impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::add_series(&mut self, ponko::prelude::UiId, impl core::convert::AsRef<str>) -> usize
+pub fn ponko::prelude::Ui::bar_chart(&mut self, ponko::prelude::UiId) -> ponko::ui::UiBuilder<'_>
+pub fn ponko::prelude::Ui::chart_categories(&self, ponko::prelude::UiId) -> core::option::Option<&[alloc::string::String]>
+pub fn ponko::prelude::Ui::chart_options(&self, ponko::prelude::UiId) -> core::option::Option<ponko::ui::UiChartOptions>
+pub fn ponko::prelude::Ui::chart_plot(&self, ponko::prelude::UiId) -> core::option::Option<ponko::camera::Rect>
+pub fn ponko::prelude::Ui::chart_point_at(&self, ponko::prelude::UiId, glam::f32::vec2::Vec2) -> core::option::Option<(usize, usize)>
+pub fn ponko::prelude::Ui::chart_shown_point(&self, ponko::prelude::UiId) -> core::option::Option<(usize, usize)>
+pub fn ponko::prelude::Ui::chart_x_ticks(&self, ponko::prelude::UiId) -> impl core::iter::traits::iterator::Iterator<Item = f64> + '_
+pub fn ponko::prelude::Ui::chart_y_labels(&self, ponko::prelude::UiId) -> impl core::iter::traits::iterator::Iterator<Item = &str> + '_
+pub fn ponko::prelude::Ui::chart_y_ticks(&self, ponko::prelude::UiId) -> impl core::iter::traits::iterator::Iterator<Item = f64> + '_
+pub fn ponko::prelude::Ui::line_chart(&mut self, ponko::prelude::UiId) -> ponko::ui::UiBuilder<'_>
+pub fn ponko::prelude::Ui::push_series(&mut self, ponko::prelude::UiId, usize, f64)
+pub fn ponko::prelude::Ui::series_label(&self, ponko::prelude::UiId, usize) -> core::option::Option<ponko::prelude::UiId>
+pub fn ponko::prelude::Ui::series_len(&self, ponko::prelude::UiId, usize) -> core::option::Option<usize>
+pub fn ponko::prelude::Ui::series_value(&self, ponko::prelude::UiId, usize, usize) -> core::option::Option<f64>
+pub fn ponko::prelude::Ui::set_chart_categories<S: core::convert::AsRef<str>>(&mut self, ponko::prelude::UiId, impl core::iter::traits::collect::IntoIterator<Item = S>)
+pub fn ponko::prelude::Ui::set_chart_options(&mut self, ponko::prelude::UiId, ponko::ui::UiChartOptions)
+pub fn ponko::prelude::Ui::set_series(&mut self, ponko::prelude::UiId, usize, &[f64])
+pub fn ponko::prelude::Ui::sparkline(&mut self, ponko::prelude::UiId) -> ponko::ui::UiBuilder<'_>
 impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::animate(&mut self, ponko::prelude::UiId, ponko::ui::UiTween)
 pub fn ponko::prelude::Ui::clock(&self) -> f64
@@ -11854,6 +11962,26 @@ impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::localize(&mut self, &ponko::locale::Strings)
 pub fn ponko::prelude::Ui::set_text_key(&mut self, ponko::prelude::UiId, &str, &[(&str, ponko::locale::Arg)])
 pub fn ponko::prelude::Ui::text_key(&self, ponko::prelude::UiId) -> core::option::Option<&str>
+impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::scroll_to_row(&mut self, ponko::prelude::UiId, usize)
+pub fn ponko::prelude::Ui::set_table_cells(&mut self, ponko::prelude::UiId, usize, impl core::ops::function::Fn(&mut ponko::prelude::Ui, ponko::prelude::UiId) -> ponko::prelude::UiId + core::marker::Send + core::marker::Sync + 'static)
+pub fn ponko::prelude::Ui::set_table_columns(&mut self, ponko::prelude::UiId, impl core::iter::traits::collect::IntoIterator<Item = ponko::ui::UiColumn>)
+pub fn ponko::prelude::Ui::set_table_len(&mut self, ponko::prelude::UiId, usize)
+pub fn ponko::prelude::Ui::set_table_options(&mut self, ponko::prelude::UiId, ponko::ui::UiTableOptions)
+pub fn ponko::prelude::Ui::set_table_selection(&mut self, ponko::prelude::UiId, core::ops::range::Range<usize>)
+pub fn ponko::prelude::Ui::set_table_sort(&mut self, ponko::prelude::UiId, core::option::Option<(usize, ponko::ui::UiSortDirection)>)
+pub fn ponko::prelude::Ui::table(&mut self, ponko::prelude::UiId, impl core::iter::traits::collect::IntoIterator<Item = ponko::ui::UiColumn>) -> ponko::ui::UiBuilder<'_>
+pub fn ponko::prelude::Ui::table_body(&self, ponko::prelude::UiId) -> core::option::Option<ponko::prelude::UiId>
+pub fn ponko::prelude::Ui::table_cell(&self, ponko::prelude::UiId, usize, usize) -> core::option::Option<ponko::prelude::UiId>
+pub fn ponko::prelude::Ui::table_column_width(&self, ponko::prelude::UiId, usize) -> core::option::Option<f32>
+pub fn ponko::prelude::Ui::table_columns(&self, ponko::prelude::UiId) -> core::option::Option<&[ponko::ui::UiColumn]>
+pub fn ponko::prelude::Ui::table_header(&self, ponko::prelude::UiId, usize) -> core::option::Option<ponko::prelude::UiId>
+pub fn ponko::prelude::Ui::table_len(&self, ponko::prelude::UiId) -> core::option::Option<usize>
+pub fn ponko::prelude::Ui::table_options(&self, ponko::prelude::UiId) -> core::option::Option<ponko::ui::UiTableOptions>
+pub fn ponko::prelude::Ui::table_row_of(&self, ponko::prelude::UiId) -> core::option::Option<usize>
+pub fn ponko::prelude::Ui::table_selection(&self, ponko::prelude::UiId) -> core::ops::range::Range<usize>
+pub fn ponko::prelude::Ui::table_shown(&self, ponko::prelude::UiId) -> core::ops::range::Range<usize>
+pub fn ponko::prelude::Ui::table_sort(&self, ponko::prelude::UiId) -> core::option::Option<(usize, ponko::ui::UiSortDirection)>
 impl core::default::Default for ponko::prelude::Ui
 pub fn ponko::prelude::Ui::default() -> Self
 impl core::marker::Send for ponko::prelude::Ui
@@ -11961,6 +12089,8 @@ pub fn ponko::ui::UiBuilder<'_>::texture_state_tint(self, bool) -> Self
 pub fn ponko::ui::UiBuilder<'_>::value(self, f32) -> Self
 pub fn ponko::ui::UiBuilder<'_>::wrap(self) -> Self
 impl ponko::ui::UiBuilder<'_>
+pub fn ponko::ui::UiBuilder<'_>::chart_options(self, ponko::ui::UiChartOptions) -> Self
+impl ponko::ui::UiBuilder<'_>
 pub fn ponko::ui::UiBuilder<'_>::context_menu<S: core::convert::AsRef<str>>(self, impl core::iter::traits::collect::IntoIterator<Item = S>) -> Self
 pub fn ponko::ui::UiBuilder<'_>::draggable(self) -> Self
 pub fn ponko::ui::UiBuilder<'_>::drop_target(self) -> Self
@@ -11969,6 +12099,46 @@ pub fn ponko::ui::UiBuilder<'_>::range(self, f64, f64) -> Self
 pub fn ponko::ui::UiBuilder<'_>::selected(self, usize) -> Self
 pub fn ponko::ui::UiBuilder<'_>::step(self, f64) -> Self
 pub fn ponko::ui::UiBuilder<'_>::tooltip(self, impl core::convert::AsRef<str>) -> Self
+impl ponko::ui::UiBuilder<'_>
+pub fn ponko::ui::UiBuilder<'_>::table_options(self, ponko::ui::UiTableOptions) -> Self
+#[non_exhaustive] pub struct ponko::ui::UiChartOptions
+pub ponko::ui::UiChartOptions::axes: bool
+pub ponko::ui::UiChartOptions::capacity: usize
+pub ponko::ui::UiChartOptions::fill: bool
+pub ponko::ui::UiChartOptions::grid: bool
+pub ponko::ui::UiChartOptions::kind: ponko::ui::UiChartKind
+pub ponko::ui::UiChartOptions::legend: bool
+pub ponko::ui::UiChartOptions::line_width: f32
+pub ponko::ui::UiChartOptions::points: bool
+pub ponko::ui::UiChartOptions::tooltip: bool
+pub ponko::ui::UiChartOptions::x_start: f64
+pub ponko::ui::UiChartOptions::x_step: f64
+pub ponko::ui::UiChartOptions::y_range: core::option::Option<(f64, f64)>
+impl ponko::ui::UiChartOptions
+pub fn ponko::ui::UiChartOptions::bars() -> Self
+pub fn ponko::ui::UiChartOptions::sparkline() -> Self
+pub fn ponko::ui::UiChartOptions::with_axes(self, bool) -> Self
+pub fn ponko::ui::UiChartOptions::with_capacity(self, usize) -> Self
+pub fn ponko::ui::UiChartOptions::with_fill(self, bool) -> Self
+pub fn ponko::ui::UiChartOptions::with_grid(self, bool) -> Self
+pub fn ponko::ui::UiChartOptions::with_kind(self, ponko::ui::UiChartKind) -> Self
+pub fn ponko::ui::UiChartOptions::with_legend(self, bool) -> Self
+pub fn ponko::ui::UiChartOptions::with_line_width(self, f32) -> Self
+pub fn ponko::ui::UiChartOptions::with_points(self, bool) -> Self
+pub fn ponko::ui::UiChartOptions::with_tooltip(self, bool) -> Self
+pub fn ponko::ui::UiChartOptions::with_x_start(self, f64) -> Self
+pub fn ponko::ui::UiChartOptions::with_x_step(self, f64) -> Self
+pub fn ponko::ui::UiChartOptions::with_y_range(self, core::option::Option<(f64, f64)>) -> Self
+impl core::clone::Clone for ponko::ui::UiChartOptions
+pub fn ponko::ui::UiChartOptions::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::ui::UiChartOptions
+pub fn ponko::ui::UiChartOptions::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::ui::UiChartOptions
+pub fn ponko::ui::UiChartOptions::default() -> Self
+impl core::fmt::Debug for ponko::ui::UiChartOptions
+pub fn ponko::ui::UiChartOptions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::ui::UiChartOptions
+impl core::marker::StructuralPartialEq for ponko::ui::UiChartOptions
 #[non_exhaustive] pub struct ponko::ui::UiColorPickerOptions
 pub ponko::ui::UiColorPickerOptions::alpha: bool
 pub ponko::ui::UiColorPickerOptions::area_height: f32
@@ -12011,6 +12181,31 @@ impl core::fmt::Debug for ponko::ui::UiColorPickerParts
 pub fn ponko::ui::UiColorPickerParts::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::ui::UiColorPickerParts
 impl core::marker::StructuralPartialEq for ponko::ui::UiColorPickerParts
+#[non_exhaustive] pub struct ponko::ui::UiColumn
+pub ponko::ui::UiColumn::align: ponko::text::TextAlign
+pub ponko::ui::UiColumn::flex: f32
+pub ponko::ui::UiColumn::min_width: f32
+pub ponko::ui::UiColumn::resizable: bool
+pub ponko::ui::UiColumn::sortable: bool
+pub ponko::ui::UiColumn::title: alloc::string::String
+pub ponko::ui::UiColumn::width: f32
+impl ponko::ui::UiColumn
+pub fn ponko::ui::UiColumn::new(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn ponko::ui::UiColumn::with_align(self, ponko::text::TextAlign) -> Self
+pub fn ponko::ui::UiColumn::with_flex(self, f32) -> Self
+pub fn ponko::ui::UiColumn::with_min_width(self, f32) -> Self
+pub fn ponko::ui::UiColumn::with_resizable(self, bool) -> Self
+pub fn ponko::ui::UiColumn::with_sortable(self, bool) -> Self
+pub fn ponko::ui::UiColumn::with_width(self, f32) -> Self
+impl core::clone::Clone for ponko::ui::UiColumn
+pub fn ponko::ui::UiColumn::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::ui::UiColumn
+pub fn ponko::ui::UiColumn::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::ui::UiColumn
+pub fn ponko::ui::UiColumn::default() -> Self
+impl core::fmt::Debug for ponko::ui::UiColumn
+pub fn ponko::ui::UiColumn::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::ui::UiColumn
 pub struct ponko::ui::UiDrawn
 pub ponko::ui::UiDrawn::fill: ponko::color::Color
 pub ponko::ui::UiDrawn::opacity: f32
@@ -12197,6 +12392,26 @@ impl core::fmt::Debug for ponko::ui::UiStyle
 pub fn ponko::ui::UiStyle::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::ui::UiStyle
 impl core::marker::StructuralPartialEq for ponko::ui::UiStyle
+#[non_exhaustive] pub struct ponko::ui::UiTableOptions
+pub ponko::ui::UiTableOptions::header_height: f32
+pub ponko::ui::UiTableOptions::multi_select: bool
+pub ponko::ui::UiTableOptions::row_height: f32
+pub ponko::ui::UiTableOptions::zebra: bool
+impl ponko::ui::UiTableOptions
+pub fn ponko::ui::UiTableOptions::with_header_height(self, f32) -> Self
+pub fn ponko::ui::UiTableOptions::with_multi_select(self, bool) -> Self
+pub fn ponko::ui::UiTableOptions::with_row_height(self, f32) -> Self
+pub fn ponko::ui::UiTableOptions::with_zebra(self, bool) -> Self
+impl core::clone::Clone for ponko::ui::UiTableOptions
+pub fn ponko::ui::UiTableOptions::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::ui::UiTableOptions
+pub fn ponko::ui::UiTableOptions::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::ui::UiTableOptions
+pub fn ponko::ui::UiTableOptions::default() -> Self
+impl core::fmt::Debug for ponko::ui::UiTableOptions
+pub fn ponko::ui::UiTableOptions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::ui::UiTableOptions
+impl core::marker::StructuralPartialEq for ponko::ui::UiTableOptions
 pub struct ponko::ui::UiTheme
 pub ponko::ui::UiTheme::accent: ponko::color::Color
 pub ponko::ui::UiTheme::border_width: f32
@@ -12204,6 +12419,7 @@ pub ponko::ui::UiTheme::control: ponko::color::Color
 pub ponko::ui::UiTheme::disabled: ponko::color::Color
 pub ponko::ui::UiTheme::font: ponko::text::Font
 pub ponko::ui::UiTheme::hover: ponko::color::Color
+pub ponko::ui::UiTheme::palette: [ponko::color::Color; 8]
 pub ponko::ui::UiTheme::panel: ponko::color::Color
 pub ponko::ui::UiTheme::press_scale: f32
 pub ponko::ui::UiTheme::pressed: ponko::color::Color

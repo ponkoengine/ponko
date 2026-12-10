@@ -50,6 +50,11 @@ fn role(role: UiRole) -> Role {
         UiRole::Splitter => Role::Splitter,
         UiRole::Window => Role::Window,
         UiRole::ColorWell => Role::ColorWell,
+        UiRole::Table => Role::Table,
+        UiRole::TableRow => Role::Row,
+        UiRole::TableCell => Role::Cell,
+        UiRole::ColumnHeader => Role::ColumnHeader,
+        UiRole::Chart => Role::Figure,
     }
 }
 
@@ -97,7 +102,12 @@ fn node(n: &UiAccessNode) -> Node {
             node.set_numeric_value_step(*step);
         }
     }
-    if n.selected || matches!(n.role, UiRole::Tab | UiRole::ListItem | UiRole::GridCell) {
+    if n.selected
+        || matches!(
+            n.role,
+            UiRole::Tab | UiRole::ListItem | UiRole::GridCell | UiRole::TableRow
+        )
+    {
         node.set_selected(n.selected);
     }
     if let Some(open) = n.expanded {

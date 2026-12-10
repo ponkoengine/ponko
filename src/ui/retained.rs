@@ -175,6 +175,12 @@ pub enum UiWidget {
     ColorArea,
     /// A [`ColorPicker`](Self::ColorPicker)'s hue or opacity strip.
     ColorSlider,
+    /// Rows of any length under a header of columns the player sorts by and
+    /// resizes; only the rows on screen are nodes ([`Ui::table`]).
+    Table,
+    /// A line chart, a bar chart or a sparkline of number series
+    /// ([`Ui::line_chart`], [`Ui::bar_chart`], [`Ui::sparkline`]).
+    Chart,
 }
 
 /// Visual style, independent of Taffy's layout style. A texture with
@@ -458,6 +464,32 @@ pub enum UiEvent {
     /// assert!(ui.color(paint).unwrap().r < 1.0, "darker");
     /// ```
     ColorCommitted(UiId),
+    /// The player chose how a table ([`Ui::table`]) is sorted: clicked a
+    /// column's header (or confirmed it with the keyboard or a gamepad).
+    /// The table orders nothing itself: sort the rows and fill them again.
+    /// [`Ui::table_sort`] reads it back.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::ui::{Ui, UiColumn, UiEvent, UiInput, UiLayout, UiSortDirection};
+    /// let mut ui = Ui::default();
+    /// let root = ui.root().layout(UiLayout::fill()).id();
+    /// let table = ui.table(root, [UiColumn::new("Name"), UiColumn::new("Gold")]).layout(UiLayout::fill()).id();
+    /// ui.push_modeless(root);
+    /// ui.layout(vec2(320.0, 240.0));
+    /// let gold = ui.table_header(table, 1).unwrap();
+    /// ui.set_focus(gold);
+    /// ui.frame(vec2(320.0, 240.0), &UiInput { confirm: true, ..Default::default() });
+    /// let sorted = UiEvent::Sorted { table, column: 1, direction: UiSortDirection::Ascending };
+    /// assert!(ui.events().any(|e| e == sorted));
+    /// ```
+    Sorted {
+        /// The table.
+        table: UiId,
+        /// The column, counted from 0.
+        column: u32,
+        /// Which way.
+        direction: super::UiSortDirection,
+    },
 }
 
 impl UiEvent {
@@ -747,6 +779,9 @@ pub(super) enum Drag {
     Window(UiId, super::window::Grab),
     /// A colour picker's square or strip, held.
     Color(UiId),
+    /// A table's column edge, held: the table, the column, the pointer's
+    /// x and the column's width when it was pressed.
+    Column(UiId, usize, f32, f32),
 }
 
 /// The screen's UI: `ctx.ui`. An owned widget tree and screen stack: build
@@ -1043,7 +1078,8 @@ impl Ui {
             | Drag::Split(n)
             | Drag::Item(n, _)
             | Drag::Window(n, _)
-            | Drag::Color(n) => n == id,
+            | Drag::Color(n)
+            | Drag::Column(n, ..) => n == id,
         }) {
             self.drag = None;
         }
@@ -1067,6 +1103,7 @@ impl Ui {
             | UiEvent::ColorChanged(n)
             | UiEvent::ColorCommitted(n) => *n != id,
             UiEvent::Dropped(a, b) => *a != id && *b != id,
+            UiEvent::Sorted { table, .. } => *table != id,
         });
         self.widget_removed(id);
         self.window_removed(id);
@@ -1944,10 +1981,21 @@ impl Ui {
             self.sync_windows();
             self.compute_layout(viewport);
         }
-        // A list that shows other items than its rows held is laid out again.
-        if self.sync_lists() {
+        // A list that shows other items than its rows held is laid out
+        // again, as is a table whose columns or rows changed.
+        let lists = self.sync_lists();
+        let tables = self.sync_tables();
+        if tables | lists {
             self.compute_layout(viewport);
         }
+        // A table that restyled itself (its first layout, new columns) gave
+        // its rows another height: they are counted again, in this layout.
+        if tables && self.sync_lists() {
+            self.sync_tables();
+            self.compute_layout(viewport);
+        }
+        // Charts fit their data to where they were laid out.
+        self.sync_charts();
         if self.focus.is_some_and(|id| !self.focusable(id)) {
             self.focus = None;
         }
@@ -2351,6 +2399,11 @@ impl Ui {
                     Drag::Split(id) => self.drag_split(id, input.pointer),
                     Drag::Window(id, grab) => self.drag_window(id, grab, input.pointer),
                     Drag::Color(id) => self.drag_color(id, input.pointer),
+                    Drag::Column(table, column, start, width) => {
+                        // A column's edge resizes it: letting go doesn't sort.
+                        self.drag_column(table, column, input.pointer.x - start, width);
+                        self.pressed = None;
+                    }
                     Drag::Item(id, start) => {
                         if (input.pointer - start).length() > 6.0 * self.scale {
                             self.widgets.dragging = Some(id);
@@ -2417,6 +2470,7 @@ impl Ui {
         }
         self.apply_composition(input);
         self.frame_widgets();
+        self.frame_data_widgets(input);
     }
     /// The end of a frame cut short (a cancel, a listening field, a press
     /// outside a pop-up): fresh layout, the IME, the widgets' bookkeeping.
@@ -2424,6 +2478,7 @@ impl Ui {
         self.layout(viewport);
         self.apply_composition(input);
         self.frame_widgets();
+        self.frame_data_widgets(input);
     }
     fn reveal_focus(&mut self) {
         let Some(id) = self.focus else { return };

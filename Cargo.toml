@@ -915,4 +915,7 @@ name = "ui_menu"
 name = "ui_widgets"
 
 [[example]]
+name = "ui_data"
+
+[[example]]
 name = "ui_windows"

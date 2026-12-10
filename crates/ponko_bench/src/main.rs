@@ -56,6 +56,7 @@ mod sprites;
 mod streaming;
 mod text;
 mod tilemap;
+mod ui_data;
 mod ui_draw;
 mod ui_list;
 #[cfg(feature = "video")]
@@ -319,6 +320,7 @@ fn main() {
     tilemap::run(&mut b);
     text::run(&mut b);
     ui_list::run(&mut b);
+    ui_data::run(&mut b);
     ui_draw::run(&mut b);
     frame2d::run(&mut b);
     sparse_set::run(&mut b);
