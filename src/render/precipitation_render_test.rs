@@ -228,10 +228,12 @@ fn a_camera_far_from_the_origin_sees_what_one_at_zero_does() {
 }
 
 /// Allocations of whole drawn frames on the game's thread, after a warm-up,
-/// with the camera moving and turning and the intensity changing every
-/// frame: rain with a cover grid against the same scene without it. The
-/// graphics library's own allocations are in both; what precipitation adds
-/// must be nothing.
+/// with the camera moving, turning and climbing (from drops round it to the
+/// distant layer and back) and the wind changing every frame, through the
+/// main view, a window view and a target camera: rain with a cover grid
+/// and a map against the same scene and views without it. The graphics
+/// library's own allocations are in both; what precipitation adds must be
+/// nothing.
 #[test]
 fn falling_rain_allocates_nothing_per_frame() {
     use crate::perf::GpuTiming;
@@ -243,18 +245,41 @@ fn falling_rain_allocates_nothing_per_frame() {
             r.gpu_timing_pinned = false;
         }
         ctx.perf.set_gpu_timing(GpuTiming::Off);
-        let material = ctx.gfx.create_material(MaterialDesc::default());
+        let material = ctx.gfx.create_material(MaterialDesc::default().with_weathering(1.0));
         let cube = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        // A window view and a target camera, both drawing every frame.
+        ctx.scene3d.camera.rect = crate::camera::Viewport::split(2, 0);
+        let mut second = ctx.scene3d.camera;
+        second.rect = crate::camera::Viewport::split(2, 1);
+        second.position = vec3(40.0, 2.0, 0.0);
+        ctx.scene3d.views.push(crate::d3::View::new(second));
+        let target = ctx.gfx.create_render_target(32, 32);
+        let mut seen = ctx.scene3d.camera;
+        seen.rect = crate::camera::Viewport::FULL;
+        seen.position = vec3(-40.0, 2.0, 0.0);
+        ctx.scene3d
+            .passes
+            .target_cameras
+            .push(crate::render::TargetCamera::new(seen, target));
         // In front of the camera all along, so both runs draw the 3D frame.
         let shown = ctx
             .world
             .spawn((crate::d3::Transform::at(vec3(0.0, 0.0, -5.0)), Model::new(cube)));
+        // And one in front of the window view: it draws its frame in both runs.
+        let shown_too = ctx
+            .world
+            .spawn((crate::d3::Transform::at(vec3(40.0, 2.0, -5.0)), Model::new(cube)));
         if rain {
             let cover = PrecipitationCover::new(vec2(-10.0, -10.0), 1.0, 20, vec![f32::NEG_INFINITY; 400]);
+            let map = PrecipitationMap::new(vec2(-500.0, -500.0), 50.0, 21, vec![0.7; 441]);
             ctx.scene3d.precipitation = Some(
                 Precipitation::rain()
                     .with_cover(cover)
-                    .with_fade(1.0)
+                    .with_map(map)
+                    .with_fade(0.5)
+                    // Soaked at once: the steady state, where the frame
+                    // uniforms' weather no longer changes every frame.
+                    .with_build_up(0.0)
                     .with_intensity(1.0),
             );
         }
@@ -268,7 +293,13 @@ fn falling_rain_allocates_nothing_per_frame() {
                 alpha: 0.0,
             });
             let t = n as f32 / 60.0;
-            ctx.scene3d.camera.position = vec3(t.sin() * 30.0, 2.0, t * 5.0);
+            let height = 2.0 + 200.0 * (t * 0.7).sin().max(0.0);
+            ctx.scene3d.camera.position = vec3(t.sin() * 30.0, height, t * 5.0);
+            ctx.scene3d.views[0].camera.position.z = t * 3.0;
+            if let Some(at) = ctx.world.get_mut::<crate::d3::Transform>(shown_too) {
+                at.position.z = t * 3.0 - 5.0;
+            }
+            ctx.scene3d.passes.target_cameras[0].camera.position.z = -t * 3.0;
             ctx.scene3d.camera.rotation = Quat::from_rotation_y(t * 3.0);
             let ahead = ctx.scene3d.camera.position + ctx.scene3d.camera.forward() * 5.0;
             if let Some(at) = ctx.world.get_mut::<crate::d3::Transform>(shown) {
@@ -302,13 +333,16 @@ fn falling_rain_allocates_nothing_per_frame() {
     eprintln!(
         "allocations per drawn frame: {with:.2} with rain, {without:.2} without; the pass's own: {own} in {entered} calls"
     );
-    // The pass itself (its uniform, the cover grid, the batch's copy)
+    // The pass itself (its uniforms, the cover grid, the map's window)
     // allocates nothing; the frame's other work is the same with or
-    // without rain, but for wgpu's recording of the uniform's copy.
-    assert!(entered >= 120, "the pass ran every frame: {entered}");
+    // without rain, but for wgpu's own work for each view's draw: staging
+    // the uniform's write and recording the draw (measured: 7 a frame for
+    // the three views here, about 2 per view).
+    // The main view, the window view and the target camera, every frame.
+    assert!(entered >= 360, "the pass ran for every view every frame: {entered}");
     assert_eq!(own, 0, "the pass allocates nothing per frame");
     assert!(
-        with <= without + 1.5,
+        with <= without + 3.0 * 3.0,
         "rain adds allocations: {with:.2} vs {without:.2} per frame"
     );
 }

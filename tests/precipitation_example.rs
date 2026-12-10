@@ -70,6 +70,7 @@ fn snow_settles_and_none_falls_without_a_kind() {
         snow: Some(true),
         intensity: 1.0,
         still: true,
+        ..scene::Start::default()
     };
     run(snow, 120, move |ctx, _, _| {
         if let Some(p) = &mut ctx.scene3d.precipitation {
@@ -86,5 +87,30 @@ fn snow_settles_and_none_falls_without_a_kind() {
     run(calm, 30, |ctx, _, _| {
         assert!(ctx.scene3d.precipitation.is_none());
         assert_eq!(ctx.scene3d.weather, Weather::default());
+    });
+}
+
+#[test]
+fn a_front_and_a_high_camera_and_an_inset_view_run() {
+    let start = scene::Start {
+        snow: Some(false),
+        intensity: 1.0,
+        still: false,
+        high: true,
+        front: true,
+    };
+    run(start, 30, |ctx, demo, n| {
+        let p = ctx.scene3d.precipitation.as_ref().expect("rain");
+        let map = p.map.as_ref().expect("the front's map");
+        assert_eq!(map.amount_at(vec2(-500.0, 0.0)), 1.0, "rain to the west");
+        assert_eq!(map.amount_at(vec2(500.0, 0.0)), 0.0, "dry to the east");
+        assert!(ctx.scene3d.camera.position.y > 700.0, "the camera is high");
+        assert!(demo.high);
+        if n == 0 {
+            scene::toggle_inset(ctx);
+        }
+        if n > 0 {
+            assert_eq!(ctx.scene3d.views.len(), 1, "the inset view");
+        }
     });
 }
