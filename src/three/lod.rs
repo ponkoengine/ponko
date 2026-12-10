@@ -750,6 +750,120 @@ impl LodGroup {
     }
 }
 
+/// One level of [`MeshLevels`]: a mesh and how far its surface is from
+/// the full mesh's.
+///
+/// ```
+/// # use ponko::prelude::*;
+/// let level = ponko::render::MeshLevel::new(ponko::render::Mesh::NONE, 0.02);
+/// assert_eq!(level.error, 0.02);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct MeshLevel {
+    /// What to draw.
+    pub mesh: Mesh,
+    /// How far its surface is from the full mesh's at most, in the mesh's
+    /// units (0 for the full mesh itself).
+    pub error: f32,
+}
+
+impl MeshLevel {
+    /// `mesh`, whose surface is up to `error` from the full mesh's.
+    #[must_use]
+    pub fn new(mesh: Mesh, error: f32) -> Self {
+        Self { mesh, error }
+    }
+}
+
+/// A mesh and cheaper copies of it, with how far each copy's surface
+/// moved: what [`Graphics::load_mesh_levels`](crate::gfx::Graphics::load_mesh_levels)
+/// loads from a model `ponko cook` gave levels (its `"lods"` setting), or
+/// what a game makes with `MeshData::simplified` (feature `mesh-simplify`).
+/// [`lod_group`](Self::lod_group) turns it into a [`LodGroup`], whose
+/// [`instance_levels`](LodGroup::instance_levels) are the levels of an
+/// instance batch.
+///
+/// ```no_run
+/// # use ponko::prelude::*;
+/// # fn f(ctx: &mut Ctx, transforms: &[Mat4]) {
+/// let house = ctx.gfx.load_mesh_levels("models/house.glb");
+/// let group = house.lod_group();
+/// // One house as an entity...
+/// ctx.world.spawn((ponko::d3::Transform::default(), group.clone()));
+/// // ...or a whole street of them in one batch.
+/// let levels = group.instance_levels(1.0, ctx.scene3d.camera.fov_y, &ctx.scene3d.lod).unwrap();
+/// ctx.gfx.create_instance_batch_levels(&levels, transforms, &[], Default::default());
+/// # }
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct MeshLevels {
+    /// The levels, the full mesh first (error 0), each cheaper than the
+    /// one before.
+    pub levels: Vec<MeshLevel>,
+    /// The mesh's size: the largest side of the box around it
+    /// ([`MeshData::extent`](crate::render::MeshData::extent)).
+    pub size: f32,
+}
+
+impl MeshLevels {
+    /// How many lines of screen [`lod_group`](Self::lod_group) assumes: a
+    /// copy whose surface moved less than one of them may stand in.
+    pub const SCREEN_LINES: f32 = 1080.0;
+
+    /// Levels of a mesh of `size` (its largest side).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// use ponko::render::{Mesh, MeshLevel, MeshLevels};
+    /// let levels = MeshLevels::new(10.0, vec![MeshLevel::new(Mesh::NONE, 0.0), MeshLevel::new(Mesh::NONE, 0.1)]);
+    /// assert_eq!(levels.levels.len(), 2);
+    /// ```
+    #[must_use]
+    pub fn new(size: f32, levels: Vec<MeshLevel>) -> Self {
+        Self { levels, size }
+    }
+
+    /// A [`LodGroup`] that switches to each cheaper level where the surface
+    /// it moved covers less than one line of a 1080-line screen
+    /// ([`SCREEN_LINES`](Self::SCREEN_LINES)), and never stops drawing the
+    /// last level. Level `i` is used while the group covers at least
+    /// `size / (error of level i+1 · 1080)` of the screen's height: a 10 m
+    /// house whose next level moved 5 cm switches at a fifth of the screen
+    /// (47 m away with a 60 degree lens). A level no cheaper than the next
+    /// (the same error or more) is skipped. Scale every switch with
+    /// [`LodSettings::bias`] (2 for a 2160-line screen, or to keep detail
+    /// longer). The group measures from the mesh's origin, so its
+    /// [`instance_levels`](LodGroup::instance_levels) are always `Some`.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// use ponko::render::{Mesh, MeshLevel, MeshLevels};
+    /// let house = MeshLevels::new(10.0, vec![MeshLevel::new(Mesh::NONE, 0.0), MeshLevel::new(Mesh::NONE, 0.05)]);
+    /// let group = house.lod_group();
+    /// assert!((group.levels[0].screen_height - 10.0 / (0.05 * 1080.0)).abs() < 1e-4);
+    /// assert_eq!(group.levels[1].screen_height, 0.0);
+    /// ```
+    #[must_use]
+    pub fn lod_group(&self) -> LodGroup {
+        let size = if self.size.is_finite() { self.size.max(0.0) } else { 0.0 };
+        let mut levels = Vec::with_capacity(self.levels.len());
+        let mut above = f32::INFINITY;
+        for (i, level) in self.levels.iter().enumerate() {
+            let height = match self.levels.get(i + 1) {
+                // Shown while the next level's error would cover a line or more.
+                Some(next) if next.error > 0.0 && size > 0.0 => size / (next.error * Self::SCREEN_LINES),
+                Some(_) => f32::INFINITY,
+                None => 0.0,
+            };
+            above = above.min(height);
+            levels.push(LodLevel::new(above, vec![LodRenderer::new(level.mesh)]));
+        }
+        LodGroup::new(size, levels)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

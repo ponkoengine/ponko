@@ -51,11 +51,31 @@ pub(crate) struct Loaded {
     /// Lights (`KHR_lights_punctual`) and cameras its scene places.
     pub lights: Vec<ModelLight>,
     pub cameras: Vec<ModelCamera>,
+    /// The levels of detail `ponko cook` made of it
+    /// ([`gltf_ext::MESH_LEVELS`]), cheapest last: empty when it has none.
+    pub levels: Vec<LoadedLevel>,
     /// What loading it left out (optional extensions it doesn't read, and
     /// the like), each already reported.
     #[cfg_attr(not(test), expect(dead_code, reason = "reported as the file loads; tests read them"))]
     pub warnings: Vec<String>,
 }
+
+/// One level of detail of a [`Loaded`] file: triangles of its corners.
+pub(crate) struct LoadedLevel {
+    /// Into [`Loaded::data`]'s corners.
+    pub indices: Vec<u32>,
+    /// Index ranges of `indices`, each with its material, as
+    /// [`Loaded::parts`].
+    pub parts: Vec<(Range<u32>, usize)>,
+    /// How far its surface is from the full mesh's at most, in the file's
+    /// space (the scene's node scales applied).
+    pub error: f32,
+}
+
+/// A primitive's place among one material's triangles while a file is
+/// walked: the range of its full triangles' indices, and its levels'
+/// indices (into the material's corners) with their errors.
+type PrimitiveLevels = (Range<usize>, Vec<(Vec<u32>, f32)>);
 
 pub(crate) struct LoadedSkin {
     pub joints: std::sync::Arc<[SkeletonJoint]>,
@@ -306,6 +326,8 @@ struct Walk {
     default_material: usize,
     rig: Option<Rig>,
     by_material: Vec<(usize, MeshData)>,
+    /// For each of `by_material`, its primitives' levels of detail.
+    levels: Vec<Vec<PrimitiveLevels>>,
     /// For each of `by_material`, the sum of its primitives' node scales
     /// and their count: a volume's thickness is in mesh units, and the
     /// node's scale is baked into the merged mesh.
@@ -488,6 +510,7 @@ impl Walk {
             default_material,
             rig,
             by_material: Vec::new(),
+            levels: Vec::new(),
             node_scales: Vec::new(),
             defaults: Vec::new(),
             lights: Vec::new(),
@@ -537,6 +560,7 @@ impl Walk {
                 Some(i) => i,
                 None => {
                     self.by_material.push((material, MeshData::default()));
+                    self.levels.push(Vec::new());
                     self.node_scales.push((0.0, 0));
                     self.by_material.len() - 1
                 }
@@ -553,8 +577,39 @@ impl Walk {
             scales.1 += 1;
             let out = &mut self.by_material[at].1;
             let before = out.positions.len();
+            let first_index = out.indices.len();
             append(out, &primitive, &self.prepared.buffers, &part, name)?;
-            added = added.saturating_add(out.positions.len() - before);
+            let appended = out.positions.len() - before;
+            added = added.saturating_add(appended);
+            let mut levels = if primitive.mode() == gltf::mesh::Mode::Triangles {
+                gltf_ext::mesh_levels(
+                    &self.prepared.json,
+                    gltf,
+                    &self.prepared.buffers,
+                    (mesh.index(), primitive.index()),
+                    appended,
+                    name,
+                )?
+            } else {
+                Vec::new()
+            };
+            // Into the material's corners, turned as `append` turns
+            // mirrored triangles, the errors scaled as the node scales.
+            let flips = matrix.determinant() < 0.0;
+            let scale = Mat3::from_mat4(node.matrix)
+                .to_cols_array_2d()
+                .map(|c| Vec3::from(c).length());
+            let scale = scale.into_iter().fold(0.0, f32::max);
+            for (indices, error) in &mut levels {
+                for tri in indices.as_chunks_mut::<3>().0 {
+                    *tri = tri.map(|i| i + before as u32);
+                    if flips {
+                        tri.swap(1, 2);
+                    }
+                }
+                *error *= scale;
+            }
+            self.levels[at].push((first_index..out.indices.len(), levels));
             if added >= corners {
                 return Ok(false);
             }
@@ -653,6 +708,7 @@ impl Walk {
             default_material,
             rig,
             by_material,
+            levels: primitive_levels,
             node_scales,
             defaults,
             lights,
@@ -682,6 +738,7 @@ impl Walk {
             }
         }
 
+        let levels = merge_levels(&by_material, &primitive_levels);
         let (mut data, parts) = merge_by_material(by_material);
         // Importer-authored in-between frames are ordinary glTF targets plus
         // a channel mapping in mesh extras. Resolve indices after name merging.
@@ -760,9 +817,45 @@ impl Walk {
             morph_defaults,
             lights,
             cameras,
+            levels,
             warnings,
         })
     }
+}
+
+/// The levels of detail of a file walked into `by_material`, as
+/// [`merge_by_material`] puts the materials together: level `k` holds each
+/// primitive's level `k`, its cheapest where it has fewer, or its full
+/// triangles where it has none. Empty when no primitive has levels.
+fn merge_levels(by_material: &[(usize, MeshData)], primitives: &[Vec<PrimitiveLevels>]) -> Vec<LoadedLevel> {
+    let count = primitives.iter().flatten().map(|(_, l)| l.len()).max().unwrap_or(0);
+    (0..count)
+        .map(|k| {
+            let mut level = LoadedLevel {
+                indices: Vec::new(),
+                parts: Vec::with_capacity(by_material.len()),
+                error: 0.0,
+            };
+            let mut base = 0u32;
+            for ((material, data), prims) in by_material.iter().zip(primitives) {
+                let first = level.indices.len() as u32;
+                for (full, levels) in prims {
+                    match levels.get(k).or(levels.last()) {
+                        Some((indices, error)) => {
+                            level.indices.extend(indices.iter().map(|i| i + base));
+                            level.error = level.error.max(*error);
+                        }
+                        None => level
+                            .indices
+                            .extend(data.indices[full.clone()].iter().map(|i| i + base)),
+                    }
+                }
+                level.parts.push((first..level.indices.len() as u32, *material));
+                base += data.positions.len() as u32;
+            }
+            level
+        })
+        .collect()
 }
 
 /// One node of a file's scene, read on its own by [`load_nodes`].
@@ -3038,5 +3131,160 @@ mod tests {
         .err()
         .unwrap();
         assert_eq!(err, "no models/my tri.bin");
+    }
+
+    /// The cooked two-material ball of `tests/fixtures/cook-lods` (three
+    /// levels of detail), its JSON changed by `edit`.
+    fn cooked_ball(edit: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/cook-lods/cooked/ball.glb");
+        let bytes = std::fs::read(path).unwrap();
+        let len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        let mut json: serde_json::Value = serde_json::from_slice(&bytes[20..20 + len]).unwrap();
+        edit(&mut json);
+        let mut text = serde_json::to_vec(&json).unwrap();
+        while !text.len().is_multiple_of(4) {
+            text.push(b' ');
+        }
+        let bin = &bytes[20 + len..];
+        let mut out = b"glTF".to_vec();
+        out.extend(2u32.to_le_bytes());
+        out.extend(((12 + 8 + text.len() + bin.len()) as u32).to_le_bytes());
+        out.extend((text.len() as u32).to_le_bytes());
+        out.extend(b"JSON");
+        out.extend(text);
+        out.extend(bin);
+        out
+    }
+
+    fn load_ball(bytes: &[u8]) -> Result<Loaded, String> {
+        load("ball.glb", bytes, &mut |n| Err(format!("no {n}")), &|_| false)
+    }
+
+    #[test]
+    fn cooked_levels_are_read_per_material_with_their_errors() {
+        let loaded = load_ball(&cooked_ball(|_| {})).unwrap();
+        assert_eq!(loaded.levels.len(), 3);
+        let json = gltf_json_of(&cooked_ball(|_| {}));
+        let errors = |p: usize| -> Vec<f32> {
+            json["meshes"][0]["primitives"][p]["extensions"]["PONKO_lod"]["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e.as_f64().unwrap() as f32)
+                .collect()
+        };
+        let (top, bottom) = (errors(0), errors(1));
+        let mut before = loaded.data.indices.len();
+        for (k, level) in loaded.levels.iter().enumerate() {
+            // Both materials, in the full mesh's order, covering the indices.
+            let materials: Vec<usize> = level.parts.iter().map(|(_, m)| *m).collect();
+            assert_eq!(materials, loaded.parts.iter().map(|(_, m)| *m).collect::<Vec<_>>());
+            assert_eq!(level.parts[0].1, loaded.parts[0].1);
+            assert_eq!(level.parts.last().unwrap().0.end as usize, level.indices.len());
+            assert!(
+                level
+                    .indices
+                    .iter()
+                    .all(|&i| (i as usize) < loaded.data.positions.len())
+            );
+            // Each material's triangles come from its own corners.
+            for ((range, _), (full, _)) in level.parts.iter().zip(&loaded.parts) {
+                let own: std::collections::HashSet<u32> = loaded.data.indices[full.start as usize..full.end as usize]
+                    .iter()
+                    .copied()
+                    .collect();
+                assert!(
+                    level.indices[range.start as usize..range.end as usize]
+                        .iter()
+                        .all(|i| own.contains(i))
+                );
+            }
+            assert!(
+                level.indices.len() * 10 <= before * 6,
+                "level {k}: {before} -> {}",
+                level.indices.len()
+            );
+            before = level.indices.len();
+            // The file's error is its worst primitive's (its node isn't scaled).
+            assert!(
+                (level.error - top[k].max(bottom[k])).abs() < 1e-6,
+                "level {k}: {}",
+                level.error
+            );
+        }
+        // load_mesh's own data is the full mesh as before.
+        assert_eq!(loaded.data.indices.len(), 2 * 3312);
+    }
+
+    /// The JSON chunk of a GLB.
+    fn gltf_json_of(bytes: &[u8]) -> serde_json::Value {
+        let len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        serde_json::from_slice(&bytes[20..20 + len]).unwrap()
+    }
+
+    #[test]
+    fn a_scaled_or_mirrored_node_scales_the_errors_and_keeps_the_winding() {
+        // How many of the cheapest level's triangles face the way their
+        // corners' normals do (outward): mirroring must not turn any.
+        let facing = |loaded: &Loaded| {
+            let cheapest = loaded.levels.last().unwrap();
+            let p = &loaded.data.positions;
+            cheapest
+                .indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .filter(|t| {
+                    let n = (p[t[1] as usize] - p[t[0] as usize]).cross(p[t[2] as usize] - p[t[0] as usize]);
+                    let along: Vec3 = t.iter().map(|&i| loaded.data.normals[i as usize]).sum();
+                    n.dot(along) > 0.0
+                })
+                .count()
+        };
+        let plain = load_ball(&cooked_ball(|_| {})).unwrap();
+        let outward = facing(&plain);
+        let triangles = plain.levels.last().unwrap().indices.len() / 3;
+        assert!(outward * 100 >= triangles * 95, "{outward} of {triangles}");
+        for scale in [[2.0, 2.0, 2.0], [-2.0, 1.0, 1.0]] {
+            let loaded = load_ball(&cooked_ball(|json| {
+                json["nodes"][0]["scale"] = serde_json::json!(scale)
+            }))
+            .unwrap();
+            for (level, before) in loaded.levels.iter().zip(&plain.levels) {
+                assert!(
+                    (level.error - 2.0 * before.error).abs() < 1e-5,
+                    "{scale:?}: {} vs {}",
+                    level.error,
+                    before.error
+                );
+            }
+            assert_eq!(facing(&loaded), outward, "{scale:?}");
+        }
+    }
+
+    #[test]
+    fn broken_levels_are_errors_naming_the_extension() {
+        type Edit = fn(&mut serde_json::Value);
+        let edits: [(&str, Edit); 4] = [
+            ("names an accessor", |j| {
+                j["meshes"][0]["primitives"][0]["extensions"]["PONKO_lod"]["indices"][0] = 999.into()
+            }),
+            ("isn't a number of 0 or more", |j| {
+                j["meshes"][0]["primitives"][0]["extensions"]["PONKO_lod"]["errors"][1] = (-1.0).into()
+            }),
+            ("different number", |j| {
+                j["meshes"][0]["primitives"][0]["extensions"]["PONKO_lod"]["errors"] = serde_json::json!([0.1]);
+            }),
+            // Accessor 0 holds positions (VEC3), not indices.
+            ("can't be read", |j| {
+                j["meshes"][0]["primitives"][0]["extensions"]["PONKO_lod"]["indices"][0] = 0.into()
+            }),
+        ];
+        for (needle, edit) in edits {
+            let err = load_ball(&cooked_ball(edit))
+                .err()
+                .unwrap_or_else(|| panic!("{needle}: loaded"));
+            assert!(err.contains("PONKO_lod") && err.contains(needle), "{needle}: {err}");
+        }
     }
 }

@@ -5299,6 +5299,7 @@ pub fn ponko::gfx::Graphics::load_clips(&mut self, &str) -> alloc::vec::Vec<ponk
 pub fn ponko::gfx::Graphics::load_lights(&mut self, &str) -> alloc::vec::Vec<ponko::render::ModelLight>
 pub fn ponko::gfx::Graphics::load_mesh(&mut self, &str) -> ponko::render::Mesh
 pub fn ponko::gfx::Graphics::load_mesh_data(&self, &str) -> ponko::render::MeshData
+pub fn ponko::gfx::Graphics::load_mesh_levels(&mut self, &str) -> ponko::render::MeshLevels
 pub fn ponko::gfx::Graphics::load_shader(&mut self, &str) -> ponko::render::Shader
 pub fn ponko::gfx::Graphics::load_skeleton(&mut self, &str) -> ponko::anim::Skeleton
 pub fn ponko::gfx::Graphics::loaded_materials(&self, &str) -> alloc::vec::Vec<(ponko::render::Material, ponko::render::MaterialDesc)>
@@ -5326,6 +5327,7 @@ pub fn ponko::gfx::Graphics::try_load_clips(&mut self, &str) -> core::result::Re
 pub fn ponko::gfx::Graphics::try_load_lights(&mut self, &str) -> core::result::Result<alloc::vec::Vec<ponko::render::ModelLight>, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_load_mesh(&mut self, &str) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_load_mesh_data(&self, &str) -> core::result::Result<ponko::render::MeshData, ponko::error::Error>
+pub fn ponko::gfx::Graphics::try_load_mesh_levels(&mut self, &str) -> core::result::Result<ponko::render::MeshLevels, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_load_shader(&mut self, &str) -> core::result::Result<ponko::render::Shader, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_load_skeleton(&mut self, &str) -> core::result::Result<ponko::anim::Skeleton, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_update_material(&mut self, ponko::render::Material, ponko::render::MaterialDesc) -> core::result::Result<(), ponko::error::Error>
@@ -15339,6 +15341,7 @@ pub fn ponko::render::MeshData::append(&mut self, &ponko::render::MeshData) -> c
 pub fn ponko::render::MeshData::append_on_joint(&mut self, &ponko::render::MeshData, glam::f32::sse2::mat4::Mat4, u16) -> &mut Self
 pub fn ponko::render::MeshData::check(&self) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::render::MeshData::cube(f32) -> Self
+pub fn ponko::render::MeshData::extent(&self) -> f32
 pub fn ponko::render::MeshData::heightfield(&[f32], f32, usize) -> Self
 pub fn ponko::render::MeshData::plane(f32) -> Self
 pub fn ponko::render::MeshData::sphere(f32, u32) -> Self
@@ -15349,6 +15352,9 @@ impl ponko::render::MeshData
 pub fn ponko::render::MeshData::decal(&self, glam::f32::sse2::mat4::Mat4, f32) -> ponko::render::MeshData
 impl ponko::render::MeshData
 pub fn ponko::render::MeshData::generate_lightmap_uvs(&mut self, f32) -> u32
+impl ponko::render::MeshData
+pub fn ponko::render::MeshData::simplified(&self, &ponko::render::SimplifyOptions) -> core::result::Result<ponko::render::SimplifiedMesh, ponko::error::Error>
+pub fn ponko::render::MeshData::simplified_parts(&self, &[core::ops::range::Range<u32>], &ponko::render::SimplifyOptions) -> core::result::Result<ponko::render::SimplifiedMesh, ponko::error::Error>
 impl ponko::render::MeshData
 pub fn ponko::render::MeshData::sweep(&[glam::f32::vec3::Vec3], &[glam::f32::vec2::Vec2], &ponko::render::SweepOptions<'_>) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::render::MeshData::sweep_along(&[ponko::render::SweepFrame], &[glam::f32::vec2::Vec2], &ponko::render::SweepOptions<'_>) -> core::result::Result<Self, ponko::error::Error>
@@ -15363,6 +15369,33 @@ pub fn ponko::render::MeshData::default() -> Self
 impl core::fmt::Debug for ponko::render::MeshData
 pub fn ponko::render::MeshData::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::render::MeshData
+#[non_exhaustive] pub struct ponko::render::MeshLevel
+pub ponko::render::MeshLevel::error: f32
+pub ponko::render::MeshLevel::mesh: ponko::render::Mesh
+impl ponko::render::MeshLevel
+pub fn ponko::render::MeshLevel::new(ponko::render::Mesh, f32) -> Self
+impl core::clone::Clone for ponko::render::MeshLevel
+pub fn ponko::render::MeshLevel::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::MeshLevel
+pub fn ponko::render::MeshLevel::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::render::MeshLevel
+pub fn ponko::render::MeshLevel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::MeshLevel
+impl core::marker::StructuralPartialEq for ponko::render::MeshLevel
+#[non_exhaustive] pub struct ponko::render::MeshLevels
+pub ponko::render::MeshLevels::levels: alloc::vec::Vec<ponko::render::MeshLevel>
+pub ponko::render::MeshLevels::size: f32
+impl ponko::render::MeshLevels
+pub const ponko::render::MeshLevels::SCREEN_LINES: f32
+pub fn ponko::render::MeshLevels::lod_group(&self) -> ponko::render::LodGroup
+pub fn ponko::render::MeshLevels::new(f32, alloc::vec::Vec<ponko::render::MeshLevel>) -> Self
+impl core::clone::Clone for ponko::render::MeshLevels
+pub fn ponko::render::MeshLevels::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::MeshLevels
+pub fn ponko::render::MeshLevels::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::render::MeshLevels
+pub fn ponko::render::MeshLevels::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::render::MeshLevels
 #[repr(C)] pub struct ponko::render::Model
 pub ponko::render::Model::color: ponko::color::Color
 pub ponko::render::Model::mesh: ponko::render::Mesh
@@ -15882,6 +15915,35 @@ impl serde_core::ser::Serialize for ponko::render::ShadowOnly
 pub fn ponko::render::ShadowOnly::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for ponko::render::ShadowOnly
 pub fn ponko::render::ShadowOnly::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+#[non_exhaustive] pub struct ponko::render::SimplifiedMesh
+pub ponko::render::SimplifiedMesh::data: ponko::render::MeshData
+pub ponko::render::SimplifiedMesh::error: f32
+pub ponko::render::SimplifiedMesh::parts: alloc::vec::Vec<core::ops::range::Range<u32>>
+impl core::clone::Clone for ponko::render::SimplifiedMesh
+pub fn ponko::render::SimplifiedMesh::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::SimplifiedMesh
+pub fn ponko::render::SimplifiedMesh::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::render::SimplifiedMesh
+pub fn ponko::render::SimplifiedMesh::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::render::SimplifiedMesh
+#[non_exhaustive] pub struct ponko::render::SimplifyOptions
+pub ponko::render::SimplifyOptions::lock_border: bool
+pub ponko::render::SimplifyOptions::max_error: f32
+pub ponko::render::SimplifyOptions::ratio: f32
+impl ponko::render::SimplifyOptions
+pub const fn ponko::render::SimplifyOptions::with_lock_border(self, bool) -> Self
+pub const fn ponko::render::SimplifyOptions::with_max_error(self, f32) -> Self
+pub const fn ponko::render::SimplifyOptions::with_ratio(self, f32) -> Self
+impl core::clone::Clone for ponko::render::SimplifyOptions
+pub fn ponko::render::SimplifyOptions::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::SimplifyOptions
+pub fn ponko::render::SimplifyOptions::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::SimplifyOptions
+pub fn ponko::render::SimplifyOptions::default() -> Self
+impl core::fmt::Debug for ponko::render::SimplifyOptions
+pub fn ponko::render::SimplifyOptions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::SimplifyOptions
+impl core::marker::StructuralPartialEq for ponko::render::SimplifyOptions
 #[non_exhaustive] pub struct ponko::render::Sky
 pub ponko::render::Sky::atmosphere: bool
 pub ponko::render::Sky::authored_ambient: bool

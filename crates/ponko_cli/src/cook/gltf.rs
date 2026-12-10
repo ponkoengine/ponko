@@ -25,7 +25,7 @@
 #![deny(missing_docs)]
 
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[cfg(feature = "textures")]
 mod kept;
@@ -39,6 +39,9 @@ pub struct Options {
     pub optimize: bool,
     /// Quantize normals and texture coordinates.
     pub quantize: bool,
+    /// How many simplified levels of detail to add to each indexed
+    /// triangle primitive ([`LEVELS_EXTENSION`]): 0 for none.
+    pub lods: u32,
     /// Compress the images the file holds (needs the `textures` feature;
     /// without it they stay as they are).
     pub images: Option<Images>,
@@ -83,6 +86,18 @@ const COMPRESSED_GEOMETRY: &[&str] = &[
     "KHR_meshopt_compression",
     "KHR_draco_mesh_compression",
 ];
+
+/// The extension on a primitive that holds its levels of detail (see
+/// [`levels`]): `{"indices": [accessor, ...], "errors": [e, ...]}`, one
+/// index accessor into the primitive's own vertices per level, cheapest
+/// last, and how far each level's surface moved at most, in the mesh's
+/// units. In `extensionsUsed` only: any reader can draw the full mesh.
+pub const LEVELS_EXTENSION: &str = "PONKO_lod";
+
+/// How far a level's surface may move, as a fraction of the primitive's
+/// size: a level that can't halve the triangles within it keeps fewer
+/// than asked. The engine's `SimplifyOptions` default.
+const LOD_MAX_ERROR: f32 = 0.05;
 
 /// The extension that marks the node a quantized mesh hangs from (see
 /// [`quantize_positions`]).
@@ -275,6 +290,13 @@ fn accessor_uses(json: &Value) -> Vec<usize> {
             for target in p["targets"].as_array().into_iter().flatten() {
                 target.as_object().into_iter().flatten().for_each(|(_, a)| count(a));
             }
+            for level in p["extensions"][LEVELS_EXTENSION]["indices"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                count(level);
+            }
         }
     }
     for skin in json["skins"].as_array().into_iter().flatten() {
@@ -451,6 +473,12 @@ pub fn cook_owning(
             stats.acmr_after / stats.indices as f64 * 3.0
         ));
     }
+    if stats.levels > 0 {
+        note.push_str(&format!(
+            ", {} levels of detail (triangles {} -> {} at the cheapest)",
+            stats.levels, stats.full_triangles, stats.cheapest_triangles
+        ));
+    }
     if stats.quantized > 0 {
         note.push_str(&format!(", {} attributes quantized", stats.quantized));
     }
@@ -487,6 +515,11 @@ struct NoImages {
 #[derive(Default)]
 struct Stats {
     primitives: usize,
+    /// Levels of detail added, and the triangles of the full meshes and
+    /// of their cheapest levels.
+    levels: usize,
+    full_triangles: usize,
+    cheapest_triangles: usize,
     /// Sums of ACMR x index count, before and after.
     acmr_before: f64,
     acmr_after: f64,
@@ -505,8 +538,16 @@ fn optimize(doc: &mut Doc, options: Options) -> Result<Stats, String> {
     let mut stats = Stats::default();
     let meshes = doc.json["meshes"].as_array().map_or(0, Vec::len);
     let mut quantization = false;
+    let mut any_levels = false;
     for m in 0..meshes {
         let primitives = doc.json["meshes"][m]["primitives"].as_array().map_or(0, Vec::len);
+        // Where the mesh's primitives (its materials) meet: those corners
+        // stay put in every level, so no gap opens between them.
+        let seams = if options.lods > 0 {
+            mesh_seams(doc, m)?
+        } else {
+            HashMap::new()
+        };
         for p in 0..primitives {
             let prim = doc.json["meshes"][m]["primitives"][p].clone();
             if prim["mode"].as_u64().unwrap_or(4) != 4 {
@@ -557,7 +598,27 @@ fn optimize(doc: &mut Doc, options: Options) -> Result<Stats, String> {
             }
             let positions = doc.elements(&pos)?;
             stats.primitives += 1;
+            let mut lods = if options.lods > 0 {
+                let attributes = level_attributes(doc, &prim, vertex_count)?;
+                let locks: Vec<bool> = positions
+                    .as_chunks::<12>()
+                    .0
+                    .iter()
+                    .map(|c| seams.get(&position_key(c)).is_some_and(|&shared| shared))
+                    .collect();
+                levels(&indices, &positions, &attributes, &locks, options.lods)?
+            } else {
+                Vec::new()
+            };
+            if let Some((cheapest, _)) = lods.last() {
+                stats.levels += lods.len();
+                stats.full_triangles += indices.len() / 3;
+                stats.cheapest_triangles += cheapest.len() / 3;
+            }
             if options.optimize {
+                for (level, _) in &mut lods {
+                    *level = meshopt::optimize_vertex_cache(level, vertex_count);
+                }
                 let before = meshopt::analyze_vertex_cache(&indices, vertex_count, 16, 0, 0);
                 indices = meshopt::optimize_vertex_cache(&indices, vertex_count);
                 let adapter = meshopt::VertexDataAdapter::new(&positions, 12, 0).map_err(|e| e.to_string())?;
@@ -570,8 +631,12 @@ fn optimize(doc: &mut Doc, options: Options) -> Result<Stats, String> {
             let mut count = vertex_count;
             if exclusive {
                 let remap = if options.optimize {
-                    let remap = meshopt::optimize_vertex_fetch_remap(&indices, vertex_count);
+                    let remap = first_use_remap(&indices, vertex_count);
                     for i in &mut indices {
+                        *i = remap[*i as usize];
+                    }
+                    // Each level uses corners of the full mesh only.
+                    for i in lods.iter_mut().flat_map(|(level, _)| level.iter_mut()) {
                         *i = remap[*i as usize];
                     }
                     count = remap.iter().filter(|&&r| r != u32::MAX).count();
@@ -638,18 +703,37 @@ fn optimize(doc: &mut Doc, options: Options) -> Result<Stats, String> {
             }
             // The indices: in place when only this primitive uses them.
             let wide = count > 65_535;
-            let data: Vec<u8> = if wide {
-                indices.iter().flat_map(|i| i.to_le_bytes()).collect()
-            } else {
-                indices.iter().flat_map(|&i| (i as u16).to_le_bytes()).collect()
+            let index_accessor_of = |doc: &mut Doc, indices: &[u32]| {
+                let data: Vec<u8> = if wide {
+                    indices.iter().flat_map(|i| i.to_le_bytes()).collect()
+                } else {
+                    indices.iter().flat_map(|&i| (i as u16).to_le_bytes()).collect()
+                };
+                let view = doc.add_view(data, None, 34963);
+                json!({
+                    "bufferView": view,
+                    "componentType": if wide { 5125 } else { 5123 },
+                    "count": indices.len(),
+                    "type": "SCALAR",
+                })
             };
-            let view = doc.add_view(data, None, 34963);
-            let accessor = json!({
-                "bufferView": view,
-                "componentType": if wide { 5125 } else { 5123 },
-                "count": indices.len(),
-                "type": "SCALAR",
-            });
+            if !lods.is_empty() {
+                let mut accessors = Vec::with_capacity(lods.len());
+                for (level, _) in &lods {
+                    let accessor = index_accessor_of(doc, level);
+                    let list = doc.json["accessors"].as_array_mut().ok_or("no accessors")?;
+                    list.push(accessor);
+                    accessors.push(list.len() - 1);
+                }
+                let errors: Vec<f32> = lods.iter().map(|(_, e)| *e).collect();
+                let prim = &mut doc.json["meshes"][m]["primitives"][p];
+                if !prim["extensions"].is_object() {
+                    prim["extensions"] = json!({});
+                }
+                prim["extensions"][LEVELS_EXTENSION] = json!({ "indices": accessors, "errors": errors });
+                any_levels = true;
+            }
+            let accessor = index_accessor_of(doc, &indices);
             if uses.get(index_accessor) == Some(&1) {
                 doc.json["accessors"][index_accessor] = accessor;
             } else {
@@ -657,6 +741,13 @@ fn optimize(doc: &mut Doc, options: Options) -> Result<Stats, String> {
                 list.push(accessor);
                 doc.json["meshes"][m]["primitives"][p]["indices"] = json!(list.len() - 1);
             }
+        }
+    }
+    if any_levels {
+        let mut list = doc.json["extensionsUsed"].as_array().cloned().unwrap_or_default();
+        if !list.iter().any(|e| e == LEVELS_EXTENSION) {
+            list.push(json!(LEVELS_EXTENSION));
+            doc.json["extensionsUsed"] = Value::Array(list);
         }
     }
     if quantization {
@@ -670,6 +761,209 @@ fn optimize(doc: &mut Doc, options: Options) -> Result<Stats, String> {
         }
     }
     Ok(stats)
+}
+
+/// Each vertex's place in the order the triangles first use them
+/// (`u32::MAX` for those none uses): meshoptimizer's vertex fetch order.
+/// Not `meshopt::optimize_vertex_fetch_remap`, whose list ends at the
+/// number of vertices used, so a mesh with unused vertices would index
+/// past it.
+fn first_use_remap(indices: &[u32], vertex_count: usize) -> Vec<u32> {
+    let mut remap = vec![u32::MAX; vertex_count];
+    let mut next = 0u32;
+    for &i in indices {
+        let slot = &mut remap[i as usize];
+        if *slot == u32::MAX {
+            *slot = next;
+            next += 1;
+        }
+    }
+    remap
+}
+
+/// A position (12 bytes of floats) as a key: corners at one place are
+/// one, -0.0 and 0.0 alike.
+fn position_key(bytes: &[u8; 12]) -> [u32; 3] {
+    let f = |k: usize| f32::from_le_bytes([bytes[k], bytes[k + 1], bytes[k + 2], bytes[k + 3]]) + 0.0;
+    [f(0), f(4), f(8)].map(f32::to_bits)
+}
+
+/// The float positions of mesh `m`'s indexed triangle primitives, by
+/// place: `true` where two of them have a corner there (the seam between
+/// two materials).
+fn mesh_seams(doc: &Doc, m: usize) -> Result<HashMap<[u32; 3], bool>, String> {
+    let mut owner: HashMap<[u32; 3], (usize, bool)> = HashMap::new();
+    let primitives = doc.json["meshes"][m]["primitives"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    for (p, prim) in primitives.iter().enumerate() {
+        let Some(position) = prim["attributes"]["POSITION"].as_u64() else {
+            continue;
+        };
+        let Some(layout) = doc.layout(position as usize)? else {
+            continue;
+        };
+        if layout.component != 5126 || layout.components != 3 {
+            continue;
+        }
+        let positions = doc.elements(&layout)?;
+        for c in positions.as_chunks::<12>().0 {
+            let slot = owner.entry(position_key(c)).or_insert((p, false));
+            if slot.0 != p {
+                slot.1 = true;
+            }
+        }
+    }
+    Ok(owner.into_iter().map(|(k, (_, shared))| (k, shared)).collect())
+}
+
+/// Accessor `i` as floats, `components` per element: float, or normalized
+/// integer components scaled to 0..1 (or -1..1). `None` for other kinds.
+fn float_elements(doc: &Doc, i: usize) -> Result<Option<(Vec<f32>, usize)>, String> {
+    let Some(layout) = doc.layout(i)? else { return Ok(None) };
+    let normalized = doc.json["accessors"][i]["normalized"].as_bool() == Some(true);
+    let bytes = doc.elements(&layout)?;
+    let values: Vec<f32> = match (layout.component, normalized) {
+        (5126, _) => bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| f32::from_le_bytes(*c))
+            .collect(),
+        (5121, true) => bytes.iter().map(|&b| f32::from(b) / 255.0).collect(),
+        (5123, true) => bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| f32::from(u16::from_le_bytes(*c)) / 65535.0)
+            .collect(),
+        (5120, true) => bytes.iter().map(|&b| (f32::from(b as i8) / 127.0).max(-1.0)).collect(),
+        (5122, true) => bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| (f32::from(i16::from_le_bytes(*c)) / 32767.0).max(-1.0))
+            .collect(),
+        _ => return Ok(None),
+    };
+    Ok(Some((values, layout.components)))
+}
+
+/// The attributes the simplifier weighs for a primitive, interleaved per
+/// vertex, and their weights: its normals, first texture coordinates,
+/// first colors and first skin weights, where it has them (as the
+/// engine's `MeshData::simplified` weighs them).
+fn level_attributes(doc: &Doc, prim: &Value, vertices: usize) -> Result<(Vec<f32>, Vec<f32>), String> {
+    // (semantic, components used, weight)
+    const WEIGHED: [(&str, usize, f32); 4] = [
+        ("NORMAL", 3, 0.5),
+        ("TEXCOORD_0", 2, 1.0),
+        ("COLOR_0", 4, 0.5),
+        ("WEIGHTS_0", 4, 1.0),
+    ];
+    let mut columns: Vec<(Vec<f32>, usize, usize)> = Vec::new();
+    let mut weights = Vec::new();
+    for (semantic, used, weight) in WEIGHED {
+        let Some(a) = prim["attributes"][semantic].as_u64() else {
+            continue;
+        };
+        let Some((values, components)) = float_elements(doc, a as usize)? else {
+            continue;
+        };
+        if components == 0 || values.len() != vertices * components {
+            continue;
+        }
+        weights.extend(std::iter::repeat_n(weight, used));
+        columns.push((values, components, used));
+    }
+    let mut out = Vec::with_capacity(vertices * weights.len());
+    for v in 0..vertices {
+        for (values, components, used) in &columns {
+            for k in 0..*used {
+                // A colour without alpha is opaque; colours brighter than
+                // white count as white (skin weights are 0..1 anyway).
+                let x = if k < *components {
+                    values[v * components + k]
+                } else {
+                    1.0
+                };
+                out.push(if *used == 4 { x.clamp(0.0, 1.0) } else { x });
+            }
+        }
+    }
+    Ok((out, weights))
+}
+
+/// Up to `count` levels of detail of a primitive's triangles, each with
+/// about half the triangles of the one before (simplified from the full
+/// triangles each time), and how far each moved at most, in the
+/// primitive's units: meshoptimizer's simplifier weighing `attributes`
+/// (`(values, weights)`, interleaved per vertex), corners where `locks`
+/// says kept in place. Stops early once a level can't take away a tenth of
+/// the one before's triangles within [`LOD_MAX_ERROR`] of the primitive's
+/// size.
+fn levels(
+    indices: &[u32],
+    positions: &[u8],
+    (attributes, weights): &(Vec<f32>, Vec<f32>),
+    locks: &[bool],
+    count: u32,
+) -> Result<Vec<(Vec<u32>, f32)>, String> {
+    // Only the corners the triangles use: one no triangle uses would count
+    // as a seam where a used one is at the same place.
+    let vertices = locks.len();
+    let mut used: Vec<u32> = Vec::new();
+    let mut to_used = vec![u32::MAX; vertices];
+    for &i in indices {
+        if to_used[i as usize] == u32::MAX {
+            to_used[i as usize] = used.len() as u32;
+            used.push(i);
+        }
+    }
+    let stride = weights.len();
+    let positions: Vec<u8> = used
+        .iter()
+        .flat_map(|&v| positions[v as usize * 12..v as usize * 12 + 12].iter().copied())
+        .collect();
+    let attributes: Vec<f32> = used
+        .iter()
+        .flat_map(|&v| {
+            attributes[v as usize * stride..(v as usize + 1) * stride]
+                .iter()
+                .copied()
+        })
+        .collect();
+    let locks: Vec<bool> = used.iter().map(|&v| locks[v as usize]).collect();
+    let indices: Vec<u32> = indices.iter().map(|&i| to_used[i as usize]).collect();
+    let indices = indices.as_slice();
+    let adapter = meshopt::VertexDataAdapter::new(&positions, 12, 0).map_err(|e| e.to_string())?;
+    let scale = meshopt::simplify_scale(&adapter);
+    let mut out: Vec<(Vec<u32>, f32)> = Vec::new();
+    let mut before = indices.len();
+    for k in 1..=count.min(super::MAX_LODS) {
+        let target = (indices.len() as f64 / 3.0 / f64::from(1u32 << k)).round() as usize * 3;
+        let mut error = 0.0f32;
+        let level = meshopt::simplify_with_attributes_and_locks(
+            indices,
+            &adapter,
+            &attributes,
+            weights,
+            stride * 4,
+            &locks,
+            target,
+            LOD_MAX_ERROR,
+            meshopt::SimplifyOptions::None,
+            Some(&mut error),
+        );
+        if level.is_empty() || level.len() * 10 > before * 9 {
+            break;
+        }
+        before = level.len();
+        let level = level.into_iter().map(|i| used[i as usize]).collect();
+        out.push((level, error * scale));
+    }
+    Ok(out)
 }
 
 /// Positions as 16-bit unsigned integers with a node scale

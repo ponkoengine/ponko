@@ -181,6 +181,12 @@ jobs:
       - name: "test-features / Tests, glTF with compressed geometry"
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && env.LINUX_FEATURES == 'true' }}
         run: cargo test -p ponko --no-fail-fast --features 3d,gltf-meshopt --lib three::gltf
+      # Meshes simplified into levels of detail at run time (meshoptimizer's
+      # C++ simplifier). Loading cooked levels needs no feature: the
+      # workspace tests (tests/mesh_levels.rs, the offscreen render test).
+      - name: "test-features / Tests, mesh simplification"
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && env.LINUX_FEATURES == 'true' }}
+        run: cargo test -p ponko --no-fail-fast --features mesh-simplify --test mesh_simplify
       # The wasm-simd feature does nothing natively: the CPU wave spectrum's
       # tests must pass with it on all the same.
       - name: "test-features / Tests, water spectrum with wasm-simd"

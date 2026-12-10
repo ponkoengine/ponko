@@ -42,7 +42,7 @@ include = [
 [package.metadata.docs.rs]
 # Everything public. Left out: `hotpatch` (a dev tool, no API) and
 # `bench-internals` (unstable, not part of the API).
-features = ["physics", "physics3d", "physics-determinism", "steam", "3d", "navmesh", "accessibility", "control-env", "profiling", "video", "lobby", "webrtc", "mods-wasm"]
+features = ["physics", "physics3d", "physics-determinism", "steam", "3d", "navmesh", "accessibility", "control-env", "profiling", "video", "lobby", "webrtc", "mods-wasm", "mesh-simplify"]
 targets = ["x86_64-unknown-linux-gnu"]
 rustdoc-args = ["--cfg", "docsrs"]
 
@@ -282,7 +282,8 @@ basis-universal = { version = "0.3.1", optional = true }
 # browser build uses the browser's own WebSocket instead.
 tungstenite = { version = "0.28.0", default-features = false, features = ["handshake"] }
 # meshoptimizer's decoder for glTF files with compressed geometry (feature
-# `gltf-meshopt`, `EXT_meshopt_compression`): the C++ library, built with
+# `gltf-meshopt`, `EXT_meshopt_compression`) and its simplifier (feature
+# `mesh-simplify`, `MeshData::simplified`): the C++ library, built with
 # the system's C++ compiler. Not on the web, like `basis-universal`: a web
 # build loads such files only when they carry uncompressed fallback data.
 meshopt = { version = "0.7.0", optional = true }
@@ -683,6 +684,12 @@ basis-universal = ["compressed-textures", "dep:basis-universal"]
 # load. Builds meshoptimizer's C++ decoder; desktop and native only: on the
 # web such a file loads only from its uncompressed fallback, if it has one.
 gltf-meshopt = ["3d", "dep:meshopt"]
+# `MeshData::simplified`: cheaper copies of a mesh for its levels of
+# detail, made at run time by meshoptimizer's simplifier (the C++ library
+# `gltf-meshopt` builds). Desktop and native only, like `gltf-meshopt`: on
+# the web the functions aren't there, and games load the levels
+# `ponko cook` made (`Graphics::load_mesh_levels`, no feature needed).
+mesh-simplify = ["3d", "dep:meshopt"]
 # Video playback (`ponko::video::Video`): WebM files with AV1 pictures and
 # Vorbis sound into a texture, the sound through the mixer. Decoded by
 # rav1d on the desktop (converted to RGBA on the GPU), by the browser's own
@@ -747,6 +754,10 @@ required-features = ["physics3d"]
 [[example]]
 name = "3d"
 required-features = ["3d"]
+
+[[example]]
+name = "mesh_levels"
+required-features = ["mesh-simplify"]
 
 [[example]]
 name = "dlss_probe"
