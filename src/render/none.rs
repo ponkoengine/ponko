@@ -377,6 +377,15 @@ impl Renderer {
         match *self {}
     }
     #[cfg(feature = "3d")]
+    pub fn update_mesh(
+        &mut self,
+        _id: u32,
+        _data: &crate::render::MeshData,
+        _parts: &[(std::ops::Range<u32>, crate::render::Material)],
+    ) {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
     pub fn free_mesh(&mut self, _id: u32) {
         match *self {}
     }

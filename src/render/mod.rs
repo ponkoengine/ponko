@@ -771,6 +771,9 @@ mod long_run_render_test;
 mod mesh_arena_render_test;
 
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod mesh_update_render_test;
+
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod ray_query_prototype_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod ray_tracing_probe_render_test;
@@ -790,7 +793,7 @@ pub use crate::three::{
     MaterialInputs, Mesh, MeshCost, MeshData, Model, ModelCamera, ModelEmissive, ModelLight, ModelLightKind,
     ModelMaterial, ModelMaterials, ModelProjection, Post, PostVolume, Readback, ReceivesDecals, RenderPasses,
     RenderTarget, SceneSettings, ScreenEffect, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader,
-    SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod, SweepOptions, TargetCamera,
+    SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod, SweepFrame, SweepOptions, TargetCamera,
     TargetEffect, TextureMap, TextureTransform, TextureTransformOverrides, Tonemap,
 };
 #[cfg(feature = "3d")]

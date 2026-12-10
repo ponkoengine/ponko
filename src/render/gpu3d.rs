@@ -1903,6 +1903,16 @@ impl Renderer3D {
             .create_mesh_at(device, id, data, parts, skinned, &mut self.skinning);
     }
 
+    /// Puts `data` in place of mesh `id`'s geometry (`Graphics::update_mesh`):
+    /// the mesh's draws, shadows and bounds follow from the next frame.
+    /// Instance batches that draw it are handed over again by the engine.
+    pub fn update_mesh(&mut self, device: &wgpu::Device, id: u32, data: &MeshData, parts: &[(Range<u32>, Material)]) {
+        self.shadow_cache.invalidate();
+        self.batching.order_stale = true;
+        self.batching.hot_stale = true;
+        self.resources.update_mesh(device, id, data, parts, &mut self.skinning);
+    }
+
     /// Meshes with GPU buffers and their bytes, then GPU buffers and
     /// theirs (`Ctx::asset_inventory`).
     pub fn residency(&self) -> (usize, u64, usize, u64) {

@@ -215,7 +215,7 @@ pub use sky::{LightShaftMode, Sky, SkyShader};
 #[cfg(feature = "window")]
 pub(crate) use sky_kit::CLOUD_SHADOW_TEXELS;
 pub use sky_kit::{CloudQuality, Clouds, DayNight, KitSun, Moon, SkyKit};
-pub use sweep::SweepOptions;
+pub use sweep::{SweepFrame, SweepOptions};
 pub use target::{RenderTarget, TargetCamera};
 pub use terrain::{Heightfield, TERRAIN_LODS, TerrainMaterialDesc, TerrainTile, TerrainTileData};
 pub use terrain_file::TerrainFile;
@@ -1803,6 +1803,11 @@ pub(crate) struct Assets3D {
     pub reuse_mesh_id: Option<u32>,
     /// Each mesh's estimated GPU bytes (`asset_inventory`), by id; 0 once freed.
     pub mesh_bytes: Vec<u64>,
+    /// The material of each mesh drawn with one material over all its
+    /// triangles, by slot (`Graphics::update_mesh` keeps it); `None` for a
+    /// mesh of several parts, or freed. Shorter than `bounds` when the last
+    /// ones have none.
+    pub mesh_materials: Vec<Option<Material>>,
     /// How many times a glTF file was parsed for a scene
     /// (`Graphics::load_node_meshes`): spawns of an unchanged file don't.
     pub gltf_scene_parses: u64,

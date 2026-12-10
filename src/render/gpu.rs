@@ -2461,6 +2461,24 @@ impl Renderer {
         self.three().create_mesh_at(&device, id, data, parts, skinned);
     }
 
+    /// The 3D renderer, once made (tests read its statistics).
+    #[cfg(all(test, feature = "3d"))]
+    pub(super) fn renderer3d(&self) -> Option<&super::gpu3d::Renderer3D> {
+        self.three.as_deref()
+    }
+
+    /// Puts `data` in place of 3D mesh `id`'s geometry.
+    #[cfg(feature = "3d")]
+    pub fn update_mesh(
+        &mut self,
+        id: u32,
+        data: &crate::render::MeshData,
+        parts: &[(std::ops::Range<u32>, crate::render::Material)],
+    ) {
+        let device = self.device.clone();
+        self.three().update_mesh(&device, id, data, parts);
+    }
+
     /// Frees 3D mesh `id`'s GPU memory.
     #[cfg(feature = "3d")]
     pub fn free_mesh(&mut self, id: u32) {
