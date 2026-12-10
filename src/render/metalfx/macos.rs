@@ -32,6 +32,7 @@
 //! The device guard ([`with_device`]) takes no lock, but follows the same
 //! rule, so the code reads one way.
 
+use crate::render::shader_code::ShaderDevice as _;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::sync::OnceLock;
 
@@ -457,7 +458,7 @@ impl PlatformUpscale {
     /// output's format changes.
     fn copy_for(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> &Copy {
         if self.copy.as_ref().is_none_or(|c| c.format != format) {
-            let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+            let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("metalfx copy"),
                 entries: &[texture_entry(
                     0,
@@ -792,7 +793,7 @@ impl MotionPass {
         } else {
             super::MOTION_SHADER.replace("texture_depth_multisampled_2d", "texture_depth_2d")
         };
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("metalfx motion"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -936,12 +937,12 @@ fn full_screen_pipeline(
     depth_stencil: Option<wgpu::DepthStencilState>,
 ) -> wgpu::RenderPipeline {
     let module = crate::render::shader_code::ShaderCode::new(&device, Some(label), source.to_owned());
-    let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+    let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
-    crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+    device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {

@@ -11,6 +11,7 @@
 //! can't run compute shaders (WebGL2), the CPU poses each model into a
 //! buffer of its own instead.
 
+use crate::render::shader_code::ShaderDevice as _;
 use std::collections::HashMap;
 
 use crate::render::traffic::{self, Counted, MAX_WRITES, NewBuffer, Synced, Upload};
@@ -210,7 +211,7 @@ impl Skinning {
                 },
                 count: None,
             };
-            let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+            let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("3d skinning layout"),
                 entries: &[
                     storage(0, true),
@@ -231,14 +232,14 @@ impl Skinning {
                     },
                 ],
             });
-            let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+            let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("3d skinning pipeline layout"),
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
-            let module = crate::render::shader_code::ShaderCode::new(&device, Some("3d skinning"), SHADER);
+            let module = crate::render::shader_code::ShaderCode::new(device, Some("3d skinning"), SHADER);
             let pipeline = |label, entry_point| {
-                crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(label),
                     layout: Some(&pipeline_layout),
                     module: &module,

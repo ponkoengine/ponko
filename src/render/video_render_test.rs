@@ -12,6 +12,7 @@
 //! while swapped chroma planes (the negative control) do not.
 use super::render_test_support::{Image, TestGpu, Tolerance, diff_within, gpu, read_texture, target};
 use crate::prelude::*;
+use crate::render::shader_code::ShaderDevice as _;
 use crate::video::Video;
 
 const CLIP: &[u8] = include_bytes!("../../tests/fixtures/video/clip.webm");
@@ -66,7 +67,7 @@ impl Rig {
                 .into(),
             ),
         });
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -87,7 +88,7 @@ impl Rig {
                 },
             ],
         });
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,

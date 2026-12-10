@@ -19,6 +19,7 @@
 //! history and doesn't flicker). It costs one read of two render-sized
 //! images and one 8-bit write, only while such an upscaler runs.
 
+use crate::render::shader_code::ShaderDevice as _;
 /// The mask's format: one 8-bit channel.
 pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 
@@ -77,17 +78,17 @@ impl ReactivePass {
             },
             count: None,
         };
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("3d reactive mask"),
             entries: &[entry(0), entry(1)],
         });
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("3d reactive mask"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some("3d reactive mask"), shader());
-        let pipeline = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(device, Some("3d reactive mask"), shader());
+        let pipeline = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("3d reactive mask"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {

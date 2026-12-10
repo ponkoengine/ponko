@@ -25,6 +25,7 @@
 //! two 3D pictures, the UI image, the output, the camera and the time
 //! between the frames; the motion and depth are the 3D renderer's own.
 
+use crate::render::shader_code::ShaderDevice as _;
 use web_time::Instant;
 
 /// The images a generated frame is made from and into, for one window
@@ -276,22 +277,22 @@ impl Passes {
             },
             count: None,
         };
-        let compose_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let compose_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("frame generation compose"),
             entries: &[entry(0), entry(1)],
         });
-        let copy_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let copy_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("frame generation copy"),
             entries: &[entry(0)],
         });
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some("frame generation"), SHADER);
+        let module = crate::render::shader_code::ShaderCode::new(device, Some("frame generation"), SHADER);
         let pipeline = |layout: &wgpu::BindGroupLayout, entry: &str| {
-            let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+            let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("frame generation"),
                 bind_group_layouts: &[Some(layout)],
                 immediate_size: 0,
             });
-            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("frame generation"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {

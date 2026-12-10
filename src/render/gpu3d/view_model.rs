@@ -554,13 +554,13 @@ fn fs_none() -> @location(0) vec4<f32> {
     return vec4<f32>(0.0);
 }
 ";
-    let module = crate::render::shader_code::ShaderCode::new(&device, Some("3d view model push back"), SOURCE);
-    let layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+    let module = crate::render::shader_code::ShaderCode::new(device, Some("3d view model push back"), SOURCE);
+    let layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("3d view model push back"),
         bind_group_layouts: &[],
         immediate_size: 0,
     });
-    crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+    device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("3d view model push back"),
         layout: Some(&layout),
         vertex: wgpu::VertexState {

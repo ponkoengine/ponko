@@ -60,6 +60,7 @@ use super::{
 };
 use crate::render::AntiAliasing;
 use crate::render::gpu_textures::TextureTable;
+use crate::render::shader_code::ShaderDevice as _;
 use crate::render::smaa::Smaa;
 use crate::render::traffic::{MIRRORED, Mirror, NewBuffer, Upload};
 use crate::three::PostUniform;
@@ -396,7 +397,8 @@ impl PostChain {
             },
             count: None,
         };
-        let post_shader = crate::render::shader_code::ShaderCode::new(&device, Some("../post.wgsl"), include_str!("../post.wgsl"));
+        let post_shader =
+            crate::render::shader_code::ShaderCode::new(device, Some("../post.wgsl"), include_str!("../post.wgsl"));
         let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -407,7 +409,7 @@ impl PostChain {
             },
             count: None,
         };
-        let post_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let post_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("3d post layout"),
             entries: &[
                 texture_entry(0),
@@ -426,7 +428,7 @@ impl PostChain {
         });
         // Auto exposure's adapted exposure: one texel, read with
         // `textureLoad`.
-        let exposure_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let exposure_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("3d exposure layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -440,28 +442,28 @@ impl PostChain {
             }],
         });
         let exposure_off = exposure_group(device, &exposure_layout, &exposure_target(device));
-        let post_pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let post_pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("3d post pipeline layout"),
             bind_group_layouts: &[Some(&post_layout), Some(texture_layout), None, Some(&exposure_layout)],
             immediate_size: 0,
         });
-        let exposed_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let exposed_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("3d exposed pipeline layout"),
             bind_group_layouts: &[Some(&post_layout), None, None, Some(&exposure_layout)],
             immediate_size: 0,
         });
-        let meter_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let meter_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("3d auto exposure meter layout"),
             bind_group_layouts: &[Some(&post_layout), Some(texture_layout)],
             immediate_size: 0,
         });
-        let bloom_pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let bloom_pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("3d bloom pipeline layout"),
             bind_group_layouts: &[Some(&post_layout)],
             immediate_size: 0,
         });
         let full_screen = |label, layout, entry_point, format, blend| {
-            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
                 vertex: wgpu::VertexState {
@@ -740,7 +742,7 @@ impl PostChain {
     /// Auto exposure's passes (`post.wgsl`).
     fn meter_pipelines(&self, device: &wgpu::Device) -> MeterPipelines {
         let make = |label, layout, entry_point, format: wgpu::TextureFormat| {
-            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
                 vertex: wgpu::VertexState {
@@ -811,13 +813,17 @@ impl PostChain {
         (label, part, entry_point): (&'static str, &str, &'static str),
     ) -> wgpu::RenderPipeline {
         let source = format!("{}\n{}", include_str!("../post.wgsl"), part);
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some(label), for_samples(&source, samples, float_depth).into_owned());
-        let layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(
+            device,
+            Some(label),
+            for_samples(&source, samples, float_depth).into_owned(),
+        );
+        let layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some(label),
             bind_group_layouts: &[Some(&self.layout), None, Some(scene_layout)],
             immediate_size: 0,
         });
-        crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+        device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -1497,7 +1503,7 @@ fn output_pipelines(
     format: wgpu::TextureFormat,
 ) -> [wgpu::RenderPipeline; 3] {
     let make = |label, layout, entry_point| {
-        crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+        device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(layout),
             vertex: wgpu::VertexState {

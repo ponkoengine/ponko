@@ -13,6 +13,7 @@
 //! built from the same prelude and layouts; who keeps the built pipelines
 //! is the renderer's business.
 
+use crate::render::shader_code::ShaderDevice as _;
 use std::sync::Arc;
 
 use super::pipeline_cache::{self, Features, MaterialCache, ModuleKey, TargetKey};
@@ -1686,7 +1687,7 @@ pub(super) fn build_compute(
     source: &str,
 ) -> wgpu::ComputePipeline {
     let module = crate::render::shader_code::ShaderCode::new(device, Some(name), source.to_owned());
-    crate::render::shader_code::compute_pipeline(device, &wgpu::ComputePipelineDescriptor {
+    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some(name),
         layout: Some(layout),
         module: &module,
@@ -1718,7 +1719,7 @@ pub(super) fn effect_pipeline(
     vertex: &str,
     fragment: &str,
 ) -> wgpu::RenderPipeline {
-    crate::render::shader_code::render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+    device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(name),
         layout: Some(layout),
         vertex: wgpu::VertexState {
@@ -1900,7 +1901,7 @@ impl SideBuilder {
             blend,
             write_mask: wgpu::ColorWrites::ALL,
         })];
-        Some(crate::render::shader_code::render_pipeline(&self.device, &wgpu::RenderPipelineDescriptor {
+        Some(self.device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("3d stencil material"),
             layout: Some(&self.layout),
             vertex: wgpu::VertexState {
@@ -1962,7 +1963,7 @@ impl SideBuilder {
             blend: None,
             write_mask: wgpu::ColorWrites::ALL,
         })];
-        crate::render::shader_code::render_pipeline(&self.device, &wgpu::RenderPipelineDescriptor {
+        self.device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("3d view model cut-out"),
             layout: Some(&self.layout),
             vertex: wgpu::VertexState {
@@ -2044,7 +2045,7 @@ impl SideBuilder {
                 pick("fs_depth_coverage_no_normal", "fs_depth_coverage_no_normal_fade"),
             ),
         };
-        crate::render::shader_code::render_pipeline(&self.device, &wgpu::RenderPipelineDescriptor {
+        self.device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(if cutout {
                 "3d depth prepass with normals, cut-out"
             } else {
@@ -2144,7 +2145,7 @@ impl SideBuilder {
                         depth_stencil,
                         multisample,
                         targets: &[Option<wgpu::ColorTargetState>]| {
-            crate::render::shader_code::render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
                 vertex: wgpu::VertexState {
@@ -2201,7 +2202,7 @@ impl SideBuilder {
                     &velocity_target,
                 )
             } else {
-                crate::render::shader_code::render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+                device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("3d motion vectors"),
                     layout: Some(layout),
                     vertex: wgpu::VertexState {

@@ -24,6 +24,7 @@
 //! paper white.
 
 use super::hdr::{DisplayReport, HdrEncoding, HdrMetadata, HdrOffReason, HdrOutput, HdrStatus, SCRGB_NITS, brightness};
+use crate::render::shader_code::ShaderDevice as _;
 
 /// The surface format and color space HDR output takes on a window, and
 /// how the frame is encoded for them.
@@ -410,7 +411,7 @@ pub(crate) const SCREENSHOT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R
 
 impl HdrPass {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("hdr output layout"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -445,12 +446,16 @@ impl HdrPass {
                 },
             ],
         });
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("hdr output pipeline layout"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("hdr_output.wgsl"), include_str!("hdr_output.wgsl"));
+        let shader = crate::render::shader_code::ShaderCode::new(
+            device,
+            Some("hdr_output.wgsl"),
+            include_str!("hdr_output.wgsl"),
+        );
         let buffer = |label| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -496,7 +501,7 @@ impl HdrPass {
         if self.pipelines.iter().any(|(f, _)| *f == format) {
             return;
         }
-        let pipeline = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+        let pipeline = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("hdr output"),
             layout: Some(&self.pipeline_layout),
             vertex: wgpu::VertexState {

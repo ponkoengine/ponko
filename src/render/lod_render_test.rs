@@ -10,6 +10,7 @@ use super::gpu3d::*;
 #[allow(unused_imports)]
 use crate::d3::Transform as Transform3D;
 use crate::prelude::*;
+use crate::render::shader_code::ShaderDevice as _;
 #[allow(unused_imports)]
 use crate::render::{LodGroup, LodHysteresis, LodLevel, LodRenderer, LodShadow, MaterialDesc, Mesh, MeshData, Model};
 use crate::three::{Frame3D, GpuMaterialDesc, Scene3D, SkinFrame, SkyLight};
@@ -35,7 +36,7 @@ impl Rig {
     fn new(solid_prepass: bool) -> Option<Self> {
         let gpu = crate::render::render_test_support::gpu_with(|_| Ok(wgpu::DeviceDescriptor::default()))?;
         let (device, queue) = (gpu.device, gpu.queue);
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 wgpu::BindGroupLayoutEntry {

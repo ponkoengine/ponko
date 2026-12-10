@@ -4,6 +4,7 @@
 //! Each frame gathers the lights from a world, uploads and records the
 //! passes, then waits for the GPU. Unstable (`bench-internals`).
 
+use crate::render::shader_code::ShaderDevice as _;
 use std::time::{Duration, Instant};
 
 use glam::Vec2;
@@ -167,7 +168,7 @@ impl Lights2DBench {
             ty,
             count: None,
         };
-        let texture_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let texture_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 entry(
@@ -181,7 +182,7 @@ impl Lights2DBench {
                 entry(1, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
             ],
         });
-        let camera_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let camera_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -194,12 +195,13 @@ impl Lights2DBench {
                 count: None,
             }],
         });
-        let layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("sprite.wgsl"), include_str!("sprite.wgsl"));
+        let shader =
+            crate::render::shader_code::ShaderCode::new(&device, Some("sprite.wgsl"), include_str!("sprite.wgsl"));
         let pipeline = sprite_pipeline(&device, &layout, &shader, FORMAT);
         let looks = SpritePipelines::new(&device, &queue, &shader, &layout, &camera_layout, &texture_layout);
         let lights = Lights2D::new(&device, &queue, FORMAT, &camera_layout, &texture_layout);

@@ -12,6 +12,7 @@
 use super::gpu::GpuTexture;
 use super::gpu3d::*;
 use crate::prelude::*;
+use crate::render::shader_code::ShaderDevice as _;
 use crate::render::{Material, MaterialDesc, MeshData, Model};
 use crate::terrain::{LargeTerrain, LargeTerrainDesc, TerrainRegion};
 use crate::three::large_terrain::TestUpload;
@@ -36,7 +37,7 @@ impl Rig {
     fn new() -> Option<Self> {
         let gpu = crate::render::render_test_support::gpu_with(|_| Ok(wgpu::DeviceDescriptor::default()))?;
         let (device, queue) = (gpu.device, gpu.queue);
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 wgpu::BindGroupLayoutEntry {

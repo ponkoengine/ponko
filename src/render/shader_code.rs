@@ -70,7 +70,10 @@ impl ShaderCode {
 }
 
 /// `device.create_bind_group_layout`, remembered for the Direct3D 12 cache.
-pub(crate) fn bind_group_layout(device: &wgpu::Device, desc: &wgpu::BindGroupLayoutDescriptor<'_>) -> wgpu::BindGroupLayout {
+pub(crate) fn bind_group_layout(
+    device: &wgpu::Device,
+    desc: &wgpu::BindGroupLayoutDescriptor<'_>,
+) -> wgpu::BindGroupLayout {
     let layout = device.create_bind_group_layout(desc);
     #[cfg(windows)]
     if let Some(shaders) = super::dx12_shaders::Dx12Shaders::of(device) {
@@ -81,7 +84,10 @@ pub(crate) fn bind_group_layout(device: &wgpu::Device, desc: &wgpu::BindGroupLay
 
 /// `device.create_pipeline_layout`, remembered for the Direct3D 12 cache
 /// when its bind group layouts were made with [`bind_group_layout`].
-pub(crate) fn pipeline_layout(device: &wgpu::Device, desc: &wgpu::PipelineLayoutDescriptor<'_>) -> wgpu::PipelineLayout {
+pub(crate) fn pipeline_layout(
+    device: &wgpu::Device,
+    desc: &wgpu::PipelineLayoutDescriptor<'_>,
+) -> wgpu::PipelineLayout {
     let layout = device.create_pipeline_layout(desc);
     #[cfg(windows)]
     if let Some(shaders) = super::dx12_shaders::Dx12Shaders::of(device) {
@@ -93,7 +99,10 @@ pub(crate) fn pipeline_layout(device: &wgpu::Device, desc: &wgpu::PipelineLayout
 /// `device.create_render_pipeline(desc)`: from cached bytecode on
 /// Direct3D 12 where it can be (modules made with [`ShaderCode::new`],
 /// layout with [`pipeline_layout`]).
-pub(crate) fn render_pipeline(device: &wgpu::Device, desc: &wgpu::RenderPipelineDescriptor<'_>) -> wgpu::RenderPipeline {
+pub(crate) fn render_pipeline(
+    device: &wgpu::Device,
+    desc: &wgpu::RenderPipelineDescriptor<'_>,
+) -> wgpu::RenderPipeline {
     #[cfg(windows)]
     if let Some(shaders) = super::dx12_shaders::Dx12Shaders::of(device)
         && let Some(pipeline) = shaders.render_pipeline(desc)
@@ -105,7 +114,10 @@ pub(crate) fn render_pipeline(device: &wgpu::Device, desc: &wgpu::RenderPipeline
 
 /// `device.create_compute_pipeline(desc)`: from cached bytecode on
 /// Direct3D 12 where it can be.
-pub(crate) fn compute_pipeline(device: &wgpu::Device, desc: &wgpu::ComputePipelineDescriptor<'_>) -> wgpu::ComputePipeline {
+pub(crate) fn compute_pipeline(
+    device: &wgpu::Device,
+    desc: &wgpu::ComputePipelineDescriptor<'_>,
+) -> wgpu::ComputePipeline {
     #[cfg(windows)]
     if let Some(shaders) = super::dx12_shaders::Dx12Shaders::of(device)
         && let Some(pipeline) = shaders.compute_pipeline(desc)
@@ -113,4 +125,28 @@ pub(crate) fn compute_pipeline(device: &wgpu::Device, desc: &wgpu::ComputePipeli
         return pipeline;
     }
     device.create_compute_pipeline(desc)
+}
+
+/// The wrappers above as methods of the device, named like wgpu's own:
+/// `device.cached_render_pipeline(&desc)` is [`render_pipeline`].
+pub(crate) trait ShaderDevice {
+    fn cached_bind_group_layout(&self, desc: &wgpu::BindGroupLayoutDescriptor<'_>) -> wgpu::BindGroupLayout;
+    fn cached_pipeline_layout(&self, desc: &wgpu::PipelineLayoutDescriptor<'_>) -> wgpu::PipelineLayout;
+    fn cached_render_pipeline(&self, desc: &wgpu::RenderPipelineDescriptor<'_>) -> wgpu::RenderPipeline;
+    fn cached_compute_pipeline(&self, desc: &wgpu::ComputePipelineDescriptor<'_>) -> wgpu::ComputePipeline;
+}
+
+impl ShaderDevice for wgpu::Device {
+    fn cached_bind_group_layout(&self, desc: &wgpu::BindGroupLayoutDescriptor<'_>) -> wgpu::BindGroupLayout {
+        bind_group_layout(self, desc)
+    }
+    fn cached_pipeline_layout(&self, desc: &wgpu::PipelineLayoutDescriptor<'_>) -> wgpu::PipelineLayout {
+        pipeline_layout(self, desc)
+    }
+    fn cached_render_pipeline(&self, desc: &wgpu::RenderPipelineDescriptor<'_>) -> wgpu::RenderPipeline {
+        render_pipeline(self, desc)
+    }
+    fn cached_compute_pipeline(&self, desc: &wgpu::ComputePipelineDescriptor<'_>) -> wgpu::ComputePipeline {
+        compute_pipeline(self, desc)
+    }
 }

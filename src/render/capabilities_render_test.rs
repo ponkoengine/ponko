@@ -10,6 +10,7 @@
 //!
 //! `PONKO_CAPABILITIES_PNG=dir` saves each profile's frame as a PNG there.
 
+use crate::render::shader_code::ShaderDevice as _;
 use std::sync::{Arc, Mutex};
 
 use super::*;
@@ -144,7 +145,7 @@ fn draw_with(profile: &Profile, size: (u32, u32), setup: impl Fn(&mut Ctx)) -> O
 
     let report = capabilities::of_device(&info, &device, (4, 4));
 
-    let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+    let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: None,
         entries: &[
             wgpu::BindGroupLayoutEntry {

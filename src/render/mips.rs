@@ -3,6 +3,7 @@
 //! block. Color maps are averaged as light (sRGB decoded), data maps
 //! (normals, ORM) as stored.
 
+use crate::render::shader_code::ShaderDevice as _;
 pub(super) const SHADER: &str = r"
 struct Out {
     @builtin(position) clip: vec4<f32>,
@@ -94,8 +95,8 @@ struct ArrayMips {
 
 impl ArrayMips {
     fn new(device: &wgpu::Device) -> Self {
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some("array mipmaps"), ARRAY_SHADER);
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(device, Some("array mipmaps"), ARRAY_SHADER);
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("array mipmaps"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -126,13 +127,13 @@ impl ArrayMips {
                 },
             ],
         });
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("array mipmaps"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let pipeline = |format: wgpu::TextureFormat| {
-            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("array mipmaps"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
@@ -182,8 +183,8 @@ thread_local! {
 
 impl MipMaker {
     pub fn new(device: &wgpu::Device) -> Self {
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some("mipmaps"), SHADER);
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(device, Some("mipmaps"), SHADER);
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mipmaps"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -204,13 +205,13 @@ impl MipMaker {
                 },
             ],
         });
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("mipmaps"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let pipeline = |format: wgpu::TextureFormat, entry: &str| {
-            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("mipmaps"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {

@@ -43,6 +43,7 @@
 //! downloads NVIDIA's DLSS runtime library, and never starts DLSS where NGX
 //! says it isn't available.
 
+use crate::render::shader_code::ShaderDevice as _;
 /// Why DLSS can't run on `device` (`Err`), or `Ok`: asked of NGX on the
 /// device (started and shut down again for the question).
 #[cfg(windows)]
@@ -1243,7 +1244,7 @@ mod vk {
             };
             let unfiltered = wgpu::TextureSampleType::Float { filterable: false };
             use wgpu::TextureFormat as F;
-            let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+            let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("dlss inputs"),
                 entries: &[
                     wgpu::BindGroupLayoutEntry {
@@ -1270,13 +1271,17 @@ mod vk {
             } else {
                 "texture_depth_2d"
             };
-            let module = crate::render::shader_code::ShaderCode::new(&device, Some("dlss inputs"), super::INPUTS_SHADER.replace("DEPTH", depth_type));
-            let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+            let module = crate::render::shader_code::ShaderCode::new(
+                &device,
+                Some("dlss inputs"),
+                super::INPUTS_SHADER.replace("DEPTH", depth_type),
+            );
+            let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("dlss inputs"),
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
-            let inputs = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
+            let inputs = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("dlss inputs"),
                 layout: Some(&pipeline_layout),
                 module: &module,
@@ -1284,7 +1289,7 @@ mod vk {
                 compilation_options: Default::default(),
                 cache: None,
             });
-            let copy_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+            let copy_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("dlss copy"),
                 entries: &[wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -1297,13 +1302,14 @@ mod vk {
                     count: None,
                 }],
             });
-            let copy_module = crate::render::shader_code::ShaderCode::new(&device, Some("dlss copy"), super::COPY_SHADER);
-            let copy_pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+            let copy_module =
+                crate::render::shader_code::ShaderCode::new(&device, Some("dlss copy"), super::COPY_SHADER);
+            let copy_pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("dlss copy"),
                 bind_group_layouts: &[Some(&copy_layout)],
                 immediate_size: 0,
             });
-            let copy = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+            let copy = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("dlss copy"),
                 layout: Some(&copy_pipeline_layout),
                 vertex: wgpu::VertexState {

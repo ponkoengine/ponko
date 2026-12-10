@@ -23,6 +23,7 @@
 //! GPUs without timestamp queries (most browsers today, some adapters) have
 //! no timer: the stats say so.
 
+use crate::render::shader_code::ShaderDevice as _;
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -125,8 +126,12 @@ impl UploadTimer {
             pairs: 0,
             step: UploadStep::Groups,
         };
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some("upload timestamp marker"), "@compute @workgroup_size(1) fn main() {}");
-        let marker = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(
+            device,
+            Some("upload timestamp marker"),
+            "@compute @workgroup_size(1) fn main() {}",
+        );
+        let marker = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("upload timestamp marker"),
             layout: None,
             module: &module,

@@ -297,15 +297,19 @@ mod tests {
     /// invocations, submitted and not waited for.
     #[cfg(feature = "3d")]
     fn keep_busy(device: &wgpu::Device, queue: &wgpu::Queue, rounds: u32) {
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some("busy"), format!(
-                    "@group(0) @binding(0) var<storage, read_write> out: array<u32>;
+        let module = crate::render::shader_code::ShaderCode::new(
+            device,
+            Some("busy"),
+            format!(
+                "@group(0) @binding(0) var<storage, read_write> out: array<u32>;
                      @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>) {{
                          var x = id.x;
                          for (var i = 0u; i < {rounds}u; i++) {{ x = x * 1664525u + 1013904223u; }}
                          out[id.x] = x;
                      }}"
-                ));
-        let pipeline = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
+            ),
+        );
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("busy"),
             layout: None,
             module: &module,

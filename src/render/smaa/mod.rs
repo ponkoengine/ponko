@@ -1,5 +1,6 @@
 //! SMAA reference implementation, adapted from smaa-rs 0.21 (MIT).
 //! Lookup tables and reference shader: Jorge Jimenez et al. (MIT, headers retained).
+use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{Counted, Upload};
 mod shader;
 use shader::{ShaderQuality, ShaderSource, ShaderStage};
@@ -42,7 +43,7 @@ struct BindGroups {
 impl BindGroupLayouts {
     pub fn new(device: &wgpu::Device) -> Self {
         Self {
-            edge_detect_bind_group_layout: crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+            edge_detect_bind_group_layout: device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("smaa.bind_group_layout.edge_detect"),
                 entries: &[
                     wgpu::BindGroupLayoutEntry {
@@ -73,7 +74,7 @@ impl BindGroupLayouts {
                     },
                 ],
             }),
-            blend_weight_bind_group_layout: crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+            blend_weight_bind_group_layout: device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("smaa.bind_group_layout.blend_weight"),
                 entries: &[
                     wgpu::BindGroupLayoutEntry {
@@ -124,7 +125,7 @@ impl BindGroupLayouts {
                     },
                 ],
             }),
-            neighborhood_blending_bind_group_layout: crate::render::shader_code::bind_group_layout(&device, 
+            neighborhood_blending_bind_group_layout: device.cached_bind_group_layout(
                 &wgpu::BindGroupLayoutDescriptor {
                     label: Some("smaa.bind_group_layout.neighborhood_blending"),
                     entries: &[
@@ -177,7 +178,7 @@ impl Pipelines {
             quality: ShaderQuality::High,
         };
 
-        let edge_detect_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let edge_detect_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("smaa.pipeline_layout.edge_detect"),
             bind_group_layouts: &[Some(&layouts.edge_detect_bind_group_layout)],
             immediate_size: 0,
@@ -201,7 +202,7 @@ impl Pipelines {
             })],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         };
-        let edge_detect = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+        let edge_detect = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("smaa.pipeline.edge_detect"),
             layout: Some(&edge_detect_layout),
             vertex: edge_detect_shader_vert,
@@ -213,7 +214,7 @@ impl Pipelines {
             cache: None,
         });
 
-        let blend_weight_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let blend_weight_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("smaa.pipeline_layout.blend_weight"),
             bind_group_layouts: &[Some(&layouts.blend_weight_bind_group_layout)],
             immediate_size: 0,
@@ -245,7 +246,7 @@ impl Pipelines {
             })],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         };
-        let blend_weight = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+        let blend_weight = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("smaa.pipeline.blend_weight"),
             layout: Some(&blend_weight_layout),
             vertex: blend_weight_shader_vert,
@@ -257,7 +258,7 @@ impl Pipelines {
             cache: None,
         });
 
-        let neighborhood_blending_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let neighborhood_blending_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("smaa.pipeline_layout.neighborhood_blending"),
             bind_group_layouts: &[Some(&layouts.neighborhood_blending_bind_group_layout)],
             immediate_size: 0,
@@ -289,7 +290,7 @@ impl Pipelines {
             })],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         };
-        let neighborhood_blending = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+        let neighborhood_blending = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("smaa.pipeline.neighborhood_blending"),
             layout: Some(&neighborhood_blending_layout),
             vertex: neighborhood_blending_vert,

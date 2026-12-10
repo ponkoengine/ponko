@@ -19,6 +19,7 @@
 //!   probes whose light is still changing their turns sooner (see
 //!   `three/gi.rs`, `GI_CHANGE_BOOST`).
 use super::lights::LightTextures;
+use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{NewBuffer, Upload};
 use crate::three::MAX_GI_PROBES_PER_FRAME;
 use crate::three::gi::{GI_SHADOW_SIZE, GiFrame};
@@ -133,7 +134,7 @@ impl Gi {
             view_dimension: wgpu::TextureViewDimension::D2,
             multisampled,
         };
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("3d gi update layout"),
             entries: &[
                 texture(
@@ -172,7 +173,7 @@ impl Gi {
                 ),
             ],
         });
-        let sky_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let sky_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("3d gi sky layout"),
             entries: &[
                 texture(
@@ -186,14 +187,17 @@ impl Gi {
                 texture(wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), 4),
             ],
         });
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some("3d gi update"), super::gpu3d::depth_samples(&super::gpu3d::gi_update_source(), samples)
-                    .into_owned());
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(
+            device,
+            Some("3d gi update"),
+            super::gpu3d::depth_samples(&super::gpu3d::gi_update_source(), samples).into_owned(),
+        );
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("3d gi update"),
             bind_group_layouts: &[Some(&sky_layout), None, None, Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
+        let pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("3d gi update"),
             layout: Some(&pipeline_layout),
             module: &module,

@@ -1082,7 +1082,10 @@ mod tests {
             crate::render::render_test_support::skip("needs timestamp queries");
             return;
         };
-        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("busy work"), r#"
+        let shader = crate::render::shader_code::ShaderCode::new(
+            &device,
+            Some("busy work"),
+            r#"
 @group(0) @binding(0) var<storage, read_write> data: array<f32>;
 @compute @workgroup_size(64) fn busy(@builtin(global_invocation_id) id: vec3<u32>) {
     var x = f32(id.x);
@@ -1098,7 +1101,8 @@ mod tests {
     for (var i = 0u; i < 200u; i++) { x = sin(x) * 1.0001 + 0.5; }
     return vec4<f32>(x, 0.0, 0.0, 1.0);
 }
-"#);
+"#,
+        );
         let invocations = 1u32 << 17;
         let data = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -1106,7 +1110,7 @@ mod tests {
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
-        let compute = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
+        let compute = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: None,
             layout: None,
             module: &shader,
@@ -1123,7 +1127,7 @@ mod tests {
             }],
         });
         let format = wgpu::TextureFormat::Rgba8Unorm;
-        let draw = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+        let draw = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: None,
             layout: None,
             vertex: wgpu::VertexState {

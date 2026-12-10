@@ -6,6 +6,7 @@ use crate::d3::Transform as Transform3D;
 use crate::prelude::*;
 #[allow(unused_imports)]
 use crate::render::Blend;
+use crate::render::shader_code::ShaderDevice as _;
 #[allow(unused_imports)]
 use crate::render::{
     AntiAliasing, ComputePass, GpuBuffer, GpuFeature, InstanceBatchOptions, InstanceLevel, MaterialDesc, Mesh,
@@ -65,7 +66,7 @@ impl Rig {
             |descriptor| shrink(&mut descriptor.required_limits),
         )?;
         let (device, queue) = (gpu.device, gpu.queue);
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 wgpu::BindGroupLayoutEntry {

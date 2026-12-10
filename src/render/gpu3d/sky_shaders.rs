@@ -6,6 +6,7 @@
 use super::shader_checks::{end_scope, rejected};
 use super::shaders::{MESH_PRELUDE, for_samples};
 use super::{HDR_FORMAT, Renderer3D, SKY};
+use crate::render::shader_code::ShaderDevice as _;
 use crate::render::{ShaderDiagnostic, ShaderKind};
 
 /// The engine's entry points for a sky shader.
@@ -75,7 +76,7 @@ fn pipeline(
     samples: u32,
     depth: Option<wgpu::TextureFormat>,
 ) -> wgpu::RenderPipeline {
-    crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+    device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(entry),
         layout: Some(layout),
         vertex: wgpu::VertexState {
@@ -158,7 +159,11 @@ impl Renderer3D {
         let source = super::shaders::with_terrain_height(compose_sky(user) + engine, false);
         crate::render::diagnose(name, ShaderKind::Sky, SKY_VARIANT, &source)?;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some(name), for_samples(&source, self.samples, self.float_depth).into_owned());
+        let module = crate::render::shader_code::ShaderCode::new(
+            device,
+            Some(name),
+            for_samples(&source, self.samples, self.float_depth).into_owned(),
+        );
         let pipelines = self.sky_pipelines_of(device, module);
         match end_scope(scope, self.defer_checks()) {
             Ok(Some(error)) => Err(rejected(name, ShaderKind::Sky, SKY_VARIANT, &error)),

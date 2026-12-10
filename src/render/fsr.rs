@@ -31,6 +31,7 @@
 //! a binary-only library for AMD GPUs and is not used. Nothing is linked or
 //! loaded at run time.
 
+use crate::render::shader_code::ShaderDevice as _;
 use glam::Mat4;
 
 /// The shaders: the shared prelude and one file per pass.
@@ -211,7 +212,7 @@ fn layout(device: &wgpu::Device, label: &str, kinds: &[B], visibility: wgpu::Sha
             count: None,
         })
         .collect();
-    crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+    device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(label),
         entries: &entries,
     })
@@ -363,13 +364,14 @@ impl Pipelines {
         ];
         let compute = std::array::from_fn(|i| {
             let (label, source, entry) = &sources[i];
-            let module = crate::render::shader_code::ShaderCode::new(&device, Some(label), format!("{COMMON}\n{source}"));
-            let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+            let module =
+                crate::render::shader_code::ShaderCode::new(device, Some(label), format!("{COMMON}\n{source}"));
+            let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: &[Some(&layouts[i])],
                 immediate_size: 0,
             });
-            crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
                 module: &module,
@@ -378,13 +380,13 @@ impl Pipelines {
                 cache: None,
             })
         });
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some("fsr rcas"), format!("{COMMON}\n{RCAS}"));
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(device, Some("fsr rcas"), format!("{COMMON}\n{RCAS}"));
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fsr rcas"),
             bind_group_layouts: &[Some(&rcas_layout)],
             immediate_size: 0,
         });
-        let rcas = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+        let rcas = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("fsr rcas"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {

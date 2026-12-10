@@ -25,6 +25,7 @@
 //! renderer runs on renders to (it draws its own frame in it).
 
 use super::HDR_FORMAT;
+use crate::render::shader_code::ShaderDevice as _;
 
 /// The pipeline of a compute pass: a compute shader where the GPU has
 /// them, else the same code as a fragment shader.
@@ -71,12 +72,12 @@ impl FragmentCompute {
             .filter(|e| e.binding != super::targets::TEXEL_PASSES_LEAVE_OUT)
             .copied()
             .collect();
-        let frame_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let frame_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("3d frame for compute as fragments"),
             entries: &frame,
         });
         let frame_group = frame_group(&frame_layout);
-        let state_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let state_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("3d compute as fragments"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -89,17 +90,21 @@ impl FragmentCompute {
                 count: None,
             }],
         });
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("3d compute as fragments"),
             bind_group_layouts: &[Some(&frame_layout), Some(material), Some(scene), Some(&state_layout)],
             immediate_size: 0,
         });
-        let copy_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let copy_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("3d compute copy back"),
             bind_group_layouts: &[Some(&state_layout)],
             immediate_size: 0,
         });
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some("3d compute copy back"), include_str!("../compute_copy.wgsl"));
+        let module = crate::render::shader_code::ShaderCode::new(
+            device,
+            Some("3d compute copy back"),
+            include_str!("../compute_copy.wgsl"),
+        );
         let copy = super::shaders::effect_pipeline(
             device,
             &copy_layout,
@@ -126,7 +131,7 @@ pub(super) fn build_fragment_compute(
     name: &str,
     source: &str,
 ) -> wgpu::RenderPipeline {
-    let module = crate::render::shader_code::ShaderCode::new(&device, Some(name), source.to_owned());
+    let module = crate::render::shader_code::ShaderCode::new(device, Some(name), source.to_owned());
     super::shaders::effect_pipeline(
         device,
         layout,

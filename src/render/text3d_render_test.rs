@@ -7,6 +7,7 @@ use super::particles::Particles;
 #[allow(unused_imports)]
 use crate::d3::{Camera as Camera3D, Text as Text3D, Transform as Transform3D};
 use crate::prelude::*;
+use crate::render::shader_code::ShaderDevice as _;
 use crate::text::Text;
 use crate::three::particles::ParticleFrame;
 
@@ -17,7 +18,7 @@ const SIZE: u32 = 64;
 fn draw(outline: Color) -> Option<Vec<[f32; 4]>> {
     let gpu = crate::render::render_test_support::gpu_with(|_| Ok(wgpu::DeviceDescriptor::default()))?;
     let (device, queue) = (gpu.device, gpu.queue);
-    let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+    let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: None,
         entries: &[
             wgpu::BindGroupLayoutEntry {

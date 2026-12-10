@@ -5,13 +5,14 @@
 use super::gpu3d::*;
 #[allow(unused_imports)]
 use crate::prelude::*;
+use crate::render::shader_code::ShaderDevice as _;
 #[allow(unused_imports)]
 use crate::render::{Material, MeshData};
 
 fn renderer() -> Option<(wgpu::Device, wgpu::Queue, Renderer3D)> {
     let gpu = crate::render::render_test_support::gpu_with(|_| Ok(wgpu::DeviceDescriptor::default()))?;
     let (device, queue) = (gpu.device, gpu.queue);
-    let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+    let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: None,
         entries: &[
             wgpu::BindGroupLayoutEntry {

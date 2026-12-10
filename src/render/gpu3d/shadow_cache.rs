@@ -712,16 +712,20 @@ impl Renderer3D {
 /// depth 1, written whatever is there. The same as a load-op clear, for
 /// one tile while the others are kept.
 pub(super) fn tile_clear_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
-    let module = crate::render::shader_code::ShaderCode::new(&device, Some("3d shadow tile clear"), "@vertex fn main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let module = crate::render::shader_code::ShaderCode::new(
+        device,
+        Some("3d shadow tile clear"),
+        "@vertex fn main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
                 let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
                 return vec4<f32>(p, 1.0, 1.0);
-            }");
-    let layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+            }",
+    );
+    let layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("3d shadow tile clear"),
         bind_group_layouts: &[],
         immediate_size: 0,
     });
-    crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+    device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("3d shadow tile clear"),
         layout: Some(&layout),
         vertex: wgpu::VertexState {

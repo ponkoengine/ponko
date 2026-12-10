@@ -5,6 +5,7 @@
 //! renderer's own sprite pipeline. Triangle meshes (`batch::MESH`) do, plain
 //! or not: the same shaders, reading the same records once per vertex.
 
+use crate::render::shader_code::ShaderDevice as _;
 use std::collections::HashMap;
 
 use super::batch::Batch;
@@ -120,7 +121,7 @@ impl SpritePipelines {
             view_dimension: wgpu::TextureViewDimension::D2,
             multisampled: false,
         };
-        let material_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let material_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sprite material layout"),
             entries: &[
                 entry(
@@ -136,7 +137,7 @@ impl SpritePipelines {
                 entry(3, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
             ],
         });
-        let custom_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let custom_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("sprite material pipeline layout"),
             bind_group_layouts: &[Some(camera_layout), Some(texture_layout), Some(&material_layout)],
             immediate_size: 0,
@@ -200,7 +201,7 @@ impl SpritePipelines {
         format: wgpu::TextureFormat,
     ) -> Result<(), Box<ShaderDiagnostic>> {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some(name), composed.to_owned());
+        let module = crate::render::shader_code::ShaderCode::new(device, Some(name), composed.to_owned());
         self.versions += 1;
         let key = Key {
             shader: Some((id, self.versions)),

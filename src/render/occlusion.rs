@@ -4,6 +4,7 @@
 //! through a small ring of buffers so the CPU never waits for the GPU (the
 //! grid arrives one to three frames late, like the GPU timer's results).
 
+use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{self, Counted, NewBuffer, Upload};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -333,8 +334,8 @@ fn build(device: &wgpu::Device, samples: u32) -> (u32, wgpu::ComputePipeline, wg
             "texture_depth_2d"
         },
     );
-    let module = crate::render::shader_code::ShaderCode::new(&device, Some("3d occlusion depth"), source);
-    let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+    let module = crate::render::shader_code::ShaderCode::new(device, Some("3d occlusion depth"), source);
+    let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("3d occlusion"),
         entries: &[
             wgpu::BindGroupLayoutEntry {
@@ -369,12 +370,12 @@ fn build(device: &wgpu::Device, samples: u32) -> (u32, wgpu::ComputePipeline, wg
             },
         ],
     });
-    let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+    let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("3d occlusion"),
         bind_group_layouts: &[Some(&layout)],
         immediate_size: 0,
     });
-    let pipeline = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
+    let pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("3d occlusion depth"),
         layout: Some(&pipeline_layout),
         module: &module,

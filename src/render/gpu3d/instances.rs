@@ -1131,7 +1131,7 @@ impl Culling {
     /// `shared`: draw the cells of one batch together where the device can
     /// (see [`CellGroup`]).
     pub fn new(device: &wgpu::Device, shared: bool, cell_pools: bool) -> Self {
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("static culling"),
             entries: &(0..4)
                 .map(|i| wgpu::BindGroupLayoutEntry {
@@ -1148,14 +1148,15 @@ impl Culling {
                 })
                 .collect::<Vec<_>>(),
         });
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some("static culling"), include_str!("instances.wgsl"));
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let module =
+            crate::render::shader_code::ShaderCode::new(device, Some("static culling"), include_str!("instances.wgsl"));
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let pipeline = |entry_point| {
-            crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("static culling"),
                 layout: Some(&pipeline_layout),
                 module: &module,

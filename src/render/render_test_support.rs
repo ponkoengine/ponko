@@ -77,6 +77,7 @@
 //! The older suites still carry their own readback and texture set-up and
 //! move over as they are touched.
 use super::gpu::GpuTexture;
+use crate::render::shader_code::ShaderDevice as _;
 use std::path::PathBuf;
 
 /// A device for one test, and what it runs on.
@@ -664,7 +665,7 @@ pub(super) fn white_textures(
         ty,
         count: None,
     };
-    let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+    let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: None,
         entries: &[
             entry(

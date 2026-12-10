@@ -5,6 +5,7 @@
 //! where a change to how passes are described or checked would show up.
 //! Not part of the public API.
 
+use crate::render::shader_code::ShaderDevice as _;
 use std::time::{Duration, Instant};
 
 use glam::{Vec2, Vec3};
@@ -74,7 +75,7 @@ pub(super) fn white_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
 ) -> (wgpu::BindGroupLayout, wgpu::Sampler, GpuTexture) {
-    let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+    let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: None,
         entries: &[
             wgpu::BindGroupLayoutEntry {

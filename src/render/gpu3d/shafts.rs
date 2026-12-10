@@ -12,6 +12,7 @@
 //! stand-in, which the materials take for "march here".
 
 use super::shaders::compose_shaft_pass;
+use crate::render::shader_code::ShaderDevice as _;
 
 /// The image's format: seven sums and the ray's length, as halves.
 pub(super) const SHAFT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Uint;
@@ -28,7 +29,7 @@ impl ShaftPass {
     /// The pass for blocks of `scale` x `scale` pixels over a depth of
     /// `samples` per pixel, reading the frame bind group of `frame_layout`.
     pub(super) fn new(device: &wgpu::Device, frame_layout: &wgpu::BindGroupLayout, scale: u32, samples: u32) -> Self {
-        let depth_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let depth_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("3d light shafts depth"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -41,13 +42,17 @@ impl ShaftPass {
                 count: None,
             }],
         });
-        let layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("3d light shafts"),
             bind_group_layouts: &[Some(frame_layout), Some(&depth_layout)],
             immediate_size: 0,
         });
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some("3d light shafts"), compose_shaft_pass(scale, samples));
-        let pipeline = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(
+            device,
+            Some("3d light shafts"),
+            compose_shaft_pass(scale, samples),
+        );
+        let pipeline = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("3d light shafts"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {

@@ -41,6 +41,7 @@
 //! Transparent surfaces aren't in any of this: with `Post::ssr_transparent`
 //! each glossy transparent pixel marches its own ray in its fragment shader
 //! (`transparent_reflection` in `mesh_main.wgsl`).
+use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{Counted, Upload};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -268,7 +269,7 @@ impl Ssr {
             },
             count: None,
         };
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("screen reflections"),
             entries: &[
                 texture(0, wgpu::TextureSampleType::Float { filterable: false }, false),
@@ -292,8 +293,12 @@ impl Ssr {
                 texture(18, wgpu::TextureSampleType::Float { filterable: false }, false),
             ],
         });
-        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("ssr.wgsl"), super::gpu3d::depth_samples(include_str!("ssr.wgsl"), samples));
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let shader = crate::render::shader_code::ShaderCode::new(
+            device,
+            Some("ssr.wgsl"),
+            super::gpu3d::depth_samples(include_str!("ssr.wgsl"), samples),
+        );
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("screen reflections"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
@@ -306,7 +311,7 @@ impl Ssr {
             })
         };
         let pipeline = |entry, targets: &[Option<wgpu::ColorTargetState>]| {
-            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
@@ -330,11 +335,11 @@ impl Ssr {
         };
         let trace_pipeline = pipeline("fs_trace", &[target(SCREEN_FORMAT), target(HITS_FORMAT)]);
         // The depth copy reads the multisampled depth.
-        let depth_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let depth_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("screen reflection depth"),
             entries: &[texture(12, wgpu::TextureSampleType::Depth, samples > 1)],
         });
-        let fill_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let fill_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("screen reflection spread"),
             entries: &[
                 texture(1, wgpu::TextureSampleType::Float { filterable: true }, false),
@@ -349,9 +354,9 @@ impl Ssr {
         });
         // A full-screen pipeline with a bind group layout of its own.
         let own = |entry, layout: &wgpu::BindGroupLayout, format| {
-            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
-                layout: Some(&crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+                layout: Some(&device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some(entry),
                     bind_group_layouts: &[Some(layout)],
                     immediate_size: 0,
@@ -395,7 +400,7 @@ impl Ssr {
                 },
             )
         };
-        let blur_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let blur_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("screen reflection levels"),
             entries: &[
                 compute(
@@ -436,9 +441,9 @@ impl Ssr {
                 ),
             ],
         });
-        let blur_pipeline = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
+        let blur_pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("screen reflection levels"),
-            layout: Some(&crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+            layout: Some(&device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("screen reflection levels"),
                 bind_group_layouts: &[Some(&blur_layout)],
                 immediate_size: 0,
@@ -490,7 +495,8 @@ impl Ssr {
             return;
         }
         let source = concat!(include_str!("ssr.wgsl"), "\n", include_str!("ssr_thin.wgsl"));
-        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("screen reflections thin objects"), source);
+        let shader =
+            crate::render::shader_code::ShaderCode::new(device, Some("screen reflections thin objects"), source);
         let texture = |binding, visibility, filterable| wgpu::BindGroupLayoutEntry {
             binding,
             visibility,
@@ -502,7 +508,7 @@ impl Ssr {
             count: None,
         };
         let fragment = wgpu::ShaderStages::FRAGMENT;
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("screen reflections thin objects"),
             entries: &[
                 texture(0, fragment, false),
@@ -535,9 +541,9 @@ impl Ssr {
                 write_mask: wgpu::ColorWrites::ALL,
             })
         };
-        let trace_pipeline = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+        let trace_pipeline = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("fs_trace_thin"),
-            layout: Some(&crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+            layout: Some(&device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("screen reflections thin objects"),
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
@@ -577,7 +583,7 @@ impl Ssr {
                 },
             )
         };
-        let coarse_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let coarse_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("screen reflection coarse depth"),
             entries: &[
                 texture(0, wgpu::ShaderStages::COMPUTE, false),
@@ -588,9 +594,9 @@ impl Ssr {
                 coarse_level(17),
             ],
         });
-        let coarse_pipeline = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
+        let coarse_pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("screen reflection coarse depth"),
-            layout: Some(&crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+            layout: Some(&device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("screen reflection coarse depth"),
                 bind_group_layouts: &[Some(&coarse_layout)],
                 immediate_size: 0,

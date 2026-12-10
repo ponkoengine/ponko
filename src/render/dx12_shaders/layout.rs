@@ -98,7 +98,8 @@ pub(crate) fn options(layout: &LayoutDesc, shader_model: hlsl::ShaderModel, limi
                 let register = bind_cbv.register;
                 bind_cbv.register += count;
                 let params = hlsl::BindTarget { register, ..bind_cbv };
-                external_texture_binding_map.insert(at(entry.binding), hlsl::ExternalTextureBindTarget { planes, params });
+                external_texture_binding_map
+                    .insert(at(entry.binding), hlsl::ExternalTextureBindTarget { planes, params });
                 continue;
             }
             let dynamic = match entry.ty {

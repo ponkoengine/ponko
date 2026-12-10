@@ -9,6 +9,7 @@
 //! the temporal upscaler (`Upscaler::Temporal`, see [`UpscaleTargets`])
 //! accumulates a lower-resolution input into a history of the output's size.
 
+use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{NewBuffer, Upload};
 use glam::Mat4;
 
@@ -239,7 +240,7 @@ impl Taa {
             },
             count: None,
         };
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("TAA layout"),
             entries: &[
                 texture(0, false),
@@ -264,8 +265,12 @@ impl Taa {
                 },
             ],
         });
-        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("taa.wgsl"), super::gpu3d::depth_samples(include_str!("taa.wgsl"), samples));
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let shader = crate::render::shader_code::ShaderCode::new(
+            device,
+            Some("taa.wgsl"),
+            super::gpu3d::depth_samples(include_str!("taa.wgsl"), samples),
+        );
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("TAA pipeline layout"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
@@ -275,7 +280,7 @@ impl Taa {
             blend: None,
             write_mask: wgpu::ColorWrites::ALL,
         });
-        let pipeline = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+        let pipeline = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("TAA resolve"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
@@ -325,8 +330,12 @@ impl Taa {
         if self.upscale.as_ref().is_some_and(|(f, _)| *f == format) {
             return;
         }
-        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("taa.wgsl"), super::gpu3d::depth_samples(include_str!("taa.wgsl"), self.samples));
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let shader = crate::render::shader_code::ShaderCode::new(
+            device,
+            Some("taa.wgsl"),
+            super::gpu3d::depth_samples(include_str!("taa.wgsl"), self.samples),
+        );
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("temporal upscale pipeline layout"),
             bind_group_layouts: &[Some(&self.layout)],
             immediate_size: 0,
@@ -338,7 +347,7 @@ impl Taa {
                 write_mask: wgpu::ColorWrites::ALL,
             })
         };
-        let pipeline = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+        let pipeline = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("temporal upscale"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {

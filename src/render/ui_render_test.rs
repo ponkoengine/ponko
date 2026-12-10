@@ -18,6 +18,7 @@
 use super::batch::SpriteInstance;
 use super::gpu::{GpuTexture, Renderer, SpritePass, sprite_pipeline};
 use super::render_test_support::{Image, TestGpu, gpu, output_dir, target};
+use crate::render::shader_code::ShaderDevice as _;
 use crate::text::Text;
 use crate::ui::Ui;
 use crate::ui::UiEvent;
@@ -287,7 +288,7 @@ impl Painter {
         let gpu = gpu()?;
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::include_wgsl!("sprite.wgsl"));
-        let camera_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let camera_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -306,7 +307,7 @@ impl Painter {
             ty,
             count: None,
         };
-        let texture_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let texture_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 entry(
@@ -320,7 +321,7 @@ impl Painter {
                 entry(1, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
             ],
         });
-        let layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,

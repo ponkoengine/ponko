@@ -10,6 +10,7 @@
 //! view.
 
 use crate::color::Color;
+use crate::render::shader_code::ShaderDevice as _;
 
 const SHADER: &str = r"
 struct Out {
@@ -63,8 +64,8 @@ pub(super) struct ViewOutput {
 
 impl ViewPipelines {
     pub(super) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some("window views"), SHADER);
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(device, Some("window views"), SHADER);
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("window view picture"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -78,7 +79,7 @@ impl ViewPipelines {
             }],
         });
         let pipeline = |label, layout: &wgpu::PipelineLayout, entry, blend| {
-            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
                 vertex: wgpu::VertexState {
@@ -104,12 +105,12 @@ impl ViewPipelines {
                 cache: None,
             })
         };
-        let copy_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let copy_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("window view copy"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let empty = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let empty = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("window view fill"),
             bind_group_layouts: &[],
             immediate_size: 0,

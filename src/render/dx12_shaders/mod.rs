@@ -233,10 +233,7 @@ impl Dx12Shaders {
         // repeat across instances (every test opens its own). The Direct3D 12
         // hal device behind it is unique while the cache (holding it) lives.
         let raw = raw_device(device)?;
-        registry
-            .iter()
-            .filter_map(Weak::upgrade)
-            .find(|s| s.raw == raw)
+        registry.iter().filter_map(Weak::upgrade).find(|s| s.raw == raw)
     }
 
     /// Loads the cache file in `dir` and saves there from now on.
@@ -447,7 +444,11 @@ impl Dx12Shaders {
             };
             self.try_render_pipeline(desc, &vertex, fragment.as_deref())
         })();
-        let counter = if made.is_some() { &self.passthrough } else { &self.fallback };
+        let counter = if made.is_some() {
+            &self.passthrough
+        } else {
+            &self.fallback
+        };
         counter.fetch_add(1, Ordering::Relaxed);
         made
     }
@@ -461,7 +462,11 @@ impl Dx12Shaders {
         let layout = self.layout(desc.layout)?;
         let vs_entry = vertex.entry(naga::ShaderStage::Vertex, desc.vertex.entry_point)?;
         let fs = match (&desc.fragment, fragment) {
-            (Some(state), Some(source)) => Some((state, source, source.entry(naga::ShaderStage::Fragment, state.entry_point)?)),
+            (Some(state), Some(source)) => Some((
+                state,
+                source,
+                source.entry(naga::ShaderStage::Fragment, state.entry_point)?,
+            )),
             (None, _) => None,
             (Some(_), None) => return None,
         };
@@ -540,7 +545,9 @@ impl Dx12Shaders {
                 &layout,
             )?;
             #[cfg(test)]
-            verify::compare(&[Some(hlsl.as_str())], || drop(self.device.create_compute_pipeline(desc)));
+            verify::compare(&[Some(hlsl.as_str())], || {
+                drop(self.device.create_compute_pipeline(desc))
+            });
             #[cfg(not(test))]
             let _ = hlsl;
             let module = self.module(desc.label, entry, &code);
@@ -554,7 +561,11 @@ impl Dx12Shaders {
             };
             self.guarded(&[Some(key)], || self.device.create_compute_pipeline(&passthrough))
         })();
-        let counter = if made.is_some() { &self.passthrough } else { &self.fallback };
+        let counter = if made.is_some() {
+            &self.passthrough
+        } else {
+            &self.fallback
+        };
         counter.fetch_add(1, Ordering::Relaxed);
         made
     }
@@ -605,7 +616,9 @@ fn shader_model(device: &wgpu::Device, dxc: &dxc::Dxc) -> Option<hlsl::ShaderMod
         let raw = hal.raw_device();
         let mut found = None;
         for (asked, _) in models {
-            let mut data = d3d12::D3D12_FEATURE_DATA_SHADER_MODEL { HighestShaderModel: asked };
+            let mut data = d3d12::D3D12_FEATURE_DATA_SHADER_MODEL {
+                HighestShaderModel: asked,
+            };
             if raw
                 .CheckFeatureSupport(
                     d3d12::D3D12_FEATURE_SHADER_MODEL,
@@ -651,7 +664,10 @@ fn shader_model(device: &wgpu::Device, dxc: &dxc::Dxc) -> Option<hlsl::ShaderMod
 impl Dx12Shaders {
     /// Pipelines built from cached bytecode and through wgpu so far.
     pub(crate) fn pipeline_counts(&self) -> (u64, u64) {
-        (self.passthrough.load(Ordering::Relaxed), self.fallback.load(Ordering::Relaxed))
+        (
+            self.passthrough.load(Ordering::Relaxed),
+            self.fallback.load(Ordering::Relaxed),
+        )
     }
 
     /// The shared store's compiles and hits so far.
@@ -664,6 +680,18 @@ impl Dx12Shaders {
     /// a broken cache would.
     pub(crate) fn damage_store(&self) {
         self.store.damage_all();
+    }
+}
+
+/// The address of wgpu-hal's Direct3D 12 device behind `device` (`None`
+/// on another backend): unique while the device lives. (Not the
+/// `ID3D12Device`: Direct3D 12 gives every device on one adapter the same.)
+fn raw_device(device: &wgpu::Device) -> Option<usize> {
+    // SAFETY: only takes the address of the hal device, which `device`
+    // keeps alive for the call; nothing is read through it.
+    unsafe {
+        let hal = device.as_hal::<wgpu::hal::api::Dx12>()?;
+        Some(std::ptr::from_ref::<wgpu::hal::dx12::Device>(&*hal) as usize)
     }
 }
 
@@ -707,7 +735,11 @@ pub(crate) mod verify {
     pub(crate) fn set(on: bool) {
         static LOGGER: Capture = Capture;
         let _ = log::set_logger(&LOGGER);
-        log::set_max_level(if on { log::LevelFilter::Debug } else { log::LevelFilter::Off });
+        log::set_max_level(if on {
+            log::LevelFilter::Debug
+        } else {
+            log::LevelFilter::Off
+        });
         ON.store(on, Ordering::Relaxed);
     }
 
@@ -718,7 +750,9 @@ pub(crate) mod verify {
             return;
         }
         let me = std::thread::current().id();
-        SEEN.lock().unwrap_or_else(PoisonError::into_inner).retain(|(t, _)| *t != me);
+        SEEN.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(t, _)| *t != me);
         make();
         let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
         let wgpu: Vec<String> = seen.iter().filter(|(t, _)| *t == me).map(|(_, s)| s.clone()).collect();
@@ -747,17 +781,5 @@ pub(crate) mod verify {
                 .unwrap_or_else(|| format!("{} stages from wgpu, {} from the engine", wgpu.len(), engine.len()));
             DIFFERENT.lock().unwrap_or_else(PoisonError::into_inner).push(first);
         }
-    }
-}
-
-/// The address of wgpu-hal's Direct3D 12 device behind `device` (`None`
-/// on another backend): unique while the device lives. (Not the
-/// `ID3D12Device`: Direct3D 12 gives every device on one adapter the same.)
-fn raw_device(device: &wgpu::Device) -> Option<usize> {
-    // SAFETY: only takes the address of the hal device, which `device`
-    // keeps alive for the call; nothing is read through it.
-    unsafe {
-        let hal = device.as_hal::<wgpu::hal::api::Dx12>()?;
-        Some(std::ptr::from_ref::<wgpu::hal::dx12::Device>(&*hal) as usize)
     }
 }

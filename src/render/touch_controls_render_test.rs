@@ -6,6 +6,7 @@
 //! brightens. The negative controls: each state is rejected by the other's
 //! reference, and nothing is drawn off a touch screen. Skips without a GPU
 //! (a skip is not a pass).
+use crate::render::shader_code::ShaderDevice as _;
 use glam::{Vec2, vec2};
 
 use super::batch::SpriteInstance;
@@ -51,7 +52,7 @@ impl Rig {
         let gpu = gpu()?;
         let (device, queue) = (&gpu.device, &gpu.queue);
         let (texture_layout, _white, mut textures) = white_textures(device, queue);
-        let camera_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let camera_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -64,7 +65,7 @@ impl Rig {
                 count: None,
             }],
         });
-        let layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,

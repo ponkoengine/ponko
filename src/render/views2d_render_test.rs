@@ -14,6 +14,7 @@ use crate::camera::{Rect, RenderLayers, Viewport};
 use crate::ecs::Transform2D;
 use crate::light2d::{Occluder2D, PointLight2D};
 use crate::prelude::*;
+use crate::render::shader_code::ShaderDevice as _;
 use wgpu::util::DeviceExt;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -35,7 +36,7 @@ impl Painter {
         let gpu = gpu()?;
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::include_wgsl!("sprite.wgsl"));
-        let camera_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let camera_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -50,7 +51,7 @@ impl Painter {
         });
         let (texture_layout, _, mut textures) = white_textures(device, &gpu.queue);
         let lights = Lights2D::new(device, &gpu.queue, FORMAT, &camera_layout, &texture_layout);
-        let layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,

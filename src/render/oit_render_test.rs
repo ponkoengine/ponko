@@ -37,6 +37,7 @@
 //! transparency"). Offscreen only, no window.
 use super::render_test_support::{self as support, Image, TestGpu};
 use crate::random::Rng;
+use crate::render::shader_code::ShaderDevice as _;
 use glam::{Mat4, Quat, Vec3, vec3};
 use std::f32::consts::FRAC_PI_2;
 use wgpu::util::DeviceExt;
@@ -789,7 +790,7 @@ impl Rig {
             ty,
             count: None,
         };
-        let frame_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let frame_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[entry(
                 0,
@@ -801,7 +802,7 @@ impl Rig {
                 },
             )],
         });
-        let depth_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let depth_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[entry(
                 0,
@@ -818,7 +819,7 @@ impl Rig {
             view_dimension: wgpu::TextureViewDimension::D2,
             multisampled: false,
         };
-        let pair_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let pair_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 entry(0, wgpu::ShaderStages::FRAGMENT, float),
@@ -827,7 +828,7 @@ impl Rig {
         });
         let layout = |groups: &[&wgpu::BindGroupLayout]| {
             let groups: Vec<_> = groups.iter().map(|g| Some(*g)).collect();
-            crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+            device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: None,
                 bind_group_layouts: &groups,
                 immediate_size: 0,

@@ -1,5 +1,6 @@
 //! wgpu setup, textures, and the instanced sprite pass.
 
+use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{self, Counted, MAX_WRITES, NewBuffer, Upload};
 use std::sync::Arc;
 
@@ -371,7 +372,7 @@ pub(super) fn sprite_pipeline_with(
         4 => Unorm8x4,  // color
         5 => Unorm16x4, // uv: u0, v0, width, height
     ];
-    crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+    device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("sprite pipeline"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
@@ -1333,9 +1334,10 @@ impl Renderer {
         };
         let config_format = config.format;
         // --- pipeline ---
-        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("sprite.wgsl"), include_str!("sprite.wgsl"));
+        let shader =
+            crate::render::shader_code::ShaderCode::new(&device, Some("sprite.wgsl"), include_str!("sprite.wgsl"));
 
-        let camera_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let camera_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("camera layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -1348,7 +1350,7 @@ impl Renderer {
                 count: None,
             }],
         });
-        let texture_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let texture_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sprite texture layout"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -1370,7 +1372,7 @@ impl Renderer {
             ],
         });
 
-        let layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("sprite pipeline layout"),
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,

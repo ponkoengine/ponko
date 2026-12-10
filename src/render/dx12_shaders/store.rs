@@ -334,7 +334,11 @@ mod tests {
             let kept = Store::new(3);
             kept.open(&path);
             let has_old = kept.get_or_compile(10, || None).is_some();
-            assert_eq!(has_old, launch <= MAX_UNUSED_LAUNCHES as usize, "after {launch} unused launches");
+            assert_eq!(
+                has_old,
+                launch <= MAX_UNUSED_LAUNCHES as usize,
+                "after {launch} unused launches"
+            );
         }
         let _ = std::fs::remove_dir_all(path.parent().expect("dir"));
     }

@@ -11,6 +11,7 @@
 //! result. The CPU then smooths, fills and packs the result as after a CPU
 //! bake.
 
+use crate::render::shader_code::ShaderDevice as _;
 use glam::Vec3;
 
 use super::trace::TraceScene;
@@ -82,7 +83,7 @@ impl<'a> GpuGather<'a> {
             },
             count: None,
         };
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("light bake"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -100,13 +101,13 @@ impl<'a> GpuGather<'a> {
                 storage(3, false),
             ],
         });
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some("light bake"), include_str!("bake.wgsl"));
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(device, Some("light bake"), include_str!("bake.wgsl"));
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("light bake"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
+        let pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("light bake"),
             layout: Some(&pipeline_layout),
             module: &module,

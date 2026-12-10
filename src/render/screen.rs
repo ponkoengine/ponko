@@ -2,6 +2,7 @@
 //! denoising: occlusion in red, the contact shadow in green. With
 //! screen-space reflections, the denoised result goes into the first level
 //! of their image instead (see `ssr.rs`).
+use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{Counted, Upload};
 use glam::{Mat4, Vec3};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -67,7 +68,7 @@ impl Ao {
             },
             count: None,
         };
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("GTAO"),
             entries: &[
                 texture(0, wgpu::TextureSampleType::Depth, samples > 1),
@@ -87,14 +88,18 @@ impl Ao {
                 },
             ],
         });
-        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("ao.wgsl"), super::gpu3d::depth_samples(include_str!("ao.wgsl"), samples));
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let shader = crate::render::shader_code::ShaderCode::new(
+            device,
+            Some("ao.wgsl"),
+            super::gpu3d::depth_samples(include_str!("ao.wgsl"), samples),
+        );
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("GTAO"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let pipeline = |entry, format| {
-            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {

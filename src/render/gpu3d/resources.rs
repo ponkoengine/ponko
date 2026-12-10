@@ -9,6 +9,7 @@
 //! cache when a change here makes kept shadow maps stale, and the passes
 //! read meshes and materials by id while recording.
 
+use crate::render::shader_code::ShaderDevice as _;
 use std::ops::Range;
 
 use super::skinning;
@@ -1276,13 +1277,13 @@ const PAST_COPY: &str = "@group(0) @binding(0) var<storage, read_write> items: a
 }";
 
 fn past_copy_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> wgpu::ComputePipeline {
-    let module = crate::render::shader_code::ShaderCode::new(&device, Some("GPU buffer motion copy"), PAST_COPY);
-    let layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+    let module = crate::render::shader_code::ShaderCode::new(device, Some("GPU buffer motion copy"), PAST_COPY);
+    let layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("GPU buffer motion copy"),
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
-    crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
+    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("GPU buffer motion copy"),
         layout: Some(&layout),
         module: &module,

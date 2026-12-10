@@ -14,6 +14,7 @@
 //! are, and kept: a frame that makes them again allocates nothing.
 
 use super::HDR_FORMAT;
+use crate::render::shader_code::ShaderDevice as _;
 
 /// The pipeline every chain is drawn with.
 pub(super) struct MipMaker {
@@ -30,8 +31,12 @@ pub(super) struct MipChain {
 
 impl MipMaker {
     pub(super) fn new(device: &wgpu::Device) -> Self {
-        let module = crate::render::shader_code::ShaderCode::new(&device, Some("render target mipmaps"), crate::render::mips::SHADER);
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(
+            device,
+            Some("render target mipmaps"),
+            crate::render::mips::SHADER,
+        );
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("render target mipmaps"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -52,12 +57,12 @@ impl MipMaker {
                 },
             ],
         });
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("render target mipmaps"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
+        let pipeline = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("render target mipmaps"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {

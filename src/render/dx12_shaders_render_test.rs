@@ -16,7 +16,9 @@ fn game() -> Option<(crate::ctx::Ctx, std::sync::Arc<Dx12Shaders>)> {
     let mut ctx = offscreen_ctx(SIZE)?;
     let renderer = ctx.gfx.renderer.as_ref()?;
     let Some(shaders) = Dx12Shaders::of(renderer.device()) else {
-        skip(format_args!("no Direct3D 12 shader cache on this device (not Direct3D 12, no DXC, or turned off)"));
+        skip(format_args!(
+            "no Direct3D 12 shader cache on this device (not Direct3D 12, no DXC, or turned off)"
+        ));
         return None;
     };
     ctx.scene3d.sky.atmosphere = false;

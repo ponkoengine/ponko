@@ -9,6 +9,7 @@ use crate::anim::{MorphTarget, MorphWeights, Skeleton, SkeletonJoint};
 #[allow(unused_imports)]
 use crate::d3::Transform as Transform3D;
 use crate::prelude::*;
+use crate::render::shader_code::ShaderDevice as _;
 #[allow(unused_imports)]
 use crate::render::{MaterialDesc, MeshData, Model};
 use crate::three::{Frame3D, GpuMaterialDesc, Scene3D, SkinFrame, SkyLight};
@@ -65,7 +66,7 @@ fn draw_bent(morph: bool, mixed: bool, downlevel: bool, grow: bool) {
         return;
     };
     let (device, queue) = (gpu.device, gpu.queue);
-    let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+    let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: None,
         entries: &[
             wgpu::BindGroupLayoutEntry {

@@ -5,8 +5,8 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
-use windows::core::{Interface, PCWSTR};
 use windows::Win32::Graphics::Direct3D::Dxc as api;
+use windows::core::{Interface, PCWSTR};
 
 /// The loaded DXC and spare compiler objects (one per compiling thread
 /// at a time: taken for a compile and given back).
@@ -94,10 +94,7 @@ impl Dxc {
     }
 
     fn give_back(&self, compiler: Compiler) {
-        self.spare
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(compiler);
+        self.spare.lock().unwrap_or_else(PoisonError::into_inner).push(compiler);
     }
 
     /// Compiles `source`'s `entry` for `profile` (`vs_6_6`, ...): the
@@ -129,7 +126,16 @@ impl CompileArgs<'_> {
         if let Some(name) = self.name {
             args.push(name.to_owned());
         }
-        for a in ["-E", self.entry, "-T", self.profile, "-HV", "2018", "-no-warnings", "-Ges"] {
+        for a in [
+            "-E",
+            self.entry,
+            "-T",
+            self.profile,
+            "-HV",
+            "2018",
+            "-no-warnings",
+            "-Ges",
+        ] {
             args.push(a.to_owned());
         }
         if self.debug {

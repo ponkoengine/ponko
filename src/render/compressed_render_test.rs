@@ -7,6 +7,7 @@
 //! a GPU that samples BC formats.
 use super::render_test_support::{Image, TestGpu, Tolerance, diff_within, gpu_with, read_texture, target};
 use crate::compressed::{self, Decoded, GpuFormats};
+use crate::render::shader_code::ShaderDevice as _;
 
 const CARD_PNG: &[u8] = include_bytes!("../../tests/fixtures/textures/card.png");
 const CARD_BC7: &[u8] = include_bytes!("../../tests/fixtures/textures/card.ktx2");
@@ -79,7 +80,7 @@ impl Rig {
                 .into(),
             ),
         });
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -100,7 +101,7 @@ impl Rig {
                 },
             ],
         });
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,

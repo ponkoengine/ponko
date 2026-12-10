@@ -29,6 +29,7 @@
 //! The numbers and the decision are in the guide (`book/src/3d.md`, "Area
 //! lights: measured, not shipped"). Offscreen only, no window.
 use super::render_test_support::{self as support, TestGpu};
+use crate::render::shader_code::ShaderDevice as _;
 use glam::{Vec3, vec3};
 use wgpu::util::DeviceExt;
 
@@ -151,7 +152,7 @@ impl Rig {
             },
             count: None,
         };
-        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("area lights"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -179,7 +180,7 @@ impl Rig {
             label: Some("area lights"),
             source: wgpu::ShaderSource::Wgsl(include_str!("area_lights_eval.wgsl").into()),
         });
-        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
