@@ -301,6 +301,11 @@ impl Session {
     /// Peer `i` tries its next tick. True if it ran. A joiner first loads
     /// the state it downloaded, as the game loop does.
     fn advance(&mut self, i: usize) -> bool {
+        let len = self.input_len;
+        self.advance_with_input(i, |net, tick| net.set_input_bytes(&input(i, tick, len)))
+    }
+
+    fn advance_with_input(&mut self, i: usize, submit: impl FnOnce(&mut Net, u64)) -> bool {
         if let Some((arrival, mut state)) = self.nets[i].take_arrival() {
             let world = self.worlds[i].get_or_insert_with(sim_world);
             let loaded = super::join::load_world(world, &arrival, state.as_deref_mut());
@@ -317,7 +322,7 @@ impl Session {
             self.nets[i].arrived(world, &arrival, state, loaded, Duration::ZERO);
         }
         let tick = self.ticks[i];
-        self.nets[i].set_input_bytes(&input(i, tick, self.input_len));
+        submit(&mut self.nets[i], tick);
         if !self.nets[i].ready_at(tick, self.start + self.now) {
             return false;
         }

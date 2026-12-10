@@ -302,14 +302,16 @@ impl Networking {
     /// [`Net::set_input`] on the lockstep session.
     ///
     /// # Panics
-    /// If the encoded input is over [`MAX_INPUT_BYTES`](crate::net::MAX_INPUT_BYTES).
+    /// If the encoded input exceeds [`Net::input_limit`], serialization fails,
+    /// or the server-ordered input queue is full.
     pub fn set_input<T: Serialize>(&mut self, input: &T) {
         self.lockstep.set_input(input);
     }
     /// [`Net::set_input_bytes`] on the lockstep session.
     ///
     /// # Panics
-    /// If `input` is over [`MAX_INPUT_BYTES`](crate::net::MAX_INPUT_BYTES).
+    /// If `input` exceeds [`Net::input_limit`] or the server-ordered input queue
+    /// is full. Use [`Net::try_set_input_bytes`] to handle either case.
     pub fn set_input_bytes(&mut self, input: &[u8]) {
         self.lockstep.set_input_bytes(input);
     }
