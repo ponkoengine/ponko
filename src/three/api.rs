@@ -2945,6 +2945,8 @@ impl Ctx {
     /// Advances visual particle pools after frame systems.
     pub(crate) fn update_particles(&mut self) {
         let dt = self.time.dt();
+        let scene = &mut self.scene3d;
+        scene.weather.advance(scene.precipitation.as_ref(), dt);
         let mut emitters = self
             .world
             .query::<(&mut super::ParticleEmitter3D, &super::Transform3D)>();
@@ -3114,12 +3116,21 @@ impl Ctx {
         }));
     }
 
+    /// Whether rain or snow falls this frame (`SceneSettings::precipitation`
+    /// at a drawn intensity above 0).
+    fn precipitation_shows(&self) -> bool {
+        self.scene3d.precipitation.is_some() && self.scene3d.weather.intensity > 0.0
+    }
+
     pub(crate) fn prepare_3d(&mut self) {
         // Instances moved since the last frame: their cells follow (in a
         // headless run too), and the renderer writes them where they are.
         self.gfx.flush_instance_moves();
         if self.gfx.renderer.is_none() {
             return;
+        }
+        if self.precipitation_shows() {
+            self.gfx.default_material(); // also makes the 3D renderer of a scene of nothing else
         }
         let empty = self.gfx.assets3d.bounds.is_empty()
             && self.scene3d.passes.compute.is_empty()
@@ -3134,7 +3145,8 @@ impl Ctx {
             && self.world.query::<&super::Line3D>().count() == 0
             && self.gfx.frame3d.particles.texts.vertices.is_empty()
             && self.world.query::<&super::Text3D>().count() == 0
-            && self.gfx.frame3d.debug_lines.is_empty();
+            && self.gfx.frame3d.debug_lines.is_empty()
+            && !self.precipitation_shows();
         // Nothing to draw, and nothing from the frame before to take back:
         // the renderer draws what it was last prepared with, so a scene that
         // just emptied is prepared once more, empty, whatever it held (the
@@ -3217,6 +3229,11 @@ impl Ctx {
                 &self.scene3d.lighting,
             );
         }
+        self.gfx.frame3d.precipitation = self.scene3d.precipitation.as_ref().and_then(|p| {
+            let origin = self.gfx.world_origin.position();
+            super::PrecipitationDraw::new(p, &self.scene3d.weather, &self.scene3d.camera, origin)
+        });
+        self.gfx.frame3d.weather = self.scene3d.weather.shader_values();
         super::view_model::collect_view_model(
             &mut self.world,
             &self.gfx.assets3d,
@@ -3234,6 +3251,10 @@ impl Ctx {
             );
         } else {
             self.gfx.frame3d.window_views.clear();
+        }
+        let weather = self.gfx.frame3d.weather;
+        for frame in &mut self.gfx.frame3d.window_views {
+            frame.weather = weather;
         }
         // Hidden from the window's camera, the lines are still drawn by
         // target cameras that show them.

@@ -2085,6 +2085,15 @@ impl Renderer3D {
                 }
             }
         }
+        // Rain and snow round the camera, nearest of all: over the
+        // see-through surfaces (see `precipitation.rs`).
+        if let Some(rain) = self.precipitation.as_deref().filter(|p| p.has_draws()) {
+            rebind_frame(pass, &mut n, &mut frame);
+            rain.draw(pass);
+            n.pipelines += 1;
+            n.bind_groups += 1;
+            bound = Default::default();
+        }
         let e = self.particles.draw_text(pass, textures, &mut bound);
         (n, effects) = (n + e, effects + e);
         self.state_counters.add(&n);
