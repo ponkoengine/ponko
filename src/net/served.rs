@@ -1522,8 +1522,15 @@ impl Server {
             if self.share.is_none() {
                 self.joins += 1;
                 let sections = desync::game_sections(world, end.state_hash.as_deref_mut(), end.sections).to_vec();
-                let capture =
-                    join::Capture::take(self.joins, world, tick + 1, 0, end.join_state.take(), false, sections);
+                let capture = join::Capture::take(
+                    self.joins,
+                    world,
+                    tick + 1,
+                    0,
+                    end.join_state.take(),
+                    end.inline,
+                    sections,
+                );
                 *end.join_stats = Some(join::JoinStats {
                     tick: tick + 1,
                     capture: capture.capture,
@@ -1681,6 +1688,8 @@ struct EndTurn<'a> {
     sections: &'a mut StateSections,
     join_state: Option<&'a mut dyn join::JoinState>,
     join_stats: &'a mut Option<join::JoinStats>,
+    /// Encode captures on the game thread (scripted tests).
+    inline: bool,
 }
 
 /// A client of a server-ordered session.
@@ -2246,7 +2255,7 @@ impl Net {
             .collect()
     }
 
-    fn served_with(transport: Box<dyn Transport>, options: ServeOptions) -> Net {
+    pub(super) fn served_with(transport: Box<dyn Transport>, options: ServeOptions) -> Net {
         let players = options.max_players;
         let mut net = Net::default();
         net.served = Some(Served::Server(Box::new(Server::new(transport, options))));
@@ -2475,6 +2484,7 @@ impl Net {
             join_state,
             join_stats,
             resynced,
+            linger,
             ..
         } = self;
         let Some(served) = served.as_mut() else { return };
@@ -2489,6 +2499,8 @@ impl Net {
                     sections,
                     join_state: join_state.as_deref_mut(),
                     join_stats,
+                    // Scripted sessions encode on their own clock.
+                    inline: !*linger,
                 },
             ),
             Served::Client(c) => {
@@ -2555,10 +2567,11 @@ impl Net {
     /// goodbye; a client says goodbye.
     pub(super) fn served_drop(&mut self) {
         let timeout = self.timeout;
+        let linger = self.linger;
         match self.served.as_mut() {
             Some(Served::Server(s)) => {
                 #[cfg(not(target_arch = "wasm32"))]
-                {
+                if linger {
                     let end = Instant::now() + super::LINGER.min(timeout);
                     let mut desync = DesyncLog::default();
                     loop {
@@ -2573,7 +2586,7 @@ impl Net {
                     }
                 }
                 #[cfg(target_arch = "wasm32")]
-                let _ = timeout;
+                let _ = (timeout, linger);
                 for i in 0..s.remotes.len() {
                     let addr = s.remotes[i].addr;
                     s.begin(BYE);
