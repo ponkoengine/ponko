@@ -1024,6 +1024,89 @@ impl ModelEmissive {
     }
 }
 
+/// Draws only a share of the entity's model's pixels, in a fine dither
+/// pattern that changes from pixel to pixel: the cheap way to fade a model
+/// in or out, or to cross-fade two of them (a building replaced, a detailed
+/// map taking over from a coarse one, a picture of another view shown over
+/// the scene), without a material update or a see-through pass. Changing it
+/// uploads only that model's instance, so fading thousands of models costs
+/// what moving them would.
+///
+/// The value is the share of pixels drawn, from 0 to 1. A negative value
+/// draws the other pixels: `ModelFade(-s)` keeps a share `s`, exactly the
+/// pixels `ModelFade(1.0 - s)` leaves out. So for a cross-fade at `t` (0 to
+/// 1), [`incoming(t)`](Self::incoming) on the new model and
+/// [`outgoing(t)`](Self::outgoing) on the old one draw every pixel once:
+/// no pixel shows both or neither. 1 (or more, or not finite) draws the
+/// model whole, as one without the component; 0 draws nothing (the model
+/// is still drawn and its pixels thrown away: hide or remove it once it has
+/// faded out).
+///
+/// It works on plain and skinned models and on [`LodGroup`]s (a group's own
+/// crossfade between two levels wins while it lasts), in every camera and
+/// in the shadow maps, whatever the material. The pattern is fixed to the
+/// screen, so it doesn't crawl over a still model; temporal antialiasing
+/// smooths it into a blend. Instance batches fade their levels by distance
+/// instead.
+///
+/// ```
+/// # use ponko::prelude::*;
+/// # use ponko::render::{MaterialDesc, MeshData, Model, ModelFade};
+/// Game::new("t", 1, 1).run_headless(0, |ctx| {
+///     let material = ctx.gfx.create_material(MaterialDesc::default());
+///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+///     let old = ctx.world.spawn((ponko::d3::Transform::default(), Model::new(mesh)));
+///     let new = ctx.world.spawn((ponko::d3::Transform::default(), Model::new(mesh)));
+///     // A quarter of the way from the old to the new.
+///     let t = 0.25;
+///     ctx.world.insert(old, ModelFade::outgoing(t));
+///     ctx.world.insert(new, ModelFade::incoming(t));
+/// });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Component)]
+#[repr(transparent)]
+pub struct ModelFade(pub f32);
+
+impl Default for ModelFade {
+    /// 1: drawn whole.
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+impl ModelFade {
+    /// The model coming in, `t` (0 to 1) of the way through a cross-fade:
+    /// a share `t` of its pixels.
+    #[must_use]
+    pub fn incoming(t: f32) -> Self {
+        Self(t.clamp(0.0, 1.0))
+    }
+
+    /// The model going out, `t` (0 to 1) of the way through a cross-fade:
+    /// the pixels [`incoming(t)`](Self::incoming) leaves out.
+    #[must_use]
+    pub fn outgoing(t: f32) -> Self {
+        let t = t.clamp(0.0, 1.0);
+        if t <= 0.0 { Self(1.0) } else { Self(t - 1.0) }
+    }
+
+    /// What the shader reads (see `Instance3D::with_fade`): 0 for a model
+    /// drawn whole, else the share of pixels kept, negative for the other
+    /// pattern.
+    pub(crate) fn dither(&self) -> f32 {
+        let v = self.0;
+        if !v.is_finite() || v.abs() >= 1.0 {
+            0.0
+        } else if v == 0.0 {
+            // Nothing: the other pattern's smallest share keeps the pixels
+            // at 1 and above, and the pattern's values are below 1.
+            -f32::MIN_POSITIVE
+        } else {
+            v
+        }
+    }
+}
+
 /// Draws the entity's [`Model`] only into the shadow maps: no camera sees
 /// it (the main one or a [`TargetCamera`]), but its shadow falls as usual.
 /// For a first-person character whose body would fill the view from inside

@@ -6,7 +6,12 @@
 //! skirts (the negative control) the cracks show. Through the hand-over: a
 //! marked place lands on the same pixel on the globe and on the flat map,
 //! and a flat camera moved over without the projection's turn (the
-//! negative control) misses it. Skips without a GPU.
+//! negative control) misses it. A refreshed region shows its new colours
+//! while every pixel outside it stays as it was, the old patches drawing
+//! until the new ones swap in; without the refresh (the negative control)
+//! the new colours never show. A planet with shadows on shades its ground
+//! behind a ridge with a low sun, and without them (the negative control)
+//! the ground there is lit like the other side. Skips without a GPU.
 use super::gpu::GpuTexture;
 use super::gpu3d::*;
 use crate::math::DVec3;
@@ -591,4 +596,196 @@ fn the_handover_keeps_a_marked_place_on_the_same_pixel() {
         off > 6.0,
         "a flat camera without the map's turn should miss: {off:.2} px"
     );
+}
+
+// ---- Refreshing a region ----------------------------------------------------
+
+/// Whether `place` is in the painted box.
+fn painted(place: LatLon) -> bool {
+    (-8.0..=8.0).contains(&place.lat) && (-98.0..=-82.0).contains(&place.lon)
+}
+
+#[test]
+fn a_refreshed_region_shows_its_new_colours_and_nothing_else_changes() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let Some(mut rig) = Rig::new() else { return };
+    let white = rig.material(MaterialDesc::color(Color::WHITE).with_roughness(1.0));
+    let desc = PlanetDesc::new(ORBIT_RADIUS)
+        .with_resolution(17)
+        .with_levels(6)
+        .with_max_uploads(1000)
+        .with_max_loading(32);
+    let paint = Arc::new(AtomicBool::new(false));
+    let on = Arc::clone(&paint);
+    let mut planet = Planet::new(desc, white, move |patch: &PlanetPatch, out: &mut PatchSamples| {
+        let n = patch.count();
+        let red = on.load(Ordering::Relaxed);
+        for j in 0..n {
+            for i in 0..n {
+                if red && painted(patch.lat_lon(i, j)) {
+                    out.colors[j * n + i] = Color::rgb(1.0, 0.1, 0.1);
+                }
+            }
+        }
+    });
+    // From +Z, lit from behind the camera: the whole disc is lit.
+    let mut camera = GlobeCamera::new(LatLon::new(0.0, -90.0), ORBIT_RADIUS * 2.0);
+    camera.update(&mut rig.ctx.scene3d.camera, &desc, rig.ctx.gfx.world_origin(), 0.0);
+    rig.ctx.scene3d.lighting.sun_direction = Vec3::NEG_Z;
+    rig.settle(&mut planet);
+    let before = rig.draw();
+    save("refresh_before", &before);
+    let reddish = |p: [i32; 3]| p[0] > p[1] + 30;
+    let count = |pixels: &[u8], test: &dyn Fn([i32; 3]) -> bool| {
+        (0..SIZE * SIZE)
+            .filter(|&k| test(rgb(pixels, k % SIZE, k / SIZE)))
+            .count()
+    };
+    assert_eq!(count(&before, &reddish), 0, "white to begin with");
+    let lit = count(&before, &|p| p[0] > 40);
+    assert!(lit > (SIZE * SIZE / 5) as usize, "the disc is lit: {lit}");
+
+    // Negative control: the game's colours change, but without a refresh
+    // the loaded patches keep what they were built with.
+    paint.store(true, Ordering::Relaxed);
+    for _ in 0..10 {
+        planet.update(&mut rig.ctx);
+    }
+    assert!(planet.is_settled());
+    assert_eq!(rig.draw(), before, "nothing changes without a refresh");
+
+    planet.refresh_region(LatLon::new(-8.0, -98.0), LatLon::new(8.0, -82.0));
+    let mut swapped = false;
+    for _ in 0..60_000 {
+        planet.update(&mut rig.ctx);
+        for (mesh, data, material) in std::mem::take(&mut planet.uploaded) {
+            rig.renderer.create_mesh_at(
+                &rig.device,
+                mesh.id,
+                &data,
+                &[(0..data.indices.len() as u32, material)],
+                false,
+            );
+        }
+        if planet.stats().swaps > 0 {
+            swapped = true;
+        } else if !swapped {
+            // No frame shows part of the refresh: the old patches draw.
+            assert_eq!(rig.draw(), before, "the old picture until the swap");
+        }
+        if planet.is_settled() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(swapped && planet.is_settled());
+    let after = rig.draw();
+    save("refresh_after", &after);
+    let red = count(&after, &reddish);
+    assert!(red > 400, "the region shows red: {red} pixels");
+    // Every pixel that changed by more than rounding is red or within a few
+    // pixels of red (the colour blends over one grid cell at the box's
+    // edge); the rest is untouched.
+    let (mut x0, mut y0, mut x1, mut y1) = (SIZE, SIZE, 0, 0);
+    for k in 0..SIZE * SIZE {
+        let (x, y) = (k % SIZE, k / SIZE);
+        if reddish(rgb(&after, x, y)) {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+    }
+    let (mut changed, mut far) = (0, 0);
+    for k in 0..SIZE * SIZE {
+        let (x, y) = (k % SIZE, k / SIZE);
+        let (a, b) = (rgb(&after, x, y), rgb(&before, x, y));
+        if (0..3).any(|c| (a[c] - b[c]).abs() > 2) {
+            changed += 1;
+            let near = x + 4 >= x0 && x <= x1 + 4 && y + 4 >= y0 && y <= y1 + 4;
+            far += usize::from(!near);
+        }
+    }
+    assert_eq!(far, 0, "{far} changed pixels lie away from the region");
+    assert!(changed >= red, "{changed} changed, {red} red");
+    // The red patch lies where the box is: round the disc's middle.
+    let (mut sx, mut sy) = (0.0, 0.0);
+    for k in 0..SIZE * SIZE {
+        if reddish(rgb(&after, k % SIZE, k / SIZE)) {
+            sx += f64::from(k % SIZE);
+            sy += f64::from(k / SIZE);
+        }
+    }
+    let middle = f64::from(SIZE) / 2.0;
+    let (cx, cy) = (sx / red as f64, sy / red as f64);
+    assert!((cx - middle).abs() < 3.0 && (cy - middle).abs() < 3.0, "({cx}, {cy})");
+}
+
+// ---- Shadows -----------------------------------------------------------------
+
+/// A small planet with a ridge along a meridian straight below the camera
+/// (up the middle of the picture), the sun low in the east: the mean
+/// brightness of the ground west of the ridge (left) and east of it
+/// (right). `None` without a GPU.
+fn ridge(shadows: bool) -> Option<(f32, f32)> {
+    let mut rig = Rig::new()?;
+    let white = rig.material(MaterialDesc::color(Color::WHITE).with_roughness(1.0));
+    let radius = 20_000.0;
+    let desc = PlanetDesc::new(radius)
+        .with_resolution(33)
+        .with_levels(8)
+        .with_max_uploads(1000)
+        .with_max_loading(32)
+        .with_shadows(shadows);
+    let mut planet = Planet::new(desc, white, |patch: &PlanetPatch, out: &mut PatchSamples| {
+        let n = patch.count();
+        for j in 0..n {
+            for i in 0..n {
+                let place = patch.lat_lon(i, j);
+                if (place.lon + 90.0).abs() < 0.15 && place.lat.abs() < 3.0 {
+                    out.heights[j * n + i] = 600.0;
+                }
+            }
+        }
+    });
+    // Straight down on latitude 0, longitude -90 (+Z): east (+X) is right.
+    let mut camera = GlobeCamera::new(LatLon::new(0.0, -90.0), 5_000.0);
+    camera.update(&mut rig.ctx.scene3d.camera, &desc, rig.ctx.gfx.world_origin(), 0.0);
+    let lighting = &mut rig.ctx.scene3d.lighting;
+    lighting.shadows = true;
+    lighting.shadow_distance = 12_000.0;
+    // From the east, 20° above the ground: shadows 1.6 km long.
+    lighting.sun_direction = vec3(-1.0, 0.0, -0.36).normalize();
+    rig.settle(&mut planet);
+    let pixels = rig.draw();
+    save(&format!("ridge_shadows_{shadows}"), &pixels);
+    let mean = |x0: u32, x1: u32| {
+        let mut sum = 0;
+        for y in SIZE / 4..SIZE * 3 / 4 {
+            for x in x0..x1 {
+                sum += rgb(&pixels, x, y).iter().sum::<i32>();
+            }
+        }
+        sum as f32 / ((x1 - x0) * (SIZE / 2) * 3) as f32
+    };
+    let middle = SIZE / 2;
+    Some((mean(middle - 60, middle - 20), mean(middle + 20, middle + 60)))
+}
+
+#[test]
+fn a_planet_with_shadows_casts_them_on_its_own_ground() {
+    let Some((left, right)) = ridge(true) else { return };
+    let Some((plain_left, plain_right)) = ridge(false) else {
+        return;
+    };
+    // Without shadows (the negative control) both sides are lit alike.
+    assert!(plain_right > 40.0, "the ground is lit: {plain_right}");
+    assert!(
+        (plain_left - plain_right).abs() < plain_right * 0.1,
+        "{plain_left} vs {plain_right}"
+    );
+    // With them the ridge shades the ground west of it, not east.
+    assert!(
+        (right - plain_right).abs() < plain_right * 0.1,
+        "{right} vs {plain_right}"
+    );
+    assert!(left < right * 0.6, "the shadow side: {left} vs {right}");
 }

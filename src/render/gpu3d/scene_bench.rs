@@ -149,6 +149,9 @@ pub struct SceneSetup {
     /// Time the GPU passes of every this many frames (1: every frame, the
     /// default; a game outside profiling times one frame in 16).
     pub gpu_timing_every: u32,
+    /// Change one material's colour every frame with `update_material`, as
+    /// a fade does: the scene's first material, which most of it doesn't use.
+    pub update_material: bool,
 }
 
 impl Default for SceneSetup {
@@ -160,6 +163,7 @@ impl Default for SceneSetup {
             quality: GraphicsQuality::High,
             matched: false,
             gpu_timing_every: 1,
+            update_material: false,
         }
     }
 }
@@ -320,6 +324,9 @@ pub struct SceneBench {
     /// Several cameras in the window (`PONKO_RENDER_VIEWS`): the main one
     /// and the views, drawn as a game's window draws them.
     window_views: crate::render::views::WindowViews,
+    /// The first material made and its description (see
+    /// `SceneSetup::update_material`).
+    first_material: Option<(u32, MaterialDesc)>,
 }
 
 /// Bytes of an RGBA8 texture with a full mip chain.
@@ -501,6 +508,7 @@ impl SceneBench {
             frames: 0,
             shadow_workload: std::env::var("PONKO_SHADOW_WORKLOAD").ok(),
             window_views: Default::default(),
+            first_material: None,
         };
         bench.build();
         if setup.matched {
@@ -606,6 +614,7 @@ impl SceneBench {
             .create_material(&self.device, &GpuMaterialDesc::new(&desc), &self.textures);
         assert_eq!(id, material.id, "the renderer's materials follow the game's");
         self.content.materials += 1;
+        self.first_material.get_or_insert((id, desc));
         material
     }
 
@@ -1606,6 +1615,19 @@ impl SceneBench {
     pub fn frame(&mut self) -> SceneFrame {
         let started = Instant::now();
         self.animate();
+        if self.setup.update_material
+            && let Some((id, desc)) = &mut self.first_material
+        {
+            let glow = 0.5 + 0.5 * (self.frames as f32 * 0.05).sin();
+            desc.emissive = Color::rgb(glow, glow * 0.5, 0.0);
+            self.renderer.update_material(
+                &self.device,
+                &self.queue,
+                *id,
+                &GpuMaterialDesc::new(desc),
+                &self.textures,
+            );
+        }
         let updated = Instant::now();
         let light = self.collect();
         let collected = Instant::now();

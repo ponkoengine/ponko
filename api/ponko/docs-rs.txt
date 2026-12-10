@@ -9811,6 +9811,7 @@ pub fn ponko::planet::Planet::layers(&self) -> ponko::camera::RenderLayers
 pub fn ponko::planet::Planet::new(ponko::planet::PlanetDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::planet::PlanetPatch, &mut ponko::planet::PatchSamples<'_>) + core::marker::Send + core::marker::Sync + 'static) -> Self
 pub fn ponko::planet::Planet::pick(&self, glam::f64::dvec3::DVec3, glam::f64::dvec3::DVec3) -> core::option::Option<ponko::planet::LatLon>
 pub fn ponko::planet::Planet::pick_screen(&self, &ponko::prelude::Ctx, glam::f32::vec2::Vec2) -> core::option::Option<ponko::planet::LatLon>
+pub fn ponko::planet::Planet::refresh_region(&mut self, ponko::planet::LatLon, ponko::planet::LatLon)
 pub fn ponko::planet::Planet::set_atmosphere(&mut self, &mut ponko::prelude::Ctx, core::option::Option<ponko::planet::PlanetAtmosphere>)
 pub fn ponko::planet::Planet::set_layers(&mut self, &mut ponko::prelude::Ctx, ponko::camera::RenderLayers)
 pub fn ponko::planet::Planet::set_rotation(&mut self, &mut ponko::prelude::Ctx, glam::f64::dquat::DQuat)
@@ -9925,6 +9926,8 @@ pub ponko::planet::PlanetStats::gpu_bytes: u64
 pub ponko::planet::PlanetStats::loaded: usize
 pub ponko::planet::PlanetStats::loading: usize
 pub ponko::planet::PlanetStats::mean_build_ms: f32
+pub ponko::planet::PlanetStats::refreshing: usize
+pub ponko::planet::PlanetStats::swaps: u32
 pub ponko::planet::PlanetStats::update_ms: f32
 pub ponko::planet::PlanetStats::uploads: u32
 impl core::clone::Clone for ponko::planet::PlanetStats
@@ -15983,6 +15986,21 @@ pub fn ponko::render::ModelEmissive::fmt(&self, &mut core::fmt::Formatter<'_>) -
 impl core::marker::Copy for ponko::render::ModelEmissive
 impl core::marker::StructuralPartialEq for ponko::render::ModelEmissive
 impl ponko_ecs::bundle::Component for ponko::render::ModelEmissive
+#[repr(transparent)] pub struct ponko::render::ModelFade(pub f32)
+impl ponko::render::ModelFade
+pub fn ponko::render::ModelFade::incoming(f32) -> Self
+pub fn ponko::render::ModelFade::outgoing(f32) -> Self
+impl core::clone::Clone for ponko::render::ModelFade
+pub fn ponko::render::ModelFade::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::ModelFade
+pub fn ponko::render::ModelFade::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::ModelFade
+pub fn ponko::render::ModelFade::default() -> Self
+impl core::fmt::Debug for ponko::render::ModelFade
+pub fn ponko::render::ModelFade::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::ModelFade
+impl core::marker::StructuralPartialEq for ponko::render::ModelFade
+impl ponko_ecs::bundle::Component for ponko::render::ModelFade
 pub struct ponko::render::ModelLight
 pub ponko::render::ModelLight::joint: core::option::Option<usize>
 pub ponko::render::ModelLight::kind: ponko::render::ModelLightKind
@@ -18674,6 +18692,7 @@ pub fn ponko::terrain::LargeTerrain::set_offset(&mut self, &mut ponko::prelude::
 pub fn ponko::terrain::LargeTerrain::stats(&self) -> ponko::terrain::LargeTerrainStats
 pub fn ponko::terrain::LargeTerrain::try_new(ponko::terrain::LargeTerrainDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [f32]) + core::marker::Send + core::marker::Sync + 'static) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::terrain::LargeTerrain::update(&mut self, &mut ponko::prelude::Ctx)
+pub fn ponko::terrain::LargeTerrain::update_for(&mut self, &mut ponko::prelude::Ctx, &ponko::d3::Camera)
 pub fn ponko::terrain::LargeTerrain::update_from(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
 pub fn ponko::terrain::LargeTerrain::with_colors(self, u32, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [u8]) + core::marker::Send + core::marker::Sync + 'static) -> Self
 impl ponko::terrain::LargeTerrain

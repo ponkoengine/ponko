@@ -986,3 +986,62 @@ fn the_guide_tool_picks_the_ground_under_the_cursor_and_keeps_its_plot_exact() {
         assert!((end.x - hit.point.x - 200.0).abs() < 1e-2);
     });
 }
+
+/// The drawn tiles, each as its corner, size and level, sorted.
+fn drawn(terrain: &LargeTerrain) -> Vec<(i64, i64, u32)> {
+    let mut tiles: Vec<_> = terrain
+        .drawn_tiles()
+        .map(|t| (t.corner.x as i64, t.corner.z as i64, t.level))
+        .collect();
+    tiles.sort_unstable();
+    tiles
+}
+
+#[test]
+fn a_terrain_takes_its_detail_from_the_camera_it_is_given() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        // The camera that will draw the terrain: low over its middle.
+        let mut near = ctx.scene3d.camera;
+        near.position = vec3(100.0, 1300.0, 200.0);
+        near.fov_y = 50f32.to_radians();
+        // The main camera is elsewhere: far up and away.
+        ctx.scene3d.camera.position = vec3(20_000.0, 30_000.0, 0.0);
+        let mut terrain = LargeTerrain::new(desc(), ctx.gfx.default_material(), fill);
+        for _ in 0..60_000 {
+            terrain.update_for(ctx, &near);
+            if terrain.is_settled() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(terrain.is_settled());
+        let for_near = drawn(&terrain);
+        assert_covers_once(&terrain);
+        // The same tiles as when that camera is the main one.
+        let mut main = LargeTerrain::new(desc(), ctx.gfx.default_material(), fill);
+        let far = ctx.scene3d.camera;
+        ctx.scene3d.camera = near;
+        settle(&mut main, ctx, near.position);
+        assert_eq!(drawn(&main), for_near, "as if it were the main camera");
+        // Negative control: from the far main camera, coarser tiles.
+        ctx.scene3d.camera = far;
+        settle(&mut main, ctx, far.position);
+        let finest = |tiles: &[(i64, i64, u32)]| tiles.iter().map(|t| t.2).max().unwrap_or(0);
+        assert!(
+            finest(&drawn(&main)) < finest(&for_near),
+            "the far camera wants coarser tiles: {} against {}",
+            finest(&drawn(&main)),
+            finest(&for_near)
+        );
+        // A narrower field of view looks closer: finer tiles.
+        near.fov_y = 10f32.to_radians();
+        for _ in 0..60_000 {
+            terrain.update_for(ctx, &near);
+            if terrain.is_settled() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(drawn(&terrain).len() > for_near.len(), "zoomed in, more tiles");
+    });
+}

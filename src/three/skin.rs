@@ -737,7 +737,7 @@ impl SkinFrame {
                 &Skeleton,
                 Option<&MorphWeights>,
                 Option<&super::ReceivesDecals>,
-                Option<&super::ModelEmissive>,
+                (Option<&super::ModelEmissive>, Option<&super::ModelFade>),
                 Option<&ModelMaterial>,
                 Option<&ModelMaterials>,
             )>()
@@ -770,7 +770,7 @@ impl SkinFrame {
                     &Model,
                     Option<&MorphWeights>,
                     Option<&super::ReceivesDecals>,
-                    Option<&super::ModelEmissive>,
+                    (Option<&super::ModelEmissive>, Option<&super::ModelFade>),
                     Option<&ModelMaterial>,
                     Option<&ModelMaterials>,
                 )>()
@@ -793,7 +793,7 @@ impl SkinFrame {
                 &Skeleton,
                 Option<&MorphWeights>,
                 Option<&super::ReceivesDecals>,
-                Option<&super::ModelEmissive>,
+                (Option<&super::ModelEmissive>, Option<&super::ModelFade>),
                 Option<&ModelMaterial>,
                 Option<&ModelMaterials>,
             )>()
@@ -857,7 +857,7 @@ impl SkinFrame {
                     world.get::<MorphWeights>(*e),
                     (
                         world.get::<super::ReceivesDecals>(*e),
-                        world.get::<super::ModelEmissive>(*e),
+                        (world.get::<super::ModelEmissive>(*e), world.get::<super::ModelFade>(*e)),
                     ),
                     (world.get::<ModelMaterial>(*e), world.get::<ModelMaterials>(*e)),
                 );
@@ -991,7 +991,10 @@ fn add(
     m: &Model,
     s: Option<&Skeleton>,
     w: Option<&MorphWeights>,
-    (receives, emissive): (Option<&super::ReceivesDecals>, Option<&super::ModelEmissive>),
+    (receives, (emissive, fade)): (
+        Option<&super::ReceivesDecals>,
+        (Option<&super::ModelEmissive>, Option<&super::ModelFade>),
+    ),
     (material, parts): (Option<&ModelMaterial>, Option<&ModelMaterials>),
 ) {
     let Some(mesh_bounds) = assets.live_bounds(m.mesh.id) else {
@@ -1048,6 +1051,7 @@ fn add(
     let mut model = matrix.to_cols_array_2d();
     model[0][3] = super::projected::receiver_mask(receives);
     model[3][3] = emissive.map_or(1.0, super::ModelEmissive::strength);
+    model[1][3] = fade.map_or(0.0, super::ModelFade::dither);
     out.draws.push(SkinDraw {
         mesh: m.mesh.slot(),
         instance: Instance3D {

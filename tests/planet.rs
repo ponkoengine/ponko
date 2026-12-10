@@ -365,3 +365,209 @@ fn zooming_down_through_the_fade_keeps_the_target_in_the_middle_of_both_views() 
     }
     assert_eq!(last, 1.0);
 }
+
+// ---- Refreshing a region ------------------------------------------------------
+
+/// Ground a game can dig into: [`height`] with craters, each a direction,
+/// an angular radius in radians and a depth.
+#[derive(Clone, Default)]
+struct Diggable {
+    craters: std::sync::Arc<std::sync::RwLock<Vec<(DVec3, f64, f32)>>>,
+}
+
+impl Diggable {
+    fn height(&self, d: DVec3) -> f32 {
+        let mut h = height(d);
+        for &(at, radius, depth) in self.craters.read().unwrap().iter() {
+            let angle = at.angle_between(d);
+            if angle < radius {
+                h -= depth * (1.0 - angle / radius) as f32;
+            }
+        }
+        h
+    }
+
+    fn dig(&self, at: LatLon, radius: f64, depth: f32) {
+        self.craters
+            .write()
+            .unwrap()
+            .push((at.direction(), radius / RADIUS, depth));
+    }
+
+    fn planet(&self, ctx: &mut Ctx, desc: PlanetDesc) -> Planet {
+        let ground = self.clone();
+        Planet::new(
+            desc,
+            ctx.gfx.default_material(),
+            move |patch: &PlanetPatch, out: &mut PatchSamples| {
+                let n = patch.count();
+                for j in 0..n {
+                    for i in 0..n {
+                        out.heights[j * n + i] = ground.height(patch.direction(i, j));
+                    }
+                }
+            },
+        )
+    }
+}
+
+/// The largest difference between the heights the planet answers at its
+/// drawn patches' points (every 4th) and `ground`'s there.
+fn worst_drawn_difference(planet: &Planet, ground: &Diggable) -> f32 {
+    let mut worst = 0.0f32;
+    for patch in planet.drawn_patches() {
+        let n = patch.count();
+        for j in (1..n - 1).step_by(4) {
+            for i in (1..n - 1).step_by(4) {
+                let drawn = planet.height_at(patch.lat_lon(i, j)).unwrap();
+                worst = worst.max((drawn - ground.height(patch.direction(i, j))).abs());
+            }
+        }
+    }
+    worst
+}
+
+/// The box `metres` round `place`, in degrees.
+fn around(place: LatLon, metres: f64) -> (LatLon, LatLon) {
+    let lat = (metres / RADIUS).to_degrees();
+    let lon = lat / place.lat.to_radians().cos();
+    (
+        LatLon::new(place.lat - lat, place.lon - lon),
+        LatLon::new(place.lat + lat, place.lon + lon),
+    )
+}
+
+#[test]
+fn a_refresh_rebuilds_the_patches_that_read_its_region_and_swaps_them_in_together() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let ground = Diggable::default();
+        let mut planet = ground.planet(ctx, desc());
+        let place = LatLon::new(-12.0, 140.0);
+        look_down(ctx, planet.desc(), place, 3_000.0);
+        settle(&mut planet, ctx);
+        let outside = [
+            LatLon::new(-12.0, 140.05),
+            LatLon::new(-12.04, 140.0),
+            LatLon::new(-11.0, 141.0),
+        ];
+        let before: Vec<Option<f32>> = outside.iter().map(|&p| planet.height_at(p)).collect();
+        let old = planet.height_at(place).unwrap();
+        let stats = planet.stats();
+
+        ground.dig(place, 500.0, 300.0);
+        let (min, max) = around(place, 500.0);
+        planet.refresh_region(min, max);
+        // The old patches draw until the new ones swap in, all in one update.
+        assert_eq!(planet.height_at(place), Some(old));
+        assert!(!planet.is_settled());
+        let mut swaps = Vec::new();
+        for _ in 0..60_000 {
+            planet.update(ctx);
+            let now = planet.stats();
+            if now.swaps > 0 {
+                swaps.push(now.swaps);
+            } else if swaps.is_empty() {
+                assert_eq!(planet.height_at(place), Some(old), "old until the swap");
+            }
+            assert_eq!(now.frees, 0);
+            if planet.is_settled() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(planet.is_settled());
+        let after = planet.stats();
+        assert_eq!(after.refreshing, 0);
+        let rebuilt = after.builds - stats.builds;
+        assert_eq!(swaps, vec![rebuilt as u32], "every patch swapped in together");
+        assert!(
+            rebuilt > 0 && rebuilt < stats.loaded as u64 / 10,
+            "{rebuilt} of {} loaded patches rebuilt",
+            stats.loaded
+        );
+        // Between points ~190 m apart, the crater's tip is cut off a little.
+        let new = planet.height_at(place).unwrap();
+        assert!(new < old - 200.0, "{old} dug to {new}");
+        let worst = worst_drawn_difference(&planet, &ground);
+        assert!(worst < 0.05, "the drawn patches have the new ground: {worst}");
+        let after: Vec<Option<f32>> = outside.iter().map(|&p| planet.height_at(p)).collect();
+        assert_eq!(after, before, "the ground outside the region stays");
+        assert_covers_once(&planet);
+    });
+}
+
+#[test]
+fn a_small_refresh_rebuilds_only_the_patches_with_points_inside_it() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let ground = Diggable::default();
+        let desc = desc();
+        let mut planet = ground.planet(ctx, desc);
+        let place = LatLon::new(-12.0, 140.0);
+        look_down(ctx, &desc, place, 3_000.0);
+        settle(&mut planet, ctx);
+        // A point of a finest patch, one step in from two edges: a point of
+        // no coarser level (theirs are every other one of the level below).
+        let finest = planet.drawn_patches().max_by_key(PlanetPatch::level).unwrap();
+        assert_eq!(finest.level(), desc.levels - 1);
+        let at = finest.lat_lon(2, 2);
+        let builds = planet.stats().builds;
+        let small = (
+            LatLon::new(at.lat - 1e-7, at.lon - 1e-7),
+            LatLon::new(at.lat + 1e-7, at.lon + 1e-7),
+        );
+        planet.refresh_region(small.0, small.1);
+        settle(&mut planet, ctx);
+        let rebuilt = planet.stats().builds - builds;
+        // That patch, and the neighbours whose ring of border points
+        // reaches it: none of the levels above.
+        assert!((1..=4).contains(&rebuilt), "{rebuilt}");
+        // Negative control: the same place with a box as wide as a
+        // level-4 patch reaches the coarse levels too.
+        let builds = planet.stats().builds;
+        let (min, max) = around(at, desc.spacing(4) * 2.0);
+        planet.refresh_region(min, max);
+        settle(&mut planet, ctx);
+        let rebuilt = planet.stats().builds - builds;
+        assert!(rebuilt > u64::from(desc.levels), "{rebuilt}");
+        // Nothing loaded there: nothing rebuilt.
+        let builds = planet.stats().builds;
+        let far = LatLon::new(70.0, -40.0);
+        let (min, max) = around(far, 10.0);
+        planet.refresh_region(min, max);
+        assert!(planet.is_settled(), "no patch reads it: nothing to do");
+        settle(&mut planet, ctx);
+        assert_eq!(planet.stats().builds, builds);
+    });
+}
+
+#[test]
+fn a_refresh_while_patches_load_ends_with_the_newest_data() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let ground = Diggable::default();
+        let desc = desc().with_max_uploads(2);
+        let mut planet = ground.planet(ctx, desc);
+        let place = LatLon::new(30.0, -20.0);
+        look_down(ctx, &desc, place, 5_000.0);
+        // Dig and refresh every few updates while the first patches still
+        // load, and while the refreshed ones still build: the whole planet,
+        // across the antimeridian.
+        for k in 0..12 {
+            for _ in 0..3 {
+                planet.update(ctx);
+            }
+            ground.dig(LatLon::new(30.0, -20.0 + f64::from(k) * 0.01), 2_000.0, 50.0);
+            planet.refresh_region(LatLon::new(-90.0, 10.0), LatLon::new(90.0, 9.0));
+        }
+        settle(&mut planet, ctx);
+        assert_eq!(planet.stats().refreshing, 0);
+        assert_covers_once(&planet);
+        let worst = worst_drawn_difference(&planet, &ground);
+        assert!(worst < 0.05, "the drawn patches have the newest ground: {worst}");
+        // Negative control: the ground as it was before the last crater.
+        let older = Diggable::default();
+        for &c in &ground.craters.read().unwrap()[..11] {
+            older.craters.write().unwrap().push(c);
+        }
+        assert!(worst_drawn_difference(&planet, &older) > 10.0);
+    });
+}

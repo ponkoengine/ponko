@@ -1065,10 +1065,26 @@ impl Frame3D {
                 Option<&ModelMaterial>,
                 Option<&ModelMaterials>,
                 Option<&crate::camera::RenderLayers>,
-                (Option<&super::Lightmapped>, Option<&super::ModelEmissive>),
+                (
+                    Option<&super::Lightmapped>,
+                    Option<&super::ModelEmissive>,
+                    Option<&super::ModelFade>,
+                ),
             )>()
             .for_each(
-                |(entity, t, g, decals, (hysteresis, fade_time), material, parts, layers, (lightmap, emissive))| {
+                |(
+                    entity,
+                    t,
+                    g,
+                    decals,
+                    (hysteresis, fade_time),
+                    material,
+                    parts,
+                    layers,
+                    (lightmap, emissive, own_fade),
+                )| {
+                    // A `ModelFade` dithers the levels that aren't crossfading.
+                    let own_fade = own_fade.map_or(0.0, super::ModelFade::dither);
                     // On none of the camera's layers: only its shadows are drawn.
                     let keep = if layers.copied().unwrap_or_default().0 & camera.layers.0 == 0 {
                         !1
@@ -1144,6 +1160,7 @@ impl Frame3D {
                         let ordinals = !posed.1.is_empty() || lightmapped.is_some();
                         lod_draws(g, pick, ordinals, |r, drawn, casts, fade, ordinal| {
                             renderer += 1;
+                            let fade = if fade == 0.0 { own_fade } else { fade };
                             if !posed.1.is_empty() && assets.skin(r.mesh.id).is_some() {
                                 // Its materials come with the skinned draw.
                                 let found = skinned(posed, ordinal, drawn, casts);

@@ -1861,11 +1861,12 @@ impl Renderer3D {
         if !self.resources.material_ids.contains(id) {
             return false;
         }
-        // Batches are drawn in order of their materials' pipelines.
-        self.batching.order_stale = true;
-        self.batching.hot_stale = true;
         let slot = id & INDEX_MASK;
         let casts = |m: &resources::GpuMaterial| (m.transparent, m.refracts);
+        // What the batches' draw order (by pipeline: shader and sides) and
+        // the passes their levels go in (blend, refraction, cut-out) read.
+        let drawn_as = |m: &resources::GpuMaterial| (m.shader, m.double_sided, m.transparent, m.refracts, m.cutout);
+        let before_drawn = self.resources.materials.get(slot as usize).map(drawn_as);
         let before = self.resources.materials.get(slot as usize).map(casts);
         let shaders = self.shaders.sets.len() as u32;
         let shader = desc.shader.min(shaders - 1);
@@ -1885,6 +1886,14 @@ impl Renderer3D {
         }
         if fallback && mode != MaterialInputMode::Legacy {
             self.resources.materials[slot as usize].use_legacy_inputs();
+        }
+        // Only a material drawn another way changes the batches' order and
+        // passes. New values alone (a colour, a fade, a glow animated every
+        // frame) leave every batch row as it was: the update costs the same
+        // however many models and batch rows use the material.
+        if before_drawn != self.resources.materials.get(slot as usize).map(drawn_as) {
+            self.batching.order_stale = true;
+            self.batching.hot_stale = true;
         }
         self.assign_stencil(id & INDEX_MASK, desc);
         changed

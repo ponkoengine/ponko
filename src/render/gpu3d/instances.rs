@@ -4027,6 +4027,12 @@ impl Renderer3D {
             })
             .collect()
     }
+    #[cfg(test)]
+    /// Whether the batches' draw order and every row's view data are to
+    /// be worked out again at the next frame.
+    pub(crate) fn batch_rows_stale(&self) -> (bool, bool) {
+        (self.batching.order_stale, self.batching.hot_stale)
+    }
     pub(crate) fn check_batch_order(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
         for batch in self.static_batches.iter().flatten() {
             let Some(pooled) = &batch.pooled else { continue };
