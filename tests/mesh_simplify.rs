@@ -414,18 +414,17 @@ fn simplified_levels_make_a_lod_group_that_switches_by_their_error() {
 #[ignore = "a measurement: run it in a release build"]
 fn measure_simplifying_a_100k_triangle_mesh() {
     // 318 around, 159 rings: 100,488 triangles. Its normals worked out
-    // once (a ratio of 1 hands them back), so only simplifying is timed.
+    // once, so only simplifying is timed.
     let mut ball = bumpy(318);
-    ball.normals = ball
-        .simplified(&SimplifyOptions::default().with_ratio(1.0))
-        .unwrap()
-        .data
-        .normals;
-    println!(
-        "source: {} triangles, {} corners",
-        ball.triangles().len(),
-        ball.positions.len()
-    );
+    let mut normals = vec![Vec3::ZERO; ball.positions.len()];
+    for t in ball.triangles() {
+        let [a, b, c] = t.map(|i| ball.positions[i as usize]);
+        for &i in t {
+            normals[i as usize] += (b - a).cross(c - a);
+        }
+    }
+    ball.normals = normals.into_iter().map(|n| n.normalize_or(Vec3::Y)).collect();
+    println!("source: {} triangles, {} corners", ball.triangles().len(), ball.positions.len());
     for ratio in [0.5, 0.25, 0.1, 0.01] {
         let options = SimplifyOptions::default().with_ratio(ratio).with_max_error(1.0);
         let mut times = Vec::new();

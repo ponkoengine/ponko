@@ -756,6 +756,10 @@ name = "3d"
 required-features = ["3d"]
 
 [[example]]
+name = "mesh_levels"
+required-features = ["mesh-simplify"]
+
+[[example]]
 name = "dlss_probe"
 required-features = ["dlss"]
 
