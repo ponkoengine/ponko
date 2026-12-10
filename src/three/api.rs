@@ -2912,6 +2912,7 @@ impl Ctx {
             lod: self.scene3d.lod,
             dt: self.time.frame_dt(),
             fallback,
+            relative: self.gfx.camera_relative,
         };
         let (cameras_views, icon_views) = views.split_at_mut(count);
         for (view, camera) in cameras_views.iter_mut().zip(cameras.clone()) {
@@ -3336,6 +3337,9 @@ pub(crate) fn collect_window_views(
         // The main frame's local light shadows (planned for every camera).
         frame.lights.share_shadows(&main.lights);
         let camera = super::view_model::without_view_model(&view.camera, settings.view_model.as_ref());
+        // Camera-relative rendering measures each view from a render
+        // origin near its own camera, as the main view is.
+        frame.camera_relative = main.camera_relative;
         frame.collect(world, assets, skins, &camera, &lighting);
         frame.lights.share_with_view(&main.lights);
         frame.light_views = main.light_views;
@@ -3371,6 +3375,10 @@ struct FillView<'a> {
     lod: super::LodSettings,
     dt: f32,
     fallback: Option<Material>,
+    /// Camera-relative rendering is on (`Graphics::set_camera_relative`):
+    /// each view of the game's world is measured from a render origin
+    /// near its own camera (an icon's world is its own, and isn't).
+    relative: bool,
 }
 
 impl FillView<'_> {
@@ -3406,6 +3414,7 @@ impl FillView<'_> {
         // world is its own, and compares every model.
         view.frame.follow_changes(!isolated);
         view.frame.hold_changes(if isolated { 0 } else { TARGET_VIEW_HOLD });
+        view.frame.camera_relative = self.relative && !isolated;
         view.frame.collect(world, self.assets, self.skins, &eye, self.lighting);
         view.target = camera.target.texture.id;
         view.size = size;
@@ -3429,6 +3438,21 @@ impl FillView<'_> {
         view.view_proj = match camera.clip_plane {
             Some(plane) => super::target::oblique(eye.view_proj(), eye.view(), plane),
             None => eye.view_proj(),
+        };
+        // The same measured from the render origin: built from the
+        // camera's position less it (exact), with the clip plane moved
+        // by it, not restated from `view_proj`.
+        let origin = view.frame.render_origin;
+        view.relative_view_proj = if origin == Vec3::ZERO {
+            view.view_proj
+        } else {
+            let near = super::collect::camera_from(&eye, origin);
+            match camera.clip_plane {
+                Some(plane) => {
+                    super::target::oblique(near.view_proj(), near.view(), super::target::plane_from(plane, origin))
+                }
+                None => near.view_proj(),
+            }
         };
     }
 }
