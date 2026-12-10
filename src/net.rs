@@ -138,7 +138,9 @@ pub use replicate::{
 };
 pub use rollback::{Advance, Rollback, RollbackDesync, RollbackGame, RollbackStats};
 pub use sequence::{Authority, AuthorityCheck, LatestWins, UpdateStamp, seq_diff, seq_newer};
-pub use served::{DropReason, MAX_SERVED_PLAYERS, PendingInput, PlayerDrop, PlayerLink, ServeOptions};
+pub use served::{
+    DropReason, MAX_SERVED_INPUT_BYTES, MAX_SERVED_PLAYERS, PendingInput, PlayerDrop, PlayerLink, ServeOptions,
+};
 pub use service::{NetSnapshots, Networking};
 #[cfg(feature = "3d")]
 pub use snapshots::NetPose;
@@ -161,9 +163,17 @@ pub use steam_messages::{SteamLobby, SteamLobbyVisibility};
 #[cfg(feature = "steam")]
 pub use steam_transport::{steam_lobby_from_args, steam_wait_for_invite};
 
+fn too_large(len: usize, limit: usize) -> String {
+    format!(
+        "lockstep input is {len} bytes (the limit is {limit}, Net::input_limit); \
+         send a smaller input or raise ServeOptions::max_input_bytes"
+    )
+}
+
 /// The most players in one session.
 pub const MAX_PLAYERS: usize = 8;
-/// The most bytes one player's input for one tick can have.
+/// The ordinary lockstep input limit in bytes. [`Net::serve`] can accept
+/// larger inputs through [`ServeOptions::max_input_bytes`].
 pub const MAX_INPUT_BYTES: usize = 1024;
 
 const MAGIC: [u8; 4] = *b"CRBN";
@@ -171,7 +181,8 @@ const MAGIC: [u8; 4] = *b"CRBN";
 /// 3: players join a running session, leave it and rejoin: slots can be
 /// vacant, hellos carry a rejoin token, welcomes the slot's token, and the
 /// state of a running session travels in chunks.
-const VERSION: u8 = 3;
+/// 4: server-ordered input and tick fragmentation.
+const VERSION: u8 = 4;
 const HELLO: u8 = 1;
 const WELCOME: u8 = 2;
 const START: u8 = 3;
@@ -946,16 +957,24 @@ impl Net {
     /// with serde as JSON). The last call before that tick wins, and the
     /// input is cleared after it's sent: set it every frame for held keys.
     ///
+    /// In a server-ordered session ([`Net::serve`]) an input can be up to
+    /// [`ServeOptions::max_input_bytes`] long: larger ones travel in several
+    /// packets and run in one tick once the server has all of it. While
+    /// earlier inputs still wait for the server, a new one waits too
+    /// ([`try_set_input_bytes`](Self::try_set_input_bytes) says so).
+    ///
     /// # Panics
-    /// If the encoded input is over [`MAX_INPUT_BYTES`].
+    /// If serialization fails, or the encoded input exceeds
+    /// [`input_limit`](Self::input_limit).
     pub fn set_input<T: Serialize>(&mut self, input: &T) {
         self.pending.clear();
         serde_json::to_writer(&mut self.pending, input)
             .expect("Net::send: input serialization failed; fix the input type serializer");
-        assert!(
-            self.pending.len() <= MAX_INPUT_BYTES,
-            "input is over {MAX_INPUT_BYTES} bytes; send a smaller input type"
-        );
+        let (len, limit) = (self.pending.len(), self.input_limit());
+        if len > limit {
+            self.pending.clear();
+            panic!("{}", too_large(len, limit));
+        }
     }
 
     /// Like [`set_input`](Self::set_input), with bytes you encode yourself.
@@ -968,14 +987,42 @@ impl Net {
     ///
     /// # Panics
     ///
-    /// If `input` is over [`MAX_INPUT_BYTES`].
+    /// If `input` exceeds [`input_limit`](Self::input_limit). Use
+    /// [`try_set_input_bytes`](Self::try_set_input_bytes) to handle that.
     pub fn set_input_bytes(&mut self, input: &[u8]) {
-        assert!(
-            input.len() <= MAX_INPUT_BYTES,
-            "input is over {MAX_INPUT_BYTES} bytes; send a smaller input type"
-        );
+        let limit = self.input_limit();
+        assert!(input.len() <= limit, "{}", too_large(input.len(), limit));
         self.pending.clear();
         self.pending.extend_from_slice(input);
+    }
+
+    /// [`set_input_bytes`](Self::set_input_bytes) that refuses an input
+    /// instead of panicking, for large commands that must not be lost.
+    ///
+    /// # Errors
+    ///
+    /// [`io::ErrorKind::InvalidInput`] if the input exceeds
+    /// [`input_limit`](Self::input_limit), and [`io::ErrorKind::WouldBlock`]
+    /// if earlier inputs of a server-ordered session still wait for the
+    /// server, so this one would wait too: try again next frame. Either
+    /// way the input set before stays.
+    pub fn try_set_input_bytes(&mut self, input: &[u8]) -> io::Result<()> {
+        let limit = self.input_limit();
+        if input.len() > limit {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                too_large(input.len(), limit),
+            ));
+        }
+        if !self.input_queue_has_room(input.len()) {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "earlier lockstep inputs still wait for the server; try again next frame",
+            ));
+        }
+        self.pending.clear();
+        self.pending.extend_from_slice(input);
+        Ok(())
     }
 
     /// `player`'s input for the current tick, or `None` if they sent none
@@ -1258,6 +1305,9 @@ impl Net {
         eprintln!("ponko lockstep: {error}");
         self.error = Some(error);
         self.state = NetState::Lost;
+        if let Some(served) = &mut self.served {
+            served.clear_fragments();
+        }
         false
     }
 

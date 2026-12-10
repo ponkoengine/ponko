@@ -56,7 +56,8 @@ is late, the simulation waits: frames (drawing, UI) go on, ticks don't.
 ### Inputs out, inputs in
 
 A player's input is whatever you send with `ctx.net.set_input(&value)`: a
-serde type in Rust (a plain struct in C++, up to 1024 bytes). Set it in a
+serde type in Rust (a plain struct in C++, up to 1024 bytes; a
+[server-ordered session](#large-commands) takes larger ones). Set it in a
 frame system from the keys and mouse; the session sends it. Then
 simulation systems read **every** player's input for the tick and apply
 it:
@@ -359,7 +360,8 @@ server, decides what goes into each tick:
   package to every client. An input that arrives after the tick it asked
   for goes into the next tick built: late inputs move, they are never
   dropped or waited for. A tick holds one input per player and fits a
-  packet; what doesn't fit waits for the next tick.
+  packet, unless it carries a [large command](#large-commands); what
+  doesn't fit waits for the next tick.
 - **Clients run what the server sent**, as it arrives. A client that falls
   behind (a hitch, a slow machine) runs several ticks per frame until it
   caught up; `ctx.net.backlog()` says how many it still has, so a game can
@@ -451,6 +453,63 @@ let server = Net::serve("0.0.0.0:7777", options)?
 # Ok(())
 # }
 ```
+
+#### Large commands
+
+Most inputs are a few bytes, but now and then one is a single large
+command that must run whole: a long path, a pasted blueprint, an order for
+a big selection. A server-ordered session takes inputs up to
+`ServeOptions::max_input_bytes` (64 KiB by default, at most
+`MAX_SERVED_INPUT_BYTES`, 128 KiB). One over 1024 bytes travels in parts,
+and the server orders it into a tick only once it has all of it, so a
+slow upload never holds up the others; a tick that comes out larger than
+a packet reaches every client in parts too and runs there whole, in the
+same tick and order as on the server. Small inputs go as before, with the
+same packets and delay.
+
+`ctx.net.input_limit()` is the limit (the server's, once a client is
+welcomed). `set_input` panics over it; `try_set_input_bytes` returns an
+error instead, and also says `WouldBlock` while the player's earlier large
+commands still wait for the server, so a game can keep a command until it
+goes out:
+
+```rust
+use ponko::net::{Net, ServeOptions};
+# use ponko::prelude::*;
+# fn main() -> std::io::Result<()> {
+let options = ServeOptions::default().with_max_input_bytes(128 * 1024);
+let server = Net::serve("0.0.0.0:7777", options)?;
+# let _ = server;
+# Ok(())
+# }
+
+/// Sends `command` (the game's own encoding), or keeps it for a later frame.
+fn send_command(ctx: &mut Ctx, command: &mut Option<Vec<u8>>) {
+    let Some(bytes) = command.as_deref() else { return };
+    match ctx.net.try_set_input_bytes(bytes) {
+        Ok(()) => *command = None,
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+        Err(e) => {
+            // Over ctx.net.input_limit(): split it in the game, or refuse it.
+            eprintln!("{e}");
+            *command = None;
+        }
+    }
+}
+```
+
+A player's large commands run one after another, in the order sent, and
+the server lets a tick larger than a packet out only once every client
+has the previous one: a player who sends large commands faster than the
+slowest client downloads them waits (`WouldBlock`), not the session.
+Limits hold against a hostile client: the server keeps at most
+`max_input_bytes` of partial and queued large commands per client, drops
+parts for transfers it doesn't know, and drops a client that announces a
+larger input with `DropReason::InputTooLarge`; its session ends with that
+reason. A client that falls more than 16 MiB of large ticks behind is
+dropped with `DropReason::TickHistoryLimit`. Classic lockstep (`Net::host`,
+`Net::join` to a host, the lobby relay) keeps the 1024-byte limit, and the
+C and C++ bindings too.
 
 **Many joins at once.** Joins and resyncs that ask within about two
 seconds of each other share one capture of the state: the game thread

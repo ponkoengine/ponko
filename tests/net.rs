@@ -391,3 +391,20 @@ fn offline_input_applies_on_the_next_tick() {
         });
     assert_eq!(*seen.borrow(), [None, Some(0), Some(1)]);
 }
+
+#[test]
+#[should_panic(expected = "lockstep input is 1025 bytes (the limit is 1024, Net::input_limit)")]
+fn an_input_over_the_limit_panics_with_its_size_and_the_limit() {
+    let mut net = Net::default();
+    assert_eq!(net.input_limit(), ponko::net::MAX_INPUT_BYTES);
+    net.set_input_bytes(&[0; 1025]);
+}
+
+#[test]
+fn try_set_input_bytes_refuses_an_input_over_the_limit() {
+    let mut net = Net::default();
+    net.try_set_input_bytes(&[1; 1024]).unwrap();
+    let error = net.try_set_input_bytes(&[2; 1025]).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(error.to_string().contains("ServeOptions::max_input_bytes"), "{error}");
+}

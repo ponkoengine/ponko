@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ponko::net::{DropReason, LoopbackLink, Net, NetState, PlayerChange, ServeOptions};
+use ponko::net::{DropReason, LoopbackLink, MAX_INPUT_BYTES, Net, NetState, PlayerChange, ServeOptions};
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -498,6 +498,102 @@ fn a_dedicated_server_runs_headless_under_run_server() {
         let s = c.join().unwrap();
         assert_eq!(s.hash, Some(server_hash), "{:?}", s.error);
         assert!(s.sent > 0);
+    }
+}
+
+/// A large command as a peer ran it: (tick, player, length, checksum).
+type Command = (u64, usize, usize, u64);
+
+fn checksum(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    })
+}
+
+#[test]
+fn commands_larger_than_a_packet_run_whole_in_the_same_tick_on_every_peer() {
+    const LIMIT: usize = 32 * 1024;
+    let sizes = [1, MAX_INPUT_BYTES, MAX_INPUT_BYTES + 1, LIMIT];
+    let link = LoopbackLink::new()
+        .delay(Duration::from_millis(10))
+        .jitter(Duration::from_millis(20))
+        .loss(0.05)
+        .seed(7);
+    let options = ServeOptions::default().with_max_players(4).with_max_input_bytes(LIMIT);
+    let nets = Net::serve_loopback(2, options, link);
+    let done = Arc::new(AtomicUsize::new(0));
+    let runs: Vec<_> = nets
+        .into_iter()
+        .enumerate()
+        .map(|(i, net)| {
+            let done = done.clone();
+            thread::spawn(move || {
+                let ran = Arc::new(Mutex::new((Vec::<Command>::new(), None::<String>)));
+                let record = ran.clone();
+                let all_done = done.clone();
+                let started = Instant::now();
+                let mut next = 0;
+                Game::new("served", 1, 1)
+                    .fixed_hz(60)
+                    .lockstep(net)
+                    .sim_system(move |ctx: &mut Ctx| {
+                        let tick = ctx.time.sim_tick();
+                        let mut r = record.lock().unwrap();
+                        for p in 0..ctx.net.players() {
+                            let bytes = ctx.net.input_bytes(p);
+                            if bytes.first() == Some(&b'C') {
+                                r.0.push((tick, p, bytes.len(), checksum(bytes)));
+                            }
+                        }
+                        // The first client sends the commands, one at a time;
+                        // the second keeps sending small inputs meanwhile.
+                        if i == 1 && ctx.net.has_player() && next < sizes.len() {
+                            assert_eq!(ctx.net.input_limit(), LIMIT);
+                            let refused = ctx.net.try_set_input_bytes(&vec![b'C'; LIMIT + 1]).unwrap_err();
+                            assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
+                            assert!(refused.to_string().contains("32769 bytes"), "{refused}");
+                            let mut command: Vec<u8> = (0..sizes[next]).map(|k| (k * 7 + next) as u8).collect();
+                            command[0] = b'C';
+                            if ctx.net.try_set_input_bytes(&command).is_ok() {
+                                next += 1;
+                            }
+                        }
+                        if i == 2 && tick.is_multiple_of(2) {
+                            ctx.net.set_input_bytes(b"x");
+                        }
+                        let finished = if i == 0 {
+                            all_done.load(Ordering::SeqCst) == 2
+                        } else {
+                            r.0.len() == sizes.len() && r.0.last().is_some_and(|c| tick > c.0 + 20)
+                        };
+                        if finished || started.elapsed() > Duration::from_secs(60) {
+                            if !finished {
+                                r.1 = Some(format!("peer {i} never finished: {:?}", ctx.net.error()));
+                            }
+                            ctx.quit();
+                        }
+                    })
+                    .run_headless(u64::MAX, |_| {});
+                if i > 0 {
+                    done.fetch_add(1, Ordering::SeqCst);
+                }
+                let r = ran.lock().unwrap();
+                r.clone()
+            })
+        })
+        .collect();
+    let ran: Vec<_> = runs.into_iter().map(|r| r.join().unwrap()).collect();
+    for (i, (_, error)) in ran.iter().enumerate() {
+        assert_eq!(error, &None, "peer {i}");
+    }
+    let server = &ran[0].0;
+    assert_eq!(
+        server.iter().map(|c| c.2).collect::<Vec<_>>(),
+        sizes,
+        "every command ran once, in order"
+    );
+    for (i, (commands, _)) in ran.iter().enumerate().skip(1) {
+        assert_eq!(commands, server, "client {i} ran other commands or in other ticks");
     }
 }
 
