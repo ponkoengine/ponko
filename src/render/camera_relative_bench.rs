@@ -67,7 +67,7 @@ fn run(relative: bool) -> Option<Row> {
     }
     // 64 trails behind entities flying in circles, 64 ribbons, 64 texts.
     let trails: Vec<_> = (0..64)
-        .map(|i| {
+        .map(|_| {
             let mut trail = Trail::new(1.0, 0.1);
             trail.max_points = 64;
             ctx.world.spawn((Transform3D::at(FAR), trail))
@@ -105,10 +105,10 @@ fn run(relative: bool) -> Option<Row> {
                     1.0,
                     -((k / 8) as f32) * 6.0 + turn.sin(),
                 );
-            if let Some(mut tr) = ctx.world.get_mut::<Transform3D>(e) {
+            if let Some(tr) = ctx.world.get_mut::<Transform3D>(e) {
                 tr.position = at;
             }
-            if let Some(mut trail) = ctx.world.get_mut::<Trail>(e) {
+            if let Some(trail) = ctx.world.get_mut::<Trail>(e) {
                 trail.update(DT, at);
             }
         }
