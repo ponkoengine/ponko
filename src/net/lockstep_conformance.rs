@@ -25,7 +25,7 @@
 //! | May reorder / lose / duplicate | yes / yes / yes | no / about one in n / no | per Steam | per the lobby's links; its unreliable lane drops stale and duplicate frames | each on request |
 //! | Address identity: one stable address per peer for the session | socket address | `127.0.0.1:(i + 1)` | synthetic IPv6 per Steam id; the lobby owner is one fixed address | synthetic IPv6 per member id; a client only hears its host | synthetic |
 //! | Clock | none: every timer is measured against the `now` passed to the session | same | same | the lobby follows the session's `now` (`flush`) | same |
-//! | Disconnect | none; protocol `BYE` and the silence timeout | same | same (leaving the lobby is separate) | same (leaving the room ends the session) | link cut on request |
+//! | Disconnect | none; protocol `BYE` and the silence timeout | same | same (leaving the lobby is separate) | same (leaving the room frees the player's slot; the host leaving it ends the session) | link cut on request |
 //! | `local_addr()` | the bound socket | synthetic | synthetic | synthetic | synthetic |
 //! | Covered on CI by | `tests/net.rs` (localhost) | `tests/net.rs` | compiled with `--features steam`; no live relay run | this module (`Via::Relay`) and `ponko_lobby`'s `tests/relay_sessions.rs` (the real server) | this module |
 //!
@@ -39,7 +39,7 @@
 //! | A refused or failed send is a lost packet and is recovered by resends | `refused_and_failed_sends_are_loss_and_recover` |
 //! | Receive errors are skipped and keep the session | `receive_errors_are_skipped_and_keep_the_session` |
 //! | A transport failure ends the session with its message | `a_transport_failure_ends_the_session_with_its_message` |
-//! | A silent peer is lost after the configured timeout, in simulated time | `a_silent_peer_is_lost_after_the_timeout_in_simulated_time` |
+//! | A silent client is dropped by the host after the configured timeout, in simulated time, and loses the session itself | `a_silent_peer_is_lost_after_the_timeout_in_simulated_time` |
 //! | Joining gives up after the timeout when nobody answers | `joining_gives_up_after_the_timeout_when_nobody_answers` |
 //! | A host gives up after the timeout and says how many players joined | `a_host_gives_up_after_the_timeout_and_says_who_joined` |
 //! | Short, foreign, wrong-version and forged packets are ignored; nobody can send another player's inputs | `malformed_foreign_and_forged_packets_are_ignored` |
@@ -50,7 +50,16 @@
 //! | A peer that stops keeps resending until the others have its inputs, then says goodbye | `a_leaving_peer_resends_until_the_others_have_its_inputs` |
 //! | A leaving peer doesn't wait for a peer that went quiet | `a_leaving_peer_gives_up_on_a_quiet_peer` |
 //! | The same script gives the same traffic | `the_same_script_gives_the_same_traffic` |
-//! | Through the relay, a player who leaves the lobby room ends the session at once with that reason, not after the timeout | `a_relayed_session_ends_at_once_when_a_player_leaves_the_room` |
+//! | Through the relay, the host leaving the lobby room ends the session at once with that reason; a client leaving frees its slot | `through_the_relay_a_host_leaving_ends_at_once_and_a_client_frees_its_slot` |
+//! | A session can start with fewer players than slots and run alone | `a_session_starts_with_fewer_players_and_runs_on_its_own` |
+//! | A player joining a running session loads the host's state, runs the ticks since and from then on has the host's inputs and world hash every tick; everyone sees the join in the same tick | `a_third_player_joins_a_running_session_and_runs_the_same_world` |
+//! | Loss, duplication, reordering and jitter during a join cost only time | `a_join_under_loss_duplication_and_reordering_costs_only_time` |
+//! | Two joins at once both complete into different slots | `two_players_join_at_once` |
+//! | A leaving player frees its slot from one tick on, the same on every peer, and the others don't wait | `a_leaving_player_frees_the_slot_and_the_session_goes_on` |
+//! | A dropped player rejoins its own slot with its token, from another address | `a_dropped_player_rejoins_its_slot_with_the_token` |
+//! | A state damaged in transit fails the join with a reason, and the others never wait | `a_damaged_state_fails_the_join_and_leaves_the_others_running` |
+//! | A joiner whose loaded world differs from the host's fails the join | `a_joiner_whose_world_loads_differently_reports_the_desync` |
+//! | A game's own state (`JoinState`) reaches the joiner in place of the engine's | `a_games_own_state_joins_through_its_hook` |
 //!
 //! # What the two protocols share, and what stays different
 //!
@@ -69,7 +78,7 @@
 //! |---|---|---|---|
 //! | `send` result | none | `Ok(false)` = not submitted, `Err` returned from `poll` | Lockstep resends everything unacknowledged in every packet, so a failed send needs no handling. Messages count what was sent and surface socket errors to the game, which owns the endpoint. |
 //! | Receive errors | skipped | returned from `poll` | A lockstep tick can't act on an error: it either has every input or waits, and the timeout decides. A message endpoint is polled by game code that can log or reconnect. |
-//! | Out-of-band failure | `Transport::error()` ends the session | an `Err` from `poll`; the session continues | Lockstep can't run without all its peers; a message host can lose one client and go on. |
+//! | Out-of-band failure | `Transport::error()` ends the session | an `Err` from `poll`; the session continues | A lockstep peer can't tell which inputs it lost, so it stops; the host frees a lost player's slot through the protocol (`BYE`, the timeout, a departure). A message host can lose one client and go on. |
 //! | Largest packet | 1400 bytes, built by the protocol | 1500 bytes, enforced by the transport | Lockstep packs inputs itself; renet fragments messages to its own size. |
 //! | Clock | an `Instant` per call (`ready_at`) | elapsed time per call (`poll_elapsed`) | Lockstep is driven by the game loop's ticks, which already read the clock; messages keep their own running time for renet. |
 //! | Backpressure | none: a peer more than 256 ticks behind is a lost session | `WouldBlock` from `send` and `poll` | Lockstep stops the simulation instead of queueing. |
@@ -81,7 +90,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use super::scripted::{Datagram, EVERY_VIA, Network, Shared, Via, addr, port};
-use super::{GONE, INPUTS, MAGIC, MAX_INPUT_BYTES, Net, NetState, PACKET, VERSION};
+use super::{GONE, INPUTS, JoinState, MAGIC, MAX_INPUT_BYTES, Net, NetState, PACKET, PlayerChange, VERSION};
 use crate::{perf::Instant, reflect::WorldReflect};
 use ponko_ecs::World;
 
@@ -109,6 +118,20 @@ struct Session {
     input_len: usize,
     /// Per peer: a world to check after each tick, if any.
     worlds: Vec<Option<World>>,
+    /// Per peer: the first tick it ran (a joiner's is the captured tick).
+    first: Vec<u64>,
+    /// Run [`sim`] on the worlds every tick.
+    simulate: bool,
+    /// Per peer, per tick it ran: its world's hash after it (and the
+    /// state outside it), when simulating.
+    hashes: Vec<Vec<u64>>,
+    /// Per peer: the players who joined or left, by tick.
+    changes: Vec<Vec<(u64, PlayerChange)>>,
+    /// Per peer: a simulation state outside the world, if any.
+    outside: Vec<Option<Outside>>,
+    /// Per peer: the most steps in a row it couldn't run a tick, and how
+    /// many it is at now.
+    stalls: Vec<(usize, usize)>,
 }
 
 /// What endpoint `i` sets while its next tick is `tick`: used `delay` ticks
@@ -164,12 +187,37 @@ impl Session {
             seen: vec![Vec::new(); nets.len()],
             input_len: 0,
             worlds: nets.iter().map(|_| None).collect(),
+            first: vec![0; nets.len()],
+            simulate: false,
+            hashes: vec![Vec::new(); nets.len()],
+            changes: vec![Vec::new(); nets.len()],
+            outside: vec![None; nets.len()],
+            stalls: vec![(0, 0); nets.len()],
             nets,
         }
     }
     /// One endpoint per seed; the host expects `players` (so more seeds than
     /// players is one joiner too many).
     fn with_seeds(players: usize, seeds: &[u64], tune: impl Fn(Net) -> Net, script: impl FnOnce(&mut Network)) -> Self {
+        Self::build(players, players, seeds, tune, script)
+    }
+    /// A host of `players` slots that starts with `start` endpoints
+    /// ([`Net::start_with`]); the others join later ([`add_joiner`](Self::add_joiner)).
+    fn started_with(
+        players: usize,
+        start: usize,
+        tune: impl Fn(Net) -> Net,
+        script: impl FnOnce(&mut Network),
+    ) -> Self {
+        Self::build(players, start, &vec![SEED; start], tune, script)
+    }
+    fn build(
+        players: usize,
+        start: usize,
+        seeds: &[u64],
+        tune: impl Fn(Net) -> Net,
+        script: impl FnOnce(&mut Network),
+    ) -> Self {
         let net: Shared = Default::default();
         script(&mut net.lock().unwrap());
         let nets: Vec<Net> = seeds
@@ -177,7 +225,11 @@ impl Session {
             .enumerate()
             .map(|(i, &seed)| {
                 let host = (i != 0).then(|| addr(0));
-                let mut n = tune(Net::transported(port(&net, i), host, if i == 0 { players } else { 0 }));
+                let mut n = Net::transported(port(&net, i), host, if i == 0 { players } else { 0 });
+                if i == 0 && start != players {
+                    n = n.start_with(start);
+                }
+                let mut n = tune(n);
                 n.begin(seed);
                 n
             })
@@ -192,8 +244,37 @@ impl Session {
             seen: vec![Vec::new(); nets.len()],
             input_len: 0,
             worlds: nets.iter().map(|_| None).collect(),
+            first: vec![0; nets.len()],
+            simulate: false,
+            hashes: vec![Vec::new(); nets.len()],
+            changes: vec![Vec::new(); nets.len()],
+            outside: vec![None; nets.len()],
+            stalls: vec![(0, 0); nets.len()],
             nets,
         }
+    }
+    /// Every peer runs [`sim`] on a world of its own, all made alike.
+    fn simulated(mut self) -> Self {
+        self.simulate = true;
+        self.worlds = self.nets.iter().map(|_| Some(sim_world())).collect();
+        self
+    }
+    /// A new endpoint that joins (with `tune`), at the next free address;
+    /// returns its index.
+    fn add_joiner(&mut self, tune: impl Fn(Net) -> Net) -> usize {
+        let i = self.nets.len();
+        let mut n = tune(Net::transported(port(&self.net, i), Some(addr(0)), 0));
+        n.begin(SEED);
+        self.nets.push(n);
+        self.ticks.push(0);
+        self.seen.push(Vec::new());
+        self.worlds.push(self.simulate.then(sim_world));
+        self.first.push(0);
+        self.hashes.push(Vec::new());
+        self.changes.push(Vec::new());
+        self.outside.push(None);
+        self.stalls.push((0, 0));
+        i
     }
     fn script(&self, f: impl FnOnce(&mut Network)) {
         f(&mut self.net.lock().unwrap());
@@ -209,16 +290,38 @@ impl Session {
             relay.poll(STEP);
         }
     }
-    /// Peer `i` tries its next tick. True if it ran.
+    /// Peer `i` tries its next tick. True if it ran. A joiner first loads
+    /// the state it downloaded, as the game loop does.
     fn advance(&mut self, i: usize) -> bool {
+        if let Some((arrival, mut state)) = self.nets[i].take_arrival() {
+            let world = self.worlds[i].get_or_insert_with(sim_world);
+            let loaded = super::join::load_world(world, &arrival, state.as_deref_mut());
+            self.ticks[i] = arrival.tick;
+            self.first[i] = arrival.tick;
+            self.nets[i].arrived(world, &arrival, state, loaded, Duration::ZERO);
+        }
         let tick = self.ticks[i];
         self.nets[i].set_input_bytes(&input(i, tick, self.input_len));
         if !self.nets[i].ready_at(tick, self.start + self.now) {
             return false;
         }
-        let inputs = (0..self.nets[i].players())
+        let inputs: Vec<Vec<u8>> = (0..self.nets[i].players())
             .map(|p| self.nets[i].input_bytes(p).to_vec())
             .collect();
+        if self.simulate
+            && let Some(world) = &mut self.worlds[i]
+        {
+            sim(world, tick, &inputs);
+            let outside = self.outside[i].as_ref().map_or(0, |o| {
+                let mut x = o.lock().unwrap();
+                *x = x
+                    .wrapping_mul(31)
+                    .wrapping_add(inputs.iter().flatten().map(|&b| i64::from(b)).sum::<i64>());
+                *x as u64
+            });
+            self.hashes[i].push(crate::reflect::world_hash(world) ^ outside);
+        }
+        self.changes[i].extend(self.nets[i].player_changes().iter().map(|&c| (tick, c)));
         self.seen[i].push(inputs);
         if let Some(world) = &self.worlds[i] {
             self.nets[i].end_tick(world, tick);
@@ -230,7 +333,16 @@ impl Session {
         for _ in 0..steps {
             self.tick_clock();
             for i in 0..self.nets.len() {
-                self.advance(i);
+                let ran = self.advance(i);
+                // A joiner catches up several ticks a frame, as the game
+                // loop has it do.
+                let mut extra = 0;
+                while ran && extra < 20 && self.nets[i].catching_up() && self.advance(i) {
+                    extra += 1;
+                }
+                let (most, now) = &mut self.stalls[i];
+                *now = if ran { 0 } else { *now + 1 };
+                *most = (*most).max(*now);
             }
         }
     }
@@ -243,6 +355,61 @@ impl Session {
             self.step(1);
         }
         panic!("stuck at ticks {:?}, states {:?}", self.ticks, self.states());
+    }
+    /// Every peer that ran a tick saw the same inputs in it as the host.
+    fn assert_agree(&self) {
+        for (i, seen) in self.seen.iter().enumerate().skip(1) {
+            for (k, inputs) in seen.iter().enumerate() {
+                let tick = self.first[i] + k as u64;
+                // A client may run up to `input_delay` ticks ahead of the host.
+                if tick >= self.ticks[0] {
+                    break;
+                }
+                assert_eq!(
+                    inputs, &self.seen[0][tick as usize],
+                    "endpoint {i}, tick {tick}: other inputs than the host's"
+                );
+                if self.simulate {
+                    assert_eq!(
+                        self.hashes[i][k], self.hashes[0][tick as usize],
+                        "endpoint {i}, tick {tick}: another world than the host's"
+                    );
+                }
+            }
+            let host: Vec<_> = self.changes[0]
+                .iter()
+                .filter(|(t, _)| *t >= self.first[i] && *t < self.ticks[i])
+                .copied()
+                .collect();
+            let mine: Vec<_> = self.changes[i]
+                .iter()
+                .filter(|(t, _)| *t > self.first[i])
+                .copied()
+                .collect();
+            let host_after: Vec<_> = host.into_iter().filter(|(t, _)| *t > self.first[i]).collect();
+            assert_eq!(
+                mine, host_after,
+                "endpoint {i}: other players joined and left than on the host"
+            );
+        }
+    }
+    /// Steps until endpoint `i` ran `tick` ticks.
+    fn run_peer_to(&mut self, i: usize, tick: u64) -> usize {
+        for steps in 0..20_000 {
+            if self.ticks[i] >= tick {
+                return steps;
+            }
+            self.step(1);
+        }
+        panic!(
+            "endpoint {i} stuck at tick {}, states {:?}, errors {:?}",
+            self.ticks[i],
+            self.states(),
+            self.errors()
+        );
+    }
+    fn errors(&self) -> Vec<Option<String>> {
+        self.nets.iter().map(|n| n.error().map(str::to_string)).collect()
     }
     fn states(&self) -> Vec<NetState> {
         self.nets.iter().map(Net::state).collect()
@@ -425,14 +592,17 @@ fn a_silent_peer_is_lost_after_the_timeout_in_simulated_time() {
             assert_eq!(s.states(), [NetState::Running; 2], "{via:?} after {:?}", s.now - cut_at);
         }
         s.step(3);
-        assert_eq!(s.states(), [NetState::Lost; 2], "{via:?}");
-        assert_eq!(s.nets[0].error(), Some("player 1 stopped answering"));
+        // The host drops the silent client and plays on; the client,
+        // which can't go on without the host, loses the session.
+        assert_eq!(s.states(), [NetState::Running, NetState::Lost], "{via:?}");
         assert_eq!(s.nets[1].error(), Some("player 0 stopped answering"));
-        // The link coming back doesn't revive it.
+        assert!(!s.nets[0].is_present(1), "{via:?}: the slot is vacant");
+        // The link coming back doesn't revive the client.
         s.script(|n| n.cut = false);
-        let stopped = s.ticks.clone();
+        let stopped = s.ticks[1];
         s.step(20);
-        assert_eq!(s.ticks, stopped);
+        assert_eq!(s.ticks[1], stopped);
+        assert!(s.ticks[0] > stopped + 10, "{via:?}: the host goes on");
     }
 }
 
@@ -642,7 +812,9 @@ fn a_leaving_peer_resends_until_the_others_have_its_inputs() {
         assert!(steps < 100, "the goodbye never finished");
         let now = s.at();
         let done = s.nets[1].linger_step(now, end);
-        while s.advance(0) {}
+        // (Once the goodbye arrives the slot is vacant and the host could
+        // run on for ever.)
+        while s.ticks[0] < needed && s.advance(0) {}
         if done {
             break;
         }
@@ -651,11 +823,11 @@ fn a_leaving_peer_resends_until_the_others_have_its_inputs() {
     assert_eq!(s.ticks[0], needed, "the host ran every tick the guest had inputs for");
     assert!(s.at() < end, "settled, not timed out");
     s.assert_inputs(3);
-    // The goodbye arrived: the host knows the guest left.
+    // The goodbye arrived: the host freed the guest's slot.
     s.tick_clock();
     s.advance(0);
     let host = s.nets[0].session.as_ref().unwrap();
-    assert!(host.peers[0].left);
+    assert!(host.peers.is_empty());
 }
 
 #[test]
@@ -725,10 +897,10 @@ const RELEASE_SEED: u64 = 0x5EED_0479;
 /// The lobby server tells the room at once when a member leaves it: a
 /// relay session doesn't wait out the silence timeout for a player who is
 /// gone. The room's host leaving ends every client's session; a client
-/// leaving ends the host's (lockstep needs every player).
+/// leaving frees its slot and the others play on.
 #[cfg(feature = "lobby")]
 #[test]
-fn a_relayed_session_ends_at_once_when_a_player_leaves_the_room() {
+fn through_the_relay_a_host_leaving_ends_at_once_and_a_client_frees_its_slot() {
     for leaver in [0, 2] {
         let mut s = Session::relayed(3, |n| n, |_| {});
         s.run_to(20);
@@ -742,16 +914,19 @@ fn a_relayed_session_ends_at_once_when_a_player_leaves_the_room() {
         // Well within the 10 s timeout: a few relay round trips.
         s.step(20);
         assert_eq!(s.nets[leaver].state(), NetState::Lost);
-        let told: Vec<usize> = if leaver == 0 { vec![1, 2] } else { vec![0] };
-        for i in told {
-            assert_eq!(s.nets[i].state(), NetState::Lost, "endpoint {i} after {leaver} left");
-            let error = s.nets[i].error().expect("a reason");
-            let expected = if leaver == 0 {
-                "the host left the lobby room".to_string()
-            } else {
-                format!("player {player} left the lobby room")
-            };
-            assert_eq!(error, expected, "endpoint {i}");
+        if leaver == 0 {
+            for i in [1, 2] {
+                assert_eq!(s.nets[i].state(), NetState::Lost, "endpoint {i} after the host left");
+                assert_eq!(s.nets[i].error(), Some("the host left the lobby room"), "endpoint {i}");
+            }
+        } else {
+            let at = s.ticks[0];
+            s.run_peer_to(0, at + 20);
+            s.run_peer_to(1, at + 20);
+            for i in [0, 1] {
+                assert_eq!(s.nets[i].state(), NetState::Running, "endpoint {i} after a client left");
+                assert!(!s.nets[i].is_present(player), "endpoint {i}");
+            }
         }
     }
 }
@@ -800,4 +975,351 @@ fn every_releases_lockstep_hello_is_welcomed_or_ignored_by_its_version() {
             assert_eq!(host.state(), NetState::Connecting, "{tag}: the host keeps waiting");
         }
     }
+}
+
+/// A unit of the test simulation: its owner and a position that every
+/// tick changes in query order (so a world visited in another order goes
+/// another way).
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, ponko_ecs::Component)]
+struct Unit {
+    owner: u8,
+    x: i64,
+}
+
+/// Units carrying this move between archetypes now and then.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, ponko_ecs::Component)]
+struct Marked(u32);
+
+/// Bulk that makes the state take many chunks.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, ponko_ecs::Component)]
+struct Filler(u64, u64);
+
+/// A running sum over every unit, in the order the query visits them.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+struct Total(i64);
+
+/// A simulation state outside the world, shared with a [`JoinState`].
+type Outside = std::sync::Arc<std::sync::Mutex<i64>>;
+
+/// The world every simulated peer starts with.
+fn sim_world() -> World {
+    let mut w = World::new();
+    w.reflect::<Unit>();
+    w.reflect::<Marked>();
+    w.reflect::<Filler>();
+    w.reflect_resource::<Total>();
+    w.insert_resource(Total(0));
+    w.spawn_batch((0..2000u64).map(|i| (Filler(i, i.wrapping_mul(0x9E37_79B9_7F4A_7C15)),)));
+    w
+}
+
+/// One tick of the test simulation: every player's input spawns a unit,
+/// units move by the running sum (order matters), every fourth tick the
+/// first unit visited goes and every third a unit changes archetype.
+fn sim(world: &mut World, tick: u64, inputs: &[Vec<u8>]) {
+    for (p, input) in inputs.iter().enumerate() {
+        if let Some(&b) = input.first() {
+            world.spawn((Unit {
+                owner: p as u8,
+                x: i64::from(b),
+            },));
+        }
+    }
+    let mut total = world.resource::<Total>().0;
+    let mut first = None;
+    let mut flip = None;
+    for (e, unit) in world.query::<(ponko_ecs::Entity, &mut Unit)>().iter() {
+        total = total.wrapping_mul(31).wrapping_add(unit.x);
+        unit.x = unit.x.wrapping_add(total & 7);
+        first.get_or_insert(e);
+        if (total as u64).is_multiple_of(5) {
+            flip = Some(e);
+        }
+    }
+    world.resource_mut::<Total>().0 = total;
+    if tick.is_multiple_of(4)
+        && let Some(e) = first
+    {
+        world.despawn(e);
+    }
+    if tick.is_multiple_of(3)
+        && let Some(e) = flip.filter(|&e| Some(e) != first || !tick.is_multiple_of(4))
+    {
+        if world.get::<Marked>(e).is_some() {
+            world.remove::<Marked>(e);
+        } else {
+            world.insert(e, Marked(tick as u32));
+        }
+    }
+}
+
+/// The game's own state for the join: the outside counter, then the
+/// engine's world as the engine would send it.
+struct WithOutside(Outside);
+
+impl JoinState for WithOutside {
+    fn capture(&mut self, world: &World, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.0.lock().unwrap().to_le_bytes());
+        let save = crate::reflect::SaveFormat::Binary.encode(&world.save());
+        out.extend_from_slice(&(save.len() as u64).to_le_bytes());
+        out.extend_from_slice(&save);
+        world.save_arrangement(out);
+    }
+    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), String> {
+        let short = || "short".to_string();
+        let (counter, rest) = bytes.split_first_chunk::<8>().ok_or_else(short)?;
+        let (len, rest) = rest.split_first_chunk::<8>().ok_or_else(short)?;
+        let (save, arrangement) = rest
+            .split_at_checked(u64::from_le_bytes(*len) as usize)
+            .ok_or_else(short)?;
+        let save = crate::reflect::SaveFormat::decode(save).map_err(|e| e.to_string())?;
+        world.load(&save).map_err(|e| e.to_string())?;
+        world.restore_arrangement(arrangement).map_err(|e| e.to_string())?;
+        *self.0.lock().unwrap() = i64::from_le_bytes(*counter);
+        Ok(())
+    }
+}
+
+/// A two-player session that a third player joins after `ticks`, on
+/// a network shaped by `script`. Runs until the joiner ran `after` ticks
+/// past the host's tick when it joined, then checks every tick agrees.
+fn third_joins(ticks: u64, after: u64, script: impl FnOnce(&mut Network)) -> Session {
+    let mut s = Session::started_with(3, 2, |n| n.checksum_every(4), script).simulated();
+    s.input_len = 4;
+    s.run_to(ticks);
+    let j = s.add_joiner(|n| n);
+    let target = s.ticks[0] + after;
+    s.run_peer_to(j, target);
+    s.assert_agree();
+    assert_eq!(s.states(), [NetState::Running; 3], "errors {:?}", s.errors());
+    assert!(s.nets.iter().all(|n| n.desync().is_none()), "a desync after the join");
+    assert_eq!(s.nets[j].player(), 2);
+    s
+}
+
+#[test]
+fn a_third_player_joins_a_running_session_and_runs_the_same_world() {
+    let s = third_joins(30, 60, |n| n.delay = 2);
+    let j = 2;
+    // The joiner loaded the state before a tick past the 30th, and ran
+    // every tick from it with the host's inputs and the host's world.
+    assert!(s.first[j] >= 30, "joined at {}", s.first[j]);
+    assert!(s.hashes[j].len() >= 40);
+    // Everyone saw the join in the same tick: the first with its inputs.
+    let joined: Vec<u64> = s.changes[..2]
+        .iter()
+        .map(|c| c.iter().find(|(_, c)| *c == PlayerChange::Joined(2)).expect("a join").0)
+        .collect();
+    assert_eq!(joined[0], joined[1]);
+    assert!(s.nets.iter().all(|n| n.is_present(2)));
+    let from = joined[0] as usize;
+    assert!(
+        s.seen[0][from..].iter().any(|i| i[2].starts_with(b"e2")),
+        "its inputs count from then"
+    );
+    assert!(s.seen[0][..from].iter().all(|i| i[2].is_empty()), "and not before");
+    let stats = s.nets[j].join_stats().expect("joiner stats");
+    assert_eq!(stats.tick, s.first[j]);
+    assert!(
+        stats.bytes > 10 * super::CHUNK as u64,
+        "{} bytes: many chunks",
+        stats.bytes
+    );
+    let host = s.nets[0].join_stats().expect("host stats");
+    assert_eq!(host.tick, stats.tick);
+    assert_eq!(host.bytes, stats.bytes);
+}
+
+#[test]
+fn a_join_under_loss_duplication_and_reordering_costs_only_time() {
+    third_joins(20, 60, |n| {
+        n.delay = 2;
+        n.drop_every = 3;
+        n.duplicate = true;
+        n.newest_first = true;
+    });
+    third_joins(20, 60, |n| {
+        n.delay = 3;
+        n.jitter = 5;
+        n.loss_per_mille = 150;
+    });
+}
+
+#[test]
+fn two_players_join_at_once() {
+    let mut s = Session::started_with(4, 2, |n| n.checksum_every(4), |n| n.delay = 2).simulated();
+    s.input_len = 4;
+    s.run_to(20);
+    let a = s.add_joiner(|n| n);
+    s.step(3);
+    let b = s.add_joiner(|n| n);
+    let target = s.ticks[0] + 80;
+    s.run_peer_to(a, target);
+    s.run_peer_to(b, target);
+    s.assert_agree();
+    assert_eq!(s.states(), [NetState::Running; 4], "errors {:?}", s.errors());
+    let mut players = [s.nets[a].player(), s.nets[b].player()];
+    players.sort_unstable();
+    assert_eq!(players, [2, 3]);
+    assert!(s.nets.iter().all(|n| (0..4).all(|p| n.is_present(p))));
+}
+
+#[test]
+fn a_session_starts_with_fewer_players_and_runs_on_its_own() {
+    let mut s = Session::started_with(4, 1, |n| n, |_| {}).simulated();
+    s.run_to(50);
+    assert_eq!(s.states(), [NetState::Running]);
+    assert!(s.nets[0].is_present(0));
+    assert!(!s.nets[0].is_present(1), "vacant slots have nobody");
+    assert!(
+        s.seen[0]
+            .iter()
+            .all(|inputs| inputs.len() == 4 && inputs[1..].iter().all(Vec::is_empty))
+    );
+}
+
+#[test]
+fn a_leaving_player_frees_the_slot_and_the_session_goes_on() {
+    let mut s = Session::new(3, |n| n, |n| n.delay = 2).simulated();
+    s.input_len = 4;
+    s.run_to(20);
+    let leaver = 2;
+    let player = s.nets[leaver].player();
+    let end = s.at() + Duration::from_secs(1);
+    loop {
+        s.tick_clock();
+        let now = s.at();
+        let done = s.nets[leaver].linger_step(now, end);
+        s.advance(0);
+        s.advance(1);
+        if done {
+            break;
+        }
+    }
+    // Gone: nothing it sends arrives any more.
+    s.script(|n| {
+        n.cut_off.insert(addr(leaver));
+    });
+    s.step(2);
+    let left_at = s.ticks[0];
+    // Not a stall: the others go on at once, without the leaver.
+    let steps = s.run_peer_to(0, left_at + 30) + s.run_peer_to(1, left_at + 30);
+    assert!(steps <= 40, "{steps} steps for 30 ticks");
+    for i in [0, 1] {
+        assert_eq!(s.nets[i].state(), NetState::Running);
+        assert!(!s.nets[i].is_present(player));
+        let left: Vec<u64> = s.changes[i]
+            .iter()
+            .filter(|(_, c)| *c == PlayerChange::Left(player))
+            .map(|(t, _)| *t)
+            .collect();
+        assert_eq!(left.len(), 1, "endpoint {i}: {:?}", s.changes[i]);
+    }
+    assert_eq!(s.changes[0].last(), s.changes[1].last(), "the same tick on both");
+    // Both ran the same ticks with the same worlds.
+    let common = s.ticks[0].min(s.ticks[1]) as usize;
+    assert_eq!(s.hashes[0][..common], s.hashes[1][..common]);
+    assert_eq!(s.seen[0][..common], s.seen[1][..common]);
+}
+
+#[test]
+fn a_dropped_player_rejoins_its_slot_with_the_token() {
+    let timeout = Duration::from_millis(400);
+    let mut s = Session::new(3, |n| n.timeout(timeout).checksum_every(4), |n| n.delay = 2).simulated();
+    s.input_len = 4;
+    s.run_to(20);
+    let gone = 2;
+    let player = s.nets[gone].player();
+    let token = s.nets[gone].token().expect("a token once welcomed");
+    assert_ne!(Some(token), s.nets[1].token(), "a token per slot");
+    // Its link goes: the host drops it after the timeout, the others go on.
+    s.script(|n| {
+        n.cut_off.insert(addr(gone));
+    });
+    let cut = s.ticks[0];
+    s.run_peer_to(0, cut + 20);
+    assert_eq!(s.nets[gone].state(), NetState::Lost);
+    assert_eq!(s.nets[0].state(), NetState::Running);
+    assert!(!s.nets[0].is_present(player));
+    let stalled = s.stalls[0].0 as u32;
+    assert!(STEP * stalled <= timeout + 4 * STEP, "the host stalled {stalled} steps");
+    // With the token, from a new address, the player gets its slot back.
+    let back = s.add_joiner(|n| n.rejoin(token));
+    let target = s.ticks[0] + 50;
+    s.run_peer_to(back, target);
+    assert_eq!(s.nets[back].player(), player, "its old slot");
+    s.assert_agree();
+    for i in [0, 1, back] {
+        assert_eq!(s.nets[i].state(), NetState::Running, "endpoint {i}: {:?}", s.errors());
+        assert!(s.nets[i].is_present(player));
+    }
+    let changes = |i: usize| -> Vec<PlayerChange> { s.changes[i].iter().map(|&(_, c)| c).collect() };
+    assert_eq!(changes(0), [PlayerChange::Left(player), PlayerChange::Joined(player)]);
+    assert_eq!(s.changes[0], s.changes[1]);
+    assert!(s.nets.iter().all(|n| n.desync().is_none()));
+    assert_eq!(s.nets[back].token(), Some(token), "the same slot, the same token");
+}
+
+#[test]
+fn a_damaged_state_fails_the_join_and_leaves_the_others_running() {
+    let mut s = Session::started_with(3, 2, |n| n, |n| n.delay = 2).simulated();
+    s.run_to(20);
+    // Flip a byte in the middle of every state chunk, after its header.
+    s.script(|n| {
+        n.mangle = Some(Box::new(|bytes: &mut Vec<u8>| {
+            if bytes.len() > 200 && bytes[5] == super::SNAP {
+                bytes[150] ^= 0x40;
+            }
+        }));
+    });
+    let j = s.add_joiner(|n| n);
+    s.step(300);
+    assert_eq!(s.nets[j].state(), NetState::Lost);
+    let error = s.nets[j].error().expect("a reason");
+    assert!(error.contains("arrived damaged"), "{error}");
+    assert_eq!(s.ticks[j], 0, "it ran nothing");
+    assert_eq!(&s.states()[..2], [NetState::Running; 2]);
+    assert!(s.ticks[0] > 200, "the others never waited for it");
+    assert!(!s.nets[0].is_present(2));
+}
+
+#[test]
+fn a_joiner_whose_world_loads_differently_reports_the_desync() {
+    let mut s = Session::started_with(3, 2, |n| n, |n| n.delay = 2).simulated();
+    s.run_to(20);
+    let j = s.add_joiner(|n| n);
+    // The joiner doesn't know `Filler`: its loaded world lacks it.
+    let mut w = World::new();
+    w.reflect::<Unit>();
+    w.reflect::<Marked>();
+    w.reflect_resource::<Total>();
+    s.worlds[j] = Some(w);
+    s.step(300);
+    assert_eq!(s.nets[j].state(), NetState::Lost);
+    let error = s.nets[j].error().expect("a reason");
+    assert!(error.starts_with("joining at tick "), "{error}");
+    assert_eq!(&s.states()[..2], [NetState::Running; 2]);
+}
+
+#[test]
+fn a_games_own_state_joins_through_its_hook() {
+    let counters: Vec<Outside> = (0..3).map(|_| Outside::default()).collect();
+    let mut s = Session::started_with(3, 2, |n| n, |n| n.delay = 2).simulated();
+    // Each peer's own handle on its own outside state.
+    for (i, net) in s.nets.iter_mut().enumerate() {
+        let n = std::mem::take(net);
+        *net = n.join_state(WithOutside(counters[i].clone()));
+        s.outside[i] = Some(counters[i].clone());
+    }
+    s.input_len = 4;
+    s.run_to(25);
+    let j = s.add_joiner(|n| n.join_state(WithOutside(counters[2].clone())));
+    s.outside[j] = Some(counters[2].clone());
+    let target = s.ticks[0] + 40;
+    s.run_peer_to(j, target);
+    // The hashes include the outside counter: had it not arrived, the
+    // joiner's would differ from its first tick on.
+    s.assert_agree();
+    assert_ne!(*counters[2].lock().unwrap(), 0);
+    assert_eq!(s.states(), [NetState::Running; 3]);
 }

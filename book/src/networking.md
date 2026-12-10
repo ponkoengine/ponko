@@ -21,7 +21,8 @@ tick costs the same bandwidth either way: about 50 bytes per player.
 
 Ponko's simulation is built for it already: a fixed clock, seeded
 randomness per (seed, tick, system, entity), and deterministic queries and
-physics. Lockstep adds the session: 2–8 players, plain UDP (WebSocket
+physics. Lockstep adds the session: up to 8 players who can
+[join while it runs](#joining-a-running-session), plain UDP (WebSocket
 for [browser players](#in-the-browser)), no server to run.
 
 ### Host and join
@@ -49,7 +50,7 @@ for [browser players](#in-the-browser)):
 </div>
 
 The host is player 0; the others get 1, 2, ... in the order they join. The
-game starts when everyone is in. Until then, and whenever a player's input
+game starts when everyone is in (or [sooner](#joining-a-running-session)). Until then, and whenever a player's input
 is late, the simulation waits: frames (drawing, UI) go on, ticks don't.
 
 ### Inputs out, inputs in
@@ -128,12 +129,114 @@ simulation changes.
 ### Status
 
 `ctx.net.state()` says where the session is: `Connecting`, `Running`, or
-`Lost` (a player was silent for longer than the timeout, 10 s by default,
-the session didn't start within it, or the host refused us;
+`Lost` (the host left or was silent for longer than the timeout, 10 s by
+default, the session didn't start within it, or the host refused us; a
+host [frees the slot](#leaving-and-coming-back) of a player who goes
+quiet instead;
 `ctx.net.error()` says why). A host of another Ponko version ignores a
 joiner rather than refusing it, so a joiner that gets no answer says that
 this may be why, and a host still missing players says how many joined. `ctx.net.player()` and
 `players()` say who's who; `stats()` counts packets and bytes sent.
+
+### Joining a running session
+
+A session doesn't have to wait for everyone: `start_with(n)` on the host
+starts it with `n` players (the host counts), and the other slots are
+**vacant** until somebody joins. A player joins a running session the same
+way as one that is starting: `Net::join(address)`.
+
+```rust
+# use ponko::net::Net;
+# fn main() -> std::io::Result<()> {
+// Runs at once; up to seven more players drop in and out.
+let host = Net::host("0.0.0.0:7777", 8)?.start_with(1);
+# let _ = host;
+# Ok(())
+# }
+```
+
+In a simulation system, a vacant slot's input is empty, like that of a
+player who set none. `ctx.net.is_present(player)` tells them apart, and
+`ctx.net.player_changes()` says who joined or left in this tick
+(`PlayerChange::Joined(p)`, `PlayerChange::Left(p)`): it is the same tick
+on every peer, so spawning a joiner's units or removing a leaver's from it
+stays deterministic.
+
+#### How a join works
+
+1. The host welcomes the joiner into a free slot and, at the end of the
+   next tick it runs, **captures** the state before tick `C`: the world's
+   hash, its reflected components and resources (`World::save`, the same
+   as a saved game) and its **arrangement** (`World::save_arrangement`:
+   the order queries visit entities in and the ids the next spawns get, so
+   the copy goes on exactly like the original). Only the copy runs on the
+   game thread; encoding and compression run on a background job.
+2. From `C` on, the host **keeps every input** of every player until the
+   joiner has them. The session goes on meanwhile: nobody waits for a join.
+3. The state travels in chunks of up to 1,370 bytes, at most 256 in
+   flight, each acknowledged and resent after 80 ms when it went missing;
+   the joiner shows how far it is with `ctx.net.join_progress()`.
+4. The joiner checks the state (a checksum), **loads** it in place of its
+   world (like `Ctx::load_scene`: what that replaces and what it keeps),
+   arranges it like the host's, and compares the world's hash with the
+   host's at `C`. A mismatch fails the join with a desync report
+   (`ctx.net.desync()`), naming the components that differ.
+5. It then **catches up**: it runs the ticks since `C` with the inputs the
+   host kept, several per frame, until it has run every tick the host sent.
+6. It tells the host it is ready; the host picks the tick `A` from which
+   the joiner's inputs count (the first one it hasn't filled vacant yet)
+   and, from `A` on, waits for them like for anyone's. Every peer sees
+   `PlayerChange::Joined` in tick `A`.
+
+The joiner's `ctx.net.join_stats()` says what it cost: bytes, download,
+load and catch-up times; the host's says how long the capture held the
+game thread.
+
+**What the other players see**: the capture is the only time the
+simulation waits for a join, and it is a copy of the reflected world
+(numbers below). The download and the catch-up don't hold anybody up.
+
+**The game's own state.** A simulation that keeps state outside the ECS
+world (or more than the reflected part of it) gives a `JoinState` with
+`Net::join_state` on every peer: its `capture` writes what a joiner needs,
+its `restore` puts it back, and the engine sends that in place of the
+world. The world's hash is still checked after `restore`.
+
+What the engine's capture doesn't carry, so a joining game must not depend
+on it: events sent in the tick before `C` and not yet read, physics state
+(the bodies are rebuilt from the components, so a simulation with
+`physics` should send its own state through a `JoinState` or accept that
+its contacts start over), `Changed` / `Added` filters (every component
+counts as seen when the joiner starts), state kept in systems
+(`Local`-style closures) and components that aren't reflected. Every peer
+must register the same reflected components and resources.
+
+#### Leaving and coming back
+
+- **A player who leaves** (the session dropped, or the game quit) says
+  goodbye; one who goes quiet is dropped after `timeout`. Either way the
+  host frees the slot from the first tick it has no input of them for,
+  and every peer sees `PlayerChange::Left` in that tick. The others don't
+  wait: a goodbye frees the slot at once, a silent player holds them up
+  for at most the timeout.
+- **Coming back**: `ctx.net.token()` is a number the host gave this player
+  for its slot. Keep it, and after a crash or a lost connection join with
+  `Net::join(address)?.rejoin(token)`: the player gets their own slot back
+  (if nobody took it meanwhile; otherwise a free one) and catches up like
+  any joiner. The token stays theirs until the slot goes to somebody
+  else.
+- **The host leaving** ends a peer-hosted session: the others run every
+  tick they have inputs for and then lose it with `the host left the
+  session`. To outlive any one player, run the host as a [dedicated
+  server](servers.md).
+- **Failures**: a state that arrives damaged, doesn't load, or loads into
+  another world fails the join with the reason in `ctx.net.error()`; the
+  others never notice. A joiner that goes quiet while it downloads or
+  catches up is dropped after the timeout, which includes a load that
+  takes longer than it.
+
+The slots stay at most 8: the input packets, their acknowledgements and
+the lobby relay count players in a byte.
 
 ### Over Steam
 

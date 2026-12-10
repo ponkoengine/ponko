@@ -93,6 +93,7 @@ pub use messages::{Lane, LoopbackLink, MAX_MESSAGE_BYTES, MessageEvent, MessageS
 
 mod game_rollback;
 mod interest;
+mod join;
 #[cfg(feature = "lobby")]
 pub mod lobby;
 mod prediction;
@@ -123,6 +124,8 @@ pub use interest::{
     Interest, InterestChange, InterestChangeKind, InterestConfig, InterestEntity, InterestEntry, InterestTier,
     InterestViewer, MAX_INTEREST_TIERS,
 };
+pub(crate) use join::load as load_join;
+pub use join::{JoinState, JoinStats};
 pub use prediction::{InputPush, InputQueue, InputStats, Prediction, PredictionStats, Reconciled, Smooth, Smoothing};
 pub use replicate::{
     ClientStats, DEFAULT_BUDGET, Fields, MAX_RAW_EVENT_BYTES, NetEvent, NetId, PeerStats, Quantize, RawEvent, RawField,
@@ -160,7 +163,10 @@ pub const MAX_INPUT_BYTES: usize = 1024;
 
 const MAGIC: [u8; 4] = *b"CRBN";
 /// 2: checks hash the world with `world_hash` (1 hashed its JSON save).
-const VERSION: u8 = 2;
+/// 3: players join a running session, leave it and rejoin: slots can be
+/// vacant, hellos carry a rejoin token, welcomes the slot's token, and the
+/// state of a running session travels in chunks.
+const VERSION: u8 = 3;
 const HELLO: u8 = 1;
 const WELCOME: u8 = 2;
 const START: u8 = 3;
@@ -169,9 +175,20 @@ const CHECK: u8 = 5;
 const REJECT: u8 = 6;
 /// "I stopped and need nothing more": peers stop resending to us.
 const BYE: u8 = 7;
+/// Host to joiner: one chunk of the session's state.
+const SNAP: u8 = 8;
+/// Joiner to host: the chunks it has.
+const SNAP_ACK: u8 = 9;
+/// Joiner to host: loaded and caught up; give me my slot.
+const READY: u8 = 10;
+/// Host to joiner: your inputs count from this tick.
+const ACTIVATE: u8 = 11;
 
-/// Ticks of input kept per player; peers are never more than
-/// `input_delay + 1` ticks apart, far less than this.
+/// The length an input is sent with when its slot has no player at that
+/// tick (inputs are at most [`MAX_INPUT_BYTES`]).
+const VACANT: u16 = u16::MAX;
+/// How far past the first missing tick a stream takes inputs: peers are
+/// never more than `input_delay + 1` ticks apart, far less than this.
 const RING: usize = 256;
 const MAX_DELAY: u32 = 64;
 const PACKET: usize = 1400;
@@ -183,6 +200,19 @@ const BLOCK_HEADER: usize = 1 + 8 + 1 + 2;
 // The largest input always fits a packet of its own, so `flush` can keep
 // every packet within PACKET.
 const _: () = assert!(INPUTS_HEADER + BLOCK_HEADER + MAX_INPUT_BYTES <= PACKET);
+/// Packets one flush sends a peer at most: a joiner catching up gets many
+/// ticks at once, everyone else one packet.
+const FLUSH_PACKETS: usize = 16;
+/// A SNAP packet's header: magic, version, kind, capture, tick, total
+/// length, chunk index.
+const SNAP_HEADER: usize = 4 + 1 + 1 + 4 + 8 + 8 + 4;
+/// Bytes of state per SNAP packet.
+const CHUNK: usize = PACKET - SNAP_HEADER;
+/// Chunks in flight to one joiner at most; the acknowledgement carries a
+/// bit for each.
+const WINDOW: usize = 256;
+/// A chunk not acknowledged this long is sent again.
+const CHUNK_RESEND: Duration = Duration::from_millis(80);
 /// Resend unacknowledged inputs (and keep the link alive) this often.
 const RESEND: Duration = Duration::from_millis(20);
 const HELLO_EVERY: Duration = Duration::from_millis(100);
@@ -202,13 +232,43 @@ const UDP_ERROR_SKIPS: usize = 64;
 pub enum NetState {
     /// No session: one local player, inputs apply at once.
     Offline,
-    /// Waiting for players to join (host) or for the host (join).
+    /// Waiting for players to join (host) or for the host (join); a player
+    /// joining a running session also downloads its state here.
     Connecting,
     /// Everyone is in; ticks run as inputs arrive.
     Running,
-    /// A peer went quiet for longer than [`Net::timeout`], or the host
-    /// refused us (see [`Net::error`]). Ticks don't run any more.
+    /// The host went quiet for longer than [`Net::timeout`] or left, or
+    /// refused or dropped us (see [`Net::error`]). Ticks don't run any more.
+    /// A host is never lost to a player: that player's slot goes vacant.
     Lost,
+}
+
+/// A player joined or left, in the tick [`ctx.net.player_changes`](Net::player_changes)
+/// reports it: the same tick on every peer.
+///
+/// ```
+/// let change = ponko::net::PlayerChange::Left(2);
+/// assert_eq!(change.player(), 2);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PlayerChange {
+    /// The player's inputs count from this tick on (a new player, or one
+    /// who rejoined).
+    Joined(usize),
+    /// The player left or was dropped: from this tick on their slot is
+    /// vacant and their input is `None`.
+    Left(usize),
+}
+
+impl PlayerChange {
+    /// Whose slot changed.
+    #[must_use]
+    pub fn player(self) -> usize {
+        match self {
+            Self::Joined(p) | Self::Left(p) => p,
+        }
+    }
 }
 
 /// The peers' worlds stopped matching: from `tick` on, they're different games.
@@ -255,6 +315,18 @@ pub struct NetStats {
     pub bytes_sent: u64,
 }
 
+/// How far a player joining a running session is ([`Net::join_progress`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct JoinProgress {
+    /// Bytes of the session's state received so far.
+    pub received: usize,
+    /// Bytes of the state in all (0 until the first chunk arrived).
+    pub total: usize,
+    /// Ticks the others ran that this peer still has to run.
+    pub behind: u64,
+}
+
 /// A lockstep session: `ctx.net.lockstep`, which `ctx.net` dereferences
 /// to. Start one with [`Net::host`], [`Net::join`] or [`Net::loopback`] and
 /// pass it to [`Game::lockstep`](crate::game::Game::lockstep). Without one, it is
@@ -294,6 +366,10 @@ pub struct Net {
     pending: Vec<u8>,
     /// Everyone's input for the tick that ran last.
     current: Vec<Vec<u8>>,
+    /// Players present in the tick that ran last, a bit each.
+    present: u8,
+    /// Players who joined or left in the tick that ran last.
+    changes: Vec<PlayerChange>,
     player: usize,
     players: usize,
     delay: u32,
@@ -302,6 +378,11 @@ pub struct Net {
     state: NetState,
     error: Option<String>,
     desync: Option<Desync>,
+    /// The game's own state for joiners, if it has one.
+    join_state: Option<Box<dyn join::JoinState>>,
+    /// A state that arrived and waits for the game loop to load it.
+    arrival: Option<join::Arrival>,
+    join_stats: Option<join::JoinStats>,
     /// Waits in a row, to back off from yielding to sleeping.
     waits: u32,
     /// Keep resending on drop until peers have our inputs (see `Drop`). Off
@@ -316,6 +397,8 @@ impl Default for Net {
             session: None,
             pending: Vec::new(),
             current: vec![Vec::new()],
+            present: 1,
+            changes: Vec::new(),
             player: 0,
             players: 1,
             delay: 0,
@@ -324,6 +407,9 @@ impl Default for Net {
             state: NetState::Offline,
             error: None,
             desync: None,
+            join_state: None,
+            arrival: None,
+            join_stats: None,
             waits: 0,
             linger: true,
         }
@@ -340,10 +426,22 @@ impl std::fmt::Debug for Net {
     }
 }
 
+/// A secret no other process guesses, for rejoin tokens: the standard
+/// library's per-process random hash keys.
+fn random_secret() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u64(0x5EC2_E7);
+    h.finish()
+}
+
 impl Net {
     /// Hosts a session for `players` players (2–8, you included as player
     /// 0) on `addr`, such as `"0.0.0.0:7777"`. Port 0 picks a free one; see
-    /// [`local_addr`](Self::local_addr). The game starts once everyone joined.
+    /// [`local_addr`](Self::local_addr). The game starts once everyone joined
+    /// (or [`start_with`](Self::start_with) players). Later, a player can
+    /// take any vacant slot while the session runs: they download its state
+    /// and catch up ("Joining a running session" in the guide).
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -368,7 +466,9 @@ impl Net {
 
     /// Joins the session hosted at `host`, such as `"192.168.1.20:7777"`.
     /// The host decides the player count, input delay and checksum rate; both
-    /// sides must use the same [`Game::seed`](crate::game::Game::seed).
+    /// sides must use the same [`Game::seed`](crate::game::Game::seed). If
+    /// the session already runs, this peer downloads its state, loads it in
+    /// place of its world and catches up before its own inputs count.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -495,21 +595,27 @@ impl Net {
     /// A session on a caller-supplied transport, hosting `players` players
     /// or joining `host`: the seam the conformance tests in
     /// `net/lockstep_conformance.rs` script. Drive it with
-    /// [`ready_at`](Self::ready_at) and a simulated clock.
+    /// [`ready_at`](Self::ready_at) and a simulated clock. Its rejoin
+    /// tokens are fixed, so the same script sends the same bytes.
     #[cfg(test)]
     fn transported(transport: Box<dyn Transport>, host: Option<SocketAddr>, players: usize) -> Net {
         let role = host.map_or(Role::Host, Role::Client);
-        let mut net = Self::with(Session::new(transport, role), 0, players);
+        let mut session = Session::new(transport, role);
+        session.secret = 0x7E57;
+        let mut net = Self::with(session, 0, players);
         net.linger = false;
         net
     }
 
     fn with(session: Session, player: usize, players: usize) -> Net {
         let mut net = Net::default();
-        net.session = Some(Box::new(session));
+        let mut session = Box::new(session);
+        session.start_with = players;
+        net.session = Some(session);
         net.player = player;
         net.players = players;
         net.current = vec![Vec::new(); players.max(1)];
+        net.changes = Vec::with_capacity(MAX_PLAYERS);
         net.delay = 3;
         net.checksum_every = 60;
         net.state = NetState::Connecting;
@@ -552,8 +658,12 @@ impl Net {
         self
     }
 
-    /// Gives up on a peer that's silent this long (default 10 s): the state
-    /// becomes [`NetState::Lost`] and headless runs stop.
+    /// Gives up on a peer that's silent this long (default 10 s). A host
+    /// drops the player: their slot goes vacant and the session goes on
+    /// without them ([`PlayerChange::Left`]). A player whose host went
+    /// quiet is [`NetState::Lost`], and headless runs stop. While a peer
+    /// is silent, everyone waits for its inputs: a shorter timeout stalls
+    /// the others less when a player's connection dies.
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -563,6 +673,74 @@ impl Net {
     #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+
+    /// Starts the game once `players` players are in (the host counts;
+    /// at least 1), instead of all of them: the other slots are vacant and
+    /// players join them while the session runs. `start_with(1)` starts at
+    /// once, for a server that stays up while people come and go. Set on
+    /// the host.
+    ///
+    /// ```
+    /// // A world that runs from the start; up to seven others drop in.
+    /// let net = ponko::net::Net::host("127.0.0.1:0", 8).unwrap().start_with(1);
+    /// # let _ = net;
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `players` is 0 or more than the session's players, or on a
+    /// session that isn't a host.
+    #[must_use]
+    pub fn start_with(mut self, players: usize) -> Self {
+        assert!(
+            (1..=self.players.max(1)).contains(&players),
+            "start_with: expected 1 to {} players (the host counts), got {players}",
+            self.players
+        );
+        let session = self
+            .session
+            .as_deref_mut()
+            .filter(|s| matches!(s.role, Role::Host))
+            .expect("start_with is a host's setting; call it on Net::host");
+        session.start_with = players;
+        self
+    }
+
+    /// Asks the host for the slot that `token` (from [`token`](Self::token)
+    /// before the connection dropped) belongs to: a player who lost the
+    /// connection gets their own slot back, with the same mechanism as any
+    /// join. If the slot was given to someone else meanwhile, or the host
+    /// doesn't know the token, this joins as a new player.
+    ///
+    /// ```
+    /// let net = ponko::net::Net::join("127.0.0.1:7777").unwrap().rejoin(0x1234_5678);
+    /// # let _ = net;
+    /// ```
+    #[must_use]
+    pub fn rejoin(mut self, token: u64) -> Self {
+        if let Some(s) = self.session.as_deref_mut() {
+            s.rejoin = token;
+        }
+        self
+    }
+
+    /// The token this player rejoins their slot with
+    /// ([`rejoin`](Self::rejoin)), once the host welcomed them; keep it
+    /// where the game finds it after a crash or a lost connection. The
+    /// host's own slot has none.
+    #[must_use]
+    pub fn token(&self) -> Option<u64> {
+        self.session.as_ref().map(|s| s.token).filter(|&t| t != 0)
+    }
+
+    /// Gives the game's own state to players who join a running session,
+    /// in place of the engine's world ([`JoinState`]). Every peer needs the
+    /// same kind of state: give it to every peer, the host too.
+    #[must_use]
+    pub fn join_state(mut self, state: impl JoinState) -> Self {
+        self.join_state = Some(Box::new(state));
         self
     }
 
@@ -676,6 +854,76 @@ impl Net {
         self.current.get(player).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether `player` was in the session in the current tick: their slot
+    /// had a player whose inputs count. Read it in simulation systems; it
+    /// is the same on every peer.
+    ///
+    /// ```
+    /// let net = ponko::net::Net::default();
+    /// assert!(net.is_present(0) && !net.is_present(1));
+    /// ```
+    #[must_use]
+    pub fn is_present(&self, player: usize) -> bool {
+        player < MAX_PLAYERS && self.present >> player & 1 != 0
+    }
+
+    /// The players who joined or left in the current tick, in slot order.
+    /// Read it in simulation systems: every peer sees the same changes in
+    /// the same tick, so the simulation can react to them (give a joiner
+    /// their units, hand a leaver's to the others).
+    ///
+    /// ```
+    /// use ponko::net::PlayerChange;
+    /// # fn sim(ctx: &mut ponko::prelude::Ctx) {
+    /// for change in ctx.net.player_changes() {
+    ///     match *change {
+    ///         PlayerChange::Joined(p) => println!("player {p} is in"),
+    ///         PlayerChange::Left(p) => println!("player {p} left"),
+    ///         _ => {}
+    ///     }
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn player_changes(&self) -> &[PlayerChange] {
+        &self.changes
+    }
+
+    /// How far joining a running session is: the state's bytes received,
+    /// then the ticks still to run. `None` when this peer isn't joining a
+    /// running session, or once it caught up.
+    #[must_use]
+    pub fn join_progress(&self) -> Option<JoinProgress> {
+        let s = self.session.as_deref()?;
+        if !s.late || s.caught_up {
+            return None;
+        }
+        let (received, total) = s.download.as_ref().map_or((0, 0), |d| (d.received(), d.total()));
+        let have = s.streams.iter().map(|st| st.have).min().unwrap_or(0);
+        Some(JoinProgress {
+            received: if s.loaded { total.max(received) } else { received },
+            total,
+            behind: if s.loaded { have.saturating_sub(s.next_tick) } else { 0 },
+        })
+    }
+
+    /// The numbers of the last join this peer took part in: as the player
+    /// who joined (download, load, catch-up) or as the host that captured
+    /// the state (its size, and how long capturing held up the game).
+    #[must_use]
+    pub fn join_stats(&self) -> Option<JoinStats> {
+        self.join_stats
+    }
+
+    /// True while this peer, having joined a running session, runs the
+    /// ticks the others ran since its state was captured. The game loop
+    /// runs extra ticks per frame then.
+    pub(crate) fn catching_up(&self) -> bool {
+        self.session
+            .as_deref()
+            .is_some_and(|s| s.late && s.loaded && !s.caught_up)
+    }
+
     /// Called once before the first tick: the game's seed must match the host's.
     pub(crate) fn begin(&mut self, seed: u64) {
         if let Some(s) = self.session.as_deref_mut() {
@@ -714,12 +962,30 @@ impl Net {
                 delay: &mut self.delay,
                 checksum_every: &mut self.checksum_every,
                 desync: &mut self.desync,
+                present: &mut self.present,
             },
         );
         if let Some(e) = s.error.take() {
             return self.lose(e);
         }
+        if let Some((blob, tick)) = s.downloaded.take() {
+            let stats = self.join_stats.get_or_insert_with(Default::default);
+            stats.tick = tick;
+            stats.bytes = blob.len() as u64;
+            stats.download = s.welcomed.map_or(Duration::ZERO, |w| now - w);
+            match join::Arrival::open(&blob, tick) {
+                Ok(arrival) => self.arrival = Some(arrival),
+                Err(e) => return self.lose(e),
+            }
+        }
+        if let Some((bytes, encode)) = s.finished_capture.take()
+            && let Some(stats) = &mut self.join_stats
+        {
+            stats.bytes = bytes;
+            stats.encode = encode;
+        }
         if !s.started {
+            s.flush(now, self.player, self.players);
             s.transport.flush(now);
             return false;
         }
@@ -727,25 +993,78 @@ impl Net {
         if self.current.len() != self.players {
             self.current.resize(self.players, Vec::new());
         }
-        // Our input for `tick + delay`, once.
+        // Our input for `tick + delay`, once. A joiner's first ones are
+        // empty: it ran those ticks before its inputs counted.
         let due = tick + u64::from(self.delay);
-        if s.streams[self.player].have <= due {
-            s.streams[self.player].push(due, &self.pending);
+        let me = self.player;
+        if s.counts(me) {
+            let st = &mut s.streams[me];
+            while st.have < due {
+                st.push(st.have, Some(&[]));
+            }
+            if st.have == due {
+                st.push(due, Some(&self.pending));
+                self.pending.clear();
+            }
+        } else {
             self.pending.clear();
+        }
+        if matches!(s.role, Role::Host) {
+            s.fill_vacant(due);
         }
         s.flush(now, self.player, self.players);
         s.transport.flush(now);
-        if let Some(quiet) = s.silent_peer(now, self.timeout) {
-            return self.lose(format!("player {quiet} stopped answering"));
+        match s.role {
+            Role::Host => {
+                while let Some(quiet) = s.silent_peer(now, self.timeout) {
+                    let player = s.peers[quiet].player;
+                    s.drop_peer(quiet, &format!("player {player} stopped answering"));
+                    s.fill_vacant(due);
+                }
+            }
+            Role::Client(_) => {
+                if let Some(quiet) = s.silent_peer(now, self.timeout) {
+                    let player = s.peers[quiet].player;
+                    return self.lose(format!("player {player} stopped answering"));
+                }
+            }
         }
-        if s.streams.iter().any(|st| st.have <= tick) {
+        // A joiner is caught up once it has no more inputs than a player
+        // who keeps up: about `delay` ticks of them (or none at all).
+        let have = s.streams.iter().map(|st| st.have).min().unwrap_or(0);
+        if s.loaded && !s.caught_up && have <= tick + u64::from(self.delay) + 2 {
+            s.caught_up = true;
+            if let Some(stats) = &mut self.join_stats {
+                stats.catch_up = s.loaded_at.map_or(Duration::ZERO, |t| now - t);
+                stats.catch_up_ticks = tick.saturating_sub(stats.tick);
+            }
+        }
+        if have <= tick {
+            if s.host_left {
+                return self.lose("the host left the session".into());
+            }
             return false;
         }
         self.waits = 0;
+        self.changes.clear();
+        let mut present = 0u8;
         for (p, st) in s.streams.iter().enumerate() {
             self.current[p].clear();
-            self.current[p].extend_from_slice(st.get(tick));
+            match st.get(tick) {
+                Some(input) => {
+                    self.current[p].extend_from_slice(input);
+                    present |= 1 << p;
+                    if self.present >> p & 1 == 0 {
+                        self.changes.push(PlayerChange::Joined(p));
+                    }
+                }
+                None if self.present >> p & 1 != 0 => self.changes.push(PlayerChange::Left(p)),
+                None => {}
+            }
         }
+        self.present = present;
+        s.next_tick = tick + 1;
+        s.trim(tick + 1, me);
         true
     }
 
@@ -756,9 +1075,85 @@ impl Net {
         false
     }
 
-    /// After a tick ran: compares worlds when it's time.
+    /// The state a joiner downloaded, for the game loop to load before
+    /// tick [`Arrival::tick`](join::Arrival::tick). Then
+    /// [`arrived`](Self::arrived) with how the load went.
+    pub(crate) fn take_arrival(&mut self) -> Option<(join::Arrival, Option<Box<dyn JoinState>>)> {
+        let arrival = self.arrival.take()?;
+        Some((arrival, self.join_state.take()))
+    }
+
+    /// After the game loop loaded `arrival` into `world` (`result`, which
+    /// took `load`): checks the world against the host's, then runs ticks
+    /// from the arrival's on.
+    pub(crate) fn arrived(
+        &mut self,
+        world: &World,
+        arrival: &join::Arrival,
+        join_state: Option<Box<dyn JoinState>>,
+        result: Result<(), String>,
+        load: Duration,
+    ) {
+        self.join_state = join_state;
+        if let Some(stats) = &mut self.join_stats {
+            stats.load = load;
+        }
+        if let Err(e) = result {
+            self.lose(format!("joining at tick {} failed: {e}", arrival.tick));
+            return;
+        }
+        // The first check: the loaded world against the host's.
+        let ours = WorldHashParts::of(world);
+        if ours.total != arrival.hash.total {
+            let desync = Desync {
+                tick: arrival.tick,
+                player: 0,
+                components: ours.differing(&arrival.hash),
+            };
+            let error = format!(
+                "joining at tick {} failed: the loaded world differs from the host's ({desync})",
+                arrival.tick
+            );
+            self.desync = Some(desync);
+            self.lose(error);
+            return;
+        }
+        self.present = arrival.present;
+        let Some(s) = self.session.as_deref_mut() else { return };
+        s.loaded = true;
+        s.loaded_at = Some(Instant::now());
+        s.started = true;
+        s.next_tick = arrival.tick;
+        let now = Instant::now();
+        for p in &mut s.peers {
+            p.last_heard = now;
+        }
+    }
+
+    /// After a tick ran: compares worlds when it's time, and captures the
+    /// state for players joining before the next tick.
     pub(crate) fn end_tick(&mut self, world: &World, tick: u64) {
         let Some(s) = self.session.as_deref_mut() else { return };
+        if s.capture_wanted && s.capturing.is_none() {
+            s.capture_wanted = false;
+            s.joins += 1;
+            let capture = join::Capture::take(
+                s.joins,
+                world,
+                tick + 1,
+                self.present,
+                self.join_state.as_deref_mut(),
+                // Scripted sessions encode on their own clock.
+                !self.linger,
+            );
+            self.join_stats = Some(join::JoinStats {
+                tick: tick + 1,
+                capture: capture.capture,
+                ..Default::default()
+            });
+            s.begin_transfers(&capture);
+            s.capturing = Some(capture);
+        }
         if self.checksum_every == 0 || !(tick + 1).is_multiple_of(u64::from(self.checksum_every)) {
             return;
         }
@@ -803,6 +1198,10 @@ impl Net {
                 // Another engine version's packets are ignored, not refused
                 // (STABILITY.md): say so, as it looks like silence.
                 let why = match s.role {
+                    Role::Client(host) if s.late => format!(
+                        "the host at {host} stopped sending the session's state for {:?}",
+                        self.timeout
+                    ),
                     Role::Client(host) => format!(
                         "nobody answered at {host} within {:?}: no host there, a firewall in the way, \
                          or a host of another Ponko version (lockstep needs the same engine version on every peer)",
@@ -812,7 +1211,7 @@ impl Net {
                         "{} of {} players joined within {:?}; the others never reached this host \
                          (a firewall, a wrong address, or another Ponko version)",
                         s.peers.len() + 1,
-                        self.players,
+                        s.start_with,
                         self.timeout
                     ),
                 };
@@ -837,6 +1236,7 @@ impl Net {
                 delay: &mut self.delay,
                 checksum_every: &mut self.checksum_every,
                 desync: &mut self.desync,
+                present: &mut self.present,
             },
         );
         if now >= end || s.settled(now, self.player) {
@@ -885,44 +1285,123 @@ struct Settings<'a> {
     delay: &'a mut u32,
     checksum_every: &'a mut u32,
     desync: &'a mut Option<Desync>,
+    /// The players present before the first tick.
+    present: &'a mut u8,
 }
 
-/// One player's inputs, by tick.
+/// One tick of a stream: a player's input, or none (the slot was vacant).
+struct Entry {
+    /// `u64::MAX` until it arrived.
+    tick: u64,
+    vacant: bool,
+    data: Vec<u8>,
+}
+
+/// One player slot's inputs, by tick, from the oldest any peer may still
+/// need: a joiner catching up needs every tick since its state was
+/// captured, so the buffer grows while one does.
 struct Stream {
     /// The first tick not received yet (everything before it is in).
     have: u64,
-    ring: Vec<(u64, Vec<u8>)>,
+    /// The tick of `entries[0]`.
+    base: u64,
+    /// Ticks before the stream's first have no input from anyone, and the
+    /// slot is vacant there if this is set.
+    first: u64,
+    vacant_before: bool,
+    entries: VecDeque<Entry>,
+    /// Entries trimmed off, kept for their buffers.
+    spare: Vec<Entry>,
 }
 
 impl Stream {
-    fn new(delay: u32) -> Self {
+    fn new(first: u64) -> Self {
         Self {
-            // The first `delay` ticks have no input from anyone.
-            have: u64::from(delay),
-            ring: (0..RING).map(|_| (u64::MAX, Vec::new())).collect(),
+            have: first,
+            base: first,
+            first,
+            vacant_before: false,
+            entries: VecDeque::new(),
+            spare: Vec::new(),
         }
     }
-    fn push(&mut self, tick: u64, data: &[u8]) {
+    /// Stores the input for `tick` (`None`: vacant).
+    fn push(&mut self, tick: u64, data: Option<&[u8]>) {
         if tick < self.have || tick >= self.have + RING as u64 {
             return;
         }
-        let slot = &mut self.ring[tick as usize % RING];
-        slot.0 = tick;
-        slot.1.clear();
-        slot.1.extend_from_slice(data);
-        while self.ring[self.have as usize % RING].0 == self.have {
+        let at = (tick - self.base) as usize;
+        while self.entries.len() <= at {
+            let mut e = self.spare.pop().unwrap_or(Entry {
+                tick: u64::MAX,
+                vacant: false,
+                data: Vec::new(),
+            });
+            e.tick = u64::MAX;
+            self.entries.push_back(e);
+        }
+        let e = &mut self.entries[at];
+        if e.tick == tick {
+            return;
+        }
+        e.tick = tick;
+        e.vacant = data.is_none();
+        e.data.clear();
+        e.data.extend_from_slice(data.unwrap_or(&[]));
+        while self
+            .entries
+            .get((self.have - self.base) as usize)
+            .is_some_and(|e| e.tick == self.have)
+        {
             self.have += 1;
         }
     }
-    fn get(&self, tick: u64) -> &[u8] {
-        let slot = &self.ring[tick as usize % RING];
-        if slot.0 == tick { &slot.1 } else { &[] }
+    /// The input for `tick` (empty if none was set), or `None` if the slot
+    /// was vacant then.
+    fn get(&self, tick: u64) -> Option<&[u8]> {
+        if tick < self.first {
+            return (!self.vacant_before).then_some(&[][..]);
+        }
+        let e = tick.checked_sub(self.base).and_then(|i| self.entries.get(i as usize));
+        match e {
+            Some(e) if e.tick == tick => (!e.vacant).then_some(&e.data[..]),
+            _ => Some(&[]),
+        }
+    }
+    /// Forgets the ticks before `floor` (never one not received yet).
+    fn trim(&mut self, floor: u64) {
+        let floor = floor.min(self.have);
+        while self.base < floor {
+            match self.entries.pop_front() {
+                Some(e) => self.spare.push(e),
+                None => {
+                    self.base = floor;
+                    break;
+                }
+            }
+            self.base += 1;
+        }
     }
 }
 
 enum Role {
     Host,
     Client(SocketAddr),
+}
+
+/// Where a peer is in joining, as the host sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// Its inputs count.
+    Active,
+    /// Joined a running session; its state is captured at the end of the
+    /// next tick.
+    AwaitCapture,
+    /// Downloading the state and catching up; its slot stays vacant, and
+    /// the host relays it the slot's (vacant) inputs too.
+    Syncing,
+    /// Caught up: its inputs count from this tick.
+    Activating(u64),
 }
 
 struct Peer {
@@ -938,6 +1417,10 @@ struct Peer {
     running: bool,
     /// Said BYE: it stopped and needs nothing more.
     left: bool,
+    phase: Phase,
+    /// The state on its way to this joiner (host).
+    transfer: Option<Box<join::Transfer>>,
+    last_activate: Option<Instant>,
 }
 
 struct Session {
@@ -957,6 +1440,46 @@ struct Session {
     out: Vec<u8>,
     buf: Vec<u8>,
     stats: NetStats,
+    /// Host: players in at which the game starts.
+    start_with: usize,
+    /// Host: makes rejoin tokens unguessable.
+    secret: u64,
+    /// Host: each slot's rejoin token (0: never had a player).
+    tokens: [u64; MAX_PLAYERS],
+    /// Host: joins so far, numbering captures and tokens.
+    joins: u32,
+    /// Host: a joiner waits for a capture at the end of the next tick.
+    capture_wanted: bool,
+    /// Host: the capture being encoded.
+    capturing: Option<join::Capture>,
+    /// Client: this player's token, and the one to rejoin with.
+    token: u64,
+    rejoin: u64,
+    /// Client: welcomed into a running session.
+    late: bool,
+    welcomed: Option<Instant>,
+    download: Option<join::Download>,
+    /// A complete download, with the tick it is from.
+    downloaded: Option<(Vec<u8>, u64)>,
+    loaded: bool,
+    loaded_at: Option<Instant>,
+    /// Ran every tick the others had after loading.
+    caught_up: bool,
+    /// The tick its inputs count from, once the host said so.
+    activated: Option<u64>,
+    last_ready: Option<Instant>,
+    /// The host said BYE.
+    host_left: bool,
+    /// The next tick to run.
+    next_tick: u64,
+    /// Host: who was in when the game started, a bit each.
+    start_mask: u8,
+    /// Host: (bytes, encoding time) of the capture that finished last.
+    finished_capture: Option<(u64, Duration)>,
+    /// Client: chunks arrived since the last acknowledgement.
+    got_chunks: bool,
+    /// Chunk numbers to send, reused.
+    due: Vec<u32>,
 }
 
 impl Session {
@@ -977,12 +1500,37 @@ impl Session {
             out: Vec::with_capacity(PACKET),
             buf: vec![0; 64 * 1024],
             stats: NetStats::default(),
+            start_with: 0,
+            secret: random_secret(),
+            tokens: [0; MAX_PLAYERS],
+            joins: 0,
+            capture_wanted: false,
+            capturing: None,
+            token: 0,
+            rejoin: 0,
+            late: false,
+            welcomed: None,
+            download: None,
+            downloaded: None,
+            loaded: false,
+            loaded_at: None,
+            caught_up: false,
+            activated: None,
+            last_ready: None,
+            host_left: false,
+            next_tick: 0,
+            start_mask: 0,
+            finished_capture: None,
+            got_chunks: false,
+            due: Vec::new(),
         }
     }
 
     fn poll(&mut self, now: Instant, settings: &mut Settings) {
         if self.streams.is_empty() && matches!(self.role, Role::Host) {
-            self.streams = (0..*settings.players).map(|_| Stream::new(*settings.delay)).collect();
+            self.streams = (0..*settings.players)
+                .map(|_| Stream::new(u64::from(*settings.delay)))
+                .collect();
         }
         if let Some(e) = self.transport.error() {
             self.error = Some(e);
@@ -992,45 +1540,145 @@ impl Session {
             self.receive(from, &packet[..n], now, settings);
             self.buf = packet;
         }
-        // Lockstep needs every player: one who is gone ends the session.
+        // A player who is gone leaves a vacant slot; a host who is gone
+        // ends the session.
         while let Some((addr, why)) = self.transport.departed() {
-            let reason = match self.role {
-                Role::Client(host) if addr == host => Some(why.to_owned()),
-                Role::Host => self
-                    .peers
-                    .iter()
-                    .find(|p| p.addr == addr && !p.left)
-                    .map(|p| format!("player {} {why}", p.player)),
-                Role::Client(_) => None,
-            };
-            if let Some(reason) = reason {
-                self.error.get_or_insert(reason);
+            match self.role {
+                Role::Client(host) if addr == host => {
+                    self.error.get_or_insert_with(|| why.to_owned());
+                }
+                Role::Host => {
+                    if let Some(i) = self.peers.iter().position(|p| p.addr == addr) {
+                        let reason = format!("player {} {why}", self.peers[i].player);
+                        self.drop_peer(i, &reason);
+                    }
+                }
+                Role::Client(_) => {}
             }
         }
         match self.role {
             Role::Host => {
-                if !self.started && self.peers.len() + 1 == *settings.players {
-                    self.start(now);
+                if !self.started && self.peers.len() + 1 >= self.start_with.max(1) {
+                    self.start(now, settings);
                 }
                 if self.started && self.last_start.is_none_or(|t| now - t >= RESEND) {
                     self.last_start = Some(now);
                     for i in 0..self.peers.len() {
-                        if !self.peers[i].running {
+                        if !self.peers[i].running && self.peers[i].phase == Phase::Active {
                             let addr = self.peers[i].addr;
-                            self.send_simple(addr, START);
+                            self.begin(START);
+                            self.out.push(self.start_mask);
+                            self.emit(addr);
                         }
                     }
                 }
+                self.serve_joiners(now);
             }
             Role::Client(host) => {
                 if self.peers.is_empty() && self.last_hello.is_none_or(|t| now - t >= HELLO_EVERY) {
                     self.last_hello = Some(now);
                     self.begin(HELLO);
                     self.out.extend_from_slice(&self.seed.to_le_bytes());
+                    self.out.extend_from_slice(&self.rejoin.to_le_bytes());
                     self.emit(host);
+                }
+                self.join_steps(now, host);
+            }
+        }
+    }
+
+    /// Host: the captured state on its way to each joiner, and the tick
+    /// their inputs count from once they caught up.
+    fn serve_joiners(&mut self, now: Instant) {
+        if let Some(capture) = &mut self.capturing
+            && let Some((bytes, encode)) = capture.poll()
+        {
+            let (id, len) = (capture.id, bytes.len());
+            let bytes = std::sync::Arc::new(bytes);
+            for p in &mut self.peers {
+                if let Some(t) = p.transfer.as_mut().filter(|t| t.capture == id) {
+                    t.ready(bytes.clone(), CHUNK);
+                }
+            }
+            self.capturing = None;
+            self.finished_capture = Some((len as u64, encode));
+        }
+        for i in 0..self.peers.len() {
+            match self.peers[i].phase {
+                Phase::Syncing => self.send_chunks(i, now),
+                Phase::Activating(tick) if self.peers[i].last_activate.is_none_or(|t| now - t >= RESEND) => {
+                    self.peers[i].last_activate = Some(now);
+                    let addr = self.peers[i].addr;
+                    self.begin(ACTIVATE);
+                    self.out.extend_from_slice(&tick.to_le_bytes());
+                    self.emit(addr);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Host: the chunks of peer `i`'s transfer that are due.
+    fn send_chunks(&mut self, i: usize, now: Instant) {
+        let Some(t) = self.peers[i].transfer.as_mut() else {
+            return;
+        };
+        let Some(bytes) = t.bytes.clone() else { return };
+        t.due(now, WINDOW, CHUNK_RESEND, &mut self.due);
+        let (capture, tick, addr) = (t.capture, t.tick, self.peers[i].addr);
+        for k in 0..self.due.len() {
+            let index = self.due[k] as usize;
+            let chunk = &bytes[index * CHUNK..((index + 1) * CHUNK).min(bytes.len())];
+            self.begin(SNAP);
+            self.out.extend_from_slice(&capture.to_le_bytes());
+            self.out.extend_from_slice(&tick.to_le_bytes());
+            self.out.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+            self.out.extend_from_slice(&(index as u32).to_le_bytes());
+            self.out.extend_from_slice(chunk);
+            self.emit(addr);
+        }
+    }
+
+    /// Client: acknowledges the state's chunks, and once it is loaded and
+    /// caught up, asks for its slot.
+    fn join_steps(&mut self, now: Instant, host: SocketAddr) {
+        if !self.late || self.activated.is_some() {
+            return;
+        }
+        let due = self.last_ready.is_none_or(|t| now - t >= RESEND);
+        if self.loaded && self.caught_up {
+            if due {
+                self.last_ready = Some(now);
+                self.send_simple(host, READY);
+            }
+            return;
+        }
+        if !due && !self.got_chunks {
+            return;
+        }
+        self.got_chunks = false;
+        self.last_ready = Some(now);
+        let (capture, base) = match &self.download {
+            Some(d) => (d.capture, d.base),
+            // All of it: the download is complete.
+            None if self.joins != 0 => (self.joins, u32::MAX),
+            None => (0, 0),
+        };
+        self.begin(SNAP_ACK);
+        self.out.extend_from_slice(&capture.to_le_bytes());
+        self.out.extend_from_slice(&base.to_le_bytes());
+        let mut bits = [0u8; WINDOW / 8];
+        if let Some(d) = &self.download {
+            for (i, b) in bits.iter_mut().enumerate() {
+                for k in 0..8 {
+                    if d.has(i * 8 + k) {
+                        *b |= 1 << k;
+                    }
                 }
             }
         }
+        self.out.extend_from_slice(&bits);
+        self.emit(host);
     }
 
     /// Sends the packet in `out`.
@@ -1050,6 +1698,20 @@ impl Session {
         self.begin(kind);
         self.emit(to);
     }
+    fn reject(&mut self, to: SocketAddr, why: u8) {
+        self.begin(REJECT);
+        self.out.push(why);
+        self.emit(to);
+    }
+
+    /// Host: the slot a new player gets, if one is vacant: one that never
+    /// had a player first, so that players who dropped find theirs free
+    /// when they rejoin.
+    fn vacant_slot(&self, players: usize) -> Option<usize> {
+        let taken = |s: usize| self.peers.iter().any(|p| p.player == s);
+        let free = (1..players).filter(|&s| !taken(s));
+        free.clone().find(|&s| self.tokens[s] == 0).or_else(|| free.min())
+    }
 
     fn receive(&mut self, from: SocketAddr, packet: &[u8], now: Instant, settings: &mut Settings) {
         let mut r = Reader(packet);
@@ -1057,41 +1719,16 @@ impl Session {
             return;
         }
         let Some(kind) = r.u8() else { return };
-        if let Some(peer) = self.peers.iter_mut().find(|p| p.addr == from) {
-            peer.last_heard = now;
+        let known = self.peers.iter().position(|p| p.addr == from);
+        if let Some(i) = known {
+            self.peers[i].last_heard = now;
         }
         match (kind, &self.role) {
-            (HELLO, Role::Host) => {
-                let Some(seed) = r.u64() else { return };
-                if seed != self.seed {
-                    self.begin(REJECT);
-                    self.out.push(1);
-                    self.emit(from);
-                    return;
-                }
-                let player = match self.peers.iter().find(|p| p.addr == from) {
-                    Some(p) => p.player,
-                    None if self.peers.len() + 1 < *settings.players => {
-                        let player = self.peers.len() + 1;
-                        self.peers.push(Peer::new(from, player, now));
-                        player
-                    }
-                    None => {
-                        self.begin(REJECT);
-                        self.out.push(2);
-                        self.emit(from);
-                        return;
-                    }
-                };
-                self.begin(WELCOME);
-                self.out.push(player as u8);
-                self.out.push(*settings.players as u8);
-                self.out.extend_from_slice(&settings.delay.to_le_bytes());
-                self.out.extend_from_slice(&settings.checksum_every.to_le_bytes());
-                self.emit(from);
-            }
+            (HELLO, Role::Host) => self.hello(from, r, now, settings),
             (WELCOME, Role::Client(host)) if from == *host && self.peers.is_empty() => {
-                let (Some(player), Some(players), Some(delay), Some(every)) = (r.u8(), r.u8(), r.u32(), r.u32()) else {
+                let (Some(player), Some(players), Some(delay), Some(every), Some(token), Some(late)) =
+                    (r.u8(), r.u8(), r.u32(), r.u32(), r.u64(), r.u8())
+                else {
                     return;
                 };
                 let (player, players) = (player as usize, players as usize);
@@ -1102,26 +1739,46 @@ impl Session {
                 *settings.players = players;
                 *settings.delay = delay;
                 *settings.checksum_every = every;
-                self.streams = (0..players).map(|_| Stream::new(delay)).collect();
+                self.token = token;
+                self.late = late != 0;
+                self.welcomed = Some(now);
+                if !self.late {
+                    self.streams = (0..players).map(|_| Stream::new(u64::from(delay))).collect();
+                }
                 self.peers.push(Peer::new(from, 0, now));
             }
-            (START, Role::Client(host)) if from == *host && !self.peers.is_empty() && !self.started => self.start(now),
+            (START, Role::Client(host)) if from == *host && !self.peers.is_empty() && !self.started && !self.late => {
+                *settings.present = r.u8().unwrap_or(u8::MAX);
+                self.start(now, settings);
+            }
             (REJECT, Role::Client(host)) if from == *host => {
                 self.error = Some(match r.u8() {
                     Some(1) => "the host uses a different Game::seed".into(),
+                    Some(3) => "the host dropped this player from the session (it went quiet for too long); \
+                                rejoin with Net::rejoin and the token"
+                        .into(),
                     _ => "the session is full".into(),
                 });
             }
-            (INPUTS, _) => self.receive_inputs(from, r, now, settings),
-            (BYE, _) => {
-                if let Some(peer) = self.peers.iter_mut().find(|p| p.addr == from) {
-                    peer.left = true;
+            (INPUTS, Role::Host) if known.is_none() && self.started => {
+                // A player the host dropped, still sending: tell it.
+                self.reject(from, 3);
+            }
+            (INPUTS, _) => self.receive_inputs(from, r, settings),
+            (BYE, Role::Host) => {
+                if let Some(i) = known {
+                    let reason = format!("player {} left", self.peers[i].player);
+                    self.drop_peer(i, &reason);
+                }
+            }
+            (BYE, Role::Client(_)) => {
+                if let Some(i) = known {
+                    self.peers[i].left = true;
+                    self.host_left = true;
                 }
             }
             (CHECK, _) => {
-                let Some(i) = self.peers.iter().position(|p| p.addr == from) else {
-                    return;
-                };
+                let Some(i) = known else { return };
                 let Some(check) = Check::read(&mut r) else { return };
                 let player = self.peers[i].player;
                 if settings.desync.is_none() {
@@ -1141,19 +1798,201 @@ impl Session {
                     }
                 }
             }
+            (SNAP, Role::Client(host)) if from == *host && self.late && !self.loaded && self.downloaded.is_none() => {
+                let (Some(capture), Some(tick), Some(total), Some(index)) = (r.u32(), r.u64(), r.u64(), r.u32()) else {
+                    return;
+                };
+                if self.download.as_ref().is_none_or(|d| d.capture != capture) {
+                    let Some(d) = join::Download::new(capture, tick, total, CHUNK) else {
+                        self.error = Some(format!(
+                            "the host's state is {total} bytes, more than a joiner takes ({} at most)",
+                            join::MAX_STATE
+                        ));
+                        return;
+                    };
+                    self.download = Some(d);
+                    // Inputs from the captured tick on.
+                    self.streams = (0..*settings.players).map(|_| Stream::new(tick)).collect();
+                }
+                let Some(d) = self.download.as_mut() else { return };
+                if d.put(index, r.0, CHUNK) {
+                    self.got_chunks = true;
+                    // Downloading is progress: the connecting patience starts over.
+                    self.connecting_since = Some(now);
+                }
+                if d.done()
+                    && let Some(d) = self.download.take()
+                {
+                    let tick = d.tick;
+                    self.joins = d.capture;
+                    self.downloaded = Some((d.into_bytes(), tick));
+                }
+            }
+            (SNAP_ACK, Role::Host) => {
+                let (Some(i), Some(capture), Some(base)) = (known, r.u32(), r.u32()) else {
+                    return;
+                };
+                let Some(bits) = r.take(WINDOW / 8) else { return };
+                if let Some(t) = self.peers[i].transfer.as_mut().filter(|t| t.capture == capture) {
+                    t.ack(base, bits);
+                }
+            }
+            (READY, Role::Host) => {
+                let Some(i) = known else { return };
+                // Only a joiner that loaded the whole state says it.
+                if self.peers[i].phase == Phase::Syncing {
+                    // Its inputs count from the first tick not filled vacant yet.
+                    let player = self.peers[i].player;
+                    let tick = self.streams[player].have;
+                    let p = &mut self.peers[i];
+                    p.phase = Phase::Activating(tick);
+                    p.transfer = None;
+                    p.last_activate = None;
+                    // The slot's inputs are its own from now on.
+                    p.acked[player] = tick;
+                }
+            }
+            (ACTIVATE, Role::Client(host)) if from == *host && self.late && self.loaded => {
+                let Some(tick) = r.u64() else { return };
+                if self.activated.is_none() {
+                    self.activated = Some(tick);
+                    // Until `tick` the slot was vacant: the host relayed
+                    // that much, and the rest is the same.
+                    let st = &mut self.streams[*settings.player];
+                    while st.have < tick {
+                        st.push(st.have, None);
+                    }
+                }
+            }
             _ => {}
         }
     }
 
-    /// The game is on: from now on silence counts against peers.
-    fn start(&mut self, now: Instant) {
+    /// Host: a player asks to join (or rejoin, with a token).
+    fn hello(&mut self, from: SocketAddr, mut r: Reader, now: Instant, settings: &mut Settings) {
+        let Some(seed) = r.u64() else { return };
+        let rejoin = r.u64().unwrap_or(0);
+        if seed != self.seed {
+            self.reject(from, 1);
+            return;
+        }
+        let players = *settings.players;
+        let i = match self.peers.iter().position(|p| p.addr == from) {
+            Some(i) => i,
+            None => {
+                // A rejoin replaces the old connection if the host still has it.
+                let mine = (1..players).find(|&s| rejoin != 0 && self.tokens[s] == rejoin);
+                if let Some(slot) = mine
+                    && let Some(old) = self.peers.iter().position(|p| p.player == slot)
+                {
+                    self.drop_peer(old, &format!("player {slot} rejoined from {from}"));
+                }
+                let Some(slot) = mine.or_else(|| self.vacant_slot(players)) else {
+                    self.reject(from, 2);
+                    return;
+                };
+                if mine.is_none() {
+                    self.joins += 1;
+                    let n = u64::from(self.joins) << 8 | slot as u64;
+                    self.tokens[slot] = join::checksum(&[self.secret.to_le_bytes(), n.to_le_bytes()].concat()) | 1;
+                }
+                let mut peer = Peer::new(from, slot, now);
+                if self.started {
+                    peer.phase = Phase::AwaitCapture;
+                    peer.acked = [u64::MAX; MAX_PLAYERS];
+                    self.capture_wanted = true;
+                }
+                self.peers.push(peer);
+                self.peers.len() - 1
+            }
+        };
+        let p = &self.peers[i];
+        let (player, late) = (p.player, p.phase != Phase::Active);
+        self.begin(WELCOME);
+        self.out.push(player as u8);
+        self.out.push(players as u8);
+        self.out.extend_from_slice(&settings.delay.to_le_bytes());
+        self.out.extend_from_slice(&settings.checksum_every.to_le_bytes());
+        self.out.extend_from_slice(&self.tokens[player].to_le_bytes());
+        self.out.push(u8::from(late));
+        self.emit(from);
+    }
+
+    /// Host: a capture before tick `capture.tick` is on its way to every
+    /// player waiting for one; their inputs start at that tick.
+    fn begin_transfers(&mut self, capture: &join::Capture) {
+        for p in &mut self.peers {
+            if p.phase == Phase::AwaitCapture {
+                p.phase = Phase::Syncing;
+                p.transfer = Some(Box::new(join::Transfer::new(capture.id, capture.tick)));
+                p.acked = [capture.tick; MAX_PLAYERS];
+                p.sent = [capture.tick; MAX_PLAYERS];
+            }
+        }
+    }
+
+    /// Host: peer `i` is gone; its slot is vacant from the first tick the
+    /// host has no input of it for.
+    fn drop_peer(&mut self, i: usize, why: &str) {
+        let peer = self.peers.remove(i);
+        if peer.phase == Phase::Active || matches!(peer.phase, Phase::Activating(_)) {
+            eprintln!(
+                "ponko lockstep: {why}; their slot is vacant from tick {}",
+                self.streams.get(peer.player).map_or(0, |s| s.have)
+            );
+        }
+        if self.peers.iter().all(|p| p.phase != Phase::AwaitCapture) {
+            self.capture_wanted = false;
+        }
+    }
+
+    /// Host: fills every slot without a player whose inputs count with
+    /// vacant ticks up to `tick`.
+    fn fill_vacant(&mut self, tick: u64) {
+        for slot in 1..self.streams.len() {
+            if self.counts(slot) {
+                continue;
+            }
+            let st = &mut self.streams[slot];
+            while st.have <= tick {
+                st.push(st.have, None);
+            }
+        }
+    }
+
+    /// Whether `slot`'s inputs come from a player (not filled vacant by the
+    /// host). On a client, for its own slot only.
+    fn counts(&self, slot: usize) -> bool {
+        match self.role {
+            Role::Host => {
+                slot == 0
+                    || self
+                        .peers
+                        .iter()
+                        .any(|p| p.player == slot && matches!(p.phase, Phase::Active | Phase::Activating(_)))
+            }
+            Role::Client(_) => !self.late || self.activated.is_some(),
+        }
+    }
+
+    /// The game is on: from now on silence counts against peers. On the
+    /// host, `present` becomes the players in.
+    fn start(&mut self, now: Instant, settings: &mut Settings) {
         self.started = true;
         for p in &mut self.peers {
             p.last_heard = now;
         }
+        if matches!(self.role, Role::Host) {
+            *settings.present = self.peers.iter().fold(1, |m, p| m | 1 << p.player);
+        }
+        let present = *settings.present;
+        self.start_mask = present;
+        for (slot, st) in self.streams.iter_mut().enumerate() {
+            st.vacant_before = present >> slot & 1 == 0;
+        }
     }
 
-    fn receive_inputs(&mut self, from: SocketAddr, mut r: Reader, now: Instant, settings: &Settings) {
+    fn receive_inputs(&mut self, from: SocketAddr, mut r: Reader, settings: &mut Settings) {
         let Some(i) = self.peers.iter().position(|p| p.addr == from) else {
             return;
         };
@@ -1161,8 +2000,10 @@ impl Session {
         if self.streams.len() != players {
             return;
         }
-        if matches!(self.role, Role::Client(_)) && !self.started {
-            self.start(now); // inputs mean the game is on, even if START got lost
+        if matches!(self.role, Role::Client(_)) && !self.started && !self.late {
+            // START, which says who is in, comes first: the host sends it
+            // until our inputs arrive, and those inputs come again.
+            return;
         }
         self.peers[i].running = true;
         let Some(n) = r.u8() else { return };
@@ -1176,47 +2017,70 @@ impl Session {
                 return;
             };
             let stream = stream as usize;
-            // Only the host relays others' inputs; a client may only send its own.
+            // Only the host relays others' inputs; a client may only send
+            // its own, once they count.
+            let peer = &self.peers[i];
             let allowed = stream < players
                 && match self.role {
-                    Role::Host => stream == self.peers[i].player,
-                    Role::Client(_) => stream != *settings.player,
+                    Role::Host => stream == peer.player && matches!(peer.phase, Phase::Active | Phase::Activating(_)),
+                    Role::Client(_) => stream != *settings.player || (self.late && self.activated.is_none()),
                 };
+            if allowed && let Phase::Activating(_) = peer.phase {
+                self.peers[i].phase = Phase::Active;
+            }
             for t in 0..u64::from(ticks) {
                 let Some(len) = r.u16() else { return };
-                let Some(data) = r.take(len as usize) else { return };
+                let data = if len == VACANT {
+                    None
+                } else {
+                    let Some(data) = r.take(len as usize) else { return };
+                    Some(data)
+                };
                 // Ticks past u64::MAX: a forged packet.
                 let Some(tick) = first.checked_add(t) else { return };
-                if allowed {
+                // Only the host decides that a slot is vacant.
+                if allowed && (data.is_some() || matches!(self.role, Role::Client(_))) {
                     self.streams[stream].push(tick, data);
                 }
             }
         }
     }
 
+    /// Whether we send peer `peer` stream `s`: the host relays every other
+    /// player's inputs (a joiner's own slot too, while it is vacant), a
+    /// client only its own once they count.
+    fn relays(&self, peer: &Peer, s: usize, me: usize) -> bool {
+        match self.role {
+            Role::Host => s != peer.player || peer.phase == Phase::Syncing,
+            Role::Client(_) => s == me && self.counts(me),
+        }
+    }
+
     /// Sends each peer the inputs it doesn't have yet, and our acks.
     fn flush(&mut self, now: Instant, me: usize, players: usize) {
-        if !self.started || self.streams.len() != players {
+        let joining = self.late && !self.streams.is_empty();
+        if !(self.started || joining) || self.streams.len() != players {
             return;
         }
         for i in 0..self.peers.len() {
+            if self.peers[i].phase == Phase::AwaitCapture {
+                continue;
+            }
             let peer = &self.peers[i];
-            let streams: &[usize] = match self.role {
-                Role::Host => &[0, 1, 2, 3, 4, 5, 6, 7][..players],
-                Role::Client(_) => &[me],
-            };
-            let fresh = streams
-                .iter()
-                .any(|&s| s != peer.player && self.streams[s].have > peer.sent[s]);
+            let fresh = (0..players).any(|s| self.relays(peer, s, me) && self.streams[s].have > peer.sent[s]);
             if !fresh && peer.last_sent.is_some_and(|t| now - t < RESEND) {
                 continue;
             }
             // One packet, or several when the streams don't fit in one
-            // (large inputs from many players): every stream gets its turn
-            // in this flush, and no packet goes over PACKET.
-            let mut sent = self.peers[i].sent;
+            // (large inputs from many players, a joiner catching up): every
+            // stream gets its turn, and no packet goes over PACKET.
+            let mut sent = peer.sent;
+            let mut cursor = peer.acked;
             let mut done = [false; MAX_PLAYERS];
-            loop {
+            for (s, d) in done.iter_mut().enumerate().take(players) {
+                *d = !self.relays(peer, s, me);
+            }
+            for _ in 0..FLUSH_PACKETS {
                 self.begin(INPUTS);
                 self.out.push(players as u8);
                 for st in &self.streams {
@@ -1225,24 +2089,22 @@ impl Session {
                 let count_at = self.out.len();
                 self.out.push(0);
                 let mut more = false;
-                for &s in streams {
-                    let peer = &self.peers[i];
-                    if s == peer.player || done[s] {
+                for s in 0..players {
+                    if done[s] {
                         continue;
                     }
                     let st = &self.streams[s];
-                    let first = peer.acked[s];
+                    let first = cursor[s].max(st.base);
                     if first >= st.have {
                         done[s] = true;
                         continue;
                     }
                     // The block's header and its first tick go together.
                     // They always fit an empty packet (asserted next to PACKET).
-                    if self.out.len() + BLOCK_HEADER + st.get(first).len() > PACKET {
+                    if self.out.len() + BLOCK_HEADER + st.get(first).map_or(0, <[u8]>::len) > PACKET {
                         more = true;
                         continue;
                     }
-                    done[s] = true;
                     let ticks_at = self.out.len() + 9;
                     self.out.push(s as u8);
                     self.out.extend_from_slice(&first.to_le_bytes());
@@ -1251,17 +2113,28 @@ impl Session {
                     let mut t = first;
                     while t < st.have && ticks < u8::MAX {
                         let data = st.get(t);
-                        if self.out.len() + 2 + data.len() > PACKET {
+                        if self.out.len() + 2 + data.map_or(0, <[u8]>::len) > PACKET {
                             break;
                         }
-                        self.out.extend_from_slice(&(data.len() as u16).to_le_bytes());
-                        self.out.extend_from_slice(data);
+                        match data {
+                            Some(data) => {
+                                self.out.extend_from_slice(&(data.len() as u16).to_le_bytes());
+                                self.out.extend_from_slice(data);
+                            }
+                            None => self.out.extend_from_slice(&VACANT.to_le_bytes()),
+                        }
                         ticks += 1;
                         t += 1;
                     }
                     self.out[ticks_at] = ticks;
                     self.out[count_at] += 1;
-                    sent[s] = t;
+                    sent[s] = sent[s].max(t);
+                    cursor[s] = t;
+                    if t < st.have {
+                        more = true;
+                    } else {
+                        done[s] = true;
+                    }
                 }
                 let addr = self.peers[i].addr;
                 self.emit(addr);
@@ -1275,6 +2148,21 @@ impl Session {
         }
     }
 
+    /// Forgets inputs no peer can need again: those before `tick` (the
+    /// next to run here, `me` the local player) that every peer we send
+    /// them to has.
+    fn trim(&mut self, tick: u64, me: usize) {
+        for s in 0..self.streams.len() {
+            let mut floor = tick;
+            for p in &self.peers {
+                if p.phase != Phase::AwaitCapture && self.relays(p, s, me) {
+                    floor = floor.min(p.acked[s]);
+                }
+            }
+            self.streams[s].trim(floor);
+        }
+    }
+
     /// Every peer has all the inputs we send it, or has left.
     fn settled(&self, now: Instant, me: usize) -> bool {
         self.peers.iter().all(|p| {
@@ -1282,15 +2170,13 @@ impl Session {
                 Role::Host => (0..self.streams.len()).all(|s| s == p.player || p.acked[s] >= self.streams[s].have),
                 Role::Client(_) => p.acked[me] >= self.streams[me].have,
             };
-            has_all || p.left || now - p.last_heard > GONE
+            has_all || p.left || p.phase != Phase::Active || now - p.last_heard > GONE
         })
     }
 
+    /// A peer silent for longer than `timeout`.
     fn silent_peer(&self, now: Instant, timeout: Duration) -> Option<usize> {
-        self.peers
-            .iter()
-            .find(|p| now - p.last_heard > timeout)
-            .map(|p| p.player)
+        self.peers.iter().position(|p| now - p.last_heard > timeout)
     }
 
     fn send_check(&mut self, check: &Check) {
@@ -1329,6 +2215,9 @@ impl Peer {
             last_sent: None,
             running: false,
             left: false,
+            phase: Phase::Active,
+            transfer: None,
+            last_activate: None,
         }
     }
 }
@@ -1623,13 +2512,35 @@ mod tests {
     fn streams_fill_in_order_and_ignore_old_ticks() {
         let mut s = Stream::new(2);
         assert_eq!(s.have, 2);
-        s.push(3, b"b");
+        s.push(3, Some(b"b"));
         assert_eq!(s.have, 2, "tick 2 is missing");
-        s.push(2, b"a");
+        s.push(2, Some(b"a"));
         assert_eq!(s.have, 4);
-        s.push(2, b"x");
-        assert_eq!(s.get(2), b"a", "duplicates are ignored");
-        assert!(s.get(0).is_empty(), "ticks before the delay are empty");
+        s.push(2, Some(b"x"));
+        assert_eq!(s.get(2), Some(&b"a"[..]), "duplicates are ignored");
+        assert_eq!(s.get(0), Some(&[][..]), "ticks before the delay are empty");
+        s.vacant_before = true;
+        assert_eq!(s.get(0), None, "or vacant, for a slot nobody had at the start");
+        s.push(4, None);
+        assert_eq!((s.have, s.get(4)), (5, None), "a vacant tick");
+        s.push(5 + RING as u64, Some(b"far"));
+        assert_eq!(s.entries.len(), 3, "a tick too far ahead isn't stored");
+    }
+
+    #[test]
+    fn streams_keep_what_peers_may_need_and_reuse_trimmed_buffers() {
+        let mut s = Stream::new(0);
+        for t in 0..100 {
+            s.push(t, Some(&[t as u8; 8]));
+        }
+        s.trim(60);
+        assert_eq!((s.base, s.entries.len(), s.spare.len()), (60, 40, 60));
+        assert_eq!(s.get(60), Some(&[60u8; 8][..]));
+        s.trim(500);
+        assert_eq!(s.base, 100, "never past what arrived");
+        let spare = s.spare.len();
+        s.push(100, Some(b"z"));
+        assert_eq!(s.spare.len(), spare - 1, "a trimmed entry is reused");
     }
 
     #[test]
