@@ -233,9 +233,12 @@ fn fs_resolve(in: Full) -> Resolved {
         let w_old = (1.0 - fresh) / (1.0 + luma(old_rgb));
         // Coverage (alpha: the share of the background, see the tone
         // mapping pass) blends with the same weights as the color, so a
-        // pixel stays a mix of its models' light and the background.
+        // pixel stays a mix of its models' light and the background. As a
+        // mix, so full coverage stays exactly 1 (a weighted sum divided by
+        // the weights can round below it, which would send every covered
+        // pixel down the tone mapping pass's slower edge path).
         let w = w_now + w_old;
-        result = vec4<f32>((now.rgb * w_now + old_rgb * w_old) / w, (now.a * w_now + old_alpha * w_old) / w);
+        result = vec4<f32>((now.rgb * w_now + old_rgb * w_old) / w, mix(old_alpha, now.a, w_now / w));
     }
 
     // Sharpen against the mean of the neighbours now, not in the history.
