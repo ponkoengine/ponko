@@ -7707,7 +7707,11 @@ pub ponko::net::DropReason::Desynced::resyncs: u32
 pub ponko::net::DropReason::FellBehind
 pub ponko::net::DropReason::FellBehind::behind: u64
 pub ponko::net::DropReason::FellBehind::limit: u64
+pub ponko::net::DropReason::InputTooLarge
+pub ponko::net::DropReason::InputTooLarge::bytes: usize
+pub ponko::net::DropReason::InputTooLarge::limit: usize
 pub ponko::net::DropReason::Silent(core::time::Duration)
+pub ponko::net::DropReason::TickHistoryLimit
 impl core::clone::Clone for ponko::net::DropReason
 pub fn ponko::net::DropReason::clone(&self) -> Self
 impl core::cmp::Eq for ponko::net::DropReason
@@ -8256,12 +8260,14 @@ pub fn ponko::net::Net::state_hash(self, impl ponko::net::StateHash) -> Self
 pub fn ponko::net::Net::stats(&self) -> ponko::net::NetStats
 pub fn ponko::net::Net::timeout(self, core::time::Duration) -> Self
 pub fn ponko::net::Net::token(&self) -> core::option::Option<u64>
+pub fn ponko::net::Net::try_set_input_bytes(&mut self, &[u8]) -> core::io::error::Result<()>
 pub fn ponko::net::Net::web_addr(&self) -> core::option::Option<core::net::socket_addr::SocketAddr>
 impl ponko::net::Net
 pub fn ponko::net::Net::backlog(&self) -> u64
 pub fn ponko::net::Net::current_input_delay(&self) -> u32
 pub fn ponko::net::Net::drops(&self) -> &[ponko::net::PlayerDrop]
 pub fn ponko::net::Net::has_player(&self) -> bool
+pub fn ponko::net::Net::input_limit(&self) -> usize
 pub fn ponko::net::Net::pending_inputs(&self) -> &[ponko::net::PendingInput]
 pub fn ponko::net::Net::player_link(&self, usize) -> core::option::Option<ponko::net::PlayerLink>
 pub fn ponko::net::Net::serve(impl std::net::socket_addr::ToSocketAddrs, ponko::net::ServeOptions) -> core::io::error::Result<ponko::net::Net>
@@ -8410,6 +8416,7 @@ pub fn ponko::net::Networking::desync(&self) -> core::option::Option<&ponko::net
 pub fn ponko::net::Networking::error(&self) -> core::option::Option<&str>
 pub fn ponko::net::Networking::input<T: serde_core::de::DeserializeOwned>(&self, usize) -> core::option::Option<T>
 pub fn ponko::net::Networking::input_bytes(&self, usize) -> &[u8]
+pub fn ponko::net::Networking::input_limit(&self) -> usize
 pub fn ponko::net::Networking::is_resimulating(&self) -> bool
 pub fn ponko::net::Networking::local_addr(&self) -> core::option::Option<core::net::socket_addr::SocketAddr>
 pub fn ponko::net::Networking::message_error(&self) -> core::option::Option<&core::io::error::Error>
@@ -8423,6 +8430,7 @@ pub fn ponko::net::Networking::start_rollback<I>(&mut self, ponko::net::GameRoll
 pub fn ponko::net::Networking::state(&self) -> ponko::net::NetState
 pub fn ponko::net::Networking::stats(&self) -> ponko::net::NetStats
 pub fn ponko::net::Networking::stop_rollback<I: 'static>(&mut self) -> core::option::Option<ponko::net::GameRollback<I>>
+pub fn ponko::net::Networking::try_set_input_bytes(&mut self, &[u8]) -> core::io::error::Result<()>
 impl core::convert::From<ponko::net::Net> for ponko::net::Networking
 pub fn ponko::net::Networking::from(ponko::net::Net) -> Self
 impl core::default::Default for ponko::net::Networking
@@ -8769,6 +8777,7 @@ impl core::marker::StructuralPartialEq for ponko::net::RollbackStats
 #[non_exhaustive] pub struct ponko::net::ServeOptions
 pub ponko::net::ServeOptions::dedicated: bool
 pub ponko::net::ServeOptions::max_behind: u64
+pub ponko::net::ServeOptions::max_input_bytes: usize
 pub ponko::net::ServeOptions::max_input_delay: u32
 pub ponko::net::ServeOptions::max_players: usize
 pub ponko::net::ServeOptions::min_input_delay: u32
@@ -8778,6 +8787,7 @@ pub fn ponko::net::ServeOptions::new() -> Self
 pub fn ponko::net::ServeOptions::with_dedicated(self, bool) -> Self
 pub fn ponko::net::ServeOptions::with_input_delay(self, u32, u32) -> Self
 pub fn ponko::net::ServeOptions::with_max_behind(self, u64) -> Self
+pub fn ponko::net::ServeOptions::with_max_input_bytes(self, usize) -> Self
 pub fn ponko::net::ServeOptions::with_max_players(self, usize) -> Self
 pub fn ponko::net::ServeOptions::with_renegotiate_every(self, u32) -> Self
 impl core::clone::Clone for ponko::net::ServeOptions
@@ -9014,6 +9024,7 @@ pub const ponko::net::MAX_INTEREST_TIERS: usize
 pub const ponko::net::MAX_MESSAGE_BYTES: usize
 pub const ponko::net::MAX_PLAYERS: usize
 pub const ponko::net::MAX_RAW_EVENT_BYTES: usize
+pub const ponko::net::MAX_SERVED_INPUT_BYTES: usize
 pub const ponko::net::MAX_SERVED_PLAYERS: usize
 pub trait ponko::net::Interpolate: core::marker::Copy
 pub fn ponko::net::Interpolate::extrapolate(&Self, &Self, f32, f32) -> Self
