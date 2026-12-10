@@ -1848,6 +1848,13 @@ impl Session {
                     self.last_start = Some(now);
                     for i in 0..self.peers.len() {
                         if !self.peers[i].running && self.peers[i].phase == Phase::Active {
+                            // The WELCOME goes again with every START: a
+                            // peer that missed it ignores the START, and its
+                            // next HELLO's answer alone gets through too
+                            // rarely on a link that drops what arrives
+                            // after something newer (a relay's unreliable
+                            // lane under reordering).
+                            self.welcome(i, settings);
                             let addr = self.peers[i].addr;
                             self.begin(START);
                             self.out.push(self.start_mask);
@@ -2288,16 +2295,21 @@ impl Session {
                 self.peers.len() - 1
             }
         };
+        self.welcome(i, settings);
+    }
+
+    /// Host: tells peer `i` its player number and the session's settings.
+    fn welcome(&mut self, i: usize, settings: &Settings) {
         let p = &self.peers[i];
-        let (player, late) = (p.player, p.phase != Phase::Active);
+        let (addr, player, late) = (p.addr, p.player, p.phase != Phase::Active);
         self.begin(WELCOME);
         self.out.push(player as u8);
-        self.out.push(players as u8);
+        self.out.push(*settings.players as u8);
         self.out.extend_from_slice(&settings.delay.to_le_bytes());
         self.out.extend_from_slice(&settings.checksum_every.to_le_bytes());
         self.out.extend_from_slice(&self.tokens[player].to_le_bytes());
         self.out.push(u8::from(late));
-        self.emit(from);
+        self.emit(addr);
     }
 
     /// Host: a capture before tick `capture.tick` is on its way to every
