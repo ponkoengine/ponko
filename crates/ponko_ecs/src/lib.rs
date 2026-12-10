@@ -153,6 +153,7 @@ mod borrow;
 mod bundle;
 mod change;
 mod commands;
+mod copy;
 mod entity;
 mod hooks;
 #[cfg(feature = "parallel")]
@@ -171,6 +172,7 @@ pub use borrow::{Lookup, QueryLookup, QueryResources, ReadOnlyQueryData, Resourc
 pub use bundle::{Bundle, Component};
 pub use change::{Added, Changed, ChunkQuery, Tick};
 pub use commands::Commands;
+pub use copy::WorldCopy;
 pub use entity::Entity;
 pub use hooks::{DynamicHook, Hook, HookWorld, ReplaceHook};
 #[cfg(feature = "parallel")]

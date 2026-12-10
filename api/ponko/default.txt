@@ -4955,10 +4955,15 @@ impl core::default::Default for ponko::net::ClockSync
 pub fn ponko::net::ClockSync::default() -> Self
 impl core::fmt::Debug for ponko::net::ClockSync
 pub fn ponko::net::ClockSync::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct ponko::net::Desync
+#[non_exhaustive] pub struct ponko::net::Desync
 pub ponko::net::Desync::components: alloc::vec::Vec<alloc::string::String>
+pub ponko::net::Desync::ours: u64
 pub ponko::net::Desync::player: usize
+pub ponko::net::Desync::report: core::option::Option<std::path::PathBuf>
+pub ponko::net::Desync::sections: alloc::vec::Vec<alloc::string::String>
+pub ponko::net::Desync::theirs: u64
 pub ponko::net::Desync::tick: u64
+pub ponko::net::Desync::world: bool
 impl core::clone::Clone for ponko::net::Desync
 pub fn ponko::net::Desync::clone(&self) -> Self
 impl core::cmp::Eq for ponko::net::Desync
@@ -5212,6 +5217,8 @@ impl ponko::net::Net
 pub fn ponko::net::Net::accept_web(self, impl std::net::socket_addr::ToSocketAddrs) -> core::io::error::Result<ponko::net::Net>
 pub fn ponko::net::Net::checksum_every(self, u32) -> Self
 pub fn ponko::net::Net::desync(&self) -> core::option::Option<&ponko::net::Desync>
+pub fn ponko::net::Net::desync_reports(self, impl core::convert::Into<std::path::PathBuf>) -> Self
+pub fn ponko::net::Net::desyncs(&self) -> &[ponko::net::Desync]
 pub fn ponko::net::Net::error(&self) -> core::option::Option<&str>
 pub fn ponko::net::Net::host(impl std::net::socket_addr::ToSocketAddrs, usize) -> core::io::error::Result<ponko::net::Net>
 pub fn ponko::net::Net::input<T: serde_core::de::DeserializeOwned>(&self, usize) -> core::option::Option<T>
@@ -5229,10 +5236,13 @@ pub fn ponko::net::Net::player(&self) -> usize
 pub fn ponko::net::Net::player_changes(&self) -> &[ponko::net::PlayerChange]
 pub fn ponko::net::Net::players(&self) -> usize
 pub fn ponko::net::Net::rejoin(self, u64) -> Self
+pub fn ponko::net::Net::resync_count(&self) -> u32
+pub fn ponko::net::Net::resyncs(self, u32) -> Self
 pub fn ponko::net::Net::set_input<T: serde_core::ser::Serialize>(&mut self, &T)
 pub fn ponko::net::Net::set_input_bytes(&mut self, &[u8])
 pub fn ponko::net::Net::start_with(self, usize) -> Self
 pub fn ponko::net::Net::state(&self) -> ponko::net::NetState
+pub fn ponko::net::Net::state_hash(self, impl ponko::net::StateHash) -> Self
 pub fn ponko::net::Net::stats(&self) -> ponko::net::NetStats
 pub fn ponko::net::Net::timeout(self, core::time::Duration) -> Self
 pub fn ponko::net::Net::token(&self) -> core::option::Option<u64>
@@ -5748,6 +5758,19 @@ impl<T: core::fmt::Debug + ponko::net::Interpolate> core::fmt::Debug for ponko::
 pub fn ponko::net::SnapshotStream<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<T: ponko::net::Interpolate> core::default::Default for ponko::net::SnapshotStream<T>
 pub fn ponko::net::SnapshotStream<T>::default() -> Self
+pub struct ponko::net::StateSections
+impl ponko::net::StateSections
+pub fn ponko::net::StateSections::bytes(&mut self, &'static str, &[u8]) -> &mut Self
+pub fn ponko::net::StateSections::get(&self, &str) -> core::option::Option<u64>
+pub fn ponko::net::StateSections::hash(&mut self, &'static str, u64) -> &mut Self
+pub fn ponko::net::StateSections::is_empty(&self) -> bool
+pub fn ponko::net::StateSections::len(&self) -> usize
+impl core::clone::Clone for ponko::net::StateSections
+pub fn ponko::net::StateSections::clone(&self) -> Self
+impl core::default::Default for ponko::net::StateSections
+pub fn ponko::net::StateSections::default() -> Self
+impl core::fmt::Debug for ponko::net::StateSections
+pub fn ponko::net::StateSections::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct ponko::net::UpdateStamp
 pub ponko::net::UpdateStamp::epoch: u16
 pub ponko::net::UpdateStamp::seq: u16
@@ -5870,6 +5893,12 @@ impl ponko::net::Smooth for ponko::net::Pose
 pub fn ponko::net::Pose::add_offset(&Self, &Self, f32) -> Self
 pub fn ponko::net::Pose::offset(&Self, &Self) -> Self
 pub fn ponko::net::Pose::offset_size(&Self) -> f32
+pub trait ponko::net::StateHash: core::marker::Send + 'static
+pub fn ponko::net::StateHash::dump(&mut self, &ponko_ecs::world::World, &mut alloc::vec::Vec<u8>)
+pub fn ponko::net::StateHash::hash(&mut self, &ponko_ecs::world::World, &mut ponko::net::StateSections)
+impl<F: core::ops::function::FnMut(&ponko_ecs::world::World, &mut ponko::net::StateSections) + core::marker::Send + 'static> ponko::net::StateHash for F
+pub fn F::dump(&mut self, &ponko_ecs::world::World, &mut alloc::vec::Vec<u8>)
+pub fn F::hash(&mut self, &ponko_ecs::world::World, &mut ponko::net::StateSections)
 pub fn ponko::net::replicated_bits<T: ponko::net::Replicate>() -> u32
 pub const fn ponko::net::seq_diff(u16, u16) -> i16
 pub const fn ponko::net::seq_newer(u16, u16) -> bool
@@ -8870,6 +8899,18 @@ impl core::default::Default for ponko::reflect::SaveMigrations
 pub fn ponko::reflect::SaveMigrations::default() -> Self
 impl core::fmt::Debug for ponko::reflect::SaveMigrations
 pub fn ponko::reflect::SaveMigrations::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct ponko::reflect::WorldCapture
+impl ponko::reflect::WorldCapture
+pub fn ponko::reflect::WorldCapture::capture(&mut self, &ponko_ecs::world::World)
+pub fn ponko::reflect::WorldCapture::hash_parts(&self) -> ponko::reflect::WorldHashParts
+pub fn ponko::reflect::WorldCapture::new() -> Self
+pub fn ponko::reflect::WorldCapture::save(&self) -> ponko::reflect::JsonValue
+pub fn ponko::reflect::WorldCapture::save_arrangement(&self, &mut alloc::vec::Vec<u8>)
+pub fn ponko::reflect::WorldCapture::uncopied(&self) -> core::option::Option<&str>
+impl core::default::Default for ponko::reflect::WorldCapture
+pub fn ponko::reflect::WorldCapture::default() -> Self
+impl core::fmt::Debug for ponko::reflect::WorldCapture
+pub fn ponko::reflect::WorldCapture::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct ponko::reflect::WorldHashParts
 pub ponko::reflect::WorldHashParts::parts: alloc::vec::Vec<(alloc::string::String, u64)>
 pub ponko::reflect::WorldHashParts::total: u64
@@ -10640,8 +10681,44 @@ impl<T: core::clone::Clone + core::cmp::PartialEq + core::fmt::Debug + core::mar
 pub fn ponko::state::in_stack<S: ponko::state::States>(S) -> ponko::state::Condition
 pub fn ponko::state::in_state<S: ponko::state::States>(S) -> ponko::state::Condition
 pub mod ponko::storage
+#[non_exhaustive] pub struct ponko::storage::RegionSaveStats
+pub ponko::storage::RegionSaveStats::bytes_written: u64
+pub ponko::storage::RegionSaveStats::regions: usize
+pub ponko::storage::RegionSaveStats::regions_written: usize
+pub ponko::storage::RegionSaveStats::sections: usize
+pub ponko::storage::RegionSaveStats::sections_written: usize
+impl core::clone::Clone for ponko::storage::RegionSaveStats
+pub fn ponko::storage::RegionSaveStats::clone(&self) -> Self
+impl core::cmp::Eq for ponko::storage::RegionSaveStats
+impl core::cmp::PartialEq for ponko::storage::RegionSaveStats
+pub fn ponko::storage::RegionSaveStats::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::storage::RegionSaveStats
+pub fn ponko::storage::RegionSaveStats::default() -> Self
+impl core::fmt::Debug for ponko::storage::RegionSaveStats
+pub fn ponko::storage::RegionSaveStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::storage::RegionSaveStats
+pub struct ponko::storage::SaveRegion(pub u64)
+impl core::clone::Clone for ponko::storage::SaveRegion
+pub fn ponko::storage::SaveRegion::clone(&self) -> Self
+impl core::cmp::Eq for ponko::storage::SaveRegion
+impl core::cmp::PartialEq for ponko::storage::SaveRegion
+pub fn ponko::storage::SaveRegion::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::storage::SaveRegion
+pub fn ponko::storage::SaveRegion::default() -> Self
+impl core::fmt::Debug for ponko::storage::SaveRegion
+pub fn ponko::storage::SaveRegion::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::storage::SaveRegion
+pub fn ponko::storage::SaveRegion::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::storage::SaveRegion
+impl core::marker::StructuralPartialEq for ponko::storage::SaveRegion
+impl ponko_ecs::bundle::Component for ponko::storage::SaveRegion
+impl serde_core::ser::Serialize for ponko::storage::SaveRegion
+pub fn ponko::storage::SaveRegion::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::storage::SaveRegion
+pub fn ponko::storage::SaveRegion::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 pub struct ponko::storage::Storage
 impl ponko::storage::Storage
+pub fn ponko::storage::Storage::add_save_section(&mut self, &str, impl ponko::storage::SaveSection) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::storage::Storage::delete(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::storage::Storage::delete_world(&mut self, &str) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::storage::Storage::dir(&self) -> core::option::Option<&std::path::Path>
@@ -10657,6 +10734,7 @@ pub fn ponko::storage::Storage::read_backup(&self, &str) -> core::result::Result
 pub fn ponko::storage::Storage::read_json<T: serde_core::de::DeserializeOwned>(&self, &str) -> core::result::Result<T, ponko::error::Error>
 pub fn ponko::storage::Storage::save_format(&self) -> ponko::reflect::SaveFormat
 pub fn ponko::storage::Storage::save_world(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<(), ponko::error::Error>
+pub fn ponko::storage::Storage::save_world_by_region(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<ponko::storage::RegionSaveStats, ponko::error::Error>>, ponko::error::Error>
 pub fn ponko::storage::Storage::save_world_in_background(&mut self, &ponko_ecs::world::World, &str) -> core::result::Result<ponko::streaming::Job<core::result::Result<(), ponko::error::Error>>, ponko::error::Error>
 pub fn ponko::storage::Storage::set_save_format(&mut self, ponko::reflect::SaveFormat)
 pub fn ponko::storage::Storage::world_slots(&self) -> core::result::Result<alloc::vec::Vec<alloc::string::String>, ponko::error::Error>
@@ -10667,7 +10745,11 @@ pub fn ponko::storage::Storage::default() -> Self
 impl core::fmt::Debug for ponko::storage::Storage
 pub fn ponko::storage::Storage::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub const ponko::storage::ENV_DATA_DIR: &str
+pub trait ponko::storage::SaveSection: core::marker::Send + core::marker::Sync + 'static
+pub fn ponko::storage::SaveSection::capture(&self, &ponko_ecs::world::World) -> ponko::storage::SectionWriter
+pub fn ponko::storage::SaveSection::restore(&self, &mut ponko_ecs::world::World, &[u8]) -> core::result::Result<(), alloc::string::String>
 pub fn ponko::storage::is_app_id(&str) -> bool
+pub type ponko::storage::SectionWriter = alloc::boxed::Box<(dyn core::ops::function::FnOnce(&mut alloc::vec::Vec<u8>) + core::marker::Send)>
 pub mod ponko::streaming
 #[non_exhaustive] pub enum ponko::streaming::AssetState
 pub ponko::streaming::AssetState::Evicted
