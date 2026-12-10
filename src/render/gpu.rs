@@ -857,9 +857,10 @@ impl Renderer {
             let (instance, surface, adapter) = match with_ngx {
                 Some(opened) => opened,
                 None => {
-                    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle_from_env(
-                        Box::new(display),
-                    ));
+                    let mut descriptor = wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(display));
+                    // Direct3D 12: DXC wherever one is found (see `dx12_compiler`).
+                    descriptor.backend_options = super::dx12_compiler::backend_options();
+                    let instance = wgpu::Instance::new(descriptor);
                     let surface = startup::result(instance.create_surface(window.clone()), startup::Step::Surface)?;
                     let adapter = startup::result(
                         instance
@@ -887,6 +888,12 @@ impl Renderer {
             };
             (instance, surface, adapter, device, queue)
         };
+        #[cfg(windows)]
+        if adapter.get_info().backend == wgpu::Backend::Dx12
+            && let Some(note) = super::dx12_compiler::fxc_note()
+        {
+            eprintln!("ponko: {note}");
+        }
         // In a browser, a WebGPU device lost while the game runs (the GPU
         // process crashed or was reset) stops it for good: the page hears
         // of it through `onPonkoFailure`, kind `DeviceLost`, with whether it
@@ -1106,7 +1113,10 @@ impl Renderer {
         // A test takes one of the places GPU tests share (render_test_support).
         #[cfg(all(test, feature = "window", feature = "3d"))]
         crate::render::render_test_support::take_gpu_place();
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backend_options: super::dx12_compiler::backend_options(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
+        });
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()
