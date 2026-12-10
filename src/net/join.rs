@@ -32,7 +32,7 @@ use ponko_ecs::World;
 
 use crate::jobs::Job;
 use crate::perf::Instant;
-use crate::reflect::{SaveFormat, WorldHashParts, WorldReflect};
+use crate::reflect::{SaveFormat, WorldCapture, WorldHashParts};
 
 /// A simulation's state for players who join a running lockstep session,
 /// for a game whose simulation isn't (only) in the ECS world: give it with
@@ -166,7 +166,6 @@ impl Capture {
         inline: bool,
     ) -> Capture {
         let started = Instant::now();
-        let hash = WorldHashParts::of(world);
         let spawn = |work: Box<dyn FnOnce() -> Vec<u8> + Send>| {
             if inline {
                 Encoding::Done(Some(work()))
@@ -176,15 +175,22 @@ impl Capture {
         };
         let job = match game {
             Some(game) => {
+                let hash = WorldHashParts::of(world);
                 let mut bytes = Vec::new();
                 game.capture(world, &mut bytes);
                 spawn(Box::new(move || blob(KIND_GAME, present, tick, &hash, &bytes)))
             }
             None => {
-                let save = world.save();
-                let mut arrangement = Vec::new();
-                world.save_arrangement(&mut arrangement);
+                // Only a copy here; the hash, the save and the arrangement
+                // are made from it on the job (`WorldCapture`).
+                let mut capture = WorldCapture::new();
+                capture.capture(world);
                 spawn(Box::new(move || {
+                    let hash = capture.hash_parts();
+                    let save = capture.save();
+                    let mut arrangement = Vec::new();
+                    capture.save_arrangement(&mut arrangement);
+                    drop(capture);
                     let save = SaveFormat::Binary.encode(&save);
                     let arrangement = lz4_flex::compress_prepend_size(&arrangement);
                     let mut payload = Vec::with_capacity(8 + save.len() + arrangement.len());
@@ -343,6 +349,7 @@ pub(super) fn load_world(world: &mut World, arrival: &Arrival, game: Option<&mut
     match (&arrival.payload, game) {
         (Payload::Game(bytes), Some(game)) => game.restore(world, bytes),
         (Payload::World { save, arrangement }, None) => {
+            use crate::reflect::WorldReflect;
             let save = SaveFormat::decode(save).map_err(|e| e.to_string())?;
             world.load(&save).map_err(|e| e.to_string())?;
             world.restore_arrangement(arrangement).map_err(|e| e.to_string())

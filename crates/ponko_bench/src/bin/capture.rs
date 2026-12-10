@@ -13,8 +13,10 @@
 use std::time::{Duration, Instant};
 
 use ponko::prelude::*;
-use ponko::reflect::{SaveFormat, WorldHashParts};
 use ponko::reflect::NotSaved;
+use ponko::reflect::{SaveFormat, WorldCapture, WorldHashParts};
+use ponko::storage::Storage;
+use ponko::streaming::Job;
 use serde::{Deserialize, Serialize};
 
 const RUNS: usize = 5;
@@ -170,12 +172,127 @@ fn bench(n: usize, dir: &std::path::Path) {
     row("World::save_snapshot, first (allocates)", (t.elapsed(), t.elapsed()));
     let (m, f, ()) = time(|| w.save_snapshot(&mut snapshot).expect("cloneable"));
     row("World::save_snapshot, again (memory reused)", (m, f));
-    println!("\nsnapshot {:.1} MiB", snapshot.heap_bytes() as f64 / 1048576.0);
-    let _ = &mut w;
+    println!(
+        "\nsnapshot {:.1} MiB (every component)",
+        snapshot.heap_bytes() as f64 / 1048576.0
+    );
+    drop(snapshot);
+
+    header("After: WorldCapture (copy of the reflected columns)");
+    let (m, f, _) = time(|| {
+        let mut capture = WorldCapture::new();
+        capture.capture(&w);
+        capture
+    });
+    row("WorldCapture::capture, new capture (join: the pause)", (m, f));
+    let mut capture = WorldCapture::new();
+    capture.capture(&w);
+    let (m, f, ()) = time(|| capture.capture(&w));
+    row("WorldCapture::capture, reused (autosave: the pause)", (m, f));
+    assert!(capture.uncopied().is_none());
+    // The rest runs on a job, as the engine runs it: in the job pool.
+    let capture = std::sync::Arc::new(capture);
+    let on_job = |f: fn(&WorldCapture)| {
+        let c = std::sync::Arc::clone(&capture);
+        time(move || {
+            let c = std::sync::Arc::clone(&c);
+            Job::spawn(move || {
+                let t = Instant::now();
+                f(&c);
+                t.elapsed()
+            })
+            .wait()
+        })
+        .2
+    };
+    let mut job_rows = Vec::new();
+    for (what, f) in [
+        (
+            "capture.save(), job thread",
+            (|c: &WorldCapture| drop(c.save())) as fn(&WorldCapture),
+        ),
+        ("capture.hash_parts(), job thread", |c: &WorldCapture| {
+            drop(c.hash_parts())
+        }),
+        ("capture.save_arrangement(), job thread", |c: &WorldCapture| {
+            let mut out = Vec::new();
+            c.save_arrangement(&mut out);
+        }),
+    ] {
+        let mut times: Vec<Duration> = (0..RUNS).map(|_| on_job(f)).collect();
+        times.sort();
+        job_rows.push((what, (times[RUNS / 2], times[0])));
+    }
+    for (what, t) in job_rows {
+        row(what, t);
+    }
+    drop(capture);
+
+    header("The game thread's pause, before and after");
+    let mut storage = Storage::in_folder(dir);
+    storage.set_save_format(SaveFormat::Binary);
+    let (m, f, ()) = time(|| drop(w.save()));
+    row("before: background save (World::save on the game thread)", (m, f));
+    let (m, f, ()) = time(|| {
+        drop(w.save());
+        drop(WorldHashParts::of(&w));
+        let mut out = Vec::new();
+        w.save_arrangement(&mut out);
+    });
+    row("before: lockstep join capture (save + hash + arrangement)", (m, f));
+    let (mut calls, mut written) = (Vec::new(), Vec::new());
+    for _ in 0..RUNS {
+        let start = Instant::now();
+        let job = storage.save_world_in_background(&w, "slot").expect("started");
+        calls.push(start.elapsed());
+        job.wait().expect("written");
+        written.push(start.elapsed());
+    }
+    calls.sort();
+    written.sort();
+    row("after: save_world_in_background, the call", (calls[RUNS / 2], calls[0]));
+    row("after: ... until the file is written", (written[RUNS / 2], written[0]));
+    let (m, f, _) = time(|| {
+        let mut capture = WorldCapture::new();
+        capture.capture(&w);
+        capture
+    });
+    row("after: lockstep join capture (a new WorldCapture)", (m, f));
+
+    // What the game feels while a save runs: one pass over every
+    // health, alone and while background saves are on their way.
+    header("A game pass (every Health + 1) while saving");
+    let pass = |w: &mut World| {
+        let t = Instant::now();
+        w.query::<&mut Health>().for_each(|h| h.current += 1.0);
+        t.elapsed()
+    };
+    let mut idle: Vec<Duration> = (0..20).map(|_| pass(&mut w)).collect();
+    idle.sort();
+    let mut busy = Vec::new();
+    for _ in 0..3 {
+        let job = storage.save_world_in_background(&w, "slot").expect("started");
+        while storage.is_saving() {
+            busy.push(pass(&mut w));
+        }
+        job.wait().expect("written");
+    }
+    busy.sort();
+    row("pass, nothing saving", (idle[idle.len() / 2], idle[0]));
+    row(
+        &format!("pass, background save running ({} passes)", busy.len()),
+        (busy[busy.len() / 2], busy[0]),
+    );
+    if let Some(worst) = busy.last() {
+        println!("\nworst pass while saving: {:.2} ms", worst.as_secs_f64() * 1e3);
+    }
 }
 
 fn main() {
-    let sizes: Vec<usize> = std::env::args().skip(1).map(|a| a.parse().expect("entity count")).collect();
+    let sizes: Vec<usize> = std::env::args()
+        .skip(1)
+        .map(|a| a.parse().expect("entity count"))
+        .collect();
     let sizes = if sizes.is_empty() {
         vec![100_000, 1_000_000]
     } else {
