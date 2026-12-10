@@ -4371,12 +4371,13 @@ mod tests {
         let before = std::fs::read_to_string(&file.file).unwrap();
         frame(&egui, &mut p, &mut ctx, vec![]);
         click_text(&egui, &mut p, &mut ctx, |t| t == "Add component");
+        // The list scrolls: how far down it shows depends on how many
+        // components the build reflects (more with `3d`), so only the first
+        // names are sure to be drawn. Typing brings the rest up.
         let all = texts(&drawn(&egui, &mut p, &mut ctx, vec![]));
-        assert!(
-            all.iter().any(|t| t == "Loot") && all.iter().any(|t| t == "Attached"),
-            "{all:?}"
-        );
-        let shown = texts(&drawn(&egui, &mut p, &mut ctx, vec![egui::Event::Text("lo".into())]));
+        assert!(all.iter().any(|t| t == "Attached"), "{all:?}");
+        // "loo": with `3d`, "lo" also finds the LOD components, listed first.
+        let shown = texts(&drawn(&egui, &mut p, &mut ctx, vec![egui::Event::Text("loo".into())]));
         assert!(shown.iter().any(|t| t == "Loot"), "{shown:?}");
         assert!(!shown.iter().any(|t| t == "Attached"), "filtered out: {shown:?}");
         frame(&egui, &mut p, &mut ctx, vec![plain(Key::Enter)]);
