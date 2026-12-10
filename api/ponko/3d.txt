@@ -6081,6 +6081,7 @@ impl core::cmp::PartialEq for ponko::mods::ModProblem
 pub fn ponko::mods::ModProblem::eq(&self, &Self) -> bool
 impl core::convert::From<ponko::reflect::ReflectError> for ponko::mods::ModProblem
 pub fn ponko::mods::ModProblem::from(ponko::reflect::ReflectError) -> Self
+impl core::error::Error for ponko::mods::ModProblem
 impl core::fmt::Debug for ponko::mods::ModProblem
 pub fn ponko::mods::ModProblem::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for ponko::mods::ModProblem
