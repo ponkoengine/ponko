@@ -33,8 +33,12 @@
 #![deny(missing_docs)]
 
 #[cfg(feature = "3d")]
+mod ambient;
+#[cfg(feature = "3d")]
 pub(crate) mod spatial;
 use crate::error::OrPanic as _;
+#[cfg(feature = "3d")]
+pub use ambient::{AmbientEmitter, AmbientHeard, AmbientId, AmbientShape, AmbientStats};
 #[cfg(feature = "3d")]
 pub use spatial::AudioRolloff;
 #[cfg(feature = "3d")]
@@ -489,6 +493,10 @@ mod backend {
         gate: Gate,
         /// How many voices are heard at once, and the frame's ranking.
         limits: limits::Limits,
+        /// Voices that stopped being heard, still fading out: a Kira
+        /// track ends its sounds the moment its handle drops, so each is
+        /// kept, with the seconds left, until its fade is over.
+        retiring: Vec<(Real, f32)>,
         /// The music player's clock and layers.
         music: music_out::MusicOut,
         /// The output device: which one, what happened to it.
@@ -730,9 +738,24 @@ mod backend {
         }
         #[cfg(test)]
         pub fn play(&mut self, sound: u32, p: SoundParams) -> u64 {
-            self.play_on(sound, p, AudioBus::default(), AudioEffects::default())
+            self.play_from(sound, p, AudioBus::default(), AudioEffects::default(), 0.0)
         }
+        #[cfg(test)]
         pub fn play_on(&mut self, sound: u32, p: SoundParams, bus: AudioBus, effects: AudioEffects) -> u64 {
+            self.play_from(sound, p, bus, effects, 0.0)
+        }
+        /// Plays sound `sound` on `bus`, `from` seconds into the sound (a
+        /// looping one wraps into its loop): an ambient loop that comes
+        /// into earshot carries on where it would be had it played all
+        /// along. A start past 0 fades in, so it doesn't click.
+        pub fn play_from(
+            &mut self,
+            sound: u32,
+            p: SoundParams,
+            bus: AudioBus,
+            effects: AudioEffects,
+            from: f64,
+        ) -> u64 {
             self.playing.retain(|_, voice| {
                 voice
                     .real
@@ -744,7 +767,11 @@ mod backend {
             if self.gate.is_locked() {
                 self.gate.hold(Waiting::new(id, sound, p, bus, effects));
             } else {
-                self.playing.insert(id, Voice::new(sound, p, bus, effects));
+                let mut voice = Voice::new(sound, p, bus, effects);
+                if from.is_finite() && from > 0.0 {
+                    voice.position = from;
+                }
+                self.playing.insert(id, voice);
                 self.admit(id);
             }
             id
@@ -758,10 +785,22 @@ mod backend {
             if v.real.is_some() {
                 return true;
             }
-            let (sound, bus, effects, looping) = (v.sound, v.bus, v.effects, v.params.looping);
+            let (sound, bus, effects, looping, exempt) = (v.sound, v.bus, v.effects, v.params.looping, v.exempt);
             let (volume, pan, speed) = v.heard();
             let meta = self.meta(sound);
             let from = wrap(v.position, meta, looping);
+            // Heard again from the middle of the sound (it was virtual, or
+            // stole a voice, or an ambient loop came into earshot): a short
+            // fade in, as going virtual fades out, so neither clicks. A
+            // sound from its start keeps its attack. Music schedules its
+            // own fades.
+            let fade_in = match fade_in {
+                None if from > 0.0 && !exempt => Some(Tween {
+                    duration: limits::VOICE_FADE,
+                    ..Tween::default()
+                }),
+                fade_in => fade_in,
+            };
             if self.prepare(bus).is_none() {
                 return false;
             }
@@ -870,8 +909,17 @@ mod backend {
                 if let Some(at) = real.handle.position() {
                     v.position = at;
                 }
-                real.handle.stop(Tween::default());
+                self.retire(real, limits::VOICE_FADE);
             }
+        }
+        /// Stops `real` with a fade of `fade` and keeps its track until
+        /// the fade is over, so it ends without a click.
+        fn retire(&mut self, mut real: Real, fade: std::time::Duration) {
+            real.handle.stop(Tween {
+                duration: fade,
+                ..Tween::default()
+            });
+            self.retiring.push((real, limits::RETIRE_SECONDS));
         }
         /// Brings the Kira tracks in line with the bus model: rebuilds
         /// buses whose parent or chain changed (their voices carry on from
@@ -957,10 +1005,10 @@ mod backend {
             if self.gate.cancel(id) {
                 return;
             }
-            if let Some(mut v) = self.playing.remove(&id)
-                && let Some(real) = &mut v.real
+            if let Some(v) = self.playing.remove(&id)
+                && let Some(real) = v.real
             {
-                real.handle.stop(Tween::default());
+                self.retire(real, limits::VOICE_FADE);
             }
         }
     }
@@ -1246,6 +1294,16 @@ mod backend {
         pub fn create(&mut self, sample_rate: u32, samples: &[f32]) -> (u32, f32) {
             (self.make(), samples.len() as f32 / sample_rate.max(1) as f32)
         }
+        pub fn play_from(
+            &mut self,
+            sound: u32,
+            p: SoundParams,
+            bus: AudioBus,
+            effects: AudioEffects,
+            _from: f64,
+        ) -> u64 {
+            self.play_on(sound, p, bus, effects)
+        }
         pub fn play_on(&mut self, _sound: u32, _p: SoundParams, _bus: AudioBus, _effects: AudioEffects) -> u64 {
             // Headless runs don't get here (`silent_output`): a game with a
             // window played a sound it will never hear. Said once.
@@ -1408,6 +1466,9 @@ pub struct Audio {
     pub(crate) chosen_device: Option<String>,
     /// Loop points by sound id ([`Audio::set_loop`]).
     pub(crate) loops: std::collections::HashMap<u32, (f32, Option<f32>)>,
+    /// Ambient emitters and their grid ([`Audio::add_ambient`]).
+    #[cfg(feature = "3d")]
+    pub(crate) ambient: ambient::AmbientState,
 }
 
 /// What the fuzz target `sound` does with the bytes of a sound file: every
