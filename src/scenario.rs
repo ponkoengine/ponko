@@ -258,7 +258,7 @@ impl UiStep {
 ///
 /// Install it with [`Game::input_scenario`](crate::game::Game::input_scenario)
 /// (ticks count from the start of the run) or start it mid-run with
-/// [`Input::start_scenario`](crate::input::Input::start_scenario) (ticks
+/// [`Ctx::start_scenario`](crate::ctx::Ctx::start_scenario) (ticks
 /// count from the tick it starts on). Before the simulation systems of tick
 /// `t` run, every input step scheduled at or before `t` goes through
 /// [`Input::feed`](crate::input::Input::feed), the same path as live input,
@@ -851,7 +851,7 @@ pub enum ScenarioStatus {
     Passed,
     /// A check failed; the run ended there.
     Failed,
-    /// Ended early by [`crate::input::Input::cancel_scenario`], a tool, a client that
+    /// Ended early by [`Ctx::cancel_scenario`](crate::ctx::Ctx::cancel_scenario), a tool, a client that
     /// disconnected, or a scenario that replaced it.
     Cancelled,
 }

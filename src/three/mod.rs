@@ -104,6 +104,7 @@ pub(crate) mod shadow_atlas;
 pub(crate) use shadow_atlas::{MAX_LIGHT_SHADOW_ATLAS, MIN_LIGHT_SHADOW_ATLAS};
 pub(crate) mod depth_sort;
 pub(crate) mod particles;
+pub(crate) mod planet;
 pub use particles::{
     ParticleBlend3D, ParticleDirection3D, ParticleEmitter3D, ParticleSettings3D, ParticleShape3D, ParticleTurbulence3D,
 };
@@ -162,8 +163,11 @@ mod terrain;
 pub(crate) mod terrain_file;
 mod terrain_height;
 pub use far_terrain::FarTerrain;
+#[cfg(feature = "physics3d")]
+pub use large_terrain::LargeTerrainColliders;
 pub use large_terrain::{
-    LARGE_TERRAIN_MAX_LEVELS, LargeTerrain, LargeTerrainDesc, LargeTerrainStats, LargeTerrainTile, TerrainRegion,
+    LARGE_TERRAIN_MAX_LEVELS, LargeTerrain, LargeTerrainDesc, LargeTerrainStats, LargeTerrainTile, TerrainHit,
+    TerrainRegion, TerrainSample,
 };
 mod texture_array;
 mod texture_transforms;
@@ -1354,7 +1358,7 @@ impl Camera3D {
     }
 
     /// The ray from the camera through window point `screen` (logical
-    /// pixels, as [`Ctx::mouse_pos`](crate::ctx::Ctx::mouse_pos)): its start and
+    /// pixels, as [`Input::mouse_pos`](crate::input::Input::mouse_pos)): its start and
     /// unit direction. For picking things in the world with the mouse.
     ///
     /// ```no_run

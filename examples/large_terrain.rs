@@ -3,20 +3,28 @@
 //! built on worker threads around the camera and freed behind it. Each
 //! tile, at every level, is painted with a colour image of its own (fields
 //! and woods from a function), and C digs a crater ahead of the camera:
-//! the tiles over it, at every level, are built again and swapped in.
+//! the tiles over it are built again and swapped in. A marker follows the
+//! ground under the mouse (`LargeTerrain::cast_ray`), and dragging with
+//! the left button flattens the ground under it to the height where the
+//! drag began, like a building tool levelling a plot.
 //!
 //!   `cargo run --release --example large_terrain --features 3d`
 //!
-//! The camera flies on by itself; the arrows steer, W and S change speed,
-//! Q and E go down and up, C digs. `SHOT=path.png` digs a crater ahead at
-//! frame 560, saves frame 600 and quits.
+//! The camera flies on by itself; Space stops and starts it, the arrows
+//! steer, W and S change speed, Q and E go down and up, C digs.
+//! `SHOT=path.png` digs a crater ahead at frame 560, flattens a strip
+//! under the middle of the screen from frame 570, saves frame 600 and
+//! quits.
 //!
 //! `BENCH=1` flies a fixed path for 3000 frames, the same distance each
 //! frame whatever the frame time (`BENCH_STEP` metres, default 5.7: 340 m/s
 //! at 60 frames a second; 113 crosses the world corner to corner), then
 //! prints the frame-time percentiles, the terrain's memory, its uploads and
 //! the worst frame, and quits. `BENCH_ERROR` sets the screen error in pixels
-//! (default 2).
+//! (default 2). `BENCH_DRAG=1` instead holds the camera 150 m up and drags
+//! the flattening tool back and forth across the screen for 3000 frames,
+//! picking the ground under the moving cursor every frame, and prints the
+//! same, with the picks' cost.
 
 use std::sync::{Arc, RwLock};
 
@@ -76,18 +84,55 @@ fn dug(craters: &[(Vec2, f32, f32)], p: Vec2) -> (f32, f32) {
     (depth, inside)
 }
 
-fn fill(craters: &Craters, region: &TerrainRegion, out: &mut [f32]) {
+/// Ground flattened by dragging: discs (centre x, z, radius, height).
+type Flats = Arc<RwLock<Vec<(Vec2, f32, f32)>>>;
+
+/// How far round a disc the flattened ground blends back into the hills.
+const BLEND: f32 = 10.0;
+
+/// The discs that reach into `region`.
+fn flats_over(flats: &Flats, region: &TerrainRegion) -> Vec<(Vec2, f32, f32)> {
+    let (min, max) = (region.corner(), region.point(region.count() - 1, region.count() - 1));
+    let flats = flats.read().unwrap();
+    flats
+        .iter()
+        .filter(|(c, r, _)| {
+            let reach = r + BLEND;
+            c.x + reach >= min.x && c.x - reach <= max.x && c.y + reach >= min.y && c.y - reach <= max.y
+        })
+        .copied()
+        .collect()
+}
+
+/// `h` levelled by `flats` at `p`, and how flat it is there (1 on a disc).
+fn levelled(flats: &[(Vec2, f32, f32)], p: Vec2, mut h: f32) -> (f32, f32) {
+    let mut flat = 0.0f32;
+    for &(c, r, level) in flats {
+        let d = p.distance(c);
+        let t = (1.0 - (d - r) / BLEND).clamp(0.0, 1.0);
+        if t > 0.0 {
+            let t = t * t * (3.0 - 2.0 * t);
+            h += (level - h) * t;
+            flat = flat.max(t);
+        }
+    }
+    (h, flat)
+}
+
+fn fill(craters: &Craters, flats: &Flats, region: &TerrainRegion, out: &mut [f32]) {
+    let flat = flats_over(flats, region);
     let craters = craters.read().unwrap();
     let n = region.count();
     for (k, h) in out.iter_mut().enumerate() {
         let p = region.point(k % n, k / n);
-        *h = height(p.x, p.y) - dug(&craters, p).0;
+        *h = levelled(&flat, p, height(p.x, p.y) - dug(&craters, p).0).0;
     }
 }
 
 /// Land cover: a patchwork of fields 300 to 600 m across in four crops,
 /// woods where a slow noise is high, and bare earth in the craters.
-fn paint(craters: &Craters, region: &TerrainRegion, out: &mut [u8]) {
+fn paint(craters: &Craters, flats: &Flats, region: &TerrainRegion, out: &mut [u8]) {
+    let flat = flats_over(flats, region);
     const CROPS: [[f32; 3]; 4] = [
         [0.55, 0.62, 0.30],
         [0.80, 0.72, 0.42],
@@ -107,6 +152,10 @@ fn paint(craters: &Craters, region: &TerrainRegion, out: &mut [u8]) {
         let inside = dug(&craters, p).1;
         if inside > 0.0 {
             c = [0.36, 0.30, 0.25];
+        }
+        // Levelled ground: packed gravel.
+        if levelled(&flat, p, 0.0).1 > 0.5 {
+            c = [0.58, 0.54, 0.47];
         }
         let srgb = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u8;
         *pixel = [srgb(c[0]), srgb(c[1]), srgb(c[2]), 255];
@@ -137,6 +186,10 @@ struct Bench {
     frames: Vec<f32>,
     /// The terrain's own update time, ms, and uploads, per frame.
     updates: Vec<(f32, u32)>,
+    /// The picks' time, ms (the drag benchmark).
+    picks: Vec<f32>,
+    /// Tiles swapped in after refreshes.
+    swaps: u32,
     last: Option<ponko::perf::Instant>,
     most_loaded: usize,
     most_cpu: u64,
@@ -148,7 +201,8 @@ fn percentile(sorted: &[f32], p: f32) -> f32 {
 }
 
 fn main() {
-    let bench = std::env::var("BENCH").is_ok();
+    let drag_bench = std::env::var("BENCH_DRAG").is_ok();
+    let bench = std::env::var("BENCH").is_ok() || drag_bench;
     let step: f32 = std::env::var("BENCH_STEP")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -165,6 +219,11 @@ fn main() {
         .with_max_screen_error(error);
     let mut terrain: Option<LargeTerrain> = None;
     let craters = Craters::default();
+    let flats = Flats::default();
+    // The marker under the mouse, and the drag: its height and last disc.
+    let mut marker: Option<Entity> = None;
+    let mut drag: Option<(f32, Option<Vec2>)> = None;
+    let mut flying = !drag_bench;
     // Frames from each dig to its swap.
     let mut dug_at: Option<u64> = None;
     let mut swaps_after: Vec<u64> = Vec::new();
@@ -175,6 +234,9 @@ fn main() {
         .system(move |ctx: &mut Ctx| {
             if ctx.input.key_pressed(Key::Escape) {
                 ctx.quit();
+            }
+            if ctx.input.key_pressed(Key::Space) {
+                flying = !flying;
             }
             let dt = ctx.time.dt();
             if ctx.input.key_down(Key::Left) {
@@ -197,13 +259,18 @@ fn main() {
             }
             // Fly on, keeping above the ground ahead.
             let rotation = Quat::from_rotation_y(yaw);
-            let travel = if bench { step } else { speed * dt };
+            let travel = match (flying, bench) {
+                (false, _) => 0.0,
+                (true, true) => step,
+                (true, false) => speed * dt,
+            };
             let mut at = ctx.scene3d.camera.position + rotation * Vec3::NEG_Z * travel;
             let ahead = at + rotation * Vec3::NEG_Z * 1500.0;
             let floor = height(at.x, at.z).max(height(ahead.x, ahead.z));
+            let (altitude, pitch) = if drag_bench { (150.0, -0.6) } else { (altitude, -0.2) };
             at.y += (floor + altitude - at.y) * if bench { 0.05 } else { (dt * 1.5).min(1.0) };
             ctx.scene3d.camera.position = at;
-            ctx.scene3d.camera.rotation = rotation * Quat::from_rotation_x(-0.2);
+            ctx.scene3d.camera.rotation = rotation * Quat::from_rotation_x(pitch);
 
             let terrain = terrain.get_or_insert_with(|| {
                 let shader = ctx.gfx.create_shader("ground", GROUND);
@@ -212,17 +279,73 @@ fn main() {
                     .gfx
                     .create_material(MaterialDesc::color(Color::WHITE).with_shader(shader));
                 let (heights, colors) = (craters.clone(), craters.clone());
+                let (flat_heights, flat_colors) = (flats.clone(), flats.clone());
                 LargeTerrain::new(desc, ground, move |r: &TerrainRegion, out: &mut [f32]| {
-                    fill(&heights, r, out)
+                    fill(&heights, &flat_heights, r, out)
                 })
-                .with_colors(64, move |r: &TerrainRegion, out: &mut [u8]| paint(&colors, r, out))
+                .with_colors(64, move |r: &TerrainRegion, out: &mut [u8]| {
+                    paint(&colors, &flat_colors, r, out)
+                })
             });
-            // C (or the screenshot's frame 560, or every 500 frames of the
-            // bench): a crater on the ground 500 m ahead.
+            // The ground under the mouse (in the drag benchmark, and for the
+            // screenshot, a cursor swept across the screen).
             let frame = ctx.time.frame();
+            let sweep = drag_bench || (shot.is_some() && (570..600).contains(&frame));
+            let cursor = if sweep {
+                let w = ctx.window_size();
+                vec2(w.x * (0.5 + 0.3 * (frame as f32 * 0.01).sin()), w.y * 0.6)
+            } else {
+                ctx.input.mouse_pos()
+            };
+            let (from, dir) = ctx.scene3d.camera.screen_ray(cursor);
+            let picked = ponko::perf::Instant::now();
+            let hit = terrain.cast_ray(from, dir, f32::INFINITY);
+            if drag_bench {
+                stats.picks.push(picked.elapsed().as_secs_f32() * 1000.0);
+            }
+            let marker = *marker.get_or_insert_with(|| {
+                let glow = ctx.gfx.create_material(
+                    MaterialDesc::color(Color::rgb(1.0, 0.45, 0.1))
+                        .with_unlit(true)
+                        .with_emissive(Color::rgb(1.0, 0.45, 0.1)),
+                );
+                let ball = ctx.gfx.create_mesh(&ponko::render::MeshData::sphere(1.0, 16), glow);
+                ctx.world
+                    .spawn((ponko::d3::Transform::default(), ponko::render::Model::new(ball)))
+            });
+            if let Some(t) = ctx.world.get_mut::<ponko::d3::Transform>(marker) {
+                // About 8 pixels across wherever it is; out of sight with no ground.
+                let size = hit.map_or(0.0, |h| h.distance * 0.004);
+                *t = ponko::d3::Transform {
+                    position: hit.map_or(Vec3::ZERO, |h| h.point),
+                    scale: Vec3::splat(size),
+                    ..Default::default()
+                };
+            }
+            // Dragging flattens the ground to where the drag began: a disc
+            // every 4 m, each refreshed as it's laid.
+            let held = sweep || ctx.input.mouse_down(MouseButton::Left);
+            match (held, hit) {
+                (true, Some(hit)) => {
+                    let (level, last) = drag.get_or_insert((hit.point.y, None));
+                    let at = vec2(hit.point.x, hit.point.z);
+                    if last.is_none_or(|l| l.distance(at) >= 4.0) {
+                        flats.write().unwrap().push((at, 20.0, *level));
+                        *last = Some(at);
+                        let reach = Vec2::splat(20.0 + BLEND);
+                        terrain.refresh_region(ctx, at - reach, at + reach);
+                    }
+                    // Exact ground round the tool while it works.
+                    terrain.request_region(ctx, at - Vec2::splat(40.0), at + Vec2::splat(40.0));
+                }
+                (false, _) => drag = None,
+                _ => {}
+            }
+            // C (or the screenshot's frame 560, or every 500 frames of the
+            // flight benchmark): a crater on the ground 500 m ahead.
             let dig = ctx.input.key_pressed(Key::C)
                 || (shot.is_some() && frame == 560)
-                || (bench && frame > 0 && frame.is_multiple_of(500));
+                || (bench && !drag_bench && frame > 0 && frame.is_multiple_of(500));
             if dig {
                 let ahead = ctx.scene3d.camera.position + rotation * Vec3::NEG_Z * 500.0;
                 let at = vec2(ahead.x, ahead.z);
@@ -246,6 +369,7 @@ fn main() {
                 stats.last = Some(now);
                 let t = terrain.stats();
                 stats.updates.push((t.update_ms, t.uploads));
+                stats.swaps += t.swaps;
                 stats.most_loaded = stats.most_loaded.max(t.loaded);
                 stats.most_cpu = stats.most_cpu.max(t.cpu_bytes);
                 stats.most_gpu = stats.most_gpu.max(t.gpu_bytes);
@@ -349,5 +473,16 @@ fn report(stats: &Bench, terrain: &LargeTerrain, step: f32, ctx: &Ctx) {
         mb(t.gpu_bytes),
         mb(stats.most_gpu)
     );
+    if !stats.picks.is_empty() {
+        let mut picks = stats.picks.clone();
+        picks.sort_by(f32::total_cmp);
+        println!(
+            "picks ms: p50 {:.4}  p99 {:.4}  max {:.4}; {} tiles swapped in after refreshes",
+            percentile(&picks, 0.5),
+            percentile(&picks, 0.99),
+            picks.last().copied().unwrap_or(0.0),
+            stats.swaps
+        );
+    }
     println!("{:?}", ctx.perf.render_stats());
 }

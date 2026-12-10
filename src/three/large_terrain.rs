@@ -13,6 +13,15 @@ use crate::d3::Transform as Transform3D;
 use crate::streaming::Job;
 use crate::texture::Texture;
 
+#[path = "large_terrain_query.rs"]
+mod query;
+pub use query::{TerrainHit, TerrainSample};
+#[cfg(feature = "physics3d")]
+#[path = "large_terrain_colliders.rs"]
+mod colliders;
+#[cfg(feature = "physics3d")]
+pub use colliders::LargeTerrainColliders;
+
 /// The most levels a [`LargeTerrain`] can have.
 pub const LARGE_TERRAIN_MAX_LEVELS: u32 = 24;
 
@@ -295,6 +304,9 @@ pub struct LargeTerrainStats {
     /// refreshes together: a tile no refresh touched is built once while it
     /// stays loaded.
     pub builds: u64,
+    /// Heightfield colliders it has now (`with_colliders`, with the
+    /// `physics3d` feature).
+    pub colliders: usize,
 }
 
 /// The finest loaded tile under a point, from
@@ -341,6 +353,14 @@ struct Key {
 
 impl Key {
     const ROOT: Key = Key { level: 0, x: 0, z: 0 };
+
+    fn parent(self) -> Key {
+        Key {
+            level: self.level.saturating_sub(1),
+            x: self.x / 2,
+            z: self.z / 2,
+        }
+    }
 
     fn children(self) -> [Key; 4] {
         let (level, x, z) = (self.level + 1, self.x * 2, self.z * 2);
@@ -391,6 +411,10 @@ struct GpuTile {
 /// holes), its heights and what the quadtree reads of them.
 struct TileData {
     gpu: Option<GpuTile>,
+    /// Which upload this is (each upload gets the next number), so what
+    /// was made from the tile's heights can tell they changed.
+    #[cfg_attr(not(feature = "physics3d"), allow(dead_code))]
+    stamp: u64,
     ground: Heightfield,
     error: f32,
     min_y: f32,
@@ -409,6 +433,10 @@ struct Loaded {
     split: bool,
     /// New data on the way after a refresh.
     refresh: Option<Box<Refresh>>,
+    /// The lowest and highest heights of its own and its loaded
+    /// descendants' (for skipping it along a ray).
+    tree_min: f32,
+    tree_max: f32,
 }
 
 /// A loaded tile's refresh: newer data being built and uploaded while the
@@ -533,6 +561,11 @@ pub struct LargeTerrain {
     refreshes: Vec<(u64, u32)>,
     /// A refresh may have left tiles to rebuild.
     stale: bool,
+    /// Tile uploads so far: the last [`TileData::stamp`].
+    stamps: u64,
+    /// The physics ground round the collider foci, when on.
+    #[cfg(feature = "physics3d")]
+    colliders: Option<Box<colliders::Colliders>>,
     // Kept between updates, so steady flying allocates nothing.
     stack: Vec<Key>,
     wanted: Vec<(u32, f32, Key)>,
@@ -540,6 +573,12 @@ pub struct LargeTerrain {
     gone: Vec<Key>,
     /// Refreshes all of whose tiles were uploaded this update.
     completed: Vec<u64>,
+    /// Tiles loaded, freed or swapped this update, whose ancestors'
+    /// bounds may have changed.
+    touched: Vec<Key>,
+    /// Rectangles (world x, z: min then max) to keep the finest tiles
+    /// loaded over at the next update.
+    requests: Vec<[f64; 4]>,
     /// Every texture, material and mesh made, in order (for render tests).
     #[cfg(test)]
     pub(crate) uploaded: Vec<TestUpload>,
@@ -627,11 +666,16 @@ impl LargeTerrain {
             last_refresh: 0,
             refreshes: Vec::new(),
             stale: false,
+            stamps: 0,
+            #[cfg(feature = "physics3d")]
+            colliders: None,
             stack: Vec::new(),
             wanted: Vec::new(),
             ready: Vec::new(),
             gone: Vec::new(),
             completed: Vec::new(),
+            touched: Vec::new(),
+            requests: Vec::new(),
             #[cfg(test)]
             uploaded: Vec::new(),
         })
@@ -745,11 +789,17 @@ impl LargeTerrain {
         // Pixels per world unit of error, one unit from the eye.
         let pixels = height / (2.0 * (fov * 0.5).tan());
         self.collect_built();
+        #[cfg(feature = "physics3d")]
+        self.want_collider_tiles(ctx);
         let uploads = self.upload_ready(ctx, world_eye);
         self.choose(world_eye, pixels, frame);
+        self.want_requests(world_eye, frame);
         let frees = self.apply(ctx, frame);
         let swaps = self.swap_completed(ctx);
         self.start_loading(frame, world_eye);
+        self.update_bounds();
+        #[cfg(feature = "physics3d")]
+        self.update_colliders(ctx);
         let elapsed = start.elapsed().as_secs_f32() * 1000.0;
         self.refresh_stats(uploads, frees, swaps, elapsed);
     }
@@ -816,6 +866,7 @@ impl LargeTerrain {
                     };
                     let data = self.upload_tile(ctx, key, *built);
                     let entity = data.gpu.as_ref().map(|gpu| self.spawn_tile(ctx, key, gpu.mesh, false));
+                    let (tree_min, tree_max) = (data.min_y, data.max_y);
                     let state = State::Loaded(Box::new(Loaded {
                         data,
                         entity,
@@ -823,8 +874,11 @@ impl LargeTerrain {
                         draw: false,
                         split: false,
                         refresh: None,
+                        tree_min,
+                        tree_max,
                     }));
                     self.nodes.insert(key, Node { state, used });
+                    self.touched.push(key);
                 }
                 Some(State::Loaded(tile)) => {
                     let Some((built, after)) = tile.refresh.as_deref_mut().and_then(|r| r.built.take()) else {
@@ -875,8 +929,8 @@ impl LargeTerrain {
         let gpu = (!mesh.indices.is_empty()).then(|| {
             let mut bytes = super::mesh_gpu_bytes(&mesh);
             let paint = match (&self.colors, colors) {
-                (Some((size, _)), Some(rgba)) => {
-                    let texture = ctx.gfx.create_texture(*size, *size, &rgba);
+                (Some((size, _)), Some(chain)) => {
+                    let texture = ctx.gfx.create_texture_with_mips(*size, *size, &chain);
                     let mut desc = ctx
                         .gfx
                         .assets3d
@@ -886,7 +940,11 @@ impl LargeTerrain {
                         .unwrap_or_default();
                     desc.texture = Some(texture);
                     #[cfg(test)]
-                    self.uploaded.push(TestUpload::Texture(texture, *size, rgba));
+                    self.uploaded.push(TestUpload::Texture(
+                        texture,
+                        *size,
+                        chain[..(*size * *size * 4) as usize].to_vec(),
+                    ));
                     let material = ctx.gfx.create_material(desc);
                     #[cfg(test)]
                     self.uploaded.push(TestUpload::Material(material, Box::new(desc)));
@@ -907,9 +965,11 @@ impl LargeTerrain {
                 bytes,
             }
         });
+        self.stamps += 1;
         TileData {
             gpu,
-            ground: Heightfield::new(&heights, self.desc.tile_size(key.level)),
+            stamp: self.stamps,
+            ground: Heightfield::from_vec(heights, self.desc.tile_size(key.level)),
             error,
             min_y,
             max_y,
@@ -982,6 +1042,77 @@ impl LargeTerrain {
         }
     }
 
+    /// Keeps every tile over the rectangles of
+    /// [`request_region`](Self::request_region), at every level, and asks
+    /// for those it lacks.
+    fn want_requests(&mut self, eye: Vec3, frame: u64) {
+        let finest = self.desc.levels - 1;
+        for r in 0..self.requests.len() {
+            let rect = self.requests[r];
+            self.stack.clear();
+            self.stack.push(Key::ROOT);
+            while let Some(key) = self.stack.pop() {
+                if !self.overlaps(key, rect) {
+                    continue;
+                }
+                if let Some(node) = self.nodes.get_mut(&key) {
+                    node.used = frame;
+                } else if !self.wanted.iter().any(|w| w.2 == key) {
+                    let distance = self.distance(key, 0.0, 0.0, eye);
+                    self.wanted.push((key.level, distance, key));
+                }
+                if key.level < finest {
+                    self.stack.extend(key.children());
+                }
+            }
+        }
+        self.requests.clear();
+    }
+
+    /// Whether `key`'s square touches `rect` (world x, z: min then max).
+    fn overlaps(&self, key: Key, [x0, z0, x1, z1]: [f64; 4]) -> bool {
+        let tile = f64::from(self.desc.size) / f64::from(1u32 << key.level);
+        let [x, z] = self.corner_f64(key);
+        x <= x1 && x + tile >= x0 && z <= z1 && z + tile >= z0
+    }
+
+    /// Brings the height bounds of the tiles loaded, freed or swapped this
+    /// update, and of their ancestors, up to date.
+    fn update_bounds(&mut self) {
+        let finest = self.desc.levels - 1;
+        for k in 0..self.touched.len() {
+            let mut key = self.touched[k];
+            let mut first = true;
+            while let Some(State::Loaded(tile)) = self.nodes.get(&key).map(|n| &n.state) {
+                let own = (tile.data.min_y, tile.data.max_y, tile.tree_min, tile.tree_max);
+                let (mut lo, mut hi) = (own.0, own.1);
+                if key.level < finest {
+                    for child in key.children() {
+                        if let Some(State::Loaded(c)) = self.nodes.get(&child).map(|n| &n.state) {
+                            lo = lo.min(c.tree_min);
+                            hi = hi.max(c.tree_max);
+                        }
+                    }
+                }
+                // Unchanged: its ancestors are too (but a tile just loaded
+                // or swapped tells its parent either way).
+                if !first && (lo, hi) == (own.2, own.3) {
+                    break;
+                }
+                if let Some(State::Loaded(tile)) = self.nodes.get_mut(&key).map(|n| &mut n.state) {
+                    tile.tree_min = lo;
+                    tile.tree_max = hi;
+                }
+                first = false;
+                if key.level == 0 {
+                    break;
+                }
+                key = key.parent();
+            }
+        }
+        self.touched.clear();
+    }
+
     /// Shows and hides tiles as chosen, and frees those not needed; returns
     /// how many were freed.
     fn apply(&mut self, ctx: &mut Ctx, frame: u64) -> u32 {
@@ -1020,6 +1151,9 @@ impl LargeTerrain {
                     frees += 1;
                 }
                 free_gpu(ctx, data.gpu);
+                if key.level > 0 {
+                    self.touched.push(key.parent());
+                }
                 if let Some(refresh) = refresh {
                     // Nothing to wait for here any more.
                     for &call in &refresh.calls {
@@ -1081,6 +1215,7 @@ impl LargeTerrain {
             if refresh.finished() {
                 tile.refresh = None;
             }
+            self.touched.push(key);
             swaps += 1;
         }
         self.refreshes.retain(|(call, _)| !self.completed.contains(call));
@@ -1176,8 +1311,11 @@ impl LargeTerrain {
                 colors.as_ref().map(|c| c.0.count),
             );
             if let Some((region, colors)) = colors {
-                let mut rgba = vec![255; region.count * region.count * 4];
-                colors(&region, &mut rgba);
+                let size = region.count;
+                let mut rgba = vec![255; size * size * 4];
+                colors(&region, &mut rgba[..]);
+                // Its mipmaps too, here rather than on the GPU at upload.
+                srgb_mip_chain(size, &mut rgba);
                 built.colors = Some(rgba);
             }
             built
@@ -1192,6 +1330,8 @@ impl LargeTerrain {
             swaps,
             update_ms,
             builds: self.builds,
+            #[cfg(feature = "physics3d")]
+            colliders: self.collider_count(),
             ..Default::default()
         };
         for (key, node) in &self.nodes {
@@ -1260,9 +1400,13 @@ impl LargeTerrain {
     /// data read before the refresh never shows. A tile refreshed again
     /// while it builds is built once more after. Tiles not loaded yet get
     /// the new data when they load; tiles outside the rectangle are not
-    /// rebuilt. A tile counts as over the rectangle when the heights its
-    /// edges' normals read (one beyond it) are. Rebuilding a tile costs
-    /// what loading it did: one tile per level over a small edit.
+    /// rebuilt. Only tiles that read a height (including the ring one
+    /// beyond their edges, for the normals) or a colour pixel inside the
+    /// rectangle are rebuilt: the others' data can't change. Rebuilding a
+    /// tile costs what loading it did. A small edit rebuilds a tile or a
+    /// few at each fine level, and none at the coarse levels whose
+    /// heights lie further apart than the edit is wide (they draw the
+    /// edit from afar no differently).
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -1283,18 +1427,26 @@ impl LargeTerrain {
             f64::from(min.y.max(max.y)) + origin.z,
         ];
         let call = self.last_refresh + 1;
-        let cells = f64::from(self.desc.resolution - 1);
         let mut tiles = 0;
         self.gone.clear();
+        let desc = self.desc;
+        let color_size = self.colors.as_ref().map(|(size, _)| *size as usize);
         for (&key, node) in &mut self.nodes {
-            let tile = f64::from(self.desc.size) / f64::from(1u32 << key.level);
-            // One height beyond the tile, at its region's spacing (half
-            // the tile's own below the finest level).
-            let per = if key.level + 1 < self.desc.levels { 2.0 } else { 1.0 };
-            let margin = tile / (cells * per);
-            let [x, z] = corner_f64(&self.desc, key);
-            let over =
-                x - margin <= hi[0] && x + tile + margin >= lo[0] && z - margin <= hi[1] && z + tile + margin >= lo[1];
+            // Only a tile that reads a height or colour inside the
+            // rectangle can change: a small edit leaves the coarse tiles,
+            // whose points lie far apart, as they are.
+            let region = region_of(&desc, key);
+            let mut over = region.reads_inside(lo, hi);
+            if !over && let Some(size) = color_size {
+                let tile = f64::from(desc.size) / f64::from(1u32 << key.level);
+                let colors = TerrainRegion {
+                    level: key.level,
+                    corner: corner_f64(&desc, key),
+                    spacing: tile / (size - 1) as f64,
+                    count: size,
+                };
+                over = colors.reads_inside(lo, hi);
+            }
             if !over {
                 continue;
             }
@@ -1317,6 +1469,101 @@ impl LargeTerrain {
             self.refreshes.push((call, tiles));
             self.stale = true;
         }
+    }
+
+    /// Keeps the finest tiles over the rectangle from `min` to `max` (x,
+    /// z, where it's drawn) loaded through the next update, with every
+    /// coarser tile over it, asking for those it lacks, whether the camera
+    /// needs them or not. Call it every frame, before
+    /// [`update`](Self::update), while a tool needs exact ground there (a
+    /// plot being levelled, a road being laid out); once
+    /// [`is_region_ready`](Self::is_region_ready) says so,
+    /// [`ground_at`](Self::ground_at), [`profile`](Self::profile) and
+    /// [`cast_ray`](Self::cast_ray) answer there from the finest level.
+    ///
+    /// The tiles load with the others, coarser and nearer first, under
+    /// [`max_loading`](LargeTerrainDesc::max_loading) and
+    /// [`max_uploads`](LargeTerrainDesc::max_uploads), and cost what the
+    /// camera's do; tiles not needed for drawing aren't drawn. A request
+    /// covers every tile over it at the finest level, so keep it to the
+    /// area the tool works on: a rectangle `w` wide holds about
+    /// `(w / finest tile + 1)²` of them.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, terrain: &mut ponko::terrain::LargeTerrain, plot: Vec2) {
+    /// let (min, max) = (plot - Vec2::splat(25.0), plot + Vec2::splat(25.0));
+    /// terrain.request_region(ctx, min, max);
+    /// terrain.update(ctx);
+    /// if terrain.is_region_ready(min, max) {
+    ///     // Exact: the finest heights, with every refresh over the plot in.
+    /// }
+    /// # }
+    /// ```
+    pub fn request_region(&mut self, ctx: &Ctx, min: Vec2, max: Vec2) {
+        let origin = ctx.gfx.world_origin().position() + self.offset.as_dvec3();
+        self.requests.push([
+            f64::from(min.x.min(max.x)) + origin.x,
+            f64::from(min.y.min(max.y)) + origin.z,
+            f64::from(min.x.max(max.x)) + origin.x,
+            f64::from(min.y.max(max.y)) + origin.z,
+        ]);
+    }
+
+    /// Whether every point of the rectangle from `min` to `max` (x, z,
+    /// where it's drawn) is answered from the finest level, with no
+    /// [`refresh_region`](Self::refresh_region) over it still on the way:
+    /// what [`ground_at`](Self::ground_at), [`profile`](Self::profile) and
+    /// [`cast_ray`](Self::cast_ray) say there is then the terrain at full
+    /// resolution, as the fill function gives it now. Parts of the
+    /// rectangle outside the terrain don't count. See
+    /// [`request_region`](Self::request_region).
+    #[must_use]
+    pub fn is_region_ready(&self, min: Vec2, max: Vec2) -> bool {
+        let total = self.total_origin();
+        let finest = self.desc.levels - 1;
+        let side = 1u32 << finest;
+        let tile = f64::from(self.desc.size) / f64::from(side);
+        let index = |v: f32, origin: f64, corner: f32| {
+            let t = (f64::from(v) + origin - f64::from(corner)) / tile;
+            t.floor().clamp(0.0, f64::from(side - 1)) as u32
+        };
+        let (lo_x, hi_x) = (min.x.min(max.x), min.x.max(max.x));
+        let (lo_z, hi_z) = (min.y.min(max.y), min.y.max(max.y));
+        let rect = [
+            f64::from(lo_x) + total.x,
+            f64::from(lo_z) + total.z,
+            f64::from(hi_x) + total.x,
+            f64::from(hi_z) + total.z,
+        ];
+        if !self.overlaps(Key::ROOT, rect) {
+            return true;
+        }
+        let (x0, x1) = (
+            index(lo_x, total.x, self.desc.corner.x),
+            index(hi_x, total.x, self.desc.corner.x),
+        );
+        let (z0, z1) = (
+            index(lo_z, total.z, self.desc.corner.y),
+            index(hi_z, total.z, self.desc.corner.y),
+        );
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                let mut key = Key { level: finest, x, z };
+                match self.nodes.get(&key).map(|n| &n.state) {
+                    Some(State::Loaded(t)) if t.refresh.is_none() => {}
+                    _ => return false,
+                }
+                // Answers come down the chain of loaded tiles from the root.
+                while key.level > 0 {
+                    key = key.parent();
+                    if !matches!(self.nodes.get(&key).map(|n| &n.state), Some(State::Loaded(_))) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
     }
 
     /// What it holds and what the last update did.
@@ -1385,17 +1632,14 @@ impl LargeTerrain {
     /// anything there has loaded.
     #[must_use]
     pub fn height_at(&self, x: f32, z: f32) -> Option<f32> {
-        let tile = self.finest_tile_at(x, z)?;
-        let h = tile.heightfield.height_at(x - tile.corner.x, z - tile.corner.z)?;
-        Some(h + tile.corner.y)
+        self.ground_at(x, z).map(|g| g.point.y)
     }
 
     /// Which way the ground faces at `(x, z)`, from the finest loaded tile
     /// (see [`Heightfield::normal_at`]).
     #[must_use]
     pub fn normal_at(&self, x: f32, z: f32) -> Option<Vec3> {
-        let tile = self.finest_tile_at(x, z)?;
-        tile.heightfield.normal_at(x - tile.corner.x, z - tile.corner.z)
+        self.ground_at(x, z).map(|g| g.normal)
     }
 
     /// An offset of the terrain's own, for a game that keeps an origin of
@@ -1429,6 +1673,8 @@ impl LargeTerrain {
                 transform.position = self.drawn_corner(key);
             }
         }
+        #[cfg(feature = "physics3d")]
+        self.place_colliders(ctx);
     }
 
     /// Its own offset (see [`set_offset`](Self::set_offset)); zero at first.
@@ -1458,9 +1704,11 @@ impl LargeTerrain {
     }
 
     /// Despawns every tile's entity, frees its mesh (and colour image and
-    /// material) and drops the tiles still building and the refreshes on
-    /// the way. The next update starts again from the root.
+    /// material), despawns its colliders (with `physics3d`) and drops the
+    /// tiles still building and the refreshes on the way. The next update starts again from the root.
     pub fn clear(&mut self, ctx: &mut Ctx) {
+        #[cfg(feature = "physics3d")]
+        self.clear_colliders(ctx);
         for (_, node) in self.nodes.drain() {
             if let State::Loaded(tile) = node.state {
                 let Loaded {
@@ -1478,6 +1726,8 @@ impl LargeTerrain {
         self.wanted.clear();
         self.refreshes.clear();
         self.completed.clear();
+        self.touched.clear();
+        self.requests.clear();
         self.stale = false;
         self.stats = LargeTerrainStats {
             builds: self.builds,
@@ -1538,18 +1788,39 @@ impl LargeTerrain {
     /// The heights to ask for to build `key`: one beyond the tile on every
     /// side, at half its spacing below the finest level.
     fn region(&self, key: Key) -> TerrainRegion {
-        let cells = (self.desc.resolution - 1) as usize;
-        let tile = f64::from(self.desc.size) / f64::from(1u32 << key.level);
-        let finer = key.level + 1 < self.desc.levels;
-        let per = if finer { 2 } else { 1 };
-        let spacing = tile / (cells * per) as f64;
-        let [x, z] = self.corner_f64(key);
-        TerrainRegion {
-            level: key.level,
-            corner: [x - spacing, z - spacing],
-            spacing,
-            count: cells * per + 3,
-        }
+        region_of(&self.desc, key)
+    }
+}
+
+/// [`LargeTerrain::region`] for a terrain of `desc`.
+fn region_of(desc: &LargeTerrainDesc, key: Key) -> TerrainRegion {
+    let cells = (desc.resolution - 1) as usize;
+    let tile = f64::from(desc.size) / f64::from(1u32 << key.level);
+    let finer = key.level + 1 < desc.levels;
+    let per = if finer { 2 } else { 1 };
+    let spacing = tile / (cells * per) as f64;
+    let [x, z] = corner_f64(desc, key);
+    TerrainRegion {
+        level: key.level,
+        corner: [x - spacing, z - spacing],
+        spacing,
+        count: cells * per + 3,
+    }
+}
+
+impl TerrainRegion {
+    /// Whether any of its points lies in the rectangle from `lo` to `hi`
+    /// (world x, z), or within rounding of it: the fill function gets each
+    /// point in `f32`.
+    fn reads_inside(&self, lo: [f64; 2], hi: [f64; 2]) -> bool {
+        (0..2).all(|k| {
+            let slack = 1e-6 * (lo[k].abs().max(hi[k].abs()) + self.spacing);
+            let first = ((lo[k] - slack - self.corner[k]) / self.spacing).ceil().max(0.0);
+            let last = ((hi[k] + slack - self.corner[k]) / self.spacing)
+                .floor()
+                .min((self.count - 1) as f64);
+            first <= last
+        })
     }
 }
 
@@ -1570,6 +1841,53 @@ fn tile_arrived(refreshes: &mut [(u64, u32)], completed: &mut Vec<u64>, call: u6
         if *left == 0 && !completed.contains(&call) {
             completed.push(call);
         }
+    }
+}
+
+/// Adds the mipmaps of the `size` × `size` sRGB RGBA image in `rgba` after
+/// it: each level half as large as the last (rounded down, at least 1),
+/// down to 1 × 1, each pixel the mean of the 2 × 2 above it in linear
+/// light (alpha as it is), as the GPU's mipmaps of a colour image are.
+fn srgb_mip_chain(size: usize, rgba: &mut Vec<u8>) {
+    let decode: [f32; 256] = std::array::from_fn(|v| {
+        let c = v as f32 / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    let encode = |l: f32| {
+        let c = if l <= 0.003_130_8 {
+            l * 12.92
+        } else {
+            1.055 * l.powf(1.0 / 2.4) - 0.055
+        };
+        (c * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+    };
+    rgba.reserve(rgba.len() / 3 + 4);
+    let (mut from, mut side) = (0, size);
+    while side > 1 {
+        let half = (side / 2).max(1);
+        let start = rgba.len();
+        for y in 0..half {
+            for x in 0..half {
+                let mut sum = [0.0f32; 4];
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let (sx, sy) = ((2 * x + dx).min(side - 1), (2 * y + dy).min(side - 1));
+                    let p = from + (sy * side + sx) * 4;
+                    for (c, s) in sum.iter_mut().take(3).enumerate() {
+                        *s += decode[rgba[p + c] as usize];
+                    }
+                    sum[3] += f32::from(rgba[p + 3]);
+                }
+                for &s in &sum[..3] {
+                    rgba.push(encode(s * 0.25));
+                }
+                rgba.push((sum[3] * 0.25 + 0.5) as u8);
+            }
+        }
+        (from, side) = (start, half);
     }
 }
 
@@ -1836,6 +2154,29 @@ mod tests {
         });
         assert_eq!(parent.spacing(), desc.finest_spacing());
         assert_eq!(parent.point(1, 1), left.point(1, 1));
+    }
+
+    #[test]
+    fn colour_mipmaps_average_in_linear_light_down_to_one_pixel() {
+        // 5 × 5 (odd sizes round down): 5, 2, 1.
+        let mut rgba = vec![200u8; 5 * 5 * 4];
+        srgb_mip_chain(5, &mut rgba);
+        assert_eq!(rgba.len(), (25 + 4 + 1) * 4);
+        assert!(rgba.iter().all(|&v| v == 200), "one colour stays that colour");
+        // Black and white pixels average to half the light: sRGB 188, not 128.
+        let mut checker: Vec<u8> = (0..4 * 4)
+            .flat_map(|k| {
+                if (k % 4 + k / 4) % 2 == 0 {
+                    [0, 0, 0, 255]
+                } else {
+                    [255, 255, 255, 255]
+                }
+            })
+            .collect();
+        srgb_mip_chain(4, &mut checker);
+        assert_eq!(checker.len() as u64, crate::inventory::mip_chain_bytes(4, 4, 4));
+        let last = &checker[checker.len() - 4..];
+        assert_eq!(last, &[188, 188, 188, 255]);
     }
 
     #[test]

@@ -6,7 +6,10 @@
 //! submitting) is timed on the CPU, then the GPU is waited for. No window
 //! is opened. A second benchmark times only the CPU work the render origin
 //! adds to (collecting particles, trails and ribbons), from zero and from
-//! the origin. Run explicitly, in release:
+//! the origin. A third times the same frame with a target camera (into a
+//! 512 x 512 render target) and a second window view (split screen), which
+//! camera-relative rendering measures from render origins of their own.
+//! Run explicitly, in release:
 //! `cargo test --release --lib --features 3d camera_relative_ -- --ignored --nocapture`
 use super::render_test_support as support;
 use crate::d3::{Line as Line3D, ParticleEmitter, ParticleSettings, Text as Text3D, Trail, Transform as Transform3D};
@@ -36,7 +39,17 @@ fn percentile(values: &mut [f64], p: f64) -> f64 {
     values[((values.len() - 1) as f64 * p).round() as usize]
 }
 
-fn run(relative: bool) -> Option<Row> {
+/// The views a frame draws besides the main one.
+#[derive(Clone, Copy, PartialEq)]
+enum Views {
+    /// The main view alone.
+    Main,
+    /// A target camera into a 512 x 512 render target, and the window split
+    /// between the main camera and a second view.
+    TargetAndWindow,
+}
+
+fn run(relative: bool, views: Views) -> Option<Row> {
     let gpu = support::gpu()?;
     let device = gpu.device.clone();
     let mut ctx = crate::ctx::Ctx::new(1.0 / 60.0, glam::Vec2::new(SIZE.0 as f32, SIZE.1 as f32));
@@ -93,6 +106,7 @@ fn run(relative: bool) -> Option<Row> {
             },
         ));
     }
+    let target = (views == Views::TargetAndWindow).then(|| ctx.gfx.create_render_target(512, 512));
     let mut times = (Vec::new(), Vec::new());
     for frame in 0..WARM_UP + FRAMES {
         let t = frame as f32 * DT;
@@ -132,6 +146,23 @@ fn run(relative: bool) -> Option<Row> {
         camera.look_at(camera.position + vec3(0.0, -4.0, -12.0));
         camera.far = 300.0;
         ctx.scene3d.camera = camera;
+        if let Some(target) = target {
+            // The target camera looks the other way; the second view from
+            // the other side, 20 m further along the line.
+            let mut back = camera;
+            back.look_at(camera.position + vec3(0.0, -4.0, 12.0));
+            ctx.scene3d.passes.target_cameras.clear();
+            ctx.scene3d
+                .passes
+                .target_cameras
+                .push(crate::render::TargetCamera::new(back, target));
+            ctx.scene3d.camera.rect = crate::camera::Viewport::split(2, 0);
+            let mut second = camera;
+            second.position.x += 20.0;
+            second.rect = crate::camera::Viewport::split(2, 1);
+            ctx.scene3d.views.clear();
+            ctx.scene3d.views.push(crate::d3::View::new(second));
+        }
         let start = std::time::Instant::now();
         ctx.render_frame();
         let cpu = start.elapsed();
@@ -154,10 +185,20 @@ fn run(relative: bool) -> Option<Row> {
 #[test]
 #[ignore = "a benchmark: run it in release with --ignored --nocapture"]
 fn camera_relative_frame_benchmark() {
+    benchmark(Views::Main);
+}
+
+#[test]
+#[ignore = "a benchmark: run it in release with --ignored --nocapture"]
+fn camera_relative_views_frame_benchmark() {
+    benchmark(Views::TargetAndWindow);
+}
+
+fn benchmark(views: Views) {
     for relative in [false, true] {
         let mut best: Option<Row> = None;
         for _ in 0..ROUNDS {
-            let Some(row) = run(relative) else {
+            let Some(row) = run(relative, views) else {
                 return;
             };
             if best.is_none_or(|b| row.frame < b.frame) {

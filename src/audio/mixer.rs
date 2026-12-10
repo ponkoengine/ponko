@@ -543,11 +543,24 @@ impl Audio {
     /// # }
     /// ```
     pub fn play_on(&mut self, sound: Sound, params: SoundParams, bus: AudioBus, effects: AudioEffects) -> Playing {
+        self.play_from(sound, params, bus, effects, 0.0)
+    }
+
+    /// [`play_on`](Self::play_on), `from` seconds into the sound (wrapped
+    /// into a looping sound's loop). A start past 0 fades in.
+    pub(crate) fn play_from(
+        &mut self,
+        sound: Sound,
+        params: SoundParams,
+        bus: AudioBus,
+        effects: AudioEffects,
+        from: f64,
+    ) -> Playing {
         let playing = if self.silent_output() {
             self.silent += 1;
             Playing(self.silent)
         } else {
-            Playing(self.backend.play_on(sound.id, params, bus, effects.validated()))
+            Playing(self.backend.play_from(sound.id, params, bus, effects.validated(), from))
         };
         if self.replaying {
             return playing;

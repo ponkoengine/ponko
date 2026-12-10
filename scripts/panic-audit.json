@@ -935,6 +935,12 @@
     "reason": "The clipboard is created on the lines just above.",
     "site": "src/game/window_service.rs:243"
   },
+  "src/gfx.rs:01ec4dff92384d4f": {
+    "classification": "invariant",
+    "construction": "debug_assert_eq!(chain.len() as u64, crate::inventory::mip_chain_bytes(width, height, 4))",
+    "reason": "Crate-internal: the only caller (LargeTerrain's tile upload) passes the chain srgb_mip_chain built for exactly this size; the renderer also stops at a short chain instead of reading past it.",
+    "site": "src/gfx.rs:1447"
+  },
   "src/gfx.rs:18792468ded15963": {
     "classification": "caller-contract",
     "construction": "assert!( width > 0 && height > 0, \"ponko: texture size must not be zero (got {width} x {height})\" )",
@@ -3347,6 +3353,12 @@
     "reason": "set_instance_path_time with a time that isn't finite: documented under Panics, names the value and the fix; should_panic test in tests/instance_paths.rs.",
     "site": "src/three/paths.rs:1078"
   },
+  "src/three/planet/globe.rs:1245786035cf983b": {
+    "classification": "forwarded-error",
+    "construction": "panic!(\"ponko: Planet::new: {e}\")",
+    "reason": "Planet::new re-raises try_new's error, whose message names the field that doesn't fit and its valid range; documented under Panics, tested by new_names_a_bad_resolution in tests/planet.rs",
+    "site": "src/three/planet/globe.rs:700"
+  },
   "src/three/post.rs:ca854b5d77ec04cc": {
     "classification": "caller-contract",
     "construction": "assert!( (2..=64).contains(&n), \"a lookup table has 2 to 64 steps per color, not {n}\" )",
@@ -3514,6 +3526,12 @@
     "construction": ".expect(\"still there\")",
     "reason": "mesh_step looked the mesh up just above and nothing between removes it (the decode's result is only taken)",
     "site": "src/three/streamed.rs:264"
+  },
+  "src/three/terrain.rs:1206d6ae17a77f97": {
+    "classification": "invariant",
+    "construction": "debug_assert!(n >= 2 && n * n == heights.len() && size > 0.0)",
+    "reason": "Crate-internal: the only caller (LargeTerrain's tile upload) passes a tile's size x size heights, checked when the description was made, and a tile size above 0.",
+    "site": "src/three/terrain.rs:560"
   },
   "src/three/terrain.rs:37902fbeda39796f": {
     "classification": "caller-contract",

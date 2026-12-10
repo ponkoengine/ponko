@@ -308,7 +308,7 @@ impl SystemView<'_> {
 
     // The shortcuts `Ctx` has, for the services a view offers.
 
-    /// As [`Ctx::dt`]: the fixed step (times the interval) in simulation
+    /// As `ctx.time.dt()` ([`Ctx::time`](crate::ctx::Ctx::time)): the fixed step (times the interval) in simulation
     /// phases, the frame time in frame phases. Needs `Service::Time`.
     #[track_caller]
     #[must_use]
@@ -325,35 +325,35 @@ impl SystemView<'_> {
         self.random
     }
 
-    /// As [`Ctx::key_down`]. Needs `Service::Input`.
+    /// As [`Input::key_down`](crate::input::Input::key_down). Needs `Service::Input`.
     #[track_caller]
     #[must_use]
     pub fn key_down(&self, key: Key) -> bool {
         self.input.key_down(key)
     }
 
-    /// As [`Ctx::key_pressed`]. Needs `Service::Input`.
+    /// As [`Input::key_pressed`](crate::input::Input::key_pressed). Needs `Service::Input`.
     #[track_caller]
     #[must_use]
     pub fn key_pressed(&self, key: Key) -> bool {
         self.input.key_pressed(key)
     }
 
-    /// As [`Ctx::key_released`]. Needs `Service::Input`.
+    /// As [`Input::key_released`](crate::input::Input::key_released). Needs `Service::Input`.
     #[track_caller]
     #[must_use]
     pub fn key_released(&self, key: Key) -> bool {
         self.input.key_released(key)
     }
 
-    /// As [`Ctx::mouse_pos`]. Needs `Service::Input`.
+    /// As [`Input::mouse_pos`](crate::input::Input::mouse_pos). Needs `Service::Input`.
     #[track_caller]
     #[must_use]
     pub fn mouse_pos(&self) -> Vec2 {
         self.input.mouse_pos()
     }
 
-    /// As [`Ctx::play_sound`]. Needs `Service::Audio` written.
+    /// As [`Audio::play`](crate::audio::Audio::play). Needs `Service::Audio` written.
     #[track_caller]
     pub fn play_sound(&mut self, sound: Sound) -> Playing {
         self.audio.play(sound)
