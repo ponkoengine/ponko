@@ -50,10 +50,12 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [skinning](skinning.rs) | Procedural tentacles: skinned meshes built in code | `3d` |
 | [crowd](crowd.rs) | 10,000 animated people in one crowd | `3d` |
 | [crowd_animals](crowd_animals.rs) | Five kinds of animals in crowds, rigs and clips built in code: grazers and flapping birds, a tint and trim colour each | `3d` |
+| [path_instances](path_instances.rs) | 4,000 cars on a grid of streets and 400 birds circling above, moved along paths on the GPU | `3d` |
 | [particles](particles.rs) | CPU billboard particles | `3d` |
 | [ribbons](ribbons.rs) | Ribbon trails, lines and decals | `3d` |
 | [stylized_sky](stylized_sky.rs) | A painted sky shader through a day | `3d` |
 | [sky_kit](sky_kit/) | The ready-made sky: clouds, their shadows, a moon and stars | `3d` |
+| [precipitation](precipitation/) | Rain and snow round the camera, kept out from under a roof, wetting and whitening the ground | `3d` |
 | [reflection_refresh](reflection_refresh.rs) | Reflection probes that refresh themselves as the sun moves | `3d` |
 | [terrain](terrain/) | Heightfield terrain with blended ground and a lake | `3d` |
 | [streaming](streaming.rs) | An endless landscape streamed in around the camera | `3d` |
@@ -117,6 +119,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [net_replication](net_replication.rs) | Snapshot interpolation, authority and interest by distance | – |
 | [net_prediction](net_prediction.rs) | Client prediction and reconciliation over a bad link | – |
 | [lockstep](lockstep.rs) | Lockstep multiplayer: every window runs the same simulation | – |
+| [lockstep_server](lockstep_server.rs) | A dedicated lockstep server for a game whose state lives outside the ECS: desync checks, reports and resyncs | – |
 | [net_arena](net_arena/) | Orb Arena, the multiplayer reference game: a server, clients and bots | – |
 | [net_webrtc](net_webrtc.rs) | Byte messages peer to peer over WebRTC | `webrtc` |
 

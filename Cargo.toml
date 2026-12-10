@@ -828,6 +828,10 @@ name = "sky_kit"
 required-features = ["3d"]
 
 [[example]]
+name = "precipitation"
+required-features = ["3d"]
+
+[[example]]
 name = "web_smoke_3d"
 required-features = ["3d"]
 
@@ -883,6 +887,10 @@ required-features = ["3d"]
 
 [[example]]
 name = "crowd"
+required-features = ["3d"]
+
+[[example]]
+name = "path_instances"
 required-features = ["3d"]
 
 [[example]]

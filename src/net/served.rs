@@ -51,10 +51,11 @@ use std::time::Duration;
 use ponko_ecs::World;
 use serde::de::DeserializeOwned;
 
+use super::desync::{Check, DesyncLog, StateHash, StateSections};
 use super::{
-    BYE, CHECK, CHUNK_RESEND, Check, Desync, FLUSH_PACKETS, HELLO, JoinProgress, Local, LoopbackLink, MAGIC, MAX_DELAY,
+    BYE, CHECK, CHUNK_RESEND, FLUSH_PACKETS, HELLO, JoinProgress, Local, LoopbackLink, MAGIC, MAX_DELAY,
     MAX_INPUT_BYTES, Net, NetState, NetStats, PACKET, PlayerChange, REJECT, RESEND, Reader, Role, SNAP_ACK, Session,
-    Transport, Udp, VERSION, WINDOW, join, random_secret,
+    Transport, Udp, VERSION, WINDOW, desync, join, random_secret,
 };
 use crate::perf::Instant;
 
@@ -743,13 +744,13 @@ impl Server {
         ((now - self.epoch).as_millis() % u128::from(u32::MAX - 1)) as u32 + 1
     }
 
-    fn poll(&mut self, now: Instant, checksum_every: u32, desync: &mut Option<Desync>) {
+    fn poll(&mut self, now: Instant, checksum_every: u32, log: &mut DesyncLog) {
         if let Some(e) = self.transport.error() {
             eprintln!("ponko lockstep: the server's transport failed: {e}");
         }
         while let Some((from, n)) = self.transport.recv(&mut self.buf) {
             let packet = std::mem::take(&mut self.buf);
-            self.receive(from, &packet[..n], now, checksum_every, desync);
+            self.receive(from, &packet[..n], now, checksum_every, log);
             self.buf = packet;
         }
         while let Some((addr, why)) = self.transport.departed() {
@@ -773,14 +774,7 @@ impl Server {
         }
     }
 
-    fn receive(
-        &mut self,
-        from: SocketAddr,
-        packet: &[u8],
-        now: Instant,
-        checksum_every: u32,
-        desync: &mut Option<Desync>,
-    ) {
+    fn receive(&mut self, from: SocketAddr, packet: &[u8], now: Instant, checksum_every: u32, log: &mut DesyncLog) {
         let mut r = Reader(packet);
         if r.take(4) != Some(&MAGIC[..]) || r.u8() != Some(VERSION) {
             return;
@@ -804,14 +798,13 @@ impl Server {
             (CHECK, Some(i)) => {
                 let Some(check) = Check::read(&mut r) else { return };
                 let player = self.remotes[i].player;
-                if desync.is_some() {
+                if log.first.is_some() {
                     return;
                 }
                 match self.own_checks.iter().find(|c| c.tick == check.tick) {
                     Some(own) => {
-                        *desync = own.compare(&check, player);
-                        if let Some(d) = desync.as_ref() {
-                            eprintln!("ponko lockstep: {d}");
+                        if let Some(d) = own.compare(&check, player) {
+                            log.found(d, own, &check, 0);
                         }
                     }
                     None => {
@@ -1013,8 +1006,8 @@ impl Server {
         }
     }
 
-    fn ready(&mut self, tick: u64, now: Instant, turn: ServerTurn, desync: &mut Option<Desync>) -> bool {
-        self.poll(now, turn.checksum_every, desync);
+    fn ready(&mut self, tick: u64, now: Instant, turn: ServerTurn, log: &mut DesyncLog) -> bool {
+        self.poll(now, turn.checksum_every, log);
         let (start, t0) = *self.clock.get_or_insert((now, tick));
         let since = tick.saturating_sub(t0);
         let due = start + self.tick_len.saturating_mul(u32::try_from(since).unwrap_or(u32::MAX));
@@ -1262,11 +1255,12 @@ impl Server {
 
     /// After tick `tick` ran: captures the state for clients waiting to
     /// join (they are present from the next tick) and compares worlds.
-    fn end_tick(&mut self, world: &World, tick: u64, end: EndTurn) {
+    fn end_tick(&mut self, world: &World, tick: u64, mut end: EndTurn) {
         if self.capture_wanted && self.capturing.is_none() {
             self.capture_wanted = false;
             self.joins += 1;
-            let capture = join::Capture::take(self.joins, world, tick + 1, 0, end.join_state, false);
+            let sections = desync::game_sections(world, end.state_hash.as_deref_mut(), end.sections).to_vec();
+            let capture = join::Capture::take(self.joins, world, tick + 1, 0, end.join_state, false, sections);
             *end.join_stats = Some(join::JoinStats {
                 tick: tick + 1,
                 capture: capture.capture,
@@ -1292,7 +1286,7 @@ impl Server {
         if end.checksum_every == 0 || !(tick + 1).is_multiple_of(u64::from(end.checksum_every)) {
             return;
         }
-        let check = Check::of(world, tick);
+        let check = Check::of(world, tick, 0, end.state_hash, end.sections, end.log.dumps());
         self.begin(CHECK);
         check.write(&mut self.out);
         for i in 0..self.remotes.len() {
@@ -1301,21 +1295,19 @@ impl Server {
                 self.emit(addr);
             }
         }
-        if end.desync.is_none() {
-            let mut found = None;
+        if end.log.first.is_none() {
+            let (log, me) = (end.log, end.me);
+            let mut found = false;
             self.their_checks.retain(|(player, theirs)| {
                 if theirs.tick != check.tick {
                     return theirs.tick > check.tick;
                 }
-                if found.is_none() {
-                    found = check.compare(theirs, *player);
+                if !found && let Some(d) = check.compare(theirs, *player) {
+                    found = true;
+                    log.found(d, &check, theirs, me);
                 }
                 false
             });
-            if let Some(d) = &found {
-                eprintln!("ponko lockstep: {d}");
-            }
-            *end.desync = found;
         }
         self.own_checks.push_back(check);
         if self.own_checks.len() > 16 {
@@ -1368,7 +1360,10 @@ fn take_input(
 /// What the end of a tick needs of the `Net` around the session.
 struct EndTurn<'a> {
     checksum_every: u32,
-    desync: &'a mut Option<Desync>,
+    log: &'a mut DesyncLog,
+    me: usize,
+    state_hash: Option<&'a mut dyn StateHash>,
+    sections: &'a mut StateSections,
     join_state: Option<&'a mut dyn join::JoinState>,
     join_stats: &'a mut Option<join::JoinStats>,
 }
@@ -1497,13 +1492,13 @@ impl Client {
         self.transport.send(self.host, &self.out);
     }
 
-    fn poll(&mut self, now: Instant, desync: &mut Option<Desync>) {
+    fn poll(&mut self, now: Instant, log: &mut DesyncLog) {
         if let Some(e) = self.transport.error() {
             self.error.get_or_insert(e);
         }
         while let Some((from, n)) = self.transport.recv(&mut self.buf) {
             let packet = std::mem::take(&mut self.buf);
-            self.receive(from, &packet[..n], now, desync);
+            self.receive(from, &packet[..n], now, log);
             self.buf = packet;
         }
         while let Some((addr, why)) = self.transport.departed() {
@@ -1513,7 +1508,7 @@ impl Client {
         }
     }
 
-    fn receive(&mut self, from: SocketAddr, packet: &[u8], now: Instant, desync: &mut Option<Desync>) {
+    fn receive(&mut self, from: SocketAddr, packet: &[u8], now: Instant, log: &mut DesyncLog) {
         let mut r = Reader(packet);
         if from != self.host || r.take(4) != Some(&MAGIC[..]) || r.u8() != Some(VERSION) {
             return;
@@ -1586,14 +1581,13 @@ impl Client {
             }
             CHECK => {
                 let Some(check) = Check::read(&mut r) else { return };
-                if desync.is_some() {
+                if log.first.is_some() {
                     return;
                 }
                 match self.own_checks.iter().find(|c| c.tick == check.tick) {
                     Some(own) => {
-                        *desync = own.compare(&check, 0);
-                        if let Some(d) = desync.as_ref() {
-                            eprintln!("ponko lockstep: {d}");
+                        if let Some(d) = own.compare(&check, 0) {
+                            log.found(d, own, &check, self.player);
                         }
                     }
                     None => {
@@ -1979,7 +1973,7 @@ impl Net {
             pending,
             checksum_every,
             timeout,
-            desync,
+            log,
             arrival,
             join_stats,
             waits,
@@ -1998,7 +1992,7 @@ impl Net {
                         checksum_every: *checksum_every,
                         timeout: *timeout,
                     },
-                    desync,
+                    log,
                 );
                 if let Some((bytes, encode)) = server.finished_capture.take()
                     && let Some(stats) = join_stats.as_mut()
@@ -2009,11 +2003,12 @@ impl Net {
                 Ok(ran)
             }
             Served::Client(client) => client_ready(
-                client, tick, now, current, changes, pending, *timeout, desync, arrival, join_stats,
+                client, tick, now, current, changes, pending, *timeout, log, arrival, join_stats,
             ),
         };
         match result {
             Ok(true) => {
+                log.tick_ran();
                 *waits = 0;
                 true
             }
@@ -2048,7 +2043,10 @@ impl Net {
         let Net {
             served,
             checksum_every,
-            desync,
+            log,
+            player,
+            state_hash,
+            sections,
             join_state,
             join_stats,
             ..
@@ -2060,7 +2058,10 @@ impl Net {
                 tick,
                 EndTurn {
                     checksum_every: *checksum_every,
-                    desync,
+                    log,
+                    me: *player,
+                    state_hash: state_hash.as_deref_mut(),
+                    sections,
                     join_state: join_state.as_deref_mut(),
                     join_stats,
                 },
@@ -2070,17 +2071,15 @@ impl Net {
                 if every == 0 || !(tick + 1).is_multiple_of(u64::from(every)) {
                     return;
                 }
-                let check = Check::of(world, tick);
+                let check = Check::of(world, tick, 0, state_hash.as_deref_mut(), sections, log.dumps());
                 c.begin(CHECK);
                 check.write(&mut c.out);
                 c.emit();
-                if desync.is_none()
+                if log.first.is_none()
                     && let Some(at) = c.their_checks.iter().position(|t| t.tick == check.tick)
+                    && let Some(d) = check.compare(&c.their_checks[at], 0)
                 {
-                    *desync = check.compare(&c.their_checks[at], 0);
-                    if let Some(d) = desync.as_ref() {
-                        eprintln!("ponko lockstep: {d}");
-                    }
+                    log.found(d, &check, &c.their_checks[at], *player);
                 }
                 c.their_checks.retain(|t| t.tick > check.tick);
                 c.own_checks.push_back(check);
@@ -2135,7 +2134,7 @@ impl Net {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     let end = Instant::now() + super::LINGER.min(timeout);
-                    let mut desync = None;
+                    let mut desync = DesyncLog::default();
                     loop {
                         let now = Instant::now();
                         s.poll(now, 0, &mut desync);
@@ -2177,11 +2176,11 @@ fn client_ready(
     changes: &mut Vec<PlayerChange>,
     pending: &mut Vec<u8>,
     timeout: Duration,
-    desync: &mut Option<Desync>,
+    log: &mut DesyncLog,
     arrival: &mut Option<join::Arrival>,
     join_stats: &mut Option<join::JoinStats>,
 ) -> Result<bool, String> {
-    c.poll(now, desync);
+    c.poll(now, log);
     if let Some(e) = c.error.take() {
         return Err(e);
     }
@@ -2352,7 +2351,7 @@ mod tests {
         packet.extend([VERSION, REJECT, DROPPED_BEHIND]);
         packet.extend_from_slice(&45u64.to_le_bytes());
         packet.extend_from_slice(&30u64.to_le_bytes());
-        let mut desync = None;
+        let mut desync = DesyncLog::default();
         // Another sender's refusal changes nothing.
         c.receive(
             SocketAddr::from(([127, 0, 0, 1], 9)),

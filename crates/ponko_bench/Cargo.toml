@@ -68,6 +68,10 @@ name = "saves"
 path = "src/bin/saves.rs"
 
 [[bin]]
+name = "capture"
+path = "src/bin/capture.rs"
+
+[[bin]]
 name = "replication"
 path = "src/bin/replication.rs"
 

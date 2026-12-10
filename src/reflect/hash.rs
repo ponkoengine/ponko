@@ -309,14 +309,16 @@ impl WorldHashParts {
     /// are the only allocations).
     #[must_use]
     pub fn of(world: &World) -> Self {
-        let mut total = 0u64;
         let mut parts = Vec::new();
-        each_part(world, |name, sum| {
-            total = total.wrapping_add(sum);
-            if sum != 0 {
-                parts.push((name.to_string(), sum));
-            }
-        });
+        part_sums(world, Parts::All, &mut parts);
+        Self::from_sums(parts)
+    }
+
+    /// The hash of parts whose sums [`part_sums`] gave (in any order, from
+    /// any number of calls).
+    pub(super) fn from_sums(mut parts: Vec<(String, u64)>) -> Self {
+        let total = parts.iter().fold(0u64, |t, (_, sum)| t.wrapping_add(*sum));
+        parts.retain(|(_, sum)| *sum != 0);
         parts.sort_unstable();
         WorldHashParts {
             total: mix(total),
@@ -368,10 +370,37 @@ impl std::fmt::Display for PartName<'_> {
 /// Calls `f` with each part's name (components by name, resources as
 /// `resource:Name`) and the sum of its values' hashes.
 fn each_part(world: &World, mut f: impl FnMut(PartName<'_>, u64)) {
+    each_part_of(world, Parts::All, &mut f);
+}
+
+/// Which parts of a world [`part_sums`] hashes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Parts {
+    /// Components and resources.
+    All,
+    /// The reflected components only.
+    Components,
+    /// The reflected resources only.
+    Resources,
+}
+
+/// Appends the named sum of each part of `world` that `which` picks:
+/// [`WorldHashParts::from_sums`] makes the hash of them. A capture hashes
+/// the resources at the capture and the components later, from its copy.
+pub(super) fn part_sums(world: &World, which: Parts, into: &mut Vec<(String, u64)>) {
+    each_part_of(world, which, &mut |name, sum| into.push((name.to_string(), sum)));
+}
+
+fn each_part_of(world: &World, which: Parts, f: &mut dyn FnMut(PartName<'_>, u64)) {
     let Some(reg) = registry(world) else { return };
-    for c in &reg.list {
-        let seed = name_seed(&c.name);
-        f(PartName::Component(&c.name), component_sum(world, reg, c, seed));
+    if which != Parts::Resources {
+        for c in &reg.list {
+            let seed = name_seed(&c.name);
+            f(PartName::Component(&c.name), component_sum(world, reg, c, seed));
+        }
+    }
+    if which == Parts::Components {
+        return;
     }
     for r in &reg.resources {
         let seed = name_seed(&r.name) ^ 0x5245_534F_5552_4345;

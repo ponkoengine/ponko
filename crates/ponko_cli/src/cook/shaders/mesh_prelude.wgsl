@@ -74,6 +74,7 @@ struct Frame {
     fog_tint: array<vec4<f32>, 2>, // the height fog's tint toward the sun and away from it (rgb); [0].w: 1 when either isn't white
     terrain_height: array<vec4<f32>, 2>, // the terrain height map: [0] corner x, corner z, 1 / width, 1 / depth (0 without a map); [1] steps along x, steps along z, the height outside, 0
     render_origin: vec4<f32>, // xyz: camera-relative rendering's render origin (see ponko_render_origin), 0 with it off; w: 0
+    weather: vec4<f32>,   // the rain and snow (see ponko_weather): intensity, wetness, snow cover, 0
 };
 
 struct MaterialData {
@@ -264,6 +265,14 @@ fn drawing_last_frame() -> bool {
 // pattern fixed to the world (at the precision of the absolute position).
 fn ponko_render_origin() -> vec3<f32> {
     return frame.render_origin.xyz;
+}
+
+// What the rain and snow (`SceneSettings::precipitation`) have done, each 0
+// to 1: x how hard it falls now, y how wet things are, z how much snow lies;
+// w is 0. A material darkens and glosses with y, or whitens its tops with z.
+// All zero until precipitation is set.
+fn ponko_weather() -> vec4<f32> {
+    return frame.weather;
 }
 
 // This model's own emissive strength: a `ModelEmissive` on its entity, or

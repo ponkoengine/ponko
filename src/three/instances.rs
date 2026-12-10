@@ -241,6 +241,11 @@ pub(crate) struct Batch {
     /// are set already; their spheres and cells are worked out, and the
     /// renderer told, once a frame (`Assets3D::flush_instance_moves`).
     pub moved: Vec<u32>,
+    /// For a batch whose instances travel along paths
+    /// ([`Graphics::create_path_batch`]): the paths, each instance's motion
+    /// and the batch's clock (see `paths.rs`). Its `instances` hold where
+    /// they were last placed on the CPU (or made).
+    pub paths: Option<Box<super::paths::PathState>>,
 }
 impl Batch {
     /// Moves every instance, sphere and box by `-delta` (see
@@ -263,6 +268,10 @@ impl Batch {
         }
         self.min -= delta;
         self.max -= delta;
+        if let Some(paths) = &mut self.paths {
+            paths.baked.shift_origin(delta);
+            paths.paths_changed = true;
+        }
     }
     fn new(mesh: Mesh, transforms: &[Mat4], options: InstanceBatchOptions, bounds: (Vec3, f32)) -> Self {
         Self::levels(
@@ -292,6 +301,33 @@ impl Batch {
         options: InstanceBatchOptions,
         bounds: (Vec3, f32),
         legacy_distance: bool,
+    ) -> Self {
+        Self::keyed(
+            levels,
+            transforms,
+            colors,
+            emissive,
+            custom,
+            options,
+            bounds,
+            legacy_distance,
+            None,
+        )
+    }
+    /// [`levels`](Self::levels), with the instances grouped into cells by
+    /// `keys` (one an instance) where given, instead of by the cell of the
+    /// world their bounding sphere's centre is in.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn keyed(
+        levels: &[InstanceLevel],
+        transforms: &[Mat4],
+        colors: &[Color],
+        emissive: &[f32],
+        custom: &[Vec4],
+        options: InstanceBatchOptions,
+        bounds: (Vec3, f32),
+        legacy_distance: bool,
+        keys: Option<&[[i32; 3]]>,
     ) -> Self {
         assert!(
             colors.is_empty() || colors.len() == transforms.len(),
@@ -333,7 +369,10 @@ impl Batch {
                 );
                 let center = m.transform_point3(bounds.0);
                 let radius = bounds.1 * Vec3::new(m.x_axis.length(), m.y_axis.length(), m.z_axis.length()).length();
-                let key = (center / options.cell_size).floor().as_ivec3().to_array();
+                let key = match keys {
+                    Some(keys) => keys[index],
+                    None => (center / options.cell_size).floor().as_ivec3().to_array(),
+                };
                 (
                     key,
                     m,
@@ -364,6 +403,7 @@ impl Batch {
             members_len: 0,
             custom: (!custom.is_empty()).then(|| Vec::with_capacity(custom.len())),
             moved: Vec::new(),
+            paths: None,
         };
         let mut spheres = Vec::with_capacity(sorted.len());
         let mut previous = None;
@@ -454,6 +494,8 @@ impl Batch {
             self.min = self.min.min(cell.min);
             self.max = self.max.max(cell.max);
         }
+        // A path batch's cells hold its paths, not where it was placed.
+        self.path_cells(None);
     }
 }
 
@@ -587,6 +629,9 @@ impl Batch {
     /// The transform of the instance the game gave at `index`.
     pub(crate) fn transform_at(&self, index: usize) -> Option<Mat4> {
         let at = *self.order.get(index)?;
+        if let Some(paths) = &self.paths {
+            return Some(paths.transform_at(at as usize));
+        }
         Some(affine(&self.instances[at as usize]))
     }
 
@@ -720,6 +765,10 @@ impl Graphics {
             .live_bounds(mesh.id)
             .expect("instance batch: mesh is freed or foreign; create a live mesh in this game");
         let batch = Batch::new(mesh, transforms, options, bounds);
+        self.add_instance_batch(batch)
+    }
+    /// Hands a new batch to the renderer and keeps it: its handle.
+    pub(crate) fn add_instance_batch(&mut self, batch: Batch) -> InstanceBatch {
         let id = self.assets3d.instance_batches.len() as u32;
         if let Some(r) = self.renderer.as_mut() {
             r.set_instance_batch(id, Some(&batch));
@@ -760,7 +809,7 @@ impl Graphics {
         self.assets3d.instance_batch_revision = self.assets3d.instance_batch_revision.wrapping_add(1);
         InstanceBatch { id }
     }
-    fn check_static_instance_mesh(&self, mesh: Mesh) {
+    pub(crate) fn check_static_instance_mesh(&self, mesh: Mesh) {
         assert!(
             self.assets3d
                 .skins
@@ -1008,7 +1057,9 @@ impl Graphics {
     /// what one call for all of them does. A batch's
     /// [instance cells](crate::render::InstanceCell) have their own
     /// ([`set_instance_cell_transforms`](Self::set_instance_cell_transforms)).
-    /// Returns false for a freed batch.
+    /// Returns false for a freed batch, and for a
+    /// [path batch](Self::create_path_batch), whose instances move as their
+    /// [motions](Self::set_instance_path_motion) say.
     ///
     /// # Panics
     ///
@@ -1031,14 +1082,18 @@ impl Graphics {
     /// ```
     pub fn set_instance_transforms(&mut self, batch: InstanceBatch, first: usize, transforms: &[Mat4]) -> bool {
         match self.assets3d.instance_batches.get(batch.id as usize) {
-            Some(Some(b)) if b.parent.is_none() => self.set_row_transforms(batch.id, first, transforms),
+            Some(Some(b)) if b.parent.is_none() && b.paths.is_none() => {
+                self.set_row_transforms(batch.id, first, transforms)
+            }
             _ => false,
         }
     }
 
     /// The transform of `batch`'s instance at `index` (in the order its
-    /// transforms were given), as made or last moved. `None` for a freed
-    /// batch or an index past its instances.
+    /// transforms were given), as made or last moved; for a
+    /// [path batch](Self::create_path_batch), where it is on its path now,
+    /// as the next frame draws it (the GPU places it with the same
+    /// arithmetic). `None` for a freed batch or an index past its instances.
     #[must_use]
     pub fn instance_transform(&self, batch: InstanceBatch, index: usize) -> Option<Mat4> {
         match self.assets3d.instance_batches.get(batch.id as usize) {
