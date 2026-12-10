@@ -155,7 +155,7 @@ pub fn setup(ctx: &mut Ctx, start: Start) -> Demo {
         .collect();
     let cover = PrecipitationCover::new(corner, 0.5, cells, heights);
     ctx.scene3d.sky.kit = Some(SkyKit::default().with_coverage(0.85));
-    ctx.scene3d.sky.fog_density = 0.004;
+    ctx.scene3d.sky.fog_density = FOG;
     ctx.scene3d.lighting.shadows = true;
     ctx.scene3d.lighting.shadow_sun_step = 0.01;
     let mut day = DayNight::new(if start.still { 12.0 } else { 9.0 });
@@ -207,6 +207,10 @@ pub fn set(ctx: &mut Ctx, demo: &Demo, snow: bool) {
     );
 }
 
+/// The fog near the ground, and from the high camera.
+const FOG: f32 = 0.004;
+const HIGH_FOG: f32 = 0.0003;
+
 /// The camera: still, looking at the shelter, or circling fast round it
 /// and turning (a lap in 12 seconds), to show the particles stay put.
 fn place_camera(ctx: &mut Ctx, demo: &mut Demo, dt: f32) {
@@ -220,8 +224,12 @@ fn place_camera(ctx: &mut Ctx, demo: &mut Demo, dt: f32) {
         ctx.scene3d.camera.position = vec3(demo.turn.cos() * 1200.0, 800.0, demo.turn.sin() * 1200.0);
         ctx.scene3d.camera.far = 6000.0;
         ctx.scene3d.camera.look_at(vec3(0.0, 0.0, 0.0));
+        // Thinner fog, or 1.4 km of it would hide the ground and the
+        // weather on it.
+        ctx.scene3d.sky.fog_density = HIGH_FOG;
         return;
     }
+    ctx.scene3d.sky.fog_density = FOG;
     if demo.still {
         ctx.scene3d.camera.position = target + vec3(-14.0, 1.0, 10.0);
     } else {
