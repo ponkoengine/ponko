@@ -1115,11 +1115,23 @@
     "reason": "Internal invariant: .next()             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, \"no address\"))?;         let any: SocketAddr = if host.is_ipv4() {             \"0.0.0.0:0\".parse().expect(\"address\")",
     "site": "src/net.rs:339"
   },
+  "src/net.rs:43cb93e458c51593": {
+    "classification": "caller-contract",
+    "construction": "assert!(input.len() <= limit, \"{}\", too_large(input.len(), limit))",
+    "reason": "The message names the input's size, the limit (Net::input_limit) and the fix: a smaller input or a larger ServeOptions::max_input_bytes; try_set_input_bytes returns it as an error.",
+    "site": "src/net.rs:994"
+  },
   "src/net.rs:530658c1ad470375": {
     "classification": "caller-contract",
     "construction": ".expect(\"Net::send: input serialization failed; fix the input type serializer\")",
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. pub fn set_input<T: Serialize>(&mut self, input: &T) {         self.pending.clear();         serde_json::to_writer(&mut self.pending, input)             .expect(\"Net::send: input serialization failed; fix the input type serializer\");",
     "site": "src/net.rs:582"
+  },
+  "src/net.rs:55dedcacfeef3dc8": {
+    "classification": "invariant",
+    "construction": "assert!(INPUTS_HEADER + BLOCK_HEADER + MAX_INPUT_BYTES <= PACKET)",
+    "reason": "Compile-time check of packet layout constants: the largest ordinary input fits an INPUTS packet.",
+    "site": "src/net.rs:222"
   },
   "src/net.rs:798fba5842287cab": {
     "classification": "invariant",
@@ -1133,6 +1145,12 @@
     "reason": "Internal invariant: self.take(1).map(|b| b[0])     }     fn u16(&mut self) -> Option<u16> {         self.take(2).map(|b| u16::from_le_bytes(b.try_into().expect(\"2 bytes\")))",
     "site": "src/net.rs:1347"
   },
+  "src/net.rs:81f078881549c64d": {
+    "classification": "caller-contract",
+    "construction": "panic!(\"{}\", too_large(len, limit))",
+    "reason": "The message names the input's size, the limit (Net::input_limit) and the fix: a smaller input or a larger ServeOptions::max_input_bytes; try_set_input_bytes returns it as an error.",
+    "site": "src/net.rs:976"
+  },
   "src/net.rs:a0f4a9a05e0b4e64": {
     "classification": "caller-contract",
     "construction": "assert!(ticks <= MAX_DELAY, \"input delay is at most {MAX_DELAY} ticks\")",
@@ -1144,18 +1162,6 @@
     "construction": ".expect(\"online\")",
     "reason": "Internal invariant: fn waited(&mut self, now: Instant) -> bool {         if self.state == NetState::Connecting {             // Connecting has its own patience: the other side may still be starting.             let s = self.session.as_deref_mut().expect(\"online\");",
     "site": "src/net.rs:747"
-  },
-  "src/net.rs:a17fe08b485a3365": {
-    "classification": "caller-contract",
-    "construction": "assert!( self.pending.len() <= MAX_INPUT_BYTES, \"input is over {MAX_INPUT_BYTES} bytes; send a smaller input type\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. self.pending.clear();         serde_json::to_writer(&mut self.pending, input)             .expect(\"Net::send: input serialization failed; fix the input type serializer\");         assert!(",
-    "site": "src/net.rs:583"
-  },
-  "src/net.rs:af784d46740ee917": {
-    "classification": "caller-contract",
-    "construction": "assert!( input.len() <= MAX_INPUT_BYTES, \"input is over {MAX_INPUT_BYTES} bytes; send a smaller input type\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. ///     /// If `input` is over [`MAX_INPUT_BYTES`].     pub fn set_input_bytes(&mut self, input: &[u8]) {         assert!(",
-    "site": "src/net.rs:601"
   },
   "src/net.rs:c025df1779bb24c2": {
     "classification": "invariant",
@@ -1174,12 +1180,6 @@
     "construction": "assert!( (1..=self.players.max(1)).contains(&players), \"start_with: expected 1 to {} players (the host counts), got {players}\", self.players )",
     "reason": "Net::start_with: the message names the accepted range (1 to the host's players) and the value given; documented under Panics.",
     "site": "src/net.rs:697"
-  },
-  "src/net.rs:ecc4edd2cb870eb9": {
-    "classification": "invariant",
-    "construction": "assert!(INPUTS_HEADER + BLOCK_HEADER + MAX_INPUT_BYTES <= PACKET)",
-    "reason": "Internal invariant: compile-time packet constants must fit the transport packet.",
-    "site": "src/net.rs:137"
   },
   "src/net.rs:f3f9de1d7e317dda": {
     "classification": "caller-contract",
@@ -1535,23 +1535,23 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// Unless `players` is 2 to 8 and `player` below it.     #[must_use]     pub fn new(players: usize, player: usize) -> Self {         assert!(",
     "site": "src/net/rollback.rs:296"
   },
-  "src/net/served.rs:0ea3e1c5c24d247a": {
-    "classification": "invariant",
-    "construction": "assert!(ENTRY + MAX_INPUT_BYTES <= TICK_BUDGET)",
-    "reason": "Compile-time check in a const item: the largest input fits a tick's body; it fails the build, never a run.",
-    "site": "src/net/served.rs:87"
-  },
-  "src/net/served.rs:34f0312f06767e6c": {
+  "src/net/served.rs:07b4938278861bdb": {
     "classification": "invariant",
     "construction": "assert!(ENTRY * MAX_SERVED_PLAYERS <= TICK_BUDGET)",
-    "reason": "Compile-time check in a const item: every slot joining or leaving at once fits a tick's body; it fails the build, never a run.",
-    "site": "src/net/served.rs:88"
+    "reason": "Compile-time check of packet layout constants: every slot joining or leaving at once fits a packet-sized tick.",
+    "site": "src/net/served.rs:124"
   },
   "src/net/served.rs:41f33be76ef2b37b": {
     "classification": "caller-contract",
     "construction": "panic!(\"{problem}\")",
     "reason": "Net::serve_loopback with ServeOptions out of range: the message names the option, the accepted range and the value given; documented under Panics (Net::serve returns it as InvalidInput instead).",
     "site": "src/net/served.rs:1776"
+  },
+  "src/net/served.rs:86954d90c2fc6c94": {
+    "classification": "invariant",
+    "construction": "assert!(ENTRY + MAX_INPUT_BYTES <= TICK_BUDGET)",
+    "reason": "Compile-time check of packet layout constants: the largest ordinary input fits a packet-sized tick.",
+    "site": "src/net/served.rs:123"
   },
   "src/net/served.rs:a7e9f5b1e634d2a4": {
     "classification": "invariant",
