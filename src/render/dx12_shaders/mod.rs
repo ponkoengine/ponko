@@ -63,6 +63,7 @@ pub(crate) struct Dx12Shaders {
     downlevel: wgpu::DownlevelFlags,
     limits: wgpu::Limits,
     /// The file name for this adapter in a cache folder.
+    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     file_name: String,
     bind_group_layouts: Mutex<HashMap<wgpu::BindGroupLayout, Arc<[wgpu::BindGroupLayoutEntry]>>>,
     layouts: Mutex<HashMap<wgpu::PipelineLayout, Arc<Layout>>>,
@@ -247,6 +248,7 @@ impl Dx12Shaders {
     }
 
     /// Loads the cache file in `dir` and saves there from now on.
+    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     pub fn open_dir(&self, dir: &std::path::Path) -> crate::render::PipelineDiskCache {
         match self.store.open(&dir.join(&self.file_name)) {
             Some(bytes) => crate::render::PipelineDiskCache::Loaded(bytes),
@@ -255,6 +257,7 @@ impl Dx12Shaders {
     }
 
     /// Writes the cache to the folder given to [`Self::open_dir`].
+    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     pub fn save(&self) -> std::io::Result<usize> {
         let written = self.store.save();
         if logging() {

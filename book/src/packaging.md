@@ -615,6 +615,20 @@ the Windows SDK's DXC 1.8.2502 found by the engine (median 3.65 s) and
 and 5.8 s on Vulkan; with `WGPU_DEBUG=0 WGPU_VALIDATION=0` (the flags of a
 release build) 99.9 s, 23.1 s and 6.6 s.
 
+wgpu compiles every pipeline's shaders with DXC again on every launch;
+the engine keeps the compiled shaders in the game's pipeline cache folder
+(`Graphics::open_pipeline_cache`, see the 3D chapter), so only the first
+launch, or the first after an engine, DXC or driver update, compiles them.
+Same machine, release `3d` example opening a cache folder
+(`PIPELINE_CACHE`), three runs each: 3.5–4.6 s with wgpu compiling as
+before, 3.8–4.0 s on a first launch with the cache, 1.4–1.6 s on the next
+launches (Vulkan without a pipeline cache: 2.4–2.7 s). The stereo render
+test, which opens six renderers in one process, took 21.3 s with wgpu
+compiling, 9.2 s with the cache and 8.6 s on Vulkan. A private 3D game
+with about 1,700 pipelines reached its first frame in the world after
+135–137 s with wgpu compiling, 94 s on a first launch with the cache and
+19 s on the next launches (Vulkan with its pipeline cache: 18–19 s).
+
 [dxc-release]: https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.9.2609
 [dxc-issue]: https://github.com/ponkoengine/ponko/issues/678
 

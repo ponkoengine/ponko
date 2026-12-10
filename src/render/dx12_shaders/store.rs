@@ -14,6 +14,10 @@
 //! damaged or of another setup is ignored, never trusted: the shaders it
 //! would have held are compiled again.
 
+// The file half (open, save) is reached through `Graphics::open_pipeline_cache`,
+// which only the `3d` feature has.
+#![cfg_attr(not(feature = "3d"), allow(dead_code))]
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
