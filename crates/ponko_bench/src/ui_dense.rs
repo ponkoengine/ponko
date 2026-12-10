@@ -1,4 +1,4 @@
-//! A dense management-game screen (`ui/dense-...`): eight floating windows
+//! A dense screen (`ui/dense-...`): eight floating windows
 //! open at once on a desk over the game, holding a table of 10,000 rows,
 //! 500 buttons with an icon and a caption each in a scrolling grid, three
 //! charts, a log of 200 lines, and text in five sizes. Text is drawn as with
@@ -258,7 +258,7 @@ fn fill(ctx: &mut Ctx, table: UiId, text: &mut String) {
         for column in 0..COLUMNS {
             text.clear();
             let _ = match column {
-                0 => write!(text, "Station {row}"),
+                0 => write!(text, "Item {row}"),
                 1 => write!(text, "{}", row * 7 % 1000),
                 2 => write!(text, "{}.{:02}", row % 300, row % 100),
                 3 => write!(text, "{:+}", row as i64 % 21 - 10),
@@ -290,13 +290,13 @@ pub fn build(ctx: &mut Ctx) -> Dense {
     };
 
     // 1. A table of 10,000 rows.
-    let content = window(ui, "Stations", (10.0, 10.0), (740.0, 560.0));
+    let content = window(ui, "Items", (10.0, 10.0), (740.0, 560.0));
     let table = ui
         .table(
             content,
             [
                 UiColumn::new("Name").with_flex(1.0),
-                UiColumn::new("Cargo").with_width(100.0),
+                UiColumn::new("Count").with_width(100.0),
                 UiColumn::new("Price").with_width(100.0),
                 UiColumn::new("Change").with_width(90.0),
                 UiColumn::new("Rating").with_width(80.0),
@@ -313,7 +313,7 @@ pub fn build(ctx: &mut Ctx) -> Dense {
     for i in 0..BUTTONS {
         let button = ui.button(cells, "").layout(UiLayout::auto().horizontal().gap(6.0)).id();
         ui.image(button, icon).layout(UiLayout::fixed(24.0, 24.0));
-        ui.label(button, format!("Depot {i}")).size(13.0);
+        ui.label(button, format!("Tool {i}")).size(13.0);
     }
 
     // 3-5. Three charts.
@@ -323,22 +323,22 @@ pub fn build(ctx: &mut Ctx) -> Dense {
         .chart_options(UiChartOptions::default().with_capacity(600).with_fill(true))
         .layout(UiLayout::fill())
         .id();
-    for (s, name) in ["Coal", "Grain", "Mail"].into_iter().enumerate() {
+    for (s, name) in ["Alpha", "Beta", "Gamma"].into_iter().enumerate() {
         let series = ui.add_series(line, name);
         let values: Vec<f64> = (0..600)
             .map(|i| 100.0 + s as f64 * 40.0 + (i as f64 * 0.05 + s as f64).sin() * 30.0)
             .collect();
         ui.set_series(line, series, &values);
     }
-    let content = window(ui, "Trade", (1330.0, 320.0), (580.0, 250.0));
+    let content = window(ui, "Totals", (1330.0, 320.0), (580.0, 250.0));
     let bars = ui.bar_chart(content).layout(UiLayout::fill()).id();
     ui.set_chart_categories(bars, ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]);
-    for (s, name) in ["Bought", "Sold"].into_iter().enumerate() {
+    for (s, name) in ["In", "Out"].into_iter().enumerate() {
         let series = ui.add_series(bars, name);
         let values: Vec<f64> = (0..6).map(|i| 50.0 + ((i * 37 + s * 11) % 60) as f64).collect();
         ui.set_series(bars, series, &values);
     }
-    let content = window(ui, "Finances", (10.0, 580.0), (600.0, 240.0));
+    let content = window(ui, "Budget", (10.0, 580.0), (600.0, 240.0));
     let mut options = UiChartOptions::bars();
     options.kind = UiChartKind::StackedBar;
     let stacked = ui
@@ -347,7 +347,7 @@ pub fn build(ctx: &mut Ctx) -> Dense {
         .layout(UiLayout::fill())
         .id();
     ui.set_chart_categories(stacked, ["Q1", "Q2", "Q3", "Q4"]);
-    for (s, name) in ["Fares", "Freight", "Upkeep"].into_iter().enumerate() {
+    for (s, name) in ["Income", "Costs", "Reserve"].into_iter().enumerate() {
         let series = ui.add_series(stacked, name);
         ui.set_series(
             stacked,
@@ -359,7 +359,7 @@ pub fn build(ctx: &mut Ctx) -> Dense {
     // 6. Text in five sizes and a wrapped paragraph.
     let content = window(ui, "About", (620.0, 580.0), (420.0, 480.0));
     for (size, line) in [
-        (11.0, "Small print: prices update at the end of each day."),
+        (11.0, "Small print: totals update once a minute."),
         (14.0, "Body text in the default reading size."),
         (18.0, "A subheading"),
         (24.0, "A heading"),
@@ -378,7 +378,7 @@ pub fn build(ctx: &mut Ctx) -> Dense {
 
     // 7. A status window: key and value labels, one of them a clock.
     let content = window(ui, "Status", (1050.0, 580.0), (360.0, 480.0));
-    let clock = ui.label(content, "Day 1 00:00").size(18.0).id();
+    let clock = ui.label(content, "00:00:00").size(18.0).id();
     for i in 0..30 {
         let row = ui.panel(content).layout(UiLayout::row(14.0).gap(8.0)).id();
         ui.label(row, format!("Statistic {i}")).size(12.0);
@@ -389,11 +389,8 @@ pub fn build(ctx: &mut Ctx) -> Dense {
     let content = window(ui, "Log", (1420.0, 580.0), (490.0, 480.0));
     let log = ui.scroll_area(content).layout(UiLayout::fill()).id();
     for i in 0..200 {
-        ui.label(
-            log,
-            format!("Day {}: a train arrived at Station {}", 1 + i / 8, i * 37 % 1000),
-        )
-        .size(12.0);
+        ui.label(log, format!("Minute {}: item {} changed", 1 + i / 8, i * 37 % 1000))
+            .size(12.0);
     }
 
     Dense { table, clock, grid }

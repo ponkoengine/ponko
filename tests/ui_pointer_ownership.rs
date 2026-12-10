@@ -27,7 +27,7 @@ fn desk() -> Desk {
     let options = UiWindowOptions::default()
         .with_position(vec2(100.0, 100.0))
         .with_size(vec2(300.0, 200.0));
-    let window = ui.window(desk, "Depot", options).id();
+    let window = ui.window(desk, "Tools", options).id();
     let content = ui.window_content(window).unwrap();
     let button = ui.button(content, "Build").layout(UiLayout::row(28.0)).id();
     let field = ui.text_input(content).layout(UiLayout::row(28.0)).id();

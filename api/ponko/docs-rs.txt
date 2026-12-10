@@ -13273,6 +13273,7 @@ pub fn ponko::prelude::Ui::top_screen(&self) -> core::option::Option<ponko::prel
 pub fn ponko::prelude::Ui::value(&self, ponko::prelude::UiId) -> core::option::Option<f32>
 pub fn ponko::prelude::Ui::wants_keyboard(&self) -> bool
 pub fn ponko::prelude::Ui::wants_pointer(&self) -> bool
+pub fn ponko::prelude::Ui::wheel_consumed(&self) -> bool
 impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::add_series(&mut self, ponko::prelude::UiId, impl core::convert::AsRef<str>) -> usize
 pub fn ponko::prelude::Ui::bar_chart(&mut self, ponko::prelude::UiId) -> ponko::ui::UiBuilder<'_>
@@ -19462,6 +19463,7 @@ pub fn ponko::prelude::Ui::top_screen(&self) -> core::option::Option<ponko::prel
 pub fn ponko::prelude::Ui::value(&self, ponko::prelude::UiId) -> core::option::Option<f32>
 pub fn ponko::prelude::Ui::wants_keyboard(&self) -> bool
 pub fn ponko::prelude::Ui::wants_pointer(&self) -> bool
+pub fn ponko::prelude::Ui::wheel_consumed(&self) -> bool
 impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::add_series(&mut self, ponko::prelude::UiId, impl core::convert::AsRef<str>) -> usize
 pub fn ponko::prelude::Ui::bar_chart(&mut self, ponko::prelude::UiId) -> ponko::ui::UiBuilder<'_>

@@ -305,7 +305,18 @@ fn pointer_capture_survives_drag_and_scrollbar_matches_scroll_range() {
             ..Default::default()
         },
     );
-    assert!(!ui.wants_pointer());
+    assert!(
+        ui.wants_pointer(),
+        "the release that ends a drag begun on the scrollbar is the UI's"
+    );
+    ui.frame(
+        vec2(800.0, 600.0),
+        &UiInput {
+            pointer: vec2(500.0, 500.0),
+            ..Default::default()
+        },
+    );
+    assert!(!ui.wants_pointer(), "off the UI with nothing held");
 }
 #[test]
 fn navigation_reveals_clipped_buttons_and_skips_disabled_subtrees() {
