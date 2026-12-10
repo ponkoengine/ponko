@@ -62,9 +62,8 @@ static SITES_ON: AtomicBool = AtomicBool::new(false);
 /// Where allocations come from: while [`sites::start`] .. [`sites::stop`]
 /// runs, every allocation's call stack is kept (slow: only for a few
 /// frames), then grouped by the engine function it came from and the
-/// library call it went through. Only the render scenes (`render`
-/// feature) read them.
-#[cfg_attr(not(feature = "render"), allow(dead_code))]
+/// library call it went through. The render scenes (`render` feature)
+/// and the dense UI read them.
 pub mod sites {
     use std::backtrace::Backtrace;
     use std::cell::Cell;
@@ -209,6 +208,14 @@ impl Counts {
         Counts {
             count: COUNT.load(Relaxed),
             bytes: BYTES.load(Relaxed),
+        }
+    }
+
+    /// Both counts added.
+    pub fn plus(self, other: Counts) -> Counts {
+        Counts {
+            count: self.count + other.count,
+            bytes: self.bytes + other.bytes,
         }
     }
 
