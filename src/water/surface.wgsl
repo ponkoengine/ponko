@@ -5,6 +5,9 @@
 // custom[1]: the water's own colour (linear rgb), foam amount
 // custom[2]: current (x, z, m/s), the flow map's top speed, shore foam depth
 // custom[3]: the ripple field's -x, -z corner, side, ripple strength
+// custom_extra[0]: the sun's glint: exponent, peak, strength (see WaterGlint)
+// custom_extra[1]: a low sun's glint: exponent, strength, and the sun's
+// elevation in radians below which it takes over (0: never)
 // custom_texture0: the planar reflection; custom_texture1: the ripple field;
 // custom_array0: the flow map.
 
@@ -184,6 +187,26 @@ fn water_march(start: vec3<f32>, dir: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(0.0);
 }
 
+// The sun's glint now: its exponent and its peak brightness. Below the
+// low-sun elevation they ease (the exponent geometrically) towards the
+// low sun's, all the way at the horizon; above it they are the glint's own.
+fn water_glint() -> vec2<f32> {
+    let high = custom_extra[0];
+    let low = custom_extra[1];
+    if low.z <= 0.0 {
+        return high.xy;
+    }
+    let elevation = asin(clamp(frame.sun_dir.y, -1.0, 1.0));
+    let k = 1.0 - smoothstep(0.0, low.z, elevation);
+    if k <= 0.0 {
+        return high.xy;
+    }
+    let power = exp2(mix(log2(high.x), log2(low.x), k));
+    let strength = mix(high.z, low.y, k);
+    // As WaterGlint's terms: the peak goes with the exponent over 600.
+    return vec2<f32>(power, 60.0 * strength * (power / 600.0));
+}
+
 // Light reaching the water from above, for its colour and the foam.
 fn water_ambient() -> vec3<f32> {
     return frame.sky.rgb + frame.sun_color.rgb * max(frame.sun_dir.y, 0.0) * 0.3;
@@ -257,7 +280,8 @@ fn surface(s: Surface) -> Surface {
 
         // The sun's glint.
         let h = normalize(view + frame.sun_dir.xyz);
-        let glint = pow(max(dot(n, h), 0.0), WATER_GLINT_POWER) * WATER_GLINT_PEAK * step(0.0, frame.sun_dir.y);
+        let terms = water_glint();
+        let glint = pow(max(dot(n, h), 0.0), terms.x) * terms.y * step(0.0, frame.sun_dir.y);
         color += frame.sun_color.rgb * glint * fresnel;
 
         // Foam: where the water is shallow, and on squeezed crests, in a
