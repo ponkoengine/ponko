@@ -570,9 +570,23 @@ impl Editor {
 
     /// Adds component `name` to `e` with its default fields (types whose
     /// fields all have defaults; others say which field is missing).
+    ///
+    /// A component that isn't a struct with fields gets the first empty
+    /// value its JSON takes: `null` (a unit struct), `0`, `false`, `""` or
+    /// `[]` (newtypes such as `struct Hp(f32)`).
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn add(&mut self, ctx: &mut Ctx, e: Entity, name: &str) -> Result<(), crate::error::Error> {
-        self.set(ctx, e, name, json!({}))
+        let refused = match self.set(ctx, e, name, json!({})) {
+            Err(err) if err.kind() == crate::error::ErrorKind::Json => err,
+            done => return done,
+        };
+        for empty in [json!(null), json!(0), json!(false), json!(""), json!([])] {
+            if self.set(ctx, e, name, empty).is_ok() {
+                return Ok(());
+            }
+        }
+        // None fit: say what `{}` lacked (a field without a default).
+        Err(refused)
     }
 
     /// Removes component `name` from `e`, with undo.
@@ -1805,6 +1819,65 @@ mod tests {
         let e = ctx.world.spawn((Transform2D::default(),));
         assert!(ed.set(&mut ctx, e, "Hp", json!("not a number")).is_err());
         assert!(ed.add(&mut ctx, e, "NoSuchThing").is_err());
+        assert!(!ed.can_undo());
+    }
+
+    #[test]
+    fn add_gives_components_that_are_not_structs_their_empty_value() {
+        #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug, Component)]
+        #[serde(default)]
+        struct Loot(u32);
+        #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Component)]
+        struct Marker;
+        #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug, Component)]
+        struct Open(bool);
+        #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug, Component)]
+        struct Label(String);
+        #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug, Component)]
+        struct Path(Vec<f32>);
+        #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug, Component)]
+        #[serde(default)]
+        struct Stats {
+            speed: f32,
+        }
+        let mut ctx = ctx();
+        ctx.world.reflect::<Loot>();
+        ctx.world.reflect::<Marker>();
+        ctx.world.reflect::<Open>();
+        ctx.world.reflect::<Label>();
+        ctx.world.reflect::<Path>();
+        ctx.world.reflect::<Stats>();
+        let mut ed = Editor::default();
+        let e = ctx.world.spawn((Transform2D::default(),));
+        for name in ["Hp", "Loot", "Marker", "Open", "Label", "Path", "Stats"] {
+            ed.add(&mut ctx, e, name).unwrap();
+        }
+        assert_eq!(ctx.world.get::<Hp>(e), Some(&Hp(0.0)));
+        assert_eq!(ctx.world.get::<Loot>(e), Some(&Loot(0)));
+        assert_eq!(ctx.world.get::<Marker>(e), Some(&Marker));
+        assert_eq!(ctx.world.get::<Open>(e), Some(&Open(false)));
+        assert_eq!(ctx.world.get::<Label>(e), Some(&Label(String::new())));
+        assert_eq!(ctx.world.get::<Path>(e), Some(&Path(Vec::new())));
+        assert_eq!(ctx.world.get::<Stats>(e), Some(&Stats::default()));
+        // One step each.
+        assert!(ed.undo(&mut ctx).unwrap());
+        assert!(ctx.world.get::<Stats>(e).is_none());
+        assert!(ctx.world.get::<Path>(e).is_some());
+    }
+
+    #[test]
+    fn add_says_why_a_component_without_an_empty_value_was_refused() {
+        #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Component)]
+        struct Needs {
+            speed: f32,
+        }
+        let mut ctx = ctx();
+        ctx.world.reflect::<Needs>();
+        let mut ed = Editor::default();
+        let e = ctx.world.spawn((Transform2D::default(),));
+        let err = ed.add(&mut ctx, e, "Needs").unwrap_err().to_string();
+        assert!(err.contains("missing field `speed`"), "{err}");
+        assert!(ctx.world.get::<Needs>(e).is_none());
         assert!(!ed.can_undo());
     }
 
