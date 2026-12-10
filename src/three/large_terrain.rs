@@ -655,7 +655,10 @@ impl LargeTerrain {
     /// [`texture`](crate::render::MaterialDesc::texture), read with the
     /// tile's texture coordinates. The built-in material multiplies its
     /// colour by it; the [terrain material](crate::gfx::Graphics::create_terrain_material)
-    /// and custom shaders get it in `s.albedo`. The image and the material
+    /// and custom shaders get it in `s.albedo`. A tile's material copies the
+    /// terrain's when the tile is uploaded, so a later change to the
+    /// terrain's material reaches the tiles uploaded after it (refresh the
+    /// region to see it sooner). The image and the material
     /// are made with the tile's mesh (one upload of
     /// [`max_uploads`](LargeTerrainDesc::max_uploads)) and freed with it.
     /// Each costs about `size² × 5.3` bytes on the GPU (mipmaps included):

@@ -222,7 +222,7 @@ fn main() {
             let frame = ctx.time.frame();
             let dig = ctx.input.key_pressed(Key::C)
                 || (shot.is_some() && frame == 560)
-                || (bench && frame > 0 && frame % 500 == 0);
+                || (bench && frame > 0 && frame.is_multiple_of(500));
             if dig {
                 let ahead = ctx.scene3d.camera.position + rotation * Vec3::NEG_Z * 500.0;
                 let at = vec2(ahead.x, ahead.z);
