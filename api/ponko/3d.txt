@@ -6234,6 +6234,20 @@ impl core::fmt::Debug for ponko::net::AuthorityCheck
 pub fn ponko::net::AuthorityCheck::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::net::AuthorityCheck
 impl core::marker::StructuralPartialEq for ponko::net::AuthorityCheck
+#[non_exhaustive] pub enum ponko::net::DropReason
+pub ponko::net::DropReason::FellBehind
+pub ponko::net::DropReason::FellBehind::behind: u64
+pub ponko::net::DropReason::FellBehind::limit: u64
+pub ponko::net::DropReason::Silent(core::time::Duration)
+impl core::clone::Clone for ponko::net::DropReason
+pub fn ponko::net::DropReason::clone(&self) -> Self
+impl core::cmp::Eq for ponko::net::DropReason
+impl core::cmp::PartialEq for ponko::net::DropReason
+pub fn ponko::net::DropReason::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::net::DropReason
+pub fn ponko::net::DropReason::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::net::DropReason
+impl core::marker::StructuralPartialEq for ponko::net::DropReason
 pub enum ponko::net::InputPush
 pub ponko::net::InputPush::Added
 pub ponko::net::InputPush::Duplicate
@@ -6751,6 +6765,15 @@ pub fn ponko::net::Net::stats(&self) -> ponko::net::NetStats
 pub fn ponko::net::Net::timeout(self, core::time::Duration) -> Self
 pub fn ponko::net::Net::token(&self) -> core::option::Option<u64>
 pub fn ponko::net::Net::web_addr(&self) -> core::option::Option<core::net::socket_addr::SocketAddr>
+impl ponko::net::Net
+pub fn ponko::net::Net::backlog(&self) -> u64
+pub fn ponko::net::Net::current_input_delay(&self) -> u32
+pub fn ponko::net::Net::drops(&self) -> &[ponko::net::PlayerDrop]
+pub fn ponko::net::Net::has_player(&self) -> bool
+pub fn ponko::net::Net::pending_inputs(&self) -> &[ponko::net::PendingInput]
+pub fn ponko::net::Net::player_link(&self, usize) -> core::option::Option<ponko::net::PlayerLink>
+pub fn ponko::net::Net::serve(impl std::net::socket_addr::ToSocketAddrs, ponko::net::ServeOptions) -> core::io::error::Result<ponko::net::Net>
+pub fn ponko::net::Net::serve_loopback(usize, ponko::net::ServeOptions, ponko::net::LoopbackLink) -> alloc::vec::Vec<ponko::net::Net>
 impl core::convert::From<ponko::net::Net> for ponko::net::Networking
 pub fn ponko::net::Networking::from(ponko::net::Net) -> Self
 impl core::default::Default for ponko::net::Net
@@ -6849,6 +6872,7 @@ pub fn ponko::net::NetSnapshots::default() -> Self
 impl core::fmt::Debug for ponko::net::NetSnapshots
 pub fn ponko::net::NetSnapshots::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub struct ponko::net::NetStats
+pub ponko::net::NetStats::busy: core::time::Duration
 pub ponko::net::NetStats::bytes_sent: u64
 pub ponko::net::NetStats::packets_sent: u64
 impl core::clone::Clone for ponko::net::NetStats
@@ -6939,6 +6963,52 @@ impl core::fmt::Debug for ponko::net::PeerStats
 pub fn ponko::net::PeerStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::net::PeerStats
 impl core::marker::StructuralPartialEq for ponko::net::PeerStats
+pub struct ponko::net::PendingInput
+impl ponko::net::PendingInput
+pub fn ponko::net::PendingInput::bytes(&self) -> &[u8]
+pub fn ponko::net::PendingInput::id(&self) -> u64
+pub fn ponko::net::PendingInput::input<T: serde_core::de::DeserializeOwned>(&self) -> core::option::Option<T>
+pub fn ponko::net::PendingInput::scheduled(&self) -> bool
+pub fn ponko::net::PendingInput::tick(&self) -> u64
+impl core::clone::Clone for ponko::net::PendingInput
+pub fn ponko::net::PendingInput::clone(&self) -> Self
+impl core::cmp::Eq for ponko::net::PendingInput
+impl core::cmp::PartialEq for ponko::net::PendingInput
+pub fn ponko::net::PendingInput::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::net::PendingInput
+pub fn ponko::net::PendingInput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::net::PendingInput
+#[non_exhaustive] pub struct ponko::net::PlayerDrop
+pub ponko::net::PlayerDrop::player: usize
+pub ponko::net::PlayerDrop::reason: ponko::net::DropReason
+impl core::clone::Clone for ponko::net::PlayerDrop
+pub fn ponko::net::PlayerDrop::clone(&self) -> Self
+impl core::cmp::Eq for ponko::net::PlayerDrop
+impl core::cmp::PartialEq for ponko::net::PlayerDrop
+pub fn ponko::net::PlayerDrop::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::net::PlayerDrop
+pub fn ponko::net::PlayerDrop::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::net::PlayerDrop
+pub fn ponko::net::PlayerDrop::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::net::PlayerDrop
+impl core::marker::StructuralPartialEq for ponko::net::PlayerDrop
+#[non_exhaustive] pub struct ponko::net::PlayerLink
+pub ponko::net::PlayerLink::behind: u64
+pub ponko::net::PlayerLink::input_delay: u32
+pub ponko::net::PlayerLink::joining: bool
+pub ponko::net::PlayerLink::late_inputs: u64
+pub ponko::net::PlayerLink::rtt: core::time::Duration
+impl core::clone::Clone for ponko::net::PlayerLink
+pub fn ponko::net::PlayerLink::clone(&self) -> Self
+impl core::cmp::Eq for ponko::net::PlayerLink
+impl core::cmp::PartialEq for ponko::net::PlayerLink
+pub fn ponko::net::PlayerLink::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::net::PlayerLink
+pub fn ponko::net::PlayerLink::default() -> Self
+impl core::fmt::Debug for ponko::net::PlayerLink
+pub fn ponko::net::PlayerLink::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::net::PlayerLink
+impl core::marker::StructuralPartialEq for ponko::net::PlayerLink
 pub struct ponko::net::Pose
 pub ponko::net::Pose::position: glam::f32::vec3::Vec3
 pub ponko::net::Pose::rotation: glam::f32::sse2::quat::Quat
@@ -7182,6 +7252,31 @@ impl core::fmt::Debug for ponko::net::RollbackStats
 pub fn ponko::net::RollbackStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::net::RollbackStats
 impl core::marker::StructuralPartialEq for ponko::net::RollbackStats
+#[non_exhaustive] pub struct ponko::net::ServeOptions
+pub ponko::net::ServeOptions::dedicated: bool
+pub ponko::net::ServeOptions::max_behind: u64
+pub ponko::net::ServeOptions::max_input_delay: u32
+pub ponko::net::ServeOptions::max_players: usize
+pub ponko::net::ServeOptions::min_input_delay: u32
+pub ponko::net::ServeOptions::renegotiate_every: u32
+impl ponko::net::ServeOptions
+pub fn ponko::net::ServeOptions::new() -> Self
+pub fn ponko::net::ServeOptions::with_dedicated(self, bool) -> Self
+pub fn ponko::net::ServeOptions::with_input_delay(self, u32, u32) -> Self
+pub fn ponko::net::ServeOptions::with_max_behind(self, u64) -> Self
+pub fn ponko::net::ServeOptions::with_max_players(self, usize) -> Self
+pub fn ponko::net::ServeOptions::with_renegotiate_every(self, u32) -> Self
+impl core::clone::Clone for ponko::net::ServeOptions
+pub fn ponko::net::ServeOptions::clone(&self) -> Self
+impl core::cmp::Eq for ponko::net::ServeOptions
+impl core::cmp::PartialEq for ponko::net::ServeOptions
+pub fn ponko::net::ServeOptions::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::net::ServeOptions
+pub fn ponko::net::ServeOptions::default() -> Self
+impl core::fmt::Debug for ponko::net::ServeOptions
+pub fn ponko::net::ServeOptions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::net::ServeOptions
+impl core::marker::StructuralPartialEq for ponko::net::ServeOptions
 pub struct ponko::net::Smoothing<T: ponko::net::Smooth>
 pub ponko::net::Smoothing::half_life: f32
 pub ponko::net::Smoothing::snap: f32
@@ -7309,6 +7404,7 @@ pub const ponko::net::MAX_INTEREST_TIERS: usize
 pub const ponko::net::MAX_MESSAGE_BYTES: usize
 pub const ponko::net::MAX_PLAYERS: usize
 pub const ponko::net::MAX_RAW_EVENT_BYTES: usize
+pub const ponko::net::MAX_SERVED_PLAYERS: usize
 pub trait ponko::net::Interpolate: core::marker::Copy
 pub fn ponko::net::Interpolate::extrapolate(&Self, &Self, f32, f32) -> Self
 pub fn ponko::net::Interpolate::interpolate(&Self, &Self, f32, f32) -> Self
