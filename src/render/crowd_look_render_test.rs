@@ -2,9 +2,10 @@
 //! custom value (`CrowdInstance::color`, `CrowdInstance::custom`) reach the
 //! level's material shader, in `vertex` and in `surface`, and
 //! `set_crowd_colors` / `set_crowd_custom` change them in place without
-//! touching the clips. Skips without a GPU.
+//! touching the clips; a crowd 200 km out drawn camera-relative draws as
+//! at zero. Skips without a GPU.
 use super::crowd_render_test::{bend, crowd, figure, skinned_mesh, upload};
-use super::render_test_support::{self as support, Image};
+use super::render_test_support::{self as support, Image, offscreen_ctx};
 use super::static_batch_render_test::{BatchRig, RigSetup};
 use crate::prelude::*;
 use crate::render::{Crowd, CrowdAnimation, CrowdInstance, CrowdLevel, CrowdOptions, GpuFeature, MaterialDesc};
@@ -236,4 +237,133 @@ fn the_cpu_path_reads_zero_for_the_custom_value() {
     let image = rig.image();
     let l = hips(&rig, &image, 0);
     assert!(dark(l), "WebGL2's CPU path has no custom values yet: {l:?}");
+}
+
+/// Where the far crowd stands: a multiple of 1/64 m, which `f32` holds
+/// exactly there (a character can be placed no finer than that 200 km out).
+const FAR: Vec3 = Vec3::new(200_000.0, 0.0, -150_016.0);
+const SIDE: u32 = 128;
+
+/// The frame `ctx` draws next, as an image.
+fn shot(ctx: &mut Ctx) -> Image {
+    let path = std::env::temp_dir().join(format!(
+        "ponko-crowd-look-{}-{:?}.png",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    ctx.gfx.queue_screenshot(path.clone(), 0, None);
+    assert_eq!(ctx.render_frame(), crate::render::FrameStatus::Offscreen);
+    let shot = image::open(&path).expect("the frame was captured").to_rgba8();
+    let _ = std::fs::remove_file(&path);
+    Image {
+        width: shot.width(),
+        height: shot.height(),
+        rgba: shot.into_raw(),
+    }
+}
+
+/// Three figures bent half way, each glowing its custom colour, around
+/// `at`, the middle one's waist seen closely (a pixel is about 6 mm, finer
+/// than `f32` positions 200 km out multiplied as they are), through a game's own
+/// frame; with `recolor`, the middle one's value is changed to blue after
+/// the first frames (by `Graphics`, which hands it to the renderer).
+fn far_crowd(at: Vec3, relative: bool, recolor: bool) -> Option<Image> {
+    let mut ctx = offscreen_ctx((SIDE, SIDE))?;
+    let compute = ctx
+        .gfx
+        .gpu_capabilities()
+        .is_some_and(|c| c.available(GpuFeature::ComputeCulling));
+    if !compute {
+        return None;
+    }
+    ctx.gfx.set_camera_relative(relative);
+    ctx.scene3d.sky.atmosphere = false;
+    let shader = ctx.gfx.create_shader("crowd look", GLOW_CUSTOM);
+    let material = ctx.gfx.create_material(MaterialDesc {
+        color: Color::WHITE,
+        shader: Some(shader),
+        ..Default::default()
+    });
+    let (skeleton, data) = figure();
+    let mesh = ctx.gfx.create_skinned_mesh(&data, material, &skeleton);
+    let animation = CrowdAnimation::bake(&skeleton, &[bend(&skeleton).into()], 30.0);
+    let colors = [
+        vec4(1.0, 0.0, 0.0, 0.0),
+        vec4(0.0, 1.0, 0.0, 0.0),
+        vec4(1.0, 1.0, 0.0, 0.0),
+    ];
+    let people: Vec<CrowdInstance> = XS
+        .iter()
+        .zip(colors)
+        .map(|(&x, custom)| {
+            CrowdInstance::new(Mat4::from_translation(at + vec3(x, 0.0, 0.0)))
+                .playing(0, 0.5)
+                .with_speed(0.0)
+                .with_custom(custom)
+        })
+        .collect();
+    let c = ctx.gfx.create_crowd(
+        &animation,
+        &[CrowdLevel::new(mesh, 0.0, f32::INFINITY)],
+        &people,
+        CrowdOptions::default(),
+    );
+    let mut camera = ctx.scene3d.camera;
+    camera.fov_y = 0.12;
+    camera.near = 0.25;
+    camera.far = 50.0;
+    camera.position = at + vec3(0.0, 1.1, 6.0);
+    camera.look_at(at + vec3(0.0, 1.1, 0.0));
+    ctx.scene3d.camera = camera;
+    for _ in 0..3 {
+        ctx.render_frame();
+    }
+    if recolor {
+        assert!(ctx.gfx.set_crowd_custom(c, 1, &[vec4(0.0, 0.0, 1.0, 0.0)]));
+    }
+    Some(shot(&mut ctx))
+}
+
+/// How close the far crowd comes to the one at zero: drawn camera-relative
+/// none of its pixels is off (on an M4 Max); drawn from zero, its skinned
+/// edges move by a few pixels (0.4% of them on an M4 Max).
+const SAME_CROWD: support::Tolerance = support::Tolerance {
+    channel: 16,
+    outliers: 0.001,
+    edge: 1,
+};
+
+#[test]
+fn a_crowd_200_km_out_drawn_camera_relative_matches_the_crowd_at_zero() {
+    let Some(home) = far_crowd(Vec3::ZERO, false, false) else {
+        return;
+    };
+    let lit = home.fraction(0..SIDE, 0..SIDE, |p| !dark(p));
+    assert!(lit > 0.05, "the crowd draws ({lit})");
+    let far = far_crowd(FAR, true, false).expect("a GPU, as above");
+    support::keep_image(&far);
+    let d = support::diff_within(&far, &home, SAME_CROWD);
+    // Negative control: the same far crowd drawn from zero.
+    let absolute = far_crowd(FAR, false, false).expect("a GPU, as above");
+    let control = support::diff_within(&absolute, &home, SAME_CROWD);
+    eprintln!("crowd 200 km out, camera-relative against at zero: {d}; drawn from zero: {control}");
+    assert!(
+        d.within(SAME_CROWD),
+        "200 km out, the camera-relative crowd isn't the crowd at zero: {d}"
+    );
+    assert!(
+        !control.within(SAME_CROWD),
+        "the far crowd drawn from zero passes too ({control}): the check compares nothing"
+    );
+    // A value changed there through `Graphics` reaches the renderer: the
+    // middle figure turns from green to blue, the others stay.
+    let recolored = far_crowd(FAR, true, true).expect("a GPU, as above");
+    let count = |i: &Image, f: fn([u8; 4]) -> bool| i.fraction(0..SIDE, 0..SIDE, f);
+    assert!(count(&far, green) > 0.01 && count(&far, blue) == 0.0, "green before");
+    assert!(
+        count(&recolored, blue) > 0.01 && count(&recolored, green) == 0.0,
+        "blue after, green gone: {} {}",
+        count(&recolored, blue),
+        count(&recolored, green)
+    );
 }
