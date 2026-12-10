@@ -1,6 +1,8 @@
 //! [`Input`], the input service at `ctx.input`: keyboard, mouse, gamepads,
 //! named actions, typed text and the cursor lock.
 //!
+//! See [Input](https://ponko.dev/guide/input.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `input.md`. Game: Coin Dash and Ember Hop read
 //! keys, the mouse and gamepads, with scripted input. Tests: `tests/input_recording.rs`,
 //! `tests/pressed_this_frame.rs`, `tests/ui_fed_input.rs`. Platforms: Linux, macOS and Windows,
@@ -850,23 +852,37 @@ impl Input {
     /// `true` while `button` is held down.
     ///
     /// ```
-    /// # use ponko::prelude::*;
-    /// # fn update(ctx: &mut Ctx) {
-    /// let dragging = ctx.input.mouse_down(MouseButton::Left);
-    /// # }
+    /// use ponko::{actions::InputEvent, prelude::*};
+    ///
+    /// Game::new("Drag", 1, 1).run_headless(0, |ctx| {
+    ///     ctx.input.feed(InputEvent::Mouse(MouseButton::Left, true));
+    ///     assert!(ctx.input.mouse_down(MouseButton::Left));
+    ///     assert!(!ctx.input.mouse_down(MouseButton::Right));
+    /// });
     /// ```
     #[must_use]
     pub fn mouse_down(&self, button: MouseButton) -> bool {
         self.mouse.down[button as usize]
     }
 
-    /// `true` only on the frame `button` went down.
+    /// `true` only on the frame `button` went down; on the next frame it is
+    /// `false` again while [`mouse_down`](Self::mouse_down) stays `true`.
     ///
     /// ```
     /// # use ponko::prelude::*;
     /// # fn update(ctx: &mut Ctx) {
     /// if ctx.input.mouse_pressed(MouseButton::Left) { println!("click at {}", ctx.input.mouse_pos()); }
     /// # }
+    /// ```
+    ///
+    /// ```
+    /// use ponko::{actions::InputEvent, prelude::*};
+    ///
+    /// Game::new("Click", 1, 1).run_headless(0, |ctx| {
+    ///     assert!(!ctx.input.mouse_pressed(MouseButton::Left));
+    ///     ctx.input.feed(InputEvent::Mouse(MouseButton::Left, true));
+    ///     assert!(ctx.input.mouse_pressed(MouseButton::Left));
+    /// });
     /// ```
     #[must_use]
     pub fn mouse_pressed(&self, button: MouseButton) -> bool {
@@ -1212,12 +1228,17 @@ impl Input {
         self.actions.down(action)
     }
 
-    /// Whether a named button became held this frame.
+    /// Whether a named button became held this frame. An unknown name, or
+    /// an action that is not a button, reads `false`.
     /// ```
-    /// # use ponko::prelude::*;
-    /// # fn example(ctx: &Ctx) {
-    /// let value = ctx.input.action_pressed("move");
-    /// # }
+    /// use ponko::{actions::InputEvent, prelude::*};
+    ///
+    /// Game::new("Jump", 1, 1).run_headless(0, |ctx| {
+    ///     ctx.input.set_action("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
+    ///     ctx.input.feed(InputEvent::Key(Key::Space, true));
+    ///     assert!(ctx.input.action_pressed("jump"));
+    ///     assert!(!ctx.input.action_pressed("jupm")); // a typo reads false
+    /// });
     /// ```
     pub fn action_pressed(&self, action: impl crate::actions::ActionRef) -> bool {
         self.actions.pressed(action)
@@ -1259,10 +1280,17 @@ impl Input {
     /// Replace bindings at runtime. Held sources establish a baseline;
     /// rebinding itself generates no pressed/released edges.
     /// ```
-    /// # use ponko::prelude::*;
-    /// # fn example(ctx: &mut Ctx) {
-    /// ctx.input.set_actions(ActionMap::default());
-    /// # }
+    /// use ponko::{actions::InputEvent, prelude::*};
+    ///
+    /// Game::new("Rebind", 1, 1).run_headless(0, |ctx| {
+    ///     ctx.input.feed(InputEvent::Key(Key::Space, true));
+    ///     let mut map = ActionMap::default();
+    ///     map.set("jump", Action::Button(vec![ButtonBinding::Key(Key::Space)]));
+    ///     ctx.input.set_actions(map);
+    ///     // Space was already held: the new binding sees it held, not pressed.
+    ///     assert!(ctx.input.action_down("jump"));
+    ///     assert!(!ctx.input.action_pressed("jump"));
+    /// });
     /// ```
     pub fn set_actions(&mut self, mut actions: crate::actions::ActionMap) {
         actions.prepare_after(&self.actions);

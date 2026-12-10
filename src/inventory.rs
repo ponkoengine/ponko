@@ -1,6 +1,8 @@
 //! What the game holds right now: live textures, meshes, materials,
 //! sounds and other asset handles, with estimated bytes ([`Ctx::asset_inventory`]).
 //!
+//! See [Resource handles](https://ponko.dev/guide/handles.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `handles.md`. Game: none. Tests:
 //! `tests/handles.rs`, `tests/handle_layout.rs`, `tests/handle_compat.rs`, `handle_render_test.rs`.
 //! Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks).
@@ -264,8 +266,21 @@ pub struct AssetInventory {
 }
 
 impl AssetInventory {
-    /// The count for `class` (zero when this build doesn't have it, such
-    /// as meshes without the `3d` feature).
+    /// Reports the live handle count and estimated bytes for `class` when
+    /// this inventory was taken. Both are zero for an unavailable class,
+    /// such as meshes in a build without `3d`.
+    ///
+    /// ```
+    /// use ponko::{inventory::AssetClass, prelude::*};
+    ///
+    /// Game::new("Inventory", 1, 1).run_headless(0, |ctx| {
+    ///     let before = ctx.asset_inventory().get(AssetClass::Texture);
+    ///     let pixel = ctx.gfx.create_texture(1, 1, &[255; 4]);
+    ///     let after = ctx.asset_inventory().get(AssetClass::Texture);
+    ///     assert_eq!(after.live, before.live + 1);
+    ///     assert!(ctx.is_live(pixel));
+    /// });
+    /// ```
     #[must_use]
     pub fn get(&self, class: AssetClass) -> AssetCount {
         self.classes

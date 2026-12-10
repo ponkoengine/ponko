@@ -23,3 +23,10 @@ cooked_texture 180
 sound 180
 webm_audio 180
 navmesh 180
+rollback 180
+save 180
+locale 180
+font 180
+skeleton2d 180
+stun 180
+mcp 180

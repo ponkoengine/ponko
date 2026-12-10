@@ -1,4 +1,7 @@
-//! [`Game`]: window creation and the main loop.
+//! Configure a game, register systems, and run it in a window or
+//! headlessly for tests and servers.
+//!
+//! See [Systems and phases](https://ponko.dev/guide/systems.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `systems.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS). Tests:
@@ -356,7 +359,17 @@ fn builtin_id(name: &str) -> Option<(SystemId, &'static str)> {
         .find_map(|(names, id)| names.contains(&name).then_some((id, names[0])))
 }
 
-/// A game: a window plus the loop that drives your code.
+/// Configures a game and runs its startup code and systems.
+///
+/// ```
+/// use ponko::prelude::*;
+///
+/// let world = Game::new("Counter", 320, 240)
+///     .setup(|ctx| { ctx.world.insert_resource(0_u32); })
+///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() += 1)
+///     .run_headless(3);
+/// assert_eq!(*world.resource::<u32>(), 3);
+/// ```
 ///
 /// ```no_run
 /// use ponko::prelude::*;
@@ -1523,9 +1536,12 @@ impl Game {
     ///
     /// Nothing opens until you call [`run`](Self::run).
     ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// Game::new("Space Crab", 1280, 720).run(|_| |_: &mut Ctx| {});
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Layout", 1280, 720).run_headless(0, |ctx| {
+    ///     assert_eq!(ctx.window_size(), vec2(1280.0, 720.0));
+    /// });
     /// ```
     pub fn new(title: impl Into<String>, width: u32, height: u32) -> Self {
         let mut game = Self {
@@ -2672,12 +2688,14 @@ impl Game {
     /// another phase, or to give the system a name, an interval or a
     /// declaration.
     ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// fn gravity(ctx: &mut Ctx) { /* ... */ }
-    /// fn movement(ctx: &mut Ctx) { /* ... */ }
+    /// ```
+    /// use ponko::prelude::*;
     ///
-    /// Game::new("Sim", 800, 600).sim_system(gravity).sim_system(movement).run(|_| {});
+    /// let world = Game::new("Sim", 800, 600)
+    ///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() += 1)
+    ///     .sim_system(|ctx| *ctx.world.resource_mut::<u32>() *= 2)
+    ///     .run_headless(1, |ctx| { ctx.world.insert_resource(0_u32); });
+    /// assert_eq!(*world.resource::<u32>(), 2);
     /// ```
     pub fn sim_system<F: FnMut(&mut Ctx) + 'static>(self, system: F) -> Self {
         self.add(Phase::AfterPhysics, system)
@@ -2815,16 +2833,17 @@ impl Game {
 
     /// Adds a frame system: it runs once per rendered frame, after the
     /// simulation systems. Use it for input, camera and drawing. This is
-    /// [`add`](Self::add)`(Phase::Frame, system)`; frame systems do not run
-    /// in `run_headless`.
+    /// [`add`](Self::add)`(Phase::Frame, system)`. In headless runs, enable
+    /// [`headless_frames`](Self::headless_frames) to run frame systems too.
     ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// fn quit_on_escape(ctx: &mut Ctx) {
-    ///     if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
-    /// }
+    /// ```
+    /// use ponko::prelude::*;
     ///
-    /// Game::new("Sim", 800, 600).system(quit_on_escape).run(|_| {});
+    /// let world = Game::new("Frames", 800, 600)
+    ///     .headless_frames(true)
+    ///     .system(|ctx| *ctx.world.resource_mut::<u32>() += 1)
+    ///     .run_headless(2, |ctx| { ctx.world.insert_resource(0_u32); });
+    /// assert_eq!(*world.resource::<u32>(), 2);
     /// ```
     pub fn system<F: FnMut(&mut Ctx) + 'static>(self, system: F) -> Self {
         self.add(Phase::Frame, system)
@@ -2939,6 +2958,7 @@ impl Game {
     /// is one fixed-step interval per frame. With an explicit duration,
     /// frame time advances by that duration and the simulation still runs
     /// one tick per frame at the rate set by [`Game::fixed_hz`].
+    /// Asset hot-reload checks also use this frame clock during the run.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -3354,6 +3374,22 @@ impl Game {
     /// let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     /// Game::new("Roguelike", 800, 600).seed(seed).run(|_| {});
     /// ```
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// fn roll(seed: u64) -> f32 {
+    ///     let world = Game::new("Dice", 1, 1)
+    ///         .seed(seed)
+    ///         .sim_system(|ctx| {
+    ///             let roll = ctx.random().stream(0).f32();
+    ///             ctx.world.insert_resource(roll);
+    ///         })
+    ///         .run_headless(1, |_| {});
+    ///     *world.resource::<f32>()
+    /// }
+    /// assert_eq!(roll(7), roll(7)); // same seed, same roll
+    /// ```
     pub fn seed(mut self, seed: u64) -> Self {
         self.seed = seed;
         self
@@ -3365,9 +3401,12 @@ impl Game {
     /// # Panics
     /// If `hz` is 0.
     ///
-    /// ```no_run
-    /// # use ponko::prelude::*;
-    /// Game::new("Physics", 800, 600).fixed_hz(120).run(|_| |_: &mut Ctx| {});
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// Game::new("Physics", 800, 600).fixed_hz(120).run_headless(0, |ctx| {
+    ///     assert_eq!(ctx.time.fixed_dt(), 1.0 / 120.0);
+    /// });
     /// ```
     pub fn fixed_hz(mut self, hz: u32) -> Self {
         assert!(hz > 0, "Game::fixed_hz: the rate must be at least 1 Hz");
@@ -4002,10 +4041,9 @@ impl Game {
         ctx.apply_commands();
         ctx.gfx.discard_draws();
 
-        let frame_seconds = self
-            .headless_frame_duration
-            .filter(|_| self.headless_frames)
-            .map_or(fixed_dt, |duration| duration.as_secs_f64());
+        let frame_duration = self.headless_frame_duration.filter(|_| self.headless_frames);
+        let frame_seconds = frame_duration.map_or(fixed_dt, |duration| duration.as_secs_f64());
+        let mut frame_clock = frame_duration.map(|_| Instant::now());
         let timing = FrameTiming {
             dt: frame_seconds as f32,
             seconds: frame_seconds,
@@ -4045,7 +4083,10 @@ impl Game {
             ran += 1;
             let tick_start = Instant::now();
             ctx.begin_frame(timing);
-            ctx.frame_prepare_services();
+            ctx.frame_prepare_services(frame_clock.unwrap_or_else(Instant::now));
+            if let (Some(now), Some(duration)) = (frame_clock, frame_duration) {
+                frame_clock = now.checked_add(duration);
+            }
             if self.headless_frames {
                 self.run_headless_frame(&mut ctx);
             } else {

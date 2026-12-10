@@ -1,5 +1,7 @@
 //! The engine's built-in systems, as plain functions.
 //!
+//! See [Systems](https://ponko.dev/guide/systems.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `systems.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS). Tests:
 //! `tests/system_registration.rs`, `tests/phases.rs`, `tests/schedule_barriers.rs`. Platforms:

@@ -1,5 +1,7 @@
 //! The AI kit (`ponko::ai`): behaviour trees from JSON, utility scoring,
 //! brains thinking at their period, hot reload, reflection and determinism.
+mod common;
+
 use std::sync::Arc;
 
 use ponko::ai::{self, BehaviorTree, BehaviorTrees, Blackboard, BlackboardKey, Brain, Status, Value};
@@ -509,6 +511,7 @@ fn editing_a_tree_file_swaps_it_in_the_running_game() {
     struct Seen(Vec<Option<&'static str>>);
     let mut world = Game::new("hot", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(ai::think)
         .sim_system(move |ctx: &mut Ctx| {
             let action = ctx
@@ -520,15 +523,11 @@ fn editing_a_tree_file_swaps_it_in_the_running_game() {
             ctx.world.resource_mut::<Seen>().0.push(action);
             match ctx.time.sim_tick() {
                 1 => {
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                    std::fs::write(&edit, r#"{"root": {"do": "dance"}}"#).unwrap();
-                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    common::reload::rewrite(&edit, r#"{"root": {"do": "dance"}}"#);
                 }
                 3 => {
                     // A broken file keeps the tree that works.
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                    std::fs::write(&edit, r#"{"root": {"dance": 1}}"#).unwrap();
-                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    common::reload::rewrite(&edit, r#"{"root": {"dance": 1}}"#);
                 }
                 _ => {}
             }
@@ -712,6 +711,7 @@ fn editing_a_subtree_file_reaches_the_trees_that_run_it() {
     struct Seen(Vec<Option<&'static str>>);
     let mut world = Game::new("hot", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(ai::think)
         .sim_system(move |ctx: &mut Ctx| {
             let action = ctx
@@ -722,9 +722,7 @@ fn editing_a_subtree_file_reaches_the_trees_that_run_it() {
                 .and_then(|b| b.action().map(BlackboardKey::name));
             ctx.world.resource_mut::<Seen>().0.push(action);
             if ctx.time.sim_tick() == 1 {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                std::fs::write(&edit, r#"{"root": {"do": "kick"}}"#).unwrap();
-                std::thread::sleep(std::time::Duration::from_millis(400));
+                common::reload::rewrite(&edit, r#"{"root": {"do": "kick"}}"#);
             }
         })
         .run_headless(4, move |ctx| {

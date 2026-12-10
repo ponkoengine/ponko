@@ -2,6 +2,8 @@
 //! parallax, autotiling and solid tiles, checked headless. The fixture
 //! levels are in `tests/fixtures/tilemaps`.
 
+mod common;
+
 use ponko::assets::MemorySource;
 use ponko::d2::{Sprite, Transform as Transform2D};
 use ponko::prelude::*;
@@ -582,14 +584,13 @@ fn edit_and_run(dir: &std::path::Path, edit: impl Fn() + 'static) -> (Vec<u64>, 
     let name = path.clone();
     let mut world = Game::new("hot", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             if ctx.assets.reloaded_files().contains(&name) {
                 log.lock().unwrap().push(ctx.time.sim_tick());
             }
             if ctx.time.sim_tick() == 2 {
-                std::thread::sleep(std::time::Duration::from_millis(50));
                 edit();
-                std::thread::sleep(std::time::Duration::from_millis(400));
             }
         })
         .run_headless(5, move |ctx| {
@@ -616,7 +617,7 @@ fn editing_a_level_file_respawns_the_level_in_place() {
         let text = std::fs::read_to_string(&file).unwrap();
         let start = text.find("  <object id=\"3\"").unwrap();
         let end = start + text[start..].find("</object>").unwrap() + "</object>\n".len();
-        std::fs::write(&file, format!("{}{}", &text[..start], &text[end..])).unwrap();
+        common::reload::rewrite(&file, format!("{}{}", &text[..start], &text[end..]));
     });
     assert_eq!(seen, [3], "reloaded once, on the tick after the edit");
     assert_eq!((objects, doors), (4, 0), "the door is gone, the rest spawned again");
@@ -628,7 +629,7 @@ fn editing_a_tileset_respawns_the_levels_using_it() {
     let file = dir.join("ground.tsx");
     let (seen, objects, _) = edit_and_run(&dir, move || {
         let text = std::fs::read_to_string(&file).unwrap();
-        std::fs::write(&file, text.replace("type=\"Wall\"", "type=\"Stone\"")).unwrap();
+        common::reload::rewrite(&file, text.replace("type=\"Wall\"", "type=\"Stone\""));
     });
     assert_eq!(seen, [3]);
     assert_eq!(objects, 5);
@@ -638,7 +639,7 @@ fn editing_a_tileset_respawns_the_levels_using_it() {
 fn a_broken_edit_keeps_the_old_level() {
     let dir = temp_fixtures("broken");
     let file = dir.join("level.tmx");
-    let (seen, objects, _) = edit_and_run(&dir, move || std::fs::write(&file, "<map").unwrap());
+    let (seen, objects, _) = edit_and_run(&dir, move || common::reload::rewrite(&file, "<map"));
     assert!(seen.is_empty());
     assert_eq!(objects, 5);
 }
@@ -823,7 +824,6 @@ fn ldtk_bad_reflection_leaves_no_partial_level() {
 #[test]
 fn ldtk_reload_applies_world_placement_and_rolls_back_bad_reflected_fields() {
     use ponko::reflect::WorldReflect as _;
-    use std::time::Duration;
 
     let path = std::env::temp_dir().join(format!("ponko-layout-{}.ldtk", std::process::id()));
     let input = include_str!("fixtures/tilemaps/layout.ldtk");
@@ -832,6 +832,7 @@ fn ldtk_reload_applies_world_placement_and_rolls_back_bad_reflected_fields() {
     let reload_path = path.clone();
     Game::new("layout", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             let mut objects = ctx.world.query::<(Entity, &PickupStats, &Transform2D)>();
             let (_, stats, transform) = objects.iter().next().unwrap();
@@ -841,15 +842,14 @@ fn ldtk_reload_applies_world_placement_and_rolls_back_bad_reflected_fields() {
                     let changed = input
                         .replace("-48", "-104")
                         .replace("\"__value\": 7", "\"__value\": 12");
-                    std::fs::write(&reload_path, changed).unwrap();
+                    common::reload::rewrite(&reload_path, changed);
                 }
                 2 => {
                     assert_eq!((stats.value, transform.position), (12, vec2(-90., 96.)));
-                    std::fs::write(
+                    common::reload::rewrite(
                         &reload_path,
                         input.replace("\"__value\": 7", "\"__value\": \"invalid\""),
-                    )
-                    .unwrap();
+                    );
                 }
                 3 => {
                     assert!(ctx.assets.reloaded_files().is_empty());
@@ -858,7 +858,6 @@ fn ldtk_reload_applies_world_placement_and_rolls_back_bad_reflected_fields() {
                 }
                 _ => {}
             }
-            std::thread::sleep(Duration::from_millis(275));
         })
         .run_headless(4, |ctx| {
             ctx.world.reflect::<PickupStats>();
@@ -896,10 +895,10 @@ fn ldtk_external_level_files_hot_reload_without_replacing_the_root() {
     let mut root = None;
     let world = Game::new("layout", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| match ctx.time.sim_tick() {
             1 => {
-                std::fs::write(&edit, room(17)).unwrap();
-                std::thread::sleep(std::time::Duration::from_millis(275));
+                common::reload::rewrite(&edit, room(17));
             }
             2 => assert!(ctx.assets.reloaded_files().contains(&watched)),
             _ => {}

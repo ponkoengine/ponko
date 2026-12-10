@@ -1,6 +1,8 @@
 //! What 2D and 3D physics share: how a body moves, and collision events.
 //! With the `physics` or `physics3d` feature.
 //!
+//! See [3D physics](https://ponko.dev/guide/physics3d.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `physics3d.md`. Game: Shard Grove (character
 //! controller), headless only. Tests: `tests/physics3d*.rs`, `tests/vehicle3d.rs`,
 //! `tests/joints3d.rs`, `tests/ragdoll3d.rs`. Platforms: Linux, macOS and Windows, headless (the

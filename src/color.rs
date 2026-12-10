@@ -1,4 +1,6 @@
-//! [`Color`].
+//! Colors for sprites, shapes, text, and materials.
+//!
+//! See [Drawing](https://ponko.dev/guide/drawing.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `drawing.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS). Tests: the 2D render tests
@@ -18,6 +20,9 @@
 /// let sky = Color::rgb(0.4, 0.7, 1.0);
 /// let ghost = Color::WHITE.with_alpha(0.5);
 /// let orange = Color::hex(0xFF8800);
+/// assert_eq!(sky.a, 1.0);
+/// assert_eq!(ghost.a, 0.5);
+/// assert_eq!(orange.r, 1.0);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[repr(C)] // shared with C/C++ (`PonkoColor`)
@@ -52,11 +57,13 @@ impl Color {
     /// A soft dark blue-gray, the default clear color.
     pub const PONKO_DARK: Color = Color::rgb(0.11, 0.12, 0.15);
 
-    /// An opaque color from red, green and blue (each 0.0 to 1.0).
+    /// An opaque color from red, green and blue sRGB values in 0.0 to 1.0.
+    /// The channels are stored as given.
     ///
     /// ```
     /// # use ponko::prelude::*;
     /// let teal = Color::rgb(0.0, 0.5, 0.5);
+    /// assert_eq!((teal.g, teal.b, teal.a), (0.5, 0.5, 1.0));
     /// ```
     #[must_use]
     pub const fn rgb(r: f32, g: f32, b: f32) -> Color {
@@ -68,17 +75,22 @@ impl Color {
     /// ```
     /// # use ponko::prelude::*;
     /// let shadow = Color::rgba(0.0, 0.0, 0.0, 0.3);
+    /// assert_eq!(shadow.a, 0.3);
+    /// assert_eq!(shadow, Color::BLACK.with_alpha(0.3));
     /// ```
     #[must_use]
     pub const fn rgba(r: f32, g: f32, b: f32, a: f32) -> Color {
         Color { r, g, b, a }
     }
 
-    /// An opaque color from a `0xRRGGBB` hex number.
+    /// An opaque color from a `0xRRGGBB` hex number. Each eight-bit sRGB
+    /// channel is divided by 255.
     ///
     /// ```
     /// # use ponko::prelude::*;
     /// let crab_orange = Color::hex(0xE8743B);
+    /// assert_eq!(crab_orange.r, 232.0 / 255.0);
+    /// assert_eq!(crab_orange.a, 1.0);
     /// ```
     #[must_use]
     pub const fn hex(rgb: u32) -> Color {
@@ -107,11 +119,13 @@ impl Color {
         )
     }
 
-    /// The same color with a different alpha.
+    /// The same color with a different alpha. The red, green and blue
+    /// channels are kept as they are, not premultiplied.
     ///
     /// ```
     /// # use ponko::prelude::*;
     /// let faded = Color::RED.with_alpha(0.25);
+    /// assert_eq!((faded.r, faded.a), (Color::RED.r, 0.25));
     /// ```
     #[must_use]
     pub const fn with_alpha(self, a: f32) -> Color {

@@ -21,6 +21,8 @@ the row; git keeps the history.
     python3 scripts/guide-review.py --stale    # chapters not reviewed for the current minor; exit 1 if any
     python3 scripts/guide-review.py --changed  # reviewed chapters whose text or cited files moved since
     python3 scripts/guide-review.py --sync     # add rows for new chapters, drop rows of removed ones
+    python3 scripts/guide-review.py --links [chapter.md ...]  # broken links and anchors (after `mdbook build book`)
+    python3 scripts/guide-review.py --names [chapter.md ...]  # C, crate, env and Type::member names the release lacks
     python3 scripts/guide-review.py --selftest # the parsing, with made-up input
 
 `--stale` is a release step for a minor (RELEASING.md): it must pass, which
@@ -199,6 +201,119 @@ def changed(rows, chapters):
     return out
 
 
+LINK = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+)\)")
+ANCHOR_ID = re.compile(r'\bid="([^"]+)"')
+
+
+def broken_links(chapter, html_dir):
+    """Relative links of a chapter whose file or `#anchor` is missing from the built book."""
+    src = BOOK / chapter
+    text = src.read_text(encoding="utf-8")
+    text = re.sub(r"```.*?```", "", text, flags=re.S)
+    ids_cache = {}
+
+    def ids(html):
+        if html not in ids_cache:
+            ids_cache[html] = set(ANCHOR_ID.findall(html.read_text(encoding="utf-8"))) if html.is_file() else None
+        return ids_cache[html]
+
+    out = []
+    for target in LINK.findall(text):
+        if re.match(r"^[a-z]+:", target):
+            continue
+        path, _, anchor = target.partition("#")
+        if path and not path.endswith((".md", ".html")):
+            # A file outside the book (a script, an example): it must exist.
+            if not (src.parent / path).resolve().exists():
+                out.append(f"{target}: no such file")
+            continue
+        md = (src.parent / path).resolve() if path else src.resolve()
+        if path and not md.exists():
+            out.append(f"{target}: no such page")
+            continue
+        if anchor:
+            try:
+                rel = md.relative_to(BOOK.resolve())
+            except ValueError:
+                continue
+            found = ids(html_dir / rel.with_suffix(".html"))
+            if found is None:
+                out.append(f"{target}: page not built (run `mdbook build book`)")
+            elif anchor not in found:
+                out.append(f"{target}: no heading `#{anchor}` there")
+    return out
+
+
+C_NAME = re.compile(r"\b(ponko_[a-z0-9_]*[a-z0-9]|PONKO_[A-Z0-9_]*[A-Z0-9]|Ponko[A-Z][A-Za-z0-9]+)\b")
+RUST_MEMBER = re.compile(r"\b([A-Z][A-Za-z0-9_]*)::([a-z_][a-z0-9_]*)\b")
+GENERICS = re.compile(r"<[^<>]*>")
+# Names a chapter may use that no snapshot lists: std, glam and other crates'
+# items, and made-up types of the examples.
+FOREIGN = {"Default", "Vec", "Duration", "Instant", "Quat", "Vec2", "Vec3", "Vec4", "Mat4", "String", "Box", "Arc", "Option", "Result"}
+
+
+def known_names():
+    """(C names, Rust `Type::member` pairs) the release has, for `--names`."""
+    c_names = set()
+    for header in (ROOT / "include").rglob("*.h*"):
+        c_names.update(C_NAME.findall(header.read_text(encoding="utf-8")))
+    c_names.update(p.name for p in (ROOT / "crates").iterdir() if p.is_dir())
+    pairs = set()
+    for snapshot in (ROOT / "api").rglob("*.txt"):
+        for line in snapshot.read_text(encoding="utf-8").split("\n"):
+            while GENERICS.search(line):
+                line = GENERICS.sub("", line)
+            for path in re.findall(r"[A-Za-z_][A-Za-z_0-9]*(?:::[A-Za-z_][A-Za-z_0-9]*)+", line):
+                segs = path.split("::")
+                pairs.update(zip(segs, segs[1:]))
+    return c_names, pairs
+
+
+def unknown_names(chapter, c_names, pairs):
+    """Names in a chapter's inline code that the release doesn't have: C calls,
+    environment variables, crates (`ponko_*`, `PONKO_*`, `Ponko*`) missing from
+    the headers and the repository, and Rust `Type::member` missing from the
+    API snapshots (api/). Code blocks are compiled by other checks."""
+    text = re.sub(r"```.*?```", "", (BOOK / chapter).read_text(encoding="utf-8"), flags=re.S)
+    out = set()
+    for code in re.findall(r"`([^`\n]+)`", text):
+        for name in C_NAME.findall(code):
+            if name not in c_names and not repo_mentions(name):
+                out.add(name)
+        for a, b in RUST_MEMBER.findall(code):
+            if (a, b) not in pairs and a not in FOREIGN and not source_has(a, b):
+                out.add(f"{a}::{b}")
+    return sorted(out)
+
+
+_mentions = {}
+
+
+def repo_mentions(name):
+    """True when a file outside the guide names it (an environment variable, a test helper)."""
+    if name not in _mentions:
+        r = git("grep", "-l", "-w", "-F", name, "--", ".", ":!book", ":!CHANGELOG.md", ":!changelog.d")
+        _mentions[name] = bool(r.stdout.strip())
+    return _mentions[name]
+
+
+def source_has(type_name, member):
+    """True when the sources define `member` on a type of that name (a platform-only
+    item the snapshots leave out, an example's own type)."""
+    key = f"{type_name}::{member}"
+    if key not in _mentions:
+        r = git("grep", "-l", "-E", rf"(struct|enum|type|trait) {type_name}([^A-Za-z0-9_]|$)", "--", "src", "crates", "examples", "tests")
+        files = r.stdout.split()
+        hit = False
+        if files and member in ("default", "new", "from"):
+            hit = True  # derived or trait items the grep below can't see
+        elif files:
+            m = git("grep", "-l", "-E", rf"(fn|const|pub) {member}([^A-Za-z0-9_]|$)", "--", *files)
+            hit = bool(m.stdout.strip())
+        _mentions[key] = hit
+    return _mentions[key]
+
+
 def sync(text, rows, order, chapters):
     """The record with a row for every chapter, in SUMMARY.md's order."""
     lines = text.split("\n")
@@ -269,6 +384,27 @@ def main():
     if args == ["--selftest"]:
         selftest()
         return 0
+    if args[:1] == ["--links"]:
+        html_dir = ROOT / "book" / "book"
+        targets = args[1:] or maturity.chapters()
+        bad = 0
+        for c in targets:
+            for problem in broken_links(c, html_dir):
+                print(f"{c}: {problem}")
+                bad += 1
+        print(f"guide-review.py: {bad} broken link(s) in {len(targets)} chapter(s)")
+        return 1 if bad else 0
+    if args[:1] == ["--names"]:
+        c_names, pairs = known_names()
+        # Migration pages and the Bevy comparison name APIs this release doesn't have on purpose.
+        targets = args[1:] or [c for c in maturity.chapters() if not re.match(r"(migrating-to-|from-bevy)", c)]
+        bad = 0
+        for c in targets:
+            for name in unknown_names(c, c_names, pairs):
+                print(f"{c}: `{name}` is not in the headers, the API snapshots or the sources")
+                bad += 1
+        print(f"guide-review.py: {bad} unknown name(s) in {len(targets)} chapter(s)")
+        return 1 if bad else 0
     if args not in ([], ["--stale"], ["--changed"], ["--sync"]):
         print(__doc__)
         return 2

@@ -103,6 +103,10 @@ ponko_native(ponko_c_guide guide.c)
 add_test(NAME c_guide COMMAND ponko_c_guide)
 ponko_native(ponko_cpp_window window.cpp)
 add_test(NAME cpp_window_headless COMMAND ponko_cpp_window)
+# The guide's first C++ game opens a window: a smoke run (PONKO_SMOKE, the
+# engine's own) runs its setup and 600 ticks without one, finding crab.png.
+add_test(NAME cpp_first_game_smoke COMMAND ponko_cpp_first_game)
+set_tests_properties(cpp_first_game_smoke PROPERTIES ENVIRONMENT "PONKO_SMOKE=600" PASS_REGULAR_EXPRESSION "smoke run passed: 600 ticks")
 # Coin Dash, the complete reference game (examples/coin_dash) ported to C++.
 # Its scenario test runs the same input scenarios as the Rust game's tests,
 # from the files they check against; the smoke run plays it through once.

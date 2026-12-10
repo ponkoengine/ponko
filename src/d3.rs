@@ -1,4 +1,7 @@
-//! Three-dimensional game types. Pair with `ponko::prelude::*`.
+//! Place models, cameras, and lights in a 3D scene. The `physics3d`
+//! feature adds rigid bodies and colliders to the same scene.
+//!
+//! See [3D tutorial](https://ponko.dev/guide/tutorial-3d.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `3d.md`. Game: Shard Grove, played headless by
 //! `tests/shard_grove.rs`; its package is played headless in the list of checks. Tests:

@@ -2,6 +2,8 @@
 //! error, a text file in the player's data folder says what happened, so
 //! the player can send it and the developer can fix it.
 //!
+//! See [Crash reports](https://ponko.dev/guide/crash-reports.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `crash-reports.md`. Game: none. Tests:
 //! `tests/crash_reports.rs`, `tests/native_crash.rs`. Platforms: Linux, macOS and Windows, headless
 //! (the workspace tests in the list of checks). Graphics: not involved. Missing: a reference game

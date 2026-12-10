@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"instance_info","arguments":{"instance":"fuzz"}}}
+{"id":$ID,"result":{"tick":5,"paused":true,"speed":1.0,"entities":3}}

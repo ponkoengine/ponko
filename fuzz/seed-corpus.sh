@@ -26,6 +26,9 @@ add levels tests/fixtures/tilemaps/*.ldtk tests/fixtures/tilemaps/*.tmj tests/fi
 add cooked_texture tests/fixtures/textures/*.ktx2 tests/fixtures/textures/*.png tests/fixtures/images/*
 add sound assets/*/sounds/*.wav assets/*/*.wav assets/*/music/*.ogg
 add webm_audio tests/fixtures/video/*.webm
+add font assets/fonts/*.ttf assets/fonts/*.otf assets/*/fonts/*.ttf
+add locale assets/*/lang/*.json
+add save tests/fixtures/saves/world_v1.json tests/fixtures/game-saves/*.json
 for dir in fuzz/seeds/*/; do
     add "$(basename "$dir")" "$dir"*
 done

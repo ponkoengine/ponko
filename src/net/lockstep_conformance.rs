@@ -41,6 +41,7 @@
 //! | A transport failure ends the session with its message | `a_transport_failure_ends_the_session_with_its_message` |
 //! | A silent peer is lost after the configured timeout, in simulated time | `a_silent_peer_is_lost_after_the_timeout_in_simulated_time` |
 //! | Joining gives up after the timeout when nobody answers | `joining_gives_up_after_the_timeout_when_nobody_answers` |
+//! | A host gives up after the timeout and says how many players joined | `a_host_gives_up_after_the_timeout_and_says_who_joined` |
 //! | Short, foreign, wrong-version and forged packets are ignored; nobody can send another player's inputs | `malformed_foreign_and_forged_packets_are_ignored` |
 //! | Datagrams over the transport's limit never arrive and change nothing | `oversized_datagrams_never_arrive` |
 //! | Packets fit 1400 bytes with the largest inputs from every player, and every stream still advances | `packets_fit_the_limit_with_the_largest_inputs` |
@@ -451,11 +452,35 @@ fn joining_gives_up_after_the_timeout_when_nobody_answers() {
     }
     assert!(!guest.waited(start + now));
     assert_eq!(guest.state(), NetState::Lost);
-    assert_eq!(guest.error(), Some("nobody answered"));
+    // The reason names the causes, a host of another engine version among
+    // them: its hellos are ignored, never answered (STABILITY.md).
+    let error = guest.error().expect("a reason");
+    assert!(error.starts_with("nobody answered at "), "{error}");
+    assert!(error.contains("another Ponko version"), "{error}");
     // It kept saying hello, to the host only.
     let n = net.lock().unwrap();
     assert!(n.log.len() >= 3, "{} hellos", n.log.len());
     assert!(n.log.iter().all(|d| d.to == addr(0)));
+}
+
+/// A host whose players don't all join in time says how many came, and
+/// what may keep the others out.
+#[test]
+fn a_host_gives_up_after_the_timeout_and_says_who_joined() {
+    let timeout = Duration::from_millis(300);
+    let mut s = Session::with_seeds(3, &[SEED, SEED], |n| n.timeout(timeout), |_| {});
+    s.step(10);
+    assert_eq!(s.nets[0].state(), NetState::Connecting);
+    let start = s.at();
+    let mut now = Duration::ZERO;
+    while s.nets[0].waited(start + now) {
+        s.step(1);
+        now += STEP;
+        assert!(now < timeout * 3, "the host gave up");
+    }
+    let error = s.nets[0].error().expect("a reason");
+    assert!(error.starts_with("2 of 3 players joined within"), "{error}");
+    assert!(error.contains("another Ponko version"), "{error}");
 }
 
 #[test]

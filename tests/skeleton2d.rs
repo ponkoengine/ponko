@@ -1,9 +1,10 @@
 //! 2D skeletons: pose math, clips, blending, the state machine, events,
 //! slots, IK, the file formats, hot reload and reflection.
+mod common;
+
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use ponko::anim::{AnimationCondition, AnimationParameter, AnimationTransition, ParamId, StateId};
 use ponko::prelude::*;
@@ -993,6 +994,7 @@ fn editing_a_skeleton_file_reloads_every_skeleton_playing_it() {
     let edited = file.clone();
     Game::new("hot", 1, 1)
         .hot_reload(true)
+        .headless_frame_duration(common::reload::FRAME)
         .sim_system(move |ctx: &mut Ctx| {
             ponko::systems::update_skeletons2d(ctx);
             for s in ctx.world.query::<&Skeleton>().iter() {
@@ -1001,9 +1003,7 @@ fn editing_a_skeleton_file_reloads_every_skeleton_playing_it() {
                     .push((s.bone_position(1).x, s.clip().map(str::to_string)));
             }
             if ctx.time.sim_tick() == 2 {
-                std::thread::sleep(Duration::from_millis(50));
-                write(&edited, &text(7.0));
-                std::thread::sleep(Duration::from_millis(400));
+                common::reload::rewrite(&edited, text(7.0));
             }
         })
         .run_headless(5, move |ctx| {

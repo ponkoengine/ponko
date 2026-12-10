@@ -1,6 +1,8 @@
 //! [`Audio`], the sound service at `ctx.audio`: sound effects and music,
 //! played with `kira`.
 //!
+//! See [Audio](https://ponko.dev/guide/audio.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `audio.md`. Game: Coin Dash, Ember Hop and Shard
 //! Grove play sounds and music. Tests: `tests/audio.rs`, `tests/audio_mixer.rs`. Platforms: Linux,
 //! macOS and Windows, headless (the workspace tests in the list of checks). Graphics: not involved.
@@ -39,8 +41,18 @@ pub use spatial::AudioRolloff;
 pub(crate) use spatial::*;
 
 /// A loaded sound. Cheap to copy. Get one from
-/// [`Ctx::load_sound`](crate::ctx::Ctx::load_sound) or
+/// [`Audio::load`](crate::audio::Audio::load) or
 /// [`Audio::create`](crate::audio::Audio::create).
+///
+/// ```
+/// use ponko::prelude::*;
+///
+/// Game::new("Beep", 1, 1).run_headless(0, |ctx| {
+///     let silence = ctx.audio.create(1_000, &[0.0; 500]);
+///     assert_eq!(silence.seconds(), 0.5);
+///     assert!(ctx.audio.is_live(silence));
+/// });
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[repr(C)]
 pub struct Sound {
@@ -1560,6 +1572,11 @@ impl Audio {
     ///     ctx.audio.play(click);
     /// }
     /// # }
+    /// # Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// #     let click = ctx.audio.create(1_000, &[0.0; 10]);
+    /// #     ctx.input.feed(ponko::actions::InputEvent::Mouse(MouseButton::Left, true));
+    /// #     f(ctx, click);
+    /// # });
     /// ```
     pub fn play(&mut self, sound: Sound) -> Playing {
         self.play_ex(sound, SoundParams::default())

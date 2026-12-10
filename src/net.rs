@@ -1,6 +1,8 @@
 //! Networking: three ways to keep players in step, behind one entry,
 //! [`ctx.net`](crate::ctx::Ctx::net) ([`Networking`]).
 //!
+//! See [Multiplayer](https://ponko.dev/guide/multiplayer.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `multiplayer.md`. Game: none. Tests:
 //! `tests/net.rs`, `tests/net_replication.rs`, `tests/net_messages.rs`, `tests/net_rollback.rs`, on
 //! loopback. Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of
@@ -31,7 +33,8 @@
 //! Feature `lobby` adds a client for a lobby server (the `lobby` module): rooms with
 //! codes, matchmaking, host migration and a relay, on any platform; lockstep
 //! sessions and message endpoints run through that relay with
-//! [`Net::host_relay`] and [`NetMessages::host_relay`].
+#![cfg_attr(feature = "lobby", doc = " [`Net::host_relay`] and [`NetMessages::host_relay`].")]
+#![cfg_attr(not(feature = "lobby"), doc = " `Net::host_relay` and `NetMessages::host_relay`.")]
 //! Feature `webrtc` adds peer-to-peer message endpoints over WebRTC data
 //! channels (module `rtc`): browser to browser and browser to desktop, through
 //! NATs with STUN, and through TURN servers when nothing else gets through.
@@ -788,14 +791,31 @@ impl Net {
     }
 
     /// The clock half of [`wait`](Self::wait): gives up on connecting once
-    /// nobody answered for [`timeout`](Self::timeout). False once lost.
+    /// the session didn't start within [`timeout`](Self::timeout), with a
+    /// reason that says who joined. False once lost.
     fn waited(&mut self, now: Instant) -> bool {
         if self.state == NetState::Connecting {
             // Connecting has its own patience: the other side may still be starting.
             let s = self.session.as_deref_mut().expect("online");
             let since = *s.connecting_since.get_or_insert(now);
             if now - since > self.timeout {
-                return self.lose("nobody answered".into());
+                // Another engine version's packets are ignored, not refused
+                // (STABILITY.md): say so, as it looks like silence.
+                let why = match s.role {
+                    Role::Client(host) => format!(
+                        "nobody answered at {host} within {:?}: no host there, a firewall in the way, \
+                         or a host of another Ponko version (lockstep needs the same engine version on every peer)",
+                        self.timeout
+                    ),
+                    Role::Host => format!(
+                        "{} of {} players joined within {:?}; the others never reached this host \
+                         (a firewall, a wrong address, or another Ponko version)",
+                        s.peers.len() + 1,
+                        self.players,
+                        self.timeout
+                    ),
+                };
+                return self.lose(why);
             }
         }
         self.state != NetState::Lost

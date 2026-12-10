@@ -1,6 +1,8 @@
 //! The restricted view a declared system gets instead of `&mut Ctx`:
 //! [`SystemView`], for systems that take it ([`Game::add`](crate::game::Game::add)).
 //!
+//! See [Declared system access](https://ponko.dev/guide/system-access.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `system-access.md`. Game: none. Tests:
 //! `tests/system_access.rs`, `tests/system_views.rs`. Platforms: Linux, macOS and Windows, headless
 //! (the workspace tests in the list of checks). Graphics: not involved. Missing: a reference game

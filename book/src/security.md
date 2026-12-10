@@ -35,12 +35,13 @@ name.
 | Entry point | Who can send it bytes | What an attacker wants | What stops it | Checked by |
 |---|---|---|---|---|
 | Lobby and relay server (`ponko_lobby`) | Anyone who can reach its port | Crash it, exhaust its memory or sockets, flood rooms, use the relay to flood players, speak for another member | Limits per address on requests, relay bytes and connections; caps on request size, relay payload, rooms, room size and text; idle connections and rooms closed; silent links dropped; relay frames carry the sender's id as the server knows it, never one the client wrote ([Lobbies](lobby.md#limits)) | `tests/limits.rs`, `tests/hostile.rs`, fuzz target `lobby` |
-| STUN responder (`ponko_lobby`) | Anyone, with any source address (UDP) | Use the server to flood a third party (reflection) | Binding requests only, answered at most 20 a second per IP; the address table is capped | `tests/stun.rs` |
+| STUN responder (`ponko_lobby`) | Anyone, with any source address (UDP) | Use the server to flood a third party (reflection) | Binding requests only, answered at most 20 a second per IP; the address table is capped; a response is never larger than 64 bytes | `tests/stun.rs`, fuzz target `stun` (requests answered, responses read by a client) |
 | Message endpoint (`NetMessages`, UDP) | Anyone who can reach the port, with forged source addresses | Crash the game, hold every client slot, make it buffer without bound, inject messages into another player's link, use the host to flood a third party (reflection) | A hello must echo a cookie proving its address first ([forged hellos](#forged-hellos)): before that, no slot and no memory, and the only answer is a challenge no larger than the hello, at most 256 a second; datagrams of 1500 bytes at most; packets only count for a link whose address and both nonces match; messages over 1 MiB close the link; per-channel send and receive memory capped (4 MiB); undrained events capped (4096, about 5 MiB); a link silent for 10 s is dropped; at most `max_clients` (≤ 1024) links | `net/message_conformance.rs`, the cookie tests in `net/messages.rs`, `tests/net_cookies.rs`, fuzz target `messages` |
 | WebSocket transport (browsers, `accept_web`) | Any web page, any TCP client | Hold sockets with slow handshakes or silent connections, send huge frames | 64 handshakes in flight, each dropped after 5 s; 1100 connections at most; a connection that sends nothing for 30 s is dropped; frames over 64 KiB refused; 1 MiB queued for a slow reader, then packets are dropped | `net/websocket.rs` tests |
 | WebRTC endpoints (feature `webrtc`) | Whoever the signaling channel lets through; then the peer | Crash the game through malformed signaling or data | Signaling text is parsed by the WebRTC stack (str0m, or the browser's); data channel messages go through the same message protocol and its limits | `net/rtc_tests.rs` |
 | Lockstep (`Net`) | The session's peers; strangers' datagrams are ignored | Desync or stall the game, crash it with malformed inputs | Datagrams from the session's peers only (others are ignored), parsed with bounds checks; state checksums catch desyncs | `net/lockstep_conformance.rs`, fuzz target `lockstep` |
 | Replication (`Replication`) | The server, for a client; any connected client, for the server | Crash or desync peers, make the server apply another player's input, grow memory with events | Snapshots read with a bounds-checked bit reader; a client's input only drives the entities it owns; events capped per tick (`OUTBOX_LIMIT`) and raw events in size; a client with other declarations is refused | `net/replication_conformance.rs`, fuzz target `replication` |
+| Rollback (`Rollback`, `GameRollback`) | The session's peers, over whatever transport the game gives it | Crash or desync peers, make a peer run another tick's input | Packets checked whole before anything changes (magic, version, sender, player count, input delay, lengths); a tick range that would pass the last tick is refused; inputs more than 128 ticks ahead of the session are skipped, so none overwrites one not yet run; state checksums catch desyncs | `tests/net_rollback.rs`, fuzz target `rollback` |
 | Steam transport (feature `steam`) | Steam friends and lobby members | As for the message endpoint | The same message protocol over Steam's relay | `net/steam_messages.rs` |
 
 ### Forged hellos
@@ -129,6 +130,10 @@ pack, a download, a mod. A file can lie in its header about anything.
 | Levels (LDtk `.ldtk`, Tiled `.tmx` / `.tmj`) | Layers or tilesets of billions of cells from a few bytes of text; compressed layer data that unpacks to gigabytes | Tile layers of 16 777 216 cells at most, tilesets of 1 048 576 tiles, tiles and sheets within the image limits (`ErrorKind::Limit`); compressed layer data stops unpacking at the cell limit | `tests/tilemaps.rs`, `tilemap/tiled.rs` tests, fuzz target `levels` |
 | Asset packs (`ponko pack`) | Overflowing sizes in the header, an index that claims more entries than it holds | Header sizes checked, entries limited by the index's length, unpacked sizes limited by the deflate ratio | fuzz target `asset_pack` |
 | Scenes, world saves and prefabs (JSON) | Crash the reader, a prefab that includes itself forever | Errors for malformed JSON and unknown types; prefab nesting depth is limited | fuzz targets `scene`, `prefab` |
+| Save slots (`Storage::load_world`: JSON, or the binary format of a header, an LZ4 frame and MessagePack) | Crash the game when a player opens a save someone sent them | A damaged, cut-short or unknown-layout binary save is a `Decode` error naming the slot; the world is unchanged then | `tests/storage.rs`, fuzz target `save` |
+| Fonts (TrueType, OpenType, collections) | Crash the text system, or worse, through the rasterizer's parser | A face whose full name isn't UTF-16 is refused before fontdue reads it (fontdue decodes that name unchecked); the rest of the file is read by fontdue and ttf-parser | `text.rs` tests, fuzz target `font` |
+| Translation tables (`StringTable::from_json`) | Crash the game or make it build huge strings from a mod's language file | Malformed tables are a `Decode` error naming the key; placeholders only insert the game's own arguments, with at most 20 decimals | fuzz target `locale` |
+| 2D skeletons (ponko's JSON, Spine JSON and atlases) | Crash the importer or the animation | Names that aren't there and malformed files are errors; unsupported Spine features are warnings | `tests/skeleton2d.rs`, `tests/skeleton2d_spine.rs`, fuzz target `skeleton2d` |
 | Action maps (players' key bindings) | Crash the input system | Malformed bindings are an error; nothing else is read | fuzz target `action_map` |
 | Unity imports (`ponko_unity`) | Crash the importer with a malformed project | Every read is bounds-checked | fuzz targets `unity_yaml`, `unity_binary` |
 | Sounds: WAV (PCM and IMA or Microsoft ADPCM), AIFF, Ogg Vorbis, FLAC and MP3 (and, with `video`, the audio of a WebM file) | A sample rate, channel count or length in the header that allocates gigabytes (compressed silence can unpack to terabytes), a crafted header that crashes the decoder | The header is read before anything is decoded: a sample rate over 768 kHz, zero or more than two channels, or (for a sound decoded whole) a claimed length over 64 Mi frames (512 MiB of samples, about 25 minutes at 44.1 kHz; stream longer ones) is an error (`could not decode the sound: ...` naming the limit); a sound decoded whole stops with that error at the same length however short or missing its header's length was; a stream holds no decoded samples, so its length is not limited. A panic inside a format's reader (an overflowing size in a header, say) is an error too, not a crash, wherever the engine decodes sound: while a stream plays, too, on the desktop (where Kira decodes it on a thread of its own, through the engine's guarded decoder) and on the web, so a decoder that crashes part-way through a file ends that sound with an error in the log, not the thread or the game; a looping stream whose packets hold no frames ends instead of looping back forever | `audio/sound_file.rs` tests (one per format), `audio/stream_decoder.rs` tests and the backend's `a_decoder_panic_while_a_stream_plays_ends_that_sound_with_an_error_not_the_game`, fuzz targets `sound` and (with `video`) `webm_audio` |
@@ -250,6 +255,24 @@ change the game and write files.
 - **Checked by:** `tests/control.rs` and the `control.rs` tests
   (`the_endpoint_is_off_by_default`, `tokens_are_compared_whole`,
   `file_methods_refuse_paths_outside_the_game`), fuzz target `control`.
+
+## The MCP server
+
+`ponko-mcp` ([AI agents](agents.md)) reads JSON-RPC from the agent that
+launched it, on its standard input, and the replies of the games it talks
+to over the control endpoint.
+
+- **Who can send it bytes:** the agent (and through it, whatever text the
+  agent was given), and any game on the machine that registers itself.
+- **What an attacker wants:** crash the server or hang it, so the agent
+  loses its tools.
+- **What stops it:** every request and reply is parsed as JSON and read
+  field by field; a missing or mistyped field is an error the agent sees.
+  `--read-only` hides every tool that changes a game. A game is a program
+  the user runs, not a stranger: the server reads the screenshot file a
+  game names, for one.
+- **Checked by:** the `ponko_mcp` tests, fuzz target `mcp` (a request, then
+  a fake game's replies to every call it makes).
 
 ## What the engine leaves to the game
 

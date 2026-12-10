@@ -1,5 +1,7 @@
 //! The one glob import a game starts with: `use ponko::prelude::*;`.
 //!
+//! See [Getting started](https://ponko.dev/guide/getting-started.html) in the guide.
+//!
 //! It holds what a typical game touches in its first hour: the game loop
 //! ([`Game`], [`Ctx`], [`Phase`], [`Plugin`], [`Error`]), the ECS ([`World`],
 //! [`Entity`], [`Query`], [`Commands`]), math (`Vec2`, `Vec3`, `Vec4`, `Quat`,

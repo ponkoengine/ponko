@@ -5,7 +5,9 @@ use std::ffi::{CStr, c_char, c_void};
 
 use ponko::prelude::WorldReflect;
 
-use crate::{Failure, PonkoStatus, PonkoWorld, access, boundary, error, invalid};
+use crate::{
+    Failure, PonkoStatus, PonkoWorld, access, boundary, engine_error, error, invalid, invalid_owned, write_text,
+};
 use crate::{PonkoField, check_fields, fields_from_c};
 
 fn resource_name<'a>(name: *const c_char) -> Result<&'a str, Failure> {
@@ -155,6 +157,115 @@ pub unsafe extern "C" fn ponko_resource_remove(world: *mut PonkoWorld, name: *co
                 }
             })
         }
+    })
+}
+
+/// A reflection failure as a C failure: `PONKO_NOT_FOUND` (kind
+/// `PONKO_ERROR_NOT_FOUND`) for a resource that isn't reflected or isn't in
+/// the world, `PONKO_INVALID_ARGUMENT` (kind `PONKO_ERROR_JSON`) for a value
+/// that doesn't fit.
+fn reflect_failure(e: ponko::reflect::ReflectError) -> Failure {
+    use ponko::prelude::{Error, ErrorKind};
+    use ponko::reflect::ReflectError;
+    let kind = match e {
+        ReflectError::UnknownResource(_) | ReflectError::MissingResource(_) => ErrorKind::NotFound,
+        _ => ErrorKind::Json,
+    };
+    engine_error(Error::new(kind, e.to_string()))
+}
+
+/// The reflected resource called `name` as JSON text (an object of its
+/// fields, as tools and saves show it), NUL-terminated: `*out_len` is always
+/// the length; the text is copied only when it fits in `capacity` (call
+/// again with a bigger buffer otherwise). With `ponko_ctx_storage_write` it
+/// saves a game's progress or settings as a readable file (Rust's
+/// `Storage::write_json`). `PONKO_NOT_FOUND` if `name` isn't reflected
+/// (`ponko_resource_reflect`) or the world has no such resource.
+/// ```
+/// use ponko_ffi::*;
+/// let w = ponko_world_new();
+/// let field = PonkoField { name: c"best".as_ptr(), kind: PonkoFieldType::PONKO_FIELD_U32 as u32, offset: 0 };
+/// let best: u32 = 7;
+/// let mut text = [0 as std::ffi::c_char; 64];
+/// let mut len = 0;
+/// unsafe {
+///     ponko_resource_reflect(w, c"Progress".as_ptr(), 4, 4, &field, 1);
+///     ponko_resource_set(w, c"Progress".as_ptr(), (&raw const best).cast(), 4, 4);
+///     assert_eq!(ponko_resource_json(w, c"Progress".as_ptr(), text.as_mut_ptr(), 64, &mut len), PonkoStatus::PONKO_OK);
+///     let json = std::ffi::CStr::from_ptr(text.as_ptr()).to_str().unwrap();
+///     assert_eq!(json.split_whitespace().collect::<String>(), r#"{"best":7}"#);
+///     ponko_world_free(w);
+/// }
+/// ```
+/// # Safety
+/// `world` must be null or live; `name` NUL-terminated; `buffer` writable for
+/// `capacity` bytes (or null with capacity 0); `out_len` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_resource_json(
+    world: *mut PonkoWorld,
+    name: *const c_char,
+    buffer: *mut c_char,
+    capacity: usize,
+    out_len: *mut usize,
+) -> PonkoStatus {
+    boundary(|| {
+        let name = resource_name(name)?;
+        // SAFETY: access validates null and guards the live handle.
+        let value = unsafe { access(world, |w, _| w.resource_json(name).map_err(reflect_failure)) }?;
+        let text = serde_json::to_string_pretty(&value).map_err(|e| invalid_owned(e.to_string()))?;
+        // SAFETY: forwarded caller contract.
+        unsafe { write_text(buffer, capacity, out_len, &text) }
+    })
+}
+
+/// Sets the reflected resource called `name` from JSON text, adding it if
+/// the world has none (bytes no field covers are zero). An object changes
+/// only the fields it names, so a file saved before a field was added loads
+/// with the field as it was (Rust's `World::set_resource_json`). With
+/// `ponko_ctx_storage_read` it loads what `ponko_resource_json` saved.
+/// `PONKO_NOT_FOUND` if `name` isn't reflected; `PONKO_INVALID_ARGUMENT`
+/// with kind `PONKO_ERROR_JSON` for text that isn't JSON or doesn't fit the
+/// fields (a damaged file), which leaves the resource as it was.
+/// ```
+/// use ponko_ffi::*;
+/// let w = ponko_world_new();
+/// let field = PonkoField { name: c"best".as_ptr(), kind: PonkoFieldType::PONKO_FIELD_U32 as u32, offset: 0 };
+/// let mut best: u32 = 0;
+/// unsafe {
+///     ponko_resource_reflect(w, c"Progress".as_ptr(), 4, 4, &field, 1);
+///     assert_eq!(ponko_resource_set_json(w, c"Progress".as_ptr(), c"{\"best\": 9}".as_ptr()), PonkoStatus::PONKO_OK);
+///     ponko_resource_get(w, c"Progress".as_ptr(), (&raw mut best).cast(), 4);
+///     assert_eq!(best, 9);
+///     assert_eq!(ponko_resource_set_json(w, c"Progress".as_ptr(), c"{\"best\": ".as_ptr()), PonkoStatus::PONKO_INVALID_ARGUMENT);
+///     assert_eq!(ponko_last_error_kind(), PonkoErrorKind::PONKO_ERROR_JSON);
+///     ponko_world_free(w);
+/// }
+/// ```
+/// # Safety
+/// `world` must be null or live; `name` and `json` NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_resource_set_json(
+    world: *mut PonkoWorld,
+    name: *const c_char,
+    json: *const c_char,
+) -> PonkoStatus {
+    boundary(|| {
+        let name = resource_name(name)?;
+        if json.is_null() {
+            return Err(invalid("json is null"));
+        }
+        // SAFETY: caller supplies a NUL-terminated string.
+        let json = unsafe { CStr::from_ptr(json) }
+            .to_str()
+            .map_err(|_| invalid("json is not UTF-8"))?;
+        let value: serde_json::Value = serde_json::from_str(json).map_err(|e| {
+            engine_error(ponko::prelude::Error::new(
+                ponko::prelude::ErrorKind::Json,
+                format!("not JSON: {e}"),
+            ))
+        })?;
+        // SAFETY: access validates null and guards the live handle.
+        unsafe { access(world, |w, _| w.set_resource_json(name, value).map_err(reflect_failure)) }
     })
 }
 

@@ -1,5 +1,7 @@
 //! Events: messages from one system to others.
 //!
+//! See [Events](https://ponko.dev/guide/events.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `events.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS). Tests: `tests/events.rs`.
 //! Platforms: Linux, macOS and Windows, headless (the workspace tests in the list of checks).

@@ -1,6 +1,8 @@
 //! Localization: string tables, arguments, plural rules and switching the
 //! language while the game runs.
 //!
+//! See [Localization](https://ponko.dev/guide/localization.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `localization.md`. Game: Coin Dash, packaged and
 //! played by the list of checks (recorded on macOS). Tests: `tests/locale.rs`,
 //! `tests/coin_dash_languages.rs`. Platforms: Linux, macOS and Windows, headless (the workspace
@@ -910,7 +912,7 @@ impl Default for Strings {
 impl Strings {
     /// The pseudo-locale's code: the reference language with its letters
     /// accented and every text a third longer, in brackets
-    /// (`"Play"` becomes `"[Ƥļàý···]"`). Switch to it to see, without a
+    /// (`"Play"` becomes `"[Ƥļàý··]"`). Switch to it to see, without a
     /// translation, which text isn't localized (it stays plain) and where
     /// longer translations will overflow or be cut (the closing bracket is
     /// missing).

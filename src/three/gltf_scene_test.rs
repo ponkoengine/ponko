@@ -214,6 +214,8 @@ fn reexporting_a_file_spawned_three_times_parses_it_once() {
     let scene = name.clone();
     Game::new("parse", 1, 1)
         .hot_reload(true)
+        // Each frame passes the watcher's next check on the run's own clock.
+        .headless_frame_duration(std::time::Duration::from_secs(1))
         .sim_system(move |ctx: &mut Ctx| {
             if ctx.assets.reloaded_files().contains(&scene) {
                 let roots: Vec<_> = ctx
@@ -232,9 +234,16 @@ fn reexporting_a_file_spawned_three_times_parses_it_once() {
                 log.lock().unwrap().push((parses(ctx), moved));
             }
             if ctx.time.sim_tick() == 2 {
-                std::thread::sleep(std::time::Duration::from_millis(50));
+                // A stamp the first write cannot share, whatever the
+                // filesystem's time resolution.
+                let before = std::fs::metadata(&gltf_path).unwrap().modified().unwrap();
                 std::fs::write(&gltf_path, &after).unwrap();
-                std::thread::sleep(std::time::Duration::from_millis(400));
+                std::fs::File::options()
+                    .write(true)
+                    .open(&gltf_path)
+                    .unwrap()
+                    .set_modified(before - std::time::Duration::from_secs(4))
+                    .unwrap();
             }
         })
         .run_headless(5, move |ctx| {

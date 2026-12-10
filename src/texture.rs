@@ -1,4 +1,7 @@
-//! [`Texture`] handles and [`DrawParams`].
+//! Images you can draw as sprites, and parameters for placing, tinting,
+//! and filtering them.
+//!
+//! See [Drawing sprites](https://ponko.dev/guide/drawing.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `drawing.md`. Game: Coin Dash and Ember Hop,
 //! packaged and played by the list of checks (recorded on macOS). Tests: the 2D render tests
@@ -16,17 +19,19 @@ use glam::Vec2;
 
 use crate::color::Color;
 
-/// A loaded image on the GPU. Cheap to copy: it's just an id plus its size.
+/// A handle to an image, with its width and height in pixels. Copies refer
+/// to the same image, so freeing it invalidates every copy.
 ///
-/// Get one from [`Ctx::load_texture`](crate::ctx::Ctx::load_texture) or
+/// Get one from [`Graphics::load_texture`](crate::gfx::Graphics::load_texture) or
 /// [`Graphics::create_texture`](crate::gfx::Graphics::create_texture).
 ///
 /// ```
-/// # use ponko::prelude::*;
-/// # fn setup(ctx: &mut Ctx) {
-/// let crab = ctx.gfx.load_texture("crab.png");
-/// println!("{} x {}", crab.width(), crab.height());
-/// # }
+/// use ponko::prelude::*;
+///
+/// Game::new("Textures", 1, 1).run_headless(0, |ctx| {
+///     let stripe = ctx.gfx.create_texture(2, 1, &[255; 8]);
+///     assert_eq!(stripe.size(), vec2(2.0, 1.0));
+/// });
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(C)] // shared with C/C++ (`PonkoTexture`)

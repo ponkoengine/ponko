@@ -1,0 +1,1 @@
+{ "format": "ponko-skeleton2d", "version": 1, "bones": [{ "name": "root" }, { "name": "arm", "parent": "root", "x": 10, "length": 20 }], "clips": [{ "name": "wave", "bones": [{ "bone": "arm", "rotate": [ { "time": 0, "value": 0 }, { "time": 0.5, "value": 45 } ] }] }] }

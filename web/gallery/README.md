@@ -45,6 +45,7 @@ Add a line to [`examples.json`](examples.json), where the index should show it:
 | `shows` | What it demonstrates, one or two sentences. |
 | `controls` | How to play with it. |
 | `moves` | What moves by itself, with no input (optional). The browser check then requires the picture to change over two seconds: a page that draws but whose simulation doesn't run fails. |
+| `keys` | The documented keys, as `KeyboardEvent.code` values (`Space`, `KeyW`, `ArrowLeft`, `Digit1`; optional). The browser check presses each in turn on the canvas, then requires the page to keep drawing a picture: Escape on a UI demo's only screen once left it empty. Leave out a key that quits. `scripts/examples-native.py` presses the same keys in a native window. |
 
 Then build it (`--only my_example`) and check it in a headless browser (below).
 `node --test web/gallery` checks the manifest: every example exists, asks for

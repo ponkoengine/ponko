@@ -4,6 +4,8 @@
 //! deprecated aliases until 0.3.0 removes the module: a game written for 0.1
 //! builds, and the compiler names the replacement of each.
 //!
+//! See the [3D physics guide](https://ponko.dev/guide/physics3d.html).
+//!
 //! An alias can't build a tuple struct or a unit struct (`Alias(..)`), so
 //! such constructors need the new name at once; every other use (types,
 //! associated functions, struct literals, enum variants) goes through.

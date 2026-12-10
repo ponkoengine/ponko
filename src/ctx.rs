@@ -111,7 +111,14 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 ///         t.rotation += ctx.time.dt();
 ///     }
 /// }
-/// Game::new("Spin", 800, 600).sim_system(spin).run_headless(10, |_| {});
+/// let mut world = Game::new("Spin", 800, 600)
+///     .fixed_hz(10)
+///     .sim_system(spin)
+///     .run_headless(5, |ctx| {
+///         ctx.world.spawn((ponko::d2::Transform::default(),));
+///     });
+/// let rotation = world.query::<&ponko::d2::Transform>().iter().next().unwrap().rotation;
+/// assert!((rotation - 0.5).abs() < 1e-6);
 /// ```
 pub struct Ctx {
     #[cfg(all(feature = "bench-internals", feature = "window", not(target_arch = "wasm32")))]
@@ -675,9 +682,9 @@ impl Ctx {
     /// gamepad poll; headless runs have none) and before any system:
     /// reloads changed asset files, runs the asset group step, then the
     /// streaming and residency step, and moves mixer snapshot fades along. Windowed and headless loops both run it.
-    pub(crate) fn frame_prepare_services(&mut self) {
+    pub(crate) fn frame_prepare_services(&mut self, now: web_time::Instant) {
         self.follow_window_size();
-        self.reload_changed_assets();
+        self.reload_changed_assets(now);
         self.pump_asset_groups();
         self.pump_streaming();
         self.audio.advance_mixer(self.time.frame_dt());
@@ -1186,14 +1193,14 @@ impl Ctx {
     }
 
     /// Reloads textures, fonts, sounds and data files that changed (checked a few times a second).
-    pub(crate) fn reload_changed_assets(&mut self) {
+    fn reload_changed_assets(&mut self, now: web_time::Instant) {
         self.assets.reloaded_textures.clear();
         self.assets.reloaded_files.clear();
         if !self.assets.watcher.on() {
             return;
         }
         let mut changed = std::mem::take(&mut self.assets.reload_pending);
-        self.assets.watcher.changed(web_time::Instant::now(), &mut changed);
+        self.assets.watcher.changed(now, &mut changed);
         for (asset, file, name) in changed.drain(..) {
             let texture = match asset {
                 Asset::Texture(t) => t,
@@ -1615,6 +1622,17 @@ impl Ctx {
     /// }
     /// # }
     /// ```
+    ///
+    /// ```
+    /// use ponko::{actions::InputEvent, prelude::*};
+    ///
+    /// Game::new("Aim", 800, 600).run_headless(0, |ctx| {
+    ///     ctx.camera.position = vec2(1000.0, 0.0); // scrolled right
+    ///     ctx.camera.zoom = 2.0;
+    ///     ctx.input.feed(InputEvent::MouseMove(vec2(100.0, 50.0)));
+    ///     assert_eq!(ctx.mouse_world(), vec2(1050.0, 25.0));
+    /// });
+    /// ```
     pub fn mouse_world(&self) -> Vec2 {
         let mouse = self.input.mouse_pos();
         crate::d2::View::camera_at(&self.camera, &self.views2d, mouse).screen_to_world(mouse)
@@ -1629,9 +1647,10 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// # fn update(ctx: &mut Ctx) {
-    /// let center = ctx.window_size() / 2.0;
-    /// # }
+    /// Game::new("Layout", 800, 600).run_headless(0, |ctx| {
+    ///     let center = ctx.window_size() / 2.0;
+    ///     assert_eq!(center, vec2(400.0, 300.0));
+    /// });
     /// ```
     pub fn window_size(&self) -> Vec2 {
         self.window_size
@@ -1641,9 +1660,10 @@ impl Ctx {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// # fn update(ctx: &mut Ctx) {
-    /// if ctx.input.key_pressed(Key::Escape) { ctx.quit(); }
-    /// # }
+    /// Game::new("Quit", 1, 1).run_headless(0, |ctx| {
+    ///     ctx.quit();
+    ///     assert!(ctx.quit_requested());
+    /// });
     /// ```
     pub fn quit(&mut self) {
         self.quit_requested = true;

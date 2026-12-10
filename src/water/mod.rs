@@ -1,5 +1,7 @@
 //! The water kit: lakes, rivers and seas, ready to use (feature `3d`).
 //!
+//! See [Water](https://ponko.dev/guide/water.html) in the guide.
+//!
 //! **Maturity: tested**, from the guide chapter `water.md`. Game: none. Tests: `tests/water.rs`,
 //! `water_render_test.rs`, `water_kit_render_test.rs`. Platforms: Linux, macOS and Windows,
 //! headless (the workspace tests in the list of checks). Graphics: offscreen render tests, required

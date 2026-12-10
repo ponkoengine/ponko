@@ -32,6 +32,13 @@
 //   the game must stop with a startup error that names the game's canvas
 //   and getContext() (in the browser's words where it gives some), not
 //   wgpu's "webgl2 not available or canvas already in use".
+// - hidden-start: nothing faked about the GPU, but the page starts in a
+//   background tab: hidden (document.hidden, visibilitychange), no
+//   animation frames, and timers held to one a second, as browsers do in a
+//   background tab, for HIDDEN_MS. The game must end on WebGPU as in
+//   `webgpu` and draw once shown, and the engine must have settled on
+//   WebGPU while the page was still hidden, within HIDDEN_CHOICE_MS of the
+//   page's start (a coarse bound: its checks wait on the GPU, not on timers).
 // Each failure case but canvas-taken must end on WebGL2, not on a blank
 // page: the game ticks, the canvas has a WebGL2 context and shows
 // something, the engine reports backend "gl", there is no startup error,
@@ -57,7 +64,7 @@ import { GAME_CANVAS, LAUNCHERS, canvasBackend, canvasStats, serve } from "./smo
 const USAGE =
   "usage: webgpu-fallback.mjs [--dir <site>] [--browser chromium|firefox|webkit]\n" +
   "                           [--case webgpu|no-webgpu|no-adapter|device-fails|device-lost|no-present|\n" +
-  "                                   device-destroyed|webgl2-late|canvas-taken] [--repeat <n>]\n" +
+  "                                   device-destroyed|webgl2-late|canvas-taken|hidden-start] [--repeat <n>]\n" +
   "                           [--out <dir>] [--timeout <s>] [--chromium-mode shell|new] [--browser-arg <flag>]...\n" +
   "                           [--allow-unsupported]";
 
@@ -71,7 +78,13 @@ export const FALLBACK_CASES = [
   "device-destroyed",
   "webgl2-late",
   "canvas-taken",
+  "hidden-start",
 ];
+
+/** How long hidden-start keeps the page hidden (ms). */
+export const HIDDEN_MS = 4000;
+/** How soon a hidden page must have settled on WebGPU (ms from its start). */
+export const HIDDEN_CHOICE_MS = 1500;
 
 /** What the game's canvas says when it refuses WebGL2 once (webgl2-late). */
 export const WEBGL2_REFUSAL = "webgpu-fallback: the runner refused this WebGL2 context once";
@@ -103,14 +116,16 @@ export function expectedReason(fallbackCase) {
     case "canvas-taken":
       return "navigator.gpu is missing";
     case "no-present": return "a canvas can't show WebGPU frames: a test frame failed";
-    case "webgpu": return null;
+    case "webgpu":
+    case "hidden-start":
+      return null;
     default: throw new UsageError(`unknown case ${fallbackCase} (${FALLBACK_CASES.join(", ")})`);
   }
 }
 
 /** Whether a case needs a real WebGPU adapter to fake its failure on. */
 export function needsAdapter(fallbackCase) {
-  return ["webgpu", "device-fails", "device-lost", "no-present", "device-destroyed"].includes(fallbackCase);
+  return ["webgpu", "device-fails", "device-lost", "no-present", "device-destroyed", "hidden-start"].includes(fallbackCase);
 }
 
 /**
@@ -121,7 +136,8 @@ export function needsAdapter(fallbackCase) {
 export function checkCase(fallbackCase, seen) {
   if (fallbackCase === "canvas-taken") return checkTaken(seen);
   const problems = [];
-  const want = fallbackCase === "webgpu" ? "webgpu" : "webgl2";
+  const onWebgpu = fallbackCase === "webgpu" || fallbackCase === "hidden-start";
+  const want = onWebgpu ? "webgpu" : "webgl2";
   if (!(seen.ticks > 0)) problems.push(`the game never ticked (status ${JSON.stringify(seen.status)})`);
   if (seen.status) problems.push(`the page shows ${JSON.stringify(seen.status)}`);
   if (seen.canvas !== want) problems.push(`the canvas has a ${seen.canvas} context, wanted ${want}`);
@@ -142,6 +158,7 @@ export function checkCase(fallbackCase, seen) {
     problems.push(`the fallback line ${JSON.stringify(fallbacks[0])} should say ${JSON.stringify(reason)}`);
   }
   if (seen.ticks > 0 && (!seen.pixels || blank(seen.pixels))) problems.push(`the canvas looks blank: ${JSON.stringify(seen.pixels)}`);
+  if (fallbackCase === "hidden-start") problems.push(...checkHidden(seen.hidden));
   return problems;
 }
 
@@ -167,6 +184,28 @@ function checkTaken(seen) {
   if (fallbacks.length !== 1 || !fallbacks[0].includes(reason)) {
     problems.push(`wanted one "${FALLBACK_LINE}...${reason}" line, got ${JSON.stringify(fallbacks)}`);
   }
+  return problems;
+}
+
+/**
+ * hidden-start: when the engine settled on WebGPU (its console line), when
+ * the page was shown, and whether it drew while hidden, all in ms from the
+ * page's start (`hidden` as the page recorded it).
+ */
+export function checkHidden(hidden) {
+  if (!hidden) return ["the page recorded nothing about its hidden start"];
+  const problems = [];
+  if (!(hidden.shownAt > 0)) problems.push("the page was never shown");
+  if (typeof hidden.choseAt !== "number") problems.push("the engine never said which GPU it draws with");
+  else {
+    if (hidden.shownAt > 0 && hidden.choseAt > hidden.shownAt) {
+      problems.push(`the engine settled on its GPU only after the page was shown (${hidden.choseAt} ms, shown at ${hidden.shownAt} ms)`);
+    }
+    if (hidden.choseAt > HIDDEN_CHOICE_MS) {
+      problems.push(`the engine took ${hidden.choseAt} ms to settle on its GPU in a hidden page, over ${HIDDEN_CHOICE_MS} ms: its start waits on held-back timers`);
+    }
+  }
+  if (hidden.framesWhileHidden) problems.push(`${hidden.framesWhileHidden} frames were asked of a hidden page`);
   return problems;
 }
 
@@ -254,7 +293,51 @@ function watchFirstFrame() {
 }
 
 /** Installed before the page's scripts: the failure `fallbackCase` fakes. */
-function fake([fallbackCase, refusal, webgl2Refusal]) {
+function fake([fallbackCase, refusal, webgl2Refusal, hiddenMs]) {
+  if (fallbackCase === "hidden-start") {
+    // A background tab: hidden, no animation frames (those asked for wait
+    // until it is shown), timers at most one a second.
+    let hidden = true;
+    const record = (globalThis.__hidden = { choseAt: null, shownAt: null, framesWhileHidden: 0 });
+    Object.defineProperty(Document.prototype, "visibilityState", { get: () => (hidden ? "hidden" : "visible"), configurable: true });
+    Object.defineProperty(Document.prototype, "hidden", { get: () => hidden, configurable: true });
+    const raf = window.requestAnimationFrame.bind(window);
+    const caf = window.cancelAnimationFrame.bind(window);
+    const held = new Map();
+    const real = new Map();
+    let next = 1;
+    const run = (id, cb) => real.set(id, raf((t) => { real.delete(id); cb(t); }));
+    window.requestAnimationFrame = (cb) => {
+      const id = next++;
+      if (hidden) held.set(id, cb);
+      else run(id, cb);
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => {
+      held.delete(id);
+      if (real.has(id)) caf(real.get(id));
+      real.delete(id);
+    };
+    const setTimeout = window.setTimeout.bind(window);
+    window.setTimeout = (fn, ms = 0, ...rest) => setTimeout(fn, hidden ? Math.max(ms, 1000) : ms, ...rest);
+    for (const level of ["info", "warn"]) {
+      const log = console[level].bind(console);
+      console[level] = (...words) => {
+        if (/^ponko: (drawing with WebGPU|falling back to WebGL2)/.test(String(words[0]))) record.choseAt ??= Math.round(performance.now());
+        log(...words);
+      };
+    }
+    setTimeout(() => {
+      record.framesWhileHidden = JSON.parse(document.documentElement.getAttribute("data-smoke") ?? "{}").frames ?? 0;
+      hidden = false;
+      record.shownAt = Math.round(performance.now());
+      document.dispatchEvent(new Event("visibilitychange"));
+      const waiting = [...held];
+      held.clear();
+      for (const [id, cb] of waiting) run(id, cb);
+    }, hiddenMs);
+    return;
+  }
   if (["no-webgpu", "webgl2-late", "canvas-taken"].includes(fallbackCase)) {
     Object.defineProperty(Navigator.prototype, "gpu", { get: () => undefined, configurable: true });
   } else if (fallbackCase === "no-adapter") {
@@ -338,7 +421,7 @@ async function load(browser, url, fallbackCase, args) {
   try {
     await context.addInitScript(watchFirstFrame);
     // An init script takes one argument: the case and the refusal together.
-    await context.addInitScript(fake, [fallbackCase, REFUSAL, WEBGL2_REFUSAL]);
+    await context.addInitScript(fake, [fallbackCase, REFUSAL, WEBGL2_REFUSAL, HIDDEN_MS]);
     const page = await context.newPage();
     page.on("console", (m) => consoleLines.push(`${m.type()}: ${m.text()}`));
     page.on("pageerror", (e) => pageErrors.push(String(e.message)));
@@ -355,6 +438,7 @@ async function load(browser, url, fallbackCase, args) {
           engineBackend: gpu ? JSON.parse(gpu).adapter?.backend ?? null : null,
           status: status && status.className === "error" ? status.textContent : null,
           firstFrameMs: globalThis.__firstFrameMs ?? null,
+          hidden: globalThis.__hidden ?? null,
         };
       }), "reading the page");
       if ((state.ticks > 0 && state.engineBackend) || state.status || pageErrors.length || Date.now() > deadline) break;
