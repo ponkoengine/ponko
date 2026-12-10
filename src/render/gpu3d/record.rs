@@ -62,7 +62,17 @@ pub(super) enum Part {
         first: usize,
         last: usize,
     },
-    /// Every target camera.
+    /// Target camera `index`'s depth prepass and cut-out coverage
+    /// (`color: false`), or its lit models, sky, particles and screen
+    /// effects (`color: true`). Each half is a part of its own, so a frame
+    /// with several busy target cameras (two planar reflections) records
+    /// them on several cores rather than one.
+    TargetView {
+        index: usize,
+        color: bool,
+    },
+    /// The target cameras' mipmaps and the reflection probes, after every
+    /// target camera.
     Views,
     /// Global illumination's probe views and their update.
     Gi,
@@ -81,7 +91,7 @@ impl Part {
         match self {
             Part::Prelude => passes::PRELUDE,
             Part::Shadow { .. } | Part::LightViews { .. } => passes::SHADOW,
-            Part::Views => passes::VIEWS,
+            Part::TargetView { .. } | Part::Views => passes::VIEWS,
             Part::Gi => passes::GI,
             Part::Prepass => passes::PREPASS,
             Part::Opaque => passes::OPAQUE,
@@ -525,6 +535,7 @@ impl Renderer3D {
         let most = 1;
         let (ends, groups) = encoder_groups(&parts, weights, most);
         let record = |group: usize| {
+            crate::profile_scope!("render/record/encoder");
             let start = if group == 0 { 0 } else { ends[group - 1] };
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some(parts[start].label()),
@@ -538,7 +549,7 @@ impl Renderer3D {
             for part in &parts[start..ends[group]] {
                 let outer = checks.begin(part.pass());
                 self.record(*part, &mut encoder, &frame);
-                checks.end(*part, outer);
+                checks.end(*part, outer, self);
             }
             encoder.finish()
         };
@@ -690,12 +701,14 @@ impl Renderer3D {
             parts.push(Part::LightViews { first, last });
         }
         // A window view (see `views.rs`) draws only its own camera's passes.
-        if !self.extra
-            && (!self.lists.views.is_empty()
-                || self.environment.has_probes()
-                || !self.render_targets.mips_due.is_empty())
-        {
-            parts.push(Part::Views);
+        if !self.extra {
+            for index in 0..self.lists.views.len() {
+                parts.push(Part::TargetView { index, color: false });
+                parts.push(Part::TargetView { index, color: true });
+            }
+            if self.environment.has_probes() || !self.render_targets.mips_due.is_empty() {
+                parts.push(Part::Views);
+            }
         }
         if !self.extra && self.gi.as_ref().is_some_and(|g| g.update_count() > 0) {
             parts.push(Part::Gi);
@@ -853,22 +866,29 @@ impl Renderer3D {
                     self.draw_shadow_view(&mut pass, cascade, 0, end, whole);
                 }
             }
-            Part::Views => {
+            Part::TargetView { index, color } => {
                 // Target cameras, before the main view, whose materials may read them.
-                for (target, runs, batch_view) in &self.lists.views {
-                    let (id, target) = &self.render_targets.views[*target];
-                    // Probe captures start empty (alpha 0): the sky fills in behind them.
-                    let capture = self.environment.is_capture(*id);
-                    // A camera's own background replaces the clear colour and the sky.
-                    let background = match target.clear {
-                        Some(own) => (own, false),
-                        None if capture => (wgpu::Color::TRANSPARENT, true),
-                        None => (clear, true),
-                    };
-                    let particles = self.particles.target(*id).map(|p| (p, textures));
-                    self.draw_view(encoder, (*id, target), runs, *batch_view, background, time, particles);
-                    self.record_view_effects(encoder, target, time);
+                let Some((target, runs, batch_view)) = self.lists.views.get(index) else {
+                    return;
+                };
+                let (id, target) = &self.render_targets.views[*target];
+                if !color {
+                    self.draw_view_depth(encoder, target, runs, *batch_view, time);
+                    return;
                 }
+                // Probe captures start empty (alpha 0): the sky fills in behind them.
+                let capture = self.environment.is_capture(*id);
+                // A camera's own background replaces the clear colour and the sky.
+                let background = match target.clear {
+                    Some(own) => (own, false),
+                    None if capture => (wgpu::Color::TRANSPARENT, true),
+                    None => (clear, true),
+                };
+                let particles = self.particles.target(*id).map(|p| (p, textures));
+                self.draw_view_color(encoder, (*id, target), runs, *batch_view, background, time, particles);
+                self.record_view_effects(encoder, target, time);
+            }
+            Part::Views => {
                 if !self.render_targets.mips_due.is_empty() {
                     passes::mark("mipmaps");
                     self.render_targets.record_mips(encoder, time);
@@ -1287,7 +1307,10 @@ impl Renderer3D {
             Part::LightViews { first, last } => {
                 PASS_WORK + (first..=last).map(|v| l.shadow_parts[v].len()).sum::<usize>()
             }
-            Part::Views => l.views.iter().map(|(_, runs, _)| 2 * (PASS_WORK + runs.len())).sum(),
+            // The prepass (and cut-outs' coverage) and the lit pass each draw
+            // the view's runs.
+            Part::TargetView { index, .. } => l.views.get(index).map_or(0, |(_, runs, _)| PASS_WORK + runs.len()),
+            Part::Views => PASS_WORK,
             Part::Gi => 3 * PASS_WORK + l.gi_runs.len() + 2 * l.gi_face_runs.len(),
             // The depth prepass, and the screen-space passes after it.
             Part::Prepass => 3 * PASS_WORK + l.solid_runs.len(),
@@ -1402,25 +1425,19 @@ impl Renderer3D {
         gi.update(encoder, timestamps);
     }
 
-    /// One target camera's view: depth prepass, then the lit solid models
-    /// and the sky, resolved into its render target.
-    /// Draws a target camera's view into `target` (render target `id`): its
-    /// prepass, then its models and the sky, then `particles` (its
-    /// particles, ribbons and lines, with the textures they read), if any,
-    /// and `ctx.debug`'s lines if it draws them.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_view<'t>(
+    /// A target camera's view is drawn into its render target by two parts
+    /// of the frame ([`Part::TargetView`]), submitted in this order: the
+    /// depth half, a depth prepass then its cut-outs' coverage (this), and
+    /// the color half ([`draw_view_color`](Self::draw_view_color)).
+    pub(super) fn draw_view_depth<'t>(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        (id, target): (u32, &ViewTarget),
+        target: &ViewTarget,
         runs: &[(u32, u32, u32)],
         batch_view: usize,
-        (clear, sky): (wgpu::Color, bool),
         time: &PassTimer<'_, 't>,
-        particles: Option<(&super::super::particles::ParticleView, &dyn TextureTable)>,
     ) {
         passes::mark("prepass");
-        passes::mark("color");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("3d target camera prepass"),
@@ -1449,6 +1466,24 @@ impl Renderer3D {
             runs,
             Some(batch_view),
         );
+    }
+
+    /// A target camera's lit models and sky over its depth (see
+    /// [`draw_view_depth`](Self::draw_view_depth)), then `particles` (its
+    /// particles, ribbons and lines, with the textures they read), if any,
+    /// and `ctx.debug`'s lines if it draws them.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_view_color<'t>(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        (id, target): (u32, &ViewTarget),
+        runs: &[(u32, u32, u32)],
+        batch_view: usize,
+        (clear, sky): (wgpu::Color, bool),
+        time: &PassTimer<'_, 't>,
+        particles: Option<(&super::super::particles::ParticleView, &dyn TextureTable)>,
+    ) {
+        passes::mark("color");
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("3d target camera"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

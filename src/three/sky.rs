@@ -524,12 +524,23 @@ impl SkyLight {
     /// Works it out; about 50 µs, so worth keeping while the sun and sky
     /// stay put.
     pub fn new(lighting: &Lighting, sky: &Sky) -> Self {
-        let to_sun = (-lighting.sun_direction).try_normalize().unwrap_or(Vec3::Y);
+        let to_light = (-lighting.sun_direction).try_normalize().unwrap_or(Vec3::Y);
         let [r, g, b, _] = linear(lighting.sun_color);
-        let sun_out = Vec3::new(r, g, b) * lighting.sun_intensity;
+        let light_out = Vec3::new(r, g, b) * lighting.sun_intensity;
         let ground = Vec3::new(0.0, GROUND + 0.002, 0.0);
         let haze = sky.haze.max(0.0);
-        let sun = sun_out * transmittance(ground, to_sun, haze);
+        // The directional light through the air.
+        let direct = light_out * transmittance(ground, to_light, haze);
+        // The sky's light comes from the sun it is drawn for: the sky kit's
+        // own while the directional light is something else (the moon).
+        let (to_sun, sun_out) = match sky.kit.and_then(|k| k.sun) {
+            Some(own) => {
+                let [r, g, b, _] = linear(own.color);
+                let to_sun = (-own.direction).try_normalize().unwrap_or(Vec3::Y);
+                (to_sun, Vec3::new(r, g, b) * own.intensity.max(0.0))
+            }
+            None => (to_light, light_out),
+        };
         // Cosine-weighted average of the sky over the upper half: four
         // rings of eight directions.
         let mut total = Vec3::ZERO;
@@ -547,9 +558,9 @@ impl SkyLight {
         let [nr, ng, nb, _] = linear(sky.night_light);
         let night = Vec3::new(nr, ng, nb);
         let sky_light = total / weights * sun_out * SKY_GAIN + night;
-        let ground_light = GROUND_ALBEDO * (sun * to_sun.y.max(0.0) / std::f32::consts::PI + sky_light);
+        let ground_light = GROUND_ALBEDO * (direct * to_light.y.max(0.0) / std::f32::consts::PI + sky_light);
         Self {
-            sun,
+            sun: direct,
             sky: sky_light,
             ground: ground_light,
         }
@@ -606,6 +617,37 @@ mod tests {
         };
         let dark = SkyLight::new(&lighting, &moonless).sky;
         assert!(dark.length() < noon.sky.length() / 100.0, "{dark} vs {}", noon.sky);
+    }
+
+    #[test]
+    fn a_kit_sun_lights_the_sky_while_the_moon_is_the_direct_light() {
+        let night = Sky::sun_direction_at(1.0);
+        let moonlight = Lighting {
+            sun_direction: Vec3::new(0.2, -0.9, 0.3).normalize(),
+            sun_color: Color::rgb(0.6, 0.7, 1.0),
+            sun_intensity: 0.4,
+            ..Default::default()
+        };
+        // Without the kit's sun the moon would light the sky as a dim day.
+        let dim_day = SkyLight::new(&moonlight, &Sky::default());
+        let kit = crate::render::SkyKit {
+            sun: Some(crate::render::KitSun::new(night)),
+            ..Default::default()
+        };
+        let sky = Sky {
+            kit: Some(kit),
+            night_light: Color::rgb(0.0, 0.0, 0.0),
+            ..Default::default()
+        };
+        let moonlit = SkyLight::new(&moonlight, &sky);
+        assert_eq!(moonlit.sun, dim_day.sun, "the moon still lights the scene");
+        assert!(moonlit.sun.length() > 0.0);
+        assert!(
+            moonlit.sky.length() < dim_day.sky.length() / 100.0,
+            "the sky is dark for the sun below the horizon: {} vs {}",
+            moonlit.sky,
+            dim_day.sky
+        );
     }
 
     #[test]

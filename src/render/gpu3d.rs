@@ -2662,6 +2662,14 @@ impl Renderer3D {
         self.post.hdr_headroom = headroom;
     }
 
+    /// The color (linear) [`draw`](Self::draw) clears the frames prepared
+    /// from now on to: the tone mapping pass keeps it as it is and grades
+    /// only the share of each pixel that models cover, so antialiased
+    /// edges are graded like the rest of the picture. Black until set.
+    pub(crate) fn set_background(&mut self, clear: wgpu::Color) {
+        self.post.background = clear;
+    }
+
     pub fn draw_calls(&self) -> usize {
         let parts: usize = self
             .lists

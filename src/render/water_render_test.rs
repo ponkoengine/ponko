@@ -346,6 +346,16 @@ impl Rig {
             &ctx.scene3d.camera,
             &ctx.scene3d.lighting,
         );
+        // Behind everything, the flat sky's colour (as a game's clear
+        // colour), which the tone mapping keeps as it is.
+        let [r, g, b, _] = crate::three::linear(ctx.scene3d.sky.sky_color);
+        let clear = wgpu::Color {
+            r: f64::from(r),
+            g: f64::from(g),
+            b: f64::from(b),
+            a: 1.0,
+        };
+        self.renderer.set_background(clear);
         let scene = Scene3D {
             frame: &ctx.gfx.frame3d,
             lighting: &ctx.scene3d.lighting,
@@ -369,14 +379,6 @@ impl Rig {
             timer.collect(&self.device);
             timer.begin_frame();
         }
-        // Behind everything, the flat sky's colour (as a game's clear colour).
-        let [r, g, b, _] = crate::three::linear(self.ctx.scene3d.sky.sky_color);
-        let clear = wgpu::Color {
-            r: f64::from(r),
-            g: f64::from(g),
-            b: f64::from(b),
-            a: 1.0,
-        };
         let buffers = self
             .renderer
             .draw(&self.device, &self.view, clear, &self.textures, self.timer.as_ref());

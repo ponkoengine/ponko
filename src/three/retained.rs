@@ -932,6 +932,40 @@ struct Cold {
     reach: AtomicU32,
 }
 
+/// Objects to a block that culling skips whole (see `Tracked::cull_kept`).
+const BLOCK: usize = 64;
+
+/// A sphere `[x, y, z, radius]` holding every sphere (own and caster's) of
+/// the live objects among `entities`, `radius` negative when there are none.
+fn block_bound(entities: &[u64], spheres: &[[AtomicU32; 8]]) -> [f32; 4] {
+    let live = || {
+        entities
+            .iter()
+            .zip(spheres)
+            .filter(|&(&e, _)| e != DEAD)
+            .flat_map(|(_, s)| {
+                let [x, y, z, r, cx, cy, cz, cr] = load(s);
+                [[x, y, z, r], [cx, cy, cz, cr]].into_iter().filter(|s| s[3] >= 0.0)
+            })
+    };
+    let (lo, hi) = live().fold(
+        (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+        |(lo, hi), s| {
+            let at = Vec3::new(s[0], s[1], s[2]);
+            (lo.min(at), hi.max(at))
+        },
+    );
+    if lo.x > hi.x {
+        return [0.0, 0.0, 0.0, -1.0];
+    }
+    let center = (lo + hi) * 0.5;
+    let radius = live().fold(0.0f32, |r, s| {
+        r.max(center.distance(Vec3::new(s[0], s[1], s[2])) + s[3])
+    });
+    // A hair more, for the rounding of the distances above.
+    [center.x, center.y, center.z, radius * (1.0 + 1e-5) + 1e-4]
+}
+
 fn zeroes<const N: usize>() -> [AtomicU32; N] {
     std::array::from_fn(|_| AtomicU32::new(0))
 }
@@ -1029,6 +1063,14 @@ pub(crate) struct Tracked {
     hot: Vec<Hot>,
     /// Its [`Derived`] spheres: own, then caster's.
     spheres: Vec<[AtomicU32; 8]>,
+    /// By block of [`BLOCK`] objects (see `cull_kept`): a sphere holding
+    /// every sphere of its live objects (`w` < 0: none), whether one of
+    /// them changed since it was worked out, and whether a view may draw
+    /// one of them (`false` only when culling found none drawn, and none
+    /// was drawn since).
+    blocks: Vec<[AtomicU32; 4]>,
+    block_dirty: Vec<AtomicBool>,
+    block_drawn: Vec<AtomicBool>,
     cold: Vec<Cold>,
     /// Whether its entity is still among the models: worked out only in a
     /// frame that finds fewer models than are tracked (see `sweep`).
@@ -1113,6 +1155,10 @@ pub(crate) struct Tracked {
     /// made of them, then the entities that may have left the models.
     changed: Vec<(ponko_ecs::Entity, u32)>,
     suspects: Vec<ponko_ecs::Entity>,
+    /// In an incremental frame whose meshes' facts changed: each model's
+    /// entity if it draws a stale mesh, else `u64::MAX` (kept between
+    /// frames, so the scan allocates nothing).
+    stale_hits: Vec<u64>,
     checked: Vec<(ponko_ecs::Entity, Option<u32>)>,
     /// In an incremental frame: the models that aren't tracked yet.
     found_new: Vec<ponko_ecs::Entity>,
@@ -1133,6 +1179,9 @@ pub(crate) struct Stats {
     /// model after all. Never more than 0 unless something writes model
     /// components without the world seeing it.
     pub mismatches: usize,
+    /// Blocks of models a frame that culled again from what is kept left
+    /// out whole (none drawn, and their bound out of every view).
+    pub skipped_blocks: usize,
 }
 
 /// A model's components were written since the reader last looked.
@@ -1212,6 +1261,7 @@ struct Pass<'a> {
     slot_of: &'a [u64],
     hot: &'a [Hot],
     spheres: &'a [[AtomicU32; 8]],
+    block_dirty: &'a [AtomicBool],
     cold: &'a [Cold],
     kept: &'a [[AtomicU32; KEPT]],
     assets: &'a Assets3D,
@@ -1333,6 +1383,9 @@ impl Pass<'_> {
             let spheres = derived.sphere.into_iter().chain(derived.caster_sphere);
             for (kept, value) in self.spheres[k].iter().zip(spheres) {
                 kept.store(value.to_bits(), Ordering::Relaxed);
+            }
+            if let Some(dirty) = self.block_dirty.get(k / BLOCK) {
+                dirty.store(true, Ordering::Relaxed);
             }
             cold.mesh.store(derived.mesh, Ordering::Relaxed);
             cold.caster.store(derived.caster, Ordering::Relaxed);
@@ -1466,6 +1519,7 @@ impl Tracked {
         let incremental =
             !full && !rush && !how.force && self.live > 0 && self.mask == culler.layers() && !culler.occludes();
         self.stats.incremental = false;
+        self.stats.skipped_blocks = 0;
         let done = match since {
             Some(since) if incremental => {
                 self.incremental(world, assets, culler, overrides, how, lists, arena, motion, since)
@@ -1613,19 +1667,29 @@ impl Tracked {
         // they, are worked out again.
         let before_stale = suspects.len();
         if let Some(stale) = how.stale {
+            crate::profile_scope!("three/stale_models");
             let is = |id: u32| stale.get((id & SLOT_MASK) as usize).copied().unwrap_or(false);
-            world
-                .query::<(ponko_ecs::Entity, &Model, Option<&ShadowMesh>)>()
-                .filter::<(With<Transform3D>, Without<SkinOf>)>()
-                .for_each(|(entity, model, shadow)| {
-                    let swapped = culler.swap(model.mesh.id).filter(|&m| m != super::collect::SWAPPED_OUT);
-                    if is(model.mesh.id)
-                        || swapped.is_some_and(is)
-                        || matches!(shadow, Some(ShadowMesh(Some(m))) if is(m.id))
-                    {
-                        suspects.push(entity);
-                    }
-                });
+            // Every model is looked at (on all cores): those drawing a
+            // stale mesh, in the models' order, the others `u64::MAX`.
+            let mut hits = std::mem::take(&mut self.stale_hits);
+            crate::frame_pool::run(|| {
+                world
+                    .query::<(ponko_ecs::Entity, &Model, Option<&ShadowMesh>)>()
+                    .filter::<(With<Transform3D>, Without<SkinOf>)>()
+                    .par_collect_into(&mut hits, |(entity, model, shadow)| {
+                        let swapped = culler.swap(model.mesh.id).filter(|&m| m != super::collect::SWAPPED_OUT);
+                        let stale = is(model.mesh.id)
+                            || swapped.is_some_and(is)
+                            || matches!(shadow, Some(ShadowMesh(Some(m))) if is(m.id));
+                        if stale { entity.to_bits() } else { u64::MAX }
+                    });
+            });
+            suspects.extend(
+                (hits.iter())
+                    .filter(|&&bits| bits != u64::MAX)
+                    .map(|&bits| ponko_ecs::Entity::from_bits(bits)),
+            );
+            self.stale_hits = hits;
         }
         // Models looked at only because their mesh changed weren't written:
         // they don't say the world is changing everywhere (see `full_next`).
@@ -1636,6 +1700,7 @@ impl Tracked {
         let mut checked = std::mem::take(&mut self.checked);
         checked.clear();
         {
+            crate::profile_scope!("three/suspect_models");
             let renumbered = How {
                 renumbered: how.renumbered,
                 stale: how.stale,
@@ -1668,6 +1733,7 @@ impl Tracked {
         found_new.dedup();
         let new = found_new.len();
         if new > 0 {
+            crate::profile_scope!("three/added_models");
             self.reserve(new, lists, true);
             let mut fresh = std::mem::take(&mut self.fresh);
             fresh.clear();
@@ -1676,6 +1742,7 @@ impl Tracked {
             }
             self.grow(lists, true);
             if new > MANY_NEW {
+                crate::profile_scope!("three/added_models/again");
                 // Many: the written models again, on all cores (the ones
                 // worked out already match their digests now).
                 changes(self, (&mut changed, lists, arena), world);
@@ -1686,6 +1753,7 @@ impl Tracked {
                 }
             }
             // The rest one by one (all of them when few).
+            crate::profile_scope!("three/added_models/each");
             let mut models = world.query::<ModelItem<'_>>().filter::<Without<SkinOf>>();
             for &(k, entity) in &fresh {
                 if self.hot[k as usize].digest.load(Ordering::Relaxed) != 0 {
@@ -1729,7 +1797,11 @@ impl Tracked {
     fn cull_kept(&mut self, culler: &Culler<'_>, lists: &mut Lists, arena: &mut Vec<Instance3D>, motion: &mut Motion) {
         use rayon::prelude::*;
         let n = self.entities.len();
-        let size = n.div_ceil(crate::frame_pool::threads().max(1) * 4).max(4096);
+        // Pieces of whole blocks.
+        let size = n
+            .div_ceil(crate::frame_pool::threads().max(1) * 4)
+            .max(4096)
+            .next_multiple_of(BLOCK);
         let pieces = n.div_ceil(size);
         let mut culled = std::mem::take(&mut self.culled);
         if culled.len() < pieces {
@@ -1737,24 +1809,51 @@ impl Tracked {
         }
         {
             let (entities, hot, spheres, cold) = (&self.entities, &self.hot, &self.spheres, &self.cold);
+            let (blocks, dirty, drawn) = (&self.blocks, &self.block_dirty, &self.block_drawn);
+            let skipped = AtomicUsize::new(0);
+            let skipped = &skipped;
             let cull = |piece: usize, out: &mut Vec<u32>| {
                 out.clear();
-                for k in piece * size..((piece + 1) * size).min(n) {
-                    if entities[k] == DEAD {
+                for start in (piece * size..((piece + 1) * size).min(n)).step_by(BLOCK) {
+                    let end = (start + BLOCK).min(n);
+                    let b = start / BLOCK;
+                    if dirty[b].swap(false, Ordering::Relaxed) {
+                        let bound = block_bound(&entities[start..end], &spheres[start..end]);
+                        for (word, value) in blocks[b].iter().zip(bound) {
+                            word.store(value.to_bits(), Ordering::Relaxed);
+                        }
+                    }
+                    // No view draws any of the block's objects, nor can any
+                    // see what holds them all: nothing to do for them.
+                    let [x, y, z, radius] = load(&blocks[b]);
+                    if !drawn[b].load(Ordering::Relaxed)
+                        && (radius < 0.0 || culler.classify_bound(glam::Vec3::new(x, y, z), radius) == 0)
+                    {
+                        skipped.fetch_add(1, Ordering::Relaxed);
                         continue;
                     }
-                    let [x, y, z, r, cx, cy, cz, cr] = load(&spheres[k]);
-                    let cold = &cold[k];
-                    let flags = culler.classify_model(
-                        cold.shadow_only.load(Ordering::Relaxed),
-                        f32::from_bits(cold.reach.load(Ordering::Relaxed)),
-                        [x, y, z, r],
-                        [cx, cy, cz, cr],
-                    );
-                    if flags != hot[k].applied.load(Ordering::Relaxed) {
-                        cold.pending.store(flags, Ordering::Relaxed);
-                        out.push(k as u32);
+                    let mut any = false;
+                    for k in start..end {
+                        if entities[k] == DEAD {
+                            continue;
+                        }
+                        let [x, y, z, r, cx, cy, cz, cr] = load(&spheres[k]);
+                        let cold = &cold[k];
+                        let flags = culler.classify_model(
+                            cold.shadow_only.load(Ordering::Relaxed),
+                            f32::from_bits(cold.reach.load(Ordering::Relaxed)),
+                            [x, y, z, r],
+                            [cx, cy, cz, cr],
+                        );
+                        any |= flags != 0;
+                        if flags != hot[k].applied.load(Ordering::Relaxed) {
+                            cold.pending.store(flags, Ordering::Relaxed);
+                            out.push(k as u32);
+                        }
                     }
+                    // What culling finds is what is applied next (the block
+                    // is marked again when a model of it is drawn later).
+                    drawn[b].store(any, Ordering::Relaxed);
                 }
             };
             let pieces = &mut culled[..pieces];
@@ -1769,6 +1868,7 @@ impl Tracked {
             } else {
                 pieces.iter_mut().enumerate().for_each(|(piece, out)| cull(piece, out));
             }
+            self.stats.skipped_blocks = skipped.load(Ordering::Relaxed);
         }
         for piece in &culled[..pieces] {
             for &k in piece {
@@ -2040,6 +2140,9 @@ impl Tracked {
             for (kept, value) in self.spheres[k].iter_mut().zip(spheres) {
                 *kept.get_mut() = value.to_bits();
             }
+            if let Some(dirty) = self.block_dirty.get_mut(k / BLOCK) {
+                *dirty.get_mut() = true;
+            }
             let cold = &mut self.cold[k];
             *cold.mesh.get_mut() = derived.mesh;
             *cold.caster.get_mut() = derived.caster;
@@ -2094,6 +2197,7 @@ impl Tracked {
         meshes[0] = mesh;
         lists.set(arena, id, &meshes, flags, &instance);
         *self.hot[k].applied.get_mut() = flags;
+        self.mark_drawn(k);
     }
 
     /// One core, a frame with many more models than are tracked (a world
@@ -2298,6 +2402,7 @@ impl Tracked {
             slot_of: &self.slot_of,
             hot: &self.hot,
             spheres: &self.spheres,
+            block_dirty: &self.block_dirty,
             cold: &self.cold,
             kept: &self.kept,
             assets,
@@ -2373,6 +2478,14 @@ impl Tracked {
             });
         }
         self.spheres.resize_with(n, zeroes);
+        let blocks = n.div_ceil(BLOCK);
+        // A block that gains objects is worked out again.
+        if let Some(last) = self.block_dirty.last_mut() {
+            *last.get_mut() = true;
+        }
+        self.blocks.resize_with(blocks, zeroes);
+        self.block_dirty.resize_with(blocks, || AtomicBool::new(true));
+        self.block_drawn.resize_with(blocks, || AtomicBool::new(true));
         self.cold.resize_with(n, || Cold {
             mesh: AtomicU32::new(0),
             caster: AtomicU32::new(0),
@@ -2415,8 +2528,16 @@ impl Tracked {
             let mut meshes = [caster; 1 + MAX_CASCADES];
             meshes[0] = mesh;
             lists.set(arena, id, &meshes, flags, &instance);
+            self.mark_drawn(k);
         }
         *self.hot[k].applied.get_mut() = flags;
+    }
+
+    /// Object `k` is drawn in some view: its block may not be skipped.
+    fn mark_drawn(&mut self, k: usize) {
+        if let Some(drawn) = self.block_drawn.get_mut(k / BLOCK) {
+            *drawn.get_mut() = true;
+        }
     }
 
     /// Some tracked models are gone from the world (despawned, or without

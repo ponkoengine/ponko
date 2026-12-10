@@ -287,6 +287,49 @@ fn sky_kit_at_night_matches_reference() {
 // ---------------------------------------------------------------------------
 // What each part does.
 
+/// The sky top's and the ground's mean luma at one in the morning, the
+/// directional light being moonlight from high in the south-east with
+/// `intensity`, and the kit drawing the sky for the real sun (`kit_sun`) or
+/// for the directional light.
+fn moonlit(stage: &mut Stage, intensity: f32, kit_sun: bool) -> (f32, f32) {
+    let night = crate::render::Sky::sun_direction_at(1.0);
+    let moonlight = vec3(-0.3, -0.85, 0.4).normalize();
+    let mut kit = SkyKit::default().with_coverage(0.0);
+    kit.moon.direction = Some(moonlight);
+    kit.sun = kit_sun.then(|| crate::render::KitSun::new(night));
+    let scene = &mut stage.ctx.scene3d;
+    scene.sky.kit = Some(kit);
+    scene.sky.night_light = Color::rgb(0.0, 0.0, 0.0);
+    scene.lighting.sun_direction = moonlight;
+    scene.lighting.sun_color = Color::rgb(0.6, 0.7, 1.0);
+    scene.lighting.sun_intensity = intensity;
+    look(stage, vec3(0.0, 2.0, 0.0), Vec3::X, 4.0);
+    let image = stage.settled(SETTLE);
+    let (w, h) = stage.size;
+    (mean_luma(&image, 0..w, 0..h / 5), mean_luma(&image, 0..w, h * 4 / 5..h))
+}
+
+#[test]
+fn a_kit_sun_keeps_the_night_sky_dark_while_the_moon_lights_the_ground() {
+    let Some(mut stage) = stage((96, 64), None) else { return };
+    let (sky, ground) = moonlit(&mut stage, 1.0, true);
+    let (_, unlit) = moonlit(&mut stage, 0.0, true);
+    // Negative control: the same moonlight read as the sun lights the sky
+    // as a dim day.
+    let (day_sky, _) = moonlit(&mut stage, 1.0, false);
+    let errors = stage.take_errors();
+    assert!(errors.is_empty(), "the GPU reported errors: {errors:#?}");
+    assert!(sky < 12.0, "the sky stays dark for the sun below the horizon: {sky}");
+    assert!(
+        day_sky > sky * 3.0 + 10.0,
+        "the control's sky is lit: {day_sky} vs {sky}"
+    );
+    assert!(
+        ground > unlit + 8.0,
+        "the moonlight lights the ground: {ground} vs {unlit}"
+    );
+}
+
 #[test]
 fn sky_kit_costs_nothing_until_it_is_turned_on() {
     let Some(mut stage) = stage((64, 48), None) else { return };

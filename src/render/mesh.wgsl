@@ -53,7 +53,7 @@ struct Frame {
     jitter: vec4<f32>,     // xy: this frame's jitter in pixels (0 without TAA); z: the mip bias (see texture_mip_bias)
     gi: array<vec4<f32>, 3>, // global illumination's probe grid (see gi.wgsl)
     sky_params: array<vec4<f32>, 4>, // a sky shader's values (`Sky::shader_params`)
-    sky_kit: array<vec4<f32>, 6>, // the sky kit's clouds, moon and cloud shadows (zero without it)
+    sky_kit: array<vec4<f32>, 8>, // the sky kit's clouds, moon, cloud shadows and sky sun (zero without it)
     fog_tint: array<vec4<f32>, 2>, // the height fog's tint toward the sun and away from it (rgb); [0].w: 1 when either isn't white
     terrain_height: array<vec4<f32>, 2>, // the terrain height map: [0] corner x, corner z, 1 / width, 1 / depth (0 without a map); [1] steps along x, steps along z, the height outside, 0
     render_origin: vec4<f32>, // xyz: camera-relative rendering's render origin (see ponko_render_origin), 0 with it off; w: 0
@@ -258,6 +258,35 @@ fn ponko_render_origin() -> vec3<f32> {
 var<private> ponko_instance_emissive_value: f32 = 1.0;
 fn ponko_instance_emissive() -> f32 {
     return ponko_instance_emissive_value;
+}
+
+// Thin translucency (leaves, grass blades, paper, cloth): how much light
+// the surface lets through from its back to its front, per color (see
+// `ponko_set_translucency`). Zero: opaque, the default.
+var<private> ponko_translucency_value: vec3<f32> = vec3<f32>(0.0);
+// The share of the reflected environment that reaches the eye (see
+// `ponko_set_specular_occlusion`). 1: all of it, the default.
+var<private> ponko_specular_occlusion_value: f32 = 1.0;
+
+// Called in `surface`: the surface lets `through` of the light that falls on
+// its back side reach its front, per color (0 none, up to 1), as a thin
+// leaf or blade does: lit by the sun from behind it glows, softly toward
+// the viewer when looking into the sun, and its shaded side takes the sky's
+// light from behind it. Shadows still apply: a leaf shaded from the sun
+// gets none through. It counts for this pixel only, and nothing in an
+// unlit surface (`s.unlit`). Typically the albedo times a share:
+// `ponko_set_translucency(s.albedo * 0.6)`.
+fn ponko_set_translucency(through: vec3<f32>) {
+    ponko_translucency_value = clamp(through, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// Called in `surface`: how much of the environment's reflection reaches the
+// eye, 0 to 1, apart from `occlusion` (which darkens the ambient light and
+// the reflection alike): the inside of a tree's crown or a crevice
+// reflects little of the sky even where its ambient light is only a
+// little dimmer. For this pixel only.
+fn ponko_set_specular_occlusion(visible: f32) {
+    ponko_specular_occlusion_value = clamp(visible, 0.0, 1.0);
 }
 
 // `frame.time` as of the frame `vertex` is running for.
@@ -747,7 +776,21 @@ fn environment_light(s: Surface, f0: vec3<f32>) -> vec3<f32> {
     if MATERIAL_LAYERS {
         return layered_ambient(s, diffuse, specular, brdf);
     }
-    return (diffuse * s.albedo * (1.0 - s.metallic) + specular * (f0 * brdf.x + brdf.y)) * s.occlusion;
+    return (diffuse * s.albedo * (1.0 - s.metallic) + specular * (f0 * brdf.x + brdf.y) * ponko_specular_occlusion_value) * s.occlusion;
+}
+
+// The light a translucent surface (`ponko_set_translucency`) lets through
+// from behind: the sun at `sun` (its shadows and clouds applied) on its
+// back side, part of it scattered forward toward the viewer looking into
+// the light, and the sky's light from behind it.
+fn ponko_translucent_light(s: Surface, sun: f32) -> vec3<f32> {
+    let l = frame.sun_dir.xyz;
+    let back = max(dot(-s.normal, l), 0.0);
+    // Diffuse through a thin layer, and a forward lobe around the light.
+    let forward = pow(clamp(dot(s.view, -l), 0.0, 1.0), 8.0);
+    let sun_through = frame.sun_color.rgb * sun * (back + forward * 0.6 * (0.3 + 0.7 * back)) / PI;
+    let sky_through = environment_sample(0.0, -s.normal, 0.0, true) * s.occlusion;
+    return ponko_translucency_value * (sun_through + sky_through);
 }
 
 // The environment's light from `ray` for a surface of `roughness` at

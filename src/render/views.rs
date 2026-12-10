@@ -296,6 +296,7 @@ impl WindowViews {
                 size,
             };
             let clear = clear.to_linear_wgpu();
+            three.set_background(clear);
             let buffers = if k == 0 {
                 three.prepare(device, queue, &input);
                 if !three.has_draws() {
