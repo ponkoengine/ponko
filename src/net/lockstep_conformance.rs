@@ -60,6 +60,7 @@
 //! | A state damaged in transit fails the join with a reason, and the others never wait | `a_damaged_state_fails_the_join_and_leaves_the_others_running` |
 //! | A joiner whose loaded world differs from the host's fails the join | `a_joiner_whose_world_loads_differently_reports_the_desync` |
 //! | A game's own state (`JoinState`) reaches the joiner in place of the engine's | `a_games_own_state_joins_through_its_hook` |
+//! | Desyncs in the game's own state (`StateHash`), their reports and resyncs | `desync_conformance.rs` |
 //!
 //! # What the two protocols share, and what stays different
 //!
@@ -296,8 +297,15 @@ impl Session {
         if let Some((arrival, mut state)) = self.nets[i].take_arrival() {
             let world = self.worlds[i].get_or_insert_with(sim_world);
             let loaded = super::join::load_world(world, &arrival, state.as_deref_mut());
+            if self.seen[i].is_empty() {
+                self.first[i] = arrival.tick;
+            } else {
+                // A resync: the ticks from the capture on run again.
+                let kept = arrival.tick.saturating_sub(self.first[i]) as usize;
+                self.seen[i].truncate(kept);
+                self.hashes[i].truncate(kept);
+            }
             self.ticks[i] = arrival.tick;
-            self.first[i] = arrival.tick;
             self.nets[i].arrived(world, &arrival, state, loaded, Duration::ZERO);
         }
         let tick = self.ticks[i];
@@ -1323,3 +1331,6 @@ fn a_games_own_state_joins_through_its_hook() {
     assert_ne!(*counters[2].lock().unwrap(), 0);
     assert_eq!(s.states(), [NetState::Running; 3]);
 }
+
+#[path = "desync_conformance.rs"]
+mod desync;
