@@ -198,6 +198,12 @@ impl GpuMaterialDesc {
         gpu.set_uvs(desc, live);
         // `mesh.wgsl`'s `fog`: what the fog always leaves of the surface.
         gpu.uniform.uv_transform[0][3] = 1.0 - desc.fog_limit.clamp(0.0, 1.0);
+        // `mesh_main.wgsl`'s `ponko_weathered`: how much weather shows.
+        gpu.uniform.uv_transform[1][3] = if desc.weathering.is_finite() {
+            desc.weathering.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         gpu
     }
 
@@ -3232,11 +3238,22 @@ impl Ctx {
                 &self.scene3d.lighting,
             );
         }
-        self.gfx.frame3d.precipitation = self.scene3d.precipitation.as_ref().and_then(|p| {
-            let origin = self.gfx.world_origin.position();
-            super::PrecipitationDraw::new(p, &self.scene3d.weather, &self.scene3d.camera, origin)
-        });
-        self.gfx.frame3d.weather = self.scene3d.weather.shader_values();
+        let origin = self.gfx.world_origin.position();
+        let falling = self.scene3d.precipitation.as_ref();
+        let weather = &self.scene3d.weather;
+        let rain_from =
+            |camera: &super::Camera3D| falling.and_then(|p| super::PrecipitationDraw::new(p, weather, camera, origin));
+        self.gfx.frame3d.precipitation = rain_from(&self.scene3d.camera);
+        self.gfx.frame3d.weather = weather.shader_values();
+        self.gfx.frame3d.weather_map = super::MapWindow::around(falling, self.scene3d.camera.position);
+        // Each target camera's own, from where it looks (not into a probe's
+        // capture or an icon's world of its own).
+        for view in &mut self.gfx.frame3d.views {
+            let drawn = view.particles && !view.isolated;
+            let eye = view.eye.filter(|_| drawn);
+            view.frame.precipitation = eye.as_ref().and_then(rain_from);
+            view.frame.weather_map = super::MapWindow::around(falling, view.camera);
+        }
         super::view_model::collect_view_model(
             &mut self.world,
             &self.gfx.assets3d,
@@ -3256,8 +3273,15 @@ impl Ctx {
             self.gfx.frame3d.window_views.clear();
         }
         let weather = self.gfx.frame3d.weather;
-        for frame in &mut self.gfx.frame3d.window_views {
+        // Each window view's rain and snow round its own camera.
+        for (frame, view) in self.gfx.frame3d.window_views.iter_mut().zip(&self.scene3d.views) {
             frame.weather = weather;
+            frame.precipitation = self
+                .scene3d
+                .precipitation
+                .as_ref()
+                .and_then(|p| super::PrecipitationDraw::new(p, &self.scene3d.weather, &view.camera, origin));
+            frame.weather_map = super::MapWindow::around(self.scene3d.precipitation.as_ref(), view.camera.position);
         }
         // Hidden from the window's camera, the lines are still drawn by
         // target cameras that show them.

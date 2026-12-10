@@ -101,6 +101,12 @@ pub(super) struct FrameUniform {
     /// The rain and snow (`Weather::shader_values`): intensity, wetness,
     /// snow cover, 0.
     pub(super) weather: [f32; 4],
+    /// The part of the precipitation's map round this view's camera
+    /// (`MapWindow::area`): [0] its first point's x and z, 1 / spacing, 1
+    /// with a map (0: the same everywhere); [1] its points along x and z.
+    pub(super) weather_map: [[f32; 4]; 2],
+    /// Its amounts, 16 to a row (`MapWindow::amounts`).
+    pub(super) weather_amounts: [[f32; 4]; 64],
 }
 
 /// `m` (world to clip) as seen from `origin` instead of zero: `m` times the
@@ -127,8 +133,8 @@ pub(super) struct Relative {
 /// `abs`, the main view's frame in absolute coordinates, measured from
 /// `rel.origin` instead: the camera's matrices from `rel`, every shadow
 /// view's from [`from_origin`], and every position (camera, probes, global
-/// illumination's grid, the terrain map's corner, the cloud shadows'
-/// centre) less the origin; the clouds' drift takes it, so the weather
+/// illumination's grid, the terrain map's corner, the weather map's
+/// corner, the cloud shadows' centre) less the origin; the clouds' drift takes it, so the weather
 /// stays where it is. `kit`: the sky kit's values are in use.
 pub(super) fn relative_frame(abs: &FrameUniform, rel: &Relative, kit: bool) -> FrameUniform {
     let o = rel.origin;
@@ -156,6 +162,10 @@ pub(super) fn relative_frame(abs: &FrameUniform, rel: &Relative, kit: bool) -> F
     if f.terrain_height[0][2] > 0.0 {
         f.terrain_height[0][0] -= o.x;
         f.terrain_height[0][1] -= o.z;
+    }
+    if f.weather_map[0][3] != 0.0 {
+        f.weather_map[0][0] -= o.x;
+        f.weather_map[0][1] -= o.z;
     }
     if kit {
         f.sky_kit[1][2] += o.x;
@@ -288,6 +298,8 @@ mod tests {
             terrain_height,
             render_origin,
             weather,
+            weather_map,
+            weather_amounts,
         );
         let names: Vec<&str> = rust.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, declared_fields(), "every field of FrameUniform is listed here");

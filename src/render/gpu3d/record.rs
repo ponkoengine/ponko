@@ -1534,6 +1534,12 @@ impl Renderer3D {
             self.particles
                 .draw_view(view, &mut pass, textures, self.resources.white);
         }
+        // Rain and snow round the target camera, over what it sees (as in
+        // the main view): with its own frame, which the particles unbound.
+        if let Some(rain) = self.precipitation.as_deref().filter(|p| p.target_has_draws(id)) {
+            pass.set_bind_group(0, &target.frame_bind_group, &[]);
+            rain.draw_target(&mut pass, id);
+        }
         if let Some(lines) = &self.debug_lines {
             lines.draw_target(&mut pass, id);
         }

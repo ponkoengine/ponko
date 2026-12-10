@@ -210,8 +210,10 @@ pub use post::{
 pub(crate) use post::{MAX_RENDER_SCALE, MIN_RENDER_SCALE};
 #[cfg(feature = "window")]
 pub(crate) use post::{PostUniform, scaled_size_with_cap};
-pub(crate) use precipitation::PrecipitationDraw;
-pub use precipitation::{MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, Weather};
+pub use precipitation::{
+    MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, PrecipitationMap, Weather,
+};
+pub(crate) use precipitation::{MapWindow, PrecipitationDraw, PrecipitationLayer};
 pub use quality::GraphicsQuality;
 pub use readback::Readback;
 pub use settings::{RenderPasses, SceneSettings};
@@ -699,6 +701,19 @@ pub struct MaterialDesc {
     /// The alpha below which a [`Blend::Cutout`] material's pixels are cut
     /// out (glTF's `alphaCutoff`). Default 0.5. Other blend modes ignore it.
     pub alpha_cutoff: f32,
+    /// How much the rain and snow ([`Weather`]) show on it, 0 to 1: wet,
+    /// it darkens and turns glossy with [`Weather::wetness`]; snow settles
+    /// on its upward faces with [`Weather::snow_cover`] (in patches while
+    /// it is thin, all over once it is deep), each scaled by the
+    /// precipitation's [`map`](Precipitation::map) where the surface is.
+    /// Default 0: none, as a material indoors or a screen wants. Give it to
+    /// the ground, roads, roofs and walls. It works on the built-in shader
+    /// and after a custom shader's `surface` (the terrain's too), on every
+    /// model, instance batch and terrain tile drawn with the material; a
+    /// roof's [`PrecipitationCover`] doesn't keep it off what is under the
+    /// roof, so leave it 0 on floors indoors. Costs a few instructions per
+    /// pixel while the weather has wetness or snow, nothing otherwise.
+    pub weathering: f32,
 }
 
 /// How a material's texture coordinates are moved before its maps are
@@ -810,6 +825,7 @@ impl Default for MaterialDesc {
             texture_transform_overrides: TextureTransformOverrides::default(),
             orm_maps: OrmMaps::Both,
             alpha_cutoff: 0.5,
+            weathering: 0.0,
         }
     }
 }
@@ -893,6 +909,9 @@ impl MaterialDesc {
         /// Sets [`alpha_cutoff`](Self::alpha_cutoff): where a cut-out
         /// material's alpha cuts.
         alpha_cutoff: f32 => with_alpha_cutoff;
+        /// Sets [`weathering`](Self::weathering): how much wetness and
+        /// settled snow show on it, 0 to 1.
+        weathering: f32 => with_weathering;
     }
 }
 
@@ -2351,6 +2370,7 @@ mod c_api_mirror {
             texture_transform_overrides: _,
             orm_maps: _,     // glTF import bookkeeping, not an authored setting.
             alpha_cutoff: _, // glTF only in C.
+            weathering: _,   // Not bound in C yet.
         } = MaterialDesc::default();
         // C: `PonkoMaterialLayers`, with a `has_*` before each map.
         let MaterialLayers {
@@ -2422,6 +2442,7 @@ mod c_api_mirror {
             weights_size: _,
             layer_size: _,
             roughness: _,
+            weathering: _, // Not bound in C yet.
         } = TerrainMaterialDesc::new(texture, texture, glam::Vec2::ZERO, glam::Vec2::ONE);
     }
 }
