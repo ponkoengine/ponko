@@ -498,17 +498,18 @@ pub unsafe extern "C" fn ponko_ctx_set_gesture_settings(
             if all.iter().any(|v| !v.is_finite() || *v < 0.0) {
                 return Err(invalid("gesture settings must be finite and not negative"));
             }
-            c.input.set_gesture_settings(GestureSettings {
-                tap_distance: s.tap_distance,
-                tap_time: s.tap_time,
-                double_tap_time: s.double_tap_time,
-                double_tap_distance: s.double_tap_distance,
-                long_press_time: s.long_press_time,
-                swipe_distance: s.swipe_distance,
-                swipe_time: s.swipe_time,
-                pinch_distance: s.pinch_distance,
-                rotate_angle: s.rotate_angle,
-            });
+            c.input.set_gesture_settings(
+                GestureSettings::default()
+                    .with_tap_distance(s.tap_distance)
+                    .with_tap_time(s.tap_time)
+                    .with_double_tap_time(s.double_tap_time)
+                    .with_double_tap_distance(s.double_tap_distance)
+                    .with_long_press_time(s.long_press_time)
+                    .with_swipe_distance(s.swipe_distance)
+                    .with_swipe_time(s.swipe_time)
+                    .with_pinch_distance(s.pinch_distance)
+                    .with_rotate_angle(s.rotate_angle),
+            );
             Ok(())
         })
     })

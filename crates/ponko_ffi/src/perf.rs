@@ -554,6 +554,8 @@ pub unsafe extern "C" fn ponko_ctx_gpu_timing(
             GpuTiming::Auto => (PONKO_GPU_TIMING_AUTO, 0),
             GpuTiming::Every(n) => (PONKO_GPU_TIMING_EVERY, n),
             GpuTiming::Off => (PONKO_GPU_TIMING_OFF, 0),
+            // A mode newer than the C constants: the engine picks, as with auto.
+            _ => (PONKO_GPU_TIMING_AUTO, 0),
         };
         out(out_kind, kind)?;
         out(out_every, every)

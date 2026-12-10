@@ -30,7 +30,7 @@ pub struct InstanceBatch {
 /// Settings for a batch; materials come from the mesh's parts.
 /// ```
 /// use ponko::prelude::*;
-/// let settings = ponko::render::InstanceBatchOptions { max_distance: 500.0, ..Default::default() };
+/// let settings = ponko::render::InstanceBatchOptions::default().with_max_distance(500.0);
 /// assert!(settings.cast_shadows);
 /// ```
 ///
@@ -45,6 +45,7 @@ pub struct InstanceBatch {
 /// and each shadow-casting light), so turning it off for small props saves
 /// shadow draws.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct InstanceBatchOptions {
     /// Width of each spatial cell in world units. Must be finite and positive.
     pub cell_size: f32,
@@ -59,6 +60,43 @@ pub struct InstanceBatchOptions {
     /// Which culling path the batch takes: the renderer's choice, or yours.
     pub culling: BatchCulling,
 }
+
+impl InstanceBatchOptions {
+    /// The same, with [`cell_size`](Self::cell_size) set to `cell_size`.
+    #[must_use]
+    pub const fn with_cell_size(mut self, cell_size: f32) -> Self {
+        self.cell_size = cell_size;
+        self
+    }
+
+    /// The same, with [`max_distance`](Self::max_distance) set to `max_distance`.
+    #[must_use]
+    pub const fn with_max_distance(mut self, max_distance: f32) -> Self {
+        self.max_distance = max_distance;
+        self
+    }
+
+    /// The same, with [`cast_shadows`](Self::cast_shadows) set to `cast_shadows`.
+    #[must_use]
+    pub const fn with_cast_shadows(mut self, cast_shadows: bool) -> Self {
+        self.cast_shadows = cast_shadows;
+        self
+    }
+
+    /// The same, with [`tint`](Self::tint) set to `tint`.
+    #[must_use]
+    pub const fn with_tint(mut self, tint: Color) -> Self {
+        self.tint = tint;
+        self
+    }
+
+    /// The same, with [`culling`](Self::culling) set to `culling`.
+    #[must_use]
+    pub const fn with_culling(mut self, culling: BatchCulling) -> Self {
+        self.culling = culling;
+        self
+    }
+}
 /// How a batch is culled and drawn: [`InstanceBatchOptions::culling`].
 /// Both paths draw the same picture; they cost differently. The renderer's
 /// own choice (`Auto`) comes from a benchmark on one machine, so a game
@@ -70,7 +108,7 @@ pub struct InstanceBatchOptions {
 /// ```
 /// use ponko::render::{BatchCulling, InstanceBatchOptions};
 /// // A few thousand heavy meshes: cull them one by one on the GPU.
-/// let options = InstanceBatchOptions { culling: BatchCulling::PreferGpu, ..Default::default() };
+/// let options = InstanceBatchOptions::default().with_culling(BatchCulling::PreferGpu);
 /// assert_eq!(InstanceBatchOptions::default().culling, BatchCulling::Auto);
 /// # let _ = options;
 /// ```

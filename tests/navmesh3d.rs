@@ -23,10 +23,7 @@ fn bake(sources: &[NavSource]) -> NavMesh3D {
     NavMesh3D::bake(sources, NavBakeSettings::default()).unwrap()
 }
 fn carving_bake(sources: &[NavSource]) -> NavMesh3D {
-    let settings = NavBakeSettings {
-        carving: true,
-        ..Default::default()
-    };
+    let settings = NavBakeSettings::default().with_carving(true);
     NavMesh3D::bake(sources, settings).unwrap()
 }
 #[test]
@@ -185,10 +182,7 @@ fn baking_and_paths_are_repeatable() {
 
 #[test]
 fn invalid_inputs_return_errors_or_no_position() {
-    let settings = NavBakeSettings {
-        cell_size: 0.0,
-        ..Default::default()
-    };
+    let settings = NavBakeSettings::default().with_cell_size(0.0);
     assert!(NavMesh3D::bake(&[floor()], settings).is_err());
     assert!(
         NavMesh3D::bake(

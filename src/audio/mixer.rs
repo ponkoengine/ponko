@@ -591,7 +591,7 @@ impl Audio {
     /// # use ponko::prelude::*;
     /// # fn f(ctx: &mut Ctx) {
     /// let music = ctx.audio.load_stream("music.ogg");
-    /// ctx.audio.play_ex(music, SoundParams { looping: true, ..Default::default() });
+    /// ctx.audio.play_ex(music, SoundParams::default().with_looping(true));
     /// # }
     /// ```
     #[track_caller]

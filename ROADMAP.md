@@ -160,12 +160,13 @@ newcomer test (#505). After 0.2.1, patch releases come from `release-0.2`.
 The first release that may break 0.2 code, each break with its migration
 entry:
 
-- Removing what 0.2.0 deprecated (#485; 140 items are marked
-  `since = "0.2.0"`; the pull request #873 waits until 0.2.1 is tagged).
+- Removing what 0.2.0 deprecated (#485: the items marked
+  `since = "0.2.0"`, listed in the release's breaking changes), and what
+  0.2.1 deprecated, `GpuFeature::ALL` among them (#906).
 - Making the types that will grow non-exhaustive, so later additions are
   not breaks: settings and descriptors (#901), stats and reports (#902),
-  extensible enums (#903), the joystick, gamepad and force-feedback types
-  (#900), and deciding when `GpuFeature::ALL` goes (#906).
+  extensible enums (#903), and the joystick, gamepad and force-feedback
+  types (#900).
 - Cleaning the names the 1.0 review found: one text-align vocabulary
   (#904) and no clashes between the documented glob imports (#905).
 

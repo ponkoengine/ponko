@@ -90,14 +90,6 @@ pub use clip::{
     SlotTrack, TransformTrack,
 };
 
-/// The 0.2.0 name of [`Keyframe`]. Renamed because `skeleton2d::Key` and
-/// the keyboard `Key` of the prelude clashed when both modules were glob-imported.
-/// Goes in 0.3.0.
-#[deprecated(
-    since = "0.2.1",
-    note = "renamed `ponko::skeleton2d::Keyframe`: `Key` clashed with the keyboard `Key` of the prelude"
-)]
-pub type Key<T> = Keyframe<T>;
 pub use data::{
     Attachment, Bone, BonePose, ClipId, ClipRef, ClippingMask, IkConstraint, MeshVertex, SkeletonData, SkeletonError,
     SkinnedMesh, Slot, SpritePart, TransformConstraint,

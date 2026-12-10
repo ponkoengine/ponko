@@ -22,10 +22,9 @@ use crate::input::gamepad_extras::GamepadOutput;
 
 pub(crate) mod dualsense;
 use crate::input::{
-    ControllerFamily, DeviceKey, ExtendedForceFeedbackSupport, ForceFeedback, ForceFeedbackEffects,
-    ForceFeedbackSupport, ForceWaveform, GamepadAxis, GamepadBackend, GamepadButton, GamepadCapabilities,
-    GamepadEvents, GamepadInfo, GamepadMotion, GamepadTouchpadFinger, JoystickInfo, JoystickKind, MotorLevels,
-    TriggerEffect, hat_from_bits,
+    ControllerFamily, DeviceKey, ForceFeedback, ForceFeedbackSupport, ForceWaveform, GamepadAxis, GamepadBackend,
+    GamepadButton, GamepadCapabilities, GamepadEvents, GamepadInfo, GamepadMotion, GamepadTouchpadFinger, JoystickInfo,
+    JoystickKind, MotorLevels, TriggerEffect, hat_from_bits,
 };
 
 /// SDL's numbers for gamepad buttons, axes, types and sensors
@@ -291,12 +290,6 @@ pub(crate) fn support_of(haptic: u32) -> ForceFeedbackSupport {
         friction: has(raw::HAPTIC_FRICTION),
         vibration: has(raw::HAPTIC_SINE),
         autocenter: has(raw::HAPTIC_AUTOCENTER),
-    }
-}
-
-fn extended_support_of(haptic: u32) -> ExtendedForceFeedbackSupport {
-    let has = |bit| haptic & bit != 0;
-    ExtendedForceFeedbackSupport {
         sine: has(raw::HAPTIC_SINE),
         square: has(raw::HAPTIC_SQUARE),
         triangle: has(raw::HAPTIC_TRIANGLE),
@@ -436,7 +429,6 @@ struct Joy {
     id: u32,
     key: DeviceKey,
     support: ForceFeedbackSupport,
-    extended: ExtendedForceFeedbackSupport,
     gain: Option<u8>,
     /// The effect last sent to each slot.
     sent: [Option<Effect>; EFFECT_SLOTS],
@@ -604,13 +596,10 @@ impl<S: PadSystem> SdlGamepads<S> {
                 events.joystick_hat(key, hat, hat_from_bits(bits));
             }
         }
-        let extended = extended_support_of(opened.haptic);
-        events.joystick_extended_force_feedback(key, extended);
         self.joysticks.push(Joy {
             id,
             key,
             support,
-            extended,
             gain: None,
             sent: [None; EFFECT_SLOTS],
             autocenter: None,
@@ -795,29 +784,19 @@ impl<S: PadSystem> GamepadBackend for SdlGamepads<S> {
         }
     }
 
-    fn set_force_feedback(&mut self, device: DeviceKey, base: ForceFeedback) {
-        self.set_force_feedback_effects(
-            device,
-            ForceFeedbackEffects {
-                base,
-                ..ForceFeedbackEffects::OFF
-            },
-        );
-    }
-
-    fn set_force_feedback_effects(&mut self, device: DeviceKey, effects: ForceFeedbackEffects) {
+    fn set_force_feedback(&mut self, device: DeviceKey, effects: ForceFeedback) {
         let Some(joy) = self.joysticks.iter_mut().find(|j| j.key == device) else {
             return;
         };
-        let mut want = effects_of(&effects.base, joy.support);
-        if let Some(periodic) = effects.periodic.filter(|p| joy.extended.supports_waveform(p.waveform)) {
+        let mut want = effects_of(&effects, joy.support);
+        if let Some(periodic) = effects.periodic.filter(|p| joy.support.supports_waveform(p.waveform)) {
             want[4] = Some(Effect::Periodic {
                 waveform: periodic.waveform,
                 magnitude: force_level(periodic.strength),
                 period_ms: period_ms(periodic.hz),
             });
         }
-        if let Some(ramp) = effects.ramp.filter(|_| joy.extended.ramp) {
+        if let Some(ramp) = effects.ramp.filter(|_| joy.support.ramp) {
             want[5] = Some(Effect::Ramp {
                 start: force_level(ramp.start),
                 end: force_level(ramp.end),
@@ -825,7 +804,7 @@ impl<S: PadSystem> GamepadBackend for SdlGamepads<S> {
             });
         }
         let gain = effects.gain.map(|gain| (gain * 100.0).round() as u8);
-        if joy.extended.gain && gain != joy.gain {
+        if joy.support.gain && gain != joy.gain {
             self.system.haptic_gain(joy.id, gain.unwrap_or(100));
             joy.gain = gain;
         }
@@ -838,12 +817,12 @@ impl<S: PadSystem> GamepadBackend for SdlGamepads<S> {
         // The device's own spring: left alone until the game sets any
         // effect, and off while the game's spring plays.
         if joy.support.autocenter
-            && (joy.autocenter.is_some() || want.iter().any(Option::is_some) || effects.base.autocenter > 0.0)
+            && (joy.autocenter.is_some() || want.iter().any(Option::is_some) || effects.autocenter > 0.0)
         {
             let level = if want[1].is_some() {
                 0
             } else {
-                (effects.base.autocenter * 100.0).round() as u8
+                (effects.autocenter * 100.0).round() as u8
             };
             if joy.autocenter != Some(level) {
                 joy.autocenter = Some(level);
@@ -1179,9 +1158,9 @@ mod tests {
         let mut ctx = Ctx::new(1.0 / 60.0, glam::Vec2::ONE);
         ctx.set_gamepad_backend(SdlGamepads::new(fake.clone()));
         let wheel = ctx.input.joysticks()[0];
-        let support = ctx.input.extended_force_feedback_support(wheel);
+        let support = ctx.input.joystick_info(wheel).unwrap().force_feedback;
         assert!(support.triangle && support.ramp && support.gain && !support.square);
-        let mut ff = ForceFeedbackEffects {
+        let mut ff = ForceFeedback {
             periodic: Some(PeriodicForce {
                 waveform: ForceWaveform::Triangle,
                 strength: 1.0,
@@ -1193,25 +1172,25 @@ mod tests {
                 seconds: 0.5,
             }),
             gain: Some(0.25),
-            ..ForceFeedbackEffects::OFF
+            ..ForceFeedback::OFF
         };
-        ctx.input.set_force_feedback_effects(wheel, ff);
+        ctx.input.set_force_feedback(wheel, ff);
         frame(&mut ctx);
         ff.periodic = Some(PeriodicForce {
             waveform: ForceWaveform::Triangle,
             strength: 0.5,
             hz: 10.0,
         });
-        ctx.input.set_force_feedback_effects(wheel, ff);
+        ctx.input.set_force_feedback(wheel, ff);
         frame(&mut ctx);
         ff.periodic = Some(PeriodicForce {
             waveform: ForceWaveform::Square,
             strength: 1.0,
             hz: 20.0,
         });
-        ctx.input.set_force_feedback_effects(wheel, ff);
+        ctx.input.set_force_feedback(wheel, ff);
         frame(&mut ctx);
-        ctx.input.set_force_feedback_effects(wheel, ForceFeedbackEffects::OFF);
+        ctx.input.set_force_feedback(wheel, ForceFeedback::OFF);
         frame(&mut ctx);
         fake.with(|s| {
             assert_eq!(s.gains, [(3, 25), (3, 100)]);

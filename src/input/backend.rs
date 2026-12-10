@@ -14,9 +14,7 @@ use glam::IVec2;
 
 use super::controller::{GamepadInfo, GamepadMotion, MotorLevels};
 use super::gamepad_extras::{GamepadOutput, GamepadTouchpadFinger, TriggerEffect};
-use super::joystick::{
-    ExtendedForceFeedbackSupport, ForceFeedback, ForceFeedbackEffects, Joystick, JoystickInfo, MAX_JOYSTICKS,
-};
+use super::joystick::{ForceFeedback, Joystick, JoystickInfo, MAX_JOYSTICKS};
 use super::{Gamepad, GamepadAxis, GamepadButton, Input, MAX_GAMEPADS};
 use crate::ctx::Ctx;
 
@@ -95,18 +93,13 @@ pub trait GamepadBackend: Send + 'static {
     fn set_rumble(&mut self, device: DeviceKey, levels: MotorLevels);
 
     /// Plays these force-feedback effects on joystick `device` until told
-    /// otherwise ([`ForceFeedback::OFF`] stops them), sent when they change
-    /// (at most once per joystick per frame), already clamped. Effects the
-    /// device or backend can't play are ignored; by default, all of them.
+    /// otherwise ([`ForceFeedback::OFF`] stops them and restores the
+    /// device's default gain), sent when they change (at most once per
+    /// joystick per frame), already clamped. Effects the device or backend
+    /// can't play are ignored; by default, all of them. The backend stops
+    /// its effects when a joystick disconnects.
     fn set_force_feedback(&mut self, device: DeviceKey, effects: ForceFeedback) {
         let _ = (device, effects);
-    }
-
-    /// Plays the complete effect request. Backends supporting only the
-    /// original effects can keep implementing [`Self::set_force_feedback`].
-    /// The backend stops its effects when a joystick disconnects.
-    fn set_force_feedback_effects(&mut self, device: DeviceKey, effects: ForceFeedbackEffects) {
-        self.set_force_feedback(device, effects.base);
     }
 
     /// Sets the light bar's RGB channels. Black switches the light off.
@@ -132,7 +125,7 @@ pub struct GamepadEvents<'a> {
     slots: &'a mut Slots<MAX_GAMEPADS>,
     sent_output: &'a mut [GamepadOutput; MAX_GAMEPADS],
     joystick_slots: &'a mut Slots<MAX_JOYSTICKS>,
-    sent_force_feedback: &'a mut [ForceFeedbackEffects; MAX_JOYSTICKS],
+    sent_force_feedback: &'a mut [ForceFeedback; MAX_JOYSTICKS],
 }
 
 impl GamepadEvents<'_> {
@@ -210,18 +203,11 @@ impl GamepadEvents<'_> {
         Some(joystick)
     }
 
-    /// Reports which extended force feedback settings the connected joystick supports.
-    pub fn joystick_extended_force_feedback(&mut self, device: DeviceKey, support: ExtendedForceFeedbackSupport) {
-        if let Some(joystick) = self.joystick(device) {
-            self.input.joysticks.extended_support[joystick.slot()] = support;
-        }
-    }
-
     /// Joystick `device` disconnected: its held buttons read as released
     /// this frame, and its slot waits for it to come back.
     pub fn joystick_disconnected(&mut self, device: DeviceKey) {
         if let Some(slot) = self.joystick_slots.release(device) {
-            self.sent_force_feedback[slot] = ForceFeedbackEffects::OFF;
+            self.sent_force_feedback[slot] = ForceFeedback::OFF;
             self.input.disconnect_joystick(Joystick(slot as u8));
         }
     }
@@ -311,7 +297,7 @@ pub(crate) struct GamepadDriver {
     sent_output: [GamepadOutput; MAX_GAMEPADS],
     joystick_slots: Slots<MAX_JOYSTICKS>,
     /// The force feedback last sent to each joystick.
-    sent_force_feedback: [ForceFeedbackEffects; MAX_JOYSTICKS],
+    sent_force_feedback: [ForceFeedback; MAX_JOYSTICKS],
 }
 
 impl std::fmt::Debug for GamepadDriver {
@@ -351,8 +337,8 @@ impl GamepadDriver {
         }
         for slot in 0..MAX_JOYSTICKS {
             if let Some(device) = self.joystick_slots.held[slot] {
-                if self.sent_force_feedback[slot] != ForceFeedbackEffects::OFF {
-                    old.set_force_feedback_effects(device, ForceFeedbackEffects::OFF);
+                if self.sent_force_feedback[slot] != ForceFeedback::OFF {
+                    old.set_force_feedback(device, ForceFeedback::OFF);
                 }
                 input.disconnect_joystick(Joystick(slot as u8));
             }
@@ -361,7 +347,7 @@ impl GamepadDriver {
         self.sent = [MotorLevels::OFF; MAX_GAMEPADS];
         self.sent_output = Default::default();
         self.joystick_slots = Slots::default();
-        self.sent_force_feedback = [ForceFeedbackEffects::OFF; MAX_JOYSTICKS];
+        self.sent_force_feedback = [ForceFeedback::OFF; MAX_JOYSTICKS];
     }
 
     /// Once per frame: counts rumble down by `dt` real seconds, sends the
@@ -414,14 +400,14 @@ impl GamepadDriver {
     fn send_force_feedback(&mut self, input: &Input) {
         for slot in 0..MAX_JOYSTICKS {
             let Some(device) = self.joystick_slots.held[slot] else {
-                self.sent_force_feedback[slot] = ForceFeedbackEffects::OFF;
+                self.sent_force_feedback[slot] = ForceFeedback::OFF;
                 continue;
             };
             let want = input.joysticks.force_feedback[slot];
             if want != self.sent_force_feedback[slot] {
                 self.sent_force_feedback[slot] = want;
                 if let Some(mut backend) = self.backend() {
-                    backend.set_force_feedback_effects(device, want);
+                    backend.set_force_feedback(device, want);
                 }
             }
         }

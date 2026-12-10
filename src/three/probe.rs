@@ -104,6 +104,7 @@ impl ReflectionProbe3D {
 /// assert_ne!(every, ProbeRefresh::default());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub enum ProbeRefresh {
     /// Never: the probe holds what the game baked or loaded.
     #[default]

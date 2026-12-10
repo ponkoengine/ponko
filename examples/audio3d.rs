@@ -16,17 +16,11 @@ fn setup(ctx: &mut Ctx) {
         .map(|i| (i as f32 * 220.0 * std::f32::consts::TAU / 44100.0).sin() * 0.1)
         .collect();
     let hum = ctx.audio.create(44100, &samples);
-    let settings = AudioSettings {
-        sound: SoundParams {
-            volume: 0.4,
-            looping: true,
-            ..Default::default()
-        },
-        min_distance: 2.0,
-        max_distance: 60.0,
-        rolloff: AudioRolloff::Linear,
-        ..Default::default()
-    };
+    let settings = AudioSettings::default()
+        .with_sound(SoundParams::default().with_volume(0.4).with_looping(true))
+        .with_min_distance(2.0)
+        .with_max_distance(60.0)
+        .with_rolloff(AudioRolloff::Linear);
     ctx.world
         .spawn((Transform::at(vec3(4.0, 0.0, 0.0)), AudioSource::new(hum, settings)));
     ctx.audio.play_at(hum, vec3(-4.0, 0.0, 0.0), AudioSettings::default());
@@ -45,10 +39,7 @@ fn buses_and_effects(ctx: &mut Ctx, sound: Sound) {
     ctx.audio.set_bus_volume(music, 0.6);
     let voice = ctx.audio.play_on(
         sound,
-        SoundParams {
-            looping: true,
-            ..Default::default()
-        },
+        SoundParams::default().with_looping(true),
         music,
         AudioEffects {
             low_pass_hz: 4_000.0,
@@ -64,14 +55,10 @@ fn buses_and_effects(ctx: &mut Ctx, sound: Sound) {
     );
     ctx.audio.mute_bus(music, true);
     ctx.audio.mute_bus(music, false); // Restores the configured gain.
-    let settings = AudioSettings {
-        bus: music,
-        effects: AudioEffects {
-            low_pass_hz: 2_000.0,
-            reverb: 0.3,
-        },
-        ..Default::default()
-    };
+    let settings = AudioSettings::default().with_bus(music).with_effects(AudioEffects {
+        low_pass_hz: 2_000.0,
+        reverb: 0.3,
+    });
     ctx.audio.play_at(sound, vec3(3.0, 0.0, 0.0), settings);
 }
 // ANCHOR_END: audio_mixer
@@ -83,10 +70,7 @@ fn streaming_music(ctx: &mut Ctx) {
     let song = ctx.audio.load_stream("music.ogg");
     let voice = ctx.audio.play_on(
         song,
-        SoundParams {
-            looping: true,
-            ..Default::default()
-        },
+        SoundParams::default().with_looping(true),
         music,
         AudioEffects::default(),
     );

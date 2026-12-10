@@ -396,11 +396,9 @@ impl SceneSettings {
 }
 
 impl SceneSettings {
-    /// Deprecated: use [`Ctx::quality_autotune_status`](crate::ctx::Ctx::quality_autotune_status),
-    /// which reads the render settings and the graphics service itself.
-    #[deprecated(since = "0.2.0", note = "use `ctx.quality_autotune_status()`")]
+    /// The engine side of [`Ctx::quality_autotune_status`](crate::ctx::Ctx::quality_autotune_status).
     #[must_use]
-    pub fn quality_autotune_status(&self, gfx: &crate::gfx::Graphics) -> Option<QualityAutotuneStatus> {
+    pub(crate) fn quality_autotune_status(&self, gfx: &crate::gfx::Graphics) -> Option<QualityAutotuneStatus> {
         let (policy, token) = self.autotune.policy?;
         let mut status = match &gfx.autotune {
             Some(c) if c.token == token => c.status(),
@@ -438,7 +436,6 @@ impl crate::ctx::Ctx {
     ///     assert_eq!(status.reason, ponko::render::QualityAutotuneReason::Frozen, "headless");
     /// });
     /// ```
-    #[allow(deprecated)] // the one implementation, until the old call goes
     #[must_use]
     pub fn quality_autotune_status(&self) -> Option<QualityAutotuneStatus> {
         self.scene3d.quality_autotune_status(&self.gfx)

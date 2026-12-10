@@ -2117,7 +2117,10 @@ pub unsafe extern "C" fn ponko_ctx_ui_push_screen_with_mode(
 
 /// Deprecated: use `ponko_ctx_ui_push_screen_with_mode`, which names the
 /// mode. `modal` true is `PONKO_UI_SCREEN_MODE_MODAL`, false
-/// `PONKO_UI_SCREEN_MODE_MODELESS`; it stays in ABI 2 and behaves the same.
+/// `PONKO_UI_SCREEN_MODE_MODELESS`. It stays in ABI 2 and behaves the same,
+/// because ABI 2 never removes a function; ABI 3 removes it (STABILITY.md,
+/// "Planned for ABI 3"). The C++ wrapper's `bool` overload of `push_screen`
+/// that called it was removed in 0.3.0.
 /// ```
 /// # #![allow(deprecated)]
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_ui_push_screen(std::ptr::null_mut(), ponko_ffi::PONKO_UI_SCREEN, 0, true) } as u32, 1);

@@ -299,26 +299,6 @@ impl UiImmediate {
         gfx.ui_fill(fill, style.accent, 0.25);
         self.this_frame.push(rect);
     }
-
-    /// Deprecated: use [`ctx.immediate_ui()`](crate::ctx::Ctx::immediate_ui)`.panel(rect)`,
-    /// which takes the graphics service itself.
-    #[deprecated(since = "0.2.0", note = "use `ctx.immediate_ui().panel(rect)`")]
-    pub fn panel(&mut self, gfx: &mut Graphics, rect: Rect) {
-        self.panel_on(gfx, rect);
-    }
-
-    /// Deprecated: use [`ctx.immediate_ui()`](crate::ctx::Ctx::immediate_ui)`.label(pos, text)`.
-    #[deprecated(since = "0.2.0", note = "use `ctx.immediate_ui().label(pos, text)`")]
-    pub fn label(&self, gfx: &mut Graphics, pos: Vec2, text: &str) -> Vec2 {
-        self.label_on(gfx, pos, text)
-    }
-
-    /// Deprecated: use [`ctx.immediate_ui()`](crate::ctx::Ctx::immediate_ui)`.button(rect, label)`,
-    /// which takes the graphics and input services itself.
-    #[deprecated(since = "0.2.0", note = "use `ctx.immediate_ui().button(rect, label)`")]
-    pub fn button(&mut self, gfx: &mut Graphics, input: &Input, rect: Rect, label: &str) -> bool {
-        self.button_on(gfx, input, rect, label)
-    }
 }
 
 /// The immediate widgets for one call site: from

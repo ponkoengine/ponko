@@ -132,7 +132,7 @@ mod skin;
 pub(crate) mod strips;
 pub use strips::{Line3D, Trail3D};
 pub(crate) mod text3d;
-pub use text3d::{Text3D, TextAlign3D};
+pub use text3d::Text3D;
 mod far_cells;
 mod far_terrain;
 mod large_terrain;

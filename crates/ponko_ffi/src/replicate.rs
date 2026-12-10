@@ -510,11 +510,10 @@ pub unsafe extern "C" fn ponko_snapshot_stream_new(
     boundary(|| {
         // SAFETY: forwarded caller contract.
         let config = match unsafe { config.as_ref() } {
-            Some(c) => SnapshotConfig {
-                delay: c.delay,
-                max_extrapolation: c.max_extrapolation,
-                capacity: c.capacity as usize,
-            },
+            Some(c) => SnapshotConfig::default()
+                .with_delay(c.delay)
+                .with_max_extrapolation(c.max_extrapolation)
+                .with_capacity(c.capacity as usize),
             None => SnapshotConfig::default(),
         };
         config.validate().map_err(invalid)?;
@@ -885,17 +884,18 @@ pub unsafe extern "C" fn ponko_interest_new(
                 if !(1..=MAX_INTEREST_TIERS).contains(&count) {
                     return Err(invalid("tier_count must be 1 to 8"));
                 }
-                InterestConfig {
-                    tiers: c.tiers[..count]
-                        .iter()
-                        .map(|t| InterestTier {
-                            radius: t.radius,
-                            every: t.every,
-                        })
-                        .collect(),
-                    hysteresis: c.hysteresis,
-                    stagger: c.stagger,
-                }
+                InterestConfig::default()
+                    .with_tiers(
+                        c.tiers[..count]
+                            .iter()
+                            .map(|t| InterestTier {
+                                radius: t.radius,
+                                every: t.every,
+                            })
+                            .collect(),
+                    )
+                    .with_hysteresis(c.hysteresis)
+                    .with_stagger(c.stagger)
             }
             None => InterestConfig::default(),
         };

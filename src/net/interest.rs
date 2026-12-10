@@ -36,6 +36,7 @@ pub struct InterestTier {
 /// assert_eq!(c.hysteresis, 5.0);
 /// ```
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct InterestConfig {
     /// 1 to [`MAX_INTEREST_TIERS`] rings with increasing radii.
     pub tiers: Vec<InterestTier>,
@@ -65,6 +66,27 @@ impl Default for InterestConfig {
 }
 
 impl InterestConfig {
+    /// The same, with [`tiers`](Self::tiers) set to `tiers`.
+    #[must_use]
+    pub fn with_tiers(mut self, tiers: Vec<InterestTier>) -> Self {
+        self.tiers = tiers;
+        self
+    }
+
+    /// The same, with [`hysteresis`](Self::hysteresis) set to `hysteresis`.
+    #[must_use]
+    pub fn with_hysteresis(mut self, hysteresis: f32) -> Self {
+        self.hysteresis = hysteresis;
+        self
+    }
+
+    /// The same, with [`stagger`](Self::stagger) set to `stagger`.
+    #[must_use]
+    pub fn with_stagger(mut self, stagger: bool) -> Self {
+        self.stagger = stagger;
+        self
+    }
+
     /// Checks the settings (what [`Interest::new`] panics about): 1 to
     /// [`MAX_INTEREST_TIERS`] tiers with positive, increasing radii and an
     /// `every` of at least 1, and a hysteresis from 0 up to (not including)
@@ -77,7 +99,7 @@ impl InterestConfig {
     /// ```
     /// use ponko::net::InterestConfig;
     /// assert!(ponko::net::InterestConfig::default().validate().is_ok());
-    /// assert!(ponko::net::InterestConfig { tiers: vec![], ..Default::default() }.validate().is_err());
+    /// assert!(ponko::net::InterestConfig::default().with_tiers(vec![]).validate().is_err());
     /// ```
     pub fn validate(&self) -> Result<(), &'static str> {
         if !(1..=MAX_INTEREST_TIERS).contains(&self.tiers.len()) {

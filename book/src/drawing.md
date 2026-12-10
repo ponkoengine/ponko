@@ -134,7 +134,7 @@ moving or zooming the camera, these coincide with window pixels, with `(0, 0)`
 at the top-left. For a HUD, use
 `DrawParams::default().with_space(DrawSpace::Screen)`: positions are window
 pixels, ignore the camera, and draw over the world. `DrawSpace::World` restores
-the default. `with_screen(bool)` is deprecated in favor of these named choices.
+the default.
 The same `DrawSpace` type (`ponko::debug::DrawSpace` is the same type) picks
 the space of [debug shapes](debug-draw.md) with `.space(..)`.
 

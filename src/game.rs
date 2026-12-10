@@ -4680,7 +4680,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn a_builtin_added_by_its_old_root_name_is_the_same_system() {
         let game = Game::new("t", 1, 1)
             .remove(Systems::DRAW_SPRITES)

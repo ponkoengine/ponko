@@ -247,6 +247,7 @@ impl std::fmt::Display for Desync {
 /// assert_eq!(ponko::net::Net::default().stats().bytes_sent, 0);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct NetStats {
     /// Packets sent, to all peers.
     pub packets_sent: u64,

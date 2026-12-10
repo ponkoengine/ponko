@@ -101,15 +101,22 @@ pub enum JoystickKind {
 }
 
 /// Which force-feedback effects a joystick can play, as its backend
-/// reports them. Effects it can't play are ignored.
+/// reports them in [`JoystickInfo::force_feedback`]. Effects it can't play
+/// are ignored.
+///
+/// It can gain fields in a minor release, so it is built from `default()`
+/// (nothing supported) and the `with_*` methods:
 ///
 /// ```
-/// let s = ponko::input::ForceFeedbackSupport { spring: true, ..Default::default() };
+/// use ponko::input::{ForceFeedbackSupport, ForceWaveform};
+/// let s = ForceFeedbackSupport::default().with_spring().with_waveform(ForceWaveform::Sine).with_gain();
+/// assert!(s.spring && s.sine && s.gain && !s.square);
 /// assert!(s.any());
-/// assert!(!ponko::input::ForceFeedbackSupport::default().any());
+/// assert!(!ForceFeedbackSupport::default().any());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ForceFeedbackSupport {
     /// [`ForceFeedback::constant`].
     pub constant: bool,
@@ -123,18 +130,127 @@ pub struct ForceFeedbackSupport {
     pub vibration: bool,
     /// [`ForceFeedback::autocenter`].
     pub autocenter: bool,
+    /// [`ForceFeedback::periodic`] with [`ForceWaveform::Sine`].
+    pub sine: bool,
+    /// [`ForceFeedback::periodic`] with [`ForceWaveform::Square`].
+    pub square: bool,
+    /// [`ForceFeedback::periodic`] with [`ForceWaveform::Triangle`].
+    pub triangle: bool,
+    /// [`ForceFeedback::periodic`] with [`ForceWaveform::SawtoothUp`].
+    pub sawtooth_up: bool,
+    /// [`ForceFeedback::periodic`] with [`ForceWaveform::SawtoothDown`].
+    pub sawtooth_down: bool,
+    /// [`ForceFeedback::ramp`].
+    pub ramp: bool,
+    /// [`ForceFeedback::gain`]: a device-wide gain setting.
+    pub gain: bool,
 }
 
 impl ForceFeedbackSupport {
-    /// Whether it can play any effect.
+    /// Whether it can play any effect. A gain setting alone is not an effect.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.constant || self.spring || self.damper || self.friction || self.vibration || self.autocenter
+        self.constant
+            || self.spring
+            || self.damper
+            || self.friction
+            || self.vibration
+            || self.autocenter
+            || self.sine
+            || self.square
+            || self.triangle
+            || self.sawtooth_up
+            || self.sawtooth_down
+            || self.ramp
+    }
+
+    /// The same, with [`ForceFeedback::constant`] supported.
+    #[must_use]
+    pub const fn with_constant(mut self) -> Self {
+        self.constant = true;
+        self
+    }
+
+    /// The same, with [`ForceFeedback::spring`] supported.
+    #[must_use]
+    pub const fn with_spring(mut self) -> Self {
+        self.spring = true;
+        self
+    }
+
+    /// The same, with [`ForceFeedback::damper`] supported.
+    #[must_use]
+    pub const fn with_damper(mut self) -> Self {
+        self.damper = true;
+        self
+    }
+
+    /// The same, with [`ForceFeedback::friction`] supported.
+    #[must_use]
+    pub const fn with_friction(mut self) -> Self {
+        self.friction = true;
+        self
+    }
+
+    /// The same, with [`ForceFeedback::vibration`] supported.
+    #[must_use]
+    pub const fn with_vibration(mut self) -> Self {
+        self.vibration = true;
+        self
+    }
+
+    /// The same, with [`ForceFeedback::autocenter`] supported.
+    #[must_use]
+    pub const fn with_autocenter(mut self) -> Self {
+        self.autocenter = true;
+        self
+    }
+
+    /// The same, with a [`ForceFeedback::periodic`] force of `waveform` supported.
+    #[must_use]
+    pub const fn with_waveform(mut self, waveform: ForceWaveform) -> Self {
+        match waveform {
+            ForceWaveform::Sine => self.sine = true,
+            ForceWaveform::Square => self.square = true,
+            ForceWaveform::Triangle => self.triangle = true,
+            ForceWaveform::SawtoothUp => self.sawtooth_up = true,
+            ForceWaveform::SawtoothDown => self.sawtooth_down = true,
+        }
+        self
+    }
+
+    /// The same, with [`ForceFeedback::ramp`] supported.
+    #[must_use]
+    pub const fn with_ramp(mut self) -> Self {
+        self.ramp = true;
+        self
+    }
+
+    /// The same, with [`ForceFeedback::gain`] supported.
+    #[must_use]
+    pub const fn with_gain(mut self) -> Self {
+        self.gain = true;
+        self
+    }
+
+    /// Whether it can play a [`ForceFeedback::periodic`] force of `waveform`.
+    #[must_use]
+    pub fn supports_waveform(self, waveform: ForceWaveform) -> bool {
+        match waveform {
+            ForceWaveform::Sine => self.sine,
+            ForceWaveform::Square => self.square,
+            ForceWaveform::Triangle => self.triangle,
+            ForceWaveform::SawtoothUp => self.sawtooth_up,
+            ForceWaveform::SawtoothDown => self.sawtooth_down,
+        }
     }
 }
 
 /// One connected joystick, as its backend described it when it connected:
 /// [`Input::joystick_info`].
+///
+/// It can gain fields in a minor release (a backend builds it with
+/// [`new`](Self::new) and the setters):
 ///
 /// ```
 /// use ponko::input::{JoystickInfo, JoystickKind};
@@ -144,6 +260,7 @@ impl ForceFeedbackSupport {
 /// ```
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct JoystickInfo {
     /// The name the system gives it. Can be empty.
     pub name: String,
@@ -221,7 +338,7 @@ impl JoystickInfo {
     ///
     /// ```
     /// use ponko::input::{ForceFeedbackSupport, JoystickInfo};
-    /// let info = JoystickInfo::new("W").force_feedback(ForceFeedbackSupport { constant: true, ..Default::default() });
+    /// let info = JoystickInfo::new("W").force_feedback(ForceFeedbackSupport::default().with_constant());
     /// assert!(info.force_feedback.constant);
     /// ```
     #[must_use]
@@ -231,14 +348,21 @@ impl JoystickInfo {
     }
 }
 
-/// A vibration through the force-feedback motor: a rough road, an engine.
+/// A vibration through a joystick's force-feedback motor: a rough road, an
+/// engine. It is a shake of one strength at one rate, part of
+/// [`ForceFeedback`]; a gamepad's motors are [`Rumble`](crate::input::Rumble)
+/// (what a game asks for) and [`MotorLevels`](crate::input::MotorLevels)
+/// (what they run at), which have levels per motor and no rate.
+///
+/// It can gain fields in a minor release: make one with [`new`](Self::new).
 ///
 /// ```
-/// let v = ponko::input::Vibration { strength: 0.3, hz: 40.0 };
+/// let v = ponko::input::Vibration::new(0.3, 40.0);
 /// assert!(!v.is_off());
 /// assert!(ponko::input::Vibration::default().is_off());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
 pub struct Vibration {
     /// How strong, `0..=1`.
     pub strength: f32,
@@ -247,6 +371,12 @@ pub struct Vibration {
 }
 
 impl Vibration {
+    /// A vibration of `strength` (`0..=1`) at `hz` shakes a second.
+    #[must_use]
+    pub const fn new(strength: f32, hz: f32) -> Self {
+        Self { strength, hz }
+    }
+
     /// Whether it plays nothing.
     #[must_use]
     pub fn is_off(&self) -> bool {
@@ -259,16 +389,25 @@ impl Vibration {
 /// Strengths are `0..=1` (clamped), and an effect the device can't play
 /// ([`JoystickInfo::force_feedback`]) is left out.
 ///
+/// It can gain fields in a minor release, so build it from [`OFF`](Self::OFF)
+/// and the setters, one per effect:
+///
 /// ```
-/// use ponko::input::ForceFeedback;
+/// use ponko::input::{ForceFeedback, ForceRamp, ForceWaveform, PeriodicForce};
 /// // A car at speed: the wheel pulls back to the middle, feels heavy, and
 /// // the road shakes it a little.
-/// let ff = ForceFeedback { spring: 0.6, damper: 0.2, ..ForceFeedback::OFF }
-///     .vibration(0.1, 30.0);
+/// let ff = ForceFeedback::OFF.spring(0.6, 0.0).damper(0.2).vibration(0.1, 30.0);
 /// assert!(!ff.is_off());
 /// assert!(ForceFeedback::OFF.is_off());
+/// // Over a kerb: a triangle wave and a short push, at half the device's gain.
+/// let kerb = ff
+///     .periodic(PeriodicForce::new(ForceWaveform::Triangle, 0.1, 12.0))
+///     .ramp(ForceRamp::new(-0.1, 0.1, 0.75))
+///     .gain(0.5);
+/// assert_eq!(kerb.gain, Some(0.5));
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
 pub struct ForceFeedback {
     /// A steady push, `-1..=1`: left (or forward) to right (or back). A car
     /// sliding, the wind.
@@ -282,15 +421,24 @@ pub struct ForceFeedback {
     pub damper: f32,
     /// Resistance to any turning: grip.
     pub friction: f32,
-    /// A vibration.
+    /// A sine vibration.
     pub vibration: Vibration,
     /// The device's own centring spring, which most wheels have built in:
     /// how strongly. Off while the game plays its own `spring`.
     pub autocenter: f32,
+    /// A repeating force of any waveform. Where the device can play it, it
+    /// replaces [`vibration`](Self::vibration).
+    pub periodic: Option<PeriodicForce>,
+    /// A one-shot ramp. Clear it for a frame before playing an identical
+    /// ramp again.
+    pub ramp: Option<ForceRamp>,
+    /// The overall gain of every effect, `0..=1`. `None` uses the device's
+    /// default gain.
+    pub gain: Option<f32>,
 }
 
 impl ForceFeedback {
-    /// Nothing plays.
+    /// Nothing plays, at the device's default gain.
     pub const OFF: ForceFeedback = ForceFeedback {
         constant: 0.0,
         spring: 0.0,
@@ -299,12 +447,53 @@ impl ForceFeedback {
         friction: 0.0,
         vibration: Vibration { strength: 0.0, hz: 0.0 },
         autocenter: 0.0,
+        periodic: None,
+        ramp: None,
+        gain: None,
     };
 
-    /// Whether nothing plays.
+    /// Whether nothing plays and the gain is the device's default.
     #[must_use]
     pub fn is_off(&self) -> bool {
         self.clamped() == Self::OFF
+    }
+
+    /// With a steady push of `strength`, `-1..=1`.
+    ///
+    /// ```
+    /// assert_eq!(ponko::input::ForceFeedback::OFF.constant(-0.5).constant, -0.5);
+    /// ```
+    #[must_use]
+    pub const fn constant(mut self, strength: f32) -> Self {
+        self.constant = strength;
+        self
+    }
+
+    /// With a spring of `strength` (`0..=1`) pulling toward `center` (`-1..=1`).
+    ///
+    /// ```
+    /// let ff = ponko::input::ForceFeedback::OFF.spring(0.6, 0.1);
+    /// assert_eq!((ff.spring, ff.spring_center), (0.6, 0.1));
+    /// ```
+    #[must_use]
+    pub const fn spring(mut self, strength: f32, center: f32) -> Self {
+        self.spring = strength;
+        self.spring_center = center;
+        self
+    }
+
+    /// With a damper of `strength`, `0..=1`.
+    #[must_use]
+    pub const fn damper(mut self, strength: f32) -> Self {
+        self.damper = strength;
+        self
+    }
+
+    /// With friction of `strength`, `0..=1`.
+    #[must_use]
+    pub const fn friction(mut self, strength: f32) -> Self {
+        self.friction = strength;
+        self
     }
 
     /// With a vibration of `strength` (`0..=1`) at `hz` shakes a second.
@@ -314,17 +503,46 @@ impl ForceFeedback {
     /// assert_eq!(ff.vibration.hz, 20.0);
     /// ```
     #[must_use]
-    pub fn vibration(mut self, strength: f32, hz: f32) -> Self {
+    pub const fn vibration(mut self, strength: f32, hz: f32) -> Self {
         self.vibration = Vibration { strength, hz };
         self
     }
 
-    /// Every field in its range, NaN as 0, and a vibration that plays
-    /// nothing as none.
+    /// With the device's own centring spring at `strength`, `0..=1`.
+    #[must_use]
+    pub const fn autocenter(mut self, strength: f32) -> Self {
+        self.autocenter = strength;
+        self
+    }
+
+    /// With the repeating force `periodic`.
+    #[must_use]
+    pub const fn periodic(mut self, periodic: PeriodicForce) -> Self {
+        self.periodic = Some(periodic);
+        self
+    }
+
+    /// With the one-shot `ramp`.
+    #[must_use]
+    pub const fn ramp(mut self, ramp: ForceRamp) -> Self {
+        self.ramp = Some(ramp);
+        self
+    }
+
+    /// With the overall gain `gain` (`0..=1`) instead of the device's default.
+    #[must_use]
+    pub const fn gain(mut self, gain: f32) -> Self {
+        self.gain = Some(gain);
+        self
+    }
+
+    /// Every field in its range, NaN as 0, and an effect that plays nothing
+    /// as none: a silent vibration, a spring centre without a spring, a
+    /// periodic force of no strength or rate, a ramp of no length or force.
     ///
     /// ```
-    /// let ff = ponko::input::ForceFeedback { constant: 3.0, spring: -1.0, ..Default::default() }.clamped();
-    /// assert_eq!((ff.constant, ff.spring), (1.0, 0.0));
+    /// let ff = ponko::input::ForceFeedback::OFF.constant(3.0).spring(-1.0, 0.5).clamped();
+    /// assert_eq!((ff.constant, ff.spring, ff.spring_center), (1.0, 0.0, 0.0));
     /// ```
     #[must_use]
     pub fn clamped(&self) -> Self {
@@ -338,10 +556,11 @@ impl ForceFeedback {
                 self.vibration.hz.max(0.0)
             },
         };
+        let spring = unit(self.spring);
         Self {
             constant: signed(self.constant),
-            spring: unit(self.spring),
-            spring_center: signed(self.spring_center),
+            spring,
+            spring_center: if spring == 0.0 { 0.0 } else { signed(self.spring_center) },
             damper: unit(self.damper),
             friction: unit(self.friction),
             vibration: if vibration.is_off() {
@@ -350,6 +569,23 @@ impl ForceFeedback {
                 vibration
             },
             autocenter: unit(self.autocenter),
+            periodic: self
+                .periodic
+                .filter(|p| p.strength > 0.0 && p.hz > 0.0 && p.hz.is_finite())
+                .map(|p| PeriodicForce {
+                    strength: p.strength.min(1.0),
+                    ..p
+                }),
+            ramp: self
+                .ramp
+                .filter(|r| r.seconds > 0.0)
+                .map(|r| ForceRamp {
+                    start: signed(r.start),
+                    end: signed(r.end),
+                    seconds: r.seconds.min(MAX_RAMP_SECONDS),
+                })
+                .filter(|r| r.start != 0.0 || r.end != 0.0),
+            gain: self.gain.map(unit),
         }
     }
 }
@@ -368,75 +604,6 @@ pub enum ForceWaveform {
     SawtoothUp,
     /// Falls linearly and then rises.
     SawtoothDown,
-}
-
-/// Force feedback beyond the original directional effects.
-///
-/// It can gain fields in a minor release, so a custom backend builds it from
-/// `default()` (nothing supported) and the `with_*` methods:
-///
-/// ```
-/// use ponko::input::{ExtendedForceFeedbackSupport, ForceWaveform};
-/// let support = ExtendedForceFeedbackSupport::default().with_waveform(ForceWaveform::Sine).with_ramp().with_gain();
-/// assert!(support.sine && support.ramp && support.gain && !support.square);
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
-pub struct ExtendedForceFeedbackSupport {
-    /// Sine waves.
-    pub sine: bool,
-    /// Square waves.
-    pub square: bool,
-    /// Triangle waves.
-    pub triangle: bool,
-    /// Rising sawtooth waves.
-    pub sawtooth_up: bool,
-    /// Falling sawtooth waves.
-    pub sawtooth_down: bool,
-    /// Finite ramps.
-    pub ramp: bool,
-    /// A device-wide gain setting.
-    pub gain: bool,
-}
-
-impl ExtendedForceFeedbackSupport {
-    /// The same, with `waveform` supported too.
-    #[must_use]
-    pub const fn with_waveform(mut self, waveform: ForceWaveform) -> Self {
-        match waveform {
-            ForceWaveform::Sine => self.sine = true,
-            ForceWaveform::Square => self.square = true,
-            ForceWaveform::Triangle => self.triangle = true,
-            ForceWaveform::SawtoothUp => self.sawtooth_up = true,
-            ForceWaveform::SawtoothDown => self.sawtooth_down = true,
-        }
-        self
-    }
-
-    /// The same, with finite ramps supported.
-    #[must_use]
-    pub const fn with_ramp(mut self) -> Self {
-        self.ramp = true;
-        self
-    }
-
-    /// The same, with a device-wide gain setting.
-    #[must_use]
-    pub const fn with_gain(mut self) -> Self {
-        self.gain = true;
-        self
-    }
-
-    /// Whether this device supports the given waveform.
-    pub fn supports_waveform(self, waveform: ForceWaveform) -> bool {
-        match waveform {
-            ForceWaveform::Sine => self.sine,
-            ForceWaveform::Square => self.square,
-            ForceWaveform::Triangle => self.triangle,
-            ForceWaveform::SawtoothUp => self.sawtooth_up,
-            ForceWaveform::SawtoothDown => self.sawtooth_down,
-        }
-    }
 }
 
 /// A repeating force along the steering axis, made with [`new`](Self::new)
@@ -491,98 +658,6 @@ impl ForceRamp {
 /// milliseconds, the unit drivers take.
 const MAX_RAMP_SECONDS: f32 = (u32::MAX - 1) as f32 / 1000.0;
 
-/// A joystick's complete force feedback request. Unsupported settings are ignored.
-///
-/// It can gain fields in a minor release, so build it from
-/// [`new`](Self::new) (or [`OFF`](Self::OFF)) and the `with_*` methods:
-///
-/// ```
-/// use ponko::input::{ForceFeedback, ForceFeedbackEffects, ForceRamp, ForceWaveform, PeriodicForce};
-/// let effects = ForceFeedbackEffects::new(ForceFeedback { spring: 0.3, ..ForceFeedback::OFF })
-///     .with_periodic(PeriodicForce::new(ForceWaveform::Triangle, 0.1, 12.0))
-///     .with_ramp(ForceRamp::new(-0.1, 0.1, 0.75))
-///     .with_gain(0.5);
-/// assert_eq!(effects.gain, Some(0.5));
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-#[non_exhaustive]
-pub struct ForceFeedbackEffects {
-    /// Constant, spring, damper, friction, legacy sine and autocenter.
-    pub base: ForceFeedback,
-    /// Optional repeating force. Replaces the legacy sine when supported.
-    pub periodic: Option<PeriodicForce>,
-    /// Optional one-shot ramp. Clear it for a frame before playing an identical ramp again.
-    pub ramp: Option<ForceRamp>,
-    /// Overall effect gain from 0 to 1. `None` uses the device's default gain.
-    pub gain: Option<f32>,
-}
-
-impl ForceFeedbackEffects {
-    /// Stop effects and reset gain.
-    pub const OFF: Self = Self {
-        base: ForceFeedback::OFF,
-        periodic: None,
-        ramp: None,
-        gain: None,
-    };
-
-    /// The directional effects `base`, with no repeating force, no ramp and
-    /// the device's default gain.
-    #[must_use]
-    pub const fn new(base: ForceFeedback) -> Self {
-        Self { base, ..Self::OFF }
-    }
-
-    /// The same, with the repeating force `periodic`.
-    #[must_use]
-    pub const fn with_periodic(mut self, periodic: PeriodicForce) -> Self {
-        self.periodic = Some(periodic);
-        self
-    }
-
-    /// The same, with the one-shot `ramp`.
-    #[must_use]
-    pub const fn with_ramp(mut self, ramp: ForceRamp) -> Self {
-        self.ramp = Some(ramp);
-        self
-    }
-
-    /// The same, with the overall gain `gain` (0 to 1) instead of the device's default.
-    #[must_use]
-    pub const fn with_gain(mut self, gain: f32) -> Self {
-        self.gain = Some(gain);
-        self
-    }
-
-    pub(crate) fn clamped(self) -> Self {
-        let clamp = |v: f32, min, max| if v.is_nan() { 0.0 } else { v.clamp(min, max) };
-        let mut base = self.base.clamped();
-        if base.spring == 0.0 {
-            base.spring_center = 0.0;
-        }
-        Self {
-            base,
-            periodic: self
-                .periodic
-                .filter(|p| p.strength > 0.0 && p.hz > 0.0 && p.hz.is_finite())
-                .map(|p| PeriodicForce {
-                    strength: p.strength.min(1.0),
-                    ..p
-                }),
-            ramp: self
-                .ramp
-                .filter(|r| r.seconds > 0.0)
-                .map(|r| ForceRamp {
-                    start: clamp(r.start, -1.0, 1.0),
-                    end: clamp(r.end, -1.0, 1.0),
-                    seconds: r.seconds.min(MAX_RAMP_SECONDS),
-                })
-                .filter(|r| r.start != 0.0 || r.end != 0.0),
-            gain: self.gain.map(|gain| clamp(gain, 0.0, 1.0)),
-        }
-    }
-}
-
 /// One joystick's buttons, axes and hats.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct JoystickState {
@@ -631,8 +706,7 @@ pub(crate) struct Joysticks {
     connected: Vec<Joystick>,
     connected_edges: [bool; MAX_JOYSTICKS],
     disconnected_edges: [bool; MAX_JOYSTICKS],
-    pub(crate) force_feedback: [ForceFeedbackEffects; MAX_JOYSTICKS],
-    pub(crate) extended_support: [ExtendedForceFeedbackSupport; MAX_JOYSTICKS],
+    pub(crate) force_feedback: [ForceFeedback; MAX_JOYSTICKS],
 }
 
 impl Default for Joysticks {
@@ -643,8 +717,7 @@ impl Default for Joysticks {
             connected: Vec::with_capacity(MAX_JOYSTICKS),
             connected_edges: [false; MAX_JOYSTICKS],
             disconnected_edges: [false; MAX_JOYSTICKS],
-            force_feedback: [ForceFeedbackEffects::OFF; MAX_JOYSTICKS],
-            extended_support: [ExtendedForceFeedbackSupport::default(); MAX_JOYSTICKS],
+            force_feedback: [ForceFeedback::OFF; MAX_JOYSTICKS],
         }
     }
 }
@@ -719,8 +792,7 @@ impl Input {
         }
         state.axes.fill(0.0);
         state.hats.fill(IVec2::ZERO);
-        j.force_feedback[joystick.slot()] = ForceFeedbackEffects::OFF;
-        j.extended_support[joystick.slot()] = ExtendedForceFeedbackSupport::default();
+        j.force_feedback[joystick.slot()] = ForceFeedback::OFF;
         self.refresh_actions();
     }
 
@@ -862,22 +934,24 @@ impl Input {
     }
 
     /// Plays `effects` on `joystick` until changed ([`ForceFeedback::OFF`]
-    /// stops them): the backend gets them at the start of the next frame,
-    /// only when they changed. Ignored for a joystick that isn't connected;
-    /// forgotten when it disconnects.
+    /// stops them and restores the device's default gain): the backend gets
+    /// them, clamped, at the start of the next frame, only when they
+    /// changed. Effects the joystick can't play
+    /// ([`JoystickInfo::force_feedback`]) are ignored. Ignored for a
+    /// joystick that isn't connected; forgotten when it disconnects.
     ///
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::input::{FakeGamepads, ForceFeedback, ForceFeedbackSupport, JoystickInfo};
     /// let fake = FakeGamepads::new();
-    /// let support = ForceFeedbackSupport { spring: true, ..Default::default() };
+    /// let support = ForceFeedbackSupport::default().with_spring();
     /// let device = fake.connect_joystick(JoystickInfo::new("Wheel").force_feedback(support));
     /// let played = fake.clone();
     /// Game::new("t", 1, 1)
     ///     .gamepad_backend(fake)
     ///     .sim_system(|ctx: &mut Ctx| {
     ///         let wheel = ctx.input.joysticks()[0];
-    ///         ctx.input.set_force_feedback(wheel, ForceFeedback { spring: 0.5, ..ForceFeedback::OFF });
+    ///         ctx.input.set_force_feedback(wheel, ForceFeedback::OFF.spring(0.5, 0.0));
     ///     })
     ///     .run_headless(2, |_| {});
     /// assert_eq!(played.force_feedback(device).spring, 0.5);
@@ -885,29 +959,14 @@ impl Input {
     /// ```
     pub fn set_force_feedback(&mut self, joystick: Joystick, effects: ForceFeedback) {
         if self.joystick_state(joystick).is_some() {
-            self.joysticks.force_feedback[joystick.slot()] = ForceFeedbackEffects {
-                base: effects.clamped(),
-                ..ForceFeedbackEffects::OFF
-            };
+            self.joysticks.force_feedback[joystick.slot()] = effects.clamped();
         }
     }
 
     /// The force feedback the game asked `joystick` to play (clamped).
     #[must_use]
     pub fn force_feedback(&self, joystick: Joystick) -> ForceFeedback {
-        self.joysticks.force_feedback[joystick.slot()].base
-    }
-
-    /// Extended effects the backend reports for this joystick.
-    pub fn extended_force_feedback_support(&self, joystick: Joystick) -> ExtendedForceFeedbackSupport {
-        self.joysticks.extended_support[joystick.slot()]
-    }
-
-    /// Sets the whole force feedback request, including the optional ramp, wave and gain.
-    pub fn set_force_feedback_effects(&mut self, joystick: Joystick, effects: ForceFeedbackEffects) {
-        if self.joystick_state(joystick).is_some() {
-            self.joysticks.force_feedback[joystick.slot()] = effects.clamped();
-        }
+        self.joysticks.force_feedback[joystick.slot()]
     }
 }
 
@@ -927,26 +986,36 @@ mod tests {
 
     #[test]
     fn force_feedback_is_clamped_and_a_silent_vibration_is_none() {
-        let ff = ForceFeedback {
-            constant: f32::NAN,
-            spring_center: -2.0,
-            damper: 7.0,
-            vibration: Vibration { strength: 1.0, hz: 0.0 },
-            ..ForceFeedback::OFF
-        }
-        .clamped();
+        let ff = ForceFeedback::OFF
+            .constant(f32::NAN)
+            .spring(0.5, -2.0)
+            .damper(7.0)
+            .vibration(1.0, 0.0)
+            .gain(f32::NAN)
+            .clamped();
         assert_eq!(ff.constant, 0.0);
         assert_eq!(ff.spring_center, -1.0);
         assert_eq!(ff.damper, 1.0);
         assert_eq!(ff.vibration, Vibration::default());
+        assert_eq!(ff.gain, Some(0.0));
         assert!(ForceFeedback::OFF.vibration(0.0, 50.0).is_off());
+        assert!(
+            ForceFeedback::OFF.spring(0.0, 0.7).is_off(),
+            "a centre without a spring plays nothing"
+        );
+        assert!(
+            ForceFeedback::OFF
+                .periodic(PeriodicForce::new(ForceWaveform::Sine, 1.0, f32::INFINITY))
+                .is_off()
+        );
+        assert!(!ForceFeedback::OFF.gain(0.5).is_off(), "a gain is sent too");
     }
 
     #[test]
     fn a_ramp_needs_a_positive_duration_in_seconds_and_is_capped() {
         let ramp = |seconds| {
-            ForceFeedbackEffects::OFF
-                .with_ramp(ForceRamp::new(-2.0, 0.5, seconds))
+            ForceFeedback::OFF
+                .ramp(ForceRamp::new(-2.0, 0.5, seconds))
                 .clamped()
                 .ramp
         };
@@ -956,10 +1025,7 @@ mod tests {
         assert_eq!(ramp(0.75), Some(ForceRamp::new(-1.0, 0.5, 0.75)));
         assert_eq!(ramp(f32::INFINITY).unwrap().seconds, MAX_RAMP_SECONDS);
         assert_eq!(
-            ForceFeedbackEffects::OFF
-                .with_ramp(ForceRamp::new(0.0, 0.0, 1.0))
-                .clamped()
-                .ramp,
+            ForceFeedback::OFF.ramp(ForceRamp::new(0.0, 0.0, 1.0)).clamped().ramp,
             None,
             "a ramp of no force is no ramp"
         );
@@ -973,13 +1039,7 @@ mod tests {
         input.set_joystick_axis(j, 1, 0.5);
         input.set_joystick_button(j, 3, true);
         input.set_joystick_hat(j, 0, IVec2::new(1, 0));
-        input.set_force_feedback(
-            j,
-            ForceFeedback {
-                damper: 0.5,
-                ..ForceFeedback::OFF
-            },
-        );
+        input.set_force_feedback(j, ForceFeedback::OFF.damper(0.5));
         assert!(input.joystick_pressed(j, 3) && input.joystick_down(j, 3));
         input.end_frame();
         assert!(!input.joystick_pressed(j, 3) && input.joystick_down(j, 3));
@@ -990,13 +1050,7 @@ mod tests {
         assert_eq!(input.joystick_hat(j, 0), IVec2::ZERO);
         assert!(input.force_feedback(j).is_off());
         assert!(input.joystick_info(j).is_none());
-        input.set_force_feedback(
-            j,
-            ForceFeedback {
-                damper: 0.5,
-                ..ForceFeedback::OFF
-            },
-        );
+        input.set_force_feedback(j, ForceFeedback::OFF.damper(0.5));
         assert!(input.force_feedback(j).is_off(), "ignored while unplugged");
     }
 

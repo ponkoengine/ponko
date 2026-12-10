@@ -33,14 +33,10 @@ const WRAPPED: &[(&str, &[&str])] = &[
     ),
     (
         "taffy::",
-        // The deprecated old names of `UiLayout::unstable_*`, removed in the
-        // next minor; STABILITY.md lists them under "Unstable".
-        &[
-            "ponko::prelude::UiLayout::custom",
-            "ponko::prelude::UiLayout::into_style",
-            "ponko::prelude::UiLayout::style",
-            "ponko::prelude::UiLayout::style_mut",
-        ],
+        // None: every item that names a Taffy type has an `unstable_` name
+        // (0.3.0 removed the old `UiLayout::custom`, `style`, `style_mut` and
+        // `into_style`).
+        &[],
     ),
 ];
 
@@ -126,12 +122,13 @@ fn raw_crates_are_reexported_only_under_unstable_names() {
 #[test]
 fn the_check_catches_the_old_steam_api() {
     // Negative control: lines from the 0.1 listing, before Steam was wrapped,
-    // and a conversion that is not one of the listed unstable ones.
+    // a conversion that is not one of the listed unstable ones, and the 0.2
+    // `UiLayout::custom` that 0.3.0 removed.
     let old = "pub fn ponko::net::Net::steam_lobby(&self) -> core::option::Option<steamworks::matchmaking::LobbyId>\n\
                pub fn ponko::net::SteamLobby::members(&self) -> alloc::vec::Vec<steamworks::SteamId>\n\
                impl core::convert::From<steamworks::SteamId> for ponko::net::PeerId\n\
                impl core::convert::From<steamworks::SteamId> for ponko::net::SteamUserId\n\
                pub fn ponko::prelude::UiLayout::custom(taffy::style::Style) -> Self\n\
                pub fn ponko::net::SteamClient::unstable_steamworks(&self) -> &steamworks::Client";
-    assert_eq!(leaks(old).len(), 3, "{:?}", leaks(old));
+    assert_eq!(leaks(old).len(), 4, "{:?}", leaks(old));
 }

@@ -58,6 +58,7 @@ pub(crate) struct PassSpan {
 /// if `systems_ms + render_cpu_ms` is, the CPU; if `display_wait_ms` is
 /// large, the display (vsync), and there is room to spare.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[non_exhaustive]
 pub struct FrameStats {
     /// Frames the statistics cover.
     pub frames: usize,

@@ -154,11 +154,6 @@ fn named_draw_space_preserves_other_options_and_boolean_compatibility() {
     assert_eq!(screen.z, 7.0);
     assert_eq!(screen.rotation, 0.4);
     assert_eq!(screen.with_space(DrawSpace::World), params);
-    #[allow(deprecated)]
-    {
-        assert_eq!(params.with_screen(true), screen);
-        assert_eq!(screen.with_screen(false), params);
-    }
 }
 
 #[test]

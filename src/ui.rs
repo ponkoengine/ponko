@@ -189,8 +189,6 @@ pub use access_native::UiAccessAdapter;
 pub use anim::{UiDrawn, UiProperty, UiRepeat, UiScreenTransition, UiTimeline, UiTransition, UiTween, UiValue};
 pub use build::{UiBuilder, UiLayout, UiTheme};
 pub use immediate::{UiImmediate, UiImmediateFrame};
-#[allow(deprecated)]
-pub use retained::UiTextAlign;
 pub use retained::{ScreenMode, Ui, UiEvent, UiId, UiInput, UiPaint, UiWidget};
 pub use widgets::{UiAxis, binding_label};
 

@@ -72,16 +72,15 @@ fn settings_to_c(s: NavBakeSettings) -> PonkoNavBakeSettings {
     }
 }
 fn settings_from_c(s: &PonkoNavBakeSettings) -> NavBakeSettings {
-    NavBakeSettings {
-        agent_radius: s.agent_radius,
-        agent_height: s.agent_height,
-        max_climb: s.max_climb,
-        max_slope: s.max_slope,
-        cell_size: s.cell_size,
-        cell_height: s.cell_height,
-        tile_size: s.tile_size,
-        carving: s.carving,
-    }
+    NavBakeSettings::default()
+        .with_agent_radius(s.agent_radius)
+        .with_agent_height(s.agent_height)
+        .with_max_climb(s.max_climb)
+        .with_max_slope(s.max_slope)
+        .with_cell_size(s.cell_size)
+        .with_cell_height(s.cell_height)
+        .with_tile_size(s.tile_size)
+        .with_carving(s.carving)
 }
 fn sources<'a>(s: *mut PonkoNavSources) -> Result<&'a mut PonkoNavSources, Failure> {
     // SAFETY: callers pass null or live sources.

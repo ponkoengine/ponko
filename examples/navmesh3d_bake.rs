@@ -70,10 +70,7 @@ fn main() {
     let path = args.first().map_or("village.nav", String::as_str);
     let houses = args.get(1).and_then(|n| n.parse().ok()).unwrap_or(100);
     let sources = village(houses);
-    let settings = NavBakeSettings {
-        carving: args.get(2).is_some_and(|a| a == "carving"),
-        ..Default::default()
-    };
+    let settings = NavBakeSettings::default().with_carving(args.get(2).is_some_and(|a| a == "carving"));
 
     if bake {
         // ANCHOR: save

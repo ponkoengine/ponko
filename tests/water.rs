@@ -96,12 +96,10 @@ fn a_game_with_the_plugin_and_no_water_makes_nothing() {
 #[test]
 fn a_water_body_adds_only_what_its_desc_asks_for() {
     Game::new("lake", 320, 180).run_headless(0, |ctx| {
-        let plain = WaterDesc {
-            ripples: false,
-            underwater: false,
-            reflection: WaterReflection::ScreenSpace,
-            ..WaterDesc::lake(Vec2::ZERO, vec2(10.0, 10.0), 0.0)
-        };
+        let mut plain =
+            WaterDesc::lake(Vec2::ZERO, vec2(10.0, 10.0), 0.0).with_reflection(WaterReflection::ScreenSpace);
+        plain.ripples = false;
+        plain.underwater = false;
         Water::spawn(ctx, plain);
         let live = ctx.gfx.live_counts();
         assert_eq!(

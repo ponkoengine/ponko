@@ -19,10 +19,11 @@ use super::CollisionMesh;
 ///
 /// ```
 /// use ponko::prelude::*;
-/// let rock = ponko::d3::CollisionMeshOptions { scale: Vec3::splat(2.0), ..Default::default() };
+/// let rock = ponko::d3::CollisionMeshOptions::default().with_scale(Vec3::splat(2.0));
 /// assert!(!rock.convex);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct CollisionMeshOptions {
     /// Scales the file's corners before the shape is made, as a model's
     /// [`Transform`](crate::d3::Transform) scale would scale its look
@@ -32,6 +33,22 @@ pub struct CollisionMeshOptions {
     /// and right for a dynamic body (a triangle mesh gets the mass of its
     /// bounding box). Default: `false`, a triangle mesh.
     pub convex: bool,
+}
+
+impl CollisionMeshOptions {
+    /// The same, with [`scale`](Self::scale) set to `scale`.
+    #[must_use]
+    pub const fn with_scale(mut self, scale: Vec3) -> Self {
+        self.scale = scale;
+        self
+    }
+
+    /// The same, with [`convex`](Self::convex) set to `convex`.
+    #[must_use]
+    pub const fn with_convex(mut self, convex: bool) -> Self {
+        self.convex = convex;
+        self
+    }
 }
 
 impl Default for CollisionMeshOptions {
@@ -105,7 +122,7 @@ impl Ctx {
     /// use ponko::d3::*;
     /// use ponko::prelude::*;
     /// # fn setup(ctx: &mut Ctx) {
-    /// let hull = CollisionMeshOptions { convex: true, ..Default::default() };
+    /// let hull = CollisionMeshOptions::default().with_convex(true);
     /// let rock = ctx.load_collision_mesh_with("rock.glb", hull);
     /// ctx.world.spawn((Transform::default(), RigidBody::dynamic(), Collider::mesh(rock)));
     /// # }

@@ -398,13 +398,10 @@ let replication = Replication::new()
     // 32 KB/s for each client, at most.
     .budget(32_000)
     // Near things every tick, farther ones every 4th, the rest not at all.
-    .interest(InterestConfig {
-        tiers: vec![
+    .interest(InterestConfig::default().with_tiers(vec![
             InterestTier { radius: 200.0, every: 1 },
             InterestTier { radius: 600.0, every: 4 },
-        ],
-        ..InterestConfig::default()
-    });
+        ]));
 # let _ = replication;
 ```
 

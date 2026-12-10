@@ -952,6 +952,9 @@ fn deadzone_value(value: f32, deadzone: f32) -> f32 {
 }
 
 /// The held state of a synthetic digital input, not a one-frame edge.
+///
+/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
+/// closed set (a button is up or down).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ButtonState {
     /// The button is up.

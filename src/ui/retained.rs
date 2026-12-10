@@ -164,12 +164,6 @@ pub enum UiWidget {
     KeyBinding,
 }
 
-/// The 0.2.0 name of [`text::TextAlign`](crate::text::TextAlign), the one
-/// text-alignment vocabulary of the engine (3D text moves to it in 0.3.0).
-/// Goes in 0.3.0.
-#[deprecated(since = "0.2.1", note = "use `ponko::text::TextAlign`, the same enum")]
-pub type UiTextAlign = crate::text::TextAlign;
-
 /// Visual style, independent of Taffy's layout style. A texture with
 /// `slice > 0` is drawn as nine patches; `slice` is the source border in pixels.
 /// ```
@@ -1280,15 +1274,6 @@ impl Ui {
     /// ```
     pub fn push_modeless(&mut self, root: UiId) {
         self.push_screen_with_mode(root, ScreenMode::Modeless);
-    }
-    /// The old form of [`push_screen_with_mode`](Self::push_screen_with_mode):
-    /// `true` is [`ScreenMode::Modal`], `false` [`ScreenMode::Modeless`].
-    #[deprecated(
-        since = "0.2.0",
-        note = "use `push_modeless(root)`, `push_modal(root)` or `push_screen_with_mode(root, mode)`"
-    )]
-    pub fn push_screen(&mut self, root: UiId, modal: bool) {
-        self.push_screen_with_mode(root, if modal { ScreenMode::Modal } else { ScreenMode::Modeless });
     }
     /// The mode `root` was pushed with, or `None` when it is not on the
     /// screen stack.

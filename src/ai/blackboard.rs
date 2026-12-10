@@ -140,6 +140,7 @@ fn intern(name: &str) -> &'static str {
 /// In JSON (tree files, saves, the inspector) a flag is `true`, a number
 /// `0.5`, a point `[1, 2]` or `[1, 2, 3]`, an entity `{"entity": 42}`.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Value {
     /// `true` or `false`.
     Bool(bool),

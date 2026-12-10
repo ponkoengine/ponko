@@ -74,22 +74,6 @@ pub use crate::{d2, systems};
 pub use ponko_ecs::{Added, Changed, Commands, Component, Entity, HookWorld, Or, Query, Tick, With, Without, World};
 pub use serde_json::json;
 
-/// Deprecated: write [`d2::Transform`] (the prelude
-/// brings `d2`).
-#[deprecated(since = "0.2.0", note = "use `d2::Transform`")]
-pub type Transform2D = crate::d2::Transform;
-/// Deprecated: write [`d2::Camera`].
-#[deprecated(since = "0.2.0", note = "use `d2::Camera`")]
-pub type Camera2D = crate::d2::Camera;
-/// Deprecated: write [`d3::Transform`] (the prelude
-/// brings `d3`).
-#[cfg(feature = "3d")]
-#[deprecated(since = "0.2.0", note = "use `d3::Transform`")]
-pub type Transform3D = crate::d3::Transform;
-/// Deprecated: write [`d3::Camera`].
-#[cfg(feature = "3d")]
-#[deprecated(since = "0.2.0", note = "use `d3::Camera`")]
-pub type Camera3D = crate::d3::Camera;
 #[cfg(feature = "3d")]
 pub use crate::render::Model;
 pub use crate::ui::{Ui, UiEvent, UiId, UiLayout};

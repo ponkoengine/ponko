@@ -14,7 +14,7 @@ let hit = ctx.audio.load("hit.ogg");   // OGG, MP3, FLAC, WAV or AIFF from asset
 ctx.audio.play(hit);
 
 let music = ctx.audio.load("theme.ogg");
-let song = ctx.audio.play_ex(music, SoundParams { volume: 0.5, looping: true, ..Default::default() });
+let song = ctx.audio.play_ex(music, SoundParams::default().with_volume(0.5).with_looping(true));
 ctx.audio.stop(song);
 ```
 
@@ -28,7 +28,7 @@ ctx.audio.stop(song);
 </div>
 </div>
 
-- `SoundParams { volume, speed, looping }`: `speed` also changes the pitch,
+- `SoundParams::default().with_volume(..).with_speed(..).with_looping(..)`: `speed` also changes the pitch,
   and a little random variation keeps repeated effects from sounding
   mechanical.
 - `ctx.audio.create(sample_rate, &samples)` makes a sound from generated
@@ -385,7 +385,7 @@ linear in amplitude, so a crossfade's two halves add up to the whole:
 let theme = ctx.audio.load("theme.ogg");
 let night = ctx.audio.load("night.ogg");
 ctx.audio.set_loop(theme, 2.0, None); // two seconds of intro, then the rest loops
-let looping = SoundParams { looping: true, ..Default::default() };
+let looping = SoundParams::default().with_looping(true);
 let day = ctx.audio.play_ex(theme, looping);
 // Later: hand over to the night theme over two seconds.
 ctx.audio.fade_out(day, 2.0);

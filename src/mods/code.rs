@@ -103,6 +103,7 @@ impl Default for CodeLimits {
 /// A number passed to or returned from a mod's function: WebAssembly's four
 /// number types.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum ModValue {
     /// `i32`.
     I32(i32),

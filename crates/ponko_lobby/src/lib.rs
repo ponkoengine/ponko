@@ -682,6 +682,8 @@ impl LobbyServer {
                         self.message(member, lane, &bytes);
                     }
                 }
+                // An event a later release adds says nothing the rooms act on.
+                _ => {}
             }
         }
     }
@@ -1001,13 +1003,7 @@ impl LobbyServer {
     /// A new room with these members (the first hosts), each told.
     fn open_room(&mut self, members: &[MemberId], size: u16, meta: String) {
         let code = self.new_code();
-        let info = RoomInfo {
-            code: code.clone(),
-            host: members[0],
-            members: members.to_vec(),
-            size,
-            meta,
-        };
+        let info = RoomInfo::new(code.clone(), members.to_vec(), size).with_meta(meta);
         for &member in members {
             self.enter(member, &code);
             self.reply(member, &Reply::Joined { room: info.clone() });

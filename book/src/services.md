@@ -38,8 +38,9 @@ Every call is spelled on its service: `ctx.time.dt()`,
 `Ctx` (`ctx.dt()`, `ctx.key_down(k)`, `ctx.key_pressed(k)`,
 `ctx.key_released(k)`, `ctx.mouse_pos()`, `ctx.draw(..)`,
 `ctx.draw_text(..)`, `ctx.load_texture(..)`, `ctx.load_sound(..)`,
-`ctx.play_sound(..)`); those are deprecated since 0.2 and go in 0.3, and the
-compiler names the service call that replaces each. `ctx.quit()` is the context's own.
+`ctx.play_sound(..)`); 0.2 deprecated them and 0.3 removed them
+([Migrating from 0.2 to 0.3](migrating-to-0.3.md) has the table).
+`ctx.quit()` is the context's own.
 
 A few more methods stay on `Ctx` because they use several areas at once:
 `ctx.free(handle)`, `ctx.is_live(handle)` and `ctx.live_counts()` (see
@@ -160,10 +161,11 @@ changed, because the field now says the area:
 | `ctx.set_perf_hud`, `ctx.perf_hud`, `ctx.perf_report` | `ctx.perf.set_hud`, `ctx.perf.hud`, `ctx.perf.report` |
 | `ctx.profile(name, \|ctx\| ...)` | `let _timing = ctx.perf.scope(name);` |
 
-`Ctx` keeps a short list of shortcuts on purpose: `dt`, `key_down`,
-`key_pressed`, `key_released`, `mouse_pos`, `mouse_world`, `window_size`,
-`quit`, `draw`, `draw_text`, `load_texture`, `load_sound`, `play_sound` and
-`random`. A method that needs several services at once stays on `Ctx` as well:
+`Ctx` keeps a short list of its own calls: `mouse_world`, `window_size`,
+`quit` and `random`. (0.1 kept `dt`, `key_down`, `key_pressed`,
+`key_released`, `mouse_pos`, `draw`, `draw_text`, `load_texture`,
+`load_sound` and `play_sound` too; 0.2 deprecated them and 0.3 removed them.)
+A method that needs several services at once stays on `Ctx` as well:
 `free` and `is_live`, loading a scene or spawning a prefab, streaming and
 residency (`stream_mesh`, `resident_texture`, ...), ragdolls and the reports
 across services (`live_counts`, `asset_inventory`). Every other call is on its

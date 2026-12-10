@@ -4630,6 +4630,8 @@ pub unsafe extern "C" fn ponko_ctx_lod_pick(
                     to: to.map_or(-1, |t| t as i32),
                     blend,
                 },
+                // A pick newer than `PonkoLodPick::kind` reads as culled.
+                _ => PonkoLodPick::default(),
             };
             out(out_pick, pick)
         })
@@ -4942,13 +4944,16 @@ pub unsafe extern "C" fn ponko_ctx_create_instance_batch(
             let b = c.gfx.create_instance_batch(
                 to_c(mesh),
                 &data,
-                ponko::render::InstanceBatchOptions {
-                    cell_size: options.cell_size,
-                    max_distance: options.max_distance,
-                    cast_shadows: options.cast_shadows,
-                    tint: Color::rgba(options.tint.r, options.tint.g, options.tint.b, options.tint.a),
-                    ..Default::default()
-                },
+                ponko::render::InstanceBatchOptions::default()
+                    .with_cell_size(options.cell_size)
+                    .with_max_distance(options.max_distance)
+                    .with_cast_shadows(options.cast_shadows)
+                    .with_tint(Color::rgba(
+                        options.tint.r,
+                        options.tint.g,
+                        options.tint.b,
+                        options.tint.a,
+                    )),
             );
             out(output, PonkoInstanceBatch { id: __ffi::id(b) })
         })
@@ -5076,13 +5081,16 @@ pub unsafe extern "C" fn ponko_ctx_create_instance_batch_levels(
                 &levels,
                 &transforms,
                 &colors,
-                ponko::render::InstanceBatchOptions {
-                    cell_size: options.cell_size,
-                    max_distance: options.max_distance,
-                    cast_shadows: options.cast_shadows,
-                    tint: Color::rgba(options.tint.r, options.tint.g, options.tint.b, options.tint.a),
-                    ..Default::default()
-                },
+                ponko::render::InstanceBatchOptions::default()
+                    .with_cell_size(options.cell_size)
+                    .with_max_distance(options.max_distance)
+                    .with_cast_shadows(options.cast_shadows)
+                    .with_tint(Color::rgba(
+                        options.tint.r,
+                        options.tint.g,
+                        options.tint.b,
+                        options.tint.a,
+                    )),
             );
             out(output, PonkoInstanceBatch { id: __ffi::id(b) })
         })

@@ -86,6 +86,8 @@ fn report_to_c(r: &ScenarioReport) -> PonkoScenarioReport {
         ScenarioStatus::Passed => PonkoScenarioStatus::PONKO_SCENARIO_PASSED,
         ScenarioStatus::Failed => PonkoScenarioStatus::PONKO_SCENARIO_FAILED,
         ScenarioStatus::Cancelled => PonkoScenarioStatus::PONKO_SCENARIO_CANCELLED,
+        // A status newer than the C enum (timed out, skipped): it did not pass.
+        _ => PonkoScenarioStatus::PONKO_SCENARIO_FAILED,
     };
     let (step, tick, sim_tick) = r
         .failure

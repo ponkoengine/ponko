@@ -34,13 +34,6 @@ const RUNTIME_OPERATIONS: &[(&str, &str)] = &[
     ("ponko::prelude::Ctx", "load_world"),
 ];
 
-/// Deprecated forwarding shortcuts on `Ctx`: panicking, and their twins are on
-/// the service they forward to. Removed by the next minor.
-const DEPRECATED_SHORTCUTS: &[(&str, &str)] = &[
-    ("ponko::prelude::Ctx", "load_texture"),
-    ("ponko::prelude::Ctx", "load_sound"),
-];
-
 fn violations(snapshot: &str) -> Vec<String> {
     let api = loaders(snapshot);
     let mut errors = Vec::new();
@@ -52,7 +45,7 @@ fn violations(snapshot: &str) -> Vec<String> {
             if !is_result {
                 errors.push(format!("{path} must return Result<_, ponko::error::Error>"));
             }
-        } else if !DEPRECATED_SHORTCUTS.contains(&(owner, name)) {
+        } else {
             if is_result {
                 errors.push(format!(
                     "{path}: a setup loader panics (and has a try_ twin that returns Result); \

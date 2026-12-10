@@ -411,7 +411,7 @@ updates never rasterize source triangles again.
 ```rust,no_run
 # use ponko::prelude::*;
 # fn add(ctx: &mut Ctx) {
-// Bake with layers: ponko::nav::NavBakeSettings { carving: true, ..Default::default() }.
+// Bake with layers: ponko::nav::NavBakeSettings::default().with_carving(true).
 let mut obstacle = ponko::d3::NavObstacle::new(vec3(6.0, 1.0, 6.0), Vec3::ONE);
 obstacle.carve = true;
 ctx.world.spawn((obstacle,));

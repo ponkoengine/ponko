@@ -100,19 +100,16 @@ pub fn replication() -> Replication {
         .event::<Waved>()
         // 32 KB/s a client; near orbs every tick, far ones every 3rd.
         .budget(32_000)
-        .interest(InterestConfig {
-            tiers: vec![
-                InterestTier {
-                    radius: 220.0,
-                    every: 1,
-                },
-                InterestTier {
-                    radius: 900.0,
-                    every: 3,
-                },
-            ],
-            ..InterestConfig::default()
-        })
+        .interest(InterestConfig::default().with_tiers(vec![
+            InterestTier {
+                radius: 220.0,
+                every: 1,
+            },
+            InterestTier {
+                radius: 900.0,
+                every: 3,
+            },
+        ]))
         .position(|world, e| {
             let at = world
                 .get::<Player>(e)

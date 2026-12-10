@@ -127,15 +127,7 @@ fn trigger_motors_reach_the_backend_and_values_are_clamped() {
             );
         }
     });
-    assert_eq!(
-        fake.rumble(device),
-        MotorLevels {
-            strong: 1.0,
-            weak: 0.0,
-            left_trigger: 0.0,
-            right_trigger: 0.7
-        }
-    );
+    assert_eq!(fake.rumble(device), MotorLevels::new(1.0, 0.0).triggers(0.0, 0.7));
 }
 
 #[test]
@@ -583,11 +575,7 @@ fn wheel() -> ponko::input::JoystickInfo {
     JoystickInfo::new("Wheel")
         .kind(JoystickKind::Wheel)
         .layout(3, 12, 1)
-        .force_feedback(ForceFeedbackSupport {
-            spring: true,
-            damper: true,
-            ..Default::default()
-        })
+        .force_feedback(ForceFeedbackSupport::default().with_spring().with_damper())
 }
 
 #[test]
@@ -647,11 +635,7 @@ fn force_feedback_reaches_the_wheel_once_per_change() {
     let fake = FakeGamepads::new();
     let device = fake.connect_joystick(wheel());
     let script = fake.clone();
-    let effects = ForceFeedback {
-        spring: 0.5,
-        damper: 0.2,
-        ..ForceFeedback::OFF
-    };
+    let effects = ForceFeedback::OFF.spring(0.5, 0.0).damper(0.2);
     run(&fake, 5, move |ctx, frame| {
         let wheel = Joystick::from_slot(0).unwrap();
         match frame {
@@ -792,19 +776,33 @@ fn input_injection_is_off_unless_the_game_allows_it() {
 }
 
 #[test]
-fn growable_force_feedback_types_are_built_with_constructors() {
+fn force_feedback_types_are_built_with_constructors_and_hold_every_effect() {
     use ponko::input::{
-        ExtendedForceFeedbackSupport, ForceFeedback, ForceFeedbackEffects, ForceRamp, ForceWaveform, PeriodicForce,
+        ForceFeedback, ForceFeedbackSupport, ForceRamp, ForceWaveform, GamepadInfo, JoystickInfo, MotorLevels,
+        PeriodicForce, Rumble, Vibration,
     };
-    let base = ForceFeedback {
-        spring: 0.3,
-        ..ForceFeedback::OFF
-    };
-    let effects = ForceFeedbackEffects::new(base)
-        .with_periodic(PeriodicForce::new(ForceWaveform::Square, 0.2, 8.0))
-        .with_ramp(ForceRamp::new(-0.5, 0.5, 1.5))
-        .with_gain(0.25);
-    assert_eq!(effects.base, base);
+    let effects = ForceFeedback::OFF
+        .constant(-0.1)
+        .spring(0.3, 0.2)
+        .damper(0.4)
+        .friction(0.5)
+        .autocenter(0.6)
+        .vibration(0.7, 30.0)
+        .periodic(PeriodicForce::new(ForceWaveform::Square, 0.2, 8.0))
+        .ramp(ForceRamp::new(-0.5, 0.5, 1.5))
+        .gain(0.25);
+    assert_eq!(
+        (
+            effects.constant,
+            effects.spring,
+            effects.spring_center,
+            effects.damper,
+            effects.friction,
+            effects.autocenter
+        ),
+        (-0.1, 0.3, 0.2, 0.4, 0.5, 0.6)
+    );
+    assert_eq!(effects.vibration, Vibration::new(0.7, 30.0));
     let periodic = effects.periodic.unwrap();
     assert_eq!(
         (periodic.waveform, periodic.strength, periodic.hz),
@@ -817,13 +815,81 @@ fn growable_force_feedback_types_are_built_with_constructors() {
         "a ramp's length is in seconds"
     );
     assert_eq!(effects.gain, Some(0.25));
-    assert_eq!(ForceFeedbackEffects::new(ForceFeedback::OFF), ForceFeedbackEffects::OFF);
+    assert_eq!(ForceFeedback::default(), ForceFeedback::OFF);
+    assert_eq!(effects.clamped(), effects, "already in range");
 
-    let support = ExtendedForceFeedbackSupport::default()
+    let support = ForceFeedbackSupport::default()
+        .with_constant()
+        .with_spring()
+        .with_damper()
+        .with_friction()
+        .with_vibration()
+        .with_autocenter()
         .with_waveform(ForceWaveform::Triangle)
         .with_ramp();
-    assert!(support.supports_waveform(ForceWaveform::Triangle) && support.ramp);
+    assert!(support.constant && support.spring && support.damper && support.friction);
+    assert!(support.vibration && support.autocenter && support.ramp);
+    assert!(support.supports_waveform(ForceWaveform::Triangle));
     assert!(!support.supports_waveform(ForceWaveform::Sine) && !support.gain);
+    assert!(
+        !ForceFeedbackSupport::default().with_gain().any(),
+        "a gain setting alone plays nothing"
+    );
+    assert!(ForceFeedbackSupport::default().with_ramp().any());
+    let info = JoystickInfo::new("Wheel").force_feedback(support);
+    assert_eq!(info.force_feedback, support);
+
+    assert_eq!(GamepadInfo::new("Pad").name, "Pad");
+    let rumble = Rumble::new(0.5, 0.25).triggers(0.1, 0.2).seconds(1.0);
+    assert_eq!(
+        (rumble.strong, rumble.weak, rumble.left_trigger, rumble.right_trigger),
+        (0.5, 0.25, 0.1, 0.2)
+    );
+    let levels = MotorLevels::new(0.5, 0.25).triggers(0.1, 0.2);
+    assert_eq!(
+        (levels.strong, levels.weak, levels.left_trigger, levels.right_trigger),
+        (0.5, 0.25, 0.1, 0.2)
+    );
+    assert_eq!(MotorLevels::new(0.0, 0.0), MotorLevels::OFF);
+}
+
+#[test]
+fn the_extended_effects_reach_the_backend_through_set_force_feedback() {
+    use ponko::input::{ForceFeedback, ForceFeedbackSupport, ForceRamp, ForceWaveform, Joystick, PeriodicForce};
+    let fake = FakeGamepads::new();
+    let device = fake.connect_joystick(
+        wheel().force_feedback(
+            ForceFeedbackSupport::default()
+                .with_spring()
+                .with_waveform(ForceWaveform::Sine)
+                .with_ramp()
+                .with_gain(),
+        ),
+    );
+    let script = fake.clone();
+    let kerb = ForceFeedback::OFF
+        .spring(0.5, 0.0)
+        .periodic(PeriodicForce::new(ForceWaveform::Sine, 2.0, 10.0))
+        .ramp(ForceRamp::new(-0.5, 0.5, 0.25))
+        .gain(0.5);
+    run(&fake, 3, move |ctx, frame| {
+        let wheel = Joystick::from_slot(0).unwrap();
+        match frame {
+            0 => {
+                let support = ctx.input.joystick_info(wheel).unwrap().force_feedback;
+                assert!(support.sine && support.ramp && support.gain && !support.square);
+                ctx.input.set_force_feedback(wheel, kerb);
+            }
+            1 => {
+                let sent = script.force_feedback(device);
+                assert_eq!(sent, kerb.clamped());
+                assert_eq!(sent.periodic.unwrap().strength, 1.0, "clamped before it is sent");
+                assert_eq!(sent.gain, Some(0.5));
+                ctx.input.set_force_feedback(wheel, ForceFeedback::OFF);
+            }
+            _ => assert!(script.force_feedback(device).is_off(), "OFF also resets the gain"),
+        }
+    });
 }
 
 // Joystick action bindings: calibration and device selection.

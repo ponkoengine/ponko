@@ -98,8 +98,7 @@ enum Layer {
 ///
 /// Every call is spelled here: [`draw`](Self::draw),
 /// [`draw_text`](Self::draw_text) and [`load_texture`](Self::load_texture)
-/// as `ctx.gfx.draw(..)` and so on. The same-named methods on `Ctx` are
-/// deprecated forwarders.
+/// as `ctx.gfx.draw(..)` and so on.
 ///
 /// - **What lives here:** the frame's draw queues (sprites, text, shapes),
 ///   textures, fonts and screenshots, and with the `3d` feature meshes,

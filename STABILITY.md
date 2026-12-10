@@ -351,9 +351,9 @@ Not covered by the versions, and allowed to change in any release:
 - `ponko::ui::unstable_taffy`, a re-export of the `taffy` layout crate for
   advanced UI layout, and the `UiLayout` methods that hand out or accept its
   types: `UiLayout::unstable_custom`, `UiLayout::unstable_style`,
-  `UiLayout::unstable_style_mut` and `UiLayout::into_unstable_style`, plus their
-  deprecated old names `UiLayout::custom`, `UiLayout::style`,
-  `UiLayout::style_mut` and `UiLayout::into_style`. They sit next to the stable
+  `UiLayout::unstable_style_mut` and `UiLayout::into_unstable_style` (0.3.0
+  removed their old names `UiLayout::custom`, `UiLayout::style`,
+  `UiLayout::style_mut` and `UiLayout::into_style`). They sit next to the stable
   presets (`UiLayout::row`, `column`, ...), but their signatures follow
   Taffy's, so a Ponko release may change them, and the Taffy version behind
   them, when Taffy changes. Use the presets in code that must keep compiling.
@@ -449,7 +449,6 @@ unrelated programmer invariants. Available methods depend on cargo features.
 | `Assets::load_level`, `Assets::load_ldtk_worlds` | `Result<Level, Error>`, `Result<Vec<LdtkWorld>, Error>` | Runtime level operations; no panic on load failure |
 | `Ctx::load_scene`, `load_scene_lockstep`, `load_world` | `Result<(), Error>` | Runtime world operations; no panic on load failure |
 | `Ctx::load_collision_mesh`, `load_collision_mesh_with` | `CollisionMesh` | Panics; matching `try_load_*` returns `Result<CollisionMesh, Error>` |
-| `Ctx::load_texture`, `load_sound` | `Texture`, `Sound` | Deprecated forwarding shortcuts, removed in the next minor; panic; use `gfx.load_texture` / `audio.load` (fallible: `gfx.try_load_texture` / `audio.try_load`) |
 <!-- loader-policy-table:end -->
 
 `tests/loader_convention.rs` walks all API snapshots: a `load_x` that returns
@@ -457,10 +456,10 @@ unrelated programmer invariants. Available methods depend on cargo features.
 every other `load_x` must have a `try_load_x` twin returning
 `Result<_, ponko::error::Error>`. It also checks that every `load_*` appears
 in this table and in the data-files chapter, and that the two tables are
-identical. A new conforming pair needs only a table row. The only
-`load_*` that don't have a twin are the `Ctx::load_texture` and `load_sound`
-shortcuts, deprecated forwarders to `ctx.gfx` and `ctx.audio` (which have the
-twins) that the next minor removes. Data reload failures preserve the previous
+identical. A new conforming pair needs only a table row, and every setup
+`load_*` has its twin (0.3.0 removed the twinless `Ctx::load_texture` and
+`load_sound` shortcuts; `ctx.gfx.load_texture` and `ctx.audio.load` are the
+calls). Data reload failures preserve the previous
 value and report the error; they do not invoke the setup panic path. Native
 bindings: C returns a status with `ponko_last_error_kind()`, C++ throws
 `ponko::error` from `load_x` and returns `ponko::result` from `try_load_x`.

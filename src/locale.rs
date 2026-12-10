@@ -91,6 +91,9 @@ use crate::text::Font;
 /// assert_eq!(plural_category("ru", 3.0), PluralCategory::Few);
 /// assert_eq!(plural_category("ar", 11.0), PluralCategory::Many);
 /// ```
+///
+/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
+/// closed set (the six plural categories of the Unicode CLDR).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum PluralCategory {
     /// Arabic's 0.
@@ -370,6 +373,7 @@ pub fn plural_categories(language: &str) -> &'static [PluralCategory] {
 /// assert_eq!(Arg::from("Ada"), Arg::Text("Ada".into()));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum Arg {
     /// Inserted as it is.
     Text(String),

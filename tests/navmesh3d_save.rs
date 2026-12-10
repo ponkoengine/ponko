@@ -26,10 +26,7 @@ fn village() -> Vec<NavSource> {
 }
 
 fn bake(carving: bool) -> NavMesh {
-    let settings = NavBakeSettings {
-        carving,
-        ..Default::default()
-    };
+    let settings = NavBakeSettings::default().with_carving(carving);
     NavMesh::bake(&village(), settings).unwrap()
 }
 
@@ -253,38 +250,14 @@ fn the_inputs_hash_changes_with_any_geometry_or_setting_and_with_nothing_else() 
     assert_ne!(base, hash(&sources[1..], &settings));
     // Every setting.
     let changed = [
-        NavBakeSettings {
-            agent_radius: 0.31,
-            ..settings
-        },
-        NavBakeSettings {
-            agent_height: 1.9,
-            ..settings
-        },
-        NavBakeSettings {
-            max_climb: 0.5,
-            ..settings
-        },
-        NavBakeSettings {
-            max_slope: 40.0,
-            ..settings
-        },
-        NavBakeSettings {
-            cell_size: 0.25,
-            ..settings
-        },
-        NavBakeSettings {
-            cell_height: 0.12,
-            ..settings
-        },
-        NavBakeSettings {
-            tile_size: 48,
-            ..settings
-        },
-        NavBakeSettings {
-            carving: true,
-            ..settings
-        },
+        settings.with_agent_radius(0.31),
+        settings.with_agent_height(1.9),
+        settings.with_max_climb(0.5),
+        settings.with_max_slope(40.0),
+        settings.with_cell_size(0.25),
+        settings.with_cell_height(0.12),
+        settings.with_tile_size(48),
+        settings.with_carving(true),
     ];
     for (i, s) in changed.iter().enumerate() {
         assert_ne!(base, hash(&sources, s), "setting {i}");

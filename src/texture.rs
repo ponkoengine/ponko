@@ -235,19 +235,6 @@ impl DrawParams {
     pub fn with_pivot(self, pivot: Vec2) -> Self {
         Self { pivot, ..self }
     }
-    /// Same settings drawn in window pixels (`true`, for UI and HUDs) or in
-    /// world units through the camera (`false`).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// let hud = DrawParams::default().with_screen(true);
-    /// assert!(hud.screen && !DrawParams::default().screen);
-    /// ```
-    #[must_use]
-    #[deprecated(note = "use with_space(DrawSpace::World) or with_space(DrawSpace::Screen)")]
-    pub fn with_screen(self, screen: bool) -> Self {
-        Self { screen, ..self }
-    }
     /// Selects world units through the camera or window pixels for a HUD.
     #[must_use]
     pub fn with_space(self, space: DrawSpace) -> Self {

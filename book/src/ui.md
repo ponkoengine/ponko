@@ -16,7 +16,7 @@
 Build a tree once in `ctx.ui`, then update its text, values and styles.
 The engine handles layout/input before frame systems and draws the tree above
 scene sprites. The retained tree is the game's UI: menus, HUDs, shops, dialogs.
-The immediate widgets, `ctx.ui.immediate.panel`, `label` and `button`
+The immediate widgets, `ctx.immediate_ui().panel`, `label` and `button`
 ([Camera and UI](camera-ui.md#ui)), are for debug overlays and quick prototypes.
 A node can hold a string table key instead of text and follow the game's
 language ([Localization](localization.md)).
@@ -83,7 +83,7 @@ with `unstable_style()`, `unstable_style_mut()` and `into_unstable_style()` to
 read and edit one. That module is the Taffy crate itself, and the `unstable_`
 in each name says what STABILITY.md promises: nothing. These change when ponko
 upgrades Taffy; use the presets in code that must keep compiling. (The old
-names `custom`, `style`, `style_mut` and `into_style` still work, deprecated.)
+names `custom`, `style`, `style_mut` and `into_style` were removed in 0.3.0.)
 To crop a panel's children to its rectangle, use the Rust builder
 `.clip_children(true)`. It clips both drawing and pointer hit tests
 while leaving the children's layout and positions intact. For decoration
@@ -324,8 +324,8 @@ Push a detached root with `push_modeless(root)` for a menu or page, or
 render in stack order; only the top receives input, even when it is modeless. A
 modal screen dims earlier screens, owns pointer input outside its rectangle
 too, and is a dialog to screen readers. `ScreenMode` is `#[non_exhaustive]`:
-give a `match` on it a `_` arm. (`push_screen(root, modal: bool)` still works,
-deprecated; C has `ponko_ctx_ui_push_screen_with_mode` and C++
+give a `match` on it a `_` arm. (0.3.0 removed `push_screen(root, modal: bool)`;
+C has `ponko_ctx_ui_push_screen_with_mode` and C++
 `push_screen(root, ponko::ui::screen_mode::modal)`, `push_modal` and
 `push_modeless`.) Pop with
 `pop_screen()`; nodes remain available for reuse. Popping never removes

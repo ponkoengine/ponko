@@ -85,14 +85,6 @@ impl UiLayout {
     pub fn unstable_custom(style: Style) -> Self {
         Self(style)
     }
-    /// The old name of [`UiLayout::unstable_custom`].
-    #[deprecated(
-        since = "0.2.0",
-        note = "use `UiLayout::unstable_custom`: the Taffy escape hatch is unstable"
-    )]
-    pub fn custom(style: Style) -> Self {
-        Self::unstable_custom(style)
-    }
     /// A horizontal strip: the parent's full width, `height` tall, never
     /// squeezed. Its children go left to right.
     /// ```
@@ -420,22 +412,6 @@ impl UiLayout {
     pub fn unstable_style_mut(&mut self) -> &mut Style {
         &mut self.0
     }
-    /// The old name of [`UiLayout::unstable_style`].
-    #[deprecated(
-        since = "0.2.0",
-        note = "use `UiLayout::unstable_style`: the Taffy escape hatch is unstable"
-    )]
-    pub fn style(&self) -> &Style {
-        self.unstable_style()
-    }
-    /// The old name of [`UiLayout::unstable_style_mut`].
-    #[deprecated(
-        since = "0.2.0",
-        note = "use `UiLayout::unstable_style_mut`: the Taffy escape hatch is unstable"
-    )]
-    pub fn style_mut(&mut self) -> &mut Style {
-        self.unstable_style_mut()
-    }
     /// Hidden: the node and its whole subtree take no space, aren't drawn,
     /// don't take the pointer or focus, and are left out of the
     /// accessibility tree. To show it again, set its layout without
@@ -474,14 +450,6 @@ impl UiLayout {
     /// ```
     pub fn into_unstable_style(self) -> Style {
         self.0
-    }
-    /// The old name of [`UiLayout::into_unstable_style`].
-    #[deprecated(
-        since = "0.2.0",
-        note = "use `UiLayout::into_unstable_style`: the Taffy escape hatch is unstable"
-    )]
-    pub fn into_style(self) -> Style {
-        self.into_unstable_style()
     }
 }
 

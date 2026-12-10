@@ -1099,11 +1099,8 @@ fn load_collision_mesh_makes_a_gltf_file_solid_in_one_call() {
         Vec3::ZERO,
         move |ctx| {
             let house = ctx.load_collision_mesh("models/house.glb");
-            let tall = CollisionMeshOptions {
-                scale: vec3(1.0, 3.0, 1.0),
-                ..Default::default()
-            };
-            let hull = CollisionMeshOptions { convex: true, ..tall };
+            let tall = CollisionMeshOptions::default().with_scale(vec3(1.0, 3.0, 1.0));
+            let hull = tall.with_convex(true);
             let tall = ctx.load_collision_mesh_with("models/house.glb", tall);
             let hull = ctx.load_collision_mesh_with("models/house.glb", hull);
             for (x, mesh) in [(0.0, house), (10.0, tall), (20.0, hull)] {

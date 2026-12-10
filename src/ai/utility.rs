@@ -12,6 +12,7 @@ use super::{Blackboard, BlackboardKey};
 /// `"smooth"`, `{"power": 3}`, `{"logistic": 10}` or `{"step": 0.5}`.
 #[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum Curve {
     /// `y = x`.
     #[default]

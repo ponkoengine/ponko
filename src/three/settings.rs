@@ -49,6 +49,7 @@ use super::{Camera3D, ComputePass, Lighting, LodSettings, Post, ScreenEffect, Sk
 /// the part say. They are plain values (the pass lists are `Vec`s), so
 /// copying them allocates only for those.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SceneSettings {
     /// The 3D camera: position, rotation, field of view.
     ///

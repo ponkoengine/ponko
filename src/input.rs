@@ -49,9 +49,8 @@ pub use gamepad_extras::{GamepadTouchpadFinger, TriggerEffect};
 pub use glyphs::{Glyph, GlyphAtlas, Glyphs};
 pub use ime::ImeEvent;
 pub use joystick::{
-    ExtendedForceFeedbackSupport, ForceFeedback, ForceFeedbackEffects, ForceFeedbackSupport, ForceRamp, ForceWaveform,
-    Joystick, JoystickInfo, JoystickKind, MAX_JOYSTICK_AXES, MAX_JOYSTICK_BUTTONS, MAX_JOYSTICK_HATS, MAX_JOYSTICKS,
-    PeriodicForce, Vibration, hat_from_bits,
+    ForceFeedback, ForceFeedbackSupport, ForceRamp, ForceWaveform, Joystick, JoystickInfo, JoystickKind,
+    MAX_JOYSTICK_AXES, MAX_JOYSTICK_BUTTONS, MAX_JOYSTICK_HATS, MAX_JOYSTICKS, PeriodicForce, Vibration, hat_from_bits,
 };
 pub use key_labels::KeyLabels;
 pub(crate) mod touch;
@@ -338,6 +337,9 @@ impl GamepadAxis {
 ///     assert_eq!(ctx.input.gamepad_stick(pad, GamepadStick::Right), Vec2::ZERO);
 /// });
 /// ```
+///
+/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
+/// closed set (a standard gamepad has two sticks).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum GamepadStick {
     /// The left stick.
@@ -489,8 +491,7 @@ impl<const N: usize> ButtonStates<N> {
 /// Keyboard, mouse, gamepads and named actions this frame: `ctx.input`.
 ///
 /// Every read is spelled here: `ctx.input.key_down(..)`, `key_pressed`,
-/// `key_released`, `mouse_pos()`. The same-named methods on
-/// [`Ctx`](crate::ctx::Ctx) are deprecated forwarders.
+/// `key_released`, `mouse_pos()`.
 ///
 /// - **What lives here:** what is held (`key_down`, `mouse_down`,
 ///   `gamepad_down`), what changed this frame (`*_pressed`, `*_released`),

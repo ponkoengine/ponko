@@ -744,7 +744,8 @@ fn ctx_keeps_fewer_than_forty_documented_methods() {
         "`Ctx` has {calls} documented calls; a new call belongs on a service (`ctx.gfx`, `ctx.audio`, ...): {methods:?}"
     );
     // One spelling per call: the 0.1 shortcuts that only forwarded to one
-    // service are deprecated, and only calls that span services stay.
+    // service were deprecated in 0.2.0 and removed in 0.3.0; only calls that
+    // span services stay.
     for shortcut in [
         "dt",
         "key_down",
@@ -758,30 +759,11 @@ fn ctx_keeps_fewer_than_forty_documented_methods() {
         "play_sound",
     ] {
         assert!(
-            all.iter().any(|m| m.0 == shortcut && m.1),
-            "`Ctx::{shortcut}` duplicates a service call, so it stays deprecated"
+            !all.iter().any(|m| m.0 == shortcut),
+            "`Ctx::{shortcut}` duplicates a service call; 0.3.0 removed it, so it stays gone"
         );
     }
     for kept in ["quit", "free", "is_live", "mouse_world", "immediate_ui"] {
         assert!(methods.contains(&kept), "`Ctx::{kept}` is the one spelling");
     }
-}
-
-#[test]
-#[allow(deprecated)]
-fn deprecated_ctx_shortcuts_still_forward_to_their_services() {
-    // Kept for one minor so 0.1 code still builds (with a warning naming the
-    // service call); each must answer as its service does.
-    Game::new("t", 800, 600).run_headless(1, |ctx| {
-        assert_eq!(ctx.mouse_pos(), ctx.input.mouse_pos());
-        assert_eq!(ctx.dt(), ctx.time.dt());
-        assert_eq!(ctx.key_down(Key::Space), ctx.input.key_down(Key::Space));
-        assert_eq!(ctx.key_pressed(Key::Space), ctx.input.key_pressed(Key::Space));
-        assert_eq!(ctx.key_released(Key::Space), ctx.input.key_released(Key::Space));
-        let beep = ctx.audio.create(8000, &[0.0; 80]);
-        let playing = ctx.play_sound(beep);
-        ctx.audio.stop(playing);
-        assert!(ctx.immediate_ui().label(vec2(0.0, 0.0), "x").y > 0.0);
-        assert!(ctx.ui.immediate.label(&mut ctx.gfx, vec2(0.0, 0.0), "x").y > 0.0);
-    });
 }

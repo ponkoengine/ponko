@@ -55,7 +55,7 @@ use ponko_ecs::World;
 ///                         messages.send(peer, Lane::Reliable, &bytes).unwrap(); // echo
 ///                     }
 ///                     MessageEvent::Disconnected(..) => quit = true,
-///                     MessageEvent::Connected(_) => {}
+///                     _ => {}
 ///                 }
 ///             }
 ///             if quit {
@@ -75,6 +75,7 @@ use ponko_ecs::World;
 ///                 MessageEvent::Connected(host) => messages.send(host, Lane::Reliable, b"hi").unwrap(),
 ///                 MessageEvent::Message { bytes, .. } => echo = Some(bytes),
 ///                 MessageEvent::Disconnected(_, why) => panic!("{why}"),
+///                 _ => {}
 ///             }
 ///         }
 ///         if let Some(bytes) = echo {

@@ -212,7 +212,7 @@ step. Its `friction`, `restitution` and `groups` work as on a `d3::Collider`.
 **A glTF file, solid in one call:** `ctx.load_collision_mesh(path)` makes
 a triangle mesh of every mesh in the file, for a fixed body, so what the
 player walks on is exactly what `ctx.gfx.load_mesh(path)` draws.
-`ctx.load_collision_mesh_with(path, CollisionMeshOptions { scale, convex })`
+`ctx.load_collision_mesh_with(path, CollisionMeshOptions::default().with_scale(scale).with_convex(convex))`
 scales the corners first, or makes a convex hull (for a dynamic body)
 instead. Each file and options is read once; loading it again gives the same
 mesh. Like the other setup loaders they panic, with a message starting

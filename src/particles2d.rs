@@ -172,6 +172,9 @@ fn segment<T: Copy>(keys: &[(f32, T)], t: f32) -> (T, T, f32) {
 /// use ponko::particles::ParticleSpace;
 /// assert_eq!(ParticleSpace::default(), ParticleSpace::World);
 /// ```
+///
+/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
+/// closed set (particles live in the world or follow their emitter).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ParticleSpace {
     /// Spawn transform is applied once; gravity is in world coordinates.

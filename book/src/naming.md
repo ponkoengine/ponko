@@ -86,8 +86,8 @@ versions already used neutral or Ponko names and are unchanged.
   `Ctx` keeps a short, deliberate list of shortcuts: `dt`, `key_down`,
   `key_pressed`, `key_released`, `mouse_pos`, `mouse_world`, `window_size`,
   `quit`, `draw`, `draw_text`, `load_texture`, `load_sound`, `play_sound` and
-  `random`. (0.2.0 deprecates the shortcuts among them that only forward to one
-  service, see [Services](services.md).) Methods that need several services at
+  `random`. (0.2.0 deprecated the shortcuts among them that only forward to one
+  service, and 0.3.0 removed them, see [Services](services.md).) Methods that need several services at
   once also stay on it: handles
   (`free`, `is_live`), scenes and prefabs, streaming and residency, ragdolls, skeleton drawing and
   the reports across services (`live_counts`, `asset_inventory`, ...).
@@ -129,8 +129,8 @@ keeps the dimensions apart, `camera` and `scene3d.camera`, `physics` and
 `physics3d`, so both can coexist. Saved and reflected component names
 (`"Transform2D"`, `"RigidBody3D"`, ...) don't change.
 
-The prelude's `Transform2D`, `Camera2D`, `Transform3D` and `Camera3D` are
-deprecated in 0.2.0 and go in 0.3.0: write `d2::Transform`, `d2::Camera`,
+The prelude's `Transform2D`, `Camera2D`, `Transform3D` and `Camera3D` were
+deprecated in 0.2.0 and removed in 0.3.0: write `d2::Transform`, `d2::Camera`,
 `d3::Transform` and `d3::Camera`. The other old root spellings were removed in
 0.1.0 (see [below](#the-root-glob)):
 
@@ -168,7 +168,7 @@ deprecated in 0.2.0 and go in 0.3.0: write `d2::Transform`, `d2::Camera`,
 | `Shape3D` | `d3::Shape` |
 | `SpotLight3D` | `d3::SpotLight` |
 | `Text3D` | `d3::Text` |
-| `TextAlign3D` | `d3::TextAlign` |
+| `TextAlign3D` | `text::TextAlign` (`d3::TextAlign` in 0.1 and 0.2) |
 | `Trail3D` | `d3::Trail` |
 | `UiPanel3D` | `d3::UiPanel` |
 | `Vehicle3D` | `d3::Vehicle` |
@@ -232,19 +232,32 @@ recommends together, the prelude with `d2::*` or `d3::*` and a topic module
   `skeleton2d::Keyframe`.
 - A skeleton's joint is `anim::SkeletonJoint`. `d3::Joint` stays the physics
   joint, the name the 0.1 renames gave it (`Joint3D` to `d3::Joint`).
-- Text alignment has one enum, `text::TextAlign`.
+- Text alignment has one enum, `text::TextAlign`, with one path: UI
+  labels and 3D text both take it.
 
-The 0.2.0 names `ai::Key`, `skeleton2d::Key`, `anim::Joint` and
-`ui::UiTextAlign` are deprecated aliases of the same types until 0.3.0.
+0.2.1 deprecated the old names (`ai::Key`, `skeleton2d::Key`, `anim::Joint`
+and `ui::UiTextAlign`). 0.3.0 removed them, along with 3D text's own
+`d3::TextAlign` (`Left`, `Center`, `Right`).
 
-Some pairs stay, because they are rarely glob-imported together and both
-names read best in their own module: `ai::Curve` and `skeleton2d::Curve`
-(the shape of a utility score, a keyframe's easing), `audio::Quantize` and
-`net::Quantize` (when a music change happens, how finely a replicated
-number is sent), and
-`anim::Skeleton` and `skeleton2d::Skeleton` (3D and 2D skeletons). A game that
-globs both modules of such a pair names that type with its module
-(`ai::Curve`).
+Some pairs stay, because they are rarely glob-imported together and each
+name reads best in its own module:
+
+- `ai::Curve` and `skeleton2d::Curve`: the shape of a utility score, and a
+  keyframe's easing.
+- `audio::Quantize` and `net::Quantize`: when a music change happens, and
+  how finely a replicated number is sent.
+- `anim::Skeleton` and `skeleton2d::Skeleton`: 3D and 2D skeletons.
+- `input::MAX_PLAYERS` and `net::MAX_PLAYERS`: local players (one per
+  gamepad), and players in a network session.
+- `ecs_core::QueryFilter` and the physics `QueryFilter` of `d2` and `d3`:
+  `ecs_core` is for extending the ECS, and the prelude holds the ECS a game
+  uses.
+
+A game that globs both modules of such a pair names that item with its
+module (`ai::Curve`, `net::MAX_PLAYERS`). `tests/glob_imports.rs` checks
+the prelude with each dimension module and each topic module, and every
+two topic modules. A new pair fails to compile there, unless it is listed
+there and here with its reason.
 
 `tests/first_game_imports.rs` lists every import the two tutorials and the
 three reference games need beyond the prelude and their dimension module,

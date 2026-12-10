@@ -381,11 +381,15 @@ fn desc_to_c(d: &WaterDesc) -> PonkoWaterDesc {
             WaterReflection::Sky => PonkoWaterReflection::PONKO_WATER_REFLECTION_SKY,
             WaterReflection::ScreenSpace => PonkoWaterReflection::PONKO_WATER_REFLECTION_SCREEN_SPACE,
             WaterReflection::Planar => PonkoWaterReflection::PONKO_WATER_REFLECTION_PLANAR,
+            // A kind newer than the C enum: the sky is what every kind falls back to.
+            _ => PonkoWaterReflection::PONKO_WATER_REFLECTION_SKY,
         } as u32,
         quality: match d.quality {
             WaterQuality::Low => PonkoWaterQuality::PONKO_WATER_QUALITY_LOW,
             WaterQuality::Medium => PonkoWaterQuality::PONKO_WATER_QUALITY_MEDIUM,
             WaterQuality::High => PonkoWaterQuality::PONKO_WATER_QUALITY_HIGH,
+            // A level newer than the C enum reads as the nearest, high.
+            _ => PonkoWaterQuality::PONKO_WATER_QUALITY_HIGH,
         } as u32,
         ripples: d.ripples,
         ripple_area: d.ripple_area,
@@ -494,29 +498,28 @@ unsafe fn desc_from_c(c: &PonkoWaterDesc) -> Result<WaterDesc, Failure> {
         Some(FlowMap::from_rgba(w, h, max, rgba))
     };
     let scatter: Color = to_c(c.scatter);
-    Ok(WaterDesc {
-        level: c.level,
-        center: to_c(c.center),
-        size: to_c(c.size),
-        follow_camera: c.follow_camera,
-        waves: if c.has_spectrum {
-            Waves::spectrum(spectrum_from_c(&c.spectrum)?)
-        } else {
-            Waves::new(&waves)
-        },
-        flow: to_c(c.flow),
-        flow_map,
-        absorption: to_c(c.absorption),
-        scatter,
-        foam: c.foam.max(0.0),
-        shore_foam: c.shore_foam.max(0.0),
-        refraction: c.refraction.max(0.0),
-        reflection,
-        quality,
-        ripples: c.ripples,
-        ripple_area: c.ripple_area.max(1.0),
-        underwater: c.underwater,
-    })
+    // Every field is set below: a field Rust adds later keeps the lake's
+    // default until the C descriptor has it.
+    let mut desc = WaterDesc::lake(to_c(c.center), to_c(c.size), c.level);
+    desc.follow_camera = c.follow_camera;
+    desc.waves = if c.has_spectrum {
+        Waves::spectrum(spectrum_from_c(&c.spectrum)?)
+    } else {
+        Waves::new(&waves)
+    };
+    desc.flow = to_c(c.flow);
+    desc.flow_map = flow_map;
+    desc.absorption = to_c(c.absorption);
+    desc.scatter = scatter;
+    desc.foam = c.foam.max(0.0);
+    desc.shore_foam = c.shore_foam.max(0.0);
+    desc.refraction = c.refraction.max(0.0);
+    desc.reflection = reflection;
+    desc.quality = quality;
+    desc.ripples = c.ripples;
+    desc.ripple_area = c.ripple_area.max(1.0);
+    desc.underwater = c.underwater;
+    Ok(desc)
 }
 
 fn water_of(c: &Ctx, bits: u64) -> Result<&Water, Failure> {

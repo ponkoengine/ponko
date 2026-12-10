@@ -12,7 +12,7 @@ use crate::color::Color;
 use crate::ecs::{Sprite, Transform2D};
 use crate::events::Events;
 use crate::hot_reload::Asset;
-use crate::input::{Input, Key};
+use crate::input::Input;
 use crate::render::batch::SpriteInstance;
 use crate::render::batch::{FULL_UV, uv_region};
 use crate::render::{FrameStatus, Renderer, Screenshot};
@@ -66,17 +66,13 @@ pub(crate) fn screen_projection(size: Vec2) -> Mat4 {
 ///
 /// # Shortcuts
 ///
-/// These common calls are also on `Ctx`, each one a deliberate shortcut:
-/// [`dt`](Self::dt), [`key_down`](Self::key_down),
-/// [`key_pressed`](Self::key_pressed), [`key_released`](Self::key_released),
-/// [`ctx.input.mouse_pos()`](crate::input::Input::mouse_pos), [`mouse_world`](Self::mouse_world),
-/// [`window_size`](Self::window_size), [`quit`](Self::quit),
-/// [`draw`](Self::draw), [`draw_text`](Self::draw_text),
-/// [`load_texture`](Self::load_texture), [`load_sound`](Self::load_sound),
-/// [`play_sound`](Self::play_sound) and [`random`](Self::random). Most just
-/// call their service; [`mouse_world`](Self::mouse_world) (the mouse through
-/// the camera) and [`random`](Self::random) (the seed and the running system)
-/// need more than one area.
+/// Four common calls are on `Ctx` itself: [`mouse_world`](Self::mouse_world)
+/// (the mouse through the camera), [`window_size`](Self::window_size),
+/// [`quit`](Self::quit) and [`random`](Self::random) (the seed and the running
+/// system). Everything else is spelled on its service: `ctx.time.dt()`,
+/// `ctx.input.key_pressed(key)`, `ctx.gfx.draw(texture, pos)`,
+/// `ctx.audio.play(sound)`. (0.2 deprecated the `Ctx` shortcuts that only
+/// forwarded to one service; 0.3 removed them.)
 ///
 /// # Calls that span services
 ///
@@ -1367,102 +1363,6 @@ impl Ctx {
         };
     }
 
-    /// Draws `texture` centered at `pos`, in world units (window pixels until
-    /// you move or zoom [`camera`](Self::camera)). A shortcut for
-    /// [`ctx.gfx.draw`](crate::gfx::Graphics::draw), which has the details;
-    /// [`draw_ex`](crate::gfx::Graphics::draw_ex) scales, rotates and tints.
-    ///
-    /// Deprecated: [`Ctx`] holds the services, and each call has one
-    /// spelling, on its service: `ctx.gfx.draw`.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, texture: Texture) {
-    /// ctx.gfx.draw(texture, vec2(10.0, 10.0)); // not `ctx.draw(texture, pos)`
-    /// # }
-    /// ```
-    #[deprecated(since = "0.2.0", note = "use `ctx.gfx.draw`")]
-    pub fn draw(&mut self, texture: Texture, pos: Vec2) {
-        self.gfx.draw(texture, pos);
-    }
-
-    /// Draws `text` with its top-left corner at `pos`, in window pixels (on
-    /// top of the world, ignoring the camera). `size` is the line height in
-    /// pixels. A shortcut for [`ctx.gfx.draw_text`](crate::gfx::Graphics::draw_text).
-    ///
-    /// Deprecated: [`Ctx`] holds the services, and each call has one
-    /// spelling, on its service: `ctx.gfx.draw_text`.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// ctx.gfx.draw_text("score", vec2(8.0, 8.0), 16.0, Color::WHITE); // not `ctx.draw_text(..)`
-    /// # }
-    /// ```
-    #[deprecated(since = "0.2.0", note = "use `ctx.gfx.draw_text`")]
-    pub fn draw_text(&mut self, text: &str, pos: Vec2, size: f32, color: Color) {
-        self.gfx.draw_text(text, pos, size, color);
-    }
-
-    /// Loads an image from an [added asset source](crate::assets::Assets::add_source)
-    /// or the `assets/` folder. Do this once in setup and keep the
-    /// [`Texture`]; it's a cheap handle. A shortcut for
-    /// [`ctx.gfx.load_texture`](crate::gfx::Graphics::load_texture), which has
-    /// the details.
-    ///
-    /// Deprecated: [`Ctx`] holds the services, and each call has one
-    /// spelling, on its service: `ctx.gfx.load_texture`.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let hero = ctx.gfx.load_texture("hero.png"); // not `ctx.load_texture(path)`
-    /// # let _ = hero;
-    /// # }
-    /// ```
-    #[deprecated(since = "0.2.0", note = "use `ctx.gfx.load_texture`")]
-    pub fn load_texture(&mut self, path: &str) -> Texture {
-        self.gfx.load_texture(path)
-    }
-
-    /// Loads a sound from an [added asset source](crate::assets::Assets::add_source)
-    /// or the `assets/` folder. A shortcut for
-    /// [`ctx.audio.load`](crate::audio::Audio::load), which has the details.
-    ///
-    /// Deprecated: [`Ctx`] holds the services, and each call has one
-    /// spelling, on its service: `ctx.audio.load`.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx) {
-    /// let beep = ctx.audio.load("beep.ogg"); // not `ctx.load_sound(path)`
-    /// # let _ = beep;
-    /// # }
-    /// ```
-    #[deprecated(since = "0.2.0", note = "use `ctx.audio.load`")]
-    pub fn load_sound(&mut self, path: &str) -> crate::audio::Sound {
-        self.audio.load(path)
-    }
-
-    /// Plays a sound once at full volume. A shortcut for
-    /// [`ctx.audio.play`](crate::audio::Audio::play); the other ways to play
-    /// (volume, pitch, looping, buses, positions) are on
-    /// [`ctx.audio`](Self::audio).
-    ///
-    /// Deprecated: [`Ctx`] holds the services, and each call has one
-    /// spelling, on its service: `ctx.audio.play`.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, beep: Sound) {
-    /// ctx.audio.play(beep); // not `ctx.play_sound(beep)`
-    /// # }
-    /// ```
-    #[deprecated(since = "0.2.0", note = "use `ctx.audio.play`")]
-    pub fn play_sound(&mut self, sound: crate::audio::Sound) -> crate::audio::Playing {
-        self.audio.play(sound)
-    }
-
     /// Engine side: this context has no window or GPU.
     pub(crate) fn set_headless(&mut self, headless: bool) {
         self.headless = headless;
@@ -1516,99 +1416,7 @@ impl Ctx {
         *self.perf.profiler.hud_text_mut() = text;
     }
 
-    // ---------------------------------------------------------------- timing
-
-    /// Seconds since the previous frame. Multiply speeds by this for smooth,
-    /// frame-rate independent movement. A shortcut for
-    /// [`ctx.time.dt()`](crate::time::Time::dt).
-    ///
-    /// Deprecated: [`Ctx`] holds the services, and each call has one
-    /// spelling, on its service: `ctx.time.dt()`.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &Ctx) {
-    /// let dt = ctx.time.dt(); // not `ctx.dt()`
-    /// # let _ = dt;
-    /// # }
-    /// ```
-    #[deprecated(since = "0.2.0", note = "use `ctx.time.dt()`")]
-    pub fn dt(&self) -> f32 {
-        self.time.dt()
-    }
-
-    // ---------------------------------------------------------------- keyboard
-
-    /// `true` while `key` is held down.
-    ///
-    /// Deprecated: [`Ctx`] holds the services, and each call has one
-    /// spelling, on its service: `ctx.input.key_down`.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &Ctx) {
-    /// let held = ctx.input.key_down(Key::Space); // not `ctx.key_down(key)`
-    /// # let _ = held;
-    /// # }
-    /// ```
-    #[deprecated(since = "0.2.0", note = "use `ctx.input.key_down`")]
-    pub fn key_down(&self, key: Key) -> bool {
-        self.input.key_down(key)
-    }
-
-    /// `true` only on the frame `key` went down. Good for jumps, menus, toggles.
-    ///
-    /// Deprecated: [`Ctx`] holds the services, and each call has one
-    /// spelling, on its service: `ctx.input.key_pressed`.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &Ctx) {
-    /// let jump = ctx.input.key_pressed(Key::Space); // not `ctx.key_pressed(key)`
-    /// # let _ = jump;
-    /// # }
-    /// ```
-    #[deprecated(since = "0.2.0", note = "use `ctx.input.key_pressed`")]
-    pub fn key_pressed(&self, key: Key) -> bool {
-        self.input.key_pressed(key)
-    }
-
-    /// `true` only on the frame `key` was let go.
-    ///
-    /// Deprecated: [`Ctx`] holds the services, and each call has one
-    /// spelling, on its service: `ctx.input.key_released`.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &Ctx) {
-    /// let let_go = ctx.input.key_released(Key::Space); // not `ctx.key_released(key)`
-    /// # let _ = let_go;
-    /// # }
-    /// ```
-    #[deprecated(since = "0.2.0", note = "use `ctx.input.key_released`")]
-    pub fn key_released(&self, key: Key) -> bool {
-        self.input.key_released(key)
-    }
-
     // ---------------------------------------------------------------- mouse
-
-    /// Mouse position in window pixels. `(0, 0)` is the top-left corner,
-    /// `y` grows downward.
-    ///
-    /// Deprecated: [`Ctx`] holds the services, and each call has one
-    /// spelling, on its service: `ctx.input.mouse_pos()`.
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &Ctx) {
-    /// let at = ctx.input.mouse_pos(); // not `ctx.mouse_pos()`
-    /// # let _ = at;
-    /// # }
-    /// ```
-    #[deprecated(since = "0.2.0", note = "use `ctx.input.mouse_pos()`")]
-    pub fn mouse_pos(&self) -> Vec2 {
-        self.input.mouse_pos()
-    }
 
     /// The world point under the mouse: [`ctx.input.mouse_pos()`](crate::input::Input::mouse_pos)
     /// through the 2D camera there ([`d2::View::camera_at`](crate::d2::View::camera_at):

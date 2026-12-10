@@ -1225,19 +1225,6 @@ fn push_screen_with_mode_matches_the_shorthands() {
 }
 
 #[test]
-#[allow(deprecated)]
-fn deprecated_push_screen_bool_still_means_the_same_mode() {
-    assert_eq!(
-        screen_behaviour(|ui, root| ui.push_screen(root, true)),
-        screen_behaviour(|ui, root| ui.push_modal(root))
-    );
-    assert_eq!(
-        screen_behaviour(|ui, root| ui.push_screen(root, false)),
-        screen_behaviour(|ui, root| ui.push_modeless(root))
-    );
-}
-
-#[test]
 fn screen_mode_is_none_off_the_stack() {
     let mut ui = Ui::default();
     let root = ui.add(UiWidget::Panel, UiLayout::auto());
@@ -1280,18 +1267,6 @@ fn unstable_layout_methods_reach_the_taffy_style() {
     let mut ui = Ui::default();
     let id = ui.add(UiWidget::Panel, layout.clone());
     assert_eq!(ui.node_layout(id), Some(layout));
-}
-
-#[test]
-#[allow(deprecated)]
-fn deprecated_layout_names_are_the_unstable_methods() {
-    let mut old = UiLayout::custom(sized(40.0, 30.0));
-    let mut new = UiLayout::unstable_custom(sized(40.0, 30.0));
-    assert_eq!(old, new);
-    old.style_mut().flex_grow = 3.0;
-    new.unstable_style_mut().flex_grow = 3.0;
-    assert_eq!(old.style(), new.unstable_style());
-    assert_eq!(old.into_style(), new.into_unstable_style());
 }
 
 #[test]

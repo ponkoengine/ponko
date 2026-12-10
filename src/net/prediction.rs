@@ -58,6 +58,7 @@ impl<S> Reconciled<S> {
 /// assert_eq!(p.stats(), ponko::net::PredictionStats::default());
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PredictionStats {
     /// Ticks predicted.
     pub predicted: u64,
@@ -378,6 +379,7 @@ pub enum InputPush {
 /// assert_eq!(ponko::net::InputQueue::<u8>::new().stats().applied, 0);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct InputStats {
     /// Inputs queued.
     pub received: u64,

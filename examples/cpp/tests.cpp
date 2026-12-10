@@ -3274,25 +3274,6 @@ static void retained_ui() {
         ui.push_screen(dialog, u::screen_mode::modal);  // the mode as a value
         CHECK(ui.top_screen() == dialog && ui.wants_pointer());
         CHECK(ui.pop_screen() == dialog);
-        // The deprecated bool form still reaches ponko_ctx_ui_push_screen: `true` is modal.
-#if defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable : 4996)
-#else
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#endif
-        ui.push_screen(dialog, true);
-        CHECK(ui.top_screen() == dialog && ui.wants_pointer());
-        CHECK(ui.pop_screen() == dialog);
-        ui.push_screen(dialog, false);
-        CHECK(ui.top_screen() == dialog);
-        CHECK(ui.pop_screen() == dialog);
-#if defined(_MSC_VER)
-#pragma warning(pop)
-#else
-#pragma GCC diagnostic pop
-#endif
         throws([&] { ui.push_screen(go); });    // it has a parent
         throws([&] { ui.push_screen(root); });  // already a screen
 
@@ -3391,7 +3372,7 @@ static void world_text() {
         auto e = c.world().spawn();
         CHECK(!c.text3d(e));
         ponko::text3d t("Hello\nworld");
-        t.size = .5f; t.align = ponko::text_align3d::left;
+        t.size = .5f; t.align = ponko::text_align::start;
         t.billboard = true; t.outline_width = .06f;
         c.set_text3d(e, t);
         auto got = c.text3d(e);
@@ -3402,7 +3383,7 @@ static void world_text() {
         t.font.id = UINT32_MAX;
         throws([&] { c.set_text3d(e, t); });
         CHECK(c.text3d(e)->text == "Changed");
-        t.font.id = 0; t.align = static_cast<ponko::text_align3d>(99);
+        t.font.id = 0; t.align = static_cast<ponko::text_align>(99);
         throws([&] { c.set_text3d(e, t); });
         c.remove_text3d(e); CHECK(!c.text3d(e));
         c.world().despawn(e);

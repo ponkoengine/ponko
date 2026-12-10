@@ -194,16 +194,6 @@ use ponko_ecs::{Component, Entity, With, Without, World};
 use serde::{Deserialize, Serialize};
 
 pub use blackboard::{Blackboard, BlackboardKey, Value};
-
-/// The 0.2.0 name of [`BlackboardKey`]. Renamed because `use ponko::prelude::*;`
-/// with `use ponko::ai::*;` brought two `Key`s (the keyboard's and this one), and
-/// the first use of either was an error. Goes in 0.3.0.
-#[deprecated(
-    since = "0.2.1",
-    note = "renamed `ponko::ai::BlackboardKey`: `Key` clashed with the keyboard `Key` of the prelude"
-)]
-pub type Key = BlackboardKey;
-
 pub use tree::BehaviorTree;
 pub use utility::{Consideration, Curve, best, combine, normalize};
 
@@ -212,6 +202,9 @@ use crate::reflect::WorldReflect;
 use tree::{Act, Acts, NodeState, Tick};
 
 /// What a node, or an action, did.
+///
+/// Exhaustive on purpose, so a `match` on it needs no `_` arm: it is a
+/// closed set (a behavior-tree node runs, succeeds or fails).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
