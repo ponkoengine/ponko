@@ -486,3 +486,28 @@ fn many_joins_cost() {
         print(state_bytes, n, &b);
     }
 }
+
+#[test]
+fn joiners_close_together_share_one_capture_and_its_memory() {
+    let state_bytes = 1 << 20;
+    let joiners = 8;
+    let link = LoopbackLink::new().delay(Duration::from_millis(2));
+    let b = burst(state_bytes, 2, joiners, Duration::from_millis(200), Some(link));
+    print(state_bytes, joiners, &b);
+    assert_eq!(b.captures, 1, "one capture for every joiner");
+    assert!(
+        b.join_times.iter().all(|&t| t < Duration::from_secs(60)),
+        "{:?}",
+        b.join_times
+    );
+    // The state, its copy for the capture and the blob, but not one per
+    // joiner: per joiner, bookkeeping only.
+    let grew = b.memory_peak - b.memory_before;
+    let bound = 3 * state_bytes as i64 + (1 << 20);
+    assert!(
+        grew < bound,
+        "the server grew by {:.1} MiB for {joiners} joiners of a {:.0} MiB state",
+        mib(grew),
+        mib(state_bytes as i64)
+    );
+}
