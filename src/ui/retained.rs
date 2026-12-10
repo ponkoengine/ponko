@@ -162,6 +162,12 @@ pub enum UiWidget {
     /// A field that shows a key, mouse button or gamepad button and records
     /// the next one pressed after it is activated ([`Ui::key_binding`]).
     KeyBinding,
+    /// Rows of any length under a header of columns the player sorts by and
+    /// resizes; only the rows on screen are nodes ([`Ui::table`]).
+    Table,
+    /// A line chart, a bar chart or a sparkline of number series
+    /// ([`Ui::line_chart`], [`Ui::bar_chart`], [`Ui::sparkline`]).
+    Chart,
 }
 
 /// Visual style, independent of Taffy's layout style. A texture with
@@ -397,6 +403,32 @@ pub enum UiEvent {
     /// assert!(ui.events().any(|e| e == UiEvent::AnimationDone(root)));
     /// ```
     AnimationDone(UiId),
+    /// The player chose how a table ([`Ui::table`]) is sorted: clicked a
+    /// column's header (or confirmed it with the keyboard or a gamepad).
+    /// The table orders nothing itself: sort the rows and fill them again.
+    /// [`Ui::table_sort`] reads it back.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::ui::{Ui, UiColumn, UiEvent, UiInput, UiLayout, UiSortDirection};
+    /// let mut ui = Ui::default();
+    /// let root = ui.root().layout(UiLayout::fill()).id();
+    /// let table = ui.table(root, [UiColumn::new("Name"), UiColumn::new("Gold")]).layout(UiLayout::fill()).id();
+    /// ui.push_modeless(root);
+    /// ui.layout(vec2(320.0, 240.0));
+    /// let gold = ui.table_header(table, 1).unwrap();
+    /// ui.set_focus(gold);
+    /// ui.frame(vec2(320.0, 240.0), &UiInput { confirm: true, ..Default::default() });
+    /// let sorted = UiEvent::Sorted { table, column: 1, direction: UiSortDirection::Ascending };
+    /// assert!(ui.events().any(|e| e == sorted));
+    /// ```
+    Sorted {
+        /// The table.
+        table: UiId,
+        /// The column, counted from 0.
+        column: u32,
+        /// Which way.
+        direction: super::UiSortDirection,
+    },
 }
 
 impl UiEvent {
@@ -682,6 +714,9 @@ pub(super) enum Drag {
     Split(UiId),
     /// A draggable node pressed at a point, not yet moved far enough to drag.
     Item(UiId, Vec2),
+    /// A table's column edge, held: the table, the column, the pointer's
+    /// x and the column's width when it was pressed.
+    Column(UiId, usize, f32, f32),
 }
 
 /// The screen's UI: `ctx.ui`. An owned widget tree and screen stack: build
@@ -966,7 +1001,12 @@ impl Ui {
         self.huds.retain(|&h| h != id);
         self.visible.retain(|&n| n != id);
         if self.drag.is_some_and(|d| match d {
-            Drag::Scroll(n, _, _) | Drag::Bar(n, _, _) | Drag::Text(n) | Drag::Split(n) | Drag::Item(n, _) => n == id,
+            Drag::Scroll(n, _, _)
+            | Drag::Bar(n, _, _)
+            | Drag::Text(n)
+            | Drag::Split(n)
+            | Drag::Item(n, _)
+            | Drag::Column(n, ..) => n == id,
         }) {
             self.drag = None;
         }
@@ -987,6 +1027,7 @@ impl Ui {
             | UiEvent::RowsShown(n)
             | UiEvent::AnimationDone(n) => *n != id,
             UiEvent::Dropped(a, b) => *a != id && *b != id,
+            UiEvent::Sorted { table, .. } => *table != id,
         });
         self.widget_removed(id);
         self.motion_removed(id);
@@ -1853,10 +1894,14 @@ impl Ui {
         // Split panes take their divider's place before Taffy runs.
         self.sync_splits();
         self.compute_layout(viewport);
-        // A list that shows other items than its rows held is laid out again.
-        if self.sync_lists() {
+        // A list that shows other items than its rows held is laid out
+        // again, as is a table whose columns or rows changed.
+        let lists = self.sync_lists();
+        if self.sync_tables() | lists {
             self.compute_layout(viewport);
         }
+        // Charts fit their data to where they were laid out.
+        self.sync_charts();
         if self.focus.is_some_and(|id| !self.focusable(id)) {
             self.focus = None;
         }
@@ -2254,6 +2299,11 @@ impl Ui {
                         self.node_mut(id).unwrap().caret = caret;
                     }
                     Drag::Split(id) => self.drag_split(id, input.pointer),
+                    Drag::Column(table, column, start, width) => {
+                        // A column's edge resizes it: letting go doesn't sort.
+                        self.drag_column(table, column, input.pointer.x - start, width);
+                        self.pressed = None;
+                    }
                     Drag::Item(id, start) => {
                         if (input.pointer - start).length() > 6.0 * self.scale {
                             self.widgets.dragging = Some(id);
@@ -2315,6 +2365,7 @@ impl Ui {
         }
         self.apply_composition(input);
         self.frame_widgets();
+        self.frame_data_widgets(input);
     }
     /// The end of a frame cut short (a cancel, a listening field, a press
     /// outside a pop-up): fresh layout, the IME, the widgets' bookkeeping.
@@ -2322,6 +2373,7 @@ impl Ui {
         self.layout(viewport);
         self.apply_composition(input);
         self.frame_widgets();
+        self.frame_data_widgets(input);
     }
     fn reveal_focus(&mut self) {
         let Some(id) = self.focus else { return };

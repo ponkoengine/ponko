@@ -1027,6 +1027,9 @@ pub(super) struct DrawKey {
     preedit_cursor: Option<(usize, usize)>,
     /// The revision a rich node's markup was parsed with.
     rich: Option<u64>,
+    /// What a chart or a column header draws besides its text and paint
+    /// ([`crate::ui::Ui::drawn_content`]).
+    content: u64,
 }
 
 impl DrawKey {
@@ -1058,6 +1061,7 @@ impl DrawKey {
             anchor: n.anchor,
             preedit_cursor: n.preedit_cursor,
             rich: n.rich.as_deref().map(|r| r.parsed),
+            content: ui.drawn_content(n),
         }
     }
 }

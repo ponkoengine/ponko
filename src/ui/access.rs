@@ -89,6 +89,19 @@ pub enum UiRole {
     MenuItem,
     /// The divider between split panes; its value is the first pane's share of the length it leaves.
     Splitter,
+    /// A table's rows ([`Ui::table`](super::Ui::table)): the part that
+    /// takes the focus and chooses rows.
+    Table,
+    /// One row of a table, or its header row; a row has its place ("3 of
+    /// 100000") and is selected when chosen.
+    TableRow,
+    /// One cell of a table's row.
+    TableCell,
+    /// One column's header: activating it sorts the table by the column.
+    ColumnHeader,
+    /// A chart ([`Ui::line_chart`](super::Ui::line_chart)): named by its
+    /// accessible name, its series by the legend's labels.
+    Chart,
 }
 
 impl UiRole {
@@ -122,6 +135,10 @@ impl UiRole {
             UiWidget::Splitter => Self::Splitter,
             // A button whose value is the binding.
             UiWidget::KeyBinding => Self::Button,
+            // The rows inside are the table; the node around them and its
+            // header are a group.
+            UiWidget::Table => Self::Group,
+            UiWidget::Chart => Self::Chart,
         }
     }
     /// Lower-case name used by the snapshot text.
@@ -156,6 +173,11 @@ impl UiRole {
             Self::Menu => "menu",
             Self::MenuItem => "menu-item",
             Self::Splitter => "splitter",
+            Self::Table => "table",
+            Self::TableRow => "table-row",
+            Self::TableCell => "table-cell",
+            Self::ColumnHeader => "column-header",
+            Self::Chart => "chart",
         }
     }
 }

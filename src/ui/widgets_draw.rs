@@ -225,6 +225,8 @@ impl Ctx {
                     gfx.ui_circle(c + along * k, 1.5 * scale, accent, z + 0.4);
                 }
             }
+            UiWidget::Chart => self.draw_chart(ui, id, content, z),
+            UiWidget::Button => self.draw_column_header(ui, id, content, text, z),
             _ => {}
         }
     }

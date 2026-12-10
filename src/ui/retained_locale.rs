@@ -22,6 +22,9 @@ pub(crate) struct UiLocaleState {
     revision: u64,
     /// A key was set since then.
     pub(super) dirty: bool,
+    /// How the language writes numbers and which way it runs: a chart's
+    /// axes and a table's columns follow it.
+    pub(super) numbers: crate::locale::NumberStyle,
 }
 
 impl Node {
@@ -114,6 +117,11 @@ impl Ui {
         }
         self.locale.dirty = false;
         self.locale.revision = strings.revision();
+        let numbers = strings.number_style();
+        if self.locale.numbers != numbers {
+            self.locale.numbers = numbers;
+            self.numbers_changed();
+        }
         let font = strings.font();
         let mut text = String::new();
         for n in self.nodes.iter_mut().flatten() {

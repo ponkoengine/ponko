@@ -112,6 +112,10 @@ pub(crate) struct Extra {
     /// The role the node has instead of its widget's (a tab strip's bar and
     /// pages, a dropdown's options).
     pub role: Option<UiRole>,
+    /// A table's columns, rows and sorting ([`Ui::table`]).
+    pub table: Option<Box<super::table::TableState>>,
+    /// A chart's series and what it drew them from ([`Ui::line_chart`]).
+    pub chart: Option<Box<super::chart::ChartState>>,
 }
 
 /// An open pop-up: a dropdown's options or a context menu.
@@ -436,6 +440,7 @@ impl Ui {
             .extra
             .as_ref()
             .is_some_and(|e| e.draggable || (e.drop_target && self.widgets.carrying.is_some()))
+            || self.chart_takes_focus(n)
     }
 
     // ---- building --------------------------------------------------------
@@ -915,6 +920,9 @@ impl Ui {
     /// Chooses `index` on `id`; true if the choice changed.
     fn select(&mut self, id: UiId, index: Option<usize>) -> bool {
         let Some(widget) = self.widget(id) else { return false };
+        if widget == UiWidget::Table {
+            return self.select_table_row(id, index);
+        }
         let count = match widget {
             UiWidget::Dropdown => self.extra(id).map_or(0, |e| e.items.len()),
             UiWidget::Tabs | UiWidget::RadioGroup => self.extra(id).map_or(0, |e| e.parts.len()),
@@ -1645,6 +1653,9 @@ impl Ui {
         if self.widget(id)? == UiWidget::Splitter {
             return self.owner(id).map(Drag::Split);
         }
+        if let Some(edge) = self.table_edge_press(id, pointer) {
+            return Some(edge);
+        }
         let mut at = Some(id);
         while let Some(a) = at {
             if self.is_draggable(a) {
@@ -1825,6 +1836,7 @@ impl Ui {
                 self.scroll_to_item(id, next as usize);
                 true
             }
+            UiWidget::Chart => self.chart_direction(id, direction),
             _ => false,
         }
     }
