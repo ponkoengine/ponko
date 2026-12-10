@@ -805,6 +805,8 @@ impl core::cmp::PartialEq for ponko::assets::GroupState
 pub fn ponko::assets::GroupState::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::assets::GroupState
 pub fn ponko::assets::GroupState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::assets::GroupState
+pub fn ponko::assets::GroupState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::assets::GroupState
 pub fn ponko::assets::GroupState::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::assets::GroupState
@@ -2196,6 +2198,8 @@ impl core::cmp::PartialEq for ponko::debug::DebugView
 pub fn ponko::debug::DebugView::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::debug::DebugView
 pub fn ponko::debug::DebugView::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::debug::DebugView
+pub fn ponko::debug::DebugView::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::debug::DebugView
 pub fn ponko::debug::DebugView::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::debug::DebugView
@@ -3143,6 +3147,8 @@ pub fn ponko::input::ControllerFamily::eq(&self, &Self) -> bool
 impl core::default::Default for ponko::input::ControllerFamily
 pub fn ponko::input::ControllerFamily::default() -> Self
 impl core::fmt::Debug for ponko::input::ControllerFamily
+pub fn ponko::input::ControllerFamily::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::input::ControllerFamily
 pub fn ponko::input::ControllerFamily::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::ControllerFamily
 pub fn ponko::input::ControllerFamily::hash<__H: core::hash::Hasher>(&self, &mut __H)
@@ -4458,6 +4464,8 @@ pub fn ponko::locale::PluralCategory::eq(&self, &Self) -> bool
 impl core::cmp::PartialOrd for ponko::locale::PluralCategory
 pub fn ponko::locale::PluralCategory::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
 impl core::fmt::Debug for ponko::locale::PluralCategory
+pub fn ponko::locale::PluralCategory::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::locale::PluralCategory
 pub fn ponko::locale::PluralCategory::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::locale::PluralCategory
 pub fn ponko::locale::PluralCategory::hash<__H: core::hash::Hasher>(&self, &mut __H)
@@ -10542,6 +10550,8 @@ impl core::cmp::PartialEq for ponko::streaming::AssetState
 pub fn ponko::streaming::AssetState::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::streaming::AssetState
 pub fn ponko::streaming::AssetState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::streaming::AssetState
+pub fn ponko::streaming::AssetState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::streaming::AssetState
 pub fn ponko::streaming::AssetState::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::streaming::AssetState
@@ -10558,6 +10568,8 @@ impl core::cmp::Eq for ponko::streaming::ResidencyKind
 impl core::cmp::PartialEq for ponko::streaming::ResidencyKind
 pub fn ponko::streaming::ResidencyKind::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::streaming::ResidencyKind
+pub fn ponko::streaming::ResidencyKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::streaming::ResidencyKind
 pub fn ponko::streaming::ResidencyKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::streaming::ResidencyKind
 pub fn ponko::streaming::ResidencyKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
