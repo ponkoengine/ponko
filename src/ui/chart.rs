@@ -1384,7 +1384,7 @@ fn fit_chart(state: &mut ChartState, at: FitIn<'_>, measure: &mut crate::text::T
 
 impl crate::ctx::Ctx {
     /// A chart's grid, axes, series, legend swatches and tooltip.
-    pub(super) fn draw_chart(&mut self, ui: &Ui, id: UiId, _content: Rect, z: f32) {
+    pub(super) fn draw_chart(&mut self, ui: &Ui, id: UiId, content: Rect, z: f32) {
         let Some(state) = ui.chart_state(id) else { return };
         let Some(n) = ui.node(id) else { return };
         let scale = ui.scale();
@@ -1437,7 +1437,9 @@ impl crate::ctx::Ctx {
                             self.gfx
                                 .ui_fill(Rect::new(x.round(), plot.min.y, hair, plot.size().y), faint, z + 0.3);
                         }
-                        let left = (x - t.width * 0.5).clamp(plot.min.x - t.width * 0.5, plot.max.x - t.width * 0.5);
+                        // Centred on its tick, kept inside the chart: the
+                        // last label moves left rather than being cut.
+                        let left = (x - t.width * 0.5).min(content.max.x - t.width).max(content.min.x);
                         glyphs.clear();
                         let p = params(z + 0.7);
                         self.gfx

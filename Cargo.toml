@@ -913,3 +913,6 @@ name = "ui_menu"
 
 [[example]]
 name = "ui_widgets"
+
+[[example]]
+name = "ui_data"

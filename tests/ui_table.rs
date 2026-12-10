@@ -404,3 +404,53 @@ fn removing_a_table_drops_its_events() {
     assert_eq!(ui.events().count(), 0);
     assert_eq!(ui.table_sort(table), None);
 }
+
+// ---- the guide's example --------------------------------------------------------
+
+/// The guide's market, `examples/ui_data.rs`: its nodes and what it does
+/// with an event, without its `main`.
+#[allow(dead_code)]
+#[path = "../examples/ui_data.rs"]
+mod market;
+
+#[test]
+fn the_market_example_sorts_its_goods_and_fills_the_shown_rows() {
+    let mut ui = Ui::default();
+    let mut m = market::build(&mut ui, 1_000);
+    ui.push_modeless(m.root);
+    let frame = |ui: &mut Ui, m: &mut market::Market, input: UiInput| {
+        for event in step(ui, input) {
+            market::react(ui, m, event);
+        }
+        market::fill(ui, m);
+    };
+    frame(&mut ui, &mut m, UiInput::default());
+    frame(&mut ui, &mut m, UiInput::default());
+    let cell = ui.table_cell(m.table, 0, 0).unwrap();
+    assert_eq!(ui.text(cell), Some("Good 0"));
+
+    // Sort by price, highest first: click the header twice.
+    let header = ui.table_header(m.table, 2).unwrap();
+    let at = ui.rect(header).unwrap().center();
+    for _ in 0..2 {
+        for event in click(&mut ui, at, false) {
+            market::react(&mut ui, &mut m, event);
+        }
+        market::fill(&mut ui, &mut m);
+    }
+    assert_eq!(ui.table_sort(m.table), Some((2, UiSortDirection::Descending)));
+    assert!(m.goods.windows(2).all(|w| w[0].price >= w[1].price));
+    frame(&mut ui, &mut m, UiInput::default());
+    let price = ui.table_cell(m.table, 0, 2).unwrap();
+    assert_eq!(ui.text(price), Some(format!("{:.2}", m.goods[0].price).as_str()));
+
+    // Choosing a row names it and gives the sparkline its history.
+    let row = cell_center(&ui, m.table, 1, 0);
+    for event in click(&mut ui, row, false) {
+        market::react(&mut ui, &mut m, event);
+    }
+    assert_eq!(ui.text(m.status), Some(m.goods[1].name.as_str()));
+    assert_eq!(ui.series_len(m.trend, 0), Some(24));
+    // The prices got a value each frame.
+    assert!(ui.series_len(m.prices, 0).unwrap() >= 4);
+}
