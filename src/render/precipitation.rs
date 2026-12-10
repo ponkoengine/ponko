@@ -158,6 +158,9 @@ impl PrecipitationPass {
         eye: glam::Vec3,
         height: u32,
     ) {
+        // Tests count what preparing the pass allocates in a real frame.
+        #[cfg(test)]
+        let _precipitation_code = crate::three::lights::tests::marked();
         let Some(d) = draw else {
             self.instances = 0;
             return;
@@ -221,6 +224,9 @@ impl PrecipitationPass {
         if self.instances == 0 {
             return;
         }
+        // wgpu's recording of the draw is the library's, not the pass's.
+        #[cfg(test)]
+        let _wgpu = crate::three::lights::tests::unmarked();
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(1, &self.group, &[]);
         pass.draw(0..6, 0..self.instances);

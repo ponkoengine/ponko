@@ -225,3 +225,89 @@ fn a_camera_far_from_the_origin_sees_what_one_at_zero_does() {
     .unwrap();
     assert!(differs(&home, &other) > 0.03, "another place, another picture");
 }
+
+/// Allocations of whole drawn frames on the game's thread, after a warm-up,
+/// with the camera moving and turning and the intensity changing every
+/// frame: rain with a cover grid against the same scene without it. The
+/// graphics library's own allocations are in both; what precipitation adds
+/// must be nothing.
+#[test]
+fn falling_rain_allocates_nothing_per_frame() {
+    use crate::perf::GpuTiming;
+    use crate::render::{FrameStatus, MaterialDesc, MeshData, Model};
+    use crate::time::FrameTiming;
+    let per_frame = |rain: bool| -> Option<(f64, usize, usize)> {
+        let mut ctx = offscreen_ctx(SIZE)?;
+        if let Some(r) = ctx.gfx.renderer.as_mut() {
+            r.gpu_timing_pinned = false;
+        }
+        ctx.perf.set_gpu_timing(GpuTiming::Off);
+        let material = ctx.gfx.create_material(MaterialDesc::default());
+        let cube = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        // In front of the camera all along, so both runs draw the 3D frame.
+        let shown = ctx
+            .world
+            .spawn((crate::d3::Transform::at(vec3(0.0, 0.0, -5.0)), Model::new(cube)));
+        if rain {
+            let cover = PrecipitationCover::new(vec2(-10.0, -10.0), 1.0, 20, vec![f32::NEG_INFINITY; 400]);
+            ctx.scene3d.precipitation = Some(
+                Precipitation::rain()
+                    .with_cover(cover)
+                    .with_fade(1.0)
+                    .with_intensity(1.0),
+            );
+        }
+        let mut n = 0u32;
+        let mut frame = |ctx: &mut Ctx| {
+            n += 1;
+            ctx.begin_frame(FrameTiming {
+                dt: 1.0 / 60.0,
+                seconds: 1.0 / 60.0,
+                fixed_steps: 0,
+                alpha: 0.0,
+            });
+            let t = n as f32 / 60.0;
+            ctx.scene3d.camera.position = vec3(t.sin() * 30.0, 2.0, t * 5.0);
+            ctx.scene3d.camera.rotation = Quat::from_rotation_y(t * 3.0);
+            let ahead = ctx.scene3d.camera.position + ctx.scene3d.camera.forward() * 5.0;
+            if let Some(at) = ctx.world.get_mut::<crate::d3::Transform>(shown) {
+                at.position = ahead;
+            }
+            if let Some(p) = &mut ctx.scene3d.precipitation {
+                p.wind = vec2(t.cos() * 4.0, 1.0);
+            }
+            crate::systems::update_particles(ctx);
+            assert_eq!(ctx.render_frame(), FrameStatus::Offscreen);
+            let renderer = ctx.gfx.renderer.as_ref().expect("an offscreen renderer");
+            let _ = renderer.texture_for_test(0).0.poll(wgpu::PollType::wait_indefinitely());
+            ctx.gfx.discard_draws();
+            ctx.input.end_frame();
+        };
+        for _ in 0..60 {
+            frame(&mut ctx);
+        }
+        assert!(!rain || ctx.scene3d.weather.intensity > 0.0, "it rains");
+        let ((), [all, entered, own]) = crate::three::lights::tests::count_marked_allocations(|| {
+            for _ in 0..120 {
+                frame(&mut ctx);
+            }
+        });
+        Some((all as f64 / 120.0, entered, own))
+    };
+    let Some((with, entered, own)) = per_frame(true) else {
+        return;
+    };
+    let (without, _, _) = per_frame(false).unwrap();
+    eprintln!(
+        "allocations per drawn frame: {with:.2} with rain, {without:.2} without; the pass's own: {own} in {entered} calls"
+    );
+    // The pass itself (its uniform, the cover grid, the batch's copy)
+    // allocates nothing; the frame's other work is the same with or
+    // without rain, but for wgpu's recording of the uniform's copy.
+    assert!(entered >= 120, "the pass ran every frame: {entered}");
+    assert_eq!(own, 0, "the pass allocates nothing per frame");
+    assert!(
+        with <= without + 1.5,
+        "rain adds allocations: {with:.2} vs {without:.2} per frame"
+    );
+}
