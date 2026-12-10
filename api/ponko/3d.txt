@@ -4224,11 +4224,15 @@ pub fn ponko::gfx::Graphics::video_memory(&self) -> core::option::Option<ponko::
 pub fn ponko::gfx::Graphics::vsync(&self) -> bool
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::add_instance_cell(&mut self, ponko::render::InstanceBatch, &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color]) -> ponko::render::InstanceCell
+pub fn ponko::gfx::Graphics::instance_cell_custom(&self, ponko::render::InstanceCell, usize) -> core::option::Option<glam::f32::sse2::vec4::Vec4>
 pub fn ponko::gfx::Graphics::instance_cell_emissive(&self, ponko::render::InstanceCell, usize) -> core::option::Option<f32>
 pub fn ponko::gfx::Graphics::instance_cell_len(&self, ponko::render::InstanceCell) -> core::option::Option<usize>
 pub fn ponko::gfx::Graphics::instance_cell_state(&self, ponko::render::InstanceCell) -> ponko::streaming::AssetState
+pub fn ponko::gfx::Graphics::instance_cell_transform(&self, ponko::render::InstanceCell, usize) -> core::option::Option<glam::f32::sse2::mat4::Mat4>
 pub fn ponko::gfx::Graphics::replace_instance_cell(&mut self, ponko::render::InstanceCell, &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color]) -> bool
+pub fn ponko::gfx::Graphics::set_instance_cell_custom(&mut self, ponko::render::InstanceCell, usize, &[glam::f32::sse2::vec4::Vec4]) -> bool
 pub fn ponko::gfx::Graphics::set_instance_cell_emissive(&mut self, ponko::render::InstanceCell, usize, &[f32]) -> bool
+pub fn ponko::gfx::Graphics::set_instance_cell_transforms(&mut self, ponko::render::InstanceCell, usize, &[glam::f32::sse2::mat4::Mat4]) -> bool
 pub fn ponko::gfx::Graphics::stream_instance_cell(&mut self, ponko::render::InstanceBatch, ponko::streaming::Job<ponko::render::InstanceCellData>) -> ponko::render::InstanceCell
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::ambient_light2d(&self) -> core::option::Option<ponko::color::Color>
@@ -4289,9 +4293,13 @@ impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::create_instance_batch(&mut self, ponko::render::Mesh, &[glam::f32::sse2::mat4::Mat4], ponko::render::InstanceBatchOptions) -> ponko::render::InstanceBatch
 pub fn ponko::gfx::Graphics::create_instance_batch_levels(&mut self, &[ponko::render::InstanceLevel], &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color], ponko::render::InstanceBatchOptions) -> ponko::render::InstanceBatch
 pub fn ponko::gfx::Graphics::instance_batch_len(&self, ponko::render::InstanceBatch) -> core::option::Option<usize>
+pub fn ponko::gfx::Graphics::instance_custom(&self, ponko::render::InstanceBatch, usize) -> core::option::Option<glam::f32::sse2::vec4::Vec4>
 pub fn ponko::gfx::Graphics::instance_emissive(&self, ponko::render::InstanceBatch, usize) -> core::option::Option<f32>
+pub fn ponko::gfx::Graphics::instance_transform(&self, ponko::render::InstanceBatch, usize) -> core::option::Option<glam::f32::sse2::mat4::Mat4>
 pub fn ponko::gfx::Graphics::set_instance_batch_culling(&mut self, ponko::render::InstanceBatch, ponko::render::BatchCulling) -> bool
+pub fn ponko::gfx::Graphics::set_instance_custom(&mut self, ponko::render::InstanceBatch, usize, &[glam::f32::sse2::vec4::Vec4]) -> bool
 pub fn ponko::gfx::Graphics::set_instance_emissive(&mut self, ponko::render::InstanceBatch, usize, &[f32]) -> bool
+pub fn ponko::gfx::Graphics::set_instance_transforms(&mut self, ponko::render::InstanceBatch, usize, &[glam::f32::sse2::mat4::Mat4]) -> bool
 pub fn ponko::gfx::Graphics::update_instance_batch(&mut self, ponko::render::InstanceBatch, &[glam::f32::sse2::mat4::Mat4]) -> bool
 pub fn ponko::gfx::Graphics::update_instance_batch_colors(&mut self, ponko::render::InstanceBatch, &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color]) -> bool
 impl ponko::gfx::Graphics
@@ -12269,6 +12277,7 @@ pub fn ponko::render::InstanceCellData::is_empty(&self) -> bool
 pub fn ponko::render::InstanceCellData::len(&self) -> usize
 pub fn ponko::render::InstanceCellData::new(alloc::vec::Vec<glam::f32::sse2::mat4::Mat4>) -> Self
 pub fn ponko::render::InstanceCellData::with_colors(self, alloc::vec::Vec<ponko::color::Color>) -> Self
+pub fn ponko::render::InstanceCellData::with_custom(self, alloc::vec::Vec<glam::f32::sse2::vec4::Vec4>) -> Self
 pub fn ponko::render::InstanceCellData::with_emissive(self, alloc::vec::Vec<f32>) -> Self
 impl core::clone::Clone for ponko::render::InstanceCellData
 pub fn ponko::render::InstanceCellData::clone(&self) -> Self

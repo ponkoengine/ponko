@@ -17,9 +17,9 @@ use ponko::render::RenderTarget;
 #[cfg(feature = "3d")]
 use ponko::render::{
     AmbientOcclusion, AntiAliasing, BakeModel, BakedLighting, CloudQuality, ComputePass, DayNight, GlobalIllumination,
-    GpuBuffer, GraphicsQuality, InstanceBatchOptions, InstanceLevel, LightShaftMode, LodGroup, LodHysteresis, LodLevel,
-    LodPick, LodRenderer, LodShadow, Material, MaterialDesc, Mesh, MeshData, Model, ModelEmissive, ModelMaterial, Post,
-    ScreenEffect, Sky, SkyKit, TargetCamera, TargetEffect, Tonemap,
+    GpuBuffer, GraphicsQuality, InstanceBatch, InstanceBatchOptions, InstanceLevel, LightShaftMode, LodGroup,
+    LodHysteresis, LodLevel, LodPick, LodRenderer, LodShadow, Material, MaterialDesc, Mesh, MeshData, Model,
+    ModelEmissive, ModelMaterial, Post, ScreenEffect, Sky, SkyKit, TargetCamera, TargetEffect, Tonemap,
 };
 #[allow(unused_imports)]
 #[cfg(feature = "3d")]
@@ -2504,6 +2504,197 @@ fn instance_emissive_follows_the_given_order_and_resets_with_new_transforms() {
         ctx.gfx.free(batch);
         assert!(!ctx.gfx.set_instance_emissive(batch, 0, &[1.0]), "freed");
         assert_eq!(ctx.gfx.instance_emissive(batch, 0), None);
+    });
+}
+
+// ANCHOR: instance_custom
+const PALETTE: &str = include_str!("fixtures/shaders/instance-palette.wgsl");
+
+/// One mesh in two parts, marked by its vertex colours: red for the body,
+/// green for the trim (the top half).
+fn two_part_mesh() -> MeshData {
+    let mut mesh = MeshData::cube(1.0);
+    mesh.colors = mesh
+        .positions
+        .iter()
+        .map(|p| {
+            if p.y > 0.25 {
+                Color::rgb(0.0, 1.0, 0.0)
+            } else {
+                Color::rgb(1.0, 0.0, 0.0)
+            }
+        })
+        .collect();
+    mesh
+}
+
+fn painted_robots(ctx: &mut Ctx) -> InstanceBatch {
+    let shader = ctx.gfx.create_shader("palette", PALETTE);
+    let material = ctx.gfx.create_material(MaterialDesc::default().with_shader(shader));
+    let mesh = ctx.gfx.create_mesh(&two_part_mesh(), material);
+    let line: Vec<Mat4> = (0..4)
+        .map(|i| Mat4::from_translation(vec3(i as f32 * 2.0, 0.0, 0.0)))
+        .collect();
+    let robots = ctx
+        .gfx
+        .create_instance_batch(mesh, &line, InstanceBatchOptions::default());
+    // Each robot's body and trim, as palette entries: red and white, blue
+    // and yellow, yellow and blue, white and red.
+    let teams = [
+        vec4(0.0, 3.0, 0.0, 0.0),
+        vec4(1.0, 2.0, 0.0, 0.0),
+        vec4(2.0, 1.0, 0.0, 0.0),
+        vec4(3.0, 0.0, 0.0, 0.0),
+    ];
+    ctx.gfx.set_instance_custom(robots, 0, &teams);
+    // One changes team later: that instance alone is uploaded again.
+    ctx.gfx.set_instance_custom(robots, 2, &[teams[0]]);
+    // One steps forward: that instance alone is uploaded again, and its
+    // colours go with it.
+    let forward = Mat4::from_translation(vec3(2.0, 0.0, 1.0));
+    ctx.gfx.set_instance_transforms(robots, 1, &[forward]);
+    robots
+}
+// ANCHOR_END: instance_custom
+
+#[test]
+fn the_guides_robots_take_their_colours_and_moves() {
+    Game::new("robots", 1, 1).run_headless(1, |ctx| {
+        let robots = painted_robots(ctx);
+        assert_eq!(ctx.gfx.instance_custom(robots, 2), Some(vec4(0.0, 3.0, 0.0, 0.0)));
+        assert_eq!(
+            ctx.gfx.instance_transform(robots, 1),
+            Some(Mat4::from_translation(vec3(2.0, 0.0, 1.0)))
+        );
+    });
+}
+
+#[test]
+fn instance_transforms_move_copies_by_stable_index_and_keep_their_data() {
+    Game::new("moves", 1, 1).run_headless(2, |ctx| {
+        let material = ctx.gfx.default_material();
+        let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        // Out of cell order: far apart, the last first.
+        let at = [vec3(200.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0), vec3(100.0, 0.0, 0.0)].map(Mat4::from_translation);
+        let batch = ctx
+            .gfx
+            .create_instance_batch(mesh, &at, InstanceBatchOptions::default());
+        assert!(ctx.gfx.set_instance_emissive(batch, 0, &[0.5, 0.0, 2.0]));
+        assert!(ctx.gfx.set_instance_custom(batch, 2, &[vec4(7.0, 0.0, 0.0, 1.0)]));
+        let moved = [
+            Mat4::from_scale_rotation_translation(Vec3::splat(2.0), Quat::from_rotation_y(1.0), vec3(5.0, 1.0, 0.0)),
+            Mat4::from_translation(vec3(300.0, 0.0, 0.0)),
+        ];
+        assert!(ctx.gfx.set_instance_transforms(batch, 1, &moved));
+        assert_eq!(ctx.gfx.instance_transform(batch, 0), Some(at[0]), "not moved");
+        assert!(
+            ctx.gfx
+                .instance_transform(batch, 1)
+                .unwrap()
+                .abs_diff_eq(moved[0], 1e-6)
+        );
+        assert_eq!(ctx.gfx.instance_transform(batch, 2), Some(moved[1]));
+        assert_eq!(ctx.gfx.instance_transform(batch, 3), None);
+        // Each copy keeps its glow and its custom value where it went.
+        let glow: Vec<_> = (0..3).map(|i| ctx.gfx.instance_emissive(batch, i)).collect();
+        assert_eq!(glow, [Some(0.5), Some(0.0), Some(2.0)]);
+        assert_eq!(ctx.gfx.instance_custom(batch, 2), Some(vec4(7.0, 0.0, 0.0, 1.0)));
+        // Moved many times between frames: the last one wins.
+        for x in 0..5000 {
+            ctx.gfx
+                .set_instance_transforms(batch, 0, &[Mat4::from_translation(vec3(x as f32, 0.0, 0.0))]);
+        }
+        assert_eq!(
+            ctx.gfx.instance_transform(batch, 0),
+            Some(Mat4::from_translation(vec3(4999.0, 0.0, 0.0)))
+        );
+        ctx.gfx.free(batch);
+        assert!(!ctx.gfx.set_instance_transforms(batch, 0, &moved[..1]), "freed");
+        assert_eq!(ctx.gfx.instance_transform(batch, 0), None);
+    });
+}
+
+#[test]
+#[should_panic(expected = "instance transforms: first 2 + 2 transforms is past the 3 instances")]
+fn instance_transforms_past_the_instances_panic() {
+    Game::new("moves", 1, 1).run_headless(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        let batch = ctx
+            .gfx
+            .create_instance_batch(mesh, &[Mat4::IDENTITY; 3], InstanceBatchOptions::default());
+        ctx.gfx.set_instance_transforms(batch, 2, &[Mat4::IDENTITY; 2]);
+    });
+}
+
+#[test]
+#[should_panic(expected = "instances require finite affine transforms")]
+fn a_projective_instance_transform_panics() {
+    Game::new("moves", 1, 1).run_headless(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        let batch = ctx
+            .gfx
+            .create_instance_batch(mesh, &[Mat4::IDENTITY], InstanceBatchOptions::default());
+        let mut projective = Mat4::IDENTITY;
+        projective.x_axis.w = 1.0;
+        ctx.gfx.set_instance_transforms(batch, 0, &[projective]);
+    });
+}
+
+#[test]
+fn instance_custom_values_follow_the_given_order_and_reset_with_new_transforms() {
+    Game::new("custom", 1, 1).run_headless(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        let at = [vec3(200.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0), vec3(100.0, 0.0, 0.0)].map(Mat4::from_translation);
+        let batch = ctx
+            .gfx
+            .create_instance_batch(mesh, &at, InstanceBatchOptions::default());
+        assert_eq!(ctx.gfx.instance_custom(batch, 1), Some(Vec4::ZERO), "zero until set");
+        let values = [vec4(1.0, 2.0, 3.0, 4.0), Vec4::ZERO, vec4(-1.0, 0.5, 16_777_216.0, 0.0)];
+        assert!(ctx.gfx.set_instance_custom(batch, 0, &values));
+        let got: Vec<_> = (0..3).map(|i| ctx.gfx.instance_custom(batch, i)).collect();
+        assert_eq!(got, values.map(Some));
+        assert_eq!(ctx.gfx.instance_custom(batch, 3), None);
+        // Moving keeps them; new transforms set them back to zero.
+        assert!(ctx.gfx.set_instance_transforms(batch, 0, &at[1..2]));
+        assert_eq!(ctx.gfx.instance_custom(batch, 0), Some(values[0]));
+        assert!(ctx.gfx.update_instance_batch(batch, &at));
+        assert_eq!(
+            ctx.gfx.instance_custom(batch, 0),
+            Some(Vec4::ZERO),
+            "new transforms: back to zero"
+        );
+        ctx.gfx.free(batch);
+        assert!(!ctx.gfx.set_instance_custom(batch, 0, &[Vec4::ONE]), "freed");
+        assert_eq!(ctx.gfx.instance_custom(batch, 0), None);
+    });
+}
+
+#[test]
+#[should_panic(expected = "instance custom values: first 3 + 1 values is past the 3 instances")]
+fn instance_custom_values_past_the_instances_panic() {
+    Game::new("custom", 1, 1).run_headless(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        let batch = ctx
+            .gfx
+            .create_instance_batch(mesh, &[Mat4::IDENTITY; 3], InstanceBatchOptions::default());
+        ctx.gfx.set_instance_custom(batch, 3, &[Vec4::ONE]);
+    });
+}
+
+#[test]
+#[should_panic(expected = "instance custom values must be finite; pack integers as floats")]
+fn a_nan_instance_custom_value_panics() {
+    Game::new("custom", 1, 1).run_headless(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        let batch = ctx
+            .gfx
+            .create_instance_batch(mesh, &[Mat4::IDENTITY], InstanceBatchOptions::default());
+        ctx.gfx.set_instance_custom(batch, 0, &[vec4(f32::NAN, 0.0, 0.0, 0.0)]);
     });
 }
 

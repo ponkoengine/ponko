@@ -18,8 +18,8 @@ use std::sync::Arc;
 use super::pipeline_cache::{self, Features, MaterialCache, ModuleKey, TargetKey};
 use super::shader_checks::{self, end_scope, rejected};
 use super::{
-    DEPTH_FORMAT, HDR_FORMAT, INSTANCE_ATTRIBUTES, MOVED_ATTRIBUTES, PREVIOUS_POSITION_ATTRIBUTES, VERTEX_ATTRIBUTES,
-    Vertex,
+    CUSTOM_LAYOUT, DEPTH_FORMAT, HDR_FORMAT, INSTANCE_ATTRIBUTES, MOVED_ATTRIBUTES, PREVIOUS_POSITION_ATTRIBUTES,
+    VERTEX_ATTRIBUTES, Vertex,
 };
 use super::{Instancing, PipelineRole, ShaderVariant, Sides};
 use crate::render::capabilities::GpuLimits;
@@ -385,12 +385,15 @@ impl Shaders {
             .flat_map(|set| {
                 ShaderVariant::ALL
                     .into_iter()
-                    .filter(|&v| !set.built(v))
+                    .filter(|&v| set.has_own_set(v) && !set.built(v))
                     .map(move |v| (&***set, v))
             })
             .collect();
         build_variants(&todo, deadline);
-        let total = sets.len() * ShaderVariant::ALL.len();
+        let total = sets
+            .iter()
+            .map(|set| ShaderVariant::ALL.iter().filter(|&&v| set.has_own_set(v)).count())
+            .sum();
         let built = sets.iter().map(|set| set.built_count()).sum();
         (built, total)
     }
@@ -836,6 +839,10 @@ pub(super) struct ShaderPipelines {
     /// their entity's one instance record (a zero-stride instance buffer);
     /// built when first drawn (or by [`Renderer3D::warm_pipelines`]).
     pub(super) shared: [std::sync::OnceLock<Pipelines>; 2],
+    /// [`Instancing::Custom`]: CPU-path instances with custom values, for
+    /// a shader that reads them; built when first drawn. A shader that
+    /// doesn't read them draws such instances with its plain set.
+    pub(super) custom: [std::sync::OnceLock<Pipelines>; 2],
     /// The view model's cut-out held items (see `view_model.rs`), one per
     /// [`ShaderVariant::ALL`]: lit, cutting their own holes and writing
     /// their own depth. Built the first time one is drawn; never without
@@ -885,6 +892,8 @@ impl ShaderPipelines {
             Instancing::Plain => return &self.sides[side],
             Instancing::Crossfade => &self.fade[side],
             Instancing::Shared => &self.shared[side],
+            Instancing::Custom if !self.builder.custom => return &self.sides[side],
+            Instancing::Custom => &self.custom[side],
         };
         if drawing {
             let bit = 1u8 << variant_index(variant);
@@ -907,6 +916,7 @@ impl ShaderPipelines {
             sides: Sides::ALL.map(|sides| builder.timed_build(ShaderVariant::new(sides, Instancing::Plain), counters)),
             fade: Default::default(),
             shared: Default::default(),
+            custom: Default::default(),
             view_model_cutout: Default::default(),
             prepass_normals: Default::default(),
             drawn: std::sync::atomic::AtomicU8::new(self.drawn.load(std::sync::atomic::Ordering::Relaxed)),
@@ -959,7 +969,16 @@ impl ShaderPipelines {
             Instancing::Plain => true,
             Instancing::Crossfade => self.fade[side].get().is_some(),
             Instancing::Shared => self.shared[side].get().is_some(),
+            // A shader that doesn't read the custom value draws it with its
+            // plain set: it has no set of its own.
+            Instancing::Custom => self.builder.custom && self.custom[side].get().is_some(),
         }
+    }
+
+    /// Whether `variant` draws with a set of its own: all but the Custom
+    /// variants of a shader that doesn't read `ponko_instance_custom`.
+    pub(super) fn has_own_set(&self, variant: ShaderVariant) -> bool {
+        variant.instancing != Instancing::Custom || self.builder.custom
     }
 
     /// Builds every variant not built yet.
@@ -1096,6 +1115,54 @@ const LAYERS_OFF: &str = "const MATERIAL_LAYERS: bool = false;";
 const LAYERS_ON: &str = "const MATERIAL_LAYERS: bool = true;";
 
 pub(super) const MESH_MAIN: &str = include_str!("../mesh_main.wgsl");
+
+/// The vertex entry points of instances with custom values on the CPU
+/// path, added to the shaders that read them (see [`with_instance_custom`]).
+const MESH_CUSTOM: &str = include_str!("../mesh_custom.wgsl");
+
+/// What stands for `instance_vertex.wgsl` without instance storage
+/// (WebGL2): every instance's record is its own vertex's, and its custom
+/// value what the entry point set.
+pub(super) const NO_STATIC_INSTANCE: &str = "fn static_instance(v: VertexIn) -> VertexIn { return v; }\nfn ponko_static_instance_custom(v: VertexIn) -> vec4<f32> { return ponko_instance_custom_value; }";
+
+/// Whether the game's shader reads its instance's custom value
+/// (`ponko_instance_custom`): its pipelines then have a variant for
+/// instances with custom values on the CPU path ([`Instancing::Custom`]).
+pub(super) fn reads_instance_custom(user: &str) -> bool {
+    crate::render::shader_diagnostics::contract_tokens(user)
+        .iter()
+        .any(|t| t.0 == "ponko_instance_custom")
+}
+
+/// A composed material shader whose game code reads its instance's custom
+/// value: the value carried from the vertex to the fragment stage, each
+/// entry point reading it where its instance keeps it, and the entry
+/// points with it in a vertex buffer of its own. A shader that doesn't
+/// read it is composed without any of this, as before there were custom
+/// values.
+fn with_instance_custom(source: String) -> String {
+    let mut source = source
+        .replacen(
+            "    // INSTANCE_CUSTOM_VARYING\n",
+            "    @location(10) @interpolate(flat) custom: vec4<f32>,\n",
+            1,
+        )
+        .replace(
+            "    // INSTANCE_CUSTOM_READ\n",
+            "    ponko_instance_custom_value = ponko_static_instance_custom(in);\n",
+        )
+        .replace(
+            "    // INSTANCE_CUSTOM_OUT\n",
+            "    out.custom = ponko_instance_custom_value;\n",
+        )
+        .replacen(
+            "    // INSTANCE_CUSTOM_IN\n",
+            "    ponko_instance_custom_value = in.custom;\n",
+            1,
+        );
+    source.push_str(MESH_CUSTOM);
+    source
+}
 
 /// Projected decals in the mesh shader (see `Decal3D`), or the stand-in
 /// where the GPU has no texture slot for them.
@@ -1463,6 +1530,9 @@ pub(super) fn compose_material(user: &str, decals: bool, gi: bool) -> String {
         source.push_str("fn ponko_drawn_position(v: Vertex) -> vec3<f32> { return v.position; }\n");
     }
     source.push_str(&MESH_MAIN.replace("// STATIC_INSTANCE_HELPER", include_str!("instance_vertex.wgsl")));
+    if reads_instance_custom(user) {
+        source = with_instance_custom(source);
+    }
     source
 }
 
@@ -1479,10 +1549,7 @@ fn compose_storage(user: &str, decals: bool, gi: bool, storage: bool) -> String 
     if storage {
         source
     } else {
-        source.replace(
-            include_str!("instance_vertex.wgsl"),
-            "fn static_instance(v: VertexIn) -> VertexIn { return v; }",
-        )
+        source.replace(include_str!("instance_vertex.wgsl"), NO_STATIC_INSTANCE)
     }
 }
 
@@ -1710,6 +1777,7 @@ pub(super) fn build_pipelines(
         depth,
         past,
         crowd: false,
+        custom: source.contains("fn vs_main_custom("),
         cache,
         off_frame: None,
     };
@@ -1717,6 +1785,7 @@ pub(super) fn build_pipelines(
         sides: Sides::ALL.map(|sides| builder.timed_build(ShaderVariant::new(sides, Instancing::Plain), counters)),
         fade: Default::default(),
         shared: Default::default(),
+        custom: Default::default(),
         view_model_cutout: Default::default(),
         prepass_normals: Default::default(),
         drawn: Default::default(),
@@ -1749,6 +1818,11 @@ pub(super) struct SideBuilder {
     /// marker, and the motion vectors come from `vs_velocity_still` (the
     /// crowd's records as of the last frame), with no still variant.
     pub(super) crowd: bool,
+    /// Whether the module has the vertex entry points of instances with
+    /// custom values (its game code reads them, see
+    /// [`reads_instance_custom`]): only then is [`Instancing::Custom`]
+    /// built as its own variant.
+    pub(super) custom: bool,
     /// The driver's pipeline cache, where the backend has one (see
     /// `Renderer3D::open_pipeline_cache`).
     pub(super) cache: Option<wgpu::PipelineCache>,
@@ -1762,6 +1836,54 @@ impl SideBuilder {
     /// Whether it builds off the frame now.
     fn off_frame(&self) -> bool {
         self.off_frame.as_ref().is_some_and(|o| o.active())
+    }
+
+    /// The vertex buffers `variant` draws from: the mesh's vertices, the
+    /// instance records (zero-stride for a shared record and a crowd's
+    /// marker), and a crowd's corners' joints and weights, or each
+    /// instance's custom value ([`Instancing::Custom`]).
+    fn buffers(&self, variant: ShaderVariant) -> Vec<Option<wgpu::VertexBufferLayout<'static>>> {
+        let shared = variant.instancing.shared() || self.crowd;
+        let mut buffers = vec![
+            Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<Vertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &VERTEX_ATTRIBUTES,
+            }),
+            Some(wgpu::VertexBufferLayout {
+                array_stride: if shared { 0 } else { size_of::<Instance3D>() as u64 },
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &INSTANCE_ATTRIBUTES,
+            }),
+        ];
+        if self.crowd {
+            buffers.push(Some(super::crowds::INFLUENCE_LAYOUT));
+        } else if self.custom(variant) {
+            buffers.push(Some(CUSTOM_LAYOUT));
+        }
+        buffers
+    }
+
+    /// Whether `variant` draws instances' custom values from a buffer of
+    /// their own: its instancing says so and the module has the entry
+    /// points for it (its game code reads them). Without, such a variant
+    /// is built as a plain one.
+    fn custom(&self, variant: ShaderVariant) -> bool {
+        variant.instancing.custom() && self.custom && !self.crowd
+    }
+
+    /// `entry`, a vertex entry point of the plain variants, as `variant`
+    /// has it: the `_custom` one where it draws custom values.
+    fn vertex_entry(&self, entry: &'static str, variant: ShaderVariant) -> &'static str {
+        if !self.custom(variant) {
+            return entry;
+        }
+        match entry {
+            "vs_main" => "vs_main_custom",
+            "vs_shadow" => "vs_shadow_custom",
+            "vs_velocity_still" => "vs_velocity_still_custom",
+            other => other,
+        }
     }
 
     /// The pipeline of `role` in `variant` with a material's stencil state
@@ -1782,19 +1904,8 @@ impl SideBuilder {
         if role == PipelineRole::OpaqueCoverage && self.samples <= 1 {
             return None;
         }
-        let shared = variant.instancing.shared();
-        let buffers = [
-            Some(wgpu::VertexBufferLayout {
-                array_stride: size_of::<Vertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &VERTEX_ATTRIBUTES,
-            }),
-            Some(wgpu::VertexBufferLayout {
-                array_stride: if shared { 0 } else { size_of::<Instance3D>() as u64 },
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &INSTANCE_ATTRIBUTES,
-            }),
-        ];
+        let buffers = self.buffers(variant);
+        let buffers = &buffers[..];
         let blend = (role == PipelineRole::Transparent).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
         let targets = [Some(wgpu::ColorTargetState {
             format: HDR_FORMAT,
@@ -1806,9 +1917,9 @@ impl SideBuilder {
             layout: Some(&self.layout),
             vertex: wgpu::VertexState {
                 module: &self.module,
-                entry_point: Some(role.vertex_entry()),
+                entry_point: Some(self.vertex_entry(role.vertex_entry(), variant)),
                 compilation_options: Default::default(),
-                buffers: &buffers,
+                buffers,
             },
             primitive: wgpu::PrimitiveState {
                 cull_mode: variant.sides.cull(),
@@ -1856,19 +1967,8 @@ impl SideBuilder {
             (false, false) => Some("fs_main_cutout"),
             (false, true) => Some("fs_main_cutout_fade"),
         };
-        let shared = variant.instancing.shared();
-        let buffers = [
-            Some(wgpu::VertexBufferLayout {
-                array_stride: size_of::<Vertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &VERTEX_ATTRIBUTES,
-            }),
-            Some(wgpu::VertexBufferLayout {
-                array_stride: if shared { 0 } else { size_of::<Instance3D>() as u64 },
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &INSTANCE_ATTRIBUTES,
-            }),
-        ];
+        let buffers = self.buffers(variant);
+        let buffers = &buffers[..];
         let targets = [Some(wgpu::ColorTargetState {
             format: HDR_FORMAT,
             blend: None,
@@ -1879,9 +1979,9 @@ impl SideBuilder {
             layout: Some(&self.layout),
             vertex: wgpu::VertexState {
                 module: &self.module,
-                entry_point: Some(PipelineRole::OpaqueSolid.vertex_entry()),
+                entry_point: Some(self.vertex_entry(PipelineRole::OpaqueSolid.vertex_entry(), variant)),
                 compilation_options: Default::default(),
-                buffers: &buffers,
+                buffers,
             },
             primitive: wgpu::PrimitiveState {
                 cull_mode: variant.sides.cull(),
@@ -1920,23 +2020,10 @@ impl SideBuilder {
     /// depth the last drawn leaves its normal, as the opaque pass (equal
     /// depths) leaves its color. A crowd's set writes no normal there.
     pub(super) fn build_prepass_normals(&self, variant: ShaderVariant, cutout: bool) -> wgpu::RenderPipeline {
-        let shared = variant.instancing.shared() || self.crowd;
         let fade = variant.instancing.fades();
         let msaa = self.samples > 1;
-        let buffers = [
-            Some(wgpu::VertexBufferLayout {
-                array_stride: size_of::<Vertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &VERTEX_ATTRIBUTES,
-            }),
-            Some(wgpu::VertexBufferLayout {
-                array_stride: if shared { 0 } else { size_of::<Instance3D>() as u64 },
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &INSTANCE_ATTRIBUTES,
-            }),
-            self.crowd.then_some(super::crowds::INFLUENCE_LAYOUT),
-        ];
-        let buffers = if self.crowd { &buffers[..] } else { &buffers[..2] };
+        let buffers = self.buffers(variant);
+        let buffers = &buffers[..];
         let normals = Some(wgpu::ColorTargetState {
             format: crate::render::ssr::NORMALS_FORMAT,
             blend: None,
@@ -1978,7 +2065,7 @@ impl SideBuilder {
             layout: Some(&self.layout),
             vertex: wgpu::VertexState {
                 module: &self.module,
-                entry_point: Some(PipelineRole::Prepass.vertex_entry()),
+                entry_point: Some(self.vertex_entry(PipelineRole::Prepass.vertex_entry(), variant)),
                 compilation_options: Default::default(),
                 buffers,
             },
@@ -2027,7 +2114,7 @@ impl SideBuilder {
     pub(super) fn build(&self, variant: ShaderVariant) -> Pipelines {
         let cull = variant.sides.cull();
         let shared = variant.instancing.shared() || self.crowd;
-        let vs = PipelineRole::vertex_entry;
+        let vs = |role: PipelineRole| self.vertex_entry(role.vertex_entry(), variant);
         let fs = |role: PipelineRole| role.fragment_entry(variant.instancing);
         let (device, module, layout, shadow_layout, samples) = (
             &self.device,
@@ -2036,20 +2123,8 @@ impl SideBuilder {
             &self.shadow_layout,
             self.samples,
         );
-        let buffers = [
-            Some(wgpu::VertexBufferLayout {
-                array_stride: size_of::<Vertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &VERTEX_ATTRIBUTES,
-            }),
-            Some(wgpu::VertexBufferLayout {
-                array_stride: if shared { 0 } else { size_of::<Instance3D>() as u64 },
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &INSTANCE_ATTRIBUTES,
-            }),
-            self.crowd.then_some(super::crowds::INFLUENCE_LAYOUT),
-        ];
-        let buffers = if self.crowd { &buffers[..] } else { &buffers[..2] };
+        let buffers = self.buffers(variant);
+        let buffers = &buffers[..];
         let depth_format = self.depth;
         let depth = |write, compare, bias| {
             Some(wgpu::DepthStencilState {
@@ -2281,7 +2356,7 @@ impl SideBuilder {
             pipeline(
                 "3d still motion vectors",
                 layout,
-                "vs_velocity_still",
+                self.vertex_entry("vs_velocity_still", variant),
                 fs(PipelineRole::Velocity),
                 cull,
                 depth(false, wgpu::CompareFunction::Equal, Default::default()),

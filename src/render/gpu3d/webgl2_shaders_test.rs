@@ -52,6 +52,34 @@ fn surface(s: Surface) -> Surface {
     return out;
 }";
 
+/// A material reading each instance's custom value in both stages (the
+/// guide's palette, and a lift in `vertex`).
+const INSTANCE_CUSTOM: &str = concat!(
+    include_str!("../../../tests/fixtures/shaders/instance-palette.wgsl"),
+    "
+fn vertex(v: Vertex) -> Vertex {
+    var out = v;
+    out.position.y += ponko_instance_custom().w;
+    return out;
+}"
+);
+
+#[test]
+fn a_material_reading_instance_custom_values_has_custom_vertex_entry_points() {
+    let source = webgl2_material(INSTANCE_CUSTOM);
+    for entry in ["vs_main_custom", "vs_shadow_custom", "vs_velocity_still_custom"] {
+        assert!(source.contains(&format!("fn {entry}(")), "{entry}");
+    }
+    let entries = translate("instance custom values", &source, WEBGL2).expect("translates");
+    assert!(
+        entries.iter().any(|glsl| glsl.contains("location = 15")),
+        "the value is an attribute"
+    );
+    // The negative control: a shader that doesn't read it gets none of it.
+    let plain = webgl2_material("");
+    assert!(!plain.contains("vs_main_custom") && !plain.contains("@location(15)"));
+}
+
 /// The `compute` example's wave simulation (neighbours, the material's
 /// values, the cell's position).
 const RIPPLES: &str = "
@@ -132,6 +160,9 @@ fn webgl2_shaders() -> Vec<(&'static str, String)> {
         ("layered transmission", webgl2_material(crate::three::LAYERED_SHADER)),
         ("scene-reading material", webgl2_material(SCENE_READER)),
         ("material loading the depth", webgl2_material(DIRECT_LOAD)),
+        // Its `_custom` vertex entry points take the value as a vertex
+        // attribute (location 15) and pass it on as a flat varying.
+        ("instance custom values", webgl2_material(INSTANCE_CUSTOM)),
         (
             "effect stand-in",
             for_samples(&compose_effect(crate::three::EFFECT_STAND_IN), 1, true).into_owned(),

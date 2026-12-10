@@ -2339,6 +2339,11 @@ impl Renderer {
         self.three().write_instance_records(&queue, id, batch, changed);
     }
     #[cfg(feature = "3d")]
+    pub fn move_instances(&mut self, moves: impl FnOnce(&mut dyn FnMut(u32, crate::three::instances::Moved<'_>))) {
+        let (device, queue) = (self.device.clone(), self.queue.clone());
+        self.three().move_instances_gathered(&device, &queue, moves);
+    }
+    #[cfg(feature = "3d")]
     pub fn set_crowd(&mut self, id: u32, crowd: Option<&crate::three::crowd::CrowdData>) {
         let (device, queue) = (self.device.clone(), self.queue.clone());
         self.three().set_crowd(&device, &queue, id, crowd);

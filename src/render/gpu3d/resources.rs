@@ -1204,6 +1204,17 @@ pub(super) const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_
     7 => Float32x4, // tint
 ];
 
+/// An instance's custom value, in a vertex buffer of its own (see
+/// `Instancing::Custom`).
+pub(super) const CUSTOM_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![15 => Float32x4];
+
+/// The custom values' buffer: one `vec4<f32>` an instance.
+pub(super) const CUSTOM_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: 16,
+    step_mode: wgpu::VertexStepMode::Instance,
+    attributes: &CUSTOM_ATTRIBUTES,
+};
+
 /// A moved model for the motion pass: the instance, then last frame's model
 /// matrix.
 pub(super) const MOVED_ATTRIBUTES: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
