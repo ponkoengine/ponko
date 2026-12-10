@@ -4208,7 +4208,6 @@ pub fn ponko::gfx::Graphics::set_text_shaping(&mut self, ponko::text::TextShapin
 pub fn ponko::gfx::Graphics::set_texture_filter(&mut self, ponko::texture::Texture, ponko::texture::TextureFilter)
 pub fn ponko::gfx::Graphics::set_texture_mip_limit(&mut self, u32)
 pub fn ponko::gfx::Graphics::set_vsync(&mut self, bool)
-pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::sprite_count(&self) -> usize
 pub fn ponko::gfx::Graphics::text_image(&mut self, &str, ponko::text::Font, f32, ponko::color::Color) -> ponko::text::TextImage
 pub fn ponko::gfx::Graphics::text_shaping(&self) -> ponko::text::TextShaping
@@ -4324,6 +4323,7 @@ pub fn ponko::gfx::Graphics::reset_temporal_history(&mut self)
 pub fn ponko::gfx::Graphics::save_pipeline_cache(&self) -> core::io::error::Result<usize>
 pub fn ponko::gfx::Graphics::set_material_globals(&mut self, [glam::f32::sse2::vec4::Vec4; 16])
 pub fn ponko::gfx::Graphics::set_mesh_shadows(&mut self, ponko::render::Mesh, bool)
+pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::try_create_material(&mut self, ponko::render::MaterialDesc) -> core::result::Result<ponko::render::Material, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_mesh(&mut self, &ponko::render::MeshData, ponko::render::Material) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_plain_mesh(&mut self, &ponko::render::MeshData) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
