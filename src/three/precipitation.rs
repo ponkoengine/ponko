@@ -83,10 +83,21 @@ pub enum PrecipitationKind {
 /// [`Default`] is [`Precipitation::rain`]. Nothing is made or drawn while
 /// [`SceneSettings::precipitation`](crate::render::SceneSettings::precipitation)
 /// is `None` or the drawn intensity is 0. Otherwise it is one instanced draw
-/// of `ceil(intensity * count)` quads in the see-through pass, placed, lit and
-/// fogged in the vertex shader: no per-particle CPU work, upload or sort, and
-/// no allocation per frame. A cover map is uploaded once when it changes
+/// per view of `ceil(intensity * count)` quads (fewer from high up, see
+/// [`height_fade`](Self::height_fade)) in the see-through pass, placed, lit
+/// and fogged in the vertex shader: no per-particle CPU work, upload or sort,
+/// and no allocation per frame. A cover map is uploaded once when it changes
 /// (4 bytes a cell).
+///
+/// # Views
+///
+/// Every view draws its own, round its own camera: the main view, each
+/// window view ([`SceneSettings::views`](crate::render::SceneSettings::views))
+/// and each target camera, so a picture-in-picture view or a screenshot
+/// camera somewhere else sees the weather where it is. A target camera
+/// without particles ([`TargetCamera::with_particles`](crate::render::TargetCamera::with_particles)),
+/// a reflection probe's capture and an item icon draw none. The weather's
+/// state ([`Weather`]) is one for the scene.
 ///
 /// New fields may be added in any release: start from a preset or
 /// [`Default`] and use the `with_*` methods, or set the public fields of a

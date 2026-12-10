@@ -393,9 +393,10 @@ impl TargetCamera {
         self
     }
 
-    /// The same camera, drawing particles, trails and lines or not (its
-    /// camera's [`particles`](crate::d3::Camera::particles)). A camera
-    /// copied from the main one draws them as the main one does.
+    /// The same camera, drawing particles, trails, lines and the rain and
+    /// snow round it ([`Precipitation`](crate::render::Precipitation)) or
+    /// not (its camera's [`particles`](crate::d3::Camera::particles)). A
+    /// camera copied from the main one draws them as the main one does.
     ///
     /// ```no_run
     /// # use ponko::prelude::*;

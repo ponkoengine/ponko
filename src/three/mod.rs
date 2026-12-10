@@ -1216,7 +1216,8 @@ pub struct Camera3D {
     /// Draw particles, trails and lines. Default on. Turn it off for a
     /// [`TargetCamera`](crate::render::TargetCamera) that should show the
     /// scene without them (a security monitor, a map view): see
-    /// [`TargetCamera::with_particles`](crate::render::TargetCamera::with_particles).
+    /// [`TargetCamera::with_particles`](crate::render::TargetCamera::with_particles),
+    /// which also leaves out the rain and snow round that camera.
     pub particles: bool,
     /// Whether it draws `ctx.debug`'s 3D lines and labels: `Some(true)`
     /// always, `Some(false)` never. `None`, the default, keeps what cameras

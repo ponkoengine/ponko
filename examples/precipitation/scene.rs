@@ -18,11 +18,13 @@ pub struct Start {
     pub high: bool,
     /// A weather front: rain or snow on one side of the field only.
     pub front: bool,
+    /// A second view in the window's corner.
+    pub inset: bool,
 }
 
 impl Start {
-    /// `KIND` (`rain`, `snow`, `none`), `INTENSITY`, `STILL`, `HIGH` and
-    /// `FRONT`.
+    /// `KIND` (`rain`, `snow`, `none`), `INTENSITY`, `STILL`, `HIGH`,
+    /// `FRONT` and `INSET`.
     #[allow(dead_code)] // the headless test starts from `Default`
     pub fn from_env() -> Self {
         let var = |name| std::env::var(name).ok();
@@ -38,6 +40,7 @@ impl Start {
             still: var("STILL").is_some(),
             high: var("HIGH").is_some(),
             front: var("FRONT").is_some(),
+            inset: var("INSET").is_some(),
         }
     }
 }
@@ -50,6 +53,7 @@ impl Default for Start {
             still: false,
             high: false,
             front: false,
+            inset: false,
         }
     }
 }
@@ -174,6 +178,9 @@ pub fn setup(ctx: &mut Ctx, start: Start) -> Demo {
         // Falling from the first frame, not fading in.
         let at_once = ctx.scene3d.precipitation.clone().map(|p| p.with_fade(0.0));
         ctx.scene3d.weather.advance(at_once.as_ref(), 1.0 / 60.0);
+    }
+    if start.inset {
+        toggle_inset(ctx);
     }
     place_camera(ctx, &mut demo, 0.0);
     demo

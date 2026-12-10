@@ -98,6 +98,7 @@ fn a_front_and_a_high_camera_and_an_inset_view_run() {
         still: false,
         high: true,
         front: true,
+        inset: false,
     };
     run(start, 30, |ctx, demo, n| {
         let p = ctx.scene3d.precipitation.as_ref().expect("rain");

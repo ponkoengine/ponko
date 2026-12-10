@@ -14,8 +14,9 @@
 //!   `cargo run --release --example precipitation --features 3d`
 //!
 //! For measuring, `KIND=rain|snow|none`, `INTENSITY=0.25`, `STILL=1` (a
-//! fixed camera, the clock held at noon), `HIGH=1`, `FRONT=1` and
-//! `SIZE=2560x1440` (the window) start it that way, at once:
+//! fixed camera, the clock held at noon), `HIGH=1`, `FRONT=1`, `INSET=1`
+//! and `SIZE=1280x720` (the window, in logical pixels) start it that way,
+//! at once:
 //! `PONKO_BENCH=600 KIND=rain INTENSITY=1 STILL=1 cargo run --release
 //! --example precipitation --features 3d`.
 
