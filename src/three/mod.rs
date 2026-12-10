@@ -1803,6 +1803,11 @@ pub(crate) struct Assets3D {
     pub reuse_mesh_id: Option<u32>,
     /// Each mesh's estimated GPU bytes (`asset_inventory`), by id; 0 once freed.
     pub mesh_bytes: Vec<u64>,
+    /// The material of each mesh drawn with one material over all its
+    /// triangles, by slot (`Graphics::update_mesh` keeps it); `None` for a
+    /// mesh of several parts, or freed. Shorter than `bounds` when the last
+    /// ones have none.
+    pub mesh_materials: Vec<Option<Material>>,
     /// How many times a glTF file was parsed for a scene
     /// (`Graphics::load_node_meshes`): spawns of an unchanged file don't.
     pub gltf_scene_parses: u64,

@@ -763,6 +763,9 @@ mod long_run_render_test;
 mod mesh_arena_render_test;
 
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod mesh_update_render_test;
+
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod ray_query_prototype_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod ray_tracing_probe_render_test;
