@@ -163,6 +163,13 @@ pub use steam_messages::{SteamLobby, SteamLobbyVisibility};
 #[cfg(feature = "steam")]
 pub use steam_transport::{steam_lobby_from_args, steam_wait_for_invite};
 
+fn too_large(len: usize, limit: usize) -> String {
+    format!(
+        "lockstep input is {len} bytes (the limit is {limit}, Net::input_limit); \
+         send a smaller input or raise ServeOptions::max_input_bytes"
+    )
+}
+
 /// The most players in one session.
 pub const MAX_PLAYERS: usize = 8;
 /// The ordinary lockstep input limit in bytes. [`Net::serve`] can accept
@@ -950,26 +957,24 @@ impl Net {
     /// with serde as JSON). The last call before that tick wins, and the
     /// input is cleared after it's sent: set it every frame for held keys.
     ///
+    /// In a server-ordered session ([`Net::serve`]) an input can be up to
+    /// [`ServeOptions::max_input_bytes`] long: larger ones travel in several
+    /// packets and run in one tick once the server has all of it. While
+    /// earlier inputs still wait for the server, a new one waits too
+    /// ([`try_set_input_bytes`](Self::try_set_input_bytes) says so).
+    ///
     /// # Panics
-    /// If serialization fails, the encoded input exceeds [`Self::input_limit`],
-    /// or the server-ordered input queue is full.
+    /// If serialization fails, or the encoded input exceeds
+    /// [`input_limit`](Self::input_limit).
     pub fn set_input<T: Serialize>(&mut self, input: &T) {
-        assert!(
-            !self.input_queue_full(),
-            "lockstep input queue is full; wait for earlier inputs to run"
-        );
         self.pending.clear();
         serde_json::to_writer(&mut self.pending, input)
             .expect("Net::send: input serialization failed; fix the input type serializer");
-        let len = self.pending.len();
-        let limit = self.input_limit();
+        let (len, limit) = (self.pending.len(), self.input_limit());
         if len > limit {
             self.pending.clear();
+            panic!("{}", too_large(len, limit));
         }
-        assert!(
-            len <= limit,
-            "lockstep input is {len} bytes (the limit is {limit}); send a smaller input"
-        );
     }
 
     /// Like [`set_input`](Self::set_input), with bytes you encode yourself.
@@ -982,37 +987,37 @@ impl Net {
     ///
     /// # Panics
     ///
-    /// If `input` exceeds [`Self::input_limit`] or the server-ordered input
-    /// queue is full. Use [`Self::try_set_input_bytes`] to handle either case.
+    /// If `input` exceeds [`input_limit`](Self::input_limit). Use
+    /// [`try_set_input_bytes`](Self::try_set_input_bytes) to handle that.
     pub fn set_input_bytes(&mut self, input: &[u8]) {
-        if let Err(error) = self.try_set_input_bytes(input) {
-            panic!("{error}");
-        }
+        let limit = self.input_limit();
+        assert!(input.len() <= limit, "{}", too_large(input.len(), limit));
+        self.pending.clear();
+        self.pending.extend_from_slice(input);
     }
 
-    /// Sets this player's input bytes for the next eligible tick.
+    /// [`set_input_bytes`](Self::set_input_bytes) that refuses an input
+    /// instead of panicking, for large commands that must not be lost.
     ///
     /// # Errors
     ///
-    /// Returns [`io::ErrorKind::InvalidInput`] if the input exceeds
-    /// [`Self::input_limit`], or [`io::ErrorKind::WouldBlock`] if the
-    /// server-ordered input queue is full. A rejected input leaves the
-    /// previously set input in place.
+    /// [`io::ErrorKind::InvalidInput`] if the input exceeds
+    /// [`input_limit`](Self::input_limit), and [`io::ErrorKind::WouldBlock`]
+    /// if earlier inputs of a server-ordered session still wait for the
+    /// server, so this one would wait too: try again next frame. Either
+    /// way the input set before stays.
     pub fn try_set_input_bytes(&mut self, input: &[u8]) -> io::Result<()> {
         let limit = self.input_limit();
         if input.len() > limit {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!(
-                    "lockstep input is {} bytes (the limit is {limit}); send a smaller input",
-                    input.len()
-                ),
+                too_large(input.len(), limit),
             ));
         }
-        if self.input_queue_full() {
+        if !self.input_queue_has_room(input.len()) {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
-                "lockstep input queue is full; wait for earlier inputs to run",
+                "earlier lockstep inputs still wait for the server; try again next frame",
             ));
         }
         self.pending.clear();

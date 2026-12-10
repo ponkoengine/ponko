@@ -182,7 +182,10 @@ fn large_commands_arrive_atomically_under_loss_during_a_join() {
             });
         }
         if late.is_none() && v.s.nets[1].pending_inputs().iter().any(|p| p.bytes().len() == limit) {
-            assert!(v.s.seen[0].iter().all(|tick| tick[player].len() != limit), "upload still in flight");
+            assert!(
+                v.s.seen[0].iter().all(|tick| tick[player].len() != limit),
+                "upload still in flight"
+            );
             late = Some(v.join());
         }
         if v.s.ticks.iter().all(|&t| t > before + 85) {
@@ -190,7 +193,9 @@ fn large_commands_arrive_atomically_under_loss_during_a_join() {
         }
     }
     let late = late.expect("joined during the maximum-sized upload");
-    let seen: Vec<_> = v.s.seen[0][before as usize..].iter().enumerate()
+    let seen: Vec<_> = v.s.seen[0][before as usize..]
+        .iter()
+        .enumerate()
         .filter_map(|(k, tick)| (!tick[player].is_empty()).then_some((before + k as u64, &tick[player])))
         .collect();
     // The session was already sending its ordinary test inputs.
@@ -202,9 +207,111 @@ fn large_commands_arrive_atomically_under_loss_during_a_join() {
     let large_tick = ordered.last().unwrap().0;
     assert!(v.s.first[late] <= large_tick && large_tick < v.s.ticks[late]);
     let other = v.s.nets[2].player();
-    assert!(v.s.seen[0][before as usize..large_tick as usize].iter().any(|tick| tick[other] == b"x"));
-    assert!(v.s.nets.iter().all(|net| net.state() == NetState::Running && net.desync().is_none()));
+    assert!(
+        v.s.seen[0][before as usize..large_tick as usize]
+            .iter()
+            .any(|tick| tick[other] == b"x")
+    );
+    assert!(
+        v.s.nets
+            .iter()
+            .all(|net| net.state() == NetState::Running && net.desync().is_none())
+    );
     assert!(v.s.net.lock().unwrap().largest <= crate::net::PACKET);
+    v.s.assert_agree();
+}
+
+#[test]
+fn a_player_cut_off_mid_upload_rejoins_and_sends_a_large_command_again() {
+    let limit = 64 * 1024;
+    let options = ServeOptions::default()
+        .with_dedicated(true)
+        .with_max_players(4)
+        .with_max_input_bytes(limit);
+    let mut v = served_with_options(options, 2, 0, None, &[]);
+    v.s.nets[0] = std::mem::take(&mut v.s.nets[0]).timeout(Duration::from_millis(400));
+    v.s.run_to(20);
+    v.s.script(|n| {
+        n.delay = 2;
+        n.jitter = 3;
+        n.loss_per_mille = 100;
+    });
+    let gone = 1;
+    let player = v.s.nets[gone].player();
+    let token = v.s.nets[gone].token().expect("a token once welcomed");
+    let command = |mark: u8| {
+        let mut bytes: Vec<u8> = (0..limit).map(|k| (k % 253) as u8).collect();
+        bytes[0] = mark;
+        bytes
+    };
+    // Steps every endpoint, with `send` choosing endpoint `i`'s input.
+    let step = |v: &mut Served, send: &mut dyn FnMut(usize, &mut Net)| {
+        v.s.tick_clock();
+        for i in 0..v.s.nets.len() {
+            v.s.advance_with_input(i, |n, _| send(i, n));
+        }
+    };
+    let old = command(b'O');
+    let mut sent = false;
+    let parts = |v: &Served| {
+        let log = &v.s.net.lock().unwrap().log;
+        log.iter()
+            .filter(|d| d.from == addr(gone) && d.bytes.len() > 1200)
+            .count()
+    };
+    // Its link goes while the server holds part of a large command.
+    for _ in 0..200 {
+        step(&mut v, &mut |i, n| {
+            if i == gone && !sent && n.try_set_input_bytes(&old).is_ok() {
+                sent = true;
+            }
+        });
+        if parts(&v) >= 4 {
+            break;
+        }
+    }
+    assert!(parts(&v) >= 4, "the upload started");
+    v.s.script(|n| {
+        n.cut_off.insert(addr(gone));
+    });
+    let cut = v.s.ticks[0];
+    v.s.run_peer_to(0, cut + 40);
+    assert!(!v.s.nets[0].is_present(player), "the server dropped the silent player");
+
+    // With the token, from a new address, it gets its slot back and sends
+    // a large command again.
+    let counter = Outside::default();
+    let captures = v.captures.clone();
+    let c = counter.clone();
+    let back = v.s.add_joiner(move |n| tune(n, &c, &captures, false).rejoin(token));
+    v.s.outside[back] = Some(counter.clone());
+    v.counters.push(counter);
+    let new = command(b'N');
+    let mut sent = false;
+    let target = v.s.ticks[0] + 120;
+    for _ in 0..3000 {
+        step(&mut v, &mut |i, n| {
+            if i == back && n.state() == NetState::Running && !sent && n.try_set_input_bytes(&new).is_ok() {
+                sent = true;
+            }
+        });
+        if v.s.ticks[0] >= target && v.s.ticks[back] >= target {
+            break;
+        }
+    }
+    assert_eq!(v.s.nets[back].player(), player, "its old slot");
+    let commands: Vec<_> = v.s.seen[0].iter().filter(|tick| tick[player].len() == limit).collect();
+    assert_eq!(commands.len(), 1, "only the new command ran");
+    assert_eq!(commands[0][player], new);
+    for i in [0, 2, back] {
+        assert_eq!(
+            v.s.nets[i].state(),
+            NetState::Running,
+            "endpoint {i}: {:?}",
+            v.s.errors()
+        );
+        assert!(v.s.nets[i].desync().is_none());
+    }
     v.s.assert_agree();
 }
 

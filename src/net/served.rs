@@ -227,6 +227,17 @@ fn part_sender(id: u64, len: usize) -> Box<join::Transfer> {
     sender
 }
 
+/// Room for one more input of `len` bytes in a queue of `count` inputs, of
+/// which `large` bytes are in inputs over [`MAX_INPUT_BYTES`]. Large inputs
+/// may queue up to twice the limit: one on its way and the next.
+fn queue_room(count: usize, large: usize, len: usize, limit: usize) -> bool {
+    count < MAX_QUEUED && (len <= MAX_INPUT_BYTES || large + len <= 2 * limit)
+}
+
+fn large_bytes<'a>(inputs: impl Iterator<Item = &'a [u8]>) -> usize {
+    inputs.map(<[u8]>::len).filter(|&len| len > MAX_INPUT_BYTES).sum()
+}
+
 fn served_tick_limit(input_limit: usize) -> usize {
     // Always room for a maximum-sized input and at least a packet's worth
     // of ordinary entries, even if some slots changed this tick.
@@ -942,6 +953,8 @@ pub(super) struct Server {
     /// The bodies of the ticks built, from `base`, while a client may need them.
     ticks: VecDeque<Vec<u8>>,
     large_bytes: usize,
+    /// The last tick too large for one packet.
+    last_large: Option<u64>,
     base: u64,
     spare: Vec<Vec<u8>>,
     spare_inputs: Vec<Vec<u8>>,
@@ -1018,6 +1031,7 @@ impl Server {
             tokens: vec![0; options.max_players],
             ticks: VecDeque::with_capacity(4 * POOL),
             large_bytes: 0,
+            last_large: None,
             base: 0,
             spare: tick_buffers(),
             spare_inputs: input_buffers(POOL),
@@ -1488,7 +1502,9 @@ impl Server {
         // just now: they leave in this one.
         self.drops.clear();
         self.drops.append(&mut self.dropping);
-        if !self.options.dedicated && !turn.pending.is_empty() {
+        if self.options.dedicated {
+            turn.pending.clear();
+        } else if !turn.pending.is_empty() && self.host_has_room(turn.pending.len()) {
             let mut data = self
                 .spare_inputs
                 .pop()
@@ -1496,8 +1512,8 @@ impl Server {
             data.clear();
             data.extend_from_slice(turn.pending);
             self.host.push_back(Queued { tick, data });
+            turn.pending.clear();
         }
-        turn.pending.clear();
         self.build(tick);
         if let Some(body) = self.ticks.back() {
             apply(
@@ -1578,7 +1594,18 @@ impl Server {
         self.joined.clear();
         let host = usize::from(!self.options.dedicated);
         let n = self.remotes.len() + host;
-        let limit = served_tick_limit(self.options.max_input_bytes);
+        // A tick too large for one packet only once every client has the
+        // last one: a player sending large commands waits for the slowest
+        // download instead of every client falling further behind, and the
+        // ticks in between stay packet-sized.
+        let large_ok = self
+            .last_large
+            .is_none_or(|t| self.remotes.iter().all(|r| !r.member || r.acked > t));
+        let limit = if large_ok {
+            served_tick_limit(self.options.max_input_bytes)
+        } else {
+            TICK_BUDGET
+        };
         if n > 0 {
             let start = self.rotate % n;
             self.rotate = self.rotate.wrapping_add(1);
@@ -1604,8 +1631,14 @@ impl Server {
         }
         if body.len() > TICK_BUDGET {
             self.large_bytes += body.len();
+            self.last_large = Some(tick);
         }
         self.ticks.push_back(body);
+    }
+
+    fn host_has_room(&self, len: usize) -> bool {
+        let large = large_bytes(self.host.iter().map(|q| q.data.as_slice()));
+        queue_room(self.host.len(), large, len, self.options.max_input_bytes)
     }
 
     /// Bounds the large history even when a client keeps answering without
@@ -1741,7 +1774,11 @@ impl Server {
             (r.addr, r.next_seq, r.delay)
         };
         let mut t = from.max(self.base);
-        for _ in 0..packets.max(1) {
+        for k in 0..packets.max(1) {
+            // A large tick goes in parts (`send_tick_parts`).
+            if k > 0 && self.ticks[(t - self.base) as usize].len() > TICK_BUDGET {
+                break;
+            }
             self.begin(TICKS);
             self.out.extend_from_slice(&next_seq.to_le_bytes());
             self.out.push(delay.min(u32::from(u8::MAX)) as u8);
@@ -1762,7 +1799,7 @@ impl Server {
             }
             self.out[count_at] = count;
             self.emit(addr);
-            if t >= to || count == 0 {
+            if t >= to {
                 break;
             }
         }
@@ -2631,6 +2668,11 @@ impl Client {
         self.server
     }
 
+    fn has_room(&self, len: usize) -> bool {
+        let large = large_bytes(self.pending.iter().map(|p| p.bytes.as_slice()));
+        queue_room(self.pending.len(), large, len, self.input_limit)
+    }
+
     /// Records an input set before a tick that runs now: it asks for the
     /// newest tick the server sent plus the delay.
     fn queue_input(&mut self, input: &[u8], tick: u64) {
@@ -2667,11 +2709,13 @@ impl Net {
         }
     }
 
-    pub(super) fn input_queue_full(&self) -> bool {
+    /// Whether an input of `len` bytes would go out with the next tick, or
+    /// wait for the inputs before it.
+    pub(super) fn input_queue_has_room(&self, len: usize) -> bool {
         match &self.served {
-            Some(Served::Server(s)) => s.host.len() >= MAX_QUEUED,
-            Some(Served::Client(c)) => c.pending.len() >= MAX_QUEUED,
-            None => false,
+            Some(Served::Server(s)) => s.options.dedicated || s.host_has_room(len),
+            Some(Served::Client(c)) => c.has_room(len),
+            None => true,
         }
     }
 
@@ -3183,7 +3227,8 @@ fn client_ready(
         let p = c.pending.remove(0);
         recycle(&mut c.spare_inputs, p.bytes, MAX_INPUT_BYTES);
     }
-    if !pending.is_empty() {
+    // With the queue full the input waits for a later tick.
+    if !pending.is_empty() && c.has_room(pending.len()) {
         c.queue_input(pending, tick);
         pending.clear();
     }
@@ -3267,13 +3312,28 @@ mod tests {
         });
         let mut spare = Vec::new();
         let mut body = Vec::new();
-        assert_eq!(take_input(&mut queue, 1, 4, &mut body, TICK_BUDGET, &mut spare), None, "not due yet");
-        assert_eq!(take_input(&mut queue, 1, 5, &mut body, TICK_BUDGET, &mut spare), Some((false, 10)));
+        assert_eq!(
+            take_input(&mut queue, 1, 4, &mut body, TICK_BUDGET, &mut spare),
+            None,
+            "not due yet"
+        );
+        assert_eq!(
+            take_input(&mut queue, 1, 5, &mut body, TICK_BUDGET, &mut spare),
+            Some((false, 10))
+        );
         assert_eq!(body.len(), ENTRY + 10);
         // The next one is late by now; a full tick defers it again.
         let mut full = vec![0; TICK_BUDGET - ENTRY - 5];
-        assert_eq!(take_input(&mut queue, 1, 6, &mut full, TICK_BUDGET, &mut spare), None, "no room");
-        assert_eq!(take_input(&mut queue, 1, 7, &mut body, TICK_BUDGET, &mut spare), Some((true, 10)), "late");
+        assert_eq!(
+            take_input(&mut queue, 1, 6, &mut full, TICK_BUDGET, &mut spare),
+            None,
+            "no room"
+        );
+        assert_eq!(
+            take_input(&mut queue, 1, 7, &mut body, TICK_BUDGET, &mut spare),
+            Some((true, 10)),
+            "late"
+        );
         assert!(queue.is_empty());
         assert_eq!(spare.len(), 2, "buffers are kept for reuse");
     }
@@ -3322,9 +3382,18 @@ mod tests {
         server.remotes.push(r);
 
         for (from, connection, seq, index) in [
-            (addr(2), 9, 0, 0), (addr(1), 8, 0, 0), (addr(1), 9, 1, 0), (addr(1), 9, 0, u32::MAX),
+            (addr(2), 9, 0, 0),
+            (addr(1), 8, 0, 0),
+            (addr(1), 9, 1, 0),
+            (addr(1), 9, 0, u32::MAX),
         ] {
-            server.receive(from, &part_packet(ORDER_PART, connection, seq, 2, limit, index), now, 0, &mut log);
+            server.receive(
+                from,
+                &part_packet(ORDER_PART, connection, seq, 2, limit, index),
+                now,
+                0,
+                &mut log,
+            );
             assert!(server.remotes[0].order_parts.is_none());
         }
         let first = part_packet(ORDER_PART, 9, 0, 2, limit, 0);
@@ -3339,7 +3408,13 @@ mod tests {
         let too_large = part_packet(ORDER_PART, 9, 0, 2, limit + 1, 0);
         server.receive(addr(1), &too_large, now, 0, &mut log);
         assert!(server.remotes.is_empty());
-        assert_eq!(server.dropping[0].reason, DropReason::InputTooLarge { bytes: limit + 1, limit });
+        assert_eq!(
+            server.dropping[0].reason,
+            DropReason::InputTooLarge {
+                bytes: limit + 1,
+                limit
+            }
+        );
         let rejection = network.lock().unwrap().log.last().unwrap().bytes.clone();
         let mut c = Client::new(port(&network, 1), addr(0), 1, 7, 3, now);
         c.receive(addr(0), &rejection, now, &mut log);
@@ -3350,7 +3425,10 @@ mod tests {
         r.connection = 10;
         server.remotes.push(r);
         server.receive(addr(1), &first, now, 0, &mut log);
-        assert!(server.remotes[0].order_parts.is_none(), "the old connection cannot seed a rejoin");
+        assert!(
+            server.remotes[0].order_parts.is_none(),
+            "the old connection cannot seed a rejoin"
+        );
     }
 
     #[test]
@@ -3384,15 +3462,28 @@ mod tests {
         let mut remote = Remote::new(SocketAddr::from(([127, 0, 0, 1], 1)), 1, 3, s.epoch);
         remote.member = true;
         s.remotes.push(remote);
-        for tick in 0..3 {
-            s.host.push_back(Queued { tick, data: vec![1; options.max_input_bytes] });
+        for _ in 0..3 {
+            s.host.push_back(Queued {
+                tick: 0,
+                data: vec![1; options.max_input_bytes],
+            });
+        }
+        let mut sizes = Vec::new();
+        for tick in 0..5 {
             s.remotes[0].queue(tick, vec![2; MAX_INPUT_BYTES], tick);
             s.build(tick);
             let body = s.ticks.back().unwrap();
-            assert!(body.len() > TICK_BUDGET);
-            assert_eq!(entries(body).count(), 2);
             assert!(valid_body(body, options.max_players, options.max_input_bytes));
+            assert!(entries(body).any(|(p, e)| p == 1 && matches!(e, Entry::Input(i) if i.len() == MAX_INPUT_BYTES)));
+            sizes.push(body.len() > TICK_BUDGET);
+            if tick == 2 {
+                // The client got the large tick 0 only now.
+                s.remotes[0].acked = 1;
+            }
         }
+        // The second large tick waits until the client has the first; the
+        // other player's input goes in every tick meanwhile.
+        assert_eq!(sizes, [true, false, false, true, false]);
     }
 
     #[test]
