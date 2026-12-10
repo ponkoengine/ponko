@@ -179,10 +179,12 @@ impl Capture {
         };
         let job = match game {
             Some(game) => {
+                // The game writes its state straight after the blob's
+                // header: one copy of it, sealed on the job.
                 let (ecs, hash) = super::desync::with_sections(WorldHashParts::of(world), &sections);
-                let mut bytes = Vec::new();
-                game.capture(world, &mut bytes);
-                spawn(Box::new(move || blob(KIND_GAME, present, tick, (ecs, &hash), &bytes)))
+                let mut out = header(KIND_GAME, present, tick, (ecs, &hash));
+                game.capture(world, &mut out);
+                spawn(Box::new(move || seal(out)))
             }
             None => {
                 // Only a copy here; the hash, the save and the arrangement
@@ -197,11 +199,12 @@ impl Capture {
                     drop(capture);
                     let save = SaveFormat::Binary.encode(&save);
                     let arrangement = lz4_flex::compress_prepend_size(&arrangement);
-                    let mut payload = Vec::with_capacity(8 + save.len() + arrangement.len());
-                    payload.extend_from_slice(&(save.len() as u64).to_le_bytes());
-                    payload.extend_from_slice(&save);
-                    payload.extend_from_slice(&arrangement);
-                    blob(KIND_WORLD, present, tick, (ecs, &hash), &payload)
+                    let mut out = header(KIND_WORLD, present, tick, (ecs, &hash));
+                    out.reserve(8 + save.len() + arrangement.len());
+                    out.extend_from_slice(&(save.len() as u64).to_le_bytes());
+                    out.extend_from_slice(&save);
+                    out.extend_from_slice(&arrangement);
+                    seal(out)
                 }))
             }
         };
@@ -224,25 +227,42 @@ impl Capture {
     }
 }
 
-fn blob(kind: u8, present: u8, tick: u64, (ecs, hash): (u64, &WorldHashParts), payload: &[u8]) -> Vec<u8> {
-    let mut body = Vec::with_capacity(24 + hash.parts.len() * 24 + payload.len());
-    body.extend_from_slice(&hash.total.to_le_bytes());
-    body.extend_from_slice(&(hash.parts.len().min(u16::MAX as usize) as u16).to_le_bytes());
-    for (name, h) in hash.parts.iter().take(u16::MAX as usize) {
-        let name = &name.as_bytes()[..name.len().min(255)];
-        body.push(name.len() as u8);
-        body.extend_from_slice(name);
-        body.extend_from_slice(&h.to_le_bytes());
-    }
-    body.extend_from_slice(&ecs.to_le_bytes());
-    body.extend_from_slice(payload);
-    let mut out = Vec::with_capacity(23 + body.len());
+/// Where the checksum is in a blob, and where what it covers starts.
+const SUM_AT: usize = 4 + 3 + 8;
+const BODY_AT: usize = SUM_AT + 8;
+
+/// A blob's header up to the payload, with room for the checksum
+/// ([`seal`] writes it once the payload follows).
+fn header(kind: u8, present: u8, tick: u64, (ecs, hash): (u64, &WorldHashParts)) -> Vec<u8> {
+    let mut out = Vec::with_capacity(BODY_AT + 18 + hash.parts.len() * 24);
     out.extend_from_slice(MAGIC);
     out.extend([LAYOUT, kind, present]);
     out.extend_from_slice(&tick.to_le_bytes());
-    out.extend_from_slice(&checksum(&body).to_le_bytes());
-    out.extend_from_slice(&body);
+    out.extend_from_slice(&[0; 8]);
+    out.extend_from_slice(&hash.total.to_le_bytes());
+    out.extend_from_slice(&(hash.parts.len().min(u16::MAX as usize) as u16).to_le_bytes());
+    for (name, h) in hash.parts.iter().take(u16::MAX as usize) {
+        let name = &name.as_bytes()[..name.len().min(255)];
+        out.push(name.len() as u8);
+        out.extend_from_slice(name);
+        out.extend_from_slice(&h.to_le_bytes());
+    }
+    out.extend_from_slice(&ecs.to_le_bytes());
     out
+}
+
+/// Writes the checksum of everything after it into a blob.
+fn seal(mut out: Vec<u8>) -> Vec<u8> {
+    let sum = checksum(&out[BODY_AT..]);
+    out[SUM_AT..BODY_AT].copy_from_slice(&sum.to_le_bytes());
+    out
+}
+
+#[cfg(test)]
+fn blob(kind: u8, present: u8, tick: u64, hash: (u64, &WorldHashParts), payload: &[u8]) -> Vec<u8> {
+    let mut out = header(kind, present, tick, hash);
+    out.extend_from_slice(payload);
+    seal(out)
 }
 
 /// A blob opened by the joiner.
@@ -266,10 +286,11 @@ pub(crate) enum Payload {
 }
 
 impl Arrival {
-    /// Opens a blob, checking everything a damaged one could get wrong.
-    pub(super) fn open(blob: &[u8], tick: u64) -> Result<Arrival, String> {
+    /// Opens a blob, checking everything a damaged one could get wrong. A
+    /// game's own state stays in the blob's memory (no second copy).
+    pub(super) fn open(mut blob: Vec<u8>, tick: u64) -> Result<Arrival, String> {
         let damaged = |what: &str| format!("the state from the host arrived damaged ({what}); join again");
-        let mut r = super::Reader(blob);
+        let mut r = super::Reader(&blob);
         if r.take(4) != Some(&MAGIC[..]) || r.u8() != Some(LAYOUT) {
             return Err(damaged("not a lockstep state of this version"));
         }
@@ -296,7 +317,11 @@ impl Arrival {
         .ok_or_else(|| damaged("cut off"))?;
         let world = r.u64().ok_or_else(|| damaged("cut off"))?;
         let payload = match kind {
-            KIND_GAME => Payload::Game(r.0.to_vec()),
+            KIND_GAME => {
+                let at = blob.len() - r.0.len();
+                blob.drain(..at);
+                Payload::Game(blob)
+            }
             KIND_WORLD => {
                 let len = r.u64().filter(|&n| n <= MAX_STATE).ok_or_else(|| damaged("cut off"))?;
                 let save = r.take(len as usize).ok_or_else(|| damaged("cut off"))?.to_vec();
@@ -439,14 +464,22 @@ impl Download {
     }
 }
 
+/// Chunks a transfer keeps track of at once: those in flight from the first
+/// unacknowledged one, so its bookkeeping stays this size for any state.
+const SPAN: usize = super::WINDOW;
+
 /// The host's side of a transfer to one joiner.
 pub(super) struct Transfer {
     pub(super) capture: u32,
     pub(super) tick: u64,
     /// The blob, once encoded.
     pub(super) bytes: Option<std::sync::Arc<Vec<u8>>>,
-    acked: Vec<bool>,
-    sent_at: Vec<Option<Instant>>,
+    /// Chunks in the blob.
+    count: u32,
+    /// Chunk `i` in `base..base + SPAN` is acknowledged: bit `i % SPAN`.
+    acked: [u64; SPAN / 64],
+    /// When chunk `i` in `base..base + SPAN` was sent last: slot `i % SPAN`.
+    sent_at: [Option<Instant>; SPAN],
     /// The first chunk not acknowledged.
     pub(super) base: u32,
 }
@@ -457,52 +490,103 @@ impl Transfer {
             capture,
             tick,
             bytes: None,
-            acked: Vec::new(),
-            sent_at: Vec::new(),
+            count: 0,
+            acked: [0; SPAN / 64],
+            sent_at: [None; SPAN],
             base: 0,
         }
     }
 
     pub(super) fn ready(&mut self, bytes: std::sync::Arc<Vec<u8>>, chunk: usize) {
-        let count = bytes.len().div_ceil(chunk);
-        self.acked = vec![false; count];
-        self.sent_at = vec![None; count];
+        self.count = u32::try_from(bytes.len().div_ceil(chunk)).unwrap_or(u32::MAX);
         self.bytes = Some(bytes);
     }
 
     /// Every chunk is acknowledged.
     pub(super) fn done(&self) -> bool {
-        self.bytes.is_some() && self.base as usize == self.acked.len()
+        self.bytes.is_some() && self.base == self.count
+    }
+
+    /// The end of the chunks tracked now.
+    fn end(&self) -> u32 {
+        self.base.saturating_add(SPAN as u32).min(self.count)
+    }
+
+    fn is_acked(&self, i: u32) -> bool {
+        let slot = i as usize % SPAN;
+        self.acked[slot / 64] >> (slot % 64) & 1 != 0
+    }
+
+    /// Marks chunk `i` (tracked) acknowledged; whether it wasn't yet.
+    fn mark(&mut self, i: u32) -> bool {
+        let slot = i as usize % SPAN;
+        let fresh = self.acked[slot / 64] >> (slot % 64) & 1 == 0;
+        self.acked[slot / 64] |= 1 << (slot % 64);
+        fresh
     }
 
     /// The joiner has every chunk before `base`, and those whose bit is set
-    /// in `bits` after it.
-    pub(super) fn ack(&mut self, base: u32, bits: &[u8]) {
-        let base = (base as usize).min(self.acked.len());
-        for a in &mut self.acked[self.base as usize..base.max(self.base as usize)] {
-            *a = true;
+    /// in `bits` after it. Returns how many chunks that acknowledged anew.
+    /// Only chunks in flight count: the joiner can't have others.
+    pub(super) fn ack(&mut self, base: u32, bits: &[u8]) -> u32 {
+        let end = self.end();
+        let mut fresh = 0;
+        for i in self.base..base.min(end) {
+            fresh += u32::from(self.mark(i));
         }
-        for (i, a) in self.acked.iter_mut().skip(base).take(bits.len() * 8).enumerate() {
-            if bits[i / 8] >> (i % 8) & 1 != 0 {
-                *a = true;
+        for k in 0..bits.len() * 8 {
+            let Some(i) = u32::try_from(k).ok().and_then(|k| base.checked_add(k)) else {
+                break;
+            };
+            if i >= end {
+                break;
+            }
+            if i >= self.base && bits[k / 8] >> (k % 8) & 1 != 0 {
+                fresh += u32::from(self.mark(i));
             }
         }
-        while self.acked.get(self.base as usize) == Some(&true) {
+        // Chunks passed free their slots for the ones entering the window.
+        while self.base < self.count && self.is_acked(self.base) {
+            let slot = self.base as usize % SPAN;
+            self.acked[slot / 64] &= !(1 << (slot % 64));
+            self.sent_at[slot] = None;
             self.base += 1;
         }
+        fresh
     }
 
-    /// The chunks to send now: in the window from the first unacknowledged
-    /// one, those never sent or sent `resend` ago. Marks them sent.
-    pub(super) fn due(&mut self, now: Instant, window: usize, resend: Duration, out: &mut Vec<u32>) {
+    /// The chunks to send now, at most `max`: in the `window` (at most the
+    /// span) from the first unacknowledged one, those never sent or sent
+    /// `resend` ago. Marks them sent and returns how many were sent before
+    /// (lost, or slow).
+    pub(super) fn due(
+        &mut self,
+        now: Instant,
+        window: usize,
+        resend: Duration,
+        max: usize,
+        out: &mut Vec<u32>,
+    ) -> usize {
         out.clear();
-        let end = (self.base as usize + window).min(self.acked.len());
-        for i in self.base as usize..end {
-            if !self.acked[i] && self.sent_at[i].is_none_or(|t| now - t >= resend) {
-                self.sent_at[i] = Some(now);
-                out.push(i as u32);
+        let mut again = 0;
+        let end = self.base.saturating_add(window.min(SPAN) as u32).min(self.count);
+        for i in self.base..end {
+            if out.len() >= max {
+                break;
             }
+            let slot = i as usize % SPAN;
+            if self.is_acked(i) {
+                continue;
+            }
+            match self.sent_at[slot] {
+                Some(t) if now - t < resend => continue,
+                Some(_) => again += 1,
+                None => {}
+            }
+            self.sent_at[slot] = Some(now);
+            out.push(i);
         }
+        again
     }
 }
 
@@ -517,16 +601,16 @@ mod tests {
             parts: vec![("Pos".into(), 4), ("resource:Score".into(), 5)],
         };
         let b = blob(KIND_GAME, 0b101, 77, (8, &hash), b"state");
-        let a = Arrival::open(&b, 77).unwrap();
+        let a = Arrival::open(b.clone(), 77).unwrap();
         assert_eq!((a.tick, a.present, &a.hash, a.world), (77, 0b101, &hash, 8));
         assert!(matches!(a.payload, Payload::Game(ref s) if s == b"state"));
         for i in [0, 5, 8, b.len() - 1] {
             let mut bad = b.clone();
             bad[i] ^= 1;
-            assert!(Arrival::open(&bad, 77).is_err(), "byte {i}");
+            assert!(Arrival::open(bad, 77).is_err(), "byte {i}");
         }
-        assert!(Arrival::open(&b[..b.len() - 1], 77).is_err());
-        assert!(Arrival::open(&b, 78).is_err(), "another tick");
+        assert!(Arrival::open(b[..b.len() - 1].to_vec(), 77).is_err());
+        assert!(Arrival::open(b, 78).is_err(), "another tick");
     }
 
     #[test]
@@ -547,15 +631,41 @@ mod tests {
         t.ready(std::sync::Arc::new(vec![0; 10]), chunk);
         let now = Instant::now();
         let mut due = Vec::new();
-        t.due(now, 2, Duration::from_millis(50), &mut due);
+        let resend = Duration::from_millis(50);
+        assert_eq!(t.due(now, 2, resend, usize::MAX, &mut due), 0);
         assert_eq!(due, [0, 1], "the window");
-        t.due(now, 2, Duration::from_millis(50), &mut due);
+        t.due(now, 2, resend, usize::MAX, &mut due);
         assert!(due.is_empty(), "sent, not due again yet");
-        t.ack(0, &[0b10]);
+        assert_eq!(t.ack(0, &[0b10]), 1);
         assert_eq!(t.base, 0);
-        t.ack(1, &[0b10]);
+        assert_eq!(t.due(now + resend, 3, resend, 1, &mut due), 1, "chunk 0 again");
+        assert_eq!(due, [0], "at most one");
+        assert_eq!(t.ack(1, &[0b10]), 2);
         assert_eq!(t.base, 3);
         assert!(t.done());
         assert!(Download::new(1, 3, MAX_STATE + 1, chunk).is_none());
+    }
+
+    #[test]
+    fn a_transfer_of_many_chunks_slides_its_window_to_the_end() {
+        let chunk = 10;
+        let mut t = Transfer::new(1, 0);
+        t.ready(std::sync::Arc::new(vec![0; chunk * 1000 + 3]), chunk);
+        let (now, mut due, mut sent) = (Instant::now(), Vec::new(), 0);
+        while !t.done() {
+            t.due(now, usize::MAX, Duration::from_secs(1), usize::MAX, &mut due);
+            assert!(!due.is_empty() && due.len() <= SPAN, "the span at most");
+            sent += due.len();
+            // The odd chunks arrive first, then the rest.
+            let base = t.base;
+            let mut bits = [0u8; SPAN / 8];
+            for &i in due.iter().filter(|&&i| i % 2 == 1) {
+                let k = (i - base) as usize;
+                bits[k / 8] |= 1 << (k % 8);
+            }
+            t.ack(base, &bits);
+            t.ack(due.last().unwrap() + 1, &[]);
+        }
+        assert_eq!(sent, 1001, "every chunk once");
     }
 }
