@@ -654,6 +654,8 @@ mod known_content_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod material_layers_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod mesh_levels_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod normal_map_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod prompt_row_render_test;

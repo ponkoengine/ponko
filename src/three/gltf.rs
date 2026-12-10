@@ -3132,4 +3132,159 @@ mod tests {
         .unwrap();
         assert_eq!(err, "no models/my tri.bin");
     }
+
+    /// The cooked two-material ball of `tests/fixtures/cook-lods` (three
+    /// levels of detail), its JSON changed by `edit`.
+    fn cooked_ball(edit: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/cook-lods/cooked/ball.glb");
+        let bytes = std::fs::read(path).unwrap();
+        let len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        let mut json: serde_json::Value = serde_json::from_slice(&bytes[20..20 + len]).unwrap();
+        edit(&mut json);
+        let mut text = serde_json::to_vec(&json).unwrap();
+        while !text.len().is_multiple_of(4) {
+            text.push(b' ');
+        }
+        let bin = &bytes[20 + len..];
+        let mut out = b"glTF".to_vec();
+        out.extend(2u32.to_le_bytes());
+        out.extend(((12 + 8 + text.len() + bin.len()) as u32).to_le_bytes());
+        out.extend((text.len() as u32).to_le_bytes());
+        out.extend(b"JSON");
+        out.extend(text);
+        out.extend(bin);
+        out
+    }
+
+    fn load_ball(bytes: &[u8]) -> Result<Loaded, String> {
+        load("ball.glb", bytes, &mut |n| Err(format!("no {n}")), &|_| false)
+    }
+
+    #[test]
+    fn cooked_levels_are_read_per_material_with_their_errors() {
+        let loaded = load_ball(&cooked_ball(|_| {})).unwrap();
+        assert_eq!(loaded.levels.len(), 3);
+        let json = gltf_json_of(&cooked_ball(|_| {}));
+        let errors = |p: usize| -> Vec<f32> {
+            json["meshes"][0]["primitives"][p]["extensions"]["PONKO_lod"]["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e.as_f64().unwrap() as f32)
+                .collect()
+        };
+        let (top, bottom) = (errors(0), errors(1));
+        let mut before = loaded.data.indices.len();
+        for (k, level) in loaded.levels.iter().enumerate() {
+            // Both materials, in the full mesh's order, covering the indices.
+            let materials: Vec<usize> = level.parts.iter().map(|(_, m)| *m).collect();
+            assert_eq!(materials, loaded.parts.iter().map(|(_, m)| *m).collect::<Vec<_>>());
+            assert_eq!(level.parts[0].1, loaded.parts[0].1);
+            assert_eq!(level.parts.last().unwrap().0.end as usize, level.indices.len());
+            assert!(
+                level
+                    .indices
+                    .iter()
+                    .all(|&i| (i as usize) < loaded.data.positions.len())
+            );
+            // Each material's triangles come from its own corners.
+            for ((range, _), (full, _)) in level.parts.iter().zip(&loaded.parts) {
+                let own: std::collections::HashSet<u32> = loaded.data.indices[full.start as usize..full.end as usize]
+                    .iter()
+                    .copied()
+                    .collect();
+                assert!(
+                    level.indices[range.start as usize..range.end as usize]
+                        .iter()
+                        .all(|i| own.contains(i))
+                );
+            }
+            assert!(
+                level.indices.len() * 10 <= before * 6,
+                "level {k}: {before} -> {}",
+                level.indices.len()
+            );
+            before = level.indices.len();
+            // The file's error is its worst primitive's (its node isn't scaled).
+            assert!(
+                (level.error - top[k].max(bottom[k])).abs() < 1e-6,
+                "level {k}: {}",
+                level.error
+            );
+        }
+        // load_mesh's own data is the full mesh as before.
+        assert_eq!(loaded.data.indices.len(), 2 * 3312);
+    }
+
+    /// The JSON chunk of a GLB.
+    fn gltf_json_of(bytes: &[u8]) -> serde_json::Value {
+        let len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        serde_json::from_slice(&bytes[20..20 + len]).unwrap()
+    }
+
+    #[test]
+    fn a_scaled_or_mirrored_node_scales_the_errors_and_keeps_the_winding() {
+        // How many of the cheapest level's triangles face the way their
+        // corners' normals do (outward): mirroring must not turn any.
+        let facing = |loaded: &Loaded| {
+            let cheapest = loaded.levels.last().unwrap();
+            let p = &loaded.data.positions;
+            cheapest
+                .indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .filter(|t| {
+                    let n = (p[t[1] as usize] - p[t[0] as usize]).cross(p[t[2] as usize] - p[t[0] as usize]);
+                    let along: Vec3 = t.iter().map(|&i| loaded.data.normals[i as usize]).sum();
+                    n.dot(along) > 0.0
+                })
+                .count()
+        };
+        let plain = load_ball(&cooked_ball(|_| {})).unwrap();
+        let outward = facing(&plain);
+        let triangles = plain.levels.last().unwrap().indices.len() / 3;
+        assert!(outward * 100 >= triangles * 95, "{outward} of {triangles}");
+        for scale in [[2.0, 2.0, 2.0], [-2.0, 1.0, 1.0]] {
+            let loaded = load_ball(&cooked_ball(|json| {
+                json["nodes"][0]["scale"] = serde_json::json!(scale)
+            }))
+            .unwrap();
+            for (level, before) in loaded.levels.iter().zip(&plain.levels) {
+                assert!(
+                    (level.error - 2.0 * before.error).abs() < 1e-5,
+                    "{scale:?}: {} vs {}",
+                    level.error,
+                    before.error
+                );
+            }
+            assert_eq!(facing(&loaded), outward, "{scale:?}");
+        }
+    }
+
+    #[test]
+    fn broken_levels_are_errors_naming_the_extension() {
+        type Edit = fn(&mut serde_json::Value);
+        let edits: [(&str, Edit); 4] = [
+            ("names an accessor", |j| {
+                j["meshes"][0]["primitives"][0]["extensions"]["PONKO_lod"]["indices"][0] = 999.into()
+            }),
+            ("isn't a number of 0 or more", |j| {
+                j["meshes"][0]["primitives"][0]["extensions"]["PONKO_lod"]["errors"][1] = (-1.0).into()
+            }),
+            ("different number", |j| {
+                j["meshes"][0]["primitives"][0]["extensions"]["PONKO_lod"]["errors"] = serde_json::json!([0.1]);
+            }),
+            // Accessor 0 holds positions (VEC3), not indices.
+            ("can't be read", |j| {
+                j["meshes"][0]["primitives"][0]["extensions"]["PONKO_lod"]["indices"][0] = 0.into()
+            }),
+        ];
+        for (needle, edit) in edits {
+            let err = load_ball(&cooked_ball(edit))
+                .err()
+                .unwrap_or_else(|| panic!("{needle}: loaded"));
+            assert!(err.contains("PONKO_lod") && err.contains(needle), "{needle}: {err}");
+        }
+    }
 }
