@@ -1,11 +1,18 @@
-//! The crowd example headless: its 10,000 people are made as one crowd,
-//! and every two seconds an update hands the crowd the next section
-//! cheering (the game side of crowds: no window or GPU).
+//! The crowd examples headless (the game side of crowds: no window or
+//! GPU): the plaza's 10,000 people are made as one crowd, and every two
+//! seconds an update hands the crowd the next section cheering; the
+//! meadow's five kinds of animals, rigs built in code, graze untouched
+//! but for colour changes in place while the birds are updated every
+//! frame. Then the API of a character's tint and custom value.
 #![cfg(feature = "3d")]
 
 #[path = "../examples/crowd.rs"]
 #[allow(dead_code)]
 mod example;
+
+#[path = "../examples/crowd_animals.rs"]
+#[allow(dead_code)]
+mod animals;
 
 #[test]
 fn the_crowd_example_makes_its_crowd_and_cheers_section_by_section() {
@@ -17,6 +24,24 @@ fn the_crowd_example_makes_its_crowd_and_cheers_section_by_section() {
     assert_eq!(plaza.section, 2);
     let cheering = plaza.people.iter().filter(|p| p.clip == 1).count();
     assert_eq!(cheering, example::PEOPLE / 5, "one section of five cheers");
+}
+
+#[test]
+fn the_animal_example_makes_a_crowd_per_kind_and_only_updates_the_birds() {
+    let world = animals::game().run_headless(5 * 60);
+    let meadow = world.resource::<animals::Meadow>();
+    let names: Vec<&str> = meadow.herds.iter().map(|h| h.kind.name).collect();
+    assert_eq!(names, ["sheep", "cow", "deer", "crow", "gull"]);
+    for herd in &meadow.herds {
+        assert_eq!(herd.members.len(), herd.kind.count, "{}", herd.kind.name);
+    }
+    // Two kinds of birds, updated on each of 300 frames.
+    assert_eq!(meadow.updates, 2 * 300);
+    // Three kinds of grazers recoloured in place at 2 s and 4 s.
+    assert_eq!(meadow.recolors, 3 * 2);
+    // The birds moved: none is where it started.
+    let crows = &meadow.herds[3];
+    assert!(crows.members.iter().all(|b| b.transform.w_axis.y > 10.0), "in the air");
 }
 
 mod looks {
