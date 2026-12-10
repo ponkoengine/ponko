@@ -1020,7 +1020,11 @@ impl Ui {
         };
         let parsed = self.text(hex).and_then(|t| t.trim().parse::<Color>().ok());
         self.pickers.list[i].synced = None;
+        // The text names the colour it shows (rounded to 8 bits): nothing
+        // was typed, so the exact colour stays.
+        let shown = self.pickers.list[i].color.to_rgba8();
         if let Some(color) = parsed
+            && color.to_rgba8() != shown
             && self.apply_color(i, color)
         {
             self.color_sent(i, true, true);
