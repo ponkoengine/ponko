@@ -783,7 +783,7 @@ fn environment_light(s: Surface, f0: vec3<f32>) -> vec3<f32> {
 // from behind: the sun at `sun` (its shadows and clouds applied) on its
 // back side, part of it scattered forward toward the viewer looking into
 // the light, and the sky's light from behind it.
-fn translucent_light(s: Surface, sun: f32) -> vec3<f32> {
+fn ponko_translucent_light(s: Surface, sun: f32) -> vec3<f32> {
     let l = frame.sun_dir.xyz;
     let back = max(dot(-s.normal, l), 0.0);
     // Diffuse through a thin layer, and a forward lobe around the light.

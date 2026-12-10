@@ -118,6 +118,8 @@ impl PluralCategory {
     /// use ponko::locale::PluralCategory;
     /// assert_eq!(PluralCategory::Few.name(), "few");
     /// ```
+    ///
+    /// Also what [`Display`](std::fmt::Display) writes.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -148,6 +150,12 @@ impl PluralCategory {
             "other" => PluralCategory::Other,
             _ => return None,
         })
+    }
+}
+
+impl std::fmt::Display for PluralCategory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
     }
 }
 
@@ -1511,6 +1519,20 @@ fn pseudo(text: &str, out: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plural_category_display_is_its_name() {
+        for v in [
+            PluralCategory::Zero,
+            PluralCategory::One,
+            PluralCategory::Two,
+            PluralCategory::Few,
+            PluralCategory::Many,
+            PluralCategory::Other,
+        ] {
+            assert_eq!(v.to_string(), v.name());
+        }
+    }
 
     #[test]
     fn placeholders_escapes_and_unknown_arguments() {

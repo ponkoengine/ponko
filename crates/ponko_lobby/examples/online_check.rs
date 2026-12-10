@@ -133,6 +133,8 @@ fn run() -> io::Result<()> {
                     return Ok(());
                 }
                 MessageEvent::Disconnected(_, reason) => return Err(fail(format!("the host is gone: {reason}"))),
+                // A kind of event added later: nothing this check waits for.
+                _ => {}
             }
         }
         if Instant::now() > deadline {
