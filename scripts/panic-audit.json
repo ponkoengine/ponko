@@ -3257,6 +3257,12 @@
     "reason": "The renderer's read-back, its only caller, passes exactly w * h depths (view[..w*h*4] cast to f32); moved here from new() unchanged.",
     "site": "src/three/occlusion.rs:51"
   },
+  "src/three/planet/globe.rs:1245786035cf983b": {
+    "classification": "forwarded-error",
+    "construction": "panic!(\"ponko: Planet::new: {e}\")",
+    "reason": "Planet::new re-raises try_new's error, whose message names the field that doesn't fit and its valid range; documented under Panics, tested by new_names_a_bad_resolution in tests/planet.rs",
+    "site": "src/three/planet/globe.rs:700"
+  },
   "src/three/post.rs:ca854b5d77ec04cc": {
     "classification": "caller-contract",
     "construction": "assert!( (2..=64).contains(&n), \"a lookup table has 2 to 64 steps per color, not {n}\" )",
