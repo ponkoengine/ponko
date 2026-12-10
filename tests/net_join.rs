@@ -244,6 +244,30 @@ fn join_cost() {
         let host = seen.stats[0].expect("host stats");
         let joiner = seen.stats[2].expect("joiner stats");
         let tick = Duration::from_secs_f64(1.0 / hz);
+        // Where the capture's game-thread time goes, on the same world.
+        let mut world = World::new();
+        world.reflect::<Rock>();
+        world.spawn_batch((0..rocks).map(|i| {
+            (Rock {
+                at: vec2(i as f32, 0.0),
+                kind: i as u32 % 5,
+            },)
+        }));
+        let t = Instant::now();
+        let _ = ponko::reflect::WorldHashParts::of(&world);
+        let hash = t.elapsed();
+        let t = Instant::now();
+        let save = world.save();
+        let saved = t.elapsed();
+        let t = Instant::now();
+        let mut arrangement = Vec::new();
+        world.save_arrangement(&mut arrangement);
+        let arranged = t.elapsed();
+        drop(save);
+        println!(
+            "{rocks} entities, capture parts: hash {hash:.2?}, world save {saved:.2?}, arrangement {arranged:.2?} ({} KiB)",
+            arrangement.len() / 1024
+        );
         println!(
             "{rocks} entities: state {} KiB; host capture {:.2?} (game thread), encode {:.2?} (job); \
              joiner download {:.2?}, load {:.2?}, catch-up {:.2?} for {} ticks; \

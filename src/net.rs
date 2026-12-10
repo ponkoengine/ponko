@@ -431,7 +431,7 @@ impl std::fmt::Debug for Net {
 fn random_secret() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u64(0x5EC2_E7);
+    h.write_u64(0x005E_C2E7);
     h.finish()
 }
 

@@ -4202,7 +4202,6 @@ pub fn ponko::gfx::Graphics::set_text_shaping(&mut self, ponko::text::TextShapin
 pub fn ponko::gfx::Graphics::set_texture_filter(&mut self, ponko::texture::Texture, ponko::texture::TextureFilter)
 pub fn ponko::gfx::Graphics::set_texture_mip_limit(&mut self, u32)
 pub fn ponko::gfx::Graphics::set_vsync(&mut self, bool)
-pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::sprite_count(&self) -> usize
 pub fn ponko::gfx::Graphics::text_image(&mut self, &str, ponko::text::Font, f32, ponko::color::Color) -> ponko::text::TextImage
 pub fn ponko::gfx::Graphics::text_shaping(&self) -> ponko::text::TextShaping
@@ -4318,6 +4317,7 @@ pub fn ponko::gfx::Graphics::reset_temporal_history(&mut self)
 pub fn ponko::gfx::Graphics::save_pipeline_cache(&self) -> core::io::error::Result<usize>
 pub fn ponko::gfx::Graphics::set_material_globals(&mut self, [glam::f32::sse2::vec4::Vec4; 16])
 pub fn ponko::gfx::Graphics::set_mesh_shadows(&mut self, ponko::render::Mesh, bool)
+pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::try_create_material(&mut self, ponko::render::MaterialDesc) -> core::result::Result<ponko::render::Material, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_mesh(&mut self, &ponko::render::MeshData, ponko::render::Material) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_plain_mesh(&mut self, &ponko::render::MeshData) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
@@ -6273,6 +6273,20 @@ impl core::fmt::Debug for ponko::net::NetState
 pub fn ponko::net::NetState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::net::NetState
 impl core::marker::StructuralPartialEq for ponko::net::NetState
+#[non_exhaustive] pub enum ponko::net::PlayerChange
+pub ponko::net::PlayerChange::Joined(usize)
+pub ponko::net::PlayerChange::Left(usize)
+impl ponko::net::PlayerChange
+pub fn ponko::net::PlayerChange::player(self) -> usize
+impl core::clone::Clone for ponko::net::PlayerChange
+pub fn ponko::net::PlayerChange::clone(&self) -> Self
+impl core::cmp::Eq for ponko::net::PlayerChange
+impl core::cmp::PartialEq for ponko::net::PlayerChange
+pub fn ponko::net::PlayerChange::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::net::PlayerChange
+pub fn ponko::net::PlayerChange::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::net::PlayerChange
+impl core::marker::StructuralPartialEq for ponko::net::PlayerChange
 pub enum ponko::net::Quantize
 pub ponko::net::Quantize::Angle
 pub ponko::net::Quantize::Angle::bits: u8
@@ -6594,6 +6608,41 @@ impl core::fmt::Debug for ponko::net::InterestViewer
 pub fn ponko::net::InterestViewer::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::net::InterestViewer
 impl core::marker::StructuralPartialEq for ponko::net::InterestViewer
+#[non_exhaustive] pub struct ponko::net::JoinProgress
+pub ponko::net::JoinProgress::behind: u64
+pub ponko::net::JoinProgress::received: usize
+pub ponko::net::JoinProgress::total: usize
+impl core::clone::Clone for ponko::net::JoinProgress
+pub fn ponko::net::JoinProgress::clone(&self) -> Self
+impl core::cmp::Eq for ponko::net::JoinProgress
+impl core::cmp::PartialEq for ponko::net::JoinProgress
+pub fn ponko::net::JoinProgress::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::net::JoinProgress
+pub fn ponko::net::JoinProgress::default() -> Self
+impl core::fmt::Debug for ponko::net::JoinProgress
+pub fn ponko::net::JoinProgress::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::net::JoinProgress
+impl core::marker::StructuralPartialEq for ponko::net::JoinProgress
+#[non_exhaustive] pub struct ponko::net::JoinStats
+pub ponko::net::JoinStats::bytes: u64
+pub ponko::net::JoinStats::capture: core::time::Duration
+pub ponko::net::JoinStats::catch_up: core::time::Duration
+pub ponko::net::JoinStats::catch_up_ticks: u64
+pub ponko::net::JoinStats::download: core::time::Duration
+pub ponko::net::JoinStats::encode: core::time::Duration
+pub ponko::net::JoinStats::load: core::time::Duration
+pub ponko::net::JoinStats::tick: u64
+impl core::clone::Clone for ponko::net::JoinStats
+pub fn ponko::net::JoinStats::clone(&self) -> Self
+impl core::cmp::Eq for ponko::net::JoinStats
+impl core::cmp::PartialEq for ponko::net::JoinStats
+pub fn ponko::net::JoinStats::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::net::JoinStats
+pub fn ponko::net::JoinStats::default() -> Self
+impl core::fmt::Debug for ponko::net::JoinStats
+pub fn ponko::net::JoinStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::net::JoinStats
+impl core::marker::StructuralPartialEq for ponko::net::JoinStats
 pub struct ponko::net::LatestWins<K: core::hash::Hash + core::cmp::Eq>
 impl<K: core::hash::Hash + core::cmp::Eq> ponko::net::LatestWins<K>
 pub fn ponko::net::LatestWins<K>::accept(&mut self, K, ponko::net::UpdateStamp) -> bool
@@ -6654,17 +6703,25 @@ pub fn ponko::net::Net::host(impl std::net::socket_addr::ToSocketAddrs, usize) -
 pub fn ponko::net::Net::input<T: serde_core::de::DeserializeOwned>(&self, usize) -> core::option::Option<T>
 pub fn ponko::net::Net::input_bytes(&self, usize) -> &[u8]
 pub fn ponko::net::Net::input_delay(self, u32) -> Self
+pub fn ponko::net::Net::is_present(&self, usize) -> bool
 pub fn ponko::net::Net::join(impl std::net::socket_addr::ToSocketAddrs) -> core::io::error::Result<ponko::net::Net>
+pub fn ponko::net::Net::join_progress(&self) -> core::option::Option<ponko::net::JoinProgress>
+pub fn ponko::net::Net::join_state(self, impl ponko::net::JoinState) -> Self
+pub fn ponko::net::Net::join_stats(&self) -> core::option::Option<ponko::net::JoinStats>
 pub fn ponko::net::Net::join_web(&str) -> core::io::error::Result<ponko::net::Net>
 pub fn ponko::net::Net::local_addr(&self) -> core::option::Option<core::net::socket_addr::SocketAddr>
 pub fn ponko::net::Net::loopback(usize) -> alloc::vec::Vec<ponko::net::Net>
 pub fn ponko::net::Net::player(&self) -> usize
+pub fn ponko::net::Net::player_changes(&self) -> &[ponko::net::PlayerChange]
 pub fn ponko::net::Net::players(&self) -> usize
+pub fn ponko::net::Net::rejoin(self, u64) -> Self
 pub fn ponko::net::Net::set_input<T: serde_core::ser::Serialize>(&mut self, &T)
 pub fn ponko::net::Net::set_input_bytes(&mut self, &[u8])
+pub fn ponko::net::Net::start_with(self, usize) -> Self
 pub fn ponko::net::Net::state(&self) -> ponko::net::NetState
 pub fn ponko::net::Net::stats(&self) -> ponko::net::NetStats
 pub fn ponko::net::Net::timeout(self, core::time::Duration) -> Self
+pub fn ponko::net::Net::token(&self) -> core::option::Option<u64>
 pub fn ponko::net::Net::web_addr(&self) -> core::option::Option<core::net::socket_addr::SocketAddr>
 impl core::convert::From<ponko::net::Net> for ponko::net::Networking
 pub fn ponko::net::Networking::from(ponko::net::Net) -> Self
@@ -7248,6 +7305,9 @@ pub fn ponko::d3::Transform::interpolate(&Self, &Self, f32, f32) -> Self
 impl ponko::net::Interpolate for ponko::net::Pose
 pub fn ponko::net::Pose::extrapolate(&Self, &Self, f32, f32) -> Self
 pub fn ponko::net::Pose::interpolate(&Self, &Self, f32, f32) -> Self
+pub trait ponko::net::JoinState: core::marker::Send + 'static
+pub fn ponko::net::JoinState::capture(&mut self, &ponko_ecs::world::World, &mut alloc::vec::Vec<u8>)
+pub fn ponko::net::JoinState::restore(&mut self, &mut ponko_ecs::world::World, &[u8]) -> core::result::Result<(), alloc::string::String>
 pub trait ponko::net::Replicate: core::clone::Clone + core::default::Default + core::marker::Send + core::marker::Sync + 'static
 pub fn ponko::net::Replicate::fields(&mut self, &mut ponko::net::Fields<'_>)
 impl ponko::net::Replicate for ponko::d2::Transform

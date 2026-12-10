@@ -88,6 +88,9 @@ pub(super) const EVERY_MESSAGE_VIA: &[Via] = &[
     Via::SteamSockets,
 ];
 
+/// Changes a datagram as it is sent.
+pub(super) type Mangle = Box<dyn FnMut(&mut Vec<u8>) + Send>;
+
 /// The scripted network shared by every endpoint of one test.
 #[derive(Default)]
 pub(super) struct Network {
@@ -112,7 +115,7 @@ pub(super) struct Network {
     /// Drop every datagram from or to these endpoints (their links cut).
     pub(super) cut_off: std::collections::BTreeSet<SocketAddr>,
     /// Changes datagrams as they are sent (damage in transit).
-    pub(super) mangle: Option<Box<dyn FnMut(&mut Vec<u8>) + Send>>,
+    pub(super) mangle: Option<Mangle>,
     /// Per sender: refuse this many sends with `Ok(false)`.
     pub(super) refuse: BTreeMap<SocketAddr, u32>,
     /// Per sender / receiver: fail the next send / recv with this error kind.

@@ -193,8 +193,21 @@ load and catch-up times; the host's says how long the capture held the
 game thread.
 
 **What the other players see**: the capture is the only time the
-simulation waits for a join, and it is a copy of the reflected world
-(numbers below). The download and the catch-up don't hold anybody up.
+simulation waits for a join. The download and the catch-up don't hold
+anybody up. The capture takes about 1 µs per reflected entity on the
+host's game thread, most of it the world save; every player waits that
+long once, on top of a normal tick. Measured with `cargo test --release
+--test net_join -- --ignored --nocapture` (an M4 Max, other builds
+running, 60 ticks a second, one small reflected component per entity):
+
+| Entities | State sent | Capture (game thread) | Encode (job) | Download (loopback) | Load | Catch-up | Longest wait between two ticks for the others |
+|---|---|---|---|---|---|---|---|
+| 10,000 | 217 KiB | 9–21 ms | 7–28 ms | 35–73 ms | 13–16 ms | under 1 ms | 28–45 ms (25 ms without a join) |
+| 1,000,000 | 21 MiB | 1.6–2.7 s | 0.9–1.4 s | 3.5–5.2 s | 2.8–5.2 s | 13–23 ms for 378–619 ticks | 1.6–2.7 s |
+
+A world of hundreds of thousands of entities therefore makes everyone
+wait noticeably once per join: let players join between rounds, or keep
+the state that matters in a smaller `JoinState`.
 
 **The game's own state.** A simulation that keeps state outside the ECS
 world (or more than the reflected part of it) gives a `JoinState` with
