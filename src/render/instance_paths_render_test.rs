@@ -195,7 +195,7 @@ fn the_compute_pass_places_instances_where_the_engine_reads_them_back() {
     // reach.
     let cells = 1 + now.len() * stride;
     let mut covered = 0;
-    for cell in block[cells..].chunks_exact(2) {
+    for cell in block[cells..].as_chunks::<2>().0 {
         let (lo, hi) = (Vec3::from_slice(&cell[0][..3]), Vec3::from_slice(&cell[1][..3]));
         let (start, count) = (cell[0][3].to_bits() as usize, cell[1][3].to_bits() as usize);
         let (mut tight_lo, mut tight_hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
@@ -465,4 +465,61 @@ fn a_frame_of_a_moving_path_batch_uploads_its_clock_not_its_instances() {
     rig.frame();
     let t = traffic::take();
     assert_eq!(t.static_batches, 32, "one motion uploaded");
+}
+
+/// Moving frames of a path batch allocate nothing: neither the engine's
+/// flush (on the CPU path, placing every instance and moving them) nor the
+/// renderer's preparation of the batches; nor do they make buffers.
+#[test]
+fn moving_frames_of_a_path_batch_allocate_nothing() {
+    for path in [BatchPath::Gpu, BatchPath::Cpu] {
+        let Some((mut rig, mesh)) = rig_on(RigSetup::default(), path) else {
+            continue;
+        };
+        rig.ctx.scene3d.lighting.shadows = true;
+        let motion: Vec<PathMotion> = (0..3000)
+            .map(|i| PathMotion::new(i % 2, i as f32 * 0.01, 1.0 + (i % 7) as f32 * 0.1).with_lane(0.2))
+            .collect();
+        let batch = rig
+            .ctx
+            .gfx
+            .create_path_batch(mesh, &tracks(Vec3::ZERO), &motion, &[], Default::default());
+        let batch = rig.upload(batch);
+        let mut time = 0.0;
+        for k in 0..12 {
+            time += 1.0 / 60.0;
+            let (_, flushed) = crate::three::lights::tests::count_allocations(|| {
+                rig.ctx.gfx.advance_instance_paths(1.0 / 60.0);
+            });
+            assert!(rig.ctx.gfx.instance_path_time(batch).unwrap() - time < 1e-9);
+            traffic::take();
+            rig.frame();
+            let uploads = traffic::take();
+            let [_, ran, preparing] = rig.prepared_allocations;
+            let at_rest = rig.batch_preparation_allocations();
+            if k >= 8 {
+                assert_eq!(flushed, 0, "{path:?}: frame {k}: the clock allocated");
+                assert!(ran >= 1, "{path:?}: the frame prepared its batches");
+                assert_eq!(preparing, 0, "{path:?}: frame {k} allocated preparing its batches");
+                assert_eq!(at_rest, 0, "{path:?}: frame {k} allocated preparing them again");
+                assert_eq!(uploads.buffers_created, 0, "{path:?}: frame {k} made buffers");
+            }
+        }
+        // The engine's flush itself, on a moving frame: what it allocates
+        // itself (wgpu's own staging for a write isn't its).
+        rig.ctx.gfx.advance_instance_paths(1.0 / 60.0);
+        let (renderer, gpu, assets) = (&mut rig.renderer, &rig.gpu, &mut rig.ctx.gfx.assets3d);
+        let (_, [_, _, flushed]) = crate::three::lights::tests::count_marked_allocations(|| {
+            let _ours = crate::three::lights::tests::marked();
+            assets.flush_instance_paths(Some(&mut |call| match call {
+                crate::three::paths::PathCall::OnGpu(row) => renderer.instance_paths_on_gpu(row),
+                crate::three::paths::PathCall::Frame(row, batch, frame) => {
+                    renderer.advance_instance_paths(&gpu.device, &gpu.queue, row, batch, frame);
+                    true
+                }
+            }));
+            renderer.move_instances_gathered(&gpu.device, &gpu.queue, |send| assets.flush_instance_moves(send));
+        });
+        assert_eq!(flushed, 0, "{path:?}: the flush allocated");
+    }
 }

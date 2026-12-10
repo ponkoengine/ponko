@@ -1865,12 +1865,6 @@
     "reason": "Internal invariant: the texture was looked up live above in the same call, with no free in between.",
     "site": "src/render/gpu.rs:1368"
   },
-  "src/render/gpu3d/crowds.rs:326905bec6096a78": {
-    "classification": "invariant",
-    "construction": "debug_assert!( [OUT, MAIN, SHADOW, SURFACE] .iter() .all(|t| source.matches(t).count() == 1) )",
-    "reason": "Debug-only check of the engine's own mesh shader text that with_custom_varying edits; crowd_shaders_compose_on_the_mesh_shader checks the composed result in every build.",
-    "site": "src/render/gpu3d/crowds.rs:189"
-  },
   "src/render/gpu3d/crowds.rs:9938224edfd4907d": {
     "classification": "invariant",
     "construction": ".expect(\"crowds on the GPU path have their shared state; invariant: made with the first\")",
@@ -3089,18 +3083,6 @@
     "reason": "Internal invariant: return InstanceCell::NONE;         };         let cells = &mut self.assets3d.instance_cells;         let slot = cells.slot(cell).expect(\"just made\");",
     "site": "src/three/instance_cells.rs:204"
   },
-  "src/three/instances.rs:012772e3c3c13552": {
-    "classification": "caller-contract",
-    "construction": "assert!( options.max_distance >= 0.0, \"instance batch: max_distance must be >= 0; use 0 for unlimited distance\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. options.cell_size.is_finite() && options.cell_size > 0.0,             \"instance batch: cell_size must be finite and > 0; choose a positive cell size\"         );         assert!(",
-    "site": "src/three/instances.rs:211"
-  },
-  "src/three/instances.rs:0456037fb3ad6484": {
-    "classification": "caller-contract",
-    "construction": "assert!( m.is_finite() && m.row(3) == glam::Vec4::W, \"instances require finite affine transforms\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. .iter()             .enumerate()             .map(|(index, &m)| {                 assert!(",
-    "site": "src/three/instances.rs:223"
-  },
   "src/three/instances.rs:17076fb14dbd170d": {
     "classification": "caller-contract",
     "construction": "assert!( emissive.iter().all(|e| e.is_finite() && *e >= 0.0), \"instance emissive strengths must be finite and >= 0 (0: dark, 1: the material's emissive)\" )",
@@ -3113,17 +3095,23 @@
     "reason": "The message gives first, the count and the instance count, and says to set only the instances the batch or cell has",
     "site": "src/three/instances.rs:348"
   },
-  "src/three/instances.rs:45cc499dc29134ba": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: });                 previous = Some(key);             }             let cell = batch.cells.last_mut().unwrap();",
-    "site": "src/three/instances.rs:266"
-  },
   "src/three/instances.rs:4f8f2a8007ed8116": {
     "classification": "caller-contract",
     "construction": "assert!( custom.iter().all(|v| v.is_finite()), \"instance custom values must be finite; pack integers as floats (exact up to 16777216), not as float bits\" )",
     "reason": "Documented under Panics of set_instance_custom; the message says how to pack integers; should_panic test in tests/three.rs.",
     "site": "src/three/instances.rs:422"
+  },
+  "src/three/instances.rs:5342d22a565efb15": {
+    "classification": "caller-contract",
+    "construction": "assert!( colors.is_empty() || colors.len() == transforms.len(), \"instance colors must be empty or match transform count\" )",
+    "reason": "Unchanged check moved from levels() into keyed() (path batches pass their own cell keys); the message names the misuse and the fix as before.",
+    "site": "src/three/instances.rs:332"
+  },
+  "src/three/instances.rs:67f133e124ffd062": {
+    "classification": "caller-contract",
+    "construction": "assert!( custom.is_empty() || custom.len() == transforms.len(), \"instance custom values: {} given for {} instances; give one per instance, or none\", custom.len(), transforms.len() )",
+    "reason": "Unchanged check moved from levels() into keyed() (path batches pass their own cell keys); the message names the misuse and the fix as before.",
+    "site": "src/three/instances.rs:343"
   },
   "src/three/instances.rs:6a18960d55b65321": {
     "classification": "caller-contract",
@@ -3131,17 +3119,11 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. );     }     fn instance_level_bounds(&self, levels: &[InstanceLevel]) -> Option<(Vec3, f32)> {         assert!(!levels.is_empty(), \"instance batch requires at least one level\");",
     "site": "src/three/instances.rs:374"
   },
-  "src/three/instances.rs:78b4bb8a7fa34cfd": {
+  "src/three/instances.rs:6f83d3f42e044909": {
     "classification": "caller-contract",
-    "construction": "assert!( transforms.len() <= 16_777_216, \"instance batch: too many instances; split into batches of at most 16777216\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. options.max_distance >= 0.0,             \"instance batch: max_distance must be >= 0; use 0 for unlimited distance\"         );         assert!(",
-    "site": "src/three/instances.rs:215"
-  },
-  "src/three/instances.rs:821fc896e81e5052": {
-    "classification": "caller-contract",
-    "construction": "assert!( colors.is_empty() || colors.len() == transforms.len(), \"instance colors must be empty or match transform count\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. bounds: (Vec3, f32),         legacy_distance: bool,     ) -> Self {         assert!(",
-    "site": "src/three/instances.rs:203"
+    "construction": "assert!( emissive.is_empty() || emissive.len() == transforms.len(), \"instance emissive strengths: {} given for {} instances; give one per instance, or none for 1 each\", emissive.len(), transforms.len() )",
+    "reason": "Unchanged check moved from levels() into keyed() (path batches pass their own cell keys); the message names the misuse and the fix as before.",
+    "site": "src/three/instances.rs:336"
   },
   "src/three/instances.rs:92c296cb34fb9d74": {
     "classification": "caller-contract",
@@ -3161,11 +3143,23 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. ) -> InstanceBatch {         let bounds = self             .instance_level_bounds(levels)             .expect(\"instance level: mesh is freed or foreign; create a live mesh in this game\");",
     "site": "src/three/instances.rs:354"
   },
+  "src/three/instances.rs:a081c352307071f1": {
+    "classification": "caller-contract",
+    "construction": "assert!( transforms.len() <= 16_777_216, \"instance batch: too many instances; split into batches of at most 16777216\" )",
+    "reason": "Unchanged check moved from levels() into keyed() (path batches pass their own cell keys); the message names the misuse and the fix as before.",
+    "site": "src/three/instances.rs:358"
+  },
   "src/three/instances.rs:a9f55c4a0460bbd8": {
     "classification": "caller-contract",
     "construction": "assert!( first .checked_add(transforms.len()) .is_some_and(|end| end <= self.order.len()), \"instance transforms: first {first} + {} transforms is past the {} instances; move the ones the batch or cell has\", transforms.len(), self.order.len() )",
     "reason": "Documented under Panics of set_instance_transforms; names first, the count and the instances; should_panic test in tests/three.rs.",
     "site": "src/three/instances.rs:520"
+  },
+  "src/three/instances.rs:b061cab1bc63977d": {
+    "classification": "invariant",
+    "construction": ".unwrap()",
+    "reason": "Unchanged, moved into keyed(): a cell is pushed just above for the first instance and whenever the key changes, so the last cell exists.",
+    "site": "src/three/instances.rs:422"
   },
   "src/three/instances.rs:b580b936876e9a58": {
     "classification": "caller-contract",
@@ -3173,29 +3167,29 @@
     "reason": "Documented under Panics of set_instance_custom; names first, the count and the instances; should_panic test in tests/three.rs.",
     "site": "src/three/instances.rs:474"
   },
-  "src/three/instances.rs:bf90d1e44dc8e287": {
+  "src/three/instances.rs:c2e74c5294c41ee6": {
     "classification": "caller-contract",
-    "construction": "assert!( options.cell_size.is_finite() && options.cell_size > 0.0, \"instance batch: cell_size must be finite and > 0; choose a positive cell size\" )",
-    "reason": "Unchanged cell_size check (a new parameter above changed its context); the message names the fix.",
-    "site": "src/three/instances.rs:314"
+    "construction": "assert!( options.max_distance >= 0.0, \"instance batch: max_distance must be >= 0; use 0 for unlimited distance\" )",
+    "reason": "Unchanged check moved from levels() into keyed() (path batches pass their own cell keys); the message names the misuse and the fix as before.",
+    "site": "src/three/instances.rs:354"
   },
-  "src/three/instances.rs:d094a97d6809e9d7": {
+  "src/three/instances.rs:c8cbf931a9c01803": {
     "classification": "caller-contract",
-    "construction": "assert!( emissive.is_empty() || emissive.len() == transforms.len(), \"instance emissive strengths: {} given for {} instances; give one per instance, or none for 1 each\", emissive.len(), transforms.len() )",
-    "reason": "The message gives both counts and the fix: one strength per instance, or none",
-    "site": "src/three/instances.rs:228"
+    "construction": "assert!( m.is_finite() && m.row(3) == glam::Vec4::W, \"instances require finite affine transforms\" )",
+    "reason": "Unchanged check moved from levels() into keyed() (path batches pass their own cell keys); the message names the misuse and the fix as before.",
+    "site": "src/three/instances.rs:366"
   },
-  "src/three/instances.rs:ef8a20d2a5a1950f": {
-    "classification": "caller-contract",
-    "construction": "assert!( custom.is_empty() || custom.len() == transforms.len(), \"instance custom values: {} given for {} instances; give one per instance, or none\", custom.len(), transforms.len() )",
-    "reason": "Names the count given and the instances, and the fix (one per instance, or none); should_panic test in tests/instance_cells.rs.",
-    "site": "src/three/instances.rs:307"
-  },
-  "src/three/instances.rs:f5bccb1961c805c7": {
+  "src/three/instances.rs:ed0f99e211b68ccd": {
     "classification": "caller-contract",
     "construction": "assert!( self.assets3d .skins .get(mesh.slot() as usize) .is_none_or(Option::is_none), \"skinned meshes cannot use persistent instance batches: spawn Model entities with Skeleton or SkinOf so each pose is evaluated\" )",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. InstanceBatch { id }     }     fn check_static_instance_mesh(&self, mesh: Mesh) {         assert!(",
-    "site": "src/three/instances.rs:365"
+    "reason": "Unchanged check of check_static_instance_mesh, now crate-visible so create_path_batch shares it; the message names the fix.",
+    "site": "src/three/instances.rs:813"
+  },
+  "src/three/instances.rs:eed2e013bc832fc9": {
+    "classification": "caller-contract",
+    "construction": "assert!( options.cell_size.is_finite() && options.cell_size > 0.0, \"instance batch: cell_size must be finite and > 0; choose a positive cell size\" )",
+    "reason": "Unchanged check moved from levels() into keyed() (path batches pass their own cell keys); the message names the misuse and the fix as before.",
+    "site": "src/three/instances.rs:350"
   },
   "src/three/instances.rs:fbdeb558fc94dbc5": {
     "classification": "caller-contract",
@@ -3256,6 +3250,66 @@
     "construction": "assert_eq!(depth.len(), (width * height) as usize)",
     "reason": "The renderer's read-back, its only caller, passes exactly w * h depths (view[..w*h*4] cast to f32); moved here from new() unchanged.",
     "site": "src/three/occlusion.rs:51"
+  },
+  "src/three/paths.rs:41613453ae95f8e8": {
+    "classification": "caller-contract",
+    "construction": "assert!( self.points.iter().all(|p| p.is_finite()), \"instance path {index} has a point that is not finite; give finite coordinates\" )",
+    "reason": "A path point that isn't finite: documented under Panics, names the path's index and the fix; should_panic test in paths.rs.",
+    "site": "src/three/paths.rs:142"
+  },
+  "src/three/paths.rs:534fe9525294a083": {
+    "classification": "caller-contract",
+    "construction": "assert!( paths.len() <= MAX_INSTANCE_PATHS, \"instance paths: {} given, at most {MAX_INSTANCE_PATHS}; split them over batches\", paths.len() )",
+    "reason": "More paths than path indices fit in 24 bits: documented under Panics, names the limit and the fix (split over batches).",
+    "site": "src/three/paths.rs:395"
+  },
+  "src/three/paths.rs:59d04bf6d3b01791": {
+    "classification": "caller-contract",
+    "construction": "assert!( (self.path as usize) < paths, \"instance path motion: path {} of {paths}; give an index of one of the batch's paths\", self.path )",
+    "reason": "A motion on a path the batch lacks: documented under Panics, names the index, the count and the fix; should_panic test in tests/instance_paths.rs.",
+    "site": "src/three/paths.rs:356"
+  },
+  "src/three/paths.rs:838cadae46967ac5": {
+    "classification": "caller-contract",
+    "construction": "assert!( scale.is_finite(), \"set_instance_path_time_scale: scale must be finite (got {scale}); use 0 to stop the clock\" )",
+    "reason": "set_instance_path_time_scale with a scale that isn't finite: documented under Panics, names the value and how to stop the clock; should_panic test in tests/instance_paths.rs.",
+    "site": "src/three/paths.rs:1124"
+  },
+  "src/three/paths.rs:8b2c50723de5b20e": {
+    "classification": "caller-contract",
+    "construction": ".expect(\"path batch: mesh is freed or foreign; create a live mesh in this game\")",
+    "reason": "create_path_batch with a freed or foreign mesh: the same message create_instance_batch gives, names the fix.",
+    "site": "src/three/paths.rs:925"
+  },
+  "src/three/paths.rs:8efbba1105364faf": {
+    "classification": "caller-contract",
+    "construction": "assert!( needed.is_none_or(|p| (p as usize) < baked.count), \"set_instance_paths: an instance follows path {}, but {} paths were given; give every path the instances follow\", needed.unwrap_or(0), baked.count )",
+    "reason": "set_instance_paths with fewer paths than the instances follow: documented under Panics, names the path and the count; should_panic test in tests/instance_paths.rs.",
+    "site": "src/three/paths.rs:963"
+  },
+  "src/three/paths.rs:8fcaadc3b2f6b727": {
+    "classification": "caller-contract",
+    "construction": "assert!( [ self.offset, self.speed, self.lane, self.bob_height, self.bob_rate, self.bank ] .iter() .all(|v| v.is_finite()), \"instance path motion: offset, speed, lane, bob and bank must be finite\" )",
+    "reason": "A motion number that isn't finite: documented under Panics, names the fields; should_panic test in tests/instance_paths.rs.",
+    "site": "src/three/paths.rs:361"
+  },
+  "src/three/paths.rs:c85effcdd3e1306c": {
+    "classification": "caller-contract",
+    "construction": "assert!( !self.points.is_empty(), \"instance path {index} has no points; give each path at least one\" )",
+    "reason": "create_path_batch / set_instance_paths with an empty path: documented under Panics, names the path's index and the fix; should_panic tests in paths.rs and tests/instance_paths.rs.",
+    "site": "src/three/paths.rs:138"
+  },
+  "src/three/paths.rs:d29b13b59cad5ad6": {
+    "classification": "caller-contract",
+    "construction": "assert!( first.checked_add(given).is_some_and(|end| end <= len), \"{what}: first {first} + {given} is past the {len} instances; set the ones the batch has\" )",
+    "reason": "set_instance_path_motion past the instances: documented under Panics, names first, the count and the instances; should_panic test in tests/instance_paths.rs.",
+    "site": "src/three/paths.rs:694"
+  },
+  "src/three/paths.rs:ee8faeafa2873374": {
+    "classification": "caller-contract",
+    "construction": "assert!( seconds.is_finite(), \"set_instance_path_time: seconds must be finite (got {seconds}); give a finite time\" )",
+    "reason": "set_instance_path_time with a time that isn't finite: documented under Panics, names the value and the fix; should_panic test in tests/instance_paths.rs.",
+    "site": "src/three/paths.rs:1078"
   },
   "src/three/post.rs:ca854b5d77ec04cc": {
     "classification": "caller-contract",

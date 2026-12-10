@@ -658,6 +658,8 @@ mod instance_emissive_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod instance_moves_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod instance_paths_bench;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod instance_paths_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod known_content_render_test;

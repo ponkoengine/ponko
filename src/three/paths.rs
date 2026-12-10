@@ -141,7 +141,7 @@ impl InstancePath {
         );
         assert!(
             self.points.iter().all(|p| p.is_finite()),
-            "instance path {index} has a point that is not finite"
+            "instance path {index} has a point that is not finite; give finite coordinates"
         );
         let mut points: Vec<Vec3> = Vec::with_capacity(self.points.len() + 1);
         for &p in &self.points {
@@ -1075,7 +1075,10 @@ impl Graphics {
     ///
     /// If `seconds` isn't finite.
     pub fn set_instance_path_time(&mut self, batch: InstanceBatch, seconds: f64) -> bool {
-        assert!(seconds.is_finite(), "set_instance_path_time: seconds must be finite");
+        assert!(
+            seconds.is_finite(),
+            "set_instance_path_time: seconds must be finite (got {seconds}); give a finite time"
+        );
         let Some(state) = self.path_state_mut(batch) else {
             return false;
         };
@@ -1118,7 +1121,10 @@ impl Graphics {
     /// });
     /// ```
     pub fn set_instance_path_time_scale(&mut self, batch: InstanceBatch, scale: f32) -> bool {
-        assert!(scale.is_finite(), "set_instance_path_time_scale: scale must be finite");
+        assert!(
+            scale.is_finite(),
+            "set_instance_path_time_scale: scale must be finite (got {scale}); use 0 to stop the clock"
+        );
         let Some(state) = self.path_state_mut(batch) else {
             return false;
         };
