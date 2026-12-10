@@ -1222,6 +1222,10 @@ pub(crate) struct ColorTextures {
     squares: Vec<Square>,
     /// Reused for baking.
     pixels: Vec<u8>,
+    /// Every texture made or updated, with its pixels, for the offscreen
+    /// render tests, whose rig has no renderer to make them.
+    #[cfg(test)]
+    pub(crate) uploads: Vec<(crate::texture::Texture, Vec<u8>)>,
 }
 
 /// A square's texture.
@@ -1327,6 +1331,30 @@ impl crate::ctx::Ctx {
         );
     }
 
+    /// Makes the gradient textures every picker of the UI draws with, as
+    /// size-only handles with no renderer, recording their pixels in
+    /// [`ColorTextures::uploads`]: the offscreen render tests' rig uploads
+    /// them before drawing.
+    #[cfg(test)]
+    pub(crate) fn make_color_textures_for_tests(&mut self) {
+        if self.ui.pickers.list.is_empty() {
+            return;
+        }
+        let headless = self.gfx.headless;
+        self.gfx.headless = true;
+        let ui = std::mem::take(&mut self.ui);
+        self.color_strip(true);
+        self.color_strip(false);
+        for i in 0..ui.pickers.list.len() {
+            let area = ui.pickers.list[i].parts.area;
+            if let Some((_, _, [h, _, _])) = ui.color_part(area) {
+                self.color_square(&ui, area, h);
+            }
+        }
+        self.ui = ui;
+        self.gfx.headless = headless;
+    }
+
     /// The hue strip's texture (`hue`), or the clear-to-white ramp's.
     fn color_strip(&mut self, hue: bool) -> Texture {
         let colors = &mut self.ui_state.colors;
@@ -1346,6 +1374,8 @@ impl crate::ctx::Ctx {
         }
         let texture = self.gfx.make_texture(STRIP, 1, &pixels);
         let colors = &mut self.ui_state.colors;
+        #[cfg(test)]
+        colors.uploads.push((texture, pixels.clone()));
         colors.pixels = pixels;
         if hue {
             colors.hue = Some(texture);
@@ -1399,6 +1429,8 @@ impl crate::ctx::Ctx {
         }
         let _ = self.gfx.try_update_texture(texture, &pixels);
         let colors = &mut self.ui_state.colors;
+        #[cfg(test)]
+        colors.uploads.push((texture, pixels.clone()));
         colors.pixels = pixels;
         colors.squares[index].hue = h;
         texture

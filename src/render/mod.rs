@@ -704,6 +704,8 @@ mod ui_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod ui_widgets_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod ui_windows_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod upload_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod upload_render_test;
