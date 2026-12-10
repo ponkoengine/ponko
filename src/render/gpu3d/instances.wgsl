@@ -1,9 +1,10 @@
 // Culls a page's static batch views with stable compaction in four stages.
 //
 // `data` holds a pool's batches as vec4s: per batch a block of a header
-// (instances, cells, the widest instance's reach for the probes' size cut),
-// six vec4s per instance and two per cell (its box with its first instance
-// and count). `indices` is a page: its root,
+// (instances, cells, the widest instance's reach for the probes' size cut,
+// 1 where its records carry a custom value), a record per instance (six
+// vec4s, seven with a custom value) and two vec4s per cell (its box with its
+// first instance and count). `indices` is a page: its root,
 // this frame's jobs, and the visible instance list of each of its views.
 // `args` holds the views' indirect draw arguments (five words per mesh
 // part). `depth` holds what all pages share this frame: the occlusion
@@ -29,7 +30,7 @@
 // 8 = with 4, leave out whole cells too far from every probe for any of their
 // instances to be a pixel wide (see `probe_near`), 16 = an instance cell's
 // view drawn with its batch's other cells: its list holds indices into the
-// whole of `data` (the block starts on a record, at `block / 6`) and its
+// whole of `data` (the block starts on a record, at `block / stride`) and its
 // parts' draw arguments are `flags >> 8` draws apart (else one).
 @group(0) @binding(0) var<storage,read> data:array<vec4<f32>>;
 @group(0) @binding(1) var<storage,read_write> indices:array<u32>;
@@ -104,19 +105,19 @@ fn main(@builtin(workgroup_id) group:vec3<u32>, @builtin(local_invocation_index)
     let side=indices[3];
     let slot=group.x+(group.y+group.z*side)*side;
     var job=0u; var cell=0u; var block=0u; var list=0u;
-    var start=0u; var count=0u; var total=0u; var cells=0u;
+    var start=0u; var count=0u; var total=0u; var cells=0u; var stride=6u;
     var view=0u; var flags=0u; var band=vec2<f32>(0.0); var eye=vec3<f32>(0.0);
     var eligible=false;
     let valid=slot < indices[2];
     if valid {
         job=job_for(slot); block=indices[job]; list=indices[job+1u];
         cell=slot-indices[job+4u]; cells=indices[job+5u];
-        total=u32(data[block].x);
+        total=u32(data[block].x); stride=6u+u32(data[block].w);
         view=bitcast<u32>(depth[20])+indices[job+6u]*28u;
         flags=indices[job+7u];
         band=vec2<f32>(bitcast<f32>(indices[job+8u]),bitcast<f32>(indices[job+9u]));
         eye=word(view+24u).xyz;
-        let base=block+1u+total*6u+cell*2u;
+        let base=block+1u+total*stride+cell*2u;
         let cell_lo=data[base]; let cell_hi=data[base+1u];
         start=bitcast<u32>(cell_lo.w); count=bitcast<u32>(cell_hi.w);
         eligible=visible((cell_lo.xyz+cell_hi.xyz)*0.5,length(cell_hi.xyz-cell_lo.xyz)*0.5,view,flags,band.y);
@@ -134,11 +135,11 @@ fn main(@builtin(workgroup_id) group:vec3<u32>, @builtin(local_invocation_index)
         var yes=false;
         if eligible && local<count {
             let i=start+local;
-            let sphere=data[block+1u+i*6u+5u];
+            let sphere=data[block+1u+i*stride+5u];
             yes=visible(sphere.xyz,sphere.w,view,flags,band.y);
             yes=yes && ((flags & 4u) == 0u || probe_sized(sphere.xyz,sphere.w));
             if (flags & 1u) == 0u {
-                let d=distance(data[block+1u+i*6u+3u].xyz,eye);
+                let d=distance(data[block+1u+i*stride+3u].xyz,eye);
                 yes=yes && d>=band.x && d<band.y;
             }
         }
@@ -203,11 +204,12 @@ fn scatter(@builtin(workgroup_id) group:vec3<u32>, @builtin(local_invocation_ind
     if slot >= indices[2] {return;}
     let job=job_for(slot); let block=indices[job]; let list=indices[job+1u];
     let cell=slot-indices[job+4u]; let total=u32(data[block].x);
-    let base=block+1u+total*6u+cell*2u;
+    let stride=6u+u32(data[block].w);
+    let base=block+1u+total*stride+cell*2u;
     let start=bitcast<u32>(data[base].w); let count=bitcast<u32>(data[base+1u].w);
     let cells=indices[job+5u];
     let offset=indices[list+1u+2u*total+cell]+indices[list+1u+2u*total+cells+cell/64u];
-    let first=select(0u,block/6u,(indices[job+7u]&16u)!=0u);
+    let first=select(0u,block/stride,(indices[job+7u]&16u)!=0u);
     for(var i=start+lane;i<start+count;i+=64u) {
         let rank=indices[list+1u+total+i];
         if rank!=0xffffffffu {indices[list+1u+offset+rank]=first+i;}

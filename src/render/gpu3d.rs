@@ -2276,7 +2276,9 @@ impl Renderer3D {
     #[cfg(test)]
     pub fn shader_warm(&self, id: u32) -> bool {
         let shader = &self.shaders.sets[id as usize];
-        ShaderVariant::ALL.iter().all(|&v| shader.built(v))
+        ShaderVariant::ALL
+            .iter()
+            .all(|&v| shader.built(v) || !shader.has_own_set(v))
     }
 
     /// The pipeline shader `id` draws `role` of `variant` with, building

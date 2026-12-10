@@ -33,6 +33,7 @@ struct VertexOut {
     @location(8) @interpolate(flat) lightmap: f32,
     // The model's emissive strength (see `ponko_instance_emissive`).
     @location(9) @interpolate(flat) emissive: f32,
+    // INSTANCE_CUSTOM_VARYING
 };
 
 // The model's tint (`Model::color`) on a corner's vertex colour: all over,
@@ -103,7 +104,12 @@ fn entry_input(input: VertexIn, instance_index: u32) -> VertexIn {
 
 @vertex
 fn vs_main(input: VertexIn) -> VertexOut {
-    let in = entry_input(input, input.instance_index);
+    return ponko_main_vertex(entry_input(input, input.instance_index));
+}
+
+// `vs_main` once its entry point has read the input (see `entry_input`).
+fn ponko_main_vertex(in: VertexIn) -> VertexOut {
+    // INSTANCE_CUSTOM_READ
     let v = world_vertex(in);
     var out: VertexOut;
     out.decal_layers = instance_decal_layers(in);
@@ -119,13 +125,19 @@ fn vs_main(input: VertexIn) -> VertexOut {
     out.fade = in.m1.w;
     out.lightmap = instance_lightmap(in);
     out.emissive = ponko_instance_emissive_of(in);
+    // INSTANCE_CUSTOM_OUT
     return out;
 }
 
 // The shadow map: depth seen from the sun.
 @vertex
 fn vs_shadow(input: VertexIn) -> VertexOut {
-    let in = entry_input(input, input.instance_index);
+    return ponko_shadow_vertex(entry_input(input, input.instance_index));
+}
+
+// `vs_shadow` once its entry point has read the input.
+fn ponko_shadow_vertex(in: VertexIn) -> VertexOut {
+    // INSTANCE_CUSTOM_READ
     let v = world_vertex(in);
     var out: VertexOut;
     out.decal_layers = 0u;
@@ -142,6 +154,7 @@ fn vs_shadow(input: VertexIn) -> VertexOut {
     out.lightmap = 0.0;
     // Emission doesn't reach the shadow maps.
     out.emissive = 1.0;
+    // INSTANCE_CUSTOM_OUT
     return out;
 }
 
@@ -241,6 +254,7 @@ fn surface_at(in: VertexOut, front: bool) -> Surface {
     }
     // Per model: lit and dark copies of one mesh and material.
     ponko_instance_emissive_value = in.emissive;
+    // INSTANCE_CUSTOM_IN
     s.emissive *= in.emissive;
     s = surface(s);
     s.roughness = clamp(s.roughness, 0.03, 1.0);
@@ -815,7 +829,12 @@ fn world_vertex_before(in: VertexIn) -> Vertex {
 // over these.
 @vertex
 fn vs_velocity_still(input: VertexIn) -> VelocityOut {
-    let in = entry_input(input, input.instance_index);
+    return ponko_still_velocity_vertex(entry_input(input, input.instance_index));
+}
+
+// `vs_velocity_still` once its entry point has read the input.
+fn ponko_still_velocity_vertex(in: VertexIn) -> VelocityOut {
+    // INSTANCE_CUSTOM_READ
     let now = world_vertex(in);
     let before = world_vertex_before(in);
     var out: VelocityOut;

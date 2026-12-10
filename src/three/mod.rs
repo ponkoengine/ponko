@@ -1887,6 +1887,12 @@ pub(crate) struct Assets3D {
     /// emissive strength changed (kept, so setting it every frame doesn't
     /// allocate).
     pub(crate) emissive_changed: Vec<u32>,
+    /// Rows of `instance_batches` with instances moved since the last
+    /// frame (`Graphics::set_instance_transforms`), and scratch for the
+    /// cells they moved in (both kept, so moving instances every frame
+    /// doesn't allocate).
+    pub(crate) moved_rows: Vec<u32>,
+    pub(crate) moved_cells: Vec<u32>,
     /// Crowds (`Graphics::create_crowd`), by id; `None` once freed.
     pub crowds: Vec<Option<crowd::CrowdData>>,
     /// Instance cells: their handles, and which rows of `instance_batches` they have.

@@ -2873,6 +2873,9 @@ impl Ctx {
     }
 
     pub(crate) fn prepare_3d(&mut self) {
+        // Instances moved since the last frame: their cells follow (in a
+        // headless run too), and the renderer writes them where they are.
+        self.gfx.flush_instance_moves();
         if self.gfx.renderer.is_none() {
             return;
         }

@@ -156,7 +156,12 @@ pub(super) fn compose_crowd(user: &str, decals: bool, gi: bool) -> String {
             1,
         )
         .replacen(BINDINGS, &format!("{BINDINGS}{VERTEX}"), 1)
-        .replacen(helper, "", 1)
+        // A crowd's characters have no custom values: zero.
+        .replacen(
+            helper,
+            "fn ponko_static_instance_custom(v: VertexIn) -> vec4<f32> { return ponko_instance_custom_value; }\n",
+            1,
+        )
         // The main and shadow vertex entry points take the dither from the
         // character's list entry (see `crowd_fade`).
         .replace(FADE, "    out.fade = crowd_fade(in);\n")

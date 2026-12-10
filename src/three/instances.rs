@@ -2,7 +2,7 @@
 use super::{Mesh, collect::Instance3D};
 use crate::color::Color;
 use crate::gfx::Graphics;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 
 /// A persistent batch. Handles are never recycled; freeing twice is harmless.
 /// A streamed world adds and drops its instances one cell at a time
@@ -230,6 +230,17 @@ pub(crate) struct Batch {
     /// as cells are uploaded and freed, so a cell's upload needn't sum its
     /// siblings.
     pub members_len: usize,
+    /// Each instance's custom value for material shaders
+    /// ([`Graphics::set_instance_custom`]), in the order of `instances`;
+    /// `None` until one is set, and then the renderer keeps a buffer (or
+    /// a wider record) for them: a batch that never sets one keeps none.
+    pub custom: Option<Vec<[f32; 4]>>,
+    /// Where in `instances` the instances moved since the renderer last
+    /// heard of it are ([`Graphics::set_instance_transforms`]), in the
+    /// order they were moved and possibly more than once. Their matrices
+    /// are set already; their spheres and cells are worked out, and the
+    /// renderer told, once a frame (`Assets3D::flush_instance_moves`).
+    pub moved: Vec<u32>,
 }
 impl Batch {
     /// Moves every instance, sphere and box by `-delta` (see
@@ -265,6 +276,7 @@ impl Batch {
             transforms,
             &[],
             &[],
+            &[],
             options,
             bounds,
             true,
@@ -276,6 +288,7 @@ impl Batch {
         transforms: &[Mat4],
         colors: &[Color],
         emissive: &[f32],
+        custom: &[Vec4],
         options: InstanceBatchOptions,
         bounds: (Vec3, f32),
         legacy_distance: bool,
@@ -291,6 +304,13 @@ impl Batch {
             transforms.len()
         );
         check_emissive(emissive);
+        assert!(
+            custom.is_empty() || custom.len() == transforms.len(),
+            "instance custom values: {} given for {} instances; give one per instance, or none",
+            custom.len(),
+            transforms.len()
+        );
+        check_custom(custom);
         assert!(
             options.cell_size.is_finite() && options.cell_size > 0.0,
             "instance batch: cell_size must be finite and > 0; choose a positive cell size"
@@ -342,6 +362,8 @@ impl Batch {
             parent: None,
             members: Vec::new(),
             members_len: 0,
+            custom: (!custom.is_empty()).then(|| Vec::with_capacity(custom.len())),
+            moved: Vec::new(),
         };
         let mut spheres = Vec::with_capacity(sorted.len());
         let mut previous = None;
@@ -385,10 +407,22 @@ impl Batch {
                 .with_emissive(emissive),
             );
             spheres.push(center.extend(radius).to_array());
+            if let Some(values) = &mut batch.custom {
+                values.push(custom[index as usize].to_array());
+            }
         }
         batch.spheres = std::sync::Arc::new(spheres);
         batch
     }
+}
+
+/// Panics for a custom value a shader can't be given exactly: one with a
+/// component that is not finite (a GPU may change a NaN's bits).
+pub(crate) fn check_custom(custom: &[Vec4]) {
+    assert!(
+        custom.iter().all(|v| v.is_finite()),
+        "instance custom values must be finite; pack integers as floats (exact up to 16777216), not as float bits"
+    );
 }
 /// Panics for an emissive strength a shader can't take: one that is not
 /// finite or is below zero.
@@ -429,6 +463,148 @@ impl Batch {
         let at = *self.order.get(index)?;
         Some(self.instances[at as usize].emissive())
     }
+
+    /// Sets the custom values of the instances the game gave from `first`
+    /// on to `values`, and lists where the ones that changed are in
+    /// `instances` in `changed`, ascending. True when the batch had none
+    /// until now (every other instance's is then zero, and the renderer
+    /// makes room for them all); setting only zeros on such a batch
+    /// changes nothing.
+    pub(crate) fn set_custom(&mut self, first: usize, values: &[Vec4], changed: &mut Vec<u32>) -> bool {
+        assert!(
+            first
+                .checked_add(values.len())
+                .is_some_and(|end| end <= self.order.len()),
+            "instance custom values: first {first} + {} values is past the {} instances; set the ones the batch or cell has",
+            values.len(),
+            self.order.len()
+        );
+        check_custom(values);
+        changed.clear();
+        let added = self.custom.is_none();
+        if added && values.iter().all(|v| *v == Vec4::ZERO) {
+            return false;
+        }
+        let len = self.instances.len();
+        let custom = self.custom.get_or_insert_with(|| vec![[0.0; 4]; len]);
+        for (&at, value) in self.order[first..].iter().zip(values) {
+            let value = value.to_array();
+            let kept = &mut custom[at as usize];
+            if kept.map(f32::to_bits) != value.map(f32::to_bits) {
+                *kept = value;
+                changed.push(at);
+            }
+        }
+        changed.sort_unstable();
+        added
+    }
+
+    /// The custom value of the instance the game gave at `index` (zero
+    /// unless set).
+    pub(crate) fn custom_at(&self, index: usize) -> Option<Vec4> {
+        let at = *self.order.get(index)? as usize;
+        Some(self.custom.as_ref().map_or(Vec4::ZERO, |c| Vec4::from_array(c[at])))
+    }
+
+    /// The transform of the instance the game gave at `index`.
+    pub(crate) fn transform_at(&self, index: usize) -> Option<Mat4> {
+        let at = *self.order.get(index)?;
+        Some(affine(&self.instances[at as usize]))
+    }
+
+    /// Gives the instances the game gave from `first` on the transforms
+    /// `transforms`, where they are in `instances` (their cells stay), and
+    /// notes them in `moved`. Their spheres and cells follow in
+    /// [`finish_moves`](Self::finish_moves).
+    pub(crate) fn move_instances(&mut self, first: usize, transforms: &[Mat4]) {
+        assert!(
+            first
+                .checked_add(transforms.len())
+                .is_some_and(|end| end <= self.order.len()),
+            "instance transforms: first {first} + {} transforms is past the {} instances; move the ones the batch or cell has",
+            transforms.len(),
+            self.order.len()
+        );
+        for (&at, m) in self.order[first..].iter().zip(transforms) {
+            assert!(
+                m.is_finite() && m.row(3) == Vec4::W,
+                "instances require finite affine transforms"
+            );
+            let instance = &mut self.instances[at as usize];
+            let mut model = m.to_cols_array_2d();
+            // The w components carry the instance's own data (decal
+            // layers, fade, lightmap, emissive strength): kept.
+            for (column, kept) in model.iter_mut().zip(&instance.model) {
+                column[3] = kept[3];
+            }
+            instance.model = model;
+            self.moved.push(at);
+        }
+    }
+
+    /// Works out what the instances in `moved` changed: their bounding
+    /// spheres, the boxes and reach of the cells they are in (each worked
+    /// out again from all its instances, so a cell shrinks too when its
+    /// instances come back together) and the batch's box. `cells` gets the
+    /// touched cells, ascending; `moved` is left sorted, each once. The
+    /// spheres must not be shared (the renderer lets go of its copy first),
+    /// or they are copied.
+    pub(crate) fn finish_moves(&mut self, cells: &mut Vec<u32>) {
+        cells.clear();
+        if self.moved.is_empty() {
+            return;
+        }
+        self.moved.sort_unstable();
+        self.moved.dedup();
+        let (center, radius) = self.bounds;
+        let spheres = std::sync::Arc::make_mut(&mut self.spheres);
+        for &at in &self.moved {
+            let m = affine(&self.instances[at as usize]);
+            let c = m.transform_point3(center);
+            let r = radius * Vec3::new(m.x_axis.length(), m.y_axis.length(), m.z_axis.length()).length();
+            spheres[at as usize] = c.extend(r).to_array();
+        }
+        for &at in &self.moved {
+            let cell = self.cells.partition_point(|c| c.start <= at) - 1;
+            if cells.last() != Some(&(cell as u32)) {
+                cells.push(cell as u32);
+            }
+        }
+        for &c in cells.iter() {
+            let cell = &mut self.cells[c as usize];
+            let (mut min, mut max, mut reach) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY), 0.0f32);
+            for i in cell.start..cell.start + cell.count {
+                let [x, y, z, r] = spheres[i as usize];
+                let c = Vec3::new(x, y, z);
+                min = min.min(c - r);
+                max = max.max(c + r);
+                if self.legacy_distance {
+                    reach = reach.max(r);
+                } else {
+                    let [ox, oy, oz, _] = self.instances[i as usize].model[3];
+                    let origin = Vec3::new(ox, oy, oz);
+                    min = min.min(origin);
+                    max = max.max(origin);
+                    reach = reach.max(c.distance(origin) + r);
+                }
+            }
+            (cell.min, cell.max, cell.reach) = (min, max, reach);
+        }
+        (self.min, self.max) = self.cells.iter().fold(
+            (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+            |(min, max), c| (min.min(c.min), max.max(c.max)),
+        );
+    }
+}
+
+/// An instance's transform, without the data its w components carry.
+fn affine(instance: &Instance3D) -> Mat4 {
+    let mut model = instance.model;
+    for column in &mut model {
+        column[3] = 0.0;
+    }
+    model[3][3] = 1.0;
+    Mat4::from_cols_array_2d(&model)
 }
 
 impl Graphics {
@@ -497,7 +673,7 @@ impl Graphics {
         let bounds = self
             .instance_level_bounds(levels)
             .expect("instance level: mesh is freed or foreign; create a live mesh in this game");
-        let batch = Batch::levels(levels, transforms, colors, &[], options, bounds, false);
+        let batch = Batch::levels(levels, transforms, colors, &[], &[], options, bounds, false);
         let id = self.assets3d.instance_batches.len() as u32;
         if let Some(r) = self.renderer.as_mut() {
             r.set_instance_batch(id, Some(&batch));
@@ -629,6 +805,7 @@ impl Graphics {
             transforms,
             colors,
             &[],
+            &[],
             old.options,
             bounds,
             old.legacy_distance,
@@ -731,6 +908,194 @@ impl Graphics {
         true
     }
 
+    /// Moves instances of `batch` without rebuilding it: `transforms[i]`
+    /// becomes the transform of the instance at index `first + i`, in the
+    /// order the transforms were given when the batch was made or last
+    /// updated. Indices are stable: an instance keeps its index, its colour,
+    /// emissive strength and custom value, and its place in its cell, so
+    /// nothing is sorted again and only the moved instances' records and
+    /// their cells' boxes are uploaded, once a frame however many calls
+    /// moved them (moving 1,000 of a 100,000-instance batch uploads about
+    /// 100 KB, where [`update_instance_batch`](Self::update_instance_batch)
+    /// uploads the whole batch).
+    ///
+    /// Culling stays exact: each cell an instance moved in is worked out
+    /// again from its instances, so it grows to follow an instance that
+    /// leaves it and shrinks when it comes back. An instance that moves
+    /// far from the others of its cell keeps that cell's box large, and
+    /// with it the cost of drawing that cell; `update_instance_batch`
+    /// regroups the instances by where they are now.
+    ///
+    /// Call it as often as needed: scattered single instances cost about
+    /// what one call for all of them does. A batch's
+    /// [instance cells](crate::render::InstanceCell) have their own
+    /// ([`set_instance_cell_transforms`](Self::set_instance_cell_transforms)).
+    /// Returns false for a freed batch.
+    ///
+    /// # Panics
+    ///
+    /// If `first + transforms.len()` is more than the batch's instances, or
+    /// a transform isn't finite and affine.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     let mat = ctx.gfx.create_material(MaterialDesc::default());
+    ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
+    ///     let at: Vec<Mat4> = (0..1000).map(|i| Mat4::from_translation(vec3(i as f32, 0.0, 0.0))).collect();
+    ///     let carts = ctx.gfx.create_instance_batch(mesh, &at, InstanceBatchOptions::default());
+    ///     // Each frame a few of them move: only those are uploaded.
+    ///     let moved = Mat4::from_translation(vec3(10.0, 0.0, 5.0));
+    ///     assert!(ctx.gfx.set_instance_transforms(carts, 10, &[moved]));
+    ///     assert_eq!(ctx.gfx.instance_transform(carts, 10), Some(moved));
+    /// });
+    /// ```
+    pub fn set_instance_transforms(&mut self, batch: InstanceBatch, first: usize, transforms: &[Mat4]) -> bool {
+        match self.assets3d.instance_batches.get(batch.id as usize) {
+            Some(Some(b)) if b.parent.is_none() => self.set_row_transforms(batch.id, first, transforms),
+            _ => false,
+        }
+    }
+
+    /// The transform of `batch`'s instance at `index` (in the order its
+    /// transforms were given), as made or last moved. `None` for a freed
+    /// batch or an index past its instances.
+    #[must_use]
+    pub fn instance_transform(&self, batch: InstanceBatch, index: usize) -> Option<Mat4> {
+        match self.assets3d.instance_batches.get(batch.id as usize) {
+            Some(Some(b)) if b.parent.is_none() => b.transform_at(index),
+            _ => None,
+        }
+    }
+
+    /// Gives instances of `batch` a value of the game's own for material
+    /// shaders: `values[i]` for the instance at index `first + i`, in the
+    /// order the transforms were given. A shader reads it with
+    /// `ponko_instance_custom()` (a `vec4<f32>`) in `vertex` and in
+    /// `surface`, so one mesh and one material draw many variants in the
+    /// batch's draws: team colours on several parts, a palette index, how
+    /// wet or damaged each copy is, an animation phase. An instance nobody
+    /// set one for, and every model that isn't an instance of such a
+    /// batch, reads zero.
+    ///
+    /// A batch keeps no room for them until the first value that isn't
+    /// zero is set (that call uploads the batch again); then 16 bytes an
+    /// instance more, and only the instances whose value changed are
+    /// uploaded again. Values must be finite: integers (a palette index,
+    /// or a colour as `r * 65536 + g * 256 + b`) are exact up to
+    /// 16,777,216 as floats. Replacing the transforms
+    /// ([`update_instance_batch`](Self::update_instance_batch)) sets every
+    /// value back to zero; [`set_instance_transforms`](Self::set_instance_transforms)
+    /// keeps them. The batch's [instance cells](crate::render::InstanceCell)
+    /// have their own ([`set_instance_cell_custom`](Self::set_instance_cell_custom)).
+    /// Returns false for a freed batch.
+    ///
+    /// # Panics
+    ///
+    /// If `first + values.len()` is more than the batch's instances, or a
+    /// value is not finite.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # use ponko::render::{InstanceBatchOptions, MaterialDesc, MeshData};
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     let mat = ctx.gfx.create_material(MaterialDesc::default());
+    ///     let mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), mat);
+    ///     let at = [Mat4::IDENTITY, Mat4::from_translation(Vec3::X * 3.0)];
+    ///     let crates = ctx.gfx.create_instance_batch(mesh, &at, InstanceBatchOptions::default());
+    ///     // The second crate is half wet; its shader reads ponko_instance_custom().x.
+    ///     assert!(ctx.gfx.set_instance_custom(crates, 1, &[vec4(0.5, 0.0, 0.0, 0.0)]));
+    ///     assert_eq!(ctx.gfx.instance_custom(crates, 0), Some(Vec4::ZERO));
+    /// });
+    /// ```
+    pub fn set_instance_custom(&mut self, batch: InstanceBatch, first: usize, values: &[Vec4]) -> bool {
+        match self.assets3d.instance_batches.get(batch.id as usize) {
+            Some(Some(b)) if b.parent.is_none() => self.set_row_custom(batch.id, first, values),
+            _ => false,
+        }
+    }
+
+    /// The custom value of `batch`'s instance at `index` (in the order its
+    /// transforms were given), as [`set_instance_custom`](Self::set_instance_custom)
+    /// set it: zero unless set. `None` for a freed batch or an index past
+    /// its instances.
+    #[must_use]
+    pub fn instance_custom(&self, batch: InstanceBatch, index: usize) -> Option<Vec4> {
+        match self.assets3d.instance_batches.get(batch.id as usize) {
+            Some(Some(b)) if b.parent.is_none() => b.custom_at(index),
+            _ => None,
+        }
+    }
+
+    /// Sets the custom values of `row` of `instance_batches` (a batch, or
+    /// an instance cell's row) from `first` on: the first values a row
+    /// gets hand it to the renderer again, later ones write the instances
+    /// that changed. False for a freed row.
+    pub(crate) fn set_row_custom(&mut self, row: u32, first: usize, values: &[Vec4]) -> bool {
+        let mut changed = std::mem::take(&mut self.assets3d.emissive_changed);
+        let Some(Some(batch)) = self.assets3d.instance_batches.get_mut(row as usize) else {
+            self.assets3d.emissive_changed = changed;
+            return false;
+        };
+        let added = batch.set_custom(first, values, &mut changed);
+        if added || !changed.is_empty() {
+            // A suspended batch is handed over whole when it comes back.
+            if !batch.suspended
+                && let Some(r) = self.renderer.as_mut()
+            {
+                if added {
+                    r.set_instance_batch(row, Some(batch));
+                } else {
+                    r.write_instance_records(row, batch, &changed);
+                }
+            }
+            self.assets3d.instance_batch_revision = self.assets3d.instance_batch_revision.wrapping_add(1);
+        }
+        self.assets3d.emissive_changed = changed;
+        true
+    }
+
+    /// Moves instances of `row` (a batch, or an instance cell's row) from
+    /// `first` on; the renderer hears of it in the frame's
+    /// [`flush_instance_moves`](Self::flush_instance_moves). False for a
+    /// freed row.
+    pub(crate) fn set_row_transforms(&mut self, row: u32, first: usize, transforms: &[Mat4]) -> bool {
+        let a = &mut self.assets3d;
+        let Some(Some(batch)) = a.instance_batches.get_mut(row as usize) else {
+            return false;
+        };
+        let pending = !batch.moved.is_empty();
+        batch.move_instances(first, transforms);
+        if batch.moved.is_empty() {
+            return true;
+        }
+        // Moved again and again with no frame between (a headless run
+        // without frames): each instance listed once keeps it bounded.
+        if batch.moved.len() > 2 * batch.instances.len() + 1024 {
+            batch.moved.sort_unstable();
+            batch.moved.dedup();
+        }
+        if !pending {
+            a.moved_rows.push(row);
+        }
+        a.instance_batch_revision = a.instance_batch_revision.wrapping_add(1);
+        true
+    }
+
+    /// Hands the instances moved since the last frame to the renderer:
+    /// their spheres and cells worked out, then their records and their
+    /// cells' boxes written where the renderer keeps them. Runs before each
+    /// frame's 3D scene is collected; nothing to do allocates nothing.
+    pub(crate) fn flush_instance_moves(&mut self) {
+        let renderer = &mut self.renderer;
+        self.assets3d.flush_instance_moves(|row, moved| {
+            if let Some(r) = renderer.as_mut() {
+                r.move_instances(row, moved);
+            }
+        });
+    }
+
     /// Frees instance batch `id`: the engine side of [`Graphics::free`](crate::gfx::Graphics::free).
     pub(crate) fn free_instance_batch_id(&mut self, id: u32) {
         let batch = InstanceBatch { id };
@@ -774,7 +1139,50 @@ impl Graphics {
         Some(data.instances.len() + self.instance_cells_len(data))
     }
 }
+/// What [`Assets3D::flush_instance_moves`](super::Assets3D::flush_instance_moves)
+/// tells the renderer of one row.
+pub(crate) enum Moved<'a> {
+    /// Its instances are about to move: let go of the spheres it shares
+    /// with the engine's batch, which change in place.
+    Releasing,
+    /// They moved: the batch as it is now, and the cells they are in
+    /// (ascending; the positions are the batch's `moved`).
+    Moved(&'a Batch, &'a [u32]),
+}
+
 impl super::Assets3D {
+    /// Works out every row's moved instances (see
+    /// [`Batch::finish_moves`]) and tells `send` of each live row, in
+    /// order: `Releasing` before its spheres change, `Moved` after. Rows
+    /// withdrawn from the renderer are worked out, not sent (they are
+    /// handed over whole when they come back).
+    pub(crate) fn flush_instance_moves(&mut self, mut send: impl FnMut(u32, Moved<'_>)) {
+        if self.moved_rows.is_empty() {
+            return;
+        }
+        let mut cells = std::mem::take(&mut self.moved_cells);
+        for &row in &self.moved_rows {
+            let Some(Some(batch)) = self.instance_batches.get_mut(row as usize) else {
+                continue;
+            };
+            if batch.moved.is_empty() {
+                continue;
+            }
+            let live = !batch.suspended;
+            if live {
+                send(row, Moved::Releasing);
+            }
+            batch.finish_moves(&mut cells);
+            if live {
+                send(row, Moved::Moved(batch, &cells));
+            }
+            batch.moved.clear();
+        }
+        self.moved_rows.clear();
+        self.moved_cells = cells;
+        self.instance_batch_revision = self.instance_batch_revision.wrapping_add(1);
+    }
+
     /// Checks every batch's level meshes against the mesh table: a batch
     /// with a freed one is withdrawn (`send(id, None)`), because the
     /// renderer finds meshes by slot and the slot may hold a newer mesh; a
@@ -957,6 +1365,7 @@ mod level_tests {
             &levels,
             &[transform],
             &[Color::RED],
+            &[],
             &[],
             Default::default(),
             (Vec3::new(10.0, 0.0, 0.0), 2.0),

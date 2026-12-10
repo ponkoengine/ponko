@@ -293,6 +293,8 @@ impl Renderer {
     #[cfg(feature = "3d")]
     pub fn write_instance_records(&mut self, _: u32, _: &crate::three::instances::Batch, _: &[u32]) {}
     #[cfg(feature = "3d")]
+    pub fn move_instances(&mut self, _: u32, _: crate::three::instances::Moved<'_>) {}
+    #[cfg(feature = "3d")]
     pub fn set_crowd(&mut self, _: u32, _: Option<&crate::three::crowd::CrowdData>) {}
     pub fn set_mesh_gpu_buffer(&mut self, _: u32, _: u32, _: u32) {}
     #[cfg(feature = "3d")]

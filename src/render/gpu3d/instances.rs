@@ -31,7 +31,7 @@
 use super::*;
 use crate::render::{BatchCulling, InstanceBatchStats, InstanceLevel};
 use crate::three::gi::GI_BATCH_FACES;
-use crate::three::instances::{Batch, Cell};
+use crate::three::instances::{Batch, Cell, Moved};
 
 use crate::render::capabilities::{GPU_BATCH_MIN, GPU_BATCH_TRIANGLES};
 
@@ -42,6 +42,17 @@ use blend_order::BlendOrder;
 /// Bytes of an instance's record in a pool (six vec4s) and of a cell's.
 const RECORD: u64 = 96;
 const CELL: u64 = 32;
+/// Bytes of the record of an instance of a batch with custom values: its
+/// value is a seventh vec4. Only such batches' records are this wide.
+const CUSTOM_RECORD: u64 = 112;
+/// Bytes of an instance's custom value on the CPU path: in a vertex buffer
+/// of its own next to the instances'.
+const CUSTOM: u64 = 16;
+
+/// Bytes of one of `batch`'s records in a pool.
+fn record_bytes(custom: bool) -> u64 {
+    if custom { CUSTOM_RECORD } else { RECORD }
+}
 /// Bytes of an instance on the CPU path's vertex buffer.
 const VERTEX: u64 = size_of::<Instance3D>() as u64;
 /// Bytes of one indirect draw's arguments.
@@ -625,6 +636,9 @@ struct Pool {
     /// binding offset, and every view reads the whole records buffer (see
     /// `Culling::pool_align`).
     cells: bool,
+    /// A pool of instance cells with custom values: their records are
+    /// [`CUSTOM_RECORD`] bytes, and their blocks start on one.
+    custom: bool,
     pages: Vec<Page>,
     /// Live batches in the pool.
     batches: u32,
@@ -767,7 +781,7 @@ impl Page {
 }
 
 impl Pool {
-    fn new(device: &wgpu::Device, align: u64, first: u64, cells: bool) -> Self {
+    fn new(device: &wgpu::Device, align: u64, first: u64, cells: bool, custom: bool) -> Self {
         Self {
             records: Arena::new(
                 device,
@@ -778,6 +792,7 @@ impl Pool {
                 first,
             ),
             cells,
+            custom: cells && custom,
             pages: Vec::new(),
             batches: 0,
             used: false,
@@ -910,6 +925,12 @@ pub(crate) struct StaticBatch {
     /// An instance cell's on the CPU path instead: (start, bytes) in the
     /// cells' shared vertex buffer (`Batching::cell_vertices`).
     shared_vertices: Option<(u64, u64)>,
+    /// The CPU path's custom values, one vec4 an instance next to
+    /// `vertices`, for a batch with custom values ([`Batch::custom`]).
+    custom_vertices: Option<wgpu::Buffer>,
+    /// Whether the batch has custom values: on the GPU-driven path its
+    /// records are [`CUSTOM_RECORD`] bytes, the value last.
+    custom: bool,
     /// For an instance cell: the batch it belongs to.
     parent: Option<u32>,
     pooled: Option<Pooled>,
@@ -1061,7 +1082,10 @@ pub(super) struct Culling {
     views: Vec<f32>,
     /// Bumped whenever `occlusion` is replaced.
     frame_generation: u32,
-    /// One attribute marker, shared by all batch draws with zero instance stride.
+    /// Attribute markers, shared by all batch draws with zero instance
+    /// stride: the first record tells the shader a record is six vec4s,
+    /// the second (at [`MARKER_CUSTOM`]) seven, the instance's custom
+    /// value last (see `instance_vertex.wgsl`).
     pub(super) marker: wgpu::Buffer,
     pools: Vec<Pool>,
     /// Whether the cells of one batch are drawn together (see
@@ -1129,13 +1153,17 @@ impl Culling {
         let (grid_floats, max_views) = frame_room(most, (limits.max_texture_dimension_2d as u64 / 8 + 1) * 160 + 32);
         let view_room = MIN_VIEWS.min(max_views).max(1);
         let occlusion = Self::frame_buffer(device, grid_floats, view_room);
-        let mut marker = Instance3D::default();
-        marker.model[0][3] = -2.0;
+        let markers = [6.0, 7.0].map(|vec4s| {
+            let mut marker = Instance3D::default();
+            marker.model[0][0] = vec4s;
+            marker.model[0][3] = -2.0;
+            marker
+        });
         let marker = device
             .uploading(Upload::StaticBatches)
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("static instance marker"),
-                contents: bytemuck::bytes_of(&marker),
+                contents: bytemuck::cast_slice(&markers),
                 usage: wgpu::BufferUsages::VERTEX,
             });
         let max_groups = limits.max_compute_workgroups_per_dimension;
@@ -1199,20 +1227,32 @@ impl Culling {
     /// other cells or on their own. So cells take pools of their own whose
     /// blocks start on a record (96 bytes), where a block padded to a
     /// binding offset and a record both took up to 768 bytes more.
-    fn pool_align(&self, cells: bool) -> u64 {
-        if cells { RECORD } else { self.align }
+    fn pool_align(&self, cells: bool, custom: bool) -> u64 {
+        match (cells, custom) {
+            (true, true) => CUSTOM_RECORD,
+            (true, false) => RECORD,
+            (false, _) => self.align,
+        }
     }
 
     /// Room for `bytes` of records in a pool of batches or (`cells`) of
     /// instance cells: (pool, start). Makes a pool when the others are
     /// full; `None` when no pool could ever hold it.
-    fn place(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, bytes: u64, cells: bool) -> Option<(usize, u64)> {
-        for (i, pool) in self.pools.iter_mut().enumerate().filter(|(_, p)| p.cells == cells) {
+    fn place(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        bytes: u64,
+        cells: bool,
+        custom: bool,
+    ) -> Option<(usize, u64)> {
+        let custom = cells && custom;
+        for (i, pool) in (self.pools.iter_mut().enumerate()).filter(|(_, p)| p.cells == cells && p.custom == custom) {
             if let Some(at) = pool.records.alloc(device, queue, bytes) {
                 return Some((i, at));
             }
         }
-        let mut pool = Pool::new(device, self.pool_align(cells), bytes, cells);
+        let mut pool = Pool::new(device, self.pool_align(cells, custom), bytes, cells, custom);
         let at = pool.records.alloc(device, queue, bytes)?;
         self.pools.push(pool);
         Some((self.pools.len() - 1, at))
@@ -1569,24 +1609,39 @@ impl Renderer3D {
 
 /// Whether `batch` keeps the per-instance distances `shadow_bands_hold`
 /// tests cells across a band edge with: it casts shadows cut by distance.
-/// A GPU-driven batch's block in its pool: a header, its records, its cells.
+/// A GPU-driven batch's block in its pool: a header, its records (six
+/// vec4s each, or seven with a custom value last), its cells.
 fn pool_block(batch: &Batch) -> Vec<[f32; 4]> {
     let count = batch.instances.len() as u32;
-    let mut source = Vec::with_capacity(1 + 6 * count as usize + 2 * batch.cells.len());
-    // The widest reach of any cell: the probes' size cut leaves out a cell
-    // only when even that is too small.
-    let reach = batch.cells.iter().fold(0.0f32, |most, cell| most.max(cell.reach));
-    source.push([count as f32, batch.cells.len() as f32, reach, 0.0]);
-    for (i, sphere) in batch.instances.iter().zip(batch.spheres.iter()) {
+    let vec4s = if batch.custom.is_some() { 7 } else { 6 };
+    let mut source = Vec::with_capacity(1 + vec4s * count as usize + 2 * batch.cells.len());
+    source.push(pool_header(batch));
+    for (at, (i, sphere)) in batch.instances.iter().zip(batch.spheres.iter()).enumerate() {
         source.extend_from_slice(&i.model);
         source.push(i.color);
         source.push(*sphere);
+        if let Some(custom) = &batch.custom {
+            source.push(custom[at]);
+        }
     }
     for cell in &batch.cells {
         source.push(cell.min.extend(f32::from_bits(cell.start)).to_array());
         source.push(cell.max.extend(f32::from_bits(cell.count)).to_array());
     }
     source
+}
+
+/// A GPU-driven block's header: its instances, its cells, the widest reach
+/// of any cell (the probes' size cut leaves out a cell only when even that
+/// is too small), and 1 where its records hold custom values (seven vec4s).
+fn pool_header(batch: &Batch) -> [f32; 4] {
+    let reach = batch.cells.iter().fold(0.0f32, |most, cell| most.max(cell.reach));
+    [
+        batch.instances.len() as f32,
+        batch.cells.len() as f32,
+        reach,
+        if batch.custom.is_some() { 1.0 } else { 0.0 },
+    ]
 }
 
 /// The instances' centres (for a legacy batch, its spheres) four at a
@@ -1790,17 +1845,22 @@ impl Renderer3D {
 
     /// Writes the instances of batch row `id` at `changed` (positions in
     /// `batch.instances`, ascending) where this batch keeps them: its
-    /// records in its pool on the GPU path, its vertices on the CPU path,
-    /// and the copy a see-through batch sorts. Nothing else of the batch is
-    /// uploaded again, and its cells, views and lists stay: only what the
-    /// instances look like changed (their emissive strength), not where
-    /// they are. Changed instances with up to `INSTANCE_BRIDGE` unchanged
-    /// ones between are written together.
+    /// records in its pool on the GPU path, its vertices (and custom
+    /// values) on the CPU path, and the copy a see-through batch sorts.
+    /// Nothing else of the batch is uploaded again, and its cells, views
+    /// and lists stay: only what the instances look like changed (their
+    /// emissive strength or custom value), or where they are, which the
+    /// caller then gives the cells of ([`Renderer3D::move_instances`]).
+    /// Changed instances with up to `INSTANCE_BRIDGE` unchanged ones
+    /// between are written together.
     pub fn write_instance_records(&mut self, queue: &wgpu::Queue, id: u32, batch: &Batch, changed: &[u32]) {
         let Some(made) = self.static_batches.get_mut(id as usize).and_then(Option::as_mut) else {
             return;
         };
-        if made.count as usize != batch.instances.len() || made.route == Route::Dropped {
+        if made.count as usize != batch.instances.len()
+            || made.route == Route::Dropped
+            || made.custom != batch.custom.is_some()
+        {
             return;
         }
         let mut scratch = std::mem::take(&mut self.batching.record_scratch);
@@ -1813,19 +1873,24 @@ impl Renderer3D {
                 end = changed[i] + 1;
                 i += 1;
             }
-            let instances = &batch.instances[start as usize..end as usize];
+            let range = start as usize..end as usize;
+            let instances = &batch.instances[range.clone()];
+            let custom = batch.custom.as_ref().map(|c| &c[range.clone()]);
             if let (Some(pooled), Some(culling)) = (&made.pooled, &self.static_culling) {
                 // A record: the model matrix, the tint, the bounding sphere
-                // (see `pool_block`).
+                // and any custom value (see `pool_block`).
                 scratch.clear();
-                for (instance, sphere) in instances.iter().zip(&batch.spheres[start as usize..end as usize]) {
+                for (k, (instance, sphere)) in instances.iter().zip(&batch.spheres[range.clone()]).enumerate() {
                     scratch.extend_from_slice(&instance.model);
                     scratch.push(instance.color);
                     scratch.push(*sphere);
+                    if let Some(custom) = custom {
+                        scratch.push(custom[k]);
+                    }
                 }
                 queue.uploading(Upload::StaticBatches).write_buffer(
                     &culling.pools[pooled.pool].records.buffer,
-                    pooled.records.0 + 16 + u64::from(start) * RECORD,
+                    pooled.records.0 + 16 + u64::from(start) * record_bytes(made.custom),
                     bytemuck::cast_slice(&scratch),
                 );
             } else if let Some(vertices) = &made.vertices {
@@ -1841,13 +1906,132 @@ impl Renderer3D {
                     bytemuck::cast_slice(instances),
                 );
             }
+            if let (Some(buffer), Some(custom)) = (&made.custom_vertices, custom) {
+                queue.uploading(Upload::StaticBatches).write_buffer(
+                    buffer,
+                    u64::from(start) * CUSTOM,
+                    bytemuck::cast_slice(custom),
+                );
+            }
             if let Some(blend) = made.blend.as_mut() {
-                blend.set(start as usize, instances);
+                blend.set(start as usize, instances, custom);
             }
             #[cfg(test)]
             self.batching.written_records.push((id, start, end - start));
         }
         self.batching.record_scratch = scratch;
+    }
+
+    /// Instances of batch row `id` moved where they are (see
+    /// `Graphics::set_instance_transforms`). `Releasing` comes first: the
+    /// batch lets go of the spheres it shares with the engine's, which
+    /// change in place. Then `Moved`, with the engine's batch as it is now
+    /// (its `moved` instances' matrices and spheres, its cells' boxes) and
+    /// the cells those are in: their records are written where they are,
+    /// and on the GPU-driven path their cells' boxes and the block's
+    /// header; the renderer's own boxes, distances and probe radii follow.
+    /// Every CPU-path list of the batch is culled again and the shadow
+    /// views its cells reach before and after are drawn again. Nothing of
+    /// the batch is placed or made again.
+    pub fn move_instances(&mut self, queue: &wgpu::Queue, id: u32, moved: Moved<'_>) {
+        let Some(made) = self.static_batches.get_mut(id as usize).and_then(Option::as_mut) else {
+            return;
+        };
+        let Moved::Moved(batch, cells) = moved else {
+            made.spheres = None;
+            return;
+        };
+        let cpu = made.vertices.is_some() || made.shared_vertices.is_some();
+        if cpu && !made.legacy_distance {
+            made.spheres = Some(batch.spheres.clone());
+        }
+        if made.count as usize != batch.instances.len()
+            || made.route == Route::Dropped
+            || made.cells.len() != batch.cells.len()
+        {
+            return;
+        }
+        let casting = made.casts();
+        let boxes = |list: &[Cell]| {
+            cells
+                .iter()
+                .map(|&c| &list[c as usize])
+                .fold(None, |all: Option<(Vec3, Vec3)>, c| {
+                    Some(all.map_or((c.min, c.max), |(min, max)| (min.min(c.min), max.max(c.max))))
+                })
+        };
+        let before = boxes(&made.cells).filter(|_| casting);
+        self.write_instance_records(queue, id, batch, &batch.moved);
+        let made = self.static_batches[id as usize]
+            .as_mut()
+            .expect("invariant: checked to be live above");
+        if let (Some(pooled), Some(culling)) = (&made.pooled, &self.static_culling) {
+            let buffer = &culling.pools[pooled.pool].records.buffer;
+            let at = pooled.records.0;
+            let upload = queue.uploading(Upload::StaticBatches);
+            upload.write_buffer(buffer, at, bytemuck::bytes_of(&pool_header(batch)));
+            let first = at + 16 + u64::from(made.count) * record_bytes(made.custom);
+            let mut scratch = std::mem::take(&mut self.batching.record_scratch);
+            let mut i = 0;
+            while i < cells.len() {
+                let start = cells[i];
+                let mut end = start + 1;
+                i += 1;
+                while i < cells.len() && cells[i] == end {
+                    end += 1;
+                    i += 1;
+                }
+                scratch.clear();
+                for cell in &batch.cells[start as usize..end as usize] {
+                    scratch.push(cell.min.extend(f32::from_bits(cell.start)).to_array());
+                    scratch.push(cell.max.extend(f32::from_bits(cell.count)).to_array());
+                }
+                upload.write_buffer(buffer, first + u64::from(start) * CELL, bytemuck::cast_slice(&scratch));
+            }
+            self.batching.record_scratch = scratch;
+        }
+        for &c in cells {
+            made.cells[c as usize].clone_from(&batch.cells[c as usize]);
+        }
+        (made.min, made.max) = (batch.min, batch.max);
+        // The distances the CPU path culls with (and a distance-cut
+        // shadow's test), as `distance_quads` makes them; the last quad's
+        // spare lanes repeat the last instance.
+        if !made.distances.is_empty() {
+            let last = batch.instances.len() - 1;
+            for &at in &batch.moved {
+                let at = at as usize;
+                let lanes = if at == last { at % 4..4 } else { at % 4..at % 4 + 1 };
+                let point = if made.legacy_distance {
+                    batch.spheres[at]
+                } else {
+                    batch.instances[at].model[3]
+                };
+                let quad = &mut made.distances[at / 4];
+                for lane in lanes {
+                    quad.x[lane] = point[0];
+                    quad.y[lane] = point[1];
+                    quad.z[lane] = point[2];
+                    quad.radius[lane] = if made.legacy_distance { point[3] } else { 0.0 };
+                }
+            }
+        }
+        if !made.origin_radii.is_empty() {
+            for &at in &batch.moved {
+                let quad = at as usize / 4;
+                let (d, radii) = (&made.distances[quad], &mut made.origin_radii[quad]);
+                for lane in 0..4 {
+                    let [x, y, z, radius] = batch.spheres[(quad * 4 + lane).min(batch.instances.len() - 1)];
+                    radii[lane] = Vec3::new(x, y, z).distance(Vec3::new(d.x[lane], d.y[lane], d.z[lane])) + radius;
+                }
+            }
+        }
+        for seen in &mut made.seen {
+            seen.0 = None;
+        }
+        let after = boxes(&made.cells).filter(|_| casting);
+        self.batching.hot_rows.push(id);
+        self.note_shadow_boxes(before, after);
     }
 
     /// Remembers where a changed batch's shadows fell, before and after,
@@ -1904,6 +2088,7 @@ impl Renderer3D {
             && o.tint == n.tint
             && o.culling == n.culling;
         if old.route != Route::Gpu
+            || old.custom != batch.custom.is_some()
             || old.count as usize != batch.instances.len()
             || old.cells.len() != batch.cells.len()
             || old.parent != batch.parent
@@ -2117,6 +2302,7 @@ impl Renderer3D {
         };
         // Said once per batch, not again when the game updates it.
         let quiet = self.batching.said.contains(&id);
+        let custom = batch.custom.is_some();
         let mut pooled = None;
         if route == Route::Gpu {
             // Cells drawn together need each draw's first instance.
@@ -2132,13 +2318,13 @@ impl Renderer3D {
             let culling = self
                 .static_culling
                 .get_or_insert_with(|| Culling::new(device, shared, !separate));
-            let bytes = 16 + u64::from(count) * RECORD + batch.cells.len() as u64 * CELL;
+            let bytes = 16 + u64::from(count) * record_bytes(custom) + batch.cells.len() as u64 * CELL;
             let cells = batch.parent.is_some() && culling.cell_pools;
-            let align = culling.pool_align(cells);
+            let align = culling.pool_align(cells, custom);
             let most = traffic::most_bytes(device, wgpu::BufferUsages::STORAGE) as u64 / align * align;
             let fits = bytes.div_ceil(align) * align;
             match (fits <= most)
-                .then(|| culling.place(device, queue, bytes, cells))
+                .then(|| culling.place(device, queue, bytes, cells, custom))
                 .flatten()
             {
                 Some((pool, at)) => {
@@ -2172,7 +2358,9 @@ impl Renderer3D {
         }
         let mut vertices = None;
         let mut shared_vertices = None;
-        if pooled.is_none() && batch.parent.is_some() {
+        // Cells with custom values take buffers of their own (the shared
+        // one has no room for the values next to its instances).
+        if pooled.is_none() && batch.parent.is_some() && !custom {
             shared_vertices = self
                 .batching
                 .cell_vertices(device, queue, bytemuck::cast_slice(&batch.instances));
@@ -2201,6 +2389,18 @@ impl Renderer3D {
                 route = Route::Dropped;
             }
         }
+        // The CPU path's custom values: a vertex buffer next to the
+        // instances', read by the shaders that read them.
+        let custom_vertices = match &batch.custom {
+            Some(values) if vertices.is_some() => Some(device.uploading(Upload::StaticBatches).create_buffer_init(
+                &wgpu::util::BufferInitDescriptor {
+                    label: Some("static instance custom values"),
+                    contents: bytemuck::cast_slice(values),
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                },
+            )),
+            _ => None,
+        };
         let said = &mut self.batching.said;
         match route {
             Route::CpuOverLimit | Route::Dropped if !quiet => said.push(id),
@@ -2209,7 +2409,7 @@ impl Renderer3D {
         }
         let cpu = vertices.is_some() || shared_vertices.is_some();
         let blend = (cpu && batch.levels.iter().any(|l| self.blends(l.mesh.slot())))
-            .then(|| Box::new(BlendOrder::new(&batch.instances)));
+            .then(|| Box::new(BlendOrder::new(&batch.instances, batch.custom.as_deref())));
         let arguments = batch
             .levels
             .iter()
@@ -2224,6 +2424,8 @@ impl Renderer3D {
         let mut made = StaticBatch {
             levels: batch.levels.clone(),
             vertices,
+            custom_vertices,
+            custom,
             shared_vertices,
             parent: batch.parent,
             compute: pooled.is_some(),
@@ -3150,14 +3352,15 @@ impl Renderer3D {
         // Here, not when a batch is freed: an updated batch has taken its
         // place again by now.
         let align = culling.align;
-        let cell_align = culling.pool_align(true);
+        let aligns = [false, true].map(|custom| culling.pool_align(true, custom));
         for pool in &mut culling.pools {
             if pool.batches == 0 {
                 if pool.used {
                     pool.idle += 1;
                     if pool.idle >= EMPTY_FRAMES {
-                        let cells = pool.cells;
-                        *pool = Pool::new(device, if cells { cell_align } else { align }, 0, cells);
+                        let (cells, custom) = (pool.cells, pool.custom);
+                        let at = if cells { aligns[usize::from(custom)] } else { align };
+                        *pool = Pool::new(device, at, 0, cells, custom);
                     }
                 }
                 continue;
@@ -3342,6 +3545,11 @@ impl Renderer3D {
         }
         // Set once per level, whatever its parts and materials.
         let mut level_bound = false;
+        // The CPU path's custom values, next to the instances it draws.
+        let custom_values = match sorted {
+            Some(_) => batch.blend.as_ref().and_then(|o| o.custom_buffer.as_ref()),
+            None => batch.custom_vertices.as_ref(),
+        };
         for (part, (range, material)) in mesh.parts.iter().enumerate() {
             let material = self.part_material(run_mesh, part, *material);
             let m = self.resources.material(material);
@@ -3353,10 +3561,15 @@ impl Renderer3D {
             if kind == Kind::VelocityStill && !super::record::still_moves(shader, false) {
                 continue;
             }
-            let variant = ShaderVariant::new(
-                Sides::of(m.double_sided),
-                Instancing::of(false, mesh.gpu_buffer.is_some() || batch.compute),
-            );
+            // CPU-path instances with custom values draw with the shader's
+            // variant that reads them from their buffer, where it has one.
+            let shared = mesh.gpu_buffer.is_some() || batch.compute;
+            let instancing = if !shared && custom_values.is_some() && shader.builder.custom {
+                Instancing::Custom
+            } else {
+                Instancing::of(false, shared)
+            };
+            let variant = ShaderVariant::new(Sides::of(m.double_sided), instancing);
             state.lookups += 1;
             let Some(pipeline) = self.draw_pipeline(shader, material, variant, kind, role) else {
                 continue;
@@ -3389,10 +3602,12 @@ impl Renderer3D {
             }
             if let Some(((v, pooled), culling)) = pooled {
                 if !level_bound {
-                    if !state.marker {
-                        gpu!(pass.set_vertex_buffer(1, culling.marker.slice(..)));
+                    // Records of six vec4s, or seven with custom values.
+                    if state.marker != Some(batch.custom) {
+                        let at = if batch.custom { VERTEX } else { 0 };
+                        gpu!(pass.set_vertex_buffer(1, culling.marker.slice(at..at + VERTEX)));
                         n.vertex_buffers += 1;
-                        (state.marker, state.instances) = (true, None);
+                        (state.marker, state.instances) = (Some(batch.custom), None);
                     }
                     if let Some((read, _)) = group.map_or(v.read.as_ref(), |g| g.read.as_ref())
                         && state.read.as_ref() != Some(read)
@@ -3452,7 +3667,14 @@ impl Renderer3D {
                     if state.instances != Some(bound) {
                         gpu!(pass.set_vertex_buffer(1, instances.slice(..)));
                         n.vertex_buffers += 1;
-                        (state.marker, state.instances) = (false, Some(bound));
+                        (state.marker, state.instances) = (None, Some(bound));
+                    }
+                    if let Some(values) = custom_values
+                        && state.custom != Some(bound)
+                    {
+                        gpu!(pass.set_vertex_buffer(2, values.slice(..)));
+                        n.vertex_buffers += 1;
+                        state.custom = Some(bound);
                     }
                     if let Some(dummy) = self.resources.storage_dummy.as_ref().filter(|_| !state.dummy) {
                         gpu!(pass.set_bind_group(3, dummy, &[]));
@@ -3495,9 +3717,12 @@ pub(super) struct BatchDraws {
     pipeline: Option<*const wgpu::RenderPipeline>,
     mesh: u32,
     material: u32,
-    /// Whether vertex slot 1 holds the marker, or else which batch's instances.
-    marker: bool,
+    /// Whether vertex slot 1 holds a marker (of records with custom values
+    /// or without), or else which batch's instances.
+    marker: Option<bool>,
     instances: Option<usize>,
+    /// Which batch's custom values vertex slot 2 holds (as `instances`).
+    custom: Option<usize>,
     /// Whether group 3 holds the dummy storage group.
     dummy: bool,
     /// The read bind group group 3 holds, if not the dummy.
@@ -3512,8 +3737,9 @@ impl Default for BatchDraws {
             pipeline: None,
             mesh: u32::MAX,
             material: u32::MAX,
-            marker: false,
+            marker: None,
             instances: None,
+            custom: None,
             dummy: false,
             read: None,
         }
@@ -3690,7 +3916,7 @@ impl Renderer3D {
             let pool = &culling.pools[pooled.pool];
             // A cell pool's lists index the whole records buffer.
             let first = if pool.cells {
-                (pooled.records.0 / RECORD) as u32
+                (pooled.records.0 / record_bytes(batch.custom)) as u32
             } else {
                 0
             };
