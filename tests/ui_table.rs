@@ -405,6 +405,24 @@ fn removing_a_table_drops_its_events() {
     assert_eq!(ui.table_sort(table), None);
 }
 
+#[test]
+fn a_new_table_shows_its_rows_after_one_layout() {
+    // The table restyles its header and rows on its first layout; the rows
+    // it shows are counted in that same layout, so the first frame is full.
+    let mut ui = Ui::default();
+    let root = ui.root().layout(UiLayout::fill()).id();
+    let table = ui
+        .table(root, [UiColumn::new("Name").with_flex(1.0)])
+        .layout(UiLayout::fixed(300.0, 268.0))
+        .id();
+    ui.set_table_len(table, 1_000);
+    ui.push_modeless(root);
+    ui.layout(VIEW);
+    // 240 units of 24-unit rows under a 28-unit header: 10, and one coming in.
+    assert_eq!(ui.table_shown(table), 0..11);
+    assert!(ui.table_cell(table, 10, 0).is_some());
+}
+
 // ---- the guide's example --------------------------------------------------------
 
 /// The guide's market, `examples/ui_data.rs`: its nodes and what it does

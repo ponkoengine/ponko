@@ -765,10 +765,10 @@ impl Ui {
     /// let root = ui.root().layout(UiLayout::fill()).id();
     /// let chart = ui.line_chart(root).layout(UiLayout::fixed(300.0, 200.0)).id();
     /// let s = ui.add_series(chart, "Gold");
-    /// ui.set_series(chart, s, &[0.0, 25_000.0]);
+    /// ui.set_series(chart, s, &[0.0, 30_000.0]);
     /// ui.push_modeless(root);
     /// ui.layout(vec2(400.0, 300.0));
-    /// assert_eq!(ui.chart_y_labels(chart).last(), Some("25.000"));
+    /// assert_eq!(ui.chart_y_labels(chart).last(), Some("30.000"));
     /// ```
     pub fn chart_y_labels(&self, chart: UiId) -> impl Iterator<Item = &str> + '_ {
         let state = self.chart_state(chart);

@@ -1897,7 +1897,14 @@ impl Ui {
         // A list that shows other items than its rows held is laid out
         // again, as is a table whose columns or rows changed.
         let lists = self.sync_lists();
-        if self.sync_tables() | lists {
+        let tables = self.sync_tables();
+        if tables | lists {
+            self.compute_layout(viewport);
+        }
+        // A table that restyled itself (its first layout, new columns) gave
+        // its rows another height: they are counted again, in this layout.
+        if tables && self.sync_lists() {
+            self.sync_tables();
             self.compute_layout(viewport);
         }
         // Charts fit their data to where they were laid out.
