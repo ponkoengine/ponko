@@ -13,6 +13,7 @@ use crate::render::{
     AntiAliasing, GpuFeature, InstanceBatch, InstanceBatchOptions, InstanceLevel, MaterialDesc, Mesh, MeshData, Model,
 };
 use crate::three::occlusion::OcclusionGrid;
+use crate::three::paths::PathCall;
 use crate::three::{Blend, Frame3D, GpuMaterialDesc, Scene3D, SkinFrame, SkyLight, TargetCamera};
 
 /// How a [`BatchRig`]'s device is opened.
@@ -318,6 +319,15 @@ impl BatchRig {
         // Instances moved since the last frame reach the rig's renderer, as
         // `prepare_3d` hands them to a game's.
         let (renderer, gpu, assets) = (&mut self.renderer, &self.gpu, &mut self.ctx.gfx.assets3d);
+        // Path batches first: on the CPU path they list their instances as
+        // moved, as `prepare_3d` does.
+        assets.flush_instance_paths(Some(&mut |call| match call {
+            PathCall::OnGpu(row) => renderer.instance_paths_on_gpu(row),
+            PathCall::Frame(row, batch, frame) => {
+                renderer.advance_instance_paths(&gpu.device, &gpu.queue, row, batch, frame);
+                true
+            }
+        }));
         if !assets.moved_rows.is_empty() {
             renderer.move_instances_gathered(&gpu.device, &gpu.queue, |send| assets.flush_instance_moves(send));
         }

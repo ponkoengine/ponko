@@ -249,6 +249,9 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
     ctx.debug.shift_origin(delta);
     let scene = &mut ctx.scene3d;
     scene.camera.position -= delta;
+    if let Some(p) = &mut scene.precipitation {
+        p.shift_origin(delta);
+    }
     for view in &mut scene.views {
         view.camera.position -= delta;
     }

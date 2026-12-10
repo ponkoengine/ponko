@@ -67,6 +67,8 @@ mod retarget;
 #[cfg(test)]
 mod shadow_tent_test;
 pub use instances::{BatchCulling, InstanceBatch, InstanceBatchOptions, InstanceLevel};
+pub(crate) mod paths;
+pub use paths::{InstancePath, MAX_INSTANCE_PATHS, PathEnd, PathMotion};
 pub(crate) mod crowd;
 pub use crowd::{
     Crowd, CrowdAnimation, CrowdClip, CrowdInstance, CrowdLevel, CrowdOptions, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS,
@@ -107,6 +109,7 @@ pub use particles::{
 };
 mod decal;
 mod post;
+pub(crate) mod precipitation;
 pub(crate) mod projected;
 pub use projected::{Decal3D, ReceivesDecals};
 pub(crate) mod probe;
@@ -208,6 +211,8 @@ pub use post::{
 pub(crate) use post::{MAX_RENDER_SCALE, MIN_RENDER_SCALE};
 #[cfg(feature = "window")]
 pub(crate) use post::{PostUniform, scaled_size_with_cap};
+pub(crate) use precipitation::PrecipitationDraw;
+pub use precipitation::{MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, Weather};
 pub use quality::GraphicsQuality;
 pub use readback::Readback;
 pub use settings::{RenderPasses, SceneSettings};

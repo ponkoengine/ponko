@@ -152,34 +152,156 @@ if let Some(written) = saving.take() {
   [save migrations](#save-migrations) run on both. Saving a slot removes its
   file in the other format. `SaveFormat::encode` and `SaveFormat::decode`
   convert a save (`World::save`) yourself, for files of your own.
-- **`save_world_in_background`** takes the world's save on the game's thread
-  (built in parallel; in a web build with threads, on the page's thread,
-  where that is faster) and returns at once; a [job](streaming.md) encodes and
-  writes it. The save holds the world as it was at the call. Storage acts as
-  if it were written at the call: background saves are written in order, and
-  a call that touches the slot (`read`, `list`, `load_world`, another save)
-  waits for it. `is_saving()` is `true` until it is written, `finish_saves()`
-  waits for all of them, and the game waits for them when it ends. On the
-  web, the save is written before the call returns.
+- **`save_world_in_background`** copies the world's reflected components
+  on the game's thread, column by column (a few milliseconds for a million
+  entities), and returns; a [job](streaming.md) builds the save from the
+  copy, encodes it and writes it, so the game goes on changing the world
+  meanwhile. The save holds the world as it was at the call. The copy's
+  memory is kept for the next background save, so repeated autosaves don't
+  allocate it again. Storage acts as if the save were written at the call:
+  background saves are written in order, and a call that touches the slot
+  (`read`, `list`, `load_world`, another save) waits for it. `is_saving()`
+  is `true` until it is written, `finish_saves()` waits for all of them, and
+  the game waits for them when it ends. On the web, the save is written
+  before the call returns.
 
-A world of 1,000,000 entities (each with a `Transform2D` and a two-field
-component, half with a third), measured with
-`cargo run --release -p ponko_bench --bin saves` on a 14-core laptop, idle
-(2026-11-20; the median of three runs):
+A world of 1,000,000 entities in twelve archetypes (a `Transform2D` and a
+two-field component each; some with a velocity, an enum, a `String` name,
+a `Vec`, a component that isn't reflected or `NotSaved`), binary saves,
+measured with `cargo run --release -p ponko_bench --bin capture` on a
+14-core laptop with other builds running (2026-12-10; the median of five
+runs):
 
-| | Before: JSON, `save_world` | After: binary, `save_world_in_background` |
+| | Before: `World::save` on the game thread | After: `save_world_in_background` |
 |---|---|---|
-| File | 400.6 MiB | 26.9 MiB |
-| Game thread stopped while saving | 2.9 s | 1.0 s (the snapshot) |
-| Until the file is written | 2.9 s | 1.8 s |
-| Loading the slot (read, decode, `World::load`) | 1.9 s | 1.7 s |
+| Game thread stopped while saving | 13.4 s (best 6.5 s) | 15 ms (best 10 ms) |
+| Until the file is written | the same | 2.9 s (best 2.2 s) |
+| A lockstep join's capture | 4.2 s (best 1.7 s) | 14 ms (best 8 ms) |
 
-Most of what is left is the snapshot itself (building the save) and
-`World::load`, which are the same for both formats: decoding alone takes
-0.85 s for the JSON and 0.53 s for the binary file.
+For 100,000 entities the pause went from 0.7 s to 2 ms. While the job
+works, nothing the game does waits for it: a pass over every entity on the
+game thread takes as long as without it (median 0.17 ms for a million,
+p99 0.04 ms for 100,000), and its rare slow pass is no slower than beside
+the same number of threads that only spin. The job uses half the cores.
+
+`WorldCapture` (in `ponko::reflect`) is the copy on its own, for a save of
+your own: `capture(&world)` on the game thread, then `save()`,
+`hash_parts()` or `save_arrangement()` from any thread, which give the
+same as `World::save`, `WorldHashParts::of` and `World::save_arrangement`
+on the world at the capture. A component whose `Clone` the ECS doesn't
+know (registered without it) can't be copied: the capture then falls
+back to saving on the game thread, and `uncopied()` names the component.
+
+```rust
+# use ponko::prelude::*;
+use ponko::reflect::{WorldCapture, WorldReflect};
+# let mut world = World::new();
+# world.reflect::<ponko::d2::Transform>();
+# world.spawn((ponko::d2::Transform::default(),));
+let mut capture = WorldCapture::new(); // keep it: the next capture reuses its memory
+capture.capture(&world); // on the game thread: a copy, no save yet
+let save = std::thread::scope(|s| s.spawn(|| capture.save()).join().unwrap());
+assert_eq!(save, world.save());
+```
+
+### Saving by region
+
+A large world of which little changes between autosaves (a map in
+chunks, cities, levels) doesn't have to write all of it each time. Give
+its entities a `SaveRegion` (in `ponko::storage`): a key of your choice,
+one per chunk. `save_world_by_region` writes the slot as a folder,
+`saves/<slot>.regions/`, with one file per region and one for the
+entities without a key and the world's resources. A region that is the
+same as at the slot's last save isn't written again:
+
+```rust
+# use ponko::prelude::*;
+use ponko::storage::SaveRegion;
+# let dir = std::env::temp_dir().join(format!("ponko-book-regions-{}", std::process::id()));
+# Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+for chunk in 0..16 {
+    ctx.world.spawn((ponko::d2::Transform::default(), SaveRegion(chunk)));
+}
+let saving = ctx.storage.save_world_by_region(&ctx.world, "world").unwrap();
+// Later, after the game changed chunk 3 only:
+# let first = saving.wait().unwrap();
+# assert_eq!(first.regions_written, 17);
+# let mut q = ctx.world.query::<(&mut ponko::d2::Transform, &SaveRegion)>();
+# q.for_each(|(t, r)| if r.0 == 3 { t.position.x += 1.0 });
+let mut saving = ctx.storage.save_world_by_region(&ctx.world, "world").unwrap();
+// Each frame, until it's written:
+if let Some(written) = saving.take() {
+    let stats = written.expect("saved");
+    println!("{} of {} regions written", stats.regions_written, stats.regions);
+}
+# ctx.storage.finish_saves();
+ctx.load_world("world").unwrap(); // reads the folder back
+# });
+# let _ = std::fs::remove_dir_all(dir);
+```
+
+It takes the same copy as `save_world_in_background`, and the job makes
+each region's save and compares it with the slot's files: regions that
+didn't change cost the job their save, not a write. Every file is named
+after its content and written before a small manifest that names them;
+the manifest is written last, [safely](#safe-writes), and files no longer
+named are deleted after it. A crash part way therefore leaves the slot as
+it was last saved. `load_world`, `world_slots` and `delete_world` treat
+the folder like any other slot; saving the slot with `save_world` or
+`save_world_in_background` replaces the folder with one file, and the
+other way round.
+
+**State outside the world.** A game that keeps large state in its own
+structures (a terrain grid, a pathfinding graph) adds a `SaveSection` for
+it, once, with `add_save_section(name, section)`. Its `capture` runs on
+the game's thread at each save and returns a closure that writes the bytes
+on the job: copy what it needs (or take an `Arc` of it) quickly, and
+serialize in the closure. Its `restore` gets the bytes back after
+`load_world` has loaded the world. A section's file is, like a region's,
+written only when its bytes changed.
+
+```rust
+# use ponko::prelude::*;
+use ponko::storage::{SaveSection, SectionWriter};
+use std::sync::{Arc, Mutex};
+
+/// Heights the game keeps beside the world.
+struct Heights(Arc<Mutex<Vec<u8>>>);
+
+impl SaveSection for Heights {
+    fn capture(&self, _: &World) -> SectionWriter {
+        let heights = self.0.lock().unwrap().clone(); // quick, on the game's thread
+        Box::new(move |out: &mut Vec<u8>| out.extend_from_slice(&heights)) // on the job
+    }
+    fn restore(&self, _: &mut World, bytes: &[u8]) -> Result<(), String> {
+        *self.0.lock().unwrap() = bytes.to_vec();
+        Ok(())
+    }
+}
+# let dir = std::env::temp_dir().join(format!("ponko-book-sections-{}", std::process::id()));
+# Game::new("Crabs", 800, 600).data_dir(&dir).run_headless(0, |ctx| {
+let heights = Arc::new(Mutex::new(vec![7; 1024]));
+ctx.storage.add_save_section("heights", Heights(Arc::clone(&heights))).unwrap();
+ctx.storage.save_world_by_region(&ctx.world, "world").unwrap().wait().unwrap();
+heights.lock().unwrap().fill(0);
+ctx.load_world("world").unwrap();
+assert_eq!(heights.lock().unwrap()[0], 7);
+# });
+# let _ = std::fs::remove_dir_all(dir);
+```
+
+A slot with a section can only be loaded once a section of that name is
+added: `load_world` refuses it before replacing the world. Lockstep joins
+don't send sections; a game that needs its own state in a join gives a
+`JoinState` ([networking](networking.md)).
+
+What isn't there yet: a region's save is still made at each save, even
+when nothing in it changed (only the write is skipped), so the job's time
+grows with the whole world, not with what changed. Region saves are
+Rust-only.
 
 C and C++ games save slots as JSON on the game's thread for now: the binary
-format and background saves are Rust-only.
+format, background saves and region saves are Rust-only.
 
 ## Save migrations
 

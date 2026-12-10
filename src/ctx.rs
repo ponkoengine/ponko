@@ -458,6 +458,7 @@ impl Ctx {
         }
         crate::reflect::WorldReflect::reflect::<RenderLayers>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::camera::CameraTarget>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);
         crate::reflect::reflect_sprite(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::PointLight2D>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::light2d::SpotLight2D>(&mut world);
@@ -779,6 +780,10 @@ impl Ctx {
         self.gfx.frame = self.time.frame();
         #[cfg(feature = "3d")]
         self.gfx.collect_readbacks();
+        // Path batches' clocks: the frame's systems read their instances
+        // where this frame draws them.
+        #[cfg(feature = "3d")]
+        self.gfx.advance_instance_paths(f64::from(self.time.frame_dt()));
         self.gfx.asset_ledger.now = self.time.frame();
         self.audio.ledger.now = self.time.frame();
         self.audio.forget_started();

@@ -540,9 +540,14 @@ impl LoopbackLink {
         self
     }
 
+    /// Whether the link loses and delays nothing.
+    pub(super) fn is_perfect(&self) -> bool {
+        self.loss == 0.0 && self.delay.is_zero() && self.jitter.is_zero()
+    }
+
     /// When datagram number `n` from endpoint `me`, sent at `now`, arrives;
     /// `None` if it is lost.
-    fn arrival(&self, me: usize, n: u64, now: Duration) -> Option<Duration> {
+    pub(super) fn arrival(&self, me: usize, n: u64, now: Duration) -> Option<Duration> {
         let roll = |salt: u64| {
             let z = mix(self.seed ^ mix((me as u64) << 32 ^ n) ^ salt);
             (z >> 11) as f64 / (1u64 << 53) as f64

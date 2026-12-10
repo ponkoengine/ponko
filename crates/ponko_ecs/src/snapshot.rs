@@ -230,7 +230,7 @@ impl SavedColumn {
 /// `src` holds `rows` initialized values, `dst` has room for them, they
 /// don't overlap, and values without `clone` are plain bytes (checked by the
 /// caller with [`ComponentInfo::can_snapshot`](crate::ComponentInfo::can_snapshot)).
-unsafe fn copy_values(clone: Option<CloneFn>, src: *const u8, dst: *mut u8, rows: usize, size: usize) {
+pub(crate) unsafe fn copy_values(clone: Option<CloneFn>, src: *const u8, dst: *mut u8, rows: usize, size: usize) {
     match clone {
         // SAFETY: the caller's contract.
         Some(clone) => unsafe { clone(src, dst, rows) },
