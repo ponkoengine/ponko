@@ -404,7 +404,7 @@ fn worst_drawn_difference(terrain: &LargeTerrain, ground: &Diggable) -> f32 {
 }
 
 #[test]
-fn a_refresh_rebuilds_the_tiles_over_its_region_at_every_level_and_no_others() {
+fn a_refresh_rebuilds_the_tiles_that_read_its_region_and_no_others() {
     Game::new("t", 1280, 720).run_headless(0, |ctx| {
         let ground = Diggable::default();
         let desc = desc();
@@ -451,9 +451,11 @@ fn a_refresh_rebuilds_the_tiles_over_its_region_at_every_level_and_no_others() {
         assert!(terrain.is_settled());
         let stats = terrain.stats();
         assert_eq!(stats.refreshing, 0);
-        // One tile per level was over the crater, and only they were built again.
-        assert_eq!(stats.builds - builds, u64::from(desc.levels));
-        assert_eq!(swaps, vec![desc.levels], "every level swapped in together");
+        // One tile per level reads heights in the crater, and only they were
+        // built again, except at level 0: its heights are 500 m apart, and
+        // none lies within the crater's 120 m.
+        assert_eq!(stats.builds - builds, u64::from(desc.levels - 1));
+        assert_eq!(swaps, vec![desc.levels - 1], "every level swapped in together");
         let new = terrain.height_at(crater.x, crater.y).unwrap();
         assert!((new - (old - 25.0)).abs() < 0.05, "{old} dug to {new}");
         assert!((new - ground.height(crater.x, crater.y)).abs() < 0.05);
@@ -502,6 +504,38 @@ fn a_refresh_while_tiles_load_ends_with_the_newest_data() {
         assert!(worst_drawn_difference(&terrain, &ground) < 0.05);
         let h = terrain.height_at(-100.0, 50.0).unwrap();
         assert!((h - ground.height(-100.0, 50.0)).abs() < 0.05);
+    });
+}
+
+#[test]
+fn a_small_refresh_rebuilds_only_the_levels_with_heights_inside_it() {
+    Game::new("t", 1280, 720).run_headless(0, |ctx| {
+        let ground = Diggable::default();
+        let desc = desc();
+        let mut terrain = ground.terrain(ctx, desc);
+        // On a height of the finest two levels (7.8 m apart), between
+        // those of every coarser level (15.6 m apart and more), inside a
+        // finest tile.
+        let spacing = desc.finest_spacing();
+        let at = vec2(-32_000.0 + spacing * 4385.0, -32_000.0 + spacing * 4513.0);
+        let eye = vec3(at.x, height(at.x, at.y) + 40.0, at.y);
+        settle(&mut terrain, ctx, eye);
+        let builds = terrain.stats().builds;
+        let before = terrain.height_at(at.x, at.y).unwrap();
+        ground.dig(at, 3.0, 2.0);
+        terrain.refresh_region(ctx, at - Vec2::splat(3.0), at + Vec2::splat(3.0));
+        settle(&mut terrain, ctx, eye);
+        assert_eq!(
+            terrain.stats().builds - builds,
+            2,
+            "one tile at each of the finest two levels"
+        );
+        let after = terrain.height_at(at.x, at.y).unwrap();
+        assert!((before - after - 2.0).abs() < 1e-3, "{before} dug to {after}");
+        // The coarser tiles were right as they were: none of their heights changed.
+        assert!(worst_drawn_difference(&terrain, &ground) < 0.05);
+        settle(&mut terrain, ctx, eye + vec3(0.0, 2_000.0, 6_000.0));
+        assert!(worst_drawn_difference(&terrain, &ground) < 0.05);
     });
 }
 

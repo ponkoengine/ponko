@@ -102,6 +102,10 @@ impl Renderer {
     pub fn create_texture(&mut self, _width: u32, _height: u32, _rgba: &[u8]) -> u32 {
         match *self {}
     }
+    #[cfg(feature = "3d")]
+    pub fn create_texture_with_mips(&mut self, _width: u32, _height: u32, _chain: &[u8]) -> u32 {
+        match *self {}
+    }
     #[cfg(feature = "compressed-textures")]
     pub fn compressed_formats(&self) -> crate::compressed::GpuFormats {
         match *self {}

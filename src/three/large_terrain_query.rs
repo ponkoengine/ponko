@@ -62,14 +62,14 @@ const EDGE: f64 = 1e-9;
 /// A loaded tile's heights, in its own coordinates (X and Z from its
 /// corner), in double precision.
 #[derive(Clone, Copy)]
-struct Grid<'a> {
-    heights: &'a [f32],
+pub(super) struct Grid<'a> {
+    pub(super) heights: &'a [f32],
     /// Heights along a side.
     n: usize,
     /// How far apart they are.
     cell: f64,
     /// The tile's corner in the world (x, z).
-    corner: [f64; 2],
+    pub(super) corner: [f64; 2],
     level: u32,
 }
 
@@ -91,7 +91,7 @@ impl Grid<'_> {
     }
 
     /// The cell and the triangle under local `(x, z)` (clamped onto the tile).
-    fn locate(&self, x: f64, z: f64) -> (usize, usize, bool) {
+    pub(super) fn locate(&self, x: f64, z: f64) -> (usize, usize, bool) {
         let cells = self.n - 1;
         let (gx, gz) = (x / self.cell, z / self.cell);
         let i = (gx.max(0.0) as usize).min(cells - 1);
@@ -100,7 +100,7 @@ impl Grid<'_> {
     }
 
     /// The ground at local `(x, z)` on triangle `(i, j, upper)`: height and normal.
-    fn ground(&self, x: f64, z: f64, (i, j, upper): (usize, usize, bool)) -> Option<(f64, Vec3)> {
+    pub(super) fn ground(&self, x: f64, z: f64, (i, j, upper): (usize, usize, bool)) -> Option<(f64, Vec3)> {
         let [p, q, r] = self.triangle(i, j, upper)?;
         let normal = (q - p).cross(r - p);
         let y = p.y - (normal.x * (x - p.x) + normal.z * (z - p.z)) / normal.y;
@@ -461,7 +461,7 @@ impl LargeTerrain {
     }
 
     /// A loaded tile's heights.
-    fn grid(&self, key: Key) -> Option<Grid<'_>> {
+    pub(super) fn grid(&self, key: Key) -> Option<Grid<'_>> {
         let Some(State::Loaded(tile)) = self.nodes.get(&key).map(|n| &n.state) else {
             return None;
         };

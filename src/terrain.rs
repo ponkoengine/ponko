@@ -12,6 +12,8 @@
 //! and window played by a person on a real GPU of each OS (#454).
 
 #![deny(missing_docs)]
+#[cfg(feature = "physics3d")]
+pub use crate::three::LargeTerrainColliders;
 pub use crate::three::{
     FarTerrain, Heightfield, LARGE_TERRAIN_MAX_LEVELS, LargeTerrain, LargeTerrainDesc, LargeTerrainStats,
     LargeTerrainTile, TerrainFile, TerrainHeightMapDesc, TerrainHit, TerrainMaterialDesc, TerrainRegion, TerrainSample,
