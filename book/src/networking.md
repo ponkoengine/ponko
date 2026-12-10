@@ -245,8 +245,11 @@ stays deterministic.
    hash, its reflected components and resources (`World::save`, the same
    as a saved game) and its **arrangement** (`World::save_arrangement`:
    the order queries visit entities in and the ids the next spawns get, so
-   the copy goes on exactly like the original). Only the copy runs on the
-   game thread; encoding and compression run on a background job.
+   the copy goes on exactly like the original). Only a copy of the
+   reflected components (`WorldCapture`, see
+   [large worlds](storage.md#large-worlds)) is taken on the game thread;
+   the save, the hash's components, encoding and compression run on a
+   background job.
 2. From `C` on, the host **keeps every input** of every player until the
    joiner has them. The session goes on meanwhile: nobody waits for a join.
 3. The state travels in chunks of up to 1,370 bytes, at most 256 in
@@ -270,20 +273,32 @@ game thread.
 
 **What the other players see**: the capture is the only time the
 simulation waits for a join. The download and the catch-up don't hold
-anybody up. The capture takes about 1 µs per reflected entity on the
-host's game thread, most of it the world save; every player waits that
-long once, on top of a normal tick. Measured with `cargo test --release
---test net_join -- --ignored --nocapture` (an M4 Max, other builds
-running, 60 ticks a second, one small reflected component per entity):
+anybody up. The capture copies the world's reflected components on the
+host's game thread, about 10 ns per entity; every player waits that long
+once, on top of a normal tick. A world of a million entities in twelve
+archetypes, measured with `cargo run --release -p ponko_bench --bin
+capture` (an M4 Max, other builds running, median of five):
 
-| Entities | State sent | Capture (game thread) | Encode (job) | Download (loopback) | Load | Catch-up | Longest wait between two ticks for the others |
+| Entities | Before: capture on the game thread (save, hash, arrangement) | After: capture on the game thread (a copy) |
+|---|---|---|
+| 100,000 | 694 ms | 1 ms |
+| 1,000,000 | 4.2 s | 14 ms |
+
+The rest of the join (the save and encoding on the job, the download,
+the joiner's load and catch-up) is as before; for a million entities it
+takes seconds, during which only the joiner waits. Measured end to end
+with `cargo test --release --test net_join -- --ignored --nocapture` (one
+small reflected component per entity, 60 ticks a second, three runs on a
+busy machine; the job now makes the save as well as encoding it):
+
+| Entities | State sent | Capture (game thread) | Save and encode (job) | Download (loopback) | Load | Catch-up | Longest wait between two ticks for the others |
 |---|---|---|---|---|---|---|---|
-| 10,000 | 217 KiB | 9–21 ms | 7–28 ms | 35–73 ms | 13–16 ms | under 1 ms | 28–45 ms (25 ms without a join) |
-| 1,000,000 | 21 MiB | 1.6–2.7 s | 0.9–1.4 s | 3.5–5.2 s | 2.8–5.2 s | 13–23 ms for 378–619 ticks | 1.6–2.7 s |
+| 10,000 | 217 KiB | 0.2–0.4 ms | 28–38 ms | 45–54 ms | 20–30 ms | under 1 ms | 35–43 ms (25–32 ms without a join) |
+| 1,000,000 | 21 MiB | 5–7 ms | 7.0–9.6 s | 8.1–10.7 s | 6.3–15.8 s | 74–216 ms for 866–1,016 ticks | 37–138 ms (before: 1.6–2.7 s) |
 
-A world of hundreds of thousands of entities therefore makes everyone
-wait noticeably once per join: let players join between rounds, or keep
-the state that matters in a smaller `JoinState`.
+A join no longer stops the others for long, but for a world of hundreds of
+thousands of entities the joiner waits seconds: let players join between
+rounds, or keep the state that matters in a smaller `JoinState`.
 
 **The game's own state.** A simulation that keeps state outside the ECS
 world (or more than the reflected part of it) gives a `JoinState` with

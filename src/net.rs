@@ -1274,7 +1274,7 @@ impl Net {
         if (s.capture_wanted || s.resync_due(tick + 1)) && s.capturing.is_none() {
             s.capture_wanted = false;
             s.joins += 1;
-            let hashes = desync::full_hash(world, self.state_hash.as_deref_mut(), &mut self.sections);
+            let sections = desync::game_sections(world, self.state_hash.as_deref_mut(), &mut self.sections).to_vec();
             let capture = join::Capture::take(
                 s.joins,
                 world,
@@ -1283,7 +1283,7 @@ impl Net {
                 self.join_state.as_deref_mut(),
                 // Scripted sessions encode on their own clock.
                 !self.linger,
-                hashes,
+                sections,
             );
             self.join_stats = Some(join::JoinStats {
                 tick: tick + 1,

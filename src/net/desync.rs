@@ -171,20 +171,39 @@ pub(super) fn full_hash(
     game: Option<&mut dyn StateHash>,
     sections: &mut StateSections,
 ) -> (u64, WorldHashParts) {
-    let mut hash = WorldHashParts::of(world);
-    let ecs = hash.total;
+    let hash = WorldHashParts::of(world);
+    let sections = game_sections(world, game, sections);
+    with_sections(hash, sections)
+}
+
+/// The game's sections now: the half of [`full_hash`] that needs the game,
+/// on the game thread. Left in `sections` and returned.
+pub(super) fn game_sections<'a>(
+    world: &World,
+    game: Option<&mut dyn StateHash>,
+    sections: &'a mut StateSections,
+) -> &'a [(&'static str, u64)] {
     sections.clear();
     if let Some(game) = game {
         game.hash(world, sections);
     }
+    &sections.parts
+}
+
+/// The world's `hash` with the game's `sections` in front and in the
+/// total, and the world's own total: the other half of [`full_hash`],
+/// which needs no world (a join capture runs it on its job, on the hash of
+/// its copy).
+pub(super) fn with_sections(mut hash: WorldHashParts, sections: &[(&'static str, u64)]) -> (u64, WorldHashParts) {
+    let ecs = hash.total;
     if !sections.is_empty() {
         let mut total = ecs;
-        for &(name, h) in &sections.parts {
+        for &(name, h) in sections {
             total = mix(total.rotate_left(23) ^ h ^ super::join::checksum(name.as_bytes()));
         }
         hash.total = total;
         let mut parts = Vec::with_capacity(sections.len() + hash.parts.len());
-        parts.extend(sections.parts.iter().map(|&(n, h)| (format!("{SECTION}{n}"), h)));
+        parts.extend(sections.iter().map(|&(n, h)| (format!("{SECTION}{n}"), h)));
         parts.append(&mut hash.parts);
         hash.parts = parts;
     }

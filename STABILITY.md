@@ -274,6 +274,10 @@ deprecated alias.
   ones.
 - A major release may stop reading a format version only if no release of
   the major before it wrote that version, and its CHANGELOG says so.
+- A slot saved by region (`Storage::save_world_by_region`) is a folder: a
+  manifest (`ponko-world-regions`, version 1) and region files, each a
+  saved world in the same formats. The manifest follows the same rule.
+  The bytes of a `SaveSection` are the game's own.
 - Your own components and resources are yours to migrate
   ([Saved worlds](#saved-worlds)).
 - Not covered: the files tools write for themselves (the editor's settings,

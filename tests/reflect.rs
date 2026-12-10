@@ -200,6 +200,7 @@ fn games_reflect_the_builtin_components_by_default() {
         "PrefabInstance",
         "PrefabParts",
         "RenderLayers",
+        "SaveRegion",
         "Skeleton2D",
         "SpotLight2D",
         "Sprite",
