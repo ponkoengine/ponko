@@ -886,6 +886,10 @@ name = "crowd"
 required-features = ["3d"]
 
 [[example]]
+name = "path_instances"
+required-features = ["3d"]
+
+[[example]]
 name = "crowd_animals"
 required-features = ["3d"]
 

@@ -1020,7 +1020,15 @@ impl Graphics {
                 cells.push(cell as u32);
             }
             state.motion[at] = words;
-            state.changed.push(at as u32);
+            if !state.all {
+                state.changed.push(at as u32);
+            }
+        }
+        // More changes than instances before a flush (none runs headless):
+        // all of them go.
+        if state.changed.len() > state.motion.len() {
+            state.changed.clear();
+            state.all = true;
         }
         if !cells.is_empty() {
             cells.sort_unstable();
@@ -1150,6 +1158,10 @@ impl Graphics {
                 && !state.paused
             {
                 state.time += seconds * f64::from(state.scale);
+                // Kept exact without a renderer's flush too (headless).
+                if (state.time - state.epoch).abs() >= REBASE_SECONDS {
+                    state.rebase();
+                }
             }
         }
     }
