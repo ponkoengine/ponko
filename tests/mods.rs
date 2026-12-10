@@ -393,6 +393,17 @@ fn a_mod_error_becomes_an_engine_error_with_the_file_as_its_path() {
     );
 }
 
+#[test]
+fn a_mod_problem_is_a_std_error_with_its_display_text() {
+    let err = mount_err(ModSet::new().with(simple("frost", &[("p.json", &prefab(r#"{"Ghost":{}}"#))])));
+    let boxed: Box<dyn std::error::Error> = Box::from(err.problem().clone());
+    assert_eq!(
+        boxed.to_string(),
+        "component \"Ghost\" isn't one this game has (not reflected)"
+    );
+    assert!(boxed.source().is_none());
+}
+
 // ---- the manifest ---------------------------------------------------------------
 
 #[test]

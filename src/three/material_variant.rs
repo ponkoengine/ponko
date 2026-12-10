@@ -41,15 +41,21 @@ pub(crate) enum MaterialInstancing {
     /// mesh drawn `count` times from a GPU buffer, read as `items` in
     /// `vertex`. Buffer-driven draws never crossfade.
     Shared,
+    /// Like `Plain`, for a CPU-path instance batch with custom values
+    /// whose shader reads them (`ponko_instance_custom`): a second
+    /// per-instance buffer holds each instance's value, read by the `_custom`
+    /// vertex entry points. Built only for shaders that read them.
+    Custom,
 }
 
 impl MaterialInstancing {
     /// Every supported value, in renderer build order.
     #[cfg(test)]
-    pub(crate) const ALL: [MaterialInstancing; 3] = [
+    pub(crate) const ALL: [MaterialInstancing; 4] = [
         MaterialInstancing::Plain,
         MaterialInstancing::Crossfade,
         MaterialInstancing::Shared,
+        MaterialInstancing::Custom,
     ];
 
     /// The instancing of a draw: buffer-driven wins over crossfading.
@@ -73,6 +79,13 @@ impl MaterialInstancing {
     pub(crate) fn shared(self) -> bool {
         self == MaterialInstancing::Shared
     }
+
+    /// Whether its draws bring each instance's custom value in a buffer of
+    /// their own (see [`MaterialInstancing::Custom`]).
+    #[cfg(feature = "window")]
+    pub(crate) fn custom(self) -> bool {
+        self == MaterialInstancing::Custom
+    }
 }
 
 /// Reusable key for a material shader's pipeline set, independent of GPU handles.
@@ -92,13 +105,15 @@ pub(crate) struct MaterialVariantKey {
 impl MaterialVariantKey {
     /// Every variant, plain ones first (those are built with the shader).
     /// Every supported value, in renderer build order.
-    pub(crate) const ALL: [MaterialVariantKey; 6] = [
+    pub(crate) const ALL: [MaterialVariantKey; 8] = [
         MaterialVariantKey::new(MaterialSides::One, MaterialInstancing::Plain),
         MaterialVariantKey::new(MaterialSides::Both, MaterialInstancing::Plain),
         MaterialVariantKey::new(MaterialSides::One, MaterialInstancing::Crossfade),
         MaterialVariantKey::new(MaterialSides::Both, MaterialInstancing::Crossfade),
         MaterialVariantKey::new(MaterialSides::One, MaterialInstancing::Shared),
         MaterialVariantKey::new(MaterialSides::Both, MaterialInstancing::Shared),
+        MaterialVariantKey::new(MaterialSides::One, MaterialInstancing::Custom),
+        MaterialVariantKey::new(MaterialSides::Both, MaterialInstancing::Custom),
     ];
 
     /// A key from its two independent features.
@@ -114,7 +129,7 @@ mod tests {
     #[test]
     fn variant_keys_cover_the_renderer_sets_without_device_handles() {
         let keys: std::collections::HashSet<_> = MaterialVariantKey::ALL.into_iter().collect();
-        assert_eq!(keys.len(), 6);
+        assert_eq!(keys.len(), 8);
         for sides in MaterialSides::ALL {
             for instancing in MaterialInstancing::ALL {
                 assert!(keys.contains(&MaterialVariantKey::new(sides, instancing)));

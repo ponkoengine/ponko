@@ -244,6 +244,13 @@ impl crate::gfx::Graphics {
         true
     }
 
+    /// Whether live mesh `id` was loaded under the residency budget (it
+    /// would load from its file again after an eviction).
+    pub(crate) fn is_resident_mesh(&self, id: u32) -> bool {
+        let set = self.residency.set(ResidencyKind::Mesh);
+        set.names().any(|n| set.get(n).is_some_and(|e| e.handle == id))
+    }
+
     /// The resident mesh called `path`, unless it was evicted or the game
     /// freed it (then the load cache no longer maps its file to it).
     pub(crate) fn live_resident_mesh(&self, path: &str) -> Option<Mesh> {

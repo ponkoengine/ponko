@@ -10,7 +10,10 @@
 
 use ponko::prelude::*;
 use ponko::render::Model;
-use ponko::water::{FlowMap, Water, WaterDesc, WaterPlugin, WaterQuality, WaterReflection, Wave, Waves};
+use ponko::water::{
+    FlowMap, LowSunGlint, Water, WaterDesc, WaterGlint, WaterPlugin, WaterQuality, WaterReflection, Wave, Waves,
+    rebuild_water,
+};
 
 /// Every kind of water, at every quality and with every reflection.
 fn every_desc() -> Vec<WaterDesc> {
@@ -527,4 +530,89 @@ mod example {
         let lake = world.get::<Water>(demo.lake).unwrap();
         assert!(lake.reflection_target().is_some());
     }
+}
+
+#[test]
+fn rebuilding_in_place_keeps_the_entity_its_look_and_its_waiting_ripples() {
+    Game::new("lake", 320, 180).plugin(WaterPlugin).run_headless(0, |ctx| {
+        let desc = WaterDesc::lake(Vec2::ZERO, vec2(20.0, 20.0), 0.0);
+        let e = Water::spawn(ctx, desc.clone());
+        ponko::water::update_water(ctx);
+        let dusk = Color::rgb(0.2, 0.05, 0.02);
+        let glint = WaterGlint::default().with_low_sun(LowSunGlint::default());
+        let water = ctx.world.get_mut::<Water>(e).unwrap();
+        water.set_color(dusk, vec3(0.3, 0.2, 0.1));
+        water.set_glint(glint);
+        water.touch(vec2(1.0, 1.0), 0.5, 0.1);
+        let (old_mesh, material) = (water.mesh(), water.material());
+
+        assert!(rebuild_water(ctx, e, WaterQuality::High, WaterReflection::Planar).unwrap());
+        let water = ctx.world.get::<Water>(e).unwrap();
+        assert_eq!(
+            (water.desc().quality, water.desc().reflection),
+            (WaterQuality::High, WaterReflection::Planar)
+        );
+        assert_eq!(water.desc().scatter, dusk, "the look stays");
+        assert_eq!(water.glint(), glint);
+        assert_eq!(water.waiting_contacts(), 1, "the waiting ripple stays");
+        assert_eq!(water.material(), material, "the same material");
+        assert_ne!(water.mesh(), old_mesh, "a mesh with High's cells");
+        assert_eq!(
+            ctx.world.get::<Model>(e).unwrap().mesh,
+            water.mesh(),
+            "drawn with the new mesh"
+        );
+        assert!(water.reflection_target().is_some());
+        assert_eq!(water.ripple_target().unwrap().width(), 256, "High's ripple field");
+        ponko::water::update_water(ctx);
+        assert_eq!(ctx.scene3d.passes.target_cameras.len(), 1, "the mirror camera draws");
+
+        // As many parts as a body spawned that way: nothing left behind.
+        let rebuilt = ctx.gfx.live_counts();
+        let mut fresh = None;
+        Game::new("lake", 320, 180).run_headless(0, |ctx| {
+            Water::spawn(
+                ctx,
+                desc.clone()
+                    .with_quality(WaterQuality::High)
+                    .with_reflection(WaterReflection::Planar),
+            );
+            fresh = Some(ctx.gfx.live_counts());
+        });
+        assert_eq!(Some(rebuilt), fresh);
+
+        // And back: the mirror and its camera go.
+        assert!(rebuild_water(ctx, e, WaterQuality::Low, WaterReflection::Sky).unwrap());
+        ponko::water::update_water(ctx);
+        let water = ctx.world.get::<Water>(e).unwrap();
+        assert!(water.reflection_target().is_none());
+        assert!(ctx.scene3d.passes.target_cameras.is_empty());
+        assert_eq!(ctx.scene3d.passes.compute.len(), 1, "one ripple pass, on the new field");
+        assert_eq!(ctx.scene3d.passes.compute[0].target, water.ripple_target().unwrap());
+        assert_eq!(ctx.gfx.live_counts().render_targets, 1);
+
+        // Something that isn't water.
+        let rock = ctx.world.spawn((ponko::d3::Transform::default(),));
+        assert!(!rebuild_water(ctx, rock, WaterQuality::High, WaterReflection::Sky).unwrap());
+    });
+}
+
+#[test]
+fn a_sea_rebuilt_at_another_quality_keeps_following_the_camera() {
+    Game::new("sea", 320, 180).plugin(WaterPlugin).run_headless(0, |ctx| {
+        ctx.scene3d.camera.position = vec3(123.0, 5.0, -77.0);
+        let e = Water::spawn(ctx, WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.0));
+        ponko::water::update_water(ctx);
+        assert!(rebuild_water(ctx, e, WaterQuality::Low, WaterReflection::ScreenSpace).unwrap());
+        let at = ctx.world.get::<ponko::d3::Transform>(e).unwrap().position;
+        // Low's mesh steps are coarser; still under the camera.
+        assert!((at.x - 123.0).abs() < 10.0 && (at.z + 77.0).abs() < 10.0, "{at}");
+        let water = ctx.world.get::<Water>(e).unwrap();
+        assert_eq!(
+            water.height_at(vec2(3.0, 4.0), 1.0),
+            WaterDesc::sea(0.0, vec2(1.0, 0.0), 1.0)
+                .waves
+                .height_at(vec2(3.0, 4.0), 1.0)
+        );
+    });
 }

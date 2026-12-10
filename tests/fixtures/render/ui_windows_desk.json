@@ -1,0 +1,17 @@
+{
+  "name": "ui_windows_desk",
+  "scene": "UiTheme::dark(), 256x200, a desk with two 150x110 windows: \"Map\" at (10, 10) with a \"Routes\" label, and \"Tools\" at (96, 76) in front with a \"Build\" button. The front window framed in the accent with its title bar in the hover fill, the back one framed in the hover colour with its bar in the control fill; a dotted resize grip in each lower right corner; UI scale 1, drawn with the window's sprite pipeline into an sRGB target",
+  "width": 256,
+  "height": 200,
+  "format": "rgba8-srgb",
+  "tolerance": {
+    "channel": 24,
+    "outliers": 0.004,
+    "edge": 1
+  },
+  "adapter": "Apple M4 Max",
+  "backend": "Metal",
+  "driver": "unknown",
+  "checksum": "6997e57f78ea19b2",
+  "reason": "New: floating windows and the colour picker"
+}

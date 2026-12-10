@@ -14,11 +14,11 @@ use crate::render::traffic;
 use crate::render::{GpuFeature, InstanceBatch, InstanceCell, MaterialDesc, Mesh, MeshData, Model, ModelEmissive};
 
 /// Where the two copies stand: left and right of the camera's view.
-const LEFT: Vec3 = Vec3::new(-1.5, 0.0, 0.0);
-const RIGHT: Vec3 = Vec3::new(1.5, 0.0, 0.0);
+pub(super) const LEFT: Vec3 = Vec3::new(-1.5, 0.0, 0.0);
+pub(super) const RIGHT: Vec3 = Vec3::new(1.5, 0.0, 0.0);
 
 /// A grey cube whose material glows orange.
-fn lamp_material() -> MaterialDesc {
+pub(super) fn lamp_material() -> MaterialDesc {
     MaterialDesc {
         color: Color::rgb(0.3, 0.3, 0.3),
         emissive: Color::rgb(1.0, 0.5, 0.1),
@@ -30,7 +30,7 @@ fn lamp_material() -> MaterialDesc {
 
 /// A rig in the dark (no sun, no sky or ambient light), looking at the two
 /// copies' places, and the lamp mesh.
-fn dark_rig(setup: RigSetup, path: BatchPath) -> Option<(BatchRig, Mesh)> {
+pub(super) fn dark_rig(setup: RigSetup, path: BatchPath) -> Option<(BatchRig, Mesh)> {
     let mut rig = BatchRig::new(setup)?;
     rig.renderer.batching.path = path;
     // Index 0 is the left copy on every path.
@@ -46,7 +46,7 @@ fn dark_rig(setup: RigSetup, path: BatchPath) -> Option<(BatchRig, Mesh)> {
 
 /// How bright the picture is around world point `p` (the mean of red,
 /// green and blue over a 7x7 box), and `offset` pixels to its right.
-fn brightness(rig: &BatchRig, image: &support::Image, p: Vec3, offset: i32) -> f32 {
+pub(super) fn brightness(rig: &BatchRig, image: &support::Image, p: Vec3, offset: i32) -> f32 {
     let c = rig.ctx.scene3d.camera.view_proj() * p.extend(1.0);
     let ndc = c.truncate() / c.w;
     let x = ((ndc.x * 0.5 + 0.5) * image.width as f32) as i32 + offset;

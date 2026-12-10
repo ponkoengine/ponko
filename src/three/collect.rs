@@ -93,6 +93,24 @@ pub(crate) fn render_origin_of(camera: Vec3) -> Vec3 {
     Vec3::new(snap(camera.x), 0.0, snap(camera.z))
 }
 
+/// `camera` measured from `origin`: its position less `origin` (exact for
+/// a camera near a render origin), the rest as it is.
+pub(crate) fn camera_from(camera: &Camera3D, origin: Vec3) -> Camera3D {
+    let mut near = *camera;
+    near.position -= origin;
+    near
+}
+
+/// `t` measured from `origin`: its position less `origin`, before it is
+/// turned and scaled, so what it places near `origin` keeps `f32`'s
+/// precision there.
+pub(crate) fn transform_from(t: &Transform3D, origin: Vec3) -> Transform3D {
+    Transform3D {
+        position: t.position - origin,
+        ..*t
+    }
+}
+
 /// This frame's 3D drawing. `instances` holds the models each view draws
 /// (the camera, then every shadow view), each mesh's in a block of their
 /// own; `runs` and `shadow_runs` say where each mesh's instances are. Kept
@@ -566,10 +584,10 @@ impl Frame3D {
         self.relative_view_proj = if self.render_origin == Vec3::ZERO {
             self.view_proj
         } else {
-            let mut near = *camera;
-            near.position -= self.render_origin;
-            near.view_proj()
+            camera_from(camera, self.render_origin).view_proj()
         };
+        // Particles, trails and 3D text are built measured from it.
+        self.particles.origin = self.render_origin;
         self.camera_planes = (camera.near, camera.far);
         self.camera_fov_y = camera.fov_y;
         if camera.particles && !self.models_only {

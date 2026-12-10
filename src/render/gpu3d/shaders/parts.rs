@@ -121,8 +121,9 @@ fn same(a: Composition, b: Composition) -> bool {
 pub(in crate::render::gpu3d) enum Wait {
     /// Not at all: a frame.
     No,
-    /// Until then: a loading screen's slice.
-    Until(crate::perf::Instant),
+    /// Until then: a loading screen's slice. The web builds at once and
+    /// never reads it.
+    Until(#[cfg_attr(target_arch = "wasm32", allow(dead_code))] crate::perf::Instant),
     /// Until it is built.
     Done,
 }
@@ -451,12 +452,14 @@ impl ShaderPipelines {
 
 /// Builds every job's set with `make` on a few threads of their own (a
 /// quarter of the processor's, at most three: the frames keep the rest),
-/// counting each in `done`; stops taking jobs once `cancel` is set.
+/// counting each in `done`; stops taking jobs once `cancel` is set. On the
+/// web it builds them on the calling thread, so `make` needn't be `Sync`
+/// there (wgpu's objects aren't).
 fn build(
     jobs: &[(Arc<str>, Arc<ShaderPipelines>)],
     done: &AtomicUsize,
     cancel: &AtomicBool,
-    make: impl Fn(&str, &ShaderPipelines) -> (ShaderPipelines, CompanionsBuilt) + Sync,
+    make: impl Fn(&str, &ShaderPipelines) -> (ShaderPipelines, CompanionsBuilt) + wgpu::WasmNotSync,
 ) -> Vec<Rebuilt> {
     let next = AtomicUsize::new(0);
     let out = Mutex::new(Vec::with_capacity(jobs.len()));

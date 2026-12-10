@@ -16,7 +16,7 @@
 use crate::error::OrPanic as _;
 use std::sync::Arc;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 
 use super::collect::Instance3D;
 use super::skin::{MeshSkin, Skeleton, SkeletonJoint};
@@ -314,11 +314,11 @@ impl CrowdLevel {
     }
 }
 
-/// One character of a [`Crowd`]: where it stands, its tint, the clip it
-/// plays and how far in, and a second clip it blends to (a walk turning
-/// into a run). Between updates its clips play on by themselves at
-/// [`speed`](Self::speed), on the GPU: a crowd standing in place costs no
-/// upload at all.
+/// One character of a [`Crowd`]: where it stands, its tint, a value of
+/// the game's own for the material shader, the clip it plays and how far
+/// in, and a second clip it blends to (a walk turning into a run). Between
+/// updates its clips play on by themselves at [`speed`](Self::speed), on
+/// the GPU: a crowd standing in place costs no upload at all.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -327,7 +327,8 @@ impl CrowdLevel {
 ///     .playing(0, 0.25)
 ///     .blending(1, 0.1, 0.5) // half way to clip 1
 ///     .with_speed(1.2)
-///     .with_color(Color::rgb(0.9, 0.2, 0.2));
+///     .with_color(Color::rgb(0.9, 0.2, 0.2))
+///     .with_custom(vec4(3.0, 0.0, 0.0, 0.0)); // palette entry 3, say
 /// assert_eq!((walker.clip, walker.blend_clip, walker.blend), (0, 1, 0.5));
 /// ```
 ///
@@ -339,7 +340,16 @@ pub struct CrowdInstance {
     /// Model to world. Must be finite and affine.
     pub transform: Mat4,
     /// Tint, in sRGB like [`Model::with_color`](crate::render::Model::with_color).
+    /// Change it later without an update with
+    /// [`Graphics::set_crowd_colors`].
     pub color: Color,
+    /// A value of the game's own that the level's material shader reads
+    /// with `ponko_instance_custom()` (a `vec4<f32>`, in `vertex` and in
+    /// `surface`): a palette index, how worn or wet it is, a phase. Zero
+    /// unless set; must be finite. Change it later without an update with
+    /// [`Graphics::set_crowd_custom`]. Devices that draw crowds on the CPU
+    /// (WebGL2) read zero.
+    pub custom: Vec4,
     /// The clip it plays, an index into its [`CrowdAnimation`].
     pub clip: u16,
     /// Seconds into [`clip`](Self::clip) at this update.
@@ -364,6 +374,7 @@ impl CrowdInstance {
         Self {
             transform,
             color: Color::WHITE,
+            custom: Vec4::ZERO,
             clip: 0,
             time: 0.0,
             blend_clip: 0,
@@ -393,6 +404,8 @@ impl CrowdInstance {
     with_fields! {
         /// Sets [`color`](Self::color).
         color: Color => with_color;
+        /// Sets [`custom`](Self::custom).
+        custom: Vec4 => with_custom;
         /// Sets [`speed`](Self::speed).
         speed: f32 => with_speed;
     }
@@ -449,8 +462,42 @@ pub(crate) struct CrowdRecord {
     pub anim: [u32; 4],
 }
 
+/// One character's look as the GPU path's vertex shader reads it: its tint
+/// (linear) and its custom value, side by side after the bake (see
+/// `crowd_vertex.wgsl`), so a run of characters' looks is one write.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct CrowdLook {
+    pub color: [f32; 4],
+    pub custom: [f32; 4],
+}
+
+/// sRGB to linear tints, remembering the last one: members of a crowd
+/// mostly share a few tints, and the conversion (three `powf`) is most of
+/// what making a record costs.
+struct Tints(Option<(Color, [f32; 4])>);
+
+impl Tints {
+    fn linear(&mut self, color: Color) -> [f32; 4] {
+        match self.0 {
+            Some((last, linear)) if last == color => linear,
+            _ => {
+                let linear = super::linear(color);
+                self.0 = Some((color, linear));
+                linear
+            }
+        }
+    }
+}
+
 impl CrowdRecord {
+    #[cfg(test)]
     fn new(i: &CrowdInstance) -> Self {
+        Self::with_tint(i, super::linear(i.color))
+    }
+
+    /// The record of `i`, its tint already linear.
+    fn with_tint(i: &CrowdInstance, color: [f32; 4]) -> Self {
         let mut model = i.transform.to_cols_array_2d();
         model[0][3] = super::projected::receiver_mask(None);
         model[1][3] = 0.0;
@@ -459,10 +506,7 @@ impl CrowdRecord {
         let blend = (i.blend.clamp(0.0, 1.0) * 65535.0).round() as u32;
         let speed = (i.speed.clamp(-127.0, 127.0) * 256.0).round() as i32 as i16 as u16;
         Self {
-            instance: Instance3D {
-                model,
-                color: super::linear(i.color),
-            },
+            instance: Instance3D { model, color },
             anim: [
                 u32::from(i.clip) | u32::from(i.blend_clip) << 16,
                 i.time.to_bits(),
@@ -605,6 +649,9 @@ pub(crate) struct CrowdData {
     /// [`range_frames`]). What culling tests a character with.
     pub range_bounds: Vec<(Vec3, Vec3)>,
     pub records: Vec<CrowdRecord>,
+    /// Per character: its tint and custom value, as the GPU path reads them
+    /// (the tint is in its record too, for the CPU path).
+    pub looks: Vec<CrowdLook>,
     /// Per character: the box of its whole clips in the world (see
     /// [`CullBox`]), whatever frame it shows: what `min` and `max` hold.
     pub boxes: Vec<CullBox>,
@@ -637,6 +684,9 @@ fn check_instances(instances: &[CrowdInstance], clips: u32) -> Result<(), Error>
         }
         if !(i.time.is_finite() && i.blend_time.is_finite() && i.speed.is_finite() && i.blend.is_finite()) {
             return invalid(format!("crowd: character {n}'s times, blend and speed must be finite"));
+        }
+        if !i.custom.is_finite() {
+            return invalid(format!("crowd: character {n}'s custom value must be finite"));
         }
     }
     Ok(())
@@ -720,14 +770,21 @@ impl CrowdData {
     /// Makes `instances` (checked) the crowd's characters.
     fn set_instances(&mut self, instances: &[CrowdInstance]) {
         self.records.clear();
+        self.looks.clear();
         self.boxes.clear();
         self.min = Vec3::splat(f32::INFINITY);
         self.max = Vec3::splat(f32::NEG_INFINITY);
+        let mut tints = Tints(None);
         for i in instances {
             let m = i.transform;
-            let record = CrowdRecord::new(i);
+            let color = tints.linear(i.color);
+            let record = CrowdRecord::with_tint(i, color);
             let b = CullBox::new(&m, character_bounds(&self.clip_bounds, record.anim));
             self.records.push(record);
+            self.looks.push(CrowdLook {
+                color,
+                custom: i.custom.to_array(),
+            });
             self.boxes.push(b);
             let (e, origin) = (b.extent(), m.w_axis.truncate());
             self.min = self.min.min(b.center - e).min(origin);
@@ -964,6 +1021,7 @@ impl Graphics {
             range_first,
             range_bounds,
             records: Vec::new(),
+            looks: Vec::new(),
             boxes: Vec::new(),
             min: Vec3::ZERO,
             max: Vec3::ZERO,
@@ -1025,6 +1083,123 @@ impl Graphics {
     pub fn crowd_len(&self, crowd: Crowd) -> Option<usize> {
         let data = self.assets3d.crowds.get(crowd.id as usize)?.as_ref()?;
         Some(data.records.len())
+    }
+
+    /// Gives characters of `crowd` new tints: `colors[i]` for the character
+    /// at index `first + i` (in the order of the last
+    /// [`update_crowd`](Self::update_crowd) or [`create_crowd`](Self::create_crowd)),
+    /// in sRGB like [`CrowdInstance::color`]. Nothing else about them
+    /// changes: their clips play on, their motion vectors and culling boxes
+    /// stay, and only their looks (32 bytes a character) are uploaded
+    /// again, as one write. The next [`update_crowd`](Self::update_crowd)
+    /// replaces them with its own. Returns false for a freed crowd.
+    ///
+    /// # Panics
+    ///
+    /// If `first + colors.len()` is more than the crowd's characters.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::anim::{AnimationClip, SkeletonJoint, Skeleton};
+    /// use ponko::render::{CrowdAnimation, CrowdInstance, CrowdLevel, CrowdOptions, MeshData};
+    /// Game::new("crowd", 1, 1).run_headless(0, |ctx| {
+    ///     let skeleton = Skeleton::new(vec![SkeletonJoint::new("root", None)]);
+    ///     let mut body = MeshData::cube(1.0);
+    ///     body.joints = vec![[0; 4]; body.positions.len()];
+    ///     body.weights = vec![[1.0, 0.0, 0.0, 0.0]; body.positions.len()];
+    ///     let mesh = ctx.gfx.create_skinned_mesh(&body, ctx.gfx.default_material(), &skeleton);
+    ///     let idle = AnimationClip::new("idle", &skeleton, vec![]);
+    ///     let animation = CrowdAnimation::bake(&skeleton, &[idle.into()], 30.0);
+    ///     let sheep: Vec<CrowdInstance> = (0..10)
+    ///         .map(|i| CrowdInstance::new(Mat4::from_translation(vec3(i as f32, 0.0, 0.0))))
+    ///         .collect();
+    ///     let levels = [CrowdLevel::new(mesh, 0.0, f32::INFINITY)];
+    ///     let flock = ctx.gfx.create_crowd(&animation, &levels, &sheep, CrowdOptions::default());
+    ///     // Two of them rolled in mud, and one is marked for the shader.
+    ///     let mud = Color::rgb(0.4, 0.3, 0.2);
+    ///     assert!(ctx.gfx.set_crowd_colors(flock, 3, &[mud, mud]));
+    ///     assert!(ctx.gfx.set_crowd_custom(flock, 7, &[vec4(1.0, 0.0, 0.0, 0.0)]));
+    ///     assert_eq!(ctx.gfx.crowd_custom(flock, 7), Some(vec4(1.0, 0.0, 0.0, 0.0)));
+    ///     assert_eq!(ctx.gfx.crowd_custom(flock, 6), Some(Vec4::ZERO));
+    /// });
+    /// ```
+    pub fn set_crowd_colors(&mut self, crowd: Crowd, first: usize, colors: &[Color]) -> bool {
+        let mut tints = Tints(None);
+        self.set_crowd_looks(crowd, first, colors.len(), "colors", |k, look| {
+            look.color = tints.linear(colors[k]);
+        })
+    }
+
+    /// Gives characters of `crowd` new custom values for the material
+    /// shader (see [`CrowdInstance::custom`]): `values[i]` for the
+    /// character at index `first + i`. As with
+    /// [`set_crowd_colors`](Self::set_crowd_colors), nothing else about them
+    /// changes and only their looks are uploaded again. A shader reads the
+    /// value with `ponko_instance_custom()`, as it reads an instance
+    /// batch's. Returns false for a freed crowd.
+    ///
+    /// # Panics
+    ///
+    /// If `first + values.len()` is more than the crowd's characters, or a
+    /// value is not finite.
+    ///
+    /// See [`set_crowd_colors`](Self::set_crowd_colors) for an example.
+    pub fn set_crowd_custom(&mut self, crowd: Crowd, first: usize, values: &[Vec4]) -> bool {
+        if let Some(i) = values.iter().position(|v| !v.is_finite()) {
+            panic!(
+                "set_crowd_custom: values must be finite, and value {i} is {}; give it a finite value",
+                values[i]
+            );
+        }
+        self.set_crowd_looks(crowd, first, values.len(), "custom", |k, look| {
+            look.custom = values[k].to_array();
+        })
+    }
+
+    /// The custom value of `crowd`'s character at `index`, as
+    /// [`CrowdInstance::custom`] or [`set_crowd_custom`](Self::set_crowd_custom)
+    /// last set it. `None` for a freed crowd or an index past its
+    /// characters.
+    ///
+    /// See [`set_crowd_colors`](Self::set_crowd_colors) for an example.
+    #[must_use]
+    pub fn crowd_custom(&self, crowd: Crowd, index: usize) -> Option<Vec4> {
+        let data = self.assets3d.crowds.get(crowd.id as usize)?.as_ref()?;
+        data.looks.get(index).map(|l| Vec4::from_array(l.custom))
+    }
+
+    /// Sets `count` characters' looks from `first` on with `set` (given
+    /// each one's position in the run) and hands them to the renderer.
+    fn set_crowd_looks(
+        &mut self,
+        crowd: Crowd,
+        first: usize,
+        count: usize,
+        what: &str,
+        mut set: impl FnMut(usize, &mut CrowdLook),
+    ) -> bool {
+        let Some(Some(data)) = self.assets3d.crowds.get_mut(crowd.id as usize) else {
+            return false;
+        };
+        let characters = data.looks.len();
+        assert!(
+            first.checked_add(count).is_some_and(|end| end <= characters),
+            "set_crowd_{what}: first {first} + {count} values is past the crowd's {characters} characters; set the ones it has"
+        );
+        let run = first..first + count;
+        for (k, look) in data.looks[run.clone()].iter_mut().enumerate() {
+            set(k, look);
+        }
+        for (record, look) in data.records[run.clone()].iter_mut().zip(&data.looks[run.clone()]) {
+            record.instance.color = look.color;
+        }
+        if count > 0
+            && !data.suspended
+            && let Some(r) = self.renderer.as_mut()
+        {
+            r.set_crowd_looks(crowd.id, first as u32, &data.looks[run]);
+        }
+        true
     }
 
     /// Frees crowd `id`: the engine side of [`Graphics::free`].
@@ -1398,6 +1573,40 @@ mod tests {
                 &[CrowdInstance::new(Mat4::IDENTITY).playing(1, 0.0)],
                 CrowdOptions::default(),
             );
+        });
+    }
+
+    #[test]
+    fn changing_looks_and_updating_the_same_number_of_characters_allocate_nothing() {
+        crate::game::Game::new("t", 1, 1).run_headless(0, |ctx| {
+            let (skeleton, clip) = bend();
+            let mut bar = MeshData::cube(1.0);
+            bar.joints = vec![[0; 4]; bar.positions.len()];
+            bar.weights = vec![[1.0, 0.0, 0.0, 0.0]; bar.positions.len()];
+            let material = ctx.gfx.default_material();
+            let mesh = ctx.gfx.create_skinned_mesh(&bar, material, &skeleton);
+            let animation = CrowdAnimation::bake(&skeleton, &[clip.into()], 4.0);
+            let mut people: Vec<CrowdInstance> = (0..500)
+                .map(|i| CrowdInstance::new(Mat4::from_translation(Vec3::X * i as f32)))
+                .collect();
+            let levels = [CrowdLevel::new(mesh, 0.0, f32::INFINITY)];
+            let c = ctx
+                .gfx
+                .create_crowd(&animation, &levels, &people, CrowdOptions::default());
+            let values = [Vec4::ONE; 100];
+            let tints = [Color::rgb(0.2, 0.4, 0.6); 100];
+            let ((), allocations) = crate::three::lights::tests::count_allocations(|| {
+                for frame in 0..10 {
+                    assert!(ctx.gfx.set_crowd_custom(c, frame * 10, &values));
+                    assert!(ctx.gfx.set_crowd_colors(c, frame * 20, &tints));
+                    for p in &mut people {
+                        p.transform.w_axis.y += 0.01;
+                        p.time += 1.0 / 60.0;
+                    }
+                    assert!(ctx.gfx.update_crowd(c, &people));
+                }
+            });
+            assert_eq!(allocations, 0, "steady frames of a crowd's game side allocate nothing");
         });
     }
 

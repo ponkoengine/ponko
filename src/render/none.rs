@@ -293,7 +293,13 @@ impl Renderer {
     #[cfg(feature = "3d")]
     pub fn write_instance_records(&mut self, _: u32, _: &crate::three::instances::Batch, _: &[u32]) {}
     #[cfg(feature = "3d")]
+    pub fn move_instances(&mut self, moves: impl FnOnce(&mut dyn FnMut(u32, crate::three::instances::Moved<'_>))) {
+        moves(&mut |_, _| {});
+    }
+    #[cfg(feature = "3d")]
     pub fn set_crowd(&mut self, _: u32, _: Option<&crate::three::crowd::CrowdData>) {}
+    #[cfg(feature = "3d")]
+    pub fn set_crowd_looks(&mut self, _: u32, _: u32, _: &[crate::three::crowd::CrowdLook]) {}
     pub fn set_mesh_gpu_buffer(&mut self, _: u32, _: u32, _: u32) {}
     #[cfg(feature = "3d")]
     pub fn create_compute(
@@ -377,6 +383,15 @@ impl Renderer {
         match *self {}
     }
     #[cfg(feature = "3d")]
+    pub fn update_mesh(
+        &mut self,
+        _id: u32,
+        _data: &crate::render::MeshData,
+        _parts: &[(std::ops::Range<u32>, crate::render::Material)],
+    ) {
+        match *self {}
+    }
+    #[cfg(feature = "3d")]
     pub fn free_mesh(&mut self, _id: u32) {
         match *self {}
     }
@@ -389,7 +404,7 @@ impl Renderer {
         None
     }
     #[cfg(feature = "3d")]
-    pub fn prepare_3d(&mut self, _scene: &crate::three::Scene3D<'_>, _collect_ms: f32) -> bool {
+    pub fn prepare_3d(&mut self, _scene: &crate::three::Scene3D<'_>, _clear: Color, _collect_ms: f32) -> bool {
         match *self {}
     }
     #[cfg(feature = "3d")]

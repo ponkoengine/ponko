@@ -51,7 +51,7 @@ use super::shaders::{Pipelines, ShaderPipelines, compose_material};
 use super::skinning::GpuSkin;
 use super::{GpuLimits, Instance3D, Instancing, MAX_CASCADES, Renderer3D, ShaderVariant, Sides, Vertex};
 use crate::render::traffic::{self, Counted, NewBuffer, Upload};
-use crate::three::crowd::{CrowdData, CrowdRecord, CullBox, MAX_CROWD_LEVELS, top_influences};
+use crate::three::crowd::{CrowdData, CrowdLook, CrowdRecord, CullBox, MAX_CROWD_LEVELS, top_influences};
 
 /// Joints (`Uint16x4`) and weights (`Float32x4`) of each corner, from the
 /// skin's influence buffer.
@@ -72,6 +72,8 @@ const VERTEX: &str = include_str!("crowd_vertex.wgsl");
 
 /// Bytes of one indirect indexed draw.
 const ARGS: u64 = 20;
+/// Bytes of a level's uniform (`CrowdLevel` in `crowd_vertex.wgsl`).
+const LEVEL_BYTES: u64 = 48;
 /// Bytes of the cull pass's uniform (see `Params` in `crowd_cull.wgsl`):
 /// 16 words, each level's band, each level's kinds.
 const PARAMS: u64 = 64 + 16 * MAX_CROWD_LEVELS as u64 + 4 * MAX_CROWD_LEVELS as u64;
@@ -156,7 +158,14 @@ pub(super) fn compose_crowd(user: &str, decals: bool, gi: bool) -> String {
             1,
         )
         .replacen(BINDINGS, &format!("{BINDINGS}{VERTEX}"), 1)
-        .replacen(helper, "", 1)
+        // A character's custom value is what the crowd's `static_instance`
+        // set (`crowd_vertex.wgsl`); a shader that reads it carries it to
+        // `surface` as an instance batch's does (`with_instance_custom`).
+        .replacen(
+            helper,
+            "fn ponko_static_instance_custom(v: VertexIn) -> vec4<f32> { return ponko_instance_custom_value; }\n",
+            1,
+        )
         // The main and shadow vertex entry points take the dither from the
         // character's list entry (see `crowd_fade`).
         .replace(FADE, "    out.fade = crowd_fade(in);\n")
@@ -273,7 +282,12 @@ struct GpuPath {
     records: [wgpu::Buffer; 2],
     capacity: u32,
     current: usize,
+    /// The bake (`CrowdData::texels`), then from [`looks_at`](Self::looks_at)
+    /// room for `capacity` characters' looks (`CrowdLook`): changed in
+    /// place, one write for a run of characters.
     anim: wgpu::Buffer,
+    /// Where the looks start in `anim`, in vec4s.
+    looks_at: u32,
     params: wgpu::Buffer,
     /// Per level, at the uniform alignment: its `CrowdLevel` (see
     /// `crowd_vertex.wgsl`) for its whole characters, then every level's
@@ -702,8 +716,13 @@ impl Renderer3D {
                     shared.expect("crowds on the GPU path have their shared state; invariant: made with the first");
                 let grown = crowd.count > g.capacity;
                 if grown {
-                    g.grow(device, shared, crowd.count);
+                    g.grow(device, shared, crowd.count, &data.texels);
                 }
+                queue.uploading(Upload::StaticBatches).write_buffer(
+                    &g.anim,
+                    u64::from(g.looks_at) * 16,
+                    bytemuck::cast_slice(&data.looks),
+                );
                 // The last frame's records stay in the other buffer (a new
                 // or grown crowd has none: both hold the new ones).
                 let fresh = !same || grown;
@@ -733,6 +752,30 @@ impl Renderer3D {
             Path::Cpu(p) => {
                 p.records.clear();
                 p.records.extend_from_slice(&data.records);
+            }
+        }
+    }
+
+    /// Gives crowd `id`'s characters from `first` on new looks (tint and
+    /// custom value), in place: one write on the GPU path, their tints on
+    /// the CPU path. Their clips, records and motion stay as they are.
+    pub fn set_crowd_looks(&mut self, queue: &wgpu::Queue, id: u32, first: u32, looks: &[CrowdLook]) {
+        let Some(Some(crowd)) = self.crowds.crowds.get_mut(id as usize) else {
+            return;
+        };
+        if u64::from(first) + looks.len() as u64 > u64::from(crowd.count) {
+            return;
+        }
+        match &mut crowd.path {
+            Path::Gpu(g) => queue.uploading(Upload::StaticBatches).write_buffer(
+                &g.anim,
+                (u64::from(g.looks_at) + u64::from(first) * 2) * 16,
+                bytemuck::cast_slice(looks),
+            ),
+            Path::Cpu(p) => {
+                for (record, look) in p.records[first as usize..].iter_mut().zip(looks) {
+                    record.instance.color = look.color;
+                }
             }
         }
     }
@@ -770,13 +813,8 @@ impl Renderer3D {
                 self.crowds.shared = Some(self.make_crowd_shared(device));
             }
             let shared = self.crowds.shared.as_ref()?;
-            let anim = device
-                .uploading(Upload::Skins)
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("crowd animation"),
-                    contents: bytemuck::cast_slice(&data.texels),
-                    usage: wgpu::BufferUsages::STORAGE,
-                });
+            let capacity = (data.records.len() as u32).max(1);
+            let anim = GpuPath::anim(device, &data.texels, capacity);
             let mut part_base = Vec::with_capacity(levels.len());
             let mut parts = 0;
             for level in &levels {
@@ -791,8 +829,8 @@ impl Renderer3D {
             Path::Gpu(Box::new(GpuPath::new(
                 device,
                 shared,
-                anim,
-                (data.records.len() as u32).max(1),
+                (anim, data.texels.len() as u32),
+                capacity,
                 levels.len(),
                 (parts, part_base),
                 clip_boxes,
@@ -1583,7 +1621,7 @@ impl GpuPath {
     fn new(
         device: &wgpu::Device,
         shared: &Shared,
-        anim: wgpu::Buffer,
+        (anim, looks_at): (wgpu::Buffer, u32),
         capacity: u32,
         levels: usize,
         (parts, part_base): (u32, Vec<u32>),
@@ -1611,6 +1649,7 @@ impl GpuPath {
             capacity,
             current: 0,
             anim,
+            looks_at,
             params,
             levels: level_buffer,
             views,
@@ -1631,6 +1670,19 @@ impl GpuPath {
             culled: 0,
             scratch: Vec::new(),
         }
+    }
+
+    /// The bake `texels` with room for `capacity` characters' looks after it.
+    fn anim(device: &wgpu::Device, texels: &[[f32; 4]], capacity: u32) -> wgpu::Buffer {
+        let mut contents: Vec<u8> = bytemuck::cast_slice(texels).to_vec();
+        contents.resize(contents.len() + capacity as usize * size_of::<CrowdLook>(), 0);
+        device
+            .uploading(Upload::Skins)
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("crowd animation"),
+                contents: &contents,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            })
     }
 
     fn records(device: &wgpu::Device, capacity: u32) -> [wgpu::Buffer; 2] {
@@ -1795,7 +1847,7 @@ impl GpuPath {
                     },
                     wgpu::BindGroupEntry {
                         binding: 4,
-                        resource: sized(levels, 32),
+                        resource: sized(levels, LEVEL_BYTES),
                     },
                 ],
             })
@@ -1805,9 +1857,11 @@ impl GpuPath {
 
     /// Room for `capacity` records (the last ones are lost: the next frame
     /// draws no motion from them).
-    fn grow(&mut self, device: &wgpu::Device, shared: &Shared, capacity: u32) {
+    /// The looks grow with them: the bake is written again with room for them.
+    fn grow(&mut self, device: &wgpu::Device, shared: &Shared, capacity: u32, texels: &[[f32; 4]]) {
         self.capacity = capacity;
         self.records = Self::records(device, capacity);
+        self.anim = Self::anim(device, texels, capacity);
         // The lists grow with the records: made again with the views.
         self.view_capacity = 0;
         self.rebind(device, shared);
@@ -2008,9 +2062,13 @@ impl GpuPath {
                     crowd.past_elapsed.to_bits(),
                     first,
                     step as u32,
+                    self.looks_at,
+                    0,
+                    0,
+                    0,
                 ];
                 let at = (usize::from(fade) * levels.len() + l) * stride;
-                scratch[at..at + 32].copy_from_slice(bytemuck::cast_slice(&words));
+                scratch[at..at + LEVEL_BYTES as usize].copy_from_slice(bytemuck::cast_slice(&words));
             }
         }
         gpu!(
@@ -2528,7 +2586,18 @@ mod tests {
             out.position.y += sin(frame.time.x) * 0.01 + items[0].x * 0.0;
             return out;
         }";
-        for user in ["", game] {
+        // One that reads its character's custom value in both stages.
+        let custom = "fn vertex(v: Vertex) -> Vertex {
+            var out = v;
+            out.position.y += ponko_instance_custom().y;
+            return out;
+        }
+        fn surface(s: Surface) -> Surface {
+            var out = s;
+            out.color = vec4<f32>(ponko_instance_custom().xyz, 1.0);
+            return out;
+        }";
+        for user in ["", game, custom] {
             for (decals, gi) in [(false, false), (true, false), (true, true)] {
                 let drawn = super::super::vertex_motion::with_past(user);
                 let source = compose_crowd(&drawn, decals, gi);
@@ -2545,6 +2614,11 @@ mod tests {
                     ),
                     (2, 0),
                     "the main and shadow vertex entry points take the crowd's dither"
+                );
+                assert_eq!(
+                    source.matches("out.custom = ponko_instance_custom_value;").count(),
+                    if user == custom { 2 } else { 0 },
+                    "only a shader that reads it carries the custom value to `surface`"
                 );
                 for samples in [1, 4] {
                     super::super::shaders::check_shader(

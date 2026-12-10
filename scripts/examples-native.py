@@ -120,7 +120,7 @@ EXAMPLES = {
     "reflection_refresh": {"keys": ["Space", "Space"]},
     "ribbons": {"keys": []},
     "scene_compute": {"keys": []},
-    "scene_viewer": {}},
+    "scene_viewer": {"mode": "skip", "why": "needs a scene file (SCENE=path under assets/); the repository has none, and without one it exits 2"},
     "shaders": {"keys": ["Left", "Right", "F"]},
     "shard_grove": {"keys": ["Enter", "W", "Q", "Space", "F", "P", "P"], "quit": "control"},
     "skeleton2d": {"keys": ["Left", "Right", "Space"]},
@@ -142,6 +142,7 @@ EXAMPLES = {
     "ui_panel": {"keys": []},
     "ui_shop": {"keys": ["Tab", "Right", "Enter", "Escape"]},
     "ui_widgets": {"keys": ["Tab", "Down", "T", "T", "Escape"]},
+    "ui_windows": {"keys": ["F6", "Enter", "Right", "Enter", "F2", "Escape", "F4", "F3"]},
     "validation_bundle": {"mode": "cli", "args": ["--out", "{out}/bundle", "--variant", "fixed"]},
     "vehicle": {"keys": ["W", "A", "Space", "R"]},
     # Without `video` (and a file) it shows how to run it: one line of text.

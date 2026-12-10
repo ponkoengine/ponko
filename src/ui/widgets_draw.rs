@@ -51,6 +51,8 @@ impl Ui {
                     fill
                 };
             }
+            // A picked-up window's title bar.
+            UiWidget::WindowBar => self.window_picked_up(id),
             _ => false,
         };
         if !chosen || !n.enabled {
@@ -117,6 +119,11 @@ impl Ctx {
     /// text; `text` is narrowed to leave room for it.
     pub(super) fn draw_widget_parts(&mut self, ui: &Ui, id: UiId, content: Rect, text: &mut Rect, z: f32) {
         let Some(n) = ui.node(id) else { return };
+        match n.widget {
+            UiWidget::Window => return self.draw_window_parts(ui, id, z),
+            UiWidget::ColorArea | UiWidget::ColorSlider => return self.draw_color_parts(ui, id, content, z),
+            _ => {}
+        }
         let scale = ui.scale();
         let (ink, accent) = (n.paint.color, n.paint.border);
         let gfx = &mut self.gfx;
@@ -225,6 +232,8 @@ impl Ctx {
                     gfx.ui_circle(c + along * k, 1.5 * scale, accent, z + 0.4);
                 }
             }
+            UiWidget::Chart => self.draw_chart(ui, id, content, z),
+            UiWidget::Button => self.draw_column_header(ui, id, content, text, z),
             _ => {}
         }
     }

@@ -40,6 +40,11 @@ Ui::set_inline_image             ui.md             # same
 Ui::set_inline_font              ui.md             # same
 Ui::link                         ui.md             # same; a button for each link
 UiEvent::LinkClicked             ui.md             # same
+Ui::table                        ui-widgets.md     # not bound yet; a list with a label per column in each row, sorted by the game
+UiEvent::Sorted                  ui-widgets.md     # same: a button for each header
+Ui::line_chart                   ui-widgets.md     # not bound yet; draw a chart's lines and bars with the immediate UI
+Ui::bar_chart                    ui-widgets.md     # same
+Ui::sparkline                    ui-widgets.md     # same
 Ui::set_italic                   ui.md             # not bound yet; an italic font file set as the label's font
 Smoothing                        networking.md     # generic over what is drawn (Smooth types); C and C++ fade the correction offset themselves
 Physics3D::move_character        physics3d.md      # C and C++ characters walk with the physics step only; no replay of one tick
@@ -82,6 +87,7 @@ Sky::fog_sun_tint                3d.md             # not bound yet; C and C++ he
 Sky::fog_away_tint               3d.md             # not bound yet; C and C++ height fog keeps its plain color (the default)
 Lighting::shadow_splits          3d.md             # not bound yet; C and C++ cascades take the default spacing
 Post::motion_blur                3d.md             # not bound yet; C and C++ pictures have no motion blur (the default)
+WaterGlint::low_sun              water.md          # not bound yet; C and C++ glints are the same at every sun height (the default)
 Post::film_grain                 3d.md             # not bound yet; C and C++ pictures have no film grain (the default)
 Post::film_grain_response        3d.md             # not bound yet; as film_grain
 TargetCamera::cull_rect          3d.md             # not bound yet; C and C++ target cameras cull with their whole view (the default)
@@ -112,3 +118,8 @@ Material::alpha_cutoff           3d.md             # not bound yet: C cutout mat
 AnimationClip::with_property_tracks  3d.md         # not bound yet: clips loaded from files play their visibility and material tracks from C; C can't build or read them
 MeshData::sweep_chunks            3d.md             # Native callers build one mesh with ponko_mesh_data_sweep
 Graphics::set_camera_relative    3d.md             # not bound yet: C and C++ games draw from zero; shift the origin to stay precise
+Ui::desk                         ui-widgets.md     # not bound yet: C and C++ windows are modeless screens of panels they place themselves
+Ui::window                       ui-widgets.md     # same
+UiWindowLayout                   ui-widgets.md     # same
+Ui::color_picker                 ui-widgets.md     # not bound yet: C and C++ build a picker from sliders and a text field
+Ui::color_button                 ui-widgets.md     # same

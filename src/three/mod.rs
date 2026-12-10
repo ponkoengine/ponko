@@ -137,7 +137,7 @@ pub(crate) mod text3d;
 pub use text3d::Text3D;
 mod far_cells;
 mod far_terrain;
-mod large_terrain;
+pub(crate) mod large_terrain;
 pub use far_cells::FarCellBuilder;
 #[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
 mod simplify;
@@ -221,7 +221,7 @@ pub use sky::{LightShaftMode, Sky, SkyShader};
 #[cfg(feature = "window")]
 pub(crate) use sky_kit::CLOUD_SHADOW_TEXELS;
 pub use sky_kit::{CloudQuality, Clouds, DayNight, KitSun, Moon, SkyKit};
-pub use sweep::SweepOptions;
+pub use sweep::{SweepFrame, SweepOptions};
 pub use target::{RenderTarget, TargetCamera};
 pub use terrain::{Heightfield, TERRAIN_LODS, TerrainMaterialDesc, TerrainTile, TerrainTileData};
 pub use terrain_file::TerrainFile;
@@ -1809,6 +1809,11 @@ pub(crate) struct Assets3D {
     pub reuse_mesh_id: Option<u32>,
     /// Each mesh's estimated GPU bytes (`asset_inventory`), by id; 0 once freed.
     pub mesh_bytes: Vec<u64>,
+    /// The material of each mesh drawn with one material over all its
+    /// triangles, by slot (`Graphics::update_mesh` keeps it); `None` for a
+    /// mesh of several parts, or freed. Shorter than `bounds` when the last
+    /// ones have none.
+    pub mesh_materials: Vec<Option<Material>>,
     /// How many times a glTF file was parsed for a scene
     /// (`Graphics::load_node_meshes`): spawns of an unchanged file don't.
     pub gltf_scene_parses: u64,
@@ -1897,6 +1902,12 @@ pub(crate) struct Assets3D {
     /// emissive strength changed (kept, so setting it every frame doesn't
     /// allocate).
     pub(crate) emissive_changed: Vec<u32>,
+    /// Rows of `instance_batches` with instances moved since the last
+    /// frame (`Graphics::set_instance_transforms`), and scratch for the
+    /// cells they moved in (both kept, so moving instances every frame
+    /// doesn't allocate).
+    pub(crate) moved_rows: Vec<u32>,
+    pub(crate) moved_cells: Vec<u32>,
     /// Crowds (`Graphics::create_crowd`), by id; `None` once freed.
     pub crowds: Vec<Option<crowd::CrowdData>>,
     /// Instance cells: their handles, and which rows of `instance_batches` they have.
