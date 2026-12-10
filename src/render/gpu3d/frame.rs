@@ -98,6 +98,9 @@ pub(super) struct FrameUniform {
     /// position in this uniform is measured from it, and the vertex stage
     /// takes it off each model's translation. Zero with it off.
     pub(super) render_origin: [f32; 4],
+    /// The rain and snow (`Weather::shader_values`): intensity, wetness,
+    /// snow cover, 0.
+    pub(super) weather: [f32; 4],
 }
 
 /// `m` (world to clip) as seen from `origin` instead of zero: `m` times the
@@ -284,6 +287,7 @@ mod tests {
             fog_tint,
             terrain_height,
             render_origin,
+            weather,
         );
         let names: Vec<&str> = rust.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, declared_fields(), "every field of FrameUniform is listed here");

@@ -11596,6 +11596,20 @@ pub fn ponko::render::PipelineDiskCache::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::render::PipelineDiskCache
 pub fn ponko::render::PipelineDiskCache::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::render::PipelineDiskCache
+#[non_exhaustive] pub enum ponko::render::PrecipitationKind
+pub ponko::render::PrecipitationKind::Rain
+pub ponko::render::PrecipitationKind::Snow
+impl core::clone::Clone for ponko::render::PrecipitationKind
+pub fn ponko::render::PrecipitationKind::clone(&self) -> Self
+impl core::cmp::Eq for ponko::render::PrecipitationKind
+impl core::cmp::PartialEq for ponko::render::PrecipitationKind
+pub fn ponko::render::PrecipitationKind::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::PrecipitationKind
+pub fn ponko::render::PrecipitationKind::default() -> Self
+impl core::fmt::Debug for ponko::render::PrecipitationKind
+pub fn ponko::render::PrecipitationKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::PrecipitationKind
+impl core::marker::StructuralPartialEq for ponko::render::PrecipitationKind
 #[non_exhaustive] pub enum ponko::render::QualityAutotuneReason
 pub ponko::render::QualityAutotuneReason::BoundsOrPinned
 pub ponko::render::QualityAutotuneReason::Cooldown
@@ -13170,6 +13184,65 @@ impl core::fmt::Debug for ponko::render::PostVolume
 pub fn ponko::render::PostVolume::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::render::PostVolume
 impl core::marker::StructuralPartialEq for ponko::render::PostVolume
+#[non_exhaustive] pub struct ponko::render::Precipitation
+pub ponko::render::Precipitation::build_up: f32
+pub ponko::render::Precipitation::color: ponko::color::Color
+pub ponko::render::Precipitation::count: u32
+pub ponko::render::Precipitation::cover: core::option::Option<ponko::render::PrecipitationCover>
+pub ponko::render::Precipitation::dry_up: f32
+pub ponko::render::Precipitation::fade: f32
+pub ponko::render::Precipitation::fall_speed: f32
+pub ponko::render::Precipitation::intensity: f32
+pub ponko::render::Precipitation::kind: ponko::render::PrecipitationKind
+pub ponko::render::Precipitation::radius: f32
+pub ponko::render::Precipitation::size: glam::f32::vec2::Vec2
+pub ponko::render::Precipitation::sway: f32
+pub ponko::render::Precipitation::top: f32
+pub ponko::render::Precipitation::wind: glam::f32::vec2::Vec2
+impl ponko::render::Precipitation
+pub fn ponko::render::Precipitation::rain() -> Self
+pub fn ponko::render::Precipitation::snow() -> Self
+pub fn ponko::render::Precipitation::with_build_up(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_color(self, ponko::color::Color) -> Self
+pub fn ponko::render::Precipitation::with_count(self, u32) -> Self
+pub fn ponko::render::Precipitation::with_cover(self, impl core::convert::Into<core::option::Option<ponko::render::PrecipitationCover>>) -> Self
+pub fn ponko::render::Precipitation::with_dry_up(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_fade(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_fall_speed(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_intensity(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_kind(self, ponko::render::PrecipitationKind) -> Self
+pub fn ponko::render::Precipitation::with_radius(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_size(self, glam::f32::vec2::Vec2) -> Self
+pub fn ponko::render::Precipitation::with_sway(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_top(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_wind(self, glam::f32::vec2::Vec2) -> Self
+impl core::clone::Clone for ponko::render::Precipitation
+pub fn ponko::render::Precipitation::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::Precipitation
+pub fn ponko::render::Precipitation::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::Precipitation
+pub fn ponko::render::Precipitation::default() -> Self
+impl core::fmt::Debug for ponko::render::Precipitation
+pub fn ponko::render::Precipitation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::render::Precipitation
+#[non_exhaustive] pub struct ponko::render::PrecipitationCover
+pub ponko::render::PrecipitationCover::base: f32
+pub ponko::render::PrecipitationCover::cell: f32
+pub ponko::render::PrecipitationCover::columns: u32
+pub ponko::render::PrecipitationCover::corner: glam::f32::vec2::Vec2
+pub ponko::render::PrecipitationCover::heights: alloc::rcs::arc::Arc<[f32]>
+impl ponko::render::PrecipitationCover
+pub fn ponko::render::PrecipitationCover::height_at(&self, glam::f32::vec2::Vec2) -> core::option::Option<f32>
+pub fn ponko::render::PrecipitationCover::new(glam::f32::vec2::Vec2, f32, u32, impl core::convert::Into<alloc::rcs::arc::Arc<[f32]>>) -> Self
+pub fn ponko::render::PrecipitationCover::rows(&self) -> u32
+pub fn ponko::render::PrecipitationCover::with_base(self, f32) -> Self
+impl core::clone::Clone for ponko::render::PrecipitationCover
+pub fn ponko::render::PrecipitationCover::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::PrecipitationCover
+pub fn ponko::render::PrecipitationCover::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::render::PrecipitationCover
+pub fn ponko::render::PrecipitationCover::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::render::PrecipitationCover
 pub struct ponko::render::QualityAutotune
 pub ponko::render::QualityAutotune::max_render_scale: f32
 pub ponko::render::QualityAutotune::max_shadow_resolution: u32
@@ -13334,9 +13407,11 @@ pub ponko::render::SceneSettings::lighting: ponko::render::Lighting
 pub ponko::render::SceneSettings::lod: ponko::render::LodSettings
 pub ponko::render::SceneSettings::passes: ponko::render::RenderPasses
 pub ponko::render::SceneSettings::post: ponko::render::Post
+pub ponko::render::SceneSettings::precipitation: core::option::Option<ponko::render::Precipitation>
 pub ponko::render::SceneSettings::sky: ponko::render::Sky
 pub ponko::render::SceneSettings::view_model: core::option::Option<ponko::d3::ViewModel>
 pub ponko::render::SceneSettings::views: alloc::vec::Vec<ponko::d3::View>
+pub ponko::render::SceneSettings::weather: ponko::render::Weather
 impl ponko::render::SceneSettings
 pub fn ponko::render::SceneSettings::camera_at(&self, glam::f32::vec2::Vec2) -> &ponko::d3::Camera
 pub fn ponko::render::SceneSettings::light_gltf(&mut self, &mut ponko_ecs::world::World, &[ponko::render::ModelLight], &ponko::d3::Transform, f32) -> alloc::vec::Vec<ponko_ecs::entity::Entity>
@@ -13840,6 +13915,22 @@ pub fn ponko::render::Unbaked::fmt(&self, &mut core::fmt::Formatter<'_>) -> core
 impl core::marker::Copy for ponko::render::Unbaked
 impl core::marker::StructuralPartialEq for ponko::render::Unbaked
 impl ponko_ecs::bundle::Component for ponko::render::Unbaked
+#[non_exhaustive] pub struct ponko::render::Weather
+pub ponko::render::Weather::intensity: f32
+pub ponko::render::Weather::snow_cover: f32
+pub ponko::render::Weather::wetness: f32
+impl ponko::render::Weather
+pub fn ponko::render::Weather::advance(&mut self, core::option::Option<&ponko::render::Precipitation>, f32)
+impl core::clone::Clone for ponko::render::Weather
+pub fn ponko::render::Weather::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::Weather
+pub fn ponko::render::Weather::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::render::Weather
+pub fn ponko::render::Weather::default() -> Self
+impl core::fmt::Debug for ponko::render::Weather
+pub fn ponko::render::Weather::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::render::Weather
+impl core::marker::StructuralPartialEq for ponko::render::Weather
 pub struct ponko::render::WorldBake
 impl ponko::render::WorldBake
 pub fn ponko::render::WorldBake::entries(&self) -> &[(ponko_ecs::entity::Entity, usize)]
@@ -13857,6 +13948,7 @@ impl core::marker::StructuralPartialEq for ponko::render::WorldBake
 pub const ponko::render::MAX_CROWD_INSTANCES: usize
 pub const ponko::render::MAX_CROWD_LEVELS: usize
 pub const ponko::render::MAX_LIGHTMAP_PAGES: u32
+pub const ponko::render::MAX_PRECIPITATION_COUNT: u32
 pub fn ponko::render::bake_lighting(&ponko::render::LightBakeScene, &ponko::render::LightBakeSettings) -> core::result::Result<ponko::render::BakedLighting, ponko::error::Error>
 pub fn ponko::render::bake_lighting_gpu(&ponko::render::LightBakeScene, &ponko::render::LightBakeSettings) -> core::result::Result<ponko::render::BakedLighting, ponko::error::Error>
 pub mod ponko::scenario
