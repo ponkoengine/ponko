@@ -779,6 +779,10 @@ impl Ctx {
         self.gfx.frame = self.time.frame();
         #[cfg(feature = "3d")]
         self.gfx.collect_readbacks();
+        // Path batches' clocks: the frame's systems read their instances
+        // where this frame draws them.
+        #[cfg(feature = "3d")]
+        self.gfx.advance_instance_paths(f64::from(self.time.frame_dt()));
         self.gfx.asset_ledger.now = self.time.frame();
         self.audio.ledger.now = self.time.frame();
         self.audio.forget_started();

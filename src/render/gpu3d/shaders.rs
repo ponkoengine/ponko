@@ -2381,7 +2381,11 @@ impl SideBuilder {
         ]
         .map(AtOnce::new);
         let mut coverage = (samples > 1).then(|| [&prepass_coverage as Job, &opaque_coverage].map(AtOnce::new));
-        let mut still = (self.past.any() && !self.crowd).then(|| AtOnce::new(&velocity_still));
+        // GPU-driven batches (shared instancing) draw path batches, whose
+        // records keep the last frame's transform: their still motion draw
+        // reads it (see `instance_vertex.wgsl`), whatever `vertex` does.
+        let still_moves = self.past.any() || variant.instancing.shared();
+        let mut still = (still_moves && !self.crowd).then(|| AtOnce::new(&velocity_still));
         // Off the frame they are built one after another on this thread
         // (`AtOnce::take`): the frame pool's threads are the frames'.
         if !self.off_frame() {

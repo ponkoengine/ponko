@@ -1485,10 +1485,12 @@ impl Renderer3D {
         // Shaders whose `vertex` moves models on its own (wind, waves, a
         // buffer that keeps its last frame): their models are drawn into the
         // motion image whenever the last frame is a past of this one.
+        // And path batches whose instances move (their records keep the
+        // last frame's transform).
         self.screen.still_motion = self.screen.velocity_on
             && frame.motion.tracking()
-            && !super::vertex_motion::disabled()
-            && self.shaders.sets.iter().any(|s| s.past().any());
+            && ((!super::vertex_motion::disabled() && self.shaders.sets.iter().any(|s| s.past().any()))
+                || self.instance_paths_moving());
         if self.screen.velocity_on && !frame.motion.runs.is_empty() {
             let moved = &frame.motion.instances;
             // Bound when drawn: a new buffer needs no rebinding.
