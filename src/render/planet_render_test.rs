@@ -6,7 +6,10 @@
 //! skirts (the negative control) the cracks show. Through the hand-over: a
 //! marked place lands on the same pixel on the globe and on the flat map,
 //! and a flat camera moved over without the projection's turn (the
-//! negative control) misses it. Skips without a GPU.
+//! negative control) misses it. A refreshed region shows its new colours
+//! while every pixel outside it stays as it was, the old patches drawing
+//! until the new ones swap in; without the refresh (the negative control)
+//! the new colours never show. Skips without a GPU.
 use super::gpu::GpuTexture;
 use super::gpu3d::*;
 use crate::math::DVec3;
@@ -591,4 +594,125 @@ fn the_handover_keeps_a_marked_place_on_the_same_pixel() {
         off > 6.0,
         "a flat camera without the map's turn should miss: {off:.2} px"
     );
+}
+
+// ---- Refreshing a region ----------------------------------------------------
+
+/// Whether `place` is in the painted box.
+fn painted(place: LatLon) -> bool {
+    (-8.0..=8.0).contains(&place.lat) && (-98.0..=-82.0).contains(&place.lon)
+}
+
+#[test]
+fn a_refreshed_region_shows_its_new_colours_and_nothing_else_changes() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let Some(mut rig) = Rig::new() else { return };
+    let white = rig.material(MaterialDesc::color(Color::WHITE).with_roughness(1.0));
+    let desc = PlanetDesc::new(ORBIT_RADIUS)
+        .with_resolution(17)
+        .with_levels(6)
+        .with_max_uploads(1000)
+        .with_max_loading(32);
+    let paint = Arc::new(AtomicBool::new(false));
+    let on = Arc::clone(&paint);
+    let mut planet = Planet::new(desc, white, move |patch: &PlanetPatch, out: &mut PatchSamples| {
+        let n = patch.count();
+        let red = on.load(Ordering::Relaxed);
+        for j in 0..n {
+            for i in 0..n {
+                if red && painted(patch.lat_lon(i, j)) {
+                    out.colors[j * n + i] = Color::rgb(1.0, 0.1, 0.1);
+                }
+            }
+        }
+    });
+    // From +Z, lit from behind the camera: the whole disc is lit.
+    let mut camera = GlobeCamera::new(LatLon::new(0.0, -90.0), ORBIT_RADIUS * 2.0);
+    camera.update(&mut rig.ctx.scene3d.camera, &desc, rig.ctx.gfx.world_origin(), 0.0);
+    rig.ctx.scene3d.lighting.sun_direction = Vec3::NEG_Z;
+    rig.settle(&mut planet);
+    let before = rig.draw();
+    save("refresh_before", &before);
+    let reddish = |p: [i32; 3]| p[0] > p[1] + 30;
+    let count = |pixels: &[u8], test: &dyn Fn([i32; 3]) -> bool| {
+        (0..SIZE * SIZE)
+            .filter(|&k| test(rgb(pixels, k % SIZE, k / SIZE)))
+            .count()
+    };
+    assert_eq!(count(&before, &reddish), 0, "white to begin with");
+    let lit = count(&before, &|p| p[0] > 40);
+    assert!(lit > (SIZE * SIZE / 5) as usize, "the disc is lit: {lit}");
+
+    // Negative control: the game's colours change, but without a refresh
+    // the loaded patches keep what they were built with.
+    paint.store(true, Ordering::Relaxed);
+    for _ in 0..10 {
+        planet.update(&mut rig.ctx);
+    }
+    assert!(planet.is_settled());
+    assert_eq!(rig.draw(), before, "nothing changes without a refresh");
+
+    planet.refresh_region(LatLon::new(-8.0, -98.0), LatLon::new(8.0, -82.0));
+    let mut swapped = false;
+    for _ in 0..60_000 {
+        planet.update(&mut rig.ctx);
+        for (mesh, data, material) in std::mem::take(&mut planet.uploaded) {
+            rig.renderer.create_mesh_at(
+                &rig.device,
+                mesh.id,
+                &data,
+                &[(0..data.indices.len() as u32, material)],
+                false,
+            );
+        }
+        if planet.stats().swaps > 0 {
+            swapped = true;
+        } else if !swapped {
+            // No frame shows part of the refresh: the old patches draw.
+            assert_eq!(rig.draw(), before, "the old picture until the swap");
+        }
+        if planet.is_settled() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(swapped && planet.is_settled());
+    let after = rig.draw();
+    save("refresh_after", &after);
+    let red = count(&after, &reddish);
+    assert!(red > 400, "the region shows red: {red} pixels");
+    // Every pixel that changed by more than rounding is red or within a few
+    // pixels of red (the colour blends over one grid cell at the box's
+    // edge); the rest is untouched.
+    let (mut x0, mut y0, mut x1, mut y1) = (SIZE, SIZE, 0, 0);
+    for k in 0..SIZE * SIZE {
+        let (x, y) = (k % SIZE, k / SIZE);
+        if reddish(rgb(&after, x, y)) {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+    }
+    let (mut changed, mut far) = (0, 0);
+    for k in 0..SIZE * SIZE {
+        let (x, y) = (k % SIZE, k / SIZE);
+        let (a, b) = (rgb(&after, x, y), rgb(&before, x, y));
+        if (0..3).any(|c| (a[c] - b[c]).abs() > 2) {
+            changed += 1;
+            let near = x + 4 >= x0 && x <= x1 + 4 && y + 4 >= y0 && y <= y1 + 4;
+            far += usize::from(!near);
+        }
+    }
+    assert_eq!(far, 0, "{far} changed pixels lie away from the region");
+    assert!(changed >= red, "{changed} changed, {red} red");
+    // The red patch lies where the box is: round the disc's middle.
+    let (mut sx, mut sy) = (0.0, 0.0);
+    for k in 0..SIZE * SIZE {
+        if reddish(rgb(&after, k % SIZE, k / SIZE)) {
+            sx += f64::from(k % SIZE);
+            sy += f64::from(k / SIZE);
+        }
+    }
+    let middle = f64::from(SIZE) / 2.0;
+    let (cx, cy) = (sx / red as f64, sy / red as f64);
+    assert!((cx - middle).abs() < 3.0 && (cy - middle).abs() < 3.0, "({cx}, {cy})");
 }

@@ -532,6 +532,110 @@ struct Loaded {
     draw: bool,
     /// Its children are drawn instead (kept for the hysteresis).
     split: bool,
+    /// New data on the way after a [`Planet::refresh_region`].
+    refresh: Option<Box<Refresh>>,
+}
+
+/// A patch's new data, uploaded and waiting to swap in.
+struct Next {
+    mesh: Option<Mesh>,
+    heights: Vec<f32>,
+    error: f32,
+    bounds: Bounds,
+    gpu_bytes: u64,
+}
+
+/// A loaded patch's refresh: newer data being built and uploaded while
+/// the old data draws. Refreshes are numbered in the order they were
+/// asked for.
+#[derive(Default)]
+struct Refresh {
+    /// The newest refresh over the patch.
+    want: u64,
+    /// The newest refresh before the patch's last build started.
+    have: u64,
+    /// The refreshes over the patch its uploaded data doesn't reflect yet.
+    calls: Vec<u64>,
+    /// The refreshes its uploaded data reflects whose other patches aren't
+    /// all uploaded yet: it swaps in when the first of them is done.
+    done: Vec<u64>,
+    building: Option<(Job<Built>, u64)>,
+    built: Option<(Box<Built>, u64)>,
+    /// Uploaded, waiting to swap in.
+    next: Option<(Box<Next>, u64)>,
+}
+
+impl Refresh {
+    fn finished(&self) -> bool {
+        self.have >= self.want
+            && self.calls.is_empty()
+            && self.building.is_none()
+            && self.built.is_none()
+            && self.next.is_none()
+    }
+}
+
+/// A box of latitudes and longitudes (see [`Planet::refresh_region`]).
+#[derive(Debug, Clone, Copy)]
+struct Area {
+    lat: [f64; 2],
+    /// The westernmost longitude, and how many degrees east it reaches.
+    west: f64,
+    span: f64,
+}
+
+impl Area {
+    fn new(min: LatLon, max: LatLon) -> Self {
+        let span = if (max.lon - min.lon).abs() >= 360.0 {
+            360.0
+        } else {
+            (max.lon - min.lon).rem_euclid(360.0)
+        };
+        Self {
+            lat: [min.lat.min(max.lat), min.lat.max(max.lat)],
+            west: min.lon,
+            span,
+        }
+    }
+
+    /// Whether `place` is inside (with a hair of slack for rounding).
+    fn contains(&self, place: LatLon) -> bool {
+        const SLACK: f64 = 1e-9;
+        if place.lat < self.lat[0] - SLACK || place.lat > self.lat[1] + SLACK {
+            return false;
+        }
+        // At a pole every longitude is the same place.
+        if place.lat.abs() >= 90.0 - SLACK || self.span >= 360.0 {
+            return true;
+        }
+        let east = (place.lon - self.west).rem_euclid(360.0);
+        east <= self.span + SLACK || east >= 360.0 - SLACK
+    }
+
+    /// Whether a cap of `angle` radians round the unit `direction` might
+    /// reach inside: never false for a cap that does.
+    fn may_meet(&self, direction: DVec3, angle: f64) -> bool {
+        if angle >= 1.2 {
+            return true;
+        }
+        let center = LatLon::from_direction(direction);
+        let reach = angle.to_degrees();
+        if center.lat + reach < self.lat[0] || center.lat - reach > self.lat[1] {
+            return false;
+        }
+        if self.span >= 360.0 || center.lat.abs() + reach >= 89.0 {
+            return true;
+        }
+        // How far in longitude the cap reaches at its widest.
+        let cos_lat = (center.lat.abs() + reach).to_radians().cos().max(1e-9);
+        let half = (angle.sin() / cos_lat).clamp(-1.0, 1.0).asin().to_degrees() + 1e-6;
+        if half >= 180.0 {
+            return true;
+        }
+        // The distance east from the box's west edge to the cap's west edge.
+        let start = (center.lon - half - self.west).rem_euclid(360.0);
+        start <= self.span || start + 2.0 * half >= 360.0
+    }
 }
 
 enum State {
@@ -566,6 +670,13 @@ pub struct PlanetStats {
     pub uploads: u32,
     /// Patches freed by the last update.
     pub frees: u32,
+    /// Loaded patches with new data on the way after a
+    /// [`Planet::refresh_region`]: still to build, building, or built and
+    /// waiting for the other patches of the same refresh. They draw their
+    /// old data meanwhile.
+    pub refreshing: usize,
+    /// Patches the last update swapped their refreshed data in for.
+    pub swaps: u32,
     /// Time the last update took on the game's thread, uploads included, in
     /// milliseconds.
     pub update_ms: f32,
@@ -661,6 +772,15 @@ pub struct Planet {
     builds: u64,
     built: u64,
     build_seconds: f64,
+    /// The last refresh's number (0: none yet).
+    last_refresh: u64,
+    /// Every refresh some of whose patches haven't uploaded their new
+    /// data yet, with how many.
+    refreshes: Vec<(u64, u32)>,
+    /// The refreshes all of whose patches uploaded during this update.
+    completed: Vec<u64>,
+    /// A refresh may have left patches to rebuild.
+    stale: bool,
     // Kept between updates, so a still camera allocates nothing.
     stack: Vec<Key>,
     wanted: Vec<(u8, f64, Key)>,
@@ -740,6 +860,10 @@ impl Planet {
             builds: 0,
             built: 0,
             build_seconds: 0.0,
+            last_refresh: 0,
+            refreshes: Vec::new(),
+            completed: Vec::new(),
+            stale: false,
             stack: Vec::new(),
             wanted: Vec::new(),
             ready: Vec::new(),
@@ -785,9 +909,10 @@ impl Planet {
         let uploads = self.upload_ready(ctx, eye);
         self.choose(eye, pixels, frame);
         let frees = self.apply(ctx, frame);
+        let swaps = self.swap_completed(ctx);
         self.start_loading(eye);
         let elapsed = start.elapsed().as_secs_f32() * 1000.0;
-        self.refresh_stats(uploads, frees, elapsed);
+        self.refresh_stats(uploads, frees, swaps, elapsed);
     }
 
     /// Where a patch is drawn: its middle in the game's coordinates, turned
@@ -844,10 +969,23 @@ impl Planet {
 
     fn collect_built(&mut self) {
         for node in self.nodes.values_mut() {
-            if let State::Loading(job) = &mut node.state
-                && let Some(built) = job.take()
-            {
-                node.state = State::Ready(Box::new(built));
+            match &mut node.state {
+                State::Loading(job) => {
+                    if let Some(built) = job.take() {
+                        node.state = State::Ready(Box::new(built));
+                    }
+                }
+                State::Loaded(tile) => {
+                    if let Some(refresh) = tile.refresh.as_deref_mut()
+                        && let Some((job, after)) = &mut refresh.building
+                        && let Some(built) = job.take()
+                    {
+                        // A newer build replaces an older one not yet uploaded.
+                        refresh.built = Some((Box::new(built), *after));
+                        refresh.building = None;
+                    }
+                }
+                State::Ready(_) => {}
             }
         }
     }
@@ -862,8 +1000,20 @@ impl Planet {
     fn upload_ready(&mut self, ctx: &mut Ctx, eye: DVec3) -> u32 {
         self.ready.clear();
         for (&key, node) in &self.nodes {
-            if let State::Ready(built) = &node.state {
-                self.ready.push((key.level, Self::distance(&built.bounds, eye), key));
+            let bounds = match &node.state {
+                State::Ready(built) => Some(&built.bounds),
+                State::Loaded(tile) => match tile.refresh.as_deref() {
+                    Some(Refresh {
+                        built: Some((built, _)),
+                        next: None,
+                        ..
+                    }) => Some(&built.bounds),
+                    _ => None,
+                },
+                State::Loading(_) => None,
+            };
+            if let Some(bounds) = bounds {
+                self.ready.push((key.level, Self::distance(bounds, eye), key));
             }
         }
         self.ready
@@ -871,52 +1021,104 @@ impl Planet {
         let mut uploads = 0;
         for k in 0..self.ready.len().min(self.desc.max_uploads as usize) {
             let key = self.ready[k].2;
-            let Some(Node {
-                state: State::Ready(built),
-                used,
-            }) = self.nodes.remove(&key)
-            else {
-                continue;
-            };
-            let Built {
-                mesh,
-                heights,
-                error,
-                bounds,
-                seconds,
-            } = *built;
-            self.built += 1;
-            self.build_seconds += f64::from(seconds);
-            let gpu_bytes = crate::three::mesh_gpu_bytes(&mesh);
-            let (made, entity) = if mesh.indices.is_empty() {
-                (None, None)
-            } else {
-                let made = ctx.gfx.create_mesh(&mesh, self.material);
-                let entity = ctx
-                    .world
-                    .spawn((self.drawn_at(&bounds), Model::new(Mesh::NONE), self.layers));
-                if !self.desc.shadows {
-                    ctx.world.insert(entity, ShadowMesh(None));
+            match self.nodes.get_mut(&key).map(|n| &mut n.state) {
+                Some(State::Ready(_)) => {
+                    let Some(Node {
+                        state: State::Ready(built),
+                        used,
+                    }) = self.nodes.remove(&key)
+                    else {
+                        continue;
+                    };
+                    let next = self.upload_built(ctx, *built);
+                    let entity = next.mesh.map(|_| {
+                        let entity =
+                            ctx.world
+                                .spawn((self.drawn_at(&next.bounds), Model::new(Mesh::NONE), self.layers));
+                        if !self.desc.shadows {
+                            ctx.world.insert(entity, ShadowMesh(None));
+                        }
+                        entity
+                    });
+                    let Next {
+                        mesh,
+                        heights,
+                        error,
+                        bounds,
+                        gpu_bytes,
+                    } = next;
+                    let state = State::Loaded(Box::new(Loaded {
+                        mesh,
+                        entity,
+                        heights,
+                        error,
+                        bounds,
+                        gpu_bytes,
+                        shown: false,
+                        draw: false,
+                        split: false,
+                        refresh: None,
+                    }));
+                    self.nodes.insert(key, Node { state, used });
                 }
-                #[cfg(test)]
-                self.uploaded.push((made, Box::new(mesh), self.material));
-                (Some(made), Some(entity))
-            };
-            let state = State::Loaded(Box::new(Loaded {
-                mesh: made,
-                entity,
-                heights,
-                error,
-                bounds,
-                gpu_bytes,
-                shown: false,
-                draw: false,
-                split: false,
-            }));
-            self.nodes.insert(key, Node { state, used });
+                Some(State::Loaded(tile)) => {
+                    let Some((built, after)) = tile.refresh.as_deref_mut().and_then(|r| r.built.take()) else {
+                        continue;
+                    };
+                    let next = self.upload_built(ctx, *built);
+                    let Some(State::Loaded(tile)) = self.nodes.get_mut(&key).map(|n| &mut n.state) else {
+                        continue;
+                    };
+                    let Some(refresh) = tile.refresh.as_deref_mut() else {
+                        continue;
+                    };
+                    refresh.next = Some((Box::new(next), after));
+                    // The refreshes up to the one its build started after
+                    // have this patch's new data now.
+                    let refreshes = &mut self.refreshes;
+                    let completed = &mut self.completed;
+                    let done = &mut refresh.done;
+                    refresh.calls.retain(|&call| {
+                        if call > after {
+                            return true;
+                        }
+                        done.push(call);
+                        patch_arrived(refreshes, completed, call);
+                        false
+                    });
+                }
+                _ => continue,
+            }
             uploads += 1;
         }
         uploads
+    }
+
+    /// Puts `built`'s mesh on the GPU.
+    fn upload_built(&mut self, ctx: &mut Ctx, built: Built) -> Next {
+        let Built {
+            mesh,
+            heights,
+            error,
+            bounds,
+            seconds,
+        } = built;
+        self.built += 1;
+        self.build_seconds += f64::from(seconds);
+        let gpu_bytes = crate::three::mesh_gpu_bytes(&mesh);
+        let made = (!mesh.indices.is_empty()).then(|| {
+            let made = ctx.gfx.create_mesh(&mesh, self.material);
+            #[cfg(test)]
+            self.uploaded.push((made, Box::new(mesh), self.material));
+            made
+        });
+        Next {
+            mesh: made,
+            heights,
+            error,
+            bounds,
+            gpu_bytes,
+        }
     }
 
     /// Whether `bounds` lies wholly beyond the horizon seen from `eye`.
@@ -1030,11 +1232,85 @@ impl Planet {
                 if let Some(mesh) = tile.mesh {
                     ctx.gfx.free(mesh);
                 }
+                if let Some(refresh) = tile.refresh {
+                    // Nothing to wait for here any more.
+                    for &call in &refresh.calls {
+                        patch_arrived(&mut self.refreshes, &mut self.completed, call);
+                    }
+                    if let Some(mesh) = refresh.next.and_then(|(next, _)| next.mesh) {
+                        ctx.gfx.free(mesh);
+                    }
+                }
                 frees += 1;
             }
             // A job still building is dropped with its result.
         }
         frees
+    }
+
+    /// Swaps in the new data of every patch of the refreshes all of whose
+    /// patches are uploaded now, at once; returns how many patches.
+    fn swap_completed(&mut self, ctx: &mut Ctx) -> u32 {
+        if self.completed.is_empty() {
+            return 0;
+        }
+        let mut swaps = 0;
+        for node in self.nodes.values_mut() {
+            let State::Loaded(tile) = &mut node.state else { continue };
+            let Some(refresh) = tile.refresh.as_deref_mut() else {
+                continue;
+            };
+            if !refresh.done.iter().any(|c| self.completed.contains(c)) {
+                continue;
+            }
+            let Some((next, _)) = refresh.next.take() else { continue };
+            refresh.done.clear();
+            let old = tile.mesh;
+            let Next {
+                mesh,
+                heights,
+                error,
+                bounds,
+                gpu_bytes,
+            } = *next;
+            (tile.mesh, tile.heights, tile.error, tile.bounds, tile.gpu_bytes) =
+                (mesh, heights, error, bounds, gpu_bytes);
+            // The entity stays (and keeps its place: a patch's middle
+            // doesn't depend on its heights); its mesh changes in this same
+            // update, so no frame shows a hole.
+            match (tile.entity, tile.mesh) {
+                (Some(entity), Some(mesh)) => {
+                    if let Some(model) = ctx.world.get_mut::<Model>(entity) {
+                        model.mesh = if tile.shown { mesh } else { Mesh::NONE };
+                    }
+                }
+                (Some(entity), None) => {
+                    ctx.world.despawn(entity);
+                    tile.entity = None;
+                }
+                (None, Some(mesh)) => {
+                    let at = self.desc.center + self.desc.rotation * tile.bounds.center - self.engine_origin;
+                    let placed = Transform3D::at(at.as_vec3()).rotated(self.desc.rotation.as_quat().normalize());
+                    let model = Model::new(if tile.shown { mesh } else { Mesh::NONE });
+                    let entity = ctx.world.spawn((placed, model, self.layers));
+                    if !self.desc.shadows {
+                        ctx.world.insert(entity, ShadowMesh(None));
+                    }
+                    tile.entity = Some(entity);
+                }
+                (None, None) => {}
+            }
+            if let Some(old) = old {
+                ctx.gfx.free(old);
+            }
+            if refresh.finished() {
+                tile.refresh = None;
+            }
+            swaps += 1;
+        }
+        self.refreshes.retain(|(call, _)| !self.completed.contains(call));
+        self.completed.clear();
+        swaps
     }
 
     /// Starts building the patches asked for, coarser and nearer first,
@@ -1043,10 +1319,31 @@ impl Planet {
         let busy = self
             .nodes
             .values()
-            .filter(|n| matches!(n.state, State::Loading(_) | State::Ready(_)))
+            .filter(|n| match &n.state {
+                State::Loading(_) | State::Ready(_) => true,
+                State::Loaded(tile) => tile.refresh.as_deref().is_some_and(|r| r.building.is_some()),
+            })
             .count();
         let room = (self.desc.max_loading as usize).saturating_sub(busy);
-        if room == 0 || self.wanted.is_empty() {
+        if room == 0 {
+            return;
+        }
+        if self.stale {
+            // Refreshed patches whose newest data isn't building yet.
+            self.stale = false;
+            for (&key, node) in &self.nodes {
+                if let State::Loaded(tile) = &node.state
+                    && let Some(refresh) = tile.refresh.as_deref()
+                    && refresh.have < refresh.want
+                {
+                    self.stale = true;
+                    if refresh.building.is_none() {
+                        self.wanted.push((key.level, 0.0, key));
+                    }
+                }
+            }
+        }
+        if self.wanted.is_empty() {
             return;
         }
         // Order by level, then by the distance to the patch's middle.
@@ -1061,13 +1358,24 @@ impl Planet {
             let key = self.wanted[k].2;
             let job = self.spawn_build(key);
             self.builds += 1;
-            self.nodes.insert(
-                key,
-                Node {
-                    state: State::Loading(job),
-                    used: self.frame,
-                },
-            );
+            match self.nodes.get_mut(&key).map(|n| &mut n.state) {
+                Some(State::Loaded(tile)) => {
+                    if let Some(refresh) = tile.refresh.as_deref_mut() {
+                        // The build reads data at least as new as this refresh.
+                        refresh.have = refresh.want;
+                        refresh.building = Some((job, refresh.want));
+                    }
+                }
+                _ => {
+                    self.nodes.insert(
+                        key,
+                        Node {
+                            state: State::Loading(job),
+                            used: self.frame,
+                        },
+                    );
+                }
+            }
         }
     }
 
@@ -1077,11 +1385,12 @@ impl Planet {
         Job::spawn(move || build(key, &desc, &*fill, skirts))
     }
 
-    fn refresh_stats(&mut self, uploads: u32, frees: u32, update_ms: f32) {
+    fn refresh_stats(&mut self, uploads: u32, frees: u32, swaps: u32, update_ms: f32) {
         let n = u64::from(self.desc.resolution);
         let mut stats = PlanetStats {
             uploads,
             frees,
+            swaps,
             update_ms,
             builds: self.builds,
             mean_build_ms: if self.built == 0 {
@@ -1102,6 +1411,17 @@ impl Planet {
                     stats.loaded += 1;
                     stats.cpu_bytes += n * n * 4;
                     stats.gpu_bytes += tile.gpu_bytes;
+                    if let Some(refresh) = tile.refresh.as_deref() {
+                        stats.refreshing += 1;
+                        if let Some((built, _)) = &refresh.built {
+                            stats.cpu_bytes +=
+                                built.heights.len() as u64 * 4 + crate::three::mesh_gpu_bytes(&built.mesh);
+                        }
+                        if let Some((next, _)) = &refresh.next {
+                            stats.cpu_bytes += next.heights.len() as u64 * 4;
+                            stats.gpu_bytes += next.gpu_bytes;
+                        }
+                    }
                     if tile.shown {
                         stats.drawn += 1;
                         stats.finest_level = stats.finest_level.max(u32::from(key.level));
@@ -1113,15 +1433,16 @@ impl Planet {
     }
 
     /// Whether it has everything it wants for the last update's eye:
-    /// nothing building, waiting to upload or still to ask for.
+    /// nothing building, waiting to upload or still to ask for, and no
+    /// [refresh](Self::refresh_region) still on the way.
     #[must_use]
     pub fn is_settled(&self) -> bool {
         self.frame > 0
             && self.wanted.is_empty()
-            && !self
-                .nodes
-                .values()
-                .any(|n| matches!(n.state, State::Loading(_) | State::Ready(_)))
+            && !self.nodes.values().any(|n| match &n.state {
+                State::Loading(_) | State::Ready(_) => true,
+                State::Loaded(tile) => tile.refresh.is_some(),
+            })
     }
 
     /// What it holds and did at the last update.
@@ -1274,13 +1595,104 @@ impl Planet {
                 if let Some(mesh) = tile.mesh {
                     ctx.gfx.free(mesh);
                 }
+                if let Some(mesh) = tile.refresh.and_then(|r| r.next).and_then(|(next, _)| next.mesh) {
+                    ctx.gfx.free(mesh);
+                }
             }
         }
         self.wanted.clear();
+        self.refreshes.clear();
+        self.completed.clear();
+        self.stale = false;
         self.stats = PlanetStats {
             builds: self.builds,
             ..PlanetStats::default()
         };
+    }
+
+    /// Builds the loaded patches that read a point inside the box from
+    /// `min` to `max` again, at every level, for heights, colours, night
+    /// lights or water that changed there: a crater, a new lake, a city
+    /// grown or a region painted over. The box runs from `min.lat` to
+    /// `max.lat` and east from `min.lon` to `max.lon`, across the
+    /// antimeridian when `max.lon` is less than `min.lon`.
+    ///
+    /// Change what the fill function gives first, then call it. As
+    /// [`LargeTerrain::refresh_region`](crate::terrain::LargeTerrain::refresh_region)
+    /// does for a flat map: each patch is built again on the workers (with
+    /// the patches still to load, at most
+    /// [`max_loading`](PlanetDesc::max_loading) at a time) and uploaded with
+    /// them (at most [`max_uploads`](PlanetDesc::max_uploads) a frame). The
+    /// old patches keep drawing meanwhile; once every patch of this refresh
+    /// is uploaded, they all swap in within the same update, so the surface
+    /// never shows a hole or an edge half rebuilt. From then on
+    /// [`height_at`](Self::height_at) and [`pick`](Self::pick) read the new
+    /// heights.
+    ///
+    /// A patch still loading when the refresh comes is asked for again, so
+    /// data read before the refresh never shows. A patch refreshed again
+    /// while it builds is built once more after. Patches not loaded yet get
+    /// the new data when they load. Only patches that read a point inside
+    /// the box (including the ring of points one step beyond their edges,
+    /// for the normals) are rebuilt: the others' data can't change. A small
+    /// edit rebuilds a patch or a few at each fine level, and none at the
+    /// coarse levels whose points lie further apart than the edit is wide
+    /// (they draw it from afar no differently). Rebuilding a patch costs
+    /// what loading it did.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(planet: &mut ponko::planet::Planet) {
+    /// use ponko::planet::LatLon;
+    /// // After the fill function gives the new lake: the ground round it.
+    /// planet.refresh_region(LatLon::new(46.10, 8.95), LatLon::new(46.16, 9.05));
+    /// # }
+    /// ```
+    pub fn refresh_region(&mut self, min: LatLon, max: LatLon) {
+        let area = Area::new(min, max);
+        let call = self.last_refresh + 1;
+        let mut patches = 0;
+        self.gone.clear();
+        let (radius, resolution) = (self.desc.radius, self.desc.resolution);
+        for (&key, node) in &mut self.nodes {
+            let reads = |bounds: Option<&Bounds>| {
+                let patch = PlanetPatch::new(key, resolution);
+                // A quick test first: the cap round the patch, its border
+                // ring included, against the box.
+                let middle = patch.direction(patch.count / 2, patch.count / 2);
+                let reach = bounds.map_or(std::f64::consts::PI, |b| (b.radius / radius).min(1.0).asin())
+                    + 1.5 * patch.step * std::f64::consts::FRAC_PI_4 * 2.0;
+                if !area.may_meet(middle, reach) {
+                    return false;
+                }
+                (0..patch.count).any(|j| (0..patch.count).any(|i| area.contains(patch.lat_lon(i, j))))
+            };
+            match &mut node.state {
+                State::Loaded(tile) => {
+                    if !reads(Some(&tile.bounds)) {
+                        continue;
+                    }
+                    let refresh = tile.refresh.get_or_insert_with(Box::default);
+                    refresh.want = call;
+                    refresh.calls.push(call);
+                    patches += 1;
+                }
+                // Read before the refresh: ask again.
+                State::Loading(_) | State::Ready(_) => {
+                    if reads(None) {
+                        self.gone.push(key);
+                    }
+                }
+            }
+        }
+        for k in 0..self.gone.len() {
+            self.nodes.remove(&self.gone[k]);
+        }
+        if patches > 0 {
+            self.last_refresh = call;
+            self.refreshes.push((call, patches));
+            self.stale = true;
+        }
     }
 
     /// The patches drawn now: their face, level and index within the
@@ -1291,6 +1703,17 @@ impl Planet {
             State::Loaded(tile) if tile.shown => Some(PlanetPatch::new(key, resolution)),
             _ => None,
         })
+    }
+}
+
+/// One more of refresh `call`'s patches has its new data uploaded (or is
+/// gone); once all have, the refresh goes on `completed`.
+fn patch_arrived(refreshes: &mut [(u64, u32)], completed: &mut Vec<u64>, call: u64) {
+    if let Some((_, left)) = refreshes.iter_mut().find(|(c, _)| *c == call) {
+        *left = left.saturating_sub(1);
+        if *left == 0 && !completed.contains(&call) {
+            completed.push(call);
+        }
     }
 }
 
