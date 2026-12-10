@@ -124,8 +124,9 @@ pub(super) struct Ssr {
     uniform_mirror: crate::render::traffic::Mirror,
     sampler: wgpu::Sampler,
     /// The camera the image in the history was drawn with, while it holds
-    /// the last frame's.
-    previous: Option<Mat4>,
+    /// the last frame's, and the point it was measured from (camera-relative
+    /// rendering's render origin, or zero).
+    previous: Option<(Mat4, Vec3)>,
     frame: u32,
     /// The passes of `Post::ssr_thin_objects`, made when first used.
     thin: Option<Thin>,
@@ -625,11 +626,27 @@ impl Ssr {
     }
 
     /// This frame's settings: the camera it's drawn with (jittered, with
-    /// TAA), `strength` 0 to 1 and the longest ray in world units. Call
-    /// only for frames that are drawn; their image is the next frame's
-    /// history.
-    pub fn prepare(&mut self, queue: &wgpu::Queue, view_proj: Mat4, camera: Vec3, strength: f32, longest: f32) {
-        let previous = self.previous.replace(view_proj);
+    /// TAA) and where it sits, both measured from `origin` (camera-relative
+    /// rendering's render origin, or zero: the pass rebuilds positions from
+    /// the depth, which keep `f32`'s precision only near it), `strength` 0
+    /// to 1 and the longest ray in world units. Call only for frames that
+    /// are drawn; their image is the next frame's history.
+    pub fn prepare(
+        &mut self,
+        queue: &wgpu::Queue,
+        (view_proj, origin): (Mat4, Vec3),
+        camera: Vec3,
+        strength: f32,
+        longest: f32,
+    ) {
+        // The last frame's camera, measured from this frame's origin.
+        let previous = self.previous.replace((view_proj, origin)).map(|(m, from)| {
+            if from == origin {
+                m
+            } else {
+                (m.as_dmat4() * glam::DMat4::from_translation((origin - from).as_dvec3())).as_mat4()
+            }
+        });
         self.frame = self.frame.wrapping_add(1);
         self.uniform_mirror.upload(
             queue,
