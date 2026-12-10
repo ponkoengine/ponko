@@ -1354,7 +1354,7 @@ impl Camera3D {
     }
 
     /// The ray from the camera through window point `screen` (logical
-    /// pixels, as [`Ctx::mouse_pos`](crate::ctx::Ctx::mouse_pos)): its start and
+    /// pixels, as [`Input::mouse_pos`](crate::input::Input::mouse_pos)): its start and
     /// unit direction. For picking things in the world with the mouse.
     ///
     /// ```no_run
