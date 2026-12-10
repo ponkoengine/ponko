@@ -4896,7 +4896,13 @@ impl MsaaCounts {
 /// The 3D frame's samples and the counts on offer for a renderer drawing
 /// offscreen at 4x (tests, benchmarks, thumbnails): 4, or one where the
 /// window's renderer draws with one (wgpu's GL backend, see [`msaa_counts`]).
-#[cfg(feature = "3d")]
+#[cfg(all(
+    feature = "3d",
+    any(
+        test,
+        all(not(target_arch = "wasm32"), any(feature = "bench-internals", feature = "editor"))
+    )
+))]
 fn offscreen_msaa(backend: wgpu::Backend) -> (u32, MsaaCounts) {
     if super::gpu3d::gl_has_no_multisampled_textures(backend) {
         (1, MsaaCounts::SINGLE)

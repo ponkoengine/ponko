@@ -505,6 +505,13 @@ times differ.
 PONKO_BENCH=2000 PONKO_BENCH_STEP=16.667 cargo run --release
 ```
 
+The report lists the slowest frames; to see where along such a run the
+slow ones are, `PONKO_BENCH_FRAMES=<path.csv>` also writes every measured
+frame as a row: its length, the systems' and the render CPU's time and the
+render's parts, GPU time, uploads, shadow maps drawn, and its slowest system.
+A frame's length runs from its start to the next frame's, so a slow frame's
+row holds the work that made it slow.
+
 ### Tracking benchmarks over time
 
 A slow drift between releases is easy to miss in single pull requests, so the
