@@ -74,7 +74,10 @@ fn main() {
                 .instance_levels(1.0, ctx.scene3d.camera.fov_y, &ctx.scene3d.lod)
                 .expect("levels from one mesh always make a batch");
             for (i, band) in bands.iter().enumerate().filter(|(_, b)| b.camera) {
-                println!("level {i} from {:.0} m to {:.0} m", band.min_distance, band.max_distance);
+                println!(
+                    "level {i} from {:.0} m to {:.0} m",
+                    band.min_distance, band.max_distance
+                );
             }
             let transforms: Vec<Mat4> = (0..SIDE * SIDE)
                 .map(|i| {

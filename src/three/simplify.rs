@@ -21,10 +21,11 @@ use super::MeshData;
 ///
 /// [`Default`] keeps half the triangles (`ratio` 0.5), lets the surface
 /// move up to 5% of the mesh's size (`max_error` 0.05) to get there, and
-/// lets open borders move along themselves. Simplifying takes time
-/// proportional to the triangles (about 10 ms for 100,000 on a laptop, in
-/// a release build) and memory for a copy of the corners: do it while
-/// loading, or offline with `ponko cook`'s `"lods"` setting.
+/// lets open borders move along themselves. Simplifying takes time that
+/// grows with the triangles, and more the further it goes (15 ms to keep
+/// half of 100,000, 40 to 70 ms to keep a tenth or less, in a release
+/// build on one fast laptop core), and memory for a copy of the corners:
+/// do it while loading, or offline with `ponko cook`'s `"lods"` setting.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct SimplifyOptions {

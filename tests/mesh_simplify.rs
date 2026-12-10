@@ -424,7 +424,11 @@ fn measure_simplifying_a_100k_triangle_mesh() {
         }
     }
     ball.normals = normals.into_iter().map(|n| n.normalize_or(Vec3::Y)).collect();
-    println!("source: {} triangles, {} corners", ball.triangles().len(), ball.positions.len());
+    println!(
+        "source: {} triangles, {} corners",
+        ball.triangles().len(),
+        ball.positions.len()
+    );
     for ratio in [0.5, 0.25, 0.1, 0.01] {
         let options = SimplifyOptions::default().with_ratio(ratio).with_max_error(1.0);
         let mut times = Vec::new();

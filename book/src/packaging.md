@@ -282,7 +282,7 @@ ponko pack --cook                       # the same, as ponko pack's option
 | Source | Cooked | Kept as it is when |
 |---|---|---|
 | PNG, JPEG | KTX2 with a full mip chain: BC7 for colors (sRGB) and data, BC5 for normal maps, BC4 for masks on `desktop` and `web`; Basis Universal UASTC on `mobile` (transcoded at load to ASTC 4x4, ETC2 or BC7). An image file a glTF model reads (its `uri`) is cooked for its use there, whether the model is cooked or kept: base color BC7 sRGB, normal map BC5, metallic-roughness BC7 with the occlusion merged in ([below](#model-image-files)) | a glTF model reads it with two uses (one texture as color and as data), as the occlusion merged into a metallic-roughness file, or beside an image inside the model; 16 bits per channel (a height map), sides not multiples of 4, or the game reads no KTX2 |
-| glTF, GLB | one GLB: triangles reordered for the vertex cache and for overdraw, vertices in the order they are first used (meshoptimizer), unused vertices dropped; normals as 16-bit and texture coordinates in 0..1 as 16-bit unsigned integers (`KHR_mesh_quantization`, an error under 2e-5); positions as 16-bit integers when that moves none by more than 0.1 mm (one range for a mesh up to 13 m across, else one per primitive up to 13 m; [below](#quantized-positions)); the images a GLB holds as KTX2 for their use (`KHR_texture_basisu`): base color BC7 sRGB, normal map BC5, metallic-roughness BC7 with the occlusion merged in, as the engine merges it; UASTC on `mobile`; a `.gltf` file's `.bin` buffers stay out, as the GLB holds them | compressed geometry (meshopt, Draco) keeps its buffer layout while eligible embedded images are compressed; models with an unknown extension are copied; vertices that two primitives share keep their order; positions of skinned, instanced or morphed meshes, of primitives past 13 m and of shared position data; images with two uses (one texture as color and as data), 16 bits or sides not multiples of 4 (images in their own files are cooked as images, above) |
+| glTF, GLB | one GLB: triangles reordered for the vertex cache and for overdraw, vertices in the order they are first used (meshoptimizer), unused vertices dropped; normals as 16-bit and texture coordinates in 0..1 as 16-bit unsigned integers (`KHR_mesh_quantization`, an error under 2e-5); positions as 16-bit integers when that moves none by more than 0.1 mm (one range for a mesh up to 13 m across, else one per primitive up to 13 m; [below](#quantized-positions)); the images a GLB holds as KTX2 for their use (`KHR_texture_basisu`): base color BC7 sRGB, normal map BC5, metallic-roughness BC7 with the occlusion merged in, as the engine merges it; UASTC on `mobile`; a `.gltf` file's `.bin` buffers stay out, as the GLB holds them; with `"lods"`, simplified levels of detail of each primitive ([below](#levels-of-detail)) | compressed geometry (meshopt, Draco) keeps its buffer layout while eligible embedded images are compressed; models with an unknown extension are copied; vertices that two primitives share keep their order; positions of skinned, instanced or morphed meshes, of primitives past 13 m and of shared position data; images with two uses (one texture as color and as data), 16 bits or sides not multiples of 4 (images in their own files are cooked as images, above) |
 | Aseprite (`.aseprite`, `.ase`) | the JSON Array export and PNG sheet [`load_aseprite`](drawing.md#sprites-and-animations-from-aseprite) reads, `hero.json` and `hero.png` beside it, made without Aseprite: frames composited with group, layer and cel opacity and blend modes, embedded tilemaps, durations, tags with direction and repeats, slices with their pivot and nine-slice center; `"layers": true` exports each visible layer (`--split-layers`); the sheet is then cooked as any PNG | `"keep"`; a file the cook can't read fails it. An export already beside it is replaced by the one the cook makes |
 | WAV (8, 16, 24-bit PCM) | FLAC: lossless, smaller | float or 32-bit samples |
 | WGSL | the same file, checked: the engine's own rules for its kind (the hook's signature, no entry points and no bindings of its own), then composed with the engine's code for its kind (found from its hook: `vertex`/`surface`, `fragment`, `sky`, `effect`, `compute`) and validated with naga, as the engine does at load; an error names the file's own line | `"shader": "keep"` |
@@ -312,6 +312,21 @@ each with its own scale. A 48 m test level of 16 primitives (1,089 corners
 each) is 627,716 bytes with float positions and 561,256 bytes with a range
 per primitive (the test `a_level_too_big_for_one_range_gets_a_range_per_primitive`).
 `"quantize": false` keeps a model's positions and normals as floats.
+
+<a id="levels-of-detail"></a>**Levels of detail.** `"lods": 3` adds
+up to three simplified copies of each indexed triangle primitive's
+triangles (meshoptimizer's simplifier), each aiming at half the triangles
+of the one before, stopping early when a level would save less than a
+tenth. They share the primitive's vertices, so a level costs only its
+indices, and keep the corners' normals, texture coordinates, colors and
+skin weights, texture seams and the edges between a mesh's primitives
+closed. Each level records its error in the mesh's units (the extension
+`PONKO_lod`, listed as used but not required, so other tools draw the full
+mesh). [`load_mesh_levels`](3d.md#levels-made-from-the-mesh) loads them
+with switch distances worked out from those errors. A test ball of 2,208
+triangles in two materials cooks to levels of 1,104, 552 and 276
+(`tests/fixtures/cook-lods`, 56 KB source and 53 KB cooked). A model
+cooked with levels already is kept as it is.
 
 **Embedded images in compressed models.** When the game reads KTX2, the
 cook compresses eligible images inside meshopt and Draco models using the
@@ -371,6 +386,7 @@ defaults above.
     "hero.png": { "basis": true },
     "music/*.wav": { "audio": "keep" },
     "props/*.glb": { "quantize": false },
+    "town/*.glb": { "lods": 3 },
     "sprites/hero.aseprite": { "layers": true },
     "fx/glow.wgsl": { "shader": "effect" }
   }
@@ -380,7 +396,8 @@ defaults above.
 `"keep"` copies a file as it is and `"skip"` leaves it out. `texture` is
 `color` (the default), `linear`, `normal`, `mask` or `keep`; `basis` and
 `mipmaps` override the platform's choice. `audio` is `flac` or `keep`;
-`optimize` and `quantize` (both on by default) are for models; `layers`
+`optimize` and `quantize` (both on by default) and `lods` (0 to 8, off
+by default) are for models; `layers`
 (off by default) exports an Aseprite file's layers each on its own; `shader`
 names a kind, `module` for a file with its own entry points, or `keep`. A
 `textures.json` (see [`ponko textures`](drawing.md#compressed-textures))
@@ -473,8 +490,7 @@ color images (6.3 MiB of PNG), cooked the same way on the same busy machine:
 | Cook, cold / warm | | 0.77–0.79 s / under 0.01 s | 0.81 s |
 
 `ponko cook` is a command, so C and C++ games use it as it is; there is no C
-API to cook at run time. Not cooked yet: meshes are not simplified into
-levels of detail, and sounds in other formats are kept.
+API to cook at run time. Not cooked yet: sounds in other formats are kept.
 
 ### The notices
 
