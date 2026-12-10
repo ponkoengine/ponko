@@ -462,7 +462,7 @@ impl Audio {
     ///     })
     ///     .system(|ctx: &mut Ctx| {
     ///         let Emitters(near, far) = *ctx.world.resource::<Emitters>();
-    ///         if ctx.time.frame() > 0 {
+    ///         if ctx.time.frame() > 1 { // after the first frame's sound update
     ///             assert!(ctx.audio.ambient_heard(near).is_some(), "in earshot: a voice");
     ///             assert!(ctx.audio.ambient_heard(far).is_none(), "out of earshot: nothing");
     ///         }

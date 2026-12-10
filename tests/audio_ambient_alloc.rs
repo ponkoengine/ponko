@@ -5,7 +5,8 @@
 //! One test per binary, and a thread-local counter: only the thread running
 //! the game counts, so other threads in the process can't disturb the
 //! zero-allocation assertion.
-#![cfg(feature = "3d")]
+// Ranking real and virtual voices needs the mixer.
+#![cfg(all(feature = "3d", feature = "audio"))]
 
 use ponko::audio::{AmbientEmitter, AmbientId, AmbientShape};
 use ponko::d3::{AudioListener, AudioSettings};

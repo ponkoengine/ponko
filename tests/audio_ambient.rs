@@ -128,6 +128,8 @@ fn walking_away_releases_a_voice_and_coming_back_starts_one() {
     );
 }
 
+// Real and virtual voices, and the mix, need the mixer.
+#[cfg(feature = "audio")]
 #[test]
 fn the_voice_limit_keeps_priority_first_then_the_nearest() {
     frames(
@@ -260,6 +262,8 @@ struct Steps {
     plain: f32,
 }
 
+// Real and virtual voices, and the mix, need the mixer.
+#[cfg(feature = "audio")]
 #[test]
 fn starting_and_stealing_fade_instead_of_clicking() {
     frames(
