@@ -219,3 +219,29 @@ fn a_background_save_taken_while_systems_mutate_loads_as_its_tick() {
     assert_eq!(world_hash(&world), hash);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Models name their mesh and material through tables the capture shares.
+#[cfg(feature = "3d")]
+#[test]
+fn a_capture_of_models_saves_like_the_world() {
+    Game::new("t", 1, 1).run_headless(0, |ctx| {
+        let house = ctx.gfx.load_mesh("models/house.glb");
+        let world = &mut ctx.world;
+        reflect(world);
+        for i in 0..50 {
+            let e = world.spawn((ponko::d3::Transform::default(), Health(i)));
+            if i % 2 == 0 {
+                world.insert(e, ponko::render::Model::new(house));
+            }
+        }
+        let then = state(world);
+        assert!(
+            then.0.to_string().contains("house.glb"),
+            "the models are saved by file name"
+        );
+        let mut capture = WorldCapture::new();
+        capture.capture(world);
+        world.query::<&mut Health>().for_each(|h| h.0 = 0);
+        assert_eq!(captured(&capture), then);
+    });
+}

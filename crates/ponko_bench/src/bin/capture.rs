@@ -283,9 +283,41 @@ fn bench(n: usize, dir: &std::path::Path) {
         &format!("pass, background save running ({} passes)", busy.len()),
         (busy[busy.len() / 2], busy[0]),
     );
-    if let Some(worst) = busy.last() {
-        println!("\nworst pass while saving: {:.2} ms", worst.as_secs_f64() * 1e3);
-    }
+    // The tail says whether anything on the game thread waited for the
+    // save. The control runs the same passes beside as many threads as the
+    // save uses, spinning: what the OS alone takes from the game thread.
+    let spinners = (std::thread::available_parallelism().map_or(2, |n| n.get()) / 2).max(1);
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let mut control = Vec::new();
+    std::thread::scope(|s| {
+        for _ in 0..spinners {
+            s.spawn(|| {
+                let mut x = 0u64;
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    x = std::hint::black_box(x.wrapping_mul(31).wrapping_add(1));
+                }
+            });
+        }
+        let start = Instant::now();
+        while control.len() < busy.len() && start.elapsed() < Duration::from_secs(10) {
+            control.push(pass(&mut w));
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+    control.sort();
+    let tail = |what: &str, v: &[Duration]| {
+        let at = |q: f64| v[((v.len() - 1) as f64 * q) as usize].as_secs_f64() * 1e3;
+        println!(
+            "{what}: p99 {:.2} ms, p99.9 {:.2} ms, worst {:.2} ms ({} passes)",
+            at(0.99),
+            at(0.999),
+            at(1.0),
+            v.len()
+        );
+    };
+    println!();
+    tail("passes while saving", &busy);
+    tail(&format!("control, {spinners} threads spinning"), &control);
 }
 
 fn main() {

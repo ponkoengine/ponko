@@ -193,7 +193,7 @@ fn a_region_slot_and_a_single_file_slot_replace_each_other() {
         assert!(ctx.storage.world_slots().unwrap().is_empty());
         assert!(files(&dir).is_empty());
     });
-    assert!(world.len() > 0);
+    assert!(!world.is_empty());
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -516,6 +516,8 @@ pub fn ponko_ecs::World::spawn_at<B: ponko_ecs::Bundle>(&mut self, ponko_ecs::En
 pub fn ponko_ecs::World::spawn_batch<B: ponko_ecs::Bundle>(&mut self, impl core::iter::traits::collect::IntoIterator<Item = B>)
 pub fn ponko_ecs::World::take_access_log(&mut self) -> core::option::Option<ponko_ecs::AccessLog>
 impl ponko_ecs::World
+pub fn ponko_ecs::World::copy_into(&self, &mut ponko_ecs::WorldCopy, impl core::ops::function::FnMut(ponko_ecs::ComponentId) -> bool) -> core::result::Result<(), ponko_ecs::SnapshotError>
+impl ponko_ecs::World
 pub fn ponko_ecs::World::on_add<T: ponko_ecs::Component>(&mut self, ponko_ecs::Hook)
 pub fn ponko_ecs::World::on_remove<T: ponko_ecs::Component>(&mut self, ponko_ecs::Hook)
 pub fn ponko_ecs::World::on_replace<T: ponko_ecs::Component>(&mut self, ponko_ecs::ReplaceHook<T>)
@@ -539,6 +541,16 @@ pub fn ponko_ecs::World::restore_arrangement(&mut self, &[u8]) -> core::result::
 pub fn ponko_ecs::World::save_arrangement(&self, &mut alloc::vec::Vec<u8>)
 impl core::default::Default for ponko_ecs::World
 pub fn ponko_ecs::World::default() -> Self
+pub struct ponko_ecs::WorldCopy
+impl ponko_ecs::WorldCopy
+pub fn ponko_ecs::WorldCopy::insert_resource<R: core::marker::Send + core::marker::Sync + 'static>(&mut self, R)
+pub fn ponko_ecs::WorldCopy::new() -> Self
+pub fn ponko_ecs::WorldCopy::remove_resource<R: core::marker::Send + core::marker::Sync + 'static>(&mut self) -> core::option::Option<R>
+pub fn ponko_ecs::WorldCopy::world(&self) -> &ponko_ecs::World
+impl core::default::Default for ponko_ecs::WorldCopy
+pub fn ponko_ecs::WorldCopy::default() -> Self
+impl core::fmt::Debug for ponko_ecs::WorldCopy
+pub fn ponko_ecs::WorldCopy::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct ponko_ecs::WorldSnapshot
 impl ponko_ecs::WorldSnapshot
 pub fn ponko_ecs::WorldSnapshot::heap_bytes(&self) -> usize
