@@ -1138,14 +1138,11 @@ impl Planet {
         let (face, st) = geo::face_coords(place.direction());
         let mut key = ROOTS[face];
         let mut found = None;
-        loop {
-            let Some(Node {
-                state: State::Loaded(tile),
-                ..
-            }) = self.nodes.get(&key)
-            else {
-                break;
-            };
+        while let Some(Node {
+            state: State::Loaded(tile),
+            ..
+        }) = self.nodes.get(&key)
+        {
             found = Some((key, &tile.heights));
             if u32::from(key.level) + 1 >= self.desc.levels {
                 break;

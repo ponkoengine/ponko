@@ -52,8 +52,8 @@ fn a_settled_planet_updates_without_allocating() {
         let desc = PlanetDesc::new(1_000_000.0).with_resolution(17).with_levels(10);
         let mut planet = Planet::new(desc, material, |patch: &PlanetPatch, out: &mut PatchSamples| {
             let n = patch.count();
-            for k in 0..n * n {
-                out.heights[k] = (patch.direction(k % n, k / n).x * 40.0).sin() as f32 * 3000.0;
+            for (k, h) in out.heights.iter_mut().enumerate() {
+                *h = (patch.direction(k % n, k / n).x * 40.0).sin() as f32 * 3000.0;
             }
         });
         planet.set_atmosphere(ctx, Some(PlanetAtmosphere::default()));

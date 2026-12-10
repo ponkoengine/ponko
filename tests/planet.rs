@@ -39,6 +39,8 @@ fn desc() -> PlanetDesc {
         .with_levels(10)
         .with_max_uploads(64)
         .with_max_loading(16)
+        // Coarse colours: the counts below are about the ground's error.
+        .with_max_point_spacing(16.0)
 }
 
 fn settle(planet: &mut Planet, ctx: &mut Ctx) {

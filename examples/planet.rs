@@ -225,16 +225,18 @@ fn setup(ctx: &mut Ctx) -> World {
         .with_unlit(true)
         .with_blend(Blend::Transparent);
     let fade_material = ctx.gfx.create_material(fade_desc);
-    let mut quad = MeshData::default();
-    quad.positions = vec![
-        vec3(-1.0, -1.0, 0.0),
-        vec3(1.0, -1.0, 0.0),
-        vec3(1.0, 1.0, 0.0),
-        vec3(-1.0, 1.0, 0.0),
-    ];
-    quad.normals = vec![Vec3::Z; 4];
-    quad.uvs = vec![vec2(0.0, 1.0), vec2(1.0, 1.0), vec2(1.0, 0.0), vec2(0.0, 0.0)];
-    quad.indices = vec![0, 1, 2, 0, 2, 3];
+    let quad = MeshData {
+        positions: vec![
+            vec3(-1.0, -1.0, 0.0),
+            vec3(1.0, -1.0, 0.0),
+            vec3(1.0, 1.0, 0.0),
+            vec3(-1.0, 1.0, 0.0),
+        ],
+        normals: vec![Vec3::Z; 4],
+        uvs: vec![vec2(0.0, 1.0), vec2(1.0, 1.0), vec2(1.0, 0.0), vec2(0.0, 0.0)],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        ..MeshData::default()
+    };
     let quad_mesh = ctx.gfx.create_mesh(&quad, fade_material);
     let fade_quad = ctx.world.spawn((
         ponko::d3::Transform::default(),
@@ -469,7 +471,7 @@ fn main() {
             }
             let name = STAGES[stage].name;
             if let Some(prefix) = &shot {
-                ctx.gfx.save_screenshot(&format!("{prefix}-{name}.png"));
+                ctx.gfx.save_screenshot(format!("{prefix}-{name}.png"));
             }
             if bench {
                 times.sort_by(f32::total_cmp);
