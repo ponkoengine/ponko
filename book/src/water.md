@@ -1,7 +1,7 @@
 # Water: lakes, rivers and seas
 
 > **Maturity: [tested](maturity.md).** Game: none. Tests: `tests/water.rs`,
-> `water_render_test.rs`, `water_kit_render_test.rs`. Platforms: Linux, macOS
+> `water_render_test.rs`, `water_kit_render_test.rs`, `water_look_render_test.rs`. Platforms: Linux, macOS
 > and Windows, headless (the workspace tests in the list of checks). Graphics:
 > offscreen render tests, required on Windows (DirectX 12 on the WARP software
 > adapter) and run on Linux and macOS only where a GPU is found. Missing: a
@@ -61,13 +61,16 @@ A `WaterDesc` is plain data. Its presets:
 Spawn one with `Water::spawn(ctx, desc)` (`try_spawn` returns the error
 when the GPU can't make its textures) and add `WaterPlugin` to the game.
 `despawn_water(ctx, entity)` frees everything it made. To change the
-quality or the reflection, despawn the water and spawn it again; the
-example does that on its keys.
+quality or the reflection of running water, call
+`rebuild_water(ctx, entity, quality, reflection)`: it keeps the entity
+(see [Changing running water](#changing-running-water)); the example does
+that on its keys.
 
 The look comes from a few fields: `absorption` (how much of each colour
 the water swallows per metre: red goes first in real water), `scatter`
 (the colour of deep water), `foam` and `shore_foam` (how much foam, and
-how deep the water is where shore foam ends) and `refraction`.
+how deep the water is where shore foam ends) and `refraction`. The
+colour, the foam and the sun's glint can change while the water runs.
 
 A `FlowMap` holds one velocity per texel over the water's area, from a
 function (`FlowMap::from_fn`) or from RGBA8 texels as an image holds them
@@ -82,9 +85,10 @@ stretches; floating bodies drift with the current too.
 > [depend on `main`](getting-started.md#your-first-game) to use it now.
 
 The sun's glint on the surface (the bright, broken pillar a low sun draws
-over wavy water) has two settings, a `WaterGlint`, fixed when the water is
+over wavy water) has two settings, a `WaterGlint`, given when the water is
 spawned with `Water::spawn_with_glint(ctx, desc, glint)` (`try_spawn_with_glint`
-returns the error; `Water::glint()` reads it back):
+returns the error) or later with `Water::set_glint(glint)`; `Water::glint()`
+reads it back:
 
 | Field | Default | What it does |
 |---|---|---|
@@ -122,6 +126,123 @@ let water = Water::spawn_with_glint(ctx, sea, WaterGlint::new(0.4, 300.0));
 
 The glint is drawn only while the sun is above the horizon, and only on
 the surface seen from above.
+
+#### A low sun
+
+With one setting for the whole day, a glint that looks right at noon
+burns a tall, narrow column into the sea at sunrise and sunset: at a
+grazing angle the same tight highlight stretches towards the horizon.
+`WaterGlint::with_low_sun(LowSunGlint)` makes the glint follow the sun:
+below `elevation` degrees above the horizon it eases, smoothly, towards
+the low sun's `strength` and `sharpness`, reaching them with the sun on
+the horizon. Above that elevation the glint is exactly its own, so the
+setting changes nothing at midday. It is off by default.
+
+| `LowSunGlint` field | Default | What it does |
+|---|---|---|
+| `elevation` | `15.0` | the sun's height in degrees below which the glint starts to change (0: never) |
+| `strength` | `0.6` | the glint's strength with the sun on the horizon |
+| `sharpness` | `60.0` | its sharpness there: about three times as wide as the default glint, and with the strength a seventeenth as bright at its peak |
+
+![The same sea at sunset with the sun 5 degrees up: the default glint on
+the left, a narrow, burning column; the low-sun glint on the right, a
+broad, soft shimmer](images/water-low-sun.jpg)
+
+*A sea from `WaterDesc::sea` with the sun 5 degrees up, orange: the default
+glint (left) and `WaterGlint::default().with_low_sun(LowSunGlint::default())`
+(right).*
+
+```rust
+# use ponko::prelude::*;
+# use ponko::water::{LowSunGlint, Water, WaterDesc, WaterGlint};
+# Game::new("sea", 320, 180).run_headless(0, |ctx| {
+let dusk = WaterGlint::default().with_low_sun(LowSunGlint::default().with_elevation(12.0));
+let sea = Water::spawn_with_glint(ctx, WaterDesc::sea(0.0, vec2(-0.8, 0.5), 1.2), dusk);
+# assert_eq!(ctx.world.get::<Water>(sea).unwrap().glint(), dusk);
+# });
+```
+
+The shader works the blend out from the frame's sun direction, so a day
+and night cycle that moves the sun needs nothing more: no call per frame.
+
+## Changing running water
+
+A game with a day and night cycle, weather or a story beat changes its
+water while it runs. Three setters on the `Water` component change the
+look; the water's next update (from `WaterPlugin`, in `Phase::Late`)
+writes the new values to its materials, a few bytes to the GPU with
+nothing rebuilt, so they can be called every frame:
+
+| Setter | What it changes |
+|---|---|
+| `set_color(scatter, absorption)` | the water's own colour and how it swallows light, on the surface and in the underwater view |
+| `set_foam(foam, shore_foam)` | how much foam, and how deep the water is where shore foam ends |
+| `set_glint(glint)` | the sun's [glint](#the-suns-glint), its low-sun setting included |
+
+`Water::desc()` and `Water::glint()` read the new values back at once.
+A system that eases the sea from a midday blue to a dusk teal as the sun
+goes down:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::water::{LowSunGlint, Water, WaterDesc, WaterGlint, WaterPlugin};
+fn dusk(ctx: &mut Ctx) {
+    // 0 at noon, 1 at sunset, from the sun's height.
+    let sun = -ctx.scene3d.lighting.sun_direction.normalize();
+    let t = 1.0 - (sun.y / 0.5).clamp(0.0, 1.0);
+    let noon = (vec3(0.0, 0.06, 0.12), vec3(0.35, 0.07, 0.04));
+    let teal = (vec3(0.01, 0.12, 0.11), vec3(0.45, 0.1, 0.08));
+    let scatter = noon.0.lerp(teal.0, t);
+    let absorption = noon.1.lerp(teal.1, t);
+    let glint = WaterGlint::default().with_low_sun(LowSunGlint::default());
+    ctx.world.query::<&mut Water>().for_each(|water| {
+        water.set_color(Color::rgb(scatter.x, scatter.y, scatter.z), absorption);
+        water.set_glint(glint);
+    });
+}
+# Game::new("sea", 320, 180).plugin(WaterPlugin).system(dusk).run_headless(2, |ctx| {
+#     Water::spawn(ctx, WaterDesc::sea(0.0, vec2(-0.8, 0.5), 1.2));
+# });
+```
+
+A setter given the values the water already has does nothing, so such a
+system costs nothing on the GPU while the sun stands still.
+
+The quality and the reflection decide the shader and the parts it is
+drawn with, so changing them needs a rebuild:
+`rebuild_water(ctx, entity, quality, reflection)` does it in place. The
+entity, its components, its look, its glint, its current and the ripple
+contacts waiting for the next frame stay; the surface's shader is
+compiled again, and the mesh, the planar mirror's target and the contact
+ripple field are made again only where the new quality or reflection
+needs other ones (a new ripple field starts calm). Everything is made
+before anything old is freed, so an error leaves the water as it was. It
+returns `Ok(false)` for an entity without water.
+
+The cost, measured in a release build on an Apple M4 Max (Metal) with a
+1280x720 sea at `Medium` drawn offscreen (`cargo test --release --features
+3d --lib live_look_and_rebuild_cost -- --ignored --nocapture`):
+
+| What | Cost (three runs) | Compared with |
+|---|---|---|
+| `set_color` and `set_glint`, the calls | 1.4–1.5 µs | |
+| the water's update that sends the change | 0.14–0.15 ms | 5 µs without a change |
+| the whole frame with a change | 3.2–4.0 ms | 3.2–4.2 ms without one |
+| `rebuild_water`, Medium to High and back | 144–162 ms (worst 300 ms) | 201–362 ms to despawn and spawn |
+| the frame after a rebuild | 9–15 ms | 6–8 ms for a plain frame; 13–34 ms after a respawn |
+
+Most of the update's cost is the engine's first write to a material after
+a frame, which costs about 0.05 ms for any material, a plain built-in one
+too (the water writes two: the surface and the underwater view). The
+machine was busy with other builds (load average 46 to 50), so the frame
+times are noisy; the frames with and without a change are within that
+noise of each other.
+
+The setters are cheap enough for every frame. A rebuild compiles the
+surface's shader again, and the next frame builds its pipelines: a
+noticeable hitch, cheaper than despawning and spawning the water (which
+compiles more), so it is for a settings menu or a loading screen, not
+for every frame.
 
 ## Waves on the CPU
 
@@ -457,8 +578,8 @@ The kit makes nothing until you spawn water: no passes, textures or
 shaders. A GPU test checks that a game running the kit's update with no
 water draws the same image with the same draw calls, passes and GPU
 memory as a game without it, and that the kit made no render target,
-compute pass, effect or shader. A headless test checks that despawning
-water, or remaking it at another quality, leaves none of its textures,
+compute pass, effect or shader. Headless tests check that despawning
+water, or rebuilding it at another quality, leaves none of its textures,
 shaders or passes behind.
 
 ## Backends and the web

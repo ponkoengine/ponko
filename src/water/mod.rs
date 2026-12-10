@@ -3,7 +3,7 @@
 //! See [Water](https://ponko.dev/guide/water.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `water.md`. Game: none. Tests: `tests/water.rs`,
-//! `water_render_test.rs`, `water_kit_render_test.rs`. Platforms: Linux, macOS and Windows,
+//! `water_render_test.rs`, `water_kit_render_test.rs`, `water_look_render_test.rs`. Platforms: Linux, macOS and Windows,
 //! headless (the workspace tests in the list of checks). Graphics: offscreen render tests, required
 //! on Windows (DirectX 12 on the WARP software adapter) and run on Linux and macOS only where a GPU
 //! is found. Missing: a reference game that uses it.
@@ -30,7 +30,8 @@
 //! - **Reflection**: the sky, a march over the depth buffer
 //!   ([`WaterReflection::ScreenSpace`]) or a mirrored camera
 //!   ([`WaterReflection::Planar`]), mixed in by Fresnel, plus the sun's
-//!   glint ([`WaterGlint`] sets its strength and width).
+//!   glint ([`WaterGlint`] sets its strength and width, and how a low sun
+//!   softens it).
 //! - **Foam** where the water is shallow (the shoreline, from the scene's
 //!   depth) and on squeezed crests.
 //! - **Flow**: a current ([`WaterDesc::flow`]) or a [`FlowMap`] moves the
@@ -40,6 +41,10 @@
 //!   or on the CPU (and uploaded) on a GPU without compute shaders.
 //! - **Underwater**: when the camera dips below the surface, a screen
 //!   effect tints and dims what it sees by the water between.
+//!
+//! The colour, the foam and the glint change on running water without a
+//! rebuild ([`Water::set_color`], [`Water::set_foam`], [`Water::set_glint`]);
+//! [`rebuild_water`] changes the quality and the reflection in place.
 //!
 //! Nothing here costs anything until a water body is spawned: no pass,
 //! texture, shader or uniform is added before that.
@@ -448,22 +453,23 @@ pub struct LowSunGlint {
     /// finite: never). Default 15.
     pub elevation: f32,
     /// The glint's strength with the sun on the horizon (as
-    /// [`WaterGlint::strength`]). Default 0.35.
+    /// [`WaterGlint::strength`]). Default 0.6.
     pub strength: f32,
     /// The glint's sharpness with the sun on the horizon (as
-    /// [`WaterGlint::sharpness`]: lower is wider). Default 80.
+    /// [`WaterGlint::sharpness`]: lower is wider). Default 60.
     pub sharpness: f32,
 }
 
 impl Default for LowSunGlint {
-    /// Below 15 degrees, easing to strength 0.35 and sharpness 80 at the
-    /// horizon: about three times as wide and a twentieth as bright at its
-    /// peak as the default glint.
+    /// Below 15 degrees, easing to strength 0.6 and sharpness 60 at the
+    /// horizon: there the glint is about three times as wide as the default
+    /// one, a seventeenth as bright at its peak, and gives off most of its
+    /// light (0.6), spread out.
     fn default() -> Self {
         Self {
             elevation: 15.0,
-            strength: 0.35,
-            sharpness: 80.0,
+            strength: 0.6,
+            sharpness: 60.0,
         }
     }
 }
@@ -1996,10 +2002,10 @@ mod tests {
         for elevation in [15.0, 20.0, 60.0] {
             assert_eq!(glint.terms_at(elevation), (600.0, 60.0), "at {elevation} degrees");
         }
-        // At the horizon: the low sun's (sharpness 80, strength 0.35).
+        // At the horizon: the low sun's (sharpness 60, strength 0.6).
         let (power, peak) = glint.terms_at(0.0);
-        assert!((power - 80.0).abs() < 1e-3, "{power}");
-        assert!((peak - 60.0 * 0.35 * 80.0 / 600.0).abs() < 1e-4, "{peak}");
+        assert!((power - 60.0).abs() < 1e-3, "{power}");
+        assert!((peak - 60.0 * 0.6 * 60.0 / 600.0).abs() < 1e-4, "{peak}");
         // In between: wider and dimmer the lower the sun, smoothly.
         let mut last = (600.0, 60.0);
         for elevation in [12.0, 9.0, 6.0, 3.0, 0.5] {
