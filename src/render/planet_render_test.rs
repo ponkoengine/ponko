@@ -9,7 +9,9 @@
 //! negative control) misses it. A refreshed region shows its new colours
 //! while every pixel outside it stays as it was, the old patches drawing
 //! until the new ones swap in; without the refresh (the negative control)
-//! the new colours never show. Skips without a GPU.
+//! the new colours never show. A planet with shadows on shades its ground
+//! behind a ridge with a low sun, and without them (the negative control)
+//! the ground there is lit like the other side. Skips without a GPU.
 use super::gpu::GpuTexture;
 use super::gpu3d::*;
 use crate::math::DVec3;
@@ -715,4 +717,75 @@ fn a_refreshed_region_shows_its_new_colours_and_nothing_else_changes() {
     let middle = f64::from(SIZE) / 2.0;
     let (cx, cy) = (sx / red as f64, sy / red as f64);
     assert!((cx - middle).abs() < 3.0 && (cy - middle).abs() < 3.0, "({cx}, {cy})");
+}
+
+// ---- Shadows -----------------------------------------------------------------
+
+/// A small planet with a ridge along a meridian straight below the camera
+/// (up the middle of the picture), the sun low in the east: the mean
+/// brightness of the ground west of the ridge (left) and east of it
+/// (right). `None` without a GPU.
+fn ridge(shadows: bool) -> Option<(f32, f32)> {
+    let mut rig = Rig::new()?;
+    let white = rig.material(MaterialDesc::color(Color::WHITE).with_roughness(1.0));
+    let radius = 20_000.0;
+    let desc = PlanetDesc::new(radius)
+        .with_resolution(33)
+        .with_levels(8)
+        .with_max_uploads(1000)
+        .with_max_loading(32)
+        .with_shadows(shadows);
+    let mut planet = Planet::new(desc, white, |patch: &PlanetPatch, out: &mut PatchSamples| {
+        let n = patch.count();
+        for j in 0..n {
+            for i in 0..n {
+                let place = patch.lat_lon(i, j);
+                if (place.lon + 90.0).abs() < 0.15 && place.lat.abs() < 3.0 {
+                    out.heights[j * n + i] = 600.0;
+                }
+            }
+        }
+    });
+    // Straight down on latitude 0, longitude -90 (+Z): east (+X) is right.
+    let mut camera = GlobeCamera::new(LatLon::new(0.0, -90.0), 5_000.0);
+    camera.update(&mut rig.ctx.scene3d.camera, &desc, rig.ctx.gfx.world_origin(), 0.0);
+    let lighting = &mut rig.ctx.scene3d.lighting;
+    lighting.shadows = true;
+    lighting.shadow_distance = 12_000.0;
+    // From the east, 20° above the ground: shadows 1.6 km long.
+    lighting.sun_direction = vec3(-1.0, 0.0, -0.36).normalize();
+    rig.settle(&mut planet);
+    let pixels = rig.draw();
+    save(&format!("ridge_shadows_{shadows}"), &pixels);
+    let mean = |x0: u32, x1: u32| {
+        let mut sum = 0;
+        for y in SIZE / 4..SIZE * 3 / 4 {
+            for x in x0..x1 {
+                sum += rgb(&pixels, x, y).iter().sum::<i32>();
+            }
+        }
+        sum as f32 / ((x1 - x0) * (SIZE / 2) * 3) as f32
+    };
+    let middle = SIZE / 2;
+    Some((mean(middle - 60, middle - 20), mean(middle + 20, middle + 60)))
+}
+
+#[test]
+fn a_planet_with_shadows_casts_them_on_its_own_ground() {
+    let Some((left, right)) = ridge(true) else { return };
+    let Some((plain_left, plain_right)) = ridge(false) else {
+        return;
+    };
+    // Without shadows (the negative control) both sides are lit alike.
+    assert!(plain_right > 40.0, "the ground is lit: {plain_right}");
+    assert!(
+        (plain_left - plain_right).abs() < plain_right * 0.1,
+        "{plain_left} vs {plain_right}"
+    );
+    // With them the ridge shades the ground west of it, not east.
+    assert!(
+        (right - plain_right).abs() < plain_right * 0.1,
+        "{right} vs {plain_right}"
+    );
+    assert!(left < right * 0.6, "the shadow side: {left} vs {right}");
 }
