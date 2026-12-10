@@ -1327,13 +1327,18 @@ fn theme_ex_from_c(t: &PonkoUiThemeEx) -> Result<UiTheme, Failure> {
             "UI spacing, radius, tooltip delay and press scale must be finite and not negative",
         ));
     }
+    let colors = theme_from_c(&t.theme, &UiTheme::default())?;
+    // C themes have no chart palette: the built-in one for panels this light.
+    let light = colors.panel.r + colors.panel.g + colors.panel.b > 1.5;
+    let palette = if light { UiTheme::light() } else { UiTheme::dark() }.palette;
     Ok(UiTheme {
         spacing: t.spacing,
         radius: t.radius,
         tooltip_delay: t.tooltip_delay,
         transition: crate::ui_animation::transition_from_c(&t.transition)?,
         press_scale: t.press_scale,
-        ..theme_from_c(&t.theme, &UiTheme::default())?
+        palette,
+        ..colors
     })
 }
 
