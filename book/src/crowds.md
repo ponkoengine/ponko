@@ -26,7 +26,9 @@ Use a crowd for many characters that act alike and aren't touched one by
 one. Keep a character an entity (a [skinned model](3d.md#skinned-meshes))
 when it needs what a crowd doesn't do: an animation state machine, IK or
 look-at, things attached to its joints, morph targets, root motion,
-physics, or a material of its own.
+physics, or a material of its own. (A crowd draws with its level mesh's
+material, custom shader included, and each character can carry its own
+tint and [custom value](#looks-tints-and-custom-values) for that shader.)
 
 The `crowd` example (`cargo run --example crowd --features 3d`) is a plaza
 of 10,000 people, every two seconds another section cheering. Its pieces
@@ -109,11 +111,13 @@ tint, the clip it plays and how far in, a second clip it blends to and how
 much, and how fast both play on (`with_speed`: 1 for the clips' own pace, 0
 to hold the pose, negative to play backwards). The times count from the
 crowd's last update: the clips run on the GPU from there, at the speed,
-and loop or hold at their ends.
+and loop or hold at their ends. A tint and a custom value can also be
+changed without an update; see [Looks](#looks-tints-and-custom-values).
 
 `update_crowd` replaces the whole list. Call it when something changes: a
 section starts cheering, a character walks on, a crowd thins out. A walking
-crowd can be updated every frame; an update uploads 96 bytes a character.
+crowd can be updated every frame; an update uploads 128 bytes a character
+(96 for its record, 32 for its tint and custom value).
 
 ```rust
 {{#include ../../examples/crowd.rs:crowd_update}}
@@ -124,6 +128,77 @@ characters. While one of its level meshes is freed, the whole crowd draws
 nothing: free a crowd before its meshes. `try_create_crowd` and
 `try_update_crowd` return errors instead of panicking; on an error the
 crowd keeps its characters.
+
+## Looks: tints and custom values
+
+Every character has a tint (`CrowdInstance::color`, multiplied into the
+material's colour) and a **custom value**, a `Vec4` a material shader
+reads with `ponko_instance_custom()`: a second colour, a pattern seed, a
+wing-beat phase, whatever the shader makes of it. It is zero unless set,
+at spawn with `with_custom`, as instance batches' custom values are. Both
+are set at spawn and can be changed later **in place**, for a run of
+characters, without replacing the list:
+
+```rust
+# use ponko::prelude::*;
+# use ponko::render::Crowd;
+# fn f(ctx: &mut Ctx, crowd: Crowd) {
+// Characters 10 to 13 turn red, and 20's custom value changes.
+ctx.gfx.set_crowd_colors(crowd, 10, &[Color::RED; 4]);
+ctx.gfx.set_crowd_custom(crowd, 20, &[vec4(1.0, 0.5, 0.0, 1.0)]);
+assert_eq!(ctx.gfx.crowd_custom(crowd, 20), Some(vec4(1.0, 0.5, 0.0, 1.0)));
+# }
+```
+
+An in-place change uploads 32 bytes a character changed and leaves the
+characters' clips, times and places as they are: a crowd that is never
+updated keeps playing while its characters change colour. The next
+`update_crowd` sets every character's look from its `CrowdInstance` again.
+A run past the crowd's characters, or a custom value that isn't finite,
+panics with a message saying so.
+
+The `crowd_animals` example (`cargo run --example crowd_animals --features
+3d`) gives every animal a coat (its tint) and a trim colour (its custom
+value) that one shader mixes in where the mesh marks trim:
+
+```rust
+{{#include ../../examples/crowd_animals.rs:animal_shader}}
+```
+
+The shader gets `ponko_instance_custom()` in the vertex stage too (in
+`ponko_drawn_position`, say). On the CPU path (WebGL2) the tint works and
+`ponko_instance_custom()` reads zero.
+
+## Rigs built in code
+
+A crowd needs a skeleton, a skinned mesh made for it and clips: an
+imported model has all three, but simple characters can be made in code.
+`MeshData::append_on_joint(part, transform, joint)` adds a part (a box, a
+sphere, any `MeshData`) moved by `transform` and skinned wholly to one
+joint, so a body is a few parts on a few joints. Its normals turn with
+it, and a mirroring transform keeps its triangles facing out. The
+`crowd_animals` example builds a four-legged animal this way:
+
+```rust
+{{#include ../../examples/crowd_animals.rs:quadruped}}
+```
+
+The parts are placed where the joints rest (in model space, as the
+skeleton's rest pose puts them). Clips are `AnimationClip`s of
+`AnimationTrack`s, one per joint and channel; a looping clip's last key
+repeats its first. The example's walk swings the legs in diagonal pairs,
+its graze bows the neck, and its bird flaps and glides:
+
+```rust
+{{#include ../../examples/crowd_animals.rs:looping_clips}}
+```
+
+The birds fly, so their crowds are updated every frame; the grazers are
+never updated after they are made, and some change colour in place:
+
+```rust
+{{#include ../../examples/crowd_animals.rs:animal_update}}
+```
 
 ## Shadows and motion
 

@@ -875,6 +875,10 @@ name = "crowd"
 required-features = ["3d"]
 
 [[example]]
+name = "crowd_animals"
+required-features = ["3d"]
+
+[[example]]
 name = "audio3d"
 required-features = ["3d"]
 

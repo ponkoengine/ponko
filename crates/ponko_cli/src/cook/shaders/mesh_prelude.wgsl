@@ -306,10 +306,12 @@ fn ponko_set_specular_occlusion(visible: f32) {
     ponko_specular_occlusion_value = clamp(visible, 0.0, 1.0);
 }
 
-// This instance's custom value: what the game gave it with
-// `set_instance_custom` (an instance batch's or cell's instance), in
-// `vertex` and in `surface`; zero for an instance nobody gave one, and for
-// every model that isn't an instance of a batch or cell.
+// This instance's custom value, in `vertex` and in `surface`: what the game
+// gave an instance batch's or cell's instance with `set_instance_custom`,
+// or a crowd's character with `CrowdInstance::custom` or
+// `set_crowd_custom`. Zero for an instance or character nobody gave one,
+// for crowds on devices that draw them on the CPU (WebGL2), and for every
+// model that is neither.
 var<private> ponko_instance_custom_value: vec4<f32> = vec4<f32>(0.0);
 fn ponko_instance_custom() -> vec4<f32> {
     return ponko_instance_custom_value;

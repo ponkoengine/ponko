@@ -533,6 +533,8 @@ mod crash_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod crowd_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod crowd_look_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod crowd_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod debug_lines_render_test;

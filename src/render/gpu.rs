@@ -2349,6 +2349,11 @@ impl Renderer {
         self.three().set_crowd(&device, &queue, id, crowd);
     }
     #[cfg(feature = "3d")]
+    pub fn set_crowd_looks(&mut self, id: u32, first: u32, looks: &[crate::three::crowd::CrowdLook]) {
+        let queue = self.queue.clone();
+        self.three().set_crowd_looks(&queue, id, first, looks);
+    }
+    #[cfg(feature = "3d")]
     pub fn set_mesh_gpu_buffer(&mut self, mesh: u32, b: u32, count: u32) {
         self.three().set_mesh_gpu_buffer(mesh, b, count);
     }
