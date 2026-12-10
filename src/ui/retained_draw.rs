@@ -190,6 +190,8 @@ impl Ctx {
             dt: self.time.frame_dt(),
             secondary: self.input.mouse_pressed(MouseButton::Right),
             menu: (shift && pressed(Key::F10)) || pad(GamepadButton::North),
+            next_window: (pressed(Key::F6) && !shift) || pad(GamepadButton::RightBumper),
+            previous_window: (pressed(Key::F6) && shift) || pad(GamepadButton::LeftBumper),
             // Only a listening key-binding field reads it.
             captured: ui
                 .capturing()

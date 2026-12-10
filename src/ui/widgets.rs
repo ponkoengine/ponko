@@ -432,6 +432,9 @@ impl Ui {
                 | UiWidget::MenuItem
                 | UiWidget::Splitter
                 | UiWidget::KeyBinding
+                | UiWidget::WindowBar
+                | UiWidget::ColorArea
+                | UiWidget::ColorSlider
         ) || n
             .extra
             .as_ref()
@@ -1623,6 +1626,8 @@ impl Ui {
     /// dragged, drops a number being typed. True if it did one.
     pub(super) fn cancel_widget(&mut self) -> bool {
         if self.widgets.popup.is_some() {
+            // A colour pop-up puts back the colour it opened with.
+            self.cancel_color_popup();
             self.close_popup();
             return true;
         }
@@ -1636,12 +1641,15 @@ impl Ui {
             self.set_number(id, value);
             return true;
         }
-        false
+        self.cancel_window()
     }
 
     /// A press on `id`: what it drags, if it is a split's divider or (in) a
     /// draggable node.
     pub(super) fn widget_press(&self, id: UiId, pointer: Vec2) -> Option<Drag> {
+        if let Some(drag) = self.window_press(id, pointer).or_else(|| self.color_press(id)) {
+            return Some(drag);
+        }
         if self.widget(id)? == UiWidget::Splitter {
             return self.owner(id).map(Drag::Split);
         }
@@ -1796,6 +1804,8 @@ impl Ui {
                 self.change_value(split, value.clamp(0.05, 0.95));
                 true
             }
+            UiWidget::WindowBar => self.window_direction(id, direction),
+            UiWidget::ColorArea | UiWidget::ColorSlider => self.color_direction(id, direction),
             UiWidget::List => {
                 let Some(e) = self.extra(id) else { return false };
                 let (len, columns) = (e.list.len, e.list.columns.max(1));
@@ -1894,6 +1904,8 @@ impl Ui {
                 }
             }
             UiWidget::NumberField => self.commit_number(id),
+            UiWidget::WindowBar => self.window_bar_confirm(id),
+            UiWidget::ColorArea | UiWidget::ColorSlider => self.color_confirm(id),
             _ => {}
         }
     }
@@ -1907,6 +1919,7 @@ impl Ui {
                 self.set_number_by_player(id, value as f64);
             }
             Some(UiWidget::Dropdown | UiWidget::List) if value >= 0.0 => self.choose(id, value as usize),
+            Some(UiWidget::ColorSlider) => self.color_access_value(id, value),
             Some(UiWidget::Splitter) => {
                 if let Some(split) = self.owner(id) {
                     self.change_value(split, value.clamp(0.05, 0.95));
@@ -1930,6 +1943,10 @@ impl Ui {
                     self.change_value(split, value.clamp(0.05, 0.95));
                 }
             }
+            Some(UiWidget::ColorSlider) => {
+                let value = self.value(id).unwrap_or_default() + sign * super::access::SLIDER_STEP;
+                self.color_access_value(id, value);
+            }
             Some(UiWidget::Dropdown) => {
                 let count = self.items(id).map_or(0, <[String]>::len);
                 let next = self.selected(id).map_or(0, |s| s as isize + sign as isize);
@@ -1947,6 +1964,9 @@ impl Ui {
     /// the tooltip follows the pointer and the focus, lists say they show
     /// other items.
     pub(super) fn frame_widgets(&mut self) {
+        // Windows and pickers take the clicks and changes of their parts.
+        self.frame_windows();
+        self.frame_pickers();
         if let Some(id) = self.widgets.typing
             && self.focus != Some(id)
         {
