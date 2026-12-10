@@ -25,7 +25,24 @@
 //! guide): the same `HELLO`, the same capture of the world, the same chunks
 //! (with the roster of present players added) and the same rejoin tokens.
 //! A server-ordered session always runs: every client joins a running one,
-//! and is present from the tick after the capture.
+//! and is present from the tick after the capture. Clients that ask about
+//! the same time share one capture: a capture serves every joiner (and
+//! every resync) that comes while it is encoded or within [`SHARE_FOR`] of
+//! its tick, while the server keeps its ticks from the captured one on
+//! (in buffers set aside when it captures).
+//! Transfers are paced per client: a window of chunks in flight that grows
+//! while they arrive and halves when they go missing, spread over the
+//! client's round trip.
+//!
+//! Every [`Net::checksum_every`] ticks the server and its clients compare
+//! checks ([`super::desync`]): the server is the reference. When a
+//! client's differs, the server reports it, stops comparing with that client
+//! and, if [`Net::resyncs`] allows, makes it take the server's state again
+//! (`RESYNC`): the client goes back to the capture's tick, downloads the
+//! state like a joiner, loads it, checks it and runs the ticks since from
+//! the server's packages, which the server sends it again. Its slot and
+//! inputs go on meanwhile; nobody waits. After the last resync allowed, the
+//! next desync drops it.
 //!
 //! # Packets
 //!
@@ -33,10 +50,11 @@
 //!
 //! | Kind | Way | Body |
 //! |---|---|---|
-//! | `WELCOME` (12) | server → client | player `u16`, players `u16`, input delay `u32`, checksum interval `u32`, rejoin token `u64` |
+//! | `WELCOME` (12) | server → client | player `u16`, players `u16`, the server's player `u16` (players for a dedicated one), input delay `u32`, checksum interval `u32`, rejoin token `u64` |
 //! | `TICKS` (13) | server → client | next input number expected `u32`, input delay `u8`, time stamp `u32` (0: none), first tick `u64`, tick count `u8`, then per tick its length `u16` and its body |
-//! | `ORDERS` (14) | client → server | first tick missing `u64`, next tick to run `u64`, flags `u8` (1 loaded, 2 caught up), echoed stamp `u32`, first input number `u32`, input count `u8`, then per input the tick it asks for `u64`, length `u16`, bytes |
+//! | `ORDERS` (14) | client → server | first tick missing `u64`, next tick to run `u64`, flags `u8` (1 loaded, 2 caught up), the capture the client is on `u32` (the server ignores the first three for another), echoed stamp `u32`, first input number `u32`, input count `u8`, then per input the tick it asks for `u64`, length `u16`, bytes |
 //! | `STATE` (15) | server → client | capture `u32`, tick `u64`, total length `u64`, chunk index `u32`, roster (a bit per slot, 32 bytes), chunk |
+//! | `RESYNC` (16) | server → client | resync number `u32`, capture `u32`, tick `u64`, then the server's check that differed; resent until the client's `ORDERS` name the capture |
 //!
 //! A tick's body is a list of entries: player `u16`, length `u16`, bytes;
 //! length `0xFFFF` means the player joined in this tick, `0xFFFE` that they
@@ -66,6 +84,7 @@ pub(super) const WELCOME: u8 = 12;
 const TICKS: u8 = 13;
 const ORDERS: u8 = 14;
 const STATE: u8 = 15;
+const RESYNC: u8 = 16;
 
 const ROSTER_BYTES: usize = MAX_SERVED_PLAYERS / 8;
 /// A `STATE` packet's header.
@@ -77,7 +96,7 @@ const TICKS_HEADER: usize = 4 + 1 + 1 + 4 + 1 + 4 + 8 + 1;
 /// A tick's body at most: with its length it always fits a packet alone.
 const TICK_BUDGET: usize = PACKET - TICKS_HEADER - 2;
 /// An `ORDERS` packet with no input in it.
-const ORDERS_HEADER: usize = 4 + 1 + 1 + 8 + 8 + 1 + 4 + 4 + 1;
+const ORDERS_HEADER: usize = 4 + 1 + 1 + 8 + 8 + 1 + 4 + 4 + 4 + 1;
 const ORDER_HEADER: usize = 8 + 2;
 /// One entry of a tick's body, before its bytes.
 const ENTRY: usize = 4;
@@ -98,6 +117,15 @@ const MAX_QUEUED: usize = 256;
 const KEEPALIVE: Duration = Duration::from_millis(50);
 const MIN_RTO: Duration = Duration::from_millis(30);
 const MAX_RTO: Duration = Duration::from_secs(1);
+/// A capture serves joiners and resyncs that come while it is encoded or
+/// within this long of its tick.
+pub(super) const SHARE_FOR: Duration = Duration::from_secs(2);
+/// State chunks a transfer starts with in flight, and at least keeps.
+const FIRST_WINDOW: f64 = 16.0;
+const LEAST_WINDOW: f64 = 4.0;
+/// State chunks one flush sends to all clients together at most, so that
+/// many transfers at once don't hold up the server's ticks.
+const CHUNKS_PER_FLUSH: usize = 512;
 /// Buffers each pool starts with, and the room each new one gets, so that
 /// a warm session doesn't allocate: tick bodies get a whole tick's room,
 /// inputs room for a small command.
@@ -124,6 +152,7 @@ const FLAG_CAUGHT_UP: u8 = 2;
 /// `REJECT` reasons the classic session doesn't send.
 const DROPPED_SILENT: u8 = 3;
 const DROPPED_BEHIND: u8 = 4;
+const DROPPED_DESYNC: u8 = 5;
 
 /// How a server-ordered session ([`Net::serve`]) runs: how many players,
 /// whether the server plays, how far behind a client may fall and the
@@ -304,6 +333,12 @@ pub enum DropReason {
     },
     /// The client sent nothing for longer than [`Net::timeout`].
     Silent(Duration),
+    /// The client's game differed from the server's again after the
+    /// `resyncs` resyncs [`Net::resyncs`] allows.
+    Desynced {
+        /// Resyncs the client had.
+        resyncs: u32,
+    },
 }
 
 /// A player the server of a server-ordered session dropped in the current
@@ -339,6 +374,11 @@ impl std::fmt::Display for PlayerDrop {
                 self.player
             ),
             DropReason::Silent(quiet) => write!(f, "dropped player {}: silent for {quiet:?}", self.player),
+            DropReason::Desynced { resyncs } => write!(
+                f,
+                "dropped player {}: its game desynced again after {resyncs} resyncs",
+                self.player
+            ),
         }
     }
 }
@@ -358,8 +398,12 @@ pub struct PlayerLink {
     pub behind: u64,
     /// The client's inputs the server put into a later tick than asked.
     pub late_inputs: u64,
-    /// Still downloading the state or catching up.
+    /// Still downloading the state or catching up (after joining, or
+    /// while it takes the server's state again after a desync).
     pub joining: bool,
+    /// Times the server made it take its state again after a desync
+    /// ([`Net::resyncs`]).
+    pub resyncs: u32,
 }
 
 /// Who is present: a bit per slot.
@@ -575,6 +619,26 @@ struct Remote {
     /// Its inputs that came after their tick was built, since the delay
     /// was last chosen.
     late_window: u32,
+    /// The capture it was given (joining or resyncing): its `ORDERS` say
+    /// which capture they are about, and older ones are stale.
+    capture: u32,
+    /// Its game differs from ours: no more comparing until it resynced.
+    diverged: bool,
+    /// It waits for a capture to resync from.
+    resync_wanted: bool,
+    /// Resyncs it was given; its checks from before the last are stale.
+    resyncs: u32,
+    /// Our check that differed from its, until it answered the `RESYNC`
+    /// (with when we sent that last).
+    resync_check: Option<(Box<Check>, Option<Instant>)>,
+    /// Pacing of the state's chunks: the window (chunks in flight), the
+    /// slow-start threshold, chunks it may send now, when they were last
+    /// added to, and when the window was last cut.
+    window: f64,
+    threshold: f64,
+    tokens: f64,
+    paced_at: Option<Instant>,
+    cut_at: Option<Instant>,
 }
 
 impl Remote {
@@ -602,7 +666,59 @@ impl Remote {
             delay,
             late: 0,
             late_window: 0,
+            capture: 0,
+            diverged: false,
+            resync_wanted: false,
+            resyncs: 0,
+            resync_check: None,
+            window: FIRST_WINDOW,
+            threshold: WINDOW as f64,
+            tokens: FIRST_WINDOW,
+            paced_at: None,
+            cut_at: None,
         }
+    }
+
+    /// Its smoothed round trip, or a guess before it was measured, in
+    /// seconds.
+    fn rtt(&self) -> f64 {
+        self.srtt.unwrap_or(0.1).max(0.001)
+    }
+
+    /// A transfer acknowledged `fresh` chunks anew: the window grows, by as
+    /// many while it is small, then by one per window's worth.
+    fn grow(&mut self, fresh: u32) {
+        let fresh = f64::from(fresh);
+        self.window += if self.window < self.threshold {
+            fresh
+        } else {
+            fresh / self.window
+        };
+        self.window = self.window.min(WINDOW as f64);
+    }
+
+    /// Chunks had to be sent again: the window halves, once per round trip.
+    fn cut(&mut self, now: Instant) {
+        let rtt = Duration::from_secs_f64(self.rtt());
+        if self.cut_at.is_none_or(|t| now - t >= rtt) {
+            self.threshold = (self.window / 2.0).max(LEAST_WINDOW);
+            self.window = self.threshold;
+            self.cut_at = Some(now);
+        }
+    }
+
+    /// Chunks it may get now: the window spread over the round trip, with
+    /// bursts of a few milliseconds' worth at most.
+    fn pace(&mut self, now: Instant) -> usize {
+        // A little faster than the window per round trip, so the window,
+        // not the pacing, limits a link that keeps up.
+        let rate = 1.25 * self.window / self.rtt();
+        if let Some(at) = self.paced_at {
+            let most = (rate * 0.004).clamp(FIRST_WINDOW, WINDOW as f64);
+            self.tokens = (self.tokens + (now - at).as_secs_f64() * rate).min(most);
+        }
+        self.paced_at = Some(now);
+        self.tokens.max(0.0) as usize
     }
 
     /// The base resend timeout from the round trip.
@@ -658,8 +774,14 @@ pub(super) struct Server {
     joins: u32,
     capture_wanted: bool,
     capturing: Option<join::Capture>,
+    /// The capture joiners and resyncs share now, if any.
+    share: Option<Shared>,
     /// (bytes, encoding time) of the capture that finished last.
     finished_capture: Option<(u64, Duration)>,
+    /// Resyncs a client gets before a desync drops it ([`Net::resyncs`]).
+    pub(super) max_resyncs: u32,
+    /// Which client gets state chunks first in the next flush.
+    chunks_first: usize,
     /// Addresses dropped lately, with the refusal they get when they send.
     dropped: VecDeque<(SocketAddr, u8, u64, u64)>,
     own_checks: VecDeque<Check>,
@@ -670,6 +792,17 @@ pub(super) struct Server {
     stats: NetStats,
     present: Roster,
     filled: Vec<usize>,
+}
+
+/// A capture that clients joining or resyncing about the same time share.
+struct Shared {
+    id: u32,
+    /// The state is from before this tick.
+    tick: u64,
+    /// Who was present before it.
+    roster: Roster,
+    /// The blob, once encoded.
+    bytes: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 /// What the server's tick needs of the `Net` around it.
@@ -709,7 +842,10 @@ impl Server {
             joins: 0,
             capture_wanted: false,
             capturing: None,
+            share: None,
             finished_capture: None,
+            max_resyncs: 0,
+            chunks_first: 0,
             dropped: VecDeque::new(),
             own_checks: VecDeque::new(),
             their_checks: VecDeque::new(),
@@ -724,6 +860,20 @@ impl Server {
 
     fn built(&self) -> u64 {
         self.base + self.ticks.len() as u64
+    }
+
+    /// Ticks a capture is shared for after its own ([`SHARE_FOR`]).
+    fn share_ticks(&self) -> u64 {
+        ((SHARE_FOR.as_secs_f64() / self.tick_len.as_secs_f64().max(1e-6)).ceil() as u64).min(MAX_KEPT / 4)
+    }
+
+    /// The server's own player number: 0, or past every slot if dedicated.
+    fn me(&self) -> usize {
+        if self.options.dedicated {
+            self.options.max_players
+        } else {
+            0
+        }
     }
 
     fn begin(&mut self, kind: u8) {
@@ -770,7 +920,16 @@ impl Server {
                     t.ready(bytes.clone(), STATE_CHUNK);
                 }
             }
+            if let Some(share) = self.share.as_mut().filter(|s| s.id == id) {
+                share.bytes = Some(bytes);
+            }
             self.capturing = None;
+        }
+        // A capture is shared while it is encoded and for a while after;
+        // then its memory goes with the last transfer that uses it.
+        let late = self.built().saturating_sub(self.share_ticks());
+        if self.capturing.is_none() && self.share.as_ref().is_some_and(|s| s.tick < late) {
+            self.share = None;
         }
     }
 
@@ -786,27 +945,28 @@ impl Server {
         }
         match (kind, known) {
             (HELLO, _) => self.hello(from, r, now, checksum_every),
-            (ORDERS, Some(i)) => self.orders(i, r, now),
+            (ORDERS, Some(i)) => self.orders(i, r, now, log),
             (SNAP_ACK, Some(i)) => {
                 let (Some(capture), Some(base), Some(bits)) = (r.u32(), r.u32(), r.take(WINDOW / 8)) else {
                     return;
                 };
-                if let Some(t) = self.remotes[i].transfer.as_mut().filter(|t| t.capture == capture) {
-                    t.ack(base, bits);
+                let remote = &mut self.remotes[i];
+                if let Some(t) = remote.transfer.as_mut().filter(|t| t.capture == capture) {
+                    let fresh = t.ack(base, bits);
+                    remote.grow(fresh);
                 }
             }
             (CHECK, Some(i)) => {
                 let Some(check) = Check::read(&mut r) else { return };
-                let player = self.remotes[i].player;
-                if log.first.is_some() {
+                let remote = &self.remotes[i];
+                // From before its last resync, or while we don't compare.
+                if check.epoch < remote.resyncs || remote.diverged || !remote.loaded {
                     return;
                 }
-                match self.own_checks.iter().find(|c| c.tick == check.tick) {
-                    Some(own) => {
-                        if let Some(d) = own.compare(&check, player) {
-                            log.found(d, own, &check, 0);
-                        }
-                    }
+                let player = remote.player;
+                let own_checks = std::mem::take(&mut self.own_checks);
+                match own_checks.iter().find(|c| c.tick == check.tick) {
+                    Some(own) => self.compare(i, own, &check, log),
                     None => {
                         self.their_checks.push_back((player, check));
                         if self.their_checks.len() > 4 * MAX_SERVED_PLAYERS {
@@ -814,6 +974,7 @@ impl Server {
                         }
                     }
                 }
+                self.own_checks = own_checks;
             }
             (BYE, Some(i)) => {
                 eprintln!("ponko lockstep: player {} left", self.remotes[i].player);
@@ -885,6 +1046,8 @@ impl Server {
         self.out.extend_from_slice(&(player as u16).to_le_bytes());
         self.out
             .extend_from_slice(&(self.options.max_players as u16).to_le_bytes());
+        let me = self.me() as u16;
+        self.out.extend_from_slice(&me.to_le_bytes());
         self.out.extend_from_slice(&delay.to_le_bytes());
         self.out.extend_from_slice(&checksum_every.to_le_bytes());
         self.out.extend_from_slice(&self.tokens[player].to_le_bytes());
@@ -892,9 +1055,9 @@ impl Server {
     }
 
     /// A client's acknowledgements, progress and inputs.
-    fn orders(&mut self, i: usize, mut r: Reader, now: Instant) {
-        let (Some(have), Some(ran), Some(flags), Some(echo), Some(first_seq), Some(count)) =
-            (r.u64(), r.u64(), r.u8(), r.u32(), r.u32(), r.u8())
+    fn orders(&mut self, i: usize, mut r: Reader, now: Instant, log: &mut DesyncLog) {
+        let (Some(have), Some(ran), Some(flags), Some(capture), Some(echo), Some(first_seq), Some(count)) =
+            (r.u64(), r.u64(), r.u8(), r.u32(), r.u32(), r.u32(), r.u8())
         else {
             return;
         };
@@ -905,20 +1068,35 @@ impl Server {
         if !remote.member {
             return;
         }
-        // Never more than was built: a forged acknowledgement must not
-        // let the server forget ticks the client lacks.
-        let have = have.min(built);
-        if have > remote.acked {
-            remote.acked = have;
-            remote.rto = remote.base_rto(tick_len);
-            remote.retx_at = (remote.acked < remote.sent).then(|| now + remote.rto);
+        // Its progress counts only for the capture it was given last: from
+        // before a resync, it had ticks it no longer has.
+        if capture == remote.capture {
+            // Never more than was built: a forged acknowledgement must not
+            // let the server forget ticks the client lacks.
+            let have = have.min(built);
+            if have > remote.acked {
+                remote.acked = have;
+                remote.rto = remote.base_rto(tick_len);
+                remote.retx_at = (remote.acked < remote.sent).then(|| now + remote.rto);
+            }
+            remote.ran = remote.ran.max(ran.min(built));
+            // It heard of its resync.
+            if !remote.resync_wanted {
+                remote.resync_check = None;
+            }
+            if flags & FLAG_LOADED != 0 && !remote.loaded {
+                remote.loaded = true;
+                remote.transfer = None;
+                if remote.diverged {
+                    // A resync is over: compare with it again.
+                    remote.diverged = false;
+                    if log.first.as_ref().is_some_and(|d| d.player == remote.player) {
+                        log.first = None;
+                    }
+                }
+            }
+            remote.caught_up |= flags & FLAG_CAUGHT_UP != 0;
         }
-        remote.ran = remote.ran.max(ran.min(built));
-        if flags & FLAG_LOADED != 0 {
-            remote.loaded = true;
-            remote.transfer = None;
-        }
-        remote.caught_up |= flags & FLAG_CAUGHT_UP != 0;
         if echo != 0 {
             let ms = stamp.wrapping_sub(echo);
             // A stamp from the future or an hour ago: forged or stale.
@@ -988,6 +1166,7 @@ impl Server {
             let (why, behind, limit) = match reason {
                 DropReason::FellBehind { behind, limit } => (DROPPED_BEHIND, behind, limit),
                 DropReason::Silent(_) => (DROPPED_SILENT, 0, 0),
+                DropReason::Desynced { resyncs } => (DROPPED_DESYNC, u64::from(resyncs), u64::from(self.max_resyncs)),
             };
             self.dropped.push_back((r.addr, why, behind, limit));
             if self.dropped.len() > MAX_SERVED_PLAYERS {
@@ -1001,9 +1180,33 @@ impl Server {
             self.out.extend_from_slice(&limit.to_le_bytes());
             self.emit(r.addr);
         }
-        if self.remotes.iter().all(|p| p.member) {
+        if self.remotes.iter().all(|p| p.member && !p.resync_wanted) {
             self.capture_wanted = false;
         }
+    }
+
+    /// Our check against client `i`'s of the same tick: a desync is
+    /// reported, and the client resyncs (or is dropped after the last).
+    fn compare(&mut self, i: usize, own: &Check, theirs: &Check, log: &mut DesyncLog) {
+        let me = self.me();
+        let max = self.max_resyncs;
+        let r = &mut self.remotes[i];
+        let Some(d) = own.compare(theirs, r.player) else { return };
+        log.found(d, own, theirs, me);
+        r.diverged = true;
+        // Only a client that runs ticks resyncs; one already loading the
+        // state is checked when it has it.
+        if max == 0 || !r.loaded || r.transfer.is_some() {
+            return;
+        }
+        if r.resyncs >= max {
+            let resyncs = r.resyncs;
+            self.remove(i, Some(DropReason::Desynced { resyncs }));
+            return;
+        }
+        r.resync_wanted = true;
+        r.resync_check = Some((Box::new(own.copy()), None));
+        self.capture_wanted = true;
     }
 
     fn ready(&mut self, tick: u64, now: Instant, turn: ServerTurn, log: &mut DesyncLog) -> bool {
@@ -1139,12 +1342,26 @@ impl Server {
     /// timeout, state chunks, or a packet with only acknowledgements.
     fn flush(&mut self, now: Instant) {
         let built = self.built();
+        // State chunks first, a different client first each time, within
+        // what one flush sends.
+        let n = self.remotes.len();
+        if n > 0 {
+            let first = self.chunks_first % n;
+            self.chunks_first = self.chunks_first.wrapping_add(1);
+            let mut budget = CHUNKS_PER_FLUSH;
+            for k in 0..n {
+                let i = (first + k) % n;
+                if self.remotes[i].member && self.remotes[i].transfer.is_some() {
+                    self.send_chunks(i, now, &mut budget);
+                }
+            }
+        }
         for i in 0..self.remotes.len() {
             if !self.remotes[i].member {
                 continue;
             }
-            if self.remotes[i].transfer.is_some() {
-                self.send_chunks(i, now);
+            if self.remotes[i].resync_check.is_some() && !self.remotes[i].resync_wanted {
+                self.send_resync(i, now);
             }
             let r = &self.remotes[i];
             let (acked, sent) = (r.acked, r.sent);
@@ -1213,15 +1430,51 @@ impl Server {
         t
     }
 
-    /// The chunks of client `i`'s state that are due.
-    fn send_chunks(&mut self, i: usize, now: Instant) {
+    /// Tells client `i` to take our state again (until it answers), with
+    /// our check that differed from its.
+    fn send_resync(&mut self, i: usize, now: Instant) {
+        let r = &mut self.remotes[i];
+        let Some(tick) = r.transfer.as_ref().map(|t| t.tick) else {
+            return;
+        };
+        let Some((check, sent)) = r.resync_check.as_mut() else {
+            return;
+        };
+        if sent.is_some_and(|t| now - t < RESEND) {
+            return;
+        }
+        *sent = Some(now);
+        let (addr, resyncs, capture) = (r.addr, r.resyncs, r.capture);
+        self.out.clear();
+        self.out.extend_from_slice(&MAGIC);
+        self.out.extend([VERSION, RESYNC]);
+        self.out.extend_from_slice(&resyncs.to_le_bytes());
+        self.out.extend_from_slice(&capture.to_le_bytes());
+        self.out.extend_from_slice(&tick.to_le_bytes());
+        check.write(&mut self.out);
+        self.emit(addr);
+    }
+
+    /// The chunks of client `i`'s state that are due, paced to its window
+    /// and round trip, and at most `budget` (which they use up).
+    fn send_chunks(&mut self, i: usize, now: Instant, budget: &mut usize) {
+        let tick_len = self.tick_len;
         let r = &mut self.remotes[i];
         let roster = r.roster;
         let addr = r.addr;
-        let Some(t) = r.transfer.as_mut() else { return };
+        let Some(t) = r.transfer.as_ref() else { return };
         let Some(bytes) = t.bytes.clone() else { return };
-        t.due(now, WINDOW, CHUNK_RESEND, &mut self.due);
+        let most = r.pace(now).min(*budget);
+        let resend = CHUNK_RESEND.max(r.base_rto(tick_len));
+        let window = r.window as usize;
+        let Some(t) = r.transfer.as_mut() else { return };
+        let again = t.due(now, window, resend, most, &mut self.due);
         let (capture, tick) = (t.capture, t.tick);
+        if again > 0 {
+            r.cut(now);
+        }
+        r.tokens -= self.due.len() as f64;
+        *budget -= self.due.len();
         for k in 0..self.due.len() {
             let index = self.due[k] as usize;
             let chunk = &bytes[index * STATE_CHUNK..((index + 1) * STATE_CHUNK).min(bytes.len())];
@@ -1245,7 +1498,9 @@ impl Server {
             .map(|r| r.acked)
             .min()
             .unwrap_or(u64::MAX)
-            .min(self.built());
+            .min(self.built())
+            // Ticks from a shared capture on, for those who join it later.
+            .min(self.share.as_ref().map_or(u64::MAX, |s| s.tick));
         while self.base < floor {
             let Some(body) = self.ticks.pop_front() else { break };
             self.spare.push(body);
@@ -1253,40 +1508,94 @@ impl Server {
         }
     }
 
-    /// After tick `tick` ran: captures the state for clients waiting to
-    /// join (they are present from the next tick) and compares worlds.
+    /// After tick `tick` ran: gives clients waiting to join or resync a
+    /// capture (they are present from the next tick), and compares checks.
     fn end_tick(&mut self, world: &World, tick: u64, mut end: EndTurn) {
-        if self.capture_wanted && self.capturing.is_none() {
+        if self.capture_wanted {
             self.capture_wanted = false;
-            self.joins += 1;
-            let sections = desync::game_sections(world, end.state_hash.as_deref_mut(), end.sections).to_vec();
-            let capture = join::Capture::take(self.joins, world, tick + 1, 0, end.join_state, false, sections);
-            *end.join_stats = Some(join::JoinStats {
-                tick: tick + 1,
-                capture: capture.capture,
-                ..Default::default()
-            });
-            let rto = MIN_RTO * 4;
-            for r in &mut self.remotes {
-                if r.member {
-                    continue;
-                }
+            if self.share.is_none() {
+                self.joins += 1;
+                let sections = desync::game_sections(world, end.state_hash.as_deref_mut(), end.sections).to_vec();
+                let capture =
+                    join::Capture::take(self.joins, world, tick + 1, 0, end.join_state.take(), false, sections);
+                *end.join_stats = Some(join::JoinStats {
+                    tick: tick + 1,
+                    capture: capture.capture,
+                    ..Default::default()
+                });
+                self.share = Some(Shared {
+                    id: capture.id,
+                    tick: tick + 1,
+                    roster: self.present,
+                    bytes: None,
+                });
+                self.capturing = Some(capture);
+                // The ticks kept for the share have their buffers now, not
+                // one by one as they are built.
+                let more = (self.share_ticks() as usize + POOL).saturating_sub(self.spare.len());
+                self.spare.reserve(more + self.ticks.len());
+                self.spare.extend((0..more).map(|_| Vec::with_capacity(TICK_BUDGET)));
+                let bodies = self.spare.len() + self.ticks.len();
+                self.ticks.reserve(bodies);
+            }
+            self.attach();
+        }
+        self.check(world, tick, end);
+    }
+
+    /// Gives every client waiting to join or resync the shared capture: it
+    /// runs from the capture's tick on, with every tick since sent again.
+    fn attach(&mut self) {
+        let Some(share) = &self.share else { return };
+        let rto = MIN_RTO * 4;
+        for r in &mut self.remotes {
+            if r.member && !r.resync_wanted {
+                continue;
+            }
+            if r.member {
+                // Resyncing: its slot and inputs go on; it loads again.
+                r.resync_wanted = false;
+                r.resyncs += 1;
+                r.loaded = false;
+                r.caught_up = false;
+            } else {
                 r.member = true;
-                r.transfer = Some(Box::new(join::Transfer::new(capture.id, tick + 1)));
-                r.roster = self.present;
-                r.acked = tick + 1;
-                r.sent = tick + 1;
-                r.ran = tick + 1;
-                r.retx_at = None;
-                r.rto = rto;
                 self.joined.push(r.player);
             }
-            self.capturing = Some(capture);
+            let mut transfer = join::Transfer::new(share.id, share.tick);
+            if let Some(bytes) = &share.bytes {
+                transfer.ready(bytes.clone(), STATE_CHUNK);
+            }
+            r.transfer = Some(Box::new(transfer));
+            r.capture = share.id;
+            r.roster = share.roster;
+            r.acked = share.tick;
+            r.sent = share.tick;
+            r.ran = share.tick;
+            r.retx_at = None;
+            r.rto = rto;
+            r.window = FIRST_WINDOW;
+            r.threshold = WINDOW as f64;
+            r.tokens = FIRST_WINDOW;
+            r.paced_at = None;
+            r.cut_at = None;
         }
-        if end.checksum_every == 0 || !(tick + 1).is_multiple_of(u64::from(end.checksum_every)) {
+    }
+
+    /// Every `checksum_every` ticks: our check, sent to every client that
+    /// runs ticks and compared with theirs that came first.
+    fn check(&mut self, world: &World, tick: u64, end: EndTurn) {
+        let EndTurn {
+            checksum_every,
+            log,
+            state_hash,
+            sections,
+            ..
+        } = end;
+        if checksum_every == 0 || !(tick + 1).is_multiple_of(u64::from(checksum_every)) {
             return;
         }
-        let check = Check::of(world, tick, 0, end.state_hash, end.sections, end.log.dumps());
+        let check = Check::of(world, tick, 0, state_hash, sections, log.dumps());
         self.begin(CHECK);
         check.write(&mut self.out);
         for i in 0..self.remotes.len() {
@@ -1295,19 +1604,19 @@ impl Server {
                 self.emit(addr);
             }
         }
-        if end.log.first.is_none() {
-            let (log, me) = (end.log, end.me);
-            let mut found = false;
-            self.their_checks.retain(|(player, theirs)| {
-                if theirs.tick != check.tick {
-                    return theirs.tick > check.tick;
-                }
-                if !found && let Some(d) = check.compare(theirs, *player) {
-                    found = true;
-                    log.found(d, &check, theirs, me);
-                }
-                false
-            });
+        let mut stored = std::mem::take(&mut self.their_checks);
+        while let Some((player, theirs)) = stored.pop_front() {
+            if theirs.tick > check.tick {
+                self.their_checks.push_back((player, theirs));
+                continue;
+            }
+            let Some(i) = self.remotes.iter().position(|r| r.player == player) else {
+                continue;
+            };
+            let r = &self.remotes[i];
+            if theirs.tick == check.tick && theirs.epoch >= r.resyncs && !r.diverged && r.loaded {
+                self.compare(i, &check, &theirs, log);
+            }
         }
         self.own_checks.push_back(check);
         if self.own_checks.len() > 16 {
@@ -1333,6 +1642,7 @@ impl Server {
             },
             late_inputs: r.late,
             joining: !(r.member && r.caught_up),
+            resyncs: r.resyncs,
         })
     }
 }
@@ -1361,7 +1671,6 @@ fn take_input(
 struct EndTurn<'a> {
     checksum_every: u32,
     log: &'a mut DesyncLog,
-    me: usize,
     state_hash: Option<&'a mut dyn StateHash>,
     sections: &'a mut StateSections,
     join_state: Option<&'a mut dyn join::JoinState>,
@@ -1423,6 +1732,16 @@ pub(super) struct Client {
     stats: NetStats,
     present: Roster,
     filled: Vec<usize>,
+    /// The server's player number, which a desync names.
+    server: usize,
+    /// The capture this client loads or loaded (0: none yet).
+    want: u32,
+    /// Loaded a state once: a new one is a resync.
+    ever_loaded: bool,
+    /// The last resync the server asked for.
+    resync_number: u32,
+    /// Our game differs from the server's: no more comparing until a resync.
+    diverged: bool,
 }
 
 impl Client {
@@ -1476,6 +1795,11 @@ impl Client {
             stats: NetStats::default(),
             present: Roster::default(),
             filled: Vec::new(),
+            server: 0,
+            want: 0,
+            ever_loaded: false,
+            resync_number: 0,
+            diverged: false,
         }
     }
 
@@ -1484,6 +1808,55 @@ impl Client {
         self.out.extend_from_slice(&MAGIC);
         self.out.push(VERSION);
         self.out.push(kind);
+    }
+
+    /// The server asked for resync `number`: our game differs from its
+    /// (`check`, its check that differed, says where). Goes back to tick
+    /// `tick` and loads capture `capture` there like a joiner; the server
+    /// sends every tick from `tick` on again.
+    fn resync(&mut self, number: u32, capture: u32, tick: u64, check: &Check, now: Instant, log: &mut DesyncLog) {
+        self.resync_number = number;
+        if !self.diverged {
+            self.diverged = true;
+            match self.own_checks.iter().find(|c| c.tick == check.tick) {
+                Some(own) => {
+                    if let Some(d) = own.compare(check, self.server) {
+                        log.found(d, own, check, self.player);
+                    }
+                }
+                None => eprintln!(
+                    "ponko lockstep: the server found this game differs at tick {}",
+                    check.tick
+                ),
+            }
+        }
+        self.loaded = false;
+        self.caught_up = false;
+        self.download = None;
+        self.downloaded = None;
+        self.want = capture;
+        self.welcomed = now;
+        self.connecting_since = now;
+        self.got_chunks = false;
+        self.last_ack = None;
+        for body in self.ticks.drain(..).flatten() {
+            self.spare.push(body);
+        }
+        (self.base, self.have, self.scanned) = (tick, tick, tick);
+        // Our inputs that ran before `tick` are in the state; those that
+        // ran after it run again and are found again.
+        let mut k = 0;
+        while k < self.pending.len() {
+            if self.pending[k].scheduled && self.pending[k].tick < tick {
+                let p = self.pending.remove(k);
+                self.spare_inputs.push(p.bytes);
+            } else {
+                self.pending[k].scheduled = false;
+                k += 1;
+            }
+        }
+        // Say at once that we are on it.
+        self.last_sent = None;
     }
 
     fn emit(&mut self) {
@@ -1522,6 +1895,10 @@ impl Client {
                 else {
                     return;
                 };
+                // Resyncing: only the capture the server named, from its tick.
+                if self.ever_loaded && (capture != self.want || tick != self.base) {
+                    return;
+                }
                 if self.download.as_ref().is_none_or(|d| d.capture != capture) {
                     let Some(d) = join::Download::new(capture, tick, total, STATE_CHUNK) else {
                         self.error = Some(format!(
@@ -1532,14 +1909,17 @@ impl Client {
                     };
                     self.download = Some(d);
                     self.roster_at = Roster::read(roster);
-                    // Ticks from the captured one on.
-                    for body in self.ticks.drain(..).flatten() {
-                        self.spare.push(body);
+                    self.want = capture;
+                    if !self.ever_loaded {
+                        // Ticks from the captured one on.
+                        for body in self.ticks.drain(..).flatten() {
+                            self.spare.push(body);
+                        }
+                        self.known = true;
+                        self.base = tick;
+                        self.have = tick;
+                        self.scanned = tick;
                     }
-                    self.known = true;
-                    self.base = tick;
-                    self.have = tick;
-                    self.scanned = tick;
                 }
                 let Some(d) = self.download.as_mut() else { return };
                 if d.put(index, r.0, STATE_CHUNK) {
@@ -1579,15 +1959,26 @@ impl Client {
                 }
                 self.scan();
             }
+            RESYNC => {
+                let (Some(number), Some(capture), Some(tick)) = (r.u32(), r.u32(), r.u64()) else {
+                    return;
+                };
+                let Some(check) = Check::read(&mut r) else { return };
+                // Only once, and only a resync we haven't started yet.
+                if self.ever_loaded && number > self.resync_number && capture != self.want {
+                    self.resync(number, capture, tick, &check, now, log);
+                }
+            }
             CHECK => {
                 let Some(check) = Check::read(&mut r) else { return };
-                if log.first.is_some() {
+                if self.diverged {
                     return;
                 }
                 match self.own_checks.iter().find(|c| c.tick == check.tick) {
                     Some(own) => {
-                        if let Some(d) = own.compare(&check, 0) {
+                        if let Some(d) = own.compare(&check, self.server) {
                             log.found(d, own, &check, self.player);
+                            self.diverged = true;
                         }
                     }
                     None => {
@@ -1609,6 +2000,10 @@ impl Client {
                     Some(DROPPED_SILENT) => "the server dropped this player (it went quiet for longer than the \
                                              timeout); rejoin with Net::rejoin and the token"
                         .into(),
+                    Some(DROPPED_DESYNC) => format!(
+                        "the server dropped this player: its game desynced again after {behind} resyncs \
+                         (the server allows {limit}, Net::resyncs); rejoin with Net::rejoin and the token"
+                    ),
                     Some(1) => "the server uses a different Game::seed".into(),
                     _ => "the session is full".into(),
                 });
@@ -1701,10 +2096,12 @@ impl Client {
         let base = self.base;
         let echo = self.echo;
         let first_seq = self.acked_seq;
+        let capture = self.want;
         self.begin(ORDERS);
         self.out.extend_from_slice(&have.to_le_bytes());
         self.out.extend_from_slice(&base.to_le_bytes());
         self.out.push(flags);
+        self.out.extend_from_slice(&capture.to_le_bytes());
         self.out.extend_from_slice(&echo.to_le_bytes());
         self.out.extend_from_slice(&first_seq.to_le_bytes());
         let count_at = self.out.len();
@@ -1730,6 +2127,16 @@ impl Client {
         self.new_input = false;
         self.echo = 0;
         self.last_sent = Some(now);
+    }
+
+    /// Taking the server's state again after a desync.
+    pub(super) fn resyncing(&self) -> bool {
+        self.ever_loaded && !self.loaded
+    }
+
+    /// The server's player number, which a desync with it names.
+    pub(super) fn server(&self) -> usize {
+        self.server
     }
 
     /// Records an input set before a tick that runs now: it asks for the
@@ -1934,8 +2341,8 @@ impl Net {
     pub(super) fn become_served_client(&mut self, welcome: &[u8], now: Instant) {
         let mut r = Reader(welcome);
         let _header = r.take(6);
-        let (Some(player), Some(players), Some(delay), Some(every), Some(token)) =
-            (r.u16(), r.u16(), r.u32(), r.u32(), r.u64())
+        let (Some(player), Some(players), Some(server), Some(delay), Some(every), Some(token)) =
+            (r.u16(), r.u16(), r.u16(), r.u32(), r.u32(), r.u64())
         else {
             return;
         };
@@ -1958,6 +2365,7 @@ impl Net {
         self.state = NetState::Connecting;
         let mut client = Client::new(transport, host, player, token, delay, now);
         client.stats = session.stats;
+        client.server = usize::from(server);
         self.served = Some(Served::Client(Box::new(client)));
     }
 
@@ -2023,6 +2431,15 @@ impl Net {
         let Some(Served::Client(c)) = self.served.as_mut() else {
             return;
         };
+        if c.ever_loaded {
+            // A resync: in step again from the captured tick on.
+            c.diverged = false;
+            c.own_checks.clear();
+            c.their_checks.clear();
+            self.resynced += 1;
+            self.log.first = None;
+        }
+        c.ever_loaded = true;
         c.loaded = true;
         let now = Instant::now();
         c.loaded_at = Some(now);
@@ -2049,6 +2466,7 @@ impl Net {
             sections,
             join_state,
             join_stats,
+            resynced,
             ..
         } = self;
         let Some(served) = served.as_mut() else { return };
@@ -2059,7 +2477,6 @@ impl Net {
                 EndTurn {
                     checksum_every: *checksum_every,
                     log,
-                    me: *player,
                     state_hash: state_hash.as_deref_mut(),
                     sections,
                     join_state: join_state.as_deref_mut(),
@@ -2071,15 +2488,17 @@ impl Net {
                 if every == 0 || !(tick + 1).is_multiple_of(u64::from(every)) {
                     return;
                 }
-                let check = Check::of(world, tick, 0, state_hash.as_deref_mut(), sections, log.dumps());
+                // Our resync count: the server ignores checks from before one.
+                let check = Check::of(world, tick, *resynced, state_hash.as_deref_mut(), sections, log.dumps());
                 c.begin(CHECK);
                 check.write(&mut c.out);
                 c.emit();
-                if log.first.is_none()
+                if !c.diverged
                     && let Some(at) = c.their_checks.iter().position(|t| t.tick == check.tick)
-                    && let Some(d) = check.compare(&c.their_checks[at], 0)
+                    && let Some(d) = check.compare(&c.their_checks[at], c.server)
                 {
                     log.found(d, &check, &c.their_checks[at], *player);
+                    c.diverged = true;
                 }
                 c.their_checks.retain(|t| t.tick > check.tick);
                 c.own_checks.push_back(check);
@@ -2128,7 +2547,6 @@ impl Net {
     /// goodbye; a client says goodbye.
     pub(super) fn served_drop(&mut self) {
         let timeout = self.timeout;
-        let lost = self.state == NetState::Lost;
         match self.served.as_mut() {
             Some(Served::Server(s)) => {
                 #[cfg(not(target_arch = "wasm32"))]
@@ -2155,7 +2573,9 @@ impl Net {
                 }
                 s.transport.flush(Instant::now());
             }
-            Some(Served::Client(c)) if !lost || c.loaded => {
+            // Even when lost (a load that failed its check, say): the
+            // server frees the slot at once.
+            Some(Served::Client(c)) => {
                 c.begin(BYE);
                 c.emit();
                 c.transport.flush(Instant::now());
@@ -2189,7 +2609,7 @@ fn client_ready(
         stats.tick = at;
         stats.bytes = blob.len() as u64;
         stats.download = now - c.welcomed;
-        *arrival = Some(join::Arrival::open(&blob, at)?);
+        *arrival = Some(join::Arrival::open(blob, at)?);
     }
     if !c.loaded {
         if now - c.connecting_since > timeout {
