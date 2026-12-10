@@ -26,7 +26,7 @@ use ponko::planet::{
     PlanetPatch, planet_material,
 };
 use ponko::prelude::*;
-use ponko::render::{Blend, Material, MaterialDesc, MeshData, RenderTarget, TargetCamera};
+use ponko::render::{MaterialDesc, MeshData, ModelFade, RenderTarget, TargetCamera};
 use ponko::terrain::{LargeTerrain, LargeTerrainDesc, TerrainRegion};
 
 const RADIUS: f64 = 6_371_000.0;
@@ -160,10 +160,8 @@ struct World {
     handover: Handover,
     globe: GlobeCamera,
     /// The flat side drawn here during the fade, and shown in front of the
-    /// globe on a quad in its material.
+    /// globe on a quad in its material, dithered in by a `ModelFade`.
     fade_target: RenderTarget,
-    fade_material: Material,
-    fade_desc: MaterialDesc,
     fade_quad: Entity,
     /// Space: zooming down (true) or up by itself.
     auto: Option<bool>,
@@ -216,14 +214,14 @@ fn setup(ctx: &mut Ctx) -> World {
     terrain.set_layers(ctx, FLAT);
 
     // The fade: the flat map drawn into a target, shown on a quad in front
-    // of the globe camera, as see-through as the blend says.
+    // of the globe camera. A `ModelFade` draws the share of its pixels the
+    // blend says: no material update per frame.
     let size = ctx.window_size().as_uvec2().max(UVec2::ONE);
     let fade_target = ctx.gfx.create_render_target(size.x, size.y);
-    let fade_desc = MaterialDesc::color(Color::rgba(0.0, 0.0, 0.0, 0.0))
+    let fade_desc = MaterialDesc::color(Color::BLACK)
         .with_emissive(Color::WHITE)
         .with_emissive_map(Some(fade_target.texture()))
-        .with_unlit(true)
-        .with_blend(Blend::Transparent);
+        .with_unlit(true);
     let fade_material = ctx.gfx.create_material(fade_desc);
     let quad = MeshData {
         positions: vec![
@@ -243,6 +241,7 @@ fn setup(ctx: &mut Ctx) -> World {
         Model::new(quad_mesh),
         FADE,
         ponko::render::ShadowMesh(None),
+        ModelFade(0.0),
     ));
 
     let mut globe = GlobeCamera::new(HOME, 2.2e7);
@@ -259,8 +258,6 @@ fn setup(ctx: &mut Ctx) -> World {
         handover,
         globe,
         fade_target,
-        fade_material,
-        fade_desc,
         fade_quad,
         auto: None,
         press: None,
@@ -324,7 +321,15 @@ fn frame(world: &mut World, ctx: &mut Ctx) {
     if views.blend < 1.0 {
         world.planet.update(ctx);
     }
-    world.terrain.update(ctx);
+    // During the fade the target camera draws the map: its detail follows
+    // that camera, so nothing changes when it takes over.
+    if views.blend > 0.0 && views.blend < 1.0 {
+        let mut flat = ctx.scene3d.camera;
+        views.flat.apply(&mut flat, ctx.gfx.world_origin());
+        world.terrain.update_for(ctx, &flat);
+    } else {
+        world.terrain.update(ctx);
+    }
 }
 
 /// The place under the mouse: on the globe, or on the flat map's ground
@@ -385,11 +390,8 @@ fn show(
         t.rotation = cam.rotation;
         t.scale = vec3(half_w, half_h, 1.0);
     }
-    // Only when it changes: a material update re-sorts the draws.
-    if world.fade_desc.color.a != blend {
-        world.fade_desc.color = Color::rgba(0.0, 0.0, 0.0, blend);
-        world.fade_desc.emissive = Color::rgb(blend, blend, blend);
-        ctx.gfx.update_material(world.fade_material, world.fade_desc);
+    if let Some(fade) = ctx.world.get_mut::<ModelFade>(world.fade_quad) {
+        *fade = ModelFade::incoming(blend);
     }
 }
 

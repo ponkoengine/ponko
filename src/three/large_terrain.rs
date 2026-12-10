@@ -778,14 +778,49 @@ impl LargeTerrain {
     /// # }
     /// ```
     pub fn update_from(&mut self, ctx: &mut Ctx, eye: Vec3) {
+        let height = ctx.window_size().y;
+        let fov = ctx.scene3d.camera.fov_y;
+        self.update_seen(ctx, eye, fov, height);
+    }
+
+    /// [`update`](Self::update) for `camera` instead of the 3D camera: its
+    /// position, its `fov_y` and the height of its part of the window choose
+    /// the detail. For a terrain another camera draws, such as a
+    /// [`TargetCamera`](crate::render::TargetCamera)'s, a camera fading in
+    /// over the main one (the flat side of a
+    /// [`Handover`](crate::planet::Handover), whose main camera still
+    /// shows the globe) or a split screen's: the tiles are those that
+    /// camera needs, so when it takes over as the main camera nothing
+    /// changes. A copy of the main camera keeps its window; give a camera
+    /// that fills a render target of another size the same field of view
+    /// it is drawn with.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, terrain: &mut ponko::terrain::LargeTerrain, views: &ponko::planet::HandoverViews) {
+    /// // The flat map's camera, drawn into a target while the globe fades out.
+    /// let mut flat = ctx.scene3d.camera;
+    /// views.flat.apply(&mut flat, ctx.gfx.world_origin());
+    /// terrain.update_for(ctx, &flat);
+    /// # }
+    /// ```
+    pub fn update_for(&mut self, ctx: &mut Ctx, camera: &crate::three::Camera3D) {
+        let height = camera.viewport().y;
+        let height = if height > 0.0 { height } else { ctx.window_size().y };
+        self.update_seen(ctx, camera.position, camera.fov_y, height);
+    }
+
+    /// The update for an eye at `eye` seeing `fov` (radians) over `height`
+    /// pixels.
+    fn update_seen(&mut self, ctx: &mut Ctx, eye: Vec3, fov: f32, height: f32) {
         let start = crate::perf::Instant::now();
         self.frame += 1;
         let frame = self.frame;
         // The engine's origin moved every tile's transform with it already.
         self.engine_origin = ctx.gfx.world_origin().position();
         let world_eye = (self.total_origin() + eye.as_dvec3()).as_vec3();
-        let height = ctx.window_size().y.max(1.0);
-        let fov = ctx.scene3d.camera.fov_y.clamp(1e-3, 3.1);
+        let height = height.max(1.0);
+        let fov = fov.clamp(1e-3, 3.1);
         // Pixels per world unit of error, one unit from the eye.
         let pixels = height / (2.0 * (fov * 0.5).tan());
         self.collect_built();
