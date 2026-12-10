@@ -17704,12 +17704,14 @@ pub fn ponko::terrain::LargeTerrain::layers(&self) -> ponko::camera::RenderLayer
 pub fn ponko::terrain::LargeTerrain::new(ponko::terrain::LargeTerrainDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [f32]) + core::marker::Send + core::marker::Sync + 'static) -> Self
 pub fn ponko::terrain::LargeTerrain::normal_at(&self, f32, f32) -> core::option::Option<glam::f32::vec3::Vec3>
 pub fn ponko::terrain::LargeTerrain::offset(&self) -> glam::f32::vec3::Vec3
+pub fn ponko::terrain::LargeTerrain::refresh_region(&mut self, &ponko::prelude::Ctx, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2)
 pub fn ponko::terrain::LargeTerrain::set_layers(&mut self, &mut ponko::prelude::Ctx, ponko::camera::RenderLayers)
 pub fn ponko::terrain::LargeTerrain::set_offset(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
 pub fn ponko::terrain::LargeTerrain::stats(&self) -> ponko::terrain::LargeTerrainStats
 pub fn ponko::terrain::LargeTerrain::try_new(ponko::terrain::LargeTerrainDesc, ponko::render::Material, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [f32]) + core::marker::Send + core::marker::Sync + 'static) -> core::result::Result<Self, ponko::error::Error>
 pub fn ponko::terrain::LargeTerrain::update(&mut self, &mut ponko::prelude::Ctx)
 pub fn ponko::terrain::LargeTerrain::update_from(&mut self, &mut ponko::prelude::Ctx, glam::f32::vec3::Vec3)
+pub fn ponko::terrain::LargeTerrain::with_colors(self, u32, impl core::ops::function::Fn(&ponko::terrain::TerrainRegion, &mut [u8]) + core::marker::Send + core::marker::Sync + 'static) -> Self
 impl core::fmt::Debug for ponko::terrain::LargeTerrain
 pub fn ponko::terrain::LargeTerrain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub struct ponko::terrain::LargeTerrainDesc
@@ -17739,6 +17741,7 @@ pub fn ponko::terrain::LargeTerrainDesc::fmt(&self, &mut core::fmt::Formatter<'_
 impl core::marker::Copy for ponko::terrain::LargeTerrainDesc
 impl core::marker::StructuralPartialEq for ponko::terrain::LargeTerrainDesc
 #[non_exhaustive] pub struct ponko::terrain::LargeTerrainStats
+pub ponko::terrain::LargeTerrainStats::builds: u64
 pub ponko::terrain::LargeTerrainStats::cpu_bytes: u64
 pub ponko::terrain::LargeTerrainStats::drawn: usize
 pub ponko::terrain::LargeTerrainStats::finest_level: u32
@@ -17746,6 +17749,8 @@ pub ponko::terrain::LargeTerrainStats::frees: u32
 pub ponko::terrain::LargeTerrainStats::gpu_bytes: u64
 pub ponko::terrain::LargeTerrainStats::loaded: usize
 pub ponko::terrain::LargeTerrainStats::loading: usize
+pub ponko::terrain::LargeTerrainStats::refreshing: usize
+pub ponko::terrain::LargeTerrainStats::swaps: u32
 pub ponko::terrain::LargeTerrainStats::update_ms: f32
 pub ponko::terrain::LargeTerrainStats::uploads: u32
 impl core::clone::Clone for ponko::terrain::LargeTerrainStats

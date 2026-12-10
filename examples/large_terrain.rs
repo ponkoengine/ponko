@@ -1,11 +1,15 @@
 //! A procedural world 256 km across, drawn by one `LargeTerrain`: a
 //! quadtree of terrain tiles 12 levels deep (heights down to 2 m apart),
-//! built on worker threads around the camera and freed behind it.
+//! built on worker threads around the camera and freed behind it. Each
+//! tile, at every level, is painted with a colour image of its own (fields
+//! and woods from a function), and C digs a crater ahead of the camera:
+//! the tiles over it, at every level, are built again and swapped in.
 //!
 //!   `cargo run --release --example large_terrain --features 3d`
 //!
 //! The camera flies on by itself; the arrows steer, W and S change speed,
-//! Q and E go down and up. `SHOT=path.png` saves frame 600 and quits.
+//! Q and E go down and up, C digs. `SHOT=path.png` digs a crater ahead at
+//! frame 560, saves frame 600 and quits.
 //!
 //! `BENCH=1` flies a fixed path for 3000 frames, the same distance each
 //! frame whatever the frame time (`BENCH_STEP` metres, default 5.7: 340 m/s
@@ -13,6 +17,8 @@
 //! prints the frame-time percentiles, the terrain's memory, its uploads and
 //! the worst frame, and quits. `BENCH_ERROR` sets the screen error in pixels
 //! (default 2).
+
+use std::sync::{Arc, RwLock};
 
 use ponko::prelude::*;
 use ponko::render::{MaterialDesc, Sky};
@@ -49,21 +55,72 @@ fn height(x: f32, z: f32) -> f32 {
     h + ridge.powi(4) * 1400.0
 }
 
-fn fill(region: &TerrainRegion, out: &mut [f32]) {
+/// Craters dug so far: centre (x, z), radius and depth. The fill
+/// functions read them on the worker threads.
+type Craters = Arc<RwLock<Vec<(Vec2, f32, f32)>>>;
+
+/// How far `craters` lower the ground at `p`, and how close it is to a
+/// crater's middle (0 outside them all, 1 at a middle).
+fn dug(craters: &[(Vec2, f32, f32)], p: Vec2) -> (f32, f32) {
+    let (mut depth, mut inside) = (0.0, 0.0f32);
+    for &(at, radius, d) in craters {
+        let t = 1.0 - p.distance(at) / radius;
+        if t > 0.0 {
+            // A bowl, with a rim thrown up around it.
+            depth += d * (t * std::f32::consts::FRAC_PI_2).sin();
+            inside = inside.max(t);
+        } else if t > -0.4 {
+            depth -= d * 0.15 * (1.0 + t / 0.4) * (-t / 0.4);
+        }
+    }
+    (depth, inside)
+}
+
+fn fill(craters: &Craters, region: &TerrainRegion, out: &mut [f32]) {
+    let craters = craters.read().unwrap();
     let n = region.count();
     for (k, h) in out.iter_mut().enumerate() {
         let p = region.point(k % n, k / n);
-        *h = height(p.x, p.y);
+        *h = height(p.x, p.y) - dug(&craters, p).0;
     }
 }
 
-/// The ground's colors from its height and slope: grass, rock, snow.
+/// Land cover: a patchwork of fields 300 to 600 m across in four crops,
+/// woods where a slow noise is high, and bare earth in the craters.
+fn paint(craters: &Craters, region: &TerrainRegion, out: &mut [u8]) {
+    const CROPS: [[f32; 3]; 4] = [
+        [0.55, 0.62, 0.30],
+        [0.80, 0.72, 0.42],
+        [0.42, 0.55, 0.25],
+        [0.62, 0.52, 0.34],
+    ];
+    let craters = craters.read().unwrap();
+    let n = region.count();
+    for (k, pixel) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let p = region.point(k % n, k / n);
+        let field = noise((p.x / 450.0).floor() + 0.5, (p.y / 380.0).floor() + 0.5);
+        let mut c = CROPS[((field * 4.0) as usize).min(3)];
+        let wood = noise(p.x / 2500.0 + 3.1, p.y / 2500.0 - 1.7);
+        if wood > 0.62 {
+            c = [0.25, 0.36, 0.18];
+        }
+        let inside = dug(&craters, p).1;
+        if inside > 0.0 {
+            c = [0.36, 0.30, 0.25];
+        }
+        let srgb = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u8;
+        *pixel = [srgb(c[0]), srgb(c[1]), srgb(c[2]), 255];
+    }
+}
+
+/// The ground's colors: the tile's own colours (`s.albedo`, its colour
+/// image) on gentle ground, rock on steep ground, snow high up.
 const GROUND: &str = "
 fn surface(s: Surface) -> Surface {
     var out = s;
     let steep = 1.0 - s.normal.y;
     let grain = noise2(s.world.xz * 0.35) * 0.5 + noise2(s.world.xz * 0.002) * 0.5;
-    let grass = mix(vec3<f32>(0.20, 0.36, 0.13), vec3<f32>(0.33, 0.42, 0.18), grain);
+    let grass = s.albedo * (0.45 + 0.25 * grain);
     let rock = mix(vec3<f32>(0.33, 0.31, 0.29), vec3<f32>(0.48, 0.46, 0.43), grain);
     var c = mix(grass, rock, smoothstep(0.18, 0.32, steep));
     let snow_line = 1100.0 + grain * 200.0;
@@ -107,6 +164,10 @@ fn main() {
         .with_max_uploads(4)
         .with_max_screen_error(error);
     let mut terrain: Option<LargeTerrain> = None;
+    let craters = Craters::default();
+    // Frames from each dig to its swap.
+    let mut dug_at: Option<u64> = None;
+    let mut swaps_after: Vec<u64> = Vec::new();
     let (mut yaw, mut speed, mut altitude) = (std::f32::consts::FRAC_PI_4, 340.0f32, 300.0f32);
     let mut stats = Bench::default();
     Game::new("Ponko: large terrain", WINDOW.0, WINDOW.1)
@@ -150,9 +211,32 @@ fn main() {
                 let ground = ctx
                     .gfx
                     .create_material(MaterialDesc::color(Color::WHITE).with_shader(shader));
-                LargeTerrain::new(desc, ground, fill)
+                let (heights, colors) = (craters.clone(), craters.clone());
+                LargeTerrain::new(desc, ground, move |r: &TerrainRegion, out: &mut [f32]| {
+                    fill(&heights, r, out)
+                })
+                .with_colors(64, move |r: &TerrainRegion, out: &mut [u8]| paint(&colors, r, out))
             });
+            // C (or the screenshot's frame 560, or every 500 frames of the
+            // bench): a crater on the ground 500 m ahead.
+            let frame = ctx.time.frame();
+            let dig = ctx.input.key_pressed(Key::C)
+                || (shot.is_some() && frame == 560)
+                || (bench && frame > 0 && frame.is_multiple_of(500));
+            if dig {
+                let ahead = ctx.scene3d.camera.position + rotation * Vec3::NEG_Z * 500.0;
+                let at = vec2(ahead.x, ahead.z);
+                craters.write().unwrap().push((at, 90.0, 35.0));
+                // The rim reaches 40% past the radius.
+                terrain.refresh_region(ctx, at - Vec2::splat(130.0), at + Vec2::splat(130.0));
+                dug_at = Some(frame);
+            }
             terrain.update(ctx);
+            if terrain.stats().swaps > 0
+                && let Some(at) = dug_at.take()
+            {
+                swaps_after.push(ctx.time.frame() - at);
+            }
 
             if bench {
                 let now = ponko::perf::Instant::now();
@@ -167,6 +251,10 @@ fn main() {
                 stats.most_gpu = stats.most_gpu.max(t.gpu_bytes);
                 if ctx.time.frame() as usize == FRAMES {
                     report(&stats, terrain, step, ctx);
+                    println!(
+                        "craters: {} dug, swapped in {swaps_after:?} frames after",
+                        swaps_after.len()
+                    );
                     ctx.quit();
                 }
             }
