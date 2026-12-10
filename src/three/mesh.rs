@@ -357,6 +357,28 @@ impl MeshData {
         self.indices.as_chunks::<3>().0
     }
 
+    /// The largest side of the box around the corners: the mesh's size, as
+    /// [`LodGroup::size`](crate::render::LodGroup::size) takes it and as
+    /// [`SimplifyOptions::max_error`](crate::render::SimplifyOptions::max_error)
+    /// measures against. 0 without corners.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// assert_eq!(ponko::render::MeshData::cube(2.0).extent(), 2.0);
+    /// assert_eq!(ponko::render::MeshData::default().extent(), 0.0);
+    /// ```
+    #[must_use]
+    pub fn extent(&self) -> f32 {
+        let Some(&first) = self.positions.first() else {
+            return 0.0;
+        };
+        let (min, max) = self
+            .positions
+            .iter()
+            .fold((first, first), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        (max - min).max_element()
+    }
+
     /// Checks the data fits together: whole triangles, indices in range,
     /// one normal and texture coordinate per corner when given, and finite
     /// numbers.
@@ -462,6 +484,51 @@ impl MeshData {
         let center = (min + max) / 2.0;
         let radius = self.positions.iter().map(|p| p.distance(center)).fold(0.0, f32::max);
         (center, radius)
+    }
+
+    /// The corners `indices` use, in the order they are first used, with
+    /// all their attributes (`normals` in place of the mesh's own when
+    /// given), and `indices` renumbered to them: a level of detail of the
+    /// mesh as a mesh of its own. `indices` must be within the corners.
+    pub(crate) fn subset(&self, indices: &[u32], normals: Option<&[Vec3]>) -> MeshData {
+        fn pick<T: Copy>(from: &[T], order: &[usize]) -> Vec<T> {
+            if from.is_empty() {
+                Vec::new()
+            } else {
+                order.iter().map(|&i| from[i]).collect()
+            }
+        }
+        let mut remap = vec![u32::MAX; self.positions.len()];
+        let mut order: Vec<usize> = Vec::new();
+        let indices: Vec<u32> = indices
+            .iter()
+            .map(|&i| {
+                let slot = &mut remap[i as usize];
+                if *slot == u32::MAX {
+                    *slot = order.len() as u32;
+                    order.push(i as usize);
+                }
+                *slot
+            })
+            .collect();
+        MeshData {
+            positions: pick(&self.positions, &order),
+            normals: pick(normals.unwrap_or(&self.normals), &order),
+            uvs: pick(&self.uvs, &order),
+            indices,
+            colors: pick(&self.colors, &order),
+            uvs1: pick(&self.uvs1, &order),
+            joints: pick(&self.joints, &order),
+            weights: pick(&self.weights, &order),
+            morph_targets: self
+                .morph_targets
+                .iter()
+                .map(|t| {
+                    MorphTarget::new(t.name.clone(), pick(&t.positions, &order)).with_normals(pick(&t.normals, &order))
+                })
+                .collect(),
+            morph_frames: self.morph_frames.clone(),
+        }
     }
 
     /// Normals for every corner, averaged from the triangles around it,

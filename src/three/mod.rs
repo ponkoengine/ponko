@@ -79,7 +79,9 @@ pub use gi::GlobalIllumination;
 #[cfg(feature = "window")]
 pub(crate) use gi::MAX_GI_PROBES_PER_FRAME;
 pub use ik::{look_at_joint, two_bone_ik};
-pub use lod::{LodFadeTime, LodGroup, LodHysteresis, LodLevel, LodPick, LodRenderer, LodSettings, LodShadow};
+pub use lod::{
+    LodFadeTime, LodGroup, LodHysteresis, LodLevel, LodPick, LodRenderer, LodSettings, LodShadow, MeshLevel, MeshLevels,
+};
 pub use retarget::{HumanBone, HumanoidMap, RetargetError, Retargeter};
 mod animated_material;
 pub(crate) mod lights;
@@ -137,6 +139,10 @@ mod far_cells;
 mod far_terrain;
 mod large_terrain;
 pub use far_cells::FarCellBuilder;
+#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
+mod simplify;
+#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
+pub use simplify::{SimplifiedMesh, SimplifyOptions};
 mod shader_status;
 pub(crate) use crate::render::{ShaderDiagnostic, ShaderKind};
 pub(crate) use shader_status::{COMPUTE_STAND_IN, EFFECT_STAND_IN};
@@ -1817,6 +1823,10 @@ pub(crate) struct Assets3D {
     pub loaded_clips: std::collections::HashMap<crate::assets::Origin, Vec<AnimationClip>>,
     /// The joints of skinned glTF files, by where they were found (file or asset source).
     pub loaded_skeletons: std::collections::HashMap<crate::assets::Origin, Skeleton>,
+    /// The levels of detail of glTF files loaded with
+    /// `Graphics::load_mesh_levels`, by where they were found; the first
+    /// level is the file's mesh in `loaded`.
+    pub loaded_levels: std::collections::HashMap<crate::assets::Origin, MeshLevels>,
     /// The lights and cameras glTF files place, by where they were found.
     pub loaded_placed: std::collections::HashMap<crate::assets::Origin, (Vec<ModelLight>, Vec<ModelCamera>)>,
     /// Meshes set to cast no shadow (`Graphics::set_mesh_shadows`), by id;

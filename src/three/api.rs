@@ -13,6 +13,10 @@ use super::{
     TextureMap, gltf, linear,
 };
 use crate::gfx::Graphics;
+
+/// A level of detail's index ranges, each with its material's index in
+/// the file.
+type LevelParts = Vec<(Range<u32>, usize)>;
 use crate::{assets, ctx::Ctx};
 use ponko_ecs::World;
 
@@ -1534,6 +1538,110 @@ impl Graphics {
         self.load_mesh_from(path).map(|(mesh, _)| mesh)
     }
 
+    /// Loads a glTF model as [`load_mesh`](Self::load_mesh) does, with the
+    /// levels of detail `ponko cook` made of it (its `"lods"` setting in
+    /// `cook.json`): the full mesh first (the same [`Mesh`] `load_mesh`
+    /// returns), then each cheaper level with the same materials, and how
+    /// far each level's surface moved. A file without levels (one not
+    /// cooked, as while a game runs its source assets) gives the full mesh
+    /// alone, so the same code works before and after cooking.
+    /// [`MeshLevels::lod_group`](crate::render::MeshLevels::lod_group)
+    /// turns them into a [`LodGroup`](crate::render::LodGroup) with
+    /// switch distances worked out from each level's error and the mesh's
+    /// size, and that group's
+    /// [`instance_levels`](crate::render::LodGroup::instance_levels) into
+    /// the levels of an instance batch.
+    ///
+    /// Loading the same file again returns the same meshes. The levels are
+    /// made when this is first called for a file: a file loaded with
+    /// `load_mesh` first is read again then. [`unload_mesh`](Self::unload_mesh)
+    /// frees them with the full mesh. A file changed on disk while the game
+    /// runs reloads its full mesh but keeps its old levels.
+    ///
+    /// ```no_run
+    /// # use ponko::prelude::*;
+    /// Game::new("Town", 1280, 720).run(|ctx| {
+    ///     let house = ctx.gfx.load_mesh_levels("models/house.glb");
+    ///     ctx.world.spawn((ponko::d3::Transform::default(), house.lod_group()));
+    /// });
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// As [`load_mesh`](Self::load_mesh) does.
+    #[track_caller]
+    pub fn load_mesh_levels(&mut self, path: &str) -> crate::render::MeshLevels {
+        self.try_load_mesh_levels(path).or_panic()
+    }
+
+    /// [`load_mesh_levels`](Self::load_mesh_levels) with errors as values.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`try_load_mesh`](Self::try_load_mesh), and
+    /// [`Decode`](crate::error::ErrorKind::Decode) for levels that don't fit
+    /// the mesh they belong to.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    ///     let err = ctx.gfx.try_load_mesh_levels("models/missing.glb").unwrap_err();
+    ///     assert_eq!(err.kind(), ErrorKind::NotFound);
+    /// });
+    /// ```
+    pub fn try_load_mesh_levels(&mut self, path: &str) -> Result<crate::render::MeshLevels, crate::error::Error> {
+        if let Some(origin) = self.asset_sources.locate(path)
+            && let Some(levels) = self.assets3d.loaded_levels.get(&origin)
+            && levels.levels.iter().all(|l| self.is_live(l.mesh))
+        {
+            return Ok(levels.clone());
+        }
+        let found = self.asset_sources.find(path)?;
+        let file = found.origin.clone();
+        let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
+        let (mut loaded, image_keys) = self.decode_gltf(path, &bytes)?;
+        let cheaper = std::mem::take(&mut loaded.levels);
+        let size = loaded.data.extent();
+        // Each level's corners and parts, before `loaded` goes to make
+        // the full mesh.
+        let made: Vec<(MeshData, LevelParts, f32)> = cheaper
+            .into_iter()
+            .map(|level| (loaded.data.subset(&level.indices, None), level.parts, level.error))
+            .collect();
+        let skin = loaded
+            .skin
+            .as_ref()
+            .map(|s| (s.joints.clone(), s.slots.clone(), s.inverse_binds.clone()));
+        let morph_defaults = loaded.morph_defaults.clone();
+        let full = match self.assets3d.loaded.get(&file).copied().filter(|m| self.is_live(*m)) {
+            Some(mesh) => mesh,
+            None => self.mesh_from_loaded(path, file.clone(), loaded, image_keys),
+        };
+        let materials = self.assets3d.file_materials.get(&file).cloned().unwrap_or_default();
+        let mut levels = vec![crate::render::MeshLevel::new(full, 0.0)];
+        // Levels made before whose meshes were freed since: free the rest.
+        if let Some(old) = self.assets3d.loaded_levels.remove(&file) {
+            for level in old.levels.into_iter().skip(1) {
+                self.free(level.mesh);
+            }
+        }
+        for (data, parts, error) in made {
+            let parts: Vec<(Range<u32>, Material)> = parts
+                .into_iter()
+                .filter_map(|(range, m)| Some((range, *materials.get(m)?)))
+                .collect();
+            let skin = skin
+                .as_ref()
+                .map(|(joints, slots, binds)| MeshSkin::new(joints.clone(), slots.clone(), binds.clone(), &data));
+            let mesh = self.mesh_from_parts(&data, &parts, skin, morph_defaults.clone());
+            self.asset_ledger.own(crate::inventory::AssetClass::Mesh, mesh.id, path);
+            levels.push(crate::render::MeshLevel::new(mesh, error));
+        }
+        let levels = crate::render::MeshLevels::new(size, levels);
+        self.assets3d.loaded_levels.insert(file, levels.clone());
+        Ok(levels)
+    }
+
     /// Loads (or returns the cached) mesh `path`, and says where it was
     /// found: the key of its skeleton, clips and materials.
     pub(crate) fn load_mesh_from(&mut self, path: &str) -> Result<(Mesh, assets::Origin), crate::error::Error> {
@@ -2003,6 +2111,11 @@ impl Graphics {
             return false;
         };
         let mesh = self.assets3d.loaded.get(&file).copied();
+        if let Some(levels) = self.assets3d.loaded_levels.remove(&file) {
+            for level in levels.levels.into_iter().skip(1) {
+                self.free(level.mesh);
+            }
+        }
         let materials = self.assets3d.file_materials.remove(&file);
         let textures = self.assets3d.file_textures.remove(&file);
         if mesh.is_none() && materials.is_none() && textures.is_none() {

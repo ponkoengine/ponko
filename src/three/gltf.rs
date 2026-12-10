@@ -51,11 +51,31 @@ pub(crate) struct Loaded {
     /// Lights (`KHR_lights_punctual`) and cameras its scene places.
     pub lights: Vec<ModelLight>,
     pub cameras: Vec<ModelCamera>,
+    /// The levels of detail `ponko cook` made of it
+    /// ([`gltf_ext::MESH_LEVELS`]), cheapest last: empty when it has none.
+    pub levels: Vec<LoadedLevel>,
     /// What loading it left out (optional extensions it doesn't read, and
     /// the like), each already reported.
     #[cfg_attr(not(test), expect(dead_code, reason = "reported as the file loads; tests read them"))]
     pub warnings: Vec<String>,
 }
+
+/// One level of detail of a [`Loaded`] file: triangles of its corners.
+pub(crate) struct LoadedLevel {
+    /// Into [`Loaded::data`]'s corners.
+    pub indices: Vec<u32>,
+    /// Index ranges of `indices`, each with its material, as
+    /// [`Loaded::parts`].
+    pub parts: Vec<(Range<u32>, usize)>,
+    /// How far its surface is from the full mesh's at most, in the file's
+    /// space (the scene's node scales applied).
+    pub error: f32,
+}
+
+/// A primitive's place among one material's triangles while a file is
+/// walked: the range of its full triangles' indices, and its levels'
+/// indices (into the material's corners) with their errors.
+type PrimitiveLevels = (Range<usize>, Vec<(Vec<u32>, f32)>);
 
 pub(crate) struct LoadedSkin {
     pub joints: std::sync::Arc<[SkeletonJoint]>,
@@ -306,6 +326,8 @@ struct Walk {
     default_material: usize,
     rig: Option<Rig>,
     by_material: Vec<(usize, MeshData)>,
+    /// For each of `by_material`, its primitives' levels of detail.
+    levels: Vec<Vec<PrimitiveLevels>>,
     /// For each of `by_material`, the sum of its primitives' node scales
     /// and their count: a volume's thickness is in mesh units, and the
     /// node's scale is baked into the merged mesh.
@@ -488,6 +510,7 @@ impl Walk {
             default_material,
             rig,
             by_material: Vec::new(),
+            levels: Vec::new(),
             node_scales: Vec::new(),
             defaults: Vec::new(),
             lights: Vec::new(),
@@ -537,6 +560,7 @@ impl Walk {
                 Some(i) => i,
                 None => {
                     self.by_material.push((material, MeshData::default()));
+                    self.levels.push(Vec::new());
                     self.node_scales.push((0.0, 0));
                     self.by_material.len() - 1
                 }
@@ -553,8 +577,39 @@ impl Walk {
             scales.1 += 1;
             let out = &mut self.by_material[at].1;
             let before = out.positions.len();
+            let first_index = out.indices.len();
             append(out, &primitive, &self.prepared.buffers, &part, name)?;
-            added = added.saturating_add(out.positions.len() - before);
+            let appended = out.positions.len() - before;
+            added = added.saturating_add(appended);
+            let mut levels = if primitive.mode() == gltf::mesh::Mode::Triangles {
+                gltf_ext::mesh_levels(
+                    &self.prepared.json,
+                    gltf,
+                    &self.prepared.buffers,
+                    (mesh.index(), primitive.index()),
+                    appended,
+                    name,
+                )?
+            } else {
+                Vec::new()
+            };
+            // Into the material's corners, turned as `append` turns
+            // mirrored triangles, the errors scaled as the node scales.
+            let flips = matrix.determinant() < 0.0;
+            let scale = Mat3::from_mat4(node.matrix)
+                .to_cols_array_2d()
+                .map(|c| Vec3::from(c).length());
+            let scale = scale.into_iter().fold(0.0, f32::max);
+            for (indices, error) in &mut levels {
+                for tri in indices.as_chunks_mut::<3>().0 {
+                    *tri = tri.map(|i| i + before as u32);
+                    if flips {
+                        tri.swap(1, 2);
+                    }
+                }
+                *error *= scale;
+            }
+            self.levels[at].push((first_index..out.indices.len(), levels));
             if added >= corners {
                 return Ok(false);
             }
@@ -653,6 +708,7 @@ impl Walk {
             default_material,
             rig,
             by_material,
+            levels: primitive_levels,
             node_scales,
             defaults,
             lights,
@@ -682,6 +738,7 @@ impl Walk {
             }
         }
 
+        let levels = merge_levels(&by_material, &primitive_levels);
         let (mut data, parts) = merge_by_material(by_material);
         // Importer-authored in-between frames are ordinary glTF targets plus
         // a channel mapping in mesh extras. Resolve indices after name merging.
@@ -760,9 +817,45 @@ impl Walk {
             morph_defaults,
             lights,
             cameras,
+            levels,
             warnings,
         })
     }
+}
+
+/// The levels of detail of a file walked into `by_material`, as
+/// [`merge_by_material`] puts the materials together: level `k` holds each
+/// primitive's level `k`, its cheapest where it has fewer, or its full
+/// triangles where it has none. Empty when no primitive has levels.
+fn merge_levels(by_material: &[(usize, MeshData)], primitives: &[Vec<PrimitiveLevels>]) -> Vec<LoadedLevel> {
+    let count = primitives.iter().flatten().map(|(_, l)| l.len()).max().unwrap_or(0);
+    (0..count)
+        .map(|k| {
+            let mut level = LoadedLevel {
+                indices: Vec::new(),
+                parts: Vec::with_capacity(by_material.len()),
+                error: 0.0,
+            };
+            let mut base = 0u32;
+            for ((material, data), prims) in by_material.iter().zip(primitives) {
+                let first = level.indices.len() as u32;
+                for (full, levels) in prims {
+                    match levels.get(k).or(levels.last()) {
+                        Some((indices, error)) => {
+                            level.indices.extend(indices.iter().map(|i| i + base));
+                            level.error = level.error.max(*error);
+                        }
+                        None => level
+                            .indices
+                            .extend(data.indices[full.clone()].iter().map(|i| i + base)),
+                    }
+                }
+                level.parts.push((first..level.indices.len() as u32, *material));
+                base += data.positions.len() as u32;
+            }
+            level
+        })
+        .collect()
 }
 
 /// One node of a file's scene, read on its own by [`load_nodes`].

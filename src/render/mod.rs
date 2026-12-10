@@ -783,10 +783,10 @@ pub use crate::three::{
     FarCellBuilder, GlobalIllumination, GpuBuffer, GraphicsQuality, Icon, IconPart, InstanceBatch,
     InstanceBatchOptions, InstanceLevel, LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis, LodLevel,
     LodPick, LodRenderer, LodSettings, LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, Material, MaterialDesc,
-    MaterialInputs, Mesh, MeshCost, MeshData, Model, ModelCamera, ModelEmissive, ModelLight, ModelLightKind,
-    ModelMaterial, ModelMaterials, ModelProjection, Post, PostVolume, Readback, ReceivesDecals, RenderPasses,
-    RenderTarget, SceneSettings, ScreenEffect, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader,
-    SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod, SweepOptions, TargetCamera,
+    MaterialInputs, Mesh, MeshCost, MeshData, MeshLevel, MeshLevels, Model, ModelCamera, ModelEmissive, ModelLight,
+    ModelLightKind, ModelMaterial, ModelMaterials, ModelProjection, Post, PostVolume, Readback, ReceivesDecals,
+    RenderPasses, RenderTarget, SceneSettings, ScreenEffect, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky,
+    SkyShader, SplitToning, Stencil, StencilCompare, StencilFace, StencilOp, StreamedLod, SweepOptions, TargetCamera,
     TargetEffect, TextureMap, TextureTransform, TextureTransformOverrides, Tonemap,
 };
 #[cfg(feature = "3d")]
@@ -804,6 +804,8 @@ pub use crate::three::{ExtractionBench, ExtractionSample};
 pub use crate::three::{InstanceCell, InstanceCellData};
 #[cfg(feature = "3d")]
 pub use crate::three::{MaterialLayers, Transmission};
+#[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]
+pub use crate::three::{SimplifiedMesh, SimplifyOptions};
 
 /// Shared additive JSON shape for the inspector and frame benchmarks.
 pub(crate) fn state_changes_json(changes: Option<[u32; 5]>) -> serde_json::Value {
