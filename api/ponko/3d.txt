@@ -1572,6 +1572,25 @@ pub fn ponko::attach::Attached3D::serialize<__S>(&self, __S) -> core::result::Re
 impl<'de> serde_core::de::Deserialize<'de> for ponko::attach::Attached3D
 pub fn ponko::attach::Attached3D::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 pub mod ponko::audio
+#[non_exhaustive] pub enum ponko::audio::AmbientShape
+pub ponko::audio::AmbientShape::Point(glam::f64::dvec3::DVec3)
+pub ponko::audio::AmbientShape::Polyline(alloc::vec::Vec<glam::f64::dvec3::DVec3>)
+pub ponko::audio::AmbientShape::Region
+pub ponko::audio::AmbientShape::Region::max: glam::f64::dvec3::DVec3
+pub ponko::audio::AmbientShape::Region::min: glam::f64::dvec3::DVec3
+impl ponko::audio::AmbientShape
+pub fn ponko::audio::AmbientShape::line(glam::f64::dvec3::DVec3, glam::f64::dvec3::DVec3) -> Self
+pub fn ponko::audio::AmbientShape::nearest(&self, glam::f64::dvec3::DVec3) -> glam::f64::dvec3::DVec3
+pub const fn ponko::audio::AmbientShape::point(glam::f64::dvec3::DVec3) -> Self
+pub fn ponko::audio::AmbientShape::polyline(impl core::convert::Into<alloc::vec::Vec<glam::f64::dvec3::DVec3>>) -> Self
+pub fn ponko::audio::AmbientShape::region(glam::f64::dvec3::DVec3, glam::f64::dvec3::DVec3) -> Self
+impl core::clone::Clone for ponko::audio::AmbientShape
+pub fn ponko::audio::AmbientShape::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::audio::AmbientShape
+pub fn ponko::audio::AmbientShape::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::audio::AmbientShape
+pub fn ponko::audio::AmbientShape::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::audio::AmbientShape
 #[non_exhaustive] pub enum ponko::audio::AudioDeviceEvent
 pub ponko::audio::AudioDeviceEvent::Lost(alloc::string::String)
 pub ponko::audio::AudioDeviceEvent::Switched(alloc::string::String)
@@ -1678,7 +1697,70 @@ impl core::hash::Hash for ponko::audio::Quantize
 pub fn ponko::audio::Quantize::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::audio::Quantize
 impl core::marker::StructuralPartialEq for ponko::audio::Quantize
+#[non_exhaustive] pub struct ponko::audio::AmbientEmitter
+pub ponko::audio::AmbientEmitter::priority: u8
+pub ponko::audio::AmbientEmitter::settings: ponko::d3::AudioSettings
+pub ponko::audio::AmbientEmitter::shape: ponko::audio::AmbientShape
+pub ponko::audio::AmbientEmitter::sound: ponko::audio::Sound
+impl ponko::audio::AmbientEmitter
+pub fn ponko::audio::AmbientEmitter::new(ponko::audio::Sound, ponko::audio::AmbientShape) -> Self
+pub fn ponko::audio::AmbientEmitter::with_priority(self, u8) -> Self
+pub fn ponko::audio::AmbientEmitter::with_settings(self, ponko::d3::AudioSettings) -> Self
+impl core::clone::Clone for ponko::audio::AmbientEmitter
+pub fn ponko::audio::AmbientEmitter::clone(&self) -> Self
+impl core::fmt::Debug for ponko::audio::AmbientEmitter
+pub fn ponko::audio::AmbientEmitter::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct ponko::audio::AmbientHeard
+pub ponko::audio::AmbientHeard::distance: f64
+pub ponko::audio::AmbientHeard::gain: f32
+pub ponko::audio::AmbientHeard::nearest: glam::f64::dvec3::DVec3
+pub ponko::audio::AmbientHeard::pan: f32
+pub ponko::audio::AmbientHeard::voice: ponko::audio::Playing
+impl core::clone::Clone for ponko::audio::AmbientHeard
+pub fn ponko::audio::AmbientHeard::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::audio::AmbientHeard
+pub fn ponko::audio::AmbientHeard::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::audio::AmbientHeard
+pub fn ponko::audio::AmbientHeard::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::audio::AmbientHeard
+impl core::marker::StructuralPartialEq for ponko::audio::AmbientHeard
+pub struct ponko::audio::AmbientId
+impl core::clone::Clone for ponko::audio::AmbientId
+pub fn ponko::audio::AmbientId::clone(&self) -> Self
+impl core::cmp::Eq for ponko::audio::AmbientId
+impl core::cmp::PartialEq for ponko::audio::AmbientId
+pub fn ponko::audio::AmbientId::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::audio::AmbientId
+pub fn ponko::audio::AmbientId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::audio::AmbientId
+pub fn ponko::audio::AmbientId::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::audio::AmbientId
+impl core::marker::StructuralPartialEq for ponko::audio::AmbientId
+#[non_exhaustive] pub struct ponko::audio::AmbientStats
+pub ponko::audio::AmbientStats::checked: u32
+pub ponko::audio::AmbientStats::in_range: u32
+pub ponko::audio::AmbientStats::registered: u32
+impl core::clone::Clone for ponko::audio::AmbientStats
+pub fn ponko::audio::AmbientStats::clone(&self) -> Self
+impl core::cmp::Eq for ponko::audio::AmbientStats
+impl core::cmp::PartialEq for ponko::audio::AmbientStats
+pub fn ponko::audio::AmbientStats::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::audio::AmbientStats
+pub fn ponko::audio::AmbientStats::default() -> Self
+impl core::fmt::Debug for ponko::audio::AmbientStats
+pub fn ponko::audio::AmbientStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::audio::AmbientStats
+impl core::marker::StructuralPartialEq for ponko::audio::AmbientStats
 pub struct ponko::audio::Audio
+impl ponko::audio::Audio
+pub fn ponko::audio::Audio::add_ambient(&mut self, ponko::audio::AmbientEmitter) -> ponko::audio::AmbientId
+pub fn ponko::audio::Audio::ambient(&self, ponko::audio::AmbientId) -> core::option::Option<&ponko::audio::AmbientEmitter>
+pub fn ponko::audio::Audio::ambient_heard(&self, ponko::audio::AmbientId) -> core::option::Option<ponko::audio::AmbientHeard>
+pub fn ponko::audio::Audio::ambient_stats(&self) -> ponko::audio::AmbientStats
+pub fn ponko::audio::Audio::remove_ambient(&mut self, ponko::audio::AmbientId) -> bool
+pub fn ponko::audio::Audio::set_ambient_priority(&mut self, ponko::audio::AmbientId, u8) -> bool
+pub fn ponko::audio::Audio::set_ambient_settings(&mut self, ponko::audio::AmbientId, ponko::d3::AudioSettings) -> bool
+pub fn ponko::audio::Audio::set_ambient_shape(&mut self, ponko::audio::AmbientId, ponko::audio::AmbientShape) -> bool
 impl ponko::audio::Audio
 pub fn ponko::audio::Audio::add_snapshot(&mut self, &str, ponko::audio::MixerSnapshot)
 pub fn ponko::audio::Audio::mixer_state(&self) -> ponko::audio::MixerState
@@ -4368,6 +4450,7 @@ pub fn ponko::gfx::Graphics::try_create_mipmapped_render_target(&mut self, u32, 
 pub fn ponko::gfx::Graphics::try_create_render_target(&mut self, u32, u32) -> core::result::Result<ponko::render::RenderTarget, ponko::error::Error>
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::create_path_batch(&mut self, ponko::render::Mesh, &[ponko::render::InstancePath], &[ponko::render::PathMotion], &[ponko::color::Color], ponko::render::InstanceBatchOptions) -> ponko::render::InstanceBatch
+pub fn ponko::gfx::Graphics::create_path_batch_levels(&mut self, &[ponko::render::InstanceLevel], &[ponko::render::InstancePath], &[ponko::render::PathMotion], &[ponko::color::Color], ponko::render::InstanceBatchOptions) -> ponko::render::InstanceBatch
 pub fn ponko::gfx::Graphics::instance_path_motion(&self, ponko::render::InstanceBatch, usize) -> core::option::Option<ponko::render::PathMotion>
 pub fn ponko::gfx::Graphics::instance_path_time(&self, ponko::render::InstanceBatch) -> core::option::Option<f64>
 pub fn ponko::gfx::Graphics::set_instance_path_motion(&mut self, ponko::render::InstanceBatch, usize, &[ponko::render::PathMotion]) -> bool
@@ -6248,6 +6331,8 @@ pub fn ponko::net::AuthorityCheck::fmt(&self, &mut core::fmt::Formatter<'_>) -> 
 impl core::marker::Copy for ponko::net::AuthorityCheck
 impl core::marker::StructuralPartialEq for ponko::net::AuthorityCheck
 #[non_exhaustive] pub enum ponko::net::DropReason
+pub ponko::net::DropReason::Desynced
+pub ponko::net::DropReason::Desynced::resyncs: u32
 pub ponko::net::DropReason::FellBehind
 pub ponko::net::DropReason::FellBehind::behind: u64
 pub ponko::net::DropReason::FellBehind::limit: u64
@@ -7020,6 +7105,7 @@ pub ponko::net::PlayerLink::behind: u64
 pub ponko::net::PlayerLink::input_delay: u32
 pub ponko::net::PlayerLink::joining: bool
 pub ponko::net::PlayerLink::late_inputs: u64
+pub ponko::net::PlayerLink::resyncs: u32
 pub ponko::net::PlayerLink::rtt: core::time::Duration
 impl core::clone::Clone for ponko::net::PlayerLink
 pub fn ponko::net::PlayerLink::clone(&self) -> Self
@@ -13157,6 +13243,7 @@ pub ponko::render::MaterialDesc::texture: core::option::Option<ponko::texture::T
 pub ponko::render::MaterialDesc::texture_transform: ponko::render::TextureTransform
 pub ponko::render::MaterialDesc::texture_transform_overrides: ponko::render::TextureTransformOverrides
 pub ponko::render::MaterialDesc::unlit: bool
+pub ponko::render::MaterialDesc::weathering: f32
 impl ponko::render::MaterialDesc
 pub fn ponko::render::MaterialDesc::color(ponko::color::Color) -> Self
 pub fn ponko::render::MaterialDesc::texture_transform_for(&self, ponko::render::TextureMap) -> ponko::render::TextureTransform
@@ -13183,6 +13270,7 @@ pub fn ponko::render::MaterialDesc::with_stencil(self, impl core::convert::Into<
 pub fn ponko::render::MaterialDesc::with_texture(self, impl core::convert::Into<core::option::Option<ponko::texture::Texture>>) -> Self
 pub fn ponko::render::MaterialDesc::with_texture_transform(self, ponko::render::TextureTransform) -> Self
 pub fn ponko::render::MaterialDesc::with_unlit(self, bool) -> Self
+pub fn ponko::render::MaterialDesc::with_weathering(self, f32) -> Self
 impl core::clone::Clone for ponko::render::MaterialDesc
 pub fn ponko::render::MaterialDesc::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::render::MaterialDesc
@@ -13650,11 +13738,15 @@ pub ponko::render::Precipitation::build_up: f32
 pub ponko::render::Precipitation::color: ponko::color::Color
 pub ponko::render::Precipitation::count: u32
 pub ponko::render::Precipitation::cover: core::option::Option<ponko::render::PrecipitationCover>
+pub ponko::render::Precipitation::distant_radius: f32
 pub ponko::render::Precipitation::dry_up: f32
 pub ponko::render::Precipitation::fade: f32
 pub ponko::render::Precipitation::fall_speed: f32
+pub ponko::render::Precipitation::ground: f32
+pub ponko::render::Precipitation::height_fade: glam::f32::vec2::Vec2
 pub ponko::render::Precipitation::intensity: f32
 pub ponko::render::Precipitation::kind: ponko::render::PrecipitationKind
+pub ponko::render::Precipitation::map: core::option::Option<ponko::render::PrecipitationMap>
 pub ponko::render::Precipitation::radius: f32
 pub ponko::render::Precipitation::size: glam::f32::vec2::Vec2
 pub ponko::render::Precipitation::sway: f32
@@ -13667,11 +13759,15 @@ pub fn ponko::render::Precipitation::with_build_up(self, f32) -> Self
 pub fn ponko::render::Precipitation::with_color(self, ponko::color::Color) -> Self
 pub fn ponko::render::Precipitation::with_count(self, u32) -> Self
 pub fn ponko::render::Precipitation::with_cover(self, impl core::convert::Into<core::option::Option<ponko::render::PrecipitationCover>>) -> Self
+pub fn ponko::render::Precipitation::with_distant_radius(self, f32) -> Self
 pub fn ponko::render::Precipitation::with_dry_up(self, f32) -> Self
 pub fn ponko::render::Precipitation::with_fade(self, f32) -> Self
 pub fn ponko::render::Precipitation::with_fall_speed(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_ground(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_height_fade(self, glam::f32::vec2::Vec2) -> Self
 pub fn ponko::render::Precipitation::with_intensity(self, f32) -> Self
 pub fn ponko::render::Precipitation::with_kind(self, ponko::render::PrecipitationKind) -> Self
+pub fn ponko::render::Precipitation::with_map(self, impl core::convert::Into<core::option::Option<ponko::render::PrecipitationMap>>) -> Self
 pub fn ponko::render::Precipitation::with_radius(self, f32) -> Self
 pub fn ponko::render::Precipitation::with_size(self, glam::f32::vec2::Vec2) -> Self
 pub fn ponko::render::Precipitation::with_sway(self, f32) -> Self
@@ -13704,6 +13800,22 @@ pub fn ponko::render::PrecipitationCover::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::render::PrecipitationCover
 pub fn ponko::render::PrecipitationCover::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::render::PrecipitationCover
+#[non_exhaustive] pub struct ponko::render::PrecipitationMap
+pub ponko::render::PrecipitationMap::amounts: alloc::rcs::arc::Arc<[f32]>
+pub ponko::render::PrecipitationMap::columns: u32
+pub ponko::render::PrecipitationMap::corner: glam::f32::vec2::Vec2
+pub ponko::render::PrecipitationMap::spacing: f32
+impl ponko::render::PrecipitationMap
+pub fn ponko::render::PrecipitationMap::amount_at(&self, glam::f32::vec2::Vec2) -> f32
+pub fn ponko::render::PrecipitationMap::new(glam::f32::vec2::Vec2, f32, u32, impl core::convert::Into<alloc::rcs::arc::Arc<[f32]>>) -> Self
+pub fn ponko::render::PrecipitationMap::rows(&self) -> u32
+impl core::clone::Clone for ponko::render::PrecipitationMap
+pub fn ponko::render::PrecipitationMap::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::PrecipitationMap
+pub fn ponko::render::PrecipitationMap::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::render::PrecipitationMap
+pub fn ponko::render::PrecipitationMap::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::render::PrecipitationMap
 pub struct ponko::render::QualityAutotune
 pub ponko::render::QualityAutotune::max_render_scale: f32
 pub ponko::render::QualityAutotune::max_shadow_resolution: u32
@@ -16073,6 +16185,7 @@ pub ponko::terrain::TerrainMaterialDesc::layers: ponko::terrain::TextureArray
 pub ponko::terrain::TerrainMaterialDesc::normal_strength: f32
 pub ponko::terrain::TerrainMaterialDesc::normals: core::option::Option<ponko::terrain::TextureArray>
 pub ponko::terrain::TerrainMaterialDesc::roughness: f32
+pub ponko::terrain::TerrainMaterialDesc::weathering: f32
 pub ponko::terrain::TerrainMaterialDesc::weights: ponko::terrain::TextureArray
 pub ponko::terrain::TerrainMaterialDesc::weights_corner: glam::f32::vec2::Vec2
 pub ponko::terrain::TerrainMaterialDesc::weights_size: glam::f32::vec2::Vec2
@@ -16082,6 +16195,7 @@ pub fn ponko::terrain::TerrainMaterialDesc::with_layer_size(self, [f32; 8]) -> S
 pub fn ponko::terrain::TerrainMaterialDesc::with_normal_strength(self, f32) -> Self
 pub fn ponko::terrain::TerrainMaterialDesc::with_normals(self, impl core::convert::Into<core::option::Option<ponko::terrain::TextureArray>>) -> Self
 pub fn ponko::terrain::TerrainMaterialDesc::with_roughness(self, f32) -> Self
+pub fn ponko::terrain::TerrainMaterialDesc::with_weathering(self, f32) -> Self
 impl core::clone::Clone for ponko::terrain::TerrainMaterialDesc
 pub fn ponko::terrain::TerrainMaterialDesc::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::terrain::TerrainMaterialDesc

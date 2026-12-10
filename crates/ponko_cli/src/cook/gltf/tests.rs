@@ -1703,6 +1703,32 @@ fn a_model_with_levels_already_is_kept_as_it_is() {
 }
 
 #[test]
+fn a_model_with_authored_levels_gets_no_made_ones() {
+    let (json, bin) = ball(32);
+    for authored in [
+        json!({ "extras": { "ponko:lod": [0.3, 0.1] } }),
+        json!({ "name": "Ball_LOD0" }),
+        json!({ "extensions": { "MSFT_lod": { "ids": [] } } }),
+    ] {
+        let mut json = json.clone();
+        for (k, v) in authored.as_object().unwrap() {
+            json["nodes"][0][k] = v.clone();
+        }
+        let (out, _) = cooked(&json, &bin, LODS);
+        let doc = doc_of(&out);
+        assert!(
+            doc.json["meshes"][0]["primitives"][0]["extensions"][LEVELS_EXTENSION].is_null(),
+            "{authored}"
+        );
+    }
+    // Negative control: the same ball named otherwise gets its levels.
+    let mut json = json.clone();
+    json["nodes"][0]["name"] = json!("Ball_LODGE");
+    let (out, _) = cooked(&json, &bin, LODS);
+    assert!(!doc_of(&out).json["meshes"][0]["primitives"][0]["extensions"][LEVELS_EXTENSION].is_null());
+}
+
+#[test]
 fn a_mesh_with_unused_vertices_cooks_without_them() {
     // The ball's pole rows have a corner no triangle uses: the vertex
     // fetch remap used to stop at the vertices used and index past its end.

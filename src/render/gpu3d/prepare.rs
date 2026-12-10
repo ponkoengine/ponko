@@ -1287,6 +1287,9 @@ impl Renderer3D {
         let mut offset = frame.instances.len() as u32;
         if !extra {
             self.particles.begin_targets();
+            if let Some(pass) = &mut self.precipitation {
+                pass.begin_targets();
+            }
         }
         for (camera_index, view) in frame.views.iter().enumerate().filter(|_| !extra) {
             let made = self.render_targets.views.len();
@@ -1314,6 +1317,19 @@ impl Renderer3D {
                 let eye = view.camera - origin;
                 self.particles
                     .prepare_target(device, queue, view.target, particles, view.relative_view_proj, eye);
+            }
+            // Its rain and snow, round its own camera.
+            let rain = view.frame.precipitation.as_ref();
+            if rain.is_some() || self.precipitation.is_some() {
+                self.precipitation_pass(device).prepare_target(
+                    device,
+                    queue,
+                    view.target,
+                    rain,
+                    view.view_proj,
+                    view.camera,
+                    view.size.1,
+                );
             }
             if view.debug
                 && let Some(lines) = &mut self.debug_lines
@@ -1344,6 +1360,9 @@ impl Renderer3D {
         }
         if !extra {
             self.particles.end_targets();
+            if let Some(pass) = &mut self.precipitation {
+                pass.end_targets();
+            }
             if let Some(lines) = &mut self.debug_lines {
                 lines.end_targets();
             }
@@ -1425,10 +1444,10 @@ impl Renderer3D {
         total + self.lists.blended.len()
     }
 
-    /// Part of step 4: the rain and snow round the main camera (see
-    /// `precipitation.rs`), their pass made the first frame they fall.
-    /// `views`: the render origin, and the main view's matrix measured from
-    /// it and from zero (as drawn, jittered with TAA).
+    /// Part of step 4: the rain and snow round the view's camera (see
+    /// `precipitation.rs`): the main view's, or the window view being
+    /// prepared. `views`: the render origin, and the view's matrix measured
+    /// from it and from zero (as drawn, jittered with TAA).
     fn prepare_precipitation(
         &mut self,
         device: &wgpu::Device,
@@ -1444,7 +1463,16 @@ impl Renderer3D {
             }
             return;
         };
-        let pass = self.precipitation.get_or_insert_with(|| {
+        // The frame uniform's matrix: measured from the render origin with
+        // camera-relative rendering, else from zero.
+        let view_proj = if origin == Vec3::ZERO { absolute } else { relative };
+        let pass = self.precipitation_pass(device);
+        pass.prepare(device, queue, Some(draw), view_proj, camera - origin, size.1);
+    }
+
+    /// The rain and snow's pass, made the first frame some view has them.
+    fn precipitation_pass(&mut self, device: &wgpu::Device) -> &mut super::super::precipitation::PrecipitationPass {
+        self.precipitation.get_or_insert_with(|| {
             Box::new(super::super::precipitation::PrecipitationPass::new(
                 device,
                 &self.frame_sources.layout,
@@ -1452,11 +1480,7 @@ impl Renderer3D {
                 self.samples,
                 self.shaders.depth_format(),
             ))
-        });
-        // The frame uniform's matrix: measured from the render origin with
-        // camera-relative rendering, else from zero.
-        let view_proj = if origin == Vec3::ZERO { absolute } else { relative };
-        pass.prepare(device, queue, Some(draw), view_proj, camera - origin, size.1);
+        })
     }
 
     /// Step 6: the instances of every view, uploaded where they changed.
@@ -1788,6 +1812,8 @@ impl Renderer3D {
             terrain_height: self.terrain_height_uniform(),
             render_origin: [0.0; 4],
             weather: frame.weather,
+            weather_map: frame.weather_map.area,
+            weather_amounts: frame.weather_map.amounts,
         };
         if self.screen.ssr_transparent {
             // Reflections on transparent surfaces: their strength and reach.
@@ -1964,6 +1990,9 @@ impl Renderer3D {
                 1.0 / view.size.1.max(1) as f32,
             ];
             theirs.sky_light[3] = (view.camera.y / 1000.0).max(0.0);
+            // The weather map round the target camera's own place.
+            theirs.weather_map = view.frame.weather_map.area;
+            theirs.weather_amounts = view.frame.weather_map.amounts;
             // The sky kit's cloud passes are the main view's: target cameras
             // draw the flat cloud layer.
             theirs.sky_kit[5][0] = 0.0;

@@ -61,6 +61,7 @@
 //! | A joiner whose loaded world differs from the host's fails the join | `a_joiner_whose_world_loads_differently_reports_the_desync` |
 //! | A game's own state (`JoinState`) reaches the joiner in place of the engine's | `a_games_own_state_joins_through_its_hook` |
 //! | Desyncs in the game's own state (`StateHash`), their reports and resyncs | `desync_conformance.rs` |
+//! | The same in server-ordered sessions (`Net::serve`): desyncs named on the server and the client, resyncs from the server's state, the drop past the resyncs allowed, a joiner whose state differs, and captures shared by joiners and resyncs | `served_conformance.rs` |
 //!
 //! # What the two protocols share, and what stays different
 //!
@@ -133,6 +134,9 @@ struct Session {
     /// Per peer: the most steps in a row it couldn't run a tick, and how
     /// many it is at now.
     stalls: Vec<(usize, usize)>,
+    /// Per peer: every tick it ran whose `desyncs()` weren't empty, with
+    /// how many.
+    events: Vec<Vec<(u64, usize)>>,
 }
 
 /// What endpoint `i` sets while its next tick is `tick`: used `delay` ticks
@@ -194,6 +198,7 @@ impl Session {
             changes: vec![Vec::new(); nets.len()],
             outside: vec![None; nets.len()],
             stalls: vec![(0, 0); nets.len()],
+            events: vec![Vec::new(); nets.len()],
             nets,
         }
     }
@@ -251,6 +256,7 @@ impl Session {
             changes: vec![Vec::new(); nets.len()],
             outside: vec![None; nets.len()],
             stalls: vec![(0, 0); nets.len()],
+            events: vec![Vec::new(); nets.len()],
             nets,
         }
     }
@@ -275,6 +281,7 @@ impl Session {
         self.changes.push(Vec::new());
         self.outside.push(None);
         self.stalls.push((0, 0));
+        self.events.push(Vec::new());
         i
     }
     fn script(&self, f: impl FnOnce(&mut Network)) {
@@ -304,6 +311,7 @@ impl Session {
                 let kept = arrival.tick.saturating_sub(self.first[i]) as usize;
                 self.seen[i].truncate(kept);
                 self.hashes[i].truncate(kept);
+                self.changes[i].retain(|&(t, _)| t < arrival.tick);
             }
             self.ticks[i] = arrival.tick;
             self.nets[i].arrived(world, &arrival, state, loaded, Duration::ZERO);
@@ -330,6 +338,9 @@ impl Session {
             self.hashes[i].push(crate::reflect::world_hash(world) ^ outside);
         }
         self.changes[i].extend(self.nets[i].player_changes().iter().map(|&c| (tick, c)));
+        if !self.nets[i].desyncs().is_empty() {
+            self.events[i].push((tick, self.nets[i].desyncs().len()));
+        }
         self.seen[i].push(inputs);
         if let Some(world) = &self.worlds[i] {
             self.nets[i].end_tick(world, tick);
@@ -1331,6 +1342,9 @@ fn a_games_own_state_joins_through_its_hook() {
     assert_ne!(*counters[2].lock().unwrap(), 0);
     assert_eq!(s.states(), [NetState::Running; 3]);
 }
+
+#[path = "served_conformance.rs"]
+mod served;
 
 #[path = "desync_conformance.rs"]
 mod desync;

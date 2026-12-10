@@ -9,7 +9,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use ponko::net::{Desync, JoinState, Net, NetState, StateHash, StateSections};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use ponko::net::{
+    Desync, DropReason, JoinState, LoopbackLink, Net, NetState, PlayerChange, ServeOptions, StateHash, StateSections,
+};
 use ponko::prelude::*;
 
 /// The simulation, in a resource: cells with a hash kept up to date.
@@ -214,4 +218,263 @@ fn a_diverged_client_is_reported_resynced_and_back_in_step() {
     }
     assert!(seen.iter().all(|s| s.state == Some(NetState::Running)));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------------------------------------------------------------------------
+// Server-ordered sessions (`Net::serve`): the server is the reference.
+
+/// What one peer of a server-ordered session saw.
+#[derive(Default)]
+struct Served {
+    /// The field's hash after each tick (a tick run again overwrites it).
+    hashes: BTreeMap<u64, u64>,
+    /// Every tick whose `ctx.net.desyncs()` wasn't empty, with them.
+    desync_ticks: Vec<(u64, Vec<Desync>)>,
+    resyncs: u32,
+    /// The tick the last resync's state was captured before.
+    resynced_from: Option<u64>,
+    state: Option<NetState>,
+    player: usize,
+    players: usize,
+    /// When each tick ran.
+    times: Vec<(u64, std::time::Instant)>,
+    /// Server: drops, with the tick; every peer: joins and leaves.
+    drops: Vec<(u64, usize, DropReason)>,
+    changes: Vec<(u64, PlayerChange)>,
+    /// Server: per player, the resyncs it gave them, at the end.
+    link_resyncs: BTreeMap<usize, u32>,
+}
+
+/// How a client of a served session misbehaves.
+#[derive(Clone, Copy, Default)]
+struct Fault {
+    /// Corrupts its own field after this many of its ticks, and every
+    /// `again` ticks after (0: once).
+    corrupt_after: Option<u64>,
+    again: u64,
+}
+
+const HZ: u32 = 120;
+
+/// Runs a dedicated server and its clients (each client to its tick `end`,
+/// the server until every client stopped); `faults[i]` is client `i`'s.
+fn serve_play(resyncs: u32, reports: Option<&Path>, faults: &[Fault], end: u64) -> Vec<Served> {
+    let clients = faults.len();
+    let link = LoopbackLink::new()
+        .delay(std::time::Duration::from_millis(3))
+        .jitter(std::time::Duration::from_millis(3));
+    let options = ServeOptions::default().with_dedicated(true).with_max_players(clients);
+    let nets = Net::serve_loopback(clients, options, link);
+    let done = Arc::new(AtomicUsize::new(0));
+    let threads: Vec<_> = nets
+        .into_iter()
+        .enumerate()
+        .map(|(i, net)| {
+            let server = i == 0;
+            let fault = if server { Fault::default() } else { faults[i - 1] };
+            let mut net = net
+                .checksum_every(20)
+                .state_hash(FieldHash)
+                .join_state(FieldState)
+                .resyncs(resyncs);
+            if let Some(dir) = reports {
+                net = net.desync_reports(dir);
+            }
+            let done = done.clone();
+            thread::spawn(move || {
+                let seen = Arc::new(Mutex::new(Served::default()));
+                let out = seen.clone();
+                let mut ran = 0u64;
+                let started = std::time::Instant::now();
+                let all_done = done.clone();
+                Game::new("served-desync", 1, 1)
+                    .fixed_hz(HZ)
+                    .lockstep(net)
+                    .sim_system(|ctx: &mut Ctx| {
+                        if ctx.net.has_player() {
+                            let cell = (ctx.time.sim_tick() * 7 + ctx.net.player() as u64 * 5) % CELLS as u64;
+                            ctx.net.set_input(&(cell as u16));
+                        }
+                    })
+                    .sim_system(move |ctx: &mut Ctx| {
+                        let tick = ctx.time.sim_tick();
+                        let plants: Vec<(usize, u16)> = (0..ctx.net.players())
+                            .filter_map(|p| ctx.net.input::<u16>(p).map(|c| (p, c)))
+                            .collect();
+                        let field = ctx.world.resource_mut::<Field>();
+                        for (p, c) in plants {
+                            let c = usize::from(c) % CELLS;
+                            field.set(c, field.cells[c].wrapping_add(1 + p as u32));
+                        }
+                        let k = tick as usize % CELLS;
+                        let next = (k + 1) % CELLS;
+                        field.set(next, field.cells[next].wrapping_add(field.cells[k] / 2));
+                        ran += 1;
+                        if let Some(at) = fault.corrupt_after
+                            && (ran == at || (fault.again > 0 && ran > at && (ran - at).is_multiple_of(fault.again)))
+                        {
+                            field.set(3, field.cells[3] ^ 0x100);
+                        }
+                        let hash = field.hash;
+                        let mut s = seen.lock().unwrap();
+                        s.hashes.insert(tick, hash);
+                        s.times.push((tick, std::time::Instant::now()));
+                        if !ctx.net.desyncs().is_empty() {
+                            s.desync_ticks.push((tick, ctx.net.desyncs().to_vec()));
+                        }
+                        for d in ctx.net.drops() {
+                            s.drops.push((tick, d.player, d.reason));
+                        }
+                        for &c in ctx.net.player_changes() {
+                            s.changes.push((tick, c));
+                        }
+                        s.resyncs = ctx.net.resync_count();
+                        if s.resyncs > 0 {
+                            s.resynced_from = ctx.net.join_stats().map(|j| j.tick);
+                        }
+                        s.state = Some(ctx.net.state());
+                        s.player = ctx.net.player();
+                        s.players = ctx.net.players();
+                        if server {
+                            for p in 0..ctx.net.players() {
+                                if let Some(link) = ctx.net.player_link(p) {
+                                    s.link_resyncs.insert(p, link.resyncs);
+                                }
+                            }
+                        }
+                        let finished = if server {
+                            all_done.load(Ordering::SeqCst) >= clients || started.elapsed().as_secs() > 60
+                        } else {
+                            tick >= end
+                        };
+                        if finished {
+                            ctx.quit();
+                        }
+                    })
+                    .run_headless(u64::MAX, |ctx| {
+                        ctx.world.insert_resource(Field::new(vec![0; CELLS]));
+                    });
+                if !server {
+                    done.fetch_add(1, Ordering::SeqCst);
+                }
+                Arc::try_unwrap(out).ok().unwrap().into_inner().unwrap()
+            })
+        })
+        .collect();
+    threads.into_iter().map(|t| t.join().unwrap()).collect()
+}
+
+/// How long `seen` waited between two ticks at most, while `during`.
+fn longest_gap(seen: &Served, during: std::ops::RangeInclusive<std::time::Instant>) -> std::time::Duration {
+    seen.times
+        .windows(2)
+        .filter(|w| during.contains(&w[1].1))
+        .map(|w| w[1].1 - w[0].1)
+        .max()
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_served_client_that_diverges_resyncs_while_the_others_go_on() {
+    let dir = report_dir("served-resync");
+    let faults = [
+        Fault::default(),
+        Fault {
+            // Past the time the joins' capture is shared: a capture of its own.
+            corrupt_after: Some(330),
+            ..Fault::default()
+        },
+        Fault::default(),
+    ];
+    let seen = serve_play(2, Some(&dir), &faults, 600);
+    let (server, diverged) = (&seen[0], &seen[2]);
+    let others = [&seen[1], &seen[3]];
+    // Found on both sides within a check, naming the field and each other.
+    let named = |s: &Served, player: usize| {
+        assert_eq!(s.desync_ticks.len(), 1, "one tick reports it: {:?}", s.desync_ticks);
+        let d = &s.desync_ticks[0].1[0];
+        assert_eq!(
+            (d.player, d.sections.as_slice(), d.world),
+            (player, &["field".to_string()][..], false)
+        );
+        assert!(d.report.as_ref().is_some_and(|r| r.exists()), "{d}");
+        d.tick
+    };
+    let at_server = named(server, diverged.player);
+    let at_client = named(diverged, server.player);
+    assert_eq!(at_server, at_client);
+    assert!(
+        diverged.players == server.player,
+        "a dedicated server is past every slot"
+    );
+    for o in others {
+        assert!(o.desync_ticks.is_empty(), "{:?}", o.desync_ticks);
+        assert_eq!(o.resyncs, 0);
+    }
+    // It resynced once and has the server's field on every tick from the
+    // capture on; its slot never went vacant.
+    assert_eq!(diverged.resyncs, 1);
+    assert_eq!(server.link_resyncs.get(&diverged.player), Some(&1));
+    let from = diverged.resynced_from.expect("resynced");
+    assert!(from > at_server, "captured after the desync");
+    for (tick, hash) in diverged.hashes.range(from..) {
+        if let Some(theirs) = server.hashes.get(tick) {
+            assert_eq!(hash, theirs, "tick {tick}");
+        }
+    }
+    // Its slot never went vacant. (Clients leave once they ran their last
+    // tick.)
+    let vacated = server
+        .changes
+        .iter()
+        .any(|&(t, c)| t < 600 && c == PlayerChange::Left(diverged.player));
+    assert!(!vacated, "{:?}", server.changes);
+    // Nobody waited for it: the longest gap between two ticks while it
+    // resynced, on the server and on the others.
+    // From the desync until it ran its first tick from the server's state.
+    let began = server.times.iter().find(|(t, _)| *t == at_server).unwrap().1;
+    let back = diverged
+        .times
+        .iter()
+        .find(|(t, at)| *t == from && *at > began)
+        .map(|w| w.1)
+        .unwrap();
+    let gaps: Vec<_> = [server, others[0], others[1]]
+        .iter()
+        .map(|s| longest_gap(s, began..=back))
+        .collect();
+    println!("resync from tick {from}: longest gaps between ticks meanwhile (server, others): {gaps:?}");
+    for gap in gaps {
+        assert!(gap < std::time::Duration::from_millis(250), "{gap:?}");
+    }
+    assert!(seen.iter().all(|s| s.state == Some(NetState::Running)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_served_client_that_keeps_diverging_is_dropped_after_its_resyncs() {
+    let faults = [
+        Fault::default(),
+        Fault {
+            corrupt_after: Some(100),
+            again: 100,
+        },
+    ];
+    let seen = serve_play(1, None, &faults, 700);
+    let (server, other, bad) = (&seen[0], &seen[1], &seen[2]);
+    assert_eq!(bad.resyncs, 1, "one resync, then dropped");
+    let drops: Vec<_> = server.drops.iter().filter(|d| d.1 == bad.player).collect();
+    assert_eq!(drops.len(), 1, "{:?}", server.drops);
+    let (tick, _, reason) = *drops[0];
+    assert_eq!(reason, DropReason::Desynced { resyncs: 1 });
+    // Everyone still in saw it leave in that tick, and went on in step.
+    assert!(server.changes.contains(&(tick, PlayerChange::Left(bad.player))));
+    assert!(other.changes.contains(&(tick, PlayerChange::Left(bad.player))));
+    assert!(bad.hashes.keys().last() < Some(&700), "the dropped client stopped");
+    for (tick, hash) in &other.hashes {
+        if let Some(theirs) = server.hashes.get(tick) {
+            assert_eq!(hash, theirs, "tick {tick}");
+        }
+    }
+    assert!(other.desync_ticks.is_empty());
 }

@@ -75,6 +75,10 @@ struct Frame {
     terrain_height: array<vec4<f32>, 2>, // the terrain height map: [0] corner x, corner z, 1 / width, 1 / depth (0 without a map); [1] steps along x, steps along z, the height outside, 0
     render_origin: vec4<f32>, // xyz: camera-relative rendering's render origin (see ponko_render_origin), 0 with it off; w: 0
     weather: vec4<f32>,   // the rain and snow (see ponko_weather): intensity, wetness, snow cover, 0
+    // The precipitation map round this view's camera (see ponko_weather_amount):
+    // [0] first point x, z, 1 / spacing, 1 with a map; [1] points along x and z.
+    weather_map: array<vec4<f32>, 2>,
+    weather_amounts: array<vec4<f32>, 64>, // 16 to a row
 };
 
 struct MaterialData {
@@ -273,6 +277,36 @@ fn ponko_render_origin() -> vec3<f32> {
 // All zero until precipitation is set.
 fn ponko_weather() -> vec4<f32> {
     return frame.weather;
+}
+
+// One point of the precipitation map's window round the camera.
+fn ponko_weather_point(x: f32, y: f32) -> f32 {
+    let size = frame.weather_map[1].xy;
+    let k = u32(min(y, size.y - 1.0)) * 16u + u32(min(x, size.x - 1.0));
+    return frame.weather_amounts[k / 4u][k % 4u];
+}
+
+// How hard rain or snow falls at `xz` (world x and z, as `world` is
+// measured), 0 to 1, from the precipitation's map
+// (`Precipitation::map`), blended between its points; 1 without a map.
+fn ponko_weather_amount(xz: vec2<f32>) -> f32 {
+    if frame.weather_map[0].w == 0.0 {
+        return 1.0;
+    }
+    let size = frame.weather_map[1].xy;
+    let p = clamp((xz - frame.weather_map[0].xy) * frame.weather_map[0].z, vec2<f32>(0.0), size - 1.0);
+    let i = min(floor(p), max(size - 2.0, vec2<f32>(0.0)));
+    let f = p - i;
+    let top = mix(ponko_weather_point(i.x, i.y), ponko_weather_point(i.x + 1.0, i.y), f.x);
+    let bottom = mix(ponko_weather_point(i.x, i.y + 1.0), ponko_weather_point(i.x + 1.0, i.y + 1.0), f.x);
+    return mix(top, bottom, f.y);
+}
+
+// `ponko_weather()` at `world` (as `world` is measured): x, y and z times
+// the map's amount there, w the amount.
+fn ponko_weather_at(world: vec3<f32>) -> vec4<f32> {
+    let amount = ponko_weather_amount(world.xz);
+    return vec4<f32>(frame.weather.xyz * amount, amount);
 }
 
 // This model's own emissive strength: a `ModelEmissive` on its entity, or

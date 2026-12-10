@@ -1,0 +1,358 @@
+//! Desyncs, reports, resyncs and shared captures in server-ordered
+//! sessions ([`Net::serve`]), on the scripted network of
+//! `lockstep_conformance.rs` and its simulated clock. The server is the
+//! reference: endpoint 0, a dedicated server (its player number is past
+//! every slot), with clients from endpoint 1 on.
+//!
+//! | Guarantee | Test |
+//! |---|---|
+//! | Identical peers with the game's sections never report and never resync | `identical_served_peers_never_report` |
+//! | A client whose game differs is found within one check on the server and the client, each naming the other, the tick and the section; it is in `desyncs()` for exactly one tick; both write a report | `a_diverged_client_is_named_on_both_sides_for_one_tick` |
+//! | With resyncs, the client takes the server's state again, keeps its slot and is in step from the capture on, under loss; the server compares with it again | `a_diverged_client_resyncs_and_keeps_its_slot_under_loss` |
+//! | After the resyncs allowed, the next desync drops the client with a reason; the others see it leave | `a_client_desyncing_past_its_resyncs_is_dropped_with_the_reason` |
+//! | A joiner whose loaded state differs from the server's is refused like in a classic session, and its slot goes vacant | `a_joiner_whose_loaded_state_differs_is_refused` |
+//! | Joiners and a resync that come close together share one capture | `joiners_and_a_resync_close_together_share_one_capture` |
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use super::*;
+use crate::net::{ServeOptions, StateHash, StateSections};
+
+/// Checks every this many ticks.
+const EVERY: u64 = 8;
+
+/// The outside counter as a section of the check.
+struct CounterHash(Outside);
+
+impl StateHash for CounterHash {
+    fn hash(&mut self, _world: &World, sections: &mut StateSections) {
+        sections
+            .hash("rules", 42)
+            .hash("counter", *self.0.lock().unwrap() as u64);
+    }
+    fn dump(&mut self, _world: &World, out: &mut Vec<u8>) {
+        out.extend_from_slice(format!("counter = {}\n", self.0.lock().unwrap()).as_bytes());
+    }
+}
+
+/// [`WithOutside`], counting captures, and changing the counter when it
+/// loads if `bad`.
+struct Counted {
+    inner: WithOutside,
+    captures: std::sync::Arc<AtomicUsize>,
+    bad: bool,
+}
+
+impl JoinState for Counted {
+    fn capture(&mut self, world: &World, out: &mut Vec<u8>) {
+        self.captures.fetch_add(1, Ordering::SeqCst);
+        self.inner.capture(world, out);
+    }
+    fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), String> {
+        self.inner.restore(world, bytes)?;
+        if self.bad {
+            *self.inner.0.lock().unwrap() += 1;
+        }
+        Ok(())
+    }
+}
+
+/// A served session on the scripted network.
+struct Served {
+    s: Session,
+    counters: Vec<Outside>,
+    /// The server's captures.
+    captures: std::sync::Arc<AtomicUsize>,
+}
+
+/// A dedicated server for `slots` players and `clients` clients, with the
+/// outside counter checked and joined; the server resyncs up to
+/// `resyncs` times. `bad` clients load a state that differs.
+fn served(slots: usize, clients: usize, resyncs: u32, reports: Option<&std::path::Path>, bad: &[usize]) -> Served {
+    let net: Shared = Default::default();
+    let captures = std::sync::Arc::new(AtomicUsize::new(0));
+    let options = ServeOptions::default().with_dedicated(true).with_max_players(slots);
+    let nets: Vec<Net> = (0..=clients)
+        .map(|i| {
+            let mut n = if i == 0 {
+                Net::served_with(port(&net, 0), options)
+            } else {
+                Net::transported(port(&net, i), Some(addr(0)), 0)
+            };
+            n.linger = false;
+            n.begin(SEED);
+            n
+        })
+        .collect();
+    let mut s = Session {
+        net,
+        #[cfg(feature = "lobby")]
+        relay: None,
+        start: Instant::now(),
+        now: Duration::ZERO,
+        ticks: vec![0; nets.len()],
+        seen: vec![Vec::new(); nets.len()],
+        input_len: 4,
+        worlds: nets.iter().map(|_| Some(sim_world())).collect(),
+        first: vec![0; nets.len()],
+        simulate: true,
+        hashes: vec![Vec::new(); nets.len()],
+        changes: vec![Vec::new(); nets.len()],
+        outside: vec![None; nets.len()],
+        stalls: vec![(0, 0); nets.len()],
+        events: vec![Vec::new(); nets.len()],
+        nets,
+    };
+    let counters: Vec<Outside> = (0..=clients).map(|_| Outside::default()).collect();
+    for i in 0..=clients {
+        let mut n = tune(
+            std::mem::take(&mut s.nets[i]),
+            &counters[i],
+            &captures,
+            bad.contains(&i),
+        )
+        .resyncs(resyncs);
+        if let Some(dir) = reports {
+            n = n.desync_reports(dir);
+        }
+        s.nets[i] = n;
+        s.outside[i] = Some(counters[i].clone());
+    }
+    Served { s, counters, captures }
+}
+
+fn tune(net: Net, counter: &Outside, captures: &std::sync::Arc<AtomicUsize>, bad: bool) -> Net {
+    net.checksum_every(EVERY as u32)
+        .state_hash(CounterHash(counter.clone()))
+        .join_state(Counted {
+            inner: WithOutside(counter.clone()),
+            captures: captures.clone(),
+            bad,
+        })
+}
+
+impl Served {
+    /// Adds a client that joins now; its endpoint.
+    fn join(&mut self) -> usize {
+        let counter = Outside::default();
+        let captures = self.captures.clone();
+        let c = counter.clone();
+        let i = self.s.add_joiner(move |n| tune(n, &c, &captures, false));
+        self.s.outside[i] = Some(counter.clone());
+        self.counters.push(counter);
+        i
+    }
+    /// The server's player number: past every slot.
+    fn server(&self) -> usize {
+        self.s.nets[0].player()
+    }
+    /// The first tick client `i` checks after its next one.
+    fn next_check(&self, i: usize) -> u64 {
+        (self.s.ticks[i] + 1).next_multiple_of(EVERY) - 1
+    }
+    /// Every tick from `from` on that both ran, endpoint `i` had the
+    /// server's world and outside state.
+    fn assert_in_step_from(&self, i: usize, from: u64) {
+        let s = &self.s;
+        let end = s.ticks[0].min(s.ticks[i]);
+        assert!(end > from + 2 * EVERY, "too few ticks to tell: {from}..{end}");
+        for tick in from..end {
+            let k = (tick - s.first[i]) as usize;
+            assert_eq!(
+                s.hashes[i][k], s.hashes[0][tick as usize],
+                "endpoint {i}, tick {tick}: another state than the server's"
+            );
+        }
+    }
+}
+
+fn report_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("ponko-served-desync-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+#[test]
+fn identical_served_peers_never_report() {
+    let dir = report_dir("identical");
+    let mut v = served(4, 3, 2, Some(&dir), &[]);
+    v.s.run_to(300);
+    assert!(v.s.nets.iter().all(|n| n.desync().is_none() && n.resync_count() == 0));
+    assert!(v.s.events.iter().all(Vec::is_empty));
+    assert_eq!(v.s.states(), [NetState::Running; 4]);
+    assert!(!dir.exists(), "no report");
+    v.s.assert_agree();
+    assert_ne!(*v.counters[1].lock().unwrap(), 0, "the counter ran");
+}
+
+#[test]
+fn a_diverged_client_is_named_on_both_sides_for_one_tick() {
+    let dir = report_dir("named");
+    let mut v = served(4, 3, 0, Some(&dir), &[]);
+    v.s.run_to(40);
+    let expected = v.next_check(2);
+    *v.counters[2].lock().unwrap() += 1;
+    v.s.run_to(expected + 1 + 2 * EVERY);
+    let (server, client) = (v.server(), v.s.nets[2].player());
+    assert_eq!(server, 4, "a dedicated server is past every slot");
+    for (i, other, me) in [(0, client, server), (2, server, client)] {
+        let d = v.s.nets[i]
+            .desync()
+            .unwrap_or_else(|| panic!("endpoint {i} noticed nothing"));
+        assert_eq!((d.tick, d.player), (expected, other), "endpoint {i}: {d}");
+        assert_eq!(d.sections, ["counter"], "only the section that differs");
+        assert!(d.components.is_empty() && !d.world, "the world is the same: {d}");
+        assert!(d.to_string().contains("section counter"), "{d}");
+        // In `desyncs()` for exactly one tick, once.
+        assert_eq!(v.s.events[i].len(), 1, "endpoint {i}: {:?}", v.s.events[i]);
+        assert_eq!(v.s.events[i][0].1, 1);
+        // Its report, named after both.
+        let path = d.report.clone().expect("a report");
+        assert_eq!(path, dir.join(format!("desync-t{expected}-p{me}-vs-p{other}.txt")));
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("game:counter") && text.contains("<- differs"), "{text}");
+        assert!(text.contains("counter = "), "the dump: {text}");
+    }
+    for i in [1, 3] {
+        assert!(
+            v.s.nets[i].desync().is_none() && v.s.events[i].is_empty(),
+            "endpoint {i}"
+        );
+    }
+    assert_eq!(
+        v.s.states(),
+        [NetState::Running; 4],
+        "reported, not fatal, without resyncs"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_diverged_client_resyncs_and_keeps_its_slot_under_loss() {
+    let mut v = served(4, 3, 2, None, &[]);
+    v.s.script(|n| {
+        n.loss_per_mille = 50;
+        n.jitter = 2;
+    });
+    // Past the time the joins' capture is shared (2 s): a capture of its own.
+    v.s.run_to(160);
+    let expected = v.next_check(1);
+    *v.counters[1].lock().unwrap() += 1;
+    let slot = v.s.nets[1].player();
+    let target = v.s.ticks[0] + 200;
+    v.s.run_peer_to(1, target);
+    assert_eq!(v.s.nets[1].resync_count(), 1);
+    assert_eq!(v.s.nets[0].player_link(slot).map(|l| l.resyncs), Some(1));
+    let from = v.s.nets[1].join_stats().expect("resynced").tick;
+    assert!(from > expected, "captured after the desync at {expected}: {from}");
+    v.assert_in_step_from(1, from);
+    // Its slot never went vacant, and the others never noticed.
+    assert!(v.s.changes[0].iter().all(|&(_, c)| c != PlayerChange::Left(slot)));
+    for i in [2, 3] {
+        assert!(v.s.nets[i].desync().is_none() && v.s.nets[i].resync_count() == 0);
+    }
+    // Both sides forgot it: the server compares with it again.
+    assert!(v.s.nets[0].desync().is_none() && v.s.nets[1].desync().is_none());
+    let again = v.next_check(1);
+    *v.counters[1].lock().unwrap() += 1;
+    let target = v.s.ticks[0] + 200;
+    v.s.run_peer_to(1, target);
+    assert_eq!(v.s.nets[1].resync_count(), 2, "found again after {again}");
+    assert_eq!(v.s.states(), [NetState::Running; 4]);
+}
+
+#[test]
+fn a_client_desyncing_past_its_resyncs_is_dropped_with_the_reason() {
+    let mut v = served(3, 2, 1, None, &[]);
+    v.s.run_to(160);
+    let slot = v.s.nets[1].player();
+    *v.counters[1].lock().unwrap() += 1;
+    let target = v.s.ticks[0] + 150;
+    v.s.run_peer_to(1, target);
+    assert_eq!(v.s.nets[1].resync_count(), 1);
+    *v.counters[1].lock().unwrap() += 1;
+    let end = v.s.ticks[0] + 150;
+    while v.s.ticks[0] < end {
+        v.s.step(1);
+    }
+    assert_eq!(v.s.nets[1].state(), NetState::Lost);
+    let error = v.s.nets[1].error().unwrap();
+    assert!(
+        error.contains("desynced again after 1 resyncs") && error.contains("Net::rejoin"),
+        "{error}"
+    );
+    // The slot went vacant on every peer still in, in the same tick.
+    let left = |i: usize| {
+        v.s.changes[i]
+            .iter()
+            .find(|&&(_, c)| c == PlayerChange::Left(slot))
+            .map(|c| c.0)
+    };
+    assert!(left(0).is_some());
+    assert_eq!(left(0), left(2));
+    assert!(v.s.nets[0].player_link(slot).is_none());
+    assert_eq!(v.s.nets[2].state(), NetState::Running);
+    v.assert_in_step_from(2, 100);
+}
+
+#[test]
+fn a_joiner_whose_loaded_state_differs_is_refused() {
+    let mut v = served(3, 2, 2, None, &[2]);
+    v.s.run_peer_to(1, 60);
+    assert_eq!(v.s.nets[2].state(), NetState::Lost);
+    let error = v.s.nets[2].error().unwrap().to_string();
+    let d = v.s.nets[2].desync().expect("the desync of the load");
+    let server = v.server();
+    assert_eq!(
+        (d.player, d.sections.as_slice()),
+        (server, &["counter".to_string()][..])
+    );
+    assert!(
+        error.starts_with(&format!(
+            "joining at tick {} failed: the loaded state differs from the server's",
+            d.tick
+        )) && error.contains(&format!(
+            "desync with player {server} at tick {}: section counter differ",
+            d.tick
+        )),
+        "{error}"
+    );
+    assert_eq!(v.s.nets[1].state(), NetState::Running);
+    assert!(v.s.nets[0].desync().is_none(), "nothing for the server to report");
+    // Dropping it says goodbye: its slot goes vacant at once.
+    let slot = v.s.nets[2].player();
+    v.s.nets[2] = Net::default();
+    let at = v.s.ticks[0];
+    v.s.step(10);
+    let left = v.s.changes[0].iter().find(|&&(_, c)| c == PlayerChange::Left(slot));
+    assert!(left.is_some_and(|&(t, _)| t <= at + 10), "{:?}", v.s.changes[0]);
+    v.s.run_peer_to(1, 160);
+    v.assert_in_step_from(1, 20);
+}
+
+#[test]
+fn joiners_and_a_resync_close_together_share_one_capture() {
+    let mut v = served(6, 2, 2, None, &[]);
+    v.s.run_to(30);
+    assert_eq!(v.captures.load(Ordering::SeqCst), 1, "the first two clients");
+    // Within the 2 s a capture is shared: two joiners and a resync.
+    let a = v.join();
+    v.s.step(20);
+    let b = v.join();
+    *v.counters[1].lock().unwrap() += 1;
+    let target = v.s.ticks[0] + 80;
+    for i in [a, b, 1] {
+        v.s.run_peer_to(i, target);
+    }
+    assert_eq!(v.s.nets[1].resync_count(), 1);
+    assert_eq!(v.captures.load(Ordering::SeqCst), 1, "one capture for all of them");
+    v.s.run_to(target);
+    v.s.assert_agree();
+    // Later, a joiner gets a capture of its own.
+    v.s.run_to(target + 150);
+    let c = v.join();
+    let target = v.s.ticks[0] + 40;
+    v.s.run_peer_to(c, target);
+    assert_eq!(v.captures.load(Ordering::SeqCst), 2);
+    v.s.assert_agree();
+}

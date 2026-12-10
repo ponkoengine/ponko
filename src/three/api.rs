@@ -198,6 +198,12 @@ impl GpuMaterialDesc {
         gpu.set_uvs(desc, live);
         // `mesh.wgsl`'s `fog`: what the fog always leaves of the surface.
         gpu.uniform.uv_transform[0][3] = 1.0 - desc.fog_limit.clamp(0.0, 1.0);
+        // `mesh_main.wgsl`'s `ponko_weathered`: how much weather shows.
+        gpu.uniform.uv_transform[1][3] = if desc.weathering.is_finite() {
+            desc.weathering.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         gpu
     }
 
@@ -1613,7 +1619,9 @@ impl Graphics {
     /// Loads a glTF model (`.glb`, or `.gltf` with its files next to it)
     /// from an [added asset source](crate::assets::Assets::add_source) or `assets/` as
     /// one [`Mesh`]: every mesh in the file's scene, where the file puts it, with its materials and their base color, normal,
-    /// occlusion-roughness-metalness and emissive maps.
+    /// occlusion-roughness-metalness and emissive maps. Of a group of levels
+    /// of detail the file authors (see [`load_mesh_levels`](Self::load_mesh_levels)),
+    /// only the first level.
     /// Loading the same file again returns the same mesh. After freeing its
     /// geometry, loading it again reuses its materials and textures, keeping
     /// edits made with [`update_material`](Self::update_material).
@@ -1657,13 +1665,19 @@ impl Graphics {
         self.load_mesh_from(path).map(|(mesh, _)| mesh)
     }
 
-    /// Loads a glTF model as [`load_mesh`](Self::load_mesh) does, with the
-    /// levels of detail `ponko cook` made of it (its `"lods"` setting in
-    /// `cook.json`): the full mesh first (the same [`Mesh`] `load_mesh`
+    /// Loads a glTF model as [`load_mesh`](Self::load_mesh) does, with its
+    /// levels of detail: the full mesh first (the same [`Mesh`] `load_mesh`
     /// returns), then each cheaper level with the same materials, and how
-    /// far each level's surface moved. A file without levels (one not
-    /// cooked, as while a game runs its source assets) gives the full mesh
-    /// alone, so the same code works before and after cooking.
+    /// far each level's surface moved. The levels are those the file
+    /// authors (a node's `MSFT_lod`, a `ponko:lod` group, or siblings named
+    /// `<name>_LOD0`, `<name>_LOD1`, ...; a level without a screen height
+    /// gets its error measured), else those `ponko cook` made of each
+    /// primitive (its `"lods"` setting in `cook.json`). A model of several
+    /// parts leaves out, at each level, the parts no larger than its error,
+    /// and gets further levels that leave out ever larger parts, up to half
+    /// its size (never its largest part). A file of one part without levels
+    /// (one not cooked, as while a game runs its source assets) gives the
+    /// full mesh alone, so the same code works before and after cooking.
     /// [`MeshLevels::lod_group`](crate::render::MeshLevels::lod_group)
     /// turns them into a [`LodGroup`](crate::render::LodGroup) with
     /// switch distances worked out from each level's error and the mesh's
@@ -3233,11 +3247,21 @@ impl Ctx {
                 &self.scene3d.lighting,
             );
         }
-        self.gfx.frame3d.precipitation = self.scene3d.precipitation.as_ref().and_then(|p| {
-            let origin = self.gfx.world_origin.position();
-            super::PrecipitationDraw::new(p, &self.scene3d.weather, &self.scene3d.camera, origin)
-        });
-        self.gfx.frame3d.weather = self.scene3d.weather.shader_values();
+        let origin = self.gfx.world_origin.position();
+        let falling = self.scene3d.precipitation.as_ref();
+        let weather = &self.scene3d.weather;
+        let rain_from = |camera: &super::Camera3D| precipitation_seen_by(falling, weather, camera, origin);
+        self.gfx.frame3d.precipitation = precipitation_seen_by(falling, weather, &self.scene3d.camera, origin);
+        self.gfx.frame3d.weather = weather.shader_values();
+        self.gfx.frame3d.weather_map = super::MapWindow::around(falling, self.scene3d.camera.position);
+        // Each target camera's own, from where it looks (not into a probe's
+        // capture or an icon's world of its own).
+        for view in &mut self.gfx.frame3d.views {
+            let drawn = view.particles && !view.isolated;
+            let eye = view.eye.filter(|_| drawn);
+            view.frame.precipitation = eye.as_ref().and_then(rain_from);
+            view.frame.weather_map = super::MapWindow::around(falling, view.camera);
+        }
         super::view_model::collect_view_model(
             &mut self.world,
             &self.gfx.assets3d,
@@ -3257,8 +3281,16 @@ impl Ctx {
             self.gfx.frame3d.window_views.clear();
         }
         let weather = self.gfx.frame3d.weather;
-        for frame in &mut self.gfx.frame3d.window_views {
+        // Each window view's rain and snow round its own camera.
+        for (frame, view) in self.gfx.frame3d.window_views.iter_mut().zip(&self.scene3d.views) {
             frame.weather = weather;
+            frame.precipitation = precipitation_seen_by(
+                self.scene3d.precipitation.as_ref(),
+                &self.scene3d.weather,
+                &view.camera,
+                origin,
+            );
+            frame.weather_map = super::MapWindow::around(self.scene3d.precipitation.as_ref(), view.camera.position);
         }
         // Hidden from the window's camera, the lines are still drawn by
         // target cameras that show them.
@@ -3327,6 +3359,16 @@ impl Ctx {
         }
         self.gfx.frame3d.motion.reset = false;
     }
+}
+
+/// The rain or snow drawn round `camera`, if any falls.
+fn precipitation_seen_by(
+    falling: Option<&super::Precipitation>,
+    weather: &super::Weather,
+    camera: &super::Camera3D,
+    origin: glam::DVec3,
+) -> Option<super::PrecipitationDraw> {
+    falling.and_then(|p| super::PrecipitationDraw::new(p, weather, camera, origin))
 }
 
 /// Collects what each window view (`SceneSettings::views`) draws, each

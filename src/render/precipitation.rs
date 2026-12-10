@@ -1,42 +1,94 @@
-//! Rain and snow round the camera (`SceneSettings::precipitation`): one
-//! instanced draw of `PrecipitationDraw::instances` quads, last among the
-//! main view's see-through draws, placed, lit and fogged by
-//! `precipitation.wgsl` from the frame bind group (group 0) and a small
-//! uniform of its own (group 1). Nothing is made until a frame has
-//! precipitation; then the pipeline, the uniform and a 1 x 1 stand-in for
-//! the cover grid, and the grid's image when a game gives one (made again
-//! only when the grid's heights are another `Arc` or another size).
+//! Rain and snow round each camera (`SceneSettings::precipitation`): one
+//! instanced draw per view of `PrecipitationDraw::instances` quads (the
+//! drops round the camera, then the distant layer), last among the view's
+//! see-through draws, placed, lit and fogged by `precipitation.wgsl` from
+//! the view's frame bind group (group 0) and a small uniform of its own
+//! (group 1). The main view and the window views (drawn one after another,
+//! each submitted before the next is prepared) share one uniform; each
+//! target camera, drawn in the main view's submission, has its own, kept
+//! by render target. Nothing is made until a frame has precipitation;
+//! then the pipeline, the uniforms and a 1 x 1 stand-in for the cover
+//! grid, and the grid's image when a game gives one (made again only when
+//! the grid's heights are another `Arc` or another size).
 
 use crate::render::traffic::{Counted, NewBuffer, Upload};
-use crate::three::{PrecipitationCover, PrecipitationDraw};
+use crate::three::{PrecipitationCover, PrecipitationDraw, PrecipitationLayer};
+
+/// One layer of [`Uniform`] (`PrecipLayer`).
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Layer {
+    volume: [f32; 4],
+    center: [f32; 4],
+    offsets: [[f32; 4]; 4],
+    shape: [f32; 4],
+    fade: [f32; 4],
+}
 
 /// The uniform `precipitation.wgsl` reads (`Precip`).
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Uniform {
     view_proj: [[f32; 4]; 4],
-    volume: [f32; 4],
-    offsets: [[f32; 4]; 4],
     velocity: [f32; 4],
     color: [f32; 4],
-    shape: [f32; 4],
     params: [f32; 4],
     cover: [f32; 4],
     right: [f32; 4],
     up: [f32; 4],
+    layers: [Layer; 2],
+}
+
+/// One view's uniform and what binds it: the main view's (also each
+/// window view's in turn) or a target camera's.
+struct Slot {
+    uniform: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    /// The cover image the group binds ([`PrecipitationPass::cover`]'s
+    /// generation).
+    bound: u32,
+    /// Instances this frame draws (0: none).
+    instances: u32,
+}
+
+impl Slot {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, cover: &Cover) -> Self {
+        let uniform = device.new_buffer(&wgpu::BufferDescriptor {
+            label: Some("precipitation"),
+            size: size_of::<Uniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let group = bind(device, layout, &uniform, &cover.view);
+        Self {
+            uniform,
+            group,
+            bound: cover.generation,
+            instances: 0,
+        }
+    }
+}
+
+/// The cover grid's image every slot binds.
+struct Cover {
+    view: wgpu::TextureView,
+    /// The grid it holds (its heights' address, only compared, and its
+    /// size), if any.
+    key: Option<(usize, u32, u32)>,
+    /// Counts the images made, so a slot knows when to bind again.
+    generation: u32,
 }
 
 /// The pipeline and what it binds.
 pub(super) struct PrecipitationPass {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
-    uniform: wgpu::Buffer,
-    group: wgpu::BindGroup,
-    /// The grid the group binds (its heights' address, only compared, and
-    /// its size), if any.
-    cover: Option<(usize, u32, u32)>,
-    /// Instances this frame draws (0: none).
-    instances: u32,
+    cover: Cover,
+    main: Slot,
+    /// Target cameras' slots by render target: `targets[..target_count]`
+    /// draw this frame, the rest keep their buffers for when a camera is back.
+    targets: Vec<(u32, Slot)>,
+    target_count: usize,
 }
 
 const SHADER: &str = include_str!("precipitation.wgsl");
@@ -127,28 +179,26 @@ impl PrecipitationPass {
             multiview_mask: None,
             cache: None,
         });
-        let uniform = device.new_buffer(&wgpu::BufferDescriptor {
-            label: Some("precipitation"),
-            size: size_of::<Uniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let stand_in = cover_texture(device, 1, 1);
-        let group = bind(device, &layout, &uniform, &stand_in);
+        let cover = Cover {
+            view: stand_in(device),
+            key: None,
+            generation: 0,
+        };
+        let main = Slot::new(device, &layout, &cover);
         Self {
             pipeline,
             layout,
-            uniform,
-            group,
-            cover: None,
-            instances: 0,
+            cover,
+            main,
+            targets: Vec::new(),
+            target_count: 0,
         }
     }
 
-    /// Takes this frame's `draw` (`None`: nothing), seen through
-    /// `view_proj` (the main view's matrix as the frame uniform has it)
-    /// from a camera `eye` away from where that matrix measures from, in a
-    /// frame `height` pixels tall.
+    /// Takes the main view's (or the window view being drawn's) `draw`
+    /// (`None`: nothing), seen through `view_proj` (the view's matrix as the
+    /// frame uniform has it) from a camera `eye` away from where that
+    /// matrix measures from, in a frame `height` pixels tall.
     pub(super) fn prepare(
         &mut self,
         device: &wgpu::Device,
@@ -161,85 +211,213 @@ impl PrecipitationPass {
         // Tests count what preparing the pass allocates in a real frame.
         #[cfg(test)]
         let _precipitation_code = crate::three::lights::tests::marked();
-        let Some(d) = draw else {
-            self.instances = 0;
-            return;
+        self.update_cover(device, queue, draw);
+        let (layout, cover) = (&self.layout, &self.cover);
+        fill(
+            device,
+            queue,
+            (layout, cover),
+            &mut self.main,
+            draw,
+            (view_proj, eye, height),
+        );
+    }
+
+    /// Starts this frame's target cameras.
+    pub(super) fn begin_targets(&mut self) {
+        self.target_count = 0;
+    }
+
+    /// Takes what the target camera into render target `target` draws, as
+    /// [`prepare`](Self::prepare) does for the main view. Target cameras'
+    /// slots are kept by target, so each keeps its own uniform.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn prepare_target(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        target: u32,
+        draw: Option<&PrecipitationDraw>,
+        view_proj: glam::Mat4,
+        eye: glam::Vec3,
+        height: u32,
+    ) {
+        #[cfg(test)]
+        let _precipitation_code = crate::three::lights::tests::marked();
+        if draw.is_none() && !self.targets.iter().any(|(t, _)| *t == target) {
+            return; // nothing to draw, and nothing to take back
+        }
+        self.update_cover(device, queue, draw);
+        let mut i = match self.targets.iter().position(|(t, _)| *t == target) {
+            Some(i) => i,
+            None => {
+                self.targets
+                    .push((target, Slot::new(device, &self.layout, &self.cover)));
+                self.targets.len() - 1
+            }
         };
-        self.instances = d.instances();
-        // The view from the camera itself: its matrix times the move from
-        // where it measures from to the camera, in f64, so no large
-        // product is left for the GPU.
-        let from_camera = (view_proj.as_dmat4() * glam::DMat4::from_translation(eye.as_dvec3())).as_mat4();
-        let (columns, rows) = match &d.cover {
-            Some((c, ..)) => (c.columns, c.rows()),
-            None => (0, 0),
-        };
+        // This frame's come first: `targets[..target_count]` are drawn.
+        if i >= self.target_count {
+            self.targets.swap(i, self.target_count);
+            i = self.target_count;
+            self.target_count += 1;
+        }
+        let (layout, cover) = (&self.layout, &self.cover);
+        fill(
+            device,
+            queue,
+            (layout, cover),
+            &mut self.targets[i].1,
+            draw,
+            (view_proj, eye, height),
+        );
+    }
+
+    /// Ends this frame's target cameras: those not drawing now stop.
+    pub(super) fn end_targets(&mut self) {
+        for (_, slot) in &mut self.targets[self.target_count..] {
+            slot.instances = 0;
+        }
+    }
+
+    /// Makes the cover grid's image again when `draw` has another grid
+    /// than the one it holds (each slot binds it again when it next draws).
+    fn update_cover(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, draw: Option<&PrecipitationDraw>) {
+        let Some(d) = draw else { return };
         let key = d
             .cover
             .as_ref()
-            .map(|(c, ..)| (c.heights.as_ptr() as usize, columns, rows));
-        if key != self.cover {
-            let texture = match &d.cover {
-                Some((c, ..)) => upload_cover(device, queue, c),
-                None => cover_texture(device, 1, 1),
+            .map(|(c, ..)| (c.heights.as_ptr() as usize, c.columns, c.rows()));
+        if key != self.cover.key {
+            self.cover.view = match &d.cover {
+                Some((c, ..)) => upload_cover(device, queue, c).create_view(&Default::default()),
+                None => stand_in(device),
             };
-            self.group = bind(device, &self.layout, &self.uniform, &texture);
-            self.cover = key;
+            self.cover.key = key;
+            self.cover.generation = self.cover.generation.wrapping_add(1);
         }
-        let (corner, base, cell) = match &d.cover {
-            Some((c, corner, base)) => (*corner, *base, 1.0 / c.cell),
-            None => (glam::Vec2::ZERO, 0.0, 0.0),
-        };
-        let o = |v: glam::Vec3, w: f32| [v.x, v.y, v.z, w];
-        let uniform = Uniform {
-            view_proj: from_camera.to_cols_array_2d(),
-            volume: o(d.camera_in_box, d.side),
-            offsets: std::array::from_fn(|i| o(d.offsets[i], crate::three::precipitation::SPEEDS[i])),
-            velocity: o(d.velocity, d.drawn),
-            color: d.color,
-            shape: [d.size.x, d.size.y, d.size.z, if d.snow { 1.0 } else { 0.0 }],
-            params: [
-                d.top.min(1.0e9),
-                d.clock,
-                d.pixel_span / height.max(1) as f32,
-                if d.cover.is_some() { 1.0 } else { 0.0 },
-            ],
-            cover: [corner.x, corner.y, cell, base],
-            right: o(d.right, columns as f32),
-            up: o(d.up, rows as f32),
-        };
-        queue
-            .uploading(Upload::Uniforms)
-            .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
     }
 
-    /// Whether this frame draws any.
+    /// Whether the main view (or the window view being drawn) draws any.
     pub(super) fn has_draws(&self) -> bool {
-        self.instances > 0
+        self.main.instances > 0
     }
 
-    /// Draws this frame's particles into `pass`, whose group 0 holds the
-    /// frame bind group. Sets the pipeline and group 1.
+    /// Draws the main view's (or the window view being drawn's) particles
+    /// into `pass`, whose group 0 holds the frame bind group. Sets the
+    /// pipeline and group 1.
     pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.instances == 0 {
+        self.draw_slot(&self.main, pass);
+    }
+
+    /// Draws the particles of the target camera into render target
+    /// `target`, if it has any, into `pass`, whose group 0 holds that
+    /// camera's frame bind group.
+    pub(super) fn draw_target(&self, pass: &mut wgpu::RenderPass<'_>, target: u32) {
+        let slot = self.targets[..self.target_count]
+            .iter()
+            .find(|(t, _)| *t == target)
+            .map(|(_, s)| s)
+            .filter(|s| s.instances > 0);
+        if let Some(slot) = slot {
+            self.draw_slot(slot, pass);
+        }
+    }
+
+    /// Whether the target camera into `target` draws any this frame.
+    pub(super) fn target_has_draws(&self, target: u32) -> bool {
+        self.targets[..self.target_count]
+            .iter()
+            .any(|(t, s)| *t == target && s.instances > 0)
+    }
+
+    fn draw_slot(&self, slot: &Slot, pass: &mut wgpu::RenderPass<'_>) {
+        if slot.instances == 0 {
             return;
         }
         // wgpu's recording of the draw is the library's, not the pass's.
         #[cfg(test)]
         let _wgpu = crate::three::lights::tests::unmarked();
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(1, &self.group, &[]);
-        pass.draw(0..6, 0..self.instances);
+        pass.set_bind_group(1, &slot.group, &[]);
+        pass.draw(0..6, 0..slot.instances);
     }
+}
+
+/// Writes `draw` (`None`: nothing) into `slot`'s uniform, seen through
+/// `view_proj` from `eye` in a frame `height` pixels tall (see
+/// [`PrecipitationPass::prepare`]), binding the cover image again if it
+/// changed.
+fn fill(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    (layout, cover): (&wgpu::BindGroupLayout, &Cover),
+    slot: &mut Slot,
+    draw: Option<&PrecipitationDraw>,
+    (view_proj, eye, height): (glam::Mat4, glam::Vec3, u32),
+) {
+    let Some(d) = draw else {
+        slot.instances = 0;
+        return;
+    };
+    slot.instances = d.instances();
+    if slot.bound != cover.generation {
+        slot.group = bind(device, layout, &slot.uniform, &cover.view);
+        slot.bound = cover.generation;
+    }
+    // The view from the camera itself: its matrix times the move from
+    // where it measures from to the camera, in f64, so no large product
+    // is left for the GPU.
+    let from_camera = (view_proj.as_dmat4() * glam::DMat4::from_translation(eye.as_dvec3())).as_mat4();
+    let (columns, rows) = match &d.cover {
+        Some((c, ..)) => (c.columns, c.rows()),
+        None => (0, 0),
+    };
+    let (corner, base, cell) = match &d.cover {
+        Some((c, corner, base)) => (*corner, *base, 1.0 / c.cell),
+        None => (glam::Vec2::ZERO, 0.0, 0.0),
+    };
+    let o = |v: glam::Vec3, w: f32| [v.x, v.y, v.z, w];
+    let layer = |l: &PrecipitationLayer| Layer {
+        volume: o(l.center_in_box, l.side),
+        center: o(l.center, l.drawn),
+        offsets: std::array::from_fn(|i| o(l.offsets[i], crate::three::precipitation::SPEEDS[i])),
+        shape: [l.size.x, l.size.y, l.size.z, l.opacity],
+        // z: 1 for snow (round flakes), 0 for rain (streaks); w: 1 to thin
+        // out towards the box's sides only.
+        fade: [
+            l.near.x,
+            l.near.y,
+            if d.snow { 1.0 } else { 0.0 },
+            if l.edge_horizontal { 1.0 } else { 0.0 },
+        ],
+    };
+    let uniform = Uniform {
+        view_proj: from_camera.to_cols_array_2d(),
+        velocity: o(d.velocity, d.near_instances() as f32),
+        color: d.color,
+        params: [
+            d.top.min(1.0e9),
+            d.clock,
+            d.pixel_span / height.max(1) as f32,
+            if d.cover.is_some() { 1.0 } else { 0.0 },
+        ],
+        cover: [corner.x, corner.y, cell, base],
+        right: o(d.right, columns as f32),
+        up: o(d.up, rows as f32),
+        layers: [layer(&d.layers[0]), layer(&d.layers[1])],
+    };
+    queue
+        .uploading(Upload::Uniforms)
+        .write_buffer(&slot.uniform, 0, bytemuck::bytes_of(&uniform));
 }
 
 fn bind(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniform: &wgpu::Buffer,
-    cover: &wgpu::Texture,
+    view: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
-    let view = cover.create_view(&wgpu::TextureViewDescriptor::default());
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("precipitation"),
         layout,
@@ -250,10 +428,15 @@ fn bind(
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::TextureView(&view),
+                resource: wgpu::BindingResource::TextureView(view),
             },
         ],
     })
+}
+
+/// The 1 x 1 stand-in bound without a cover grid.
+fn stand_in(device: &wgpu::Device) -> wgpu::TextureView {
+    cover_texture(device, 1, 1).create_view(&Default::default())
 }
 
 fn cover_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {

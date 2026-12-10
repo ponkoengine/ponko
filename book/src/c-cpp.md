@@ -752,6 +752,7 @@ binding arrives:
 | `TargetCamera::layer_reach` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw models out to their far plane (the default) |
 | `TargetCamera::collect_only` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras that are pushed are drawn (the default) |
 | `Material::fog_limit` | [3D](3d.md#sky-and-fog) | Not bound yet: C and C++ materials take the fog in full (the default) |
+| `Material::weathering` | [3D](3d.md#rain-and-snow) | Not bound yet: C and C++ materials take no snow or wetness (the default) |
 | `Icon::parts` | [3D](3d.md#item-icons) | Not bound yet: C and C++ icons draw one mesh with its part materials |
 | `LightBakeScene::add_world`, `LightBakeScene::add_gltf`, `Graphics::keep_bake_sources`, `Unbaked` | [Baked lighting](3d.md#baked-lighting) | C and C++ components can't be listed by mesh: add each model with `ponko_light_bake_scene_add` (`light_bake_scene::add`), and leave out the ones that shouldn't bake |
 | `Graphics::set_texture_mip_limit`, `Graphics::texture_mip_limit`, `Graphics::video_memory`, `Graphics::gpu_memory` | [3D](3d.md#video-memory-on-small-gpus) | No call limits mip levels or asks the system for the card's memory; the performance report's JSON has the engine's own count (`"gpu_memory"`), and a game can ship smaller textures for small GPUs |
