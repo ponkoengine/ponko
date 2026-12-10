@@ -543,6 +543,76 @@ impl MeshData {
         Ok(())
     }
 
+    /// Adds `other`'s corners and triangles to these, for one mesh (one
+    /// draw) of several pieces: a road and its kerbs swept separately, say.
+    /// A per-corner channel only one of them has is filled in for the
+    /// other: normals computed from its triangles, white colors, zero
+    /// texture coordinates.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let mut pair = ponko::render::MeshData::cube(1.0);
+    /// let mut red = ponko::render::MeshData::plane(2.0);
+    /// red.colors = vec![Color::RED; red.positions.len()];
+    /// pair.append(&red)?;
+    /// assert_eq!(pair.positions.len(), 28);
+    /// assert_eq!(pair.colors[0], Color::WHITE); // the cube's, filled in
+    /// assert_eq!(pair.triangles()[12], [24, 25, 26]); // the plane's first
+    /// # Ok::<(), ponko::error::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Invalid`](crate::error::ErrorKind::Invalid) if either has
+    /// joints or morph targets (append those by hand), or
+    /// [`Limit`](crate::error::ErrorKind::Limit) past 2³² corners.
+    pub fn append(&mut self, other: &MeshData) -> Result<(), crate::error::Error> {
+        use crate::error::{Error, ErrorKind};
+        if !self.joints.is_empty()
+            || !other.joints.is_empty()
+            || !self.morph_targets.is_empty()
+            || !other.morph_targets.is_empty()
+        {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                "append: meshes with joints or morph targets can't be appended; join their channels by hand",
+            ));
+        }
+        let base = u32::try_from(self.positions.len())
+            .ok()
+            .filter(|base| {
+                base.checked_add(u32::try_from(other.positions.len()).unwrap_or(u32::MAX))
+                    .is_some()
+            })
+            .ok_or_else(|| Error::new(ErrorKind::Limit, "append: more than 2^32 corners"))?;
+        let (mine, theirs) = (self.positions.len(), other.positions.len());
+        if self.normals.is_empty() != other.normals.is_empty() {
+            if self.normals.is_empty() {
+                self.normals = self.normals_or_computed().into_owned();
+            }
+            self.normals.extend_from_slice(&other.normals_or_computed());
+        } else {
+            self.normals.extend_from_slice(&other.normals);
+        }
+        fn join<T: Copy>(mine: &mut Vec<T>, theirs: &[T], (n, m): (usize, usize), fill: T) {
+            if mine.is_empty() && theirs.is_empty() {
+                return;
+            }
+            mine.resize(n, fill);
+            if theirs.is_empty() {
+                mine.resize(n + m, fill);
+            } else {
+                mine.extend_from_slice(theirs);
+            }
+        }
+        join(&mut self.uvs, &other.uvs, (mine, theirs), Vec2::ZERO);
+        join(&mut self.uvs1, &other.uvs1, (mine, theirs), Vec2::ZERO);
+        join(&mut self.colors, &other.colors, (mine, theirs), Color::WHITE);
+        self.positions.extend_from_slice(&other.positions);
+        self.indices.extend(other.indices.iter().map(|&i| i + base));
+        Ok(())
+    }
+
     /// The smallest sphere around the origin-centered box that holds every
     /// corner: center and radius. For culling.
     pub(crate) fn bounds(&self) -> (Vec3, f32) {

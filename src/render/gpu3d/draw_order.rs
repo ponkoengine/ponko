@@ -314,14 +314,16 @@ impl Renderer3D {
     /// Then (with `group_see_through`) a model is drawn early, next to an
     /// earlier one of its mesh, where nothing it jumps over covers any of
     /// the same pixels (see [`group`]): blending gives the same picture,
-    /// with one draw for both and no state change between them.
+    /// with one draw for both and no state change between them. Models'
+    /// screen rectangles are found through `view_proj`, the effects'
+    /// through `effects_view_proj` (measured from `effects.origin`).
     pub(super) fn sort_blended(
         &mut self,
         instances: &[Instance3D],
         eye: glam::Vec3,
         base: u32,
         effects: &crate::three::particles::ParticleFrame,
-        view_proj: glam::Mat4,
+        (view_proj, effects_view_proj): (glam::Mat4, glam::Mat4),
     ) {
         let mut runs = std::mem::take(&mut self.lists.blended_runs);
         let mut sorted = std::mem::take(&mut self.lists.blended);
@@ -430,7 +432,8 @@ impl Renderer3D {
                         .unwrap_or(&[])
                         .iter()
                         .map(|v| glam::Vec3::from_array(v.position));
-                    let rect = points_rect(view_proj, points, margin).unwrap_or(FULL_SCREEN);
+                    // Measured from the effects' origin (`ParticleFrame::origin`).
+                    let rect = points_rect(effects_view_proj, points, margin).unwrap_or(FULL_SCREEN);
                     ModelItem::at(rect, true, strip.blend == crate::d3::ParticleBlend::Additive)
                 }
                 Merged::Particle(p) => {
@@ -447,7 +450,8 @@ impl Renderer3D {
                     // A quad `size` across, turned any way: within half its
                     // diagonal of its centre.
                     let reach = size.max(0.0) * std::f32::consts::FRAC_1_SQRT_2;
-                    let rect = sphere_rect(view_proj, glam::Vec3::new(x, y, z), reach, margin).unwrap_or(FULL_SCREEN);
+                    let center = glam::Vec3::new(x, y, z);
+                    let rect = sphere_rect(effects_view_proj, center, reach, margin).unwrap_or(FULL_SCREEN);
                     ModelItem::at(rect, true, additive)
                 }
             }));

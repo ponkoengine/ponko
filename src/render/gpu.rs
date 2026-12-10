@@ -226,6 +226,9 @@ pub(crate) struct Renderer {
     /// middle of this frame's GPU work (see `late_frames`).
     #[cfg(all(feature = "3d", not(target_os = "macos")))]
     drawn_pending: bool,
+    /// The 3D passes' command buffers of the frame being drawn: emptied
+    /// into the submit and kept, so a frame allocates no list for them.
+    buffers_3d: Vec<wgpu::CommandBuffer>,
     /// When generated and drawn images reached the screen (seconds), the
     /// newest last: frame generation's presented pacing.
     #[cfg(feature = "3d")]
@@ -1469,6 +1472,7 @@ impl Renderer {
             drawn_pending: false,
             #[cfg(all(feature = "3d", not(target_os = "macos")))]
             drawn_pending: false,
+            buffers_3d: Vec::new(),
             #[cfg(feature = "3d")]
             shown_times: Default::default(),
             #[cfg(all(feature = "3d", windows))]
@@ -2335,6 +2339,11 @@ impl Renderer {
         self.three().write_instance_records(&queue, id, batch, changed);
     }
     #[cfg(feature = "3d")]
+    pub fn move_instances(&mut self, moves: impl FnOnce(&mut dyn FnMut(u32, crate::three::instances::Moved<'_>))) {
+        let (device, queue) = (self.device.clone(), self.queue.clone());
+        self.three().move_instances_gathered(&device, &queue, moves);
+    }
+    #[cfg(feature = "3d")]
     pub fn set_crowd(&mut self, id: u32, crowd: Option<&crate::three::crowd::CrowdData>) {
         let (device, queue) = (self.device.clone(), self.queue.clone());
         self.three().set_crowd(&device, &queue, id, crowd);
@@ -2462,6 +2471,24 @@ impl Renderer {
         self.three().create_mesh_at(&device, id, data, parts, skinned);
     }
 
+    /// The 3D renderer, once made (tests read its statistics).
+    #[cfg(all(test, feature = "3d"))]
+    pub(super) fn renderer3d(&self) -> Option<&super::gpu3d::Renderer3D> {
+        self.three.as_deref()
+    }
+
+    /// Puts `data` in place of 3D mesh `id`'s geometry.
+    #[cfg(feature = "3d")]
+    pub fn update_mesh(
+        &mut self,
+        id: u32,
+        data: &crate::render::MeshData,
+        parts: &[(std::ops::Range<u32>, crate::render::Material)],
+    ) {
+        let device = self.device.clone();
+        self.three().update_mesh(&device, id, data, parts);
+    }
+
     /// Frees 3D mesh `id`'s GPU memory.
     #[cfg(feature = "3d")]
     pub fn free_mesh(&mut self, id: u32) {
@@ -2505,12 +2532,13 @@ impl Renderer {
         }
     }
 
-    /// Uploads the frame's 3D models, camera and light for the next `render`.
-    /// `collect_ms`: how long collecting the models took, counted in `cpu_ms`.
+    /// Uploads the frame's 3D models, camera and light for the next `render`,
+    /// which clears to `clear`. `collect_ms`: how long collecting the models
+    /// took, counted in `cpu_ms`.
     /// Returns whether the frame was prepared: `false` while a held frame
     /// (see `compile_holding`) leaves what an earlier one prepared as it was.
     #[cfg(feature = "3d")]
-    pub fn prepare_3d(&mut self, scene: &crate::three::Scene3D<'_>, collect_ms: f32) -> bool {
+    pub fn prepare_3d(&mut self, scene: &crate::three::Scene3D<'_>, clear: Color, collect_ms: f32) -> bool {
         if self.compile_holding() {
             return false;
         }
@@ -2530,6 +2558,7 @@ impl Renderer {
             three.window_render_scale_cap = self.window_render_scale_cap;
             three.set_frame_generation(generating);
             three.set_hdr_headroom(self.hdr.tonemap_headroom());
+            three.set_background(clear.to_linear_wgpu());
             let lut = lut.map(|t| (t.id, t.height()));
             let input = super::gpu3d::Prepare3D { scene, lut, size };
             three.prepare(&self.device, &self.queue, &input);
@@ -4166,7 +4195,8 @@ impl Renderer {
         let (view_3d, view_ui) = (view.clone(), view.clone());
         // The 3D passes come in command buffers of their own (recorded in
         // parallel), submitted before `encoder`'s sprites go on top.
-        let mut buffers_3d = Vec::new();
+        let mut buffers_3d = std::mem::take(&mut self.buffers_3d);
+        buffers_3d.clear();
         let record_start = web_time::Instant::now();
         static RECORD: crate::perf::ProfileScope = crate::perf::ProfileScope::new("render/record");
         let record = RECORD.begin();
@@ -4266,32 +4296,30 @@ impl Renderer {
         // next: the swap chain shows the two evenly, whatever the present
         // mode, as the GPU's order paces them.
         #[cfg(all(feature = "3d", not(target_os = "macos")))]
-        let buffers_3d = if paced && std::mem::take(&mut self.drawn_pending) {
-            let mut first = buffers_3d;
-            let rest = first.split_off(first.len() / 2);
+        let (mipmaps, panel_commands, overlay_commands) = if paced && std::mem::take(&mut self.drawn_pending) {
+            let half = buffers_3d.len() / 2;
             self.queue.submit(
                 mipmaps
                     .into_iter()
                     .chain(panel_commands)
                     .chain(overlay_commands)
-                    .chain(first),
+                    .chain(buffers_3d.drain(..half)),
             );
             self.present_drawn_frame(true);
-            (Default::default(), Default::default(), Default::default(), rest)
+            (Default::default(), Default::default(), Default::default())
         } else {
-            (mipmaps, panel_commands, overlay_commands, buffers_3d)
+            (mipmaps, panel_commands, overlay_commands)
         };
-        #[cfg(all(feature = "3d", not(target_os = "macos")))]
-        let (mipmaps, panel_commands, overlay_commands, buffers_3d) = buffers_3d;
         let submitted = self.queue.submit(
             mipmaps
                 .into_iter()
                 .chain(panel_commands)
                 .chain(overlay_commands)
-                .chain(buffers_3d)
+                .chain(buffers_3d.drain(..))
                 .chain([finished])
                 .chain(generation_tail),
         );
+        self.buffers_3d = buffers_3d;
         self.stats.submit_ms = submit_start.elapsed().as_secs_f32() * 1000.0;
         SUBMIT.end(submit);
         if hidden {

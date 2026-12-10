@@ -151,56 +151,24 @@ pub(super) fn compose_crowd(user: &str, decals: bool, gi: bool) -> String {
             && source.contains(helper)
             && source.matches(FADE).count() == 2
     );
-    let source = source
+    source
         .replacen(
             FIELDS,
             "    @location(9) uv1: vec2<f32>,\n    @location(10) crowd_joints: vec4<u32>,\n    @location(11) crowd_weights: vec4<f32>,\n};",
             1,
         )
         .replacen(BINDINGS, &format!("{BINDINGS}{VERTEX}"), 1)
-        .replacen(helper, "", 1)
-        // The main and shadow vertex entry points take the dither from the
-        // character's list entry (see `crowd_fade`).
-        .replace(FADE, "    out.fade = crowd_fade(in);\n");
-    if reads_custom(user) {
-        with_custom_varying(source)
-    } else {
-        source
-    }
-}
-
-/// Whether a game's material shader reads its character's custom value
-/// (`ponko_instance_custom`): its crowd shaders then carry the value from
-/// the vertex to the fragment stage. One that doesn't is composed without.
-fn reads_custom(user: &str) -> bool {
-    user.contains("ponko_instance_custom")
-}
-
-/// A crowd shader whose `surface` may read the character's custom value:
-/// the main and shadow vertex entry points pass on what `static_instance`
-/// set (`crowd_vertex.wgsl`), and the surface takes it back.
-fn with_custom_varying(source: String) -> String {
-    const OUT: &str = "    @location(9) @interpolate(flat) emissive: f32,\n};";
-    const MAIN: &str = "    out.emissive = ponko_instance_emissive_of(in);\n";
-    const SHADOW: &str = "    out.emissive = 1.0;\n";
-    const SURFACE: &str = "    ponko_instance_emissive_value = in.emissive;\n";
-    // Invariants: the mesh shader's own text (checked by
-    // `crowd_shaders_compose_on_the_mesh_shader`).
-    debug_assert!(
-        [OUT, MAIN, SHADOW, SURFACE]
-            .iter()
-            .all(|t| source.matches(t).count() == 1)
-    );
-    const PASS: &str = "    out.custom = ponko_instance_custom_value;\n";
-    source
+        // A character's custom value is what the crowd's `static_instance`
+        // set (`crowd_vertex.wgsl`); a shader that reads it carries it to
+        // `surface` as an instance batch's does (`with_instance_custom`).
         .replacen(
-            OUT,
-            "    @location(9) @interpolate(flat) emissive: f32,\n    @location(10) @interpolate(flat) custom: vec4<f32>,\n};",
+            helper,
+            "fn ponko_static_instance_custom(v: VertexIn) -> vec4<f32> { return ponko_instance_custom_value; }\n",
             1,
         )
-        .replacen(MAIN, &format!("{MAIN}{PASS}"), 1)
-        .replacen(SHADOW, &format!("{SHADOW}{PASS}"), 1)
-        .replacen(SURFACE, &format!("{SURFACE}    ponko_instance_custom_value = in.custom;\n"), 1)
+        // The main and shadow vertex entry points take the dither from the
+        // character's list entry (see `crowd_fade`).
+        .replace(FADE, "    out.fade = crowd_fade(in);\n")
 }
 
 /// One level of a crowd, as the renderer draws it.

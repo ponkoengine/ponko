@@ -56,6 +56,7 @@ fn room_members_connect_peer_to_peer_with_the_lobby_as_signaling_and_stun_server
                 }
                 MessageEvent::Message { bytes, .. } => got.push(bytes),
                 MessageEvent::Disconnected(..) => panic!("host lost its client at step {step}"),
+                event => panic!("host: {event:?} at step {step}"),
             }
         }
         while let Some(event) = client.next_event() {

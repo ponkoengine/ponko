@@ -342,11 +342,25 @@ impl Painter {
 
     /// A texture of `side` x `side` sprites can draw, with `rgba` or empty.
     fn texture(&self, side: u32, rgba: Option<&[u8]>) -> GpuTexture {
+        self.texture_of([side, side], rgba)
+    }
+
+    /// Gives `screen` texture `id` with `rgba`, made as a size-only handle
+    /// with no renderer to make it (see [`Screen::headless_textures`]).
+    pub(super) fn upload(&self, screen: &mut Screen, id: u32, size: [u32; 2], rgba: &[u8]) {
+        let slot = (id & crate::handle::INDEX_MASK) as usize;
+        while screen.textures.len() <= slot {
+            screen.textures.push(self.texture(1, Some(&[255; 4])));
+        }
+        screen.textures[slot] = self.texture_of(size, Some(rgba));
+    }
+
+    fn texture_of(&self, size: [u32; 2], rgba: Option<&[u8]>) -> GpuTexture {
         let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: wgpu::Extent3d {
-                width: side,
-                height: side,
+                width: size[0],
+                height: size[1],
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -357,7 +371,7 @@ impl Painter {
             view_formats: &[],
         });
         if let Some(rgba) = rgba {
-            self.write(&texture, [0, 0], [side, side], rgba);
+            self.write(&texture, [0, 0], size, rgba);
         }
         let view = texture.create_view(&Default::default());
         GpuTexture {
@@ -481,6 +495,15 @@ impl Painter {
 pub(super) struct Screen {
     pub(super) ctx: Ctx,
     textures: Vec<GpuTexture>,
+}
+
+impl Screen {
+    /// Lets drawing make textures with no renderer: texture ids made as
+    /// size-only handles come after the three stand-ins, for
+    /// [`Painter::upload`].
+    pub(super) fn headless_textures(&mut self) {
+        self.ctx.gfx.headless_textures = crate::handle::SlotCounter::starting_at(self.textures.len());
+    }
 }
 
 /// One frame of pointer input.

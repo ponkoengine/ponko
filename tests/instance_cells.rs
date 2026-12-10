@@ -261,3 +261,62 @@ fn a_streamed_cell_with_the_wrong_number_of_emissive_strengths_panics() {
         ctx.finish_uploads();
     });
 }
+
+#[test]
+fn a_streamed_cells_custom_values_reach_its_instances() {
+    Game::new("cells", 1, 1).run_headless(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let crate_mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        let yard = ctx.gfx.create_instance_batch(crate_mesh, &[], Default::default());
+        let values = vec![vec4(1.0, 0.0, 0.0, 0.0), Vec4::ZERO, vec4(2.0, 3.0, 4.0, 5.0)];
+        let data = InstanceCellData::new(vec![Mat4::IDENTITY; 3]).with_custom(values.clone());
+        let cell = ctx.gfx.stream_instance_cell(yard, Job::spawn(move || data));
+        ctx.finish_uploads();
+        assert_eq!(ctx.gfx.instance_cell_state(cell), AssetState::Resident);
+        let got: Vec<_> = (0..4).map(|i| ctx.gfx.instance_cell_custom(cell, i)).collect();
+        assert_eq!(got, [Some(values[0]), Some(values[1]), Some(values[2]), None]);
+    });
+}
+
+#[test]
+#[should_panic(expected = "instance custom values: 2 given for 3 instances; give one per instance, or none")]
+fn a_streamed_cell_with_the_wrong_number_of_custom_values_panics() {
+    Game::new("cells", 1, 1).run_headless(0, |ctx| {
+        let material = ctx.gfx.default_material();
+        let crate_mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        let yard = ctx.gfx.create_instance_batch(crate_mesh, &[], Default::default());
+        let data = InstanceCellData::new(vec![Mat4::IDENTITY; 3]).with_custom(vec![Vec4::ONE; 2]);
+        ctx.gfx.stream_instance_cell(yard, Job::spawn(move || data));
+        ctx.finish_uploads();
+    });
+}
+
+#[test]
+fn a_cells_instances_move_and_take_custom_values_by_their_own_indices() {
+    Game::new("cells", 1, 1).run_headless(2, |ctx| {
+        let material = ctx.gfx.default_material();
+        let crate_mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
+        let yard = ctx
+            .gfx
+            .create_instance_batch(crate_mesh, &[Mat4::IDENTITY], Default::default());
+        let at: Vec<Mat4> = (0..3)
+            .map(|i| Mat4::from_translation(vec3(i as f32 * 50.0, 0.0, 0.0)))
+            .collect();
+        let cell = ctx.gfx.add_instance_cell(yard, &at, &[]);
+        let moved = Mat4::from_translation(vec3(0.0, 5.0, 0.0));
+        assert!(ctx.gfx.set_instance_cell_transforms(cell, 2, &[moved]));
+        assert!(ctx.gfx.set_instance_cell_custom(cell, 1, &[Vec4::ONE]));
+        assert_eq!(ctx.gfx.instance_cell_transform(cell, 2), Some(moved));
+        assert_eq!(ctx.gfx.instance_cell_transform(cell, 0), Some(at[0]));
+        assert_eq!(ctx.gfx.instance_cell_custom(cell, 1), Some(Vec4::ONE));
+        assert_eq!(ctx.gfx.instance_cell_custom(cell, 0), Some(Vec4::ZERO));
+        // The batch's own instances are apart from the cell's.
+        assert_eq!(ctx.gfx.instance_custom(yard, 0), Some(Vec4::ZERO));
+        assert_eq!(ctx.gfx.instance_transform(yard, 1), None);
+        ctx.gfx.free(cell);
+        assert!(!ctx.gfx.set_instance_cell_transforms(cell, 0, &[moved]), "freed");
+        assert!(!ctx.gfx.set_instance_cell_custom(cell, 0, &[Vec4::ONE]));
+        assert_eq!(ctx.gfx.instance_cell_custom(cell, 0), None);
+        assert_eq!(ctx.gfx.instance_cell_transform(cell, 0), None);
+    });
+}

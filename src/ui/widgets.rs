@@ -112,6 +112,10 @@ pub(crate) struct Extra {
     /// The role the node has instead of its widget's (a tab strip's bar and
     /// pages, a dropdown's options).
     pub role: Option<UiRole>,
+    /// A table's columns, rows and sorting ([`Ui::table`]).
+    pub table: Option<Box<super::table::TableState>>,
+    /// A chart's series and what it drew them from ([`Ui::line_chart`]).
+    pub chart: Option<Box<super::chart::ChartState>>,
 }
 
 /// An open pop-up: a dropdown's options or a context menu.
@@ -151,6 +155,8 @@ pub(crate) struct WidgetState {
     tip: TipSize,
     /// Reused for the nodes a pass over the widgets visits.
     scratch: Vec<UiId>,
+    /// Reused for a number field's text.
+    number_text: String,
 }
 
 /// A tooltip's text as measured, and what it was measured with.
@@ -231,13 +237,15 @@ pub fn binding_label(binding: &ButtonBinding) -> String {
 }
 
 /// `value` as a number field shows it: as many decimals as its step has.
-fn format_number(value: f64, step: f64) -> String {
+fn format_number(out: &mut String, value: f64, step: f64) {
+    use std::fmt::Write as _;
     let decimals = if step <= 0.0 || step.fract() == 0.0 {
         0
     } else {
         ((-step.log10()).ceil().max(0.0) as usize).min(6)
     };
-    format!("{value:.decimals$}")
+    out.clear();
+    let _ = write!(out, "{value:.decimals$}");
 }
 
 /// The style of a node placed at `at` with `size`, in UI units, out of flow.
@@ -432,10 +440,14 @@ impl Ui {
                 | UiWidget::MenuItem
                 | UiWidget::Splitter
                 | UiWidget::KeyBinding
+                | UiWidget::WindowBar
+                | UiWidget::ColorArea
+                | UiWidget::ColorSlider
         ) || n
             .extra
             .as_ref()
             .is_some_and(|e| e.draggable || (e.drop_target && self.widgets.carrying.is_some()))
+            || self.chart_takes_focus(n)
     }
 
     // ---- building --------------------------------------------------------
@@ -915,6 +927,9 @@ impl Ui {
     /// Chooses `index` on `id`; true if the choice changed.
     fn select(&mut self, id: UiId, index: Option<usize>) -> bool {
         let Some(widget) = self.widget(id) else { return false };
+        if widget == UiWidget::Table {
+            return self.select_table_row(id, index);
+        }
         let count = match widget {
             UiWidget::Dropdown => self.extra(id).map_or(0, |e| e.items.len()),
             UiWidget::Tabs | UiWidget::RadioGroup => self.extra(id).map_or(0, |e| e.parts.len()),
@@ -994,7 +1009,10 @@ impl Ui {
         let Some(e) = self.extra_mut(id) else { return };
         let n = &mut e.number;
         n.value = value.clamp(n.min, n.max);
-        let (number, text) = (*n, format_number(n.value, n.step));
+        let number = *n;
+        // Into a reused buffer: a field set every frame allocates nothing.
+        let mut text = std::mem::take(&mut self.widgets.number_text);
+        format_number(&mut text, number.value, number.step);
         let span = number.max - number.min;
         let fraction = if span > 0.0 {
             (number.value - number.min) / span
@@ -1009,6 +1027,7 @@ impl Ui {
             node.put_text(&text);
             node.value = fraction as f32;
         }
+        self.widgets.number_text = text;
     }
 
     /// Set a number field's range and step; its number is kept in the new
@@ -1623,6 +1642,8 @@ impl Ui {
     /// dragged, drops a number being typed. True if it did one.
     pub(super) fn cancel_widget(&mut self) -> bool {
         if self.widgets.popup.is_some() {
+            // A colour pop-up puts back the colour it opened with.
+            self.cancel_color_popup();
             self.close_popup();
             return true;
         }
@@ -1636,14 +1657,20 @@ impl Ui {
             self.set_number(id, value);
             return true;
         }
-        false
+        self.cancel_window()
     }
 
     /// A press on `id`: what it drags, if it is a split's divider or (in) a
     /// draggable node.
     pub(super) fn widget_press(&self, id: UiId, pointer: Vec2) -> Option<Drag> {
+        if let Some(drag) = self.window_press(id, pointer).or_else(|| self.color_press(id)) {
+            return Some(drag);
+        }
         if self.widget(id)? == UiWidget::Splitter {
             return self.owner(id).map(Drag::Split);
+        }
+        if let Some(edge) = self.table_edge_press(id, pointer) {
+            return Some(edge);
         }
         let mut at = Some(id);
         while let Some(a) = at {
@@ -1796,6 +1823,8 @@ impl Ui {
                 self.change_value(split, value.clamp(0.05, 0.95));
                 true
             }
+            UiWidget::WindowBar => self.window_direction(id, direction),
+            UiWidget::ColorArea | UiWidget::ColorSlider => self.color_direction(id, direction),
             UiWidget::List => {
                 let Some(e) = self.extra(id) else { return false };
                 let (len, columns) = (e.list.len, e.list.columns.max(1));
@@ -1825,6 +1854,7 @@ impl Ui {
                 self.scroll_to_item(id, next as usize);
                 true
             }
+            UiWidget::Chart => self.chart_direction(id, direction),
             _ => false,
         }
     }
@@ -1894,6 +1924,8 @@ impl Ui {
                 }
             }
             UiWidget::NumberField => self.commit_number(id),
+            UiWidget::WindowBar => self.window_bar_confirm(id),
+            UiWidget::ColorArea | UiWidget::ColorSlider => self.color_confirm(id),
             _ => {}
         }
     }
@@ -1907,6 +1939,7 @@ impl Ui {
                 self.set_number_by_player(id, value as f64);
             }
             Some(UiWidget::Dropdown | UiWidget::List) if value >= 0.0 => self.choose(id, value as usize),
+            Some(UiWidget::ColorSlider) => self.color_access_value(id, value),
             Some(UiWidget::Splitter) => {
                 if let Some(split) = self.owner(id) {
                     self.change_value(split, value.clamp(0.05, 0.95));
@@ -1930,6 +1963,10 @@ impl Ui {
                     self.change_value(split, value.clamp(0.05, 0.95));
                 }
             }
+            Some(UiWidget::ColorSlider) => {
+                let value = self.value(id).unwrap_or_default() + sign * super::access::SLIDER_STEP;
+                self.color_access_value(id, value);
+            }
             Some(UiWidget::Dropdown) => {
                 let count = self.items(id).map_or(0, <[String]>::len);
                 let next = self.selected(id).map_or(0, |s| s as isize + sign as isize);
@@ -1947,6 +1984,9 @@ impl Ui {
     /// the tooltip follows the pointer and the focus, lists say they show
     /// other items.
     pub(super) fn frame_widgets(&mut self) {
+        // Windows and pickers take the clicks and changes of their parts.
+        self.frame_windows();
+        self.frame_pickers();
         if let Some(id) = self.widgets.typing
             && self.focus != Some(id)
         {

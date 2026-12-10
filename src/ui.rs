@@ -156,6 +156,10 @@ pub(crate) struct UiState {
     pub panels: panel3d::Panels,
     /// Groups fading as one image: this frame's layers.
     pub(crate) fade: group_fade::FadeLayers,
+    /// The colour pickers' gradient textures.
+    pub(crate) colors: color_picker::ColorTextures,
+    /// Reused for laying out a chart's axis labels and tooltip.
+    pub(crate) chart_glyphs: Vec<crate::gfx::GlyphQuad>,
 }
 
 mod access;
@@ -165,6 +169,8 @@ mod access_kit;
 mod access_native;
 mod anim;
 mod build;
+mod chart;
+mod color_picker;
 mod group_fade;
 mod immediate;
 #[cfg(feature = "3d")]
@@ -178,9 +184,11 @@ mod retained_layout;
 mod retained_locale;
 mod rich;
 mod same_frame;
+mod table;
 pub mod touch;
 mod widgets;
 mod widgets_draw;
+mod window;
 pub use access::{
     UiAccessAction, UiAccessChanges, UiAccessNode, UiAccessTracker, UiAccessTree, UiAccessValue, UiLive, UiRole,
 };
@@ -188,9 +196,13 @@ pub use access::{
 pub use access_native::UiAccessAdapter;
 pub use anim::{UiDrawn, UiProperty, UiRepeat, UiScreenTransition, UiTimeline, UiTransition, UiTween, UiValue};
 pub use build::{UiBuilder, UiLayout, UiTheme};
+pub use chart::{UiChartKind, UiChartOptions};
+pub use color_picker::{UiColorPickerOptions, UiColorPickerParts};
 pub use immediate::{UiImmediate, UiImmediateFrame};
 pub use retained::{ScreenMode, Ui, UiEvent, UiId, UiInput, UiPaint, UiWidget};
+pub use table::{UiColumn, UiSortDirection, UiTableOptions};
 pub use widgets::{UiAxis, binding_label};
+pub use window::{UiWindowLayout, UiWindowOptions};
 
 /// Unstable: the [Taffy](https://docs.rs/taffy/0.15.1/taffy/) layout crate
 /// behind [`UiLayout`], for the settings its presets and refinements don't
