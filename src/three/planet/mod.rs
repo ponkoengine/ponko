@@ -50,9 +50,9 @@ fn surface(s: Surface) -> Surface {
     let facing = clamp(abs(dot(up, s.view)), 0.0, 1.0);
     // How close the view ray passes to the centre, as a share of the
     // shell's radius; the ground's edge is at material.custom[1].x.
-    let pass = sqrt(max(1.0 - facing * facing, 0.0));
+    let reach = sqrt(max(1.0 - facing * facing, 0.0));
     let ground = material.custom[1].x;
-    let above = (pass - ground) / max(1.0 - ground, 1e-4);
+    let above = (reach - ground) / max(1.0 - ground, 1e-4);
     var density = 0.0;
     if above >= 0.0 {
         density = (1.0 - above) * (1.0 - above);

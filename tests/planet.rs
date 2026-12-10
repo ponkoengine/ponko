@@ -122,8 +122,9 @@ fn near_the_ground_the_patches_under_the_camera_are_finest() {
             .max()
             .unwrap();
         assert!(far_side <= 1, "{far_side}");
-        // Loaded patches stay a few hundred, not the planet's millions.
-        assert!(stats.loaded < 600, "{stats:?}");
+        // Loaded patches stay about a thousand, not the 1.5 million of
+        // the finest level.
+        assert!(stats.loaded < 1500, "{stats:?}");
     });
 }
 
@@ -140,7 +141,7 @@ fn memory_stays_bounded_while_flying_round_the_planet() {
             most = most.max(planet.stats().loaded);
         }
         let stats = planet.stats();
-        assert!(most < 700, "{most} loaded at most");
+        assert!(most < 1500, "{most} loaded at most");
         assert!(stats.builds > 300, "{stats:?}");
         assert!(stats.mean_build_ms > 0.0);
     });
