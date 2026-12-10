@@ -664,18 +664,21 @@ Measured with `cargo run --release -p ponko_bench --features audio --
 audio-world`: looping sources scattered over a 40 × 40 km world, each heard
 up to 100–600 m away, a listener driving through at 30 m/s, the mix
 rendered offline at 48 kHz. Apple M4 Max, a machine shared with other
-builds (2026-12-10), medians:
+builds (2026-12-10), medians of three runs:
 
 | Sources | As | Game side of a frame | Heap kept | Heard / virtual |
 |---|---|---|---|---|
 | 10,000 | entity sources | 0.70 ms | 17.3 MiB | 5 / 9,995 |
-| 10,000 | ambient emitters | 0.0004 ms | 7.5 MiB | 5 / 0 |
-| 100,000 | entity sources | 18.2 ms | 130 MiB | 30 / 99,970 |
-| 100,000 | ambient emitters | 0.003 ms | 47 MiB | 30 / 1 |
+| 10,000 | ambient emitters | 0.00046 ms | 7.5 MiB | 5 / 0 |
+| 100,000 | entity sources | 18 ms | 130 MiB | 30 / 99,970 |
+| 100,000 | ambient emitters | 0.0027 ms | 47 MiB | 30 / 1 |
 
-Registering 100,000 entity sources takes 18 s (each start looks at every
-voice); 100,000 ambient emitters take 39 ms. Mixing costs the same either
-way (0.09 ms for 5 voices, 0.42 ms for 31): only the heard voices are mixed.
+The ambient frame measured 11 grid entries for 10,000 emitters and 59 for
+100,000. Registering 100,000 entity sources took 5 to 25 s (each start
+looks at every voice); 100,000 ambient emitters took 36 to 150 ms. Mixing
+costs the same either way (0.09 ms for 5 voices, 0.41 ms for 31): only the
+heard voices are mixed. The few allocations a frame (0.6 and 1.4 on
+average) are voices starting as emitters come into earshot.
 
 There are no C or C++ functions for ambient emitters yet.
 

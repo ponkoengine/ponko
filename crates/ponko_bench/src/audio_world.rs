@@ -74,8 +74,12 @@ fn report_run(b: &mut Bench, prefix: &str, m: Measured) {
         setup,
         allocs,
     } = m;
+    let mut sorted = frames.clone();
+    sorted.sort();
+    let median = sorted.get(sorted.len() / 2).copied().unwrap_or_default();
     eprintln!(
-        "{prefix}: {real} heard, {virtualized} virtual, setup {:.1} ms, {:.2} MiB kept, {:.2} allocs/frame",
+        "{prefix}: {real} heard, {virtualized} virtual, frame median {:.2} us, setup {:.1} ms, {:.2} MiB kept, {:.2} allocs/frame",
+        median.as_secs_f64() * 1e6,
         setup.as_secs_f64() * 1e3,
         setup_bytes as f64 / (1024.0 * 1024.0),
         allocs as f64 / FRAMES as f64
