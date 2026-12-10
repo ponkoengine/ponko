@@ -622,7 +622,7 @@ impl Walk {
                 }
                 *error *= scale;
             }
-            let extent = gltf_levels::extent_of(out.positions[before..].iter().map(|p| Vec3::from(*p)));
+            let extent = gltf_levels::extent_of(out.positions[before..].iter().copied());
             let tag = node.tag;
             self.prims.push(gltf_levels::Prim {
                 at,

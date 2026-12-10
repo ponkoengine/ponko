@@ -128,7 +128,7 @@ same keys, without the prefix, in one object under the key `ponko`
 | `ponko:hidden` | true / false | no `Model`: a collision or navigation stand-in |
 | `ponko:spawn` | a name, or true for the object's name | a `SpawnPoint` there instead of a model |
 | `ponko:prefab` | a prefab file | that [prefab](scenes.md) spawned in the node's place instead of its mesh |
-| `ponko:lod` | screen heights, most detailed first: `[0.3, 0.08, 0.02]` | a `LodGroup` whose levels are the object's children with meshes, by name (`Tree_LOD0`, `Tree_LOD1`, ...) ([Levels of detail](3d.md#levels-of-detail)); its collider comes from the first level |
+| `ponko:lod` | screen heights, most detailed first: `[0.3, 0.08, 0.02]` | a `LodGroup` whose levels are the object's children with meshes, by name (`Tree_LOD0`, `Tree_LOD1`, ...) ([Levels of detail](3d.md#levels-of-detail)); its collider comes from the first level; `load_mesh_levels` reads the same group as levels of the whole model |
 | `ponko:navmesh` | true / false | whether its mesh is walkable ground for [navigation meshes](navigation3d.md). Not given: meshes of fixed bodies and of nodes without a body are, moving bodies, sensors, spawn points and prefabs aren't |
 | `ponko:shadows` | true / false | whether its point or spot light casts shadows |
 
