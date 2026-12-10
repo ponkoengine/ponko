@@ -1147,6 +1147,15 @@ impl Input {
         }
     }
 
+    /// Where the pointer of [`ui_pointer`](Self::ui_pointer) is for asking
+    /// whether it is over UI: `None` once the finger that was the pointer
+    /// is lifted (a touch screen has no pointer between touches), but in
+    /// the frame it was lifted.
+    pub(crate) fn ui_pointer_shown(&self) -> Option<Vec2> {
+        let (at, pressed, held, released) = self.ui_pointer();
+        (!self.touch.pointer_is_touch || pressed || held || released).then_some(at)
+    }
+
     /// The platform's answer to "is there a touch screen", from the window.
     #[cfg_attr(not(feature = "window"), allow(dead_code))]
     pub(crate) fn set_platform_touch(&mut self, touch: bool) {

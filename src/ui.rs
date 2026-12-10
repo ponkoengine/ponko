@@ -15,7 +15,7 @@
 //!
 //! **What lives here.** The retained widget tree with its screen stack,
 //! focus and queued events ([`Ui`]); who has the pointer and the keyboard
-//! ([`Ui::wants_pointer`], [`Ui::wants_keyboard`]); and the immediate
+//! ([`Ui::wants_pointer`], [`Ui::wants_keyboard`], [`Ui::wheel_consumed`]); and the immediate
 //! widgets for debug overlays, `ctx.ui.immediate` ([`UiImmediate`]), with
 #![cfg_attr(
     feature = "3d",
@@ -171,6 +171,8 @@ mod anim;
 mod build;
 mod chart;
 mod color_picker;
+#[cfg(all(test, feature = "3d"))]
+mod dense_alloc_tests;
 mod group_fade;
 mod immediate;
 #[cfg(feature = "3d")]

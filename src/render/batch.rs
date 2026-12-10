@@ -799,6 +799,83 @@ impl Offscreen {
 mod tests {
     use super::*;
 
+    #[test]
+    fn sprites_pushed_in_order_of_depth_are_drawn_as_pushed_without_a_sort() {
+        let mut list = DrawList::default();
+        for (i, z) in [1.0, 2.0, 2.0, 3.5, 3.5, 7.0].into_iter().enumerate() {
+            list.push(i as u32 % 2, z, inst(i as f32));
+        }
+        assert!(!list.needs_sort, "never deeper than the sprite before");
+        let (sprites, batches) = list.finish();
+        let tags: Vec<f32> = sprites.iter().map(|s| s.pos[0]).collect();
+        assert_eq!(tags, [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
+        assert_eq!(batches.len(), 6, "alternating textures");
+        // The control: one sprite deeper than the one before it sorts.
+        list.clear();
+        list.push(0, 2.0, inst(0.0));
+        list.push(0, 1.0, inst(1.0));
+        assert!(list.needs_sort);
+        let tags: Vec<f32> = list.finish().0.iter().map(|s| s.pos[0]).collect();
+        assert_eq!(tags, [1.0, 0.0]);
+    }
+
+    #[test]
+    fn many_clips_keep_one_state_each() {
+        let mut list = DrawList::default();
+        let clip = |i: usize| crate::camera::Rect::new(i as f32, 0.0, 10.0, 10.0);
+        // Each clip pushed twice, a thousand others between the two.
+        for round in 0..2 {
+            for i in 0..1000 {
+                list.set_clip(Some(clip(i)));
+                list.push(1, 0.0, inst((round * 1000 + i) as f32));
+            }
+        }
+        assert_eq!(list.clipped.len(), 1000);
+        for i in 0..1000 {
+            assert_eq!(list.states[i], list.states[1000 + i], "clip {i}");
+        }
+        let (_, batches) = list.finish();
+        assert_eq!(batches.len(), 2000);
+        assert_eq!(batches[1500].clip, Some(clip(500)));
+        // Cleared, the states start over.
+        list.clear();
+        list.set_clip(Some(clip(7)));
+        list.push(1, 0.0, inst(0.0));
+        assert_eq!(list.states[0], CLIPPED);
+    }
+
+    #[test]
+    fn sprites_inside_their_clip_take_the_wider_one_all_or_none() {
+        let outer = crate::camera::Rect::new(0.0, 0.0, 100.0, 100.0);
+        let inner = crate::camera::Rect::new(10.0, 10.0, 30.0, 20.0);
+        let at = |x: f32, y: f32, w: f32| SpriteInstance::new([x, y], [w, 4.0], [0.0, 0.0], 0.0, [255; 4]);
+        let mut list = DrawList::default();
+        list.set_clip(Some(outer));
+        list.push(0, 0.0, at(0.0, 0.0, 100.0));
+        list.set_clip(Some(inner));
+        list.push(1, 0.0, at(12.0, 12.0, 8.0));
+        list.push(1, 0.0, at(20.0, 12.0, 8.0));
+        list.widen_clips_from(1, inner, Some(outer));
+        let (_, batches) = list.finish();
+        assert_eq!(batches.len(), 2, "the fill, then both glyphs with its clip");
+        assert_eq!(batches[1].clip, Some(outer));
+        // The control: one glyph past the inner clip's edge keeps them all.
+        let mut list = DrawList::default();
+        list.set_clip(Some(inner));
+        list.push(1, 0.0, at(12.0, 12.0, 8.0));
+        list.push(1, 0.0, at(36.0, 12.0, 8.0));
+        list.widen_clips_from(0, inner, Some(outer));
+        let (_, batches) = list.finish();
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].clip, Some(inner));
+        // Widened to no clip at all: plain sprites again.
+        let mut list = DrawList::default();
+        list.set_clip(Some(inner));
+        list.push(1, 0.0, at(12.0, 12.0, 8.0));
+        list.widen_clips_from(0, inner, None);
+        assert_eq!(list.states[0], 0);
+    }
+
     fn inst(tag: f32) -> SpriteInstance {
         SpriteInstance::new([tag, 0.0], [1.0, 1.0], [0.5, 0.5], 0.0, [255; 4])
     }

@@ -44,8 +44,10 @@ layout](controllers.md#key-labels-follow-the-keyboard-layout).
 - `ctx.input.mouse_down(MouseButton::Left)` (and `_pressed`, `_released`).
 - `ctx.input.mouse_delta()` since the last frame, and `ctx.input.mouse_wheel()`.
 - `ctx.ui.wants_pointer()`: `true` over a UI panel or the
-  [inspector](inspector.md), so a click on a button doesn't also act in the
-  world.
+  [inspector](inspector.md), and through a drag that began on one, so a
+  click on a button doesn't also act in the world; `ctx.ui.wheel_consumed()`
+  when the wheel went to the UI, and `ctx.ui.wants_keyboard()` while a text
+  field types (see [who has the pointer](ui.md#who-has-the-pointer-the-keyboard-and-the-wheel)).
 
 ### Mouse look
 

@@ -220,7 +220,10 @@ place, and raises `Closed(window)` when the player closes it.
 
 **Is the pointer over the UI?** `ctx.ui.wants_pointer()` is true over a
 window and false over the bare desk, so a game reads the world's clicks
-only when it is false:
+only when it is false. A window dragged off itself stays the UI's until
+it is let go, and a drag begun on the desk stays the game's over the
+windows; `ctx.ui.wheel_consumed()` says the same of the wheel (see
+[who has the pointer](ui.md#who-has-the-pointer-the-keyboard-and-the-wheel)):
 
 ```rust
 {{#include ../../examples/ui_windows.rs:pointer}}

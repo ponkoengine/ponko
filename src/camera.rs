@@ -143,7 +143,7 @@ pub fn camera_controls(ctx: &mut crate::ctx::Ctx) {
         ctx.camera.position -= delta / ctx.camera.zoom;
     }
     let wheel = ctx.input.mouse_wheel().y;
-    if wheel != 0.0 && !ctx.ui.wants_pointer() {
+    if wheel != 0.0 && !ctx.ui.wheel_consumed() {
         let mouse = ctx.input.mouse_pos();
         ctx.camera.zoom_at(mouse, 1.15f32.powf(wheel));
     }

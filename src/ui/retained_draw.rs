@@ -2002,6 +2002,53 @@ mod tests {
     /// at: text snaps to physical pixels, which are fractions of a unit.
     const SCALES: [(f32, f32); 4] = [(1.0, 1.0), (1.5, 1.0), (1.25, 1.25), (2.0, 0.9)];
 
+    /// A scroll area 100 units tall over `rows` labelled buttons, at the
+    /// top of the window; returns it and the rows.
+    fn tall_list(ctx: &mut Ctx, rows: usize, height: f32) -> (UiId, Vec<UiId>) {
+        let ui = &mut ctx.ui;
+        let root = ui.root().layout(UiLayout::fill()).id();
+        let list = ui.scroll_area(root).layout(UiLayout::fixed(300.0, height)).id();
+        let rows = (0..rows)
+            .map(|i| ui.button(list, format!("Row {i}")).layout(UiLayout::row(25.0)).id())
+            .collect();
+        ui.push_modeless(root);
+        (list, rows)
+    }
+
+    #[test]
+    fn nodes_scrolled_out_of_view_push_no_sprites() {
+        let mut ctx = ctx();
+        let (list, rows) = tall_list(&mut ctx, 200, 100.0);
+        let (_, sprites, batches) = frame(&mut ctx, &UiInput::default());
+        // Four rows in view, and one more on its edge: their fills and
+        // glyphs, the list's scroll bar.
+        let shown = sprites.len();
+        assert!(shown < 120, "{shown} sprites for 5 rows in view");
+        assert!(batches.len() < 20, "{} batches", batches.len());
+        // Ten times the rows push the same sprites; the control: a list
+        // that shows five times the rows pushes about five times as many.
+        let sprites_for = |rows: usize, height: f32| {
+            let mut other = super::tests::ctx();
+            tall_list(&mut other, rows, height);
+            frame(&mut other, &UiInput::default()).1.len()
+        };
+        assert_eq!(sprites_for(2000, 100.0), shown, "the rows out of view cost nothing");
+        let taller = sprites_for(200, 500.0);
+        assert!(taller > 4 * shown, "{taller} sprites for 21 rows in view");
+        // Scrolled, a row out of view comes in: drawn where it is now.
+        let last = *rows.last().unwrap();
+        ctx.ui.set_scroll(list, vec2(0.0, 200.0 * 25.0));
+        same_as_drawn_anew(&mut ctx, &UiInput::default(), "scrolled to the end");
+        let (_, sprites, _) = frame(&mut ctx, &UiInput::default());
+        let r = ctx.ui.rect(last).unwrap();
+        assert!(r.max.y <= 100.5, "the last row is in view: {r:?}");
+        let on_it = sprites
+            .iter()
+            .filter(|s| (s.pos[1] - r.min.y).abs() < 1.0 && s.size[1] > 10.0)
+            .count();
+        assert!(on_it >= 1, "the last row's fill is drawn");
+    }
+
     #[test]
     fn scrolled_nodes_keep_their_text_laid_out() {
         for (pixels, scale) in SCALES {
