@@ -97,6 +97,25 @@ const MAX_QUEUED: usize = 256;
 const KEEPALIVE: Duration = Duration::from_millis(50);
 const MIN_RTO: Duration = Duration::from_millis(30);
 const MAX_RTO: Duration = Duration::from_secs(1);
+/// Buffers each pool starts with, and the room each new one gets, so that
+/// a warm session doesn't allocate: tick bodies get a whole tick's room,
+/// inputs room for a small command.
+const POOL: usize = 32;
+const INPUT_ROOM: usize = 64;
+/// Queued inputs each client starts with room for.
+const QUEUE_ROOM: usize = 16;
+/// A client's inputs in flight: as many as the longest input delay, and as
+/// many again for the round trip.
+const PENDING_ROOM: usize = 2 * MAX_DELAY as usize;
+
+fn tick_buffers() -> Vec<Vec<u8>> {
+    (0..POOL).map(|_| Vec::with_capacity(TICK_BUDGET)).collect()
+}
+
+fn input_buffers(n: usize) -> Vec<Vec<u8>> {
+    (0..n).map(|_| Vec::with_capacity(INPUT_ROOM)).collect()
+}
+
 /// The delay a client starts with, before the server measured it.
 const START_DELAY: u32 = 3;
 const FLAG_LOADED: u8 = 1;
@@ -550,7 +569,10 @@ struct Remote {
     srtt: Option<f64>,
     rttvar: f64,
     delay: u32,
+    /// Its inputs that went into a later tick than they asked for.
     late: u64,
+    /// Its inputs that came after their tick was built, since the delay
+    /// was last chosen.
     late_window: u32,
 }
 
@@ -573,7 +595,7 @@ impl Remote {
             loaded: false,
             caught_up: false,
             next_seq: 0,
-            inputs: VecDeque::new(),
+            inputs: VecDeque::with_capacity(QUEUE_ROOM),
             srtt: None,
             rttvar: 0.0,
             delay,
@@ -673,12 +695,12 @@ impl Server {
             epoch: Instant::now(),
             remotes: Vec::new(),
             tokens: vec![0; options.max_players],
-            ticks: VecDeque::new(),
+            ticks: VecDeque::with_capacity(4 * POOL),
             base: 0,
-            spare: Vec::new(),
-            spare_inputs: Vec::new(),
+            spare: tick_buffers(),
+            spare_inputs: input_buffers(POOL),
             clock: None,
-            host: VecDeque::new(),
+            host: VecDeque::with_capacity(QUEUE_ROOM),
             joined: Vec::new(),
             left: Vec::new(),
             drops: Vec::new(),
@@ -857,6 +879,8 @@ impl Server {
                 }
                 let delay = START_DELAY.clamp(self.options.min_input_delay, self.options.max_input_delay);
                 let remote = Remote::new(from, slot, delay, now);
+                // Room for its inputs in flight.
+                self.spare_inputs.extend(input_buffers(QUEUE_ROOM / 2));
                 let at = self.remotes.partition_point(|p| p.player < slot);
                 self.remotes.insert(at, remote);
                 self.capture_wanted = true;
@@ -933,7 +957,14 @@ impl Server {
             }
             remote.next_seq = remote.next_seq.wrapping_add(1);
             remote.ack_due = true;
-            let mut buf = self.spare_inputs.pop().unwrap_or_default();
+            if tick < built {
+                // Its tick was built before it came: the delay is too short.
+                remote.late_window += 1;
+            }
+            let mut buf = self
+                .spare_inputs
+                .pop()
+                .unwrap_or_else(|| Vec::with_capacity(INPUT_ROOM));
             buf.clear();
             buf.extend_from_slice(data);
             remote.inputs.push_back(Queued { tick, data: buf });
@@ -1002,7 +1033,10 @@ impl Server {
         self.drops.clear();
         self.check_remotes(now, tick, turn.timeout);
         if !self.options.dedicated && !turn.pending.is_empty() {
-            let mut data = self.spare_inputs.pop().unwrap_or_default();
+            let mut data = self
+                .spare_inputs
+                .pop()
+                .unwrap_or_else(|| Vec::with_capacity(INPUT_ROOM));
             data.clear();
             data.extend_from_slice(turn.pending);
             self.host.push_back(Queued { tick, data });
@@ -1073,7 +1107,7 @@ impl Server {
     /// per player while the tick has room, starting with a different
     /// player every tick.
     fn build(&mut self, tick: u64) {
-        let mut body = self.spare.pop().unwrap_or_default();
+        let mut body = self.spare.pop().unwrap_or_else(|| Vec::with_capacity(TICK_BUDGET));
         body.clear();
         self.left.sort_unstable();
         self.joined.sort_unstable();
@@ -1102,7 +1136,6 @@ impl Server {
                 }
                 if take_input(&mut r.inputs, r.player, tick, &mut body, &mut self.spare_inputs) == Some(true) {
                     r.late += 1;
-                    r.late_window += 1;
                 }
             }
         }
@@ -1376,6 +1409,11 @@ pub(super) struct Client {
     next_seq: u32,
     /// Inputs sent and not run yet, by number.
     pending: Vec<PendingInput>,
+    /// Buffers for their bytes.
+    spare_inputs: Vec<Vec<u8>>,
+    /// The tick the latest input asked for: each asks for a later one, so
+    /// that two inputs given between two packages don't compete for a tick.
+    last_asked: u64,
     new_input: bool,
     /// The server's latest time stamp, to send back once.
     echo: u32,
@@ -1419,15 +1457,17 @@ impl Client {
             loaded: false,
             loaded_at: None,
             caught_up: false,
-            ticks: VecDeque::new(),
+            ticks: VecDeque::with_capacity(4 * POOL),
             known: false,
             base: 0,
             have: 0,
             scanned: 0,
-            spare: Vec::new(),
+            spare: tick_buffers(),
             acked_seq: 0,
             next_seq: 0,
-            pending: Vec::new(),
+            pending: Vec::with_capacity(PENDING_ROOM),
+            spare_inputs: input_buffers(PENDING_ROOM),
+            last_asked: 0,
             new_input: false,
             echo: 0,
             sent_have: 0,
@@ -1594,7 +1634,7 @@ impl Client {
             self.ticks.push_back(None);
         }
         if self.ticks[at].is_none() {
-            let mut buf = self.spare.pop().unwrap_or_default();
+            let mut buf = self.spare.pop().unwrap_or_else(|| Vec::with_capacity(TICK_BUDGET));
             buf.clear();
             buf.extend_from_slice(body);
             self.ticks[at] = Some(buf);
@@ -1701,13 +1741,18 @@ impl Client {
     /// Records an input set before a tick that runs now: it asks for the
     /// newest tick the server sent plus the delay.
     fn queue_input(&mut self, input: &[u8], tick: u64) {
-        let mut bytes = self.spare.pop().unwrap_or_default();
+        let mut bytes = self
+            .spare_inputs
+            .pop()
+            .unwrap_or_else(|| Vec::with_capacity(INPUT_ROOM));
         bytes.clear();
         bytes.extend_from_slice(input);
         let newest = self.have.saturating_sub(1).max(tick);
+        let asked = (newest + u64::from(self.delay)).max(self.last_asked + 1);
+        self.last_asked = asked;
         self.pending.push(PendingInput {
             id: u64::from(self.next_seq),
-            tick: newest + u64::from(self.delay),
+            tick: asked,
             scheduled: false,
             bytes,
         });
@@ -2185,7 +2230,7 @@ fn client_ready(
     // Our own inputs that ran in it are done.
     while c.pending.first().is_some_and(|p| p.scheduled && p.tick <= tick) {
         let p = c.pending.remove(0);
-        c.spare.push(p.bytes);
+        c.spare_inputs.push(p.bytes);
     }
     if !pending.is_empty() {
         c.queue_input(pending, tick);
@@ -2325,6 +2370,24 @@ mod tests {
             Some(77),
             "the token stays for the rejoin"
         );
+    }
+
+    #[test]
+    fn each_input_asks_for_a_later_tick_than_the_one_before() {
+        let host = SocketAddr::from(([127, 0, 0, 1], 1));
+        let mut c = Client::new(Box::new(super::super::Gone), host, 1, 5, 3, Instant::now());
+        c.have = 11;
+        // Two inputs given while no new tick came (a catch-up burst): the
+        // second asks for the next tick, not to share the first one's.
+        c.queue_input(b"a", 8);
+        c.queue_input(b"b", 9);
+        let asked: Vec<u64> = c.pending.iter().map(|p| p.tick).collect();
+        assert_eq!(asked, [13, 14]);
+        // Further ahead again once ticks arrive: the delay counts from the
+        // newest.
+        c.have = 20;
+        c.queue_input(b"c", 10);
+        assert_eq!(c.pending[2].tick, 22);
     }
 
     #[test]
