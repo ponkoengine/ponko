@@ -869,6 +869,12 @@
     "reason": "Internal invariant: }     match &mut s.run {         Run::Ctx(f) => f(ctx),         Run::View(runner) => runner.as_mut().expect(\"a batch gives its systems back\").run_alone(ctx),",
     "site": "src/game.rs:889"
   },
+  "src/game.rs:8dbaa7430e93b5dd": {
+    "classification": "caller-contract",
+    "construction": "assert!(hz > 0, \"Game::fixed_hz: the rate must be at least 1 Hz\")",
+    "reason": "The message names the misuse (a 0 Hz fixed rate) and the fix (at least 1 Hz); documented under # Panics and pinned by tests/error_messages.rs.",
+    "site": "src/game.rs:3412"
+  },
   "src/game.rs:b3e277ce0083a6e5": {
     "classification": "caller-contract",
     "construction": "assert!( id >= 1024, \"system ID space exhausted; create fewer systems in one process\" )",
