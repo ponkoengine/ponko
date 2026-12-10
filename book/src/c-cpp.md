@@ -721,7 +721,7 @@ binding arrives:
 | `SaveFormat`, `Storage::save_world_in_background` | [Saves and settings](storage.md#large-worlds) | Not bound yet: save slots are JSON, written on the game's thread by `ponko_ctx_save_world`; `ponko_ctx_load_world` reads binary slots too |
 | `UiAccessAdapter::for_ns_view` | [Retained game UI](ui.md#the-screen-reader-adapter) | It needs a Rust `Ui`; the engine's own window gets the adapter, and `ponko_ui_access_*` give a snapshot for one of your own |
 | `NavObstacleShape` | [3D navigation meshes](navigation3d.md#obstacle-shapes) | Obstacles are unturned boxes: `ponko_ctx_set_nav_obstacle` and `ponko_ctx_set_nav_carve_obstacle` |
-| `Color::hex_rgba`, `Color::lerp` (and parsing a color from hex text) | [Colors](drawing.md#colors) | `PonkoColor` is four floats: set the channels, mix and parse them in your own code |
+| `Color::hex_rgba`, `Color::lerp` (and parsing a color from hex text, writing a color as hex text) | [Colors](drawing.md#colors) | `PonkoColor` is four floats: set the channels, mix, parse and write them in your own code |
 | `SkyShader` | [A sky of your own](3d.md#a-sky-of-your-own) | The built-in atmosphere or the flat sky (`PonkoSky`); sky shaders have no C binding yet |
 | `Graphics::stream_instance_cell` | [Streaming instance cells](3d.md#streaming-instance-cells) | Build a cell's matrices on your own threads, then `ponko_ctx_add_instance_cell` (`ctx::add_instance_cell`) on the game's |
 | `InstanceCellData` | [Streaming instance cells](3d.md#streaming-instance-cells) | The same: matrices and colours go straight to `ponko_ctx_add_instance_cell` |
@@ -736,6 +736,8 @@ binding arrives:
 | `Ui::table`, `UiEvent::Sorted` | [Widget gallery](ui-widgets.md#tables-and-charts) | Not bound yet: a list (`add_list`) whose rows hold a label for each column, with a button for each header; the game sorts its data either way |
 | `Ui::line_chart`, `Ui::bar_chart`, `Ui::sparkline` | [Widget gallery](ui-widgets.md#tables-and-charts) | Not bound yet: draw a chart's lines and bars with the immediate UI's rectangles |
 | `Ui::set_italic` | [Retained game UI](ui.md#rich-text) | Not bound yet: load an italic font file and set it as the label's font |
+| `Ui::desk`, `Ui::window`, `UiWindowLayout` | [Floating windows](ui-widgets.md#floating-windows) | Not bound yet: modeless screens of panels that the game places itself |
+| `Ui::color_picker`, `Ui::color_button` | [Colour picker](ui-widgets.md#colour-picker) | Not bound yet: a picker built from sliders and a text field |
 | `GltfScene::nav_source` | [From Blender to the game](blender.md#navigation-meshes) | Read the nodes and their places with `ponko_ctx_load_gltf_scene`, and bake from mesh data of your own (`ponko_nav_sources_add_mesh`, `ponko_ctx_bake_navmesh_ex`) |
 | `Graphics::load_lights`, `Graphics::load_cameras` | [3D](3d.md#gltf-extensions-lights-and-cameras) | Models load with the same glTF extensions; a file's lights and cameras aren't returned yet, so place them yourself |
 | `Graphics::set_camera_relative` | [Camera-relative rendering](3d.md#camera-relative-rendering) | Not bound yet: C and C++ games draw from zero; shift the origin (`ponko_ctx_keep_origin_near`) to stay precise |
@@ -744,6 +746,7 @@ binding arrives:
 | `Sky::fog_sun_tint`, `Sky::fog_away_tint` | [3D](3d.md#sky-and-fog) | Not bound yet: C and C++ height fog keeps its plain color (the default) |
 | `Lighting::shadow_splits` | [3D](3d.md#light-and-shadows) | Not bound yet: C and C++ cascades take the default spacing |
 | `Post::motion_blur`, `Post::film_grain`, `Post::film_grain_response` | [3D](3d.md#post-processing) | Not bound yet: C and C++ pictures have no motion blur or film grain (the default) |
+| `WaterGlint::low_sun` | [Water](water.md#a-low-sun) | Not bound yet: C and C++ glints are the same at every sun height (the default) |
 | `TargetCamera::cull_rect` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras cull with their whole view (the default) |
 | `TargetCamera::mesh_swaps` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw every model with its own mesh (the default) |
 | `TargetCamera::layer_reach` | [3D](3d.md#what-a-target-camera-has-of-its-own) | Not bound yet: C and C++ target cameras draw models out to their far plane (the default) |

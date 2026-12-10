@@ -82,6 +82,10 @@ pub struct ShaderDiagnostic {
     pub source_line: Option<String>,
 }
 
+/// The widest padding put before the caret under an error's column; an
+/// error further right names its column instead.
+const MAX_CARET_PAD: usize = 200;
+
 impl std::fmt::Display for ShaderDiagnostic {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.shader)?;
@@ -101,7 +105,13 @@ impl std::fmt::Display for ShaderDiagnostic {
         if let Some(code) = &self.source_line {
             write!(f, "\n    {code}")?;
             let pad = self.column.map_or(0, |c| c.saturating_sub(1) as usize);
-            write!(f, "\n    {:pad$}^ {}", "", self.label)?;
+            if pad <= MAX_CARET_PAD {
+                write!(f, "\n    {:pad$}^ {}", "", self.label)?;
+            } else {
+                // Past this a caret line no longer helps, and a format width
+                // over `u16::MAX` panics: name the column instead.
+                write!(f, "\n    ^ at column {}: {}", pad + 1, self.label)?;
+            }
         }
         for note in &self.notes {
             write!(f, "\n  = note: {note}")?;
@@ -277,5 +287,34 @@ mod message_tests {
         assert!(terminal.contains("water.wgsl:4:5: error: unknown name"));
         assert!(terminal.contains("    bad_name"));
         assert!(terminal.contains("^ declare this name"));
+    }
+
+    #[test]
+    fn an_error_far_right_names_its_column_instead_of_panicking() {
+        use ponko::render::{ShaderDiagnostic, ShaderKind};
+        let diagnostic = |column: u32| ShaderDiagnostic {
+            shader: "generated.wgsl".into(),
+            kind: ShaderKind::Sprite,
+            variant: String::new(),
+            line: Some(1),
+            column: Some(column),
+            in_engine_code: false,
+            message: "unknown name".into(),
+            label: "declare this name".into(),
+            notes: vec![],
+            source_line: Some("x".repeat(column as usize)),
+        };
+        // A format width over `u16::MAX` used to panic here.
+        let far = diagnostic(70_000).to_string();
+        assert!(far.contains("generated.wgsl:1:70000: error: unknown name"));
+        assert!(far.ends_with("\n    ^ at column 70000: declare this name"));
+        // At the cap the caret still points at the column.
+        let near = diagnostic(201).to_string();
+        assert!(near.ends_with(&format!("\n    {}^ declare this name", " ".repeat(200))));
+        assert!(
+            diagnostic(202)
+                .to_string()
+                .ends_with("^ at column 202: declare this name")
+        );
     }
 }

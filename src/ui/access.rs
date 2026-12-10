@@ -89,6 +89,11 @@ pub enum UiRole {
     MenuItem,
     /// The divider between split panes; its value is the first pane's share of the length it leaves.
     Splitter,
+    /// A floating window the player can move and close ([`Ui::window`](super::Ui::window)).
+    Window,
+    /// A colour picker's saturation and value square; its description is
+    /// the colour as `#rrggbb` (`#rrggbbaa` with opacity).
+    ColorWell,
     /// A table's rows ([`Ui::table`](super::Ui::table)): the part that
     /// takes the focus and chooses rows.
     Table,
@@ -135,6 +140,12 @@ impl UiRole {
             UiWidget::Splitter => Self::Splitter,
             // A button whose value is the binding.
             UiWidget::KeyBinding => Self::Button,
+            UiWidget::Window => Self::Window,
+            // A button that picks the window up.
+            UiWidget::WindowBar => Self::Button,
+            UiWidget::ColorPicker => Self::Group,
+            UiWidget::ColorArea => Self::ColorWell,
+            UiWidget::ColorSlider => Self::Slider,
             // The rows inside are the table; the node around them and its
             // header are a group.
             UiWidget::Table => Self::Group,
@@ -173,6 +184,8 @@ impl UiRole {
             Self::Menu => "menu",
             Self::MenuItem => "menu-item",
             Self::Splitter => "splitter",
+            Self::Window => "window",
+            Self::ColorWell => "color-well",
             Self::Table => "table",
             Self::TableRow => "table-row",
             Self::TableCell => "table-cell",
@@ -629,7 +642,7 @@ impl Ui {
             value: match n.widget {
                 UiWidget::TextInput | UiWidget::Dropdown | UiWidget::KeyBinding => SeenValue::Text(&n.text),
                 UiWidget::Toggle | UiWidget::Radio => SeenValue::Checked(n.value >= 0.5),
-                UiWidget::Slider | UiWidget::Progress => SeenValue::Range(n.value),
+                UiWidget::Slider | UiWidget::Progress | UiWidget::ColorSlider => SeenValue::Range(n.value),
                 UiWidget::Splitter => SeenValue::Range(
                     n.extra
                         .as_ref()

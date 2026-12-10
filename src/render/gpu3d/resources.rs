@@ -901,16 +901,7 @@ impl Resources {
         skinning: &mut skinning::Skinning,
     ) {
         self.free_mesh(id);
-        let normals = data.normals_or_computed();
-        let vertices: Vec<Vertex> = (0..data.positions.len())
-            .map(|i| Vertex {
-                position: data.positions[i].to_array(),
-                normal: packed_normal(normals[i]),
-                uv: data.uvs.get(i).map_or([0.0; 2], |uv| uv.to_array()),
-                color: data.colors.get(i).map_or(HALF_WHITE, |&c| half_color(linear(c))),
-                uv1: data.uvs1.get(i).map_or([0; 2], |uv| packed_uv1(uv.to_array())),
-            })
-            .collect();
+        let vertices = gpu_vertices(data);
         let skin = (skinned && (!data.joints.is_empty() || !data.morph_targets.is_empty())).then(|| {
             let deltas = data
                 .morph_targets
@@ -932,44 +923,20 @@ impl Resources {
         let buffers = if allocation.is_some() {
             None
         } else {
-            let vertices = device
-                .uploading(Upload::Meshes)
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("3d vertices"),
-                    contents: bytemuck::cast_slice(&vertices),
-                    usage: wgpu::BufferUsages::VERTEX
-                        | if skin.is_some() {
-                            skinning.rest_usage()
-                        } else {
-                            wgpu::BufferUsages::empty()
-                        },
-                });
-            let indices = device
-                .uploading(Upload::Meshes)
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("3d indices"),
-                    contents: bytemuck::cast_slice(&data.indices),
-                    usage: wgpu::BufferUsages::INDEX,
-                });
-            Some((vertices, indices))
+            let usage = if skin.is_some() {
+                skinning.rest_usage()
+            } else {
+                wgpu::BufferUsages::empty()
+            };
+            Some(dedicated_buffers(device, &vertices, &data.indices, usage))
         };
-        let offset = allocation.as_ref().map_or(0, |a| a.indices.start);
+        let (radius, bounds) = extent(data);
         let mesh = GpuMesh {
+            parts: arena_parts(parts, allocation.as_ref()),
             buffers,
             allocation,
-            parts: parts
-                .iter()
-                .map(|(r, m)| (r.start + offset..r.end + offset, m.id))
-                .collect(),
-            radius: if skin.is_some() {
-                f32::INFINITY
-            } else {
-                data.positions.iter().map(|p| p.length()).fold(0.0, f32::max)
-            },
-            bounds: data.positions.iter().fold(
-                (glam::Vec3::splat(f32::INFINITY), glam::Vec3::splat(f32::NEG_INFINITY)),
-                |(low, high), &p| (low.min(p), high.max(p)),
-            ),
+            radius: if skin.is_some() { f32::INFINITY } else { radius },
+            bounds,
             skin,
             gpu_buffer: None,
         };
@@ -981,6 +948,43 @@ impl Resources {
                 self.meshes.push(mesh);
             }
         }
+    }
+
+    /// Puts `data` in place of mesh `id`'s geometry, keeping the rest of it
+    /// (a GPU buffer it draws from): in its place in the shared arena when
+    /// it fits, else moved (see `MeshArena::replace`), or in buffers of its
+    /// own past the arena's limit. A mesh that isn't there, or is skinned
+    /// (the engine updates neither), is made anew.
+    pub(super) fn update_mesh(
+        &mut self,
+        device: &wgpu::Device,
+        id: u32,
+        data: &MeshData,
+        parts: &[(Range<u32>, Material)],
+        skinning: &mut skinning::Skinning,
+    ) {
+        let Some(mesh) = self.meshes.get_mut(id as usize).filter(|m| m.skin.is_none()) else {
+            self.create_mesh_at(device, id, data, parts, false, skinning);
+            return;
+        };
+        let vertices = gpu_vertices(data);
+        let allocation = match mesh.allocation.take() {
+            Some(old) => self.mesh_arena.replace(device, old, &vertices, &data.indices),
+            None => self.mesh_arena.upload(device, &vertices, &data.indices),
+        };
+        mesh.buffers = if allocation.is_some() {
+            None
+        } else {
+            Some(dedicated_buffers(
+                device,
+                &vertices,
+                &data.indices,
+                wgpu::BufferUsages::empty(),
+            ))
+        };
+        mesh.parts = arena_parts(parts, allocation.as_ref());
+        mesh.allocation = allocation;
+        (mesh.radius, mesh.bounds) = extent(data);
     }
 
     /// Meshes with GPU buffers and their bytes, then GPU buffers and
@@ -1060,6 +1064,69 @@ impl Resources {
     }
 }
 
+/// `data`'s corners as the GPU keeps them.
+fn gpu_vertices(data: &MeshData) -> Vec<Vertex> {
+    let normals = data.normals_or_computed();
+    (0..data.positions.len())
+        .map(|i| Vertex {
+            position: data.positions[i].to_array(),
+            normal: packed_normal(normals[i]),
+            uv: data.uvs.get(i).map_or([0.0; 2], |uv| uv.to_array()),
+            color: data.colors.get(i).map_or(HALF_WHITE, |&c| half_color(linear(c))),
+            uv1: data.uvs1.get(i).map_or([0; 2], |uv| packed_uv1(uv.to_array())),
+        })
+        .collect()
+}
+
+/// Vertex and index buffers of a mesh's own (deformable meshes, and past
+/// the arena's limit).
+fn dedicated_buffers(
+    device: &wgpu::Device,
+    vertices: &[Vertex],
+    indices: &[u32],
+    vertex_usage: wgpu::BufferUsages,
+) -> (wgpu::Buffer, wgpu::Buffer) {
+    let vertices = device
+        .uploading(Upload::Meshes)
+        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("3d vertices"),
+            contents: bytemuck::cast_slice(vertices),
+            usage: wgpu::BufferUsages::VERTEX | vertex_usage,
+        });
+    let indices = device
+        .uploading(Upload::Meshes)
+        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("3d indices"),
+            contents: bytemuck::cast_slice(indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+    (vertices, indices)
+}
+
+/// Each part's index range where the mesh is drawn from (arena-global for
+/// an arena mesh) and its material.
+fn arena_parts(
+    parts: &[(Range<u32>, Material)],
+    allocation: Option<&super::mesh_arena::Allocation>,
+) -> Vec<(Range<u32>, u32)> {
+    let offset = allocation.map_or(0, |a| a.indices.start);
+    parts
+        .iter()
+        .map(|(r, m)| (r.start + offset..r.end + offset, m.id))
+        .collect()
+}
+
+/// The farthest corner's distance from the origin, and the box around the
+/// corners (lowest, highest).
+fn extent(data: &MeshData) -> (f32, (glam::Vec3, glam::Vec3)) {
+    let radius = data.positions.iter().map(|p| p.length()).fold(0.0, f32::max);
+    let bounds = data.positions.iter().fold(
+        (glam::Vec3::splat(f32::INFINITY), glam::Vec3::splat(f32::NEG_INFINITY)),
+        |(low, high), &p| (low.min(p), high.max(p)),
+    );
+    (radius, bounds)
+}
+
 /// One corner of a mesh on the GPU: 36 bytes.
 ///
 /// The normal and the second texture coordinates are compact (as most
@@ -1136,6 +1203,17 @@ pub(super) const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_
     3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, // model matrix
     7 => Float32x4, // tint
 ];
+
+/// An instance's custom value, in a vertex buffer of its own (see
+/// `Instancing::Custom`).
+pub(super) const CUSTOM_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![15 => Float32x4];
+
+/// The custom values' buffer: one `vec4<f32>` an instance.
+pub(super) const CUSTOM_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: 16,
+    step_mode: wgpu::VertexStepMode::Instance,
+    attributes: &CUSTOM_ATTRIBUTES,
+};
 
 /// A moved model for the motion pass: the instance, then last frame's model
 /// matrix.

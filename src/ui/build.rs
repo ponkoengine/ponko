@@ -738,6 +738,14 @@ impl UiTheme {
             | UiWidget::Progress
             | UiWidget::NumberField
             | UiWidget::KeyBinding => (self.control, self.border_width),
+            // A window floats over the game: a panel with at least a one
+            // unit frame; its title bar is a control.
+            UiWidget::Window => (self.panel, self.border_width.max(1.0)),
+            UiWidget::WindowBar => (self.control, 0.0),
+            // A picker is see-through inline (its pop-up is painted as a
+            // menu); its square and strips are covered by their colours.
+            UiWidget::ColorPicker => (Color::rgba(0.0, 0.0, 0.0, 0.0), 0.0),
+            UiWidget::ColorArea | UiWidget::ColorSlider => (self.control, self.border_width),
         };
         // A button's, a number field's and a key-binding field's text is
         // centred; the rest start at their left.

@@ -98,6 +98,9 @@ pub struct Storage {
     format: SaveFormat,
     /// Background saves not written yet.
     queue: SaveQueue,
+    /// A path [`exists`](Self::exists) reuses, so asking every frame
+    /// allocates nothing.
+    scratch: Mutex<PathBuf>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -188,6 +191,7 @@ impl Storage {
             backend,
             format: SaveFormat::default(),
             queue: SaveQueue::default(),
+            scratch: Mutex::default(),
         }
     }
 
@@ -385,7 +389,13 @@ impl Storage {
         self.queue.wait_for(|n| n == name);
         match &self.backend {
             Backend::Off => false,
-            Backend::Folder(dir) => dir.join(name).is_file(),
+            Backend::Folder(dir) => {
+                let mut path = self.scratch.lock().unwrap_or_else(PoisonError::into_inner);
+                path.as_mut_os_string().clear();
+                path.push(dir);
+                path.push(name);
+                path.is_file()
+            }
             #[cfg(target_arch = "wasm32")]
             Backend::Browser => web::read(name).is_some(),
         }
@@ -926,11 +936,15 @@ pub(crate) fn check_name(name: &str) -> Result<(), Error> {
         if part.ends_with(' ') {
             return bad("has a part ending with a space");
         }
-        let stem = part.split('.').next().unwrap_or(part).to_ascii_uppercase();
-        let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-            || ((stem.starts_with("COM") || stem.starts_with("LPT"))
-                && stem.len() == 4
-                && stem.as_bytes()[3].is_ascii_digit());
+        // Compared ignoring case, without an uppercased copy: `exists` is
+        // called every frame by some games.
+        let stem = part.split('.').next().unwrap_or(part).as_bytes();
+        let device = [b"CON", b"PRN", b"AUX", b"NUL"]
+            .iter()
+            .any(|d| stem.eq_ignore_ascii_case(*d))
+            || (stem.len() == 4
+                && (stem[..3].eq_ignore_ascii_case(b"COM") || stem[..3].eq_ignore_ascii_case(b"LPT"))
+                && stem[3].is_ascii_digit());
         if device {
             return bad("has a part Windows keeps for devices (CON, NUL, COM1, ...)");
         }

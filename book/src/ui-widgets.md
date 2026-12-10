@@ -1,8 +1,9 @@
 # Widget gallery
 
 > **Maturity: [tested](maturity.md).** Game: none. Tests:
-> `tests/ui_widgets.rs`, `tests/ui_table.rs`, `tests/ui_chart.rs`,
-> `ui_widgets_render_test.rs`, `ui_data_render_test.rs`. Platforms: Linux, macOS
+> `tests/ui_widgets.rs`, `tests/ui_windows.rs`, `tests/ui_color_picker.rs`,
+> `tests/ui_table.rs`, `tests/ui_chart.rs`, `ui_widgets_render_test.rs`,
+> `ui_windows_render_test.rs`, `ui_data_render_test.rs`. Platforms: Linux, macOS
 > and Windows, headless (the workspace tests in the list of checks). Graphics:
 > offscreen render tests, required on Windows (DirectX 12 on the WARP software
 > adapter) and run on Linux and macOS only where a GPU is found. Missing: a
@@ -39,6 +40,8 @@ in the dark and light themes, open and closed.
 | Drag and drop | `.draggable()`, `.drop_target()` / `set_draggable`, `set_drop_target` | confirm picks up; arrows choose a target; confirm drops; cancel puts it back | | `Dropped(item, onto)` |
 | Key binding | `key_binding(parent, binding)` / `add_key_binding` | confirm listens (it shows "Press a key"); the next key, mouse or gamepad button binds; Escape stops | button | `Changed` |
 | Tooltip | `.tooltip(text)` / `set_tooltip` | shown at once when keys focus the node | the node's description | none |
+| Floating window | `desk()`, `window(desk, title, options)` (Rust only) | F6 / Shift+F6 or the bumpers move between windows; confirm on the title bar picks the window up, arrows move it (with Shift, or after the menu button, they resize it), confirm puts it down; cancel closes it | window; its title bar a button | `Closed`, `Changed` when moved or resized |
+| Colour picker | `color_picker(parent, color, options)`, `color_button(parent, color, options)` (Rust only) | arrows move in the square (saturation across, value down) and along the strips; digits and hex in the fields; confirm keeps a field, or closes the pop-up; cancel closes the pop-up with the colour it opened with | colour well, sliders, text and number fields | `ColorChanged` while dragging, `ColorCommitted` on release |
 | Table | `table(parent, columns)` (Rust only) | arrows choose rows (Shift extends with `multi_select`); confirm submits; Tab reaches the headers, confirm sorts | table, row, cell, column header | `Sorted { table, column, direction }`, `Changed`, `Submitted`, `RowsShown` |
 | Line chart | `line_chart(parent)` (Rust only) | arrows step through the values (up and down change series) | chart (its tooltip is its value) | none |
 | Bar chart | `bar_chart(parent)` (Rust only) | arrows step through the bars | chart | none |
@@ -167,6 +170,130 @@ A screen pushed with `push_modal` traps the focus: Tab, the arrows and
 the d-pad cycle through its controls and never reach the screens below
 it. It also takes every pointer press, dims what is under it, and is the
 only thing a screen reader sees until it closes.
+
+## Floating windows
+
+A window is a panel with a title bar that the player drags, resizes from
+its edges and its lower corner (within its minimum and maximum size),
+collapses to its title bar and closes. Windows live on a *desk*: a screen
+that fills the game window, draws nothing and takes no input of its own,
+so the pointer and the keys reach the game wherever no window is. A press
+on a window brings it to the front; the order stays as it was until the
+next one. The front window is framed in the theme's accent.
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../examples/ui_windows.rs:windows}}
+```
+
+</div>
+<div>
+
+C and C++ have no windows yet.
+
+</div>
+</div>
+
+`UiWindowOptions` sets where a window starts, its size and its limits,
+whether it can be resized, closed or collapsed, and how close (in UI
+units) an edge must come to the desk's edges or another window's to snap
+to them (`with_snap(0.0)` turns snapping off). Windows stay on screen:
+when the game window shrinks or the UI scale grows, each one moves back
+in, and gets smaller down to its minimum size if it must.
+
+A window's place, size, open and collapsed state and its order are a
+`UiWindowLayout`, a small value that serde saves and loads. Setting one
+back keeps the window on screen, and the order puts the windows back in
+the order they were saved in:
+
+```rust
+{{#include ../../examples/ui_windows.rs:layout}}
+```
+
+`set_window_open`, `set_window_collapsed` and `raise_window` do the same
+from code, and `focus_next_window` and `focus_previous_window` do what F6
+and Shift+F6 do (for a key of the game's own, or a `Ui` the game drives
+itself). Closing a window hides it; it keeps its nodes and its
+place, and raises `Closed(window)` when the player closes it.
+
+**Is the pointer over the UI?** `ctx.ui.wants_pointer()` is true over a
+window and false over the bare desk, so a game reads the world's clicks
+only when it is false:
+
+```rust
+{{#include ../../examples/ui_windows.rs:pointer}}
+```
+
+`ctx.ui.wants_keyboard()` is false on a desk while no window has the
+focus, so the game's own keys keep working beside open windows. Escape
+on a desk closes the focused window and never pops the desk.
+
+The built-in words ("Close", "Collapse", "Expand", the names screen
+readers read for the title bar's buttons) come from the string table when
+it has `ui.window.close`, `ui.window.collapse` and `ui.window.expand`. A
+title in a right-to-left script puts the buttons on the left (with the
+`text-shaping` feature, which knows the script's direction). There is no
+modal window: a modal screen is `push_modal`.
+
+## Colour picker
+
+The colour picker has a square for saturation and value, with the hue
+along a strip under it. It has no colour wheel: the square's two axes
+are the arrow keys' and the d-pad's two axes, and the parts are
+rectangles that lay out and hit-test like the other widgets. Optionally
+it has an opacity strip, a hex field and RGB and HSV number fields (the
+text and number fields of the gallery), a palette row and the recent
+colours. There is no eyedropper.
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../examples/ui_windows.rs:picker}}
+```
+
+</div>
+<div>
+
+C and C++ have no colour picker yet.
+
+</div>
+</div>
+
+`color_picker` is the inline form. `color_button` is a swatch button
+that opens the compact form below itself (above it, near the bottom of
+the screen). Changes in the pop-up are the button's: its events, its
+`ui.color(button)`. Cancel closes the pop-up and puts back the colour it
+opened with.
+
+Dragging raises `ColorChanged` every frame the colour changes, and
+releasing raises one `ColorCommitted`: show the colour while it moves,
+keep it (an undo step, a saved setting) when it is committed. A key step,
+a field kept with confirm, a hex value typed in, a swatch and a tap each
+raise both.
+
+```rust
+{{#include ../../examples/ui_windows.rs:events}}
+```
+
+Colours are the engine's `Color`, which holds sRGB values. HSV is
+computed on those sRGB values, as image editors do (`Color::hsv` and
+`Color::to_hsv`); the RGB fields show them as 0 to 255, the hex field as
+`#rrggbb`, or `#rrggbbaa` with opacity. A picker without opacity keeps
+its colours opaque. A gray keeps the hue it had, so moving to black and
+back doesn't lose it. The square is drawn from a small texture of exactly
+those colours, since the UI blends in linear light and a blend of
+gradients would show other colours.
+
+Recent colours are shared by every picker of a `Ui`: the newest first,
+twelve at most, one per run of changes in one picker. `recent_colors`
+and `set_recent_colors` save and restore them. The built-in words come
+from the string table when it has them: `ui.color.r`, `.g`, `.b`, `.h`,
+`.s`, `.v`, `.a` (the field labels), `ui.color.red`, `.green`, `.blue`,
+`.hue`, `.saturation`, `.value`, `.opacity`, `.hex` and `.area` (what a
+screen reader reads), and `ui.color.recent`.
 
 ## Tables and charts
 
@@ -330,9 +457,9 @@ ui.progress_bar(Rect::new(20.0, 80.0, 160.0, 8.0), 0.4);
 
 Every widget has a role: combo box, tab list, tab, tab panel, radio
 group, radio button, progress bar, spinner, spin button, list, list item,
-grid, grid cell, menu, menu item, splitter, table, row, cell, column
-header or chart. `UiAccessNode` adds what
-the role needs:
+grid, grid cell, menu, menu item, splitter, window, colour well, table,
+row, cell, column header or chart.
+`UiAccessNode` adds what the role needs:
 - `selected` for the chosen entry,
 - `expanded` for a dropdown that is open or closed,
 - `position` for "3 of 12",

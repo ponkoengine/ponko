@@ -160,6 +160,91 @@ impl Color {
         )
     }
 
+    /// An opaque color from hue, saturation and value (HSV, also called HSB),
+    /// the model colour pickers use. `hue` is in degrees around the colour
+    /// circle (0 red, 120 green, 240 blue; any value wraps), `saturation`
+    /// and `value` are 0 to 1 (clamped).
+    ///
+    /// HSV here is a reshaping of the sRGB values the type holds, as in a
+    /// paint program or CSS: no conversion to linear light, so
+    /// `Color::hsv(h, s, v)` gives the same numbers a paint program shows
+    /// for that HSV triple. [`to_hsv`](Self::to_hsv) is its inverse.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// assert_eq!(Color::hsv(0.0, 1.0, 1.0), Color::RED);
+    /// assert_eq!(Color::hsv(240.0, 1.0, 1.0), Color::BLUE);
+    /// assert_eq!(Color::hsv(90.0, 0.0, 0.5), Color::GRAY); // no saturation: a gray
+    /// let orange = Color::hsv(30.0, 1.0, 1.0);
+    /// assert_eq!((orange.r, orange.g, orange.b), (1.0, 0.5, 0.0));
+    /// ```
+    #[must_use]
+    pub fn hsv(hue: f32, saturation: f32, value: f32) -> Color {
+        let h = if hue.is_finite() {
+            hue.rem_euclid(360.0) / 60.0
+        } else {
+            0.0
+        };
+        let s = if saturation.is_finite() {
+            saturation.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let v = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
+        // The largest channel is `v`, the smallest `v * (1 - s)`; the middle
+        // one ramps between them across each sixth of the circle.
+        let low = v * (1.0 - s);
+        let f = h - h.floor();
+        let falling = v - (v - low) * f;
+        let rising = low + (v - low) * f;
+        let (r, g, b) = match h as u32 {
+            0 => (v, rising, low),
+            1 => (falling, v, low),
+            2 => (low, v, rising),
+            3 => (low, falling, v),
+            4 => (rising, low, v),
+            _ => (v, low, falling),
+        };
+        Color::rgb(r, g, b)
+    }
+
+    /// The color's hue (degrees, 0 to under 360), saturation and value (0 to
+    /// 1), from its sRGB channels clamped to 0 to 1; alpha is left out. The
+    /// inverse of [`Color::hsv`]: `Color::hsv(h, s, v)` gives the color back
+    /// to within float rounding (and exactly once packed to 8 bits per
+    /// channel). A gray has no hue: it reads as 0, and black has no
+    /// saturation either.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let (h, s, v) = Color::hex(0xff8000).to_hsv();
+    /// assert!((h - 30.1).abs() < 0.1 && s == 1.0 && v == 1.0);
+    /// let (h, s, v) = Color::rgb(0.2, 0.6, 0.4).to_hsv();
+    /// let back = Color::hsv(h, s, v);
+    /// assert!((back.r - 0.2).abs() < 1e-6 && (back.g - 0.6).abs() < 1e-6 && (back.b - 0.4).abs() < 1e-6);
+    /// ```
+    #[must_use]
+    pub fn to_hsv(self) -> (f32, f32, f32) {
+        let c = |x: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
+        let (r, g, b) = (c(self.r), c(self.g), c(self.b));
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let d = max - min;
+        let s = if max > 0.0 { d / max } else { 0.0 };
+        if d <= 0.0 {
+            return (0.0, s, max);
+        }
+        let sixth = if max == r {
+            ((g - b) / d).rem_euclid(6.0)
+        } else if max == g {
+            (b - r) / d + 2.0
+        } else {
+            (r - g) / d + 4.0
+        };
+        let h = sixth * 60.0;
+        (if h >= 360.0 { h - 360.0 } else { h }, s, max)
+    }
+
     /// Packs into 4 bytes (sRGB), the format sprites are sent to the GPU in.
     pub(crate) fn to_rgba8(self) -> [u8; 4] {
         let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
@@ -236,6 +321,30 @@ impl std::str::FromStr for Color {
     }
 }
 
+/// Writes a color as hex text, the other half of [`FromStr`](std::str::FromStr):
+/// lowercase `#rrggbb` for an opaque color and `#rrggbbaa` otherwise. Each
+/// channel is clamped to 0..=1 and rounded to the nearest byte, the same
+/// 0–255 mapping parsing uses, so a color whose channels are whole bytes
+/// reads back equal. Alpha is written when its byte is not 255.
+///
+/// ```
+/// # use ponko::prelude::*;
+/// assert_eq!(Color::hex(0xFF8800).to_string(), "#ff8800");
+/// assert_eq!(Color::hex_rgba(0xFF8800CC).to_string(), "#ff8800cc");
+/// let orange: Color = Color::hex(0xFF8800).to_string().parse().unwrap();
+/// assert_eq!(orange, Color::hex(0xFF8800));
+/// ```
+impl std::fmt::Display for Color {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [r, g, b, a] = self.to_rgba8();
+        write!(f, "#{r:02x}{g:02x}{b:02x}")?;
+        if a != 255 {
+            write!(f, "{a:02x}")?;
+        }
+        Ok(())
+    }
+}
+
 impl Default for Color {
     fn default() -> Self {
         Color::WHITE
@@ -249,6 +358,36 @@ mod tests {
     #[test]
     fn hex_parses_channels() {
         assert_eq!(Color::hex(0xFF8000).to_rgba8(), [255, 128, 0, 255]);
+    }
+
+    #[test]
+    fn hsv_round_trips_every_eighth_bit_level() {
+        // Every channel level in steps of 5 (and both ends), through HSV and
+        // back: the same 8-bit color.
+        let levels: Vec<u8> = (0..=255u8).step_by(5).chain([1, 254]).collect();
+        for &r in &levels {
+            for &g in &levels {
+                for &b in &levels {
+                    let c = Color::rgb(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
+                    let (h, s, v) = c.to_hsv();
+                    assert!((0.0..360.0).contains(&h) && (0.0..=1.0).contains(&s) && (0.0..=1.0).contains(&v));
+                    let back = Color::hsv(h, s, v);
+                    assert_eq!(back.to_rgba8(), c.to_rgba8(), "{c:?} -> {h} {s} {v} -> {back:?}");
+                    for (a, b) in [(back.r, c.r), (back.g, c.g), (back.b, c.b)] {
+                        assert!((a - b).abs() < 1e-5, "{c:?} came back as {back:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn hsv_wraps_and_clamps() {
+        assert_eq!(Color::hsv(360.0, 1.0, 1.0), Color::RED);
+        assert_eq!(Color::hsv(-120.0, 1.0, 1.0), Color::BLUE);
+        assert_eq!(Color::hsv(f32::NAN, 2.0, 2.0), Color::RED);
+        assert_eq!(Color::rgba(2.0, -1.0, 0.0, 0.5).to_hsv(), (0.0, 1.0, 1.0));
+        assert_eq!(Color::BLACK.to_hsv(), (0.0, 0.0, 0.0));
     }
 
     #[test]
@@ -344,5 +483,34 @@ mod tests {
             err.message().contains("'é'") && err.message().contains("character 5"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn hex_text_reads_back_equal() {
+        for c in [
+            Color::hex(0xFF8800),
+            Color::hex(0x000000),
+            Color::hex(0x0a0b0c),
+            Color::hex_rgba(0x11223344),
+            Color::hex_rgba(0xFFFFFF00),
+            Color::rgba(1.0, 0.0, 128.0 / 255.0, 7.0 / 255.0),
+        ] {
+            assert_eq!(c.to_string().parse::<Color>().unwrap(), c, "{c}");
+        }
+    }
+
+    #[test]
+    fn hex_text_writes_alpha_only_when_not_opaque() {
+        assert_eq!(Color::hex(0xFF8800).to_string(), "#ff8800");
+        assert_eq!(Color::WHITE.to_string(), "#ffffff");
+        assert_eq!(Color::hex_rgba(0xFF8800FE).to_string(), "#ff8800fe");
+        assert_eq!(Color::TRANSPARENT.to_string(), "#00000000");
+    }
+
+    #[test]
+    fn hex_text_clamps_out_of_range_channels() {
+        assert_eq!(Color::rgba(2.0, -1.0, 0.5, 1.0).to_string(), "#ff0080");
+        assert_eq!(Color::rgba(0.0, 0.0, 0.0, 3.0).to_string(), "#000000");
+        assert_eq!(Color::rgba(0.0, 0.0, 0.0, -1.0).to_string(), "#00000000");
     }
 }

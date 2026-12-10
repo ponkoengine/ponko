@@ -20,6 +20,7 @@ mod far_field;
 mod frame2d;
 mod gltf_scenes;
 mod hooks;
+mod large_terrain;
 #[cfg(feature = "render")]
 mod lights2d;
 #[cfg(feature = "render")]
@@ -315,6 +316,7 @@ fn main() {
     let render: Option<String> = None;
     schedule::run(&mut b);
     streaming::run(&mut b);
+    large_terrain::run(&mut b);
     tilemap::run(&mut b);
     text::run(&mut b);
     ui_list::run(&mut b);

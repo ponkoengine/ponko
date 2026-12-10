@@ -102,6 +102,14 @@ these differences:
 - **The result.** `run_server` returns the world; its `ServerStatus` says
   why the server stopped (`interrupt`, `terminate`, `requested`,
   `max_ticks` or `quit`), how many ticks ran and the last report.
+- **Lockstep.** A server can host a lockstep session as player 0
+  (`Game::lockstep(Net::host(addr, 8)?.start_with(1))`): it starts at
+  once, players [join while it runs](networking.md#joining-a-running-session),
+  leave and rejoin with their token, and the session outlives every one
+  of them. A tick waits for late inputs as on any peer; a player who goes
+  quiet holds the others up for at most the session's timeout, then their
+  slot is freed. Capturing the state for a joiner holds up the tick it
+  follows (see the numbers there).
 - **Smoke runs.** With `PONKO_SMOKE=<ticks>` it runs that many ticks as
   fast as it can and prints `ponko: smoke run passed`, which is how
   `ponko package` checks a packaged server starts.

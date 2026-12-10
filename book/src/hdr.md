@@ -127,11 +127,14 @@ space, DXGI's `SetColorSpace1`, Vulkan's `VkColorSpaceKHR`, the canvas's
   white as an SDR target does, so the tone mapping pass clamps to the
   headroom (at a headroom of 1, as macOS reports before it grants any, the
   frame is exactly the SDR one). An antialiased edge against the
-  background stays within white, and above white within the model's
-  highlight in proportion to its coverage. Without these bounds the edges
-  of a bright emissive model reached 33 times SDR white on the display
-  next to a highlight at 1.0 (`an_hdr_frame_at_no_headroom_clips_to_white_like_sdr`,
-  `a_bright_models_edges_stay_within_the_peak_in_an_hdr_frame`).
+  background is graded as the rest of the picture (only the share the
+  model covers is tone mapped, the clear color is mixed back in as it
+  is), so it lies between the model's highlight and the background. When
+  the edge's background was mixed in ungraded, the edges of a bright
+  emissive model reached 33 times SDR white on the display next to a
+  highlight at 1.0 (`an_hdr_frame_at_no_headroom_clips_to_white_like_sdr`,
+  `a_bright_models_edges_stay_within_the_peak_in_an_hdr_frame`,
+  `aa_edge_grading_render_test.rs`).
 - **Screenshots** of an HDR frame are SDR: what is brighter than white clips.
 - **Cost** while HDR is active is one full-screen pass and one
   8-byte-per-pixel image (16 MB at 1920×1080). Opening the inspector adds a

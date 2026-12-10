@@ -87,6 +87,7 @@ Sky::fog_sun_tint                3d.md             # not bound yet; C and C++ he
 Sky::fog_away_tint               3d.md             # not bound yet; C and C++ height fog keeps its plain color (the default)
 Lighting::shadow_splits          3d.md             # not bound yet; C and C++ cascades take the default spacing
 Post::motion_blur                3d.md             # not bound yet; C and C++ pictures have no motion blur (the default)
+WaterGlint::low_sun              water.md          # not bound yet; C and C++ glints are the same at every sun height (the default)
 Post::film_grain                 3d.md             # not bound yet; C and C++ pictures have no film grain (the default)
 Post::film_grain_response        3d.md             # not bound yet; as film_grain
 TargetCamera::cull_rect          3d.md             # not bound yet; C and C++ target cameras cull with their whole view (the default)
@@ -117,3 +118,8 @@ Material::alpha_cutoff           3d.md             # not bound yet: C cutout mat
 AnimationClip::with_property_tracks  3d.md         # not bound yet: clips loaded from files play their visibility and material tracks from C; C can't build or read them
 MeshData::sweep_chunks            3d.md             # Native callers build one mesh with ponko_mesh_data_sweep
 Graphics::set_camera_relative    3d.md             # not bound yet: C and C++ games draw from zero; shift the origin to stay precise
+Ui::desk                         ui-widgets.md     # not bound yet: C and C++ windows are modeless screens of panels they place themselves
+Ui::window                       ui-widgets.md     # same
+UiWindowLayout                   ui-widgets.md     # same
+Ui::color_picker                 ui-widgets.md     # not bound yet: C and C++ build a picker from sliders and a text field
+Ui::color_button                 ui-widgets.md     # same

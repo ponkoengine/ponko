@@ -853,6 +853,7 @@ pub(crate) const MAX_WRITES: usize = 16;
 /// instance records, a thousand of them changing a frame, scattered as
 /// models enter and leave the views) 16 writes a list uploaded about 2.4 MB
 /// a frame for 75 KB of changes.
+#[cfg(feature = "3d")]
 pub(crate) const MAX_BATCHED_WRITES: usize = 128;
 
 /// Whether a [`WriteBatch`] gathers this thread's writes (see

@@ -759,10 +759,24 @@ impl Renderer3D {
             relative_unjittered
         };
         self.lists.moved_runs.clear();
-        self.particles
-            .prepare(device, queue, &frame.particles, view_proj, scene.camera);
+        // Particles, trails and 3D text were built measured from the render
+        // origin (`ParticleFrame::origin`); the debug lines' shader takes it
+        // off their ends.
+        self.particles.prepare(
+            device,
+            queue,
+            &frame.particles,
+            relative_view_proj,
+            scene.camera - origin,
+        );
         let for_targets = frame.views.iter().any(|v| v.debug);
-        self.prepare_debug_lines(device, queue, &frame.debug_lines, (view_proj, size), for_targets);
+        self.prepare_debug_lines(
+            device,
+            queue,
+            &frame.debug_lines,
+            (relative_view_proj, size, origin),
+            for_targets,
+        );
         let ao_on = post.ambient_occlusion.enabled
             && post.ambient_occlusion.radius.is_finite()
             && post.ambient_occlusion.intensity.is_finite()
@@ -1333,7 +1347,7 @@ impl Renderer3D {
                 camera,
                 total as u32,
                 &frame.particles,
-                frame.view_proj,
+                (frame.view_proj, frame.relative_view_proj),
             );
             self.order_solid_parts(&frame.instances, camera);
             return total + self.lists.blended.len();
@@ -1383,7 +1397,7 @@ impl Renderer3D {
             camera,
             total as u32,
             &frame.particles,
-            frame.view_proj,
+            (frame.view_proj, frame.relative_view_proj),
         );
         self.order_solid_parts(&frame.instances, camera);
         total + self.lists.blended.len()
@@ -2031,7 +2045,14 @@ impl Renderer3D {
                 ssr.forget();
             }
             if self.screen.ssr_on && drawn {
-                ssr.prepare(queue, view_proj, camera, post.ssr.min(1.0), post.ssr_max_distance);
+                // Measured from the render origin, as the scene's depth is.
+                let (view_proj, camera) = if view.origin == Vec3::ZERO {
+                    (view_proj, camera)
+                } else {
+                    (view.relative_view_proj, camera - view.origin)
+                };
+                let from = (view_proj, view.origin);
+                ssr.prepare(queue, from, camera, post.ssr.min(1.0), post.ssr_max_distance);
             }
         }
         // Cuts are measured from the last frame that left an image behind.
@@ -2053,7 +2074,7 @@ impl Renderer3D {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         lines: &crate::debug::GpuLines,
-        (view_proj, size): (Mat4, (u32, u32)),
+        (view_proj, size, origin): (Mat4, (u32, u32), Vec3),
         for_targets: bool,
     ) {
         use super::super::debug_lines::{DebugLines, SeeThrough};
@@ -2069,7 +2090,7 @@ impl Renderer3D {
         }
         self.debug_lines
             .get_or_insert_with(|| Box::new(DebugLines::new(device, made_for.0, made_for.1, made_for.2)))
-            .prepare(device, queue, lines, view_proj, size, for_targets);
+            .prepare(device, queue, lines, (view_proj, origin), size, for_targets);
     }
 }
 

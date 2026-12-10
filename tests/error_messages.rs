@@ -22,6 +22,14 @@ fn temp_file(name: &str, bytes: &[u8]) -> String {
     path.to_string_lossy().into_owned()
 }
 
+// A fixed rate of 0 Hz is refused where it is set, not at the first tick.
+
+#[test]
+#[should_panic(expected = "Game::fixed_hz: the rate must be at least 1 Hz")]
+fn a_zero_fixed_rate_is_refused_with_the_rate_it_needs() {
+    let _ = Game::new("errors", 1, 1).fixed_hz(0);
+}
+
 // Missing asset: the folders searched and the near misses next to it.
 
 #[test]

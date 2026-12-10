@@ -1929,15 +1929,20 @@ fn true_rail_reflections() -> Option<Vec<(f32, f32)>> {
 
 /// Without TAA, the reflections of thin things far away are not much wider
 /// than a true mirror shows them (it also shows their undersides, which the
-/// screen doesn't: the trace assumes a thickness for what it sees): 1.23,
-/// 1.29, 1.33 and 1.36 times as wide, nearest to farthest. Assumed as
-/// thick as the distance alone said (0.1 + 0.02 w), 1.45, 1.54, 1.58 and
-/// 1.63 times. The nearest keeps less than half the light: the march's
-/// steps, tens of pixels long there, step over parts of it (TAA fills
-/// those in).
+/// screen doesn't: the trace assumes a thickness for what it sees): 1.34,
+/// 1.39, 1.39 and 1.61 times as wide, nearest to farthest. Assumed as
+/// thick as the distance alone said (0.1 + 0.02 w), about 1.59, 1.66, 1.65
+/// and 1.94 times (its reflections' widths as measured before, against
+/// today's mirror); each rail's bound lies halfway between the two. (These were
+/// 1.23 to 1.36 and 1.45 to 1.63 while the true mirror's thin rails had
+/// their antialiased edges brightened by ungraded light against the
+/// background, #972: the reflections are the same, the mirror's rails are
+/// now drawn 6 to 16% narrower.) The nearest keeps less than half the
+/// light: the march's steps, tens of pixels long there, step over parts
+/// of it (TAA fills those in).
 #[test]
 fn far_thin_things_are_reflected_about_as_wide_as_in_a_true_mirror() {
-    const WIDEST: f32 = 1.45;
+    const WIDEST: [f32; 4] = [1.46, 1.52, 1.52, 1.77];
     let (Some(truth), Some((rails, _, stage))) = (true_rail_reflections(), rail_reflections()) else {
         return;
     };
@@ -1951,13 +1956,13 @@ fn far_thin_things_are_reflected_about_as_wide_as_in_a_true_mirror() {
         );
         widths.push((*d, wider, reflected.0 / truth.0));
     }
-    for (d, wider, light) in widths {
+    for ((d, wider, light), widest) in widths.into_iter().zip(WIDEST) {
         assert!(
             light > 0.3,
             "the rail {d} away is reflected: x{light:.2} the light a true mirror shows"
         );
         assert!(
-            (0.75..WIDEST).contains(&wider),
+            (0.75..widest).contains(&wider),
             "the rail {d} away is reflected about as wide as in a true mirror: x{wider:.2}"
         );
     }

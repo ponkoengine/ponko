@@ -85,7 +85,9 @@ panel.
 Below a selected entity's components, **Add component** lists the
 reflected components it doesn't have. A component is added with its
 default fields, so types whose fields all have `#[serde(default)]` add
-cleanly; others say which field they need.
+cleanly; others say which field they need. A component that isn't a struct
+with fields gets an empty value: a unit struct as it is, a newtype such as
+`struct Hp(f32)` with `0`, `false`, `""` or an empty list.
 
 **Play** runs the game and remembers the world; **Stop** pauses and puts
 the world back as it was at Play, so you can try a level and return to it.

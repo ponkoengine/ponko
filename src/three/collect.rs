@@ -93,6 +93,24 @@ pub(crate) fn render_origin_of(camera: Vec3) -> Vec3 {
     Vec3::new(snap(camera.x), 0.0, snap(camera.z))
 }
 
+/// `camera` measured from `origin`: its position less `origin` (exact for
+/// a camera near a render origin), the rest as it is.
+pub(crate) fn camera_from(camera: &Camera3D, origin: Vec3) -> Camera3D {
+    let mut near = *camera;
+    near.position -= origin;
+    near
+}
+
+/// `t` measured from `origin`: its position less `origin`, before it is
+/// turned and scaled, so what it places near `origin` keeps `f32`'s
+/// precision there.
+pub(crate) fn transform_from(t: &Transform3D, origin: Vec3) -> Transform3D {
+    Transform3D {
+        position: t.position - origin,
+        ..*t
+    }
+}
+
 /// This frame's 3D drawing. `instances` holds the models each view draws
 /// (the camera, then every shadow view), each mesh's in a block of their
 /// own; `runs` and `shadow_runs` say where each mesh's instances are. Kept
@@ -156,6 +174,13 @@ pub(crate) struct Frame3D {
     /// bits and distance. Set before [`collect`](Self::collect); `None`
     /// for the main view.
     pub layer_reach: Option<(u32, f32)>,
+    /// A collect-only target camera's frame (`TargetCamera::collect_only`):
+    /// set before [`collect`](Self::collect), which then brings only the
+    /// plain models (what it keeps between frames) up to date with the
+    /// world. What a frame works out from scratch whenever it draws (level
+    /// of detail groups, terrain tiles, skinned models, shadow-only casters,
+    /// particles, lights, decals) is left as it was until the camera draws.
+    pub models_only: bool,
     /// The camera's near and far planes, for turning depth into distance
     /// (depth of field). Zero until a camera sets them: the renderer then
     /// uses a default camera's.
@@ -559,13 +584,13 @@ impl Frame3D {
         self.relative_view_proj = if self.render_origin == Vec3::ZERO {
             self.view_proj
         } else {
-            let mut near = *camera;
-            near.position -= self.render_origin;
-            near.view_proj()
+            camera_from(camera, self.render_origin).view_proj()
         };
+        // Particles, trails and 3D text are built measured from it.
+        self.particles.origin = self.render_origin;
         self.camera_planes = (camera.near, camera.far);
         self.camera_fov_y = camera.fov_y;
-        if camera.particles {
+        if camera.particles && !self.models_only {
             self.particles.collect(world, camera);
         } else {
             self.particles.clear();
@@ -579,18 +604,20 @@ impl Frame3D {
         } else {
             0
         };
-        self.lights.collect_for(
-            world,
-            camera,
-            &self.shadow_views,
-            self.light_budget,
-            self.light_shadow_size,
-            self.light_atlas,
-        );
+        if !self.models_only {
+            self.lights.collect_for(
+                world,
+                camera,
+                &self.shadow_views,
+                self.light_budget,
+                self.light_shadow_size,
+                self.light_atlas,
+            );
+        }
         self.decals.records.clear();
         self.decals.lists.clear();
         self.decal_array = assets.decal_array.map(|a| a.id & crate::handle::INDEX_MASK);
-        if assets.decals_supported {
+        if assets.decals_supported && !self.models_only {
             self.decals.collect(
                 world,
                 camera,
@@ -806,7 +833,9 @@ impl Frame3D {
         let mut arena = std::mem::take(&mut self.instances);
         let mut motion = std::mem::take(&mut self.motion);
         lists.begin(&mut arena);
-        transients.begin();
+        if !self.models_only {
+            transients.begin();
+        }
         motion.begin();
         let all_decals = super::projected::receiver_mask(None);
         // Material overrides: each mesh with its overriding materials
@@ -865,6 +894,24 @@ impl Frame3D {
             &mut motion,
         );
         drop(models_scope);
+        if self.models_only {
+            // Nothing else is kept up to date: the transients keep what they
+            // drew (the frame that draws next works them out again, and drops
+            // what it doesn't draw), and the level of detail picks forget
+            // their history, as a pick that is several frames old would be.
+            self.lod_held.clear();
+            motion.finish();
+            lists.finish(&mut arena);
+            // The counts follow (the transients' as they last drew).
+            self.visible = lists.count(0);
+            self.models = lists.things();
+            self.drawn = self.visible;
+            self.lists = lists;
+            self.transients = transients;
+            self.instances = arena;
+            self.motion = motion;
+            return;
+        }
         // The rest is worked out every frame: what a view draws keeps the
         // place it had (found by its key), what none draws any more leaves.
         // `meshes`: what the camera draws, then what each cascade's shadow
@@ -1386,6 +1433,21 @@ impl Culler<'_> {
     /// it from the camera. For things classified more than once a frame, or
     /// whose camera bit is dropped, which count themselves once.
     pub fn classify_uncounted(&self, center: Vec3, radius: f32, caster: Option<(Vec3, f32)>) -> u32 {
+        self.classify_swept(center, radius, caster, 0.0)
+    }
+
+    /// The views that could draw something whose spheres (its own and its
+    /// shadow caster's) lie inside the sphere at `center` with `radius`:
+    /// every bit any of them would get from [`classify_uncounted`]
+    /// (`Self::classify_uncounted`) is set, so 0 means none would get any.
+    pub fn classify_bound(&self, center: Vec3, radius: f32) -> u32 {
+        // A caster inside reaches as far as `radius` further from the camera.
+        self.classify_swept(center, radius, Some((center, radius)), radius) & !OCCLUDED
+    }
+
+    /// [`classify_uncounted`](Self::classify_uncounted), the caster's
+    /// shadow followed `extra` further.
+    fn classify_swept(&self, center: Vec3, radius: f32, caster: Option<(Vec3, f32)>, extra: f32) -> u32 {
         let mut seen = sphere_visible(&self.planes, center, radius)
             && self
                 .cull_box
@@ -1401,7 +1463,7 @@ impl Culler<'_> {
         flags |= u32::from(seen);
         if let Some((world_center, world_radius)) = caster {
             // How far the shadow can reach: down through the whole view.
-            let reach = world_center.distance(self.camera) + self.sweep;
+            let reach = world_center.distance(self.camera) + self.sweep + extra;
             let shadow_end = world_center + self.sunlight * reach;
             if capsule_visible(&self.receivers, world_center, shadow_end, world_radius) {
                 for (i, p) in self.sun_planes[..self.cascades].iter().enumerate() {
@@ -1553,11 +1615,18 @@ impl Culler<'_> {
         min.to_array().into_iter().chain(max.to_array()).for_each(&mut put);
         put(self.cascades as f32);
         put(self.light_views as f32);
-        put(self.sweep);
-        for v in [self.camera, self.sunlight] {
+        // The sun's direction, its sweep and the receivers only place the
+        // casters in the cascades: without cascades (a target camera, which
+        // uses the main view's shadow maps) they change nothing, and the
+        // sun turning with the time of day must not cull every model again.
+        let sun = self.cascades > 0;
+        put(if sun { self.sweep } else { 0.0 });
+        let sunlight = if sun { self.sunlight } else { Vec3::ZERO };
+        for v in [self.camera, sunlight] {
             v.to_array().into_iter().for_each(&mut put);
         }
-        let planes = (self.planes.iter().chain(&self.receivers))
+        let receivers = if sun { &self.receivers[..] } else { &[] };
+        let planes = (self.planes.iter().chain(receivers))
             .chain(self.sun_planes[..self.cascades].iter().flatten())
             .chain(&self.receivers_from[..self.cascades])
             .chain(self.light_planes[..self.light_views].iter().flatten());

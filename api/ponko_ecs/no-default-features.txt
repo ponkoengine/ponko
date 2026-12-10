@@ -1,4 +1,24 @@
 pub mod ponko_ecs
+#[non_exhaustive] pub enum ponko_ecs::ArrangementError
+pub ponko_ecs::ArrangementError::Damaged
+pub ponko_ecs::ArrangementError::OtherComponents
+pub ponko_ecs::ArrangementError::OtherComponents::components: alloc::vec::Vec<alloc::string::String>
+pub ponko_ecs::ArrangementError::OtherComponents::entity: ponko_ecs::Entity
+pub ponko_ecs::ArrangementError::UnknownComponent
+pub ponko_ecs::ArrangementError::UnknownComponent::name: alloc::string::String
+pub ponko_ecs::ArrangementError::UnknownEntity
+pub ponko_ecs::ArrangementError::UnknownEntity::entity: ponko_ecs::Entity
+impl core::clone::Clone for ponko_ecs::ArrangementError
+pub fn ponko_ecs::ArrangementError::clone(&self) -> Self
+impl core::cmp::Eq for ponko_ecs::ArrangementError
+impl core::cmp::PartialEq for ponko_ecs::ArrangementError
+pub fn ponko_ecs::ArrangementError::eq(&self, &Self) -> bool
+impl core::error::Error for ponko_ecs::ArrangementError
+impl core::fmt::Debug for ponko_ecs::ArrangementError
+pub fn ponko_ecs::ArrangementError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko_ecs::ArrangementError
+pub fn ponko_ecs::ArrangementError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko_ecs::ArrangementError
 #[non_exhaustive] pub enum ponko_ecs::DynFilter
 pub ponko_ecs::DynFilter::All(alloc::vec::Vec<ponko_ecs::DynFilter>)
 pub ponko_ecs::DynFilter::Or(alloc::vec::Vec<ponko_ecs::DynFilter>)
@@ -514,6 +534,9 @@ pub fn ponko_ecs::World::snapshot_resource<R: core::clone::Clone + core::marker:
 impl ponko_ecs::World
 pub fn ponko_ecs::World::require<T: ponko_ecs::Component, R: ponko_ecs::Component>(&mut self, fn() -> R)
 pub fn ponko_ecs::World::requires(&self, ponko_ecs::ComponentId, ponko_ecs::ComponentId) -> bool
+impl ponko_ecs::World
+pub fn ponko_ecs::World::restore_arrangement(&mut self, &[u8]) -> core::result::Result<(), ponko_ecs::ArrangementError>
+pub fn ponko_ecs::World::save_arrangement(&self, &mut alloc::vec::Vec<u8>)
 impl core::default::Default for ponko_ecs::World
 pub fn ponko_ecs::World::default() -> Self
 pub struct ponko_ecs::WorldSnapshot

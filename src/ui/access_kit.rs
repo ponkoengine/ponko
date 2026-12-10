@@ -48,6 +48,8 @@ fn role(role: UiRole) -> Role {
         UiRole::Menu => Role::Menu,
         UiRole::MenuItem => Role::MenuItem,
         UiRole::Splitter => Role::Splitter,
+        UiRole::Window => Role::Window,
+        UiRole::ColorWell => Role::ColorWell,
         UiRole::Table => Role::Table,
         UiRole::TableRow => Role::Row,
         UiRole::TableCell => Role::Cell,

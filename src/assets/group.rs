@@ -411,6 +411,8 @@ impl GroupState {
     /// use ponko::assets::GroupState;
     /// assert_eq!(GroupState::Cancelled.name(), "cancelled");
     /// ```
+    ///
+    /// Also what [`Display`](std::fmt::Display) writes.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -419,6 +421,12 @@ impl GroupState {
             GroupState::Failed => "failed",
             GroupState::Cancelled => "cancelled",
         }
+    }
+}
+
+impl std::fmt::Display for GroupState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
     }
 }
 
@@ -1823,8 +1831,21 @@ impl crate::game::Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::assets::MemorySource;
     use crate::prelude::*;
+
+    #[test]
+    fn group_state_display_is_its_name() {
+        for v in [
+            GroupState::Loading,
+            GroupState::Ready,
+            GroupState::Failed,
+            GroupState::Cancelled,
+        ] {
+            assert_eq!(v.to_string(), v.name());
+        }
+    }
 
     /// A PNG of `width` x `height` noise, which decodes as slowly as a
     /// photo does.

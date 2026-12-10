@@ -510,12 +510,17 @@ fn meshlet_kept(t: vec4<f32>, ml: Meshlet) -> bool {
 }
 
 // One workgroup culls `counts.z` instances (a lane each), then all its lanes
-// walk the meshlets of the instances that survived.
+// walk the meshlets of the instances that survived. The lane is the local
+// invocation id's x (the same as its index in a 32 x 1 x 1 workgroup):
+// naga's HLSL for a task shader also declares `SV_GroupIndex` for itself,
+// and a `local_invocation_index` parameter repeats it, which DXC refuses
+// (redefinition of parameter).
 @task @payload(payload) @workgroup_size(32)
 fn task_main(
     @builtin(workgroup_id) group: vec3<u32>,
-    @builtin(local_invocation_index) lane: u32,
+    @builtin(local_invocation_id) local: vec3<u32>,
 ) -> @builtin(mesh_task_size) vec3<u32> {
+    let lane = local.x;
     let per = params.counts.z;
     let unit = group.x + group.y * chunk.row;
     let base = chunk.first + unit * per;
@@ -591,8 +596,10 @@ fn emit(instance: u32, meshlet: u32, lane: u32) {
 @mesh(mesh_out) @payload(payload) @workgroup_size(64)
 fn mesh_main(
     @builtin(workgroup_id) group: vec3<u32>,
-    @builtin(local_invocation_index) lane: u32,
+    @builtin(local_invocation_id) local: vec3<u32>,
 ) {
+    // The lane as in `task_main` (naga's HLSL repeats `SV_GroupIndex`).
+    let lane = local.x;
     let e = payload.entries[group.x];
     emit(e.x, e.y, lane);
 }
@@ -600,8 +607,9 @@ fn mesh_main(
 @mesh(mesh_out) @workgroup_size(64)
 fn mesh_plain(
     @builtin(workgroup_id) group: vec3<u32>,
-    @builtin(local_invocation_index) lane: u32,
+    @builtin(local_invocation_id) local: vec3<u32>,
 ) {
+    let lane = local.x;
     let relative = group.y + group.z * chunk.row;
     if relative >= chunk.count {
         if lane == 0u {
@@ -618,8 +626,9 @@ fn mesh_plain(
 @mesh(mesh_out) @workgroup_size(64)
 fn mesh_visible(
     @builtin(workgroup_id) group: vec3<u32>,
-    @builtin(local_invocation_index) lane: u32,
+    @builtin(local_invocation_id) local: vec3<u32>,
 ) {
+    let lane = local.x;
     let level = chunk.first;
     let instance = visible[level * params.counts.x + group.y];
     let meshlet = params.lods[level].x + group.x;
@@ -1113,6 +1122,10 @@ impl Rig {
             source: wgpu::ShaderSource::Wgsl(text.into()),
         };
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        // A shader the backend's compiler can't translate is an internal
+        // error, not a validation one: on Direct3D 12, DXC 1.8.2502 stops
+        // with an internal compiler error on naga's HLSL for the mesh stage.
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
         let indexed_started = Instant::now();
         let cull_module = device.create_shader_module(source(format!("{COMMON}{CULL}")));
         let indexed_module = device.create_shader_module(source(format!("{COMMON}{INDEXED}")));
@@ -1215,7 +1228,8 @@ impl Rig {
         let mesh_plain = mesh_pipeline("mesh only", false, "mesh_plain");
         let mesh_visible = mesh_pipeline("mesh only, kept instances", false, "mesh_visible");
         let mesh_ms = mesh_module_ms + mesh_started.elapsed().as_secs_f64() * 1e3;
-        if let Some(error) = pollster::block_on(scope.pop()) {
+        let internal = pollster::block_on(internal.pop());
+        if let Some(error) = pollster::block_on(scope.pop()).or(internal) {
             support::skip(format_args!("the prototype's pipelines don't build here: {error}"));
             return None;
         }

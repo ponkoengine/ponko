@@ -80,6 +80,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 |---|---|---|
 | [ui](ui.rs) | Camera, shapes, text and UI in one small scene | – |
 | [ui_widgets](ui_widgets.rs) | The retained UI's widgets: a settings page and an inventory | – |
+| [ui_windows](ui_windows.rs) | Floating windows and colour pickers over a game: drag, resize, snap, save the layout | – |
 | [ui_data](ui_data.rs) | The retained UI's data widgets: a sortable table of 100 000 rows, a line chart, a bar chart and a sparkline | – |
 | [ui_menu](ui_menu.rs) | A settings menu a screen reader can read (add `accessibility` for the screen reader) | – |
 | [ui_shop](ui_shop.rs) | A shop: item grid, scrolling, input and a confirmation dialog | – |

@@ -4,6 +4,7 @@ use crate::error::{Error, ErrorKind};
 use crate::window::*;
 use crate::window::{unsupported, validate_web};
 use glam::{IVec2, UVec2};
+use std::sync::atomic::Ordering;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 use winit::{
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
@@ -16,6 +17,10 @@ pub(super) struct Backend {
     pub(super) window: Arc<Window>,
     pub(super) cursor: CursorQueue,
     render_monitor: RefCell<Option<RenderMonitor>>,
+    /// Bumped by the event loop when the window changes (see `state`).
+    epoch: StateEpoch,
+    /// The last state read, with the epoch and time it was read at.
+    state_cache: std::sync::Mutex<Option<(u64, web_time::Instant, WindowState)>>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     clipboard: Option<arboard::Clipboard>,
     #[cfg(target_arch = "wasm32")]
@@ -23,6 +28,35 @@ pub(super) struct Backend {
     #[cfg(target_arch = "wasm32")]
     pending: bool,
 }
+/// Counts the window's changes (resized, moved, rescaled, focused,
+/// occluded, or asked to change): the event loop bumps it, and the window
+/// service reads its state from the system again when it moved on.
+pub(super) type StateEpoch = Arc<std::sync::atomic::AtomicU64>;
+
+/// The longest a window state is kept without a change seen: a change
+/// the system announces with no event (another display plugged in) is
+/// picked up within it.
+const STATE_REFRESH: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The state kept in `cache` while the epoch it was read at is `epoch`
+/// and it is younger than [`STATE_REFRESH`]; else `read`'s, kept.
+fn cached_state(
+    cache: &mut Option<(u64, web_time::Instant, WindowState)>,
+    epoch: u64,
+    now: web_time::Instant,
+    read: impl FnOnce() -> WindowState,
+) -> WindowState {
+    if let Some((seen, at, state)) = cache.as_ref()
+        && *seen == epoch
+        && now.saturating_duration_since(*at) < STATE_REFRESH
+    {
+        return state.clone();
+    }
+    let state = read();
+    *cache = Some((epoch, now, state.clone()));
+    state
+}
+
 struct RenderMonitor {
     handle: MonitorHandle,
     display_size: PhysicalSize<u32>,
@@ -30,11 +64,13 @@ struct RenderMonitor {
 }
 
 impl Backend {
-    pub(super) fn new(window: Arc<Window>, cursor: CursorQueue) -> Self {
+    pub(super) fn new(window: Arc<Window>, cursor: CursorQueue, epoch: StateEpoch) -> Self {
         Self {
             window,
             cursor,
             render_monitor: RefCell::default(),
+            epoch,
+            state_cache: std::sync::Mutex::new(None),
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             clipboard: None,
             #[cfg(target_arch = "wasm32")]
@@ -46,6 +82,38 @@ impl Backend {
     fn fullscreen(&self, mode: &WindowMode) -> Result<Option<Fullscreen>, Error> {
         let monitors: Vec<_> = self.window.available_monitors().collect();
         fullscreen_on(&monitors, mode)
+    }
+    /// The window's state as the system reports it now.
+    fn read_state(&self) -> WindowState {
+        let mode = match self.window.fullscreen() {
+            None => WindowMode::Windowed,
+            Some(Fullscreen::Borderless(m)) => {
+                WindowMode::Borderless(m.and_then(|m| self.window.available_monitors().position(|x| x == m)))
+            }
+            Some(Fullscreen::Exclusive(v)) => WindowMode::Exclusive(
+                self.window
+                    .available_monitors()
+                    .position(|m| m == v.monitor())
+                    .unwrap_or(0),
+                video(&v),
+            ),
+        };
+        WindowState {
+            physical_size: {
+                let size = crate::window::surface_size(&self.window);
+                UVec2::new(size.width, size.height)
+            },
+            scale_factor: self.window.scale_factor() as f32,
+            focused: self.window.has_focus(),
+            minimized: self.window.is_minimized().unwrap_or(false),
+            mode,
+            monitor: self
+                .window
+                .current_monitor()
+                .and_then(|m| self.window.available_monitors().position(|v| v == m)),
+            position: self.window.outer_position().ok().map(|p| IVec2::new(p.x, p.y)),
+            maximized: self.window.is_maximized(),
+        }
     }
 }
 /// The winit fullscreen state for `mode` on these monitors.
@@ -277,38 +345,25 @@ impl WindowBackend for Backend {
             }
             WindowRequest::RefreshMonitors => *self.render_monitor.get_mut() = None,
         }
+        // Whatever it asked for, the state is read again.
+        self.epoch.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
     fn state(&self) -> WindowState {
-        let mode = match self.window.fullscreen() {
-            None => WindowMode::Windowed,
-            Some(Fullscreen::Borderless(m)) => {
-                WindowMode::Borderless(m.and_then(|m| self.window.available_monitors().position(|x| x == m)))
-            }
-            Some(Fullscreen::Exclusive(v)) => WindowMode::Exclusive(
-                self.window
-                    .available_monitors()
-                    .position(|m| m == v.monitor())
-                    .unwrap_or(0),
-                video(&v),
-            ),
-        };
-        WindowState {
-            physical_size: {
-                let size = crate::window::surface_size(&self.window);
-                UVec2::new(size.width, size.height)
-            },
-            scale_factor: self.window.scale_factor() as f32,
-            focused: self.window.has_focus(),
-            minimized: self.window.is_minimized().unwrap_or(false),
-            mode,
-            monitor: self
-                .window
-                .current_monitor()
-                .and_then(|m| self.window.available_monitors().position(|v| v == m)),
-            position: self.window.outer_position().ok().map(|p| IVec2::new(p.x, p.y)),
-            maximized: self.window.is_maximized(),
-        }
+        // Asking the system costs a few calls into its window manager,
+        // which now and then wait tens of milliseconds on other programs:
+        // the state is read again only after the window changed (an event
+        // or a request bumps the epoch), and at most every few seconds.
+        let mut cache = self
+            .state_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        cached_state(
+            &mut cache,
+            self.epoch.load(Ordering::Relaxed),
+            web_time::Instant::now(),
+            || self.read_state(),
+        )
     }
     fn monitors(&self) -> Vec<Monitor> {
         let primary = self.window.primary_monitor();
@@ -458,6 +513,35 @@ fn clipboard_error(e: arboard::Error) -> Error {
 mod tests {
     use super::*;
     use winit::dpi::{Position, Size};
+
+    #[test]
+    fn the_window_state_is_read_again_after_a_change_or_a_while() {
+        let mut cache = None;
+        let mut reads = 0;
+        let start = web_time::Instant::now();
+        let ms = std::time::Duration::from_millis;
+        {
+            let mut state = |epoch: u64, after: std::time::Duration, size: u32| {
+                let read = || {
+                    reads += 1;
+                    WindowState {
+                        physical_size: UVec2::splat(size),
+                        ..Default::default()
+                    }
+                };
+                cached_state(&mut cache, epoch, start + after, read).physical_size.x
+            };
+            assert_eq!(state(0, ms(0), 100), 100);
+            // No change: what was read, however the system's answer moved on.
+            assert_eq!(state(0, ms(16), 200), 100);
+            // A change (an event or a request bumped the epoch): read again.
+            assert_eq!(state(1, ms(32), 300), 300);
+            assert_eq!(state(1, ms(48), 400), 300);
+            // A while without one: read again too.
+            assert_eq!(state(1, STATE_REFRESH + ms(48), 500), 500);
+        }
+        assert_eq!(reads, 3);
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

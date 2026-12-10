@@ -215,8 +215,8 @@ as over UDP. What that costs:
   host.
 - **A member who leaves** is dropped the same way: a message host sees
   `Disconnected` for that client (`left the lobby room`) and keeps the
-  others; a lockstep host is lost (`player 2 left the lobby room`), as
-  lockstep needs every player.
+  others; a lockstep host frees the player's slot and plays on
+  ([leaving and coming back](networking.md#leaving-and-coming-back)).
 - **Leaving the room** or losing the lobby connection ends the session at
   once: a lockstep session is lost with the reason, and a message
   endpoint's `poll` returns `ConnectionAborted`.
