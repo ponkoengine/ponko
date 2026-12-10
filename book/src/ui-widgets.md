@@ -1,7 +1,8 @@
 # Widget gallery
 
 > **Maturity: [tested](maturity.md).** Game: none. Tests:
-> `tests/ui_widgets.rs`, `ui_widgets_render_test.rs`. Platforms: Linux, macOS
+> `tests/ui_widgets.rs`, `tests/ui_table.rs`, `tests/ui_chart.rs`,
+> `ui_widgets_render_test.rs`, `ui_data_render_test.rs`. Platforms: Linux, macOS
 > and Windows, headless (the workspace tests in the list of checks). Graphics:
 > offscreen render tests, required on Windows (DirectX 12 on the WARP software
 > adapter) and run on Linux and macOS only where a GPU is found. Missing: a
@@ -38,6 +39,10 @@ in the dark and light themes, open and closed.
 | Drag and drop | `.draggable()`, `.drop_target()` / `set_draggable`, `set_drop_target` | confirm picks up; arrows choose a target; confirm drops; cancel puts it back | | `Dropped(item, onto)` |
 | Key binding | `key_binding(parent, binding)` / `add_key_binding` | confirm listens (it shows "Press a key"); the next key, mouse or gamepad button binds; Escape stops | button | `Changed` |
 | Tooltip | `.tooltip(text)` / `set_tooltip` | shown at once when keys focus the node | the node's description | none |
+| Table | `table(parent, columns)` (Rust only) | arrows choose rows (Shift extends with `multi_select`); confirm submits; Tab reaches the headers, confirm sorts | table, row, cell, column header | `Sorted { table, column, direction }`, `Changed`, `Submitted`, `RowsShown` |
+| Line chart | `line_chart(parent)` (Rust only) | arrows step through the values (up and down change series) | chart (its tooltip is its value) | none |
+| Bar chart | `bar_chart(parent)` (Rust only) | arrows step through the bars | chart | none |
+| Sparkline | `sparkline(parent)` (Rust only) | none | chart | none |
 
 "Confirm" is Enter or a gamepad's South button, and "cancel" is Escape or
 East. "Arrows" means the arrow keys, the d-pad or the left stick. These
@@ -163,6 +168,111 @@ the d-pad cycle through its controls and never reach the screens below
 it. It also takes every pointer press, dims what is under it, and is the
 only thing a screen reader sees until it closes.
 
+## Tables and charts
+
+`examples/ui_data.rs` (`cargo run --example ui_data`) is a market of
+100 000 goods: a sortable table, a line chart that moves every tick, a bar
+chart and a sparkline. `tests/ui_table.rs` and `tests/ui_chart.rs` drive
+them headless, and `src/render/ui_data_render_test.rs` checks what each
+one draws.
+
+A table has columns with a header each. A column is `UiColumn::new(title)`
+with a fixed width (`with_width`) or a share of what the fixed ones leave
+(`with_flex`), never narrower than `with_min_width`, and its cells aligned
+with `with_align`. Like a list, a table keeps nodes only for the rows on
+screen: give it a length and fill the cells it shows.
+
+```rust
+{{#include ../../examples/ui_data.rs:table}}
+```
+
+Every frame (or when `RowsShown` says the rows changed), the game writes
+the shown rows' text. `table_shown` is the range of rows on screen and
+`table_cell(table, row, column)` the node showing one:
+
+```rust
+{{#include ../../examples/ui_data.rs:fill}}
+```
+
+A cell is a label by default. `set_table_cells(table, column, make)` gives
+a column any node instead: `make` builds it inside each cell, and
+`table_cell` returns what it built (a progress bar, a button, a
+sparkline).
+
+Clicking a header, or confirming on it, sorts by its column: ascending
+first, then descending. The header shows an arrow and the table raises
+`Sorted { table, column, direction }`. The table sorts nothing itself: the
+game sorts its own data, and the next fill shows it. A column made with
+`with_sortable(false)` raises a plain `Clicked` for its header instead.
+Dragging the edge between two headers resizes the column on its left,
+unless it was made `with_resizable(false)`. The header stays at the top
+while the rows scroll.
+
+`Changed` on the table says the chosen rows changed: `table_selection` is
+their range. With `UiTableOptions::with_multi_select(true)`, Shift with a
+click or an arrow extends the range. `Submitted` is Enter, a gamepad's
+South or a double click on a row. Every other row is a shade lighter; turn
+that off with `with_zebra(false)`.
+
+```rust
+{{#include ../../examples/ui_data.rs:events}}
+```
+
+A chart has series: `add_series(chart, name)` adds one with a legend entry
+and returns its index. `set_series` replaces its values, and `push_series`
+appends one: a line chart keeps the last `capacity` values of each series
+in a ring (`UiChartOptions::with_capacity`) and drops the oldest. Appending
+makes no node and lays nothing out, so a chart can take a value every
+tick. A bar chart has categories (`set_chart_categories`), and value `i`
+of each series is its bar in category `i`, side by side or stacked
+(`UiChartKind::StackedBar`).
+
+```rust
+{{#include ../../examples/ui_data.rs:charts}}
+```
+
+`UiChartOptions` turns on a line's fill and its points, and turns off the
+axes, the grid, the legend or the tooltip. It also fixes the y range
+(`with_y_range`; otherwise the range fits the values) and sets the x value
+of the first point and the step between points (`with_x_start`,
+`with_x_step`). The axes get "nice" ticks: steps of 1, 2 or 5 times a
+power of ten. The numbers are written in the locale's style (decimal
+comma, digit groups and digits; see [Localization](localization.md)), so
+German shows `1.500.000` and `2,5`. Hovering a chart, or focusing it and
+stepping with the arrows, shows the nearest value in a tooltip with its
+series' name; `chart_point_at(chart, point)` is the same hit test for the
+game.
+
+Series take their colors from the theme's `palette`, eight colors in
+order. The default palettes are the Okabe-Ito colors, which stay apart for
+the common kinds of color blindness: one ordered for the dark theme, one
+for the light theme.
+
+Charts are drawn with the UI's own sprites, the same batch as every other
+widget: grid lines, bars and fills are rectangles, line segments are thin
+rotated quads, and points are discs. That needs no extra pipeline and works
+headless and on every backend. To keep a long line cheap, a line chart
+draws at most four points per pixel column: for each column, its first,
+lowest, highest and last value, in order. A spike of a single value in
+100 000 still shows, and the cost follows the chart's width, not its
+length.
+
+What a frame of each costs, the game's update, the UI's frame and its
+draw list together. These are medians of 300 frames, in a release build on
+an Apple M4 Max (`cargo run --release -p ponko_bench -- ui/table`, and
+`-- ui/chart`):
+
+| Case | Per frame |
+|---|---|
+| A 760 × 520 table of 100 000 rows standing still, the game setting every shown cell's text | 0.040 ms |
+| The same table scrolled three rows a frame | 0.073 ms |
+| A 760 × 320 line chart of 100 000 points, one value appended a frame | 0.39 ms |
+| The same chart with the pointer moving over it (the tooltip following) | 0.39 ms |
+
+A table's cost follows the rows on screen, not its length. A chart that
+takes no new value and isn't resized is not fitted again; one that does
+looks at each of its values once to fit its range and its pixel columns.
+
 ## Themes
 
 `UiTheme::dark()` and `UiTheme::light()` are the two built-in themes.
@@ -220,7 +330,8 @@ ui.progress_bar(Rect::new(20.0, 80.0, 160.0, 8.0), 0.4);
 
 Every widget has a role: combo box, tab list, tab, tab panel, radio
 group, radio button, progress bar, spinner, spin button, list, list item,
-grid, grid cell, menu, menu item or splitter. `UiAccessNode` adds what
+grid, grid cell, menu, menu item, splitter, table, row, cell, column
+header or chart. `UiAccessNode` adds what
 the role needs:
 - `selected` for the chosen entry,
 - `expanded` for a dropdown that is open or closed,
