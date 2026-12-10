@@ -126,6 +126,9 @@ pub(super) struct PostChain {
     /// HDR output's headroom over SDR white (`hdr_output.rs`), or `None`
     /// to tone map for SDR.
     pub(super) hdr_headroom: Option<f32>,
+    /// The color the frames prepared from now on are cleared to (linear):
+    /// the tone mapping pass grades only what models cover of a pixel.
+    pub(super) background: wgpu::Color,
     /// Auto exposure: the layout of the adapted exposure's group (group 3
     /// of the tone mapping, bloom prefilter and adaptation passes), the
     /// group read while it is off (0 stops, never read: the shader skips
@@ -575,6 +578,7 @@ impl PostChain {
             aa: AntiAliasing::None,
             smaa: None,
             hdr_headroom: None,
+            background: wgpu::Color::BLACK,
             exposure_layout,
             exposure_off,
             meter_layout,
@@ -612,6 +616,7 @@ impl PostChain {
             .scaled(post, size, window)
             .camera(camera.0, camera.1)
             .hdr(self.hdr_headroom)
+            .background([self.background.r, self.background.g, self.background.b])
             .adapt(post, dt, jump)
             .motion(post, current, previous, self.grain_frame);
         let post_uniform = bytemuck::bytes_of(&post_uniform);

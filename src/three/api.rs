@@ -3050,7 +3050,7 @@ impl Ctx {
             prepared
         } else {
             renderer.drop_3d_views();
-            renderer.prepare_3d(&scene, collect_ms)
+            renderer.prepare_3d(&scene, self.gfx.clear_color, collect_ms)
         };
         if prepared {
             self.gfx.frame3d.prepared_content = !empty;
