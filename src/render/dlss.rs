@@ -181,7 +181,9 @@ unsafe fn availability(params: *mut std::ffi::c_void) -> Result<(), &'static str
     }
 }
 
-/// What DLSS reads this frame (the same inputs as FSR).
+/// What DLSS reads this frame (the same inputs as FSR). Off Windows the
+/// stand-in takes it and reads none of it.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) struct DlssInput<'a> {
     /// The tone mapped frame at the render size.
     pub color: &'a wgpu::Texture,
@@ -226,6 +228,7 @@ impl Dlss {
 
 /// DLSS's input pass: depth, motion and colour at the render size, in the
 /// images and forms DLSS reads. `DEPTH` is the depth's texture type.
+#[cfg_attr(not(windows), allow(dead_code))]
 const INPUTS_SHADER: &str = r"
 struct Inputs {
     // Jittered clip space back to the world (the depth was drawn jittered).
@@ -291,6 +294,7 @@ fn cs_inputs(@builtin(global_invocation_id) id: vec3<u32>) {
 
 /// Copies DLSS's output into the frame's output, pixel for pixel
 /// (`fs_decode` undoes the input pass's sRGB encoding).
+#[cfg_attr(not(windows), allow(dead_code))]
 const COPY_SHADER: &str = r"
 @group(0) @binding(0) var source: texture_2d<f32>;
 
@@ -1453,6 +1457,8 @@ mod tests {
         let Some(gpu) = crate::render::render_test_support::gpu() else {
             return;
         };
+        // The stand-in off Windows is a unit struct; on Windows it is not.
+        #[cfg_attr(not(windows), allow(clippy::default_constructed_unit_structs))]
         let mut dlss = super::Dlss::default();
         if super::support(&gpu.device).is_ok() {
             eprintln!("DLSS available on {}: nothing to check here", gpu.info.name);

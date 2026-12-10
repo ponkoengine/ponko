@@ -1313,6 +1313,8 @@ impl core::cmp::PartialEq for ponko::assets::GroupState
 pub fn ponko::assets::GroupState::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::assets::GroupState
 pub fn ponko::assets::GroupState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::assets::GroupState
+pub fn ponko::assets::GroupState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::assets::GroupState
 pub fn ponko::assets::GroupState::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::assets::GroupState
@@ -2281,6 +2283,8 @@ pub fn ponko::ui::UiValue::from(ponko::color::Color) -> Self
 impl core::default::Default for ponko::color::Color
 pub fn ponko::color::Color::default() -> Self
 impl core::fmt::Debug for ponko::color::Color
+pub fn ponko::color::Color::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::color::Color
 pub fn ponko::color::Color::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::color::Color
 impl core::marker::StructuralPartialEq for ponko::color::Color
@@ -3481,6 +3485,8 @@ impl core::cmp::PartialEq for ponko::debug::DebugView
 pub fn ponko::debug::DebugView::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::debug::DebugView
 pub fn ponko::debug::DebugView::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::debug::DebugView
+pub fn ponko::debug::DebugView::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::debug::DebugView
 pub fn ponko::debug::DebugView::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::debug::DebugView
@@ -4202,7 +4208,6 @@ pub fn ponko::gfx::Graphics::set_text_shaping(&mut self, ponko::text::TextShapin
 pub fn ponko::gfx::Graphics::set_texture_filter(&mut self, ponko::texture::Texture, ponko::texture::TextureFilter)
 pub fn ponko::gfx::Graphics::set_texture_mip_limit(&mut self, u32)
 pub fn ponko::gfx::Graphics::set_vsync(&mut self, bool)
-pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::sprite_count(&self) -> usize
 pub fn ponko::gfx::Graphics::text_image(&mut self, &str, ponko::text::Font, f32, ponko::color::Color) -> ponko::text::TextImage
 pub fn ponko::gfx::Graphics::text_shaping(&self) -> ponko::text::TextShaping
@@ -4318,6 +4323,7 @@ pub fn ponko::gfx::Graphics::reset_temporal_history(&mut self)
 pub fn ponko::gfx::Graphics::save_pipeline_cache(&self) -> core::io::error::Result<usize>
 pub fn ponko::gfx::Graphics::set_material_globals(&mut self, [glam::f32::sse2::vec4::Vec4; 16])
 pub fn ponko::gfx::Graphics::set_mesh_shadows(&mut self, ponko::render::Mesh, bool)
+pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::try_create_material(&mut self, ponko::render::MaterialDesc) -> core::result::Result<ponko::render::Material, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_mesh(&mut self, &ponko::render::MeshData, ponko::render::Material) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_plain_mesh(&mut self, &ponko::render::MeshData) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
@@ -4640,6 +4646,8 @@ pub fn ponko::input::ControllerFamily::eq(&self, &Self) -> bool
 impl core::default::Default for ponko::input::ControllerFamily
 pub fn ponko::input::ControllerFamily::default() -> Self
 impl core::fmt::Debug for ponko::input::ControllerFamily
+pub fn ponko::input::ControllerFamily::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::input::ControllerFamily
 pub fn ponko::input::ControllerFamily::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::input::ControllerFamily
 pub fn ponko::input::ControllerFamily::hash<__H: core::hash::Hasher>(&self, &mut __H)
@@ -5956,6 +5964,8 @@ impl core::cmp::PartialOrd for ponko::locale::PluralCategory
 pub fn ponko::locale::PluralCategory::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
 impl core::fmt::Debug for ponko::locale::PluralCategory
 pub fn ponko::locale::PluralCategory::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::locale::PluralCategory
+pub fn ponko::locale::PluralCategory::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::locale::PluralCategory
 pub fn ponko::locale::PluralCategory::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::locale::PluralCategory
@@ -6071,6 +6081,7 @@ impl core::cmp::PartialEq for ponko::mods::ModProblem
 pub fn ponko::mods::ModProblem::eq(&self, &Self) -> bool
 impl core::convert::From<ponko::reflect::ReflectError> for ponko::mods::ModProblem
 pub fn ponko::mods::ModProblem::from(ponko::reflect::ReflectError) -> Self
+impl core::error::Error for ponko::mods::ModProblem
 impl core::fmt::Debug for ponko::mods::ModProblem
 pub fn ponko::mods::ModProblem::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::fmt::Display for ponko::mods::ModProblem
@@ -9886,6 +9897,8 @@ pub fn ponko::ui::UiValue::from(ponko::color::Color) -> Self
 impl core::default::Default for ponko::color::Color
 pub fn ponko::color::Color::default() -> Self
 impl core::fmt::Debug for ponko::color::Color
+pub fn ponko::color::Color::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::color::Color
 pub fn ponko::color::Color::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::color::Color
 impl core::marker::StructuralPartialEq for ponko::color::Color
@@ -14862,6 +14875,8 @@ impl core::cmp::PartialEq for ponko::streaming::AssetState
 pub fn ponko::streaming::AssetState::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::streaming::AssetState
 pub fn ponko::streaming::AssetState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::streaming::AssetState
+pub fn ponko::streaming::AssetState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::streaming::AssetState
 pub fn ponko::streaming::AssetState::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::streaming::AssetState
@@ -14878,6 +14893,8 @@ impl core::cmp::Eq for ponko::streaming::ResidencyKind
 impl core::cmp::PartialEq for ponko::streaming::ResidencyKind
 pub fn ponko::streaming::ResidencyKind::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::streaming::ResidencyKind
+pub fn ponko::streaming::ResidencyKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for ponko::streaming::ResidencyKind
 pub fn ponko::streaming::ResidencyKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for ponko::streaming::ResidencyKind
 pub fn ponko::streaming::ResidencyKind::hash<__H: core::hash::Hasher>(&self, &mut __H)

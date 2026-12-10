@@ -515,7 +515,7 @@ fn shade(s: Surface) -> vec3<f32> {
     }
     var direct = direct_light(s, frame.sun_dir.xyz, frame.sun_color.rgb * sun) + punctual_light(s);
     if translucent {
-        direct += translucent_light(s, sun);
+        direct += ponko_translucent_light(s, sun);
     }
 
     bounced_light = gi_light(s.world, n, s.view);
