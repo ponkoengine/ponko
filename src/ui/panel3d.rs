@@ -159,6 +159,10 @@ pub(crate) struct Panels {
     /// This frame's drawing, one per panel (lists reused).
     pub draws: Vec<PanelDraw>,
     used: usize,
+    /// The `Ui` left in a panel while its own is out being updated or
+    /// drawn, made once and kept (`mem::take` would build a new one, with
+    /// its text, layout tree and locale state, per panel per frame).
+    spare: Option<Ui>,
 }
 
 impl Panels {
@@ -233,6 +237,24 @@ impl Graphics {
 }
 
 impl Ctx {
+    /// Takes `e`'s panel's `Ui` out, leaving the spare in its place: made
+    /// the first time, then reused, so this allocates nothing after that.
+    /// `None` when `e` has no panel. Give it back with
+    /// [`put_panel_ui`](Self::put_panel_ui).
+    fn take_panel_ui(&mut self, e: Entity) -> Option<Ui> {
+        let panel = self.world.get_mut::<UiPanel3D>(e)?;
+        let spare = self.ui_state.panels.spare.take().unwrap_or_default();
+        Some(std::mem::replace(&mut panel.ui, spare))
+    }
+
+    /// Puts back the `Ui` [`take_panel_ui`](Self::take_panel_ui) took from
+    /// `e`'s panel, and keeps the spare for the next one.
+    fn put_panel_ui(&mut self, e: Entity, ui: Ui) {
+        if let Some(panel) = self.world.get_mut::<UiPanel3D>(e) {
+            self.ui_state.panels.spare = Some(std::mem::replace(&mut panel.ui, ui));
+        }
+    }
+
     /// Gives every [`UiPanel3D`] this frame's input: the mouse to the
     /// nearest one it's over, the keyboard to the one clicked last.
     pub(crate) fn update_ui_panels(&mut self) {
@@ -270,7 +292,7 @@ impl Ctx {
         }
         let active = self.ui_state.panels.active;
         for &e in &entities {
-            let Some(mut ui) = self.world.get_mut::<UiPanel3D>(e).map(|p| std::mem::take(&mut p.ui)) else {
+            let Some(mut ui) = self.take_panel_ui(e) else {
                 continue;
             };
             let pointer = nearest.filter(|n| n.0 == e).map(|n| n.2);
@@ -297,9 +319,7 @@ impl Ctx {
             let viewport = panel.target.size();
             panel.pointer = pointer;
             ui.frame_with_text(viewport, &input, &mut self.gfx.text);
-            if let Some(panel) = self.world.get_mut::<UiPanel3D>(e) {
-                panel.ui = ui;
-            }
+            self.put_panel_ui(e, ui);
         }
         self.ui_state.panels.entities = entities;
     }
@@ -320,20 +340,16 @@ impl Ctx {
         // Panels' pixels are the texture's: no window scaling.
         let window_scale = std::mem::replace(&mut self.gfx.scale_factor, 1.0);
         for &e in &entities {
-            let Some((mut ui, texture)) = self
-                .world
-                .get_mut::<UiPanel3D>(e)
-                .map(|p| (std::mem::take(&mut p.ui), p.target.texture()))
-            else {
+            let Some(texture) = self.world.get::<UiPanel3D>(e).map(|p| p.target.texture()) else {
                 continue;
             };
             // A freed render target is drawn into no more.
             if !self.gfx.is_render_target(texture) {
-                if let Some(panel) = self.world.get_mut::<UiPanel3D>(e) {
-                    panel.ui = ui;
-                }
                 continue;
             }
+            let Some(mut ui) = self.take_panel_ui(e) else {
+                continue;
+            };
             let used = self.ui_state.panels.used;
             if used == self.ui_state.panels.draws.len() {
                 self.ui_state.panels.draws.push(PanelDraw::default());
@@ -347,9 +363,7 @@ impl Ctx {
             std::mem::swap(&mut self.gfx.ui_list, &mut draw.list);
             self.ui_state.panels.draws[used] = draw;
             self.ui_state.panels.used += 1;
-            if let Some(panel) = self.world.get_mut::<UiPanel3D>(e) {
-                panel.ui = ui;
-            }
+            self.put_panel_ui(e, ui);
         }
         self.gfx.scale_factor = window_scale;
         self.ui_state.panels.entities = entities;

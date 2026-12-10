@@ -214,8 +214,11 @@ pub struct TargetCamera {
     /// camera switches on later (a planar reflection whose surface comes
     /// into view) pushes it with this set while it is hidden, from loading
     /// on, and the frame it shows costs no more than the next. Costs only
-    /// what changed in the world since the last frame (and a cull of what
-    /// is kept when the camera moved). `false` by default.
+    /// what changed in the world's plain models since the last frame (and a
+    /// cull of what is kept when the camera moved): what any drawn frame
+    /// works out from scratch (level of detail picks, terrain tiles,
+    /// skinned models, lights, particles, decals) waits until the camera
+    /// draws. `false` by default.
     pub collect_only: bool,
 }
 

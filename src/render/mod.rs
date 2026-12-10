@@ -31,6 +31,8 @@ mod compile_hold;
 mod debug_lines;
 #[cfg(feature = "dlss")]
 pub(crate) mod dlss;
+#[cfg(feature = "window")]
+pub(crate) mod dx12_compiler;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod frame_gen;
 #[cfg(all(feature = "window", feature = "3d"))]
@@ -611,6 +613,8 @@ mod stereo_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod target_camera_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod translucency_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod vertex_color_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "video"))]
 mod video_render_test;
@@ -621,6 +625,8 @@ mod views2d_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod views_render_test;
 
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod camera_relative_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod camera_relative_render_test;
 #[cfg(all(test, feature = "window", feature = "3d", feature = "editor"))]
@@ -717,6 +723,8 @@ mod water_render_test;
 mod write_batch_render_test;
 
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod aa_edge_grading_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod ao_aa_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod taa_render_test;
@@ -794,7 +802,7 @@ pub use crate::three::{
     Lightmapped, MAX_LIGHTMAP_PAGES, Unbaked, WorldBake, bake_lighting,
 };
 #[cfg(feature = "3d")]
-pub use crate::three::{CloudQuality, Clouds, DayNight, Moon, SkyKit};
+pub use crate::three::{CloudQuality, Clouds, DayNight, KitSun, Moon, SkyKit};
 /// Unstable extraction benchmark driver for `ponko_bench` (feature `bench-internals`).
 #[doc(hidden)]
 #[cfg(all(feature = "3d", any(test, feature = "bench-internals")))]

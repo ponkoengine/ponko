@@ -135,7 +135,7 @@ pub(crate) mod text3d;
 pub use text3d::Text3D;
 mod far_cells;
 mod far_terrain;
-mod large_terrain;
+pub(crate) mod large_terrain;
 pub use far_cells::FarCellBuilder;
 mod shader_status;
 pub(crate) use crate::render::{ShaderDiagnostic, ShaderKind};
@@ -214,7 +214,7 @@ pub(crate) use sky::SkyLight;
 pub use sky::{LightShaftMode, Sky, SkyShader};
 #[cfg(feature = "window")]
 pub(crate) use sky_kit::CLOUD_SHADOW_TEXELS;
-pub use sky_kit::{CloudQuality, Clouds, DayNight, Moon, SkyKit};
+pub use sky_kit::{CloudQuality, Clouds, DayNight, KitSun, Moon, SkyKit};
 pub use sweep::{SweepFrame, SweepOptions};
 pub use target::{RenderTarget, TargetCamera};
 pub use terrain::{Heightfield, TERRAIN_LODS, TerrainMaterialDesc, TerrainTile, TerrainTileData};

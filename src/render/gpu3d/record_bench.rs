@@ -159,7 +159,10 @@ impl RecordBench {
         // A test takes one of the places GPU tests share (render_test_support).
         #[cfg(all(test, feature = "window", feature = "3d"))]
         crate::render::render_test_support::take_gpu_place();
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backend_options: crate::render::dx12_compiler::backend_options(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
+        });
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
         let info = adapter.get_info();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;

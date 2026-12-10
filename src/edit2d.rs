@@ -247,6 +247,7 @@ impl Drag {
     /// (see [`align`]): both for the middle, the arrow's own for an arrow
     /// in world space. `None` for a turn, a scale or a move along the
     /// entity's own axes.
+    #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn align_axes(&self) -> Option<[bool; 2]> {
         match (self.mode, self.handle, self.space) {
             (Mode::Translate, Handle::Axis(i), Space::World) => {

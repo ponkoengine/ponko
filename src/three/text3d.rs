@@ -269,28 +269,42 @@ impl Ctx {
         let (frame3d, text, world) = (&mut self.gfx.frame3d, &mut self.gfx.text, &mut self.world);
         let lines = &frame3d.debug_lines;
         let main = &self.scene3d.camera;
+        // Each frame's text is measured from where its particles are.
+        let origin = frame3d.particles.origin;
         let labels_for = |on: bool| (labels && on).then_some(lines);
         // The window's cameras draw the labels on top as screen text.
-        frame3d
-            .particles
-            .texts
-            .lay_out(world, main, (labels_for(!lines.hidden), false), true, text, atlas);
+        frame3d.particles.texts.lay_out(
+            world,
+            (main, origin),
+            (labels_for(!lines.hidden), false),
+            true,
+            text,
+            atlas,
+        );
         for (frame, view) in frame3d.window_views.iter_mut().zip(&self.scene3d.views) {
             let labels = labels_for(view.camera.draws_debug(false));
-            frame
-                .particles
-                .texts
-                .lay_out(world, &view.camera, (labels, false), true, text, atlas);
+            frame.particles.texts.lay_out(
+                world,
+                (&view.camera, frame.particles.origin),
+                (labels, false),
+                true,
+                text,
+                atlas,
+            );
         }
         for view in &mut frame3d.views {
             // Its 3D text is drawn with its particles; its labels with its
             // debug drawing, which has a flag of its own.
             if let Some(eye) = view.eye.filter(|_| view.particles || view.debug) {
                 let labels = labels_for(view.debug);
-                view.frame
-                    .particles
-                    .texts
-                    .lay_out(world, &eye, (labels, true), view.particles, text, atlas);
+                view.frame.particles.texts.lay_out(
+                    world,
+                    (&eye, view.frame.particles.origin),
+                    (labels, true),
+                    view.particles,
+                    text,
+                    atlas,
+                );
             }
         }
         if let Some(renderer) = self.gfx.renderer.as_mut() {
@@ -317,7 +331,7 @@ impl TextFrame {
     fn lay_out(
         &mut self,
         world: &mut ponko_ecs::World,
-        camera: &Camera3D,
+        (camera, origin): (&Camera3D, Vec3),
         (labels, on_top): (Option<&crate::debug::GpuLines>, bool),
         texts: bool,
         text: &mut Text,
@@ -325,6 +339,9 @@ impl TextFrame {
     ) {
         self.vertices.clear();
         self.atlas = Some(atlas);
+        // Measured from `origin` (see `ParticleFrame::origin`): a glyph's
+        // corners are small steps from its text's place.
+        let camera = &super::collect::camera_from(camera, origin);
         let mut order = std::mem::take(&mut self.order);
         order.clear();
         let (eye, forward) = (camera.position, camera.forward());
@@ -332,7 +349,7 @@ impl TextFrame {
             .query::<(ponko_ecs::Entity, &Text3D, &Transform3D)>()
             .for_each(|(e, t, at)| {
                 if texts && !t.text.is_empty() && t.size > 0.0 {
-                    order.push(((at.position - eye).dot(forward), e));
+                    order.push(((at.position - origin - eye).dot(forward), e));
                 }
             });
         order.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -340,20 +357,20 @@ impl TextFrame {
             let (Some(t), Some(at)) = (world.get::<Text3D>(e), world.get::<Transform3D>(e)) else {
                 continue;
             };
-            self.push(t, at, camera, text);
+            self.push(t, &super::collect::transform_from(at, origin), camera, text);
         }
         self.order = order;
         if let Some(lines) = labels {
             for l in lines.labels.iter().filter(|l| !l.on_top) {
                 let string = &lines.text[l.text.clone()];
-                self.push_label(string, l.at, (l.color, l.size), camera, text);
+                self.push_label(string, l.at - origin, (l.color, l.size), camera, text);
             }
         }
         let below = self.vertices.len();
         if let Some(lines) = labels.filter(|_| on_top) {
             for l in lines.labels.iter().filter(|l| l.on_top) {
                 let string = &lines.text[l.text.clone()];
-                self.push_label(string, l.at, (l.color, l.size), camera, text);
+                self.push_label(string, l.at - origin, (l.color, l.size), camera, text);
             }
         }
         self.on_top = self.vertices.len() - below;

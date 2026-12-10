@@ -3179,7 +3179,7 @@ impl Ctx {
             prepared
         } else {
             renderer.drop_3d_views();
-            renderer.prepare_3d(&scene, collect_ms)
+            renderer.prepare_3d(&scene, self.gfx.clear_color, collect_ms)
         };
         if prepared {
             self.gfx.frame3d.prepared_content = !empty;
@@ -3281,6 +3281,9 @@ impl FillView<'_> {
         swaps.sort_unstable_by_key(|s| s.0);
         swaps.dedup_by_key(|s| s.0);
         view.frame.layer_reach = camera.layer_reach.map(|(layers, distance)| (layers.0, distance));
+        // Not drawn this frame: only what it keeps between frames follows
+        // the world (see `Frame3D::models_only`).
+        view.frame.models_only = camera.collect_only && !isolated;
         // A view of the game's world follows its changes as the main view
         // does (the game loop keeps the removal logs it has not read, also
         // across the few frames a camera on a cadence skips); an icon's

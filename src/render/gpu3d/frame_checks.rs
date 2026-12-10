@@ -53,12 +53,15 @@ impl FrameChecks {
     }
 
     /// Checks the steps noted since [`begin`](Self::begin) against the ones
-    /// `part`'s pass declares for this frame.
-    pub(super) fn end(&self, part: Part, outer: (usize, u64)) {
+    /// `part`'s pass declares for this frame. The target cameras' pass is
+    /// recorded by several parts (see [`Part::TargetView`]): each is checked
+    /// for its own steps, under what its own camera does.
+    pub(super) fn end(&self, part: Part, outer: (usize, u64), renderer: &Renderer3D) {
         if cfg!(debug_assertions) {
             let steps = passes::recorded(outer);
-            let features = part_features(part, self.features);
-            if let Err(error) = passes::check_recorded(&passes::FRAME_PASSES, part.pass(), features, steps) {
+            let (features, own) = renderer.part_features(part, self.features);
+            let checked = passes::check_recorded_steps(&passes::FRAME_PASSES, part.pass(), features, steps, own);
+            if let Err(error) = checked {
                 panic!("invalid 3d frame: {error}");
             }
         }
@@ -94,6 +97,50 @@ fn part_features(part: Part, features: Features) -> Features {
         Part::Shadow { cascade, .. } if cascade < MAX_CASCADES => features.without(Features::LIGHT_SHADOWS),
         Part::Shadow { .. } | Part::LightViews { .. } => features.without(Features::SUN_SHADOWS),
         _ => features,
+    }
+}
+
+/// A target camera's depth half: its prepass and cut-outs' coverage.
+const VIEW_DEPTH_STEPS: &[&str] = &["prepass", "cut-outs"];
+/// A target camera's color half: its lit pass and screen effects.
+const VIEW_COLOR_STEPS: &[&str] = &["color", "effect", "effect back", "effect copy"];
+/// After every target camera: the mipmaps and the probes.
+const VIEWS_END_STEPS: &[&str] = &["mipmaps", "probes"];
+
+impl Renderer3D {
+    /// The features `part` is checked under, and the steps of its pass it
+    /// records (a bit per step; every step but for the target cameras').
+    fn part_features(&self, part: Part, features: Features) -> (Features, u64) {
+        let pass = part.pass();
+        match part {
+            Part::TargetView { index, color } => {
+                let Some(&(i, ref runs, _)) = self.lists.views.get(index) else {
+                    return (features, 0);
+                };
+                let target = &self.render_targets.views[i].1;
+                let effects = if target.effect_targets.is_some() {
+                    target.effects.len()
+                } else {
+                    0
+                };
+                let own = Features::TARGET_CUTOUTS
+                    .with(Features::TARGET_CAMERA_EFFECTS)
+                    .with(Features::TARGET_CAMERA_EFFECTS_BACK)
+                    .with(Features::TARGET_CAMERA_EFFECTS_ODD);
+                let features = [
+                    Features::TARGET_CUTOUTS.only_if(self.has_cutouts(runs, true)),
+                    Features::TARGET_CAMERA_EFFECTS.only_if(effects > 0),
+                    Features::TARGET_CAMERA_EFFECTS_BACK.only_if(effects > 1),
+                    Features::TARGET_CAMERA_EFFECTS_ODD.only_if(effects % 2 == 1),
+                ]
+                .into_iter()
+                .fold(features.without(own), Features::with);
+                let steps = if color { VIEW_COLOR_STEPS } else { VIEW_DEPTH_STEPS };
+                (features, passes::step_bits(pass, steps))
+            }
+            Part::Views => (features, passes::step_bits(pass, VIEWS_END_STEPS)),
+            _ => (part_features(part, features), u64::MAX),
+        }
     }
 }
 
@@ -221,7 +268,7 @@ impl Renderer3D {
             Features::SHADOWS.only_if(sun || lights),
             Features::SUN_SHADOWS.only_if(sun),
             Features::LIGHT_SHADOWS.only_if(lights && self.shadows.light_atlas.is_some()),
-            Features::VIEWS.only_if(has(|p| matches!(p, Part::Views))),
+            Features::VIEWS.only_if(has(|p| matches!(p, Part::Views | Part::TargetView { .. }))),
             Features::TARGET_CAMERAS.only_if(cameras),
             Features::TARGET_CUTOUTS.only_if(self.lists.views.iter().any(|(_, runs, _)| self.has_cutouts(runs, true))),
             Features::TARGET_CAMERA_EFFECTS.only_if(camera_effects(|n| n > 0)),

@@ -218,6 +218,18 @@ fn output_pass_encodes_scrgb_extended_srgb_pq_and_sdr_as_the_reference_math() {
 /// The tone mapping pass of `post.wgsl` (`fs_tonemap`) run on one row of
 /// `input` colors with `post` and HDR output at `headroom`; the row out.
 fn tonemap_row(gpu: &TestGpu, input: &[[f32; 3]], post: &crate::render::Post, headroom: Option<f32>) -> Vec<[f32; 4]> {
+    // The lit frame: alpha 1 where models were drawn.
+    let texels: Vec<[f32; 4]> = input.iter().map(|c| [c[0], c[1], c[2], 1.0]).collect();
+    let width = input.len() as u32;
+    let uniform = PostUniform::new(post, None)
+        .scaled(post, (width, 1), (width, 1))
+        .hdr(headroom);
+    tonemap_texels(gpu, &texels, uniform)
+}
+
+/// The tone mapping pass run on one row of lit-frame `texels` (light and
+/// coverage, as the 3D frame holds them) with `uniform`; the row out.
+pub(super) fn tonemap_texels(gpu: &TestGpu, input: &[[f32; 4]], uniform: PostUniform) -> Vec<[f32; 4]> {
     let device = &gpu.device;
     let width = input.len() as u32;
     let f16 = wgpu::TextureFormat::Rgba16Float;
@@ -262,12 +274,8 @@ fn tonemap_row(gpu: &TestGpu, input: &[[f32; 3]], post: &crate::render::Post, he
             view_formats: &[],
         })
     };
-    // The lit frame: alpha 1 where models were drawn.
     let source = texture(width, f16);
-    let texels: Vec<u16> = input
-        .iter()
-        .flat_map(|c| [to_f16(c[0]), to_f16(c[1]), to_f16(c[2]), to_f16(1.0)])
-        .collect();
+    let texels: Vec<u16> = input.iter().flat_map(|c| c.map(to_f16)).collect();
     gpu.queue.write_texture(
         source.as_image_copy(),
         bytemuck::cast_slice(&texels),
@@ -280,9 +288,6 @@ fn tonemap_row(gpu: &TestGpu, input: &[[f32; 3]], post: &crate::render::Post, he
     );
     let bloom = texture(1, f16);
     let lut = texture(1, wgpu::TextureFormat::Rgba8UnormSrgb);
-    let uniform = PostUniform::new(post, None)
-        .scaled(post, (width, 1), (width, 1))
-        .hdr(headroom);
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: size_of::<PostUniform>() as u64,
@@ -624,11 +629,10 @@ fn ui_stays_at_paper_white_while_3d_highlights_go_above_it_in_an_hdr_frame() {
 }
 
 /// A model's antialiased edges (coverage below 1) against the background
-/// stay within the peak in an HDR frame. The tone mapping pass keeps the
-/// background's colour by mixing it in by coverage, and an edge's
-/// background is the resolve of the clear colour and the model's raw,
-/// ungraded light: SDR clips that to white, HDR output must too, or the
-/// edges of a bright model sparkle many times brighter than its highlight.
+/// stay within the peak in an HDR frame. An edge is the resolve of the
+/// clear colour and the model's light: the tone mapping pass grades the
+/// model's share and keeps the clear colour (#972). Mixed in ungraded, the
+/// edges of a bright model sparkled many times brighter than its highlight.
 #[test]
 fn a_bright_models_edges_stay_within_the_peak_in_an_hdr_frame() {
     let Some(mut ctx) = hdr_ctx(choice(HdrEncoding::ScRgb, false), settings()) else {

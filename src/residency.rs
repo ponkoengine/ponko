@@ -53,6 +53,8 @@ impl ResidencyKind {
     pub const ALL: [ResidencyKind; 2] = [ResidencyKind::Mesh, ResidencyKind::Texture];
 
     /// Its name in reports: `"mesh"` or `"texture"`.
+    ///
+    /// Also what [`Display`](std::fmt::Display) writes.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -66,6 +68,12 @@ impl ResidencyKind {
             ResidencyKind::Mesh => 0,
             ResidencyKind::Texture => 1,
         }
+    }
+}
+
+impl std::fmt::Display for ResidencyKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
     }
 }
 
@@ -470,6 +478,13 @@ impl crate::gfx::Graphics {
 mod tests {
     use super::*;
     use crate::assets::Origin;
+
+    #[test]
+    fn residency_kind_display_is_its_name() {
+        for v in ResidencyKind::ALL {
+            assert_eq!(v.to_string(), v.name());
+        }
+    }
 
     const NOW: (u64, u64) = (10, 10);
 

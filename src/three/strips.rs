@@ -216,7 +216,9 @@ pub(crate) struct StripFrame {
 }
 
 impl StripFrame {
-    pub fn collect(&mut self, world: &mut ponko_ecs::World, camera: &Camera3D) {
+    /// Builds every trail and line facing `camera`, measured from `origin`
+    /// (`camera` is measured from it already; see `ParticleFrame::origin`).
+    pub fn collect(&mut self, world: &mut ponko_ecs::World, camera: &Camera3D, origin: Vec3) {
         self.vertices.clear();
         self.runs.clear();
         let (vertices, runs, points) = (&mut self.vertices, &mut self.runs, &mut self.points);
@@ -228,16 +230,16 @@ impl StripFrame {
             }
             let lifetime = t.lifetime.max(1e-4);
             // The newest end follows the entity even between kept points.
-            let head = at.position;
+            let head = at.position - origin;
             let mut add = |p: Vec3, age: f32| {
                 let a = (age / lifetime).clamp(0.0, 1.0);
                 points.push((p, t.width.sample(a), super::linear(t.color.sample(a)), a));
             };
-            if t.emitting && t.points.back().is_some_and(|p| p.0 != head) {
+            if t.emitting && t.points.back().is_some_and(|p| p.0 != at.position) {
                 add(head, 0.0);
             }
             for &(p, age) in t.points.iter().rev() {
-                add(p, age);
+                add(p - origin, age);
             }
             build(vertices, runs, points, camera, t.texture, t.blend);
         });
@@ -246,7 +248,7 @@ impl StripFrame {
             if l.points.len() < 2 {
                 return;
             }
-            let matrix = at.matrix();
+            let matrix = super::collect::transform_from(at, origin).matrix();
             let width = l.width * at.scale.abs().max_element();
             let color = super::linear(l.color);
             let total: f32 = l
@@ -368,7 +370,7 @@ mod tests {
             ),
         ));
         let mut frame = StripFrame::default();
-        frame.collect(&mut world, &camera());
+        frame.collect(&mut world, &camera(), Vec3::ZERO);
         assert_eq!(frame.runs.len(), 1);
         assert_eq!(frame.vertices.len(), 6, "one segment, two triangles");
         // Seen from +Z, a line along X is widened along Y: 0.25 each side.
@@ -391,7 +393,7 @@ mod tests {
         line.texture_length = 0.5;
         world.spawn((Transform3D::at(Vec3::new(0.0, 2.0, 0.0)), line));
         let mut frame = StripFrame::default();
-        frame.collect(&mut world, &camera());
+        frame.collect(&mut world, &camera(), Vec3::ZERO);
         assert_eq!(frame.vertices.len(), 12);
         let us: Vec<f32> = frame.vertices.iter().map(|v| v.uv[0]).collect();
         assert_eq!(us.iter().copied().fold(0.0, f32::max), 6.0, "3 m at 0.5 m per repeat");
@@ -410,7 +412,7 @@ mod tests {
             .unwrap()
             .update(0.25, Vec3::new(2.0, 0.0, 0.0));
         let mut frame = StripFrame::default();
-        frame.collect(&mut world, &camera());
+        frame.collect(&mut world, &camera(), Vec3::ZERO);
         assert_eq!(frame.vertices.len(), 6, "the kept point and the entity");
         let head = frame.vertices.iter().find(|v| v.uv[0] == 0.0).unwrap();
         assert!((head.position[0] - 2.0).abs() < 1e-5);
@@ -423,7 +425,7 @@ mod tests {
         assert!(tail.color[3] < head.color[3]);
         // Nothing to draw with fewer than two points.
         world.get_mut::<Trail3D>(e).unwrap().clear();
-        frame.collect(&mut world, &camera());
+        frame.collect(&mut world, &camera(), Vec3::ZERO);
         assert!(frame.runs.is_empty() && frame.vertices.is_empty());
     }
 }

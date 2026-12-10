@@ -5,6 +5,9 @@ struct Camera {
     view_proj: mat4x4<f32>,
     // xy: the target's size in pixels.
     viewport: vec4<f32>,
+    // xyz: where view_proj measures from (camera-relative rendering's
+    // render origin, or zero), taken off each end before it is projected.
+    origin: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 
@@ -32,8 +35,8 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
 fn vs(line: Line) -> Out {
     var out: Out;
     out.color = vec4<f32>(to_linear(line.color.rgb), line.color.a);
-    var a = camera.view_proj * vec4<f32>(line.a, 1.0);
-    var b = camera.view_proj * vec4<f32>(line.b, 1.0);
+    var a = camera.view_proj * vec4<f32>(line.a - camera.origin.xyz, 1.0);
+    var b = camera.view_proj * vec4<f32>(line.b - camera.origin.xyz, 1.0);
     // Reverse-Z: the near plane is z = w. Cut the part in front of it, so a
     // line passing the camera keeps the rest.
     let near_a = a.w - a.z;
