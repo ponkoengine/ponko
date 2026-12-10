@@ -53,6 +53,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [ribbons](ribbons.rs) | Ribbon trails, lines and decals | `3d` |
 | [stylized_sky](stylized_sky.rs) | A painted sky shader through a day | `3d` |
 | [sky_kit](sky_kit/) | The ready-made sky: clouds, their shadows, a moon and stars | `3d` |
+| [precipitation](precipitation/) | Rain and snow round the camera, kept out from under a roof, wetting and whitening the ground | `3d` |
 | [reflection_refresh](reflection_refresh.rs) | Reflection probes that refresh themselves as the sun moves | `3d` |
 | [terrain](terrain/) | Heightfield terrain with blended ground and a lake | `3d` |
 | [streaming](streaming.rs) | An endless landscape streamed in around the camera | `3d` |
