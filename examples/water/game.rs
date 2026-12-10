@@ -6,7 +6,7 @@
 use ponko::d3::*;
 use ponko::prelude::*;
 use ponko::render::{MaterialDesc, MeshData};
-use ponko::water::{Buoyancy, FlowMap, Water, WaterDesc, WaterPlugin, WaterQuality, WaterReflection, despawn_water};
+use ponko::water::{Buoyancy, FlowMap, Water, WaterDesc, WaterPlugin, WaterQuality, WaterReflection, rebuild_water};
 
 /// The example's state: its water bodies and crates, and what the keys set.
 pub struct Demo {
@@ -146,16 +146,19 @@ pub fn drop_crate(ctx: &mut Ctx, demo: &mut Demo, at: Vec3) -> Entity {
 }
 // ANCHOR_END: crate
 
-/// Makes the three water bodies again at `quality`, the lake reflecting
-/// with `reflection`.
+/// Rebuilds the three water bodies in place at `quality`, the lake
+/// reflecting with `reflection` (the river and the sea keep theirs).
 pub fn set_quality(ctx: &mut Ctx, quality: WaterQuality, reflection: WaterReflection) {
     let mut demo = ctx.world.remove_resource::<Demo>().expect("the water example's state");
     for e in [demo.lake, demo.river, demo.sea] {
-        despawn_water(ctx, e);
+        let own = ctx.world.get::<Water>(e).map(|w| w.desc().reflection);
+        let mirror = if e == demo.lake {
+            reflection
+        } else {
+            own.unwrap_or_default()
+        };
+        rebuild_water(ctx, e, quality, mirror).expect("the water rebuilds");
     }
-    demo.lake = Water::spawn(ctx, lake_desc(quality, reflection));
-    demo.river = Water::spawn(ctx, river_desc(quality));
-    demo.sea = Water::spawn(ctx, sea_desc(quality));
     demo.quality = quality;
     demo.reflection = reflection;
     ctx.world.insert_resource(demo);

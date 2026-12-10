@@ -476,7 +476,10 @@ pub(crate) fn gpu_with_surface(
 /// (or `vulkan`, `metal`, `gl`) picks the backend,
 /// `WGPU_VALIDATION_INDIRECT_CALL=0` and the like set its flags.
 fn test_instance() -> wgpu::Instance {
-    wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
+    wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backend_options: crate::render::dx12_compiler::backend_options(),
+        ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
+    })
 }
 
 /// The adapter (compatible with `surface`, if one is given) and a device on

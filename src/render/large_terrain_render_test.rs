@@ -1,11 +1,14 @@
-//! Large terrain drawn offscreen from a low camera looking along the
+//! Large terrain drawn offscreen. From a low camera looking along the
 //! ground: tiles of different levels meet without a crack, and without
-//! their skirts (the negative control) the cracks show. Skips without a GPU.
+//! their skirts (the negative control) the cracks show. From above: tiles
+//! show colours of their own at every level, and without them (the
+//! negative control) the ground is one colour. Skips without a GPU.
 use super::gpu::GpuTexture;
 use super::gpu3d::*;
 use crate::prelude::*;
-use crate::render::{Material, MaterialDesc, MeshData};
+use crate::render::{Material, MaterialDesc};
 use crate::terrain::{LargeTerrain, LargeTerrainDesc, TerrainRegion};
+use crate::three::large_terrain::TestUpload;
 use crate::three::{Frame3D, GpuMaterialDesc, Scene3D, SkinFrame, SkyLight};
 
 const SIZE: u32 = 256;
@@ -13,6 +16,7 @@ const SIZE: u32 = 256;
 /// An offscreen renderer with a 1x1 white texture, and a `Ctx` to fill.
 struct Rig {
     device: wgpu::Device,
+    layout: wgpu::BindGroupLayout,
     queue: wgpu::Queue,
     output: wgpu::Texture,
     target: wgpu::TextureView,
@@ -109,9 +113,12 @@ impl Rig {
         let target = output.create_view(&Default::default());
         let renderer = Renderer3D::new(&device, &layout, output.format(), 0, &white, 4, true);
         let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(SIZE as f32, SIZE as f32));
+        // No renderer of its own: this test hands the GPU work to `renderer`.
+        ctx.set_headless(true);
         ctx.scene3d.sky.atmosphere = false;
         Some(Self {
             device,
+            layout,
             queue,
             output,
             target,
@@ -123,26 +130,105 @@ impl Rig {
 
     /// A material of `desc`, on the CPU and the GPU.
     fn material(&mut self, desc: MaterialDesc) -> Material {
-        self.renderer
-            .create_material(&self.device, &GpuMaterialDesc::new(&desc), &self.textures);
-        self.ctx.gfx.create_material(desc)
+        let material = self.ctx.gfx.create_material(desc);
+        self.material_at(material, &desc);
+        material
     }
 
-    /// The GPU half of a mesh the `Ctx` made (meshes are numbered in the
-    /// order they're made on both sides).
-    fn upload(&mut self, data: &MeshData, material: Material) {
+    /// The GPU half of a material the `Ctx` made.
+    fn material_at(&mut self, material: Material, desc: &MaterialDesc) {
         self.renderer
-            .create_mesh(&self.device, data, &[(0..data.indices.len() as u32, material)], false);
+            .create_material_at(&self.device, material.id, &GpuMaterialDesc::new(desc), &self.textures);
+    }
+
+    /// The GPU half of what a terrain made on the `Ctx`.
+    fn upload(&mut self, made: TestUpload) {
+        match made {
+            TestUpload::Texture(texture, size, rgba) => {
+                // The headless `Ctx` numbers textures as `textures` does,
+                // past the white one, while none is freed.
+                assert_eq!(texture.id as usize, self.textures.len());
+                self.textures.push(self.texture(size, &rgba));
+            }
+            TestUpload::Material(material, desc) => self.material_at(material, &desc),
+            TestUpload::Mesh(mesh, data, material) => self.renderer.create_mesh_at(
+                &self.device,
+                mesh.id,
+                &data,
+                &[(0..data.indices.len() as u32, material)],
+                false,
+            ),
+        }
+    }
+
+    /// A `size` × `size` sRGB texture of `rgba` with its bind group.
+    fn texture(&self, size: u32, rgba: &[u8]) -> GpuTexture {
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: super::render_test_support::image_view_formats(&self.device),
+        });
+        self.queue.write_texture(
+            texture.as_image_copy(),
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(size * 4),
+                rows_per_image: None,
+            },
+            texture.size(),
+        );
+        let view = texture.create_view(&Default::default());
+        let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        GpuTexture {
+            bind_group: self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
+                ],
+            }),
+            texture,
+            nearest: false,
+            mips: None,
+        }
     }
 
     /// Updates `terrain` from `eye` until it has everything it wants,
-    /// putting each mesh it makes on the GPU too.
-    fn settle(&mut self, terrain: &mut LargeTerrain, eye: Vec3, material: Material) {
+    /// putting each mesh, image and material it makes on the GPU too.
+    fn settle(&mut self, terrain: &mut LargeTerrain, eye: Vec3) {
         for _ in 0..60_000 {
             terrain.update_from(&mut self.ctx, eye);
-            assert_eq!(terrain.stats().frees, 0, "a freed mesh would renumber the GPU's meshes");
-            for data in std::mem::take(&mut terrain.uploaded) {
-                self.upload(&data, material);
+            let stats = terrain.stats();
+            assert_eq!(
+                (stats.frees, stats.swaps),
+                (0, 0),
+                "a freed mesh would renumber the GPU's meshes"
+            );
+            for made in std::mem::take(&mut terrain.uploaded) {
+                self.upload(made);
             }
             if terrain.is_settled() {
                 return;
@@ -250,7 +336,7 @@ fn cracks(skirts: bool) -> Option<(usize, usize, Vec<u32>)> {
     terrain.skirts = skirts;
     // Above the highest ridge, so the view reaches far along the ground.
     let eye = vec3(300.0, 30.0, 300.0);
-    rig.settle(&mut terrain, eye, ground);
+    rig.settle(&mut terrain, eye);
     let mut levels: Vec<u32> = terrain.drawn_tiles().map(|t| t.level).collect();
     levels.sort_unstable();
     levels.dedup();
@@ -355,4 +441,129 @@ fn tiles_of_different_levels_meet_without_cracks() {
     let Some((open, _, _)) = cracks(false) else { return };
     println!("without skirts: {open} crack pixels");
     assert!(open > 0, "without skirts the seams should open");
+}
+
+/// What the colour test saw from one eye: the finest level drawn, and the
+/// share of the ground's pixels that are red, left and right of the
+/// picture's middle, and that are blue.
+#[derive(Debug)]
+struct Painted {
+    finest: u32,
+    left_red: f32,
+    left_blue: f32,
+    right_red: f32,
+    right_blue: f32,
+}
+
+/// Nearly flat ground 2 km wide, red west of x = 1024 and blue east of it when
+/// `colors` (each tile's image is 16 pixels, whatever its level), seen
+/// from straight above the line from high up (coarse tiles), then from low
+/// down (finer ones). `None` without a GPU.
+fn painted(colors: bool) -> Option<[Painted; 2]> {
+    let mut rig = Rig::new()?;
+    // Unlit, so a tile shows its colours as they are.
+    let ground = rig.material(MaterialDesc::color(Color::WHITE).with_unlit(true));
+    let desc = LargeTerrainDesc::new(Vec2::ZERO, 2048.0, 6)
+        .with_resolution(9)
+        .with_max_uploads(1000)
+        .with_shadows(false);
+    // Low bumps, so tiles near the eye split and far ones don't.
+    let mut terrain = LargeTerrain::new(desc, ground, |region: &TerrainRegion, out: &mut [f32]| {
+        let n = region.count();
+        for (k, h) in out.iter_mut().enumerate() {
+            let p = region.point(k % n, k / n);
+            *h = 2.0 * (p.x / 13.0).sin() * (p.y / 11.0).cos();
+        }
+    });
+    if colors {
+        terrain = terrain.with_colors(16, |region: &TerrainRegion, out: &mut [u8]| {
+            let n = region.count();
+            for (k, pixel) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let p = region.point(k % n, k / n);
+                let rgba = if p.x < 1024.0 {
+                    [230, 20, 20, 255]
+                } else {
+                    [20, 20, 230, 255]
+                };
+                *pixel = rgba;
+            }
+        });
+    }
+    let scene = &mut rig.ctx.scene3d;
+    scene.lighting.shadows = false;
+    scene.sky.fog_density = 0.0;
+    scene.camera.far = 20_000.0;
+    let mut seen = Vec::new();
+    // High first: going down only adds finer tiles, so none is freed.
+    for (k, above) in [3000.0, 120.0].into_iter().enumerate() {
+        // Looking down the line x = 1024, tipped a little towards -Z.
+        let eye = vec3(1024.0, above, 1024.0 + above * 0.3);
+        rig.ctx.scene3d.camera.position = eye;
+        rig.ctx.scene3d.camera.look_at(vec3(1024.0, 0.0, 1024.0));
+        rig.settle(&mut terrain, eye);
+        let pixels = rig.draw();
+        if let Ok(dir) = std::env::var("PONKO_TEST_SHOTS") {
+            let path = format!("{dir}/large_terrain_colors_{colors}_{k}.png");
+            image::save_buffer(&path, &pixels, SIZE, SIZE, image::ExtendedColorType::Rgba8).unwrap();
+        }
+        let share = |columns: std::ops::Range<u32>, pick: fn([i32; 3]) -> bool| {
+            let (mut hits, mut all) = (0, 0);
+            for y in 0..SIZE {
+                for x in columns.clone() {
+                    let i = ((y * SIZE + x) * 4) as usize;
+                    let rgb = [0, 1, 2].map(|c| i32::from(pixels[i + c]));
+                    // The background is black.
+                    if rgb.iter().sum::<i32>() < 30 {
+                        continue;
+                    }
+                    all += 1;
+                    hits += i32::from(pick(rgb));
+                }
+            }
+            hits as f32 / all.max(1) as f32
+        };
+        let red = |[r, g, b]: [i32; 3]| r > g + 80 && r > b + 80;
+        let blue = |[r, g, b]: [i32; 3]| b > r + 80 && b > g + 80;
+        // Clear of the line in the middle, where the colours blend.
+        let (left, right) = (0..SIZE / 2 - 16, SIZE / 2 + 16..SIZE);
+        seen.push(Painted {
+            finest: terrain.stats().finest_level,
+            left_red: share(left.clone(), red),
+            left_blue: share(left, blue),
+            right_red: share(right.clone(), red),
+            right_blue: share(right, blue),
+        });
+    }
+    let [high, low] = <[Painted; 2]>::try_from(seen).ok()?;
+    Some([high, low])
+}
+
+#[test]
+fn tiles_show_their_own_colours_at_every_level() {
+    let Some([high, low]) = painted(true) else {
+        return;
+    };
+    println!("with colours: high {high:?}, low {low:?}");
+    assert!(low.finest > high.finest, "the levels change: {high:?} then {low:?}");
+    for seen in [&high, &low] {
+        assert!(
+            seen.left_red > 0.95 && seen.left_blue < 0.01,
+            "red to the west: {seen:?}"
+        );
+        assert!(
+            seen.right_blue > 0.95 && seen.right_red < 0.01,
+            "blue to the east: {seen:?}"
+        );
+    }
+    // The negative control: without colours, the ground is the material's white.
+    let Some([plain_high, plain_low]) = painted(false) else {
+        return;
+    };
+    println!("without colours: high {plain_high:?}, low {plain_low:?}");
+    for seen in [&plain_high, &plain_low] {
+        assert!(
+            seen.left_red + seen.left_blue + seen.right_red + seen.right_blue == 0.0,
+            "one colour without them: {seen:?}"
+        );
+    }
 }

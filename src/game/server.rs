@@ -191,7 +191,7 @@ impl Game {
                     continue;
                 }
             }
-            if !ctx.net.lockstep.ready(ctx.time.sim_tick()) {
+            if !self.lockstep_ready(&mut ctx) {
                 if !ctx.net.lockstep.wait() {
                     break stopping.map_or(StopReason::Quit, |(r, _)| r);
                 }

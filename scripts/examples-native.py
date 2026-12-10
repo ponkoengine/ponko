@@ -120,7 +120,7 @@ EXAMPLES = {
     "reflection_refresh": {"keys": ["Space", "Space"]},
     "ribbons": {"keys": []},
     "scene_compute": {"keys": []},
-    "scene_viewer": {}},
+    "scene_viewer": {"mode": "skip", "why": "needs a scene file (SCENE=path under assets/); the repository has none, and without one it exits 2"},
     "shaders": {"keys": ["Left", "Right", "F"]},
     "shard_grove": {"keys": ["Enter", "W", "Q", "Space", "F", "P", "P"], "quit": "control"},
     "skeleton2d": {"keys": ["Left", "Right", "Space"]},

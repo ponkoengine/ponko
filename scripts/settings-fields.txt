@@ -123,6 +123,7 @@ struct WaterDesc WaterDesc src/water/mod.rs PonkoWaterDesc
 struct WaterGlint WaterGlint src/water/mod.rs PonkoWaterDesc
 WaterGlint.strength  glint           # prefixed in the flat C struct, with the sharpness
 WaterGlint.sharpness glint_sharpness # same
+WaterGlint.low_sun   -               # not bound yet: C and C++ glints are the same at every sun height (the default)
 
 struct Wave Wave src/water/waves.rs PonkoWave
 

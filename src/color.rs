@@ -321,6 +321,30 @@ impl std::str::FromStr for Color {
     }
 }
 
+/// Writes a color as hex text, the other half of [`FromStr`](std::str::FromStr):
+/// lowercase `#rrggbb` for an opaque color and `#rrggbbaa` otherwise. Each
+/// channel is clamped to 0..=1 and rounded to the nearest byte, the same
+/// 0–255 mapping parsing uses, so a color whose channels are whole bytes
+/// reads back equal. Alpha is written when its byte is not 255.
+///
+/// ```
+/// # use ponko::prelude::*;
+/// assert_eq!(Color::hex(0xFF8800).to_string(), "#ff8800");
+/// assert_eq!(Color::hex_rgba(0xFF8800CC).to_string(), "#ff8800cc");
+/// let orange: Color = Color::hex(0xFF8800).to_string().parse().unwrap();
+/// assert_eq!(orange, Color::hex(0xFF8800));
+/// ```
+impl std::fmt::Display for Color {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [r, g, b, a] = self.to_rgba8();
+        write!(f, "#{r:02x}{g:02x}{b:02x}")?;
+        if a != 255 {
+            write!(f, "{a:02x}")?;
+        }
+        Ok(())
+    }
+}
+
 impl Default for Color {
     fn default() -> Self {
         Color::WHITE
@@ -459,5 +483,34 @@ mod tests {
             err.message().contains("'é'") && err.message().contains("character 5"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn hex_text_reads_back_equal() {
+        for c in [
+            Color::hex(0xFF8800),
+            Color::hex(0x000000),
+            Color::hex(0x0a0b0c),
+            Color::hex_rgba(0x11223344),
+            Color::hex_rgba(0xFFFFFF00),
+            Color::rgba(1.0, 0.0, 128.0 / 255.0, 7.0 / 255.0),
+        ] {
+            assert_eq!(c.to_string().parse::<Color>().unwrap(), c, "{c}");
+        }
+    }
+
+    #[test]
+    fn hex_text_writes_alpha_only_when_not_opaque() {
+        assert_eq!(Color::hex(0xFF8800).to_string(), "#ff8800");
+        assert_eq!(Color::WHITE.to_string(), "#ffffff");
+        assert_eq!(Color::hex_rgba(0xFF8800FE).to_string(), "#ff8800fe");
+        assert_eq!(Color::TRANSPARENT.to_string(), "#00000000");
+    }
+
+    #[test]
+    fn hex_text_clamps_out_of_range_channels() {
+        assert_eq!(Color::rgba(2.0, -1.0, 0.5, 1.0).to_string(), "#ff0080");
+        assert_eq!(Color::rgba(0.0, 0.0, 0.0, 3.0).to_string(), "#000000");
+        assert_eq!(Color::rgba(0.0, 0.0, 0.0, -1.0).to_string(), "#00000000");
     }
 }

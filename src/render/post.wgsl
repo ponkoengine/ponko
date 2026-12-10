@@ -22,6 +22,7 @@ struct Post {
     motion: mat4x4<f32>,  // motion blur: this frame's clip space to the last frame's
     blur: vec4<f32>,      // motion blur: share of the motion smeared (0 off), longest smear (share of the height)
     grain: vec4<f32>,     // film grain: intensity (0 off), response, this frame's seed
+    background: vec4<f32>, // the clear color the frame was cleared to (linear, as the frame holds it)
 };
 
 @group(0) @binding(0) var source: texture_2d<f32>;
@@ -433,30 +434,42 @@ fn fs_tonemap(in: Full) -> @location(0) vec4<f32> {
     if post.mode.z != 0u {
         glow = textureSampleLevel(bloom, linear_clamp, bloom_uv, 0.0).rgb * post.grade.y;
     }
-    let c = grade(texel.rgb * exposure() + glow, in.uv, in.at.xy);
-    // Alpha is 1 where models were drawn and 0 on the background, which
-    // keeps the game's clear color as it is (averaged at the edges). Bloom
-    // is light on the screen, not part of the grading: its halo lands on
-    // the background as on a black model (#823), and adds nothing where it
-    // doesn't reach.
-    var back = texel.rgb;
-    if texel.a < 1.0 && any(glow > vec3<f32>(0.0)) {
-        back += max(grade(glow, in.uv, in.at.xy) - grade(vec3<f32>(0.0), in.uv, in.at.xy), vec3<f32>(0.0));
-    }
-    var out = mix(back, c, texel.a);
-    // An SDR target clips this to white. HDR output's float frame image
-    // (camera.z, the headroom, set: 1 at least) doesn't, and an edge's
-    // background is the resolve of the clear colour and the model's raw,
-    // ungraded light. So clamp to the headroom, and an edge to white and
-    // above white to the model's graded highlight in proportion to its
-    // coverage: below white exactly the SDR target's clip, above it still
-    // antialiased, and never brighter than the model.
-    if post.camera.z > 0.0 {
-        var top = vec3<f32>(post.camera.z);
-        if texel.a < 1.0 {
-            top = min(top, mix(vec3<f32>(1.0), max(c, vec3<f32>(1.0)), texel.a));
+    // Alpha is the share of the pixel models cover: 1 where they were
+    // drawn, 0 on the background, in between on an antialiased edge (and
+    // under a transparent surface's alpha). The frame was cleared to the
+    // game's clear color, so a pixel holds `a * light + (1 - a) * clear`:
+    // the models' light is graded, the clear color is kept as it is, and
+    // an edge mixes the two by coverage after grading, as if each sample
+    // were graded on its own (#972). Light with no coverage over the
+    // background (an additive surface) and bloom are light on the screen,
+    // not part of the grading: they land on the background as on a black
+    // model (#823), and add nothing where they don't reach.
+    let a = texel.a;
+    var out: vec3<f32>;
+    if a >= 1.0 {
+        out = grade(texel.rgb * exposure() + glow, in.uv, in.at.xy);
+    } else {
+        let clear = post.background.rgb;
+        let light = texel.rgb - (1.0 - a) * clear;
+        var loose = glow;
+        if a <= 0.0 {
+            loose += max(light, vec3<f32>(0.0)) * exposure();
         }
-        out = clamp(out, vec3<f32>(0.0), top);
+        var back = clear;
+        if any(loose > vec3<f32>(0.0)) {
+            let none = grade(vec3<f32>(0.0), in.uv, in.at.xy);
+            back += max(grade(loose, in.uv, in.at.xy) - none, vec3<f32>(0.0));
+        }
+        out = back * (1.0 - a);
+        if a > 0.0 {
+            out += a * grade(max(light / a, vec3<f32>(0.0)) * exposure() + glow, in.uv, in.at.xy);
+        }
+    }
+    // An SDR target clips this to white. HDR output's float frame image
+    // (camera.z, the headroom, set: 1 at least) doesn't: clamp to the
+    // headroom.
+    if post.camera.z > 0.0 {
+        out = clamp(out, vec3<f32>(0.0), vec3<f32>(post.camera.z));
     }
     return vec4<f32>(out, 1.0);
 }

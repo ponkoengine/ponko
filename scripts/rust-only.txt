@@ -82,6 +82,7 @@ Sky::fog_sun_tint                3d.md             # not bound yet; C and C++ he
 Sky::fog_away_tint               3d.md             # not bound yet; C and C++ height fog keeps its plain color (the default)
 Lighting::shadow_splits          3d.md             # not bound yet; C and C++ cascades take the default spacing
 Post::motion_blur                3d.md             # not bound yet; C and C++ pictures have no motion blur (the default)
+WaterGlint::low_sun              water.md          # not bound yet; C and C++ glints are the same at every sun height (the default)
 Post::film_grain                 3d.md             # not bound yet; C and C++ pictures have no film grain (the default)
 Post::film_grain_response        3d.md             # not bound yet; as film_grain
 TargetCamera::cull_rect          3d.md             # not bound yet; C and C++ target cameras cull with their whole view (the default)

@@ -570,9 +570,23 @@ impl Editor {
 
     /// Adds component `name` to `e` with its default fields (types whose
     /// fields all have defaults; others say which field is missing).
+    ///
+    /// A component that isn't a struct with fields gets the first empty
+    /// value its JSON takes: `null` (a unit struct), `0`, `false`, `""` or
+    /// `[]` (newtypes such as `struct Hp(f32)`).
     #[cfg_attr(not(feature = "inspector"), allow(dead_code))]
     pub fn add(&mut self, ctx: &mut Ctx, e: Entity, name: &str) -> Result<(), crate::error::Error> {
-        self.set(ctx, e, name, json!({}))
+        let refused = match self.set(ctx, e, name, json!({})) {
+            Err(err) if err.kind() == crate::error::ErrorKind::Json => err,
+            done => return done,
+        };
+        for empty in [json!(null), json!(0), json!(false), json!(""), json!([])] {
+            if self.set(ctx, e, name, empty).is_ok() {
+                return Ok(());
+            }
+        }
+        // None fit: say what `{}` lacked (a field without a default).
+        Err(refused)
     }
 
     /// Removes component `name` from `e`, with undo.
@@ -778,17 +792,31 @@ impl Editor {
         }
         let world = &ctx.world;
         let is3d = has3d(world, child);
-        let name = if is3d { "Attached3D" } else { "Attached" };
+        let (name, transform) = if is3d {
+            ("Attached3D", "Transform3D")
+        } else {
+            ("Attached", "Transform2D")
+        };
         let before = world.get_json(child, name).ok();
+        // One step puts back all the link changes: the child's transform
+        // (placed by the parent while linked: float math that doesn't undo
+        // to the same bits) and the children lists of the old and the new
+        // parent (their order, and a list the link made).
+        let mut was = Vec::with_capacity(4);
+        {
+            use crate::hierarchy::WorldHierarchy;
+            for p in world.parent(child).into_iter().chain(parent) {
+                was.push((p, "Children".to_string(), world.get_json(p, "Children").ok()));
+            }
+        }
+        was.push((child, transform.to_string(), world.get_json(child, transform).ok()));
+        was.push((child, name.to_string(), before.clone()));
+        let was = Before(was);
         let Some(parent) = parent else {
             if before.is_some() {
                 ctx.world.remove_json(child, name)?;
-                self.record(Undo::Component {
-                    e: child,
-                    name: name.into(),
-                    before,
-                });
                 settle(&mut ctx.world);
+                self.changed(&ctx.world, was);
             }
             return Ok(());
         };
@@ -821,12 +849,8 @@ impl Editor {
             ));
         };
         ctx.world.set_json(child, name, value)?;
-        self.record(Undo::Component {
-            e: child,
-            name: name.into(),
-            before,
-        });
         settle(&mut ctx.world);
+        self.changed(&ctx.world, was);
         Ok(())
     }
 
@@ -1809,6 +1833,65 @@ mod tests {
     }
 
     #[test]
+    fn add_gives_components_that_are_not_structs_their_empty_value() {
+        #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug, Component)]
+        #[serde(default)]
+        struct Loot(u32);
+        #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Component)]
+        struct Marker;
+        #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug, Component)]
+        struct Open(bool);
+        #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug, Component)]
+        struct Label(String);
+        #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug, Component)]
+        struct Path(Vec<f32>);
+        #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug, Component)]
+        #[serde(default)]
+        struct Stats {
+            speed: f32,
+        }
+        let mut ctx = ctx();
+        ctx.world.reflect::<Loot>();
+        ctx.world.reflect::<Marker>();
+        ctx.world.reflect::<Open>();
+        ctx.world.reflect::<Label>();
+        ctx.world.reflect::<Path>();
+        ctx.world.reflect::<Stats>();
+        let mut ed = Editor::default();
+        let e = ctx.world.spawn((Transform2D::default(),));
+        for name in ["Hp", "Loot", "Marker", "Open", "Label", "Path", "Stats"] {
+            ed.add(&mut ctx, e, name).unwrap();
+        }
+        assert_eq!(ctx.world.get::<Hp>(e), Some(&Hp(0.0)));
+        assert_eq!(ctx.world.get::<Loot>(e), Some(&Loot(0)));
+        assert_eq!(ctx.world.get::<Marker>(e), Some(&Marker));
+        assert_eq!(ctx.world.get::<Open>(e), Some(&Open(false)));
+        assert_eq!(ctx.world.get::<Label>(e), Some(&Label(String::new())));
+        assert_eq!(ctx.world.get::<Path>(e), Some(&Path(Vec::new())));
+        assert_eq!(ctx.world.get::<Stats>(e), Some(&Stats::default()));
+        // One step each.
+        assert!(ed.undo(&mut ctx).unwrap());
+        assert!(ctx.world.get::<Stats>(e).is_none());
+        assert!(ctx.world.get::<Path>(e).is_some());
+    }
+
+    #[test]
+    fn add_says_why_a_component_without_an_empty_value_was_refused() {
+        #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Component)]
+        struct Needs {
+            speed: f32,
+        }
+        let mut ctx = ctx();
+        ctx.world.reflect::<Needs>();
+        let mut ed = Editor::default();
+        let e = ctx.world.spawn((Transform2D::default(),));
+        let err = ed.add(&mut ctx, e, "Needs").unwrap_err().to_string();
+        assert!(err.contains("missing field `speed`"), "{err}");
+        assert!(ctx.world.get::<Needs>(e).is_none());
+        assert!(!ed.can_undo());
+    }
+
+    #[test]
     fn a_refused_stop_keeps_the_play_snapshot_and_undo_for_a_retry() {
         let mut ctx = ctx();
         let mut ed = Editor::default();
@@ -1923,6 +2006,79 @@ mod tests {
         assert_eq!(ctx.world.get::<crate::attach::Attached>(child), Some(&link));
         ed.undo(&mut ctx).unwrap();
         assert!(ctx.world.get::<crate::attach::Attached>(child).is_none());
+    }
+
+    #[test]
+    fn undoing_a_parent_link_puts_the_childs_transform_back_exactly() {
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let a = ctx.world.spawn((Transform2D {
+            position: vec2(517.3, 96.1),
+            rotation: 0.3,
+            scale: vec2(1.7, 1.7),
+        },));
+        let b = ctx.world.spawn((Transform2D::at(vec2(547.549_56, 106.351_906)),));
+        let opened = ctx.world.save();
+        let b_opened = ctx.world.get_json(b, "Transform2D").unwrap();
+        let moved = |ctx: &Ctx, f: &dyn Fn(&mut Transform2D)| {
+            let mut t = *ctx.world.get::<Transform2D>(a).unwrap();
+            f(&mut t);
+            [(a, t)]
+        };
+        let to = moved(&ctx, &|t| t.position += vec2(30.0, 10.0));
+        ed.set_transforms2d(&mut ctx, &to);
+        ed.set_parent(&mut ctx, b, Some(a)).unwrap();
+        let to = moved(&ctx, &|t| t.rotation += std::f32::consts::FRAC_PI_4);
+        ed.set_transforms2d(&mut ctx, &to);
+        let to = moved(&ctx, &|t| t.scale *= 2.0);
+        ed.set_transforms2d(&mut ctx, &to);
+        let done = ctx.world.save();
+        while ed.undo(&mut ctx).unwrap() {}
+        assert_eq!(ctx.world.get_json(b, "Transform2D").unwrap(), b_opened);
+        assert_eq!(ctx.world.save(), opened, "the world is the one opened, to the last bit");
+        // Redone, the link and where it put the child come back.
+        while ed.redo(&mut ctx).unwrap() {}
+        assert!(ctx.world.get::<crate::attach::Attached>(b).is_some());
+        assert_eq!(ctx.world.save(), done);
+    }
+
+    #[test]
+    fn undoing_an_unlink_puts_the_child_back_in_its_place_among_its_siblings() {
+        use crate::hierarchy::WorldHierarchy;
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let parent = ctx.world.spawn((Transform2D::default(),));
+        let kids: Vec<Entity> = (0..3)
+            .map(|i| ctx.world.spawn((Transform2D::at(vec2(i as f32, 0.0)),)))
+            .collect();
+        for &k in &kids {
+            ed.set_parent(&mut ctx, k, Some(parent)).unwrap();
+        }
+        let linked = ctx.world.save();
+        ed.set_parent(&mut ctx, kids[0], None).unwrap();
+        assert_eq!(ctx.world.children(parent).collect::<Vec<_>>(), [kids[1], kids[2]]);
+        ed.undo(&mut ctx).unwrap();
+        assert_eq!(ctx.world.children(parent).collect::<Vec<_>>(), kids, "first again");
+        assert_eq!(ctx.world.save(), linked);
+    }
+
+    #[cfg(feature = "3d")]
+    #[test]
+    fn undoing_a_3d_parent_link_puts_the_childs_transform_back_exactly() {
+        use crate::d3::Transform as Transform3D;
+        use glam::{Quat, vec3};
+        let mut ctx = ctx();
+        let mut ed = Editor::default();
+        let a = ctx.world.spawn((Transform3D::at(vec3(5.3, 1.7, -2.9)),));
+        let b = ctx.world.spawn((Transform3D::at(vec3(547.549_56, 106.351_906, 3.1)),));
+        let opened = ctx.world.save();
+        ed.set_parent(&mut ctx, b, Some(a)).unwrap();
+        let mut t = *ctx.world.get::<Transform3D>(a).unwrap();
+        t.rotation = Quat::from_rotation_y(0.7) * Quat::from_rotation_x(0.3);
+        t.scale = vec3(1.7, 1.7, 1.7);
+        ed.set_transforms3d(&mut ctx, &[(a, t)]);
+        while ed.undo(&mut ctx).unwrap() {}
+        assert_eq!(ctx.world.save(), opened, "the world is the one opened, to the last bit");
     }
 
     #[test]

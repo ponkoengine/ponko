@@ -58,9 +58,11 @@ mod with_the_feature {
     }
 
     fn live(ctx: *mut PonkoCtx) -> (usize, usize) {
-        let mut c: PonkoLiveCounts = unsafe { std::mem::zeroed() };
-        assert_eq!(unsafe { ponko_ctx_live_counts(ctx, &mut c) }, PONKO_OK);
-        (c.textures, c.sounds)
+        let mut c: PonkoLiveCountsEx = unsafe { std::mem::zeroed() };
+        c.struct_size = size_of::<PonkoLiveCountsEx>() as u32;
+        c.version = PONKO_LIVE_COUNTS_EX_VERSION;
+        assert_eq!(unsafe { ponko_ctx_live_counts_ex(ctx, &mut c) }, PONKO_OK);
+        (c.counts.textures, c.counts.sounds)
     }
 
     #[test]
