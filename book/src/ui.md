@@ -858,26 +858,30 @@ three charts, a log of 200 lines and text in five sizes. Each frame is
 split into the UI's frame (input and layout), its draw list, the ordering
 and batching, and the comparison the renderer makes to upload only what
 changed. On an Apple M4 Max (2026-12-10, `cargo run --release -p
-ponko_bench -- ui/dense`, medians of 300 frames):
+ponko_bench -- ui/dense`, medians of 300 frames, the median of three runs):
 
 | | Before | After |
 |---|---|---|
-| A still frame | 0.97 ms | 0.27 ms |
-| UI frame (input, layout) | 0.13 ms | 0.12 ms |
+| A still frame | 0.96 ms | 0.25 ms |
+| UI frame (input, layout) | 0.14 ms | 0.12 ms |
 | Draw list | 0.63 ms | 0.12 ms |
-| Ordering and batching | 0.18 ms | 0.002 ms |
-| Upload comparison | 0.038 ms | 0.015 ms |
-| Sprites | 19,576 | 6,193 |
-| Draw calls | 2,873 | 229 |
+| Ordering and batching | 0.16 ms | 0.002 ms |
+| Upload comparison | 0.036 ms | 0.013 ms |
+| Sprites | 15,223 | 5,814 |
+| Draw calls | 2,873 | 234 |
 | Allocations in a still frame | 0 | 0 |
-| A frame where one label changes | 1.00 ms | 0.29 ms |
+| A frame where one label changes | 0.92 ms | 0.27 ms |
 
 A still frame allocates nothing and uploads nothing.
 A frame where one label changes lays out that label and the containers
 around it, draws that label alone again and uploads about 40 bytes; Taffy's
 layout allocates a few scratch vectors for each container it lays out
 (12 allocations in this screen). `src/ui/dense_alloc_tests.rs` holds a
-still frame of a screen like it to no allocation.
+still frame of a screen like it to no allocation. A button whose background
+is clear pushes no sprite until it is hovered, so the sprites after it move
+along by one when the pointer enters or leaves it: on this screen about
+20 KB of the list is uploaded again in such a frame (the comparison costs
+the same).
 
 The `frame2d/...` benchmarks of `ponko_bench` time a whole 2D frame without a
 window (2,000 sprites under a HUD and a settings screen of about 150 nodes):

@@ -9,7 +9,8 @@
   sizes, timed per phase with draw calls, changed bytes and allocations.
 
 ### Changed
-- A press of the pointer belongs to where it went down until it is let go:
+- A press of the pointer belongs to where it went down until it is let go
+  (the frame it is let go in included):
   `wants_pointer()` stays true through a drag that began on a window, a
   widget or an immediate widget wherever it goes, and stays false through a
   drag that began in the world while it crosses windows (a modal screen
@@ -24,8 +25,8 @@
   calls: nodes scrolled out of view push no sprites, clear backgrounds push
   none, text that fits its node batches with its neighbours, the UI's sprites
   need no sort, and clipped sprites look their state up in a map. A screen of
-  eight windows went from 0.97 ms to 0.27 ms a frame and from 2,873 draw calls
-  to 229.
+  eight windows went from 0.96 ms to 0.25 ms a frame and from 2,873 draw calls
+  to 234.
 
 ### Fixed
 - Text of a node entirely outside its scroll area could show a one-pixel
