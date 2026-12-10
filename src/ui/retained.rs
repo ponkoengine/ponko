@@ -637,19 +637,6 @@ pub struct UiInput {
     /// let _ = ponko::ui::UiInput::default().captured;
     /// ```
     pub captured: Option<crate::actions::ButtonBinding>,
-    /// Go to the next floating window (F6, a gamepad's right shoulder
-    /// button): the one at the back comes to the front with the focus
-    /// ([`Ui::window`]).
-    /// ```
-    /// let _ = ponko::ui::UiInput::default().next_window;
-    /// ```
-    pub next_window: bool,
-    /// Go to the previous floating window (Shift+F6, a gamepad's left
-    /// shoulder button): the front window goes to the back.
-    /// ```
-    /// let _ = ponko::ui::UiInput::default().previous_window;
-    /// ```
-    pub previous_window: bool,
 }
 
 pub(super) struct Node {
@@ -1883,7 +1870,8 @@ impl Ui {
         self.pointer_ray = ray;
     }
     /// Keyboard/gamepad belongs to UI while a screen is open (including text
-    /// focus); a [HUD](Self::show_hud) doesn't count. Check it before the game's own movement and actions, just as
+    /// focus); a [HUD](Self::show_hud) doesn't count, nor does a
+    /// [desk](Self::desk) on top with nothing in its windows focused. Check it before the game's own movement and actions, just as
     /// [`wants_pointer`](Self::wants_pointer) guards the mouse.
     /// ```
     /// use ponko::prelude::*;

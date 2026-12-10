@@ -682,6 +682,48 @@ impl Ui {
         }
     }
 
+    /// Moves the focus to the next floating window, as F6 and a gamepad's
+    /// right shoulder button do when the engine runs the UI: the window at
+    /// the back comes to the front with the focus (on what had it in that
+    /// window, else its title bar). From outside every window, the front
+    /// window takes the focus. Call it from a key of your own, or when
+    /// driving a [`Ui`] yourself.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::ui::{Ui, UiInput, UiWindowOptions};
+    /// let mut ui = Ui::default();
+    /// let desk = ui.desk();
+    /// let map = ui.window(desk, "Map", UiWindowOptions::default()).id();
+    /// ui.frame(vec2(800.0, 600.0), &UiInput::default());
+    /// ui.focus_next_window();
+    /// assert_eq!(ui.focus(), ui.window_bar(map));
+    /// ```
+    pub fn focus_next_window(&mut self) {
+        self.cycle_windows(false);
+        self.widgets.focus_by_keys = true;
+    }
+
+    /// Moves the focus to the previous floating window, as Shift+F6 and a
+    /// gamepad's left shoulder button do: the front window goes to the back
+    /// and the one now in front takes the focus.
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::ui::{Ui, UiInput, UiWindowOptions};
+    /// let mut ui = Ui::default();
+    /// let desk = ui.desk();
+    /// let map = ui.window(desk, "Map", UiWindowOptions::default()).id();
+    /// let log = ui.window(desk, "Log", UiWindowOptions::default()).id();
+    /// ui.frame(vec2(800.0, 600.0), &UiInput::default());
+    /// ui.focus_next_window(); // the front window, "Log"
+    /// ui.focus_previous_window();
+    /// assert_eq!(ui.focus(), ui.window_bar(map));
+    /// # let _ = log;
+    /// ```
+    pub fn focus_previous_window(&mut self) {
+        self.cycle_windows(true);
+        self.widgets.focus_by_keys = true;
+    }
+
     /// The front window's key among the windows under `parent`.
     fn top_window_key(&self, parent: Option<UiId>) -> f64 {
         self.windows
@@ -803,8 +845,8 @@ impl Ui {
 
     // ---- input ------------------------------------------------------------------
 
-    /// This frame's window keys: the next or previous window, and the menu
-    /// input switching a picked-up window between moving and resizing.
+    /// This frame's window keys: the menu input switching a picked-up
+    /// window between moving and resizing, and Shift for resizing.
     pub(super) fn window_keys(&mut self, input: &UiInput) {
         self.windows.shift = input.shift;
         if input.menu
@@ -815,10 +857,6 @@ impl Ui {
             && let Some(m) = self.windows.moving.as_mut()
         {
             m.resize = !m.resize;
-        }
-        if input.next_window || input.previous_window {
-            self.cycle_windows(input.previous_window);
-            self.widgets.focus_by_keys = true;
         }
     }
 
@@ -837,7 +875,9 @@ impl Ui {
         let current = self.focus.and_then(|f| self.window_of(f)).map(|w| w.id);
         let target = match (current.and_then(|c| order.iter().position(|&w| w == c)), back) {
             (None, _) => order.last().copied(),
-            (Some(_), false) => order.first().copied(),
+            // The back window, unless it is this one (focused while at the
+            // back): then the one above it.
+            (Some(_), false) => order.iter().copied().find(|&w| Some(w) != current).or(current),
             (Some(i), true) => {
                 let below = order[(i + order.len() - 1) % order.len()];
                 if let Some(c) = current {

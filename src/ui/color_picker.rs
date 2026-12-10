@@ -1427,7 +1427,7 @@ impl crate::ctx::Ctx {
                 pixels.extend_from_slice(&rgba);
             }
         }
-        let _ = self.gfx.try_update_texture(texture, &pixels);
+        self.gfx.update_engine_texture(texture, &pixels);
         let colors = &mut self.ui_state.colors;
         #[cfg(test)]
         colors.uploads.push((texture, pixels.clone()));

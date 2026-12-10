@@ -426,7 +426,7 @@ fn cancel_closes_the_window_holding_the_focus() {
 }
 
 #[test]
-fn the_next_window_input_cycles_through_every_window() {
+fn next_and_previous_window_cycle_through_every_window() {
     let mut ui = Ui::default();
     let desk = ui.desk();
     let ids: Vec<UiId> = (0..3)
@@ -447,24 +447,18 @@ fn the_next_window_input_cycles_through_every_window() {
         })
         .collect();
     idle(&mut ui);
-    let next = UiInput {
-        next_window: true,
-        ..Default::default()
-    };
-    let previous = UiInput {
-        previous_window: true,
-        ..Default::default()
-    };
     let focused_window = |ui: &Ui| ui.focus().and_then(|f| ui_window_of(ui, f));
     let front = |ui: &Ui| ids.iter().copied().find(|&w| layout(ui, w).order == 2);
     // From outside every window: the front one, on its title bar.
-    keys(&mut ui, next.clone());
+    ui.focus_next_window();
+    idle(&mut ui);
     assert_eq!(focused_window(&ui), Some(ids[2]));
     assert_eq!(ui.focus(), ui.window_bar(ids[2]));
     // Then the one at the back each time, brought to the front: all three.
     let mut seen = vec![];
     for _ in 0..3 {
-        keys(&mut ui, next.clone());
+        ui.focus_next_window();
+        idle(&mut ui);
         let w = focused_window(&ui).unwrap();
         assert_eq!(front(&ui), Some(w));
         seen.push(w);
@@ -475,12 +469,14 @@ fn the_next_window_input_cycles_through_every_window() {
     ui.set_focus(buttons[0]);
     idle(&mut ui);
     for _ in 0..3 {
-        keys(&mut ui, next.clone());
+        ui.focus_next_window();
+        idle(&mut ui);
     }
     assert_eq!(ui.focus(), Some(buttons[0]));
     // Previous goes the other way: the front one goes to the back.
     let before = focused_window(&ui).unwrap();
-    keys(&mut ui, previous.clone());
+    ui.focus_previous_window();
+    idle(&mut ui);
     let after = focused_window(&ui).unwrap();
     assert_ne!(after, before);
     assert_eq!(layout(&ui, before).order, 0);
@@ -635,4 +631,61 @@ fn removing_a_desk_forgets_its_windows() {
     idle(&mut ui);
     assert!(ui.window_layout(window).is_none());
     assert!(ui.top_screen().is_none());
+}
+
+// ---- the guide's example ------------------------------------------------------
+
+/// The guide's example, `examples/ui_windows.rs`: its nodes, what it does
+/// with an event and its layout saving, without its `main`.
+#[allow(dead_code)]
+#[path = "../examples/ui_windows.rs"]
+mod studio;
+
+#[test]
+fn the_window_example_reacts_and_restores_its_layout() {
+    let mut ui = Ui::default();
+    let s = studio::build(&mut ui);
+    idle(&mut ui);
+    let mut background = ui.color(s.background).unwrap();
+    // Its saved layout, then the brush window dragged and the canvas closed.
+    let saved = studio::save_layout(&ui, &s);
+    let bar = ui.rect(ui.window_bar(s.brush).unwrap()).unwrap();
+    drag(&mut ui, bar.center(), bar.center() + vec2(200.0, 100.0));
+    let close = ui.rect(ui.window_bar(s.canvas).unwrap()).unwrap();
+    for event in click(&mut ui, vec2(close.max.x - 10.0, close.center().y)) {
+        studio::react(&mut ui, &s, event, &mut background);
+    }
+    assert!(!ui.is_window_open(s.canvas));
+    studio::restore_layout(&mut ui, &s, &saved);
+    idle(&mut ui);
+    assert!(ui.is_window_open(s.canvas));
+    assert_eq!(ui.window_layout(s.brush).unwrap().position, vec2(20.0, 20.0));
+    // A colour chosen in the canvas's pop-up is the background at once.
+    let button = ui.rect(s.background).unwrap().center();
+    click(&mut ui, button);
+    let pop = ui.top_screen().unwrap();
+    let area = ui.rect(ui.color_picker_parts(pop).unwrap().area).unwrap();
+    let mut events = step(
+        &mut ui,
+        UiInput {
+            pointer: area.min + vec2(2.0, 2.0),
+            pressed: true,
+            held: true,
+            ..Default::default()
+        },
+    );
+    events.extend(step(
+        &mut ui,
+        UiInput {
+            pointer: area.min + vec2(2.0, 2.0),
+            released: true,
+            ..Default::default()
+        },
+    ));
+    for event in events {
+        studio::react(&mut ui, &s, event, &mut background);
+    }
+    assert_eq!(Some(background), ui.color(s.background));
+    assert!(background.r > 0.9 && background.g > 0.9, "near white: {background:?}");
+    assert_eq!(ui.text(s.status), Some("Background set"));
 }

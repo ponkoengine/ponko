@@ -2268,9 +2268,11 @@ pub const ponko::color::Color::WHITE: ponko::color::Color
 pub const ponko::color::Color::YELLOW: ponko::color::Color
 pub const fn ponko::color::Color::hex(u32) -> ponko::color::Color
 pub const fn ponko::color::Color::hex_rgba(u32) -> ponko::color::Color
+pub fn ponko::color::Color::hsv(f32, f32, f32) -> ponko::color::Color
 pub fn ponko::color::Color::lerp(self, ponko::color::Color, f32) -> ponko::color::Color
 pub const fn ponko::color::Color::rgb(f32, f32, f32) -> ponko::color::Color
 pub const fn ponko::color::Color::rgba(f32, f32, f32, f32) -> ponko::color::Color
+pub fn ponko::color::Color::to_hsv(self) -> (f32, f32, f32)
 pub const fn ponko::color::Color::with_alpha(self, f32) -> ponko::color::Color
 impl core::clone::Clone for ponko::color::Color
 pub fn ponko::color::Color::clone(&self) -> Self
@@ -4202,7 +4204,6 @@ pub fn ponko::gfx::Graphics::set_text_shaping(&mut self, ponko::text::TextShapin
 pub fn ponko::gfx::Graphics::set_texture_filter(&mut self, ponko::texture::Texture, ponko::texture::TextureFilter)
 pub fn ponko::gfx::Graphics::set_texture_mip_limit(&mut self, u32)
 pub fn ponko::gfx::Graphics::set_vsync(&mut self, bool)
-pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::sprite_count(&self) -> usize
 pub fn ponko::gfx::Graphics::text_image(&mut self, &str, ponko::text::Font, f32, ponko::color::Color) -> ponko::text::TextImage
 pub fn ponko::gfx::Graphics::text_shaping(&self) -> ponko::text::TextShaping
@@ -4318,6 +4319,7 @@ pub fn ponko::gfx::Graphics::reset_temporal_history(&mut self)
 pub fn ponko::gfx::Graphics::save_pipeline_cache(&self) -> core::io::error::Result<usize>
 pub fn ponko::gfx::Graphics::set_material_globals(&mut self, [glam::f32::sse2::vec4::Vec4; 16])
 pub fn ponko::gfx::Graphics::set_mesh_shadows(&mut self, ponko::render::Mesh, bool)
+pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::try_create_material(&mut self, ponko::render::MaterialDesc) -> core::result::Result<ponko::render::Material, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_mesh(&mut self, &ponko::render::MeshData, ponko::render::Material) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_plain_mesh(&mut self, &ponko::render::MeshData) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
@@ -9720,6 +9722,9 @@ pub ponko::prelude::UiEvent::AnimationDone(ponko::prelude::UiId)
 pub ponko::prelude::UiEvent::Changed(ponko::prelude::UiId)
 pub ponko::prelude::UiEvent::Chosen(ponko::prelude::UiId, u32)
 pub ponko::prelude::UiEvent::Clicked(ponko::prelude::UiId)
+pub ponko::prelude::UiEvent::Closed(ponko::prelude::UiId)
+pub ponko::prelude::UiEvent::ColorChanged(ponko::prelude::UiId)
+pub ponko::prelude::UiEvent::ColorCommitted(ponko::prelude::UiId)
 pub ponko::prelude::UiEvent::Dropped(ponko::prelude::UiId, ponko::prelude::UiId)
 pub ponko::prelude::UiEvent::LinkClicked(ponko::prelude::UiId, u32)
 pub ponko::prelude::UiEvent::RowsShown(ponko::prelude::UiId)
@@ -9873,9 +9878,11 @@ pub const ponko::color::Color::WHITE: ponko::color::Color
 pub const ponko::color::Color::YELLOW: ponko::color::Color
 pub const fn ponko::color::Color::hex(u32) -> ponko::color::Color
 pub const fn ponko::color::Color::hex_rgba(u32) -> ponko::color::Color
+pub fn ponko::color::Color::hsv(f32, f32, f32) -> ponko::color::Color
 pub fn ponko::color::Color::lerp(self, ponko::color::Color, f32) -> ponko::color::Color
 pub const fn ponko::color::Color::rgb(f32, f32, f32) -> ponko::color::Color
 pub const fn ponko::color::Color::rgba(f32, f32, f32, f32) -> ponko::color::Color
+pub fn ponko::color::Color::to_hsv(self) -> (f32, f32, f32)
 pub const fn ponko::color::Color::with_alpha(self, f32) -> ponko::color::Color
 impl core::clone::Clone for ponko::color::Color
 pub fn ponko::color::Color::clone(&self) -> Self
@@ -10631,6 +10638,15 @@ pub fn ponko::prelude::Ui::title(&mut self, ponko::prelude::UiId, impl core::con
 pub fn ponko::prelude::Ui::toggle(&mut self, ponko::prelude::UiId, impl core::convert::AsRef<str>) -> ponko::ui::UiBuilder<'_>
 pub fn ponko::prelude::Ui::try_find(&self, &str) -> core::result::Result<ponko::prelude::UiId, ponko::error::Error>
 impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::color(&self, ponko::prelude::UiId) -> core::option::Option<ponko::color::Color>
+pub fn ponko::prelude::Ui::color_button(&mut self, ponko::prelude::UiId, ponko::color::Color, ponko::ui::UiColorPickerOptions) -> ponko::ui::UiBuilder<'_>
+pub fn ponko::prelude::Ui::color_picker(&mut self, ponko::prelude::UiId, ponko::color::Color, ponko::ui::UiColorPickerOptions) -> ponko::ui::UiBuilder<'_>
+pub fn ponko::prelude::Ui::color_picker_parts(&self, ponko::prelude::UiId) -> core::option::Option<ponko::ui::UiColorPickerParts>
+pub fn ponko::prelude::Ui::recent_colors(&self) -> &[ponko::color::Color]
+pub fn ponko::prelude::Ui::set_color(&mut self, ponko::prelude::UiId, ponko::color::Color)
+pub fn ponko::prelude::Ui::set_color_palette(&mut self, ponko::prelude::UiId, impl core::iter::traits::collect::IntoIterator<Item = ponko::color::Color>)
+pub fn ponko::prelude::Ui::set_recent_colors(&mut self, impl core::iter::traits::collect::IntoIterator<Item = ponko::color::Color>)
+impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::composition_interrupted(&self) -> bool
 pub fn ponko::prelude::Ui::ime_allowed(&self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::ime_area(&self) -> core::option::Option<ponko::camera::Rect>
@@ -10640,6 +10656,21 @@ pub fn ponko::prelude::Ui::wants_ime(&self) -> bool
 impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::cut_selection(&mut self)
 pub fn ponko::prelude::Ui::selected_text(&self) -> core::option::Option<&str>
+impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::desk(&mut self) -> ponko::prelude::UiId
+pub fn ponko::prelude::Ui::focus_next_window(&mut self)
+pub fn ponko::prelude::Ui::focus_previous_window(&mut self)
+pub fn ponko::prelude::Ui::is_window_collapsed(&self, ponko::prelude::UiId) -> bool
+pub fn ponko::prelude::Ui::is_window_open(&self, ponko::prelude::UiId) -> bool
+pub fn ponko::prelude::Ui::raise_window(&mut self, ponko::prelude::UiId)
+pub fn ponko::prelude::Ui::set_window_collapsed(&mut self, ponko::prelude::UiId, bool)
+pub fn ponko::prelude::Ui::set_window_layout(&mut self, ponko::prelude::UiId, ponko::ui::UiWindowLayout)
+pub fn ponko::prelude::Ui::set_window_open(&mut self, ponko::prelude::UiId, bool)
+pub fn ponko::prelude::Ui::window(&mut self, ponko::prelude::UiId, impl core::convert::AsRef<str>, ponko::ui::UiWindowOptions) -> ponko::ui::UiBuilder<'_>
+pub fn ponko::prelude::Ui::window_bar(&self, ponko::prelude::UiId) -> core::option::Option<ponko::prelude::UiId>
+pub fn ponko::prelude::Ui::window_content(&self, ponko::prelude::UiId) -> core::option::Option<ponko::prelude::UiId>
+pub fn ponko::prelude::Ui::window_layout(&self, ponko::prelude::UiId) -> core::option::Option<ponko::ui::UiWindowLayout>
+pub fn ponko::prelude::Ui::window_title(&self, ponko::prelude::UiId) -> core::option::Option<ponko::prelude::UiId>
 impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::fades_as_group(&self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::set_fade_as_group(&mut self, ponko::prelude::UiId, bool)
@@ -15964,6 +15995,9 @@ pub ponko::ui::UiEvent::AnimationDone(ponko::prelude::UiId)
 pub ponko::ui::UiEvent::Changed(ponko::prelude::UiId)
 pub ponko::ui::UiEvent::Chosen(ponko::prelude::UiId, u32)
 pub ponko::ui::UiEvent::Clicked(ponko::prelude::UiId)
+pub ponko::ui::UiEvent::Closed(ponko::prelude::UiId)
+pub ponko::ui::UiEvent::ColorChanged(ponko::prelude::UiId)
+pub ponko::ui::UiEvent::ColorCommitted(ponko::prelude::UiId)
 pub ponko::ui::UiEvent::Dropped(ponko::prelude::UiId, ponko::prelude::UiId)
 pub ponko::ui::UiEvent::LinkClicked(ponko::prelude::UiId, u32)
 pub ponko::ui::UiEvent::RowsShown(ponko::prelude::UiId)
@@ -16037,6 +16071,7 @@ impl core::marker::StructuralPartialEq for ponko::ui::UiRepeat
 #[non_exhaustive] pub enum ponko::ui::UiRole
 pub ponko::ui::UiRole::Button
 pub ponko::ui::UiRole::CheckBox
+pub ponko::ui::UiRole::ColorWell
 pub ponko::ui::UiRole::ComboBox
 pub ponko::ui::UiRole::Dialog
 pub ponko::ui::UiRole::Grid
@@ -16060,6 +16095,7 @@ pub ponko::ui::UiRole::Tab
 pub ponko::ui::UiRole::TabList
 pub ponko::ui::UiRole::TabPanel
 pub ponko::ui::UiRole::TextInput
+pub ponko::ui::UiRole::Window
 impl ponko::ui::UiRole
 pub const fn ponko::ui::UiRole::as_str(self) -> &'static str
 pub const fn ponko::ui::UiRole::of(ponko::ui::UiWidget) -> Self
@@ -16094,6 +16130,9 @@ impl core::marker::Copy for ponko::ui::UiValue
 impl core::marker::StructuralPartialEq for ponko::ui::UiValue
 #[non_exhaustive] pub enum ponko::ui::UiWidget
 pub ponko::ui::UiWidget::Button
+pub ponko::ui::UiWidget::ColorArea
+pub ponko::ui::UiWidget::ColorPicker
+pub ponko::ui::UiWidget::ColorSlider
 pub ponko::ui::UiWidget::Dropdown
 pub ponko::ui::UiWidget::Image
 pub ponko::ui::UiWidget::KeyBinding
@@ -16116,6 +16155,8 @@ pub ponko::ui::UiWidget::Tab
 pub ponko::ui::UiWidget::Tabs
 pub ponko::ui::UiWidget::TextInput
 pub ponko::ui::UiWidget::Toggle
+pub ponko::ui::UiWidget::Window
+pub ponko::ui::UiWidget::WindowBar
 impl core::clone::Clone for ponko::ui::UiWidget
 pub fn ponko::ui::UiWidget::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::ui::UiWidget
@@ -16266,6 +16307,15 @@ pub fn ponko::prelude::Ui::title(&mut self, ponko::prelude::UiId, impl core::con
 pub fn ponko::prelude::Ui::toggle(&mut self, ponko::prelude::UiId, impl core::convert::AsRef<str>) -> ponko::ui::UiBuilder<'_>
 pub fn ponko::prelude::Ui::try_find(&self, &str) -> core::result::Result<ponko::prelude::UiId, ponko::error::Error>
 impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::color(&self, ponko::prelude::UiId) -> core::option::Option<ponko::color::Color>
+pub fn ponko::prelude::Ui::color_button(&mut self, ponko::prelude::UiId, ponko::color::Color, ponko::ui::UiColorPickerOptions) -> ponko::ui::UiBuilder<'_>
+pub fn ponko::prelude::Ui::color_picker(&mut self, ponko::prelude::UiId, ponko::color::Color, ponko::ui::UiColorPickerOptions) -> ponko::ui::UiBuilder<'_>
+pub fn ponko::prelude::Ui::color_picker_parts(&self, ponko::prelude::UiId) -> core::option::Option<ponko::ui::UiColorPickerParts>
+pub fn ponko::prelude::Ui::recent_colors(&self) -> &[ponko::color::Color]
+pub fn ponko::prelude::Ui::set_color(&mut self, ponko::prelude::UiId, ponko::color::Color)
+pub fn ponko::prelude::Ui::set_color_palette(&mut self, ponko::prelude::UiId, impl core::iter::traits::collect::IntoIterator<Item = ponko::color::Color>)
+pub fn ponko::prelude::Ui::set_recent_colors(&mut self, impl core::iter::traits::collect::IntoIterator<Item = ponko::color::Color>)
+impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::composition_interrupted(&self) -> bool
 pub fn ponko::prelude::Ui::ime_allowed(&self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::ime_area(&self) -> core::option::Option<ponko::camera::Rect>
@@ -16275,6 +16325,21 @@ pub fn ponko::prelude::Ui::wants_ime(&self) -> bool
 impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::cut_selection(&mut self)
 pub fn ponko::prelude::Ui::selected_text(&self) -> core::option::Option<&str>
+impl ponko::prelude::Ui
+pub fn ponko::prelude::Ui::desk(&mut self) -> ponko::prelude::UiId
+pub fn ponko::prelude::Ui::focus_next_window(&mut self)
+pub fn ponko::prelude::Ui::focus_previous_window(&mut self)
+pub fn ponko::prelude::Ui::is_window_collapsed(&self, ponko::prelude::UiId) -> bool
+pub fn ponko::prelude::Ui::is_window_open(&self, ponko::prelude::UiId) -> bool
+pub fn ponko::prelude::Ui::raise_window(&mut self, ponko::prelude::UiId)
+pub fn ponko::prelude::Ui::set_window_collapsed(&mut self, ponko::prelude::UiId, bool)
+pub fn ponko::prelude::Ui::set_window_layout(&mut self, ponko::prelude::UiId, ponko::ui::UiWindowLayout)
+pub fn ponko::prelude::Ui::set_window_open(&mut self, ponko::prelude::UiId, bool)
+pub fn ponko::prelude::Ui::window(&mut self, ponko::prelude::UiId, impl core::convert::AsRef<str>, ponko::ui::UiWindowOptions) -> ponko::ui::UiBuilder<'_>
+pub fn ponko::prelude::Ui::window_bar(&self, ponko::prelude::UiId) -> core::option::Option<ponko::prelude::UiId>
+pub fn ponko::prelude::Ui::window_content(&self, ponko::prelude::UiId) -> core::option::Option<ponko::prelude::UiId>
+pub fn ponko::prelude::Ui::window_layout(&self, ponko::prelude::UiId) -> core::option::Option<ponko::ui::UiWindowLayout>
+pub fn ponko::prelude::Ui::window_title(&self, ponko::prelude::UiId) -> core::option::Option<ponko::prelude::UiId>
 impl ponko::prelude::Ui
 pub fn ponko::prelude::Ui::fades_as_group(&self, ponko::prelude::UiId) -> bool
 pub fn ponko::prelude::Ui::set_fade_as_group(&mut self, ponko::prelude::UiId, bool)
@@ -16405,6 +16470,48 @@ pub fn ponko::ui::UiBuilder<'_>::range(self, f64, f64) -> Self
 pub fn ponko::ui::UiBuilder<'_>::selected(self, usize) -> Self
 pub fn ponko::ui::UiBuilder<'_>::step(self, f64) -> Self
 pub fn ponko::ui::UiBuilder<'_>::tooltip(self, impl core::convert::AsRef<str>) -> Self
+#[non_exhaustive] pub struct ponko::ui::UiColorPickerOptions
+pub ponko::ui::UiColorPickerOptions::alpha: bool
+pub ponko::ui::UiColorPickerOptions::area_height: f32
+pub ponko::ui::UiColorPickerOptions::fields: bool
+pub ponko::ui::UiColorPickerOptions::palette: alloc::vec::Vec<ponko::color::Color>
+pub ponko::ui::UiColorPickerOptions::recent: bool
+pub ponko::ui::UiColorPickerOptions::width: f32
+impl ponko::ui::UiColorPickerOptions
+pub fn ponko::ui::UiColorPickerOptions::with_alpha(self, bool) -> Self
+pub fn ponko::ui::UiColorPickerOptions::with_area_height(self, f32) -> Self
+pub fn ponko::ui::UiColorPickerOptions::with_fields(self, bool) -> Self
+pub fn ponko::ui::UiColorPickerOptions::with_palette(self, impl core::iter::traits::collect::IntoIterator<Item = ponko::color::Color>) -> Self
+pub fn ponko::ui::UiColorPickerOptions::with_recent(self, bool) -> Self
+pub fn ponko::ui::UiColorPickerOptions::with_width(self, f32) -> Self
+impl core::clone::Clone for ponko::ui::UiColorPickerOptions
+pub fn ponko::ui::UiColorPickerOptions::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::ui::UiColorPickerOptions
+pub fn ponko::ui::UiColorPickerOptions::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::ui::UiColorPickerOptions
+pub fn ponko::ui::UiColorPickerOptions::default() -> Self
+impl core::fmt::Debug for ponko::ui::UiColorPickerOptions
+pub fn ponko::ui::UiColorPickerOptions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::ui::UiColorPickerOptions
+#[non_exhaustive] pub struct ponko::ui::UiColorPickerParts
+pub ponko::ui::UiColorPickerParts::alpha: core::option::Option<ponko::prelude::UiId>
+pub ponko::ui::UiColorPickerParts::area: ponko::prelude::UiId
+pub ponko::ui::UiColorPickerParts::hex: ponko::prelude::UiId
+pub ponko::ui::UiColorPickerParts::hsv: core::option::Option<[ponko::prelude::UiId; 3]>
+pub ponko::ui::UiColorPickerParts::hue: ponko::prelude::UiId
+pub ponko::ui::UiColorPickerParts::opacity: core::option::Option<ponko::prelude::UiId>
+pub ponko::ui::UiColorPickerParts::palette: ponko::prelude::UiId
+pub ponko::ui::UiColorPickerParts::recent: core::option::Option<ponko::prelude::UiId>
+pub ponko::ui::UiColorPickerParts::rgb: core::option::Option<[ponko::prelude::UiId; 3]>
+impl core::clone::Clone for ponko::ui::UiColorPickerParts
+pub fn ponko::ui::UiColorPickerParts::clone(&self) -> Self
+impl core::cmp::Eq for ponko::ui::UiColorPickerParts
+impl core::cmp::PartialEq for ponko::ui::UiColorPickerParts
+pub fn ponko::ui::UiColorPickerParts::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::ui::UiColorPickerParts
+pub fn ponko::ui::UiColorPickerParts::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::ui::UiColorPickerParts
+impl core::marker::StructuralPartialEq for ponko::ui::UiColorPickerParts
 pub struct ponko::ui::UiDrawn
 pub ponko::ui::UiDrawn::fill: ponko::color::Color
 pub ponko::ui::UiDrawn::opacity: f32
@@ -16685,6 +16792,60 @@ impl core::fmt::Debug for ponko::ui::UiTween
 pub fn ponko::ui::UiTween::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for ponko::ui::UiTween
 impl core::marker::StructuralPartialEq for ponko::ui::UiTween
+#[non_exhaustive] pub struct ponko::ui::UiWindowLayout
+pub ponko::ui::UiWindowLayout::collapsed: bool
+pub ponko::ui::UiWindowLayout::open: bool
+pub ponko::ui::UiWindowLayout::order: u32
+pub ponko::ui::UiWindowLayout::position: glam::f32::vec2::Vec2
+pub ponko::ui::UiWindowLayout::size: glam::f32::vec2::Vec2
+impl ponko::ui::UiWindowLayout
+pub fn ponko::ui::UiWindowLayout::with_collapsed(self, bool) -> Self
+pub fn ponko::ui::UiWindowLayout::with_open(self, bool) -> Self
+pub fn ponko::ui::UiWindowLayout::with_order(self, u32) -> Self
+pub fn ponko::ui::UiWindowLayout::with_position(self, glam::f32::vec2::Vec2) -> Self
+pub fn ponko::ui::UiWindowLayout::with_size(self, glam::f32::vec2::Vec2) -> Self
+impl core::clone::Clone for ponko::ui::UiWindowLayout
+pub fn ponko::ui::UiWindowLayout::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::ui::UiWindowLayout
+pub fn ponko::ui::UiWindowLayout::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::ui::UiWindowLayout
+pub fn ponko::ui::UiWindowLayout::default() -> Self
+impl core::fmt::Debug for ponko::ui::UiWindowLayout
+pub fn ponko::ui::UiWindowLayout::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::ui::UiWindowLayout
+impl core::marker::StructuralPartialEq for ponko::ui::UiWindowLayout
+impl serde_core::ser::Serialize for ponko::ui::UiWindowLayout
+pub fn ponko::ui::UiWindowLayout::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for ponko::ui::UiWindowLayout where ponko::ui::UiWindowLayout: core::default::Default
+pub fn ponko::ui::UiWindowLayout::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+#[non_exhaustive] pub struct ponko::ui::UiWindowOptions
+pub ponko::ui::UiWindowOptions::closable: bool
+pub ponko::ui::UiWindowOptions::collapsible: bool
+pub ponko::ui::UiWindowOptions::max_size: glam::f32::vec2::Vec2
+pub ponko::ui::UiWindowOptions::min_size: glam::f32::vec2::Vec2
+pub ponko::ui::UiWindowOptions::position: glam::f32::vec2::Vec2
+pub ponko::ui::UiWindowOptions::resizable: bool
+pub ponko::ui::UiWindowOptions::size: glam::f32::vec2::Vec2
+pub ponko::ui::UiWindowOptions::snap: f32
+impl ponko::ui::UiWindowOptions
+pub fn ponko::ui::UiWindowOptions::with_closable(self, bool) -> Self
+pub fn ponko::ui::UiWindowOptions::with_collapsible(self, bool) -> Self
+pub fn ponko::ui::UiWindowOptions::with_max_size(self, glam::f32::vec2::Vec2) -> Self
+pub fn ponko::ui::UiWindowOptions::with_min_size(self, glam::f32::vec2::Vec2) -> Self
+pub fn ponko::ui::UiWindowOptions::with_position(self, glam::f32::vec2::Vec2) -> Self
+pub fn ponko::ui::UiWindowOptions::with_resizable(self, bool) -> Self
+pub fn ponko::ui::UiWindowOptions::with_size(self, glam::f32::vec2::Vec2) -> Self
+pub fn ponko::ui::UiWindowOptions::with_snap(self, f32) -> Self
+impl core::clone::Clone for ponko::ui::UiWindowOptions
+pub fn ponko::ui::UiWindowOptions::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::ui::UiWindowOptions
+pub fn ponko::ui::UiWindowOptions::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::ui::UiWindowOptions
+pub fn ponko::ui::UiWindowOptions::default() -> Self
+impl core::fmt::Debug for ponko::ui::UiWindowOptions
+pub fn ponko::ui::UiWindowOptions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::ui::UiWindowOptions
+impl core::marker::StructuralPartialEq for ponko::ui::UiWindowOptions
 pub fn ponko::ui::binding_label(&ponko::actions::ButtonBinding) -> alloc::string::String
 pub mod ponko::water
 #[non_exhaustive] pub enum ponko::water::WaterQuality
