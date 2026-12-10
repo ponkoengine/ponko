@@ -145,7 +145,7 @@ fn a_file_that_cannot_be_used_is_refused_with_its_reason_and_leaves_the_navmesh(
         old[8..12].copy_from_slice(&0u32.to_le_bytes());
         assert_eq!(load(&old), PONKO_INVALID_ARGUMENT);
         assert!(
-            last_error().contains("format version 0") && last_error().contains("reads version 1"),
+            last_error().contains("format version 0") && last_error().contains("reads version 2"),
             "{}",
             last_error()
         );

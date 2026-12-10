@@ -709,8 +709,8 @@ pub unsafe extern "C" fn ponko_perf_report_text(
 /// of that shape.
 /// ```
 /// let mut len = 1usize;
-/// let s = unsafe { ponko_ffi::ponko_perf_check(c"{}".as_ptr(), c"{}".as_ptr(), std::ptr::null_mut(), 0, &mut len) };
-/// assert_ne!(s as u32, 0, "an empty object is not a report");
+/// let s = unsafe { ponko_ffi::ponko_perf_check(c"not json".as_ptr(), c"{}".as_ptr(), std::ptr::null_mut(), 0, &mut len) };
+/// assert_ne!(s as u32, 0, "text that is not JSON is not a report");
 /// ```
 /// # Safety
 /// Both strings NUL-terminated; `buffer` holds `capacity` bytes (or is null
