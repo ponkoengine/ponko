@@ -2504,12 +2504,13 @@ impl Renderer {
         }
     }
 
-    /// Uploads the frame's 3D models, camera and light for the next `render`.
-    /// `collect_ms`: how long collecting the models took, counted in `cpu_ms`.
+    /// Uploads the frame's 3D models, camera and light for the next `render`,
+    /// which clears to `clear`. `collect_ms`: how long collecting the models
+    /// took, counted in `cpu_ms`.
     /// Returns whether the frame was prepared: `false` while a held frame
     /// (see `compile_holding`) leaves what an earlier one prepared as it was.
     #[cfg(feature = "3d")]
-    pub fn prepare_3d(&mut self, scene: &crate::three::Scene3D<'_>, collect_ms: f32) -> bool {
+    pub fn prepare_3d(&mut self, scene: &crate::three::Scene3D<'_>, clear: Color, collect_ms: f32) -> bool {
         if self.compile_holding() {
             return false;
         }
@@ -2529,6 +2530,7 @@ impl Renderer {
             three.window_render_scale_cap = self.window_render_scale_cap;
             three.set_frame_generation(generating);
             three.set_hdr_headroom(self.hdr.tonemap_headroom());
+            three.set_background(clear.to_linear_wgpu());
             let lut = lut.map(|t| (t.id, t.height()));
             let input = super::gpu3d::Prepare3D { scene, lut, size };
             three.prepare(&self.device, &self.queue, &input);

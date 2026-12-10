@@ -723,6 +723,8 @@ mod water_render_test;
 mod write_batch_render_test;
 
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod aa_edge_grading_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod ao_aa_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod taa_render_test;
