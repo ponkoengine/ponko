@@ -51,7 +51,7 @@ impl Fixture {
         })?;
         let (device, queue, backend) = (gpu.device, gpu.queue, gpu.info.backend);
         let software = gpu.info.device_type == wgpu::DeviceType::Cpu;
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 wgpu::BindGroupLayoutEntry {

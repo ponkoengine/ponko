@@ -53,7 +53,7 @@ impl Rig {
             Ok(descriptor)
         })?;
         let (device, queue) = (gpu.device, gpu.queue);
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 wgpu::BindGroupLayoutEntry {

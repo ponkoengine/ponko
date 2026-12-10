@@ -1,0 +1,4 @@
+<!-- area: Rendering -->
+### Added
+- Direct3D 12 keeps compiled shaders between launches: `Graphics::open_pipeline_cache` now opens a cache of the engine's DXC bytecode there (`d3d12-shaders-<vendor>-<device>.bin`), and `save_pipeline_cache` writes it. wgpu compiles every pipeline's shaders again on every launch on Direct3D 12; the engine now makes the same HLSL wgpu would, compiles it once with the same DXC and builds the pipelines from the bytecode, so a later launch skips DXC for everything it has seen. Within one launch a shader is compiled once however many pipelines use it. The file is verified when read, keyed by the engine, DXC, adapter and driver, and kept under 256 MB; damaged files and bytecode the GPU refuses fall back to wgpu's own compile. `PONKO_DX12_SHADER_CACHE=0` turns it off, `=log` reports what it did.
+- The `3d` example takes `PIPELINE_CACHE=<folder>` to open and save the pipeline cache.

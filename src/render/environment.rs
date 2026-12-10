@@ -166,7 +166,7 @@ impl Environment {
         let source = texture("IBL cube source", 768, 128);
         // Each of the five slots' nine coefficients in SH_PARTS parts.
         let sh_texture = texture("IBL spherical harmonics", 9 * SH_PARTS, 5);
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("IBL bake"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -241,17 +241,14 @@ impl Environment {
         let groups = buffers.iter().map(|b| group(&source_view, b)).collect();
         let sh_view = sh_texture.create_view(&Default::default());
         let sh_groups = buffers.iter().map(|b| group(&sh_view, b)).collect();
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("IBL bake"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(&device, Some("IBL bake"), SHADER);
+        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("IBL bake"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let pipeline = |entry| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
@@ -278,7 +275,7 @@ impl Environment {
             dst_factor: wgpu::BlendFactor::OneMinusConstant,
             operation: wgpu::BlendOperation::Add,
         };
-        let blend = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let blend = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
             label: Some("blend"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {

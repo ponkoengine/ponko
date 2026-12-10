@@ -276,25 +276,22 @@ impl Passes {
             },
             count: None,
         };
-        let compose_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let compose_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("frame generation compose"),
             entries: &[entry(0), entry(1)],
         });
-        let copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let copy_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("frame generation copy"),
             entries: &[entry(0)],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("frame generation"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
+        let module = crate::render::shader_code::ShaderCode::new(&device, Some("frame generation"), SHADER);
         let pipeline = |layout: &wgpu::BindGroupLayout, entry: &str| {
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
                 label: Some("frame generation"),
                 bind_group_layouts: &[Some(layout)],
                 immediate_size: 0,
             });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
                 label: Some("frame generation"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {

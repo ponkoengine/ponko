@@ -210,7 +210,7 @@ impl Skinning {
                 },
                 count: None,
             };
-            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
                 label: Some("3d skinning layout"),
                 entries: &[
                     storage(0, true),
@@ -231,17 +231,14 @@ impl Skinning {
                     },
                 ],
             });
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
                 label: Some("3d skinning pipeline layout"),
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("3d skinning"),
-                source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-            });
+            let module = crate::render::shader_code::ShaderCode::new(&device, Some("3d skinning"), SHADER);
             let pipeline = |label, entry_point| {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
                     label: Some(label),
                     layout: Some(&pipeline_layout),
                     module: &module,

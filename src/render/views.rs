@@ -63,11 +63,8 @@ pub(super) struct ViewOutput {
 
 impl ViewPipelines {
     pub(super) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("window views"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(&device, Some("window views"), SHADER);
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("window view picture"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -81,7 +78,7 @@ impl ViewPipelines {
             }],
         });
         let pipeline = |label, layout: &wgpu::PipelineLayout, entry, blend| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
                 vertex: wgpu::VertexState {
@@ -107,12 +104,12 @@ impl ViewPipelines {
                 cache: None,
             })
         };
-        let copy_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let copy_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("window view copy"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let empty = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let empty = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("window view fill"),
             bind_group_layouts: &[],
             immediate_size: 0,

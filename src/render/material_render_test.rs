@@ -13,7 +13,7 @@ impl Rig {
     fn new() -> Option<Self> {
         let gpu = crate::render::render_test_support::gpu_with(|_| Ok(Default::default()))?;
         let (device, queue) = (gpu.device, gpu.queue);
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -129,7 +129,7 @@ impl Rig {
                 .into(),
             ),
         });
-        let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let layout = crate::render::shader_code::pipeline_layout(&self.device, &wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&self.renderer.resources.material_layout)],
             immediate_size: 0,

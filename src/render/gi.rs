@@ -133,7 +133,7 @@ impl Gi {
             view_dimension: wgpu::TextureViewDimension::D2,
             multisampled,
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("3d gi update layout"),
             entries: &[
                 texture(
@@ -172,7 +172,7 @@ impl Gi {
                 ),
             ],
         });
-        let sky_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let sky_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("3d gi sky layout"),
             entries: &[
                 texture(
@@ -186,20 +186,14 @@ impl Gi {
                 texture(wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), 4),
             ],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("3d gi update"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::gpu3d::depth_samples(&super::gpu3d::gi_update_source(), samples)
-                    .into_owned()
-                    .into(),
-            ),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(&device, Some("3d gi update"), super::gpu3d::depth_samples(&super::gpu3d::gi_update_source(), samples)
+                    .into_owned());
+        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("3d gi update"),
             bind_group_layouts: &[Some(&sky_layout), None, None, Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
             label: Some("3d gi update"),
             layout: Some(&pipeline_layout),
             module: &module,

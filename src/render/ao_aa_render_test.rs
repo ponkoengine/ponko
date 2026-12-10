@@ -45,7 +45,7 @@ impl Ground {
         if !crate::render::render_test_support::needs(&device, crate::render::GpuFeature::AmbientOcclusion) {
             return None;
         }
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -453,7 +453,7 @@ fn render(downlevel: bool, benchmark: bool) {
     if !downlevel && !crate::render::render_test_support::needs(&device, crate::render::GpuFeature::AmbientOcclusion) {
         return;
     }
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+    let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
         label: None,
         entries: &[
             wgpu::BindGroupLayoutEntry {

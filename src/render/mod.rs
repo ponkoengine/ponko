@@ -33,6 +33,8 @@ mod debug_lines;
 pub(crate) mod dlss;
 #[cfg(feature = "window")]
 pub(crate) mod dx12_compiler;
+#[cfg(all(feature = "window", windows))]
+pub(crate) mod dx12_shaders;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod frame_gen;
 #[cfg(all(feature = "window", feature = "3d"))]
@@ -85,6 +87,8 @@ mod query_sets;
 mod readback;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod screen;
+#[cfg(feature = "window")]
+pub(crate) mod shader_code;
 #[cfg(feature = "window")]
 mod shader_diagnostics;
 #[cfg(feature = "window")]
@@ -548,6 +552,8 @@ mod drawn_position_render_test;
 mod effect_shadow_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod far_terrain_render_test;
+#[cfg(all(test, windows, feature = "window", feature = "3d"))]
+mod dx12_shaders_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod first_frame_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]

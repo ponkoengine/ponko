@@ -312,7 +312,7 @@ impl Renderer3D {
     /// illumination's views, target cameras), after either changed.
     fn rebuild_scene_depth_users(&mut self, device: &wgpu::Device) {
         let samples = self.samples;
-        self.sky = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        self.sky = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
             label: Some("3d sky"),
             layout: Some(&self.sky_layout),
             vertex: wgpu::VertexState {

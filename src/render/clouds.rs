@@ -140,7 +140,7 @@ pub(super) struct Clouds {
 struct Volume {
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
-    module: wgpu::ShaderModule,
+    module: crate::render::shader_code::ShaderCode,
     trace: wgpu::RenderPipeline,
     resolve: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
@@ -196,7 +196,7 @@ fn full_screen(
     depth: Option<wgpu::TextureFormat>,
     samples: u32,
 ) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
         vertex: wgpu::VertexState {
@@ -252,7 +252,7 @@ const OVER_SKY: wgpu::BlendState = wgpu::BlendState {
 impl Clouds {
     /// The shadow pass (what every preset needs).
     pub fn new(device: &wgpu::Device) -> Self {
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("cloud shadows"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -265,15 +265,12 @@ impl Clouds {
                 count: None,
             }],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("cloud shadows"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("cloud shadows"),
-            source: wgpu::ShaderSource::Wgsl(shadow_source().into()),
-        });
+        let module = crate::render::shader_code::ShaderCode::new(&device, Some("cloud shadows"), shadow_source());
         let shadow_pipeline = full_screen(
             device,
             "cloud shadows",
@@ -370,7 +367,7 @@ impl Clouds {
             },
             count: None,
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("clouds"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -393,15 +390,12 @@ impl Clouds {
                 texture(3),
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("clouds"),
             bind_group_layouts: &[Some(sources.frame_layout), None, None, Some(&layout)],
             immediate_size: 0,
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("clouds"),
-            source: wgpu::ShaderSource::Wgsl((sources.compose)(&clouds_source()).into()),
-        });
+        let module = crate::render::shader_code::ShaderCode::new(&device, Some("clouds"), (sources.compose)(&clouds_source()));
         let pass = |label, entry| {
             full_screen(
                 device,

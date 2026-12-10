@@ -383,7 +383,16 @@ accesskit_windows = { version = "0.35.2", optional = true }
 # HDR10 metadata on the window's swap chain (`IDXGISwapChain4::SetHDRMetaData`).
 # The `windows` release wgpu's DX12 backend already uses. Gdi and Registry:
 # the display's EDID, for its variable refresh range (`Monitor::variable_refresh`).
-windows = { version = "0.62.2", optional = true, default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_Registry"] }
+# Direct3D 12 and Dxc: the Direct3D 12 shader cache's DXC calls and the
+# device's shader model (src/render/dx12_shaders), on wgpu's device.
+windows = { version = "0.62.2", optional = true, default-features = false, features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Direct3D_Dxc", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_Registry"] }
+# The Direct3D 12 shader cache (src/render/dx12_shaders): DXC loaded the way
+# wgpu loads it (libloading), modules parsed and validated as wgpu-core does
+# (wgpu-naga-bridge), 128-bit keys and checksums for its file (xxh3). All
+# three are releases wgpu or the workspace's tools already build.
+libloading = { version = "0.8", optional = true }
+wgpu-naga-bridge = { version = "30.0.1", optional = true }
+xxhash-rust = { version = "0.8.19", optional = true, features = ["xxh3"] }
 # Feature `dlss`: Vulkan barriers and handles around NVIDIA NGX's commands,
 # in the `ash` release wgpu's Vulkan backend already uses.
 ash = { version = "0.38.0", optional = true, default-features = false, features = ["std"] }
@@ -439,6 +448,10 @@ naga = { version = "30.0.1", features = ["wgsl-in", "glsl-out"] }
 wgpu = { version = "30.0.1", features = ["counters"] }
 # The code mods' tests write their WebAssembly modules as text.
 wat = "=1.228.0"
+# The Direct3D 12 shader cache's test compares its HLSL with the HLSL
+# wgpu-hal logs (src/render/dx12_shaders_render_test.rs). The `log` wgpu
+# already uses.
+log = "0.4.35"
 
 # The native accessibility test (tests/ui_access_macos.rs) asks an `NSView`
 # what a screen reader would ask it. The same objc2 versions AccessKit's
@@ -486,7 +499,7 @@ navmesh = ["3d", "dep:navmesh-rs", "dep:libm"]
 default = ["audio", "window", "inspector", "gamepad", "image-jpeg"]
 # A window and GPU rendering (winit + wgpu). Off: `Game::run_headless` only,
 # for simulation servers and CI; drawing calls do nothing, `Game::run` panics.
-window = ["dep:arboard", "dep:wgpu", "dep:ash", "dep:winit", "dep:pollster", "dep:objc2-metal", "dep:objc2-quartz-core", "dep:objc2-core-graphics", "dep:windows", "dep:xkeysym", "dep:x11rb", "dep:wayland-client", "dep:wayland-backend", "dep:objc2_06", "dep:block2", "dep:objc2-core-foundation", "dep:objc2-foundation", "dep:objc2-ui-kit", "dep:jni"]
+window = ["dep:arboard", "dep:wgpu", "dep:ash", "dep:winit", "dep:pollster", "dep:objc2-metal", "dep:objc2-quartz-core", "dep:objc2-core-graphics", "dep:windows", "dep:libloading", "dep:wgpu-naga-bridge", "dep:xxhash-rust", "dep:xkeysym", "dep:x11rb", "dep:wayland-client", "dep:wayland-backend", "dep:objc2_06", "dep:block2", "dep:objc2-core-foundation", "dep:objc2-foundation", "dep:objc2-ui-kit", "dep:jni"]
 # Sound with kira. Off: the sound API stays and is silent (for servers).
 audio = [
     "dep:kira",

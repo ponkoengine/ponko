@@ -301,7 +301,7 @@ pub(crate) struct Renderer3D {
     /// Samples per pixel of the frame and target cameras (2 or 4).
     samples: u32,
     texture_layout: wgpu::BindGroupLayout,
-    sky_module: wgpu::ShaderModule,
+    sky_module: crate::render::shader_code::ShaderCode,
     sky_layout: wgpu::PipelineLayout,
     /// Whether solid surfaces go through the depth prepass too. GPUs that
     /// draw in tiles (Apple's) drop hidden solid fragments themselves, so
@@ -620,11 +620,11 @@ impl Renderer3D {
         // The terrain height map, where a texture slot is left for it.
         let height = GpuLimits::of(device).terrain_height();
         let frame_bindings = frame_entries(all_stages, false, decals, gi, height);
-        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let frame_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("3d frame layout"),
             entries: &frame_bindings,
         });
-        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let shadow_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("3d shadow layout"),
             entries: &frame_entries(all_stages, true, decals, gi, height),
         });
@@ -666,7 +666,7 @@ impl Renderer3D {
             material_array(9),
             material_array(10),
         ];
-        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let material_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("3d material layout"),
             entries: &material_entries,
         });
@@ -721,12 +721,12 @@ impl Renderer3D {
             count: None,
         }))
         .collect::<Vec<_>>();
-        let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let scene_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("3d scene layout"),
             entries: &scene_entries,
         });
         let storage_layout = |read_only| {
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
                 label: Some("GPU buffer layout"),
                 entries: &(0..if read_only { 2 } else { 1 })
                     .map(|binding| wgpu::BindGroupLayoutEntry {
@@ -769,7 +769,7 @@ impl Renderer3D {
         let pipeline_layout = |label, frame: &wgpu::BindGroupLayout, material: &wgpu::BindGroupLayout| {
             let mut groups = vec![Some(frame), Some(material), Some(&scene_layout)];
             groups.extend(storage_read.as_ref().map(Some));
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: &groups,
                 immediate_size: 0,
@@ -815,7 +815,7 @@ impl Renderer3D {
             if input_limits.error(mode).is_some() {
                 return None;
             }
-            let material = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            let material = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
                 label: Some("3d custom material layout"),
                 entries: &entries_for(&material_entries, mode),
             });
@@ -845,7 +845,7 @@ impl Renderer3D {
                     entry
                 }
             });
-            let material = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            let material = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
                 label: Some("3d terrain height material layout"),
                 entries: &entries_for(&base, mode),
             });
@@ -1027,16 +1027,10 @@ impl Renderer3D {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let sky_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("3d sky"),
-            source: wgpu::ShaderSource::Wgsl(
-                for_samples(&format!("{MESH_PRELUDE}\n{SKY}"), samples, float_depth)
-                    .into_owned()
-                    .into(),
-            ),
-        });
+        let sky_module = crate::render::shader_code::ShaderCode::new(&device, Some("3d sky"), for_samples(&format!("{MESH_PRELUDE}\n{SKY}"), samples, float_depth)
+                    .into_owned());
         let sky_pipeline = |label, layout: &wgpu::PipelineLayout, entry_point, samples, depth| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
                 vertex: wgpu::VertexState {
@@ -1061,14 +1055,14 @@ impl Renderer3D {
                 cache: None,
             })
         };
-        let sky_lut_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let sky_lut_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("3d sky texture"),
             bind_group_layouts: &[Some(&shadow_layout)],
             immediate_size: 0,
         });
         let sky_lut = sky_pipeline("3d sky texture", &sky_lut_layout, "fs_lut", 1, None);
         // Behind everything: only where the depth is still the far plane.
-        let sky_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let sky_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("3d sky"),
             bind_group_layouts: &[Some(&frame_layout)],
             immediate_size: 0,
@@ -1149,7 +1143,7 @@ impl Renderer3D {
         let frame_bind_group = frame_sources.bind_group(device, &frame_buffer, &lights);
         // A compute pass reads its render target and writes a scratch copy.
         let compute_layouts = compute.then(|| {
-            let compute_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            let compute_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
                 label: Some("3d compute layout"),
                 entries: &[
                     wgpu::BindGroupLayoutEntry {
@@ -1174,7 +1168,7 @@ impl Renderer3D {
                     },
                 ],
             });
-            let compute_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            let compute_pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
                 label: Some("3d compute pipeline layout"),
                 bind_group_layouts: &[
                     Some(&frame_sources.layout),
@@ -1193,7 +1187,7 @@ impl Renderer3D {
         });
         let storage_write = storage_supported.then(|| {
             let binding = storage_layout(false);
-            let pipeline = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            let pipeline = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
                 label: Some("GPU buffer compute"),
                 bind_group_layouts: &[
                     Some(&frame_sources.layout),

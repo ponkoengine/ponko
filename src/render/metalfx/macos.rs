@@ -457,7 +457,7 @@ impl PlatformUpscale {
     /// output's format changes.
     fn copy_for(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> &Copy {
         if self.copy.as_ref().is_none_or(|c| c.format != format) {
-            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
                 label: Some("metalfx copy"),
                 entries: &[texture_entry(
                     0,
@@ -792,7 +792,7 @@ impl MotionPass {
         } else {
             super::MOTION_SHADER.replace("texture_depth_multisampled_2d", "texture_depth_2d")
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("metalfx motion"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -935,16 +935,13 @@ fn full_screen_pipeline(
     targets: &[Option<wgpu::ColorTargetState>],
     depth_stencil: Option<wgpu::DepthStencilState>,
 ) -> wgpu::RenderPipeline {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(source.to_owned().into()),
-    });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+    let module = crate::render::shader_code::ShaderCode::new(&device, Some(label), source.to_owned());
+    let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
         label: Some(label),
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {

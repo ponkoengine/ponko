@@ -789,7 +789,7 @@ impl Rig {
             ty,
             count: None,
         };
-        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let frame_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[entry(
                 0,
@@ -801,7 +801,7 @@ impl Rig {
                 },
             )],
         });
-        let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let depth_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[entry(
                 0,
@@ -818,7 +818,7 @@ impl Rig {
             view_dimension: wgpu::TextureViewDimension::D2,
             multisampled: false,
         };
-        let pair_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let pair_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 entry(0, wgpu::ShaderStages::FRAGMENT, float),
@@ -827,7 +827,7 @@ impl Rig {
         });
         let layout = |groups: &[&wgpu::BindGroupLayout]| {
             let groups: Vec<_> = groups.iter().map(|g| Some(*g)).collect();
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
                 label: None,
                 bind_group_layouts: &groups,
                 immediate_size: 0,

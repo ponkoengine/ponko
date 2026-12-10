@@ -31,7 +31,7 @@ pub(crate) struct SrgbEncode {
 impl SrgbEncode {
     /// The pass writing into `target`, the window's format.
     pub fn new(device: &wgpu::Device, target: wgpu::TextureFormat) -> Self {
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("srgb encode layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -44,13 +44,13 @@ impl SrgbEncode {
                 count: None,
             }],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("srgb encode pipeline layout"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("srgb_output.wgsl"));
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("srgb_output.wgsl"), include_str!("srgb_output.wgsl"));
+        let pipeline = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
             label: Some("srgb encode"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {

@@ -119,7 +119,7 @@ pub(crate) struct Renderer {
     /// For world-space UI panels: the sprite shader, its layout and the
     /// cameras' layout, a pipeline drawing into render targets (made on
     /// first use), and one camera per panel.
-    sprite_shader: wgpu::ShaderModule,
+    sprite_shader: crate::render::shader_code::ShaderCode,
     sprite_layout: wgpu::PipelineLayout,
     camera_layout: wgpu::BindGroupLayout,
     panel_pipeline: Option<wgpu::RenderPipeline>,
@@ -169,6 +169,10 @@ pub(crate) struct Renderer {
     timer_refused: crate::perf::GpuUntimed,
     /// Set by the device-lost callback.
     device_lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The Direct3D 12 shader cache of the device, held here while the
+    /// device lives (see `dx12_shaders`).
+    #[cfg(windows)]
+    dx12_shaders: Option<std::sync::Arc<super::dx12_shaders::Dx12Shaders>>,
     /// Time every frame's passes, whatever the game asks for
     /// ([`set_gpu_timing_every`](Self::set_gpu_timing_every)): the offscreen
     /// renderer of the GPU tests, so a test that asks for timestamps gets
@@ -367,7 +371,7 @@ pub(super) fn sprite_pipeline_with(
         4 => Unorm8x4,  // color
         5 => Unorm16x4, // uv: u0, v0, width, height
     ];
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
         label: Some("sprite pipeline"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
@@ -648,6 +652,12 @@ impl Renderer {
         }
     }
 
+    /// The device (tests).
+    #[cfg(test)]
+    pub(crate) fn device(&self) -> &wgpu::Device {
+        &self.device
+    }
+
     /// The device-lost callback's flag: tests lose a device on purpose.
     #[cfg(all(test, feature = "3d"))]
     pub(crate) fn device_lost_flag(&self) -> &std::sync::atomic::AtomicBool {
@@ -780,6 +790,10 @@ impl Renderer {
                     | wgpu::Features::INDIRECT_FIRST_INSTANCE
                     // A pipeline cache saved between launches (Vulkan only).
                     | wgpu::Features::PIPELINE_CACHE);
+            // Direct3D 12: pipelines of the engine's cached bytecode (`dx12_shaders`).
+            if adapter.get_info().backend == wgpu::Backend::Dx12 {
+                required_features |= adapter.features() & wgpu::Features::PASSTHROUGH_SHADERS;
+            }
             // Block-compressed textures upload as they are where the GPU samples them.
             #[cfg(feature = "compressed-textures")]
             {
@@ -897,6 +911,10 @@ impl Renderer {
         {
             eprintln!("ponko: {note}");
         }
+        // Before anything makes a pipeline: Direct3D 12 builds them from the
+        // engine's cached bytecode (`dx12_shaders`).
+        #[cfg(windows)]
+        let dx12_shaders = super::dx12_shaders::Dx12Shaders::open(&adapter, &device);
         // In a browser, a WebGPU device lost while the game runs (the GPU
         // process crashed or was reset) stops it for good: the page hears
         // of it through `onPonkoFailure`, kind `DeviceLost`, with whether it
@@ -1015,6 +1033,10 @@ impl Renderer {
             },
         );
         renderer.device_lost = device_lost;
+        #[cfg(windows)]
+        {
+            renderer.dx12_shaders = dx12_shaders;
+        }
         if encode_srgb {
             eprintln!(
                 "ponko: this GPU's window has no sRGB format ({:?}): the frame is drawn into an sRGB image and encoded into it",
@@ -1284,6 +1306,10 @@ impl Renderer {
         renderer.set_draw_hidden(true, true);
         // One device, one lost-device callback: the first renderer's.
         renderer.device_lost = self.device_lost.clone();
+        #[cfg(windows)]
+        {
+            renderer.dx12_shaders = self.dx12_shaders.clone();
+        }
         renderer
     }
 
@@ -1307,9 +1333,9 @@ impl Renderer {
         };
         let config_format = config.format;
         // --- pipeline ---
-        let shader = device.create_shader_module(wgpu::include_wgsl!("sprite.wgsl"));
+        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("sprite.wgsl"), include_str!("sprite.wgsl"));
 
-        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let camera_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("camera layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -1322,7 +1348,7 @@ impl Renderer {
                 count: None,
             }],
         });
-        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let texture_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("sprite texture layout"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -1344,7 +1370,7 @@ impl Renderer {
             ],
         });
 
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("sprite pipeline layout"),
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,
@@ -1447,6 +1473,8 @@ impl Renderer {
             // Set by `new_async`'s device-lost callback; a renderer made
             // for the GPU tests registers none (the tests set their own).
             device_lost: Default::default(),
+            #[cfg(windows)]
+            dx12_shaders: None,
             gpu_timing_pinned: false,
             upload_timer,
             metalfx_temporal_render_scale,
@@ -2148,6 +2176,14 @@ impl Renderer {
     /// Opens the driver's pipeline cache in `dir`.
     #[cfg(feature = "3d")]
     pub fn open_pipeline_cache(&mut self, dir: &std::path::Path) -> super::PipelineDiskCache {
+        // Direct3D 12: the engine's shader cache, opened before the 3D
+        // renderer (made on first use, here at the latest) builds anything.
+        #[cfg(windows)]
+        if let Some(shaders) = &self.dx12_shaders {
+            let state = shaders.open_dir(dir);
+            let _ = self.three();
+            return state;
+        }
         let device = self.device.clone();
         self.three().open_pipeline_cache(&device, dir)
     }
@@ -2155,6 +2191,10 @@ impl Renderer {
     /// Saves the driver's pipeline cache; the bytes written.
     #[cfg(feature = "3d")]
     pub fn save_pipeline_cache(&self) -> std::io::Result<usize> {
+        #[cfg(windows)]
+        if let Some(shaders) = &self.dx12_shaders {
+            return shaders.save();
+        }
         self.three.as_ref().map_or(Ok(0), |t| t.save_pipeline_cache())
     }
 

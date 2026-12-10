@@ -85,10 +85,7 @@ fn chroma_size(planes: &Planes<'_>) -> (u32, u32) {
 
 impl YuvToRgba {
     pub fn new(device: &wgpu::Device) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("video yuv to rgba"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
+        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("video yuv to rgba"), SHADER);
         let plane = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -99,7 +96,7 @@ impl YuvToRgba {
             },
             count: None,
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("video yuv to rgba"),
             entries: &[
                 plane(0),
@@ -117,12 +114,12 @@ impl YuvToRgba {
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("video yuv to rgba"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
             label: Some("video yuv to rgba"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {

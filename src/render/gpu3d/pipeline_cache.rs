@@ -436,15 +436,9 @@ mod tests {
         let (file, state) = DiskCache::open(&gpu.device, &dir);
         let file = file.expect("a cache where the device has the feature");
         assert_eq!(state, PipelineDiskCache::Empty, "nothing saved yet");
-        let module = gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: None,
-            source: wgpu::ShaderSource::Wgsl(
-                "@group(0) @binding(0) var<storage, read_write> v: array<u32>;
-                 @compute @workgroup_size(1) fn main() { v[0] = v[0] * 3u + 1u; }"
-                    .into(),
-            ),
-        });
-        let _pipeline = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(&gpu.device, None, "@group(0) @binding(0) var<storage, read_write> v: array<u32>;
+                 @compute @workgroup_size(1) fn main() { v[0] = v[0] * 3u + 1u; }");
+        let _pipeline = crate::render::shader_code::compute_pipeline(&gpu.device, &wgpu::ComputePipelineDescriptor {
             label: None,
             layout: None,
             module: &module,

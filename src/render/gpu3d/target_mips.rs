@@ -30,11 +30,8 @@ pub(super) struct MipChain {
 
 impl MipMaker {
     pub(super) fn new(device: &wgpu::Device) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("render target mipmaps"),
-            source: wgpu::ShaderSource::Wgsl(crate::render::mips::SHADER.into()),
-        });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(&device, Some("render target mipmaps"), crate::render::mips::SHADER);
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("render target mipmaps"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -55,12 +52,12 @@ impl MipMaker {
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("render target mipmaps"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
             label: Some("render target mipmaps"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {

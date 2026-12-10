@@ -575,10 +575,7 @@ fn recomposed(
     let composed = composed_like(source, at.features, at.samples, at.float_depth, |user, decals, gi| {
         compose_storage(user, decals, gi, storage)
     });
-    let module = old.builder.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("material"),
-        source: wgpu::ShaderSource::Wgsl(composed.into()),
-    });
+    let module = crate::render::shader_code::ShaderCode::new(&old.builder.device, Some("material"), composed);
     counters.compiled(start.elapsed());
     let builder = SideBuilder {
         samples: at.samples,
@@ -1688,11 +1685,8 @@ pub(super) fn build_compute(
     name: &str,
     source: &str,
 ) -> wgpu::ComputePipeline {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(name),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
-    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let module = crate::render::shader_code::ShaderCode::new(device, Some(name), source.to_owned());
+    crate::render::shader_code::compute_pipeline(device, &wgpu::ComputePipelineDescriptor {
         label: Some(name),
         layout: Some(layout),
         module: &module,
@@ -1709,11 +1703,8 @@ pub(super) fn build_effect(
     layout: &wgpu::PipelineLayout,
     name: &str,
     source: &str,
-) -> (wgpu::ShaderModule, wgpu::RenderPipeline) {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(name),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
+) -> (crate::render::shader_code::ShaderCode, wgpu::RenderPipeline) {
+    let module = crate::render::shader_code::ShaderCode::new(device, Some(name), source.to_owned());
     let pipeline = effect_pipeline(device, layout, name, &module, "vs_effect", "fs_effect");
     (module, pipeline)
 }
@@ -1723,11 +1714,11 @@ pub(super) fn effect_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     name: &str,
-    module: &wgpu::ShaderModule,
+    module: &crate::render::shader_code::ShaderCode,
     vertex: &str,
     fragment: &str,
 ) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    crate::render::shader_code::render_pipeline(device, &wgpu::RenderPipelineDescriptor {
         label: Some(name),
         layout: Some(layout),
         vertex: wgpu::VertexState {
@@ -1764,10 +1755,7 @@ pub(super) fn build_pipelines(
     past: VertexPast,
     cache: Option<wgpu::PipelineCache>,
 ) -> ShaderPipelines {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(name),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
+    let module = crate::render::shader_code::ShaderCode::new(device, Some(name), source.to_owned());
     let builder = SideBuilder {
         device: device.clone(),
         module,
@@ -1804,7 +1792,7 @@ pub(super) fn build_pipelines(
 #[derive(Clone)]
 pub(super) struct SideBuilder {
     pub(super) device: wgpu::Device,
-    pub(super) module: wgpu::ShaderModule,
+    pub(super) module: crate::render::shader_code::ShaderCode,
     pub(super) layout: wgpu::PipelineLayout,
     pub(super) shadow_layout: wgpu::PipelineLayout,
     pub(super) samples: u32,
@@ -1912,7 +1900,7 @@ impl SideBuilder {
             blend,
             write_mask: wgpu::ColorWrites::ALL,
         })];
-        Some(self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        Some(crate::render::shader_code::render_pipeline(&self.device, &wgpu::RenderPipelineDescriptor {
             label: Some("3d stencil material"),
             layout: Some(&self.layout),
             vertex: wgpu::VertexState {
@@ -1974,7 +1962,7 @@ impl SideBuilder {
             blend: None,
             write_mask: wgpu::ColorWrites::ALL,
         })];
-        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        crate::render::shader_code::render_pipeline(&self.device, &wgpu::RenderPipelineDescriptor {
             label: Some("3d view model cut-out"),
             layout: Some(&self.layout),
             vertex: wgpu::VertexState {
@@ -2056,7 +2044,7 @@ impl SideBuilder {
                 pick("fs_depth_coverage_no_normal", "fs_depth_coverage_no_normal_fade"),
             ),
         };
-        self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        crate::render::shader_code::render_pipeline(&self.device, &wgpu::RenderPipelineDescriptor {
             label: Some(if cutout {
                 "3d depth prepass with normals, cut-out"
             } else {
@@ -2156,7 +2144,7 @@ impl SideBuilder {
                         depth_stencil,
                         multisample,
                         targets: &[Option<wgpu::ColorTargetState>]| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::render::shader_code::render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
                 vertex: wgpu::VertexState {
@@ -2213,7 +2201,7 @@ impl SideBuilder {
                     &velocity_target,
                 )
             } else {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                crate::render::shader_code::render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                     label: Some("3d motion vectors"),
                     layout: Some(layout),
                     vertex: wgpu::VertexState {

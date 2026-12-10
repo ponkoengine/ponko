@@ -125,11 +125,8 @@ impl UploadTimer {
             pairs: 0,
             step: UploadStep::Groups,
         };
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("upload timestamp marker"),
-            source: wgpu::ShaderSource::Wgsl("@compute @workgroup_size(1) fn main() {}".into()),
-        });
-        let marker = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(&device, Some("upload timestamp marker"), "@compute @workgroup_size(1) fn main() {}");
+        let marker = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
             label: Some("upload timestamp marker"),
             layout: None,
             module: &module,

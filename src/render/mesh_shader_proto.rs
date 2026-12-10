@@ -952,7 +952,7 @@ impl Rig {
 
         use wgpu::ShaderStages as S;
         let layouts = Layouts {
-            cull: device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            cull: crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
                 label: Some("cull"),
                 entries: &[
                     uniform(0, S::COMPUTE, false),
@@ -961,7 +961,7 @@ impl Rig {
                     storage(3, S::COMPUTE, false),
                 ],
             }),
-            indexed: device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            indexed: crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
                 label: Some("indexed"),
                 entries: &[
                     uniform(0, S::VERTEX, false),
@@ -969,7 +969,7 @@ impl Rig {
                     storage(2, S::VERTEX, true),
                 ],
             }),
-            mesh: device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            mesh: crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
                 label: Some("mesh"),
                 entries: &[
                     uniform(0, S::TASK | S::MESH, false),
@@ -1142,7 +1142,7 @@ impl Rig {
             unsafe { device.create_shader_module_trusted(source(mesh_text), wgpu::ShaderRuntimeChecks::unchecked()) }
         };
         let layout = |label: &str, group: &wgpu::BindGroupLayout| {
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: &[Some(group)],
                 immediate_size: 0,
@@ -1153,7 +1153,7 @@ impl Rig {
         let mesh_layout = layout("mesh", &layouts.mesh);
         let mesh_module_ms = mesh_started.elapsed().as_secs_f64() * 1e3;
         let indexed_started = Instant::now();
-        let cull = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let cull = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
             label: Some("cull"),
             layout: Some(&cull_layout),
             module: &cull_module,
@@ -1180,7 +1180,7 @@ impl Rig {
             targets: &targets,
         };
         let vertex_attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
-        let indexed = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let indexed = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
             label: Some("indexed"),
             layout: Some(&indexed_layout),
             vertex: wgpu::VertexState {

@@ -15,7 +15,7 @@ const BAD_SAMPLING: &str = "fn vertex(v: Vertex) -> Vertex { var out = v; out.po
 fn rig() -> Option<(wgpu::Device, Renderer3D)> {
     let gpu = crate::render::render_test_support::gpu_with(|_| Ok(Default::default()))?;
     let (device, _queue) = (gpu.device, gpu.queue);
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+    let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
         label: None,
         entries: &[
             wgpu::BindGroupLayoutEntry {

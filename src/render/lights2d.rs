@@ -26,16 +26,13 @@ const STENCIL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusSten
 const STENCIL_VALUES: u32 = 255;
 
 /// One of the three shader modules: the shared part and part `n`.
-fn module(device: &wgpu::Device, n: usize) -> wgpu::ShaderModule {
+fn module(device: &wgpu::Device, n: usize) -> crate::render::shader_code::ShaderCode {
     let marks = ["// ---- 1.", "// ---- 2.", "// ---- 3."];
     let start = SOURCE.find(marks[n - 1]).unwrap_or(0);
     let end = marks.get(n).and_then(|m| SOURCE.find(m)).unwrap_or(SOURCE.len());
     let shared = &SOURCE[..SOURCE.find(marks[0]).unwrap_or(0)];
     let source = format!("{shared}{}", &SOURCE[start..end]);
-    device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("2d lights"),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    })
+    crate::render::shader_code::ShaderCode::new(&device, Some("2d lights"), source)
 }
 
 /// The window-sized textures, made again when the window's size changes.
@@ -128,7 +125,7 @@ impl Lights2D {
         camera_layout: &wgpu::BindGroupLayout,
         texture_layout: &wgpu::BindGroupLayout,
     ) -> Self {
-        let view_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let view_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("2d lights view"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -141,7 +138,7 @@ impl Lights2D {
                 count: None,
             }],
         });
-        let sample_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let sample_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("2d lights texture"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -188,7 +185,7 @@ impl Lights2D {
         });
 
         let normals = module(device, 1);
-        let normal_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let normal_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("2d normals"),
             bind_group_layouts: &[Some(camera_layout), Some(texture_layout), Some(texture_layout)],
             immediate_size: 0,
@@ -198,7 +195,7 @@ impl Lights2D {
                 // As `gpu::sprite_pipeline_with`.
                 0 => Float32x2, 1 => Float32x2, 2 => Float16x2, 3 => Float32, 4 => Unorm8x4, 5 => Unorm16x4,
             ];
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
                 label: Some("2d normals"),
                 layout: Some(&normal_layout),
                 vertex: wgpu::VertexState {
@@ -227,7 +224,7 @@ impl Lights2D {
         let normal_pipelines = [normal_pipeline("fs_normal_srgb"), normal_pipeline("fs_normal_linear")];
 
         let lights = module(device, 2);
-        let light_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let light_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("2d lights"),
             bind_group_layouts: &[Some(&view_layout), Some(&sample_layout)],
             immediate_size: 0,
@@ -262,7 +259,7 @@ impl Lights2D {
         };
         let light_pipeline = |label, depth_stencil| {
             let attributes = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&light_layout),
                 vertex: wgpu::VertexState {
@@ -300,7 +297,7 @@ impl Lights2D {
             "2d shadowed lights",
             stencil(wgpu::CompareFunction::NotEqual, wgpu::StencilOperation::Keep, 0),
         );
-        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let shadow_pipeline = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
             label: Some("2d shadow volumes"),
             layout: Some(&light_layout),
             vertex: wgpu::VertexState {
@@ -333,12 +330,12 @@ impl Lights2D {
         });
 
         let composite = module(device, 3);
-        let composite_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let composite_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("2d lights composite"),
             bind_group_layouts: &[Some(&sample_layout)],
             immediate_size: 0,
         });
-        let composite_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let composite_pipeline = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
             label: Some("2d lights composite"),
             layout: Some(&composite_layout),
             vertex: wgpu::VertexState {

@@ -50,7 +50,7 @@ impl Rig {
         let gpu = gpu()?;
         let device = &gpu.device;
         let shader = device.create_shader_module(wgpu::include_wgsl!("sprite.wgsl"));
-        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let camera_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -64,7 +64,7 @@ impl Rig {
             }],
         });
         let (texture_layout, _, mut textures) = white_textures(device, &gpu.queue);
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&camera_layout), Some(&texture_layout)],
             immediate_size: 0,

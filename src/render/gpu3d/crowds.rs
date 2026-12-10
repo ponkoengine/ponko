@@ -880,7 +880,7 @@ impl Renderer3D {
             count: None,
         };
         let compute = wgpu::ShaderStages::COMPUTE;
-        let cull_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let cull_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("crowd cull"),
             entries: &[
                 uniform(0, compute, false),
@@ -892,17 +892,14 @@ impl Renderer3D {
             ],
         });
         let grid_bytes = limits.max_uniform_buffer_binding_size.min(GRID_BYTES);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("crowd cull"),
-            source: wgpu::ShaderSource::Wgsl(cull_source(grid_bytes).into()),
-        });
-        let cull_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(&device, Some("crowd cull"), cull_source(grid_bytes));
+        let cull_pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("crowd cull"),
             bind_group_layouts: &[Some(&cull_layout)],
             immediate_size: 0,
         });
         let entry = |name| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
                 label: Some(name),
                 layout: Some(&cull_pipeline_layout),
                 module: &module,
@@ -912,7 +909,7 @@ impl Renderer3D {
             })
         };
         let (cull, finish) = (entry("cull"), entry("finish"));
-        let advance_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let advance_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("crowd advance"),
             entries: &[
                 uniform(0, compute, false),
@@ -920,13 +917,10 @@ impl Renderer3D {
                 storage(2, true, compute, false),
             ],
         });
-        let advance_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let advance_module = crate::render::shader_code::ShaderCode::new(&device, Some("crowd advance"), ADVANCE);
+        let advance = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
             label: Some("crowd advance"),
-            source: wgpu::ShaderSource::Wgsl(ADVANCE.into()),
-        });
-        let advance = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("crowd advance"),
-            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            layout: Some(&crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
                 label: Some("crowd advance"),
                 bind_group_layouts: &[Some(&advance_layout)],
                 immediate_size: 0,
@@ -946,7 +940,7 @@ impl Renderer3D {
         // (their `surface` may read `items`), then the crowd's own.
         let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let vertex = wgpu::ShaderStages::VERTEX;
-        let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let draw_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("crowd draw"),
             entries: &[
                 storage(0, true, both, false),
@@ -957,7 +951,7 @@ impl Renderer3D {
             ],
         });
         let pipeline_layout = |label, frame: &wgpu::BindGroupLayout, material: &wgpu::BindGroupLayout| {
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: &[
                     Some(frame),
@@ -1324,10 +1318,7 @@ impl Renderer3D {
         let shared = self.crowds.shared.as_ref()?;
         let source = self.shaders.compose_like(set, compose_crowd)?;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("crowd material"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
+        let module = crate::render::shader_code::ShaderCode::new(&device, Some("crowd material"), source);
         let layouts = if set.height_slot {
             shared.height_layouts[set.inputs.layout_index()].as_ref()
         } else {
@@ -2443,10 +2434,7 @@ impl CrowdParts {
             return Vec::new();
         }
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("crowd material"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
+        let module = crate::render::shader_code::ShaderCode::new(&device, Some("crowd material"), source.to_owned());
         let layouts = if new.height_slot {
             self.height_layouts[new.inputs.layout_index()].as_ref()
         } else {

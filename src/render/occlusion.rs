@@ -333,11 +333,8 @@ fn build(device: &wgpu::Device, samples: u32) -> (u32, wgpu::ComputePipeline, wg
             "texture_depth_2d"
         },
     );
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("3d occlusion depth"),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+    let module = crate::render::shader_code::ShaderCode::new(&device, Some("3d occlusion depth"), source);
+    let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
         label: Some("3d occlusion"),
         entries: &[
             wgpu::BindGroupLayoutEntry {
@@ -372,12 +369,12 @@ fn build(device: &wgpu::Device, samples: u32) -> (u32, wgpu::ComputePipeline, wg
             },
         ],
     });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+    let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
         label: Some("3d occlusion"),
         bind_group_layouts: &[Some(&layout)],
         immediate_size: 0,
     });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let pipeline = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
         label: Some("3d occlusion depth"),
         layout: Some(&pipeline_layout),
         module: &module,

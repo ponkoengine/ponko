@@ -48,6 +48,30 @@ pub(crate) fn fxc_note() -> Option<&'static str> {
     )
 }
 
+/// The `dxcompiler.dll` wgpu's Direct3D 12 back end loads with the chosen
+/// compiler, as `LoadLibrary` takes it (a full path, or the bare name for
+/// the search order), and its file version where it can be read. `None`
+/// when shaders are compiled with FXC or the statically linked DXC (the
+/// engine's Direct3D 12 shader cache then stays off, see `dx12_shaders`).
+#[cfg(windows)]
+pub(crate) fn dxc_library() -> Option<(PathBuf, Option<[u16; 4]>)> {
+    let path = match &chosen().compiler {
+        wgpu::Dx12Compiler::DynamicDxc { dxc_path } => PathBuf::from(dxc_path),
+        wgpu::Dx12Compiler::Auto if !chosen().fxc_note => PathBuf::from(DLL),
+        _ => return None,
+    };
+    // The file LoadLibrary will find: the path itself, or the first on the search path.
+    let file = if path.is_absolute() {
+        Some(path.clone())
+    } else {
+        search_path().map(|dir| dir.join(DLL)).find(|p| p.is_file())
+    };
+    let version = file
+        .and_then(|f| std::fs::File::open(f).ok())
+        .and_then(|mut f| dll_version(&mut f, MACHINE));
+    Some((path, version))
+}
+
 #[cfg(windows)]
 struct Chosen {
     compiler: wgpu::Dx12Compiler,

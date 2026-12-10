@@ -111,7 +111,10 @@ mod kept {
         static OWNER: (Arc<()>, Arc<AtomicBool>) = (Arc::new(()), Arc::new(AtomicBool::new(false)));
     }
 
-    static KEPT: Mutex<Vec<(Owner, wgpu::Device, wgpu::Queue)>> = Mutex::new(Vec::new());
+    /// What else lives as long as a kept device (its Direct3D 12 shader cache).
+    pub(super) type Extra = Option<Arc<dyn std::any::Any + Send + Sync>>;
+
+    static KEPT: Mutex<Vec<(Owner, wgpu::Device, wgpu::Queue, Extra)>> = Mutex::new(Vec::new());
 
     /// Installs, once, the panic hook that marks a thread that panicked
     /// (then runs the hook that was there).
@@ -133,7 +136,7 @@ mod kept {
     /// every device of a test that opens one per case, with all their
     /// memory, until the test ended: 36 renderers' worth ran a 4 GB card
     /// out of memory and Direct3D 12 removed the device.
-    pub(super) fn keep(device: &wgpu::Device, queue: &wgpu::Queue) {
+    pub(super) fn keep(device: &wgpu::Device, queue: &wgpu::Queue, extra: Extra) {
         watch();
         let Ok(owner) = OWNER.try_with(|o| Owner {
             alive: Arc::downgrade(&o.0),
@@ -150,7 +153,7 @@ mod kept {
                         || (Weak::ptr_eq(&o.alive, &owner.alive) && !owner.panicked.load(Ordering::Relaxed))
                 });
             *kept = running;
-            kept.push((owner, device.clone(), queue.clone()));
+            kept.push((owner, device.clone(), queue.clone(), extra));
             ended
         };
         // Not under the lock: dropping a queue waits for its GPU work.
@@ -512,6 +515,11 @@ fn open(
     };
     let mut descriptor = forced(&descriptor, info.backend);
     adjust(&mut descriptor);
+    // Direct3D 12: pipelines of the engine's cached bytecode, as the
+    // window's device builds them (`dx12_shaders`).
+    if info.backend == wgpu::Backend::Dx12 {
+        descriptor.required_features |= adapter.features() & wgpu::Features::PASSTHROUGH_SHADERS;
+    }
     let (device, queue) = match pollster::block_on(adapter.request_device(&descriptor)) {
         Ok(pair) => pair,
         Err(e) => {
@@ -520,7 +528,12 @@ fn open(
         }
     };
     if info.backend == wgpu::Backend::Dx12 {
-        kept::keep(&device, &queue);
+        #[cfg(windows)]
+        let extra: kept::Extra = crate::render::dx12_shaders::Dx12Shaders::open(&adapter, &device)
+            .map(|s| s as std::sync::Arc<dyn std::any::Any + Send + Sync>);
+        #[cfg(not(windows))]
+        let extra: kept::Extra = None;
+        kept::keep(&device, &queue, extra);
     }
     remember_downlevel(&info, adapter.get_downlevel_capabilities().flags);
     OPENED_A_DEVICE.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -651,7 +664,7 @@ pub(super) fn white_textures(
         ty,
         count: None,
     };
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+    let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
         label: None,
         entries: &[
             entry(
@@ -1363,7 +1376,7 @@ fn a_test_that_opens_device_after_device_keeps_only_its_last() {
         let Some(gpu) = gpu_with(|_| Ok(wgpu::DeviceDescriptor::default())) else {
             return;
         };
-        kept::keep(&gpu.device, &gpu.queue);
+        kept::keep(&gpu.device, &gpu.queue, None);
         assert_eq!(kept::kept_for_this_thread(), 1, "the devices opened before are let go");
     }
     let other = std::thread::spawn(kept::kept_for_this_thread).join().unwrap();

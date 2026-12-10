@@ -82,7 +82,7 @@ impl<'a> GpuGather<'a> {
             },
             count: None,
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("light bake"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -100,16 +100,13 @@ impl<'a> GpuGather<'a> {
                 storage(3, false),
             ],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("light bake"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("bake.wgsl").into()),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(&device, Some("light bake"), include_str!("bake.wgsl"));
+        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("light bake"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
             label: Some("light bake"),
             layout: Some(&pipeline_layout),
             module: &module,

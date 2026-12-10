@@ -21,7 +21,7 @@ pub(super) struct Effects {
     /// Screen effect pipelines, by effect id.
     pub(super) pipelines: Vec<Option<wgpu::RenderPipeline>>,
     /// Each effect's compiled shader, for building its target pipeline.
-    pub(super) modules: Vec<Option<wgpu::ShaderModule>>,
+    pub(super) modules: Vec<Option<crate::render::shader_code::ShaderCode>>,
     /// Target effect pipelines, by effect id: built when first used.
     pub(super) target_pipelines: Vec<Option<wgpu::RenderPipeline>>,
     /// Pipelines for target cameras' screen effects (which keep the
@@ -252,7 +252,7 @@ impl Renderer3D {
         device: &wgpu::Device,
         name: &str,
         user: &str,
-    ) -> Result<(wgpu::ShaderModule, wgpu::RenderPipeline, Option<shader_checks::Verdict>), Box<ShaderDiagnostic>> {
+    ) -> Result<(crate::render::shader_code::ShaderCode, wgpu::RenderPipeline, Option<shader_checks::Verdict>), Box<ShaderDiagnostic>> {
         // An effect has the frame group, so it reads the terrain height map where there is one.
         let source = super::shaders::with_terrain_height(compose_effect(user), self.frame_sources.height);
         crate::render::diagnose(name, ShaderKind::Effect, EFFECT_VARIANT, &source)?;

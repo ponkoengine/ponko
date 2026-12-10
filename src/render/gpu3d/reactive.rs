@@ -77,20 +77,17 @@ impl ReactivePass {
             },
             count: None,
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("3d reactive mask"),
             entries: &[entry(0), entry(1)],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("3d reactive mask"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("3d reactive mask"),
-            source: wgpu::ShaderSource::Wgsl(shader().into()),
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(&device, Some("3d reactive mask"), shader());
+        let pipeline = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
             label: Some("3d reactive mask"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {

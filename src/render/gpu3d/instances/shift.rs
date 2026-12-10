@@ -15,7 +15,7 @@ pub(super) struct ShiftPass {
 
 impl ShiftPass {
     fn new(device: &wgpu::Device) -> Self {
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("static batch shift"),
             entries: &(0..2)
                 .map(|i| wgpu::BindGroupLayoutEntry {
@@ -30,16 +30,13 @@ impl ShiftPass {
                 })
                 .collect::<Vec<_>>(),
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("static batch shift"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shift.wgsl").into()),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(&device, Some("static batch shift"), include_str!("shift.wgsl"));
+        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
             label: Some("static batch shift"),
             layout: Some(&pipeline_layout),
             module: &module,

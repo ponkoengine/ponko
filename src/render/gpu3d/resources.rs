@@ -1276,16 +1276,13 @@ const PAST_COPY: &str = "@group(0) @binding(0) var<storage, read_write> items: a
 }";
 
 fn past_copy_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> wgpu::ComputePipeline {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("GPU buffer motion copy"),
-        source: wgpu::ShaderSource::Wgsl(PAST_COPY.into()),
-    });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+    let module = crate::render::shader_code::ShaderCode::new(&device, Some("GPU buffer motion copy"), PAST_COPY);
+    let layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
         label: Some("GPU buffer motion copy"),
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
-    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
         label: Some("GPU buffer motion copy"),
         layout: Some(&layout),
         module: &module,

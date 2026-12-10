@@ -1243,7 +1243,7 @@ mod vk {
             };
             let unfiltered = wgpu::TextureSampleType::Float { filterable: false };
             use wgpu::TextureFormat as F;
-            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
                 label: Some("dlss inputs"),
                 entries: &[
                     wgpu::BindGroupLayoutEntry {
@@ -1270,16 +1270,13 @@ mod vk {
             } else {
                 "texture_depth_2d"
             };
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("dlss inputs"),
-                source: wgpu::ShaderSource::Wgsl(super::INPUTS_SHADER.replace("DEPTH", depth_type).into()),
-            });
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            let module = crate::render::shader_code::ShaderCode::new(&device, Some("dlss inputs"), super::INPUTS_SHADER.replace("DEPTH", depth_type));
+            let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
                 label: Some("dlss inputs"),
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
-            let inputs = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let inputs = crate::render::shader_code::compute_pipeline(&device, &wgpu::ComputePipelineDescriptor {
                 label: Some("dlss inputs"),
                 layout: Some(&pipeline_layout),
                 module: &module,
@@ -1287,7 +1284,7 @@ mod vk {
                 compilation_options: Default::default(),
                 cache: None,
             });
-            let copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            let copy_layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
                 label: Some("dlss copy"),
                 entries: &[wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -1300,16 +1297,13 @@ mod vk {
                     count: None,
                 }],
             });
-            let copy_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("dlss copy"),
-                source: wgpu::ShaderSource::Wgsl(super::COPY_SHADER.into()),
-            });
-            let copy_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            let copy_module = crate::render::shader_code::ShaderCode::new(&device, Some("dlss copy"), super::COPY_SHADER);
+            let copy_pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
                 label: Some("dlss copy"),
                 bind_group_layouts: &[Some(&copy_layout)],
                 immediate_size: 0,
             });
-            let copy = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            let copy = crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
                 label: Some("dlss copy"),
                 layout: Some(&copy_pipeline_layout),
                 vertex: wgpu::VertexState {

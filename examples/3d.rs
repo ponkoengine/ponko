@@ -194,10 +194,20 @@ fn use_upscaler(ctx: &mut Ctx, upscaler: Upscaler) {
     );
 }
 
+/// `PIPELINE_CACHE=<folder>`: the pipeline cache is opened there before the
+/// scene is made and saved once the first frame is drawn, so the next
+/// launch builds its pipelines from it (Vulkan: the driver's cache;
+/// Direct3D 12: the engine's compiled shaders).
+fn save_pipeline_cache(ctx: &mut Ctx) {
+    if ctx.time.frame() == 1 && std::env::var_os("PIPELINE_CACHE").is_some() {
+        let _ = ctx.gfx.save_pipeline_cache();
+    }
+}
+
 fn main() {
     let bench_seconds: Option<f64> = std::env::var("BENCH_SECONDS").ok().and_then(|s| s.parse().ok());
     let cubes: usize = std::env::var("CUBES").ok().and_then(|n| n.parse().ok()).unwrap_or(400);
-    let mut game = Game::new("Ponko: 3D", 1280, 720).system(orbit);
+    let mut game = Game::new("Ponko: 3D", 1280, 720).system(orbit).system(save_pipeline_cache);
     game = if bench_seconds.is_some() {
         // Spin every frame, as Unity's Update does, so both do the same work.
         let fullscreen = std::env::var_os("BENCH_WINDOWED").is_none();
@@ -206,6 +216,9 @@ fn main() {
         game.sim_system(spin)
     };
     game.setup(move |ctx| {
+        if let Some(dir) = std::env::var_os("PIPELINE_CACHE") {
+            let _ = ctx.gfx.open_pipeline_cache(dir);
+        }
         ctx.scene3d.camera.far = 2000.0;
         ctx.scene3d.lighting.sun_direction = vec3(-0.8, -0.6, -0.4); // late afternoon: long shadows
         if let Some(scale) = std::env::var("RENDER_SCALE").ok().and_then(|s| s.parse().ok()) {

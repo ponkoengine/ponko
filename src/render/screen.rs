@@ -67,7 +67,7 @@ impl Ao {
             },
             count: None,
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = crate::render::shader_code::bind_group_layout(&device, &wgpu::BindGroupLayoutDescriptor {
             label: Some("GTAO"),
             entries: &[
                 texture(0, wgpu::TextureSampleType::Depth, samples > 1),
@@ -87,17 +87,14 @@ impl Ao {
                 },
             ],
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("ao.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(super::gpu3d::depth_samples(include_str!("ao.wgsl"), samples)),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("ao.wgsl"), super::gpu3d::depth_samples(include_str!("ao.wgsl"), samples));
+        let pipeline_layout = crate::render::shader_code::pipeline_layout(&device, &wgpu::PipelineLayoutDescriptor {
             label: Some("GTAO"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let pipeline = |entry, format| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            crate::render::shader_code::render_pipeline(&device, &wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
