@@ -323,8 +323,8 @@ impl SceneSettings {
     /// default. Only [`Post::render_scale`] and [`Lighting::shadow_resolution`]
     /// are controlled; every other setting stays the game's. The controller
     /// starts at the next frame;
-    /// [`quality_autotune_status`](Self::quality_autotune_status) shows what
-    /// it does.
+    /// [`Ctx::quality_autotune_status`](crate::ctx::Ctx::quality_autotune_status)
+    /// shows what it does.
     ///
     /// Values the game set itself stay: non-default values,
     /// values set by [`set_quality`](Self::set_quality) and those pinned with

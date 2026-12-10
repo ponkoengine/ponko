@@ -8,11 +8,11 @@ use crate::camera::{Rect, RenderLayers, Viewport};
 
 /// Which part of the world the window shows: [`ctx.camera`](crate::ctx::Ctx::camera).
 ///
-/// Sprites and [`Ctx::draw`](crate::ctx::Ctx::draw) are in world units; the camera
+/// Sprites and [`Graphics::draw`](crate::gfx::Graphics::draw) are in world units; the camera
 /// maps them to the window. The default camera shows world point `(0, 0)` at
 /// the top-left at zoom 1, so world units are window pixels until you move
 /// it. UI drawn with [`DrawParams::screen`](crate::texture::DrawParams::screen) or
-/// [`Ctx::draw_text`](crate::ctx::Ctx::draw_text) ignores the camera.
+/// [`Graphics::draw_text`](crate::gfx::Graphics::draw_text) ignores the camera.
 ///
 /// ```
 /// # use ponko::prelude::*;

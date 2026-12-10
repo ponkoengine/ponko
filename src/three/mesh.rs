@@ -455,7 +455,7 @@ impl MeshData {
 
     /// The largest side of the box around the corners: the mesh's size, as
     /// [`LodGroup::size`](crate::render::LodGroup::size) takes it and as
-    /// [`SimplifyOptions::max_error`](crate::render::SimplifyOptions::max_error)
+    /// `SimplifyOptions::max_error` (with the `mesh-simplify` feature)
     /// measures against. 0 without corners.
     ///
     /// ```
