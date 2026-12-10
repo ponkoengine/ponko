@@ -394,12 +394,13 @@ fn uptime_is_the_time_the_run_took_and_the_saved_text_says_the_same() {
 
 /// The numbers of the `loading level part N` lines in a log, in the order they appear.
 fn level_parts(log: &[String]) -> Vec<usize> {
+    numbered(log, "loading level part ")
+}
+
+/// The numbers after `prefix` in the lines of `log` that have it, in order.
+fn numbered(log: &[String], prefix: &str) -> Vec<usize> {
     log.iter()
-        .filter_map(|line| {
-            line.rsplit("loading level part ")
-                .next()
-                .filter(|_| line.contains("loading level part "))
-        })
+        .filter_map(|line| line.rsplit(prefix).next().filter(|_| line.contains(prefix)))
         .map(|n| n.trim().parse().unwrap_or_else(|_| panic!("a number in {n:?}")))
         .collect()
 }
@@ -446,10 +447,13 @@ fn the_log_keeps_only_the_newest_lines_oldest_first() {
 fn a_few_lines_are_all_kept_and_the_last_one_printed_is_among_the_last() {
     let _turn = take_turn();
     let dir = temp_dir("log-short");
+    // Its own words: the log is the whole process's, so the lines the test
+    // before printed (`loading level part 105`, ...) can be among the last
+    // five too when the test harness's own lines between them come late.
     let (report, _) = report_from_a_run(&dir, || {
         let mut err = std::io::stderr();
         for i in 0..3 {
-            writeln!(err, "loading level part {i}").unwrap();
+            writeln!(err, "loading short level part {i}").unwrap();
         }
     });
     let Some(log) = report.log() else {
@@ -458,7 +462,7 @@ fn a_few_lines_are_all_kept_and_the_last_one_printed_is_among_the_last() {
     };
     let tail = &log[log.len().saturating_sub(5)..];
     assert_eq!(
-        level_parts(tail),
+        numbered(tail, "loading short level part "),
         [0, 1, 2],
         "all three, in order, near the end: {tail:?}"
     );

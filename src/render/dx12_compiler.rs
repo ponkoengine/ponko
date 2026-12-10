@@ -24,6 +24,8 @@ use std::path::{Path, PathBuf};
 
 /// The backend options of `InstanceDescriptor::*_from_env`, with the
 /// Direct3D 12 shader compiler chosen as described in the module docs.
+/// The browser's device takes no backend options: unused on the web.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn backend_options() -> wgpu::BackendOptions {
     #[allow(unused_mut)]
     let mut options = wgpu::BackendOptions::from_env_or_default();
