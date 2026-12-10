@@ -680,11 +680,15 @@ mod mesh_levels_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod normal_map_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod path_levels_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod prompt_row_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 pub(crate) mod render_test_support;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod rich_text_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
+mod scene_levels_bench;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod see_through_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]

@@ -3149,12 +3149,6 @@
     "reason": "Unchanged check moved from levels() into keyed() (path batches pass their own cell keys); the message names the misuse and the fix as before.",
     "site": "src/three/instances.rs:343"
   },
-  "src/three/instances.rs:6a18960d55b65321": {
-    "classification": "caller-contract",
-    "construction": "assert!(!levels.is_empty(), \"instance batch requires at least one level\")",
-    "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. );     }     fn instance_level_bounds(&self, levels: &[InstanceLevel]) -> Option<(Vec3, f32)> {         assert!(!levels.is_empty(), \"instance batch requires at least one level\");",
-    "site": "src/three/instances.rs:374"
-  },
   "src/three/instances.rs:6f83d3f42e044909": {
     "classification": "caller-contract",
     "construction": "assert!( emissive.is_empty() || emissive.len() == transforms.len(), \"instance emissive strengths: {} given for {} instances; give one per instance, or none for 1 each\", emissive.len(), transforms.len() )",
@@ -3227,6 +3221,12 @@
     "reason": "Unchanged check moved from levels() into keyed() (path batches pass their own cell keys); the message names the misuse and the fix as before.",
     "site": "src/three/instances.rs:350"
   },
+  "src/three/instances.rs:f9b006c992e9fb7a": {
+    "classification": "caller-contract",
+    "construction": "assert!(!levels.is_empty(), \"instance batch requires at least one level\")",
+    "reason": "No levels given to create_instance_batch_levels or create_path_batch_levels: documented under Panics of both; the message names the requirement (unchanged, the function is now shared).",
+    "site": "src/three/instances.rs:822"
+  },
   "src/three/instances.rs:fbdeb558fc94dbc5": {
     "classification": "caller-contract",
     "construction": "assert!( m.is_finite() && m.row(3) == Vec4::W, \"instances require finite affine transforms\" )",
@@ -3292,6 +3292,12 @@
     "construction": "assert!( self.points.iter().all(|p| p.is_finite()), \"instance path {index} has a point that is not finite; give finite coordinates\" )",
     "reason": "A path point that isn't finite: documented under Panics, names the path's index and the fix; should_panic test in paths.rs.",
     "site": "src/three/paths.rs:142"
+  },
+  "src/three/paths.rs:4d46b5d83db1dca2": {
+    "classification": "caller-contract",
+    "construction": ".expect(\"path batch: a level's mesh is freed or foreign; create live meshes in this game\")",
+    "reason": "create_path_batch_levels with a freed or foreign level mesh: documented under Panics (those of create_instance_batch_levels); the message names the fix, as create_path_batch's does.",
+    "site": "src/three/paths.rs:981"
   },
   "src/three/paths.rs:534fe9525294a083": {
     "classification": "caller-contract",

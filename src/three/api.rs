@@ -1613,7 +1613,9 @@ impl Graphics {
     /// Loads a glTF model (`.glb`, or `.gltf` with its files next to it)
     /// from an [added asset source](crate::assets::Assets::add_source) or `assets/` as
     /// one [`Mesh`]: every mesh in the file's scene, where the file puts it, with its materials and their base color, normal,
-    /// occlusion-roughness-metalness and emissive maps.
+    /// occlusion-roughness-metalness and emissive maps. Of a group of levels
+    /// of detail the file authors (see [`load_mesh_levels`](Self::load_mesh_levels)),
+    /// only the first level.
     /// Loading the same file again returns the same mesh. After freeing its
     /// geometry, loading it again reuses its materials and textures, keeping
     /// edits made with [`update_material`](Self::update_material).
@@ -1657,13 +1659,19 @@ impl Graphics {
         self.load_mesh_from(path).map(|(mesh, _)| mesh)
     }
 
-    /// Loads a glTF model as [`load_mesh`](Self::load_mesh) does, with the
-    /// levels of detail `ponko cook` made of it (its `"lods"` setting in
-    /// `cook.json`): the full mesh first (the same [`Mesh`] `load_mesh`
+    /// Loads a glTF model as [`load_mesh`](Self::load_mesh) does, with its
+    /// levels of detail: the full mesh first (the same [`Mesh`] `load_mesh`
     /// returns), then each cheaper level with the same materials, and how
-    /// far each level's surface moved. A file without levels (one not
-    /// cooked, as while a game runs its source assets) gives the full mesh
-    /// alone, so the same code works before and after cooking.
+    /// far each level's surface moved. The levels are those the file
+    /// authors (a node's `MSFT_lod`, a `ponko:lod` group, or siblings named
+    /// `<name>_LOD0`, `<name>_LOD1`, ...; a level without a screen height
+    /// gets its error measured), else those `ponko cook` made of each
+    /// primitive (its `"lods"` setting in `cook.json`). A model of several
+    /// parts leaves out, at each level, the parts no larger than its error,
+    /// and gets further levels that leave out ever larger parts, up to half
+    /// its size (never its largest part). A file of one part without levels
+    /// (one not cooked, as while a game runs its source assets) gives the
+    /// full mesh alone, so the same code works before and after cooking.
     /// [`MeshLevels::lod_group`](crate::render::MeshLevels::lod_group)
     /// turns them into a [`LodGroup`](crate::render::LodGroup) with
     /// switch distances worked out from each level's error and the mesh's

@@ -4450,6 +4450,7 @@ pub fn ponko::gfx::Graphics::try_create_mipmapped_render_target(&mut self, u32, 
 pub fn ponko::gfx::Graphics::try_create_render_target(&mut self, u32, u32) -> core::result::Result<ponko::render::RenderTarget, ponko::error::Error>
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::create_path_batch(&mut self, ponko::render::Mesh, &[ponko::render::InstancePath], &[ponko::render::PathMotion], &[ponko::color::Color], ponko::render::InstanceBatchOptions) -> ponko::render::InstanceBatch
+pub fn ponko::gfx::Graphics::create_path_batch_levels(&mut self, &[ponko::render::InstanceLevel], &[ponko::render::InstancePath], &[ponko::render::PathMotion], &[ponko::color::Color], ponko::render::InstanceBatchOptions) -> ponko::render::InstanceBatch
 pub fn ponko::gfx::Graphics::instance_path_motion(&self, ponko::render::InstanceBatch, usize) -> core::option::Option<ponko::render::PathMotion>
 pub fn ponko::gfx::Graphics::instance_path_time(&self, ponko::render::InstanceBatch) -> core::option::Option<f64>
 pub fn ponko::gfx::Graphics::set_instance_path_motion(&mut self, ponko::render::InstanceBatch, usize, &[ponko::render::PathMotion]) -> bool

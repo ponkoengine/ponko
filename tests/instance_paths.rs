@@ -377,3 +377,62 @@ fn the_path_instances_example_runs_headless() {
         })
         .run_headless(3);
 }
+
+fn levels(near: ponko::render::Mesh, far: ponko::render::Mesh) -> [ponko::render::InstanceLevel; 2] {
+    let level = |mesh, min_distance, max_distance| ponko::render::InstanceLevel {
+        mesh,
+        min_distance,
+        max_distance,
+        camera: true,
+        shadows: true,
+    };
+    [level(near, 0.0, 50.0), level(far, 50.0, f32::INFINITY)]
+}
+
+/// A path batch of levels moves its instances as one of one mesh does:
+/// the levels change what is drawn, not where.
+#[test]
+fn a_path_batch_of_levels_places_its_instances_as_one_of_one_mesh() {
+    Game::new("paths", 1, 1).run_headless(3, |ctx| {
+        let (near, far) = (cube(ctx), cube(ctx));
+        let motion = [PathMotion::new(0, 10.0, 5.0), PathMotion::new(0, 60.0, -2.0)];
+        let plain = ctx
+            .gfx
+            .create_path_batch(near, &[road()], &motion, &[], Default::default());
+        let leveled = ctx
+            .gfx
+            .create_path_batch_levels(&levels(near, far), &[road()], &motion, &[], Default::default());
+        assert_eq!(ctx.gfx.instance_batch_len(leveled), Some(2));
+        for t in [0.0, 1.5, 7.0] {
+            assert!(ctx.gfx.set_instance_path_time(plain, t));
+            assert!(ctx.gfx.set_instance_path_time(leveled, t));
+            for i in 0..2 {
+                assert_eq!(
+                    position(ctx, plain, i),
+                    position(ctx, leveled, i),
+                    "{t} s, instance {i}"
+                );
+            }
+        }
+    });
+}
+
+#[test]
+#[should_panic(expected = "path batch: a level's mesh is freed or foreign; create live meshes in this game")]
+fn a_path_batch_of_a_freed_level_is_refused() {
+    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+        let (near, far) = (cube(ctx), cube(ctx));
+        ctx.gfx.free(far);
+        ctx.gfx
+            .create_path_batch_levels(&levels(near, far), &[road()], &[], &[], Default::default());
+    });
+}
+
+#[test]
+#[should_panic(expected = "instance batch requires at least one level")]
+fn a_path_batch_of_no_levels_is_refused() {
+    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+        ctx.gfx
+            .create_path_batch_levels(&[], &[road()], &[], &[], Default::default());
+    });
+}
