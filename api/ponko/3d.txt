@@ -13240,6 +13240,7 @@ pub ponko::render::MaterialDesc::texture: core::option::Option<ponko::texture::T
 pub ponko::render::MaterialDesc::texture_transform: ponko::render::TextureTransform
 pub ponko::render::MaterialDesc::texture_transform_overrides: ponko::render::TextureTransformOverrides
 pub ponko::render::MaterialDesc::unlit: bool
+pub ponko::render::MaterialDesc::weathering: f32
 impl ponko::render::MaterialDesc
 pub fn ponko::render::MaterialDesc::color(ponko::color::Color) -> Self
 pub fn ponko::render::MaterialDesc::texture_transform_for(&self, ponko::render::TextureMap) -> ponko::render::TextureTransform
@@ -13266,6 +13267,7 @@ pub fn ponko::render::MaterialDesc::with_stencil(self, impl core::convert::Into<
 pub fn ponko::render::MaterialDesc::with_texture(self, impl core::convert::Into<core::option::Option<ponko::texture::Texture>>) -> Self
 pub fn ponko::render::MaterialDesc::with_texture_transform(self, ponko::render::TextureTransform) -> Self
 pub fn ponko::render::MaterialDesc::with_unlit(self, bool) -> Self
+pub fn ponko::render::MaterialDesc::with_weathering(self, f32) -> Self
 impl core::clone::Clone for ponko::render::MaterialDesc
 pub fn ponko::render::MaterialDesc::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::render::MaterialDesc
@@ -13718,11 +13720,15 @@ pub ponko::render::Precipitation::build_up: f32
 pub ponko::render::Precipitation::color: ponko::color::Color
 pub ponko::render::Precipitation::count: u32
 pub ponko::render::Precipitation::cover: core::option::Option<ponko::render::PrecipitationCover>
+pub ponko::render::Precipitation::distant_radius: f32
 pub ponko::render::Precipitation::dry_up: f32
 pub ponko::render::Precipitation::fade: f32
 pub ponko::render::Precipitation::fall_speed: f32
+pub ponko::render::Precipitation::ground: f32
+pub ponko::render::Precipitation::height_fade: glam::f32::vec2::Vec2
 pub ponko::render::Precipitation::intensity: f32
 pub ponko::render::Precipitation::kind: ponko::render::PrecipitationKind
+pub ponko::render::Precipitation::map: core::option::Option<ponko::render::PrecipitationMap>
 pub ponko::render::Precipitation::radius: f32
 pub ponko::render::Precipitation::size: glam::f32::vec2::Vec2
 pub ponko::render::Precipitation::sway: f32
@@ -13735,11 +13741,15 @@ pub fn ponko::render::Precipitation::with_build_up(self, f32) -> Self
 pub fn ponko::render::Precipitation::with_color(self, ponko::color::Color) -> Self
 pub fn ponko::render::Precipitation::with_count(self, u32) -> Self
 pub fn ponko::render::Precipitation::with_cover(self, impl core::convert::Into<core::option::Option<ponko::render::PrecipitationCover>>) -> Self
+pub fn ponko::render::Precipitation::with_distant_radius(self, f32) -> Self
 pub fn ponko::render::Precipitation::with_dry_up(self, f32) -> Self
 pub fn ponko::render::Precipitation::with_fade(self, f32) -> Self
 pub fn ponko::render::Precipitation::with_fall_speed(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_ground(self, f32) -> Self
+pub fn ponko::render::Precipitation::with_height_fade(self, glam::f32::vec2::Vec2) -> Self
 pub fn ponko::render::Precipitation::with_intensity(self, f32) -> Self
 pub fn ponko::render::Precipitation::with_kind(self, ponko::render::PrecipitationKind) -> Self
+pub fn ponko::render::Precipitation::with_map(self, impl core::convert::Into<core::option::Option<ponko::render::PrecipitationMap>>) -> Self
 pub fn ponko::render::Precipitation::with_radius(self, f32) -> Self
 pub fn ponko::render::Precipitation::with_size(self, glam::f32::vec2::Vec2) -> Self
 pub fn ponko::render::Precipitation::with_sway(self, f32) -> Self
@@ -13772,6 +13782,22 @@ pub fn ponko::render::PrecipitationCover::eq(&self, &Self) -> bool
 impl core::fmt::Debug for ponko::render::PrecipitationCover
 pub fn ponko::render::PrecipitationCover::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for ponko::render::PrecipitationCover
+#[non_exhaustive] pub struct ponko::render::PrecipitationMap
+pub ponko::render::PrecipitationMap::amounts: alloc::rcs::arc::Arc<[f32]>
+pub ponko::render::PrecipitationMap::columns: u32
+pub ponko::render::PrecipitationMap::corner: glam::f32::vec2::Vec2
+pub ponko::render::PrecipitationMap::spacing: f32
+impl ponko::render::PrecipitationMap
+pub fn ponko::render::PrecipitationMap::amount_at(&self, glam::f32::vec2::Vec2) -> f32
+pub fn ponko::render::PrecipitationMap::new(glam::f32::vec2::Vec2, f32, u32, impl core::convert::Into<alloc::rcs::arc::Arc<[f32]>>) -> Self
+pub fn ponko::render::PrecipitationMap::rows(&self) -> u32
+impl core::clone::Clone for ponko::render::PrecipitationMap
+pub fn ponko::render::PrecipitationMap::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::render::PrecipitationMap
+pub fn ponko::render::PrecipitationMap::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::render::PrecipitationMap
+pub fn ponko::render::PrecipitationMap::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::render::PrecipitationMap
 pub struct ponko::render::QualityAutotune
 pub ponko::render::QualityAutotune::max_render_scale: f32
 pub ponko::render::QualityAutotune::max_shadow_resolution: u32
@@ -16140,6 +16166,7 @@ pub ponko::terrain::TerrainMaterialDesc::layers: ponko::terrain::TextureArray
 pub ponko::terrain::TerrainMaterialDesc::normal_strength: f32
 pub ponko::terrain::TerrainMaterialDesc::normals: core::option::Option<ponko::terrain::TextureArray>
 pub ponko::terrain::TerrainMaterialDesc::roughness: f32
+pub ponko::terrain::TerrainMaterialDesc::weathering: f32
 pub ponko::terrain::TerrainMaterialDesc::weights: ponko::terrain::TextureArray
 pub ponko::terrain::TerrainMaterialDesc::weights_corner: glam::f32::vec2::Vec2
 pub ponko::terrain::TerrainMaterialDesc::weights_size: glam::f32::vec2::Vec2
@@ -16149,6 +16176,7 @@ pub fn ponko::terrain::TerrainMaterialDesc::with_layer_size(self, [f32; 8]) -> S
 pub fn ponko::terrain::TerrainMaterialDesc::with_normal_strength(self, f32) -> Self
 pub fn ponko::terrain::TerrainMaterialDesc::with_normals(self, impl core::convert::Into<core::option::Option<ponko::terrain::TextureArray>>) -> Self
 pub fn ponko::terrain::TerrainMaterialDesc::with_roughness(self, f32) -> Self
+pub fn ponko::terrain::TerrainMaterialDesc::with_weathering(self, f32) -> Self
 impl core::clone::Clone for ponko::terrain::TerrainMaterialDesc
 pub fn ponko::terrain::TerrainMaterialDesc::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::terrain::TerrainMaterialDesc

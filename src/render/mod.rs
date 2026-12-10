@@ -843,7 +843,9 @@ pub use crate::three::{ExtractionBench, ExtractionSample};
 #[cfg(feature = "3d")]
 pub use crate::three::{InstanceCell, InstanceCellData};
 #[cfg(feature = "3d")]
-pub use crate::three::{MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, Weather};
+pub use crate::three::{
+    MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, PrecipitationMap, Weather,
+};
 #[cfg(feature = "3d")]
 pub use crate::three::{MaterialLayers, Transmission};
 #[cfg(all(feature = "mesh-simplify", not(target_arch = "wasm32")))]

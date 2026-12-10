@@ -3371,11 +3371,23 @@
     "reason": "The message names the misuse (a cell size that isn't a positive number) and the fix; documented under Panics.",
     "site": "src/three/precipitation.rs:359"
   },
+  "src/three/precipitation.rs:b17ebcfea70f8527": {
+    "classification": "caller-contract",
+    "construction": "assert!( columns > 0 && !amounts.is_empty() && amounts.len() % columns as usize == 0, \"PrecipitationMap::new: {} amounts don't make whole rows of {columns} columns; give columns * rows amounts, row by row\", amounts.len() )",
+    "reason": "The message names the misuse (amounts that don't fill whole rows of columns) and the fix; documented under Panics.",
+    "site": "src/three/precipitation.rs:543"
+  },
   "src/three/precipitation.rs:d67d4adf14d04175": {
     "classification": "caller-contract",
     "construction": "assert!( columns > 0 && !heights.is_empty() && heights.len() % columns as usize == 0, \"PrecipitationCover::new: {} heights don't make whole rows of {columns} columns; give columns * rows heights, row by row\", heights.len() )",
     "reason": "The message names the misuse (heights that don't fill whole rows of columns) and the fix; documented under Panics.",
     "site": "src/three/precipitation.rs:354"
+  },
+  "src/three/precipitation.rs:d77e78eb67563a92": {
+    "classification": "caller-contract",
+    "construction": "assert!( spacing.is_finite() && spacing > 0.0, \"PrecipitationMap::new: spacing must be a positive number of metres, not {spacing}\" )",
+    "reason": "The message names the misuse (a spacing that isn't a positive number) and the fix; documented under Panics.",
+    "site": "src/three/precipitation.rs:548"
   },
   "src/three/probe.rs:55dabbee8bfaf9db": {
     "classification": "invariant",
