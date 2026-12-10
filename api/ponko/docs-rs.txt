@@ -5181,7 +5181,6 @@ pub fn ponko::gfx::Graphics::set_text_shaping(&mut self, ponko::text::TextShapin
 pub fn ponko::gfx::Graphics::set_texture_filter(&mut self, ponko::texture::Texture, ponko::texture::TextureFilter)
 pub fn ponko::gfx::Graphics::set_texture_mip_limit(&mut self, u32)
 pub fn ponko::gfx::Graphics::set_vsync(&mut self, bool)
-pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::sprite_count(&self) -> usize
 pub fn ponko::gfx::Graphics::text_image(&mut self, &str, ponko::text::Font, f32, ponko::color::Color) -> ponko::text::TextImage
 pub fn ponko::gfx::Graphics::text_shaping(&self) -> ponko::text::TextShaping
@@ -5198,11 +5197,15 @@ pub fn ponko::gfx::Graphics::video_memory(&self) -> core::option::Option<ponko::
 pub fn ponko::gfx::Graphics::vsync(&self) -> bool
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::add_instance_cell(&mut self, ponko::render::InstanceBatch, &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color]) -> ponko::render::InstanceCell
+pub fn ponko::gfx::Graphics::instance_cell_custom(&self, ponko::render::InstanceCell, usize) -> core::option::Option<glam::f32::sse2::vec4::Vec4>
 pub fn ponko::gfx::Graphics::instance_cell_emissive(&self, ponko::render::InstanceCell, usize) -> core::option::Option<f32>
 pub fn ponko::gfx::Graphics::instance_cell_len(&self, ponko::render::InstanceCell) -> core::option::Option<usize>
 pub fn ponko::gfx::Graphics::instance_cell_state(&self, ponko::render::InstanceCell) -> ponko::streaming::AssetState
+pub fn ponko::gfx::Graphics::instance_cell_transform(&self, ponko::render::InstanceCell, usize) -> core::option::Option<glam::f32::sse2::mat4::Mat4>
 pub fn ponko::gfx::Graphics::replace_instance_cell(&mut self, ponko::render::InstanceCell, &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color]) -> bool
+pub fn ponko::gfx::Graphics::set_instance_cell_custom(&mut self, ponko::render::InstanceCell, usize, &[glam::f32::sse2::vec4::Vec4]) -> bool
 pub fn ponko::gfx::Graphics::set_instance_cell_emissive(&mut self, ponko::render::InstanceCell, usize, &[f32]) -> bool
+pub fn ponko::gfx::Graphics::set_instance_cell_transforms(&mut self, ponko::render::InstanceCell, usize, &[glam::f32::sse2::mat4::Mat4]) -> bool
 pub fn ponko::gfx::Graphics::stream_instance_cell(&mut self, ponko::render::InstanceBatch, ponko::streaming::Job<ponko::render::InstanceCellData>) -> ponko::render::InstanceCell
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::ambient_light2d(&self) -> core::option::Option<ponko::color::Color>
@@ -5263,9 +5266,13 @@ impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::create_instance_batch(&mut self, ponko::render::Mesh, &[glam::f32::sse2::mat4::Mat4], ponko::render::InstanceBatchOptions) -> ponko::render::InstanceBatch
 pub fn ponko::gfx::Graphics::create_instance_batch_levels(&mut self, &[ponko::render::InstanceLevel], &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color], ponko::render::InstanceBatchOptions) -> ponko::render::InstanceBatch
 pub fn ponko::gfx::Graphics::instance_batch_len(&self, ponko::render::InstanceBatch) -> core::option::Option<usize>
+pub fn ponko::gfx::Graphics::instance_custom(&self, ponko::render::InstanceBatch, usize) -> core::option::Option<glam::f32::sse2::vec4::Vec4>
 pub fn ponko::gfx::Graphics::instance_emissive(&self, ponko::render::InstanceBatch, usize) -> core::option::Option<f32>
+pub fn ponko::gfx::Graphics::instance_transform(&self, ponko::render::InstanceBatch, usize) -> core::option::Option<glam::f32::sse2::mat4::Mat4>
 pub fn ponko::gfx::Graphics::set_instance_batch_culling(&mut self, ponko::render::InstanceBatch, ponko::render::BatchCulling) -> bool
+pub fn ponko::gfx::Graphics::set_instance_custom(&mut self, ponko::render::InstanceBatch, usize, &[glam::f32::sse2::vec4::Vec4]) -> bool
 pub fn ponko::gfx::Graphics::set_instance_emissive(&mut self, ponko::render::InstanceBatch, usize, &[f32]) -> bool
+pub fn ponko::gfx::Graphics::set_instance_transforms(&mut self, ponko::render::InstanceBatch, usize, &[glam::f32::sse2::mat4::Mat4]) -> bool
 pub fn ponko::gfx::Graphics::update_instance_batch(&mut self, ponko::render::InstanceBatch, &[glam::f32::sse2::mat4::Mat4]) -> bool
 pub fn ponko::gfx::Graphics::update_instance_batch_colors(&mut self, ponko::render::InstanceBatch, &[glam::f32::sse2::mat4::Mat4], &[ponko::color::Color]) -> bool
 impl ponko::gfx::Graphics
@@ -5297,6 +5304,7 @@ pub fn ponko::gfx::Graphics::reset_temporal_history(&mut self)
 pub fn ponko::gfx::Graphics::save_pipeline_cache(&self) -> core::io::error::Result<usize>
 pub fn ponko::gfx::Graphics::set_material_globals(&mut self, [glam::f32::sse2::vec4::Vec4; 16])
 pub fn ponko::gfx::Graphics::set_mesh_shadows(&mut self, ponko::render::Mesh, bool)
+pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::try_create_material(&mut self, ponko::render::MaterialDesc) -> core::result::Result<ponko::render::Material, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_mesh(&mut self, &ponko::render::MeshData, ponko::render::Material) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_plain_mesh(&mut self, &ponko::render::MeshData) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
@@ -14742,6 +14750,7 @@ pub fn ponko::render::InstanceCellData::is_empty(&self) -> bool
 pub fn ponko::render::InstanceCellData::len(&self) -> usize
 pub fn ponko::render::InstanceCellData::new(alloc::vec::Vec<glam::f32::sse2::mat4::Mat4>) -> Self
 pub fn ponko::render::InstanceCellData::with_colors(self, alloc::vec::Vec<ponko::color::Color>) -> Self
+pub fn ponko::render::InstanceCellData::with_custom(self, alloc::vec::Vec<glam::f32::sse2::vec4::Vec4>) -> Self
 pub fn ponko::render::InstanceCellData::with_emissive(self, alloc::vec::Vec<f32>) -> Self
 impl core::clone::Clone for ponko::render::InstanceCellData
 pub fn ponko::render::InstanceCellData::clone(&self) -> Self
