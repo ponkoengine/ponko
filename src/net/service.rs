@@ -302,18 +302,31 @@ impl Networking {
     /// [`Net::set_input`] on the lockstep session.
     ///
     /// # Panics
-    /// If the encoded input exceeds [`Net::input_limit`], serialization fails,
-    /// or the server-ordered input queue is full.
+    /// If serialization fails, or the encoded input exceeds
+    /// [`Net::input_limit`].
     pub fn set_input<T: Serialize>(&mut self, input: &T) {
         self.lockstep.set_input(input);
     }
     /// [`Net::set_input_bytes`] on the lockstep session.
     ///
     /// # Panics
-    /// If `input` exceeds [`Net::input_limit`] or the server-ordered input queue
-    /// is full. Use [`Net::try_set_input_bytes`] to handle either case.
+    /// If `input` exceeds [`Net::input_limit`]. Use
+    /// [`try_set_input_bytes`](Self::try_set_input_bytes) to handle that.
     pub fn set_input_bytes(&mut self, input: &[u8]) {
         self.lockstep.set_input_bytes(input);
+    }
+    /// [`Net::try_set_input_bytes`] on the lockstep session.
+    ///
+    /// # Errors
+    /// As [`Net::try_set_input_bytes`]: the input is too large, or earlier
+    /// inputs still wait for the server.
+    pub fn try_set_input_bytes(&mut self, input: &[u8]) -> std::io::Result<()> {
+        self.lockstep.try_set_input_bytes(input)
+    }
+    /// [`Net::input_limit`] of the lockstep session.
+    #[must_use]
+    pub fn input_limit(&self) -> usize {
+        self.lockstep.input_limit()
     }
     /// [`Net::input`] of the lockstep session.
     ///
