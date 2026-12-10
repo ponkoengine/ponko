@@ -2927,6 +2927,75 @@ impl Renderer {
         id
     }
 
+    /// Uploads an RGBA8 (sRGB) texture with its whole mip chain, made by
+    /// the caller (`chain`: the full size, then each level half as large,
+    /// down to 1 × 1), and returns its id. 3D materials use these mips
+    /// instead of making their own on the GPU (a copy, a pass per level
+    /// and a submit), which for many small textures made a frame (terrain
+    /// tiles) costs far more than writing the levels.
+    #[cfg(feature = "3d")]
+    pub fn create_texture_with_mips(&mut self, width: u32, height: u32, chain: &[u8]) -> u32 {
+        let mut timed = self.begin_created_upload();
+        let levels = super::mips::levels(width, height);
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("texture with mipmaps"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: levels,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+            view_formats: self.image_view_formats,
+        });
+        let (mut w, mut h, mut at) = (width, height, 0);
+        for level in 0..levels {
+            let bytes = (w * h * 4) as usize;
+            let Some(pixels) = chain.get(at..at + bytes) else { break };
+            self.queue.uploading(Upload::Textures).write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: level,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * w),
+                    rows_per_image: Some(h),
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+            );
+            at += bytes;
+            (w, h) = ((w / 2).max(1), (h / 2).max(1));
+            // Only the full-size level is timed: each timed copy is a
+            // submission of its own, and the smaller levels (a third of the
+            // bytes together) join the frame's batched writes instead.
+            self.end_created_upload(timed);
+            timed = false;
+        }
+        let bind_group = self.sprite_bind_group(&texture, false);
+        let id = self.textures.add(GpuTexture {
+            bind_group,
+            texture,
+            nearest: false,
+            // Its colour mips are made: none to make for a material.
+            mips: Some(false),
+        });
+        let full = (width * height * 4) as usize;
+        self.texture_alpha
+            .created(id, width, height, &chain[..full.min(chain.len())]);
+        id
+    }
+
     /// The block-compressed formats this device samples.
     #[cfg(feature = "compressed-textures")]
     pub fn compressed_formats(&self) -> crate::compressed::GpuFormats {

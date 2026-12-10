@@ -1619,7 +1619,9 @@ impl Graphics {
     /// Loads a glTF model (`.glb`, or `.gltf` with its files next to it)
     /// from an [added asset source](crate::assets::Assets::add_source) or `assets/` as
     /// one [`Mesh`]: every mesh in the file's scene, where the file puts it, with its materials and their base color, normal,
-    /// occlusion-roughness-metalness and emissive maps.
+    /// occlusion-roughness-metalness and emissive maps. Of a group of levels
+    /// of detail the file authors (see [`load_mesh_levels`](Self::load_mesh_levels)),
+    /// only the first level.
     /// Loading the same file again returns the same mesh. After freeing its
     /// geometry, loading it again reuses its materials and textures, keeping
     /// edits made with [`update_material`](Self::update_material).
@@ -1663,13 +1665,19 @@ impl Graphics {
         self.load_mesh_from(path).map(|(mesh, _)| mesh)
     }
 
-    /// Loads a glTF model as [`load_mesh`](Self::load_mesh) does, with the
-    /// levels of detail `ponko cook` made of it (its `"lods"` setting in
-    /// `cook.json`): the full mesh first (the same [`Mesh`] `load_mesh`
+    /// Loads a glTF model as [`load_mesh`](Self::load_mesh) does, with its
+    /// levels of detail: the full mesh first (the same [`Mesh`] `load_mesh`
     /// returns), then each cheaper level with the same materials, and how
-    /// far each level's surface moved. A file without levels (one not
-    /// cooked, as while a game runs its source assets) gives the full mesh
-    /// alone, so the same code works before and after cooking.
+    /// far each level's surface moved. The levels are those the file
+    /// authors (a node's `MSFT_lod`, a `ponko:lod` group, or siblings named
+    /// `<name>_LOD0`, `<name>_LOD1`, ...; a level without a screen height
+    /// gets its error measured), else those `ponko cook` made of each
+    /// primitive (its `"lods"` setting in `cook.json`). A model of several
+    /// parts leaves out, at each level, the parts no larger than its error,
+    /// and gets further levels that leave out ever larger parts, up to half
+    /// its size (never its largest part). A file of one part without levels
+    /// (one not cooked, as while a game runs its source assets) gives the
+    /// full mesh alone, so the same code works before and after cooking.
     /// [`MeshLevels::lod_group`](crate::render::MeshLevels::lod_group)
     /// turns them into a [`LodGroup`](crate::render::LodGroup) with
     /// switch distances worked out from each level's error and the mesh's
@@ -2918,6 +2926,7 @@ impl Ctx {
             lod: self.scene3d.lod,
             dt: self.time.frame_dt(),
             fallback,
+            relative: self.gfx.camera_relative,
         };
         let (cameras_views, icon_views) = views.split_at_mut(count);
         for (view, camera) in cameras_views.iter_mut().zip(cameras.clone()) {
@@ -3394,6 +3403,9 @@ pub(crate) fn collect_window_views(
         // The main frame's local light shadows (planned for every camera).
         frame.lights.share_shadows(&main.lights);
         let camera = super::view_model::without_view_model(&view.camera, settings.view_model.as_ref());
+        // Camera-relative rendering measures each view from a render
+        // origin near its own camera, as the main view is.
+        frame.camera_relative = main.camera_relative;
         frame.collect(world, assets, skins, &camera, &lighting);
         frame.lights.share_with_view(&main.lights);
         frame.light_views = main.light_views;
@@ -3429,6 +3441,10 @@ struct FillView<'a> {
     lod: super::LodSettings,
     dt: f32,
     fallback: Option<Material>,
+    /// Camera-relative rendering is on (`Graphics::set_camera_relative`):
+    /// each view of the game's world is measured from a render origin
+    /// near its own camera (an icon's world is its own, and isn't).
+    relative: bool,
 }
 
 impl FillView<'_> {
@@ -3464,6 +3480,7 @@ impl FillView<'_> {
         // world is its own, and compares every model.
         view.frame.follow_changes(!isolated);
         view.frame.hold_changes(if isolated { 0 } else { TARGET_VIEW_HOLD });
+        view.frame.camera_relative = self.relative && !isolated;
         view.frame.collect(world, self.assets, self.skins, &eye, self.lighting);
         view.target = camera.target.texture.id;
         view.size = size;
@@ -3487,6 +3504,21 @@ impl FillView<'_> {
         view.view_proj = match camera.clip_plane {
             Some(plane) => super::target::oblique(eye.view_proj(), eye.view(), plane),
             None => eye.view_proj(),
+        };
+        // The same measured from the render origin: built from the
+        // camera's position less it (exact), with the clip plane moved
+        // by it, not restated from `view_proj`.
+        let origin = view.frame.render_origin;
+        view.relative_view_proj = if origin == Vec3::ZERO {
+            view.view_proj
+        } else {
+            let near = super::collect::camera_from(&eye, origin);
+            match camera.clip_plane {
+                Some(plane) => {
+                    super::target::oblique(near.view_proj(), near.view(), super::target::plane_from(plane, origin))
+                }
+                None => near.view_proj(),
+            }
         };
     }
 }

@@ -437,13 +437,22 @@ fn a_client_too_far_behind_is_dropped_and_rejoins_its_slot() {
 
 #[test]
 fn sixty_four_players_stay_in_step() {
-    let players = 64;
+    players_stay_in_step(64, 300, 5);
+}
+
+/// More players than 64, half the most a server takes.
+#[test]
+fn a_hundred_and_twenty_eight_players_stay_in_step() {
+    players_stay_in_step(128, 240, 8);
+}
+
+fn players_stay_in_step(players: usize, end: u64, order_every: u64) {
     let options = ServeOptions::default().with_dedicated(true).with_max_players(players);
     let link = LoopbackLink::new()
         .delay(Duration::from_millis(5))
         .jitter(Duration::from_millis(5));
     let nets = Net::serve_loopback(players, options, link);
-    let seen = run(nets, vec![plan(60, 300, 5); players + 1]);
+    let seen = run(nets, vec![plan(60, end, order_every); players + 1]);
     assert_same_worlds(&seen);
     assert_orders_ran_once(&seen);
     let mut slots: Vec<usize> = seen[1..].iter().map(|s| s.player).collect();

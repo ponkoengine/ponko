@@ -560,6 +560,14 @@ impl Heightfield {
         }
     }
 
+    /// [`new`](Self::new) keeping `heights` instead of copying them; for
+    /// heights the caller checked already.
+    pub(crate) fn from_vec(heights: Vec<f32>, size: f32) -> Self {
+        let n = (heights.len() as f64).sqrt() as usize;
+        debug_assert!(n >= 2 && n * n == heights.len() && size > 0.0);
+        Self { heights, n, size }
+    }
+
     /// How wide the tile is.
     ///
     /// ```

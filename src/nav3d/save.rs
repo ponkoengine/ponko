@@ -18,10 +18,13 @@
 //! | 5 `f32`, 2 `u32` | the layout: origin (3), tile width, tile height, most tiles, most polygons |
 //! | `u32`, then per tile | tile count; byte length and the tile's bytes |
 //! | `u32`, then per layer | layer count (0 unless carving); tile x, y, layer (`i32`), bounds min and max (6 `f32`), byte length and the layer's bytes |
+//! | 3 `f32` | where the mesh's own zero is in the coordinates it was baked from (since version 2) |
 //! | 32 bytes | SHA-256 of everything before it |
 //!
 //! The version is read before anything else, so a file from another version
 //! is refused by name instead of being misread, whatever its body looks like.
+//! Version 1 files (without the mesh's zero, which was always zero then)
+//! still load.
 //! Every count is checked against the bytes left before it allocates, every
 //! tile is validated by the backend's tile reader (which checks each index a
 //! query follows) and every layer is decoded and checked against its entry.
@@ -35,8 +38,11 @@ use navmesh_rs::detour::{self, content_hash};
 use navmesh_rs::{Limits, Workspace, tilecache};
 
 const MAGIC: &[u8; 8] = b"PONKONAV";
-/// Version 1: the layout above.
-const VERSION: u32 = 1;
+/// Version 2: the layout above. Version 1 is the same without the mesh's
+/// zero, and still loads.
+const VERSION: u32 = 2;
+/// The oldest version that loads.
+const OLDEST: u32 = 1;
 /// Counted into [`NavMesh3D::hash_inputs`]: raise it when a change to the baker
 /// changes what a bake of the same inputs makes, so files baked before it
 /// no longer match.
@@ -364,6 +370,7 @@ impl NavState {
             out.put_vec3(l.max.to_array());
             out.put_blob(&l.data);
         }
+        out.put_vec3(self.origin.to_array());
         let checksum = content_hash(&out);
         out.extend_from_slice(&checksum);
         out
@@ -375,8 +382,8 @@ impl NavState {
             return Err(bad("not a navmesh file (made by NavMesh3D::to_bytes)"));
         }
         let version = head.u32()?;
-        if version != VERSION {
-            let (which, advice) = if version < VERSION {
+        if !(OLDEST..=VERSION).contains(&version) {
+            let (which, advice) = if version < OLDEST {
                 ("an older", "bake it again")
             } else {
                 ("a newer", "update the engine, or bake it again")
@@ -471,11 +478,20 @@ impl NavState {
                 baked: None,
             });
         }
+        let origin = if version >= 2 {
+            let origin = Vec3::from_array(r.vec3()?);
+            if !origin.is_finite() {
+                return Err(bad("its mesh's zero is not a finite point"));
+            }
+            origin
+        } else {
+            Vec3::ZERO
+        };
         if r.left() != 0 {
             return Err(bad("it has bytes past its end"));
         }
         let cache = settings.carving.then(|| LayerCache::new(&settings, layers));
-        Ok(NavState::assemble(mesh, settings, cache, input_hash))
+        Ok(NavState::assemble(mesh, settings, cache, input_hash, origin))
     }
 }
 
@@ -590,20 +606,54 @@ mod tests {
     fn the_file_starts_with_its_magic_and_version() {
         let file = file(false);
         assert_eq!(&file[..8], b"PONKONAV");
-        assert_eq!(file[8..12], 1u32.to_le_bytes());
+        assert_eq!(file[8..12], 2u32.to_le_bytes());
+    }
+
+    #[test]
+    fn a_far_bake_saved_and_loaded_keeps_its_zero_and_answers_where_it_was_baked() {
+        let at = Vec3::new(200_100.0, 0.0, -150_000.0);
+        let source = NavSource::from_mesh(&MeshData::plane(20.0), Transform3D::at(at));
+        let nav = NavMesh3D::bake(&[source], NavBakeSettings::default()).unwrap();
+        let loaded = NavMesh3D::from_bytes(&nav.to_bytes()).unwrap();
+        assert_eq!(
+            loaded.state.as_ref().unwrap().origin,
+            nav.state.as_ref().unwrap().origin
+        );
+        let (from, to) = (at + Vec3::new(-5.0, 0.0, 0.0), at + Vec3::new(5.0, 0.0, 0.0));
+        assert_eq!(loaded.find_path(from, to), nav.find_path(from, to));
+        assert!(loaded.find_path(from, to).is_some());
+    }
+
+    #[test]
+    fn a_version_1_file_loads_with_its_mesh_at_zero() {
+        // Version 1 is version 2 without the mesh's zero at the end.
+        let file = file(false);
+        let body = body(&file);
+        let mut old = MAGIC.to_vec();
+        old.put_u32(1);
+        old.extend_from_slice(&body[..body.len() - 12]);
+        let checksum = content_hash(&old);
+        old.extend_from_slice(&checksum);
+        let loaded = NavMesh3D::from_bytes(&old).unwrap();
+        assert_eq!(loaded.state.as_ref().unwrap().origin, Vec3::ZERO);
+        assert!(
+            loaded
+                .find_path(Vec3::new(-5.0, 0.0, -5.0), Vec3::new(5.0, 0.0, -5.0))
+                .is_some()
+        );
     }
 
     #[test]
     fn a_file_of_another_version_is_refused_by_name_whatever_follows() {
         let mut file = file(false);
-        for (version, which) in [(0u32, "an older"), (2, "a newer"), (u32::MAX, "a newer")] {
+        for (version, which) in [(0u32, "an older"), (3, "a newer"), (u32::MAX, "a newer")] {
             file[8..12].copy_from_slice(&version.to_le_bytes());
             let message = refused(&file);
             assert!(
                 message.contains(&format!("format version {version}")) && message.contains(which),
                 "{message}"
             );
-            assert!(message.contains("reads version 1"), "{message}");
+            assert!(message.contains("reads version 2"), "{message}");
             // Not misread: the same version with garbage after it never gets
             // as far as its body.
             let message = refused(&file[..12]);

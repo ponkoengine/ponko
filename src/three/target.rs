@@ -492,6 +492,13 @@ pub(crate) fn oblique(view_proj: Mat4, view: Mat4, plane: Vec4) -> Mat4 {
     Mat4::from_cols_array_2d(&rows).transpose() * view
 }
 
+/// `plane` (`n · p + d >= 0` kept) measured from `origin`: the same plane
+/// for points `p - origin`, its distance worked out in `f64`.
+pub(crate) fn plane_from(plane: Vec4, origin: Vec3) -> Vec4 {
+    let d = f64::from(plane.w) + plane.truncate().as_dvec3().dot(origin.as_dvec3());
+    plane.truncate().extend(d as f32)
+}
+
 /// Whether `p` is on the kept side of `plane`.
 #[cfg(test)]
 fn kept(plane: Vec4, p: Vec3) -> bool {

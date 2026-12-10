@@ -140,7 +140,7 @@ impl Renderer3D {
         let gi_frame = frame.gi.as_deref().filter(|_| self.frame_sources.gi);
         {
             crate::profile_scope!("render/prepare/gi");
-            self.prepare_gi(device, queue, gi_frame);
+            self.prepare_gi(device, queue, gi_frame, view.origin);
         }
         // A reload changes every view's shading: each window view drops
         // its history too, the next time it draws.
@@ -869,7 +869,15 @@ impl Renderer3D {
 
     /// Step 2: global illumination's probes, made when first on and bound to
     /// every frame (again when their atlas is remade).
-    fn prepare_gi(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, gi_frame: Option<&crate::three::gi::GiFrame>) {
+    /// `origin`: the main view's render origin (camera-relative rendering;
+    /// zero with it off), which the probes' views are measured from too.
+    fn prepare_gi(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        gi_frame: Option<&crate::three::gi::GiFrame>,
+        origin: Vec3,
+    ) {
         // Global illumination: the probes are made when first on, and their
         // atlas bound to every frame (again when it's remade).
         if let Some(g) = gi_frame {
@@ -892,7 +900,7 @@ impl Renderer3D {
             let mut remade = gi.prepare(device, queue, g) || gi.face_groups.is_empty();
             remade |= gi
                 .lights
-                .upload(device, queue, &g.capture.lights, &g.capture.decals, Vec3::ZERO);
+                .upload(device, queue, &g.capture.lights, &g.capture.decals, origin);
             if remade {
                 self.frame_sources.gi_view = gi.atlas_view.clone();
                 self.rebind_frames(device);
@@ -1300,11 +1308,15 @@ impl Renderer3D {
             }
             self.prepare_view_effects(device, target, (view.clear, &view.effects));
             self.render_targets.wrote(view.target, false);
-            // Debug labels are drawn with the particles' text.
+            // Debug labels are drawn with the particles' text. Both are
+            // measured from the view's render origin (camera-relative
+            // rendering), as its particles were built.
+            let origin = view.frame.render_origin;
             if view.particles || view.debug {
                 let particles = &view.frame.particles;
+                let eye = view.camera - origin;
                 self.particles
-                    .prepare_target(device, queue, view.target, particles, view.view_proj, view.camera);
+                    .prepare_target(device, queue, view.target, particles, view.relative_view_proj, eye);
             }
             // Its rain and snow, round its own camera.
             let rain = view.frame.precipitation.as_ref();
@@ -1322,7 +1334,8 @@ impl Renderer3D {
             if view.debug
                 && let Some(lines) = &mut self.debug_lines
             {
-                lines.prepare_target(device, queue, view.target, view.view_proj, view.size);
+                let seen = (view.relative_view_proj, origin);
+                lines.prepare_target(device, queue, view.target, seen, view.size);
             }
             if used == views.len() {
                 views.push((0, Vec::new(), 0));
@@ -1932,9 +1945,12 @@ impl Renderer3D {
                 continue;
             };
             let target_lights = &mut self.render_targets.views[target].1;
+            // Camera-relative rendering: measured from the view's own
+            // render origin (zero with it off, and for an icon).
+            let origin = view.frame.render_origin;
             if target_lights
                 .lights
-                .upload(device, queue, &view.frame.lights, &view.frame.decals, Vec3::ZERO)
+                .upload(device, queue, &view.frame.lights, &view.frame.decals, origin)
             {
                 target_lights.frame_bind_group =
                     self.frame_sources
@@ -1980,12 +1996,27 @@ impl Renderer3D {
             // The sky kit's cloud passes are the main view's: target cameras
             // draw the flat cloud layer.
             theirs.sky_kit[5][0] = 0.0;
+            if origin != Vec3::ZERO {
+                let relative = super::frame::Relative {
+                    origin,
+                    unjittered: view.frame.relative_view_proj,
+                    view_proj: view.relative_view_proj,
+                    previous: view.relative_view_proj,
+                };
+                theirs = super::frame::relative_frame(&theirs, &relative, self.kit.is_some());
+                theirs.unjittered_view_proj = theirs.view_proj;
+            }
             let target = &mut self.render_targets.views[target].1;
             sync_frame(queue, &target.frame_buffer, 0, &mut target.frame_mirror, &theirs);
         }
         // Global illumination's probe views: the same, from each probe, lit
         // by their own sun shadow map (one cascade around the grid, not
         // fading out) and the main view's point and spot light shadows.
+        // With camera-relative rendering they are measured from the main
+        // view's render origin (the grid is around its camera): each face
+        // built from its probe less it, the rest restated as the main
+        // view's frame is.
+        let origin = view.origin;
         if let (Some(g), Some(gi)) = (gi_frame, &mut self.gi) {
             let mut theirs = uniform;
             theirs.cluster_depth = cluster_depth(&g.capture);
@@ -1999,14 +2030,30 @@ impl Renderer3D {
             theirs.sky_kit[5][0] = 0.0;
             // Tells `gi_light` it draws a probe view (see gi.wgsl).
             theirs.gi[0][0] = 1.0;
-            for (i, view_proj) in g.face_view_proj.iter().enumerate() {
+            if origin != Vec3::ZERO && !g.face_view_proj.is_empty() {
+                let face = g.face_view_proj_from(0, origin);
+                let relative = super::frame::Relative {
+                    origin,
+                    unjittered: face,
+                    view_proj: face,
+                    previous: face,
+                };
+                theirs = super::frame::relative_frame(&theirs, &relative, self.kit.is_some());
+                theirs.cluster_view_proj = super::frame::from_origin(g.capture_view_proj.to_cols_array_2d(), origin);
+            }
+            for (i, absolute) in g.face_view_proj.iter().enumerate() {
                 let probe = g.updates[i / 6].position;
+                let view_proj = if origin == Vec3::ZERO {
+                    *absolute
+                } else {
+                    g.face_view_proj_from(i, origin)
+                };
                 theirs.view_proj = view_proj.to_cols_array_2d();
                 theirs.inv_view_proj = view_proj.inverse().to_cols_array_2d();
                 theirs.unjittered_view_proj = theirs.view_proj;
                 theirs.previous_view_proj = theirs.view_proj;
                 theirs.reprojection = theirs.view_proj;
-                theirs.camera = probe.extend(1.0).to_array();
+                theirs.camera = (probe - origin).extend(1.0).to_array();
                 theirs.sky_light[3] = (probe.y / 1000.0).max(0.0);
                 sync_frame(queue, &gi.face_buffers[i], 0, &mut gi.face_mirrors[i], &theirs);
             }
@@ -2045,14 +2092,16 @@ impl Renderer3D {
             );
         }
         if let Some(g) = gi_frame {
-            uniform.caster_view_proj = g.sun_view_proj.to_cols_array_2d();
+            // Drawn from the render origin the probes' views read it from.
+            let mut gi_casters = if origin == Vec3::ZERO { uniform } else { casters };
+            gi_casters.caster_view_proj = super::frame::from_origin(g.sun_view_proj.to_cols_array_2d(), origin);
             let mirror = &mut self.shadows.mirrors[MAX_SHADOW_VIEWS];
             sync_frame(
                 queue,
                 &self.shadows.frames,
                 self.shadows.stride * MAX_SHADOW_VIEWS as u64,
                 mirror,
-                &uniform,
+                &gi_casters,
             );
         }
     }
