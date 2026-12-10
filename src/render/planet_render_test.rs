@@ -243,8 +243,7 @@ impl Rig {
         self.queue.submit([encoder.finish()]);
         readback.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
         self.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let pixels = readback.get_mapped_range(..).unwrap().to_vec();
-        pixels
+        readback.get_mapped_range(..).unwrap().to_vec()
     }
 }
 
@@ -422,8 +421,8 @@ fn cracks(skirts: bool) -> Option<(usize, usize, Vec<u32>)> {
         let green = rig.material(MaterialDesc::color(Color::rgb(0.1, 0.85, 0.1)).with_roughness(1.0));
         let mut planet = Planet::new(desc, green, |patch: &PlanetPatch, out: &mut PatchSamples| {
             let n = patch.count();
-            for k in 0..n * n {
-                out.heights[k] = rough(patch.direction(k % n, k / n));
+            for (k, h) in out.heights.iter_mut().enumerate() {
+                *h = rough(patch.direction(k % n, k / n));
             }
         });
         planet.skirts = skirts;
@@ -510,8 +509,8 @@ fn handover(naive: bool) -> Option<((f64, f64), (f64, f64))> {
     let unlit = rig.material(MaterialDesc::color(Color::WHITE).with_unlit(true));
     let mut planet = Planet::new(earth, unlit, move |patch: &PlanetPatch, out: &mut PatchSamples| {
         let n = patch.count();
-        for k in 0..n * n {
-            out.colors[k] = if marked(patch.lat_lon(k % n, k / n)) {
+        for (k, c) in out.colors.iter_mut().enumerate() {
+            *c = if marked(patch.lat_lon(k % n, k / n)) {
                 Color::rgb(1.0, 0.0, 0.0)
             } else {
                 Color::rgb(0.2, 0.6, 0.2)
