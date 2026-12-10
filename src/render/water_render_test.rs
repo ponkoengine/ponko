@@ -17,8 +17,8 @@ use crate::prelude::*;
 use crate::render::{Material, MaterialDesc, Mesh, MeshData, Model, RenderTarget, Shader, TargetCamera, Tonemap};
 use crate::three::{GpuMaterialDesc, Scene3D, SkinFrame, SkyLight};
 use crate::water::{
-    FlowMap, Water, WaterDesc, WaterQuality, WaterReflection, Waves, ripple_material, shaders, surface_material,
-    underwater_material, water_mesh,
+    FlowMap, Water, WaterDesc, WaterGlint, WaterQuality, WaterReflection, Waves, ripple_material, shaders,
+    surface_material, underwater_material, water_mesh,
 };
 
 /// The reference images' size: small, as the reference check asks.
@@ -274,6 +274,7 @@ impl Rig {
         self.gpu_shader(parts.shader.id, "water surface", &source);
         let surface = surface_material(
             &desc,
+            WaterGlint::default(),
             parts.shader,
             parts.reflection,
             parts.ripples.map(|r| r.target),
@@ -346,6 +347,16 @@ impl Rig {
             &ctx.scene3d.camera,
             &ctx.scene3d.lighting,
         );
+        // Behind everything, the flat sky's colour (as a game's clear
+        // colour), which the tone mapping keeps as it is.
+        let [r, g, b, _] = crate::three::linear(ctx.scene3d.sky.sky_color);
+        let clear = wgpu::Color {
+            r: f64::from(r),
+            g: f64::from(g),
+            b: f64::from(b),
+            a: 1.0,
+        };
+        self.renderer.set_background(clear);
         let scene = Scene3D {
             frame: &ctx.gfx.frame3d,
             lighting: &ctx.scene3d.lighting,
@@ -369,14 +380,6 @@ impl Rig {
             timer.collect(&self.device);
             timer.begin_frame();
         }
-        // Behind everything, the flat sky's colour (as a game's clear colour).
-        let [r, g, b, _] = crate::three::linear(self.ctx.scene3d.sky.sky_color);
-        let clear = wgpu::Color {
-            r: f64::from(r),
-            g: f64::from(g),
-            b: f64::from(b),
-            a: 1.0,
-        };
         let buffers = self
             .renderer
             .draw(&self.device, &self.view, clear, &self.textures, self.timer.as_ref());
@@ -1176,6 +1179,7 @@ fn mirror_followed_water(rig: &mut Rig) {
     rig.gpu_shader(parts.shader.id, "water surface", &source);
     let surface = surface_material(
         &desc,
+        WaterGlint::default(),
         parts.shader,
         parts.reflection,
         parts.ripples.map(|r| r.target),

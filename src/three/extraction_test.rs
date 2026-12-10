@@ -1789,3 +1789,52 @@ fn window_views_collect_without_allocating_once_warm() {
     assert!(scene.frame.window_views.iter().all(|v| !v.runs.is_empty()));
     assert_eq!(frame(&mut scene, true), 0, "two views, collected again");
 }
+
+#[test]
+fn blocks_of_models_out_of_every_view_are_skipped_and_what_is_drawn_stays_exact() {
+    SERIAL.set(Some(false));
+    // A wide world: most of it is far from the camera, out of its view and
+    // of the shadow maps' (the shadow distance is short).
+    let mut scene = Scene::new(6000);
+    scene.lighting.shadow_distance = 40.0;
+    // Models made together stand together (as a streamed piece of a world
+    // does): squares of 8 by 8, 30 m apart, 10 squares to a row.
+    for (i, &e) in scene.models.iter().enumerate() {
+        let (square, k) = (i / 64, i % 64);
+        let corner = Vec3::new((square % 10) as f32, 0.0, (square / 10) as f32) * 30.0 - Vec3::new(150.0, 0.0, 150.0);
+        let at = corner + Vec3::new((k % 8) as f32, 0.0, (k / 8) as f32) * SPACING;
+        scene.world.get_mut::<Transform3D>(e).unwrap().position = at;
+    }
+    scene.check("first");
+    followed(&mut scene, "still", Some(0));
+    let mut rng = Rng(7);
+    let mut skipped = 0;
+    for step in 1..=40 {
+        // The camera sweeps across the world and turns round.
+        let t = step as f32 / 40.0;
+        scene.camera.position = Vec3::new(-100.0 + 200.0 * t, 12.0, 60.0 - 120.0 * t);
+        scene
+            .camera
+            .look_at(scene.camera.position + Quat::from_rotation_y(t * 6.0) * Vec3::NEG_Z);
+        // Models jump far, into the view and out of it, also into blocks
+        // that held nothing in view, and grow past their block's bound.
+        for _ in 0..5 {
+            let e = scene.models[rng.below(scene.models.len())];
+            let at = scene.camera.position + Vec3::new(rng.unit() - 0.5, 0.0, -rng.unit()) * 60.0;
+            scene.world.get_mut::<Transform3D>(e).unwrap().position = Vec3::new(at.x, 0.0, at.z);
+        }
+        let e = scene.models[rng.below(scene.models.len())];
+        scene.world.get_mut::<Transform3D>(e).unwrap().scale = Vec3::splat(1.0 + rng.unit() * 30.0);
+        followed(&mut scene, &format!("sweep {step}"), None);
+        skipped += scene.frame.model_stats().skipped_blocks;
+    }
+    // Most blocks are out of view in most frames.
+    let blocks = 6000usize.div_ceil(64);
+    assert!(skipped > blocks * 40 / 2, "{skipped} of {} blocks skipped", blocks * 40);
+    // Negative control: a camera that sees everything skips nothing.
+    scene.camera.position = Vec3::new(0.0, 600.0, 0.0);
+    scene.camera.look_at(Vec3::ZERO);
+    scene.camera.far = 2000.0;
+    followed(&mut scene, "over everything", None);
+    assert_eq!(scene.frame.model_stats().skipped_blocks, 0);
+}

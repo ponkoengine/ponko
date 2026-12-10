@@ -55,6 +55,8 @@ impl DebugView {
     /// assert_eq!(DebugView::NavMesh.name(), "navmesh");
     /// assert_eq!(DebugView::from_name("navmesh"), Some(DebugView::NavMesh));
     /// ```
+    ///
+    /// Also what [`Display`](std::fmt::Display) writes.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -74,6 +76,12 @@ impl DebugView {
 
     fn bit(self) -> u8 {
         1 << self as u8
+    }
+}
+
+impl std::fmt::Display for DebugView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
     }
 }
 
@@ -395,6 +403,18 @@ impl DebugDraw {
                 color.to_rgba8(),
                 false,
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_view_display_is_its_name() {
+        for v in DebugView::ALL {
+            assert_eq!(v.to_string(), v.name());
         }
     }
 }

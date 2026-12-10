@@ -36,11 +36,13 @@ fn fs_motion_blur(in: Full) -> @location(0) vec4<f32> {
     if length_px > longest {
         path *= longest / length_px;
     }
-    var sum = vec3<f32>(0.0);
+    // Coverage (alpha) is smeared with the color, so a smeared edge still
+    // holds the background's share for the tone mapping pass.
+    var sum = vec4<f32>(0.0);
     for (var i = 0; i < BLUR_TAPS; i++) {
         let t = (f32(i) + 0.5) / f32(BLUR_TAPS) - 0.5;
         let p = clamp(vec2<i32>(floor(in.at.xy + path * t)), vec2<i32>(0), vec2<i32>(size) - 1);
-        sum += textureLoad(source, p, 0).rgb;
+        sum += textureLoad(source, p, 0);
     }
-    return vec4<f32>(sum / f32(BLUR_TAPS), center.a);
+    return sum / f32(BLUR_TAPS);
 }

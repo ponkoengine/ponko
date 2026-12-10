@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use glam::{Quat, Vec2, Vec3};
 
 use super::MeshData;
+use crate::color::Color;
 use crate::error::{Error, ErrorKind};
 
 /// Settings for sweeping a cross-section along a path.
@@ -13,6 +14,29 @@ use crate::error::{Error, ErrorKind};
 /// let options = SweepOptions::default().with_smooth_path(true).with_uv_scale(0.25);
 /// let mesh = MeshData::sweep(&[vec3(0., 0., 0.), vec3(0., 0., 4.)], &[vec2(-1., 0.), vec2(1., 0.)], &options)?;
 /// assert!(!mesh.indices.is_empty());
+/// # Ok::<(), ponko::error::Error>(())
+/// ```
+///
+/// Per-point settings take one value per profile point
+/// ([`colors`](Self::colors)) or one per path point
+/// ([`path_colors`](Self::path_colors), [`roll`](Self::roll),
+/// [`scale`](Self::scale)); between path points (on a spline or a
+/// subdivided span) they are interpolated. Empty leaves them out. A grey
+/// road with white edge lines, narrowing and banking into a curve:
+///
+/// ```
+/// # use ponko::prelude::*;
+/// use ponko::render::{MeshData, SweepOptions};
+/// let (white, grey) = (Color::WHITE, Color::rgb(0.3, 0.3, 0.3));
+/// let road = [vec2(-3.0, 0.0), vec2(-2.8, 0.0), vec2(2.8, 0.0), vec2(3.0, 0.0)];
+/// let path = [vec3(0., 0., 0.), vec3(0., 0., 20.), vec3(10., 0., 30.)];
+/// let (edges, narrowing) = ([white, white, grey, grey], [Vec2::ONE, Vec2::ONE, vec2(0.8, 1.0)]);
+/// let options = SweepOptions::default()
+///     .with_colors(&edges)
+///     .with_roll(&[0.0, 0.05, 0.1])
+///     .with_scale(&narrowing);
+/// let mesh = MeshData::sweep(&path, &road, &options)?;
+/// assert_eq!(mesh.colors.len(), mesh.positions.len());
 /// # Ok::<(), ponko::error::Error>(())
 /// ```
 ///
@@ -51,6 +75,20 @@ pub struct SweepOptions<'a> {
     pub height: Option<&'a dyn Fn(f32, f32) -> Option<f32>>,
     /// Vertical lift applied when draping.
     pub height_offset: f32,
+    /// One vertex color per profile point (end caps too), as
+    /// [`MeshData::colors`] holds them: a grey road with white edges is one
+    /// sweep. Empty: no colors of its own (white).
+    pub colors: &'a [Color],
+    /// One color per path point ([`MeshData::sweep_along`]: per frame),
+    /// interpolated along the path and multiplied with
+    /// [`colors`](Self::colors). Empty: white.
+    pub path_colors: &'a [Color],
+    /// Extra roll in radians per path point, added to [`bank`](Self::bank)
+    /// and interpolated along the path: a road banking into a curve.
+    pub roll: &'a [f32],
+    /// Profile scale per path point, interpolated along the path: X scales
+    /// the profile's width, Y its height (both positive). For tapering.
+    pub scale: &'a [Vec2],
 }
 
 impl Default for SweepOptions<'_> {
@@ -69,6 +107,10 @@ impl Default for SweepOptions<'_> {
             hard_edges: false,
             height: None,
             height_offset: 0.0,
+            colors: &[],
+            path_colors: &[],
+            roll: &[],
+            scale: &[],
         }
     }
 }
@@ -99,6 +141,14 @@ impl<'a> SweepOptions<'a> {
         hard_edges: bool => with_hard_edges;
         /// Sets [`height_offset`](Self::height_offset).
         height_offset: f32 => with_height_offset;
+        /// Sets [`colors`](Self::colors), one per profile point.
+        colors: &'a [Color] => with_colors;
+        /// Sets [`path_colors`](Self::path_colors), one per path point.
+        path_colors: &'a [Color] => with_path_colors;
+        /// Sets [`roll`](Self::roll), radians per path point.
+        roll: &'a [f32] => with_roll;
+        /// Sets [`scale`](Self::scale), the profile's scale per path point.
+        scale: &'a [Vec2] => with_scale;
     }
 
     /// Drapes the sweep over terrain: sets [`height`](Self::height) to
@@ -108,6 +158,109 @@ impl<'a> SweepOptions<'a> {
     pub fn with_height(mut self, height: &'a dyn Fn(f32, f32) -> Option<f32>) -> Self {
         self.height = Some(height);
         self
+    }
+}
+
+/// One place a sweep passes through: where, and the directions profile X
+/// and profile Y point there. For [`MeshData::sweep_along`], which follows
+/// frames exactly as given (a path the game already solved: transition
+/// curves, superelevation), and what [`along`](Self::along) samples from a
+/// path.
+///
+/// `right` and `up` need not be unit length or square to each other: their
+/// lengths scale the profile (a frame [`along`](Self::along) makes at a
+/// corner is stretched across the bend). `right.cross(up)` points the way
+/// the path goes, as with the frames a path sweep makes, so that a flat
+/// strip from negative to positive X faces `up`.
+///
+/// ```
+/// # use ponko::prelude::*;
+/// use ponko::render::{MeshData, SweepFrame, SweepOptions};
+/// // Travelling +Z, banked 0.1 radians.
+/// let up = Quat::from_rotation_z(0.1) * Vec3::Y;
+/// let frames: Vec<SweepFrame> = (0..5)
+///     .map(|i| SweepFrame::new(vec3(0.0, 0.0, i as f32 * 2.0), up.cross(Vec3::Z), up))
+///     .collect();
+/// let strip = MeshData::sweep_along(&frames, &[vec2(-1.0, 0.0), vec2(1.0, 0.0)], &SweepOptions::default())?;
+/// assert!(strip.normals.iter().all(|n| n.dot(up) > 0.999));
+/// # Ok::<(), ponko::error::Error>(())
+/// ```
+///
+/// New fields may be added in any release: build one with [`new`](Self::new).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct SweepFrame {
+    /// Where the profile's origin goes.
+    pub position: Vec3,
+    /// Where profile X points (scaled by its length).
+    pub right: Vec3,
+    /// Where profile Y points (scaled by its length).
+    pub up: Vec3,
+}
+
+impl SweepFrame {
+    /// A frame at `position` with profile X along `right` and Y along `up`.
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let frame = ponko::render::SweepFrame::new(Vec3::ZERO, Vec3::X, Vec3::Y);
+    /// assert_eq!(frame.right.cross(frame.up), Vec3::Z); // travels +Z
+    /// ```
+    #[must_use]
+    pub fn new(position: Vec3, right: Vec3, up: Vec3) -> Self {
+        Self { position, right, up }
+    }
+
+    /// The frames [`MeshData::sweep`] sweeps a profile through for `path`
+    /// and `options`: the spline or polyline sampled, mitred at corners,
+    /// transported, banked, rolled and scaled. Sweeping several profiles
+    /// over the same path (a deck and two parapets, a road and its kerbs) with
+    /// [`MeshData::sweep_along`] samples the path once, and the pieces
+    /// line up exactly: `sweep_along(&along(path, o)?, profile, o)` makes
+    /// the same mesh as `sweep(path, profile, o)`. On a closed path the
+    /// first frame is not repeated at the end. With
+    /// [`height`](SweepOptions::height) set, positions lie at Y 0 and the
+    /// sweep adds the terrain's height to each corner.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// use ponko::render::{MeshData, SweepFrame, SweepOptions};
+    /// let path = [vec3(0., 0., 0.), vec3(0., 0., 10.), vec3(6., 0., 16.)];
+    /// let options = SweepOptions::default().with_smooth_path(true);
+    /// let frames = SweepFrame::along(&path, &options)?;
+    /// let mut deck = MeshData::sweep_along(&frames, &[vec2(-1.5, 0.0), vec2(1.5, 0.0)], &options)?;
+    /// for side in [-0.75, 0.75] {
+    ///     let parapet = [vec2(side - 0.05, 0.0), vec2(side + 0.05, 0.0), vec2(side + 0.05, 0.15), vec2(side - 0.05, 0.15)];
+    ///     let parapet_options = options.with_closed_profile(true).with_hard_edges(true);
+    ///     deck.append(&MeshData::sweep_along(&frames, &parapet, &parapet_options)?)?;
+    /// }
+    /// assert_eq!(deck, {
+    ///     let mut whole = MeshData::sweep(&path, &[vec2(-1.5, 0.0), vec2(1.5, 0.0)], &options)?;
+    ///     for side in [-0.75, 0.75] {
+    ///         let parapet = [vec2(side - 0.05, 0.0), vec2(side + 0.05, 0.0), vec2(side + 0.05, 0.15), vec2(side - 0.05, 0.15)];
+    ///         whole.append(&MeshData::sweep(&path, &parapet, &options.with_closed_profile(true).with_hard_edges(true))?)?;
+    ///     }
+    ///     whole
+    /// });
+    /// # Ok::<(), ponko::error::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`MeshData::sweep`] for the path and its settings.
+    pub fn along(path: &[Vec3], options: &SweepOptions<'_>) -> Result<Vec<SweepFrame>, Error> {
+        check_options(options)?;
+        let limit = MAX_VERTICES / 2;
+        let step = path_step(options, None);
+        let frames = shape_path(path, options, step, limit)?;
+        let step = if options.smooth_path { f32::INFINITY } else { step };
+        let mut rings = subdivide(&frames, &[], options.closed_path, step, limit)?;
+        if options.closed_path {
+            rings.pop();
+        }
+        Ok(rings
+            .into_iter()
+            .map(|f| SweepFrame::new(f.center, f.right, f.up))
+            .collect())
     }
 }
 
@@ -122,16 +275,20 @@ impl MeshData {
     /// multiplied by the UV scale. The renderer derives the tangent frame
     /// from these UVs and the geometry.
     ///
+    /// For several profiles along one path, sample it once with
+    /// [`SweepFrame::along`] and sweep each with [`sweep_along`](Self::sweep_along).
+    ///
     /// # Errors
     ///
     /// Returns an error for invalid options, non-finite or repeated input
     /// points, insufficient points, reversals with no corner bisector,
-    /// unavailable heights, or geometry that collapses at the chosen width
-    /// and sampling. Closed shapes need at least three points. Caps require
-    /// a simple closed profile on an open path. The limit is one million
+    /// unavailable heights, per-point settings that aren't one per point
+    /// (or empty), or geometry that collapses at the chosen width and
+    /// sampling. Closed shapes need at least three points. Caps require a
+    /// simple closed profile on an open path. The limit is one million
     /// generated vertices.
     pub fn sweep(path: &[Vec3], profile: &[Vec2], options: &SweepOptions<'_>) -> Result<Self, Error> {
-        Ok(build(path, profile, options, None)?.mesh)
+        Ok(build(Source::Path(path), profile, options, None)?.mesh)
     }
 
     /// Sweeps with shared normals and UVs at chunk boundaries. Chunks end at
@@ -153,7 +310,70 @@ impl MeshData {
         if !positive(chunk_length) {
             return Err(invalid("chunk length must be finite and positive"));
         }
-        Ok(build(path, profile, options, Some(chunk_length))?.chunks(chunk_length))
+        Ok(build(Source::Path(path), profile, options, Some(chunk_length))?.chunks(chunk_length))
+    }
+
+    /// Sweeps a 2D cross-section through `frames` exactly as given: each
+    /// frame places the profile's X along its `right` and Y along its `up`
+    /// (see [`SweepFrame`]). For paths whose geometry the game already
+    /// solved (transition curves, superelevation) and that must not be
+    /// smoothed again, and for several profiles over the frames one
+    /// [`SweepFrame::along`] sampled.
+    ///
+    /// The settings that shape a path ([`smooth_path`](SweepOptions::smooth_path),
+    /// [`miter_limit`](SweepOptions::miter_limit), [`up`](SweepOptions::up),
+    /// [`bank`](SweepOptions::bank), [`roll`](SweepOptions::roll) and
+    /// [`scale`](SweepOptions::scale)) don't apply: build them into the
+    /// frames. [`max_segment_length`](SweepOptions::max_segment_length)
+    /// adds frames between them, interpolated in a straight line (for
+    /// draping long spans over terrain). [`path_colors`](SweepOptions::path_colors)
+    /// has one color per frame. With [`height`](SweepOptions::height), a
+    /// frame's position Y is added to the terrain's height.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// use ponko::render::{MeshData, SweepFrame, SweepOptions};
+    /// // A quarter circle of radius 20, banked into the bend.
+    /// let frames: Vec<SweepFrame> = (0..=16)
+    ///     .map(|i| {
+    ///         let a = i as f32 / 16.0 * std::f32::consts::FRAC_PI_2;
+    ///         let (position, ahead) = (vec3(20.0 - 20.0 * a.cos(), 0.0, 20.0 * a.sin()), vec3(a.sin(), 0.0, a.cos()));
+    ///         let up = Quat::from_axis_angle(ahead, -0.08) * Vec3::Y;
+    ///         SweepFrame::new(position, up.cross(ahead), up)
+    ///     })
+    ///     .collect();
+    /// let road = MeshData::sweep_along(&frames, &[vec2(-3.0, 0.0), vec2(3.0, 0.0)], &SweepOptions::default())?;
+    /// assert_eq!(road.positions.len(), 34);
+    /// # Ok::<(), ponko::error::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`sweep`](Self::sweep), and for frames whose `right` and `up`
+    /// aren't finite, are parallel, or whose `right.cross(up)` points back
+    /// along the path.
+    pub fn sweep_along(frames: &[SweepFrame], profile: &[Vec2], options: &SweepOptions<'_>) -> Result<Self, Error> {
+        Ok(build(Source::Frames(frames), profile, options, None)?.mesh)
+    }
+
+    /// [`sweep_along`](Self::sweep_along) in chunks, as
+    /// [`sweep_chunks`](Self::sweep_chunks) makes them. Profiles swept over
+    /// the same frames with the same chunk length (and draping) are cut at
+    /// the same frames.
+    ///
+    /// # Errors
+    ///
+    /// As [`sweep_along`](Self::sweep_along), or a nonpositive or nonfinite length.
+    pub fn sweep_along_chunks(
+        frames: &[SweepFrame],
+        profile: &[Vec2],
+        options: &SweepOptions<'_>,
+        chunk_length: f32,
+    ) -> Result<Vec<Self>, Error> {
+        if !positive(chunk_length) {
+            return Err(invalid("chunk length must be finite and positive"));
+        }
+        Ok(build(Source::Frames(frames), profile, options, Some(chunk_length))?.chunks(chunk_length))
     }
 }
 
@@ -178,24 +398,137 @@ fn distinct(points: impl Iterator<Item = Vec3>) -> bool {
         .all(|p| p.is_finite() && keys.insert(p.to_array().map(|n| if n == 0.0 { 0 } else { n.to_bits() })))
 }
 
+/// Where a sweep's frames come from.
+#[derive(Clone, Copy)]
+enum Source<'p> {
+    Path(&'p [Vec3]),
+    Frames(&'p [SweepFrame]),
+}
+
+/// A sampled cross-section: profile X goes along `right` and Y along `up`
+/// (both scaled, and stretched across a mitred bend). `param` is where on
+/// the input it lies (path point `i` at `i`), for per-point settings.
 #[derive(Clone, Copy)]
 struct Frame {
     center: Vec3,
-    tangent: Vec3,
     right: Vec3,
-    // Stretch only the component in the bend's plane.
-    bend: Vec3,
-    stretch: f32,
+    up: Vec3,
+    param: f32,
 }
 
 impl Frame {
     fn point(self, p: Vec2) -> Vec3 {
-        let local = self.right * p.x + self.tangent.cross(self.right) * p.y;
-        self.center + local + self.bend * (self.bend.dot(local) * self.stretch)
+        self.center + self.right * p.x + self.up * p.y
+    }
+
+    fn lerp(self, other: Frame, t: f32) -> Frame {
+        Frame {
+            center: self.center.lerp(other.center, t),
+            right: self.right.lerp(other.right, t),
+            up: self.up.lerp(other.up, t),
+            param: self.param + (other.param - self.param) * t,
+        }
     }
 }
 
-fn path_frames(path: &[Vec3], opts: &SweepOptions<'_>) -> Result<Vec<Frame>, Error> {
+/// `values` (one per input point) at `param`, linearly between points; on
+/// a closed path the last point blends back into the first. `None` when
+/// empty.
+fn interpolate<T: Copy>(values: &[T], param: f32, closed: bool, lerp: impl Fn(T, T, f32) -> T) -> Option<T> {
+    let n = values.len();
+    if n == 0 {
+        return None;
+    }
+    let below = param.floor().max(0.0);
+    let i = below as usize;
+    let t = param - below;
+    let (a, b) = if closed {
+        (i % n, (i + 1) % n)
+    } else {
+        (i.min(n - 1), (i + 1).min(n - 1))
+    };
+    Some(if t == 0.0 {
+        values[a]
+    } else {
+        lerp(values[a], values[b], t)
+    })
+}
+
+/// The default step along a path: the given maximum, or one unit on a
+/// spline and whole segments on a polyline, at most the chunk length.
+fn path_step(opts: &SweepOptions<'_>, chunk_length: Option<f32>) -> f32 {
+    opts.max_segment_length
+        .unwrap_or(if opts.smooth_path { 1.0 } else { f32::INFINITY })
+        .min(chunk_length.unwrap_or(f32::INFINITY))
+}
+
+fn check_options(opts: &SweepOptions<'_>) -> Result<(), Error> {
+    if !opts.up.is_finite()
+        || opts.up.try_normalize().is_none()
+        || !opts.bank.is_finite()
+        || !opts.height_offset.is_finite()
+        || !positive(opts.uv_scale)
+        || !opts.miter_limit.is_finite()
+        || opts.miter_limit < 1.0
+        || opts.max_segment_length.is_some_and(|step| !positive(step))
+    {
+        return Err(invalid("invalid sampling, frame, offset or UV settings"));
+    }
+    let finite = |c: &Color| c.r.is_finite() && c.g.is_finite() && c.b.is_finite() && c.a.is_finite();
+    if !opts.colors.iter().chain(opts.path_colors).all(finite) {
+        return Err(invalid("colors must be finite"));
+    }
+    if !opts.roll.iter().all(|r| r.is_finite()) || !opts.scale.iter().all(|s| positive(s.x) && positive(s.y)) {
+        return Err(invalid("roll must be finite and scale finite and positive"));
+    }
+    Ok(())
+}
+
+/// Checks a per-path-point setting has one value per point, or none.
+fn per_point(len: usize, points: usize, what: &str) -> Result<(), Error> {
+    if len == 0 || len == points {
+        Ok(())
+    } else {
+        Err(invalid(&format!(
+            "{len} {what} for {points} path points: give one per point, or none"
+        )))
+    }
+}
+
+/// The frames at the path's points (after spline sampling): transported,
+/// banked, rolled, scaled and mitred. A closed path's first frame is not
+/// repeated.
+fn shape_path(path: &[Vec3], opts: &SweepOptions<'_>, step: f32, max_rings: usize) -> Result<Vec<Frame>, Error> {
+    if path.len() > MAX_VERTICES / 2 {
+        return Err(limited());
+    }
+    if path.len() < 2 + usize::from(opts.closed_path) || !distinct(path.iter().copied()) {
+        return Err(invalid("path needs distinct finite points (three for a closed path)"));
+    }
+    per_point(opts.roll.len(), path.len(), "roll values")?;
+    per_point(opts.scale.len(), path.len(), "scales")?;
+    if path.len() + usize::from(opts.closed_path) > max_rings {
+        return Err(limited());
+    }
+    let mut points = path.to_vec();
+    if opts.height.is_some() {
+        for p in &mut points {
+            p.y = 0.0;
+        }
+        if !distinct(points.iter().copied()) {
+            return Err(invalid("draped path has repeated XZ coordinates"));
+        }
+    }
+    let (points, params) = if opts.smooth_path {
+        spline(&points, opts.closed_path, step, max_rings)?
+    } else {
+        let params = (0..points.len()).map(|i| i as f32).collect();
+        (points, params)
+    };
+    path_frames(&points, &params, opts)
+}
+
+fn path_frames(path: &[Vec3], params: &[f32], opts: &SweepOptions<'_>) -> Result<Vec<Frame>, Error> {
     let count = path.len();
     let steps = count - usize::from(!opts.closed_path);
     let segments: Vec<_> = (0..steps)
@@ -205,7 +538,8 @@ fn path_frames(path: &[Vec3], opts: &SweepOptions<'_>) -> Result<Vec<Frame>, Err
                 .ok_or_else(|| invalid("a path segment has zero or unrepresentable length"))
         })
         .collect::<Result<_, _>>()?;
-    let mut frames: Vec<Frame> = Vec::with_capacity(count);
+    // Center, tangent, right, bend direction and stretch at each point.
+    let mut shaped: Vec<(Vec3, Vec3, Vec3, Vec3, f32)> = Vec::with_capacity(count);
     let mut distance = vec![0.0];
     for (i, &center) in path.iter().enumerate() {
         let incoming = segments[if i == 0 && opts.closed_path {
@@ -218,11 +552,12 @@ fn path_frames(path: &[Vec3], opts: &SweepOptions<'_>) -> Result<Vec<Frame>, Err
         let tangent = bisector
             .try_normalize()
             .ok_or_else(|| invalid("a path corner reverses direction"))?;
+        // Stretch only the component in the bend's plane.
         let bend = (outgoing - incoming).normalize_or_zero();
         let stretch = (2.0 / bisector.length()).min(opts.miter_limit) - 1.0;
-        let right = if let Some(last) = frames.last() {
-            distance.push(distance[i - 1] + center.distance(last.center));
-            transport(last.right, last.tangent, tangent)
+        let right = if let Some(&(last_center, last_tangent, last_right, ..)) = shaped.last() {
+            distance.push(distance[i - 1] + center.distance(last_center));
+            transport(last_right, last_tangent, tangent)
         } else {
             // At a vertical start the up hint may be parallel to the path.
             let fallback = if tangent.x.abs() < tangent.z.abs() {
@@ -236,27 +571,80 @@ fn path_frames(path: &[Vec3], opts: &SweepOptions<'_>) -> Result<Vec<Frame>, Err
                 .unwrap_or_else(|| fallback.cross(tangent).normalize())
         };
         let right = (right - tangent * right.dot(tangent)).normalize_or_zero();
-        frames.push(Frame {
-            center,
-            tangent,
-            right,
-            bend,
-            stretch,
-        });
+        shaped.push((center, tangent, right, bend, stretch));
     }
     let mut closure_roll = 0.0;
     let mut total = 1.0;
     if opts.closed_path {
-        let first = frames[0];
-        let last = frames[count - 1];
-        let end = transport(last.right, last.tangent, first.tangent);
-        closure_roll = first.tangent.dot(end.cross(first.right)).atan2(end.dot(first.right));
-        total = distance[count - 1] + last.center.distance(first.center);
+        let (first_center, first_tangent, first_right, ..) = shaped[0];
+        let (last_center, last_tangent, last_right, ..) = shaped[count - 1];
+        let end = transport(last_right, last_tangent, first_tangent);
+        closure_roll = first_tangent.dot(end.cross(first_right)).atan2(end.dot(first_right));
+        total = distance[count - 1] + last_center.distance(first_center);
     }
-    for (frame, length) in frames.iter_mut().zip(distance) {
-        frame.right = Quat::from_axis_angle(frame.tangent, opts.bank + closure_roll * (length / total)) * frame.right;
+    let closed = opts.closed_path;
+    Ok(shaped
+        .into_iter()
+        .zip(distance)
+        .zip(params)
+        .map(|(((center, tangent, right, bend, stretch), length), &param)| {
+            let roll = opts.bank
+                + closure_roll * (length / total)
+                + interpolate(opts.roll, param, closed, |a, b, t| a + (b - a) * t).unwrap_or(0.0);
+            let right = Quat::from_axis_angle(tangent, roll) * right;
+            let scale = interpolate(opts.scale, param, closed, Vec2::lerp).unwrap_or(Vec2::ONE);
+            let mitre = |v: Vec3| v + bend * (bend.dot(v) * stretch);
+            Frame {
+                center,
+                right: mitre(right * scale.x),
+                up: mitre(tangent.cross(right) * scale.y),
+                param,
+            }
+        })
+        .collect())
+}
+
+/// The game's frames, checked: finite and distinct positions, finite
+/// non-parallel axes with `right × up` along the path.
+fn given_frames(frames: &[SweepFrame], closed: bool) -> Result<Vec<Frame>, Error> {
+    let count = frames.len();
+    if count > MAX_VERTICES / 2 {
+        return Err(limited());
     }
-    Ok(frames)
+    if count < 2 + usize::from(closed) || !distinct(frames.iter().map(|f| f.position)) {
+        return Err(invalid(
+            "frames need distinct finite positions (three for a closed path)",
+        ));
+    }
+    let steps = count - usize::from(!closed);
+    let segment = |i: usize| (frames[(i + 1) % count].position - frames[i].position).normalize_or_zero();
+    frames
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            let incoming = segment(if i == 0 && closed {
+                steps - 1
+            } else {
+                i.saturating_sub(1)
+            });
+            let outgoing = segment(i.min(steps - 1));
+            let forward = f.right.cross(f.up);
+            if !f.right.is_finite() || !f.up.is_finite() || forward.try_normalize().is_none() {
+                return Err(invalid("a frame's right and up must be finite and not parallel"));
+            }
+            if forward.dot(incoming + outgoing) <= 0.0 {
+                return Err(invalid(
+                    "a frame's right.cross(up) must point the way the path goes (swap or negate right)",
+                ));
+            }
+            Ok(Frame {
+                center: f.position,
+                right: f.right,
+                up: f.up,
+                param: i as f32,
+            })
+        })
+        .collect()
 }
 
 fn transport(right: Vec3, from: Vec3, to: Vec3) -> Vec3 {
@@ -270,9 +658,12 @@ fn transport(right: Vec3, from: Vec3, to: Vec3) -> Vec3 {
     }
 }
 
-fn spline(path: &[Vec3], closed: bool, max_step: f32, max_rings: usize) -> Result<Vec<Vec3>, Error> {
+/// Samples a spline through `path`: the points, and where each lies on the
+/// input (point `i` at `i`, a sample between `i` and `i + 1` between).
+fn spline(path: &[Vec3], closed: bool, max_step: f32, max_rings: usize) -> Result<(Vec<Vec3>, Vec<f32>), Error> {
     let n = path.len();
     let mut result = vec![path[0]];
+    let mut params = vec![0.0];
     for i in 0..n - usize::from(!closed) {
         let a = path[i];
         let b = path[(i + 1) % n];
@@ -293,17 +684,25 @@ fn spline(path: &[Vec3], closed: bool, max_step: f32, max_rings: usize) -> Resul
             (q - p) * (m / l) + (r - q) - (r - p) * (m / (l + m))
         };
         let curve = [a, a + tangent(prev, a, b) / 3.0, b + tangent(next, b, a) / 3.0, b];
-        sample_curve(curve, max_step, max_rings, &mut result)?;
+        sample_curve(curve, i as f32, max_step, max_rings, &mut result, &mut params)?;
     }
     if closed {
         result.pop();
+        params.pop();
     }
-    Ok(result)
+    Ok((result, params))
 }
 
-fn sample_curve(curve: [Vec3; 4], max_step: f32, max_rings: usize, result: &mut Vec<Vec3>) -> Result<(), Error> {
-    let mut stack = vec![(curve, 0)];
-    while let Some(([a, b, c, d], depth)) = stack.pop() {
+fn sample_curve(
+    curve: [Vec3; 4],
+    first: f32,
+    max_step: f32,
+    max_rings: usize,
+    result: &mut Vec<Vec3>,
+    params: &mut Vec<f32>,
+) -> Result<(), Error> {
+    let mut stack = vec![(curve, 0, (0.0f32, 1.0f32))];
+    while let Some(([a, b, c, d], depth, (t0, t1))) = stack.pop() {
         let bound = a.distance(b) + b.distance(c) + c.distance(d);
         let aligned = (b - a).normalize_or_zero().dot((d - c).normalize_or_zero()) >= 0.97;
         if bound <= max_step && (aligned || depth >= 8) {
@@ -311,6 +710,7 @@ fn sample_curve(curve: [Vec3; 4], max_step: f32, max_rings: usize, result: &mut 
                 return Err(limited());
             }
             result.push(d);
+            params.push(first + t1);
         } else {
             if depth >= 24 || !positive(bound) {
                 return Err(invalid("spline cannot be sampled at this spacing"));
@@ -321,8 +721,9 @@ fn sample_curve(curve: [Vec3; 4], max_step: f32, max_rings: usize, result: &mut 
             let abc = ab.lerp(bc, 0.5);
             let bcd = bc.lerp(cd, 0.5);
             let mid = abc.lerp(bcd, 0.5);
-            stack.push(([mid, bcd, cd, d], depth + 1));
-            stack.push(([a, ab, abc, mid], depth + 1));
+            let tm = (t0 + t1) * 0.5;
+            stack.push(([mid, bcd, cd, d], depth + 1, (tm, t1)));
+            stack.push(([a, ab, abc, mid], depth + 1, (t0, tm)));
         }
     }
     Ok(())
@@ -499,58 +900,52 @@ impl Sweep {
         out.normals.extend_from_slice(&self.mesh.normals[range.clone()]);
         out.uvs.extend_from_slice(&self.mesh.uvs[range.clone()]);
         if !self.mesh.uvs1.is_empty() {
-            out.uvs1.extend_from_slice(&self.mesh.uvs1[range]);
+            out.uvs1.extend_from_slice(&self.mesh.uvs1[range.clone()]);
+        }
+        if !self.mesh.colors.is_empty() {
+            out.colors.extend_from_slice(&self.mesh.colors[range]);
         }
     }
 }
 
-fn build(path: &[Vec3], points: &[Vec2], opts: &SweepOptions<'_>, chunk_length: Option<f32>) -> Result<Sweep, Error> {
-    if path.len() > MAX_VERTICES / 2 {
-        return Err(limited());
-    }
-    if path.len() < 2 + usize::from(opts.closed_path) || !distinct(path.iter().copied()) {
-        return Err(invalid("path needs distinct finite points (three for a closed path)"));
-    }
-    if !opts.up.is_finite()
-        || opts.up.try_normalize().is_none()
-        || !opts.bank.is_finite()
-        || !opts.height_offset.is_finite()
-        || !positive(opts.uv_scale)
-        || !opts.miter_limit.is_finite()
-        || opts.miter_limit < 1.0
-        || opts.max_segment_length.is_some_and(|step| !positive(step))
-    {
-        return Err(invalid("invalid sampling, frame, offset or UV settings"));
-    }
+fn build(
+    source: Source<'_>,
+    points: &[Vec2],
+    opts: &SweepOptions<'_>,
+    chunk_length: Option<f32>,
+) -> Result<Sweep, Error> {
+    check_options(opts)?;
     if opts.cap_ends && (opts.closed_path || !opts.closed_profile) {
         return Err(invalid("caps require a closed profile on an open path"));
     }
     let profile = Profile::new(points, opts)?;
+    if !opts.colors.is_empty() && opts.colors.len() != points.len() {
+        return Err(invalid(&format!(
+            "{} colors for {} profile points: give one per point, or none",
+            opts.colors.len(),
+            points.len()
+        )));
+    }
     let cap_vertices = if opts.cap_ends { points.len() } else { 0 };
     let max_rings = (MAX_VERTICES - 2 * cap_vertices) / profile.cols.len();
-    let closed = usize::from(opts.closed_path);
-    if path.len() + closed > max_rings {
-        return Err(limited());
-    }
-    let mut path = path.to_vec();
-    if opts.height.is_some() {
-        for p in &mut path {
-            p.y = 0.0;
+    let (frames, inputs, step) = match source {
+        Source::Path(path) => {
+            let step = path_step(opts, chunk_length);
+            let frames = shape_path(path, opts, step, max_rings)?;
+            // A spline is sampled at the step already.
+            (frames, path.len(), if opts.smooth_path { f32::INFINITY } else { step })
         }
-        if !distinct(path.iter().copied()) {
-            return Err(invalid("draped path has repeated XZ coordinates"));
+        Source::Frames(given) => {
+            let step = opts
+                .max_segment_length
+                .unwrap_or(f32::INFINITY)
+                .min(chunk_length.unwrap_or(f32::INFINITY));
+            (given_frames(given, opts.closed_path)?, given.len(), step)
         }
-    }
-    let step = opts
-        .max_segment_length
-        .unwrap_or(if opts.smooth_path { 1.0 } else { f32::INFINITY });
-    let step = step.min(chunk_length.unwrap_or(f32::INFINITY));
-    if opts.smooth_path {
-        path = spline(&path, opts.closed_path, step, max_rings)?;
-    }
-    let frames = path_frames(&path, opts)?;
-    let (rings, distance) = sample_rings(&frames, points, opts, step, max_rings)?;
-    let (mesh, span_indices) = surface(&profile, &rings, &distance, opts)?;
+    };
+    per_point(opts.path_colors.len(), inputs, "path colors")?;
+    let rings = subdivide(&frames, points, opts.closed_path, step, max_rings)?;
+    let (mesh, distance, span_indices) = surface(&profile, &rings, opts)?;
     Ok(Sweep {
         mesh,
         distance,
@@ -572,102 +967,118 @@ fn drape(mut point: Vec3, opts: &SweepOptions<'_>) -> Result<Vec3, Error> {
     Ok(point)
 }
 
-// Subdivide straight spans between the mitered endpoint rings. Starting a
-// separate frame at each subdivision would pinch the inside of a corner.
-fn sample_rings(
+// Subdivide straight spans between the mitred frames, interpolating them.
+// Starting a separate mitre at each subdivision would pinch the inside of
+// a corner. A closed path ends with its first frame again (at `param` one
+// past the last point).
+fn subdivide(
     frames: &[Frame],
     points: &[Vec2],
-    opts: &SweepOptions<'_>,
+    closed: bool,
     step: f32,
     max_rings: usize,
-) -> Result<(Vec<Vec3>, Vec<f32>), Error> {
+) -> Result<Vec<Frame>, Error> {
     let count = frames.len();
-    let spans = count - usize::from(!opts.closed_path);
-    let divisions = |a: Frame, b: Frame| (a.center.distance(b.center) / step).ceil().max(1.0) as usize;
+    let spans = count - usize::from(!closed);
+    // Spans within a hair of the step aren't split again, so frames already
+    // sampled at it (`SweepFrame::along`) come back as they are.
+    let divisions = |a: Frame, b: Frame| (a.center.distance(b.center) / step * (1.0 - 1e-5)).ceil().max(1.0) as usize;
+    let span = |i: usize| {
+        let mut b = frames[(i + 1) % count];
+        if i + 1 == count {
+            b.param = count as f32;
+        }
+        (frames[i], b)
+    };
     let mut ring_count = 1usize;
     for i in 0..spans {
-        ring_count = ring_count.saturating_add(if opts.smooth_path {
-            1
-        } else {
-            divisions(frames[i], frames[(i + 1) % count])
-        });
+        let (a, b) = span(i);
+        ring_count = ring_count.saturating_add(divisions(a, b));
         if ring_count > max_rings {
             return Err(limited());
         }
     }
-
-    let mut rings = Vec::with_capacity(ring_count * points.len());
-    let mut distance = Vec::with_capacity(ring_count);
-    let mut last_center = drape(frames[0].center, opts)?;
-    let first_center = last_center;
-    let mut first_ring = Vec::with_capacity(points.len());
-    for &p in points {
-        first_ring.push(drape(frames[0].point(p), opts)?);
-    }
-    rings.extend_from_slice(&first_ring);
-    distance.push(0.0);
-    let mut length = 0.0;
+    let mut rings = Vec::with_capacity(ring_count);
+    rings.push(frames[0]);
     for i in 0..spans {
-        let a = frames[i];
-        let b = frames[(i + 1) % count];
-        let steps = if opts.smooth_path { 1 } else { divisions(a, b) };
+        let (a, b) = span(i);
         let direction = (b.center - a.center).normalize_or_zero();
         if points.iter().any(|&p| (b.point(p) - a.point(p)).dot(direction) <= 0.0) {
             return Err(invalid("the profile is too wide for a bend in the path"));
         }
+        let steps = divisions(a, b);
         for j in 1..=steps {
-            let t = j as f32 / steps as f32;
-            let closes = opts.closed_path && i + 1 == spans && j == steps;
-            let center = if closes {
-                first_center
+            rings.push(if j == steps {
+                b
             } else {
-                drape(
-                    if j == steps {
-                        b.center
-                    } else {
-                        a.center.lerp(b.center, t)
-                    },
-                    opts,
-                )?
-            };
-            let next_length = length + center.distance(last_center);
-            if !next_length.is_finite()
-                || next_length * opts.uv_scale <= length * opts.uv_scale
-                || !(next_length * opts.uv_scale).is_finite()
-            {
-                return Err(invalid("sampled path distances must be finite and increasing"));
-            }
-            distance.push(next_length);
-            length = next_length;
-            last_center = center;
-            if closes {
-                rings.extend_from_slice(&first_ring);
-            } else {
-                for &p in points {
-                    let end = b.point(p);
-                    rings.push(drape(if j == steps { end } else { a.point(p).lerp(end, t) }, opts)?);
-                }
-            }
+                a.lerp(b, j as f32 / steps as f32)
+            });
         }
     }
-    Ok((rings, distance))
+    Ok(rings)
+}
+
+fn multiply(a: Color, b: Color) -> Color {
+    Color::rgba(a.r * b.r, a.g * b.g, a.b * b.b, a.a * b.a)
 }
 
 fn surface(
     profile: &Profile<'_>,
-    rings: &[Vec3],
-    distance: &[f32],
+    rings: &[Frame],
     opts: &SweepOptions<'_>,
-) -> Result<(MeshData, usize), Error> {
+) -> Result<(MeshData, Vec<f32>, usize), Error> {
     let n = profile.points.len();
     let columns = profile.cols.len();
-    let last = distance.len() - 1;
+    let last = rings.len() - 1;
+    // Each ring's corners, draped, and the centerline distance to it.
+    let mut corners = Vec::with_capacity(rings.len() * n);
+    let mut distance = Vec::with_capacity(rings.len());
+    let mut last_center = drape(rings[0].center, opts)?;
+    let first_center = last_center;
+    let mut length = 0.0;
+    for (row, ring) in rings.iter().enumerate() {
+        let closes = opts.closed_path && row == last;
+        if closes {
+            corners.extend_from_within(..n);
+        } else {
+            for &p in profile.points {
+                corners.push(drape(ring.point(p), opts)?);
+            }
+        }
+        if row == 0 {
+            distance.push(0.0);
+            continue;
+        }
+        let center = if closes {
+            first_center
+        } else {
+            drape(ring.center, opts)?
+        };
+        let next_length = length + center.distance(last_center);
+        if !next_length.is_finite()
+            || next_length * opts.uv_scale <= length * opts.uv_scale
+            || !(next_length * opts.uv_scale).is_finite()
+        {
+            return Err(invalid("sampled path distances must be finite and increasing"));
+        }
+        distance.push(next_length);
+        length = next_length;
+        last_center = center;
+    }
+
+    let colored = !opts.colors.is_empty() || !opts.path_colors.is_empty();
+    let color = |row: usize, point: usize| {
+        let along = interpolate(opts.path_colors, rings[row].param, opts.closed_path, Color::lerp);
+        let across = opts.colors.get(point).copied();
+        multiply(across.unwrap_or(Color::WHITE), along.unwrap_or(Color::WHITE))
+    };
     let cap_vertices = if profile.cap.is_empty() { 0 } else { 2 * n };
     let vertex_count = distance.len() * columns + cap_vertices;
     let span_indices = profile.edges.len() * 6;
     let mut mesh = MeshData {
         positions: Vec::with_capacity(vertex_count),
         uvs: Vec::with_capacity(vertex_count),
+        colors: Vec::with_capacity(if colored { vertex_count } else { 0 }),
         indices: Vec::with_capacity(last * span_indices + profile.cap.len() * 6),
         ..Default::default()
     };
@@ -675,10 +1086,13 @@ fn surface(
     for (row, &length) in distance.iter().enumerate() {
         let normal_row = if opts.closed_path && row == last { 0 } else { row };
         for col in &profile.cols {
-            mesh.positions.push(rings[row * n + col.point]);
+            mesh.positions.push(corners[row * n + col.point]);
             mesh.uvs.push(Vec2::new(col.u, length * opts.uv_scale));
             if opts.second_uv {
                 mesh.uvs1.push(Vec2::new(col.u, length / distance[last]));
+            }
+            if colored {
+                mesh.colors.push(color(row, col.point));
             }
             groups.push(normal_row * columns + col.normal);
         }
@@ -709,11 +1123,14 @@ fn surface(
         for row in [0, last] {
             let base = mesh.positions.len();
             for (i, &p) in profile.points.iter().enumerate() {
-                mesh.positions.push(rings[row * n + i]);
+                mesh.positions.push(corners[row * n + i]);
                 let uv = (p - min) / (max - min);
                 mesh.uvs.push(uv);
                 if opts.second_uv {
                     mesh.uvs1.push(uv);
+                }
+                if colored {
+                    mesh.colors.push(color(row, i));
                 }
                 groups.push(base + i);
             }
@@ -724,7 +1141,7 @@ fn surface(
         }
     }
     mesh.normals = normals(&mesh, &groups)?;
-    Ok((mesh, span_indices))
+    Ok((mesh, distance, span_indices))
 }
 
 fn normals(mesh: &MeshData, groups: &[usize]) -> Result<Vec<Vec3>, Error> {

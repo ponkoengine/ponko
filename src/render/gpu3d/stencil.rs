@@ -38,7 +38,12 @@ const ROLES: [PipelineRole; 4] = [
     PipelineRole::OpaqueCoverage,
     PipelineRole::Transparent,
 ];
-const INSTANCING: [Instancing; 3] = [Instancing::Plain, Instancing::Crossfade, Instancing::Shared];
+const INSTANCING: [Instancing; 4] = [
+    Instancing::Plain,
+    Instancing::Crossfade,
+    Instancing::Shared,
+    Instancing::Custom,
+];
 /// Pipelines per set: every instancing and role, writing and read-only,
 /// then the view model's cut-out pipeline for every instancing.
 const SLOTS: usize = ROLES.len() * INSTANCING.len() * 2 + INSTANCING.len();
@@ -241,7 +246,13 @@ impl StencilPipelines {
     /// writes on and off; not the view model's): (built, total) slots.
     pub(super) fn warm(&self) -> (usize, usize) {
         for &id in &self.ids {
-            for instancing in INSTANCING {
+            let Some(Some(set)) = self.by_material.get(id as usize) else {
+                continue;
+            };
+            for instancing in INSTANCING
+                .into_iter()
+                .filter(|&i| set.shader.has_own_set(ShaderVariant::new(set.sides, i)))
+            {
                 for role in ROLES {
                     for read_only in [false, true] {
                         let _ = self.pipeline(id, instancing, role, read_only);
@@ -249,14 +260,26 @@ impl StencilPipelines {
                 }
             }
         }
+        // A shader that doesn't read the custom value has no Custom
+        // pipelines of its own (see `ShaderPipelines::has_own_set`).
         let slots = INSTANCING.len() * ROLES.len() * 2;
-        let built = self
+        let (mut built, mut total) = (0, 0);
+        for set in self
             .ids
             .iter()
             .filter_map(|&id| self.by_material.get(id as usize)?.as_ref())
-            .map(|set| set.pipelines[..slots].iter().filter(|p| p.get().is_some()).count())
-            .sum();
-        (built, self.ids.len() * slots)
+        {
+            let own = |slot: &usize| {
+                let instancing = INSTANCING[slot / (ROLES.len() * 2)];
+                set.shader.has_own_set(ShaderVariant::new(set.sides, instancing))
+            };
+            built += (0..slots)
+                .filter(own)
+                .filter(|&s| set.pipelines[s].get().is_some())
+                .count();
+            total += (0..slots).filter(own).count();
+        }
+        (built, total)
     }
 
     /// Material `id`'s pipeline of `role` for `instancing`, built now if

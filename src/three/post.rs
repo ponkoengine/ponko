@@ -1327,6 +1327,11 @@ pub(crate) struct PostUniform {
     pub blur: [f32; 4],
     /// Film grain: x intensity (0 off), y response, z this frame's seed.
     pub grain: [f32; 4],
+    /// The clear color the 3D frame was cleared to (linear rgb), as the
+    /// frame's float image holds it: the tone mapping pass keeps it as it
+    /// is and grades only the share of a pixel that models cover. See
+    /// [`background`](Self::background).
+    pub background: [f32; 4],
 }
 
 /// The lens distortion terms, as Unity's and other engines' "lens
@@ -1435,7 +1440,17 @@ impl PostUniform {
             } else {
                 [0.0; 4]
             },
+            background: [0.0, 0.0, 0.0, 1.0],
         }
+    }
+
+    /// The same, for a frame cleared to `clear` (linear). Rounded to the
+    /// half floats of the frame's image, so the background's pixels hold
+    /// exactly this color and no light of their own.
+    pub fn background(mut self, clear: [f64; 3]) -> Self {
+        let half = |c: f64| half::f16::from_f64(c).to_f32();
+        self.background = [half(clear[0]), half(clear[1]), half(clear[2]), 1.0];
+        self
     }
 
     /// The same, with motion blur for a camera that drew `previous` last

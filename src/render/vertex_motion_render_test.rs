@@ -528,10 +528,14 @@ fn swaying_foliage_stays_closer_to_its_settled_image_with_vertex_motion() {
     let (Some(before), Some(after)) = (sway_error(true), sway_error(false)) else {
         return;
     };
-    // On an Apple M4 Max: about 114 and 0.89 without, 55 and 0.77 with.
-    // The control is the old behaviour, which must be clearly worse.
+    // On an Apple M4 Max: about 107 and 0.68 without, 57 and 0.74 with.
+    // The control is the old behaviour, which must be clearly worse: its
+    // smear along the edges doubles the summed difference. The largest
+    // single pixel is a weaker sign since TAA's sharpening stopped at the
+    // box's edge against the background (#972), which took the control's
+    // ringing there (0.89) away: it may be a little above the control's.
     assert!(
-        after.0 < before.0 * 0.75 && after.1 <= before.1,
+        after.0 < before.0 * 0.75 && after.1 <= before.1 + 0.1,
         "with vertex motion {after:?}, without {before:?}"
     );
 }

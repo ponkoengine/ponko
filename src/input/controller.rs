@@ -85,6 +85,8 @@ impl ControllerFamily {
     /// ```
     /// assert_eq!(ponko::input::ControllerFamily::Xbox.name(), "xbox");
     /// ```
+    ///
+    /// Also what [`Display`](std::fmt::Display) writes.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -93,6 +95,12 @@ impl ControllerFamily {
             ControllerFamily::PlayStation => "playstation",
             ControllerFamily::Nintendo => "nintendo",
         }
+    }
+}
+
+impl std::fmt::Display for ControllerFamily {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
     }
 }
 
@@ -896,4 +904,16 @@ fn slots_set(set: &[bool; MAX_GAMEPADS]) -> impl Iterator<Item = Gamepad> + '_ {
         .enumerate()
         .filter(|&(_, &on)| on)
         .map(|(slot, _)| Gamepad(slot as u8))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn controller_family_display_is_its_name() {
+        for v in ControllerFamily::ALL {
+            assert_eq!(v.to_string(), v.name());
+        }
+    }
 }
