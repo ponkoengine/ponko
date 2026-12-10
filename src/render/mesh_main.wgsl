@@ -242,6 +242,8 @@ fn surface_at(in: VertexOut, front: bool) -> Surface {
     // Per model: lit and dark copies of one mesh and material.
     ponko_instance_emissive_value = in.emissive;
     s.emissive *= in.emissive;
+    ponko_translucency_value = vec3<f32>(0.0);
+    ponko_specular_occlusion_value = 1.0;
     s = surface(s);
     s.roughness = clamp(s.roughness, 0.03, 1.0);
     s.metallic = clamp(s.metallic, 0.0, 1.0);
@@ -507,10 +509,14 @@ fn shade(s: Surface) -> vec3<f32> {
     let f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
     var sun = 0.0;
     let facing_sun = dot(n, frame.sun_dir.xyz) > 0.0;
-    if facing_sun || (MATERIAL_LAYERS && (transmission.diffuse > 0.0 || transmission.scatter > 0.0)) {
+    let translucent = any(ponko_translucency_value > vec3<f32>(0.0));
+    if facing_sun || translucent || (MATERIAL_LAYERS && (transmission.diffuse > 0.0 || transmission.scatter > 0.0)) {
         sun = sunlight(s.world, select(-n, n, facing_sun)) * (1.0 - contact_shadow);
     }
-    let direct = direct_light(s, frame.sun_dir.xyz, frame.sun_color.rgb * sun) + punctual_light(s);
+    var direct = direct_light(s, frame.sun_dir.xyz, frame.sun_color.rgb * sun) + punctual_light(s);
+    if translucent {
+        direct += translucent_light(s, sun);
+    }
 
     bounced_light = gi_light(s.world, n, s.view);
     // Baked light: a lightmap always, the probes where the real-time
