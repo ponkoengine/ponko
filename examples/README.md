@@ -58,6 +58,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [terrain](terrain/) | Heightfield terrain with blended ground and a lake | `3d` |
 | [streaming](streaming.rs) | An endless landscape streamed in around the camera | `3d` |
 | [large_terrain](large_terrain.rs) | A 256 km procedural world drawn by one streamed terrain quadtree | `3d` |
+| [planet](planet.rs) | A procedural planet spun from orbit that hands over to a flat map up close | `3d` |
 | [mesh_levels](mesh_levels.rs) | 4,900 detailed rocks with levels of detail simplified from their mesh | `mesh-simplify` |
 | [scene_viewer](scene_viewer.rs) | Looks around a saved 3D scene, such as one the Unity importer writes | `3d` |
 | [split_screen](split_screen.rs) | Two players, two cameras and a minimap | `3d` |
