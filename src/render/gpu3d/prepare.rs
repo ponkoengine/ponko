@@ -361,6 +361,7 @@ impl Renderer3D {
         if self.depth_copy.is_some() {
             self.depth_copy = Some(super::depth_copy::DepthCopy::new(device, samples));
         }
+        self.precipitation = None; // Made again for the new count and format.
         self.gi = None; // Its capture attachments also use the scene's count and format.
         self.render_targets.views.clear();
         self.shadow_cache.invalidate();
@@ -761,6 +762,14 @@ impl Renderer3D {
         self.lists.moved_runs.clear();
         self.particles
             .prepare(device, queue, &frame.particles, view_proj, scene.camera);
+        self.prepare_precipitation(
+            device,
+            queue,
+            frame,
+            (origin, relative_view_proj, view_proj),
+            scene.camera,
+            size,
+        );
         let for_targets = frame.views.iter().any(|v| v.debug);
         self.prepare_debug_lines(device, queue, &frame.debug_lines, (view_proj, size), for_targets);
         let ao_on = post.ambient_occlusion.enabled
@@ -1389,6 +1398,40 @@ impl Renderer3D {
         total + self.lists.blended.len()
     }
 
+    /// Part of step 4: the rain and snow round the main camera (see
+    /// `precipitation.rs`), their pass made the first frame they fall.
+    /// `views`: the render origin, and the main view's matrix measured from
+    /// it and from zero (as drawn, jittered with TAA).
+    fn prepare_precipitation(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &Frame3D,
+        (origin, relative, absolute): (Vec3, Mat4, Mat4),
+        camera: Vec3,
+        size: (u32, u32),
+    ) {
+        let Some(draw) = &frame.precipitation else {
+            if let Some(pass) = &mut self.precipitation {
+                pass.prepare(device, queue, None, Mat4::IDENTITY, Vec3::ZERO, size.1);
+            }
+            return;
+        };
+        let pass = self.precipitation.get_or_insert_with(|| {
+            Box::new(super::super::precipitation::PrecipitationPass::new(
+                device,
+                &self.frame_sources.layout,
+                shaders::MESH_PRELUDE,
+                self.samples,
+                self.shaders.depth_format(),
+            ))
+        });
+        // The frame uniform's matrix: measured from the render origin with
+        // camera-relative rendering, else from zero.
+        let view_proj = if origin == Vec3::ZERO { absolute } else { relative };
+        pass.prepare(device, queue, Some(draw), view_proj, camera - origin, size.1);
+    }
+
     /// Step 6: the instances of every view, uploaded where they changed.
     /// False when the frame draws nothing (no instances, or more than the
     /// device's largest buffer holds): the later steps are skipped.
@@ -1404,6 +1447,7 @@ impl Renderer3D {
             && total == 0
             && frame.particles.instances.is_empty()
             && frame.particles.strips.runs.is_empty()
+            && frame.precipitation.is_none()
             && frame.debug_lines.is_empty()
             && !self.crowds.has_draws()
             // A target camera clears its render target even with nothing
@@ -1714,6 +1758,7 @@ impl Renderer3D {
             fog_tint: fog_tint(sky),
             terrain_height: self.terrain_height_uniform(),
             render_origin: [0.0; 4],
+            weather: frame.weather,
         };
         if self.screen.ssr_transparent {
             // Reflections on transparent surfaces: their strength and reach.

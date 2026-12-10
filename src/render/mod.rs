@@ -77,6 +77,8 @@ mod paced_present;
 #[cfg(all(feature = "window", feature = "3d"))]
 mod particles;
 mod pipeline_stats;
+#[cfg(all(feature = "window", feature = "3d"))]
+mod precipitation;
 #[cfg(feature = "window")]
 mod query_sets;
 #[cfg(all(feature = "window", feature = "3d"))]
@@ -595,6 +597,8 @@ mod oit_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod pass_timing_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
+mod precipitation_render_test;
+#[cfg(all(test, feature = "window", feature = "3d"))]
 mod readback_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod regression_render_test;
@@ -802,6 +806,8 @@ pub use crate::three::{CloudQuality, Clouds, DayNight, KitSun, Moon, SkyKit};
 pub use crate::three::{ExtractionBench, ExtractionSample};
 #[cfg(feature = "3d")]
 pub use crate::three::{InstanceCell, InstanceCellData};
+#[cfg(feature = "3d")]
+pub use crate::three::{MAX_PRECIPITATION_COUNT, Precipitation, PrecipitationCover, PrecipitationKind, Weather};
 #[cfg(feature = "3d")]
 pub use crate::three::{MaterialLayers, Transmission};
 

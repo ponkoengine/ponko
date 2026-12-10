@@ -449,6 +449,9 @@ pub(crate) struct Renderer3D {
     kit: Option<crate::three::SkyKit>,
     /// The sky kit's passes (see `clouds.rs`): made the first frame it's on.
     clouds: Option<Box<super::clouds::Clouds>>,
+    /// The rain and snow's pass (see `precipitation.rs`): made the first
+    /// frame with precipitation.
+    precipitation: Option<Box<super::precipitation::PrecipitationPass>>,
     /// How far the kit's clouds have drifted with the wind so far.
     cloud_drift: glam::Vec2,
     /// How far the volumetric clouds' billows have drifted: 1.3 times the
@@ -1325,6 +1328,7 @@ impl Renderer3D {
             sky_shader: None,
             kit: None,
             clouds: None,
+            precipitation: None,
             cloud_drift: glam::Vec2::ZERO,
             billow_drift: glam::Vec2::ZERO,
             frame_bind_group,
@@ -2803,6 +2807,7 @@ impl Renderer3D {
             || self.crowds.has_draws()
             || !self.lists.runs.is_empty()
             || self.particles.has_draws()
+            || self.precipitation.as_ref().is_some_and(|p| p.has_draws())
             || self.debug_lines.as_ref().is_some_and(|l| l.count() > 0)
             || !self.lists.computes.is_empty()
             || !self.lists.scene_computes.is_empty()
@@ -3016,6 +3021,11 @@ mod tests {
     #[test]
     fn the_sky_shader_is_valid() {
         check_shader("sky", &format!("{MESH_PRELUDE}\n{SKY}")).unwrap();
+    }
+
+    #[test]
+    fn the_precipitation_shader_is_valid() {
+        check_shader("precipitation", &super::super::precipitation::source(MESH_PRELUDE)).unwrap();
     }
 
     #[test]
