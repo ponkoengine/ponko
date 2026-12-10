@@ -1145,10 +1145,12 @@ impl Graphics {
     ///
     /// See [`set_crowd_colors`](Self::set_crowd_colors) for an example.
     pub fn set_crowd_custom(&mut self, crowd: Crowd, first: usize, values: &[Vec4]) -> bool {
-        assert!(
-            values.iter().all(|v| v.is_finite()),
-            "set_crowd_custom: values must be finite"
-        );
+        if let Some(i) = values.iter().position(|v| !v.is_finite()) {
+            panic!(
+                "set_crowd_custom: values must be finite, and value {i} is {}; give it a finite value",
+                values[i]
+            );
+        }
         self.set_crowd_looks(crowd, first, values.len(), "custom", |k, look| {
             look.custom = values[k].to_array();
         })

@@ -4202,7 +4202,6 @@ pub fn ponko::gfx::Graphics::set_text_shaping(&mut self, ponko::text::TextShapin
 pub fn ponko::gfx::Graphics::set_texture_filter(&mut self, ponko::texture::Texture, ponko::texture::TextureFilter)
 pub fn ponko::gfx::Graphics::set_texture_mip_limit(&mut self, u32)
 pub fn ponko::gfx::Graphics::set_vsync(&mut self, bool)
-pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::sprite_count(&self) -> usize
 pub fn ponko::gfx::Graphics::text_image(&mut self, &str, ponko::text::Font, f32, ponko::color::Color) -> ponko::text::TextImage
 pub fn ponko::gfx::Graphics::text_shaping(&self) -> ponko::text::TextShaping
@@ -4264,7 +4263,10 @@ pub fn ponko::gfx::Graphics::try_create_compute(&mut self, &str, &str) -> core::
 pub fn ponko::gfx::Graphics::try_load_compute(&mut self, &str) -> core::result::Result<ponko::render::Compute, ponko::error::Error>
 impl ponko::gfx::Graphics
 pub fn ponko::gfx::Graphics::create_crowd(&mut self, &ponko::render::CrowdAnimation, &[ponko::render::CrowdLevel], &[ponko::render::CrowdInstance], ponko::render::CrowdOptions) -> ponko::render::Crowd
+pub fn ponko::gfx::Graphics::crowd_custom(&self, ponko::render::Crowd, usize) -> core::option::Option<glam::f32::sse2::vec4::Vec4>
 pub fn ponko::gfx::Graphics::crowd_len(&self, ponko::render::Crowd) -> core::option::Option<usize>
+pub fn ponko::gfx::Graphics::set_crowd_colors(&mut self, ponko::render::Crowd, usize, &[ponko::color::Color]) -> bool
+pub fn ponko::gfx::Graphics::set_crowd_custom(&mut self, ponko::render::Crowd, usize, &[glam::f32::sse2::vec4::Vec4]) -> bool
 pub fn ponko::gfx::Graphics::try_create_crowd(&mut self, &ponko::render::CrowdAnimation, &[ponko::render::CrowdLevel], &[ponko::render::CrowdInstance], ponko::render::CrowdOptions) -> core::result::Result<ponko::render::Crowd, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_update_crowd(&mut self, ponko::render::Crowd, &[ponko::render::CrowdInstance]) -> core::result::Result<bool, ponko::error::Error>
 pub fn ponko::gfx::Graphics::update_crowd(&mut self, ponko::render::Crowd, &[ponko::render::CrowdInstance]) -> bool
@@ -4318,6 +4320,7 @@ pub fn ponko::gfx::Graphics::reset_temporal_history(&mut self)
 pub fn ponko::gfx::Graphics::save_pipeline_cache(&self) -> core::io::error::Result<usize>
 pub fn ponko::gfx::Graphics::set_material_globals(&mut self, [glam::f32::sse2::vec4::Vec4; 16])
 pub fn ponko::gfx::Graphics::set_mesh_shadows(&mut self, ponko::render::Mesh, bool)
+pub fn ponko::gfx::Graphics::shader_rebuild_progress(&self) -> core::option::Option<ponko::render::PipelineWarmup>
 pub fn ponko::gfx::Graphics::try_create_material(&mut self, ponko::render::MaterialDesc) -> core::result::Result<ponko::render::Material, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_mesh(&mut self, &ponko::render::MeshData, ponko::render::Material) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
 pub fn ponko::gfx::Graphics::try_create_plain_mesh(&mut self, &ponko::render::MeshData) -> core::result::Result<ponko::render::Mesh, ponko::error::Error>
@@ -11805,6 +11808,7 @@ pub ponko::render::CrowdInstance::blend_clip: u16
 pub ponko::render::CrowdInstance::blend_time: f32
 pub ponko::render::CrowdInstance::clip: u16
 pub ponko::render::CrowdInstance::color: ponko::color::Color
+pub ponko::render::CrowdInstance::custom: glam::f32::sse2::vec4::Vec4
 pub ponko::render::CrowdInstance::speed: f32
 pub ponko::render::CrowdInstance::time: f32
 pub ponko::render::CrowdInstance::transform: glam::f32::sse2::mat4::Mat4
@@ -11813,6 +11817,7 @@ pub fn ponko::render::CrowdInstance::blending(self, u16, f32, f32) -> Self
 pub fn ponko::render::CrowdInstance::new(glam::f32::sse2::mat4::Mat4) -> Self
 pub fn ponko::render::CrowdInstance::playing(self, u16, f32) -> Self
 pub fn ponko::render::CrowdInstance::with_color(self, ponko::color::Color) -> Self
+pub fn ponko::render::CrowdInstance::with_custom(self, glam::f32::sse2::vec4::Vec4) -> Self
 pub fn ponko::render::CrowdInstance::with_speed(self, f32) -> Self
 impl core::clone::Clone for ponko::render::CrowdInstance
 pub fn ponko::render::CrowdInstance::clone(&self) -> Self
@@ -12683,6 +12688,7 @@ pub ponko::render::MeshData::uvs: alloc::vec::Vec<glam::f32::vec2::Vec2>
 pub ponko::render::MeshData::uvs1: alloc::vec::Vec<glam::f32::vec2::Vec2>
 pub ponko::render::MeshData::weights: alloc::vec::Vec<[f32; 4]>
 impl ponko::render::MeshData
+pub fn ponko::render::MeshData::append_on_joint(&mut self, &ponko::render::MeshData, glam::f32::sse2::mat4::Mat4, u16) -> &mut Self
 pub fn ponko::render::MeshData::check(&self) -> core::result::Result<(), ponko::error::Error>
 pub fn ponko::render::MeshData::cube(f32) -> Self
 pub fn ponko::render::MeshData::heightfield(&[f32], f32, usize) -> Self

@@ -211,11 +211,11 @@ impl MeshData {
     /// ```
     pub fn append_on_joint(&mut self, part: &MeshData, transform: Mat4, joint: u16) -> &mut Self {
         if let Err(problem) = part.problem() {
-            panic!("MeshData::append_on_joint: the part doesn't fit together: {problem}");
+            panic!("MeshData::append_on_joint: the part doesn't fit together: {problem}; fix the part first");
         }
         assert!(
             transform.is_finite() && transform.determinant() != 0.0,
-            "MeshData::append_on_joint: the transform must be finite and invertible"
+            "MeshData::append_on_joint: the transform must be finite and invertible; give a transform with no scale of 0"
         );
         let (before, added) = (self.positions.len(), part.positions.len());
         // Normals: both sides', computed where one side gave none.
