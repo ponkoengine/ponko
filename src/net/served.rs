@@ -1521,6 +1521,7 @@ impl Server {
             self.capture_wanted = false;
             if self.share.is_none() {
                 self.joins += 1;
+                let game_only = end.sections.game_only;
                 let sections = desync::game_sections(world, end.state_hash.as_deref_mut(), end.sections).to_vec();
                 let capture = join::Capture::take(
                     self.joins,
@@ -1530,6 +1531,7 @@ impl Server {
                     end.join_state.take(),
                     end.inline,
                     sections,
+                    game_only,
                 );
                 *end.join_stats = Some(join::JoinStats {
                     tick: tick + 1,

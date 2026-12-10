@@ -12,6 +12,10 @@
 //! | After the resyncs allowed, the next desync drops the client with a reason; the others see it leave | `a_client_desyncing_past_its_resyncs_is_dropped_with_the_reason` |
 //! | A joiner whose loaded state differs from the server's is refused like in a classic session, and its slot goes vacant | `a_joiner_whose_loaded_state_differs_is_refused` |
 //! | Joiners and a resync that come close together share one capture | `joiners_and_a_resync_close_together_share_one_capture` |
+//! | Without `Net::game_state_only`, a joiner whose world holds entities of its own view is refused, and the error names the components and points to the setting | `a_joiner_with_its_own_view_is_refused_and_told_why` |
+//! | With it, joiners keep their own view entities, get the server's game state and stay in step; nothing of their view reaches the server | `with_game_state_only_joiners_keep_their_own_view_and_stay_in_step` |
+//! | With it, a difference in the game's state is still found and named, and a resync restores it without touching the client's view | `with_game_state_only_a_real_difference_is_named_and_resynced_around_the_view` |
+//! | It needs the game's `StateHash` and `JoinState`: without one, the session is lost at the start, naming what is missing | `game_state_only_without_the_games_hooks_loses_the_session_and_says_which` |
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -355,4 +359,154 @@ fn joiners_and_a_resync_close_together_share_one_capture() {
     v.s.run_peer_to(c, target);
     assert_eq!(v.captures.load(Ordering::SeqCst), 2);
     v.s.assert_agree();
+}
+
+// ---------------------------------------------------------------------------
+// Each peer's own view (`Net::game_state_only`).
+
+/// A component of a peer's own view (a camera, a model it draws): in every
+/// client's world, never in the server's.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, ponko_ecs::Component)]
+struct ViewOnly(f32);
+
+/// The outside counter as the game's whole join state: the world stays the
+/// peer's own.
+struct CounterOnly(Outside);
+
+impl JoinState for CounterOnly {
+    fn capture(&mut self, _world: &World, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.0.lock().unwrap().to_le_bytes());
+    }
+    fn restore(&mut self, _world: &mut World, bytes: &[u8]) -> Result<(), String> {
+        let counter = bytes.first_chunk::<8>().ok_or("short")?;
+        *self.0.lock().unwrap() = i64::from_le_bytes(*counter);
+        Ok(())
+    }
+}
+
+/// A dedicated server without a view and two clients with views of their
+/// own, the counter checked and joined on its own; `game_only` on every
+/// peer or none.
+fn with_views(game_only: bool, resyncs: u32) -> Served {
+    let mut v = served(3, 2, resyncs, None, &[]);
+    // The worlds hold the views only; the game's state is the counter.
+    v.s.simulate = false;
+    for i in 0..v.s.nets.len() {
+        let mut n = std::mem::take(&mut v.s.nets[i]).join_state(CounterOnly(v.counters[i].clone()));
+        if game_only {
+            n = n.game_state_only();
+        }
+        v.s.nets[i] = n;
+        if i > 0 {
+            let world = v.s.worlds[i].as_mut().expect("a world");
+            world.reflect::<ViewOnly>();
+            world.spawn_batch((0..i).map(|k| (ViewOnly(k as f32 + i as f32 * 10.0),)));
+        }
+    }
+    v
+}
+
+/// Client `i`'s own view entities, as it spawned them.
+fn view_of(v: &mut Served, i: usize) -> Vec<f32> {
+    let world = v.s.worlds[i].as_mut().expect("a world");
+    let mut view: Vec<f32> = world.query::<&ViewOnly>().iter().map(|c| c.0).collect();
+    view.sort_by(f32::total_cmp);
+    view
+}
+
+#[test]
+fn a_joiner_with_its_own_view_is_refused_and_told_why() {
+    let mut v = with_views(false, 0);
+    v.s.run_peer_to(0, 40);
+    for i in [1, 2] {
+        assert_eq!(v.s.nets[i].state(), NetState::Lost, "client {i}");
+        let error = v.s.nets[i].error().unwrap().to_string();
+        let d = v.s.nets[i].desync().expect("the desync of the load");
+        assert_eq!(d.components, ["ViewOnly"], "{error}");
+        assert!(d.sections.is_empty() && d.world, "{d}");
+        assert!(
+            error.contains("the loaded state differs from the server's")
+                && error.contains("ViewOnly differ")
+                && error.contains("Net::game_state_only"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn with_game_state_only_joiners_keep_their_own_view_and_stay_in_step() {
+    let mut v = with_views(true, 0);
+    v.s.run_to(120);
+    for i in 0..v.s.nets.len() {
+        assert_eq!(
+            v.s.nets[i].state(),
+            NetState::Running,
+            "endpoint {i}: {:?}",
+            v.s.errors()
+        );
+        assert!(
+            v.s.nets[i].desync().is_none(),
+            "endpoint {i}: {:?}",
+            v.s.nets[i].desync()
+        );
+    }
+    v.s.assert_agree();
+    assert_eq!(view_of(&mut v, 1), [10.0], "client 1's view, untouched by the join");
+    assert_eq!(view_of(&mut v, 2), [20.0, 21.0]);
+    let server = v.s.worlds[0].as_mut().expect("a world");
+    assert_eq!(
+        server.query::<&ViewOnly>().iter().count(),
+        0,
+        "no client's view reached the server"
+    );
+}
+
+#[test]
+fn with_game_state_only_a_real_difference_is_named_and_resynced_around_the_view() {
+    let mut v = with_views(true, 1);
+    v.s.run_to(40);
+    // Client 2's game state goes wrong; its view has nothing to do with it.
+    *v.counters[2].lock().unwrap() += 1;
+    let target = v.s.ticks[0] + 80;
+    let mut found = Vec::new();
+    while v.s.ticks[2] < target || v.s.nets[2].resync_count() == 0 {
+        assert!(v.s.ticks[0] < target + 400, "no resync: {:?}", v.s.errors());
+        v.s.step(1);
+        found.extend(v.s.nets[0].desyncs().iter().cloned());
+    }
+    assert_eq!(v.s.nets[2].resync_count(), 1, "{:?}", v.s.errors());
+    assert_eq!(found.len(), 1, "the server found it once: {found:?}");
+    let d = &found[0];
+    assert_eq!(
+        (d.sections.as_slice(), d.components.is_empty(), d.world),
+        (&["counter".to_string()][..], true, false),
+        "the game's section, nothing of the views: {d}"
+    );
+    assert_eq!(
+        *v.counters[2].lock().unwrap(),
+        *v.counters[0].lock().unwrap(),
+        "the server's state again"
+    );
+    assert_eq!(view_of(&mut v, 2), [20.0, 21.0], "its view survived the resync");
+    assert_eq!(v.s.nets[2].state(), NetState::Running);
+}
+
+#[test]
+fn game_state_only_without_the_games_hooks_loses_the_session_and_says_which() {
+    let mut nets = Net::loopback(2);
+    let mut net = nets
+        .swap_remove(0)
+        .join_state(CounterOnly(Outside::default()))
+        .game_state_only();
+    net.begin(SEED);
+    assert_eq!(net.state(), NetState::Lost);
+    let error = net.error().unwrap();
+    assert!(
+        error.contains("Net::game_state_only") && error.contains("Net::state_hash") && !error.contains("join_state"),
+        "{error}"
+    );
+    // Offline, the setting has nothing to check.
+    let mut offline = Net::default().game_state_only();
+    offline.begin(SEED);
+    assert_eq!(offline.state(), NetState::Offline);
 }

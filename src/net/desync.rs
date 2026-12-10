@@ -112,6 +112,9 @@ impl<F: FnMut(&World, &mut StateSections) + Send + 'static> StateHash for F {
 #[derive(Clone, Debug, Default)]
 pub struct StateSections {
     parts: Vec<(&'static str, u64)>,
+    /// The session's [`Net::game_state_only`](super::Net::game_state_only):
+    /// the world is left out of the check, the sections are all of it.
+    pub(super) game_only: bool,
 }
 
 impl StateSections {
@@ -165,15 +168,26 @@ fn mix(mut z: u64) -> u64 {
 /// The world's hash parts with the game's sections in front (as
 /// `game:<name>`) and in the total. Without sections, this is the world's
 /// hash alone, as before the hook existed. Returns the world's own total
-/// too.
+/// too. With [`game_only`](StateSections::game_only) the world is left
+/// out: the sections are the whole check.
 pub(super) fn full_hash(
     world: &World,
     game: Option<&mut dyn StateHash>,
     sections: &mut StateSections,
 ) -> (u64, WorldHashParts) {
-    let hash = WorldHashParts::of(world);
+    let hash = world_parts(world, sections.game_only);
     let sections = game_sections(world, game, sections);
     with_sections(hash, sections)
+}
+
+/// The world's hash parts for a check: none when the session checks the
+/// game's own state only ([`Net::game_state_only`](super::Net::game_state_only)).
+pub(super) fn world_parts(world: &World, game_only: bool) -> WorldHashParts {
+    if game_only {
+        WorldHashParts::default()
+    } else {
+        WorldHashParts::of(world)
+    }
 }
 
 /// The game's sections now: the half of [`full_hash`] that needs the game,
@@ -405,13 +419,18 @@ fn write_report(dir: &Path, desync: &Desync, own: &Check, theirs: &Check, me: us
         "total: ours {:016x} theirs {:016x}",
         own.hash.total, theirs.hash.total
     );
-    let _ = writeln!(
-        text,
-        "world (ECS): ours {:016x} theirs {:016x}{}",
-        own.world,
-        theirs.world,
-        if desync.world { " (differs)" } else { "" }
-    );
+    if own.world == 0 && theirs.world == 0 {
+        // Net::game_state_only: a hashed world is never 0 in practice.
+        let _ = writeln!(text, "world (ECS): not checked (Net::game_state_only)");
+    } else {
+        let _ = writeln!(
+            text,
+            "world (ECS): ours {:016x} theirs {:016x}{}",
+            own.world,
+            theirs.world,
+            if desync.world { " (differs)" } else { "" }
+        );
+    }
     let _ = writeln!(text, "differing sections: {}", desync.sections.join(", "));
     let _ = writeln!(text, "differing components: {}", desync.components.join(", "));
     let _ = writeln!(text, "parts (name, ours, theirs):");
@@ -473,6 +492,41 @@ mod tests {
         let (_, other) = full_hash(&world, Some(&mut b), &mut sections);
         let d = desync(9, 1, (ecs, &with), (ecs, &other));
         assert_eq!((d.sections.as_slice(), d.world), (&["economy".to_string()][..], false));
+        assert!(d.components.is_empty());
+    }
+
+    #[test]
+    fn game_only_checks_leave_the_world_out_and_still_name_sections() {
+        use crate::reflect::WorldReflect;
+        #[derive(Clone, Copy, serde::Serialize, serde::Deserialize, ponko_ecs::Component)]
+        struct Camera(f32);
+        // Two peers with the same game state and different views.
+        let peer = |views: usize, cells: u64| {
+            let mut world = World::new();
+            world.reflect::<Camera>();
+            world.spawn_batch((0..views).map(|i| (Camera(i as f32),)));
+            let mut game = move |_: &World, s: &mut StateSections| {
+                s.hash("cells", cells);
+            };
+            let mut sections = StateSections {
+                game_only: true,
+                ..StateSections::default()
+            };
+            let check = Check::of(&world, 7, 0, Some(&mut game), &mut sections, false);
+            sections.game_only = false;
+            let whole = Check::of(&world, 7, 0, Some(&mut game), &mut sections, false);
+            (check, whole)
+        };
+        let (a, a_whole) = peer(0, 1);
+        let (b, b_whole) = peer(3, 1);
+        assert!(a.compare(&b, 1).is_none(), "views differ, the game doesn't");
+        assert_eq!(a.world, 0, "the world isn't hashed");
+        assert_eq!(a.hash.parts, [("game:cells".to_string(), 1)]);
+        let d = a_whole.compare(&b_whole, 1).expect("the world check sees the views");
+        assert_eq!(d.components, ["Camera"]);
+        let (c, _) = peer(3, 2);
+        let d = a.compare(&c, 1).expect("the game differs");
+        assert_eq!((d.sections.as_slice(), d.world), (&["cells".to_string()][..], false));
         assert!(d.components.is_empty());
     }
 
