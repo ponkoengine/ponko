@@ -733,6 +733,8 @@ binding arrives:
 | `InputScenario::connect_gamepad` | [Backends and tests](controllers.md#backends-and-tests) | Scenarios are JSON in C and C++: a `gamepad_connected` step takes the same `info` object |
 | `Graphics::instance_cell_state` | [Streaming instance cells](3d.md#streaming-instance-cells) | The same: a cell added from C is on the GPU at once |
 | `Ui::set_rich`, `Ui::set_inline_image`, `Ui::set_inline_font`, `Ui::link`, `UiEvent::LinkClicked` | [Retained game UI](ui.md#rich-text) | Not bound yet: several labels side by side, each with its own paint; a button for each link |
+| `Ui::table`, `UiEvent::Sorted` | [Widget gallery](ui-widgets.md#tables-and-charts) | Not bound yet: a list (`add_list`) whose rows hold a label for each column, with a button for each header; the game sorts its data either way |
+| `Ui::line_chart`, `Ui::bar_chart`, `Ui::sparkline` | [Widget gallery](ui-widgets.md#tables-and-charts) | Not bound yet: draw a chart's lines and bars with the immediate UI's rectangles |
 | `Ui::set_italic` | [Retained game UI](ui.md#rich-text) | Not bound yet: load an italic font file and set it as the label's font |
 | `GltfScene::nav_source` | [From Blender to the game](blender.md#navigation-meshes) | Read the nodes and their places with `ponko_ctx_load_gltf_scene`, and bake from mesh data of your own (`ponko_nav_sources_add_mesh`, `ponko_ctx_bake_navmesh_ex`) |
 | `Graphics::load_lights`, `Graphics::load_cameras` | [3D](3d.md#gltf-extensions-lights-and-cameras) | Models load with the same glTF extensions; a file's lights and cameras aren't returned yet, so place them yourself |
