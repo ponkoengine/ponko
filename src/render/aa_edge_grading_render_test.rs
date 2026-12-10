@@ -264,11 +264,16 @@ fn a_halo_over_the_background_is_no_mix_of_model_and_background() {
 /// and comes out as `a * graded light + (1 - a) * clear`. With `told`
 /// false the pass isn't given the frame's clear color (it takes black):
 /// the negative control.
-fn tone_mapped_edges(told: bool) -> Option<Vec<(f32, [f32; 4], [f32; 3])>> {
+/// A texel's coverage, what the pass made of it and what it should have.
+type ToneMappedEdge = (f32, [f32; 4], [f32; 3]);
+
+fn tone_mapped_edges(told: bool) -> Option<Vec<ToneMappedEdge>> {
     let gpu = support::gpu()?;
-    let mut post = crate::render::Post::default();
-    post.exposure = 1.0;
-    post.saturation = 1.2;
+    let post = crate::render::Post {
+        exposure: 1.0,
+        saturation: 1.2,
+        ..Default::default()
+    };
     let light = [4.0_f32, 1.5, 0.3];
     let shares = [0.0_f32, 0.125, 0.25, 0.5, 0.75, 0.875, 1.0];
     let width = shares.len() as u32;
