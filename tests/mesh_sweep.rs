@@ -585,35 +585,35 @@ fn frames_from_along_sweep_to_the_same_mesh_as_the_path() {
 
 #[test]
 fn several_profiles_over_one_set_of_frames_line_up() {
-    // A bed with two rails: three sweeps, one sampling of the path.
+    // A deck with two parapets: three sweeps, one sampling of the path.
     let path = [Vec3::ZERO, Vec3::Z * 10.0, vec3(6.0, 0.0, 16.0), vec3(14.0, 0.0, 18.0)];
     let options = SweepOptions::default()
         .with_smooth_path(true)
         .with_roll(&[0.0, 0.05, 0.1, 0.0]);
     let frames = SweepFrame::along(&path, &options).unwrap();
-    let bed = [vec2(-1.5, 0.0), vec2(-1.2, 0.2), vec2(1.2, 0.2), vec2(1.5, 0.0)];
-    let mut track = MeshData::sweep_along(&frames, &bed, &options).unwrap();
-    let rail_options = options
+    let deck_profile = [vec2(-1.5, 0.0), vec2(-1.2, 0.2), vec2(1.2, 0.2), vec2(1.5, 0.0)];
+    let mut deck = MeshData::sweep_along(&frames, &deck_profile, &options).unwrap();
+    let parapet_options = options
         .with_closed_profile(true)
         .with_hard_edges(true)
         .with_cap_ends(true);
     for side in [-0.75f32, 0.75] {
-        let rail = [
+        let parapet = [
             vec2(side - 0.04, 0.2),
             vec2(side + 0.04, 0.2),
             vec2(side + 0.04, 0.35),
             vec2(side - 0.04, 0.35),
         ];
-        let piece = MeshData::sweep_along(&frames, &rail, &rail_options).unwrap();
-        // Each rail's first corner of a ring sits on the bed's frame.
+        let piece = MeshData::sweep_along(&frames, &parapet, &parapet_options).unwrap();
+        // Each parapet's first corner of a ring sits on the deck's frame.
         for (row, f) in frames.iter().enumerate() {
-            let at = f.position + f.right * rail[0].x + f.up * rail[0].y;
+            let at = f.position + f.right * parapet[0].x + f.up * parapet[0].y;
             assert!(close(piece.positions[row * 8], at));
         }
-        track.append(&piece).unwrap();
+        deck.append(&piece).unwrap();
     }
-    track.check().unwrap();
-    faces_agree_with_normals(&track);
+    deck.check().unwrap();
+    faces_agree_with_normals(&deck);
 }
 
 #[test]

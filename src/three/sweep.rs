@@ -213,7 +213,7 @@ impl SweepFrame {
     /// The frames [`MeshData::sweep`] sweeps a profile through for `path`
     /// and `options`: the spline or polyline sampled, mitred at corners,
     /// transported, banked, rolled and scaled. Sweeping several profiles
-    /// over the same path (a bed and two rails, a road and its kerbs) with
+    /// over the same path (a deck and two parapets, a road and its kerbs) with
     /// [`MeshData::sweep_along`] samples the path once, and the pieces
     /// line up exactly: `sweep_along(&along(path, o)?, profile, o)` makes
     /// the same mesh as `sweep(path, profile, o)`. On a closed path the
@@ -227,17 +227,17 @@ impl SweepFrame {
     /// let path = [vec3(0., 0., 0.), vec3(0., 0., 10.), vec3(6., 0., 16.)];
     /// let options = SweepOptions::default().with_smooth_path(true);
     /// let frames = SweepFrame::along(&path, &options)?;
-    /// let mut track = MeshData::sweep_along(&frames, &[vec2(-1.5, 0.0), vec2(1.5, 0.0)], &options)?;
+    /// let mut deck = MeshData::sweep_along(&frames, &[vec2(-1.5, 0.0), vec2(1.5, 0.0)], &options)?;
     /// for side in [-0.75, 0.75] {
-    ///     let rail = [vec2(side - 0.05, 0.0), vec2(side + 0.05, 0.0), vec2(side + 0.05, 0.15), vec2(side - 0.05, 0.15)];
-    ///     let rail_options = options.with_closed_profile(true).with_hard_edges(true);
-    ///     track.append(&MeshData::sweep_along(&frames, &rail, &rail_options)?)?;
+    ///     let parapet = [vec2(side - 0.05, 0.0), vec2(side + 0.05, 0.0), vec2(side + 0.05, 0.15), vec2(side - 0.05, 0.15)];
+    ///     let parapet_options = options.with_closed_profile(true).with_hard_edges(true);
+    ///     deck.append(&MeshData::sweep_along(&frames, &parapet, &parapet_options)?)?;
     /// }
-    /// assert_eq!(track, {
+    /// assert_eq!(deck, {
     ///     let mut whole = MeshData::sweep(&path, &[vec2(-1.5, 0.0), vec2(1.5, 0.0)], &options)?;
     ///     for side in [-0.75, 0.75] {
-    ///         let rail = [vec2(side - 0.05, 0.0), vec2(side + 0.05, 0.0), vec2(side + 0.05, 0.15), vec2(side - 0.05, 0.15)];
-    ///         whole.append(&MeshData::sweep(&path, &rail, &options.with_closed_profile(true).with_hard_edges(true))?)?;
+    ///         let parapet = [vec2(side - 0.05, 0.0), vec2(side + 0.05, 0.0), vec2(side + 0.05, 0.15), vec2(side - 0.05, 0.15)];
+    ///         whole.append(&MeshData::sweep(&path, &parapet, &options.with_closed_profile(true).with_hard_edges(true))?)?;
     ///     }
     ///     whole
     /// });

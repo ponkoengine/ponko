@@ -18,7 +18,7 @@
   profile through frames the game gives (position, right and up per
   sample) exactly, without smoothing them again, for transition curves and
   superelevation. `SweepFrame::along` samples a path into the frames
-  `MeshData::sweep` uses, so several profiles (a road and its kerbs, a bed
-  and two rails) sweep over one sampling and line up exactly.
+  `MeshData::sweep` uses, so several profiles (a road and its kerbs, a deck
+  and two parapets) sweep over one sampling and line up exactly.
 - `MeshData::append` joins two meshes into one, filling in channels only
   one of them has.
