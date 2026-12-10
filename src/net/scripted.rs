@@ -88,6 +88,9 @@ pub(super) const EVERY_MESSAGE_VIA: &[Via] = &[
     Via::SteamSockets,
 ];
 
+/// Changes a datagram as it is sent.
+pub(super) type Mangle = Box<dyn FnMut(&mut Vec<u8>) + Send>;
+
 /// The scripted network shared by every endpoint of one test.
 #[derive(Default)]
 pub(super) struct Network {
@@ -109,6 +112,10 @@ pub(super) struct Network {
     pub(super) newest_first: bool,
     /// Drop every datagram (a cut link).
     pub(super) cut: bool,
+    /// Drop every datagram from or to these endpoints (their links cut).
+    pub(super) cut_off: std::collections::BTreeSet<SocketAddr>,
+    /// Changes datagrams as they are sent (damage in transit).
+    pub(super) mangle: Option<Mangle>,
     /// Per sender: refuse this many sends with `Ok(false)`.
     pub(super) refuse: BTreeMap<SocketAddr, u32>,
     /// Per sender / receiver: fail the next send / recv with this error kind.
@@ -161,15 +168,20 @@ impl PacketTransport for Port {
         } else {
             (roll >> 32) % (n.jitter + 1)
         };
+        let mut bytes = bytes.to_vec();
+        if let Some(mangle) = &mut n.mangle {
+            mangle(&mut bytes);
+        }
         let datagram = Datagram {
             from: self.me,
             to,
-            bytes: bytes.to_vec(),
+            bytes,
             due: n.tick + n.delay + jitter,
         };
         n.log.push(datagram.clone());
         let lost = n.loss_per_mille != 0 && roll % 1000 < n.loss_per_mille;
-        if n.cut || lost || (n.drop_every != 0 && n.submitted.is_multiple_of(n.drop_every)) {
+        let cut_off = n.cut_off.contains(&self.me) || n.cut_off.contains(&to);
+        if n.cut || cut_off || lost || (n.drop_every != 0 && n.submitted.is_multiple_of(n.drop_every)) {
             return Ok(true);
         }
         if n.duplicate {

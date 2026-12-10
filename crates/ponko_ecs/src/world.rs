@@ -2384,7 +2384,7 @@ impl World {
 
     /// The archetype slots were laid out anew: see [`World::layout`].
     #[inline]
-    fn new_layout(&mut self) {
+    pub(crate) fn new_layout(&mut self) {
         self.layouts += 1;
         self.layout = self.layouts;
     }

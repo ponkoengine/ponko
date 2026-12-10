@@ -885,3 +885,184 @@ impl EntitiesState {
             + self.pool_ids.capacity() * std::mem::size_of::<Entity>()
     }
 }
+
+/// What a slot of the entity table held when an arrangement was saved.
+const ID_ALIVE: u8 = 0;
+const ID_FREE: u8 = 1;
+const ID_RESERVED: u8 = 2;
+
+/// The entity allocator of another world, as
+/// [`World::save_arrangement`](crate::World::save_arrangement) carries it:
+/// every slot's generation and state, the free list, and the counter and
+/// pool command buffers take ids from.
+pub(crate) struct IdsState {
+    /// (generation, `ID_ALIVE` / `ID_FREE` / `ID_RESERVED`) per slot.
+    slots: Vec<(u32, u8)>,
+    free: Vec<u32>,
+    own_end: u32,
+    next: u32,
+    pool_ids: Vec<Entity>,
+    pool: (usize, usize, usize, u32, u32, bool, bool),
+}
+
+impl Entities {
+    /// Appends the allocator's state to `out`.
+    pub(crate) fn write_ids(&self, out: &mut crate::arrangement::Out<'_>) {
+        out.u32(self.slots.len() as u32);
+        for s in &self.slots {
+            let kind = match s.loc.archetype {
+                DEAD => ID_FREE,
+                RESERVED => ID_RESERVED,
+                _ => ID_ALIVE,
+            };
+            out.u32(s.generation);
+            out.u8(kind);
+        }
+        out.u32(self.free.len() as u32);
+        for &i in &self.free {
+            out.u32(i);
+        }
+        out.u32(self.own_end);
+        let pool = self.reserve.pool();
+        out.u32(self.reserve.next.load(Ordering::Relaxed));
+        out.u32(pool.ids.len() as u32);
+        for e in &pool.ids {
+            out.u64(e.to_bits());
+        }
+        out.u64(pool.taken as u64);
+        out.u64(pool.want as u64);
+        out.u64(pool.peak as u64);
+        out.u32(pool.calls);
+        out.u32(pool.horizon);
+        out.u8(u8::from(pool.lowered));
+        out.u8(u8::from(pool.too_soon));
+    }
+
+    /// Reads what [`write_ids`](Self::write_ids) wrote. `None` if it
+    /// doesn't fit together.
+    pub(crate) fn read_ids(r: &mut crate::arrangement::In<'_>) -> Option<IdsState> {
+        let n = r.u32()? as usize;
+        if n >= RESERVED as usize - 1 {
+            return None;
+        }
+        let mut slots = Vec::with_capacity(n.min(r.remaining() / 5));
+        for _ in 0..n {
+            let generation = r.u32()?;
+            let kind = r.u8()?;
+            if kind > ID_RESERVED {
+                return None;
+            }
+            slots.push((generation, kind));
+        }
+        let count = r.u32()? as usize;
+        let mut free = Vec::with_capacity(count.min(r.remaining() / 4));
+        for _ in 0..count {
+            let i = r.u32()?;
+            // `alloc` takes free slots from this list: each must be one.
+            if slots.get(i as usize)?.1 != ID_FREE {
+                return None;
+            }
+            free.push(i);
+        }
+        let own_end = r.u32()?;
+        let next = r.u32()?;
+        // Fresh indices come from `next` on: never one the table has.
+        if (next as usize) < n || own_end > next || next >= RESERVED - 1 {
+            return None;
+        }
+        let count = r.u32()? as usize;
+        let mut pool_ids = Vec::with_capacity(count.min(r.remaining() / 8));
+        for _ in 0..count {
+            let e = Entity::from_bits(r.u64()?);
+            // Pooled ids lie in reserved slots, or past the table's end.
+            let reserved = slots.get(e.index as usize).is_none_or(|s| s.1 == ID_RESERVED);
+            if e.index >= next || !reserved {
+                return None;
+            }
+            pool_ids.push(e);
+        }
+        let pool = (
+            r.u64()? as usize,
+            r.u64()? as usize,
+            r.u64()? as usize,
+            r.u32()?,
+            r.u32()?,
+            r.u8()? != 0,
+            r.u8()? != 0,
+        );
+        Some(IdsState {
+            slots,
+            free,
+            own_end,
+            next,
+            pool_ids,
+            pool,
+        })
+    }
+
+    /// Takes over the allocator of `from`, keeping the locations of the
+    /// entities alive here: from now on spawns and command buffers get the
+    /// ids they get in the world `from` was saved from. A slot alive there
+    /// but not here (an entity the other world didn't share) is left free
+    /// but off the free list, as its entity may still be despawned there.
+    ///
+    /// Checks that every entity alive here is alive in `from`, with the
+    /// same generation: the one that isn't otherwise.
+    pub(crate) fn check_ids(&self, from: &IdsState) -> Result<(), Entity> {
+        for (index, s) in self.slots.iter().enumerate() {
+            let theirs = from.slots.get(index).copied();
+            if s.loc.archetype < RESERVED && theirs != Some((s.generation, ID_ALIVE)) {
+                return Err(Entity {
+                    index: index as u32,
+                    generation: s.generation,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes over the allocator of `from` after [`check_ids`](Self::check_ids)
+    /// passed.
+    pub(crate) fn restore_ids(&mut self, from: &IdsState) {
+        let alive_here = |s: &Slot| s.loc.archetype < RESERVED;
+        let mut slots = Vec::with_capacity(from.slots.len());
+        let mut alive = 0;
+        for (index, &(generation, kind)) in from.slots.iter().enumerate() {
+            let here = self.slots.get(index).filter(|s| alive_here(s));
+            slots.push(match (kind, here) {
+                (ID_ALIVE, Some(&slot)) => {
+                    alive += 1;
+                    slot
+                }
+                (ID_RESERVED, _) => RESERVED_SLOT,
+                _ => Slot {
+                    generation,
+                    loc: Location {
+                        archetype: DEAD,
+                        row: 0,
+                    },
+                },
+            });
+        }
+        let mut pool = self.reserve.pool();
+        // Command buffers recorded before can't spawn after.
+        pool.epoch = pool.epoch.wrapping_add(1);
+        self.epoch = pool.epoch;
+        pool.ids.clone_from(&from.pool_ids);
+        (
+            pool.taken,
+            pool.want,
+            pool.peak,
+            pool.calls,
+            pool.horizon,
+            pool.lowered,
+            pool.too_soon,
+        ) = from.pool;
+        self.reserve.next.store(from.next, Ordering::Relaxed);
+        drop(pool);
+        self.slots = slots;
+        self.free.clone_from(&from.free);
+        self.alive = alive;
+        self.own_end = from.own_end;
+    }
+}

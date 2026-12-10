@@ -290,7 +290,11 @@ deprecated alias.
   Peers of different minors may speak different versions.
 - **Lockstep, rollback and replays** need the same engine version and game
   build on every peer ([Determinism](#determinism)): a patch release may
-  change their packets.
+  change their packets. Lockstep speaks protocol 3 since 0.3.0 (joining a
+  running session, vacant slots, rejoin tokens); peers of protocol 2
+  (0.2.x) and 3 ignore each other. The state a joiner downloads (the
+  world save, its arrangement, a game's `JoinState`) only has to be read
+  by the same build that wrote it.
 - **Replication** (on top of messages) needs the same engine version on
   host and clients.
 - In every case a peer of another protocol version is refused, never
@@ -776,7 +780,11 @@ What gives the same world from the same seed and inputs:
   version. Lockstep packets carry a protocol version, and a peer with
   another version is ignored and times out.
 - Iteration order of queries is deterministic but not part of the API: it
-  can change between versions.
+  can change between versions. A world loaded from a save visits its
+  entities in another order than the one saved, and gives the next spawns
+  other ids, unless its arrangement comes with it
+  (`World::save_arrangement`, `World::restore_arrangement`, same build
+  only): that is how a lockstep joiner continues exactly as the host.
 - `Game::parallel_systems` doesn't change any of this: a simulation gives
   the same world with it on or off and on any number of threads, so
   lockstep peers may differ in that setting.

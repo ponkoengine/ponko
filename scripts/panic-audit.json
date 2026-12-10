@@ -1,4 +1,16 @@
 {
+  "crates/ponko_ecs/src/arrangement.rs:45c3f2052e3773fd": {
+    "classification": "invariant",
+    "construction": "debug_assert_eq!(perm.len(), arch.len())",
+    "reason": "Debug check: the rows were validated to list each entity of this archetype exactly once, so the permutation has one entry per row.",
+    "site": "crates/ponko_ecs/src/arrangement.rs:357"
+  },
+  "crates/ponko_ecs/src/arrangement.rs:a45906860ece060b": {
+    "classification": "invariant",
+    "construction": ".expect(\"invariant: fewer entities listed than alive, so one alive entity isn't listed\")",
+    "reason": "Reached only when fewer entities were listed than are alive and every listed one was alive and unique (checked just above), so an alive entity that wasn't listed exists.",
+    "site": "crates/ponko_ecs/src/arrangement.rs:330"
+  },
   "crates/ponko_ecs/src/borrow.rs:1b259a32a2878a0d": {
     "classification": "invariant",
     "construction": ".expect(\"resources are held until drop\")",
@@ -1151,11 +1163,23 @@
     "reason": "Internal invariant: self.take(2).map(|b| u16::from_le_bytes(b.try_into().expect(\"2 bytes\")))     }     fn u32(&mut self) -> Option<u32> {         self.take(4).map(|b| u32::from_le_bytes(b.try_into().expect(\"4 bytes\")))",
     "site": "src/net.rs:1350"
   },
+  "src/net.rs:e648831952c4e009": {
+    "classification": "caller-contract",
+    "construction": "assert!( (1..=self.players.max(1)).contains(&players), \"start_with: expected 1 to {} players (the host counts), got {players}\", self.players )",
+    "reason": "Net::start_with: the message names the accepted range (1 to the host's players) and the value given; documented under Panics.",
+    "site": "src/net.rs:697"
+  },
   "src/net.rs:ecc4edd2cb870eb9": {
     "classification": "invariant",
     "construction": "assert!(INPUTS_HEADER + BLOCK_HEADER + MAX_INPUT_BYTES <= PACKET)",
     "reason": "Internal invariant: compile-time packet constants must fit the transport packet.",
     "site": "src/net.rs:137"
+  },
+  "src/net.rs:f3f9de1d7e317dda": {
+    "classification": "caller-contract",
+    "construction": ".expect(\"start_with is a host's setting; call it on Net::host\")",
+    "reason": "Net::start_with on a joining or offline Net: the message says it is a host's setting and to call it on Net::host; documented under Panics.",
+    "site": "src/net.rs:706"
   },
   "src/net/game_rollback.rs:99a80dce085bc613": {
     "classification": "invariant",
