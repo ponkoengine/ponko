@@ -251,15 +251,26 @@ pub(crate) struct Pickers {
     words: Vec<String>,
     words_revision: u64,
     sent: Vec<Sent>,
+    /// Reused for the hex text of a colour.
+    hex: String,
 }
 
 /// `color` as `#rrggbb`, or `#rrggbbaa` with `alpha`.
 fn hex_of(color: Color, alpha: bool) -> String {
+    let mut out = String::with_capacity(9);
+    write_hex(&mut out, color, alpha);
+    out
+}
+
+/// [`hex_of`] into `out`, which keeps its capacity: no allocation once it
+/// has held nine bytes.
+fn write_hex(out: &mut String, color: Color, alpha: bool) {
+    use std::fmt::Write as _;
     let [r, g, b, a] = color.to_rgba8();
+    out.clear();
+    let _ = write!(out, "#{r:02x}{g:02x}{b:02x}");
     if alpha {
-        format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
-    } else {
-        format!("#{r:02x}{g:02x}{b:02x}")
+        let _ = write!(out, "{a:02x}");
     }
 }
 
@@ -551,10 +562,12 @@ impl Ui {
             p.pressed = color;
             p.border_width = border;
         }
-        let description = hex_of(color, color.a < 1.0);
+        let mut hex = std::mem::take(&mut self.pickers.hex);
+        write_hex(&mut hex, color, color.a < 1.0);
         if let Some(n) = self.node_mut(button) {
-            n.access_description = description;
+            n.access_description.clone_from(&hex);
         }
+        self.pickers.hex = hex;
     }
 
     // ---- reading and changing ------------------------------------------------
@@ -1105,13 +1118,15 @@ impl Ui {
             pt.background = color;
             pt.hover = color;
         }
-        let hex = hex_of(color, alpha);
+        let mut hex = std::mem::take(&mut self.pickers.hex);
+        write_hex(&mut hex, color, alpha);
         if let Some(n) = self.node_mut(parts.area) {
             n.access_description.clone_from(&hex);
         }
         if self.focus != Some(parts.hex) && self.text(parts.hex) != Some(hex.as_str()) {
             self.set_text(parts.hex, &hex);
         }
+        self.pickers.hex = hex;
         let [r, g, b, _] = color.to_rgba8();
         let mut numbers = [None; 7];
         if let Some(rgb) = parts.rgb {

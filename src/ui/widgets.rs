@@ -151,6 +151,8 @@ pub(crate) struct WidgetState {
     tip: TipSize,
     /// Reused for the nodes a pass over the widgets visits.
     scratch: Vec<UiId>,
+    /// Reused for a number field's text.
+    number_text: String,
 }
 
 /// A tooltip's text as measured, and what it was measured with.
@@ -231,13 +233,15 @@ pub fn binding_label(binding: &ButtonBinding) -> String {
 }
 
 /// `value` as a number field shows it: as many decimals as its step has.
-fn format_number(value: f64, step: f64) -> String {
+fn format_number(out: &mut String, value: f64, step: f64) {
+    use std::fmt::Write as _;
     let decimals = if step <= 0.0 || step.fract() == 0.0 {
         0
     } else {
         ((-step.log10()).ceil().max(0.0) as usize).min(6)
     };
-    format!("{value:.decimals$}")
+    out.clear();
+    let _ = write!(out, "{value:.decimals$}");
 }
 
 /// The style of a node placed at `at` with `size`, in UI units, out of flow.
@@ -997,7 +1001,10 @@ impl Ui {
         let Some(e) = self.extra_mut(id) else { return };
         let n = &mut e.number;
         n.value = value.clamp(n.min, n.max);
-        let (number, text) = (*n, format_number(n.value, n.step));
+        let number = *n;
+        // Into a reused buffer: a field set every frame allocates nothing.
+        let mut text = std::mem::take(&mut self.widgets.number_text);
+        format_number(&mut text, number.value, number.step);
         let span = number.max - number.min;
         let fraction = if span > 0.0 {
             (number.value - number.min) / span
@@ -1012,6 +1019,7 @@ impl Ui {
             node.put_text(&text);
             node.value = fraction as f32;
         }
+        self.widgets.number_text = text;
     }
 
     /// Set a number field's range and step; its number is kept in the new
