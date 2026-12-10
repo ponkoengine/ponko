@@ -3241,9 +3241,8 @@ impl Ctx {
         let origin = self.gfx.world_origin.position();
         let falling = self.scene3d.precipitation.as_ref();
         let weather = &self.scene3d.weather;
-        let rain_from =
-            |camera: &super::Camera3D| falling.and_then(|p| super::PrecipitationDraw::new(p, weather, camera, origin));
-        self.gfx.frame3d.precipitation = rain_from(&self.scene3d.camera);
+        let rain_from = |camera: &super::Camera3D| precipitation_seen_by(falling, weather, camera, origin);
+        self.gfx.frame3d.precipitation = precipitation_seen_by(falling, weather, &self.scene3d.camera, origin);
         self.gfx.frame3d.weather = weather.shader_values();
         self.gfx.frame3d.weather_map = super::MapWindow::around(falling, self.scene3d.camera.position);
         // Each target camera's own, from where it looks (not into a probe's
@@ -3276,11 +3275,12 @@ impl Ctx {
         // Each window view's rain and snow round its own camera.
         for (frame, view) in self.gfx.frame3d.window_views.iter_mut().zip(&self.scene3d.views) {
             frame.weather = weather;
-            frame.precipitation = self
-                .scene3d
-                .precipitation
-                .as_ref()
-                .and_then(|p| super::PrecipitationDraw::new(p, &self.scene3d.weather, &view.camera, origin));
+            frame.precipitation = precipitation_seen_by(
+                self.scene3d.precipitation.as_ref(),
+                &self.scene3d.weather,
+                &view.camera,
+                origin,
+            );
             frame.weather_map = super::MapWindow::around(self.scene3d.precipitation.as_ref(), view.camera.position);
         }
         // Hidden from the window's camera, the lines are still drawn by
@@ -3350,6 +3350,16 @@ impl Ctx {
         }
         self.gfx.frame3d.motion.reset = false;
     }
+}
+
+/// The rain or snow drawn round `camera`, if any falls.
+fn precipitation_seen_by(
+    falling: Option<&super::Precipitation>,
+    weather: &super::Weather,
+    camera: &super::Camera3D,
+    origin: glam::DVec3,
+) -> Option<super::PrecipitationDraw> {
+    falling.and_then(|p| super::PrecipitationDraw::new(p, weather, camera, origin))
 }
 
 /// Collects what each window view (`SceneSettings::views`) draws, each
