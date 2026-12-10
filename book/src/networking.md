@@ -126,6 +126,82 @@ ponko lockstep: desync with player 1 at tick 119: Unit differ
 Only reflected components are compared, so reflect the ones your
 simulation changes.
 
+#### The game's own state, reports and resyncs
+
+A simulation that keeps its state outside the ECS (a graph, a grid, an
+economy in a resource the engine doesn't reflect) adds it to the check
+with a **`StateHash`**: every `checksum_every` ticks its `hash` adds named
+sections, each a 64-bit hash. A game that keeps a hash up to date as its
+state changes hands it over as it is: that costs about 70 ns per check
+(`cargo test --release --lib net::desync::tests::cost_of_a_ready_hash --
+--ignored --nocapture`, an M4 Max), so under 2 ns a tick at the default
+interval. `StateSections::bytes` hashes bytes for a game that has no hash
+of its own. A desync then says what differs:
+`desync.components` (the reflected world), `desync.world` (whether the
+world differs at all) and `desync.sections` (the game's own):
+
+```text
+ponko lockstep: desync with player 2 at tick 119: section field differ
+```
+
+`ctx.net.desyncs()` lists the desyncs found since the tick before, for a
+system that shows or collects them; `ctx.net.desync()` keeps the first one
+until a resync.
+
+**Reports.** `Net::desync_reports(dir)` writes a file for every desync
+this peer finds, on both sides of it:
+`desync-t<tick>-p<this player>-vs-p<other>.txt` with the tick, both
+totals, every part's hash on both sides (the differing ones marked) and
+the game's `StateHash::dump` after that tick. Diff the two peers' files
+to see where they went apart. With a dump, every check takes one, so keep
+it cheap or check less often.
+
+**Resyncs.** The host is the reference. With `Net::resyncs(max)` on the
+host, a player whose game differs takes the host's state again the way a
+joiner does: the host captures at a tick from which the player still has
+every input, sends the state (the game's `JoinState`, or the world save
+and arrangement), and the player loads it, checks it against the host's
+hash, runs the ticks since from the inputs it kept and goes on in its
+slot, without leaving. Nobody else waits. `ctx.net.resync_count()` counts
+them and `ctx.net.join_stats()` says what the last one cost. A player
+that desyncs again after `max` resyncs is dropped: its slot goes vacant
+and its session ends with the reason. Without `resyncs`, a desync is only
+reported, as before.
+
+```rust
+# use ponko::net::{Net, StateSections};
+# use ponko::prelude::*;
+# struct Economy { hash: u64 }
+# fn main() -> std::io::Result<()> {
+let host = Net::host("0.0.0.0:7777", 8)?
+    .start_with(1)
+    .state_hash(|world: &World, sections: &mut StateSections| {
+        sections.hash("economy", world.resource::<Economy>().hash);
+    })
+    .resyncs(3)
+    .desync_reports("desync-reports");
+# let _ = host;
+# Ok(())
+# }
+```
+
+`examples/lockstep_server.rs` is a whole game of this kind: a dedicated
+server and headless clients for a ring of cells kept in a resource. Its
+`demo` runs the server and two clients in one process, one of them
+corrupting its own field on purpose, and shows the desync, both reports
+and the resync (`cargo run --example lockstep_server -- demo`). Its state
+and hooks:
+
+```rust
+{{#include ../../examples/lockstep_server.rs:field}}
+```
+
+and the session every peer shares, with the server's:
+
+```rust
+{{#include ../../examples/lockstep_server.rs:session}}
+```
+
 ### Status
 
 `ctx.net.state()` says where the session is: `Connecting`, `Running`, or

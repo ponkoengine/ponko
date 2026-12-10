@@ -477,4 +477,56 @@ mod tests {
         assert_eq!(back.hash, check.hash);
         assert!(check.compare(&back, 1).is_none());
     }
+
+    /// What the hook adds to a check when the game hands over a ready
+    /// hash. `cargo test --release --lib net::desync::tests::cost_of_a_ready_hash -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a measurement; run in release with --nocapture"]
+    fn cost_of_a_ready_hash() {
+        use crate::reflect::WorldReflect;
+        #[derive(Clone, Copy, serde::Serialize, serde::Deserialize, ponko_ecs::Component)]
+        struct Pos(f32, f32);
+        struct Graph {
+            hash: u64,
+        }
+        let mut ready = |world: &World, s: &mut StateSections| {
+            s.hash("graph", world.resource::<Graph>().hash);
+        };
+        for entities in [0usize, 1_000, 10_000] {
+            let mut world = World::new();
+            world.reflect::<Pos>();
+            world.insert_resource(Graph { hash: 0x1234 });
+            world.spawn_batch((0..entities).map(|i| (Pos(i as f32, 0.0),)));
+            let mut sections = StateSections::default();
+            let runs: u64 = if entities == 0 {
+                200_000
+            } else {
+                20_000_000 / entities as u64
+            };
+            fn time(
+                world: &World,
+                runs: u64,
+                sections: &mut StateSections,
+                mut hook: Option<&mut dyn StateHash>,
+            ) -> f64 {
+                let start = std::time::Instant::now();
+                for t in 0..runs {
+                    std::hint::black_box(Check::of(world, t, 0, hook.as_deref_mut(), sections, false));
+                }
+                start.elapsed().as_secs_f64() * 1e9 / runs as f64
+            }
+            // Warm up, then take the best of three of each, alternating.
+            time(&world, runs, &mut sections, Some(&mut ready));
+            let mut without = f64::MAX;
+            let mut with = f64::MAX;
+            for _ in 0..3 {
+                without = without.min(time(&world, runs, &mut sections, None));
+                with = with.min(time(&world, runs, &mut sections, Some(&mut ready)));
+            }
+            println!(
+                "{entities:>6} reflected entities: check without hook {without:>9.0} ns, with a ready hash {with:>9.0} ns, hook adds {:>6.0} ns",
+                with - without
+            );
+        }
+    }
 }

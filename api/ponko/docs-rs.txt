@@ -7853,10 +7853,15 @@ impl core::default::Default for ponko::net::ClockSync
 pub fn ponko::net::ClockSync::default() -> Self
 impl core::fmt::Debug for ponko::net::ClockSync
 pub fn ponko::net::ClockSync::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct ponko::net::Desync
+#[non_exhaustive] pub struct ponko::net::Desync
 pub ponko::net::Desync::components: alloc::vec::Vec<alloc::string::String>
+pub ponko::net::Desync::ours: u64
 pub ponko::net::Desync::player: usize
+pub ponko::net::Desync::report: core::option::Option<std::path::PathBuf>
+pub ponko::net::Desync::sections: alloc::vec::Vec<alloc::string::String>
+pub ponko::net::Desync::theirs: u64
 pub ponko::net::Desync::tick: u64
+pub ponko::net::Desync::world: bool
 impl core::clone::Clone for ponko::net::Desync
 pub fn ponko::net::Desync::clone(&self) -> Self
 impl core::cmp::Eq for ponko::net::Desync
@@ -8110,6 +8115,8 @@ impl ponko::net::Net
 pub fn ponko::net::Net::accept_web(self, impl std::net::socket_addr::ToSocketAddrs) -> core::io::error::Result<ponko::net::Net>
 pub fn ponko::net::Net::checksum_every(self, u32) -> Self
 pub fn ponko::net::Net::desync(&self) -> core::option::Option<&ponko::net::Desync>
+pub fn ponko::net::Net::desync_reports(self, impl core::convert::Into<std::path::PathBuf>) -> Self
+pub fn ponko::net::Net::desyncs(&self) -> &[ponko::net::Desync]
 pub fn ponko::net::Net::error(&self) -> core::option::Option<&str>
 pub fn ponko::net::Net::host(impl std::net::socket_addr::ToSocketAddrs, usize) -> core::io::error::Result<ponko::net::Net>
 pub fn ponko::net::Net::input<T: serde_core::de::DeserializeOwned>(&self, usize) -> core::option::Option<T>
@@ -8127,10 +8134,13 @@ pub fn ponko::net::Net::player(&self) -> usize
 pub fn ponko::net::Net::player_changes(&self) -> &[ponko::net::PlayerChange]
 pub fn ponko::net::Net::players(&self) -> usize
 pub fn ponko::net::Net::rejoin(self, u64) -> Self
+pub fn ponko::net::Net::resync_count(&self) -> u32
+pub fn ponko::net::Net::resyncs(self, u32) -> Self
 pub fn ponko::net::Net::set_input<T: serde_core::ser::Serialize>(&mut self, &T)
 pub fn ponko::net::Net::set_input_bytes(&mut self, &[u8])
 pub fn ponko::net::Net::start_with(self, usize) -> Self
 pub fn ponko::net::Net::state(&self) -> ponko::net::NetState
+pub fn ponko::net::Net::state_hash(self, impl ponko::net::StateHash) -> Self
 pub fn ponko::net::Net::stats(&self) -> ponko::net::NetStats
 pub fn ponko::net::Net::timeout(self, core::time::Duration) -> Self
 pub fn ponko::net::Net::token(&self) -> core::option::Option<u64>
@@ -8676,6 +8686,19 @@ impl<T: core::fmt::Debug + ponko::net::Interpolate> core::fmt::Debug for ponko::
 pub fn ponko::net::SnapshotStream<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<T: ponko::net::Interpolate> core::default::Default for ponko::net::SnapshotStream<T>
 pub fn ponko::net::SnapshotStream<T>::default() -> Self
+pub struct ponko::net::StateSections
+impl ponko::net::StateSections
+pub fn ponko::net::StateSections::bytes(&mut self, &'static str, &[u8]) -> &mut Self
+pub fn ponko::net::StateSections::get(&self, &str) -> core::option::Option<u64>
+pub fn ponko::net::StateSections::hash(&mut self, &'static str, u64) -> &mut Self
+pub fn ponko::net::StateSections::is_empty(&self) -> bool
+pub fn ponko::net::StateSections::len(&self) -> usize
+impl core::clone::Clone for ponko::net::StateSections
+pub fn ponko::net::StateSections::clone(&self) -> Self
+impl core::default::Default for ponko::net::StateSections
+pub fn ponko::net::StateSections::default() -> Self
+impl core::fmt::Debug for ponko::net::StateSections
+pub fn ponko::net::StateSections::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct ponko::net::SteamClient
 impl ponko::net::SteamClient
 pub fn ponko::net::SteamClient::app_id(&self) -> u32
@@ -8886,6 +8909,12 @@ impl ponko::net::Smooth for ponko::net::Pose
 pub fn ponko::net::Pose::add_offset(&Self, &Self, f32) -> Self
 pub fn ponko::net::Pose::offset(&Self, &Self) -> Self
 pub fn ponko::net::Pose::offset_size(&Self) -> f32
+pub trait ponko::net::StateHash: core::marker::Send + 'static
+pub fn ponko::net::StateHash::dump(&mut self, &ponko_ecs::world::World, &mut alloc::vec::Vec<u8>)
+pub fn ponko::net::StateHash::hash(&mut self, &ponko_ecs::world::World, &mut ponko::net::StateSections)
+impl<F: core::ops::function::FnMut(&ponko_ecs::world::World, &mut ponko::net::StateSections) + core::marker::Send + 'static> ponko::net::StateHash for F
+pub fn F::dump(&mut self, &ponko_ecs::world::World, &mut alloc::vec::Vec<u8>)
+pub fn F::hash(&mut self, &ponko_ecs::world::World, &mut ponko::net::StateSections)
 pub fn ponko::net::replicated_bits<T: ponko::net::Replicate>() -> u32
 pub const fn ponko::net::seq_diff(u16, u16) -> i16
 pub const fn ponko::net::seq_newer(u16, u16) -> bool

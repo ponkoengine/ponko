@@ -2107,14 +2107,7 @@ impl Session {
                     t.ack(base, bits);
                     // A resync is over once the player has all of it.
                     if t.done() && matches!(self.peers[i].resync, Resync::Sending) {
-                        let p = &mut self.peers[i];
-                        p.transfer = None;
-                        p.resync = Resync::None;
-                        p.diverged = false;
-                        let player = p.player;
-                        if settings.log.first.as_ref().is_some_and(|d| d.player == player) {
-                            settings.log.first = None;
-                        }
+                        self.finish_resync(i, settings.log);
                     }
                 }
             }
@@ -2499,27 +2492,34 @@ impl Session {
             }
             // From after it, with the last acknowledgement lost: it is over.
             if !matches!(p.resync, Resync::None | Resync::Asking(..)) {
-                p.transfer = None;
-                p.resync = Resync::None;
-                p.diverged = false;
+                self.finish_resync(i, log);
             }
         }
         if self.diverged_from(player) {
             return;
         }
-        let own = self.own_checks.iter().position(|c| c.tick == check.tick);
-        match own {
-            Some(k) => {
-                let own = self.own_checks.remove(k).expect("found");
-                self.compare(player, &own, &check, me, log);
-                self.own_checks.insert(k, own);
-            }
+        let own_checks = std::mem::take(&mut self.own_checks);
+        match own_checks.iter().find(|c| c.tick == check.tick) {
+            Some(own) => self.compare(player, own, &check, me, log),
             None => {
                 self.their_checks.push_back((player, check));
                 if self.their_checks.len() > 64 {
                     self.their_checks.pop_front();
                 }
             }
+        }
+        self.own_checks = own_checks;
+    }
+
+    /// Host: peer `i` has the state it resyncs from; compare with it again.
+    fn finish_resync(&mut self, i: usize, log: &mut desync::DesyncLog) {
+        let p = &mut self.peers[i];
+        p.transfer = None;
+        p.resync = Resync::None;
+        p.diverged = false;
+        let player = p.player;
+        if log.first.as_ref().is_some_and(|d| d.player == player) {
+            log.first = None;
         }
     }
 

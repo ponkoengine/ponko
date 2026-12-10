@@ -117,6 +117,7 @@ Most examples also build for the web with [`web/build.sh`](../web/build.sh)
 | [net_replication](net_replication.rs) | Snapshot interpolation, authority and interest by distance | – |
 | [net_prediction](net_prediction.rs) | Client prediction and reconciliation over a bad link | – |
 | [lockstep](lockstep.rs) | Lockstep multiplayer: every window runs the same simulation | – |
+| [lockstep_server](lockstep_server.rs) | A dedicated lockstep server for a game whose state lives outside the ECS: desync checks, reports and resyncs | – |
 | [net_arena](net_arena/) | Orb Arena, the multiplayer reference game: a server, clients and bots | – |
 | [net_webrtc](net_webrtc.rs) | Byte messages peer to peer over WebRTC | `webrtc` |
 
