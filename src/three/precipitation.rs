@@ -337,14 +337,18 @@ pub struct PrecipitationCover {
 
 impl PrecipitationCover {
     /// A grid from `corner` of square cells `cell` metres wide, `columns`
-    /// along x, with `heights` row by row (x first). Panics when `columns`
-    /// is 0, the heights don't fill whole rows, or `cell` isn't a positive
-    /// number: they would cover nothing anyone meant.
+    /// along x, with `heights` row by row (x first).
+    ///
+    /// # Panics
+    ///
+    /// When `columns` is 0, the heights don't fill whole rows, or `cell`
+    /// isn't a positive number: they would cover nothing anyone meant.
     ///
     /// ```should_panic
     /// let _ = ponko::render::PrecipitationCover::new(ponko::prelude::Vec2::ZERO, 1.0, 3, vec![0.0; 4]);
     /// ```
     #[must_use]
+    #[track_caller]
     pub fn new(corner: Vec2, cell: f32, columns: u32, heights: impl Into<Arc<[f32]>>) -> Self {
         let heights = heights.into();
         assert!(
@@ -889,6 +893,12 @@ mod tests {
     #[should_panic(expected = "don't make whole rows")]
     fn a_cover_needs_whole_rows() {
         let _ = PrecipitationCover::new(Vec2::ZERO, 1.0, 3, vec![0.0; 4]);
+    }
+
+    #[test]
+    #[should_panic(expected = "cell must be a positive number of metres")]
+    fn a_cover_needs_a_positive_cell() {
+        let _ = PrecipitationCover::new(Vec2::ZERO, 0.0, 2, vec![0.0; 4]);
     }
 
     #[test]

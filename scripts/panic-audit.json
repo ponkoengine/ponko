@@ -3149,6 +3149,18 @@
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. ///     /// If `n` is not between 2 and 64.     pub fn neutral_lut(n: u32) -> (u32, u32, Vec<u8>) {         assert!(",
     "site": "src/three/post.rs:497"
   },
+  "src/three/precipitation.rs:012ecd29c1324a52": {
+    "classification": "caller-contract",
+    "construction": "assert!( cell.is_finite() && cell > 0.0, \"PrecipitationCover::new: cell must be a positive number of metres, not {cell}\" )",
+    "reason": "The message names the misuse (a cell size that isn't a positive number) and the fix; documented under Panics.",
+    "site": "src/three/precipitation.rs:359"
+  },
+  "src/three/precipitation.rs:d67d4adf14d04175": {
+    "classification": "caller-contract",
+    "construction": "assert!( columns > 0 && !heights.is_empty() && heights.len() % columns as usize == 0, \"PrecipitationCover::new: {} heights don't make whole rows of {columns} columns; give columns * rows heights, row by row\", heights.len() )",
+    "reason": "The message names the misuse (heights that don't fill whole rows of columns) and the fix; documented under Panics.",
+    "site": "src/three/precipitation.rs:354"
+  },
   "src/three/probe.rs:55dabbee8bfaf9db": {
     "classification": "invariant",
     "construction": ".unwrap()",
