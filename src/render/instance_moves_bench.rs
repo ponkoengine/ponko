@@ -119,11 +119,8 @@ fn run(path: BatchPath, mode: Mode) -> Option<Measured> {
             }
         }
         // What the next frame does first, timed here.
-        let (renderer, queue) = (&mut rig.renderer, &rig.gpu.queue);
-        rig.ctx
-            .gfx
-            .assets3d
-            .flush_instance_moves(|row, m| renderer.move_instances(queue, row, m));
+        let (renderer, gpu, assets) = (&mut rig.renderer, &rig.gpu, &mut rig.ctx.gfx.assets3d);
+        renderer.move_instances_gathered(&gpu.device, &gpu.queue, |send| assets.flush_instance_moves(send));
         let handed = start.elapsed().as_secs_f64() * 1e3;
         let bytes = traffic::take().static_batches;
         let cost = rig.frame();

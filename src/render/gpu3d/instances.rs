@@ -1922,6 +1922,27 @@ impl Renderer3D {
         self.batching.record_scratch = scratch;
     }
 
+    /// Runs `moves`, which hands this frame's moved instances to
+    /// [`move_instances`](Self::move_instances) row by row, with their
+    /// writes gathered into one upload (see `traffic::WriteBatch`): a
+    /// thousand scattered instances are a thousand copies from one staging
+    /// buffer, not a thousand staging buffers of their own (wgpu makes one
+    /// a `write_buffer`, about 2 µs on an Apple M4 Max). The copies are
+    /// submitted at once, so they land in the order a direct write would:
+    /// before any later write into the same pools (a batch placed where a
+    /// withdrawn one was, say).
+    pub fn move_instances_gathered(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        moves: impl FnOnce(&mut dyn FnMut(u32, Moved<'_>)),
+    ) {
+        self.batch_writes(device, queue, |r| {
+            moves(&mut |id, moved| r.move_instances(queue, id, moved))
+        });
+        self.submit_pending_writes(device, queue);
+    }
+
     /// Instances of batch row `id` moved where they are (see
     /// `Graphics::set_instance_transforms`). `Releasing` comes first: the
     /// batch lets go of the spheres it shares with the engine's, which
@@ -1933,7 +1954,7 @@ impl Renderer3D {
     /// Every CPU-path list of the batch is culled again and the shadow
     /// views its cells reach before and after are drawn again. Nothing of
     /// the batch is placed or made again.
-    pub fn move_instances(&mut self, queue: &wgpu::Queue, id: u32, moved: Moved<'_>) {
+    fn move_instances(&mut self, queue: &wgpu::Queue, id: u32, moved: Moved<'_>) {
         let Some(made) = self.static_batches.get_mut(id as usize).and_then(Option::as_mut) else {
             return;
         };

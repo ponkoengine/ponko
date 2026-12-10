@@ -150,11 +150,8 @@ fn write_changed(rig: &mut BatchRig, row: u32) -> u64 {
 /// next frame would) and returns the bytes of batch data that uploaded.
 fn flush_moves(rig: &mut BatchRig) -> u64 {
     traffic::take();
-    let (renderer, queue) = (&mut rig.renderer, &rig.gpu.queue);
-    rig.ctx
-        .gfx
-        .assets3d
-        .flush_instance_moves(|row, moved| renderer.move_instances(queue, row, moved));
+    let (renderer, gpu, assets) = (&mut rig.renderer, &rig.gpu, &mut rig.ctx.gfx.assets3d);
+    renderer.move_instances_gathered(&gpu.device, &gpu.queue, |send| assets.flush_instance_moves(send));
     traffic::take().static_batches
 }
 

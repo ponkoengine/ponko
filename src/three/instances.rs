@@ -1088,12 +1088,14 @@ impl Graphics {
     /// cells' boxes written where the renderer keeps them. Runs before each
     /// frame's 3D scene is collected; nothing to do allocates nothing.
     pub(crate) fn flush_instance_moves(&mut self) {
-        let renderer = &mut self.renderer;
-        self.assets3d.flush_instance_moves(|row, moved| {
-            if let Some(r) = renderer.as_mut() {
-                r.move_instances(row, moved);
-            }
-        });
+        let assets = &mut self.assets3d;
+        if assets.moved_rows.is_empty() {
+            return;
+        }
+        match self.renderer.as_mut() {
+            Some(r) => r.move_instances(|send| assets.flush_instance_moves(send)),
+            None => assets.flush_instance_moves(|_, _| {}),
+        }
     }
 
     /// Frees instance batch `id`: the engine side of [`Graphics::free`](crate::gfx::Graphics::free).

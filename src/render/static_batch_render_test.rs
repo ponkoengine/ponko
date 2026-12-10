@@ -317,11 +317,10 @@ impl BatchRig {
     fn prepare(&mut self) -> Frame3D {
         // Instances moved since the last frame reach the rig's renderer, as
         // `prepare_3d` hands them to a game's.
-        let (renderer, queue) = (&mut self.renderer, &self.gpu.queue);
-        self.ctx
-            .gfx
-            .assets3d
-            .flush_instance_moves(|row, moved| renderer.move_instances(queue, row, moved));
+        let (renderer, gpu, assets) = (&mut self.renderer, &self.gpu, &mut self.ctx.gfx.assets3d);
+        if !assets.moved_rows.is_empty() {
+            renderer.move_instances_gathered(&gpu.device, &gpu.queue, |send| assets.flush_instance_moves(send));
+        }
         let ctx = &mut self.ctx;
         let mut frame = std::mem::take(&mut self.frame);
         frame.lod = ctx.scene3d.lod;
