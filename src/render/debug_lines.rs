@@ -26,6 +26,10 @@ const SHADER: &str = include_str!("debug_lines.wgsl");
 struct Camera {
     view_proj: [[f32; 4]; 4],
     viewport: [f32; 4],
+    /// Where `view_proj` measures from (xyz; w 0): the shader takes it off
+    /// each line's ends. Camera-relative rendering's render origin for the
+    /// main view, else zero.
+    origin: [f32; 4],
 }
 
 /// How see-through lines are drawn.
@@ -65,18 +69,20 @@ impl CameraGroup {
         Self { camera, group }
     }
 
-    /// Seen through `view_proj` into a target of `size` pixels.
+    /// Seen through `view_proj`, measured from `origin`, into a target of
+    /// `size` pixels.
     fn write(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
-        view_proj: glam::Mat4,
+        (view_proj, origin): (glam::Mat4, glam::Vec3),
         size: (u32, u32),
     ) {
         let camera = Camera {
             view_proj: view_proj.to_cols_array_2d(),
             viewport: [size.0 as f32, size.1 as f32, 0.0, 0.0],
+            origin: origin.extend(0.0).to_array(),
         };
         if self.camera.reserve(device, size_of::<Camera>()) {
             self.group = DebugLines::group(device, layout, &self.camera);
@@ -222,7 +228,8 @@ impl DebugLines {
         })
     }
 
-    /// Uploads this frame's `lines`, seen through `view_proj` into a
+    /// Uploads this frame's `lines`, seen through `view_proj` measured from
+    /// `origin` (camera-relative rendering's render origin, or zero) into a
     /// target of `size` pixels; `for_targets`: whether target cameras draw
     /// them too (the lines are then uploaded even while the frame's own
     /// camera hides them). Target cameras are added after this with
@@ -232,7 +239,7 @@ impl DebugLines {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         lines: &GpuLines,
-        view_proj: glam::Mat4,
+        view_proj: (glam::Mat4, glam::Vec3),
         size: (u32, u32),
         for_targets: bool,
     ) {
@@ -283,7 +290,10 @@ impl DebugLines {
             i = self.target_count;
             self.target_count += 1;
         }
-        self.targets[i].1.write(device, queue, &self.layout, view_proj, size);
+        // Target cameras draw from zero.
+        self.targets[i]
+            .1
+            .write(device, queue, &self.layout, (view_proj, glam::Vec3::ZERO), size);
     }
 
     /// Forgets the target cameras that didn't draw this frame (their render

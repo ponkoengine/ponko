@@ -829,6 +829,12 @@ pub(crate) struct ParticleFrame {
     pub runs: Vec<ParticleRun>,
     pub right: [f32; 4],
     pub up: [f32; 4],
+    /// Where every position in this frame (particles, ribbons, lines, 3D
+    /// text) is measured from: the render origin of camera-relative
+    /// rendering (`Graphics::set_camera_relative`) for the main view, else
+    /// zero. Set before collecting; the renderer draws the frame with the
+    /// camera measured from it too.
+    pub origin: Vec3,
     /// Whether a particle is soft (see `ParticleSettings3D::softness`).
     pub soft: bool,
     /// Ribbons and lines, drawn with the particles.
@@ -891,7 +897,12 @@ impl ParticleFrame {
         self.items.clear();
         self.keys.clear();
         self.soft = false;
-        self.strips.collect(world, camera);
+        // Everything is built measured from the origin: a particle's
+        // corners, a ribbon's sides and a glyph's corners are small steps
+        // from a point, which `f32` keeps only near zero.
+        let origin = self.origin;
+        let camera = &super::collect::camera_from(camera, origin);
+        self.strips.collect(world, camera, origin);
         self.set_camera(camera);
         let (eye, forward) = (camera.position, camera.forward());
         let depth = |p: Vec3| (p - eye).dot(forward);
@@ -909,7 +920,7 @@ impl ParticleFrame {
                 0.0
             };
             soft |= softness > 0.0;
-            let matrix = t.matrix();
+            let matrix = super::collect::transform_from(t, origin).matrix();
             let local = s.space == ParticleSpace3D::Local;
             let scale = if local { t.scale.abs().max_element() } else { 1.0 };
             let index = emitters.len() as u32;
@@ -920,7 +931,7 @@ impl ParticleFrame {
                 let position = if local {
                     matrix.transform_point3(p.position)
                 } else {
-                    p.position
+                    p.position - origin
                 };
                 center += position;
                 if alpha {
