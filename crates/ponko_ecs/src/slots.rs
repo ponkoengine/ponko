@@ -384,6 +384,106 @@ fn take_bit(bits: &mut [u64], a: usize) -> bool {
     was
 }
 
+impl SlotsState {
+    /// Whether slot `a` was dead (reclaimed).
+    pub(crate) fn is_dead(&self, a: usize) -> bool {
+        a < self.len && is_set(&self.dead, a)
+    }
+
+    /// Appends this state to `out` for [`World::save_arrangement`](crate::World::save_arrangement).
+    pub(crate) fn write(&self, out: &mut crate::arrangement::Out<'_>) {
+        out.u64(self.len as u64);
+        for bits in [&self.occupied, &self.recent, &self.pinned, &self.dead] {
+            out.u32(bits.len() as u32);
+            for &w in bits {
+                out.u64(w);
+            }
+        }
+        out.u32(self.generations.len() as u32);
+        for &g in &self.generations {
+            out.u32(g);
+        }
+        out.u64(self.live as u64);
+        out.u64(self.pinned_count as u64);
+        out.u64(self.dead_count as u64);
+        out.u64(self.hand as u64);
+        out.u32(self.free.len() as u32);
+        for &a in &self.free {
+            out.u32(a);
+        }
+    }
+
+    /// Reads what [`write`](Self::write) wrote, for a world of `len`
+    /// archetype slots. `None` if it doesn't fit.
+    pub(crate) fn read(r: &mut crate::arrangement::In<'_>, len: usize) -> Option<SlotsState> {
+        if r.u64()? != len as u64 || len == 0 {
+            return None;
+        }
+        let words = len.div_ceil(64);
+        let mut bits = || -> Option<Vec<u64>> {
+            let n = r.u32()? as usize;
+            // Bit vectors grow a word at a time and never shrink.
+            if n < words || n > words + 1 {
+                return None;
+            }
+            (0..n).map(|_| r.u64()).collect()
+        };
+        let (occupied, recent, pinned, dead) = (bits()?, bits()?, bits()?, bits()?);
+        let n = r.u32()? as usize;
+        if n != len {
+            return None;
+        }
+        let generations = (0..n).map(|_| r.u32()).collect::<Option<Vec<u32>>>()?;
+        let live = r.u64()? as usize;
+        let pinned_count = r.u64()? as usize;
+        let dead_count = r.u64()? as usize;
+        let hand = r.u64()? as usize;
+        let n = r.u32()? as usize;
+        let free = (0..n).map(|_| r.u32()).collect::<Option<Vec<u32>>>()?;
+        let count = |bits: &[u64]| bits.iter().map(|w| w.count_ones() as usize).sum::<usize>();
+        let fits = live == count(&occupied)
+            && pinned_count == count(&pinned)
+            && dead_count == count(&dead)
+            && pinned_count <= len
+            && dead_count <= len
+            && hand < occupied.len()
+            && occupied.len() == recent.len()
+            && occupied.len() == pinned.len()
+            && occupied.len() == dead.len()
+            && free.iter().all(|&a| (a as usize) < len && is_set(&dead, a as usize));
+        fits.then_some(SlotsState {
+            len,
+            occupied,
+            recent,
+            pinned,
+            dead,
+            generations,
+            live,
+            pinned_count,
+            dead_count,
+            hand,
+            free,
+        })
+    }
+}
+
+impl Slots {
+    /// Makes slot `a`'s occupied bit say whether it has rows, after a
+    /// restore whose saved bookkeeping counted rows this world doesn't have.
+    pub(crate) fn set_occupied(&mut self, a: usize, has_rows: bool) {
+        if is_set(&self.occupied, a) == has_rows {
+            return;
+        }
+        if has_rows {
+            self.filled(a);
+        } else {
+            self.occupied[a / 64] &= !(1 << (a % 64));
+            self.live -= 1;
+            self.listed = false;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
