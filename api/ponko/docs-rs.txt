@@ -1572,6 +1572,25 @@ pub fn ponko::attach::Attached3D::serialize<__S>(&self, __S) -> core::result::Re
 impl<'de> serde_core::de::Deserialize<'de> for ponko::attach::Attached3D
 pub fn ponko::attach::Attached3D::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 pub mod ponko::audio
+#[non_exhaustive] pub enum ponko::audio::AmbientShape
+pub ponko::audio::AmbientShape::Point(glam::f64::dvec3::DVec3)
+pub ponko::audio::AmbientShape::Polyline(alloc::vec::Vec<glam::f64::dvec3::DVec3>)
+pub ponko::audio::AmbientShape::Region
+pub ponko::audio::AmbientShape::Region::max: glam::f64::dvec3::DVec3
+pub ponko::audio::AmbientShape::Region::min: glam::f64::dvec3::DVec3
+impl ponko::audio::AmbientShape
+pub fn ponko::audio::AmbientShape::line(glam::f64::dvec3::DVec3, glam::f64::dvec3::DVec3) -> Self
+pub fn ponko::audio::AmbientShape::nearest(&self, glam::f64::dvec3::DVec3) -> glam::f64::dvec3::DVec3
+pub const fn ponko::audio::AmbientShape::point(glam::f64::dvec3::DVec3) -> Self
+pub fn ponko::audio::AmbientShape::polyline(impl core::convert::Into<alloc::vec::Vec<glam::f64::dvec3::DVec3>>) -> Self
+pub fn ponko::audio::AmbientShape::region(glam::f64::dvec3::DVec3, glam::f64::dvec3::DVec3) -> Self
+impl core::clone::Clone for ponko::audio::AmbientShape
+pub fn ponko::audio::AmbientShape::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::audio::AmbientShape
+pub fn ponko::audio::AmbientShape::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::audio::AmbientShape
+pub fn ponko::audio::AmbientShape::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for ponko::audio::AmbientShape
 #[non_exhaustive] pub enum ponko::audio::AudioDeviceEvent
 pub ponko::audio::AudioDeviceEvent::Lost(alloc::string::String)
 pub ponko::audio::AudioDeviceEvent::Switched(alloc::string::String)
@@ -1678,7 +1697,70 @@ impl core::hash::Hash for ponko::audio::Quantize
 pub fn ponko::audio::Quantize::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for ponko::audio::Quantize
 impl core::marker::StructuralPartialEq for ponko::audio::Quantize
+#[non_exhaustive] pub struct ponko::audio::AmbientEmitter
+pub ponko::audio::AmbientEmitter::priority: u8
+pub ponko::audio::AmbientEmitter::settings: ponko::d3::AudioSettings
+pub ponko::audio::AmbientEmitter::shape: ponko::audio::AmbientShape
+pub ponko::audio::AmbientEmitter::sound: ponko::audio::Sound
+impl ponko::audio::AmbientEmitter
+pub fn ponko::audio::AmbientEmitter::new(ponko::audio::Sound, ponko::audio::AmbientShape) -> Self
+pub fn ponko::audio::AmbientEmitter::with_priority(self, u8) -> Self
+pub fn ponko::audio::AmbientEmitter::with_settings(self, ponko::d3::AudioSettings) -> Self
+impl core::clone::Clone for ponko::audio::AmbientEmitter
+pub fn ponko::audio::AmbientEmitter::clone(&self) -> Self
+impl core::fmt::Debug for ponko::audio::AmbientEmitter
+pub fn ponko::audio::AmbientEmitter::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct ponko::audio::AmbientHeard
+pub ponko::audio::AmbientHeard::distance: f64
+pub ponko::audio::AmbientHeard::gain: f32
+pub ponko::audio::AmbientHeard::nearest: glam::f64::dvec3::DVec3
+pub ponko::audio::AmbientHeard::pan: f32
+pub ponko::audio::AmbientHeard::voice: ponko::audio::Playing
+impl core::clone::Clone for ponko::audio::AmbientHeard
+pub fn ponko::audio::AmbientHeard::clone(&self) -> Self
+impl core::cmp::PartialEq for ponko::audio::AmbientHeard
+pub fn ponko::audio::AmbientHeard::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::audio::AmbientHeard
+pub fn ponko::audio::AmbientHeard::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::audio::AmbientHeard
+impl core::marker::StructuralPartialEq for ponko::audio::AmbientHeard
+pub struct ponko::audio::AmbientId
+impl core::clone::Clone for ponko::audio::AmbientId
+pub fn ponko::audio::AmbientId::clone(&self) -> Self
+impl core::cmp::Eq for ponko::audio::AmbientId
+impl core::cmp::PartialEq for ponko::audio::AmbientId
+pub fn ponko::audio::AmbientId::eq(&self, &Self) -> bool
+impl core::fmt::Debug for ponko::audio::AmbientId
+pub fn ponko::audio::AmbientId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for ponko::audio::AmbientId
+pub fn ponko::audio::AmbientId::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for ponko::audio::AmbientId
+impl core::marker::StructuralPartialEq for ponko::audio::AmbientId
+#[non_exhaustive] pub struct ponko::audio::AmbientStats
+pub ponko::audio::AmbientStats::checked: u32
+pub ponko::audio::AmbientStats::in_range: u32
+pub ponko::audio::AmbientStats::registered: u32
+impl core::clone::Clone for ponko::audio::AmbientStats
+pub fn ponko::audio::AmbientStats::clone(&self) -> Self
+impl core::cmp::Eq for ponko::audio::AmbientStats
+impl core::cmp::PartialEq for ponko::audio::AmbientStats
+pub fn ponko::audio::AmbientStats::eq(&self, &Self) -> bool
+impl core::default::Default for ponko::audio::AmbientStats
+pub fn ponko::audio::AmbientStats::default() -> Self
+impl core::fmt::Debug for ponko::audio::AmbientStats
+pub fn ponko::audio::AmbientStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for ponko::audio::AmbientStats
+impl core::marker::StructuralPartialEq for ponko::audio::AmbientStats
 pub struct ponko::audio::Audio
+impl ponko::audio::Audio
+pub fn ponko::audio::Audio::add_ambient(&mut self, ponko::audio::AmbientEmitter) -> ponko::audio::AmbientId
+pub fn ponko::audio::Audio::ambient(&self, ponko::audio::AmbientId) -> core::option::Option<&ponko::audio::AmbientEmitter>
+pub fn ponko::audio::Audio::ambient_heard(&self, ponko::audio::AmbientId) -> core::option::Option<ponko::audio::AmbientHeard>
+pub fn ponko::audio::Audio::ambient_stats(&self) -> ponko::audio::AmbientStats
+pub fn ponko::audio::Audio::remove_ambient(&mut self, ponko::audio::AmbientId) -> bool
+pub fn ponko::audio::Audio::set_ambient_priority(&mut self, ponko::audio::AmbientId, u8) -> bool
+pub fn ponko::audio::Audio::set_ambient_settings(&mut self, ponko::audio::AmbientId, ponko::d3::AudioSettings) -> bool
+pub fn ponko::audio::Audio::set_ambient_shape(&mut self, ponko::audio::AmbientId, ponko::audio::AmbientShape) -> bool
 impl ponko::audio::Audio
 pub fn ponko::audio::Audio::add_snapshot(&mut self, &str, ponko::audio::MixerSnapshot)
 pub fn ponko::audio::Audio::mixer_state(&self) -> ponko::audio::MixerState
