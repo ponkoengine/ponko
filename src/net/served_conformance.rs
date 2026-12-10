@@ -16,7 +16,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
-use crate::net::{ServeOptions, StateHash, StateSections};
+use crate::net::{MAX_SERVED_INPUT_BYTES, ServeOptions, StateHash, StateSections};
 
 /// Checks every this many ticks.
 const EVERY: u64 = 8;
@@ -69,9 +69,19 @@ struct Served {
 /// outside counter checked and joined; the server resyncs up to
 /// `resyncs` times. `bad` clients load a state that differs.
 fn served(slots: usize, clients: usize, resyncs: u32, reports: Option<&std::path::Path>, bad: &[usize]) -> Served {
+    let options = ServeOptions::default().with_dedicated(true).with_max_players(slots);
+    served_with_options(options, clients, resyncs, reports, bad)
+}
+
+fn served_with_options(
+    options: ServeOptions,
+    clients: usize,
+    resyncs: u32,
+    reports: Option<&std::path::Path>,
+    bad: &[usize],
+) -> Served {
     let net: Shared = Default::default();
     let captures = std::sync::Arc::new(AtomicUsize::new(0));
-    let options = ServeOptions::default().with_dedicated(true).with_max_players(slots);
     let nets: Vec<Net> = (0..=clients)
         .map(|i| {
             let mut n = if i == 0 {
@@ -119,6 +129,83 @@ fn served(slots: usize, clients: usize, resyncs: u32, reports: Option<&std::path
         s.outside[i] = Some(counters[i].clone());
     }
     Served { s, counters, captures }
+}
+
+#[test]
+fn large_commands_arrive_atomically_under_loss_during_a_join() {
+    let limit = MAX_SERVED_INPUT_BYTES;
+    let options = ServeOptions::default()
+        .with_dedicated(true)
+        .with_max_players(4)
+        .with_max_input_bytes(limit);
+    let mut v = served_with_options(options, 2, 0, None, &[]);
+    v.s.run_to(30);
+    v.s.script(|n| {
+        n.delay = 2;
+        n.jitter = 5;
+        n.loss_per_mille = 170;
+        n.duplicate = true;
+        n.newest_first = true;
+    });
+    let player = v.s.nets[1].player();
+    assert_eq!(v.s.nets[1].input_limit(), limit);
+    let error = v.s.nets[1].try_set_input_bytes(&vec![0; limit + 1]).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(error.to_string().contains(&format!("{limit}")));
+
+    let sizes = [1, MAX_INPUT_BYTES, MAX_INPUT_BYTES + 1, limit];
+    // Commands start with a byte the session's ordinary inputs ("e1t..") never do.
+    let payloads = sizes.map(|size| {
+        let mut bytes: Vec<u8> = (0..size).map(|k| (k % 251) as u8).collect();
+        bytes[0] = b'C';
+        bytes
+    });
+    let first = v.s.ticks[1];
+    let before = v.s.ticks[0];
+    let mut late = None;
+    let mut sent = [false; 4];
+    for _ in 0..2500 {
+        v.s.tick_clock();
+        for i in 0..v.s.nets.len() {
+            v.s.advance_with_input(i, |n, tick| {
+                if i == 1
+                    && let Some(k) = tick.checked_sub(first).and_then(|k| usize::try_from(k).ok())
+                    && let Some(bytes) = payloads.get(k)
+                    && !sent[k]
+                {
+                    n.try_set_input_bytes(bytes).unwrap();
+                    sent[k] = true;
+                }
+                if i == 2 && tick.is_multiple_of(3) {
+                    n.set_input_bytes(b"x");
+                }
+            });
+        }
+        if late.is_none() && v.s.nets[1].pending_inputs().iter().any(|p| p.bytes().len() == limit) {
+            assert!(v.s.seen[0].iter().all(|tick| tick[player].len() != limit), "upload still in flight");
+            late = Some(v.join());
+        }
+        if v.s.ticks.iter().all(|&t| t > before + 85) {
+            break;
+        }
+    }
+    let late = late.expect("joined during the maximum-sized upload");
+    let seen: Vec<_> = v.s.seen[0][before as usize..].iter().enumerate()
+        .filter_map(|(k, tick)| (!tick[player].is_empty()).then_some((before + k as u64, &tick[player])))
+        .collect();
+    // The session was already sending its ordinary test inputs.
+    let ordered: Vec<_> = seen.iter().filter(|(_, bytes)| bytes[0] == b'C').collect();
+    assert_eq!(ordered.iter().map(|(_, bytes)| bytes.len()).collect::<Vec<_>>(), sizes);
+    for ((_, actual), expected) in ordered.iter().zip(&payloads) {
+        assert_eq!(*actual, expected);
+    }
+    let large_tick = ordered.last().unwrap().0;
+    assert!(v.s.first[late] <= large_tick && large_tick < v.s.ticks[late]);
+    let other = v.s.nets[2].player();
+    assert!(v.s.seen[0][before as usize..large_tick as usize].iter().any(|tick| tick[other] == b"x"));
+    assert!(v.s.nets.iter().all(|net| net.state() == NetState::Running && net.desync().is_none()));
+    assert!(v.s.net.lock().unwrap().largest <= crate::net::PACKET);
+    v.s.assert_agree();
 }
 
 fn tune(net: Net, counter: &Outside, captures: &std::sync::Arc<AtomicUsize>, bad: bool) -> Net {

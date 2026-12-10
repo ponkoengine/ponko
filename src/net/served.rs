@@ -9,9 +9,9 @@
 //!   tick it packs the inputs that have arrived and are due, and sends that
 //!   one package to every client. An input that arrives after the tick it
 //!   asked for goes into the next tick the server builds: late inputs are
-//!   moved, never dropped and never waited for. A tick holds at most one
-//!   input per player and at most [`TICK_BUDGET`] bytes, so the rest wait in
-//!   their player's queue for the next one.
+//!   moved, never dropped and never waited for. Fragmented inputs are
+//!   eligible only after reassembly. A tick holds at most one input per
+//!   player. Players take turns going first when filling the tick's budget.
 //! - **Clients** run a tick only once its package arrived, exactly as the
 //!   server ran it. A client that falls behind runs several ticks per frame
 //!   ([`Net::backlog`]) until it caught up; one that stays further behind
@@ -46,19 +46,25 @@
 //!
 //! # Packets
 //!
-//! The classic header (magic, version 3, kind), then:
+//! The classic header (magic, version, kind), then:
 //!
 //! | Kind | Way | Body |
 //! |---|---|---|
-//! | `WELCOME` (12) | server → client | player `u16`, players `u16`, the server's player `u16` (players for a dedicated one), input delay `u32`, checksum interval `u32`, rejoin token `u64` |
+//! | `WELCOME` (12) | server → client | player `u16`, players `u16`, the server's player `u16` (players for a dedicated one), input delay `u32`, checksum interval `u32`, rejoin token `u64`, input limit `u32`, connection `u32` |
 //! | `TICKS` (13) | server → client | next input number expected `u32`, input delay `u8`, time stamp `u32` (0: none), first tick `u64`, tick count `u8`, then per tick its length `u16` and its body |
 //! | `ORDERS` (14) | client → server | first tick missing `u64`, next tick to run `u64`, flags `u8` (1 loaded, 2 caught up), the resyncs the client started `u32` (the server ignores the first three from before its last), echoed stamp `u32`, first input number `u32`, input count `u8`, then per input the tick it asks for `u64`, length `u16`, bytes |
 //! | `STATE` (15) | server → client | capture `u32`, tick `u64`, total length `u64`, chunk index `u32`, roster (a bit per slot, 32 bytes), chunk |
 //! | `RESYNC` (16) | server → client | resync number `u32`, capture `u32`, tick `u64`, then the server's check that differed; resent until the client's `ORDERS` count the resync |
+//! | `ORDER_PART` (17) | client → server | connection `u32`, input number `u64`, requested tick `u64`, total bytes `u32`, chunk index `u32`, bytes |
+//! | `TICK_PART` (18) | server → client | connection `u32`, tick `u64`, resync number `u64`, total bytes `u32`, chunk index `u32`, bytes |
+//! | `PART_ACK` (19) | both | connection `u32`, input number or tick `u64`, zero or the tick's resync number `u64`, first missing chunk `u32`, received bitmap (32 bytes) |
 //!
 //! A tick's body is a list of entries: player `u16`, length `u16`, bytes;
 //! length `0xFFFF` means the player joined in this tick, `0xFFFE` that they
-//! left. Clients acknowledge state chunks with the classic `SNAP_ACK`, and
+//! left, and `0xFFFD` introduces a `u32` input length. A peer transfers one
+//! large input or tick at a time in each direction. The usual cumulative
+//! acknowledgements advance only when the whole input or tick arrives.
+//! Clients acknowledge state chunks with the classic `SNAP_ACK`, and
 //! both sides use the classic `HELLO`, `CHECK`, `REJECT` and `BYE`.
 
 use std::collections::VecDeque;
@@ -79,12 +85,22 @@ use crate::perf::Instant;
 
 /// The most players a server-ordered session ([`Net::serve`]) takes.
 pub const MAX_SERVED_PLAYERS: usize = 256;
+/// The hard per-player input limit in a server-ordered session ([`Net::serve`]).
+pub const MAX_SERVED_INPUT_BYTES: usize = 128 * 1024;
 
 pub(super) const WELCOME: u8 = 12;
 const TICKS: u8 = 13;
 const ORDERS: u8 = 14;
 const STATE: u8 = 15;
 const RESYNC: u8 = 16;
+const ORDER_PART: u8 = 17;
+const TICK_PART: u8 = 18;
+const PART_ACK: u8 = 19;
+const PART_CHUNK: usize = PACKET - (6 + 4 + 8 + 8 + 4 + 4);
+const PART_WINDOW: usize = 64;
+/// Large bodies may fill this much history on the server or backlog on a
+/// client. The packet-sized history keeps its existing tick-count limit.
+const LARGE_HISTORY: usize = 16 * 1024 * 1024;
 
 const ROSTER_BYTES: usize = MAX_SERVED_PLAYERS / 8;
 /// A `STATE` packet's header.
@@ -93,7 +109,7 @@ const STATE_HEADER: usize = 4 + 1 + 1 + 4 + 8 + 8 + 4 + ROSTER_BYTES;
 const STATE_CHUNK: usize = PACKET - STATE_HEADER;
 /// A `TICKS` packet with no tick in it.
 const TICKS_HEADER: usize = 4 + 1 + 1 + 4 + 1 + 4 + 8 + 1;
-/// A tick's body at most: with its length it always fits a packet alone.
+/// A tick body that fits in one packet.
 const TICK_BUDGET: usize = PACKET - TICKS_HEADER - 2;
 /// An `ORDERS` packet with no input in it.
 const ORDERS_HEADER: usize = 4 + 1 + 1 + 8 + 8 + 1 + 4 + 4 + 4 + 1;
@@ -102,8 +118,8 @@ const ORDER_HEADER: usize = 8 + 2;
 const ENTRY: usize = 4;
 const JOINED: u16 = u16::MAX;
 const LEFT: u16 = u16::MAX - 1;
-// The largest input always fits a tick; every player leaving or joining
-// at once does too; the largest input fits an `ORDERS` packet.
+const LARGE: u16 = u16::MAX - 2;
+// Ordinary inputs and roster changes fit their respective packet formats.
 const _: () = assert!(ENTRY + MAX_INPUT_BYTES <= TICK_BUDGET);
 const _: () = assert!(ENTRY * MAX_SERVED_PLAYERS <= TICK_BUDGET);
 const _: () = assert!(ORDERS_HEADER + ORDER_HEADER + MAX_INPUT_BYTES <= PACKET);
@@ -145,6 +161,78 @@ fn input_buffers(n: usize) -> Vec<Vec<u8>> {
     (0..n).map(|_| Vec::with_capacity(INPUT_ROOM)).collect()
 }
 
+fn recycle(spare: &mut Vec<Vec<u8>>, buf: Vec<u8>, limit: usize) {
+    if buf.capacity() <= limit {
+        spare.push(buf);
+    }
+}
+
+/// One full-sized chunk, except for the exact remainder at the end.
+fn part(total: usize, index: u32) -> Option<std::ops::Range<usize>> {
+    let start = (index as usize).checked_mul(PART_CHUNK)?;
+    (start < total).then(|| start..(start + PART_CHUNK).min(total))
+}
+
+struct Parts {
+    /// The order's requested tick, or the tick stream's resync number.
+    tag: u64,
+    data: join::Download,
+}
+
+impl Parts {
+    fn put(slot: &mut Option<Self>, tag: u64, total: usize, index: u32, bytes: &[u8]) -> bool {
+        if part(total, index).is_none_or(|range| range.len() != bytes.len()) {
+            return false;
+        }
+        if slot.is_none() {
+            let Some(data) = join::Download::new(0, 0, total as u64, PART_CHUNK) else {
+                return false;
+            };
+            *slot = Some(Self { tag, data });
+        }
+        slot.as_mut()
+            .is_some_and(|p| p.tag == tag && p.data.total() == total && p.data.put(index, bytes, PART_CHUNK))
+    }
+
+    fn finish(slot: &mut Option<Self>) -> Option<(u64, Vec<u8>)> {
+        if slot.as_ref().is_some_and(|p| p.data.done()) {
+            slot.take().map(|p| (p.tag, p.data.into_bytes()))
+        } else {
+            None
+        }
+    }
+}
+
+fn write_part_id(out: &mut Vec<u8>, connection: u32, id: u64, tag: u64) {
+    out.extend_from_slice(&connection.to_le_bytes());
+    out.extend_from_slice(&id.to_le_bytes());
+    out.extend_from_slice(&tag.to_le_bytes());
+}
+
+fn write_part_ack(out: &mut Vec<u8>, connection: u32, id: u64, tag: u64, data: &join::Download) {
+    write_part_id(out, connection, id, tag);
+    out.extend_from_slice(&data.base.to_le_bytes());
+    for i in 0..WINDOW / 8 {
+        let mut byte = 0;
+        for k in 0..8 {
+            byte |= u8::from(data.has(i * 8 + k)) << k;
+        }
+        out.push(byte);
+    }
+}
+
+fn part_sender(id: u64, len: usize) -> Box<join::Transfer> {
+    let mut sender = Box::new(join::Transfer::new(0, id));
+    sender.set_len(len, PART_CHUNK);
+    sender
+}
+
+fn served_tick_limit(input_limit: usize) -> usize {
+    // Always room for a maximum-sized input and at least a packet's worth
+    // of ordinary entries, even if some slots changed this tick.
+    input_limit + TICK_BUDGET + ENTRY + 4
+}
+
 /// The delay a client starts with, before the server measured it.
 const START_DELAY: u32 = 3;
 const FLAG_LOADED: u8 = 1;
@@ -153,6 +241,8 @@ const FLAG_CAUGHT_UP: u8 = 2;
 const DROPPED_SILENT: u8 = 3;
 const DROPPED_BEHIND: u8 = 4;
 const DROPPED_DESYNC: u8 = 5;
+const DROPPED_INPUT_LIMIT: u8 = 6;
+const DROPPED_HISTORY_LIMIT: u8 = 7;
 
 /// How a server-ordered session ([`Net::serve`]) runs: how many players,
 /// whether the server plays, how far behind a client may fall and the
@@ -194,6 +284,9 @@ pub struct ServeOptions {
     /// ticks (default 30), from the round trip it measured and whether the
     /// client's inputs came late.
     pub renegotiate_every: u32,
+    /// Bytes in one player's input (default 64 KiB, from
+    /// [`MAX_INPUT_BYTES`] through [`MAX_SERVED_INPUT_BYTES`]).
+    pub max_input_bytes: usize,
 }
 
 impl Default for ServeOptions {
@@ -205,6 +298,7 @@ impl Default for ServeOptions {
             min_input_delay: 1,
             max_input_delay: 32,
             renegotiate_every: 30,
+            max_input_bytes: 64 * 1024,
         }
     }
 }
@@ -248,6 +342,13 @@ impl ServeOptions {
         self
     }
 
+    /// Sets [`max_input_bytes`](Self::max_input_bytes) for every player.
+    #[must_use]
+    pub fn with_max_input_bytes(mut self, bytes: usize) -> Self {
+        self.max_input_bytes = bytes;
+        self
+    }
+
     /// What is wrong with these options, if anything.
     fn problem(&self) -> Option<String> {
         let least = if self.dedicated { 1 } else { 2 };
@@ -270,6 +371,12 @@ impl ServeOptions {
         }
         if self.max_behind == 0 {
             return Some("ServeOptions: max_behind must be at least 1 tick".into());
+        }
+        if !(MAX_INPUT_BYTES..=MAX_SERVED_INPUT_BYTES).contains(&self.max_input_bytes) {
+            return Some(format!(
+                "ServeOptions: max_input_bytes must be {MAX_INPUT_BYTES} to {MAX_SERVED_INPUT_BYTES}, got {}",
+                self.max_input_bytes
+            ));
         }
         None
     }
@@ -339,6 +446,15 @@ pub enum DropReason {
         /// Resyncs the client had.
         resyncs: u32,
     },
+    /// The client declared an input larger than the server's limit.
+    InputTooLarge {
+        /// The declared number of bytes.
+        bytes: usize,
+        /// The server's maximum input size in bytes.
+        limit: usize,
+    },
+    /// The client lagged far enough to fill the server's large-tick history.
+    TickHistoryLimit,
 }
 
 /// A player the server of a server-ordered session dropped in the current
@@ -377,6 +493,16 @@ impl std::fmt::Display for PlayerDrop {
             DropReason::Desynced { resyncs } => write!(
                 f,
                 "dropped player {}: its game desynced again after {resyncs} resyncs",
+                self.player
+            ),
+            DropReason::InputTooLarge { bytes, limit } => write!(
+                f,
+                "dropped player {}: its input was {bytes} bytes (the limit is {limit})",
+                self.player
+            ),
+            DropReason::TickHistoryLimit => write!(
+                f,
+                "dropped player {}: it fell behind the server's large-tick history",
                 self.player
             ),
         }
@@ -448,15 +574,47 @@ enum Entry<'a> {
 /// The entries of a tick's body, until it ends or is cut off.
 fn entries(body: &[u8]) -> impl Iterator<Item = (usize, Entry<'_>)> {
     let mut r = Reader(body);
-    std::iter::from_fn(move || {
-        let player = usize::from(r.u16()?);
-        let entry = match r.u16()? {
-            JOINED => Entry::Joined,
-            LEFT => Entry::Left,
-            len => Entry::Input(r.take(usize::from(len))?),
+    std::iter::from_fn(move || read_entry(&mut r))
+}
+
+fn read_entry<'a>(r: &mut Reader<'a>) -> Option<(usize, Entry<'a>)> {
+    let player = usize::from(r.u16()?);
+    let entry = match r.u16()? {
+        JOINED => Entry::Joined,
+        LEFT => Entry::Left,
+        LARGE => {
+            let len = r.u32()? as usize;
+            Entry::Input(r.take(len)?)
+        }
+        len => Entry::Input(r.take(usize::from(len))?),
+    };
+    Some((player, entry))
+}
+
+fn valid_body(body: &[u8], players: usize, input_limit: usize) -> bool {
+    let mut r = Reader(body);
+    let mut inputs = Roster::default();
+    let mut joined = Roster::default();
+    let mut left = Roster::default();
+    while !r.0.is_empty() {
+        let Some((player, entry)) = read_entry(&mut r) else {
+            return false;
         };
-        Some((player, entry))
-    })
+        if player >= players {
+            return false;
+        }
+        let seen = match entry {
+            Entry::Input(data) if data.is_empty() || data.len() > input_limit => return false,
+            Entry::Input(_) => &mut inputs,
+            Entry::Joined => &mut joined,
+            Entry::Left => &mut left,
+        };
+        if seen.get(player) {
+            return false;
+        }
+        seen.set(player, true);
+    }
+    true
 }
 
 fn push_entry(body: &mut Vec<u8>, player: usize, len: u16) {
@@ -511,6 +669,13 @@ pub(super) enum Served {
 }
 
 impl Served {
+    pub(super) fn clear_fragments(&mut self) {
+        if let Served::Client(c) = self {
+            c.clear_ticks();
+            c.order_parts = None;
+        }
+    }
+
     pub(super) fn transport(&self) -> &dyn Transport {
         match self {
             Served::Server(s) => &*s.transport,
@@ -586,6 +751,7 @@ struct Queued {
 struct Remote {
     addr: SocketAddr,
     player: usize,
+    connection: u32,
     /// Its slot counts from a capture on; before, it waits for one.
     member: bool,
     /// The state on its way to it, until it loaded it.
@@ -610,6 +776,10 @@ struct Remote {
     /// The number of the next input we take from it.
     next_seq: u32,
     inputs: VecDeque<Queued>,
+    queued_large: usize,
+    order_parts: Option<Parts>,
+    order_ack_due: bool,
+    tick_parts: Option<Box<join::Transfer>>,
     /// Smoothed round trip and its variation, in seconds.
     srtt: Option<f64>,
     rttvar: f64,
@@ -646,6 +816,7 @@ impl Remote {
         Remote {
             addr,
             player,
+            connection: 0,
             member: false,
             transfer: None,
             roster: Roster::default(),
@@ -661,6 +832,10 @@ impl Remote {
             caught_up: false,
             next_seq: 0,
             inputs: VecDeque::with_capacity(QUEUE_ROOM),
+            queued_large: 0,
+            order_parts: None,
+            order_ack_due: false,
+            tick_parts: None,
             srtt: None,
             rttvar: 0.0,
             delay,
@@ -677,6 +852,15 @@ impl Remote {
             paced_at: None,
             cut_at: None,
         }
+    }
+
+    fn queue(&mut self, tick: u64, data: Vec<u8>, built: u64) {
+        self.next_seq = self.next_seq.wrapping_add(1);
+        self.ack_due = true;
+        if tick < built {
+            self.late_window = self.late_window.saturating_add(1);
+        }
+        self.inputs.push_back(Queued { tick, data });
     }
 
     /// Its smoothed round trip, or a guess before it was measured, in
@@ -757,6 +941,7 @@ pub(super) struct Server {
     tokens: Vec<u64>,
     /// The bodies of the ticks built, from `base`, while a client may need them.
     ticks: VecDeque<Vec<u8>>,
+    large_bytes: usize,
     base: u64,
     spare: Vec<Vec<u8>>,
     spare_inputs: Vec<Vec<u8>>,
@@ -832,6 +1017,7 @@ impl Server {
             remotes: Vec::new(),
             tokens: vec![0; options.max_players],
             ticks: VecDeque::with_capacity(4 * POOL),
+            large_bytes: 0,
             base: 0,
             spare: tick_buffers(),
             spare_inputs: input_buffers(POOL),
@@ -949,6 +1135,21 @@ impl Server {
         match (kind, known) {
             (HELLO, _) => self.hello(from, r, now, checksum_every),
             (ORDERS, Some(i)) => self.orders(i, r, now, log),
+            (ORDER_PART, Some(i)) => self.order_part(i, r),
+            (PART_ACK, Some(i)) => {
+                let (Some(connection), Some(tick), Some(epoch), Some(base), Some(bits)) =
+                    (r.u32(), r.u64(), r.u64(), r.u32(), r.take(WINDOW / 8))
+                else {
+                    return;
+                };
+                let remote = &mut self.remotes[i];
+                if remote.connection == connection
+                    && u64::from(remote.resyncs) == epoch
+                    && let Some(s) = remote.tick_parts.as_mut().filter(|s| s.tick == tick)
+                {
+                    s.ack(base, bits);
+                }
+            }
             (SNAP_ACK, Some(i)) => {
                 let (Some(capture), Some(base), Some(bits)) = (r.u32(), r.u32(), r.take(WINDOW / 8)) else {
                     return;
@@ -983,7 +1184,7 @@ impl Server {
                 eprintln!("ponko lockstep: player {} left", self.remotes[i].player);
                 self.remove(i, None);
             }
-            (ORDERS | SNAP_ACK | CHECK, None) => {
+            (ORDERS | ORDER_PART | SNAP_ACK | CHECK, None) => {
                 // A client we dropped, still sending: tell it why.
                 if let Some(&(_, why, behind, limit)) = self.dropped.iter().find(|d| d.0 == from) {
                     self.begin(REJECT);
@@ -1029,15 +1230,19 @@ impl Server {
                     return;
                 };
                 self.dropped.retain(|d| d.0 != from);
+                self.joins += 1;
                 if mine.is_none() {
-                    self.joins += 1;
                     let n = u64::from(self.joins) << 16 | slot as u64;
                     self.tokens[slot] = join::checksum(&[self.secret.to_le_bytes(), n.to_le_bytes()].concat()) | 1;
                 }
                 let delay = START_DELAY.clamp(self.options.min_input_delay, self.options.max_input_delay);
-                let remote = Remote::new(from, slot, delay, now);
+                let mut remote = Remote::new(from, slot, delay, now);
+                remote.connection = self.joins;
                 // Room for its inputs in flight.
-                self.spare_inputs.extend(input_buffers(QUEUE_ROOM / 2));
+                let buffers = (POOL + self.options.max_players * QUEUE_ROOM / 2)
+                    .saturating_sub(self.spare_inputs.len())
+                    .min(QUEUE_ROOM / 2);
+                self.spare_inputs.extend(input_buffers(buffers));
                 let at = self.remotes.partition_point(|p| p.player < slot);
                 self.remotes.insert(at, remote);
                 self.capture_wanted = true;
@@ -1054,6 +1259,9 @@ impl Server {
         self.out.extend_from_slice(&delay.to_le_bytes());
         self.out.extend_from_slice(&checksum_every.to_le_bytes());
         self.out.extend_from_slice(&self.tokens[player].to_le_bytes());
+        self.out
+            .extend_from_slice(&(self.options.max_input_bytes as u32).to_le_bytes());
+        self.out.extend_from_slice(&self.remotes[i].connection.to_le_bytes());
         self.emit(from);
     }
 
@@ -1076,9 +1284,15 @@ impl Server {
         if epoch == remote.resyncs {
             // Never more than was built: a forged acknowledgement must not
             // let the server forget ticks the client lacks.
-            let have = have.min(built);
+            let have = have
+                .min(built)
+                .min(remote.sent + u64::from(remote.tick_parts.is_some()));
             if have > remote.acked {
                 remote.acked = have;
+                if remote.tick_parts.as_ref().is_some_and(|s| s.tick < have) {
+                    remote.tick_parts = None;
+                    remote.sent = remote.sent.max(have);
+                }
                 remote.rto = remote.base_rto(tick_len);
                 remote.retx_at = (remote.acked < remote.sent).then(|| now + remote.rto);
             }
@@ -1121,19 +1335,26 @@ impl Server {
             let (Some(tick), Some(len)) = (r.u64(), r.u16()) else {
                 return;
             };
-            let Some(data) = r.take(usize::from(len)) else { return };
-            if usize::from(len) > MAX_INPUT_BYTES {
+            let len = usize::from(len);
+            let seq = first_seq.wrapping_add(k);
+            if seq == remote.next_seq && len > self.options.max_input_bytes {
+                self.remove(
+                    i,
+                    Some(DropReason::InputTooLarge {
+                        bytes: len,
+                        limit: self.options.max_input_bytes,
+                    }),
+                );
                 return;
             }
-            let seq = first_seq.wrapping_add(k);
-            if seq != remote.next_seq || remote.inputs.len() >= MAX_QUEUED {
+            let Some(data) = r.take(len) else { return };
+            if seq != remote.next_seq
+                || len == 0
+                || len > MAX_INPUT_BYTES
+                || remote.inputs.len() >= MAX_QUEUED
+                || remote.order_parts.is_some()
+            {
                 continue;
-            }
-            remote.next_seq = remote.next_seq.wrapping_add(1);
-            remote.ack_due = true;
-            if tick < built {
-                // Its tick was built before it came: the delay is too short.
-                remote.late_window += 1;
             }
             let mut buf = self
                 .spare_inputs
@@ -1141,7 +1362,38 @@ impl Server {
                 .unwrap_or_else(|| Vec::with_capacity(INPUT_ROOM));
             buf.clear();
             buf.extend_from_slice(data);
-            remote.inputs.push_back(Queued { tick, data: buf });
+            remote.queue(tick, buf, built);
+        }
+    }
+
+    fn order_part(&mut self, i: usize, mut r: Reader) {
+        let (Some(connection), Some(seq), Some(tick), Some(total), Some(index)) =
+            (r.u32(), r.u64(), r.u64(), r.u32(), r.u32())
+        else {
+            return;
+        };
+        let built = self.built();
+        let remote = &mut self.remotes[i];
+        if !remote.member || remote.connection != connection || u64::from(remote.next_seq) != seq {
+            return;
+        }
+        let total = total as usize;
+        let limit = self.options.max_input_bytes;
+        if total > limit {
+            self.remove(i, Some(DropReason::InputTooLarge { bytes: total, limit }));
+            return;
+        }
+        if total <= MAX_INPUT_BYTES || remote.inputs.len() >= MAX_QUEUED || remote.queued_large + total > limit {
+            return;
+        }
+        if Parts::put(&mut remote.order_parts, tick, total, index, r.0) {
+            if let Some((tick, data)) = Parts::finish(&mut remote.order_parts) {
+                remote.queued_large += data.len();
+                remote.queue(tick, data, built);
+                remote.order_ack_due = false;
+            } else {
+                remote.order_ack_due = true;
+            }
         }
     }
 
@@ -1158,7 +1410,7 @@ impl Server {
             }
         }
         for q in r.inputs {
-            self.spare_inputs.push(q.data);
+            recycle(&mut self.spare_inputs, q.data, MAX_INPUT_BYTES);
         }
         if let Some(reason) = reason {
             let drop = PlayerDrop {
@@ -1170,6 +1422,8 @@ impl Server {
                 DropReason::FellBehind { behind, limit } => (DROPPED_BEHIND, behind, limit),
                 DropReason::Silent(_) => (DROPPED_SILENT, 0, 0),
                 DropReason::Desynced { resyncs } => (DROPPED_DESYNC, u64::from(resyncs), u64::from(self.max_resyncs)),
+                DropReason::InputTooLarge { bytes, limit } => (DROPPED_INPUT_LIMIT, bytes as u64, limit as u64),
+                DropReason::TickHistoryLimit => (DROPPED_HISTORY_LIMIT, 0, 0),
             };
             self.dropped.push_back((r.addr, why, behind, limit));
             if self.dropped.len() > MAX_SERVED_PLAYERS {
@@ -1263,6 +1517,7 @@ impl Server {
                 r.late_window = 0;
             }
         }
+        self.limit_history();
         self.flush(now);
         self.trim();
         true
@@ -1323,25 +1578,65 @@ impl Server {
         self.joined.clear();
         let host = usize::from(!self.options.dedicated);
         let n = self.remotes.len() + host;
+        let limit = served_tick_limit(self.options.max_input_bytes);
         if n > 0 {
             let start = self.rotate % n;
             self.rotate = self.rotate.wrapping_add(1);
             for k in 0..n {
                 let at = (start + k) % n;
                 if at == self.remotes.len() {
-                    take_input(&mut self.host, 0, tick, &mut body, &mut self.spare_inputs);
+                    take_input(&mut self.host, 0, tick, &mut body, limit, &mut self.spare_inputs);
                     continue;
                 }
                 let r = &mut self.remotes[at];
                 if !r.member {
                     continue;
                 }
-                if take_input(&mut r.inputs, r.player, tick, &mut body, &mut self.spare_inputs) == Some(true) {
-                    r.late += 1;
+                if let Some((late, len)) =
+                    take_input(&mut r.inputs, r.player, tick, &mut body, limit, &mut self.spare_inputs)
+                {
+                    if len > MAX_INPUT_BYTES {
+                        r.queued_large -= len;
+                    }
+                    r.late += u64::from(late);
                 }
             }
         }
+        if body.len() > TICK_BUDGET {
+            self.large_bytes += body.len();
+        }
         self.ticks.push_back(body);
+    }
+
+    /// Bounds the large history even when a client keeps answering without
+    /// accepting ticks. Existing transfers keep their capture independently.
+    fn limit_history(&mut self) {
+        if self.large_bytes <= LARGE_HISTORY {
+            return;
+        }
+        let mut bytes = self.large_bytes;
+        let mut floor = self.base;
+        for body in &self.ticks {
+            floor += 1;
+            if body.len() > TICK_BUDGET {
+                bytes -= body.len();
+            }
+            if bytes <= LARGE_HISTORY {
+                break;
+            }
+        }
+        if self.share.as_ref().is_some_and(|s| s.tick < floor) {
+            self.share = None;
+        }
+        let mut i = 0;
+        while i < self.remotes.len() {
+            let r = &self.remotes[i];
+            if r.member && r.acked < floor {
+                self.remove(i, Some(DropReason::TickHistoryLimit));
+            } else {
+                i += 1;
+            }
+        }
     }
 
     /// Sends every client what it lacks: new ticks, resends after a
@@ -1369,10 +1664,17 @@ impl Server {
             if self.remotes[i].resync_check.is_some() && !self.remotes[i].resync_wanted {
                 self.send_resync(i, now);
             }
+            if self.remotes[i].order_ack_due {
+                self.send_order_ack(i);
+            }
             let r = &self.remotes[i];
             let (acked, sent) = (r.acked, r.sent);
+            let next_is_large = self
+                .ticks
+                .get(sent.saturating_sub(self.base) as usize)
+                .is_some_and(|b| b.len() > TICK_BUDGET);
             let mut wrote = false;
-            if sent < built {
+            if sent < built && !next_is_large {
                 let end = self.send_ticks(i, sent, built, FLUSH_PACKETS, now);
                 let r = &mut self.remotes[i];
                 r.sent = end;
@@ -1388,10 +1690,44 @@ impl Server {
                 // so a stalled client costs little.
                 r.rto = (r.rto * 2).min(MAX_RTO);
                 wrote = true;
+            } else if sent < built && acked >= sent {
+                self.send_tick_parts(i, sent, now);
             }
             let r = &self.remotes[i];
             if !wrote && (r.ack_due || r.last_sent.is_none_or(|t| now - t >= KEEPALIVE)) {
                 self.send_ticks(i, sent, sent, 1, now);
+            }
+        }
+    }
+
+    fn send_order_ack(&mut self, i: usize) {
+        self.begin(PART_ACK);
+        let r = &mut self.remotes[i];
+        r.order_ack_due = false;
+        if let Some(parts) = &r.order_parts {
+            let addr = r.addr;
+            write_part_ack(&mut self.out, r.connection, u64::from(r.next_seq), 0, &parts.data);
+            self.emit(addr);
+        }
+    }
+
+    fn send_tick_parts(&mut self, i: usize, tick: u64, now: Instant) {
+        let at = (tick - self.base) as usize;
+        let len = self.ticks[at].len();
+        let r = &mut self.remotes[i];
+        let (addr, connection, epoch) = (r.addr, r.connection, u64::from(r.resyncs));
+        let resend = r.base_rto(self.tick_len);
+        let sender = r.tick_parts.get_or_insert_with(|| part_sender(tick, len));
+        sender.due(now, PART_WINDOW, resend, FLUSH_PACKETS, &mut self.due);
+        for k in 0..self.due.len() {
+            let index = self.due[k];
+            if let Some(range) = part(len, index) {
+                self.begin(TICK_PART);
+                write_part_id(&mut self.out, connection, tick, epoch);
+                self.out.extend_from_slice(&(len as u32).to_le_bytes());
+                self.out.extend_from_slice(&index.to_le_bytes());
+                self.out.extend_from_slice(&self.ticks[at][range]);
+                self.emit(addr);
             }
         }
     }
@@ -1426,7 +1762,7 @@ impl Server {
             }
             self.out[count_at] = count;
             self.emit(addr);
-            if t >= to {
+            if t >= to || count == 0 {
                 break;
             }
         }
@@ -1509,7 +1845,10 @@ impl Server {
             .min(self.share.as_ref().map_or(u64::MAX, |s| s.tick));
         while self.base < floor {
             let Some(body) = self.ticks.pop_front() else { break };
-            self.spare.push(body);
+            if body.len() > TICK_BUDGET {
+                self.large_bytes -= body.len();
+            }
+            recycle(&mut self.spare, body, TICK_BUDGET);
             self.base += 1;
         }
     }
@@ -1517,7 +1856,7 @@ impl Server {
     /// After tick `tick` ran: gives clients waiting to join or resync a
     /// capture (they are present from the next tick), and compares checks.
     fn end_tick(&mut self, world: &World, tick: u64, mut end: EndTurn) {
-        if self.capture_wanted {
+        if self.capture_wanted && (self.share.is_some() || self.capturing.is_none()) {
             self.capture_wanted = false;
             if self.share.is_none() {
                 self.joins += 1;
@@ -1586,6 +1925,7 @@ impl Server {
             r.sent = share.tick;
             r.ran = share.tick;
             r.retx_at = None;
+            r.tick_parts = None;
             r.rto = rto;
             r.window = FIRST_WINDOW;
             r.threshold = WINDOW as f64;
@@ -1661,23 +2001,31 @@ impl Server {
 }
 
 /// Moves the first of `queue`'s inputs that is due at `tick` into `body`
-/// as `player`'s, if it fits. `Some(late)` if one went in.
+/// as `player`'s, if it fits. Returns whether it was late and its size.
 fn take_input(
     queue: &mut VecDeque<Queued>,
     player: usize,
     tick: u64,
     body: &mut Vec<u8>,
+    limit: usize,
     spare: &mut Vec<Vec<u8>>,
-) -> Option<bool> {
+) -> Option<(bool, usize)> {
     let front = queue.front()?;
-    if front.tick > tick || body.len() + ENTRY + front.data.len() > TICK_BUDGET {
+    let len = front.data.len();
+    let large = len > MAX_INPUT_BYTES;
+    if front.tick > tick || body.len() + ENTRY + 4 * usize::from(large) + len > limit {
         return None;
     }
     let q = queue.pop_front()?;
-    push_entry(body, player, q.data.len() as u16);
+    if large {
+        push_entry(body, player, LARGE);
+        body.extend_from_slice(&(len as u32).to_le_bytes());
+    } else {
+        push_entry(body, player, len as u16);
+    }
     body.extend_from_slice(&q.data);
-    spare.push(q.data);
-    Some(q.tick < tick)
+    recycle(spare, q.data, MAX_INPUT_BYTES);
+    Some((q.tick < tick, len))
 }
 
 /// What the end of a tick needs of the `Net` around the session.
@@ -1697,7 +2045,10 @@ pub(super) struct Client {
     pub(super) transport: Box<dyn Transport>,
     host: SocketAddr,
     player: usize,
+    players: usize,
     token: u64,
+    connection: u32,
+    input_limit: usize,
     delay: u32,
     welcomed: Instant,
     connecting_since: Instant,
@@ -1715,6 +2066,9 @@ pub(super) struct Client {
     caught_up: bool,
     /// Tick bodies from `base` (the next to run); `None` until arrived.
     ticks: VecDeque<Option<Vec<u8>>>,
+    large_bytes: usize,
+    tick_parts: Option<Parts>,
+    tick_ack_due: bool,
     /// `base`, `have` and `scanned` count from the captured tick.
     known: bool,
     base: u64,
@@ -1728,6 +2082,8 @@ pub(super) struct Client {
     next_seq: u32,
     /// Inputs sent and not run yet, by number.
     pending: Vec<PendingInput>,
+    order_parts: Option<Box<join::Transfer>>,
+    due: Vec<u32>,
     /// Buffers for their bytes.
     spare_inputs: Vec<Vec<u8>>,
     /// The tick the latest input asked for: each asks for a later one, so
@@ -1772,7 +2128,10 @@ impl Client {
             transport,
             host,
             player,
+            players: MAX_SERVED_PLAYERS,
             token,
+            connection: 0,
+            input_limit: MAX_INPUT_BYTES,
             delay: delay.min(MAX_DELAY),
             welcomed: now,
             connecting_since: now,
@@ -1787,6 +2146,9 @@ impl Client {
             loaded_at: None,
             caught_up: false,
             ticks: VecDeque::with_capacity(4 * POOL),
+            large_bytes: 0,
+            tick_parts: None,
+            tick_ack_due: false,
             known: false,
             base: 0,
             have: 0,
@@ -1795,6 +2157,8 @@ impl Client {
             acked_seq: 0,
             next_seq: 0,
             pending: Vec::with_capacity(PENDING_ROOM),
+            order_parts: None,
+            due: Vec::new(),
             spare_inputs: input_buffers(PENDING_ROOM),
             last_asked: 0,
             new_input: false,
@@ -1856,9 +2220,7 @@ impl Client {
         self.connecting_since = now;
         self.got_chunks = false;
         self.last_ack = None;
-        for body in self.ticks.drain(..).flatten() {
-            self.spare.push(body);
-        }
+        self.clear_ticks();
         (self.base, self.have, self.scanned) = (tick, tick, tick);
         // Our inputs that ran before `tick` are in the state; those that
         // ran after it run again and are found again.
@@ -1866,7 +2228,7 @@ impl Client {
         while k < self.pending.len() {
             if self.pending[k].scheduled && self.pending[k].tick < tick {
                 let p = self.pending.remove(k);
-                self.spare_inputs.push(p.bytes);
+                recycle(&mut self.spare_inputs, p.bytes, MAX_INPUT_BYTES);
             } else {
                 self.pending[k].scheduled = false;
                 k += 1;
@@ -1890,6 +2252,9 @@ impl Client {
             let packet = std::mem::take(&mut self.buf);
             self.receive(from, &packet[..n], now, log);
             self.buf = packet;
+            if self.error.is_some() {
+                break;
+            }
         }
         while let Some((addr, why)) = self.transport.departed() {
             if addr == self.host {
@@ -1929,9 +2294,7 @@ impl Client {
                     self.want = capture;
                     if !self.ever_loaded {
                         // Ticks from the captured one on.
-                        for body in self.ticks.drain(..).flatten() {
-                            self.spare.push(body);
-                        }
+                        self.clear_ticks();
                         self.known = true;
                         self.base = tick;
                         self.have = tick;
@@ -1952,6 +2315,9 @@ impl Client {
                 }
             }
             TICKS => {
+                if packet.len() > PACKET {
+                    return;
+                }
                 let (Some(ack_seq), Some(delay), Some(stamp), Some(first), Some(count)) =
                     (r.u32(), r.u8(), r.u32(), r.u64(), r.u8())
                 else {
@@ -1959,6 +2325,9 @@ impl Client {
                 };
                 // Only forward, and never past what we sent.
                 if ack_seq.wrapping_sub(self.acked_seq) <= self.next_seq.wrapping_sub(self.acked_seq) {
+                    if ack_seq != self.acked_seq {
+                        self.order_parts = None;
+                    }
                     self.acked_seq = ack_seq;
                 }
                 self.delay = u32::from(delay).min(MAX_DELAY);
@@ -1972,9 +2341,25 @@ impl Client {
                     let Some(len) = r.u16() else { return };
                     let Some(body) = r.take(usize::from(len)) else { return };
                     let Some(tick) = first.checked_add(k) else { return };
+                    if usize::from(len) > TICK_BUDGET || !valid_body(body, self.players, self.input_limit) {
+                        return;
+                    }
                     self.store(tick, body);
+                    self.scan();
                 }
-                self.scan();
+            }
+            TICK_PART => self.tick_part(r),
+            PART_ACK => {
+                let (Some(connection), Some(seq), Some(0), Some(base), Some(bits)) =
+                    (r.u32(), r.u64(), r.u64(), r.u32(), r.take(WINDOW / 8))
+                else {
+                    return;
+                };
+                if connection == self.connection
+                    && let Some(s) = self.order_parts.as_mut().filter(|s| s.tick == seq)
+                {
+                    s.ack(base, bits);
+                }
             }
             RESYNC => {
                 let (Some(number), Some(capture), Some(tick)) = (r.u32(), r.u32(), r.u64()) else {
@@ -2021,6 +2406,13 @@ impl Client {
                         "the server dropped this player: its game desynced again after {behind} resyncs \
                          (the server allows {limit}, Net::resyncs); rejoin with Net::rejoin and the token"
                     ),
+                    Some(DROPPED_INPUT_LIMIT) => format!(
+                        "the server dropped this player: its input was {behind} bytes (the limit is {limit}); \
+                         rejoin with Net::rejoin and the token"
+                    ),
+                    Some(DROPPED_HISTORY_LIMIT) => "the server dropped this player: it fell behind the server's \
+                                                    large-tick history; rejoin with Net::rejoin and the token"
+                        .into(),
                     Some(1) => "the server uses a different Game::seed".into(),
                     _ => "the session is full".into(),
                 });
@@ -2030,21 +2422,75 @@ impl Client {
         }
     }
 
-    /// Keeps tick `tick`'s body.
-    fn store(&mut self, tick: u64, body: &[u8]) {
-        if tick < self.have || tick >= self.base + MAX_KEPT {
+    fn tick_part(&mut self, mut r: Reader) {
+        let (Some(connection), Some(tick), Some(epoch), Some(total), Some(index)) =
+            (r.u32(), r.u64(), r.u64(), r.u32(), r.u32())
+        else {
+            return;
+        };
+        if !self.known
+            || connection != self.connection
+            || epoch != u64::from(self.resync_number)
+            || tick != self.have
+            || tick.saturating_sub(self.base) >= MAX_KEPT
+            || tick == u64::MAX
+        {
             return;
         }
+        let total = total as usize;
+        let limit = served_tick_limit(self.input_limit);
+        if total > limit {
+            self.error = Some(format!("the server sent a {total}-byte tick (the limit is {limit})"));
+            return;
+        }
+        if total <= TICK_BUDGET || self.large_bytes + total > LARGE_HISTORY {
+            return;
+        }
+        if Parts::put(&mut self.tick_parts, epoch, total, index, r.0) {
+            self.tick_ack_due = true;
+            if let Some((_, body)) = Parts::finish(&mut self.tick_parts) {
+                self.tick_ack_due = false;
+                if !valid_body(&body, self.players, self.input_limit) {
+                    self.error = Some("the server sent an invalid fragmented tick".into());
+                    return;
+                }
+                self.large_bytes += body.len();
+                self.keep(tick, body);
+                self.scan();
+            }
+        }
+    }
+
+    fn clear_ticks(&mut self) {
+        for body in self.ticks.drain(..).flatten() {
+            recycle(&mut self.spare, body, TICK_BUDGET);
+        }
+        self.large_bytes = 0;
+        self.tick_parts = None;
+        self.tick_ack_due = false;
+    }
+
+    /// Keeps tick `tick`'s body.
+    fn store(&mut self, tick: u64, body: &[u8]) {
+        if tick < self.have || tick - self.base >= MAX_KEPT || tick == u64::MAX {
+            return;
+        }
+        let at = (tick - self.base) as usize;
+        if self.ticks.get(at).is_some_and(Option::is_some) || (tick == self.have && self.tick_parts.is_some()) {
+            return;
+        }
+        let mut buf = self.spare.pop().unwrap_or_else(|| Vec::with_capacity(TICK_BUDGET));
+        buf.clear();
+        buf.extend_from_slice(body);
+        self.keep(tick, buf);
+    }
+
+    fn keep(&mut self, tick: u64, body: Vec<u8>) {
         let at = (tick - self.base) as usize;
         while self.ticks.len() <= at {
             self.ticks.push_back(None);
         }
-        if self.ticks[at].is_none() {
-            let mut buf = self.spare.pop().unwrap_or_else(|| Vec::with_capacity(TICK_BUDGET));
-            buf.clear();
-            buf.extend_from_slice(body);
-            self.ticks[at] = Some(buf);
-        }
+        self.ticks[at] = Some(body);
         while self
             .ticks
             .get((self.have - self.base) as usize)
@@ -2104,6 +2550,18 @@ impl Client {
         if !self.known {
             return;
         }
+        if self.tick_ack_due {
+            self.tick_ack_due = false;
+            self.begin(PART_ACK);
+            if let Some(parts) = &self.tick_parts {
+                write_part_ack(&mut self.out, self.connection, self.have, parts.tag, &parts.data);
+                self.emit();
+            }
+        }
+        let first = self.pending.iter().position(|p| p.id == u64::from(self.acked_seq));
+        if let Some(at) = first.filter(|&at| self.pending[at].bytes.len() > MAX_INPUT_BYTES) {
+            self.send_order_parts(at, now);
+        }
         let fresh = self.have != self.sent_have || self.new_input || self.echo != 0;
         if !fresh && self.last_sent.is_some_and(|t| now - t < RESEND) {
             return;
@@ -2124,13 +2582,12 @@ impl Client {
         let count_at = self.out.len();
         self.out.push(0);
         let mut count = 0u8;
-        let from = self
-            .pending
-            .iter()
-            .position(|p| p.id >= u64::from(first_seq))
-            .unwrap_or(self.pending.len());
+        let from = first.unwrap_or(self.pending.len());
         for p in &self.pending[from..] {
-            if count == u8::MAX || self.out.len() + ORDER_HEADER + p.bytes.len() > PACKET {
+            if count == u8::MAX
+                || p.bytes.len() > MAX_INPUT_BYTES
+                || self.out.len() + ORDER_HEADER + p.bytes.len() > PACKET
+            {
                 break;
             }
             self.out.extend_from_slice(&p.tick.to_le_bytes());
@@ -2144,6 +2601,24 @@ impl Client {
         self.new_input = false;
         self.echo = 0;
         self.last_sent = Some(now);
+    }
+
+    fn send_order_parts(&mut self, at: usize, now: Instant) {
+        let p = &self.pending[at];
+        let (id, tick, len) = (p.id, p.tick, p.bytes.len());
+        let sender = self.order_parts.get_or_insert_with(|| part_sender(id, len));
+        sender.due(now, PART_WINDOW, CHUNK_RESEND, FLUSH_PACKETS, &mut self.due);
+        for k in 0..self.due.len() {
+            let index = self.due[k];
+            if let Some(range) = part(len, index) {
+                self.begin(ORDER_PART);
+                write_part_id(&mut self.out, self.connection, id, tick);
+                self.out.extend_from_slice(&(len as u32).to_le_bytes());
+                self.out.extend_from_slice(&index.to_le_bytes());
+                self.out.extend_from_slice(&self.pending[at].bytes[range]);
+                self.emit();
+            }
+        }
     }
 
     /// Taking the server's state again after a desync.
@@ -2180,6 +2655,26 @@ impl Client {
 }
 
 impl Net {
+    /// The largest input this peer can submit in bytes. In a server-ordered
+    /// session this is the server's [`ServeOptions::max_input_bytes`], known
+    /// once the server welcomes the client. Otherwise it is [`MAX_INPUT_BYTES`].
+    #[must_use]
+    pub fn input_limit(&self) -> usize {
+        match &self.served {
+            Some(Served::Server(s)) => s.options.max_input_bytes,
+            Some(Served::Client(c)) => c.input_limit,
+            None => MAX_INPUT_BYTES,
+        }
+    }
+
+    pub(super) fn input_queue_full(&self) -> bool {
+        match &self.served {
+            Some(Served::Server(s)) => s.host.len() >= MAX_QUEUED,
+            Some(Served::Client(c)) => c.pending.len() >= MAX_QUEUED,
+            None => false,
+        }
+    }
+
     /// Serves a **server-ordered** lockstep session on `addr` (UDP, such as
     /// `"0.0.0.0:7777"`; port 0 picks a free one): this peer decides which
     /// inputs go into each tick, runs on its own clock (the game's
@@ -2358,8 +2853,16 @@ impl Net {
     pub(super) fn become_served_client(&mut self, welcome: &[u8], now: Instant) {
         let mut r = Reader(welcome);
         let _header = r.take(6);
-        let (Some(player), Some(players), Some(server), Some(delay), Some(every), Some(token)) =
-            (r.u16(), r.u16(), r.u16(), r.u32(), r.u32(), r.u64())
+        let (
+            Some(player),
+            Some(players),
+            Some(server),
+            Some(delay),
+            Some(every),
+            Some(token),
+            Some(limit),
+            Some(connection),
+        ) = (r.u16(), r.u16(), r.u16(), r.u32(), r.u32(), r.u64(), r.u32(), r.u32())
         else {
             return;
         };
@@ -2370,7 +2873,11 @@ impl Net {
         }) else {
             return;
         };
-        if player >= players || players > MAX_SERVED_PLAYERS {
+        let limit = limit as usize;
+        if player >= players
+            || players > MAX_SERVED_PLAYERS
+            || !(MAX_INPUT_BYTES..=MAX_SERVED_INPUT_BYTES).contains(&limit)
+        {
             return;
         }
         let Some(mut session) = self.session.take() else { return };
@@ -2381,6 +2888,9 @@ impl Net {
         self.current = vec![Vec::new(); players];
         self.state = NetState::Connecting;
         let mut client = Client::new(transport, host, player, token, delay, now);
+        client.players = players;
+        client.input_limit = limit;
+        client.connection = connection;
         client.stats = session.stats;
         client.server = usize::from(server);
         self.served = Some(Served::Client(Box::new(client)));
@@ -2464,9 +2974,7 @@ impl Net {
         c.present = c.roster_at;
         if c.base != arrival.tick {
             // Never expected: the ticks kept are from the captured one on.
-            for body in c.ticks.drain(..).flatten() {
-                c.spare.push(body);
-            }
+            c.clear_ticks();
             (c.base, c.have, c.scanned) = (arrival.tick, arrival.tick, arrival.tick);
         }
         self.state = NetState::Running;
@@ -2665,12 +3173,15 @@ fn client_ready(
             changes,
         },
     );
-    c.spare.push(body);
+    if body.len() > TICK_BUDGET {
+        c.large_bytes -= body.len();
+    }
+    recycle(&mut c.spare, body, TICK_BUDGET);
     c.base += 1;
     // Our own inputs that ran in it are done.
     while c.pending.first().is_some_and(|p| p.scheduled && p.tick <= tick) {
         let p = c.pending.remove(0);
-        c.spare_inputs.push(p.bytes);
+        recycle(&mut c.spare_inputs, p.bytes, MAX_INPUT_BYTES);
     }
     if !pending.is_empty() {
         c.queue_input(pending, tick);
@@ -2756,13 +3267,13 @@ mod tests {
         });
         let mut spare = Vec::new();
         let mut body = Vec::new();
-        assert_eq!(take_input(&mut queue, 1, 4, &mut body, &mut spare), None, "not due yet");
-        assert_eq!(take_input(&mut queue, 1, 5, &mut body, &mut spare), Some(false));
+        assert_eq!(take_input(&mut queue, 1, 4, &mut body, TICK_BUDGET, &mut spare), None, "not due yet");
+        assert_eq!(take_input(&mut queue, 1, 5, &mut body, TICK_BUDGET, &mut spare), Some((false, 10)));
         assert_eq!(body.len(), ENTRY + 10);
         // The next one is late by now; a full tick defers it again.
         let mut full = vec![0; TICK_BUDGET - ENTRY - 5];
-        assert_eq!(take_input(&mut queue, 1, 6, &mut full, &mut spare), None, "no room");
-        assert_eq!(take_input(&mut queue, 1, 7, &mut body, &mut spare), Some(true), "late");
+        assert_eq!(take_input(&mut queue, 1, 6, &mut full, TICK_BUDGET, &mut spare), None, "no room");
+        assert_eq!(take_input(&mut queue, 1, 7, &mut body, TICK_BUDGET, &mut spare), Some((true, 10)), "late");
         assert!(queue.is_empty());
         assert_eq!(spare.len(), 2, "buffers are kept for reuse");
     }
@@ -2774,6 +3285,8 @@ mod tests {
         assert!(bad(ServeOptions::new().with_max_players(300)).contains("got 300"));
         assert!(bad(ServeOptions::new().with_input_delay(5, 2)).contains("min <= max"));
         assert!(bad(ServeOptions::new().with_max_behind(0)).contains("max_behind"));
+        assert!(bad(ServeOptions::new().with_max_input_bytes(MAX_SERVED_INPUT_BYTES + 1)).contains("max_input_bytes"));
+        assert!(bad(ServeOptions::new().with_max_input_bytes(MAX_INPUT_BYTES - 1)).contains("max_input_bytes"));
         assert!(
             Net::serve(
                 "127.0.0.1:0",
@@ -2781,6 +3294,105 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    fn part_packet(kind: u8, connection: u32, id: u64, tag: u64, total: usize, index: u32) -> Vec<u8> {
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend([VERSION, kind]);
+        write_part_id(&mut bytes, connection, id, tag);
+        bytes.extend_from_slice(&(total as u32).to_le_bytes());
+        bytes.extend_from_slice(&index.to_le_bytes());
+        if let Some(range) = part(total, index) {
+            bytes.resize(bytes.len() + range.len(), 7);
+        }
+        bytes
+    }
+
+    #[test]
+    fn the_server_bounds_reassembly_and_rejects_an_over_limit_sender() {
+        use super::super::scripted::{Shared, addr, port};
+        let network: Shared = Default::default();
+        let limit = 8 * 1024;
+        let mut server = Server::new(port(&network, 0), ServeOptions::default().with_max_input_bytes(limit));
+        let now = server.epoch;
+        let mut log = DesyncLog::default();
+        let mut r = Remote::new(addr(1), 1, 3, now);
+        r.member = true;
+        r.connection = 9;
+        server.remotes.push(r);
+
+        for (from, connection, seq, index) in [
+            (addr(2), 9, 0, 0), (addr(1), 8, 0, 0), (addr(1), 9, 1, 0), (addr(1), 9, 0, u32::MAX),
+        ] {
+            server.receive(from, &part_packet(ORDER_PART, connection, seq, 2, limit, index), now, 0, &mut log);
+            assert!(server.remotes[0].order_parts.is_none());
+        }
+        let first = part_packet(ORDER_PART, 9, 0, 2, limit, 0);
+        for _ in 0..5 {
+            server.receive(addr(1), &first, now, 0, &mut log);
+        }
+        let remote = &server.remotes[0];
+        assert_eq!(remote.order_parts.as_ref().unwrap().data.total(), limit);
+        assert!(remote.inputs.is_empty());
+        assert_eq!(remote.next_seq, 0);
+
+        let too_large = part_packet(ORDER_PART, 9, 0, 2, limit + 1, 0);
+        server.receive(addr(1), &too_large, now, 0, &mut log);
+        assert!(server.remotes.is_empty());
+        assert_eq!(server.dropping[0].reason, DropReason::InputTooLarge { bytes: limit + 1, limit });
+        let rejection = network.lock().unwrap().log.last().unwrap().bytes.clone();
+        let mut c = Client::new(port(&network, 1), addr(0), 1, 7, 3, now);
+        c.receive(addr(0), &rejection, now, &mut log);
+        assert!(c.error.unwrap().contains("8193 bytes (the limit is 8192)"));
+
+        let mut r = Remote::new(addr(1), 1, 3, now);
+        r.member = true;
+        r.connection = 10;
+        server.remotes.push(r);
+        server.receive(addr(1), &first, now, 0, &mut log);
+        assert!(server.remotes[0].order_parts.is_none(), "the old connection cannot seed a rejoin");
+    }
+
+    #[test]
+    fn a_client_ignores_unknown_and_finished_tick_fragments_and_bounds_the_next_tick() {
+        let now = Instant::now();
+        let host = SocketAddr::from(([127, 0, 0, 1], 1));
+        let mut c = Client::new(Box::new(super::super::Gone), host, 1, 5, 3, now);
+        c.connection = 9;
+        c.base = 21;
+        c.have = 21;
+        let too_large = served_tick_limit(c.input_limit) + 1;
+        let next = part_packet(TICK_PART, 9, 21, 0, too_large, 0);
+        let mut log = DesyncLog::default();
+        c.receive(host, &next, now, &mut log);
+        assert!(c.error.is_none(), "no capture announced yet");
+        c.known = true;
+        for (id, epoch) in [(20, 0), (22, 0), (21, 1)] {
+            c.receive(host, &part_packet(TICK_PART, 9, id, epoch, too_large, 0), now, &mut log);
+            assert!(c.error.is_none());
+            assert!(c.tick_parts.is_none());
+        }
+        c.receive(host, &next, now, &mut log);
+        assert!(c.error.unwrap().contains("the limit is"));
+        assert!(c.tick_parts.is_none());
+    }
+
+    #[test]
+    fn a_large_input_leaves_room_for_other_players_small_inputs() {
+        let options = ServeOptions::default().with_max_players(3);
+        let mut s = Server::new(Box::new(super::super::Gone), options);
+        let mut remote = Remote::new(SocketAddr::from(([127, 0, 0, 1], 1)), 1, 3, s.epoch);
+        remote.member = true;
+        s.remotes.push(remote);
+        for tick in 0..3 {
+            s.host.push_back(Queued { tick, data: vec![1; options.max_input_bytes] });
+            s.remotes[0].queue(tick, vec![2; MAX_INPUT_BYTES], tick);
+            s.build(tick);
+            let body = s.ticks.back().unwrap();
+            assert!(body.len() > TICK_BUDGET);
+            assert_eq!(entries(body).count(), 2);
+            assert!(valid_body(body, options.max_players, options.max_input_bytes));
+        }
     }
 
     #[test]

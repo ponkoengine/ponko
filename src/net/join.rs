@@ -498,8 +498,13 @@ impl Transfer {
     }
 
     pub(super) fn ready(&mut self, bytes: std::sync::Arc<Vec<u8>>, chunk: usize) {
-        self.count = u32::try_from(bytes.len().div_ceil(chunk)).unwrap_or(u32::MAX);
+        self.set_len(bytes.len(), chunk);
         self.bytes = Some(bytes);
+    }
+
+    /// Starts tracking chunks whose bytes are owned by the caller.
+    pub(super) fn set_len(&mut self, len: usize, chunk: usize) {
+        self.count = u32::try_from(len.div_ceil(chunk)).unwrap_or(u32::MAX);
     }
 
     /// Every chunk is acknowledged.
