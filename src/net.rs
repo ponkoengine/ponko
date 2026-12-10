@@ -108,6 +108,7 @@ mod rtc_native;
 #[cfg(all(test, feature = "webrtc", not(target_arch = "wasm32")))]
 mod rtc_tests;
 mod sequence;
+mod served;
 mod service;
 pub(crate) mod snapshots;
 #[cfg(any(feature = "lobby", feature = "webrtc"))]
@@ -134,6 +135,7 @@ pub use replicate::{
 };
 pub use rollback::{Advance, Rollback, RollbackDesync, RollbackGame, RollbackStats};
 pub use sequence::{Authority, AuthorityCheck, LatestWins, UpdateStamp, seq_diff, seq_newer};
+pub use served::{DropReason, MAX_SERVED_PLAYERS, PendingInput, PlayerDrop, PlayerLink, ServeOptions};
 pub use service::{NetSnapshots, Networking};
 #[cfg(feature = "3d")]
 pub use snapshots::NetPose;
@@ -313,6 +315,9 @@ pub struct NetStats {
     pub packets_sent: u64,
     /// Bytes sent (UDP payload), to all peers.
     pub bytes_sent: u64,
+    /// Time the session's own work took on the game thread so far:
+    /// receiving, packing and sending packets, checks and captures.
+    pub busy: Duration,
 }
 
 /// How far a player joining a running session is ([`Net::join_progress`]).
@@ -362,6 +367,8 @@ pub struct JoinProgress {
 /// ```
 pub struct Net {
     session: Option<Box<Session>>,
+    /// A server-ordered session ([`Net::serve`]), in place of `session`.
+    served: Option<served::Served>,
     /// This player's input for the next tick it can go into.
     pending: Vec<u8>,
     /// Everyone's input for the tick that ran last.
@@ -395,6 +402,7 @@ impl Default for Net {
     fn default() -> Self {
         Self {
             session: None,
+            served: None,
             pending: Vec::new(),
             current: vec![Vec::new()],
             present: 1,
@@ -513,6 +521,10 @@ impl Net {
     /// `InvalidInput` unless this is a UDP host; `Unsupported` in a browser
     /// (it can't listen); the socket's error if `addr` can't be bound.
     pub fn accept_web(mut self, addr: impl ToSocketAddrs) -> io::Result<Net> {
+        if let Some(served::Served::Server(server)) = self.served.as_mut() {
+            server.transport.accept_web(&mut addr.to_socket_addrs()?)?;
+            return Ok(self);
+        }
         let Some(session) = self.session.as_deref_mut().filter(|s| matches!(s.role, Role::Host)) else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -571,18 +583,10 @@ impl Net {
             (2..=MAX_PLAYERS).contains(&players),
             "Net: expected 2 to 8 players; pass a player count in that range"
         );
-        let (txs, rxs): (Vec<_>, Vec<_>) = (0..players).map(|_| mpsc::channel()).unzip();
-        let txs = std::sync::Arc::new(txs);
-        rxs.into_iter()
+        Local::network(players, drop_one_in, LoopbackLink::new())
+            .into_iter()
             .enumerate()
-            .map(|(i, rx)| {
-                let transport = Local {
-                    me: Local::addr(i),
-                    rx,
-                    peers: txs.clone(),
-                    drop_one_in,
-                    sent: i as u32,
-                };
+            .map(|(i, transport)| {
                 if i == 0 {
                     Self::with(Session::new(Box::new(transport), Role::Host), 0, players)
                 } else {
@@ -732,6 +736,9 @@ impl Net {
     /// host's own slot has none.
     #[must_use]
     pub fn token(&self) -> Option<u64> {
+        if let Some(served) = &self.served {
+            return served.token();
+        }
         self.session.as_ref().map(|s| s.token).filter(|&t| t != 0)
     }
 
@@ -748,10 +755,11 @@ impl Net {
     /// [`join_web`](Self::join_web) client, which listens on nothing).
     #[must_use]
     pub fn local_addr(&self) -> Option<SocketAddr> {
-        self.session
-            .as_ref()
-            .map(|s| s.transport.local_addr())
-            .filter(|a| a.port() != 0)
+        let transport = match &self.served {
+            Some(served) => Some(served.transport()),
+            None => self.session.as_ref().map(|s| &*s.transport),
+        };
+        transport.map(|t| t.local_addr()).filter(|a| a.port() != 0)
     }
 
     /// The address browser players connect to, once
@@ -764,7 +772,10 @@ impl Net {
     /// ```
     #[must_use]
     pub fn web_addr(&self) -> Option<SocketAddr> {
-        self.session.as_ref().and_then(|s| s.transport.web_addr())
+        match &self.served {
+            Some(served) => served.transport().web_addr(),
+            None => self.session.as_ref().and_then(|s| s.transport.web_addr()),
+        }
     }
 
     /// Which player this is: 0 is the host (and the offline player).
@@ -789,6 +800,9 @@ impl Net {
     }
     /// Packets and bytes sent so far.
     pub fn stats(&self) -> NetStats {
+        if let Some(served) = &self.served {
+            return served.stats();
+        }
         self.session.as_ref().map_or_else(NetStats::default, |s| s.stats)
     }
     /// The first desync found, if any.
@@ -864,6 +878,9 @@ impl Net {
     /// ```
     #[must_use]
     pub fn is_present(&self, player: usize) -> bool {
+        if let Some(served) = &self.served {
+            return served.is_present(player);
+        }
         player < MAX_PLAYERS && self.present >> player & 1 != 0
     }
 
@@ -894,6 +911,9 @@ impl Net {
     /// running session, or once it caught up.
     #[must_use]
     pub fn join_progress(&self) -> Option<JoinProgress> {
+        if let Some(served) = &self.served {
+            return served.join_progress();
+        }
         let s = self.session.as_deref()?;
         if !s.late || s.caught_up {
             return None;
@@ -918,7 +938,12 @@ impl Net {
     /// True while this peer, having joined a running session, runs the
     /// ticks the others ran since its state was captured. The game loop
     /// runs extra ticks per frame then.
+    /// In a server-ordered session ([`Net::serve`]), also while a client
+    /// has more than one tick from the server it hasn't run.
     pub(crate) fn catching_up(&self) -> bool {
+        if let Some(served) = &self.served {
+            return served.backlog() > 1;
+        }
         self.session
             .as_deref()
             .is_some_and(|s| s.late && s.loaded && !s.caught_up)
@@ -929,23 +954,49 @@ impl Net {
         if let Some(s) = self.session.as_deref_mut() {
             s.seed = seed;
         }
+        if let Some(served) = &mut self.served {
+            served.begin(seed);
+        }
+    }
+
+    /// Called once before the first tick: a server-ordered server paces its
+    /// ticks to the game's `hz`.
+    pub(crate) fn pace(&mut self, hz: u32) {
+        if let Some(served) = &mut self.served {
+            served.pace(hz);
+        }
     }
 
     /// Gets ready for `tick`: true once every player's input for it is in.
     pub(crate) fn ready(&mut self, tick: u64) -> bool {
-        if self.session.is_none() {
+        if self.session.is_none() && self.served.is_none() {
             // Offline never reads the clock.
             std::mem::swap(&mut self.current[0], &mut self.pending);
             self.pending.clear();
             return true;
         }
-        self.ready_at(tick, Instant::now())
+        let started = Instant::now();
+        let ready = self.ready_at(tick, started);
+        self.add_busy(started.elapsed());
+        ready
+    }
+
+    /// Counts `time` as the session's own work ([`NetStats::busy`]).
+    fn add_busy(&mut self, time: Duration) {
+        if let Some(served) = &mut self.served {
+            served.stats_mut().busy += time;
+        } else if let Some(s) = self.session.as_deref_mut() {
+            s.stats.busy += time;
+        }
     }
 
     /// [`ready`](Self::ready) at a time the caller chooses. Every protocol
     /// timer (resends, hellos, the silence timeout) is measured against
     /// `now`, so a scripted test owns the clock.
     fn ready_at(&mut self, tick: u64, now: Instant) -> bool {
+        if self.served.is_some() {
+            return self.served_ready(tick, now);
+        }
         let Some(s) = self.session.as_deref_mut() else {
             std::mem::swap(&mut self.current[0], &mut self.pending);
             self.pending.clear();
@@ -965,6 +1016,10 @@ impl Net {
                 present: &mut self.present,
             },
         );
+        if let Some(welcome) = s.served_welcome.take() {
+            self.become_served_client(&welcome, now);
+            return self.served_ready(tick, now);
+        }
         if let Some(e) = s.error.take() {
             return self.lose(e);
         }
@@ -1118,6 +1173,10 @@ impl Net {
             self.lose(error);
             return;
         }
+        if self.served.is_some() {
+            self.served_arrived(arrival);
+            return;
+        }
         self.present = arrival.present;
         let Some(s) = self.session.as_deref_mut() else { return };
         s.loaded = true;
@@ -1133,6 +1192,21 @@ impl Net {
     /// After a tick ran: compares worlds when it's time, and captures the
     /// state for players joining before the next tick.
     pub(crate) fn end_tick(&mut self, world: &World, tick: u64) {
+        if self.served.is_some() {
+            let started = Instant::now();
+            self.served_end_tick(world, tick);
+            self.add_busy(started.elapsed());
+            return;
+        }
+        if self.session.is_none() {
+            return;
+        }
+        let started = Instant::now();
+        self.classic_end_tick(world, tick);
+        self.add_busy(started.elapsed());
+    }
+
+    fn classic_end_tick(&mut self, world: &World, tick: u64) {
         let Some(s) = self.session.as_deref_mut() else { return };
         if s.capture_wanted && s.capturing.is_none() {
             s.capture_wanted = false;
@@ -1175,6 +1249,9 @@ impl Net {
     /// Waits a little for packets (headless runs, between ticks). False
     /// once the session is lost.
     pub(crate) fn wait(&mut self) -> bool {
+        if self.served.is_some() {
+            return self.served_wait();
+        }
         // Peers are usually only microseconds behind (fast-forward, loopback):
         // yield first, sleep only if the wait drags on.
         self.waits += 1;
@@ -1259,6 +1336,10 @@ impl Drop for Net {
     /// the others still miss, because a packet got lost: it keeps resending
     /// until every peer has them, has left too, or a second passed.
     fn drop(&mut self) {
+        if self.served.is_some() {
+            self.served_drop();
+            return;
+        }
         let Some(s) = self.session.as_deref() else { return };
         if !self.linger || !s.started || self.state == NetState::Lost {
             return;
@@ -1480,6 +1561,9 @@ struct Session {
     got_chunks: bool,
     /// Chunk numbers to send, reused.
     due: Vec<u32>,
+    /// Client: a server-ordered host welcomed us ([`Net::serve`]); the
+    /// session turns into a server-ordered client with this packet.
+    served_welcome: Option<Vec<u8>>,
 }
 
 impl Session {
@@ -1523,6 +1607,7 @@ impl Session {
             finished_capture: None,
             got_chunks: false,
             due: Vec::new(),
+            served_welcome: None,
         }
     }
 
@@ -1539,6 +1624,10 @@ impl Session {
             let packet = std::mem::take(&mut self.buf);
             self.receive(from, &packet[..n], now, settings);
             self.buf = packet;
+            if self.served_welcome.is_some() {
+                // The rest is for the server-ordered client this becomes.
+                return;
+            }
         }
         // A player who is gone leaves a vacant slot; a host who is gone
         // ends the session.
@@ -1746,6 +1835,9 @@ impl Session {
                     self.streams = (0..players).map(|_| Stream::new(u64::from(delay))).collect();
                 }
                 self.peers.push(Peer::new(from, 0, now));
+            }
+            (served::WELCOME, Role::Client(host)) if from == *host && self.peers.is_empty() => {
+                self.served_welcome = Some(packet.to_vec());
             }
             (START, Role::Client(host)) if from == *host && !self.peers.is_empty() && !self.started && !self.late => {
                 *settings.present = r.u8().unwrap_or(u8::MAX);
@@ -2433,6 +2525,19 @@ impl Transport for Udp {
     }
 }
 
+/// No transport: what a session keeps once its transport moved on (a
+/// client that turned into a server-ordered one).
+struct Gone;
+impl Transport for Gone {
+    fn send(&mut self, _to: SocketAddr, _data: &[u8]) {}
+    fn recv(&mut self, _buf: &mut [u8]) -> Option<(SocketAddr, usize)> {
+        None
+    }
+    fn local_addr(&self) -> SocketAddr {
+        SocketAddr::from(([0, 0, 0, 0], 0))
+    }
+}
+
 /// A client's WebSocket to its host: every packet goes to the host, and
 /// everything heard comes from [`websocket::HOST`].
 struct WebClientTransport(websocket::WebClient);
@@ -2452,8 +2557,9 @@ impl Transport for WebClientTransport {
     }
 }
 
-/// A packet in memory: who sent it, and its bytes.
-type Packet = (SocketAddr, Vec<u8>);
+/// A packet in memory: who sent it, its bytes, and when it may arrive
+/// (since the network's start; zero: at once).
+type Packet = (SocketAddr, Vec<u8>, Duration);
 
 struct Local {
     me: SocketAddr,
@@ -2461,10 +2567,36 @@ struct Local {
     peers: std::sync::Arc<Vec<mpsc::Sender<Packet>>>,
     drop_one_in: u32,
     sent: u32,
+    /// What the link does to packets (`Net::serve_loopback`): loss, delay
+    /// and jitter on the wall clock from `epoch`.
+    link: LoopbackLink,
+    epoch: Instant,
+    /// Packets received from the channel that may not arrive yet.
+    held: Vec<Packet>,
 }
 impl Local {
     fn addr(i: usize) -> SocketAddr {
         SocketAddr::from(([127, 0, 0, 1], 1 + i as u16))
+    }
+    /// `endpoints` transports connected in memory, endpoint `i` at
+    /// [`addr`](Self::addr)`(i)`.
+    fn network(endpoints: usize, drop_one_in: u32, link: LoopbackLink) -> Vec<Local> {
+        let (txs, rxs): (Vec<_>, Vec<_>) = (0..endpoints).map(|_| mpsc::channel()).unzip();
+        let txs = std::sync::Arc::new(txs);
+        let epoch = Instant::now();
+        rxs.into_iter()
+            .enumerate()
+            .map(|(i, rx)| Local {
+                me: Local::addr(i),
+                rx,
+                peers: txs.clone(),
+                drop_one_in,
+                sent: i as u32,
+                link,
+                epoch,
+                held: Vec::new(),
+            })
+            .collect()
     }
 }
 impl Transport for Local {
@@ -2477,12 +2609,35 @@ impl Transport for Local {
         if self.drop_one_in > 0 && (mix >> 40).is_multiple_of(u64::from(self.drop_one_in)) {
             return;
         }
+        let due = if self.link.is_perfect() {
+            Duration::ZERO
+        } else {
+            let index = usize::from(self.me.port()) - 1;
+            match self.link.arrival(index, u64::from(self.sent), self.epoch.elapsed()) {
+                Some(due) => due,
+                None => return,
+            }
+        };
         if let Some(tx) = self.peers.get(to.port() as usize - 1) {
-            let _ = tx.send((self.me, data.to_vec()));
+            let _ = tx.send((self.me, data.to_vec(), due));
         }
     }
     fn recv(&mut self, buf: &mut [u8]) -> Option<(SocketAddr, usize)> {
-        let (from, data) = self.rx.try_recv().ok()?;
+        let (from, data) = if self.link.is_perfect() {
+            let (from, data, _) = self.rx.try_recv().ok()?;
+            (from, data)
+        } else {
+            // A delayed link: the packet due first among those that arrived.
+            while let Ok(packet) = self.rx.try_recv() {
+                self.held.push(packet);
+            }
+            let now = self.epoch.elapsed();
+            let first = (0..self.held.len())
+                .filter(|&i| self.held[i].2 <= now)
+                .min_by_key(|&i| (self.held[i].2, i))?;
+            let (from, data, _) = self.held.remove(first);
+            (from, data)
+        };
         let n = data.len().min(buf.len());
         buf[..n].copy_from_slice(&data[..n]);
         Some((from, n))
