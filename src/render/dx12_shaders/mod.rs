@@ -20,7 +20,10 @@
 //! The root signature is still wgpu's, made from the same layout. The
 //! store is saved where the game keeps its pipeline cache
 //! (`Graphics::open_pipeline_cache`), so the next launch compiles nothing
-//! it already has.
+//! it already has. wgpu-core skips its shader checks (bindings against
+//! the layout, stage inputs and outputs) for bytecode, so the engine makes
+//! them first ([`check`]): a pipeline that fails them goes to wgpu, which
+//! reports the error as it always did.
 //!
 //! Anything this can't do takes wgpu's own path, unchanged: no DXC (FXC),
 //! a layout derived from the shader (`layout: None`), a layout the engine
@@ -30,6 +33,7 @@
 //! forgotten). `PONKO_DX12_SHADER_CACHE=0` turns it off; `=log` prints
 //! what it did when the cache is saved.
 
+mod check;
 mod dxc;
 pub(crate) mod layout;
 mod store;
@@ -86,6 +90,8 @@ struct Prepared {
 /// A pipeline layout's parts and its HLSL binding options.
 struct Layout {
     options: hlsl::Options,
+    /// Its bind groups' entries, for the checks wgpu skips for bytecode.
+    groups: Vec<Option<Arc<[wgpu::BindGroupLayoutEntry]>>>,
 }
 
 /// A WGSL module the engine may build Direct3D 12 pipelines of: its code,
@@ -95,6 +101,7 @@ pub(crate) struct ModuleSource {
     pub wgsl: Cow<'static, str>,
     pub shaders: Arc<Dx12Shaders>,
     parsed: OnceLock<Option<(naga::Module, naga::valid::ModuleInfo)>>,
+    interface: OnceLock<Option<wgpu::wgc::validation::Interface>>,
 }
 
 impl ModuleSource {
@@ -104,6 +111,7 @@ impl ModuleSource {
             wgsl,
             shaders,
             parsed: OnceLock::new(),
+            interface: OnceLock::new(),
         }
     }
 
@@ -125,6 +133,28 @@ impl ModuleSource {
                 Some((module, info))
             })
             .as_ref()
+    }
+
+    /// The stage `entry` of it for [`check`], with wgpu-core's interface
+    /// of the module.
+    fn checked<'a>(&'a self, entry: &'a str) -> Option<check::Stage<'a>> {
+        let (module, info) = self.parsed()?;
+        let interface = self
+            .interface
+            .get_or_init(|| {
+                Some(wgpu::wgc::validation::Interface::new(
+                    module,
+                    info,
+                    self.shaders.limits.clone(),
+                ))
+            })
+            .as_ref()?;
+        Some(check::Stage {
+            module,
+            info,
+            interface,
+            entry,
+        })
     }
 
     /// The entry point `name` of `stage`, or the module's only one.
@@ -332,11 +362,12 @@ impl Dx12Shaders {
             immediate_size: desc.immediate_size,
         };
         let options = layout::options(&desc, self.shader_model, &self.limits);
+        let groups = desc.groups;
         let mut known = self.layouts.lock().unwrap_or_else(PoisonError::into_inner);
         if known.len() >= MAX_LAYOUTS {
             known.clear();
         }
-        known.insert(layout.clone(), Arc::new(Layout { options }));
+        known.insert(layout.clone(), Arc::new(Layout { options, groups }));
     }
 
     fn layout(&self, layout: Option<&wgpu::PipelineLayout>) -> Option<Arc<Layout>> {
@@ -513,6 +544,19 @@ impl Dx12Shaders {
             (None, _) => None,
             (Some(_), None) => return None,
         };
+        let fs_checked = match fs {
+            Some((_, source, entry)) => Some(source.checked(entry)?),
+            None => None,
+        };
+        if !check::render(
+            desc,
+            &vertex.checked(vs_entry)?,
+            fs_checked.as_ref(),
+            &layout.groups,
+            &self.limits,
+        ) {
+            return None;
+        }
         let vs = self.prepare(
             vertex,
             naga::ShaderStage::Vertex,
@@ -578,12 +622,12 @@ impl Dx12Shaders {
             multiview_mask: desc.multiview_mask,
             cache: desc.cache,
         };
-        #[cfg(test)]
+        #[cfg(all(test, feature = "3d"))]
         verify::compare(
             &[Some(vs_hlsl.as_str()), fs_code.as_ref().map(|(_, _, h)| h.as_str())],
             || drop(self.device.create_render_pipeline(desc)),
         );
-        #[cfg(not(test))]
+        #[cfg(not(all(test, feature = "3d")))]
         let _ = vs_hlsl;
         let keys = [Some(vs_key), fs_code.as_ref().map(|(k, _, _)| *k)];
         self.guarded(&keys, || self.device.create_render_pipeline(&passthrough))
@@ -596,6 +640,9 @@ impl Dx12Shaders {
             let source = &*source;
             let layout = self.layout(desc.layout)?;
             let entry = source.entry(naga::ShaderStage::Compute, desc.entry_point)?;
+            if !check::compute(&source.checked(entry)?, &layout.groups, &self.limits) {
+                return None;
+            }
             let (key, code, hlsl) = self.stage(
                 source,
                 naga::ShaderStage::Compute,
@@ -604,11 +651,11 @@ impl Dx12Shaders {
                 None,
                 &layout,
             )?;
-            #[cfg(test)]
+            #[cfg(all(test, feature = "3d"))]
             verify::compare(&[Some(hlsl.as_str())], || {
                 drop(self.device.create_compute_pipeline(desc))
             });
-            #[cfg(not(test))]
+            #[cfg(not(all(test, feature = "3d")))]
             let _ = hlsl;
             let module = self.module(desc.label, entry, &code);
             let passthrough = wgpu::ComputePipelineDescriptor {
@@ -720,7 +767,7 @@ fn shader_model(device: &wgpu::Device, dxc: &dxc::Dxc) -> Option<hlsl::ShaderMod
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "3d"))]
 impl Dx12Shaders {
     /// Pipelines built from cached bytecode and through wgpu so far.
     pub(crate) fn pipeline_counts(&self) -> (u64, u64) {
@@ -758,7 +805,7 @@ fn raw_device(device: &wgpu::Device) -> Option<usize> {
 /// Test mode: every pipeline built from cached bytecode is also built
 /// through wgpu, and the HLSL wgpu-hal logs for it (`log::debug!` in
 /// `dx12::Device::load_shader`) is compared with the engine's.
-#[cfg(test)]
+#[cfg(all(test, feature = "3d"))]
 pub(crate) mod verify {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{Mutex, PoisonError};

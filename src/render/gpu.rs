@@ -654,7 +654,7 @@ impl Renderer {
     }
 
     /// The device (tests).
-    #[cfg(test)]
+    #[cfg(all(test, feature = "3d"))]
     pub(crate) fn device(&self) -> &wgpu::Device {
         &self.device
     }

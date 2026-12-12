@@ -11,6 +11,7 @@
 //! grid, and the grid's image when a game gives one (made again only when
 //! the grid's heights are another `Arc` or another size).
 
+use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{Counted, NewBuffer, Upload};
 use crate::three::{PrecipitationCover, PrecipitationDraw, PrecipitationLayer};
 
@@ -110,7 +111,7 @@ impl PrecipitationPass {
         samples: u32,
         depth: wgpu::TextureFormat,
     ) -> Self {
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("precipitation"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -135,16 +136,13 @@ impl PrecipitationPass {
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("precipitation"),
             bind_group_layouts: &[Some(frame_layout), Some(&layout)],
             immediate_size: 0,
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("precipitation"),
-            source: wgpu::ShaderSource::Wgsl(source(prelude).into()),
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(device, Some("precipitation"), source(prelude));
+        let pipeline = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("precipitation"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {

@@ -30,7 +30,7 @@ impl PathPass {
             },
             count: None,
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("instance paths"),
             entries: &[
                 storage(0, false),
@@ -48,16 +48,14 @@ impl PathPass {
                 },
             ],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("instance paths"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("paths.wgsl").into()),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let module =
+            crate::render::shader_code::ShaderCode::new(device, Some("instance paths"), include_str!("paths.wgsl"));
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("instance paths"),
             layout: Some(&pipeline_layout),
             module: &module,

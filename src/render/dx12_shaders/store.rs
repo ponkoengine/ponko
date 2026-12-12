@@ -141,7 +141,7 @@ impl Store {
     }
 
     /// Flips a byte in the middle of every bytecode held (tests).
-    #[cfg(test)]
+    #[cfg(all(test, feature = "3d"))]
     pub fn damage_all(&self) {
         let mut entries = self.entries.write().unwrap_or_else(PoisonError::into_inner);
         for entry in entries.values_mut() {
