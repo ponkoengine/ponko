@@ -18,6 +18,7 @@
 //! frames with scene-reading transparent surfaces, only on GL.
 
 use super::DEPTH_FORMAT;
+use crate::render::shader_code::ShaderDevice as _;
 
 const SAMPLED: &str = "
 @group(0) @binding(0) var depth: texture_2d<f32>;
@@ -95,20 +96,17 @@ impl DepthCopy {
                 ..Default::default()
             })
         });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("3d depth copy"),
             entries: &entries,
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("3d depth copy"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("3d depth copy"),
-            source: wgpu::ShaderSource::Wgsl(shader(samples).into()),
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(device, Some("3d depth copy"), shader(samples));
+        let pipeline = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("3d depth copy"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {

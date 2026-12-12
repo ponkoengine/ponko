@@ -33,6 +33,7 @@
 //! and the engine presents both images itself (`gpu.rs`). Nothing is linked
 //! or loaded at run time.
 
+use crate::render::shader_code::ShaderDevice as _;
 use glam::Mat4;
 
 const COMMON: &str = include_str!("fsr_fg/common.wgsl");
@@ -389,20 +390,17 @@ impl Pipelines {
                     count: None,
                 });
             }
-            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some(label),
                 entries: &entries,
             });
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(source.into()),
-            });
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            let module = crate::render::shader_code::ShaderCode::new(device, Some(label), source);
+            let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
-            pipelines.push(device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            pipelines.push(device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
                 module: &module,

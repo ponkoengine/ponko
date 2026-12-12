@@ -14,6 +14,7 @@
 //! One converter serves every video; it keeps one set of plane textures
 //! per frame size.
 
+use crate::render::shader_code::ShaderDevice as _;
 use std::collections::HashMap;
 
 use crate::render::traffic::{self, Counted, Upload};
@@ -85,10 +86,7 @@ fn chroma_size(planes: &Planes<'_>) -> (u32, u32) {
 
 impl YuvToRgba {
     pub fn new(device: &wgpu::Device) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("video yuv to rgba"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
+        let shader = crate::render::shader_code::ShaderCode::new(&device, Some("video yuv to rgba"), SHADER);
         let plane = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -99,7 +97,7 @@ impl YuvToRgba {
             },
             count: None,
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("video yuv to rgba"),
             entries: &[
                 plane(0),
@@ -117,12 +115,12 @@ impl YuvToRgba {
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("video yuv to rgba"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("video yuv to rgba"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {

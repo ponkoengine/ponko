@@ -51,7 +51,7 @@ impl Rig {
         device.on_uncaptured_error(std::sync::Arc::new(move |e: wgpu::Error| {
             sink.lock().unwrap().push(format!("GPU error: {e}"));
         }));
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 wgpu::BindGroupLayoutEntry {

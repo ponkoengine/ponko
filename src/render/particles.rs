@@ -6,6 +6,7 @@
 use super::gpu_textures::TextureTable;
 use super::gpu3d::StateChanges;
 use crate::d3::ParticleBlend as ParticleBlend3D;
+use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{MAX_WRITES, Synced, Upload};
 use crate::three::particles::{ParticleFrame, ParticleInstance, ParticleRun};
 use crate::three::strips::{StripRun, StripVertex};
@@ -106,7 +107,7 @@ impl Particles {
         samples: u32,
         depth: wgpu::TextureFormat,
     ) -> Self {
-        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let camera_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("particle camera"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -121,28 +122,19 @@ impl Particles {
         });
         // Particles read the scene depth (group 2); ribbons, lines and
         // text don't, so they draw where no scene is bound too.
-        let particle_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let particle_pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("particles"),
             bind_group_layouts: &[Some(&camera_layout), Some(texture_layout), Some(scene.layout)],
             immediate_size: 0,
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("particle strips and text"),
             bind_group_layouts: &[Some(&camera_layout), Some(texture_layout)],
             immediate_size: 0,
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("particles"),
-            source: wgpu::ShaderSource::Wgsl((scene.adapt)(SHADER).into()),
-        });
-        let strip_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("strips"),
-            source: wgpu::ShaderSource::Wgsl(STRIP_SHADER.into()),
-        });
-        let text_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("3d text"),
-            source: wgpu::ShaderSource::Wgsl(TEXT_SHADER.into()),
-        });
+        let module = crate::render::shader_code::ShaderCode::new(device, Some("particles"), (scene.adapt)(SHADER));
+        let strip_module = crate::render::shader_code::ShaderCode::new(device, Some("strips"), STRIP_SHADER);
+        let text_module = crate::render::shader_code::ShaderCode::new(device, Some("3d text"), TEXT_SHADER);
         let text_layout = wgpu::VertexBufferLayout {
             array_stride: size_of::<TextVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -166,7 +158,7 @@ impl Particles {
                              buffer: &wgpu::VertexBufferLayout,
                              blend,
                              compare| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("particles"),
                 layout: Some(layout),
                 vertex: wgpu::VertexState {
@@ -248,7 +240,7 @@ impl Particles {
             },
             count: None,
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("particle test scene"),
             entries: &[
                 texture(0, wgpu::TextureSampleType::Float { filterable: true }),
@@ -770,6 +762,7 @@ mod tests {
     use crate::prelude::*;
     #[allow(unused_imports)]
     use crate::render::Blend;
+    use crate::render::shader_code::ShaderDevice as _;
     #[allow(unused_imports)]
     use crate::render::{MaterialDesc, MeshData, Model};
     use crate::three::{Frame3D, GpuMaterialDesc, Scene3D, SkinFrame, SkyLight};
@@ -789,7 +782,7 @@ mod tests {
         else {
             return;
         };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
                 wgpu::BindGroupLayoutEntry {

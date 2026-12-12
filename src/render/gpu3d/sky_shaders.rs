@@ -6,6 +6,7 @@
 use super::shader_checks::{end_scope, rejected};
 use super::shaders::{MESH_PRELUDE, for_samples};
 use super::{HDR_FORMAT, Renderer3D, SKY};
+use crate::render::shader_code::ShaderDevice as _;
 use crate::render::{ShaderDiagnostic, ShaderKind};
 
 /// The engine's entry points for a sky shader.
@@ -31,7 +32,7 @@ pub(crate) fn compose_sky(user: &str) -> String {
 
 /// One sky shader's module and pipelines.
 struct SkyPipelines {
-    module: wgpu::ShaderModule,
+    module: crate::render::shader_code::ShaderCode,
     /// Into the sky texture.
     lut: wgpu::RenderPipeline,
     /// Behind everything, at the frame's sample count and depth format.
@@ -75,7 +76,7 @@ fn pipeline(
     samples: u32,
     depth: Option<wgpu::TextureFormat>,
 ) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(entry),
         layout: Some(layout),
         vertex: wgpu::VertexState {
@@ -158,10 +159,11 @@ impl Renderer3D {
         let source = super::shaders::with_terrain_height(compose_sky(user) + engine, false);
         crate::render::diagnose(name, ShaderKind::Sky, SKY_VARIANT, &source)?;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(name),
-            source: wgpu::ShaderSource::Wgsl(for_samples(&source, self.samples, self.float_depth).into_owned().into()),
-        });
+        let module = crate::render::shader_code::ShaderCode::new(
+            device,
+            Some(name),
+            for_samples(&source, self.samples, self.float_depth).into_owned(),
+        );
         let pipelines = self.sky_pipelines_of(device, module);
         match end_scope(scope, self.defer_checks()) {
             Ok(Some(error)) => Err(rejected(name, ShaderKind::Sky, SKY_VARIANT, &error)),
@@ -171,7 +173,7 @@ impl Renderer3D {
         }
     }
 
-    fn sky_pipelines_of(&self, device: &wgpu::Device, module: wgpu::ShaderModule) -> SkyPipelines {
+    fn sky_pipelines_of(&self, device: &wgpu::Device, module: crate::render::shader_code::ShaderCode) -> SkyPipelines {
         SkyPipelines {
             lut: pipeline(device, &module, &self.sky_shaders.lut_layout, "fs_lut_shader", 1, None),
             sky: pipeline(

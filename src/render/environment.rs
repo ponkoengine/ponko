@@ -1,5 +1,6 @@
 //! Render-pass IBL baking using the existing sky texture binding.
 use super::gpu3d::HDR_FORMAT;
+use crate::render::shader_code::ShaderDevice as _;
 use crate::render::traffic::{Counted, Upload};
 use crate::three::{EnvironmentMap, probe::RefreshStep};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -166,7 +167,7 @@ impl Environment {
         let source = texture("IBL cube source", 768, 128);
         // Each of the five slots' nine coefficients in SH_PARTS parts.
         let sh_texture = texture("IBL spherical harmonics", 9 * SH_PARTS, 5);
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("IBL bake"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -241,17 +242,14 @@ impl Environment {
         let groups = buffers.iter().map(|b| group(&source_view, b)).collect();
         let sh_view = sh_texture.create_view(&Default::default());
         let sh_groups = buffers.iter().map(|b| group(&sh_view, b)).collect();
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("IBL bake"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let module = crate::render::shader_code::ShaderCode::new(device, Some("IBL bake"), SHADER);
+        let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("IBL bake"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let pipeline = |entry| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
@@ -278,7 +276,7 @@ impl Environment {
             dst_factor: wgpu::BlendFactor::OneMinusConstant,
             operation: wgpu::BlendOperation::Add,
         };
-        let blend = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let blend = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("blend"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {

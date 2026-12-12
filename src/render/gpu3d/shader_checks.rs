@@ -78,7 +78,7 @@ pub(super) enum Swap {
     },
     Effect {
         new: wgpu::RenderPipeline,
-        old: Option<(wgpu::ShaderModule, wgpu::RenderPipeline)>,
+        old: Option<(crate::render::shader_code::ShaderCode, wgpu::RenderPipeline)>,
     },
     Compute {
         new: super::compute_fragment::PassPipeline,

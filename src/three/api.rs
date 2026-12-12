@@ -741,11 +741,14 @@ impl Graphics {
     /// is new. The file is named by the GPU and driver, so another GPU or
     /// a driver update starts a fresh one.
     ///
-    /// Only Vulkan has such a cache in wgpu; on Metal, Direct3D 12,
+    /// On Vulkan it is the driver's pipeline cache. On Direct3D 12 (with
+    /// DXC) it is the engine's cache of compiled shaders, which wgpu would
+    /// otherwise compile again on every launch; call it before the first
+    /// 3D drawing so the 3D renderer's own pipelines use it too. On Metal,
     /// OpenGL and in browsers it returns
     /// [`PipelineDiskCache::Unsupported`](crate::render::PipelineDiskCache::Unsupported)
-    /// and writes nothing (Metal and Direct3D 12 drivers keep a shader
-    /// cache of their own between launches).
+    /// and writes nothing (Metal drivers keep a shader cache of their own
+    /// between launches).
     pub fn open_pipeline_cache(&mut self, dir: impl AsRef<std::path::Path>) -> crate::render::PipelineDiskCache {
         match self.renderer.as_mut() {
             Some(renderer) if !self.headless => renderer.open_pipeline_cache(dir.as_ref()),

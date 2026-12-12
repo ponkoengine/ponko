@@ -73,8 +73,10 @@ pub struct PipelineStats {
 #[non_exhaustive]
 pub enum PipelineDiskCache {
     /// The backend keeps no pipeline cache the engine can save (Metal,
-    /// Direct3D 12, OpenGL, WebGPU in a browser, headless runs): their
-    /// drivers may keep their own. Nothing is written.
+    /// OpenGL, WebGPU in a browser, headless runs, Direct3D 12 with FXC
+    /// or with `PONKO_DX12_SHADER_CACHE=0`): their drivers may keep their
+    /// own. Nothing is written. (Vulkan keeps the driver's pipeline cache,
+    /// Direct3D 12 with DXC the engine's compiled shaders.)
     Unsupported,
     /// No usable cache file yet (the first launch, another GPU or a new
     /// driver): pipelines compile in full and the cache starts empty.

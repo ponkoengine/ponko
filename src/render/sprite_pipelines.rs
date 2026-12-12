@@ -5,6 +5,7 @@
 //! renderer's own sprite pipeline. Triangle meshes (`batch::MESH`) do, plain
 //! or not: the same shaders, reading the same records once per vertex.
 
+use crate::render::shader_code::ShaderDevice as _;
 use std::collections::HashMap;
 
 use super::batch::Batch;
@@ -67,7 +68,7 @@ struct Key {
 }
 
 struct Shader {
-    module: wgpu::ShaderModule,
+    module: crate::render::shader_code::ShaderCode,
     /// Bumped by each reload, so old pipelines are never picked again.
     version: u32,
 }
@@ -82,7 +83,7 @@ struct Material {
 }
 
 pub(crate) struct SpritePipelines {
-    builtin: wgpu::ShaderModule,
+    builtin: crate::render::shader_code::ShaderCode,
     builtin_layout: wgpu::PipelineLayout,
     custom_layout: wgpu::PipelineLayout,
     material_layout: wgpu::BindGroupLayout,
@@ -104,7 +105,7 @@ impl SpritePipelines {
     pub(crate) fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        builtin: &wgpu::ShaderModule,
+        builtin: &crate::render::shader_code::ShaderCode,
         builtin_layout: &wgpu::PipelineLayout,
         camera_layout: &wgpu::BindGroupLayout,
         texture_layout: &wgpu::BindGroupLayout,
@@ -120,7 +121,7 @@ impl SpritePipelines {
             view_dimension: wgpu::TextureViewDimension::D2,
             multisampled: false,
         };
-        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let material_layout = device.cached_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sprite material layout"),
             entries: &[
                 entry(
@@ -136,7 +137,7 @@ impl SpritePipelines {
                 entry(3, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
             ],
         });
-        let custom_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let custom_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("sprite material pipeline layout"),
             bind_group_layouts: &[Some(camera_layout), Some(texture_layout), Some(&material_layout)],
             immediate_size: 0,
@@ -200,10 +201,7 @@ impl SpritePipelines {
         format: wgpu::TextureFormat,
     ) -> Result<(), Box<ShaderDiagnostic>> {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(name),
-            source: wgpu::ShaderSource::Wgsl(composed.into()),
-        });
+        let module = crate::render::shader_code::ShaderCode::new(device, Some(name), composed.to_owned());
         self.versions += 1;
         let key = Key {
             shader: Some((id, self.versions)),

@@ -3846,7 +3846,9 @@ dependencies = [
  "kira",
  "ktx2",
  "libc",
+ "libloading",
  "libm",
+ "log",
  "lz4_flex",
  "matroska-demuxer",
  "md-5",
@@ -3911,10 +3913,12 @@ dependencies = [
  "web-sys",
  "web-time",
  "wgpu",
+ "wgpu-naga-bridge",
  "windows",
  "winit",
  "x11rb",
  "xkeysym",
+ "xxhash-rust",
  "zbus",
 ]
 

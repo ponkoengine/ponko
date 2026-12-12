@@ -403,3 +403,14 @@ src/platform/android.rs | with_activity_of | scripts/android-emulator.sh | andro
 src/platform/android.rs | send_output_to_logcat | scripts/android-emulator.sh | android
 src/platform/android.rs | use_app_folders | scripts/android-emulator.sh | android
 src/platform/android.rs | environment_from_intent | scripts/android-emulator.sh | android
+# The Direct3D 12 shader cache (DXC calls, the device's shader model and
+# identity, passthrough modules): Windows only, run with WGPU_BACKEND=dx12
+# (`cargo test -p ponko --features 3d --lib -- dx12_shaders`). Not under Miri:
+# it calls DXC and Direct3D 12.
+src/render/dx12_shaders/dxc.rs | Dxc::new_compiler | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
+src/render/dx12_shaders/dxc.rs | compile_with | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
+src/render/dx12_shaders/dxc.rs | impl Send for Compiler | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
+src/render/dx12_shaders/dxc.rs | load | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
+src/render/dx12_shaders/mod.rs | Dx12Shaders::module | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
+src/render/dx12_shaders/mod.rs | raw_device | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
+src/render/dx12_shaders/mod.rs | shader_model | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
