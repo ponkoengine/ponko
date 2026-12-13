@@ -14887,6 +14887,7 @@ impl core::marker::StructuralPartialEq for ponko::render::BakedLighting
 pub ponko::render::Clouds::altitude: f32
 pub ponko::render::Clouds::coverage: f32
 pub ponko::render::Clouds::density: f32
+pub ponko::render::Clouds::detail: f32
 pub ponko::render::Clouds::kind: f32
 pub ponko::render::Clouds::offset: glam::f32::vec2::Vec2
 pub ponko::render::Clouds::self_shadow: f32

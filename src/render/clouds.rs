@@ -159,6 +159,12 @@ struct Volume {
     current: usize,
     /// The preset the history was drawn with.
     quality: CloudQuality,
+    /// The sculpted clouds' noise volume (`cloud_noise.rs`), and whether it
+    /// was written yet (the first frame the passes run).
+    noise: wgpu::Texture,
+    noise_view: wgpu::TextureView,
+    noise_sampler: wgpu::Sampler,
+    noise_written: bool,
 }
 
 struct Images {
@@ -389,6 +395,22 @@ impl Clouds {
                 },
                 texture(2),
                 texture(3),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -422,7 +444,35 @@ impl Clouds {
             Some(sources.depth_format),
             sources.samples,
         );
+        let side = super::cloud_noise::SIDE;
+        let noise = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("cloud noise"),
+            size: wgpu::Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: side,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let noise_view = noise.create_view(&Default::default());
         self.volume = Some(Volume {
+            noise,
+            noise_view,
+            noise_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("cloud noise"),
+                address_mode_u: wgpu::AddressMode::Repeat,
+                address_mode_v: wgpu::AddressMode::Repeat,
+                address_mode_w: wgpu::AddressMode::Repeat,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+            noise_written: false,
             layout,
             pipeline_layout,
             module,
@@ -497,6 +547,20 @@ impl Clouds {
         #[cfg(not(test))]
         let full_march = false;
         let Some(v) = &mut self.volume else { return };
+        if !v.noise_written {
+            v.noise_written = true;
+            let side = super::cloud_noise::SIDE;
+            queue.uploading(Upload::Textures).write_texture(
+                v.noise.as_image_copy(),
+                super::cloud_noise::volume(),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(side * 4),
+                    rows_per_image: Some(side),
+                },
+                v.noise.size(),
+            );
+        }
         let size = cloud_size(size);
         let interleaved = quality.interleaved() && !full_march;
         if v.images
@@ -615,6 +679,7 @@ impl Clouds {
         t.buffer(C::Other, "cloud shadow uniforms", &self.shadow_buffer);
         if let Some(v) = &self.volume {
             t.buffer(C::Other, "cloud uniforms", &v.buffer);
+            t.texture(C::Other, "cloud noise", &v.noise);
             if let Some(images) = &v.images {
                 t.texture(C::FrameTargets, "cloud trace", &images.trace);
                 for history in &images.history {
@@ -685,6 +750,14 @@ impl Images {
                     wgpu::BindGroupEntry {
                         binding: 3,
                         resource: wgpu::BindingResource::TextureView(b),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(&v.noise_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::Sampler(&v.noise_sampler),
                     },
                 ],
             })
