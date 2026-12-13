@@ -863,6 +863,64 @@ impl Net {
         self
     }
 
+    /// Makes the game's own state the whole synced state: the checks
+    /// compare only its [`StateHash`] sections, and joins and resyncs send
+    /// only its [`JoinState`]. The ECS world is left out of both, so each
+    /// peer's world can hold its own view: its camera, the models it draws,
+    /// the terrain tiles it streams, effects and UI, which differ from peer
+    /// to peer (a headless server has none). A joiner's and a resynced
+    /// player's world stays as it is; only the game's state is restored.
+    ///
+    /// For a game whose simulation lives outside the ECS (in resources the
+    /// game hashes itself). What is then not checked: every entity, every
+    /// component and every reflected resource. Simulation state kept in
+    /// the world must go into the game's sections, or a desync in it goes
+    /// unnoticed. The guide's networking chapter, "Each peer's own view",
+    /// has the details.
+    ///
+    /// Give it to every peer, the host or server too: a peer without it
+    /// still checks its world, so its checks differ from the others' at
+    /// once. Needs [`state_hash`](Self::state_hash) and
+    /// [`join_state`](Self::join_state) on the same peer; without either
+    /// the session is lost when the game starts, with a message saying
+    /// which.
+    ///
+    /// ```
+    /// use ponko::net::{JoinState, Net, StateSections};
+    /// use ponko::prelude::*;
+    ///
+    /// /// The simulation, kept outside the ECS.
+    /// struct Sim {
+    ///     cells: Vec<u8>,
+    /// }
+    ///
+    /// struct SimState;
+    ///
+    /// impl JoinState for SimState {
+    ///     fn capture(&mut self, world: &World, out: &mut Vec<u8>) {
+    ///         out.extend_from_slice(&world.resource::<Sim>().cells);
+    ///     }
+    ///     fn restore(&mut self, world: &mut World, bytes: &[u8]) -> Result<(), String> {
+    ///         world.resource_mut::<Sim>().cells = bytes.to_vec();
+    ///         Ok(())
+    ///     }
+    /// }
+    ///
+    /// let net = Net::host("127.0.0.1:0", 4)
+    ///     .unwrap()
+    ///     .state_hash(|world: &World, sections: &mut StateSections| {
+    ///         sections.bytes("sim", &world.resource::<Sim>().cells);
+    ///     })
+    ///     .join_state(SimState)
+    ///     .game_state_only();
+    /// # let _ = net;
+    /// ```
+    #[must_use]
+    pub fn game_state_only(mut self) -> Self {
+        self.sections.game_only = true;
+        self
+    }
+
     /// The address this side listens on (`None` offline, and for a
     /// [`join_web`](Self::join_web) client, which listens on nothing).
     #[must_use]
@@ -1081,6 +1139,21 @@ impl Net {
 
     /// Called once before the first tick: the game's seed must match the host's.
     pub(crate) fn begin(&mut self, seed: u64) {
+        if self.sections.game_only && (self.session.is_some() || self.served.is_some()) {
+            let missing = match (self.state_hash.is_none(), self.join_state.is_none()) {
+                (true, true) => Some("Net::state_hash and Net::join_state"),
+                (true, false) => Some("Net::state_hash"),
+                (false, true) => Some("Net::join_state"),
+                (false, false) => None,
+            };
+            if let Some(missing) = missing {
+                self.lose(format!(
+                    "Net::game_state_only leaves the world out of the checks and joins, \
+                     so the game's own state is all there is: give this peer {missing} too"
+                ));
+                return;
+            }
+        }
         if let Some(s) = self.session.as_deref_mut() {
             s.seed = seed;
         }
@@ -1305,10 +1378,19 @@ impl Net {
                 (world_total, &ours),
                 (arrival.world, &arrival.hash),
             );
-            let error = format!(
+            let mut error = format!(
                 "{what} at tick {} failed: the loaded state differs from the {whose} ({desync})",
                 arrival.tick
             );
+            if !desync.components.is_empty() && !self.sections.game_only {
+                // The common cause: entities of this peer's own view (its
+                // camera, models, streamed tiles) in the world check.
+                error.push_str(
+                    "; if those components are each peer's own view rather than the simulation, \
+                     keep the simulation in the game's own state and give every peer \
+                     Net::game_state_only (the guide's \"Each peer's own view\")",
+                );
+            }
             self.log.first = None;
             self.log.found_without_checks(desync);
             self.lose(error);
@@ -1364,6 +1446,7 @@ impl Net {
         if (s.capture_wanted || s.resync_due(tick + 1)) && s.capturing.is_none() {
             s.capture_wanted = false;
             s.joins += 1;
+            let game_only = self.sections.game_only;
             let sections = desync::game_sections(world, self.state_hash.as_deref_mut(), &mut self.sections).to_vec();
             let capture = join::Capture::take(
                 s.joins,
@@ -1374,6 +1457,7 @@ impl Net {
                 // Scripted sessions encode on their own clock.
                 !self.linger,
                 sections,
+                game_only,
             );
             self.join_stats = Some(join::JoinStats {
                 tick: tick + 1,
