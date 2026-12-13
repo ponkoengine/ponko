@@ -819,3 +819,68 @@ fn cloud_presets_gpu_time() {
     }
     stage.finish();
 }
+
+// ---------------------------------------------------------------------------
+// Sculpted clouds.
+
+/// How sharp the picture is in the box: the mean luma step between
+/// neighbouring pixels, 0..255.
+fn sharpness(image: &Image, x: std::ops::Range<u32>, y: std::ops::Range<u32>) -> f32 {
+    let at = |px, py| {
+        let [r, g, b, _] = image.pixel(px, py);
+        luma([f32::from(r), f32::from(g), f32::from(b)])
+    };
+    let (mut sum, mut n) = (0.0, 0.0);
+    for py in y.start..y.end - 1 {
+        for px in x.start..x.end - 1 {
+            sum += (at(px + 1, py) - at(px, py)).abs() + (at(px, py + 1) - at(px, py)).abs();
+            n += 2.0;
+        }
+    }
+    sum / n
+}
+
+#[test]
+fn sculpted_clouds_have_crisp_edges_and_shaded_bases() {
+    let size = (384, 216);
+    let Some(mut stage) = stage(size, None) else { return };
+    if !marches_clouds(&stage) {
+        return;
+    }
+    // Fair-weather heaps at noon, looking north (away from the sun) from
+    // the ground: their shaded bases overhead, sunlit sides toward the
+    // horizon.
+    let kit = |detail: f32| {
+        let mut kit = SkyKit::default().with_coverage(0.45).with_quality(CloudQuality::High);
+        kit.clouds.kind = 0.8;
+        kit.clouds.altitude = 1400.0;
+        kit.clouds.thickness = 1300.0;
+        kit.clouds.detail = detail;
+        kit
+    };
+    let mut views = Vec::new();
+    for detail in [0.0, 1.0] {
+        set_time(&mut stage, 12.0, kit(detail));
+        look(&mut stage, vec3(0.0, 2.0, 0.0), Vec3::Z, 22.0);
+        let image = stage.settled(SETTLE);
+        let errors = stage.take_errors();
+        assert!(errors.is_empty(), "the GPU reported errors: {errors:#?}");
+        // And toward a low evening sun (west), for the pictures.
+        set_time(&mut stage, 17.2, kit(detail));
+        look(&mut stage, vec3(0.0, 2.0, 0.0), -Vec3::X, 12.0);
+        stage.settled(SETTLE);
+        views.push(image);
+    }
+    let (w, h) = size;
+    let soft = sharpness(&views[0], 0..w, 0..h * 2 / 3);
+    let sculpted = sharpness(&views[1], 0..w, 0..h * 2 / 3);
+    assert!(
+        sculpted > soft * 1.3,
+        "the sculpted clouds' edges and folds are crisper: {sculpted:.2} vs {soft:.2}"
+    );
+    let spread = luma_spread(&views[1], 0..w, 0..h * 2 / 3);
+    assert!(
+        spread > luma_spread(&views[0], 0..w, 0..h * 2 / 3),
+        "lit and shaded parts differ more: {spread:.1}"
+    );
+}

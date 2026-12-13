@@ -209,6 +209,12 @@ pub struct Clouds {
     /// How dark the clouds' shadows on the ground are, 0 (none, and no
     /// shadow pass) to 1. Default 0.8.
     pub shadows: f32,
+    /// How sculpted the marched clouds are, 0 to 1: billowed heaps carved
+    /// from a 3D noise volume, with crisp edges, bright sunlit tops and
+    /// darker, wispy bases. 0 (the default) keeps the soft shapes. Only the
+    /// volumetric presets draw it; the flat layer, the sky texture and the
+    /// cloud shadows keep the coarse shapes either way.
+    pub detail: f32,
 }
 
 impl Default for Clouds {
@@ -224,6 +230,7 @@ impl Default for Clouds {
             self_shadow: 1.0,
             silver_lining: 0.6,
             shadows: 0.8,
+            detail: 0.0,
         }
     }
 }
@@ -639,7 +646,7 @@ impl SkyKit {
                 self.moon.brightness.max(0.0),
             ],
             [center.x, center.y, 1.0 / CLOUD_SHADOW_EXTENT, shadows],
-            [f32::from(volumetric), 1.0, stars.max(0.0), 0.0],
+            [f32::from(volumetric), 1.0, stars.max(0.0), c.detail.clamp(0.0, 1.0)],
             [to_sun.x, to_sun.y, to_sun.z, own],
             [light[0], light[1], light[2], 0.0],
         ]

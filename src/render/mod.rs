@@ -24,6 +24,7 @@ pub(crate) mod batch;
 pub(crate) mod blocks;
 pub(crate) mod capabilities;
 #[cfg(all(feature = "window", feature = "3d"))]
+mod cloud_noise;
 mod clouds;
 #[cfg(feature = "window")]
 mod compile_hold;

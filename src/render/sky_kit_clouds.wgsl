@@ -43,11 +43,146 @@ struct CloudPass {
 @group(3) @binding(2) var cloud_image: texture_2d<f32>;
 // Resolve: last frame's resolved clouds.
 @group(3) @binding(3) var cloud_history: texture_2d<f32>;
+// The sculpted clouds' noise volume (`cloud_noise.rs`): r the heaps'
+// Perlin-Worley shapes, g, b, a round puffs of three sizes. It tiles.
+@group(3) @binding(4) var cloud_noise: texture_3d<f32>;
+@group(3) @binding(5) var cloud_noise_sampler: sampler;
 
 // The farthest the march looks, in meters.
 const CLOUD_FAR: f32 = 50000.0;
 
+// How many meters the noise volume spans for the heaps' shapes and for the
+// puffs that erode their edges (`Clouds::detail`).
+const SCULPT_SHAPE_SCALE: f32 = 2600.0;
+const SCULPT_DETAIL_SCALE: f32 = 420.0;
+// How much of the sun's light a sculpted cloud's sunlit side sends toward
+// the camera (`KIT_CLOUD_GAIN` for the soft ones): its many bounces return
+// most of the light that enters it.
+const SCULPT_GAIN: f32 = 0.42;
+
+fn sculpt_remap(v: f32, lo: f32, hi: f32) -> f32 {
+    return clamp((v - lo) / max(hi - lo, 1e-4), 0.0, 1.0);
+}
+
+// The sculpted density at `p`: the coarse layer (`kit_shape`) carved into
+// heaps by the shape noise and, where `fine` (the camera's ray, not the
+// rays toward the light), its edges eroded by the puffs: billowed above,
+// wispy toward the base.
+fn kit_sculpted(p: vec3<f32>, layer: CloudLayer, detail: f32, fine: bool) -> f32 {
+    let h = (p.y - layer.base) / layer.thickness;
+    if h <= 0.0 || h >= 1.0 {
+        return 0.0;
+    }
+    let w = kit_weather(p.xz, layer);
+    if w <= 0.0 {
+        return 0.0;
+    }
+    // The heaps: the weather broken up by the shape noise, which also
+    // raises and lowers their tops (`kit_shape_at`), so they billow.
+    let drift = vec3<f32>(layer.billows.x, 0.0, layer.billows.y);
+    let n = textureSampleLevel(cloud_noise, cloud_noise_sampler, (p + drift * 0.6) / SCULPT_SHAPE_SCALE, 0.0);
+    let cells = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
+    let shape = sculpt_remap(n.r, -(1.0 - cells), 1.0);
+    // Where the weather is cloudy the shape noise decides where the heaps
+    // stand: more of them the cloudier it is.
+    let heaped = mix(w, sculpt_remap(shape, 1.0 - w, 1.0), detail);
+    var d = kit_shape_at(heaped, h, layer);
+    if fine && d > 0.0 && d < 0.95 {
+        // The puffs erode the edges; they rise as they drift. Billowed
+        // above, wispy toward the base.
+        let q = (p + drift + vec3<f32>(0.0, -h * 260.0, 0.0)) / SCULPT_DETAIL_SCALE;
+        let m = textureSampleLevel(cloud_noise, cloud_noise_sampler, q, 0.0);
+        let puffs = m.g * 0.625 + m.b * 0.25 + m.a * 0.125;
+        let modifier = mix(1.0 - puffs, puffs, clamp(h * 5.0, 0.0, 1.0));
+        d = sculpt_remap(d, modifier * 0.55 * detail, 1.0);
+    }
+    return d * layer.density;
+}
+
+// The march for sculpted clouds (`Clouds::detail` above 0): the light
+// toward the sun marched in growing steps through the sculpted shapes,
+// light scattered several times inside (three ever weaker, wider and
+// deeper-reaching terms), dark "powder" edges where little light has
+// entered, and the sky's light falling off toward the base.
+fn cloud_march_sculpted(origin: vec3<f32>, dir: vec3<f32>, pixel: vec2<f32>, detail: f32) -> vec4<f32> {
+    var layer = kit_layer(frame.sky_kit);
+    layer.billows = cloud_pass.billows.xy;
+    if layer.coverage <= 0.0 || layer.density <= 0.0 {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    let span = kit_slab(origin, dir, layer, CLOUD_FAR);
+    if span.x >= span.y {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    let steps = max(i32(cloud_pass.params.x), 1);
+    let light_steps = clamp(i32(cloud_pass.params.y), 1, 6);
+    let noise = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))) + cloud_pass.params.z * 0.618034);
+    // Long grazing rays: the steps never grow past a few hundred meters
+    // inside the clouds' reach (the far rest fades into the haze anyway).
+    let far = min(span.y, span.x + 30000.0);
+    let dt = (far - span.x) / f32(steps);
+    let key = kit_key_light(layer.base + layer.thickness * 0.5);
+    let to_light = kit_key_dir(key);
+    let mu = dot(dir, to_light);
+    let ambient = kit_cloud_ambient();
+    let sun_up = key.rgb * max(to_light.y, 0.0);
+    // The light march's steps double: 1, 2, 4, ... parts of its reach.
+    let reach = layer.thickness * 0.7;
+    let unit_step = reach / (exp2(f32(light_steps)) - 1.0);
+    var light = vec3<f32>(0.0);
+    var through = 1.0;
+    for (var i = 0; i < 256; i++) {
+        if i >= steps || through < 0.01 {
+            break;
+        }
+        let p = origin + dir * (span.x + dt * (f32(i) + noise));
+        let d = kit_sculpted(p, layer, detail, true);
+        if d <= 0.001 {
+            continue;
+        }
+        let h = (p.y - layer.base) / layer.thickness;
+        var depth = 0.0;
+        var walked = 0.0;
+        for (var j = 0; j < 6; j++) {
+            if j >= light_steps {
+                break;
+            }
+            let seg = unit_step * exp2(f32(j));
+            let q = p + to_light * (walked + seg * 0.5);
+            depth += kit_sculpted(q, layer, detail, false) * seg;
+            walked += seg;
+        }
+        let tau = depth * KIT_EXTINCTION * layer.self_shadow;
+        var sunlit = 0.0;
+        var a = 1.0;
+        var b = 1.0;
+        var c = 1.0;
+        for (var o = 0; o < 3; o++) {
+            sunlit += a * exp(-tau * b) * kit_cloud_phase(mu, layer.silver * c);
+            a *= 0.5;
+            b *= 0.5;
+            c *= 0.4;
+        }
+        // Edges turned away from the light hold little of it yet.
+        let powder = mix(1.0 - exp(-d * 6.0), 1.0, clamp(mu * 0.5 + 0.5, 0.0, 1.0) * 0.6 + 0.2);
+        let sky_light = ambient * mix(0.35, 1.1, sqrt(h)) + sun_up * 0.07 * (1.0 - h);
+        let lit = key.rgb * sunlit * powder * SCULPT_GAIN + sky_light;
+        let gone = exp(-d * KIT_EXTINCTION * dt);
+        light += through * lit * (1.0 - gone);
+        through *= gone;
+    }
+    var haze = exp(-span.x / 80000.0);
+    if origin.y < layer.base {
+        haze *= smoothstep(-0.02, 0.05, dir.y);
+    }
+    return vec4<f32>(light * haze, mix(1.0, through, haze));
+}
+
 fn cloud_march(origin: vec3<f32>, dir: vec3<f32>, pixel: vec2<f32>) -> vec4<f32> {
+    let detail = frame.sky_kit[5].w;
+    if detail > 0.0 {
+        return cloud_march_sculpted(origin, dir, pixel, detail);
+    }
     var layer = kit_layer(frame.sky_kit);
     layer.billows = cloud_pass.billows.xy;
     if layer.coverage <= 0.0 || layer.density <= 0.0 {
