@@ -521,6 +521,10 @@ pub struct WaterDesc {
     pub follow_camera: bool,
     /// The waves.
     pub waves: Waves,
+    /// Strength of fine wind ripples in the surface normal. Defaults to
+    /// 1. Set to 0 for smooth reflections without changing the waves,
+    /// contact ripples or CPU height samples.
+    pub wind_ripple_strength: f32,
     /// A current, in m/s along x and z, where there is no flow map.
     pub flow: Vec2,
     /// A current that varies over the area (rivers). Wins over `flow`.
@@ -562,6 +566,7 @@ impl WaterDesc {
             size,
             follow_camera: false,
             waves: Waves::lake(Vec2::new(1.0, 0.3), 0.06),
+            wind_ripple_strength: 1.0,
             flow: Vec2::ZERO,
             flow_map: None,
             absorption: Vec3::new(0.45, 0.12, 0.09),
@@ -602,6 +607,7 @@ impl WaterDesc {
             size: Vec2::splat(1500.0),
             follow_camera: true,
             waves: Waves::sea(wind, height),
+            wind_ripple_strength: 1.0,
             flow: Vec2::ZERO,
             flow_map: None,
             absorption: Vec3::new(0.35, 0.07, 0.04),
