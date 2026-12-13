@@ -285,12 +285,22 @@ fn every_peer_runs_the_same_world_through_latency_jitter_and_loss() {
     assert_orders_ran_once(&seen);
     // The server plays too: its own orders ran.
     assert!(seen[0].sent > 0 && seen[0].sites.iter().any(|s| s.0 == 0));
-    // Every client joined, and each sees itself join in its first tick.
+    // Every client joined, and each sees itself join once, in its first
+    // tick or soon after: clients that ask about the same time share one
+    // capture, so a later one starts from an earlier tick and is present
+    // from the tick after it joined. A capture is shared for two seconds:
+    // 120 ticks at this test's 60 Hz.
     for s in &seen[1..] {
         let first = s.first_tick.unwrap();
+        let own: Vec<u64> = s
+            .changes
+            .iter()
+            .filter(|(_, c)| *c == PlayerChange::Joined(s.player))
+            .map(|(tick, _)| *tick)
+            .collect();
         assert!(
-            s.changes.contains(&(first, PlayerChange::Joined(s.player))),
-            "{:?}",
+            own.len() == 1 && (first..=first + 120).contains(&own[0]),
+            "first tick {first}: {:?}",
             s.changes
         );
     }
