@@ -3,10 +3,10 @@
 //! See [Water](https://ponko.dev/guide/water.html) in the guide.
 //!
 //! **Maturity: tested**, from the guide chapter `water.md`. Game: none. Tests: `tests/water.rs`,
-//! `water_render_test.rs`, `water_kit_render_test.rs`, `water_look_render_test.rs`. Platforms: Linux, macOS and Windows,
-//! headless (the workspace tests in the list of checks). Graphics: offscreen render tests, required
-//! on Windows (DirectX 12 on the WARP software adapter) and run on Linux and macOS only where a GPU
-//! is found. Missing: a reference game that uses it.
+//! `water_render_test.rs`, `water_kit_render_test.rs`, `water_look_render_test.rs`. Platforms:
+//! Linux, macOS and Windows, headless (the workspace tests in the list of checks). Graphics:
+//! offscreen render tests, required on Windows (DirectX 12 on the WARP software adapter) and run on
+//! Linux and macOS only where a GPU is found. Missing: a reference game that uses it.
 //!
 //! A [`Water`] is one body of water: a mesh with a ready-made material on
 //! the engine's custom shader hooks, and the passes it asks for. Make one
