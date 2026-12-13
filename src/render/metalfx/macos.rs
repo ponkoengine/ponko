@@ -936,7 +936,7 @@ fn full_screen_pipeline(
     targets: &[Option<wgpu::ColorTargetState>],
     depth_stencil: Option<wgpu::DepthStencilState>,
 ) -> wgpu::RenderPipeline {
-    let module = crate::render::shader_code::ShaderCode::new(&device, Some(label), source.to_owned());
+    let module = crate::render::shader_code::ShaderCode::new(device, Some(label), source.to_owned());
     let pipeline_layout = device.cached_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
         bind_group_layouts: &[Some(layout)],

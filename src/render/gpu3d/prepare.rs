@@ -10,7 +10,6 @@
 //! decides for a later one is passed along ([`FrameView`], the returned
 //! values), not looked up.
 
-use crate::render::shader_code::ShaderDevice as _;
 use glam::{Mat4, Vec3};
 
 use super::custom_passes::{Stage, Writer};
