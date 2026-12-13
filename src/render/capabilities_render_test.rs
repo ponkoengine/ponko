@@ -10,7 +10,6 @@
 //!
 //! `PONKO_CAPABILITIES_PNG=dir` saves each profile's frame as a PNG there.
 
-use crate::render::shader_code::ShaderDevice as _;
 use std::sync::{Arc, Mutex};
 
 use super::*;

@@ -653,8 +653,8 @@ impl Renderer {
         }
     }
 
-    /// The device (tests).
-    #[cfg(all(test, feature = "3d"))]
+    /// The device (the Direct3D 12 shader cache tests).
+    #[cfg(all(test, windows, feature = "3d"))]
     pub(crate) fn device(&self) -> &wgpu::Device {
         &self.device
     }
