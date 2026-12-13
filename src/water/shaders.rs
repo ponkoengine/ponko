@@ -173,6 +173,11 @@ pub(crate) fn surface(desc: &WaterDesc, planar: bool, ripples: bool) -> String {
     let _ = writeln!(out, "// ponko: material inputs");
     let _ = writeln!(out, "// A water surface made by the water kit.");
     let _ = writeln!(out, "const WATER_OCTAVES: i32 = {};", spec.octaves);
+    let _ = writeln!(
+        out,
+        "const WATER_WIND_RIPPLE_STRENGTH: f32 = {};",
+        lit(desc.wind_ripple_strength.max(0.0))
+    );
     let _ = writeln!(out, "const WATER_REFRACT: bool = {};", spec.refraction);
     let _ = writeln!(out, "const WATER_SSR_STEPS: i32 = {ssr};");
     let _ = writeln!(out, "const WATER_PLANAR: bool = {planar};");

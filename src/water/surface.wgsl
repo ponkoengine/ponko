@@ -221,7 +221,7 @@ fn surface(s: Surface) -> Surface {
     // from `ponko_render_origin()`): the patterns are fixed there.
     let ground = s.world.xz + ponko_render_origin().xz;
     let flow = water_flow(ground);
-    let slope = water_detail(ground + WATER_DETAIL_OFFSET, flow, t, footprint) + water_contact_slope(ground);
+    let slope = WATER_WIND_RIPPLE_STRENGTH * water_detail(ground + WATER_DETAIL_OFFSET, flow, t, footprint) + water_contact_slope(ground);
     let n = normalize(wave.normal + vec3<f32>(-slope.x, 0.0, -slope.y) * wave.normal.y);
     let view = s.view;
     let own = distance(s.world, frame.camera.xyz);
