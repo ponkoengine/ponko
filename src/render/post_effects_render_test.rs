@@ -302,3 +302,56 @@ fn post_effects_cost() {
         println!("depth of field pass, blur {blur}: {ms:.3} ms");
     }
 }
+
+#[test]
+fn a_tilted_plane_of_focus_leaves_a_sharp_band_across_a_scene_at_one_depth() {
+    let Some(mut rig) = rig() else { return };
+    // Three cubes at the same depth, one above the other: an ordinary lens
+    // keeps all three sharp or none.
+    let (depth, size) = (8.0, 1.0);
+    let at = [vec3(0.0, 2.6, -depth), vec3(0.0, 0.0, -depth), vec3(0.0, -2.6, -depth)];
+    for &p in &at {
+        cube(&mut rig, size, 1.0, p);
+    }
+    let plain = rig.image();
+    let camera = rig.ctx.scene3d.camera;
+    // Each cube's rectangle on the screen.
+    let rects: Vec<_> = at
+        .iter()
+        .map(|&p| {
+            let a = camera.world_to_screen(p + vec3(-0.4, 0.4, 0.5)).expect("in view");
+            let b = camera.world_to_screen(p + vec3(0.4, -0.4, 0.5)).expect("in view");
+            (a.x as u32..b.x as u32, a.y as u32..b.y as u32)
+        })
+        .collect();
+    let kept_all = |rig: &mut BatchRig| {
+        let image = rig.image();
+        rects
+            .iter()
+            .map(|(x, y)| kept(&plain, &image, x.clone(), y.clone()))
+            .collect::<Vec<_>>()
+    };
+
+    let dof = &mut rig.ctx.scene3d.post.depth_of_field;
+    dof.enabled = true;
+    dof.focus_distance = depth;
+    dof.focus_range = 0.4;
+    dof.blur = 0.05;
+    let flat = kept_all(&mut rig);
+    assert!(flat.iter().all(|&k| k >= 0.97), "no tilt: all in focus {flat:?}");
+
+    // A reverse tilt: the middle stays sharp, the top and bottom blur.
+    rig.ctx.scene3d.post.depth_of_field.tilt = -0.9;
+    let band = kept_all(&mut rig);
+    assert!(band[1] >= 0.97, "the middle is in the band: {band:?}");
+    assert!(band[0] < 0.85 && band[2] < 0.85, "top and bottom blur: {band:?}");
+
+    // The same tilt about a vertical axis: the band runs down the screen
+    // through all three.
+    rig.ctx.scene3d.post.depth_of_field.tilt_axis = std::f32::consts::FRAC_PI_2;
+    let down = kept_all(&mut rig);
+    assert!(
+        down.iter().all(|&k| k >= 0.97),
+        "a vertical band keeps all three: {down:?}"
+    );
+}
