@@ -359,6 +359,7 @@ fn post_of_ex(base: Post, ex: &PonkoPostEx) -> Result<Post, Failure> {
         focus_distance: ex.dof_focus_distance,
         focus_range: ex.dof_focus_range,
         blur: ex.dof_blur,
+        ..Default::default()
     };
     post.msaa = ex.msaa;
     post.ssr_thin_objects = ex.ssr_thin_objects;

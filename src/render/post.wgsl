@@ -23,6 +23,7 @@ struct Post {
     blur: vec4<f32>,      // motion blur: share of the motion smeared (0 off), longest smear (share of the height)
     grain: vec4<f32>,     // film grain: intensity (0 off), response, this frame's seed
     background: vec4<f32>, // the clear color the frame was cleared to (linear, as the frame holds it)
+    dof_tilt: vec4<f32>,   // depth of field's tilted focus plane: focus at ndc is dof.x / (1 - dot(ndc, xy))
 };
 
 @group(0) @binding(0) var source: texture_2d<f32>;

@@ -12591,9 +12591,14 @@ pub ponko::render::DepthOfField::blur: f32
 pub ponko::render::DepthOfField::enabled: bool
 pub ponko::render::DepthOfField::focus_distance: f32
 pub ponko::render::DepthOfField::focus_range: f32
+pub ponko::render::DepthOfField::tilt: f32
+pub ponko::render::DepthOfField::tilt_axis: f32
 impl ponko::render::DepthOfField
 pub const ponko::render::DepthOfField::MAX_BLUR: f32
+pub const ponko::render::DepthOfField::MAX_TILT: f32
 pub fn ponko::render::DepthOfField::blur_at(&self, f32) -> f32
+pub fn ponko::render::DepthOfField::blur_on_screen(&self, f32, glam::f32::vec2::Vec2, f32, f32) -> f32
+pub fn ponko::render::DepthOfField::focus_distance_at(&self, glam::f32::vec2::Vec2, f32, f32) -> f32
 impl core::clone::Clone for ponko::render::DepthOfField
 pub fn ponko::render::DepthOfField::clone(&self) -> Self
 impl core::cmp::PartialEq for ponko::render::DepthOfField

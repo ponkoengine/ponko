@@ -21,11 +21,23 @@ fn dof_distance(at: vec2<i32>) -> f32 {
     return near * far / max(near + d * (far - near), 1e-6);
 }
 
-// The blur radius, in pixels, of something `distance` away: none within
-// the sharp range around the focus, then growing as through a lens to the
-// largest blur at twice the focus distance (and at two thirds of it).
-fn dof_radius(distance: f32, largest: f32) -> f32 {
-    let off = max(abs(distance - post.dof.x) - post.dof.y, 0.0);
+// The distance in focus at the pixel centre `at` of a scene `size` big:
+// the focus distance, or with a tilted plane of focus (a tilt-shift lens)
+// where the plane crosses that pixel's line of sight. Past where the plane
+// runs off to infinity it stays at 50 times the focus distance.
+fn dof_focus(at: vec2<f32>, size: vec2<f32>) -> f32 {
+    let ndc = vec2<f32>(2.0 * at.x / size.x - 1.0, 1.0 - 2.0 * at.y / size.y);
+    return post.dof.x / max(1.0 - dot(ndc, post.dof_tilt.xy), 0.02);
+}
+
+// The blur radius, in pixels, of something `distance` away where the
+// distance in focus is `focus`: none within the sharp range around it
+// (which grows with the focus along a tilted plane), then growing as
+// through a lens to the largest blur at twice the focus distance (and at
+// two thirds of it).
+fn dof_radius(distance: f32, focus: f32, largest: f32) -> f32 {
+    let range = select(post.dof.y, post.dof.y * focus / post.dof.x, post.dof.x > 0.0);
+    let off = max(abs(distance - focus) - range, 0.0);
     return largest * min(2.0 * off / max(distance, 1e-3), 1.0);
 }
 
@@ -36,7 +48,7 @@ fn fs_depth_of_field(in: Full) -> @location(0) vec4<f32> {
     let at = vec2<i32>(in.at.xy);
     let center = textureLoad(source, at, 0);
     let center_distance = dof_distance(at);
-    let center_radius = dof_radius(center_distance, largest);
+    let center_radius = dof_radius(center_distance, dof_focus(in.at.xy, size), largest);
     // About the distance between neighbouring samples: the blend between
     // "this sample reaches here" and "it doesn't" is that wide.
     let spacing = max(largest / sqrt(f32(DOF_TAPS)), 1.0);
@@ -52,7 +64,7 @@ fn fs_depth_of_field(in: Full) -> @location(0) vec4<f32> {
         let p = clamp(vec2<i32>(floor(in.at.xy + vec2<f32>(cos(angle), sin(angle)) * r)), vec2<i32>(0), vec2<i32>(size) - 1);
         let color = textureLoad(source, p, 0);
         let distance = dof_distance(p);
-        var radius = dof_radius(distance, largest);
+        var radius = dof_radius(distance, dof_focus(vec2<f32>(p) + 0.5, size), largest);
         // Something behind this pixel blurs over it no further than this
         // pixel's own blur: a sharp thing in front keeps its edge.
         if distance > center_distance {

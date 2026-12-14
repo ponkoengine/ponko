@@ -4,7 +4,7 @@
 
 use crate::color::Color;
 use crate::texture::Texture;
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 
 /// How HDR light (which can be far brighter than white) is mapped to the
 /// screen.
@@ -286,6 +286,13 @@ impl SplitToning {
 /// multisampled edge pixel is one of its samples', so the antialiased
 /// edge of something sharp in front of a blurred background can leave a
 /// faint fringe in it.
+///
+/// **Tilt-shift:** [`tilt`](Self::tilt) tilts the plane of sharp focus, as
+/// a tilt-shift lens does, so the focus distance changes across the
+/// screen. Tilted towards the ground it keeps a whole landscape sharp;
+/// tilted the other way it leaves a thin sharp band across the picture,
+/// which makes a scene look like a miniature. It costs one division per
+/// sample more.
 /// ```
 /// use ponko::prelude::*;
 /// let mut post = ponko::render::Post::default();
@@ -309,6 +316,26 @@ pub struct DepthOfField {
     /// Past the sharp band, blur grows as through a lens: it reaches this
     /// at twice the focus distance and at two thirds of it. Default 0.01.
     pub blur: f32,
+    /// The tilt of the plane of sharp focus, in radians, about an axis
+    /// across the screen through the focus point at the screen's centre
+    /// (see [`tilt_axis`](Self::tilt_axis)), as a tilt-shift lens tilts
+    /// it. 0 (the default) is an ordinary lens: the plane faces the camera
+    /// and `focus_distance` is the same everywhere. A positive tilt leans
+    /// the plane's top away from the camera, so things higher on the
+    /// screen are sharp farther away: for a camera looking down at flat
+    /// ground at an angle `a` below the horizon, a tilt of 90° − `a` lays
+    /// the plane on the ground and all of it is sharp. A negative tilt
+    /// leans it the other way and leaves a thin sharp band across the
+    /// screen, the "reverse tilt" that makes a scene look like a model.
+    /// Clamped to ±80°. With a tilt, `focus_range` is the sharp range
+    /// where the plane crosses the screen's centre, and grows and shrinks
+    /// with the focus distance across the screen.
+    pub tilt: f32,
+    /// Which way the tilt's axis runs across the screen, in radians
+    /// counterclockwise from horizontal. Default 0: a horizontal axis, so
+    /// the focus distance changes from the bottom of the screen to the
+    /// top, and a tilted band lies across the screen.
+    pub tilt_axis: f32,
 }
 
 impl Default for DepthOfField {
@@ -318,6 +345,8 @@ impl Default for DepthOfField {
             focus_distance: 10.0,
             focus_range: 0.0,
             blur: 0.01,
+            tilt: 0.0,
+            tilt_axis: 0.0,
         }
     }
 }
@@ -341,7 +370,7 @@ impl DepthOfField {
     ///
     /// ```
     /// use ponko::render::DepthOfField;
-    /// let dof = DepthOfField { enabled: true, focus_distance: 10.0, focus_range: 2.0, blur: 0.01 };
+    /// let dof = DepthOfField { enabled: true, focus_distance: 10.0, focus_range: 2.0, blur: 0.01, ..Default::default() };
     /// assert_eq!(dof.blur_at(10.0), 0.0, "in focus");
     /// assert_eq!(dof.blur_at(11.0), 0.0, "inside the sharp band");
     /// assert!(dof.blur_at(30.0) > dof.blur_at(15.0), "blurrier the further out of focus");
@@ -349,12 +378,105 @@ impl DepthOfField {
     /// ```
     #[must_use]
     pub fn blur_at(&self, depth: f32) -> f32 {
+        self.blur_on_screen(depth, Vec2::ZERO, 1.0, 1.0)
+    }
+
+    /// The largest [`tilt`](Self::tilt): 80°.
+    pub const MAX_TILT: f32 = 80.0 * std::f32::consts::PI / 180.0;
+
+    /// The least share of the focus distance the tilt divides it by: past
+    /// where the tilted plane would run off to infinity, the focus stays
+    /// this far (50 times the focus distance) and everything nearer blurs.
+    const TILT_FLOOR: f32 = 0.02;
+
+    /// How the focus distance changes across the screen with the tilt: it
+    /// is `focus_distance / (1 - dot(ndc, terms))` at a point `ndc` of the
+    /// screen (-1 to 1, y up), for a camera with a vertical field of view
+    /// `fov_y` (radians) and an `aspect` of width over height.
+    pub(crate) fn tilt_terms(&self, fov_y: f32, aspect: f32) -> [f32; 2] {
+        let tilt = if self.tilt.is_finite() {
+            self.tilt.clamp(-Self::MAX_TILT, Self::MAX_TILT)
+        } else {
+            0.0
+        };
+        let axis = if self.tilt_axis.is_finite() {
+            self.tilt_axis
+        } else {
+            0.0
+        };
+        if tilt == 0.0 || !(fov_y > 0.0 && fov_y < std::f32::consts::PI) || !(aspect > 0.0) {
+            return [0.0, 0.0];
+        }
+        let half_y = (fov_y * 0.5).tan();
+        let half_x = half_y * aspect;
+        let t = tilt.tan();
+        [-axis.sin() * half_x * t, axis.cos() * half_y * t]
+    }
+
+    /// The distance in focus at a point `ndc` of the screen (-1 to 1, y
+    /// up) of a camera with a vertical field of view `fov_y` (radians)
+    /// and an `aspect` of width over height: `focus_distance` everywhere
+    /// without a [`tilt`](Self::tilt), else where the tilted plane of
+    /// focus crosses that point's line of sight.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::render::DepthOfField;
+    /// let fov = 60f32.to_radians();
+    /// let flat = DepthOfField { focus_distance: 10.0, ..Default::default() };
+    /// assert_eq!(flat.focus_distance_at(vec2(0.0, 0.9), fov, 16.0 / 9.0), 10.0);
+    /// // Leaned back, the plane is farther at the top of the screen.
+    /// let tilted = DepthOfField { tilt: 0.5, ..flat };
+    /// assert_eq!(tilted.focus_distance_at(Vec2::ZERO, fov, 16.0 / 9.0), 10.0);
+    /// assert!(tilted.focus_distance_at(vec2(0.0, 0.5), fov, 16.0 / 9.0) > 10.0);
+    /// assert!(tilted.focus_distance_at(vec2(0.0, -0.5), fov, 16.0 / 9.0) < 10.0);
+    /// ```
+    #[must_use]
+    pub fn focus_distance_at(&self, ndc: Vec2, fov_y: f32, aspect: f32) -> f32 {
+        let [kx, ky] = self.tilt_terms(fov_y, aspect);
+        let s = 1.0 - (ndc.x * kx + ndc.y * ky);
+        self.focus_distance.max(0.0) / s.max(Self::TILT_FLOOR)
+    }
+
+    /// The blur, as a fraction of the scene's height, of something `depth`
+    /// world units in front of the camera at a point `ndc` of the screen
+    /// (-1 to 1, y up), for a camera with a vertical field of view `fov_y`
+    /// (radians) and an `aspect` of width over height: what the pass
+    /// computes with a [`tilt`](Self::tilt). Without one it is
+    /// [`blur_at`](Self::blur_at) everywhere.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::render::DepthOfField;
+    /// let fov = 60f32.to_radians();
+    /// // Looking straight down at flat ground 100 away: every point is at
+    /// // the same depth. A reverse tilt still leaves a sharp band.
+    /// let dof = DepthOfField { enabled: true, focus_distance: 100.0, focus_range: 15.0, blur: 0.01, tilt: -0.9, ..Default::default() };
+    /// assert_eq!(dof.blur_on_screen(100.0, Vec2::ZERO, fov, 1.0), 0.0, "sharp in the middle");
+    /// assert!(dof.blur_on_screen(100.0, vec2(0.0, 0.9), fov, 1.0) > 0.0, "soft at the top");
+    /// assert!(dof.blur_on_screen(100.0, vec2(0.0, -0.9), fov, 1.0) > 0.0, "and at the bottom");
+    /// assert_eq!(dof.blur_on_screen(100.0, vec2(0.9, 0.0), fov, 1.0), 0.0, "the band runs across");
+    /// ```
+    #[must_use]
+    pub fn blur_on_screen(&self, depth: f32, ndc: Vec2, fov_y: f32, aspect: f32) -> f32 {
         if !self.is_on() {
             return 0.0;
         }
-        let off = ((depth - self.focus_distance).abs() - self.focus_range.max(0.0)).max(0.0);
+        let focus = self.focus_distance_at(ndc, fov_y, aspect);
+        let range = self.focus_range.max(0.0) * self.range_scale(focus);
+        let off = ((depth - focus).abs() - range).max(0.0);
         let blur = self.blur.clamp(0.0, Self::MAX_BLUR);
         blur * (2.0 * off / depth.max(1e-3)).min(1.0)
+    }
+
+    /// How much the sharp range grows where the focus is `focus` away
+    /// (1 without a tilt).
+    fn range_scale(&self, focus: f32) -> f32 {
+        if self.focus_distance > 0.0 {
+            focus / self.focus_distance
+        } else {
+            1.0
+        }
     }
 }
 
@@ -1059,6 +1181,8 @@ impl Post {
                 focus_distance: f(from.focus_distance, to.focus_distance),
                 focus_range: f(from.focus_range, to.focus_range),
                 blur: f(blur(x), blur(y)),
+                tilt: f(from.tilt, to.tilt),
+                tilt_axis: f(from.tilt_axis, to.tilt_axis),
             }
         };
         let auto_exposure = {
@@ -1332,6 +1456,10 @@ pub(crate) struct PostUniform {
     /// is and grades only the share of a pixel that models cover. See
     /// [`background`](Self::background).
     pub background: [f32; 4],
+    /// Depth of field's tilted plane of focus: the focus distance at a
+    /// point `ndc` of the screen is `dof.x / (1 - dot(ndc, xy))`. Zero
+    /// without a tilt. See [`dof_tilt`](Self::dof_tilt).
+    pub dof_tilt: [f32; 4],
 }
 
 /// The lens distortion terms, as Unity's and other engines' "lens
@@ -1441,6 +1569,7 @@ impl PostUniform {
                 [0.0; 4]
             },
             background: [0.0, 0.0, 0.0, 1.0],
+            dof_tilt: [0.0; 4],
         }
     }
 
@@ -1450,6 +1579,18 @@ impl PostUniform {
     pub fn background(mut self, clear: [f64; 3]) -> Self {
         let half = |c: f64| half::f16::from_f64(c).to_f32();
         self.background = [half(clear[0]), half(clear[1]), half(clear[2]), 1.0];
+        self
+    }
+
+    /// The same, for a camera with a vertical field of view `fov_y`
+    /// (radians) drawing a scene `aspect` times as wide as it is high:
+    /// depth of field's tilted plane of focus needs them.
+    pub fn dof_tilt(mut self, post: &Post, fov_y: f32, aspect: f32) -> Self {
+        let dof = &post.depth_of_field;
+        if dof.is_on() {
+            let [x, y] = dof.tilt_terms(fov_y, aspect);
+            self.dof_tilt = [x, y, 0.0, 0.0];
+        }
         self
     }
 
@@ -1675,6 +1816,7 @@ mod tests {
             focus_distance: 10.0,
             focus_range: 1.0,
             blur: 0.02,
+            ..Default::default()
         };
         for sharp in [9.0, 10.0, 11.0] {
             assert_eq!(dof.blur_at(sharp), 0.0, "{sharp} is in the sharp band");
@@ -1740,6 +1882,7 @@ mod tests {
                 focus_distance: 4.0,
                 focus_range: 1.0,
                 blur: 0.02,
+                ..Default::default()
             },
             ambient_occlusion: AmbientOcclusion {
                 enabled: true,
