@@ -26,3 +26,27 @@
   given to AccessKit as a table, row, cell, column header and figure.
 - The `ui_data` example and the guide's "Tables and charts" section in the
   widget gallery; `ui/table-*` and `ui/chart-*` benchmarks.
+
+### Breaking changes
+- `UiTheme` has a new field, `palette`.
+  It holds the eight colors a chart gives its series. A literal that ends in `..Default::default()` or `..UiTheme::dark()` still compiles; one that lists every field does not.
+  Instead: end the literal with a built-in theme, or set `palette`.
+  Before:
+  ```rust
+  use ponko::ui::UiTheme;
+  let theme = UiTheme {
+      text: Color::YELLOW,
+      text_size: 14.0,
+      // ... every other field of 0.2.0
+  };
+  ```
+  After:
+  ```rust
+  use ponko::ui::UiTheme;
+  let theme = UiTheme {
+      text: Color::YELLOW,
+      text_size: 14.0,
+      ..UiTheme::dark()
+  };
+  # let _ = theme;
+  ```

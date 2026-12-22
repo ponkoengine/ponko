@@ -678,10 +678,10 @@ the versioning rules after it and the migration (#390). In short:
   `ponko_ctx_ui_push_screen` (use `ponko_ctx_ui_push_screen_with_mode`).
 
 `ponko.h` marks every function ABI 3 removes with
-`PONKO_DEPRECATED_WITH_NOTE("...")`, which names the replacement. The
-0.3.0 release has them warn by default; on `main` they are still silent
-unless a program defines `PONKO_WARN_DEPRECATED` (#1110). ABI 3 ships in the first minor release after
-0.3.0, and 1.0's ABI is ABI 3.
+`PONKO_DEPRECATED_WITH_NOTE("...")`, which names the replacement. In 0.3.0
+the marks warn by default; on `main` they are still silent unless a program
+defines `PONKO_WARN_DEPRECATED` (#1110). ABI 3 ships in the first minor
+release after 0.3.0, and 1.0's ABI is ABI 3.
 
 The C and C++ names stay flat (`ponko_ctx_cast_ray_filtered`,
 `ctx.graphics_quality()`, ...) even where the Rust API groups things into
