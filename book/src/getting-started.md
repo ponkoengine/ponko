@@ -125,7 +125,7 @@ Its API reference is [on docs.rs](https://docs.rs/ponko/latest/ponko/).
 **This guide matches the `main` branch**, which can be ahead of the release on
 crates.io: the note under every page's title names the version `main` is at and
 says how many changes it has that no release has yet. A section or call that is
-only on `main` says so: **not in 0.2.0**, on `main` for 0.2.1. Everything else,
+only on `main` says so: **not in 0.2.0**, on `main` for 0.3.0. Everything else,
 the tutorials included, works with the newest release from crates.io.
 To use `main`, depend on it instead:
 `ponko = { git = "https://github.com/ponkoengine/ponko" }` (or

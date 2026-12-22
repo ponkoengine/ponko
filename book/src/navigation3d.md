@@ -193,7 +193,7 @@ unturned boxes, as before.
 
 ## Baking ahead of time
 
-> **Not in 0.2.0.** On `main`, for 0.2.1. With 0.2.0 from crates.io,
+> **Not in 0.2.0.** On `main`, for 0.3.0. With 0.2.0 from crates.io,
 > [depend on `main`](getting-started.md#your-first-game) to use it now.
 
 A big level costs a bake at every start, before any agent can path: 1.7 s for

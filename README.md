@@ -89,7 +89,8 @@ on the [benchmarks page](book/src/performance.md).
 
 ## Status, and when not to use it
 
-Ponko is at 0.2.0, released on 2026-12-07; `main` becomes 0.2.1. Its first
+Ponko is at 0.2.0, released on 2026-12-07; `main` becomes 0.3.0 and already
+has its breaking changes. There is no 0.2.1. Its first
 commit is from 2026-11-02 and its first release, 0.0.1, from 2026-11-08.
 [STABILITY.md](STABILITY.md) says what a release may change.
 

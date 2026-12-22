@@ -1,4 +1,5 @@
 ### Changed
 
-- RELEASING.md says how 0.2.0 and 0.2.1 are cut: 0.2.0 from `release-0.2`,
-  created at the candidate's tag, and 0.2.1 from `main`.
+- There is no 0.2.1: the release after 0.2.0 is 0.3.0, cut from `main`.
+  RELEASING.md, ROADMAP.md, STABILITY.md and the guide say so, and
+  RELEASING.md says how 0.2 gets a patch release if it needs one.

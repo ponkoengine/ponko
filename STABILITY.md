@@ -150,10 +150,10 @@ compiling in its patch releases. So do what a plugin adds through:
 - **What each minor holds.** 0.2.0 (released 2026-12-07) carried
   everything planned after 0.1.0 (2D, 3D production and text, multiplayer
   and platforms, and the research that was waiting) except the 1.0 freeze
-  work. 0.2.1 is what `main` added since then, additive only. 0.3.0 removes
-  what 0.2.0 deprecated and makes the types that will grow non-exhaustive;
-  the roadmap ([ROADMAP.md](ROADMAP.md)) names each release's scope, and the
-  milestones `0.2.x` and `0.3.0` have the live lists.
+  work. 0.3.0 comes next, with no 0.2.1 in between: it has what `main` added
+  since then, removes what 0.2.0 deprecated and makes the types that will
+  grow non-exhaustive. The roadmap ([ROADMAP.md](ROADMAP.md)) names each
+  release's scope, and the milestones have the live lists.
 - **Release candidates.** From 0.2.0 on, a minor is published as
   `0.y.0-rc.1` at least a week before the release. Cargo never selects a
   release candidate unless the version is written out
@@ -171,8 +171,8 @@ compiling in its patch releases. So do what a plugin adds through:
 - **Deprecation.** Where it is cheap, a replaced item stays as
   `#[deprecated]`, naming its replacement, until the next minor removes it.
   Where it is not, it goes at once, with its migration entry. That holds for
-  an item deprecated in a patch release too: one deprecated in 0.2.1 or
-  later 0.2.x is removed in 0.3.0. 0.3.0 is the last release that may break
+  an item deprecated in a patch release too: the next minor removes it.
+  0.3.0 is the last release that may break
   before 1.0, and 1.0 breaks nothing, so an item 0.3.0 kept would stay,
   deprecated, for all of 1.x.
 - **Yanking.** A release is yanked only if it loses data, fails to build or
@@ -678,9 +678,9 @@ the versioning rules after it and the migration (#390). In short:
   `ponko_ctx_ui_push_screen` (use `ponko_ctx_ui_push_screen_with_mode`).
 
 `ponko.h` marks every function ABI 3 removes with
-`PONKO_DEPRECATED_WITH_NOTE("...")`, which names the replacement. In 0.2.x
-the marks are silent unless a program defines `PONKO_WARN_DEPRECATED`; from
-0.3.0 they warn by default. ABI 3 ships in the first minor release after
+`PONKO_DEPRECATED_WITH_NOTE("...")`, which names the replacement. The
+0.3.0 release has them warn by default; on `main` they are still silent
+unless a program defines `PONKO_WARN_DEPRECATED` (#1110). ABI 3 ships in the first minor release after
 0.3.0, and 1.0's ABI is ABI 3.
 
 The C and C++ names stay flat (`ponko_ctx_cast_ray_filtered`,
@@ -710,7 +710,7 @@ authors, the engine reserves the prefix **`ponko_`**:
 
 The guide's [Names the engine reserves](book/src/3d.md#names-the-engine-reserves)
 has the details. 0.2.0-rc.1 itself did not state this rule; it holds from
-0.2.1 on, and nothing that release had in scope was renamed for it.
+0.3.0 on, and nothing that release had in scope was renamed for it.
 
 ## Saved worlds
 

@@ -622,7 +622,7 @@ align and shape together as one paragraph:
 | `[[` | a `[` |
 
 `[b]` and `[i]` work with one font file (the slant and `.italic()` below are
-not in 0.2.0: on `main`, for 0.2.1). Name a bold or an italic face with
+not in 0.2.0: on `main`, for 0.3.0). Name a bold or an italic face with
 `ui.set_inline_font("bold", bold_font)` or `ui.set_inline_font("italic",
 italic_font)` and they use it; without one, bold draws the run's font
 heavier and italic slants it (12 degrees to the right, from the baseline;
