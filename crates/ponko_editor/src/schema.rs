@@ -64,7 +64,11 @@ impl Catalog {
                 default: known(&item["default"]),
                 from_game,
             };
-            let to = if is_component { &mut self.list } else { &mut self.resources };
+            let to = if is_component {
+                &mut self.list
+            } else {
+                &mut self.resources
+            };
             to.entry(name.to_string()).or_insert(component);
         }
     }
@@ -100,6 +104,12 @@ impl Catalog {
         match name {
             "Sprite" => return json!({ "texture": "shape:square" }),
             "Model" => return json!({ "mesh": "shape:cube" }),
+            // Those that are one number start as what does something.
+            "RenderLayers" => return json!(1),
+            "ReceivesDecals" => return json!(0xFFFF),
+            "LodHysteresis" => return json!(0.1),
+            "LodFadeTime" => return json!(0.5),
+            "Brain" => return json!({ "tree": "", "period": 1 }),
             _ => {}
         }
         let Some(component) = self.get(name) else {

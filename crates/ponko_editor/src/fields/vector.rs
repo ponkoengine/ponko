@@ -130,8 +130,13 @@ fn pair(ui: &mut Ui, field: &mut Field, numbers: &dyn Fn(usize) -> Number, value
         ("–", "From – to")
     };
     let color: Color32 = t.text_faint;
-    ui.painter()
-        .text(rect.center(), Align2::CENTER_CENTER, sign, theme::regular(size::BODY), color);
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        sign,
+        theme::regular(size::BODY),
+        color,
+    );
     response.on_hover_text(hint);
     changed |= number::edit(ui, 1, each, &numbers(1), field.env, &mut values[1]);
     changed

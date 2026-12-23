@@ -20,7 +20,9 @@ pub fn find(folder: &Path, name: &str) -> Option<(PathBuf, usize)> {
         }
         files.sort();
         for file in files {
-            let Ok(text) = std::fs::read_to_string(&file) else { continue };
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                continue;
+            };
             if let Some(line) = declared(&text, name) {
                 return Some((file, line));
             }
@@ -31,7 +33,9 @@ pub fn find(folder: &Path, name: &str) -> Option<(PathBuf, usize)> {
 
 fn declared(text: &str, name: &str) -> Option<usize> {
     let declares = |line: &str| {
-        let mut words = line.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| !w.is_empty());
+        let mut words = line
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|w| !w.is_empty());
         words.any(|word| matches!(word, "struct" | "enum")) && words.next() == Some(name)
     };
     text.lines()
@@ -68,7 +72,8 @@ mod tests {
 
     #[test]
     fn a_type_is_found_where_it_is_declared() {
-        let text = "// struct Crab is below\n#[derive(Component)]\npub struct CrabHouse;\npub(crate) struct Crab {\n}\n";
+        let text =
+            "// struct Crab is below\n#[derive(Component)]\npub struct CrabHouse;\npub(crate) struct Crab {\n}\n";
         assert_eq!(declared(text, "Crab"), Some(4));
         assert_eq!(declared(text, "CrabHouse"), Some(3));
         assert_eq!(declared(text, "Fish"), None);

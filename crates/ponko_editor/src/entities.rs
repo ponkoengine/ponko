@@ -11,6 +11,7 @@ use ponko::prelude::*;
 use ponko::{d2, d3};
 use serde_json::{Value, json};
 
+use crate::about;
 use crate::document::{Document, Entity, Id, LINKS, Tx, words};
 use crate::level::Level;
 use crate::schema::Catalog;
@@ -146,7 +147,7 @@ pub fn copy(level: &Level) -> Option<String> {
     let entities: Vec<Value> = list
         .iter()
         .filter_map(|&id| {
-            let mut components = doc.entity(id)?.components.clone();
+            let Entity { mut components, extra } = (**doc.entity(id)?).clone();
             // Where it is in the world: pasted without its parent it stays
             // there.
             if let Some(at) = transform::world_2d(doc, id) {
@@ -155,7 +156,11 @@ pub fn copy(level: &Level) -> Option<String> {
             if let Some(at) = transform::world_3d(doc, id) {
                 components.insert("Transform3D".into(), transform::write_3d(&at));
             }
-            Some(json!({ "entity": id, "components": components }))
+            // An instance of a prefab says so beside its components.
+            let mut entry = extra;
+            entry.insert("entity".into(), json!(id));
+            entry.insert("components".into(), Value::Object(components));
+            Some(Value::Object(entry))
         })
         .collect();
     Some(crate::json::write(&json!({
@@ -174,7 +179,7 @@ fn with_children(doc: &Document, ids: &[Id]) -> Vec<Id> {
 
 /// Adds the entities of clipboard text `text`; whether it held any.
 pub fn paste(level: &mut Level, catalog: &Catalog, text: &str) -> bool {
-    let Ok(value) = serde_json::from_str::<Value>(text) else {
+    let Ok(mut value) = serde_json::from_str::<Value>(text) else {
         return false;
     };
     if let Some((name, value)) = component_text(text) {
@@ -183,12 +188,20 @@ pub fn paste(level: &mut Level, catalog: &Catalog, text: &str) -> bool {
     if value["format"] != "ponko-entities" {
         return false;
     }
-    let list: Vec<(Id, Entity)> = value["entities"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|e| Some((e["entity"].as_u64()?, Entity::new(e["components"].clone()))))
-        .collect();
+    let entry = |entry: &mut Value| {
+        let mut extra = std::mem::take(entry.as_object_mut()?);
+        let id = extra.remove("entity")?.as_u64()?;
+        let components = extra.remove("components").unwrap_or_default();
+        Some((
+            id,
+            Entity {
+                extra,
+                ..Entity::new(components)
+            },
+        ))
+    };
+    let list = value["entities"].as_array_mut();
+    let list: Vec<(Id, Entity)> = list.into_iter().flatten().filter_map(entry).collect();
     // In another level the ids of what wasn't copied are strangers'.
     let home = value["level"] == json!(settings::key(&level.path));
     let made = insert(level, catalog, "Paste", list, None, home);
@@ -234,8 +247,77 @@ fn paste_component(level: &mut Level, name: &str, value: &Value) -> bool {
     !ids.is_empty()
 }
 
+/// The components of `entity` that are switched off: kept beside the others
+/// in its entry of the file, where the game doesn't see them.
+pub fn components_off(entity: &Entity) -> impl Iterator<Item = (&String, &Value)> {
+    let off = entity.extra.get("editor").and_then(|e| e["off"].as_object());
+    off.into_iter().flatten()
+}
+
+/// Switches component `name` of `ids` off, or on again as it was.
+pub fn switch_component(level: &mut Level, ids: &[Id], name: &str, on: bool) {
+    let verb = if on { "Switch On" } else { "Switch Off" };
+    level.doc.edit(format!("{verb} {}", about::title(name)), |tx| {
+        for &id in ids {
+            let off = |(of, value): (&String, &Value)| (of == name).then(|| value.clone());
+            let kept = tx.doc().entity(id).and_then(|e| components_off(e).find_map(off));
+            let there = tx.doc().component(id, name).cloned();
+            match (on, there, kept) {
+                (true, there, Some(value)) => tx.update(id, |entity| {
+                    forget_off(entity, name);
+                    if there.is_none() {
+                        entity.components.insert(name.to_string(), value);
+                    }
+                }),
+                (false, Some(value), _) => tx.update(id, |entity| {
+                    entity.components.remove(name);
+                    let editor = entity.extra.entry("editor").or_insert_with(|| json!({}));
+                    editor["off"][name] = value;
+                }),
+                _ => {}
+            }
+        }
+    });
+}
+
+/// Throws the switched off component `name` away.
+pub fn forget_off(entity: &mut Entity, name: &str) {
+    let Some(editor) = entity.extra.get_mut("editor").and_then(Value::as_object_mut) else {
+        return;
+    };
+    if let Some(off) = editor.get_mut("off").and_then(Value::as_object_mut) {
+        off.remove(name);
+        if off.is_empty() {
+            editor.remove("off");
+        }
+    }
+    if editor.is_empty() {
+        entity.extra.remove("editor");
+    }
+}
+
+/// Gives the selected entities component `name` as a new one is, and what
+/// comes along with it, where they don't have it yet.
+pub fn add_component(level: &mut Level, catalog: &Catalog, name: &str) {
+    let ids = level.selection.ids().to_vec();
+    let mut new = Vec::new();
+    for &id in &ids {
+        for name in about::with(name).iter().copied().chain([name]) {
+            if level.doc.component(id, name).is_none() {
+                new.push((id, name, new_component(level, catalog, id, name)));
+            }
+        }
+    }
+    level.doc.edit(format!("Add {}", about::title(name)), |tx| {
+        for (id, name, value) in new {
+            tx.set(id, name, value);
+            tx.update(id, |entity| forget_off(entity, name));
+        }
+    });
+}
+
 /// What component `name` starts as on `id`: as large as what that shows.
-pub fn new_component(level: &mut Level, catalog: &Catalog, id: Id, name: &str) -> Value {
+pub fn new_component(level: &Level, catalog: &Catalog, id: Id, name: &str) -> Value {
     let mut value = catalog.new_value(name);
     if value.is_null() && catalog.get(name).is_none_or(|c| c.default.is_none()) {
         return json!({});
@@ -726,5 +808,66 @@ mod tests {
         assert_eq!(parent(3), Some(4), "as it was");
         assert_eq!(transform::world_2d(&car.doc, id).unwrap().position.x, 3.0);
         assert_eq!(transform::world_2d(&car.doc, 2).unwrap().position.x, 4.0);
+    }
+
+    #[test]
+    fn a_copied_instance_stays_one() {
+        let mut level = level("a.json", &[json!({ "Transform2D": at(5.0) })]);
+        let id = level.doc.ids()[0];
+        let extra = json!({ "prefab": "crab.json", "remove": ["Sprite"], "parts": { "3": { "gone": true } } });
+        level.doc.edit("Link", |tx| {
+            let mut entity = (**tx.doc().entity(id).unwrap()).clone();
+            entity.extra = extra.as_object().unwrap().clone();
+            tx.despawn(&[id]);
+            tx.spawn(entity, None);
+        });
+        level.selection.set([level.doc.ids()[0]]);
+        let text = copy(&level).unwrap();
+        assert!(paste(&mut level, &Catalog::default(), &text));
+        let copy = level.doc.entity(level.selection.primary().unwrap()).unwrap();
+        assert_eq!(json!(copy.extra), extra);
+        assert_eq!(copy.get("Transform2D").unwrap()["position"], json!([5.0, 0.0]));
+    }
+
+    #[test]
+    fn a_component_switched_off_is_out_of_the_game_until_it_is_switched_on() {
+        let body = json!({ "kind": "Fixed" });
+        let mut level = level(
+            "a.json",
+            &[json!({ "RigidBody": body, "Transform2D": at(0.0) }), json!({})],
+        );
+        let ids = level.doc.ids().to_vec();
+        switch_component(&mut level, &ids, "RigidBody", false);
+        let entity = level.doc.entity(ids[0]).unwrap();
+        assert!(!entity.has("RigidBody"));
+        assert_eq!(components_off(entity).count(), 1);
+        assert_eq!(components_off(level.doc.entity(ids[1]).unwrap()).count(), 0);
+        switch_component(&mut level, &ids, "RigidBody", true);
+        let entity = level.doc.entity(ids[0]).unwrap();
+        assert_eq!(entity.get("RigidBody"), Some(&body));
+        assert!(entity.extra.is_empty());
+        assert!(!level.doc.entity(ids[1]).unwrap().has("RigidBody"));
+    }
+
+    #[test]
+    fn a_body_brings_a_collider_and_keeps_the_one_there_is() {
+        let mut catalog = Catalog::default();
+        catalog.add(&crate::stage::components(), false);
+        let round = json!({ "shape": { "Circle": { "radius": 3.0 } } });
+        let mut level = level(
+            "a.json",
+            &[json!({ "Collider": round }), json!({ "Transform2D": at(0.0) })],
+        );
+        let ids = level.doc.ids().to_vec();
+        level.selection.set(ids.iter().copied());
+        add_component(&mut level, &catalog, "RigidBody");
+        assert_eq!(level.doc.component(ids[0], "Collider"), Some(&round));
+        assert_eq!(
+            level.doc.component(ids[1], "Collider").unwrap()["shape"],
+            json!({ "Rect": { "size": [32.0, 32.0] } })
+        );
+        assert!(ids.iter().all(|&id| level.doc.component(id, "RigidBody").is_some()));
+        level.doc.undo();
+        assert!(level.doc.component(ids[1], "Collider").is_none());
     }
 }

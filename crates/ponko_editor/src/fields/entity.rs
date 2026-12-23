@@ -75,7 +75,9 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     if let Some(got) = got {
         to = Some(Some(got));
     }
-    let is_picking = ui.data(|d| d.get_temp::<Picking>(state())).is_some_and(|p| p.field == id);
+    let is_picking = ui
+        .data(|d| d.get_temp::<Picking>(state()))
+        .is_some_and(|p| p.field == id);
     ui.spacing_mut().item_spacing.x = 2.0;
     // A row of a list is taken out whole.
     let clears = now.is_some() && field.name().parse::<usize>().is_err();
@@ -84,7 +86,7 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let (rect, response) = super::field_button(ui, width.max(40.0), is_picking);
     let label = |id: document::Id| doc.map_or_else(|| format!("Entity {id}"), |doc| doc.label(id));
     let (icon, icon_color, text, color) = match (now, &there) {
-        _ if is_picking => (icons::CROSSHAIR, t.accent, "Click one in the view".to_string(), t.text),
+        _ if is_picking => (icons::CROSSHAIR, t.accent, "Pick one…".to_string(), t.text),
         (None, _) => (icons::CIRCLE_DASHED, t.text_faint, "Nobody".to_string(), t.text_faint),
         (Some(now), Some(entity)) => {
             let (icon, look) = entities::icon(entity);
@@ -96,8 +98,13 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let info = egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), &text);
     response.widget_info(|| info.clone());
     let at = pos2(rect.left() + 13.0, rect.center().y);
-    ui.painter()
-        .text(at, Align2::CENTER_CENTER, icon, theme::regular(size::ICON - 1.0), icon_color);
+    ui.painter().text(
+        at,
+        Align2::CENTER_CENTER,
+        icon,
+        theme::regular(size::ICON - 1.0),
+        icon_color,
+    );
     let inside = Rect::from_min_max(pos2(rect.left() + 26.0, rect.top()), rect.max - Vec2::new(20.0, 0.0));
     field_text(ui, inside, &text, color);
     pick::caret(ui, rect);
@@ -139,8 +146,16 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
             list_id,
             List {
                 count: ids.len() + none,
-                now: now.and_then(|now| ids.iter().position(|id| *id == now)).map(|i| i + none),
-                name: &|i| if i < none { "Nobody".into() } else { doc.label(ids[i - none]) },
+                now: now
+                    .and_then(|now| ids.iter().position(|id| *id == now))
+                    .map(|i| i + none),
+                name: &|i| {
+                    if i < none {
+                        "Nobody".into()
+                    } else {
+                        doc.label(ids[i - none])
+                    }
+                },
                 about: &|i| {
                     let up = i.checked_sub(none).and_then(|i| doc.entity(ids[i])?.parent());
                     up.map_or_else(String::new, |up| format!("in {}", doc.label(up)))
@@ -151,8 +166,13 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
                         let (icon, look) = entities::icon(entity);
                         (icon, look.color(&t))
                     });
-                    ui.painter()
-                        .text(at.center(), Align2::CENTER_CENTER, icon, theme::regular(size::ICON), color);
+                    ui.painter().text(
+                        at.center(),
+                        Align2::CENTER_CENTER,
+                        icon,
+                        theme::regular(size::ICON),
+                        color,
+                    );
                 }),
             },
         );

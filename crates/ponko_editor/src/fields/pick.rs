@@ -131,7 +131,8 @@ fn contents(ui: &mut Ui, kept: Id, list: &mut List) -> Option<usize> {
                 now.at = at;
             }
             if at == now.at {
-                ui.painter().rect_filled(rect, CornerRadius::same(space::ROUND), t.active);
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::same(space::ROUND), t.active);
             }
             let mut left = rect.left() + space::M;
             if let Some(icon) = &mut list.icon {
@@ -140,9 +141,9 @@ fn contents(ui: &mut Ui, kept: Id, list: &mut List) -> Option<usize> {
                 left = tile.right() + space::M;
             }
             let end = rect.right() - if on { 22.0 } else { space::M };
-            let painter = ui.painter().with_clip_rect(
-                Rect::from_min_max(rect.min, pos2(end, rect.bottom())).intersect(ui.clip_rect()),
-            );
+            let painter = ui
+                .painter()
+                .with_clip_rect(Rect::from_min_max(rect.min, pos2(end, rect.bottom())).intersect(ui.clip_rect()));
             let middle = rect.center().y;
             let text = painter.text(
                 pos2(left, middle),
@@ -182,7 +183,10 @@ pub fn head(ui: &mut Ui, width: f32, text: &str, dim: bool) -> Response {
     let (rect, response) = super::field_button(ui, width, false);
     let info = egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), text);
     response.widget_info(|| info.clone());
-    let inside = Rect::from_min_max(pos2(rect.left() + 8.0, rect.top()), pos2(rect.right() - 20.0, rect.bottom()));
+    let inside = Rect::from_min_max(
+        pos2(rect.left() + 8.0, rect.top()),
+        pos2(rect.right() - 20.0, rect.bottom()),
+    );
     super::field_text(ui, inside, text, if dim { t.text_faint } else { t.text });
     caret(ui, rect);
     response

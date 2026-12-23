@@ -12,6 +12,7 @@ use eframe::egui::{
 use serde_json::{Map, Value};
 
 use super::{Panel, PanelDef, Place};
+use crate::about::{icon, title};
 use crate::document::{Document, Id, Tx, words};
 use crate::editor::{Editor, Request};
 use crate::fields::{self, Ask, Env, Field, Kept};
@@ -66,6 +67,8 @@ struct Shown {
     sections: Vec<Section>,
     /// Components only some of the selected have, and how many do.
     some: Vec<(String, usize)>,
+    /// Components switched off in at least one of them.
+    off: BTreeSet<String>,
     size: [f32; 3],
     model: Option<String>,
     /// The sound that is playing.
@@ -92,6 +95,10 @@ enum Do {
     Reset(String),
     Copy(String),
     Paste,
+    /// Switch it off, or on again.
+    Switch(String, bool),
+    /// Throw away what is switched off.
+    Forget(String),
     /// The first goes to where the second is.
     Move(String, String),
 }
@@ -154,6 +161,7 @@ impl Inspector {
                 return;
             }
             if words.is_empty() {
+                self.switched_off(ui, &mut todo);
                 self.some_have(ui, level);
                 ui.add_space(space::L);
                 add_buttons(ui, editor, level, &mut todo);
@@ -254,14 +262,7 @@ impl Inspector {
     }
 
     /// The fields somebody wants at the top, of those that are here.
-    fn pinned(
-        &mut self,
-        ui: &mut Ui,
-        editor: &mut Editor,
-        level: &mut Level,
-        kept: &mut Kept,
-        asks: &mut Vec<Ask>,
-    ) {
+    fn pinned(&mut self, ui: &mut Ui, editor: &mut Editor, level: &mut Level, kept: &mut Kept, asks: &mut Vec<Ask>) {
         if kept.pinned.is_empty() || !self.search.is_empty() {
             return;
         }
@@ -294,7 +295,9 @@ impl Inspector {
                     env.line_up(ui);
                     let mut field = Field::new(&section.name, &schema, base.as_ref(), &mut env);
                     field.path = path.to_string();
-                    let changed = ui.push_id(("pinned", at), |ui| fields::show(ui, &mut field, slot)).inner;
+                    let changed = ui
+                        .push_id(("pinned", at), |ui| fields::show(ui, &mut field, slot))
+                        .inner;
                     let cancel = env.cancel;
                     asks.append(&mut env.asks);
                     write_back(level, section, changed, cancel, kept.world_place);
@@ -407,8 +410,13 @@ impl Inspector {
         ui.painter().text(at(14.0), middle, caret, small, t.text_faint);
         let color = if section.from_game { t.accent } else { t.text_dim };
         let font = theme::regular(size::ICON);
-        ui.painter()
-            .text(at(33.0), middle, icon(section), font.clone(), color);
+        ui.painter().text(
+            at(33.0),
+            middle,
+            icon(&section.name, section.from_game),
+            font.clone(),
+            color,
+        );
         let left = at(48.0);
         let text = ui
             .painter()
@@ -441,7 +449,10 @@ impl Inspector {
         let dots = widgets::icon_button(&mut corner, icons::DOTS_THREE, false, "");
         let info = egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Menu of {title}"));
         dots.widget_info(|| info.clone());
-        let changed = section.base.as_ref().is_some_and(|b| fields::differs(b, &section.value));
+        let changed = section
+            .base
+            .as_ref()
+            .is_some_and(|b| fields::differs(b, &section.value));
         if changed && (hot || dots.has_focus()) {
             let back = menu.translate(Vec2::new(-26.0, 0.0));
             let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(back).id_salt(("reset", name)));
@@ -457,6 +468,41 @@ impl Inspector {
         head
     }
 
+    /// The components that are switched off: a click brings them back.
+    fn switched_off(&self, ui: &mut Ui, todo: &mut Option<Do>) {
+        let t = theme(ui);
+        for name in &self.shown.off {
+            let title = title(name);
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
+            ui.painter()
+                .hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, t.raised));
+            let font = theme::regular(size::ICON);
+            let at = |x: f32| pos2(rect.left() + x, rect.center().y);
+            ui.painter()
+                .text(at(33.0), Align2::CENTER_CENTER, icons::POWER, font, t.text_faint);
+            let font = theme::regular(size::BODY);
+            ui.painter()
+                .text(at(48.0), Align2::LEFT_CENTER, &title, font, t.text_faint);
+            let inside = Rect::from_min_max(rect.min, rect.max - Vec2::new(6.0, 0.0));
+            let layout = egui::Layout::right_to_left(egui::Align::Center);
+            let place = egui::UiBuilder::new()
+                .max_rect(inside)
+                .layout(layout)
+                .id_salt(("off", name));
+            let mut ui = ui.new_child(place);
+            if widgets::icon_button(&mut ui, icons::TRASH, false, "Remove it for good").clicked() {
+                *todo = Some(Do::Forget(name.clone()));
+            }
+            let on = widgets::small_button(&mut ui, "Switch on");
+            if on
+                .on_hover_text("It is kept here as it was, but the game doesn't see it")
+                .clicked()
+            {
+                *todo = Some(Do::Switch(name.clone(), true));
+            }
+        }
+    }
+
     /// Says which components only some of the selected have.
     fn some_have(&self, ui: &mut Ui, level: &Level) {
         if self.shown.some.is_empty() {
@@ -465,7 +511,11 @@ impl Inspector {
         let t = theme(ui);
         ui.add_space(space::M);
         body(ui, |ui| {
-            ui.label(RichText::new("Only some of them have").size(size::SMALL).color(t.text_faint));
+            ui.label(
+                RichText::new("Only some of them have")
+                    .size(size::SMALL)
+                    .color(t.text_faint),
+            );
             let count = level.selection.len();
             for (name, have) in &self.shown.some {
                 let text = format!("{}   {have} of {count}", title(name));
@@ -492,6 +542,12 @@ impl Inspector {
                     }
                 });
             }
+            Do::Switch(name, on) => entities::switch_component(level, &ids, &name, on),
+            Do::Forget(name) => level.doc.edit(format!("Remove {}", title(&name)), |tx| {
+                for &id in &ids {
+                    tx.update(id, |entity| entities::forget_off(entity, &name));
+                }
+            }),
             Do::Copy(name) => {
                 let Some(id) = level.selection.primary() else { return };
                 if let Some(text) = entities::copy_component(&level.doc, id, &name) {
@@ -607,8 +663,7 @@ fn heading(ui: &mut Ui, icon: &str, text: &str) {
     ui.painter()
         .text(at(17.0), Align2::CENTER_CENTER, icon, font, t.text_faint);
     let font = theme::medium(size::SMALL);
-    ui.painter()
-        .text(at(30.0), Align2::LEFT_CENTER, text, font, t.text_dim);
+    ui.painter().text(at(30.0), Align2::LEFT_CENTER, text, font, t.text_dim);
 }
 
 /// The place for the fields of a section.
@@ -651,14 +706,26 @@ fn seen_from(ui: &mut Ui, level: &Level, kept: &mut Kept) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = space::S;
         ui.add_space(14.0);
-        let text = if kept.world_place { "In the world".to_string() } else { format!("Seen from {label}") };
-        let other = if kept.world_place { "From its parent" } else { "In the world" };
+        let text = if kept.world_place {
+            "In the world".to_string()
+        } else {
+            format!("Seen from {label}")
+        };
+        let other = if kept.world_place {
+            "From its parent"
+        } else {
+            "In the world"
+        };
         let room = ui.available_width() - 100.0;
         let text = RichText::new(text).size(size::SMALL).color(t.text_faint);
-        ui.allocate_ui_with_layout(Vec2::new(room, space::ROW - 4.0), Layout::left_to_right(Align::Center), |ui| {
-            ui.set_min_width(room);
-            ui.add(egui::Label::new(text).truncate());
-        });
+        ui.allocate_ui_with_layout(
+            Vec2::new(room, space::ROW - 4.0),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.set_min_width(room);
+                ui.add(egui::Label::new(text).truncate());
+            },
+        );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if widgets::small_button(ui, other)
                 .on_hover_text("Shows its place the other way; it stays where it is")
@@ -682,8 +749,15 @@ fn section_menu(ui: &mut Ui, name: &str, changed: bool, clip: bool, todo: &mut O
     let own = || name.to_string();
     item(ui, icons::COPY, "Copy Component", true, Do::Copy(own()));
     item(ui, icons::CLIPBOARD, "Paste Values", clip, Do::Paste);
-    item(ui, icons::ARROW_COUNTER_CLOCKWISE, "Reset to Defaults", changed, Do::Reset(own()));
+    item(
+        ui,
+        icons::ARROW_COUNTER_CLOCKWISE,
+        "Reset to Defaults",
+        changed,
+        Do::Reset(own()),
+    );
     ui.separator();
+    item(ui, icons::POWER, "Switch Off", !fixed, Do::Switch(own(), false));
     item(ui, icons::TRASH, "Remove", !fixed, Do::Remove(own()));
 }
 
@@ -771,8 +845,14 @@ impl Shown {
         (self.size, self.model) = entities::size_of(level, id);
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for &other in &ids {
-            let Some(entity) = level.doc.entity(other) else { continue };
-            for name in entity.components.keys().filter(|name| !INTERNAL.contains(&name.as_str())) {
+            let Some(entity) = level.doc.entity(other) else {
+                continue;
+            };
+            for name in entity
+                .components
+                .keys()
+                .filter(|name| !INTERNAL.contains(&name.as_str()))
+            {
                 match counts.get_mut(name) {
                     Some(count) => *count += 1,
                     None => {
@@ -781,6 +861,10 @@ impl Shown {
                 }
             }
         }
+        let entities = ids.iter().filter_map(|&id| level.doc.entity(id));
+        self.off = entities
+            .flat_map(|e| entities::components_off(e).map(|(name, _)| name.clone()))
+            .collect();
         let all = |count: usize| count == ids.len();
         self.some = counts
             .iter()
@@ -788,7 +872,11 @@ impl Shown {
             .map(|(name, count)| (name.clone(), *count))
             .collect();
         let order = &editor.workspace.fields.order;
-        let mut names: Vec<String> = counts.into_iter().filter(|(_, n)| all(*n)).map(|(name, _)| name).collect();
+        let mut names: Vec<String> = counts
+            .into_iter()
+            .filter(|(_, n)| all(*n))
+            .map(|(name, _)| name)
+            .collect();
         names.sort_by_key(|name| {
             let placed = order.iter().position(|o| o == name).unwrap_or(usize::MAX);
             (placed, rank(&editor.catalog, name), name.clone())
@@ -874,32 +962,6 @@ fn rank(catalog: &Catalog, name: &str) -> usize {
     }
 }
 
-/// What a component is called: which of the two worlds it is in is plain
-/// from the entity.
-fn title(name: &str) -> String {
-    words(name.strip_suffix("2D").or_else(|| name.strip_suffix("3D")).unwrap_or(name))
-}
-
-fn icon(section: &Section) -> &'static str {
-    let has = |part: &str| section.name.contains(part);
-    match section.name.as_str() {
-        "Transform2D" | "Transform3D" => icons::ARROWS_OUT_CARDINAL,
-        "Sprite" => icons::IMAGE,
-        "Model" => icons::CUBE,
-        _ if section.from_game => icons::GAME_CONTROLLER,
-        _ if has("Light") => icons::LIGHTBULB,
-        _ if has("Particle") => icons::SPARKLE,
-        _ if has("Collider") => icons::BOUNDING_BOX,
-        _ if has("Animat") => icons::FILM_STRIP,
-        _ if has("Material") => icons::PALETTE,
-        _ if has("Sound") || has("Audio") => icons::SPEAKER_HIGH,
-        _ if has("Joint") || has("Attach") => icons::LINK,
-        _ if has("RigidBody") || has("Velocity") => icons::GAUGE,
-        _ if has("Layers") => icons::STACK,
-        _ => icons::PUZZLE_PIECE,
-    }
-}
-
 /// The place of something attached, in the world or from its parent; `None`
 /// for other components, and for what isn't attached.
 fn place(doc: &Document, id: Id, name: &str, world: bool) -> Option<Value> {
@@ -933,9 +995,7 @@ fn over(mut base: Value, top: &Value) -> Value {
     match (&mut base, top) {
         // Another shape than the engine still has: nothing of the old one
         // is left.
-        (Value::Object(old), Value::Object(top))
-            if top.len() == 1 && old.len() == 1 && old.keys().ne(top.keys()) =>
-        {
+        (Value::Object(old), Value::Object(top)) if top.len() == 1 && old.len() == 1 && old.keys().ne(top.keys()) => {
             return Value::Object(top.clone());
         }
         (Value::Object(base), Value::Object(top)) => {

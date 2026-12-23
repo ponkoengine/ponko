@@ -57,7 +57,11 @@ pub fn counts(schema: &Value, name: &str) -> bool {
         return false;
     }
     let fields = schema["properties"].as_object();
-    fields.is_some_and(|fields| fields.keys().any(|list| count_of(schema, list).as_deref() == Some(name)))
+    fields.is_some_and(|fields| {
+        fields
+            .keys()
+            .any(|list| count_of(schema, list).as_deref() == Some(name))
+    })
 }
 
 /// Shows list `name` of `object`, of which only the first `count` rows are
@@ -136,14 +140,20 @@ fn count_text(n: usize) -> String {
 /// The right side of a list's own line: how many, and one more.
 fn head(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let t = theme(ui);
-    let count = value.as_array().map_or_else(|| value.as_object().map_or(0, Map::len), Vec::len);
+    let count = value
+        .as_array()
+        .map_or_else(|| value.as_object().map_or(0, Map::len), Vec::len);
     let most = field.schema["maxItems"].as_u64().map_or(usize::MAX, |n| n as usize);
     let free = is_free(field.schema) && !field.fixed;
     let mut add = false;
     let size = Vec2::new(ui.available_width(), space::ROW);
     ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
         if free {
-            let hint = if count < most { "Add one" } else { "It has room for no more" };
+            let hint = if count < most {
+                "Add one"
+            } else {
+                "It has room for no more"
+            };
             let button = |ui: &mut Ui| widgets::icon_button(ui, icons::PLUS, false, hint);
             add = ui.add_enabled_ui(count < most, button).inner.clicked();
         }
@@ -241,7 +251,9 @@ fn list_rows(ui: &mut Ui, id: Id, field: &mut Field, items: &mut Vec<Value>) -> 
     ui.spacing_mut().item_spacing.y = 0.0;
     let gap = space::S;
     let clip = ui.clip_rect().expand(40.0);
-    let carried = ui.data(|d| d.get_temp::<Carried>(Id::unique("carried row"))).filter(|c| c.0 == id);
+    let carried = ui
+        .data(|d| d.get_temp::<Carried>(Id::unique("carried row")))
+        .filter(|c| c.0 == id);
     let pointer = ui.input(|i| i.pointer.interact_pos());
     let first = ui.cursor().top();
     let (mut skipped, mut top) = (0.0, first);
@@ -461,8 +473,13 @@ fn handle(ui: &mut Ui, list: Id, i: usize, ask: &mut Option<Do>) {
         _ => t.text_faint.gamma_multiply(0.7),
     };
     let font = theme::regular(size::BODY);
-    ui.painter()
-        .text(rect.center(), Align2::CENTER_CENTER, icons::DOTS_SIX_VERTICAL, font, color);
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        icons::DOTS_SIX_VERTICAL,
+        font,
+        color,
+    );
     response
         .on_hover_cursor(CursorIcon::Grab)
         .on_hover_text("Drag to sort. Right click for more.");
@@ -473,8 +490,13 @@ fn remove_button(ui: &mut Ui, hint: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(22.0, space::ROW), Sense::CLICK);
     let color = if response.hovered() { t.text } else { t.text_faint };
     let font = theme::regular(size::SMALL);
-    ui.painter()
-        .text(rect.center() + Vec2::new(2.0, 0.0), Align2::CENTER_CENTER, icons::X, font, color);
+    ui.painter().text(
+        rect.center() + Vec2::new(2.0, 0.0),
+        Align2::CENTER_CENTER,
+        icons::X,
+        font,
+        color,
+    );
     response.on_hover_text(hint).clicked()
 }
 

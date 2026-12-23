@@ -74,7 +74,13 @@ impl Number {
     /// The number described by `schema`; notes it lacks are looked for in
     /// `around`, the list it is in.
     pub fn of(schema: &Value, around: &Value) -> Self {
-        let note = |key: &str| if schema[key].is_null() { &around[key] } else { &schema[key] };
+        let note = |key: &str| {
+            if schema[key].is_null() {
+                &around[key]
+            } else {
+                &schema[key]
+            }
+        };
         let limit = |key: &str| note(key).as_f64();
         let (least, most) = (limit("minimum"), limit("maximum"));
         let range = note("x-ponko-range");
@@ -271,8 +277,10 @@ pub fn edit(ui: &mut Ui, salt: usize, width: f32, number: &Number, env: &mut Env
             (None, true) => Edge::Hover,
             (None, false) => Edge::Plain,
         };
-        frame(ui, rect, number, Some(shown).filter(|_| !number.mixed), edge);
-        paint(ui, inside, number, shown, refused.as_ref());
+        frame(ui, rect, number, (!number.mixed).then_some(shown), edge);
+        if paint(ui, inside, number, shown, refused.as_ref()) {
+            response = response.on_hover_text(format!("{}{}", full(number, shown), number.unit));
+        }
         if response.clicked() {
             ui.memory_mut(|m| m.request_focus(id));
         }
@@ -463,19 +471,28 @@ fn frame(ui: &Ui, rect: Rect, number: &Number, slider: Option<f64>, edge: Edge) 
         let x = rect.left() + rect.width() * part;
         let bar = Rect::from_min_max(rect.min, pos2(x, rect.bottom()));
         // Clipped, so its corners are those of the field.
-        painter.with_clip_rect(bar.intersect(ui.clip_rect())).rect_filled(rect, round, t.active);
-        let end = Rect::from_min_max(pos2((x - 2.0).max(rect.left()), rect.top()), pos2(x.max(rect.left() + 2.0), rect.bottom()));
-        painter.with_clip_rect(end.intersect(ui.clip_rect())).rect_filled(rect, round, t.text_faint);
+        painter
+            .with_clip_rect(bar.intersect(ui.clip_rect()))
+            .rect_filled(rect, round, t.active);
+        let end = Rect::from_min_max(
+            pos2((x - 2.0).max(rect.left()), rect.top()),
+            pos2(x.max(rect.left() + 2.0), rect.bottom()),
+        );
+        painter
+            .with_clip_rect(end.intersect(ui.clip_rect()))
+            .rect_filled(rect, round, t.text_faint);
     }
     if let Some((letter, color)) = number.tag {
         let tag = Rect::from_min_size(rect.min, Vec2::new(16.0, rect.height()));
-        let left = CornerRadius {
-            ne: 0,
-            se: 0,
-            ..round
-        };
+        let left = CornerRadius { ne: 0, se: 0, ..round };
         painter.rect_filled(tag, left, color.gamma_multiply(0.22));
-        painter.text(tag.center(), Align2::CENTER_CENTER, letter, theme::medium(size::SMALL - 1.0), color);
+        painter.text(
+            tag.center(),
+            Align2::CENTER_CENTER,
+            letter,
+            theme::medium(size::SMALL - 1.0),
+            color,
+        );
     }
     let line = match edge {
         Edge::Plain => Stroke::new(1.0, t.line),
@@ -486,29 +503,53 @@ fn frame(ui: &Ui, rect: Rect, number: &Number, slider: Option<f64>, edge: Edge) 
     painter.rect_stroke(rect, round, line, StrokeKind::Inside);
 }
 
-fn paint(ui: &Ui, rect: Rect, number: &Number, shown: f64, refused: Option<&Typing>) {
+/// Draws the number; whether it is shown shorter than it is for want of
+/// room.
+fn paint(ui: &Ui, rect: Rect, number: &Number, shown: f64, refused: Option<&Typing>) -> bool {
     let t = theme(ui);
-    let painter = ui.painter().with_clip_rect(rect.shrink2(Vec2::new(2.0, 0.0)).intersect(ui.clip_rect()));
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     let left = rect.left() + if number.tag.is_some() { 5.0 } else { 8.0 };
-    let font = theme::regular(size::BODY);
+    let room = rect.right() - 3.0 - left;
+    let line = |text: String, font: egui::FontId, color| painter.layout_no_wrap(text, font, color);
+    let whole = short(shown);
     let (text, color) = match refused {
         Some(typing) => (typing.text.clone(), t.error),
         None if number.mixed => ("—".into(), t.text_dim),
-        None if ui.is_enabled() => (short(shown), t.text),
-        None => (short(shown), t.text_dim),
+        None if ui.is_enabled() => (whole.clone(), t.text),
+        None => (whole.clone(), t.text_dim),
     };
-    let text = painter.text(pos2(left, rect.center().y), Align2::LEFT_CENTER, text, font, color);
-    if !number.unit.is_empty() && !number.mixed {
-        let gap = if number.unit == "°" { 0.0 } else { 3.0 };
-        let small = if number.unit == "°" { size::BODY } else { size::SMALL };
-        painter.text(
-            pos2(text.right() + gap, rect.center().y),
-            Align2::LEFT_CENTER,
-            &number.unit,
-            theme::regular(small),
-            t.text_faint,
-        );
+    let mut galley = line(text, theme::regular(size::BODY), color);
+    let plain = refused.is_none() && !number.mixed;
+    let cut = plain && galley.size().x > room;
+    if cut {
+        // Fewer digits after the point, smaller letters, and only then an
+        // ending that says there is more.
+        let places = whole.split_once('.').map_or(0, |(_, places)| places.len());
+        let mut tries: Vec<(String, f32)> = (0..places)
+            .rev()
+            .map(|n| (format!("{shown:.n$}"), size::BODY))
+            .collect();
+        tries.push((format!("{shown:.0}"), size::SMALL));
+        for (text, size) in tries {
+            galley = line(text, theme::regular(size), color);
+            if galley.size().x <= room {
+                break;
+            }
+        }
     }
+    let middle = |galley: &egui::Galley| rect.center().y - galley.size().y / 2.0;
+    let (at, right) = (pos2(left, middle(&galley)), left + galley.size().x);
+    painter.galley(at, galley, color);
+    if plain && !number.unit.is_empty() {
+        let degrees = number.unit == "°";
+        let small = theme::regular(if degrees { size::BODY } else { size::SMALL });
+        let unit = line(number.unit.clone(), small, t.text_faint);
+        let at = pos2(right + if degrees { 0.0 } else { 3.0 }, middle(&unit));
+        if at.x + unit.size().x <= rect.right() - 1.0 {
+            painter.galley(at, unit, t.text_faint);
+        }
+    }
+    cut
 }
 
 fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
@@ -591,7 +632,8 @@ fn dial(ui: &mut Ui, number: &Number, env: &mut Env, x: &mut f64) -> bool {
     ui.painter().circle(center, 8.5, t.field, line);
     let hand = Vec2::angled(*x as f32) * 8.0;
     let color = if hot { t.accent } else { t.text_dim };
-    ui.painter().line_segment([center, center + hand], Stroke::new(1.5, color));
+    ui.painter()
+        .line_segment([center, center + hand], Stroke::new(1.5, color));
     response.on_hover_text("Turn it").on_hover_cursor(CursorIcon::Grab);
     changed
 }

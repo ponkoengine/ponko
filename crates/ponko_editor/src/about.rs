@@ -1,6 +1,8 @@
 //! What the engine's components are for, in one line, and where the list
 //! of components to add puts them.
 
+use crate::document::words;
+use crate::icons;
 use crate::schema::Component;
 use crate::view::Kind;
 
@@ -108,6 +110,7 @@ const ALL: &[About] = &[
     about("ParticleEmitter3D", "Particles", Solid, "Smoke, sparks, rain, dust", &[]),
     about("Brain", "Behaviour", Any, "Acts by itself, as a behaviour tree says", &["Blackboard"]),
     about("Blackboard", "Behaviour", Any, "What the entity knows, for its behaviour tree", &[]),
+    about("Shared", "Behaviour", Any, "The same for every player: the server decides about it", &[]),
     about("Transform2D", "More", Flat, "Where it is in a 2D level", &[]),
     about("Transform3D", "More", Solid, "Where it is in a 3D level", &[]),
 ];
@@ -134,6 +137,35 @@ pub fn help(component: &Component) -> String {
     let schema = component.schema.as_ref();
     let text = schema.and_then(|s| s["description"].as_str()).unwrap_or("");
     first_sentence(text)
+}
+
+/// What a component is called on screen.
+pub fn title(name: &str) -> String {
+    words(
+        name.strip_suffix("2D")
+            .or_else(|| name.strip_suffix("3D"))
+            .unwrap_or(name),
+    )
+}
+
+pub fn icon(name: &str, from_game: bool) -> &'static str {
+    let has = |part: &str| name.contains(part);
+    match name {
+        "Transform2D" | "Transform3D" => icons::ARROWS_OUT_CARDINAL,
+        "Sprite" => icons::IMAGE,
+        "Model" => icons::CUBE,
+        _ if from_game => icons::GAME_CONTROLLER,
+        _ if has("Light") => icons::LIGHTBULB,
+        _ if has("Particle") => icons::SPARKLE,
+        _ if has("Collider") => icons::BOUNDING_BOX,
+        _ if has("Animat") => icons::FILM_STRIP,
+        _ if has("Material") => icons::PALETTE,
+        _ if has("Sound") || has("Audio") => icons::SPEAKER_HIGH,
+        _ if has("Joint") || has("Attach") => icons::LINK,
+        _ if has("RigidBody") || has("Velocity") => icons::GAUGE,
+        _ if has("Layers") => icons::STACK,
+        _ => icons::PUZZLE_PIECE,
+    }
 }
 
 /// What comes along with component `name` on an entity that doesn't have it.
@@ -175,7 +207,10 @@ mod tests {
 
     #[test]
     fn help_is_one_sentence() {
-        assert_eq!(first_sentence("How a crab\nwalks. Sideways.\n\nMore."), "How a crab walks");
+        assert_eq!(
+            first_sentence("How a crab\nwalks. Sideways.\n\nMore."),
+            "How a crab walks"
+        );
         assert_eq!(first_sentence(""), "");
     }
 }

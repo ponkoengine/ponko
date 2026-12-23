@@ -64,7 +64,10 @@ fn show(ui: &mut Ui, _: &mut Field, value: &mut Value) -> bool {
     let (rect, response) = super::field_button(ui, width, false);
     let info = egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), text(bits));
     response.widget_info(|| info.clone());
-    let inside = Rect::from_min_max(pos2(rect.left() + 8.0, rect.top()), pos2(rect.right() - 20.0, rect.bottom()));
+    let inside = Rect::from_min_max(
+        pos2(rect.left() + 8.0, rect.top()),
+        pos2(rect.right() - 20.0, rect.bottom()),
+    );
     field_text(ui, inside, &text(bits), t.text);
     pick::caret(ui, rect);
     Popup::menu(&response)
@@ -93,8 +96,13 @@ fn show(ui: &mut Ui, _: &mut Field, value: &mut Value) -> bool {
                     ui.painter()
                         .rect(rect, round, fill, Stroke::new(1.0, line), StrokeKind::Inside);
                     let color = if on { t.text } else { t.text_dim };
-                    ui.painter()
-                        .text(rect.center(), Align2::CENTER_CENTER, name, theme::regular(size::SMALL), color);
+                    ui.painter().text(
+                        rect.center(),
+                        Align2::CENTER_CENTER,
+                        name,
+                        theme::regular(size::SMALL),
+                        color,
+                    );
                     if response.clicked() {
                         bits ^= 1 << i;
                     }

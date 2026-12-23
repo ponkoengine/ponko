@@ -95,6 +95,7 @@ pub const PENCIL_SIMPLE: &str = "\u{e3b4}";
 pub const PERSON: &str = "\u{e3a8}";
 pub const PLAY: &str = "\u{e3d0}";
 pub const PLUS: &str = "\u{e3d4}";
+pub const POWER: &str = "\u{e3da}";
 pub const PUSH_PIN: &str = "\u{e3e2}";
 pub const PUZZLE_PIECE: &str = "\u{e596}";
 pub const QUESTION: &str = "\u{e3e8}";

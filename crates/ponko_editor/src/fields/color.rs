@@ -114,7 +114,10 @@ pub fn checkers(ui: &Ui, rect: Rect) {
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     painter.rect_filled(rect, 0.0, t.text_faint);
     let side = 5.0;
-    let (columns, lines) = ((rect.width() / side).ceil() as usize, (rect.height() / side).ceil() as usize);
+    let (columns, lines) = (
+        (rect.width() / side).ceil() as usize,
+        (rect.height() / side).ceil() as usize,
+    );
     for x in 0..columns {
         for y in (x % 2..lines).step_by(2) {
             let at = rect.min + Vec2::new(x as f32, y as f32) * side;
@@ -133,8 +136,12 @@ fn swatch(ui: &Ui, rect: Rect, color: Rgba, line: Stroke) {
     } else {
         ui.painter().rect_filled(rect, 0.0, opaque(color));
     }
-    ui.painter()
-        .rect_stroke(rect.expand(1.0), CornerRadius::same(space::ROUND - 1), line, StrokeKind::Middle);
+    ui.painter().rect_stroke(
+        rect.expand(1.0),
+        CornerRadius::same(space::ROUND - 1),
+        line,
+        StrokeKind::Middle,
+    );
 }
 
 fn show(ui: &mut Ui, env: &mut Env, value: &mut Value) -> bool {
@@ -428,7 +435,8 @@ fn knob(ui: &Ui, at: Pos2, color: Color32, focus: bool) {
     let t = theme(ui);
     let ring = if focus { t.accent } else { Color32::WHITE };
     ui.painter().circle(at, 6.5, color, Stroke::new(2.0, ring));
-    ui.painter().circle_stroke(at, 8.0, Stroke::new(1.0, Color32::from_black_alpha(140)));
+    ui.painter()
+        .circle_stroke(at, 8.0, Stroke::new(1.0, Color32::from_black_alpha(140)));
 }
 
 fn slider(ui: &mut Ui, width: f32, parts: usize, color: &dyn Fn(f32) -> Color32, x: &mut f32) -> bool {
@@ -488,7 +496,9 @@ fn pick(ctx: &Context, of: Id) -> Option<[f32; 3]> {
     }
     let t = theme::of(ctx);
     let window = ctx.content_rect();
-    let area = egui::Area::new(of.with("pipette")).order(Order::Tooltip).fixed_pos(window.min);
+    let area = egui::Area::new(of.with("pipette"))
+        .order(Order::Tooltip)
+        .fixed_pos(window.min);
     let picked = area
         .show(ctx, |ui| {
             let response = ui.allocate_response(window.size(), Sense::click());
@@ -523,14 +533,18 @@ fn pick(ctx: &Context, of: Id) -> Option<[f32; 3]> {
             let middle = Rect::from_center_size(frame.center(), Vec2::splat(side));
             let line = Stroke::new(1.0, t.accent);
             ui.painter().rect_stroke(middle, 0.0, line, StrokeKind::Outside);
-            ui.painter().rect_stroke(frame, 2.0, Stroke::new(2.0, t.raised), StrokeKind::Outside);
+            ui.painter()
+                .rect_stroke(frame, 2.0, Stroke::new(2.0, t.raised), StrokeKind::Outside);
             let [r, g, b, _] = color.to_array().map(|c| f32::from(c) / 255.0);
             let label = Rect::from_min_size(frame.left_bottom() + Vec2::new(0.0, 2.0), Vec2::new(glass.x, 20.0));
             ui.painter().rect_filled(label, 2.0, t.raised);
             let code = hex([r, g, b, 1.0]);
             ui.painter()
                 .text(label.center(), Align2::CENTER_CENTER, code, theme::mono(11.0), t.text);
-            response.on_hover_cursor(CursorIcon::Crosshair).clicked().then_some([r, g, b])
+            response
+                .on_hover_cursor(CursorIcon::Crosshair)
+                .clicked()
+                .then_some([r, g, b])
         })
         .inner;
     if picked.is_some() {
@@ -555,9 +569,18 @@ mod tests {
 
     #[test]
     fn a_colour_comes_back_from_its_hue() {
-        for color in [[1.0, 0.5, 0.0], [0.2, 0.9, 0.4], [0.1, 0.2, 0.8], [0.5, 0.5, 0.5], [0.0; 3]] {
+        for color in [
+            [1.0, 0.5, 0.0],
+            [0.2, 0.9, 0.4],
+            [0.1, 0.2, 0.8],
+            [0.5, 0.5, 0.5],
+            [0.0; 3],
+        ] {
             let again = from_hsv(to_hsv(color));
-            assert!(again.iter().zip(color).all(|(a, b)| (a - b).abs() < 1e-4), "{color:?} {again:?}");
+            assert!(
+                again.iter().zip(color).all(|(a, b)| (a - b).abs() < 1e-4),
+                "{color:?} {again:?}"
+            );
         }
     }
 

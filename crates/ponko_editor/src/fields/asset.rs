@@ -51,6 +51,8 @@ fn kind(field: &Field) -> Option<AssetKind> {
         Some(AssetKind::Model)
     } else if ends(&["sound", "music"]) {
         Some(AssetKind::Sound)
+    } else if matches!((field.component, name), ("TerrainFile", "path") | ("Brain", "tree")) {
+        Some(AssetKind::Other)
     } else {
         None
     }
@@ -67,9 +69,7 @@ fn names(project: Option<&Project>, kind: AssetKind) -> Vec<String> {
 }
 
 fn is_missing(project: Option<&Project>, name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with("shape:")
-        && project.is_some_and(|p| p.assets.iter().all(|a| a.name != name))
+    !name.is_empty() && !name.starts_with("shape:") && project.is_some_and(|p| p.assets.iter().all(|a| a.name != name))
 }
 
 fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
@@ -83,7 +83,11 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let buttons = if find { 0.0 } else { 28.0 } + if hear { 28.0 } else { 0.0 };
     let width = ui.available_width() - buttons;
     let (rect, response) = super::field_button(ui, width, false);
-    let shown = if now.is_empty() { "None".to_string() } else { title(&now) };
+    let shown = if now.is_empty() {
+        "None".to_string()
+    } else {
+        title(&now)
+    };
     let info = egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), &shown);
     response.widget_info(|| info.clone());
     let fits = |file: &DraggedFile| kind == AssetKind::Other || kind_of(&file.0) == kind;
@@ -120,7 +124,13 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         List {
             count: list.len(),
             now: list.iter().position(|name| *name == now),
-            name: &|i| if list[i].is_empty() { "None".into() } else { title(&list[i]) },
+            name: &|i| {
+                if list[i].is_empty() {
+                    "None".into()
+                } else {
+                    title(&list[i])
+                }
+            },
             about: &|i| match list[i].rsplit_once('/') {
                 Some((folder, _)) => folder.to_string(),
                 None if list[i].starts_with("shape:") => "built in".into(),
@@ -135,7 +145,9 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     );
     if !egui::Popup::is_any_open(ui.ctx()) {
         if missing {
-            response.on_hover_text(format!("There is no {now} in the assets folder. Click to find another."));
+            response.on_hover_text(format!(
+                "There is no {now} in the assets folder. Click to find another."
+            ));
         } else if !now.is_empty() {
             let env = &mut *field.env;
             response.on_hover_ui(|ui| about(ui, env, &now, kind));
@@ -143,7 +155,11 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     }
     if hear {
         let playing = field.env.heard.as_ref() == Some(&now);
-        let (icon, hint) = if playing { (icons::STOP, "Stop") } else { (icons::PLAY, "Play it") };
+        let (icon, hint) = if playing {
+            (icons::STOP, "Stop")
+        } else {
+            (icons::PLAY, "Play it")
+        };
         if widgets::icon_button(ui, icon, playing, hint).clicked() {
             field.env.asks.push(Ask::Hear(now.clone()));
         }
@@ -212,7 +228,11 @@ fn about(ui: &mut Ui, env: &mut Env, name: &str, kind: AssetKind) {
         ui.painter().image(picture.texture.id(), fit, whole, Color32::WHITE);
         let [w, h] = picture.size;
         if !name.starts_with("shape:") {
-            ui.label(egui::RichText::new(format!("{w} × {h}")).size(size::SMALL).color(t.text_dim));
+            ui.label(
+                egui::RichText::new(format!("{w} × {h}"))
+                    .size(size::SMALL)
+                    .color(t.text_dim),
+            );
         }
     }
     ui.label(name);
@@ -237,8 +257,13 @@ fn picture(ui: &Ui, env: &mut Env, name: &str, kind: AssetKind, at: Rect) {
         (false, kind) => kind.icon(),
     };
     let color = if missing { t.error } else { t.text_dim };
-    ui.painter()
-        .text(at.center(), Align2::CENTER_CENTER, icon, theme::regular(size::ICON), color);
+    ui.painter().text(
+        at.center(),
+        Align2::CENTER_CENTER,
+        icon,
+        theme::regular(size::ICON),
+        color,
+    );
 }
 
 #[cfg(test)]

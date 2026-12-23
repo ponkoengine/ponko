@@ -59,7 +59,8 @@ const WIDTH: f32 = 300.0;
 
 fn read(value: &Value) -> Vec<(f32, &Value)> {
     let keys = value.as_array().into_iter().flatten();
-    keys.filter_map(|k| Some((k.get(0)?.as_f64()? as f32, k.get(1)?))).collect()
+    keys.filter_map(|k| Some((k.get(0)?.as_f64()? as f32, k.get(1)?)))
+        .collect()
 }
 
 /// The first and the last moment shown: 0 to 1, and further if keys are.
@@ -114,7 +115,10 @@ fn put<T>(keys: &mut Vec<(f32, T)>, at: usize, to: f32) -> usize {
 
 fn removed(ui: &Ui, response: &Response) -> bool {
     let focus = response.has_focus();
-    focus && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete) || i.consume_key(Modifiers::NONE, Key::Backspace))
+    focus
+        && ui.input_mut(|i| {
+            i.consume_key(Modifiers::NONE, Key::Delete) || i.consume_key(Modifiers::NONE, Key::Backspace)
+        })
 }
 
 // Curves -----------------------------------------------------------------
@@ -146,7 +150,14 @@ fn line_of(keys: &Curve, (from, to): (f32, f32)) -> Curve {
 fn low_high(keys: &Curve) -> (f32, f32) {
     let values = || keys.iter().map(|k| k.1);
     let low = values().fold(0.0, f32::min);
-    let high = values().fold(if keys.iter().any(|k| k.1 > 0.0) || keys.is_empty() { 0.0 } else { 1.0 }, f32::max);
+    let high = values().fold(
+        if keys.iter().any(|k| k.1 > 0.0) || keys.is_empty() {
+            0.0
+        } else {
+            1.0
+        },
+        f32::max,
+    );
     let high = if keys.is_empty() { 1.0 } else { high };
     (low, if high - low < 1e-6 { low + 1.0 } else { high })
 }
@@ -273,8 +284,7 @@ fn curve_editor(ui: &mut Ui, field: &mut Field, keys: &mut Curve) -> bool {
     draw_line(ui, plot, keys, low, high, t.accent);
     for (i, k) in keys.iter().enumerate() {
         let fill = if i == hand.chosen { t.accent } else { t.panel };
-        ui.painter()
-            .circle(at(k.0, k.1), 4.5, fill, Stroke::new(1.5, t.accent));
+        ui.painter().circle(at(k.0, k.1), 4.5, fill, Stroke::new(1.5, t.accent));
     }
     response.on_hover_cursor(egui::CursorIcon::Crosshair);
     changed |= typed(ui, field, keys, &mut hand, |ui, field, x, width| {
@@ -291,10 +301,22 @@ fn curve_editor(ui: &mut Ui, field: &mut Field, keys: &mut Curve) -> bool {
         ("Always the same", &[(0.0, 1.0)]),
         ("Grows", &[(0.0, 0.0), (1.0, 1.0)]),
         ("Shrinks", &[(0.0, 1.0), (1.0, 0.0)]),
-        ("Comes and goes", &[(0.0, 0.0), (0.25, 0.7), (0.5, 1.0), (0.75, 0.7), (1.0, 0.0)]),
-        ("Begins slowly", &[(0.0, 0.0), (0.25, 0.06), (0.5, 0.25), (0.75, 0.56), (1.0, 1.0)]),
-        ("Ends slowly", &[(0.0, 0.0), (0.25, 0.44), (0.5, 0.75), (0.75, 0.94), (1.0, 1.0)]),
-        ("Appears, stays, fades", &[(0.0, 0.0), (0.15, 1.0), (0.7, 1.0), (1.0, 0.0)]),
+        (
+            "Comes and goes",
+            &[(0.0, 0.0), (0.25, 0.7), (0.5, 1.0), (0.75, 0.7), (1.0, 0.0)],
+        ),
+        (
+            "Begins slowly",
+            &[(0.0, 0.0), (0.25, 0.06), (0.5, 0.25), (0.75, 0.56), (1.0, 1.0)],
+        ),
+        (
+            "Ends slowly",
+            &[(0.0, 0.0), (0.25, 0.44), (0.5, 0.75), (0.75, 0.94), (1.0, 1.0)],
+        ),
+        (
+            "Appears, stays, fades",
+            &[(0.0, 0.0), (0.15, 1.0), (0.7, 1.0), (1.0, 0.0)],
+        ),
     ];
     ui.horizontal(|ui| {
         let each = (WIDTH - space::S * 6.0) / 7.0;
@@ -423,7 +445,10 @@ fn gradient_editor(ui: &mut Ui, field: &mut Field, keys: &mut Gradient) -> bool 
     let mut changed = false;
     let times = span(keys.iter().map(|k| k.0));
     let (rect, response) = ui.allocate_exact_size(Vec2::new(WIDTH, 46.0), Sense::click_and_drag());
-    let strip = Rect::from_min_max(rect.min + Vec2::new(6.0, 0.0), pos2(rect.right() - 6.0, rect.top() + 28.0));
+    let strip = Rect::from_min_max(
+        rect.min + Vec2::new(6.0, 0.0),
+        pos2(rect.right() - 6.0, rect.top() + 28.0),
+    );
     bar(ui, strip, keys);
     let line = Stroke::new(1.0, if response.has_focus() { t.accent } else { t.line });
     ui.painter().rect_stroke(strip, 0.0, line, StrokeKind::Outside);
@@ -479,13 +504,17 @@ fn gradient_editor(ui: &mut Ui, field: &mut Field, keys: &mut Gradient) -> bool 
             .add(Shape::convex_polygon(points, color::color32([r, g, b, 1.0]), line));
     }
     changed |= typed(ui, field, keys, &mut hand, |ui, _, color, width| {
-        let text = RichText::new(color::hex(*color)).font(crate::theme::mono(12.0)).color(t.text_dim);
+        let text = RichText::new(color::hex(*color))
+            .font(crate::theme::mono(12.0))
+            .color(t.text_dim);
         ui.add_sized(Vec2::new(width, space::ROW), egui::Label::new(text));
         false
     });
     if let Some(key) = keys.get_mut(hand.chosen) {
         // Another key has another hue, also if it is grey.
-        ui.push_id(hand.chosen, |ui| changed |= color::editor(ui, field.env, &mut key.1, None));
+        ui.push_id(hand.chosen, |ui| {
+            changed |= color::editor(ui, field.env, &mut key.1, None)
+        });
     }
     ui.horizontal(|ui| {
         if widgets::small_button(ui, "Turn Around").clicked() {
@@ -530,7 +559,8 @@ mod tests {
         assert_eq!(sample(&keys, 0.5), [0.5, 0.0, 0.0, 0.5]);
         assert_eq!(sample(&keys, 9.0), [1.0, 0.0, 0.0, 0.0]);
         assert_eq!(sample(&Vec::new(), 0.5), [1.0; 4]);
-        let schema = json!({ "type": "array", "items": { "prefixItems": [{ "type": "number" }, { "type": "number" }] } });
+        let schema =
+            json!({ "type": "array", "items": { "prefixItems": [{ "type": "number" }, { "type": "number" }] } });
         assert!(is_curve(&schema) && !is_gradient(&schema));
     }
 }

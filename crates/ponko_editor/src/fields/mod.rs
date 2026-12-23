@@ -454,7 +454,11 @@ fn title(ui: &Ui, field: &Field, rect: Rect, name: &Response, open: Option<bool>
     let mut left = rect.left();
     if let Some(open) = open {
         let caret = if open { icons::CARET_DOWN } else { icons::CARET_RIGHT };
-        let color = if name.hovered() || name.has_focus() { t.text } else { t.text_faint };
+        let color = if name.hovered() || name.has_focus() {
+            t.text
+        } else {
+            t.text_faint
+        };
         let at = pos2(left + 5.0, rect.center().y);
         let font = theme::regular(size::SMALL - 1.0);
         ui.painter().text(at, egui::Align2::CENTER_CENTER, caret, font, color);
@@ -466,7 +470,12 @@ fn title(ui: &Ui, field: &Field, rect: Rect, name: &Response, open: Option<bool>
         _ => t.text_dim,
     };
     let text = WidgetText::from(RichText::new(&shown).size(size::BODY).color(color));
-    let galley = text.into_galley(ui, Some(TextWrapMode::Truncate), rect.right() - left, egui::TextStyle::Body);
+    let galley = text.into_galley(
+        ui,
+        Some(TextWrapMode::Truncate),
+        rect.right() - left,
+        egui::TextStyle::Body,
+    );
     let at = pos2(left, rect.center().y - galley.size().y / 2.0);
     ui.painter().galley(at, galley, color);
     if let Some(open) = open {
@@ -510,7 +519,11 @@ fn help(ui: &Ui, field: &Field, name: &Response) {
         if field.fixed {
             ui.label(faint("The game works this out; it can't be set.".into()));
         }
-        ui.label(RichText::new(code_path(field)).font(theme::mono(11.0)).color(t.text_faint));
+        ui.label(
+            RichText::new(code_path(field))
+                .font(theme::mono(11.0))
+                .color(t.text_faint),
+        );
     });
 }
 
@@ -524,7 +537,12 @@ fn code_path(field: &Field) -> String {
         out.extend(c.to_lowercase());
     }
     // `Transform2D` is `transform` to most people.
-    let mut out = out.trim_end_matches("_2_d").trim_end_matches("_3_d").trim_end_matches("2_d").trim_end_matches("3_d").to_string();
+    let mut out = out
+        .trim_end_matches("_2_d")
+        .trim_end_matches("_3_d")
+        .trim_end_matches("2_d")
+        .trim_end_matches("3_d")
+        .to_string();
     for part in field.path.split('.').filter(|p| !p.is_empty()) {
         match part.parse::<usize>() {
             Ok(n) => out.push_str(&format!("[{}]", n.saturating_sub(1))),
@@ -598,7 +616,11 @@ fn menu(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let lasting = !field.path.is_empty() && field.path.split('.').all(|part| part.parse::<usize>().is_err());
     let pin = (field.component.to_string(), field.path.clone());
     let pinned = field.env.kept.pinned.contains(&pin);
-    let name = if pinned { "Don't Keep at the Top" } else { "Keep at the Top" };
+    let name = if pinned {
+        "Don't Keep at the Top"
+    } else {
+        "Keep at the Top"
+    };
     if item(ui, icons::PUSH_PIN, name, lasting) {
         if pinned {
             field.env.kept.pinned.retain(|p| *p != pin);
@@ -626,7 +648,8 @@ pub fn inset<R>(ui: &mut Ui, field: &mut Field, add: impl FnOnce(&mut Ui, &mut F
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     let out = add(&mut child, field);
     let used = child.min_rect();
-    ui.painter().vline(line, top..=used.bottom(), egui::Stroke::new(1.0, t.line));
+    ui.painter()
+        .vline(line, top..=used.bottom(), egui::Stroke::new(1.0, t.line));
     ui.allocate_rect(used, Sense::hover());
     out
 }
@@ -700,19 +723,32 @@ mod tests {
                 go(component, path, option, &crate::schema::blank(option), out);
             }
             if schema["items"].is_object() {
-                go(component, &format!("{path}[]"), &schema["items"], &crate::schema::blank(&schema["items"]), out);
+                go(
+                    component,
+                    &format!("{path}[]"),
+                    &schema["items"],
+                    &crate::schema::blank(&schema["items"]),
+                    out,
+                );
             }
         }
         let list = crate::stage::components();
+        let mut catalog = crate::schema::Catalog::default();
+        catalog.add(&list, false);
         let mut missing = Vec::new();
         for component in list["components"].as_array().unwrap() {
             let name = component["name"].as_str().unwrap();
-            let schema = &component["schema"];
+            let mut schema = component["schema"].clone();
             if schema.is_null() {
-                missing.push(format!("{name}: not described"));
-                continue;
+                // Not described: read from its value. One without any is
+                // there or not, and has nothing to show.
+                let value = catalog.new_value(name);
+                if value.is_null() || value == json!({}) {
+                    continue;
+                }
+                schema = crate::schema::guess(&value);
             }
-            go(name, "", schema, &component["default"], &mut missing);
+            go(name, "", &schema, &component["default"], &mut missing);
         }
         assert!(missing.is_empty(), "shown as raw data:\n{}", missing.join("\n"));
     }

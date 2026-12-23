@@ -159,8 +159,13 @@ fn beside(ui: &mut Ui, texts: &[String], now: Option<usize>, help: &dyn Fn(usize
         }
         let hot = response.hovered() && under == Some(i);
         let color = if on || hot { t.text } else { t.text_dim };
-        ui.painter()
-            .text(part.center(), Align2::CENTER_CENTER, text, theme::regular(size::BODY), color);
+        ui.painter().text(
+            part.center(),
+            Align2::CENTER_CENTER,
+            text,
+            theme::regular(size::BODY),
+            color,
+        );
     }
     if let Some(help) = under.map(help).filter(|h| !h.is_empty()) {
         response.on_hover_text(help);
@@ -452,7 +457,8 @@ mod tests {
         let capsule = json!({ "type": "object", "properties": { "height": number, "radius": number } });
         assert_eq!(start(&capsule, &env), json!({ "height": 60.0, "radius": 20.0 }));
         let two = json!({ "type": "array", "items": number, "minItems": 2, "maxItems": 2 });
-        let rect = json!({ "type": "object", "properties": { "Rect": { "type": "object", "properties": { "size": two } } } });
+        let rect =
+            json!({ "type": "object", "properties": { "Rect": { "type": "object", "properties": { "size": two } } } });
         assert_eq!(start(&rect, &env), json!({ "Rect": { "size": [40.0, 100.0] } }));
     }
 }

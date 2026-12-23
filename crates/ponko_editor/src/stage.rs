@@ -118,7 +118,7 @@ fn defaults(world: &mut World, name: &str, schema: &Value) -> Option<Value> {
     }
     let _ = world.remove_json(entity, name);
     world.set_json(entity, name, least.clone()).ok()?;
-    let mut whole: Value = world.get_json(entity, name).ok()?.into();
+    let mut whole: Value = world.get_json(entity, name).ok()?;
     whole.as_object_mut()?.retain(|field, _| least.get(field).is_none());
     Some(whole)
 }

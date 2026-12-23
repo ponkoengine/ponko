@@ -47,7 +47,11 @@ fn angles(q: Quat) -> [f32; 3] {
     // Looking straight up or down, turning and leaning are the same: all of
     // it is turning.
     if (plain[0].abs() - 90.0).abs() < 0.1 {
-        let forward = if plain[0] > 0.0 { plain[1] - plain[2] } else { plain[1] + plain[2] };
+        let forward = if plain[0] > 0.0 {
+            plain[1] - plain[2]
+        } else {
+            plain[1] + plain[2]
+        };
         let turned = [plain[0].signum() * 90.0, neat(forward.to_radians()), 0.0];
         if quat(turned).dot(q).abs() > 0.999_999 {
             plain = turned;
@@ -65,7 +69,11 @@ fn angles(q: Quat) -> [f32; 3] {
 fn turn(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let q = read(value, 4).iter().map(|v| *v as f32).collect::<Vec<_>>();
     let now = Quat::from_xyzw(q[0], q[1], q[2], q[3]);
-    let now = if now.length_squared() < 1e-6 { Quat::IDENTITY } else { now.normalize() };
+    let now = if now.length_squared() < 1e-6 {
+        Quat::IDENTITY
+    } else {
+        now.normalize()
+    };
     // The angles typed last are kept while they still make this turn, so
     // that they don't jump to others.
     let id = ui.scope_id().with("angles");
@@ -111,7 +119,9 @@ fn scale(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
             && field.env.kept.proportions
         {
             let going = ui.input(|input| input.pointer.any_down()) || ui.ctx().text_edit_focused();
-            let began = ui.data(|d| d.get_temp::<Vec<f64>>(kept)).filter(|b| going && b.len() == before.len());
+            let began = ui
+                .data(|d| d.get_temp::<Vec<f64>>(kept))
+                .filter(|b| going && b.len() == before.len());
             let began = began.unwrap_or_else(|| before.clone());
             if began[i] != 0.0 {
                 let by = values[i] / began[i];
@@ -143,7 +153,8 @@ fn chain(ui: &mut Ui, on: &mut bool) -> egui::Response {
         _ => t.text_faint,
     };
     let font = theme::regular(size::BODY + 1.0);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, icon, font, color);
+    ui.painter()
+        .text(rect.center(), Align2::CENTER_CENTER, icon, font, color);
     let hint = if *on {
         "Keeps the proportions: one number changes all"
     } else {
