@@ -16,10 +16,9 @@ const MAGIC: &[u8; 8] = b"\x89PNKSAV\n";
 /// The layout after [`MAGIC`]: 1 is an LZ4 frame of MessagePack.
 const LAYOUT: u8 = 1;
 
-/// The most a binary save of `packed` bytes may unpack to. LZ4 can make
-/// 250 bytes out of one, and each byte of MessagePack can be a value of 32
-/// bytes in memory, so a small file could take all of it. Worlds pack 2 to
-/// 10 times; [`SaveFormat::encode`] never writes one past this.
+/// The most a binary save of `packed` bytes may unpack to, so that reading
+/// one takes memory in proportion to its size. Worlds pack 2 to 10 times;
+/// [`SaveFormat::encode`] never writes one past this.
 const fn most_unpacked(packed: usize) -> usize {
     let floor = 64 << 20;
     let most = packed.saturating_mul(32);

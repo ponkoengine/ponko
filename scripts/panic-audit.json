@@ -1085,12 +1085,6 @@
     "reason": "Internal invariant: self.sync_carving()?;         }         while count < budget {             let cache = self.cache.as_mut().expect(\"checked above\");",
     "site": "src/nav3d/carve.rs:545"
   },
-  "src/nav3d/mod.rs:12142e703a18da7b": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "The destination is checked just above: an agent without one stopped and returned; now turned into the mesh's coordinates (origin shifts)",
-    "site": "src/nav3d/mod.rs:1105"
-  },
   "src/nav3d/mod.rs:685a01e2f4b2334f": {
     "classification": "invariant",
     "construction": ".expect(\"cached polygon reference\")",
@@ -1781,17 +1775,17 @@
     "reason": "Internal invariant: impl Default for EmitterJson {     fn default() -> Self {         to_json(&ParticleSettings2D::default(), None).expect(\"default settings have a JSON form\")",
     "site": "src/reflect/particles.rs:76"
   },
+  "src/reflect/save_format.rs:19b38a7bc1de053c": {
+    "classification": "invariant",
+    "construction": ".expect(\"compressing to memory can't fail\")",
+    "reason": "Writing to a Vec never fails, and the frame's settings are fixed.",
+    "site": "src/reflect/save_format.rs:108"
+  },
   "src/reflect/save_format.rs:572390c83cbbb9eb": {
     "classification": "invariant",
     "construction": ".expect(\"writing MessagePack to memory can't fail\")",
     "reason": "Internal invariant: let mut packed = Vec::new();                 Narrow(save)                     .serialize(&mut rmp_serde::Serializer::new(&mut packed))                     .expect(\"writing MessagePack to memory can't fail\");",
     "site": "src/reflect/save_format.rs:86"
-  },
-  "src/reflect/save_format.rs:5828129dfc153dc1": {
-    "classification": "invariant",
-    "construction": ".expect(\"compressing to memory can't fail\")",
-    "reason": "Internal invariant: .block_size(lz4_flex::frame::BlockSize::Max4MB);                 let mut lz4 = lz4_flex::frame::FrameEncoder::with_frame_info(info, out);                 lz4.write_all(&packed).expect(\"compressing to memory can't fail\");                 lz4.finish().expect(\"compressing to memory can't fail\")",
-    "site": "src/reflect/save_format.rs:95"
   },
   "src/reflect/save_format.rs:bda1e7c5365ebb2a": {
     "classification": "invariant",
@@ -3275,12 +3269,6 @@
     "reason": "MaterialInputs::with_value: the message names the valid range 0..12 of custom_extra; documented under Panics and tested by material_inputs_have_twelve_values",
     "site": "src/three/mod.rs:538"
   },
-  "src/three/occlusion.rs:df925eaea597bda2": {
-    "classification": "invariant",
-    "construction": "assert_eq!(depth.len(), (width * height) as usize)",
-    "reason": "The renderer's read-back, its only caller, passes exactly w * h depths (view[..w*h*4] cast to f32); moved here from new() unchanged.",
-    "site": "src/three/occlusion.rs:51"
-  },
   "src/three/paths.rs:41613453ae95f8e8": {
     "classification": "caller-contract",
     "construction": "assert!( self.points.iter().all(|p| p.is_finite()), \"instance path {index} has a point that is not finite; give finite coordinates\" )",
@@ -3682,12 +3670,6 @@
     "construction": ".unwrap()",
     "reason": "the child ids come from the live node's children list just read",
     "site": "src/ui/retained.rs:2127"
-  },
-  "src/ui/retained.rs:3ababb3bf0d3bd8f": {
-    "classification": "invariant",
-    "construction": ".unwrap()",
-    "reason": "Internal invariant: if !self.focusable(id) || Some(id) == self.focus {                 continue;             }             let delta = self.rect(id).unwrap().center() - from.center();",
-    "site": "src/ui/retained.rs:1774"
   },
   "src/ui/retained.rs:4063168b28523291": {
     "classification": "invariant",
