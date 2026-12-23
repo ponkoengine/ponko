@@ -4131,6 +4131,32 @@ impl Game {
     }
 }
 
+/// Leaves the schema of the glTF properties the game reads in `project`'s
+/// `target/ponko-schema.json`, where the Blender add-on looks for it, when it
+/// isn't there yet or changed. A help for development: what goes wrong is
+/// said and stops nothing.
+#[cfg(all(feature = "3d", feature = "window", not(target_arch = "wasm32")))]
+fn leave_schema(world: &World, project: &std::path::Path) {
+    let folder = project.join("target");
+    let file = folder.join("ponko-schema.json");
+    let schema = crate::d3::gltf_properties_schema(world);
+    let write = || {
+        let text = serde_json::to_string_pretty(&schema)? + "\n";
+        if std::fs::read_to_string(&file).is_ok_and(|there| there == text) {
+            return Ok(());
+        }
+        if !folder.is_dir() {
+            std::fs::create_dir(&folder)?;
+            // A C++ game's version control may not leave out `target/`.
+            std::fs::write(folder.join(".gitignore"), "*\n")?;
+        }
+        std::fs::write(&file, text)
+    };
+    if let Err(e) = write() {
+        eprintln!("ponko: can't write {} for the Blender add-on: {e}", file.display());
+    }
+}
+
 /// `PONKO_SMOKE=<ticks>`: [`Game::run`] runs that many ticks headless and returns.
 #[cfg(not(target_arch = "wasm32"))]
 const ENV_SMOKE: &str = "PONKO_SMOKE";
@@ -4156,6 +4182,34 @@ fn smoke_ticks(value: Option<&str>) -> Option<u64> {
 mod tests {
     use super::*;
     use ponko_ecs::Component;
+
+    #[cfg(all(feature = "3d", feature = "window", not(target_arch = "wasm32")))]
+    #[test]
+    fn a_run_leaves_its_schema_for_blender_when_it_changed() {
+        use crate::reflect::WorldReflect;
+        #[derive(serde::Serialize, serde::Deserialize, Component)]
+        struct Lever;
+        let project = std::env::temp_dir().join(format!("ponko-schema-{}", std::process::id()));
+        std::fs::create_dir_all(&project).unwrap();
+        let file = project.join("target/ponko-schema.json");
+        let read = || std::fs::read_to_string(&file).unwrap();
+        let mut world = World::new();
+        leave_schema(&world, &project);
+        assert!(read().contains("ponko:collider") && !read().contains("ponko:Lever"));
+        assert_eq!(
+            std::fs::read_to_string(project.join("target/.gitignore")).unwrap(),
+            "*\n"
+        );
+        let written = std::fs::metadata(&file).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        leave_schema(&world, &project);
+        let again = std::fs::metadata(&file).unwrap().modified().unwrap();
+        assert_eq!(written, again, "the same schema isn't written again");
+        world.reflect::<Lever>();
+        leave_schema(&world, &project);
+        assert!(read().contains("ponko:Lever"));
+        std::fs::remove_dir_all(&project).unwrap();
+    }
 
     #[cfg(feature = "3d")]
     #[test]
