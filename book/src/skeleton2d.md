@@ -370,7 +370,8 @@ system (any [asset source](asset-sources.md)), loads its images (relative
 to the file's folder) and caches it; `try_load_skeleton2d` returns the
 error instead of panicking. With hot reload on, saving the file reloads
 it, and every skeleton playing it keeps its clip or state, clock,
-parameters and skin by name.
+parameters, skin, and the attachments, IK mixes and IK targets the game set, by
+name.
 
 ```json
 {
@@ -648,14 +649,17 @@ the assets (a memory source for files held in memory).
 
 A `Skeleton` is reflected as `"Skeleton2D"`: the file it plays, the clip or
 state, the normalized time, looping, speed, `z`, color, skin, parameter
-values, `physics_movement` and `manual`. Saves, scenes and prefabs keep an animated skeleton
+values, what `set_attachment` put in each slot (`null` for nothing), the mixes
+set with `set_ik_mix`, `physics_movement` and `manual`. IK targets aren't
+saved: set them again after loading. Saves, scenes and prefabs keep an animated skeleton
 where it was, and loading a scene loads the skeleton files it names first.
 The inspector shows and edits the same fields. A skeleton built in code has
 no file to name, so it isn't saved (its entity's other components are).
 
 ```json
 { "Skeleton2D": { "skeleton": "hero/hero.json", "state": "move", "time": 0.25,
-                  "parameters": { "speed": 0.5 }, "skin": "gold" } }
+                  "parameters": { "speed": 0.5 }, "skin": "gold",
+                  "attachments": { "hand": "sword", "hat": null }, "ik_mix": { "leg": 0.5 } } }
 ```
 
 Only `skeleton` is required; the rest default to the skeleton's start.
