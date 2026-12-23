@@ -32,7 +32,7 @@ use ponko_ecs::{Component, Entity, World};
 /// let icy = ponko::d3::FrictionCurve { stiffness: 0.2, ..ponko::d3::FrictionCurve::SIDEWAYS };
 /// assert!(icy.evaluate(0.1) < ponko::d3::FrictionCurve::SIDEWAYS.evaluate(0.1));
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(ponko_macros::Describe, Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 #[repr(C)] // C sees it as PonkoFrictionCurve.
 pub struct FrictionCurve {
@@ -45,6 +45,7 @@ pub struct FrictionCurve {
     /// The grip while sliding.
     pub asymptote_value: f32,
     /// Scales the whole curve: 1 normal, lower for wet or icy ground.
+    #[field(range = 0.0..=2.0)]
     pub stiffness: f32,
 }
 
@@ -130,34 +131,43 @@ impl FrictionCurve {
 /// wheel.steer_angle = 0.3; // right
 /// assert!(!wheel.grounded);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(ponko_macros::Describe, Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 #[repr(C, align(16))] // C sees it as PonkoWheel3D.
 pub struct Wheel3D {
     // Setup.
     /// Where the wheel's center is at full compression, in the chassis's
     /// frame (relative to its [`d3::Transform`](crate::d3::Transform) position).
+    #[field(unit = "m", handle = "point")]
     pub position: Vec3,
     /// The wheel's radius in meters. Default 0.5.
+    #[field(range = 0.1..=1.5, unit = "m")]
     pub radius: f32,
     /// The wheel's mass in kg, which sets how fast torque spins it up.
     /// Default 20.
+    #[field(range = 1.0..=200.0, unit = "kg")]
     pub mass: f32,
     /// How far the suspension travels, meters. Default 0.3.
+    #[field(range = 0.0..=1.0, unit = "m")]
     pub suspension_distance: f32,
     /// The suspension's spring rate, N/m. Default 35 000.
+    #[field(range = 0.0..=100_000.0, unit = "N/m")]
     pub spring: f32,
     /// The suspension's damper rate, N·s/m. Default 4 500.
+    #[field(range = 0.0..=20_000.0, unit = "N·s/m")]
     pub damper: f32,
     /// Where the suspension rests under the car's weight: 0 fully
     /// compressed, 1 fully extended. Default 0.5.
+    #[field(range = 0.0..=1.0)]
     pub target_position: f32,
     /// Where the suspension and tyre forces act: this far up the
     /// suspension from the bottom of the resting wheel. 0 (the default)
     /// at the tyre's contact; near the center of mass rolls less.
+    #[field(range = 0.0..=1.0, unit = "m")]
     pub force_app_point_distance: f32,
     /// Slows the wheel's spin by this many N·m per rad/s (rolling
     /// resistance, bearings). Default 0.25.
+    #[field(range = 0.0..=5.0)]
     pub damping_rate: f32,
     /// Grip along the wheel's rolling direction.
     pub forward_friction: FrictionCurve,
@@ -166,41 +176,56 @@ pub struct Wheel3D {
 
     // Inputs: yours to set every tick.
     /// Drive torque, N·m: positive rolls forward (the chassis's -Z).
+    #[field(unit = "N·m")]
     pub motor_torque: f32,
     /// Brake torque, N·m (positive): slows the wheel's spin to a stop.
+    #[field(range = 0.0.., unit = "N·m")]
     pub brake_torque: f32,
     /// Steering, radians around the chassis's up axis: positive steers
     /// right (clockwise seen from above).
+    #[field(angle, range = -1.0..=1.0)]
     pub steer_angle: f32,
 
     // Outputs: as of the last step.
     /// The wheel's turn relative to the chassis (steer, then spin): for
     /// drawing it, with [`local_position`](Self::local_position) or
     /// [`pose`](Self::pose).
+    #[field(read_only)]
     pub local_rotation: Quat,
     /// Touches the ground.
+    #[field(read_only)]
     pub grounded: bool,
     /// Where the tyre touches the ground (when `grounded`).
+    #[field(read_only, unit = "m")]
     pub contact_point: Vec3,
     /// The ground's outward direction there (when `grounded`).
+    #[field(read_only)]
     pub contact_normal: Vec3,
     /// How far the suspension is pushed in from full extension, meters
     /// (0 in the air, `suspension_distance` bottomed out).
+    #[field(read_only, unit = "m")]
     pub compression: f32,
     /// The suspension's push, newtons: the load on the tyre.
+    #[field(read_only, unit = "N")]
     pub suspension_force: f32,
     /// The share of the chassis's mass this wheel carries, kg.
+    #[field(read_only, unit = "kg")]
     pub sprung_mass: f32,
     /// How fast the wheel spins, rad/s: positive rolls forward. See [`rpm`](Self::rpm).
+    #[field(read_only, unit = "rad/s")]
     pub angular_velocity: f32,
     /// Forward slip (see [`FrictionCurve`]).
+    #[field(read_only)]
     pub forward_slip: f32,
     /// Sideways slip, radians: positive slides to the wheel's right.
+    #[field(read_only, angle)]
     pub sideways_slip: f32,
     /// How far the wheel has turned, radians (0..2π), for drawing.
+    #[field(read_only, angle)]
     pub spin: f32,
     /// The wheel's center in the chassis's frame, suspension travel
     /// included: for drawing it.
+    #[field(read_only, unit = "m")]
     pub local_position: Vec3,
     /// The motor torque, brake torque and steering the last step saw: a
     /// sleeping car wakes when the inputs differ from them.
@@ -329,6 +354,7 @@ pub struct Vehicle3D {
     /// used (see [`wheels`](Self::wheels)).
     pub wheels: [Wheel3D; Vehicle3D::MAX_WHEELS],
     /// How many of `wheels` there are.
+    #[field(limit = 0.0..=Vehicle3D::MAX_WHEELS)]
     pub wheel_count: u32,
     /// Which colliders the wheels roll on.
     pub groups: CollisionGroups,

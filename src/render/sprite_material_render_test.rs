@@ -433,7 +433,11 @@ fn flipped_sprites_show_their_image_mirrored_in_place() {
                 .with_pivot(pivot)
                 .with_flip_x(flip_x)
                 .with_flip_y(flip_y);
-            (id, 0, crate::ctx::sprite_instance(&transform, &sprite))
+            (
+                id,
+                0,
+                crate::ctx::sprite_instance(&Default::default(), &transform, &sprite),
+            )
         })
         .collect();
     let size = (CELL * cases.len() as u32, CELL);

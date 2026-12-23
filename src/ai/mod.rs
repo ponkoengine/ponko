@@ -1025,18 +1025,28 @@ impl<'de> Deserialize<'de> for Brain {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(ponko_macros::Describe, Serialize, Deserialize)]
 struct BrainJson {
+    /// The behavior tree it runs, by the name the game gave it.
     tree: String,
+    /// Think every this many ticks.
+    #[field(range = 1.0..=60.0, unit = "ticks")]
     #[serde(default = "one")]
     period: u32,
+    /// What it is doing.
+    #[field(read_only)]
     #[serde(default)]
     action: Option<String>,
     /// Every action, when it does several at once.
+    #[field(read_only)]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     actions: Vec<String>,
+    /// How it goes with that.
+    #[field(read_only)]
     #[serde(default)]
     status: Status,
+    /// Where it is in its tree, to go on from there.
+    #[field(read_only)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     memory: Option<Memory>,
 }

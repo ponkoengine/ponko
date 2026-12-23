@@ -31,6 +31,9 @@ impl Hasher for IndexHasher {
     }
 }
 
+/// An entity index to a place in some list.
+pub(crate) type IndexMap = HashMap<u32, u32, BuildHasherDefault<IndexHasher>>;
+
 /// Below this many slots of spare capacity the table never shrinks, so small
 /// worlds don't reallocate back and forth.
 const KEEP: usize = 64;
@@ -41,7 +44,7 @@ pub(crate) struct LinkTable<T> {
     /// The entity of `items[k]`.
     entities: Vec<Entity>,
     /// Entity index to its slot in `items`.
-    slots: HashMap<u32, u32, BuildHasherDefault<IndexHasher>>,
+    slots: IndexMap,
 }
 
 impl<T: Clone> Clone for LinkTable<T> {

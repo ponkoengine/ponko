@@ -46,7 +46,7 @@ use ponko::particles::{ParticleCurve, ParticleGradient};
 use ponko::prelude::*;
 use ponko::render::{GraphicsQuality, MaterialDesc, Mesh, MeshData};
 use ponko::storage::Storage;
-use ponko::ui::{UiScreenTransition, UiTheme, UiTransition};
+use ponko::ui::{ToastKind, UiScreenTransition, UiTheme, UiTransition};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -250,7 +250,7 @@ pub enum SaveStatus {
     Recovered(String),
 }
 
-/// What happened, for the HUD's message line, the tests and the smoke report.
+/// What happened, for the tests and the smoke report.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Tally {
     pub pulses: u32,
@@ -261,13 +261,6 @@ pub struct Tally {
     pub loads: u32,
     pub losses: u32,
     pub wins: u32,
-}
-
-/// A line of text shown for a few seconds.
-#[derive(Debug, Clone, Default)]
-pub struct Notice {
-    pub text: String,
-    pub showing: Cooldown,
 }
 
 /// The way the camera looks, around the warden (0 looks along -Z).
@@ -602,7 +595,6 @@ impl Plugin for Rules {
         ctx.world.insert_resource(Run::default());
         ctx.world.insert_resource(SaveStatus::default());
         ctx.world.insert_resource(Tally::default());
-        ctx.world.insert_resource(Notice::default());
         ctx.world.insert_resource(View::default());
         ctx.world.insert_resource(Screen::Title);
     }
@@ -740,15 +732,6 @@ pub fn set_screen(ctx: &mut Ctx, screen: Screen) {
     *ctx.world.resource_mut::<Screen>() = screen;
 }
 
-fn notice(ctx: &mut Ctx, text: impl Into<String>) {
-    let mut showing = Cooldown::new(2.5);
-    showing.start(&ctx.time);
-    *ctx.world.resource_mut::<Notice>() = Notice {
-        text: text.into(),
-        showing,
-    };
-}
-
 /// To the title: the run's entities go, the save stays.
 pub fn to_title(ctx: &mut Ctx) {
     clear_run(ctx);
@@ -772,7 +755,7 @@ pub fn new_game(ctx: &mut Ctx) {
     start_run(ctx, Run::default(), START);
 }
 
-/// Continues the saved run beside its shrine. `false` (and a notice) if
+/// Continues the saved run beside its shrine. `false` (and a message) if
 /// there is none or it can't be read; a damaged file is set aside.
 pub fn continue_game(ctx: &mut Ctx) -> bool {
     let (save, status) = read_save(&mut ctx.storage);
@@ -782,7 +765,7 @@ pub fn continue_game(ctx: &mut Ctx) -> bool {
             let at = run.shrine.map_or(START, |s| SHRINE_SPOTS[usize::from(s)] + SHRINE_STEP);
             start_run(ctx, run, at);
             ctx.world.resource_mut::<Tally>().loads += 1;
-            notice(ctx, "Back at the shrine");
+            ctx.ui.toast("Back at the shrine");
             true
         }
         None => {
@@ -790,7 +773,7 @@ pub fn continue_game(ctx: &mut Ctx) -> bool {
                 SaveStatus::Recovered(why) => format!("The save was damaged and set aside ({why})"),
                 _ => "No saved game".to_string(),
             };
-            notice(ctx, why);
+            ctx.ui.toast(why).kind(ToastKind::Warning);
             false
         }
     }
@@ -989,9 +972,11 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
         if complete {
             ctx.audio
                 .play_at(sounds.gate, GATE, AudioSettings::default().with_max_distance(80.0));
-            notice(ctx, "Every shard found: the gate is open");
+            ctx.ui.toast("Every shard found: the gate is open");
         } else {
-            notice(ctx, format!("Shard {found} of {}", SHARD_SPOTS.len()));
+            ctx.ui
+                .toast(format!("Shard {found} of {}", SHARD_SPOTS.len()))
+                .replacing("shard");
         }
     }
 
@@ -1033,7 +1018,9 @@ fn win(ctx: &mut Ctx, run: &Run) {
     if let Err(e) = ctx.storage.write_json(RECORDS_FILE, &records)
         && e.kind() != ErrorKind::Unsupported
     {
-        notice(ctx, format!("Couldn't save the records: {e}"));
+        ctx.ui
+            .toast(format!("Couldn't save the records: {e}"))
+            .kind(ToastKind::Error);
     }
     let _ = ctx.storage.delete(SAVE_FILE);
     clear_run(ctx);
@@ -1109,10 +1096,14 @@ pub fn save_game(ctx: &mut Ctx) {
     match ctx.storage.write_json(SAVE_FILE, &save) {
         Ok(()) => {
             ctx.world.resource_mut::<Tally>().saves += 1;
-            notice(ctx, "Saved at the shrine");
+            ctx.ui.toast("Saved at the shrine").kind(ToastKind::Success);
         }
-        Err(e) if e.kind() == ErrorKind::Unsupported => notice(ctx, "The shrine glows (no saves here)"),
-        Err(e) => notice(ctx, format!("Couldn't save: {e}")),
+        Err(e) if e.kind() == ErrorKind::Unsupported => {
+            ctx.ui.toast("The shrine glows (no saves here)");
+        }
+        Err(e) => {
+            ctx.ui.toast(format!("Couldn't save: {e}")).kind(ToastKind::Error);
+        }
     }
 }
 
@@ -1164,7 +1155,9 @@ fn write_settings(ctx: &mut Ctx) {
     if let Err(e) = ctx.storage.write_json(SETTINGS_FILE, &settings)
         && e.kind() != ErrorKind::Unsupported
     {
-        notice(ctx, format!("Couldn't save the settings: {e}"));
+        ctx.ui
+            .toast(format!("Couldn't save the settings: {e}"))
+            .kind(ToastKind::Error);
     }
 }
 
@@ -1296,7 +1289,6 @@ pub struct ScreenUi {
     pub title_settings: UiId,
     pub quit: UiId,
     pub records: UiId,
-    pub title_notice: UiId,
     pub pause: UiId,
     pub resume: UiId,
     pub pause_settings: UiId,
@@ -1315,7 +1307,6 @@ pub struct ScreenUi {
     pub health: UiId,
     pub shards: UiId,
     pub pulse: UiId,
-    pub message: UiId,
 }
 
 /// The panel over the gate, in the world.
@@ -1402,11 +1393,6 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
         .layout(UiLayout::row(24.0))
         .name("title.records")
         .id();
-    let title_notice = ui
-        .label(title, "")
-        .layout(UiLayout::row(24.0))
-        .name("title.notice")
-        .id();
 
     let pause = menu(ui, "pause", "Paused", 280.0);
     let resume = ui
@@ -1488,11 +1474,6 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
         .layout(UiLayout::fixed(360.0, 28.0))
         .name("hud.pulse")
         .id();
-    let message = ui
-        .label(hud, "")
-        .layout(UiLayout::fixed(600.0, 28.0))
-        .name("hud.message")
-        .id();
     ScreenUi {
         title,
         new_game,
@@ -1500,7 +1481,6 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
         title_settings,
         quit,
         records,
-        title_notice,
         pause,
         resume,
         pause_settings,
@@ -1519,7 +1499,6 @@ fn build_screens(ctx: &mut Ctx) -> ScreenUi {
         health,
         shards,
         pulse,
-        message,
     }
 }
 
@@ -1577,12 +1556,6 @@ pub fn update_screens(ctx: &mut Ctx) {
     }
 
     let run = ctx.world.resource::<Run>().clone();
-    let notice = ctx.world.resource::<Notice>().clone();
-    let message = if !notice.showing.ready(&ctx.time) {
-        notice.text.clone()
-    } else {
-        String::new()
-    };
     let cooldown = warden(&mut ctx.world)
         .and_then(|(e, _)| ctx.world.get::<Warden>(e).map(|w| w.pulse.left(&ctx.time)))
         .unwrap_or(0.0);
@@ -1604,7 +1577,6 @@ pub fn update_screens(ctx: &mut Ctx) {
             "Pulse ready (F)".to_string()
         },
     );
-    ui.set_text(ids.message, &message);
     ui.set_enabled(ids.continue_game, has_save);
     ui.set_text(
         ids.records,
@@ -1613,7 +1585,6 @@ pub fn update_screens(ctx: &mut Ctx) {
             None => String::new(),
         },
     );
-    ui.set_text(ids.title_notice, &message);
     ui.set_text(ids.quality, format!("Quality: {quality}"));
     ui.set_text(ids.volume, format!("Volume: {:.0}%", settings.volume * 100.0));
     ui.set_text(ids.won_text, format!("{:.1} seconds", run.time));

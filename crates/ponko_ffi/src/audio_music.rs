@@ -398,7 +398,7 @@ pub unsafe extern "C" fn ponko_ctx_set_sound_loop(
     })
 }
 
-/// `sound`'s loop points; `out_end` is -1 for the end of the sound (Rust
+/// `sound`'s loop points, set or from its file; `out_end` is -1 for the end of the sound (Rust
 /// `Audio::sound_loop`).
 /// ```
 /// let s = ponko_ffi::PonkoSound { id: 0, seconds: 0.0 };

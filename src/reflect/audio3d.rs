@@ -2,17 +2,15 @@
 //! the sound by its file name, and its settings. Where in the sound it is
 //! isn't saved: a loaded one starts again.
 
-use std::sync::Arc;
-
 use ponko_ecs::World;
+use ponko_macros::Describe;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::floats::{self, from_json};
-use super::{Names, Reflected, Registry, SchemaSource, check, remove};
+use super::{ByFile, Names, add_by_file};
 use crate::audio::{AudioBus, AudioEffects, AudioRolloff, Sound, SoundParams};
 use crate::d3::{AudioSettings, AudioSource};
-use crate::schema::ValueSchema;
 
 /// The reflected name.
 pub(crate) const NAME: &str = "AudioSource3D";
@@ -20,27 +18,51 @@ pub(crate) const NAME: &str = "AudioSource3D";
 /// The file names of the sounds loaded with `Audio::load_sound`.
 pub(crate) type SoundNames = Names<Sound>;
 
-#[derive(Serialize, Deserialize, Clone, Copy)]
+#[derive(Describe, Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum RolloffJson {
+    /// Half as loud at twice the distance, as sounds are.
     Logarithmic,
+    /// Evenly down to nothing at the far distance.
     Linear,
 }
 
-#[derive(Serialize, Deserialize)]
+/// A sound that comes from where the entity is.
+#[derive(Describe, Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 struct SourceJson {
+    /// The sound file.
+    #[field(asset = "sound")]
     sound: Option<String>,
+    /// How loud: 1 is as recorded.
+    #[field(range = 0.0..=2.0)]
     volume: f32,
+    /// How fast, and with that how high: 1 is as recorded.
+    #[field(range = 0.1..=4.0)]
     speed: f32,
+    /// Start again at its end, forever.
     looping: bool,
+    /// Up to here it is as loud as it gets.
+    #[field(range = 0.0..=100.0, unit = "m")]
     min_distance: f32,
+    /// From here on it isn't heard.
+    #[field(range = 0.0..=1000.0, unit = "m")]
     max_distance: f32,
+    /// How it gets quieter on the way.
     rolloff: RolloffJson,
+    /// How much its pitch bends as it flies past: 1 is real, 0 never.
+    #[field(range = 0.0..=2.0)]
     doppler: f32,
+    /// 1 comes from its place, 0 is the same everywhere.
+    #[field(range = 0.0..=1.0)]
     spatial_blend: f32,
+    /// Takes away what is higher, as a wall does; 0 is off.
+    #[field(range = 0.0..=20_000.0, unit = "Hz")]
     low_pass_hz: f32,
+    /// How much of the bus's reverb it gets.
+    #[field(range = 0.0..=1.0)]
     reverb: f32,
+    /// The higher one stays when too many sounds play at once.
     priority: u8,
 }
 
@@ -125,56 +147,11 @@ fn source_from_json(world: &World, value: Value) -> Result<AudioSource, String> 
     Ok(AudioSource::new(sound, settings).with_priority(json.priority))
 }
 
-fn schema() -> ValueSchema {
-    use ValueSchema::{Bool, Number, String, Unsigned};
-    ValueSchema::strict_object([
-        ("sound", String),
-        ("volume", Number),
-        ("speed", Number),
-        ("looping", Bool),
-        ("min_distance", Number),
-        ("max_distance", Number),
-        ("rolloff", ValueSchema::enum_of(["logarithmic", "linear"])),
-        ("doppler", Number),
-        ("spatial_blend", Number),
-        ("low_pass_hz", Number),
-        ("reverb", Number),
-        ("priority", Unsigned),
-    ])
-}
-
 /// Reflects [`AudioSource3D`](AudioSource) as `"AudioSource3D"`.
 pub(crate) fn reflect_audio_source3d(world: &mut World) {
     if world.get_resource::<SoundNames>().is_none() {
         world.insert_resource(SoundNames::default());
     }
-    if world.get_resource::<Registry>().is_none() {
-        world.insert_resource(Registry::default());
-    }
-    let reg = world.resource_mut::<Registry>();
-    if reg.by_name.contains_key(NAME) {
-        return;
-    }
-    reg.schemas.insert(NAME.into(), (schema(), SchemaSource::Described));
-    reg.by_name.insert(NAME.into(), reg.list.len());
-    reg.list.push(Reflected {
-        name: NAME.into(),
-        type_name: std::any::type_name::<AudioSource>().into(),
-        get: Arc::new(|w: &World, e| w.get::<AudioSource>(e).and_then(|s| source_json(w, s))),
-        set: Arc::new(|w: &mut World, e, v| {
-            let source = source_from_json(w, v)?;
-            w.insert(e, source);
-            Ok(())
-        }),
-        spawn: Arc::new(|w: &mut World, v| {
-            let source = source_from_json(w, v)?;
-            Ok(w.spawn((source,)))
-        }),
-        spawn_at: Arc::new(|w: &mut World, e, v| {
-            let source = source_from_json(w, v)?;
-            Ok(w.spawn_at(e, (source,)))
-        }),
-        check: Arc::new(check::<SourceJson>),
-        remove: Arc::new(remove::<AudioSource>),
-    });
+    let how = ByFile::<_, SourceJson>::new(source_json, source_from_json);
+    add_by_file(world, NAME, &how);
 }

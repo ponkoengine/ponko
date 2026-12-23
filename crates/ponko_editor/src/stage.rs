@@ -93,7 +93,7 @@ impl Folder {
 pub fn components() -> Value {
     let game = Game::new("Components", 1, 1).physics(Vec2::ZERO).physics3d(Vec3::ZERO);
     let mut world = game.run_headless(0);
-    let mut list = ponko::reflect::component_list(&mut world);
+    let mut list = ponko::reflect::component_list(&world);
     for item in list["components"].as_array_mut().into_iter().flatten() {
         if item["default"].is_null()
             && let Some(name) = item["name"].as_str()

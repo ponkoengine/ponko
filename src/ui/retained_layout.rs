@@ -183,7 +183,12 @@ impl Ui {
             }
         }
         self.layout_cache.key = Some(key);
-        let roots = self.huds.iter().chain(self.screens.iter().map(|s| &s.root));
+        let over = self.toasts.root();
+        let roots = self
+            .huds
+            .iter()
+            .chain(self.screens.iter().map(|s| &s.root))
+            .chain(over.iter());
         let mut stale = false;
         for root in roots {
             if let Some(n) = self.node(*root) {

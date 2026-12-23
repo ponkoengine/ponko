@@ -64,7 +64,7 @@ pub use crate::math::Mat4;
 pub use crate::math::{Quat, UVec2, Vec2, Vec3, Vec4, uvec2, vec2, vec3, vec4};
 pub use crate::profile_scope;
 pub use crate::random::{Random, Rng};
-pub use crate::reflect::WorldReflect;
+pub use crate::reflect::{Describe, WorldReflect};
 pub use crate::scene::{Placement, PrefabParts};
 pub use crate::sheet::SpriteSheet;
 pub use crate::smooth::SmoothMotion;

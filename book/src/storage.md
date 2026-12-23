@@ -215,31 +215,21 @@ with its file as the path. Ask once a frame and tell the player:
 
 ```rust
 # use ponko::prelude::*;
-/// "Saving..." while a save is on its way, and what went wrong.
-#[derive(Default)]
-struct SaveNotice(String);
-
-fn save_notice(ctx: &mut Ctx) {
-    let errors = ctx.storage.take_write_errors();
-    let saving = ctx.storage.is_saving();
-    let notice = &mut ctx.world.resource_mut::<SaveNotice>().0;
-    if let Some(e) = errors.first() {
-        *notice = format!("Not saved: {}", e.path().unwrap_or("your progress"));
+/// Frame system: tells the player what went wrong.
+fn save_errors(ctx: &mut Ctx) {
+    for e in ctx.storage.take_write_errors() {
         eprintln!("{e}"); // the reason, for the log
-    } else if saving {
-        *notice = "Saving...".into();
-    } else if notice == "Saving..." {
-        *notice = "Saved".into();
+        let what = e.path().unwrap_or("your progress");
+        ctx.ui.toast(format!("Not saved: {what}")).kind(ponko::ui::ToastKind::Error);
     }
 }
-# let dir = std::env::temp_dir().join(format!("ponko-book-save-notice-{}", std::process::id()));
-# Game::new("Crabs", 800, 600).data_dir(&dir).system(save_notice).run_headless_with(1, |ctx| {
-#     ctx.world.insert_resource(SaveNotice::default());
-# });
+# let dir = std::env::temp_dir().join(format!("ponko-book-save-errors-{}", std::process::id()));
+# Game::new("Crabs", 800, 600).data_dir(&dir).system(save_errors).run_headless(1);
 # let _ = std::fs::remove_dir_all(dir);
 ```
 
-`is_saving()` turning `false` only says that nothing is on its way any more;
+`ctx.storage.is_saving()` is for a "Saving..." sign. When it turns `false`, that
+only says that nothing is on its way any more;
 with no error, everything was kept. A file whose write failed holds what it held
 before: the save before it is still there. C and C++:
 `ponko_ctx_storage_take_write_errors` and `ctx.storage_take_write_errors()`,

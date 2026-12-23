@@ -418,7 +418,7 @@ rather than decoding the entire clip. Each playback opens a separate decoder;
 Kira performs buffered decoding on its worker thread. The returned `Sound`
 works with 2D playback, positional playback, buses, effects and looping.
 A file must remain available until playback ends. Streams are not hot
-reloaded. In a browser, which has neither files nor a decoder thread,
+reloaded, but each playback opens the file as it is then. In a browser, which has neither files nor a decoder thread,
 `load_stream` keeps the fetched (or source) bytes encoded and decodes them a
 packet at a time as they play (see [In a browser](#in-a-browser)).
 `try_load_stream` returns errors instead of panicking. With audio disabled,
@@ -427,7 +427,8 @@ creates tracks, decoder workers or an audio device.
 
 ## Loops, fades and speed
 
-A looping sound loops all of itself unless it has loop points: with
+A looping sound loops all of itself unless it has loop points, from
+[its file](#loop-points-in-the-file) or from code: with
 `set_loop(sound, start, end)` a playback plays from the beginning to `end`
 (`None`: the end of the sound), then goes back to `start`, so an intro plays
 once and the rest repeats without a seam. Points that make no loop (the end
@@ -462,6 +463,40 @@ ctx.audio.set_volume(next, 1.0, 2.0);
 
 </div>
 </div>
+
+### Loop points in the file
+
+Whoever makes the music can put the loop into the file, and the game only
+asks for a looping playback:
+
+```rust
+let theme = ctx.audio.load_stream("theme.ogg"); // or load_sound
+ctx.audio.play_ex(theme, SoundParams::default().with_looping(true));
+```
+
+`load_sound` and `load_stream` read the points as whole samples:
+
+| File | Where the points are |
+|---|---|
+| WAV | the first forward loop of the `smpl` chunk, as samplers and sound programs write it |
+| OGG Vorbis, FLAC | the tags `LOOPSTART` with `LOOPLENGTH` or `LOOPEND` (the first sample after the loop), as RPG Maker reads them. `LOOPSTART` alone loops to the end |
+
+- **Audacity**: set the selection toolbar to samples and select the loop, to
+  read its start and length. In Edit > Metadata, or Edit Metadata in the
+  export dialog, add the tags `LOOPSTART` and `LOOPLENGTH` with the two
+  numbers, and export as OGG Vorbis or FLAC.
+- **Reaper**: draw a region over the loop and render a WAV with its regions
+  included, which writes the region as a loop. Render only one region, as the
+  first one counts. For an OGG file, add the tags with a tag editor after
+  rendering.
+
+The points matter only for playbacks that loop. `sound_loop(sound)` returns
+them, and points set with `set_loop` are used instead of the file's. Save the
+file with other points while the game runs, and the next playback has them;
+`ponko package` keeps them. Points that make no loop are reported with the
+file's name, and the whole sound loops. MP3 files have none.
+
+## Seeking and panning
 
 A sound can start part-way in (`SoundParams::with_start`), and
 `seek(playing, seconds)` moves a playing one, with a short fade so neither

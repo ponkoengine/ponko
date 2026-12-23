@@ -115,6 +115,7 @@ pub(crate) struct TerrainData {
 #[non_exhaustive]
 pub struct TerrainFile {
     /// The terrain file, an asset name.
+    #[field(asset = "terrain")]
     pub path: String,
 }
 
