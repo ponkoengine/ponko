@@ -651,20 +651,21 @@ impl Session {
     }
 
     /// Every frame, after the endpoint was polled: names and lists, and the
-    /// events for what changed. `ready` says whether replication let a
-    /// client in.
+    /// events for what changed.
     pub(crate) fn update(
         &mut self,
         messages: Option<&mut NetMessages>,
-        replicated: bool,
-        ready: impl Fn(PeerId) -> bool,
-        place: impl Fn(PeerId) -> (bool, Option<u32>),
+        replication: &Replication,
         now: f64,
         events: &mut Events,
         storage: &mut Storage,
     ) {
+        let replicated = replication.is_active();
         match messages {
-            Some(m) if m.is_host() => self.update_host(m, ready, &place, now),
+            Some(m) if m.is_host() => {
+                let ready = |peer| !replicated || replication.is_ready(peer);
+                self.update_host(m, ready, |peer| replication.place_of(peer), now);
+            }
             Some(m) => self.update_client(m, storage),
             // A game played alone has its one player.
             None if replicated && !self.is_away() && !self.dedicated => _ = self.add_me(),

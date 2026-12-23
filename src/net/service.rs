@@ -626,17 +626,8 @@ impl Networking {
             self.corrections = (corrected, game_time, rate);
         }
         self.message_error = self.messages.as_mut().and_then(|m| m.poll_frame(game_time).err());
-        let replication = &self.replication;
-        let active = replication.is_active();
-        self.session.update(
-            self.messages.as_mut(),
-            active,
-            |peer| !active || replication.is_ready(peer),
-            |peer| replication.place_of(peer),
-            game_time,
-            events,
-            storage,
-        );
+        self.session
+            .update(self.messages.as_mut(), &self.replication, game_time, events, storage);
         if self.messages.as_ref().is_none_or(NetMessages::is_host) {
             self.session.place_players(&mut self.replication, world, events);
         }
