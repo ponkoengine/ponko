@@ -67,7 +67,8 @@ pub fn spin(ctx: &mut Ctx) {
         .for_each(|(t, _)| t.rotation = turn * t.rotation);
 }
 
-/// Frame system: Space pauses the simulation, Escape quits.
+/// Frame system: Space pauses the simulation, Escape quits, but
+/// not in a browser, where it leaves fullscreen.
 fn controls(ctx: &mut Ctx) {
     if ctx.input.key_pressed(Key::Space) {
         if ctx.time.is_paused() {
@@ -76,7 +77,7 @@ fn controls(ctx: &mut Ctx) {
             ctx.time.pause();
         }
     }
-    if ctx.input.key_pressed(Key::Escape) {
+    if cfg!(not(target_arch = "wasm32")) && ctx.input.key_pressed(Key::Escape) {
         ctx.quit();
     }
 }

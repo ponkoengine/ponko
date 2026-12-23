@@ -1509,6 +1509,13 @@ impl Ctx {
 
     /// Closes the window and ends the game after this frame.
     ///
+    /// A web page can't close itself: there the game and its sound stop, and
+    /// the page says that the game ended and starts it again on a click
+    /// ([The game ends](https://ponko.dev/guide/web.html#the-game-ends)).
+    /// Browser players leave by closing the tab, and Escape is how they
+    /// leave fullscreen, so a game for the web is better off without a quit
+    /// key there.
+    ///
     /// ```
     /// # use ponko::prelude::*;
     /// Game::new("Quit", 1, 1).run_headless(0, |ctx| {
