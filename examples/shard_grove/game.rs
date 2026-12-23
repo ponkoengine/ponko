@@ -64,6 +64,8 @@ pub const WALK_SPEED: f32 = 4.5;
 pub const JUMP_SPEED: f32 = 5.0;
 /// How fast the view turns, in radians per second.
 pub const TURN_SPEED: f32 = 2.2;
+/// How fast a character turns to where it walks, in radians per second.
+pub const FACE_SPEED: f32 = 15.0;
 /// Hits the warden takes before the run is lost.
 pub const MAX_HEALTH: u32 = 3;
 /// Seconds after a hit in which nothing hurts.
@@ -280,9 +282,6 @@ pub struct View {
 /// `Character`; this is the rest of its state.
 #[derive(Component, Debug, Clone)]
 pub struct Warden {
-    /// The way it faces: a turn about +Y (0 looks along +Z, see
-    /// [`facing_of`]).
-    pub facing: f32,
     /// Thrown back until this is ready again, with this velocity.
     pub knocked: Cooldown,
     pub knock: Vec3,
@@ -294,7 +293,6 @@ pub struct Warden {
 impl Default for Warden {
     fn default() -> Self {
         Self {
-            facing: 0.0,
             knocked: Cooldown::new(KNOCKBACK_TIME),
             knock: Vec3::ZERO,
             hurt: Cooldown::new(INVULNERABLE),
@@ -847,21 +845,15 @@ pub fn continue_game(ctx: &mut Ctx) -> bool {
 pub fn start_run(ctx: &mut Ctx, run: Run, at: Vec3) {
     clear_run(ctx);
     let assets = ctx.world.resource::<GroveAssets>().clone();
-    // It starts looking the way the view looks (-Z).
-    let facing = facing_of(Vec3::NEG_Z);
+    let mut stand = Transform::at(at);
+    stand.face(at + Vec3::NEG_Z); // the way the view looks
     ctx.world.spawn((
-        Transform {
-            rotation: Quat::from_rotation_y(facing),
-            ..Transform::at(at)
-        },
+        stand,
         Character::new(1.8, 0.35),
         Model::new(assets.warden),
         assets.warden_skeleton.clone(),
         Animator::new(assets.warden_graph.clone()),
-        Warden {
-            facing,
-            ..Default::default()
-        },
+        Warden::default(),
         CameraTarget, // the engine's chase camera follows it
         RunEntity,
     ));
@@ -944,22 +936,6 @@ pub fn warden(world: &mut World) -> Option<(Entity, Vec3)> {
         .map(|(e, t, _)| (e, t.position))
 }
 
-/// Distance on the ground plane.
-pub fn flat_distance(a: Vec3, b: Vec3) -> f32 {
-    vec2(a.x - b.x, a.z - b.z).length()
-}
-
-/// Where the characters' models look before they are turned: glTF's
-/// forward, +Z (both models are made that way).
-pub const MODEL_FORWARD: Vec3 = Vec3::Z;
-
-/// The turn about +Y that makes a model look along a direction on the
-/// ground: `Quat::from_rotation_y(facing_of(d)) * MODEL_FORWARD` points
-/// along `d` (0 looks along +Z).
-pub fn facing_of(direction: Vec3) -> f32 {
-    direction.x.atan2(direction.z)
-}
-
 /// One tick of play.
 fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
     let Some((hero, at)) = warden(&mut ctx.world) else {
@@ -973,13 +949,11 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
     };
 
     // Moving, relative to the view.
-    let wish = Quat::from_rotation_y(yaw) * vec3(intent.movement.x, 0.0, -intent.movement.y);
-    let wish = wish.clamp_length_max(1.0);
+    let chase = ctx.world.resource_mut::<ThirdPersonCamera>();
+    chase.yaw = yaw;
+    let wish = chase.walk_direction(vec2(intent.movement.x, -intent.movement.y));
     let mut state = ctx.world.get::<Warden>(hero).expect("the warden").clone();
     let knocked = !state.knocked.ready(&ctx.time);
-    if wish.length_squared() > 0.01 {
-        state.facing = facing_of(wish);
-    }
     let mut speed = 0.0;
     if let Some(c) = ctx.world.get_mut::<Character>(hero) {
         let planar = if knocked { state.knock } else { wish * WALK_SPEED };
@@ -991,7 +965,7 @@ fn play(ctx: &mut Ctx, intent: &Intent, dt: f32) {
         speed = vec2(c.velocity.x, c.velocity.z).length();
     }
     if let Some(t) = ctx.world.get_mut::<Transform>(hero) {
-        t.rotation = Quat::from_rotation_y(state.facing);
+        t.turn_towards(wish, FACE_SPEED * dt);
     }
     if let Some(a) = ctx.world.get_mut::<Animator>(hero) {
         a.set_float(warden_anim::SPEED, speed);
@@ -1159,7 +1133,7 @@ pub fn step_crawlers(ctx: &mut Ctx) {
             let moved = t.position - c.last;
             let moving = vec2(moved.x, moved.z).length() > 0.2 * dt;
             if moving && c.stun.ready(&ctx.time) {
-                t.rotation = Quat::from_rotation_y(facing_of(moved));
+                t.turn_towards(moved, FACE_SPEED * dt);
             }
             animator.set_bool(crawler_anim::MOVING, moving);
             c.last = t.position;

@@ -145,8 +145,7 @@ fn control(ctx: &mut Ctx) {
     // Turn the camera, then walk the way it faces, on the ground.
     let chase = ctx.world.resource_mut::<ThirdPersonCamera>();
     chase.yaw -= turn * TURN_SPEED * dt;
-    let wish = chase.flat_right() * movement.x - chase.flat_forward() * movement.y;
-    let facing = Quat::from_rotation_y(chase.yaw);
+    let wish = chase.walk_direction(movement);
     let entity = ctx.world.resource::<Player>().entity;
     if let Some(c) = ctx.world.get_mut::<Character>(entity) {
         c.velocity.x = wish.x * WALK_SPEED;
@@ -157,7 +156,7 @@ fn control(ctx: &mut Ctx) {
     }
     // Physics owns the position; the rotation is ours.
     if let Some(t) = ctx.world.get_mut::<Transform>(entity) {
-        t.rotation = facing;
+        t.turn_towards(wish, 10.0 * dt);
     }
 }
 // ANCHOR_END: walker

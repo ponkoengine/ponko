@@ -60,6 +60,7 @@ pub(crate) mod gi;
 pub(crate) mod gltf;
 mod gltf_ext;
 pub(crate) mod gltf_levels;
+pub(crate) mod gltf_motion;
 mod gltf_props;
 mod gltf_scene;
 mod ik;
@@ -202,6 +203,7 @@ pub use compute::{Compute, ComputePass, GpuBuffer};
 pub use effect::{Effect, ScreenEffect, TargetEffect};
 pub use environment_map::EnvironmentMap;
 pub use gltf_ext::{ModelCamera, ModelLight, ModelLightKind, ModelProjection};
+pub use gltf_motion::GltfAnimation;
 pub use gltf_props::{NodeBody, NodeCollider, NodeProperties, gltf_properties_schema};
 #[cfg(all(test, feature = "editor"))]
 pub(crate) use gltf_scene::cube_gltf;
@@ -342,7 +344,9 @@ impl Transform3D {
         }
     }
 
-    /// The same, turned so its -Z axis points at `target` (with +Y as up).
+    /// For a glTF character use [`face`](Self::face): a model's front is its
+    /// +Z, and this turns -Z, the way cameras and lights look, to `target`
+    /// (with +Y as up).
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -357,7 +361,8 @@ impl Transform3D {
         }
     }
 
-    /// The direction it faces: its -Z axis.
+    /// Its -Z axis: the way a camera or a light looks. A glTF character looks
+    /// the other way: [`model_forward`](Self::model_forward).
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -366,6 +371,73 @@ impl Transform3D {
     #[must_use]
     pub fn forward(&self) -> Vec3 {
         self.rotation * Vec3::NEG_Z
+    }
+
+    /// The way a glTF model looks: its +Z axis, as the glTF format has it and
+    /// Blender exports it.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// assert_eq!(ponko::d3::Transform::default().model_forward(), Vec3::Z);
+    /// ```
+    #[must_use]
+    pub fn model_forward(&self) -> Vec3 {
+        self.rotation * Vec3::Z
+    }
+
+    /// Turns a character to look at `target`, at once: its
+    /// [front](Self::model_forward) points there, and it stands upright, so
+    /// a target above or below doesn't tip it over. Right above, or where it
+    /// stands, there is nowhere to turn, and it stays as it is.
+    ///
+    /// It turns the transform itself, like [`looking_at`](Self::looking_at):
+    /// for an entity attached to another, that is the turn in the world.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let mut enemy = ponko::d3::Transform::at(vec3(0.0, 0.0, 5.0));
+    /// let player = vec3(3.0, 1.0, 5.0);
+    /// enemy.face(player);
+    /// assert!((enemy.model_forward() - Vec3::X).length() < 1e-5);
+    /// ```
+    pub fn face(&mut self, target: Vec3) {
+        self.turn_towards(target - self.position, std::f32::consts::PI);
+    }
+
+    /// Turns a character's [front](Self::model_forward) towards `direction`
+    /// by at most `max_radians`, the shorter way round and upright. Call it
+    /// every tick with the way it walks and `speed * dt` radians: 10 a second
+    /// is brisk. Without a direction (the stick is let go) it stays as it is.
+    /// To something exactly behind it turns left.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let mut t = ponko::d3::Transform::default(); // looks along +Z
+    /// t.turn_towards(Vec3::X, 0.5);
+    /// assert!((t.model_forward().angle_between(Vec3::Z) - 0.5).abs() < 1e-3);
+    /// t.turn_towards(Vec3::X, 10.0); // no further than asked
+    /// assert!((t.model_forward() - Vec3::X).length() < 1e-5);
+    /// ```
+    pub fn turn_towards(&mut self, direction: Vec3, max_radians: f32) {
+        use std::f32::consts::{PI, TAU};
+        let flat = Vec2::new(direction.x, direction.z);
+        if !direction.is_finite() || flat.length_squared() < 1e-8 {
+            return;
+        }
+        let wanted = flat.x.atan2(flat.y);
+        let front = self.model_forward();
+        let now = front.x.atan2(front.z);
+        // Within half a turn; just short of half a turn right is behind.
+        let mut turn = (wanted - now + PI).rem_euclid(TAU) - PI;
+        if turn < 1e-3 - PI {
+            turn += TAU;
+        }
+        let yaw = if turn.abs() <= max_radians {
+            wanted
+        } else {
+            now + turn.signum() * max_radians.max(0.0)
+        };
+        self.rotation = Quat::from_rotation_y(yaw);
     }
 
     /// The matrix from its local space to the world.
@@ -379,6 +451,21 @@ impl Transform3D {
     pub fn matrix(&self) -> Mat4 {
         Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.position)
     }
+}
+
+/// The distance between two places on the ground: without the height. For
+/// "is it close enough" with characters, whose feet and heads are at
+/// different heights.
+///
+/// ```
+/// use ponko::prelude::*;
+/// use ponko::d3::flat_distance;
+///
+/// assert_eq!(flat_distance(vec3(0.0, 9.0, 0.0), vec3(3.0, 0.0, 4.0)), 5.0);
+/// ```
+#[must_use]
+pub fn flat_distance(a: Vec3, b: Vec3) -> f32 {
+    Vec2::new(a.x - b.x, a.z - b.z).length()
 }
 
 /// The rotation that turns -Z towards `direction`, keeping +Y up (or +Z up

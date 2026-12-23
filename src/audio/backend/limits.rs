@@ -242,6 +242,7 @@ impl Audio {
             if locked && v.params.looping {
                 v.gain.advance(dt);
                 v.rate.advance(dt);
+                v.pan.advance(dt);
                 continue;
             }
             // Music that waits for its beat stays where it is.
@@ -253,7 +254,7 @@ impl Audio {
                 v.end.take_if(|p| p.advance(dt, clock));
                 v.level.take_if(|(p, _)| p.advance(dt, clock));
             }
-            let moved = v.gain.advance(dt) | v.rate.advance(dt);
+            let moved = v.gain.advance(dt) | v.rate.advance(dt) | v.pan.advance(dt);
             let (volume, pan, speed) = v.heard();
             if moved && let Some(real) = &mut v.real {
                 real.handle.apply(volume, pan, speed);
@@ -358,6 +359,18 @@ impl Audio {
     pub fn set_speed(&mut self, id: u64, speed: f32, seconds: f32) {
         if let Some(v) = self.playing.get_mut(&id) {
             v.rate.to(speed.max(0.01), seconds);
+            if seconds <= 0.0 {
+                let (volume, pan, speed) = v.heard();
+                if let Some(real) = &mut v.real {
+                    real.handle.apply(volume, pan, speed);
+                }
+            }
+        }
+    }
+    /// Moves voice `id` between the speakers over `seconds`.
+    pub fn set_pan(&mut self, id: u64, pan: f32, seconds: f32) {
+        if let Some(v) = self.playing.get_mut(&id) {
+            v.pan.to(pan, seconds);
             if seconds <= 0.0 {
                 let (volume, pan, speed) = v.heard();
                 if let Some(real) = &mut v.real {

@@ -269,10 +269,32 @@ works in `par_for_each` (C++: `each_par`).
 ## Smooth motion between ticks
 
 Physics bodies are drawn between their last two steps by themselves, in
-[2D](physics.md#smooth-on-every-display) and in 3D. For what your own systems
-move: if the sim rate is lower than the frame rate, `ctx.time.fixed_alpha()` (0..1)
-tells a frame system how far it is between the last tick and the next, for
-interpolating positions when drawing.
+[2D](physics.md#smooth-on-every-display) and in 3D. What your own
+`sim_system`s move needs one component more, or it stands still for two or three
+frames of a 144 Hz display and then jumps:
+
+```rust
+# use ponko::prelude::*;
+# #[derive(Component)]
+# struct Player;
+# fn setup(ctx: &mut Ctx) {
+ctx.world.spawn((Player, ponko::d2::Transform::default(), SmoothMotion));
+# }
+```
+
+`SmoothMotion` works on 2D and 3D transforms, on position, rotation and scale. A
+scene file or a prefab can have it too (`"SmoothMotion": null`).
+
+- What is [attached](attachments.md) to the entity goes with it, and so does a
+  [camera](camera-ui.md#camera-rigs) that follows it from a frame system.
+- Simulation systems, saves and the checks of lockstep and rollback games have
+  the exact positions. Only frames see the ones in between.
+- A teleport is drawn at once: a move more than four times as long as the
+  entity moved in a tick before. So is a transform that a frame system writes.
+- Headless runs draw every tick as it is.
+
+For other values, such as a bar that fills in ticks, `ctx.time.fixed_alpha()`
+(0..1) tells a frame system how far it is between the last tick and the next.
 
 ## Very long sessions
 

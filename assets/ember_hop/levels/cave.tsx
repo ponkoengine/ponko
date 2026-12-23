@@ -26,4 +26,8 @@
    <frame tileid="19" duration="450"/>
   </animation>
  </tile>
+ <tile id="24">
+  <properties><property name="one_way" type="bool" value="true"/></properties>
+  <objectgroup><object id="1" x="0" y="0" width="16" height="5"/></objectgroup>
+ </tile>
 </tileset>

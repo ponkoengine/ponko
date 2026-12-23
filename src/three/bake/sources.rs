@@ -399,7 +399,7 @@ impl LightBakeScene {
             let node = &nodes[i];
             let mesh = node.mesh.as_ref()?;
             let found = loaded.nodes.get(i)?;
-            if found.skinned {
+            if loaded.motion.skin(i).is_some() {
                 return None;
             }
             let mut model = BakeModel::new(mesh, transform * node.world.matrix());

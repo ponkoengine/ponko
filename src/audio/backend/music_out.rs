@@ -183,6 +183,7 @@ impl Audio {
                     volume: layer_volume * volume,
                     speed,
                     looping: true,
+                    ..SoundParams::default()
                 },
                 bus,
                 AudioEffects::default(),

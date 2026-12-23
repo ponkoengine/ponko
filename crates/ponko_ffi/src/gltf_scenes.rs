@@ -3,7 +3,7 @@
 //! `GltfRoot::spawn` in Rust and the guide's "From Blender to the game".
 use std::ffi::c_char;
 
-use ponko::d3::{GltfNode, GltfOptions, GltfRoot, GltfScene, SpawnPoint};
+use ponko::d3::{GltfAnimation, GltfNode, GltfOptions, GltfRoot, GltfScene, SpawnPoint};
 use ponko_ecs::Entity;
 
 use crate::ctx::{PonkoCtx, ctx_access, out, text};
@@ -138,6 +138,129 @@ pub unsafe extern "C" fn ponko_gltf_node_extras(
             let json = serde_json::Value::Object(node.extras.clone()).to_string();
             write_text(buffer, capacity, out_len, &json)
         })
+    })
+}
+
+/// How `ponko_gltf_play` plays a clip.
+/// ```
+/// assert_eq!(ponko_ffi::PonkoGltfPlay::PONKO_GLTF_PLAY_ONCE as u32, 1);
+/// ```
+#[repr(C)]
+#[allow(non_camel_case_types)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PonkoGltfPlay {
+    /// Over and over. Nothing changes when it does that already.
+    PONKO_GLTF_PLAY_LOOP,
+    /// Once, and it stays at its end; one on its way back turns round.
+    PONKO_GLTF_PLAY_ONCE,
+    /// Once, back to its start from where it is.
+    PONKO_GLTF_PLAY_ONCE_BACKWARDS,
+}
+
+/// What a glTF node plays (`ponko_gltf_clip`).
+/// ```
+/// assert!(!ponko_ffi::PonkoGltfClip::default().playing);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PonkoGltfClip {
+    /// Where the clip played last is, in seconds.
+    pub time: f32,
+    /// How long it is; 0 before any played.
+    pub duration: f32,
+    /// How fast it plays.
+    pub speed: f32,
+    /// Whether it runs.
+    pub playing: bool,
+    /// Whether one played once reached its end.
+    pub finished: bool,
+}
+
+/// Plays clip `clip` of the glTF file on node `entity` (or the scene's root,
+/// for every node): it moves that node and everything below it that the clip
+/// has keys for (`GltfAnimation`). `how` is a `PonkoGltfPlay`; null for
+/// `clip` stops what plays, where it is. `PONKO_NOT_FOUND` if no clip moves
+/// `entity` or none that does has that name.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_gltf_play(std::ptr::null_mut(), 0, c"open".as_ptr(), 1, 1.0) } as u32, 1);
+/// ```
+/// # Safety
+/// `world` null or live; `clip` null or NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_gltf_play(
+    world: *mut PonkoWorld,
+    entity: u64,
+    clip: *const c_char,
+    how: u32,
+    speed: f32,
+) -> PonkoStatus {
+    boundary(|| {
+        if !speed.is_finite() {
+            return Err(invalid("speed is not a finite number"));
+        }
+        // SAFETY: forwarded caller contract.
+        unsafe {
+            let clip = if clip.is_null() { None } else { Some(text(clip)?) };
+            access(world, |w, _| {
+                let clips = w
+                    .get_mut::<GltfAnimation>(Entity::from_bits(entity))
+                    .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "no clip of a glTF file moves this entity"))?;
+                let Some(clip) = clip else {
+                    clips.stop();
+                    return Ok(());
+                };
+                let found = match how {
+                    h if h == PonkoGltfPlay::PONKO_GLTF_PLAY_LOOP as u32 => clips.play(clip),
+                    h if h == PonkoGltfPlay::PONKO_GLTF_PLAY_ONCE as u32 => clips.play_once(clip),
+                    h if h == PonkoGltfPlay::PONKO_GLTF_PLAY_ONCE_BACKWARDS as u32 => clips.play_once_backwards(clip),
+                    _ => return Err(invalid("not a PonkoGltfPlay")),
+                };
+                if !found {
+                    return Err(error(
+                        PonkoStatus::PONKO_NOT_FOUND,
+                        "no clip of that name moves this node or anything below it",
+                    ));
+                }
+                clips.speed = speed;
+                Ok(())
+            })
+        }
+    })
+}
+
+/// What `entity` plays, as `ponko_gltf_play` started it or the file asked
+/// for. `PONKO_NOT_FOUND` if no clip moves it.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_gltf_clip(std::ptr::null_mut(), 0, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `world` null or live; `out_clip` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_gltf_clip(
+    world: *mut PonkoWorld,
+    entity: u64,
+    out_clip: *mut PonkoGltfClip,
+) -> PonkoStatus {
+    boundary(|| {
+        if out_clip.is_null() {
+            return Err(invalid("output is null"));
+        }
+        // SAFETY: forwarded caller contract.
+        unsafe {
+            access(world, |w, _| {
+                let clips = w
+                    .get::<GltfAnimation>(Entity::from_bits(entity))
+                    .ok_or_else(|| error(PonkoStatus::PONKO_NOT_FOUND, "no clip of a glTF file moves this entity"))?;
+                let clip = PonkoGltfClip {
+                    time: clips.time(),
+                    duration: clips.duration(),
+                    speed: clips.speed,
+                    playing: clips.playing().is_some(),
+                    finished: clips.finished(),
+                };
+                out(out_clip, clip)
+            })
+        }
     })
 }
 

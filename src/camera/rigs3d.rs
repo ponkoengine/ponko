@@ -23,6 +23,15 @@ fn flat_axes(yaw: f32) -> (Vec3, Vec3) {
     (r * Vec3::NEG_Z, r * Vec3::X)
 }
 
+/// [`FirstPersonCamera::walk_direction`] and the other rigs'.
+fn walk_direction(yaw: f32, axis: Vec2) -> Vec3 {
+    if !axis.is_finite() {
+        return Vec3::ZERO;
+    }
+    let (forward, right) = flat_axes(yaw);
+    (right * axis.x - forward * axis.y).clamp_length_max(1.0)
+}
+
 /// `lo..=hi`, tolerating them swapped or NaN.
 fn clamp_range(v: f32, lo: f32, hi: f32) -> f32 {
     let (lo, hi) = if lo <= hi { (lo, hi) } else { (hi, lo) };
@@ -123,6 +132,24 @@ impl Default for OrbitCamera {
 }
 
 impl OrbitCamera {
+    /// Where a stick or the keys want to walk, as the player sees it: along
+    /// the ground, relative to the view. `axis` is what
+    /// [`Action::move2d`](crate::actions::Action::move2d) gives, with y down
+    /// (W is -1). At most 1 long, so a diagonal isn't faster; multiply by
+    /// the speed.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let rig = ponko::d3::OrbitCamera::default(); // looks along -Z
+    /// let wish = rig.walk_direction(vec2(0.0, -1.0)); // W
+    /// assert!(wish.abs_diff_eq(Vec3::NEG_Z, 1e-6));
+    /// assert!((rig.walk_direction(vec2(1.0, 1.0)).length() - 1.0).abs() < 1e-6);
+    /// ```
+    #[must_use]
+    pub fn walk_direction(&self, axis: Vec2) -> Vec3 {
+        walk_direction(self.yaw, axis)
+    }
+
     /// Moves the points it holds by `-delta` (see `origin::shift`, which
     /// calls it for the rig resource).
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
@@ -369,6 +396,24 @@ impl FirstPersonCamera {
         self.started = false;
     }
 
+    /// Where a stick or the keys want to walk, as the player sees it: along
+    /// the ground, relative to the view. `axis` is what
+    /// [`Action::move2d`](crate::actions::Action::move2d) gives, with y down
+    /// (W is -1). At most 1 long, so a diagonal isn't faster; multiply by
+    /// the speed.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let rig = ponko::d3::FirstPersonCamera::default(); // looks along -Z
+    /// let wish = rig.walk_direction(vec2(0.0, -1.0)); // W
+    /// assert!(wish.abs_diff_eq(Vec3::NEG_Z, 1e-6));
+    /// assert!((rig.walk_direction(vec2(1.0, 1.0)).length() - 1.0).abs() < 1e-6);
+    /// ```
+    #[must_use]
+    pub fn walk_direction(&self, axis: Vec2) -> Vec3 {
+        walk_direction(self.yaw, axis)
+    }
+
     /// Level forward (the way the view faces, along the ground), for
     /// walking.
     ///
@@ -546,6 +591,24 @@ impl ThirdPersonCamera {
     /// ```
     pub fn snap(&mut self) {
         self.started = false;
+    }
+
+    /// Where a stick or the keys want to walk, as the player sees it: along
+    /// the ground, relative to the view. `axis` is what
+    /// [`Action::move2d`](crate::actions::Action::move2d) gives, with y down
+    /// (W is -1). At most 1 long, so a diagonal isn't faster; multiply by
+    /// the speed.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let rig = ponko::d3::ThirdPersonCamera::default(); // looks along -Z
+    /// let wish = rig.walk_direction(vec2(0.0, -1.0)); // W
+    /// assert!(wish.abs_diff_eq(Vec3::NEG_Z, 1e-6));
+    /// assert!((rig.walk_direction(vec2(1.0, 1.0)).length() - 1.0).abs() < 1e-6);
+    /// ```
+    #[must_use]
+    pub fn walk_direction(&self, axis: Vec2) -> Vec3 {
+        walk_direction(self.yaw, axis)
     }
 
     /// Level forward (the way the camera faces, along the ground): move

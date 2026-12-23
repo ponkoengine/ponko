@@ -10,6 +10,16 @@ use crate::camera::Rect;
 /// far as it can, then down while the whole row below is solid. A room's
 /// walls become four rectangles, a solid block one.
 pub(crate) fn merge_cells(width: u32, height: u32, solid: impl Fn(u32, u32) -> bool) -> Vec<[u32; 4]> {
+    merge(width, height, u32::MAX, solid)
+}
+
+/// Covers the cells `ledge(x, y)` picks with one rectangle for each run of
+/// them in a row: one-way tiles above each other are a ledge each.
+pub(crate) fn merge_rows(width: u32, height: u32, ledge: impl Fn(u32, u32) -> bool) -> Vec<[u32; 4]> {
+    merge(width, height, 1, ledge)
+}
+
+fn merge(width: u32, height: u32, tallest: u32, solid: impl Fn(u32, u32) -> bool) -> Vec<[u32; 4]> {
     let (w, h) = (width as usize, height as usize);
     let mut taken = vec![false; w * h];
     let mut out = Vec::new();
@@ -24,7 +34,7 @@ pub(crate) fn merge_cells(width: u32, height: u32, solid: impl Fn(u32, u32) -> b
                 rw += 1;
             }
             let mut rh = 1;
-            while y + rh < h && (x..x + rw).all(|cx| free(cx, y + rh)) {
+            while rh < tallest as usize && y + rh < h && (x..x + rw).all(|cx| free(cx, y + rh)) {
                 rh += 1;
             }
             for cy in y..y + rh {
@@ -56,16 +66,11 @@ impl TileMap {
     pub fn solid_rects(&self, solid: impl Fn(u16) -> bool) -> Vec<Rect> {
         let w = self.size.x;
         let ts = self.tile_size;
-        merge_cells(w, self.size.y, |x, y| {
+        let cells = merge_cells(w, self.size.y, |x, y| {
             let t = self.tiles[(y * w + x) as usize];
             t != TileMap::EMPTY && solid(t)
-        })
-        .into_iter()
-        .map(|[x, y, cw, ch]| Rect {
-            min: Vec2::new(x as f32, y as f32) * ts,
-            max: Vec2::new((x + cw) as f32, (y + ch) as f32) * ts,
-        })
-        .collect()
+        });
+        cells.into_iter().map(|c| cell_rect(c, ts)).collect()
     }
 
     /// Fixed physics bodies for the tiles `solid` picks, merged into few
@@ -95,6 +100,50 @@ impl TileMap {
             .into_iter()
             .map(|r| rect_body(position, r))
             .collect()
+    }
+
+    /// Like [`colliders`](Self::colliders), for the tiles `ledge` picks to
+    /// jump up through and stand on
+    /// ([`Collider::one_way`](crate::physics::Collider::one_way)): one body
+    /// for each run of them in a row. Feature `physics`.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// # fn f(ctx: &mut Ctx, map: &ponko::tilemap::TileMap) {
+    /// const PLANK: u16 = 5;
+    /// ctx.world.spawn_batch(map.one_way_colliders(Vec2::ZERO, |tile| tile == PLANK));
+    /// # }
+    /// ```
+    #[cfg(feature = "physics")]
+    #[must_use]
+    pub fn one_way_colliders(
+        &self,
+        position: Vec2,
+        ledge: impl Fn(u16) -> bool,
+    ) -> Vec<(
+        crate::d2::Transform,
+        crate::physics::RigidBody,
+        crate::physics::Collider,
+    )> {
+        let w = self.size.x;
+        let rows = merge_rows(w, self.size.y, |x, y| {
+            let t = self.tiles[(y * w + x) as usize];
+            t != TileMap::EMPTY && ledge(t)
+        });
+        rows.into_iter()
+            .map(|c| {
+                let (transform, body, collider) = rect_body(position, cell_rect(c, self.tile_size));
+                (transform, body, collider.one_way(Vec2::NEG_Y))
+            })
+            .collect()
+    }
+}
+
+/// The cells `[x, y, width, height]` as a rectangle, for cells of `size`.
+fn cell_rect([x, y, w, h]: [u32; 4], size: Vec2) -> Rect {
+    Rect {
+        min: Vec2::new(x as f32, y as f32) * size,
+        max: Vec2::new((x + w) as f32, (y + h) as f32) * size,
     }
 }
 
@@ -152,5 +201,11 @@ mod tests {
         assert_eq!(merge_cells(w, h, solid), vec![[0, 0, 3, 2]]);
         let (w, h, solid) = grid(&["...", "..."]);
         assert!(merge_cells(w, h, solid).is_empty());
+    }
+
+    #[test]
+    fn each_row_of_ledges_is_its_own_rectangle() {
+        let (w, h, ledge) = grid(&["##.#", "##.."]);
+        assert_eq!(merge_rows(w, h, ledge), vec![[0, 0, 2, 1], [3, 0, 1, 1], [0, 1, 2, 1]]);
     }
 }
