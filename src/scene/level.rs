@@ -28,7 +28,7 @@ use crate::d2::Transform as T2;
 #[cfg(feature = "3d")]
 use crate::d3::Transform as T3;
 use crate::error::{Error, ErrorKind};
-use crate::hierarchy::{PrefabInstance, WorldHierarchy};
+use crate::hierarchy::{DrawnPoses, PrefabInstance, WorldHierarchy};
 use crate::reflect::{self, WorldReflect};
 
 /// Components that spawning and the file's own order give again: never in a
@@ -414,8 +414,7 @@ fn rounded3d(t: T3) -> T3 {
     }
 }
 
-/// Where the last tick put the bodies that a frame holds where it drew
-/// them.
+/// Where the last tick put what a frame holds where it drew it.
 #[derive(Default)]
 struct Poses {
     d2: HashMap<Entity, T2>,
@@ -424,18 +423,12 @@ struct Poses {
 }
 
 impl Poses {
-    #[allow(unused_mut, unused_variables)]
     fn of(world: &World) -> Self {
-        let mut poses = Self::default();
-        #[cfg(feature = "physics")]
-        {
-            poses.d2 = crate::physics::Drawn2D::stepped(world);
+        Self {
+            d2: DrawnPoses::stepped(world),
+            #[cfg(feature = "3d")]
+            d3: DrawnPoses::stepped(world),
         }
-        #[cfg(feature = "physics3d")]
-        {
-            poses.d3 = crate::physics3d_impl::Drawn3D::stepped(world);
-        }
-        poses
     }
 
     fn of2d(&self, world: &World, e: Entity) -> Option<T2> {

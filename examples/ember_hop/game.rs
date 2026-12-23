@@ -256,6 +256,8 @@ pub struct Intent {
     /// The jump button is held (letting go early makes a short hop).
     pub jump_held: bool,
     pub jump: bool,
+    /// Down is held: a jump goes down through the planks the hero stands on.
+    pub down: bool,
     pub flare: bool,
     /// Pause or resume; on the title screen, quit.
     pub pause: bool,
@@ -352,6 +354,7 @@ actions! {
     pub struct Act {
         movement = "move",
         jump = "jump",
+        down = "down",
         flare = "flare",
         pause = "pause",
         confirm = "confirm",
@@ -376,6 +379,8 @@ pub fn bindings() -> ActionMap {
         "jump",
         (Key::Space, Key::Up, Key::W, Key::Z, Key::K, GamepadButton::South),
     );
+    // With jump: down through the planks.
+    map.button("down", (Key::Down, Key::S, GamepadButton::DPadDown));
     map.button(
         "flare",
         (
@@ -443,6 +448,7 @@ pub fn read_input(ctx: &mut Ctx) {
     let move_x = input.action_axis(act.movement);
     let jump_held = input.action_down(act.jump);
     let jump = input.action_pressed(act.jump);
+    let down = input.action_down(act.down);
     let flare = input.action_pressed(act.flare);
     let pause = input.action_pressed(act.pause);
     let confirm = input.action_pressed(act.confirm);
@@ -454,6 +460,7 @@ pub fn read_input(ctx: &mut Ctx) {
     intent.move_x = move_x;
     intent.jump_held = jump_held;
     intent.jump |= jump;
+    intent.down = down;
     intent.flare |= flare;
     intent.pause |= pause;
     intent.confirm |= confirm;
@@ -816,6 +823,7 @@ pub fn rules(ctx: &mut Ctx) {
         let held = ctx.world.resource_mut::<Intent>();
         held.move_x = intent.move_x;
         held.jump_held = intent.jump_held;
+        held.down = intent.down;
     }
     // This tick's collisions. Read every tick, so none are left over for a
     // later tick (after a load they would name the old world's entities).
@@ -957,6 +965,7 @@ fn move_hero(ctx: &mut Ctx, hero: Entity, intent: &Intent, dt: f32) {
                 .cast_ray(vec2(at.x + dx, feet - 2.0), vec2(0.0, 1.0), 4.0, filter)
                 .is_some()
         });
+    let dropped = intent.jump && intent.down && ctx.physics.drop_through(hero);
     let mut jumped = false;
     let mut v = velocity;
     {
@@ -965,7 +974,7 @@ fn move_hero(ctx: &mut Ctx, hero: Entity, intent: &Intent, dt: f32) {
         };
         player.grounded = grounded;
         player.footing.set(&ctx.time, grounded);
-        player.jump.set(&ctx.time, intent.jump);
+        player.jump.set(&ctx.time, intent.jump && !dropped);
         let target = intent.move_x * RUN_SPEED;
         let grip = if grounded { 20.0 } else { 9.0 };
         v.x += (target - v.x) * (grip * dt).min(1.0);
