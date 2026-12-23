@@ -1,6 +1,6 @@
 //! Animation tracks and allocation-free steady-state pose sampling.
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{Material, Skeleton, SkeletonJoint};
 use crate::error::{Error, ErrorKind};
@@ -469,16 +469,19 @@ impl Drop for ClipData {
         self.set_properties(Vec::new());
     }
 }
+/// Where a clip's tracks are on another skeleton than its own. The weak
+/// reference keeps the joint list's address from being given to another list.
 #[derive(Debug, Clone)]
 struct Binding {
-    joints: Arc<[SkeletonJoint]>,
-    indices: Vec<Option<usize>>,
+    joints: std::sync::Weak<[SkeletonJoint]>,
+    indices: Arc<[Option<usize>]>,
 }
 
 /// Cheaply cloned, shared animation data. Sampling clamps time; for looping
 /// use `time.rem_euclid(clip.duration())` when duration is positive.
-/// The first sample on each distinct joint list allocates a name mapping;
-/// later samples (including skeleton clones) allocate nothing. Source skeletons
+/// The first sample on each distinct joint list allocates a name mapping, kept
+/// while the list is in use; later samples (including skeleton clones) allocate
+/// nothing. Source skeletons
 /// use indices directly. Missing joints and shortened pose entries are skipped.
 /// ```
 /// use ponko::prelude::*;
@@ -756,23 +759,31 @@ impl AnimationClip {
         };
         self.sample_morphs(time, weight, skeleton);
         self.sample_properties(time, weight, skeleton);
+        let binding = self.binding(skeleton);
+        self.apply(time, weight, skeleton, binding.as_deref());
+    }
+    /// Per track: the joint of `skeleton` it moves, by name; `None` on the
+    /// clip's own skeleton, where tracks know their joints. The lock is only
+    /// held to find it, so animators can sample a shared clip at the same time.
+    fn binding(&self, skeleton: &Skeleton) -> Option<Arc<[Option<usize>]>> {
         if skeleton.shares_joints(&self.0.joints) {
-            self.apply(time, weight, skeleton, None);
-        } else {
-            let mut bindings = self.0.bindings.lock().unwrap();
-            let at = bindings
-                .iter()
-                .position(|b| skeleton.shares_joints(&b.joints))
-                .unwrap_or_else(|| {
-                    let indices = self.0.tracks.iter().map(|t| skeleton.find(&t.name)).collect();
-                    bindings.push(Binding {
-                        joints: skeleton.shared_joints().clone(),
-                        indices,
-                    });
-                    bindings.len() - 1
-                });
-            self.apply(time, weight, skeleton, Some(&bindings[at].indices));
+            return None;
         }
+        let joints = skeleton.shared_joints();
+        let mut bindings = self.0.bindings.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(b) = bindings
+            .iter()
+            .find(|b| std::ptr::addr_eq(b.joints.as_ptr(), Arc::as_ptr(joints)))
+        {
+            return Some(b.indices.clone());
+        }
+        bindings.retain(|b| b.joints.strong_count() > 0);
+        let indices: Arc<[Option<usize>]> = self.0.tracks.iter().map(|t| skeleton.find(&t.name)).collect();
+        bindings.push(Binding {
+            joints: Arc::downgrade(joints),
+            indices: indices.clone(),
+        });
+        Some(indices)
     }
     /// One joint's local transform at clamped `time`, starting from its rest
     /// pose (root motion). Tracks bind by index on the clip's own skeleton,
@@ -787,13 +798,9 @@ impl AnimationClip {
         } else {
             time.clamp(0.0, self.duration())
         };
-        let own = skeleton.shares_joints(&self.0.joints);
-        for track in &self.0.tracks {
-            if !(if own {
-                track.joint == joint
-            } else {
-                *track.name == *j.name
-            }) {
+        let binding = self.binding(skeleton);
+        for (i, track) in self.0.tracks.iter().enumerate() {
+            if binding.as_ref().map_or(Some(track.joint), |b| b[i]) != Some(joint) {
                 continue;
             }
             if let Some(t) = &track.translation {
