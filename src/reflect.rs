@@ -104,6 +104,15 @@ pub enum ReflectError {
         /// The component's reflected name.
         component: String,
     },
+    /// The entity has the component, but it shows a mesh, texture or material
+    /// that was made in code: there is no file to name, so it has no JSON
+    /// (and saves leave it out).
+    MadeInCode {
+        /// The entity.
+        entity: Entity,
+        /// The component's reflected name.
+        component: String,
+    },
     /// The JSON doesn't fit the component type, or the value can't be written as JSON.
     BadValue {
         /// The component's reflected name.
@@ -151,6 +160,9 @@ pub enum ReflectError {
     },
 }
 
+/// Why a component of [`ReflectError::MadeInCode`] can't be written.
+pub(crate) const MADE_IN_CODE: &str = "its mesh, texture or material was made in code, so there is no file to name";
+
 impl fmt::Display for ReflectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -179,6 +191,11 @@ impl fmt::Display for ReflectError {
             Self::MissingComponent { entity, component } => {
                 write!(f, "entity {} has no `{component}`", entity.to_bits())
             }
+            Self::MadeInCode { entity, component } => write!(
+                f,
+                "the `{component}` of entity {} has no JSON: {MADE_IN_CODE}",
+                entity.to_bits()
+            ),
             // `<save>` and `<world>` stand for the file as a whole: no component to name.
             Self::BadValue { component, message } if component.starts_with('<') => write!(f, "{message}"),
             Self::BadValue { component, message } => write!(f, "bad value for `{component}`: {message}"),
@@ -1796,6 +1813,10 @@ impl WorldReflect for World {
         }
         match (c.get)(self, e) {
             Some(v) => v.map_err(not_saveable(Some(e), name)),
+            None if has_component(self, e, &c.type_name) => Err(ReflectError::MadeInCode {
+                entity: e,
+                component: name.to_string(),
+            }),
             None => Err(ReflectError::MissingComponent {
                 entity: e,
                 component: name.to_string(),
@@ -2274,6 +2295,15 @@ impl Default for SpriteJson {
             flip_y: false,
         }
     }
+}
+
+/// Whether `e` has the component with this full type name, whatever its
+/// reflected getter says of it.
+fn has_component(world: &World, e: Entity, type_name: &str) -> bool {
+    let world = world.raw_ref();
+    world
+        .component_by_name(type_name)
+        .is_some_and(|id| world.get_dynamic(e, id).is_some())
 }
 
 /// `None` for a texture made in code: it has no file to name, so the sprite
