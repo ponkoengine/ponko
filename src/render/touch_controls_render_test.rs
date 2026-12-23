@@ -162,7 +162,7 @@ impl Rig {
     fn shot(&self, ctx: &mut Ctx) -> Image {
         use wgpu::util::DeviceExt;
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
-        for (at, size, rgba) in ctx.gfx.text.uploads.drain(..) {
+        for (_, at, size, rgba) in ctx.gfx.text.uploads.drain(..) {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &self.textures[1].texture,

@@ -1513,8 +1513,10 @@ mod tests {
         let mut ctx = ctx();
         hud(&mut ctx);
         assert_eq!(frame(&mut ctx, &UiInput::default()).0, 0);
-        // Huge glyphs fill the atlas; the next frame starts it over, and
-        // the glyphs kept would point at what is no longer there.
+        // Huge glyphs fill a page of an atlas in use for a while; the next
+        // frame starts it over, and the glyphs kept would point at what is no
+        // longer there.
+        ctx.gfx.text.settle_atlas();
         let many: String = ('A'..='Z').chain('a'..='z').collect();
         ctx.gfx.text.layout(&many, crate::text::Font::DEFAULT, 400.0, true);
         assert!(ctx.gfx.text.begin_frame());

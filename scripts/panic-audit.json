@@ -3647,6 +3647,12 @@
     "reason": "Internal invariant: node.parent = Some(parent);         let layout = node.layout;         self.tree.add_child(p, layout).expect(\"valid UI child\");         self.node_mut(parent).unwrap().children.push(id);",
     "site": "src/ui/retained.rs:731"
   },
+  "src/ui/retained.rs:1f66ebb42f17b9f4": {
+    "classification": "invariant",
+    "construction": ".unwrap()",
+    "reason": "edit is called only while a live text input has the focus",
+    "site": "src/ui/retained.rs:2735"
+  },
   "src/ui/retained.rs:23642e52c320e8b2": {
     "classification": "invariant",
     "construction": ".unwrap()",
@@ -3761,6 +3767,12 @@
     "reason": "Internal invariant: }                     Drag::Text(id) => {                         let caret = self.caret_at(id, input.pointer);                         self.node_mut(id).unwrap().caret = caret;",
     "site": "src/ui/retained.rs:1673"
   },
+  "src/ui/retained.rs:98348d92827d9ed0": {
+    "classification": "invariant",
+    "construction": ".unwrap()",
+    "reason": "hovered comes from this frame's hit test over live nodes, and raising windows removes none",
+    "site": "src/ui/retained.rs:2480"
+  },
   "src/ui/retained.rs:9f17f6e6e89425c0": {
     "classification": "invariant",
     "construction": ".unwrap()",
@@ -3802,6 +3814,12 @@
     "construction": ".unwrap()",
     "reason": "place: the node was read at the top of place and is still live",
     "site": "src/ui/retained.rs:1827"
+  },
+  "src/ui/retained.rs:d92d80cc01c7d31c": {
+    "classification": "invariant",
+    "construction": ".unwrap()",
+    "reason": "edit is called only while a live text input has the focus",
+    "site": "src/ui/retained.rs:2734"
   },
   "src/ui/retained.rs:dc49412b7d43171a": {
     "classification": "caller-contract",
