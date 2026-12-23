@@ -10,7 +10,7 @@
 
 use ponko::net::{
     InterestConfig, InterestTier, Interpolate, NetEvent, NetId, PeerId, Replica, Replicate, Replicated, Replication,
-    ReplicationRole,
+    SpawnPlayer,
 };
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -137,19 +137,14 @@ impl Interpolate for Orb {
 /// replication says this is the server (a client's world holds only what
 /// the server sends it).
 pub fn build(title: &str) -> Game {
-    Game::new(title, 800, 600)
+    Game::new(title, 960, 640)
         .fixed_hz(HZ)
         .replication(replication())
         .sim_system(spawn_orbs)
-        .sim_system(join_and_leave)
+        .sim_system(spawn_players)
         .sim_system(drift)
         .sim_system(collect)
         .sim_system(relay_waves)
-}
-
-/// Whether this game is the server (or offline).
-pub fn is_server(ctx: &Ctx) -> bool {
-    ctx.net.replication.role() != ReplicationRole::Client
 }
 
 /// The orbs' place in their circle: orb `n`'s spot on the field, moving
@@ -169,9 +164,10 @@ pub struct Spot(pub u32);
 #[derive(Default)]
 pub struct NextSpot(pub u32);
 
-/// Server: the orbs, on the first tick.
+/// Server: the orbs, on a game's first tick (the last game took its own
+/// with it).
 fn spawn_orbs(ctx: &mut Ctx) {
-    if !is_server(ctx) || ctx.world.get_resource::<NextSpot>().is_some() {
+    if !ctx.net.is_server() || ctx.world.query::<&Orb>().iter().next().is_some() {
         return;
     }
     ctx.world.insert_resource(NextSpot(ORBS as u32));
@@ -180,48 +176,25 @@ fn spawn_orbs(ctx: &mut Ctx) {
     }
 }
 
-/// The host plays too (a listen server) when this resource is present.
-pub struct HostPlays;
-
 // ANCHOR: server
-/// Server: a player for every client that joined (and the host, if it
-/// plays); a client that left takes its player with it.
-fn join_and_leave(ctx: &mut Ctx) {
-    if !is_server(ctx) {
-        return;
-    }
-    let mut want = ctx.net.replication.clients();
-    if ctx.world.get_resource::<HostPlays>().is_some() {
-        want.push(PeerId::HOST);
-    }
-    let mut have = Vec::new();
-    ctx.world
-        .query::<(Entity, &Player, &Replicated)>()
-        .for_each(|(e, _, r)| {
-            have.push((e, r.owner()));
-        });
-    for &(e, owner) in &have {
-        if owner.is_none_or(|o| !want.contains(&o)) {
-            ctx.commands.despawn(e);
-        }
-    }
-    for peer in want {
-        if !have.iter().any(|(_, o)| *o == Some(peer)) {
-            let corner = (peer.to_bits() % 4) as f32 * std::f32::consts::FRAC_PI_2;
-            let at = vec2(corner.cos(), corner.sin()) * (HALF - 40.0);
-            ctx.commands.spawn((
-                Player { at, vel: Vec2::ZERO },
-                Score(0),
-                // Players matter more than orbs when the budget is tight.
-                Replicated::owned_by(peer).with_priority(4.0),
-            ));
-        }
+/// Server: a player for everyone who plays, the host included. It goes by
+/// itself when its player leaves.
+fn spawn_players(ctx: &mut Ctx) {
+    for spawn in ctx.events.read::<SpawnPlayer>() {
+        let corner = (spawn.player.to_bits() % 4) as f32 * std::f32::consts::FRAC_PI_2;
+        let at = vec2(corner.cos(), corner.sin()) * (HALF - 40.0);
+        ctx.commands.spawn((
+            Player { at, vel: Vec2::ZERO },
+            Score(0),
+            // Players matter more than orbs when the budget is tight.
+            Replicated::owned_by(spawn.player).with_priority(4.0),
+        ));
     }
 }
 
 /// Server: orbs drift around their circles.
 fn drift(ctx: &mut Ctx) {
-    if !is_server(ctx) {
+    if !ctx.net.is_server() {
         return;
     }
     let tick = ctx.time.sim_tick();
@@ -233,7 +206,7 @@ fn drift(ctx: &mut Ctx) {
 /// Server: a player touching an orb collects it; a new one appears
 /// elsewhere, and everyone hears about it.
 fn collect(ctx: &mut Ctx) {
-    if !is_server(ctx) {
+    if !ctx.net.is_server() {
         return;
     }
     let mut orbs = Vec::new();
@@ -271,7 +244,7 @@ fn collect(ctx: &mut Ctx) {
 /// Server: tells everyone who waved (by their player's id: a client that
 /// waves before its player is replicated isn't heard).
 fn relay_waves(ctx: &mut Ctx) {
-    if !is_server(ctx) {
+    if !ctx.net.is_server() {
         return;
     }
     let waves: Vec<PeerId> = ctx.events.read::<NetEvent<Wave>>().iter().map(|w| w.from).collect();
@@ -325,18 +298,3 @@ pub fn bot(ctx: &mut Ctx) {
     ctx.net.replication.set_input(controls);
 }
 // ANCHOR_END: bot
-
-/// Every player, mine first, with its score: what a scoreboard shows.
-pub fn scoreboard(ctx: &mut Ctx) -> Vec<(bool, u16)> {
-    let me = ctx.net.replication.me();
-    let mut rows = Vec::new();
-    ctx.world
-        .query::<(&Score, Option<&Replica>, Option<&Replicated>)>()
-        .for_each(|(s, replica, original)| {
-            let mine = replica.is_some_and(Replica::is_mine)
-                || original.is_some_and(|r| r.owner().is_some() && r.owner() == me);
-            rows.push((mine, s.0));
-        });
-    rows.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
-    rows
-}

@@ -905,6 +905,32 @@ pub(crate) fn labelled_asset_roots() -> Vec<AssetRoot> {
     roots
 }
 
+/// The folder of the game being developed: the closest one with an
+/// `assets` folder and a `Cargo.toml` or `CMakeLists.txt`, from Cargo's
+/// package folder, the program or the working directory upwards. `None` for
+/// a game that was shipped. The Blender add-on finds the same folder from a
+/// `.blend` in it.
+#[cfg(all(feature = "3d", feature = "window", not(target_arch = "wasm32")))]
+pub(crate) fn project_folder() -> Option<PathBuf> {
+    let package = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+    let starts = [package, std::env::current_exe().ok(), std::env::current_dir().ok()];
+    starts.iter().flatten().find_map(|start| project_above(start))
+}
+
+/// [`project_folder`], from `start` upwards.
+#[cfg(all(feature = "3d", feature = "window", not(target_arch = "wasm32")))]
+fn project_above(start: &Path) -> Option<PathBuf> {
+    start
+        .ancestors()
+        .find(|folder| {
+            folder.join("assets").is_dir()
+                && ["Cargo.toml", "CMakeLists.txt"]
+                    .iter()
+                    .any(|file| folder.join(file).is_file())
+        })
+        .map(Path::to_path_buf)
+}
+
 /// The `Contents/Resources` folder of the macOS app bundle whose
 /// `Contents/MacOS` folder is `exe_dir`, if it is one.
 #[cfg(not(target_arch = "wasm32"))]

@@ -319,7 +319,7 @@ impl Document {
         self.seal();
     }
 
-    /// Notes that the file has something else, as after a recovery.
+    /// Notes that the file has something else.
     pub fn mark_unsaved(&mut self) {
         self.saved = None;
     }
@@ -384,6 +384,28 @@ impl Document {
     /// [`seal`](Self::seal) ends the joining.
     pub fn edit_merged<R>(&mut self, label: impl Into<String>, merge: u64, change: impl FnOnce(&mut Tx) -> R) -> R {
         self.record(label.into(), Some(merge), change)
+    }
+
+    /// Makes it what `other` is, as one step to undo. Entities that are the
+    /// same in both are left alone.
+    pub fn replace(&mut self, label: impl Into<String>, other: Self) {
+        self.next_id = self.next_id.max(other.next_id);
+        self.extra = other.extra;
+        self.edit(label, |tx| {
+            let gone: Vec<Id> = tx.doc.order.iter().copied().collect();
+            for id in gone.into_iter().filter(|id| !other.entities.contains_key(id)) {
+                tx.note(id);
+                tx.doc.entities.remove(&id);
+            }
+            for (id, entity) in other.entities {
+                if tx.doc.entities.get(&id) != Some(&entity) {
+                    tx.note(id);
+                    tx.doc.entities.insert(id, entity);
+                }
+            }
+            tx.doc.order = other.order;
+            tx.resources = Some(std::mem::replace(&mut tx.doc.resources, other.resources));
+        });
     }
 
     /// The next edit starts a step of its own.
@@ -685,6 +707,25 @@ mod tests {
         assert!(!doc.is_dirty(), "back at what was saved");
         doc.undo();
         assert_eq!(x(&doc, a), 0.0, "the whole drag");
+    }
+
+    #[test]
+    fn replacing_a_level_is_one_step_and_touches_only_what_differs() {
+        let mut doc = Document::new();
+        let a = doc.edit("Add", |tx| tx.spawn(sprite(1.0), None));
+        let b = doc.edit("Add", |tx| tx.spawn(sprite(2.0), None));
+        let mine = doc.text();
+        let mut other = Document::parse(&mine).unwrap();
+        other.edit("Delete", |tx| tx.despawn(&[a]));
+        let c = other.edit("Add", |tx| tx.spawn(sprite(3.0), None));
+        let theirs = other.text();
+        doc.take_changes();
+        doc.replace("Take the file's", other);
+        assert_eq!(doc.text(), theirs);
+        assert_eq!(doc.take_changes(), HashSet::from([a, c]), "b is the same");
+        assert!(doc.entity(b).is_some());
+        doc.undo().unwrap();
+        assert_eq!(doc.text(), mine);
     }
 
     #[test]

@@ -16,8 +16,7 @@ fn has_level(editor: &Editor) -> bool {
 
 inventory::submit! {
     Command::new("project.new", "New Project…", icons::FOLDER_PLUS, |editor| {
-        editor.leave(Leaving::Project);
-        editor.start.new_project();
+        editor.leave(Leaving::NewProject);
     })
     .menu(Menu::File, 0)
 }

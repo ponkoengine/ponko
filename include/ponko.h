@@ -214,6 +214,8 @@
 
 #define PONKO_GPU_UNTIMED_DEVICE_LOST 6
 
+#define PONKO_PLAYER_NAME_BYTES 128
+
 #define PONKO_PRESS_THRESHOLD 0.5
 
 #define PONKO_QUERY_CACHE_AUTO 0
@@ -563,6 +565,13 @@ typedef enum PonkoJointMotionKind {
   PONKO_JOINT_LOCKED = 1,
   PONKO_JOINT_LIMITED = 2,
 } PonkoJointMotionKind;
+
+typedef enum PonkoNetStatus {
+  PONKO_NET_STATUS_OFFLINE,
+  PONKO_NET_STATUS_CONNECTING,
+  PONKO_NET_STATUS_ONLINE,
+  PONKO_NET_STATUS_FAILED,
+} PonkoNetStatus;
 
 typedef enum PonkoAuthorityCheck {
   PONKO_AUTHORITY_ACCEPT = 0,
@@ -2834,6 +2843,22 @@ typedef struct PonkoCollisionMeshData *(*PonkoTerrainRebuildFn)(const struct Pon
 typedef uint64_t (*PonkoUiBuildFn)(struct PonkoCtx *ctx, void *user);
 
 typedef bool (*PonkoConditionFn)(struct PonkoCtx *ctx, void *user);
+
+typedef struct PonkoHostOptions {
+  const char *name;
+  uint32_t players;
+  uint16_t port;
+  uint16_t web_port;
+  bool code;
+} PonkoHostOptions;
+
+typedef struct PonkoNetPlayer {
+  uint64_t id;
+  uint32_t ping_ms;
+  bool is_host;
+  bool is_me;
+  char name[PONKO_PLAYER_NAME_BYTES];
+} PonkoNetPlayer;
 
 typedef struct PonkoQueryCachePolicy {
   size_t min_archetypes;
@@ -7744,6 +7769,49 @@ enum PonkoStatus ponko_ctx_load_collision_mesh(struct PonkoCtx *ctx,
                                                struct PonkoVec3 scale,
                                                bool convex,
                                                struct PonkoCollisionMesh *out_mesh);
+
+struct PonkoHostOptions ponko_host_options_default(void);
+
+enum PonkoStatus ponko_game_lobby(struct PonkoGame *game, const char *addr);
+
+enum PonkoStatus ponko_ctx_net_host(struct PonkoCtx *ctx, const struct PonkoHostOptions *options);
+
+enum PonkoStatus ponko_ctx_net_join(struct PonkoCtx *ctx, const char *to, const char *name);
+
+enum PonkoStatus ponko_ctx_net_leave(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_net_play_offline(struct PonkoCtx *ctx);
+
+enum PonkoStatus ponko_ctx_net_is_server(struct PonkoCtx *ctx, bool *out_server);
+
+enum PonkoStatus ponko_ctx_net_status(struct PonkoCtx *ctx,
+                                      enum PonkoNetStatus *out_status,
+                                      uint32_t *out_players,
+                                      char *buffer,
+                                      size_t capacity,
+                                      size_t *out_len);
+
+enum PonkoStatus ponko_ctx_net_players(struct PonkoCtx *ctx,
+                                       struct PonkoNetPlayer *out_players,
+                                       size_t capacity,
+                                       size_t *out_count);
+
+enum PonkoStatus ponko_ctx_net_code(struct PonkoCtx *ctx,
+                                    char *buffer,
+                                    size_t capacity,
+                                    size_t *out_len);
+
+enum PonkoStatus ponko_ctx_net_joined(struct PonkoCtx *ctx,
+                                      const struct PonkoNetPlayer **out_players,
+                                      size_t *out_count);
+
+enum PonkoStatus ponko_ctx_net_left(struct PonkoCtx *ctx,
+                                    const struct PonkoNetPlayer **out_players,
+                                    size_t *out_count);
+
+enum PonkoStatus ponko_ctx_net_spawn_players(struct PonkoCtx *ctx,
+                                             const struct PonkoNetPlayer **out_players,
+                                             size_t *out_count);
 
 enum PonkoStatus ponko_ctx_prefab_parts(struct PonkoCtx *ctx,
                                         uint64_t root,

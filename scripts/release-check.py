@@ -280,7 +280,7 @@ def migration_problems(version, section, chapter, summary):
 
 # Where the docs and templates write the engine's own version requirement.
 PIN_FILES = ("README.md", "book/src/*.md", "book/src/*/*.md",
-             "crates/ponko_cli/templates/*/Cargo.toml.liquid")
+             "crates/ponko_cli/templates/*/Cargo.toml.liquid", "crates/ponko_cli/templates/*/README.md")
 # The migration chapters and release pages quote old versions on purpose.
 PIN_SKIP = re.compile(r"(?:^|/)(?:migrating-to-|release-)[\w.-]*\.md$")
 PIN = re.compile(r'^\s*ponko\s*=\s*(?:\{\s*version\s*=\s*)?"(\d+\.\d+)(?:\.\d+)?(?:-rc\.\d+)?"', re.M)

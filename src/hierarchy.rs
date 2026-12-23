@@ -827,6 +827,8 @@ fn update_with(world: &mut World, s: &mut State, mode: Mode) {
         world.track_changes::<Children>();
         world.track_changes::<Hidden>();
         world.track_changes::<Disabled>();
+        #[cfg(feature = "3d")]
+        switch::watch_joints(world);
         world.insert_resource(LostLinks::default());
         world.on_remove::<Children>(children_leaving);
         s.tracking = true;

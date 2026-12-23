@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::document::{Document, Entity, Id, LINKS, Tx};
 use crate::level::Level;
 use crate::schema::Catalog;
+use crate::settings;
 use crate::stage::Place;
 use crate::transform;
 use crate::view::Kind;
@@ -137,20 +138,32 @@ pub fn delete(level: &mut Level) {
 
 /// Entities taken with everything under them, as text for the clipboard.
 pub fn copy(level: &Level) -> Option<String> {
-    let list = with_children(&level.doc, level.selection.ids());
+    let doc = &level.doc;
+    let list = with_children(doc, level.selection.ids());
     if list.is_empty() {
         return None;
     }
     let entities: Vec<Value> = list
         .iter()
         .filter_map(|&id| {
-            let entity = level.doc.entity(id)?;
-            Some(json!({ "entity": id, "components": entity.components }))
+            let mut components = doc.entity(id)?.components.clone();
+            // Where it is in the world: pasted without its parent it stays
+            // there.
+            if let Some(at) = transform::world_2d(doc, id) {
+                components.insert("Transform2D".into(), transform::write_2d(&at));
+            }
+            if let Some(at) = transform::world_3d(doc, id) {
+                components.insert("Transform3D".into(), transform::write_3d(&at));
+            }
+            Some(json!({ "entity": id, "components": components }))
         })
         .collect();
-    Some(crate::json::write(
-        &json!({ "format": "ponko-entities", "version": 1, "entities": entities }),
-    ))
+    Some(crate::json::write(&json!({
+        "format": "ponko-entities",
+        "version": 1,
+        "level": settings::key(&level.path),
+        "entities": entities,
+    })))
 }
 
 fn with_children(doc: &Document, ids: &[Id]) -> Vec<Id> {
@@ -173,7 +186,9 @@ pub fn paste(level: &mut Level, catalog: &Catalog, text: &str) -> bool {
         .flatten()
         .filter_map(|e| Some((e["entity"].as_u64()?, Entity::new(e["components"].clone()))))
         .collect();
-    let made = insert(level, catalog, "Paste", list, None);
+    // In another level the ids of what wasn't copied are strangers'.
+    let home = value["level"] == json!(settings::key(&level.path));
+    let made = insert(level, catalog, "Paste", list, None, home);
     !made.is_empty()
 }
 
@@ -185,12 +200,20 @@ pub fn duplicate(level: &mut Level, catalog: &Catalog) {
         .into_iter()
         .filter_map(|id| Some((id, (**level.doc.entity(id)?).clone())))
         .collect();
-    insert(level, catalog, "Duplicate", list, after);
+    insert(level, catalog, "Duplicate", list, after, true);
 }
 
 /// Adds copies of `list` under new ids, with the links among them kept,
-/// and selects the ones nothing of the list is above.
-fn insert(level: &mut Level, catalog: &Catalog, verb: &str, list: Vec<(Id, Entity)>, mut after: Option<Id>) -> Vec<Id> {
+/// and selects the ones nothing of the list is above. At `home`, in the
+/// level they come from, they also keep their links to its other entities.
+fn insert(
+    level: &mut Level,
+    catalog: &Catalog,
+    verb: &str,
+    list: Vec<(Id, Entity)>,
+    mut after: Option<Id>,
+    home: bool,
+) -> Vec<Id> {
     let Some((_, first)) = list.first() else {
         return Vec::new();
     };
@@ -216,7 +239,7 @@ fn insert(level: &mut Level, catalog: &Catalog, verb: &str, list: Vec<(Id, Entit
         }
         let ids: Vec<Id> = new.values().copied().collect();
         for id in ids {
-            relink(tx, catalog, id, &new);
+            relink(tx, catalog, id, &new, home);
         }
         new
     });
@@ -225,50 +248,60 @@ fn insert(level: &mut Level, catalog: &Catalog, verb: &str, list: Vec<(Id, Entit
     made
 }
 
-/// Points the entity references of `id` at the copies in `new`. Links to
-/// parents that aren't there are cut.
-fn relink(tx: &mut Tx, catalog: &Catalog, id: Id, new: &HashMap<Id, Id>) {
+/// Points the entity references of `id` at the copies in `new`. At `home`
+/// those to other entities stay; elsewhere they name nobody, and links to
+/// parents are cut.
+fn relink(tx: &mut Tx, catalog: &Catalog, id: Id, new: &HashMap<Id, Id>, home: bool) {
+    let copies: std::collections::HashSet<Id> = new.values().copied().collect();
     let Some(entity) = tx.doc().entity(id).cloned() else {
         return;
     };
     for (name, value) in &entity.components {
         let mut value = value.clone();
+        // A copy may have got the very id of something that is gone.
+        let stays = |to: Id| home && !copies.contains(&to) && tx.doc().entity(to).is_some();
         if LINKS.contains(&name.as_str()) {
             let to = value.get("to").and_then(Value::as_u64);
             match to.and_then(|to| new.get(&to).copied()) {
                 Some(copy) => value["to"] = json!(copy),
-                None if to.is_some_and(|to| tx.doc().entity(to).is_some()) => {}
+                None if to.is_some_and(stays) => {}
                 None => {
                     tx.remove(id, name);
                     continue;
                 }
             }
         } else if let Some(schema) = catalog.get(name).and_then(|c| c.schema.as_ref()) {
-            replace_entities(schema, &mut value, new);
+            let to = |old: Id| match new.get(&old) {
+                Some(copy) => *copy,
+                None if stays(old) => old,
+                None => ponko::prelude::Entity::NOBODY.to_bits(),
+            };
+            replace_entities(schema, &mut value, &to);
         }
         tx.set(id, name, value);
     }
 }
 
-fn replace_entities(schema: &Value, value: &mut Value, new: &HashMap<Id, Id>) {
+/// Puts `to` of each entity `value` names in its place.
+fn replace_entities(schema: &Value, value: &mut Value, to: &dyn Fn(Id) -> Id) {
     if schema["format"] == "entity" {
-        if let Some(copy) = value.as_u64().and_then(|id| new.get(&id)) {
-            *value = json!(copy);
+        if let Some(id) = value.as_u64() {
+            *value = json!(to(id));
         }
         return;
     }
     for option in schema["anyOf"].as_array().into_iter().flatten() {
-        replace_entities(option, value, new);
+        replace_entities(option, value, to);
     }
     match value {
         Value::Object(map) => {
             for (key, item) in map {
-                replace_entities(&schema["properties"][key.as_str()], item, new);
+                replace_entities(&schema["properties"][key.as_str()], item, to);
             }
         }
         Value::Array(items) => {
             for item in items {
-                replace_entities(&schema["items"], item, new);
+                replace_entities(&schema["items"], item, to);
             }
         }
         _ => {}
@@ -317,32 +350,49 @@ pub fn set_parent(level: &mut Level, ids: &[Id], parent: Option<Id>) -> bool {
     true
 }
 
-/// Puts the selected entities under a new empty one in their middle.
+/// Puts the selected entities under a new empty one in their middle, which
+/// takes their place under the parent they share. The one picked last says
+/// whether that is a 2D or a 3D group; what can't join it stays as it is.
 pub fn group(level: &mut Level) {
-    let ids = topmost(&level.doc, level.selection.ids());
-    let flat: Vec<Vec2> = ids
-        .iter()
-        .filter_map(|&id| Some(transform::world_2d(&level.doc, id)?.position))
+    let doc = &level.doc;
+    let kind = ["Transform3D", "Transform2D"].into_iter().find(|kind| {
+        let last = level.selection.ids().iter().rev().copied();
+        let placed = last.filter_map(|id| doc.entity(id));
+        let mut placed = placed.filter(|e| e.has("Transform2D") || e.has("Transform3D"));
+        placed.next().is_some_and(|e| e.has(kind))
+    });
+    let Some(kind) = kind else { return };
+    let joins: Vec<Id> = level.selection.ids().to_vec();
+    let joins: Vec<Id> = joins
+        .into_iter()
+        .filter(|&id| doc.component(id, kind).is_some())
         .collect();
-    let solid: Vec<Vec3> = ids
-        .iter()
-        .filter_map(|&id| Some(transform::world_3d(&level.doc, id)?.position))
-        .collect();
-    let at = if !solid.is_empty() {
-        let middle = solid.iter().sum::<Vec3>() / solid.len() as f32;
-        json!({ "Transform3D": transform::write_3d(&d3::Transform::at(middle)) })
-    } else if !flat.is_empty() {
-        let middle = flat.iter().sum::<Vec2>() / flat.len() as f32;
-        json!({ "Transform2D": transform::write_2d(&d2::Transform::at(middle)) })
+    let ids = topmost(doc, &joins);
+    let count = ids.len() as f32;
+    let place = if kind == "Transform3D" {
+        let at = ids
+            .iter()
+            .filter_map(|&id| Some(transform::world_3d(doc, id)?.position));
+        transform::write_3d(&d3::Transform::at(at.sum::<Vec3>() / count))
     } else {
-        return;
+        let at = ids
+            .iter()
+            .filter_map(|&id| Some(transform::world_2d(doc, id)?.position));
+        transform::write_2d(&d2::Transform::at(at.sum::<Vec2>() / count))
     };
-    let mut entity = Entity::new(at);
-    entity.components.insert("EntityName".into(), json!("Group"));
-    name_uniquely(&level.doc, &mut entity);
-    let label = format!("Group {}", describe(&level.doc, &ids));
+    let parent = |id: &Id| doc.entity(*id).and_then(|e| e.parent());
+    let shared = ids
+        .first()
+        .and_then(parent)
+        .filter(|up| ids.iter().all(|id| parent(id) == Some(*up)));
+    let mut entity = Entity::new(json!({ "EntityName": "Group", kind: place }));
+    name_uniquely(doc, &mut entity);
+    let label = format!("Group {}", describe(doc, &ids));
     let group = level.doc.edit(label, |tx| {
         let group = tx.spawn(entity, None);
+        if shared.is_some() {
+            transform::set_parent(tx, group, shared);
+        }
         for id in ids {
             transform::set_parent(tx, id, Some(group));
         }
@@ -453,7 +503,7 @@ mod tests {
                 (old, tx.spawn(entity, None))
             }));
             for id in new.values() {
-                relink(tx, &catalog, *id, &new);
+                relink(tx, &catalog, *id, &new, true);
             }
             new
         });
@@ -464,5 +514,76 @@ mod tests {
         let mut twin = Entity::new(json!({ "EntityName": "Cart" }));
         name_uniquely(&doc, &mut twin);
         assert_eq!(twin.label(), "Cart 2");
+    }
+
+    fn level(path: &str, list: &[Value]) -> Level {
+        let mut level = Level::new(path, std::path::Path::new(path), Document::new());
+        level.doc.edit("Add", |tx| {
+            for entity in list {
+                tx.spawn(Entity::new(entity.clone()), None);
+            }
+        });
+        level
+    }
+
+    fn at(x: f32) -> Value {
+        json!({ "position": [x, 0.0] })
+    }
+
+    #[test]
+    fn a_copy_leaves_strangers_alone_in_another_level_and_keeps_its_parent_at_home() {
+        let mut catalog = Catalog::default();
+        let schema = json!({ "properties": { "target": { "type": "integer", "format": "entity" } } });
+        catalog.add(&json!({ "components": [{ "name": "Chase", "schema": schema }] }), true);
+        let car = json!({ "Transform2D": at(50.0) });
+        let link = json!({ "to": 0, "offset": [7.0, 0.0], "rotation": 0.0 });
+        let lamp = json!({ "Transform2D": at(0.0), "Attached": link, "Chase": { "target": 0 } });
+        let mut a = level("a.json", &[car, lamp]);
+        a.selection.set([1]);
+        let text = copy(&a).unwrap();
+        let mut b = level("b.json", &[json!({ "EntityName": "Tree", "Transform2D": at(-9.0) })]);
+        assert!(paste(&mut b, &catalog, &text));
+        let id = b.selection.primary().unwrap();
+        let pasted = b.doc.entity(id).unwrap();
+        assert_eq!(pasted.parent(), None, "not the tree");
+        assert_eq!(
+            pasted.get("Chase").unwrap()["target"],
+            json!(ponko::prelude::Entity::NOBODY.to_bits())
+        );
+        assert_eq!(
+            transform::world_2d(&b.doc, id).unwrap().position.x,
+            57.0,
+            "where it was"
+        );
+
+        assert!(paste(&mut a, &catalog, &text));
+        let pasted = a.doc.entity(a.selection.primary().unwrap()).unwrap();
+        assert_eq!(pasted.parent(), Some(0));
+        assert_eq!(pasted.get("Chase").unwrap()["target"], json!(0));
+    }
+
+    #[test]
+    fn a_group_goes_under_the_parent_of_its_members_and_leaves_out_what_cannot_join() {
+        let wheel =
+            |x: f32| json!({ "Transform2D": at(x), "Attached": { "to": 0, "offset": [x, 0.0], "rotation": 0.0 } });
+        let mut car = level(
+            "car.json",
+            &[
+                json!({ "Transform2D": at(0.0) }),
+                wheel(2.0),
+                wheel(4.0),
+                json!({ "Transform3D": {}, "Attached3D": { "to": 4 } }),
+                json!({ "Transform3D": {} }),
+            ],
+        );
+        car.selection.set([3, 1, 2]);
+        group(&mut car);
+        let id = car.selection.primary().unwrap();
+        let parent = |id: Id| car.doc.entity(id).unwrap().parent();
+        assert_eq!(parent(id), Some(0), "under the car");
+        assert_eq!([parent(1), parent(2)], [Some(id); 2]);
+        assert_eq!(parent(3), Some(4), "as it was");
+        assert_eq!(transform::world_2d(&car.doc, id).unwrap().position.x, 3.0);
+        assert_eq!(transform::world_2d(&car.doc, 2).unwrap().position.x, 4.0);
     }
 }

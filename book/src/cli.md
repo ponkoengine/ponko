@@ -30,6 +30,7 @@ accept one it lists.
 | [`ponko textures`](#ponko-textures) | Compresses images into KTX2 GPU textures |
 | [`ponko image-diff`](#ponko-image-diff) | Compares two PNG images |
 | [`ponko schema`](#ponko-schema) | Writes a game's glTF custom properties schema |
+| [`ponko blender`](#ponko-blender) | Puts the add-on into Blender that exports to the game when you save |
 | `ponko help` | Lists the commands, or one command's options |
 
 A command that fails prints `ponko: ` and what went wrong on the error
@@ -233,3 +234,19 @@ exporting; see [A schema for the editor](blender.md#a-schema-for-the-editor).
 | `-p`, `--package <name>` | The package to run, in a workspace |
 | `--features <list>` | Cargo features to build with |
 | `--manifest-path <path>` | The package's `Cargo.toml` |
+
+## `ponko blender`
+
+```sh
+ponko blender install [--blender <path>]
+ponko blender install --zip <file>
+```
+
+Installs or updates the add-on this `ponko` holds in the newest Blender it
+finds (3.6 or newer), and turns it on; see
+[From Blender to the game](blender.md#the-add-on).
+
+| Option | Does |
+|---|---|
+| `--blender <path>` | This Blender instead: the program, its folder or its `.app` |
+| `--zip <file>` | Only write the add-on as a zip, to install by hand |

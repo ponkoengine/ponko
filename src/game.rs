@@ -460,6 +460,7 @@ pub struct Game {
     net: Option<crate::net::Lockstep>,
     /// The message endpoint from `messages`, moved into `ctx.net` at start.
     messages: Option<crate::net::NetMessages>,
+    lobby: Option<String>,
     replication: Option<crate::net::Replication>,
     /// Open the control endpoint (also on with `PONKO_CONTROL=1` where the
     /// build honors it, see `control_endpoint`).
@@ -1059,6 +1060,7 @@ impl Game {
             gravity3d: None,
             net: None,
             messages: None,
+            lobby: None,
             replication: None,
             control: control::env_control(),
             hot_reload: cfg!(debug_assertions),
@@ -1888,6 +1890,23 @@ impl Game {
         self
     }
 
+    /// The lobby server that gives games a code to join with
+    /// ([`HostOptions::code`](crate::net::HostOptions::code),
+    /// [`ctx.net.join`](crate::net::Networking::join)): its address, or a
+    /// `ws://` or `wss://` URL for a game that also runs in browsers. The
+    /// environment variable `PONKO_LOBBY` names another one, for a test on
+    /// your own machine. Needs the `lobby` feature.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let game = Game::new("Crab Co-op", 1280, 720).lobby("play.example.com:7700");
+    /// # let _ = game;
+    /// ```
+    pub fn lobby(mut self, addr: impl Into<String>) -> Self {
+        self.lobby = Some(addr.into());
+        self
+    }
+
     /// Gives the game a byte-message endpoint: `net` from
     /// [`NetMessages::host`](crate::net::NetMessages::host),
     /// [`NetMessages::join`](crate::net::NetMessages::join) or
@@ -2178,6 +2197,7 @@ impl Game {
         if let Some(messages) = self.messages.take() {
             ctx.net.messages = Some(messages);
         }
+        ctx.net.session.lobby_addr = std::env::var("PONKO_LOBBY").ok().or_else(|| self.lobby.take());
         if let Some(replication) = self.replication.take() {
             ctx.net.replication = replication;
         }
@@ -3280,7 +3300,7 @@ impl Game {
     fn run_systems_within(&mut self, ctx: &mut Ctx, fixed_steps: u32, max_sim_time: Duration) {
         self.ensure_schedule();
         let now = ctx.time.elapsed();
-        ctx.net.begin_frame(now);
+        ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
         ctx.frame_begin_services();
         self.begin_timings(ctx);
         let (first_tick, speed) = (ctx.time.sim_tick(), ctx.effective_sim_speed());
@@ -3870,7 +3890,7 @@ impl Game {
             // Messages are polled every pass: while paused, and while
             // lockstep waits for inputs.
             let now = ctx.time.elapsed();
-            ctx.net.begin_frame(now);
+            ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
             if let Some(control) = &control {
                 control.poll(&mut ctx);
                 if ctx.quit_requested() {
@@ -4111,6 +4131,32 @@ impl Game {
     }
 }
 
+/// Leaves the schema of the glTF properties the game reads in `project`'s
+/// `target/ponko-schema.json`, where the Blender add-on looks for it, when it
+/// isn't there yet or changed. A help for development: what goes wrong is
+/// said and stops nothing.
+#[cfg(all(feature = "3d", feature = "window", not(target_arch = "wasm32")))]
+fn leave_schema(world: &World, project: &std::path::Path) {
+    let folder = project.join("target");
+    let file = folder.join("ponko-schema.json");
+    let schema = crate::d3::gltf_properties_schema(world);
+    let write = || {
+        let text = serde_json::to_string_pretty(&schema)? + "\n";
+        if std::fs::read_to_string(&file).is_ok_and(|there| there == text) {
+            return Ok(());
+        }
+        if !folder.is_dir() {
+            std::fs::create_dir(&folder)?;
+            // A C++ game's version control may not leave out `target/`.
+            std::fs::write(folder.join(".gitignore"), "*\n")?;
+        }
+        std::fs::write(&file, text)
+    };
+    if let Err(e) = write() {
+        eprintln!("ponko: can't write {} for the Blender add-on: {e}", file.display());
+    }
+}
+
 /// `PONKO_SMOKE=<ticks>`: [`Game::run`] runs that many ticks headless and returns.
 #[cfg(not(target_arch = "wasm32"))]
 const ENV_SMOKE: &str = "PONKO_SMOKE";
@@ -4136,6 +4182,34 @@ fn smoke_ticks(value: Option<&str>) -> Option<u64> {
 mod tests {
     use super::*;
     use ponko_ecs::Component;
+
+    #[cfg(all(feature = "3d", feature = "window", not(target_arch = "wasm32")))]
+    #[test]
+    fn a_run_leaves_its_schema_for_blender_when_it_changed() {
+        use crate::reflect::WorldReflect;
+        #[derive(serde::Serialize, serde::Deserialize, Component)]
+        struct Lever;
+        let project = std::env::temp_dir().join(format!("ponko-schema-{}", std::process::id()));
+        std::fs::create_dir_all(&project).unwrap();
+        let file = project.join("target/ponko-schema.json");
+        let read = || std::fs::read_to_string(&file).unwrap();
+        let mut world = World::new();
+        leave_schema(&world, &project);
+        assert!(read().contains("ponko:collider") && !read().contains("ponko:Lever"));
+        assert_eq!(
+            std::fs::read_to_string(project.join("target/.gitignore")).unwrap(),
+            "*\n"
+        );
+        let written = std::fs::metadata(&file).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        leave_schema(&world, &project);
+        let again = std::fs::metadata(&file).unwrap().modified().unwrap();
+        assert_eq!(written, again, "the same schema isn't written again");
+        world.reflect::<Lever>();
+        leave_schema(&world, &project);
+        assert!(read().contains("ponko:Lever"));
+        std::fs::remove_dir_all(&project).unwrap();
+    }
 
     #[cfg(feature = "3d")]
     #[test]

@@ -414,14 +414,21 @@ the phone needs no restart:
 - **Hints follow the controls.** While `ctx.input.touch_controls_shown()`,
   the screens say "Tap: play" instead of naming keys.
 
-The camera part, from `examples/common/fit2d.rs`, which both games share:
+The camera part is one call in a frame system, and a new project from
+`ponko new` has it too:
 
 ```rust
-{{#include ../../examples/common/fit2d.rs:fit_camera}}
+# use ponko::prelude::*;
+fn draw(ctx: &mut Ctx) {
+    let field = Rect::new(0.0, 0.0, 800.0, 600.0);
+    ctx.camera.fit(field, ctx.window.safe_area());
+    // A background, so that the field's edge shows.
+    ctx.gfx.draw_rect(field, Color::rgb(0.13, 0.14, 0.18));
+}
 ```
 
-Called with the arena and `ctx.window.safe_area()` in a frame system, it
-keeps the arena whole as the window turns. Their tests
+For pixel art, `Game::pixel_art` fits by whole numbers instead. The text part
+is in `examples/common/fit2d.rs`, which both games share. Their tests
 (`tests/coin_dash_layout.rs`, and the phone tests in `tests/ember_hop.rs`)
 play the games headlessly in a phone's window, upright and turned, with
 the insets iOS and Android report, and check that the play area and every
