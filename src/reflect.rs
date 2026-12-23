@@ -366,11 +366,47 @@ fn remove<T: Component>(world: &mut World, e: Entity) -> bool {
     world.remove::<T>(e).is_some()
 }
 
-/// `crate::game::Score<u32>` → `Score<u32>`: the last path segment, keeping generics.
+/// `my_game::Slot<my_game::items::Key>` → `Slot<Key>`: every path in the type's
+/// name (also in generic arguments, tuples and arrays) as its last segment.
 pub(crate) fn short_name(type_name: &str) -> String {
-    let end = type_name.find('<').unwrap_or(type_name.len());
-    let start = type_name[..end].rfind("::").map_or(0, |i| i + 2);
-    type_name[start..].to_string()
+    let mut out = String::with_capacity(type_name.len());
+    // Where the path being read starts in `out`, and the ones around it.
+    let (mut start, mut around) = (0, Vec::new());
+    let mut rest = type_name.chars().peekable();
+    while let Some(c) = rest.next() {
+        match c {
+            ':' if rest.peek() == Some(&':') => {
+                rest.next();
+                out.truncate(start);
+            }
+            '<' | '(' | '[' => {
+                out.push(c);
+                around.push(start);
+                start = out.len();
+            }
+            // Not the arrow of `fn(A) -> B`.
+            '>' | ')' | ']' if !out.ends_with('-') => {
+                out.push(c);
+                start = around.pop().unwrap_or(0);
+            }
+            c => {
+                out.push(c);
+                if !(c.is_alphanumeric() || c == '_') {
+                    start = out.len();
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The name to look `name` up by when nothing has it as it is: up to 0.2 a
+/// generic type was saved with the paths of its arguments
+/// (`State<my_game::Screen>`). None for a name that can't be one of those.
+fn name_without_paths(name: &str) -> Option<String> {
+    let generic = name.find('<')?;
+    let old = !name[..generic].contains("::") && name[generic..].contains("::");
+    old.then(|| short_name(name))
 }
 
 /// Fields present in `patch` replace those in `base`; nested objects merge
@@ -1057,7 +1093,11 @@ pub(crate) fn reflected_schemas(world: &World) -> (Vec<Value>, Vec<Value>) {
 
 fn find_resource(world: &World, name: &str) -> Result<ReflectedResource, ReflectError> {
     registry(world)
-        .and_then(|r| r.resource_by_name.get(name).map(|&i| r.resources[i].clone()))
+        .and_then(|r| {
+            let by_old_name = || r.resource_by_name.get(&name_without_paths(name)?);
+            let &i = r.resource_by_name.get(name).or_else(by_old_name)?;
+            Some(r.resources[i].clone())
+        })
         .ok_or_else(|| ReflectError::UnknownResource(name.to_string()))
 }
 
@@ -1067,7 +1107,11 @@ fn registry(world: &World) -> Option<&Registry> {
 
 fn find(world: &World, name: &str) -> Result<Reflected, ReflectError> {
     registry(world)
-        .and_then(|r| r.by_name.get(name).map(|&i| r.list[i].clone()))
+        .and_then(|r| {
+            let by_old_name = || r.by_name.get(&name_without_paths(name)?);
+            let &i = r.by_name.get(name).or_else(by_old_name)?;
+            Some(r.list[i].clone())
+        })
         .ok_or_else(|| ReflectError::UnknownComponent(name.to_string()))
 }
 
@@ -1821,10 +1865,20 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn short_names_drop_the_path_but_keep_generics() {
-        assert_eq!(short_name("my_game::units::Health"), "Health");
-        assert_eq!(short_name("Health"), "Health");
-        assert_eq!(short_name("a::Wrapper<b::Inner>"), "Wrapper<b::Inner>");
+    fn short_names_drop_every_path_but_keep_generics() {
+        for (name, short) in [
+            ("my_game::units::Health", "Health"),
+            ("Health", "Health"),
+            ("a::Wrapper<b::Inner>", "Wrapper<Inner>"),
+            (
+                "a::Map<(b::Key, u8), c::List<[d::e::Item; 4]>>",
+                "Map<(Key, u8), List<[Item; 4]>>",
+            ),
+            ("a::Call<fn(b::In) -> c::Out>", "Call<fn(In) -> Out>"),
+            ("a::spawn<b::T>::Local", "Local"),
+        ] {
+            assert_eq!(short_name(name), short);
+        }
     }
 
     #[test]
