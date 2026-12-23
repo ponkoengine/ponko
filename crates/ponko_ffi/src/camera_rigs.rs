@@ -1228,7 +1228,6 @@ unsafe fn physics_update(
         exclude: f.exclude.then(|| ponko_ecs::Entity::from_bits(f.exclude_entity)),
         layers: crate::collision_layers::seen_from_c(f.groups),
         sensors: f.sensors,
-        ..QueryFilter::default()
     };
     // SAFETY: forwarded caller contract.
     unsafe {

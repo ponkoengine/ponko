@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use super::gltf::{LoadedNode, ReadNodes, load_nodes};
 use super::gltf_motion::{self, FileMotion, GltfMotion, Place, SavedPlay, SceneNode};
+use super::gltf_parts::{self, PartNode};
 #[cfg(feature = "physics3d")]
 use super::gltf_props::NodeCollider;
 use super::gltf_props::{NodeBody, NodeProperties};
@@ -68,6 +69,8 @@ struct SpawnedNode {
     prefab: Option<String>,
     /// The components its properties named (`ponko:<Component>`).
     components: Vec<String>,
+    /// Where the file put a moving body, which moves on from there.
+    started: Option<Transform3D>,
 }
 
 /// The root of a glTF file spawned with [`Ctx::spawn_prefab`] or
@@ -221,14 +224,16 @@ impl FileShare {
 /// its glTF mesh, [`LoadedNode::same_mesh_as`]), the kind of collider,
 /// the node's scale (for a box, sphere or capsule: a hull or triangle
 /// mesh is fitted unscaled and scaled where it is used) and its level
-/// offset, bit for bit.
+/// offset, bit for bit. For a collider of several shapes, its parts, each
+/// with its place in the collider as the level offset.
 #[cfg(feature = "physics3d")]
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 struct ShapeKey {
     mesh: usize,
     kind: u8,
     scale: [u32; 3],
     level: [u32; 10],
+    parts: Vec<ShapeKey>,
 }
 
 #[cfg(feature = "physics3d")]
@@ -245,6 +250,15 @@ impl ShapeKey {
             kind: kind as u8,
             scale: scale.to_array().map(f32::to_bits),
             level: l,
+            parts: Vec::new(),
+        }
+    }
+
+    /// The key of a collider made of `parts`.
+    fn joined(parts: Vec<ShapeKey>) -> Self {
+        Self {
+            parts,
+            ..Self::new(0, NodeCollider::Children, Vec3::ONE, &Transform3D::default())
         }
     }
 }
@@ -381,6 +395,11 @@ pub struct GltfSceneNode {
     pub properties: NodeProperties,
     /// Every custom property, as the file has them.
     pub extras: JsonMap,
+    /// The node whose collider it is a part of (that node's
+    /// `ponko:collider` is `children`): it isn't drawn, and
+    /// [`collider`](NodeProperties::collider) says its shape, also when its
+    /// name asked for it.
+    pub part_of: Option<usize>,
     /// Its own mesh, in its own space.
     pub mesh: Option<MeshData>,
     /// Its light, relative to the node.
@@ -397,6 +416,13 @@ pub struct GltfSceneNode {
 pub struct GltfScene {
     /// Every node of the file's scene, parents before their children.
     pub nodes: Vec<GltfSceneNode>,
+}
+
+impl GltfSceneNode {
+    /// Whether it has a mesh that isn't only a part of a collider.
+    pub(crate) fn is_drawn_shape(&self) -> bool {
+        self.mesh.is_some() && self.part_of.is_none()
+    }
 }
 
 impl GltfScene {
@@ -422,11 +448,16 @@ impl GltfScene {
     #[cfg(feature = "navmesh")]
     fn walkable(&self, i: usize) -> bool {
         let n = &self.nodes[i];
+        if let Some(owner) = n.part_of {
+            return self.walkable(owner);
+        }
         if let Some(parent) = n.parent {
             let group = &self.nodes[parent];
             if !group.properties.lod.is_empty() {
                 return lod_levels(
-                    self.nodes.iter().map(|n| (n.parent, n.name.as_str(), n.mesh.is_some())),
+                    self.nodes
+                        .iter()
+                        .map(|n| (n.parent, n.name.as_str(), n.is_drawn_shape())),
                     parent,
                 )
                 .first()
@@ -506,6 +537,15 @@ struct Planned {
     levels: Vec<usize>,
     /// Whether it is a level of its parent's group (no entity of its own).
     is_level: bool,
+    /// The node whose collider it is a part of (no entity of its own).
+    part_of: Option<usize>,
+}
+
+impl Planned {
+    /// Whether it has no entity: a level of a group or a part of a collider.
+    fn is_piece(&self) -> bool {
+        self.is_level || self.part_of.is_some()
+    }
 }
 
 impl Planned {
@@ -558,7 +598,26 @@ impl Plan {
                 extras,
                 levels: Vec::new(),
                 is_level: false,
+                part_of: None,
             });
+        }
+        let listed: Vec<PartNode> = planned
+            .iter()
+            .zip(nodes)
+            .map(|(p, n)| PartNode {
+                parent: p.parent,
+                name: &p.name,
+                has_mesh: n.mesh.is_some(),
+                props: &p.props,
+            })
+            .collect();
+        let parts = gltf_parts::find(&listed)
+            .map_err(|(i, message)| node_error(ErrorKind::Decode, path, &planned[i].path, message))?;
+        for (node, part) in planned.iter_mut().zip(parts) {
+            if let Some(part) = part {
+                node.part_of = Some(part.owner);
+                node.props.collider = Some(part.shape);
+            }
         }
         for i in 0..planned.len() {
             if planned[i].props.lod.is_empty() {
@@ -568,7 +627,7 @@ impl Plan {
                 planned
                     .iter()
                     .zip(nodes)
-                    .map(|(p, n)| (p.parent, p.name.as_str(), n.mesh.is_some())),
+                    .map(|(p, n)| (p.parent, p.name.as_str(), n.mesh.is_some() && p.part_of.is_none())),
                 i,
             );
             let wanted = planned[i].props.lod.len();
@@ -633,6 +692,8 @@ impl Plan {
                 "a prefab"
             } else if node.is_level {
                 "a level of detail: animate its group"
+            } else if node.part_of.is_some() {
+                "a part of a collider: animate the node it belongs to"
             } else {
                 continue;
             };
@@ -655,6 +716,25 @@ impl Plan {
             None => i,
         }
     }
+
+    /// The parts of node `i`'s collider, each with where it is in the
+    /// collider's space: `i`'s own, with `i`'s scale already in the parts.
+    #[cfg(feature = "physics3d")]
+    fn parts(&self, i: usize) -> Vec<(usize, Transform3D)> {
+        let own = Transform3D {
+            scale: self.nodes[i].world.scale,
+            ..Transform3D::default()
+        };
+        let place = |part: usize| {
+            let up = std::iter::successors(self.nodes[part].parent, |&p| self.nodes[p].parent);
+            let mut chain: Vec<usize> = up.take_while(|&p| p != i).collect();
+            chain.reverse();
+            chain.push(part);
+            chain.iter().fold(own, |at, &n| compose3d(&at, &self.nodes[n].local))
+        };
+        let of = |n: &usize| self.nodes[*n].part_of == Some(i);
+        (0..self.nodes.len()).filter(of).map(|n| (n, place(n))).collect()
+    }
 }
 
 /// The box around `positions`: its center and size.
@@ -673,6 +753,48 @@ struct ColliderPlan {
     node: usize,
     collider: crate::d3::Collider,
     body: crate::d3::RigidBody,
+}
+
+#[cfg(feature = "physics3d")]
+impl ColliderPlan {
+    /// A collider of `shape` for `node`, with the body, layer and sensor
+    /// its properties ask for. `by_clip`: a clip of the file moves it.
+    fn new(node: usize, shape: crate::d3::Collider, props: &NodeProperties, by_clip: bool) -> Self {
+        use crate::d3::RigidBody;
+        let mut collider = shape;
+        collider.sensor = props.sensor;
+        if let Some(layer) = props.collision_layer.as_deref() {
+            collider.layer = layer.into();
+        }
+        let body = match props.body.unwrap_or_default() {
+            NodeBody::Dynamic => RigidBody::dynamic(),
+            NodeBody::Kinematic => RigidBody::kinematic(),
+            _ if by_clip => RigidBody::kinematic(),
+            _ => RigidBody::fixed(),
+        };
+        Self { node, collider, body }
+    }
+}
+
+/// The box, sphere or capsule around `corners`; `None` for the kinds that
+/// are collision meshes.
+#[cfg(feature = "physics3d")]
+pub(super) fn fit_primitive(kind: NodeCollider, corners: &[Vec3]) -> Option<crate::d3::Collider> {
+    use crate::d3::Collider;
+    let (center, size) = bounds(corners);
+    let shape = match kind {
+        NodeCollider::Box => Collider::cuboid(size),
+        NodeCollider::Sphere => {
+            let radius = corners.iter().map(|p| p.distance(center)).fold(0.0, f32::max);
+            Collider::sphere(radius)
+        }
+        NodeCollider::Capsule => {
+            let radius = (size.x.max(size.z) * 0.5).max(1e-3);
+            Collider::capsule((size.y - 2.0 * radius).max(0.0), radius)
+        }
+        NodeCollider::Hull | NodeCollider::Trimesh | NodeCollider::Children => return None,
+    };
+    Some(shape.offset(center))
 }
 
 impl GltfRoot {
@@ -800,6 +922,7 @@ impl GltfScene {
                 world: p.world,
                 properties: p.props,
                 extras: p.extras,
+                part_of: p.part_of,
                 mesh: n.mesh.map(|m| std::sync::Arc::unwrap_or_clone(m.data)),
                 light: n.light,
                 moves: place.carried || place.skin.is_some(),
@@ -1188,6 +1311,7 @@ impl Ctx {
                         entity: e,
                         prefab: Some(instance.prefab),
                         components: Vec::new(),
+                        started: None,
                     });
                 }
                 Some(_) if adopt => {
@@ -1211,7 +1335,11 @@ impl Ctx {
         };
         #[cfg(not(feature = "physics3d"))]
         {
-            let left_out = plan.nodes.iter().filter(|n| n.props.collider.is_some()).count();
+            let left_out = plan
+                .nodes
+                .iter()
+                .filter(|n| n.props.collider.is_some() && n.part_of.is_none())
+                .count();
             if left_out > 0 {
                 eprintln!("ponko: {path}: {left_out} colliders left out: the physics3d feature is off");
             }
@@ -1282,7 +1410,7 @@ impl Ctx {
                 .nodes
                 .iter()
                 .any(|o| o.path == node.path && adopted.contains(&o.entity));
-            if node.is_level || (leave_out(node) && !kept_adopted) {
+            if node.is_piece() || (leave_out(node) && !kept_adopted) {
                 placed.push((parent, offset));
                 continue;
             }
@@ -1310,6 +1438,7 @@ impl Ctx {
                     entity,
                     prefab: node.props.prefab.clone(),
                     components: Vec::new(),
+                    started: None,
                 });
                 placed.push((parent, offset));
                 continue;
@@ -1343,10 +1472,15 @@ impl Ctx {
                     entity: e,
                     prefab: Some(prefab.clone()),
                     components: Vec::new(),
+                    started: None,
                 });
                 placed.push((e, Transform3D::default()));
                 continue;
             }
+            let moving = matches!(node.props.body, Some(NodeBody::Dynamic | NodeBody::Kinematic));
+            // A moving body the file still puts in the same place stays
+            // where it went.
+            let stays = moving && before.is_some_and(|b| b.started == Some(world_at));
             let e = match before {
                 Some(b) if b.prefab.is_none() => {
                     self.clear_gltf_node(b);
@@ -1358,12 +1492,13 @@ impl Ctx {
                 }
                 None => self.world.spawn((NotSaved,)),
             };
-            self.world.insert(e, world_at);
+            if !stays {
+                self.world.insert(e, world_at);
+            }
             self.world.insert(e, NotSaved);
             self.world.insert(e, self.gltf_node(node));
             holders[i] = Some(i);
             places[i].entity = Some(e);
-            let moving = matches!(node.props.body, Some(NodeBody::Dynamic | NodeBody::Kinematic));
             if !moving {
                 self.world.insert(e, Attached3D::to(parent).offset(offset));
             }
@@ -1377,6 +1512,7 @@ impl Ctx {
                 entity: e,
                 prefab: None,
                 components: node.props.components.iter().map(|(n, _)| n.clone()).collect(),
+                started: moving.then_some(world_at),
             });
             placed.push((e, Transform3D::default()));
         }
@@ -1558,7 +1694,6 @@ impl Ctx {
         places: &[SceneNode],
         made: &HashMap<ShapeKey, crate::d3::Collider>,
     ) -> Result<(Vec<ColliderPlan>, HashMap<ShapeKey, crate::d3::Collider>), Error> {
-        use crate::d3::RigidBody;
         let mut out: Vec<ColliderPlan> = Vec::new();
         let mut fresh: HashMap<ShapeKey, crate::d3::Collider> = HashMap::new();
         let fail = |ctx: &mut Ctx, fresh: &HashMap<ShapeKey, crate::d3::Collider>, node: &str, message: &str| {
@@ -1569,7 +1704,16 @@ impl Ctx {
         };
         for (i, node) in plan.nodes.iter().enumerate() {
             let Some(kind) = node.props.collider else { continue };
-            if node.is_level || node.props.prefab.is_some() {
+            if node.is_piece() || node.props.prefab.is_some() {
+                continue;
+            }
+            // A clip moves it: it has to push what is in its way.
+            let by_clip = places[i].place == Place::Body;
+            if kind == NodeCollider::Children {
+                match self.join_parts(plan, i, nodes, made, &mut fresh) {
+                    Ok(shape) => out.push(ColliderPlan::new(i, shape, &node.props, by_clip)),
+                    Err((part, message)) => return Err(fail(self, &fresh, &plan.nodes[part].path, message)),
+                }
                 continue;
             }
             let source = plan.shape_source(i);
@@ -1610,26 +1754,42 @@ impl Ctx {
             {
                 collider.shape = crate::d3::Shape::ScaledMesh { mesh, scale };
             }
-            collider.sensor = node.props.sensor;
-            collider.layer = node
-                .props
-                .collision_layer
-                .as_deref()
-                .map_or_else(Default::default, Into::into);
-            let body = match node.props.body.unwrap_or_default() {
-                NodeBody::Dynamic => RigidBody::dynamic(),
-                NodeBody::Kinematic => RigidBody::kinematic(),
-                // A clip moves it: it has to push what is in its way.
-                _ if places[i].place == Place::Body => RigidBody::kinematic(),
-                _ => RigidBody::fixed(),
-            };
-            out.push(ColliderPlan {
-                node: i,
-                collider,
-                body,
-            });
+            out.push(ColliderPlan::new(i, collider, &node.props, by_clip));
         }
         Ok((out, fresh))
+    }
+
+    /// The one collider of node `i`'s parts, or the part that can't be one
+    /// and why. Shared as in [`Ctx::gltf_colliders`].
+    #[cfg(feature = "physics3d")]
+    fn join_parts(
+        &mut self,
+        plan: &Plan,
+        i: usize,
+        nodes: &[LoadedNode],
+        made: &HashMap<ShapeKey, crate::d3::Collider>,
+        fresh: &mut HashMap<ShapeKey, crate::d3::Collider>,
+    ) -> Result<crate::d3::Collider, (usize, &'static str)> {
+        let mut keys = Vec::new();
+        let mut shapes = Vec::new();
+        let parts = plan.parts(i);
+        for &(part, at) in &parts {
+            let Some(mesh) = &nodes[part].mesh else {
+                return Err((part, "\"ponko:collider\" needs a mesh to fit"));
+            };
+            let kind = plan.nodes[part].props.collider.unwrap_or(NodeCollider::Hull);
+            let source = nodes[part].same_mesh_as.unwrap_or(part);
+            keys.push(ShapeKey::new(source, kind, Vec3::ONE, &at));
+            shapes.push((kind, at, &*mesh.data));
+        }
+        let key = ShapeKey::joined(keys);
+        if let Some(&shape) = made.get(&key).or_else(|| fresh.get(&key)) {
+            return Ok(shape);
+        }
+        let data = gltf_parts::join(&shapes).map_err(|(k, message)| (parts[k].0, message))?;
+        let shape = crate::d3::Collider::mesh(self.physics3d.add_mesh(&data));
+        fresh.insert(key, shape);
+        Ok(shape)
     }
 
     /// A collider of `kind` fitted to `mesh`'s corners moved by `to_node`
@@ -1644,21 +1804,10 @@ impl Ctx {
     ) -> Result<crate::d3::Collider, &'static str> {
         use crate::d3::Collider;
         let corners: Vec<Vec3> = mesh.positions.iter().map(|&p| to_node.transform_point3(p)).collect();
-        let (center, size) = bounds(&corners);
+        if let Some(shape) = fit_primitive(kind, &corners) {
+            return Ok(shape);
+        }
         Ok(match kind {
-            NodeCollider::Box => Collider::cuboid(size).offset(center),
-            NodeCollider::Sphere => {
-                let radius = corners.iter().map(|p| p.distance(center)).fold(0.0, f32::max);
-                Collider::sphere(radius).offset(center)
-            }
-            NodeCollider::Capsule => {
-                let radius = (size.x.max(size.z) * 0.5).max(1e-3);
-                Collider::capsule((size.y - 2.0 * radius).max(0.0), radius).offset(center)
-            }
-            NodeCollider::Hull => match self.physics3d.convex_hull(&corners) {
-                Some(shape) => Collider::mesh(shape),
-                None => return Err("its mesh has no volume for a convex hull"),
-            },
             NodeCollider::Trimesh => {
                 let triangles: Vec<[u32; 3]> = mesh.indices.as_chunks::<3>().0.to_vec();
                 match self.physics3d.trimesh(&corners, &triangles) {
@@ -1666,6 +1815,10 @@ impl Ctx {
                     None => return Err("its mesh has no triangles to collide with"),
                 }
             }
+            _ => match self.physics3d.convex_hull(&corners) {
+                Some(shape) => Collider::mesh(shape),
+                None => return Err("its mesh has no volume for a convex hull"),
+            },
         })
     }
 

@@ -7,7 +7,7 @@ use rapier3d::parry::utils::Array2;
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
-use super::{CollisionMesh, Physics3D, Pose, Shape3D, pose_to_rp, to_rp};
+use super::{CollisionMesh, Physics3D, Pose, Shape3D, from_rp, pose_to_rp, to_rp};
 use crate::collision::CollisionLayer;
 use crate::d3::Transform as Transform3D;
 use glam::{Quat, Vec2, Vec3};
@@ -68,23 +68,52 @@ impl CollisionMeshData {
     /// ```
     #[must_use]
     pub fn compound(parts: &[(Vec3, Quat, Shape3D)]) -> Option<Self> {
+        let parts: Option<Vec<_>> = parts
+            .iter()
+            .map(|&(offset, rotation, shape)| Some((offset, rotation, Self::primitive(shape)?)))
+            .collect();
+        Self::joined(&parts?)
+    }
+
+    /// A sphere, cuboid or capsule alone, to join with others.
+    pub(crate) fn primitive(shape: Shape3D) -> Option<Self> {
+        Some(Self {
+            shape: shape.primitive_shape()?,
+            offset: Vec3::ZERO,
+        })
+    }
+
+    /// Primitives, hulls and triangle meshes, each moved and turned, as one
+    /// shape. With a triangle mesh among them all become triangles, as a
+    /// compound holds only solid shapes: right for what is never pushed.
+    /// `None` for an empty list or a part without finite bounds.
+    pub(crate) fn joined(parts: &[(Vec3, Quat, Self)]) -> Option<Self> {
         if parts.is_empty() {
             return None;
         }
         let mut shapes = Vec::with_capacity(parts.len());
-        for &(offset, rotation, shape) in parts {
-            let shape = shape.primitive_shape()?;
-            let pose = pose_to_rp(offset, rotation);
-            let bounds = shape.compute_aabb(&pose);
+        for (offset, rotation, part) in parts {
+            let pose = pose_to_rp(*offset, *rotation);
+            let bounds = part.shape.compute_aabb(&pose);
             if !bounds.mins.is_finite() || !bounds.maxs.is_finite() {
                 return None;
             }
-            shapes.push((pose, shape));
+            shapes.push((pose, part.shape.clone()));
         }
-        Some(Self {
-            shape: rp::SharedShape::compound(shapes),
-            offset: Vec3::ZERO,
-        })
+        if shapes.iter().all(|(_, s)| s.as_trimesh().is_none()) {
+            return Some(Self {
+                shape: rp::SharedShape::compound(shapes),
+                offset: Vec3::ZERO,
+            });
+        }
+        let (mut corners, mut triangles) = (Vec::new(), Vec::new());
+        for (offset, rotation, part) in parts {
+            let (points, faces) = triangles_of(&part.shape)?;
+            let first = corners.len() as u32;
+            corners.extend(points.into_iter().map(|p| *offset + *rotation * from_rp(p)));
+            triangles.extend(faces.into_iter().map(|f| f.map(|i| i + first)));
+        }
+        Self::trimesh(&corners, &triangles)
     }
 
     /// Ground for a terrain tile, from the same n × n heights and size as
@@ -200,6 +229,23 @@ impl CollisionMeshData {
             shape,
             offset: Vec3::ZERO,
         })
+    }
+}
+
+/// The surface of a solid shape or a triangle mesh as triangles, a round
+/// one in 24 steps around.
+fn triangles_of(shape: &rp::SharedShape) -> Option<(Vec<rp::Vector>, Vec<[u32; 3]>)> {
+    const AROUND: u32 = 24;
+    if let Some(mesh) = shape.as_trimesh() {
+        Some((mesh.vertices().to_vec(), mesh.indices().to_vec()))
+    } else if let Some(hull) = shape.as_convex_polyhedron() {
+        Some(hull.to_trimesh())
+    } else if let Some(cuboid) = shape.as_cuboid() {
+        Some(cuboid.to_trimesh())
+    } else if let Some(ball) = shape.as_ball() {
+        Some(ball.to_trimesh(AROUND, AROUND / 2))
+    } else {
+        shape.as_capsule().map(|c| c.to_trimesh(AROUND, AROUND / 4))
     }
 }
 

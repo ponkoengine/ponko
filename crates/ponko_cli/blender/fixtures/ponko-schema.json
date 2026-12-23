@@ -72,7 +72,7 @@
         "items": { "format": "entity", "minimum": 0, "type": "integer" },
         "type": "array"
       },
-      "source": { "file": "src/scene.rs", "line": 572, "package": "ponko" }
+      "source": { "file": "src/scene.rs", "line": 577, "package": "ponko" }
     },
     {
       "default": {},
@@ -219,7 +219,7 @@
         "type": "object",
         "x-ponko-order": ["rotation", "position", "scale"]
       },
-      "source": { "file": "src/three/mod.rs", "line": 279, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 283, "package": "ponko" }
     },
     {
       "default": { "color": { "a": 1.0, "b": 1.0, "g": 1.0, "r": 1.0 }, "mesh": null },
@@ -250,7 +250,7 @@
         "type": "object",
         "x-ponko-order": ["mesh", "color"]
       },
-      "source": { "file": "src/three/mod.rs", "line": 1038, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 1042, "package": "ponko" }
     },
     {
       "default": { "mesh": null },
@@ -269,7 +269,7 @@
         "type": "object",
         "x-ponko-asset": "model"
       },
-      "source": { "file": "src/three/mod.rs", "line": 1078, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 1082, "package": "ponko" }
     },
     {
       "default": {},
@@ -308,7 +308,7 @@
         ],
         "description": "Draws the entity's Model with this material instead of the ones its mesh was made with (every part of the mesh), so one uploaded mesh can be a wet and a dry rock, or a door in three paints, without a second copy of its vertices."
       },
-      "source": { "file": "src/three/mod.rs", "line": 1267, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 1271, "package": "ponko" }
     },
     {
       "default": null,
@@ -347,7 +347,7 @@
         "required": ["parts"],
         "type": "object"
       },
-      "source": { "file": "src/three/mod.rs", "line": 1296, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 1300, "package": "ponko" }
     },
     {
       "default": { "center": [0.0, 0.0, 0.0], "levels": [], "size": 1.0 },
@@ -861,7 +861,7 @@
         "description": "Draws the entity's Model only into the shadow maps: no camera sees it (the main one or a TargetCamera), but its shadow falls as usual.",
         "type": "null"
       },
-      "source": { "file": "src/three/mod.rs", "line": 1231, "package": "ponko" }
+      "source": { "file": "src/three/mod.rs", "line": 1235, "package": "ponko" }
     },
     {
       "default": null,
@@ -1038,6 +1038,121 @@
         "type": "object"
       },
       "source": { "file": "src/three/terrain_file.rs", "line": 116, "package": "ponko" }
+    },
+    {
+      "default": null,
+      "name": "CharacterAnimator",
+      "schema": {
+        "description": "Plays the clips of a glTF character by their names: one that loops, and over it others that play once and give way again. It is what most characters need; Animator and its graph are for the hero with twelve moves.",
+        "properties": {
+          "clips": {
+            "description": "More models of the same skeleton, for the clips in them.",
+            "items": { "type": "string" },
+            "type": "array",
+            "x-ponko-asset": "model"
+          },
+          "events": {
+            "description": "What the game hears at points of the clips, such as footsteps.",
+            "items": {
+              "description": "Something that happens at a point of a clip.",
+              "properties": {
+                "at": {
+                  "description": "Where in the clip: 0 is its start, 1 its end.",
+                  "type": "number",
+                  "x-ponko-range": [0.0, 1.0]
+                },
+                "clip": { "description": "The clip it happens in.", "type": "string" },
+                "event": {
+                  "description": "The name the game hears, such as step.",
+                  "type": "string"
+                }
+              },
+              "required": ["clip", "at", "event"],
+              "type": "object",
+              "x-ponko-order": ["clip", "at", "event"]
+            },
+            "type": "array"
+          },
+          "fade": {
+            "description": "How long a change of clips takes.",
+            "type": "number",
+            "x-ponko-range": [0.0, 1.0],
+            "x-ponko-unit": "s"
+          },
+          "file": {
+            "description": "The character's model, with its skeleton.",
+            "type": "string",
+            "x-ponko-asset": "model"
+          },
+          "once": {
+            "description": "Clips that play once over the one that loops, the latest last.",
+            "items": {
+              "properties": {
+                "hold": {
+                  "description": "Whether it stays on its last frame instead of giving way.",
+                  "type": "boolean"
+                },
+                "only": {
+                  "anyOf": [{ "type": "string" }, { "type": "null" }],
+                  "description": "The joint it is limited to, with everything below; none moves the whole body."
+                },
+                "play": { "description": "The clip.", "type": "string" },
+                "time": {
+                  "description": "How far into the clip it is.",
+                  "type": "number",
+                  "x-ponko-unit": "s"
+                },
+                "weight": {
+                  "description": "How much of it shows over the clip below.",
+                  "type": "number",
+                  "x-ponko-range": [0.0, 1.0]
+                }
+              },
+              "required": ["play"],
+              "type": "object",
+              "x-ponko-order": ["play", "only", "hold", "time", "weight"]
+            },
+            "type": "array"
+          },
+          "play": {
+            "description": "The clip that loops. Empty plays idle, or the file's first.",
+            "type": "string"
+          },
+          "root_motion": {
+            "description": "Whether the clips move the character, instead of the game.",
+            "type": "boolean"
+          },
+          "speeds": {
+            "description": "How fast clips play, by their names: 1 is as they were made.",
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [{ "type": "string" }, { "type": "number" }],
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "time": {
+            "description": "Seconds into it, while live doesn't know better.",
+            "type": "number",
+            "x-ponko-unit": "s"
+          }
+        },
+        "required": ["file"],
+        "type": "object",
+        "x-ponko-order": [
+          "file",
+          "clips",
+          "play",
+          "time",
+          "once",
+          "speeds",
+          "events",
+          "fade",
+          "root_motion"
+        ]
+      },
+      "source": { "file": "src/three/animator/character.rs", "line": 82, "package": "ponko" }
     },
     {
       "default": 1,
@@ -2394,8 +2509,8 @@
       "enum": ["fixed", "dynamic", "kinematic"]
     },
     "collider": {
-      "description": "a collider made from the node's mesh",
-      "enum": ["box", "sphere", "capsule", "hull", "trimesh"]
+      "description": "a collider made from the node's mesh, or from the shapes of its children",
+      "enum": ["box", "sphere", "capsule", "hull", "trimesh", "children"]
     },
     "collision_layer": {
       "description": "what the collider is, by the name of its collision layer",
