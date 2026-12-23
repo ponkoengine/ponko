@@ -153,7 +153,11 @@ pub fn float_bodies(ctx: &mut Ctx) {
     let t = ctx.time.sim_time() as f32;
     let dt = ctx.time.dt();
     let gravity = -ctx.physics3d.gravity().y;
-    let FloatScratch(mut floating, mut waters) = ctx
+    let FloatScratch {
+        mut floating,
+        mut waters,
+        mut pushes,
+    } = ctx
         .world
         .get_resource_mut::<FloatScratch>()
         .map(std::mem::take)
@@ -189,25 +193,19 @@ pub fn float_bodies(ctx: &mut Ctx) {
             best
         };
         let physics = &ctx.physics3d;
-        let mut pushes: [(Vec3, Vec3); 32] = [(Vec3::ZERO, Vec3::ZERO); 32];
-        let mut count = 0;
+        pushes.clear();
         let under = buoyancy.forces(
             position,
             rotation,
             gravity,
             |p| physics.velocity_at(e, p).unwrap_or(Vec3::ZERO),
             surface,
-            |force, at| {
-                if count < pushes.len() {
-                    pushes[count] = (force, at);
-                    count += 1;
-                }
-            },
+            |force, at| pushes.push((force, at)),
         );
         let was = buoyancy.submerged;
         let ripples = buoyancy.ripples;
         let crossing = ripples && ((was <= 0.0) != (under <= 0.0) || (was >= 1.0) != (under >= 1.0));
-        for &(force, at) in &pushes[..count] {
+        for &(force, at) in &pushes {
             ctx.physics3d.apply_impulse_at(e, force * dt, at);
         }
         if let Some(b) = ctx.world.get_mut::<Buoyancy>(e) {
@@ -225,14 +223,22 @@ pub fn float_bodies(ctx: &mut Ctx) {
             }
         }
     }
-    let scratch = FloatScratch(floating, waters);
+    let scratch = FloatScratch {
+        floating,
+        waters,
+        pushes,
+    };
     match ctx.world.get_resource_mut::<FloatScratch>() {
         Some(kept) => *kept = scratch,
         None => ctx.world.insert_resource(scratch),
     }
 }
 
-/// The floating bodies and water bodies of this step (kept, so the step
-/// doesn't allocate).
+/// The floating bodies and water bodies of this step, and one body's pushes
+/// (force, point), kept so the step doesn't allocate.
 #[derive(Default)]
-struct FloatScratch(Vec<Entity>, Vec<Entity>);
+struct FloatScratch {
+    floating: Vec<Entity>,
+    waters: Vec<Entity>,
+    pushes: Vec<(Vec3, Vec3)>,
+}

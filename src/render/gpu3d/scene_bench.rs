@@ -2279,7 +2279,7 @@ mod render_test {
     /// Frame time of the alpha-heavy scene with the see-through models
     /// strictly far to near, grouped by bounding spheres and grouped by
     /// turned boxes: medians of 60 frames, three rounds. Ignored: run explicitly in release,
-    /// `cargo test --release --lib --features 3d alpha_heavy_see_through_frame_time -- --ignored --nocapture`.
+    /// `cargo test --release --lib --features gpu-tests alpha_heavy_see_through_frame_time -- --ignored --nocapture`.
     #[test]
     #[ignore = "benchmark: run explicitly"]
     fn alpha_heavy_see_through_frame_time() {

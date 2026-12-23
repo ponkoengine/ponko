@@ -9,7 +9,8 @@ use std::marker::PhantomData;
 use ponko_ecs::{Component, ComponentId, Entity, World};
 
 use super::fields::{FieldSpec, Fields, Quantize, Replicate, read_words, schema_of, write_words};
-use crate::net::{Interpolate, SnapshotConfig, parts::SnapshotBuffer};
+use super::smoothing::Between;
+use crate::net::{SnapshotConfig, parts::SnapshotBuffer};
 
 /// How a kind's values move between a world and its words.
 pub(crate) trait KindAccess: Send + Sync {
@@ -53,6 +54,16 @@ impl Kind {
     pub(crate) fn words(&self) -> usize {
         self.specs.len()
     }
+
+    /// Whether it may say where an entity is: a transform, or something
+    /// declared at run time.
+    pub(crate) fn places(&self) -> bool {
+        #[cfg(feature = "3d")]
+        if self.type_id == Some(TypeId::of::<crate::d3::Transform>()) {
+            return true;
+        }
+        self.type_id.is_none_or(|t| t == TypeId::of::<crate::d2::Transform>())
+    }
 }
 
 /// A Rust component.
@@ -95,8 +106,8 @@ impl<T: Replicate + Component> KindAccess for Typed<T> {
 /// an interpolated kind, shown a little in the past.
 #[derive(Component)]
 #[component(no_reflect)]
-pub(crate) struct NetBuffer<T: Interpolate + Send + Sync + 'static> {
-    pub(crate) buffer: SnapshotBuffer<T>,
+pub(crate) struct NetBuffer<T: Replicate + Copy> {
+    pub(crate) buffer: SnapshotBuffer<Between<T>>,
 }
 
 /// A Rust component shown between received values on clients.
@@ -114,7 +125,7 @@ impl<T> Interpolated<T> {
     }
 }
 
-impl<T: Replicate + Component + Interpolate> KindAccess for Interpolated<T> {
+impl<T: Replicate + Component + Copy> KindAccess for Interpolated<T> {
     fn read(&self, world: &World, e: Entity, out: &mut [u32]) -> bool {
         Typed::<T>::new().read(world, e, out)
     }
@@ -129,13 +140,13 @@ impl<T: Replicate + Component + Interpolate> KindAccess for Interpolated<T> {
         world.track_changes::<T>()
     }
     fn buffer(&self, world: &mut World, e: Entity, time: f64, words: &[u32]) -> bool {
-        let mut value = world.get::<T>(e).cloned().unwrap_or_default();
+        let mut value = world.get::<T>(e).copied().unwrap_or_default();
         read_words(&mut value, words);
         if let Some(b) = world.get_mut::<NetBuffer<T>>(e) {
-            b.buffer.push(time, value);
+            b.buffer.push(time, Between(value));
         } else if world.is_alive(e) {
             let mut buffer = SnapshotBuffer::with_config(self.config);
-            buffer.push(time, value);
+            buffer.push(time, Between(value));
             world.insert(e, NetBuffer { buffer });
             if !world.has::<T>(e) {
                 world.insert(e, value);
@@ -146,7 +157,7 @@ impl<T: Replicate + Component + Interpolate> KindAccess for Interpolated<T> {
     fn sample(&self, world: &mut World, remote_now: f64) {
         world.query::<(&NetBuffer<T>, &mut T)>().for_each(|(b, value)| {
             if let Some(s) = b.buffer.sample(remote_now) {
-                *value = s.value;
+                *value = s.value.0;
             }
         });
     }
@@ -379,9 +390,22 @@ pub(crate) fn typed_kind<T: Replicate + Component>() -> Kind {
 }
 
 /// A [`Kind`] for Rust component `T`, interpolated on clients.
-pub(crate) fn interpolated_kind<T: Replicate + Component + Interpolate>(config: SnapshotConfig) -> Kind {
+pub(crate) fn interpolated_kind<T: Replicate + Component + Copy>(config: SnapshotConfig) -> Kind {
     Kind {
         access: Box::new(Interpolated::<T>::new(config)),
         ..typed_kind::<T>()
     }
+}
+/// Reads every declared component of `e` into `out`: which it has, as a mask.
+pub(crate) fn read_all(kinds: &[Kind], world: &World, e: Entity, out: &mut [u32]) -> u64 {
+    let mut present = 0;
+    for (k, kind) in kinds.iter().enumerate() {
+        let out = &mut out[kind.offset..kind.offset + kind.words()];
+        if kind.access.read(world, e, out) {
+            present |= 1 << k;
+        } else {
+            out.fill(0);
+        }
+    }
+    present
 }

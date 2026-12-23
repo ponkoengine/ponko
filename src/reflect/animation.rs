@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::floats::{from_json, read_json, to_json};
-use super::{ByFile, TextureNames, add_by_file};
+use super::hash::{self, Words};
+use super::{ByFile, Registry, TextureNames, add_by_file};
 use crate::sheet::{Animation, SpriteSheet};
 use crate::texture::Texture;
 
@@ -139,6 +140,17 @@ fn check(value: &Value) -> Result<(), String> {
     read_json::<AnimationJson>(value)?.check()
 }
 
+/// What an animation plays, without how far it is: frames advance that.
+fn hash_words(a: &Animation, h: &mut Words) {
+    h.value(&(
+        a.sheet.texture.id,
+        a.sheet.frame_size,
+        (a.sheet.columns, a.sheet.len, a.first, a.frames),
+        a.fps,
+        a.looping,
+    ));
+}
+
 /// Reflects [`Animation`] as `"Animation"`.
 pub(crate) fn reflect_animation(world: &mut World) {
     if world.get_resource::<TextureNames>().is_none() {
@@ -147,6 +159,10 @@ pub(crate) fn reflect_animation(world: &mut World) {
     let mut how = ByFile::<_, AnimationJson>::new(animation_json, animation_from_json);
     how.check = check;
     add_by_file(world, NAME, &how);
+    world
+        .resource_mut::<Registry>()
+        .hashers
+        .insert(NAME.into(), hash::of_played::<Animation>(hash_words));
 }
 
 #[cfg(test)]

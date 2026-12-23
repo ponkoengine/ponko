@@ -101,6 +101,8 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // Without a window, the code that only the window loop calls is unused.
 #![cfg_attr(not(feature = "window"), allow(dead_code))]
+// Hooks and helpers of the GPU tests, in a test build without them.
+#![cfg_attr(all(test, not(feature = "gpu-tests")), allow(dead_code, unused_imports))]
 // Whether the renderer's texture tables are `Send + Sync` is proven through
 // wgpu's internals, deeper than the default limit of 128 (newer compilers
 // warn about it: `recursion_depth_exceeding_limit`).
@@ -212,10 +214,12 @@ mod gamepad_sdl;
 mod gamepad_sdl_sys;
 // The built-in controllers of every web build (and its tests, natively): the
 // browser's gamepads, read by the engine itself.
+mod frame_times;
 #[cfg(all(feature = "gamepad", any(test, target_arch = "wasm32")))]
 mod gamepad_web;
 pub mod handle;
 pub mod hierarchy;
+pub mod smooth;
 // Rumble through the browser's `vibrationActuator`, for `gamepad_web`.
 #[cfg(all(feature = "gamepad", any(test, target_arch = "wasm32")))]
 mod web_rumble;

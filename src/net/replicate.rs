@@ -48,15 +48,20 @@ use serde::de::DeserializeOwned;
 
 use crate::error::{Error, ErrorKind};
 use crate::events::Events;
-use crate::net::{InterestConfig, Interpolate, NetMessages, PeerId, SnapshotConfig, parts::Interest};
+use crate::net::{InterestConfig, NetMessages, PeerId, SnapshotConfig, parts::Interest};
 
 mod bits;
 mod client;
 mod fields;
 mod inputs;
 mod kinds;
+mod level;
+pub use level::{LevelStart, LevelStarted, Shared};
+pub use smoothing::Corrected;
+mod prefabs;
 mod raw;
 mod server;
+mod smoothing;
 #[cfg(test)]
 pub(crate) use server::ResendRules;
 mod wire;
@@ -129,6 +134,8 @@ pub struct Replicated {
     global: bool,
     stays: bool,
     id: Option<u32>,
+    /// The declared prefab it is, from 1 on; 0: none.
+    prefab: u16,
 }
 
 impl Default for Replicated {
@@ -147,6 +154,7 @@ impl Replicated {
             global: false,
             stays: false,
             id: None,
+            prefab: 0,
         }
     }
 
@@ -486,14 +494,17 @@ pub enum ReplicationRole {
 }
 
 /// Despawns the entities whose mark `which` picks.
-fn despawn_replicated(world: &mut World, which: impl Fn(&Replicated) -> bool) {
+/// Prefabs only join `later`: they have parts, which go with them.
+fn despawn_replicated(world: &mut World, later: &mut Vec<Entity>, which: impl Fn(&Replicated) -> bool) {
     let mut gone = Vec::new();
     world
-        .query::<(Entity, &Replicated)>()
+        .query::<(Entity, &Replicated, Option<&crate::scene::PrefabParts>)>()
         .include_disabled()
-        .for_each(|(e, r)| {
+        .for_each(|(e, r, parts)| {
             if which(r) {
-                gone.push(e);
+                let whole = r.prefab == 0 && parts.is_none();
+                let list = if whole { &mut gone } else { &mut *later };
+                list.push(e);
             }
         });
     for e in gone {
@@ -501,7 +512,18 @@ fn despawn_replicated(world: &mut World, which: impl Fn(&Replicated) -> bool) {
     }
 }
 
-type PositionFn = Arc<dyn Fn(&World, Entity) -> Option<Vec3> + Send + Sync>;
+/// Whether a `T` can be shown between two values.
+fn check_floats<T: Replicate>(call: &str) {
+    let n = smoothing::floats_in::<T>();
+    assert!(
+        n <= smoothing::FLOATS,
+        "Replication::{call}: `{}` has {n} floats, and {} is the most",
+        crate::reflect::short_name(std::any::type_name::<T>()),
+        smoothing::FLOATS
+    );
+}
+
+pub(crate) type PositionFn = Arc<dyn Fn(&World, Entity) -> Option<Vec3> + Send + Sync>;
 
 /// An event type declared with [`Replication::event`] or
 /// [`Replication::raw_event`].
@@ -590,6 +612,8 @@ struct Inner {
     interest: Option<InterestConfig>,
     position: PositionFn,
     hash: u64,
+    /// The game's time at the last frame, seconds.
+    drawn_at: f64,
     role: ReplicationRole,
     /// The session ended ([`Replication::end_session`]).
     over: bool,
@@ -605,6 +629,14 @@ struct Inner {
     local_time: f64,
     peers: Vec<PeerId>,
     message: Vec<u8>,
+    looks: prefabs::Looks,
+    /// The level everybody plays.
+    level: level::Level,
+    level_start: LevelStart,
+    /// Prefabs that couldn't be used, named once.
+    broken: std::collections::HashSet<String>,
+    /// The game says where its entities are ([`Replication::position`]).
+    placed: bool,
 }
 
 impl std::fmt::Debug for Replication {
@@ -644,6 +676,7 @@ impl Inner {
             interest: None,
             position: Arc::new(default_position),
             hash: 0,
+            drawn_at: 0.0,
             role: ReplicationRole::Off,
             over: false,
             server: server::Server::default(),
@@ -656,6 +689,11 @@ impl Inner {
             local_time: 0.0,
             peers: Vec::new(),
             message: Vec::new(),
+            looks: prefabs::Looks::default(),
+            level: level::Level::default(),
+            level_start: LevelStart::WhenAllReady(10.0),
+            broken: std::collections::HashSet::new(),
+            placed: false,
         }
     }
 
@@ -708,7 +746,13 @@ impl Inner {
         let mut h = Fnv::new();
         // 2: events in MessagePack (1 sent JSON).
         // 3: `READY` says the client's tick rate.
-        h.str("ponko-replication-3");
+        // 4: records say which prefab an entity is.
+        // 5: packets say which level they are about.
+        h.str("ponko-replication-5");
+        h.u64(self.looks.prefabs.len() as u64);
+        for path in &self.looks.prefabs {
+            h.str(path);
+        }
         for kind in &self.kinds {
             h.str(&kind.name);
             for spec in &kind.specs {
@@ -736,10 +780,12 @@ impl Inner {
 
     fn switch(&mut self, role: ReplicationRole, world: &mut World) {
         match self.role {
-            ReplicationRole::Client => self.client.reset(world, self.inputs.as_deref_mut()),
+            ReplicationRole::Client => self
+                .client
+                .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone),
             // The game that ran here is over: what it shared goes, and only
             // the next server's things come.
-            ReplicationRole::Server => despawn_replicated(world, |_| true),
+            ReplicationRole::Server => despawn_replicated(world, &mut self.looks.gone, |_| true),
             ReplicationRole::Off => {}
         }
         let rules = self.server.rules;
@@ -747,9 +793,12 @@ impl Inner {
         self.server.rules = rules;
         self.server.interest = self.interest.clone().map(Interest::new);
         self.client = client::Client::default();
+        self.level = level::Level::default();
         if let Some(i) = &mut self.inputs {
             i.reset();
+            i.measure_by(self.position.clone());
         }
+        self.drawn_at = 0.0;
         self.outbox.clear();
         self.inbox.clear();
         self.hash = self.schema_hash();
@@ -758,6 +807,16 @@ impl Inner {
     }
 
     fn deliver(&mut self, events: &mut Events) {
+        if let Some(inputs) = &mut self.inputs {
+            for (kind, entity, distance) in inputs.corrections().drain(..) {
+                let component = self.kinds[kind].name.clone();
+                events.send(Corrected {
+                    entity,
+                    component,
+                    distance,
+                });
+            }
+        }
         for (index, from, tick, bytes) in self.inbox.drain(..) {
             match self.events.get(usize::from(index)).map(|t| &t.delivery) {
                 Some(Delivery::Typed { deliver, .. }) => {
@@ -800,7 +859,9 @@ impl Inner {
                 }
             }
             if !gone.is_empty() {
-                despawn_replicated(world, |r| !r.stays && r.owner.is_some_and(|o| gone.contains(&o)));
+                despawn_replicated(world, &mut self.looks.gone, |r| {
+                    !r.stays && r.owner.is_some_and(|o| gone.contains(&o))
+                });
             }
             for i in 0..self.peers.len() {
                 let peer = self.peers[i];
@@ -820,11 +881,15 @@ impl Inner {
                 if reliable {
                     self.server_message(m, peer, &bytes);
                 } else {
-                    let _ = self
-                        .server
-                        .receive(peer, &bytes, self.stride, self.tick, self.inputs.as_deref_mut());
+                    let level = self.level.number;
+                    let _ =
+                        self.server
+                            .receive(peer, &bytes, self.stride, self.tick, level, self.inputs.as_deref_mut());
                 }
             }
+            self.direct_level(Some(m), events);
+        } else {
+            self.direct_level(None, events);
         }
         self.deliver(events);
     }
@@ -855,6 +920,7 @@ impl Inner {
                     )
                 } else {
                     conn.ready = true;
+                    conn.hz = hz;
                     if let Some(inputs) = &mut self.inputs {
                         inputs.joined(peer, hz, self.time);
                     }
@@ -865,6 +931,7 @@ impl Inner {
                 reply.extend_from_slice(refused.as_bytes());
                 let _ = m.send_internal(peer, true, &reply);
             }
+            wire::IN_LEVEL if conn.ready => self.is_in_level(peer, rest),
             wire::EVENT if conn.ready => {
                 if let Some((index, tick, payload)) = read_event(rest)
                     && self.inbox.len() < OUTBOX_LIMIT
@@ -877,7 +944,7 @@ impl Inner {
     }
 
     fn server_end(&mut self, endpoint: Option<&mut NetMessages>, world: &mut World) {
-        self.server.refresh(world);
+        self.server.refresh(world, &mut self.looks.arrived);
         if let Some(inputs) = &mut self.inputs {
             inputs.server_tick(world, self.server.owned(), self.time, self.hz.max(1.0));
         }
@@ -887,7 +954,7 @@ impl Inner {
             self.flush_local();
             return;
         };
-        let any_ready = self.server.clients.values().any(|c| c.ready);
+        let any_ready = self.server.clients.values().any(|c| c.entered);
         if any_ready {
             self.server.extract(world, &self.kinds, self.stride, &*self.position);
         } else {
@@ -913,6 +980,7 @@ impl Inner {
                 budget: self.budget,
                 hz: self.hz,
                 tick: self.tick,
+                level: self.level.number,
             };
             self.server
                 .send(m, &self.kinds, self.stride, settings, self.inputs.as_deref());
@@ -940,7 +1008,8 @@ impl Inner {
     fn client_begin(&mut self, m: &mut NetMessages, world: &mut World, events: &mut Events) {
         if self.client.joined && m.peer_ids().next().is_none() {
             // The server is gone: so are its entities.
-            self.client.reset(world, self.inputs.as_deref_mut());
+            self.client
+                .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone);
         }
         self.follow_world(world);
         while let Some((peer, reliable, bytes)) = m.next_internal() {
@@ -948,8 +1017,8 @@ impl Inner {
                 continue;
             }
             if reliable {
-                self.client_message(m, world, &bytes);
-            } else if self.client.joined {
+                self.client_message(m, world, &bytes, events);
+            } else if self.client.joined && !self.is_between_levels() {
                 self.client.receive_state(
                     &bytes,
                     &self.kinds,
@@ -957,19 +1026,23 @@ impl Inner {
                     world,
                     self.inputs.as_deref_mut(),
                     self.local_time,
+                    &mut self.looks,
                 );
             }
         }
-        self.deliver(events);
+        if !self.is_between_levels() {
+            self.deliver(events);
+        }
     }
 
     /// Puts the replicas back after the game replaced the world.
     fn follow_world(&mut self, world: &mut World) {
+        let inputs = self.inputs.as_deref_mut();
         self.client
-            .follow_world(&self.kinds, self.stride, world, self.inputs.as_deref_mut());
+            .follow_world(&self.kinds, self.stride, world, inputs, &mut self.looks.arrived);
     }
 
-    fn client_message(&mut self, m: &mut NetMessages, world: &mut World, bytes: &[u8]) {
+    fn client_message(&mut self, m: &mut NetMessages, world: &mut World, bytes: &[u8], events: &mut Events) {
         let Some((&kind, rest)) = bytes.split_first() else {
             return;
         };
@@ -979,7 +1052,8 @@ impl Inner {
                 let (hash, me, hz) = (word(0), PeerId::from_bits(word(8)), f64::from_bits(word(16)));
                 if self.client.joined {
                     // A new session on the same endpoint.
-                    self.client.reset(world, self.inputs.as_deref_mut());
+                    self.client
+                        .reset(world, self.inputs.as_deref_mut(), &mut self.looks.gone);
                 }
                 self.client.me = Some(me);
                 self.client.hz = if hz.is_finite() && hz > 0.0 { hz } else { 60.0 };
@@ -997,6 +1071,8 @@ impl Inner {
                     );
                 }
             }
+            wire::LEVEL => self.told_level(rest),
+            wire::LEVEL_STARTS => self.level_starts(rest, events),
             wire::REJECT => {
                 self.client.joined = false;
                 self.client.error = Some(String::from_utf8_lossy(rest).into_owned());
@@ -1223,7 +1299,9 @@ impl Replication {
     /// Replicates component `T`, shown on clients between the values
     /// received, 0.1 s in the past: smooth movement from a few packets per
     /// second. Past the newest value it holds still (nothing more arrives
-    /// for an entity that stopped, so it mustn't drift on); a client's own
+    /// for an entity that stopped, so it mustn't drift on). Every float of it
+    /// moves smoothly, angles and rotations the short way round; whole
+    /// numbers and flags change when their time has come. A client's own
     /// entities aren't delayed.
     ///
     /// # Panics
@@ -1236,7 +1314,7 @@ impl Replication {
     /// # let _ = r;
     /// ```
     #[must_use]
-    pub fn interpolated<T: Replicate + Component + Interpolate>(self) -> Self {
+    pub fn interpolated<T: Replicate + Component + Copy>(self) -> Self {
         self.interpolated_with::<T>(SnapshotConfig {
             max_extrapolation: 0.0,
             ..SnapshotConfig::default()
@@ -1253,10 +1331,11 @@ impl Replication {
     /// As [`component`](Self::component), and if `config` isn't valid
     /// ([`SnapshotConfig::validate`]).
     #[must_use]
-    pub fn interpolated_with<T: Replicate + Component + Interpolate>(mut self, config: SnapshotConfig) -> Self {
+    pub fn interpolated_with<T: Replicate + Component + Copy>(mut self, config: SnapshotConfig) -> Self {
         if let Err(e) = config.validate() {
             panic!("Replication::interpolated_with: {e}");
         }
+        check_floats::<T>("interpolated");
         self.declare().add_kind(kinds::interpolated_kind::<T>(config));
         self
     }
@@ -1302,6 +1381,53 @@ impl Replication {
         };
         let step: inputs::Step<S, I> = Arc::new(step);
         inner.inputs_of::<I>().steps.push(Box::new(Predicted::new(kind, step)));
+        self
+    }
+
+    /// Shows a [`predicted`](Self::predicted) component smoothly: when the
+    /// server puts it elsewhere than predicted (a push, another player in the
+    /// way), it is drawn on its way there for about `seconds`, and drawn
+    /// between its ticks at any frame rate. The simulation has the right
+    /// value at once. Beyond `farthest`, in the unit of your positions
+    /// ([`position`](Self::position)), it jumps: a teleport should look like
+    /// one.
+    ///
+    /// Simulation systems read the simulated value, and what runs once a
+    /// frame ([`Game::system`](crate::game::Game::system)) the drawn one.
+    /// [`Corrected`] tells of each correction.
+    ///
+    /// ```
+    /// use ponko::net::{Replicate, Replication};
+    /// use ponko::prelude::*;
+    ///
+    /// #[derive(Component, Replicate, Clone, Copy, Default, PartialEq)]
+    /// struct Runner(Vec2);
+    /// #[derive(Replicate, Clone, Copy, Default)]
+    /// struct Stick(Vec2);
+    ///
+    /// let replication = Replication::new()
+    ///     .predicted::<Runner, Stick>(|runner, stick| runner.0 += stick.0 * 3.0)
+    ///     .smooth_corrections::<Runner>(0.1, 80.0);
+    /// # let _ = replication;
+    /// ```
+    ///
+    /// # Panics
+    /// Unless `S` was declared with `predicted` before, or if it has more
+    /// than 32 floats.
+    #[must_use]
+    pub fn smooth_corrections<S: Replicate + Component>(mut self, seconds: f32, farthest: f32) -> Self {
+        check_floats::<S>("smooth_corrections");
+        let inner = self.declare();
+        let fade = smoothing::Fade { seconds, farthest };
+        let known = inner.kind_of::<S>().is_some_and(|kind| match &mut inner.inputs {
+            Some(inputs) => inputs.smooth(kind, fade),
+            None => false,
+        });
+        assert!(
+            known,
+            "Replication::smooth_corrections: declare `.predicted::<{}, _>(..)` before it",
+            crate::reflect::short_name(std::any::type_name::<S>())
+        );
         self
     }
 
@@ -1436,6 +1562,7 @@ impl Replication {
     #[must_use]
     pub fn position(mut self, position: impl Fn(&World, Entity) -> Option<Vec3> + Send + Sync + 'static) -> Self {
         self.declare().position = Arc::new(position);
+        self.declare().placed = true;
         self
     }
 
@@ -1893,6 +2020,9 @@ impl Replication {
     ) {
         self.follow_session(endpoint.as_deref(), world, away);
         let Some(inner) = &mut self.inner else { return };
+        if let Some(inputs) = &inner.inputs {
+            inputs.undraw(world);
+        }
         inner.tick = tick;
         inner.hz = hz;
         match (inner.role, endpoint) {
@@ -1939,8 +2069,10 @@ impl Replication {
     /// are put back at once. Without this call it happens at the end of the
     /// tick.
     pub(crate) fn world_replaced(&mut self, world: &mut World) {
-        if let Some(inner) = self.inner.as_mut().filter(|i| i.role == ReplicationRole::Client) {
-            inner.follow_world(world);
+        match &mut self.inner {
+            Some(inner) if inner.role == ReplicationRole::Client => inner.follow_world(world),
+            Some(inner) if inner.role == ReplicationRole::Server => inner.left_level(),
+            _ => {}
         }
     }
 
@@ -2012,6 +2144,12 @@ impl Replication {
         if inner.role == ReplicationRole::Client && inner.client.joined {
             let now = inner.local_time + alpha / inner.hz.max(1.0);
             inner.client.sample(world, &inner.kinds, now);
+        }
+        let now = (inner.tick as f64 + alpha) / inner.hz.max(1.0);
+        let dt = (now - inner.drawn_at).clamp(0.0, 1.0);
+        inner.drawn_at = now;
+        if let Some(inputs) = &inner.inputs {
+            inputs.draw(world, alpha as f32, dt as f32);
         }
     }
 }

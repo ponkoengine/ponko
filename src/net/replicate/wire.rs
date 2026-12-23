@@ -8,14 +8,14 @@
 //!
 //! On the internal unreliable lane, bit-packed packets:
 //!
-//! - `STATE`, server to client: kind, packet sequence (16 bits), server tick,
+//! - `STATE`, server to client: kind, level (4 bits), packet sequence (16 bits), server tick,
 //!   the last input applied for this client, the entities to destroy, then
 //!   one record per entity. A record is `CREATE` (spawn, every field),
 //!   `FULL` (every field) or `DELTA` (only what changed since a baseline
 //!   the client acknowledged, which the record names by its distance in
 //!   packets). A changed field is sent as a short difference when it moved
 //!   a little, in full otherwise.
-//! - `CLIENT`, client to server: the newest state packet received and a
+//! - `CLIENT`, client to server: level (4 bits), the newest state packet received and a
 //!   64-bit mask of the ones before it, then the inputs the server hasn't
 //!   applied yet.
 
@@ -31,6 +31,14 @@ pub(crate) const EVENT: u8 = 4;
 /// Unreliable packets.
 pub(crate) const STATE: u32 = 5;
 pub(crate) const CLIENT: u32 = 6;
+/// Reliable messages about levels: the server says which one is played,
+/// a client that it has loaded it, the server that it begins.
+pub(crate) const LEVEL: u8 = 7;
+pub(crate) const IN_LEVEL: u8 = 8;
+pub(crate) const LEVEL_STARTS: u8 = 9;
+/// Every packet carries the low bits of the level's number: one about
+/// another level is dropped.
+pub(crate) const LEVEL_BITS: u32 = 4;
 /// Width of the packet kind.
 pub(crate) const KIND_BITS: u32 = 8;
 
@@ -58,6 +66,8 @@ pub(crate) const DELTA: u32 = 2;
 pub(crate) struct Meta {
     pub(crate) owner: Option<PeerId>,
     pub(crate) epoch: u16,
+    /// Which declared prefab it is, from 1 on; 0: none.
+    pub(crate) prefab: u16,
 }
 
 /// One entity's replicated state: which kinds it has, its meta, its words.
@@ -68,19 +78,22 @@ pub(crate) struct View<'a> {
     pub(crate) words: &'a [u32],
 }
 
-/// Owner and epoch, as variable-length numbers: 16 bits for a
+/// Owner, epoch and prefab, as variable-length numbers: 24 bits for a
 /// server-owned entity that never changed hands.
 pub(crate) fn write_meta(w: &mut BitWriter, meta: Meta) {
     w.write_varint(meta.owner.map_or(0, |p| p.to_bits().saturating_add(1)));
     w.write_varint(u64::from(meta.epoch));
+    w.write_varint(u64::from(meta.prefab));
 }
 
 pub(crate) fn read_meta(r: &mut BitReader<'_>) -> Option<Meta> {
     let owner = r.read_varint()?;
     let epoch = u16::try_from(r.read_varint()?).ok()?;
+    let prefab = u16::try_from(r.read_varint()?).ok()?;
     Some(Meta {
         owner: owner.checked_sub(1).map(PeerId::from_bits),
         epoch,
+        prefab,
     })
 }
 
@@ -324,10 +337,12 @@ mod tests {
             Meta {
                 owner: Some(PeerId::HOST),
                 epoch: 7,
+                prefab: 0,
             },
             Meta {
                 owner: Some(PeerId::from_bits(900)),
                 epoch: u16::MAX,
+                prefab: u16::MAX,
             },
         ] {
             let mut w = BitWriter::default();

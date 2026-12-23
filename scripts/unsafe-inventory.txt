@@ -408,7 +408,7 @@ src/platform/android.rs | use_app_folders | scripts/android-emulator.sh | androi
 src/platform/android.rs | environment_from_intent | scripts/android-emulator.sh | android
 # The Direct3D 12 shader cache (DXC calls, the device's shader model and
 # identity, passthrough modules): Windows only, run with WGPU_BACKEND=dx12
-# (`cargo test -p ponko --features 3d --lib -- dx12_shaders`). Not under Miri:
+# (`cargo test -p ponko --features gpu-tests --lib -- dx12_shaders`). Not under Miri:
 # it calls DXC and Direct3D 12.
 src/render/dx12_shaders/dxc.rs | Dxc::new_compiler | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows
 src/render/dx12_shaders/dxc.rs | compile_with | src/render/dx12_shaders_render_test.rs::pipelines_of_cached_bytecode_draw_and_a_second_device_compiles_nothing | windows

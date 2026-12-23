@@ -344,6 +344,37 @@ static void a_sure_drop_always_leaves_a_coin_and_no_chance_never_does() {
     check(run(0.0f) == 0, "loot: chance 0 never does");
 }
 
+// ANCHOR: effect
+// What the effect looks like: made once, played as often as you like.
+static const ponko::particle_settings2d& puff() {
+    static const auto settings = ponko::particle_settings2d().rate(0).burst(20).circle(4).lifetime(0.2f, 0.5f);
+    return settings;
+}
+
+// A puff of smoke where something died.
+static void puff_at_deaths(ponko::ctx& ctx) {
+    for (const Died& d : ctx.read<Died>()) {
+        const auto t = ctx.world().try_get<ponko::transform2d>(d.who);
+        if (t) ctx.play_effect(puff(), t->position); // gone by itself when it is over
+    }
+}
+// ANCHOR_END: effect
+
+static void a_puff_plays_where_something_died_and_leaves_nothing_behind() {
+    auto run = [](std::uint32_t ticks) {
+        return ponko::game("effect", 640, 480)
+            .sim_system([](ponko::ctx& ctx) {
+                if (ctx.sim_tick() != 1) return;
+                ctx.world().each([&](ponko::entity e, const ponko::transform2d&) { ctx.send(Died{e}); });
+            }, "deaths")
+            .sim_system(puff_at_deaths, "puffs")
+            .run_headless(ticks, [](ponko::ctx& ctx) { ctx.world().spawn(ponko::transform_at({30, 40})); })
+            .size();
+    };
+    check(run(10) == 2, "effect: the puff is in the world while it plays");
+    check(run(60) == 1, "effect: and gone when it is over");
+}
+
 // ---- Time ---------------------------------------------------------------------------
 // ANCHOR: fuse
 struct Fuse { float explodes_at; };
@@ -1518,17 +1549,20 @@ static void units_land_on_the_minimap_in_proportion_and_the_map_draws_in_a_frame
 
 // ---- 2D physics
 // ANCHOR: platformer
-// Runs before the physics step, so the new speed is what the step uses.
+// The player has a collider and a character2d. Runs before the physics step,
+// which moves it.
 static void platformer_controls(ponko::ctx& ctx) {
     const float run = ctx.action_axis2(ctx.world().resource<Move>().id).x; // `move`, resolved once
-    const bool jump = ctx.key_pressed(PONKO_KEY_SPACE);
-    ctx.world().each([&](ponko::entity me, const Player&, const ponko::transform2d& t, ponko::velocity& v) {
-        v.linear.x = run * 200.0f; // gravity keeps handling y
-        // Standing on something: a short ray down from the feet finds ground.
-        const ponko::vec2 feet = t.position + ponko::vec2{0, 10};
-        const bool grounded = ctx.cast_ray(feet, {0, 1}, 4, ponko::filter2d().exclude(me)).has_value();
-        if (jump && grounded) v.linear.y = -450.0f; // y points down
-    });
+    const bool pressed = ctx.key_pressed(PONKO_KEY_SPACE), held = ctx.key_down(PONKO_KEY_SPACE);
+    std::vector<ponko::entity> heroes;
+    ctx.world().each([&](ponko::entity me, const Player&) { heroes.push_back(me); });
+    for (const auto me : heroes) {
+        auto hero = ctx.world().get<ponko::character2d>(me);
+        hero.velocity.x = run * 200.0f;            // the step adds gravity to y
+        if (pressed) ponko::jump(hero, 450.0f);    // now, or when it lands in a moment
+        if (!held && hero.velocity.y < 0) hero.velocity.y *= 0.8f; // let go early: a short hop
+        ctx.world().set(me, hero);
+    }
 }
 // ANCHOR_END: platformer
 
@@ -1536,7 +1570,7 @@ static void the_platformer_player_runs_jumps_from_the_ground_only_and_lands() {
     std::vector<float> heights;
     ponko::input_scenario keys; // fed before the simulation systems of its tick, so before the physics step
     keys.at(10, ponko::input_event::key(PONKO_KEY_D, true)).at(40, ponko::input_event::key(PONKO_KEY_D, false))
-        .at(60, ponko::input_event::key(PONKO_KEY_SPACE, true)).at(61, ponko::input_event::key(PONKO_KEY_SPACE, false));
+        .at(60, ponko::input_event::key(PONKO_KEY_SPACE, true)).at(90, ponko::input_event::key(PONKO_KEY_SPACE, false));
     auto world = ponko::game("platformer", 640, 480)
         .physics({0, 900})
         .input_scenario(keys)
@@ -1548,13 +1582,11 @@ static void the_platformer_player_runs_jumps_from_the_ground_only_and_lands() {
             bind_move(ctx);
             auto w = ctx.world();
             w.spawn(ponko::transform_at({300, 300}), ponko::fixed_body(), ponko::rect_collider({2000, 20})); // the floor, top at y = 290
-            auto body = ponko::dynamic_body();
-            body.lock_rotation = true;
-            w.spawn(Player{}, ponko::transform_at({100, 270}), body, ponko::rect_collider({16, 20}), ponko::velocity{});
+            w.spawn(Player{}, ponko::transform_at({100, 270}), ponko::rect_collider({16, 20}), ponko::default_character2d());
         });
     float x = 0;
     world.each([&](const Player&, const ponko::transform2d& t) { x = t.position.x; });
-    check(near(x, 190, 8), "platformer: 30 ticks at 200 pixels a second");
+    check(near(x, 200, 1), "platformer: 30 ticks at 200 pixels a second");
     check(heights.size() == 150, "platformer: recorded every tick");
     if (heights.size() == 150) {
         float highest = heights[50];
@@ -1678,7 +1710,9 @@ static void walk_and_follow(ponko::ctx& ctx, ponko::third_person_camera& rig) {
     const float dt = ctx.dt();
     const ponko::vec2 stick = ctx.action_axis2(ctx.world().resource<Move>().id); // y is down: W is -1
     ctx.world().each([&](ponko::entity me, const Hero&, ponko::transform3d& t) {
-        t.position += (rig.flat_forward() * -stick.y + rig.flat_right() * stick.x) * 5.0f * dt;
+        const ponko::vec3 wish = rig.walk_direction(stick);
+        t.position += wish * 5.0f * dt;
+        ponko::turn_towards(t, wish, 10 * dt); // the model's front, the shorter way round
         auto not_me = ponko::query_filter_ex_defaults();
         not_me.exclude = true;
         not_me.exclude_entity = me; // the camera looks through the hero's own collider
@@ -1844,6 +1878,7 @@ int main() {
     damage_adds_up_and_the_last_hit_removes_the_victim();
     an_enemy_closes_in_and_stops_at_arms_length();
     a_sure_drop_always_leaves_a_coin_and_no_chance_never_does();
+    a_puff_plays_where_something_died_and_leaves_nothing_behind();
     a_jump_leaves_the_floor_once_and_lands();
     a_dash_is_ready_again_after_its_cooldown();
     the_next_key_pressed_becomes_the_jump_key();

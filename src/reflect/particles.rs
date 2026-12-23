@@ -121,6 +121,8 @@ pub(super) struct EmitterJson {
     pub space: SpaceJson,
     /// The same seed gives the same particles.
     pub seed: u64,
+    /// Take the entity away once the last particle is gone.
+    pub then_despawn: bool,
 }
 
 impl Default for EmitterJson {
@@ -171,6 +173,7 @@ fn to_json(s: &ParticleSettings2D, texture: Option<String>) -> Option<EmitterJso
             ParticleSpace::Local => SpaceJson::Local,
         },
         seed: s.seed,
+        then_despawn: false,
     })
 }
 
@@ -182,7 +185,8 @@ fn emitter_json(world: &World, e: &ParticleEmitter2D) -> Option<Result<Value, St
         Some(t) => Some(world.get_resource::<TextureNames>()?.name(t.id)?),
         None => None,
     };
-    let json = to_json(s, texture)?;
+    let mut json = to_json(s, texture)?;
+    json.then_despawn = e.then_despawns();
     Some(floats::to_json(&json))
 }
 
@@ -250,7 +254,12 @@ fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter2D, S
         return Err(format!("particle max_particles is above {MAX_POOL}"));
     }
     ParticleEmitter2D::check(&settings)?;
-    Ok(ParticleEmitter2D::new(settings))
+    let emitter = ParticleEmitter2D::new(settings);
+    Ok(if j.then_despawn {
+        emitter.then_despawn()
+    } else {
+        emitter
+    })
 }
 
 /// The largest pool a scene may ask for.

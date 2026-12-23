@@ -88,9 +88,10 @@ systems, the engine moves each sound to its entity and sets its volume,
 panning and doppler from where the listener is. The listener follows
 `ctx.scene3d.camera`; to hear from somewhere else, such as the player in a
 third-person game, call `ctx.audio.set_listener(Some(..))`.
-Positions use world units; doppler assumes metres and takes velocities
-from frame to frame. Set `doppler: 0.0` to turn it off, for example for
-something that teleports.
+Positions use world units; doppler assumes metres and works out how fast the
+listener and each sound move from their positions, smoothed over about a
+tenth of a second. A jump (a camera cut, a respawn, a teleport) isn't a
+movement and doesn't change the pitch. Set `doppler: 0.0` to turn it off.
 
 <div class="lang-pair">
 <div>
@@ -133,6 +134,51 @@ to stop it; removing an entity source stops its voice on the next audio update.
 Headless execution never opens an audio device, and disabling `audio` keeps
 the same APIs silent. No allocation occurs during updates unless a voice
 starts or moves between heard and [virtual](#voice-limits). `load_sound` decodes clips into memory; `load_stream` keeps long files streamed.
+
+### Between inside and outside
+
+`spatial_blend` in `d3::AudioSettings` says how much of its place a sound
+has: at 1 (the default) it is fully placed, at 0 it plays in plain stereo at
+its own volume and pan, without distance or doppler, and between them it is a
+mix of both. It can change while the sound plays. A car's engine that comes
+from the car in the outside view and from all around in the driver's seat:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# #[cfg(feature = "3d")]
+# mod car {
+# use ponko::prelude::*;
+struct Car {
+    inside_view: bool,
+    inside: f32, // 0 outside, 1 inside
+}
+
+fn engine_sound(ctx: &mut Ctx) {
+    let step = (ctx.dt() * 4.0).min(1.0); // about half a second
+    for (_, (car, engine)) in ctx.world.query::<(&mut Car, &mut d3::AudioSource)>().iter() {
+        let to = if car.inside_view { 1.0 } else { 0.0 };
+        car.inside += (to - car.inside) * step;
+        engine.settings.spatial_blend = 1.0 - car.inside;
+    }
+}
+# }
+# fn main() {}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:audio_blend}}
+```
+
+</div>
+</div>
+
+For a sound from `play_at` use `ctx.audio.set_spatial_blend(playing, blend)`,
+for an ambient emitter the settings it is added with.
 
 ### Buses, low-pass and reverb
 
@@ -401,6 +447,38 @@ ctx.audio.set_volume(next, 1.0, 2.0);
 
 ```cpp
 {{#include ../../examples/cpp/guide.cpp:audio_loops}}
+```
+
+</div>
+</div>
+
+A sound can start part-way in (`SoundParams::with_start`), and
+`seek(playing, seconds)` moves a playing one, with a short fade so neither
+clicks; `position(playing)` says how far in it is, `None` once it is over.
+Seeking past the end ends a one-shot; a looping sound wraps into its loop.
+`with_pan` and `set_pan(playing, pan, seconds)` place it between the speakers,
+from -1 (left) to 1 (right). All of it works for loaded and streamed sounds,
+on the desktop and in a browser; the layers of a [song](#music) keep to its
+beat and don't seek.
+
+<div class="lang-pair">
+<div>
+
+```rust
+let story = ctx.audio.load_stream("story.ogg");
+// Go on where the player stopped, a little to the left.
+let telling = ctx.audio.play_ex(story, SoundParams::default().with_start(12.5).with_pan(-0.5));
+ctx.audio.set_pan(telling, 0.5, 3.0); // walks across the stage
+if let Some(at) = ctx.audio.position(telling) {
+    ctx.audio.seek(telling, at + 10.0); // skip ten seconds
+}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:audio_pan_seek}}
 ```
 
 </div>

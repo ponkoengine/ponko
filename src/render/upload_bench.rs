@@ -1,7 +1,7 @@
 //! Offscreen benchmark of what the 3D renderer uploads per frame: bytes by
 //! kind, buffers made, and the CPU time of preparing the frame, for a few
 //! mostly static scenes. Run explicitly, in release:
-//! `cargo test --release --lib --features 3d upload_bench -- --ignored --nocapture`.
+//! `cargo test --release --lib --features gpu-tests upload_bench -- --ignored --nocapture`.
 use super::buffer_render_test::Rig;
 use super::traffic;
 use crate::d3::{

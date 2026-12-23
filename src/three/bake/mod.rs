@@ -334,6 +334,10 @@ pub(crate) struct GpuBaked {
     /// Takes the shared-exponent format even where BC6H is sampled (for
     /// tests).
     pub shared_exponent: bool,
+    /// The probe grid's lowest probe, in the coordinates the bake is drawn
+    /// in: it moves with the world origin, and the renderer hands it to the
+    /// shaders each frame.
+    pub probe_origin: Vec3,
 }
 
 /// How the GPU holds a bake's pages.
@@ -758,8 +762,8 @@ impl BakedLighting {
     /// What the renderer reads, in two texture arrays. The header (RGBA
     /// half floats, one layer, the smallest power of two from 64 wide
     /// whose square holds it, as many rows as it fills): texel 0 the signature -1, the pages, 1 when
-    /// directional, the intensity; texels 1 and 2 the probe grid's origin
-    /// in two parts and its spacing; texel 3 its counts and the row its
+    /// directional, the intensity; texel 1 the probe grid's spacing in w (its
+    /// origin is `GpuBaked::probe_origin`); texel 3 its counts and the row its
     /// probes start at; texel 4 the pages' size and layers; from texel 8
     /// two texels per model (x, y, width, height; page), then three texels
     /// per probe. The pages: each page's light, then their directions (as
@@ -817,13 +821,7 @@ impl BakedLighting {
         }
         if let Some(p) = &self.probes {
             let row = table.div_ceil(side);
-            let hi = p.origin.to_array().map(|v| f16_to_f32(f32_to_f16(v)));
-            set(&mut header, 1, [hi[0], hi[1], hi[2], p.spacing]);
-            set(
-                &mut header,
-                2,
-                [p.origin.x - hi[0], p.origin.y - hi[1], p.origin.z - hi[2], 0.0],
-            );
+            set(&mut header, 1, [0.0, 0.0, 0.0, p.spacing]);
             set(
                 &mut header,
                 3,
@@ -855,6 +853,7 @@ impl BakedLighting {
             pages,
             blocks: self.blocks.clone(),
             shared_exponent: false,
+            probe_origin: self.probes.as_ref().map_or(Vec3::ZERO, |p| p.origin),
         })
     }
 
@@ -1181,6 +1180,12 @@ impl crate::gfx::Graphics {
     /// material that sets its own array there takes the probes' light
     /// instead of its lightmap.
     /// Setting new baked lighting replaces the old.
+    ///
+    /// The probe volume starts where it was baked, in today's coordinates,
+    /// and follows the world origin from then on: after
+    /// [`origin::shift`](crate::origin::shift) there is nothing to set again.
+    /// Set a bake before the first shift, or bake it in the coordinates of
+    /// the moment you set it.
     ///
     /// GPU memory: [`BakedLighting::gpu_bytes`]. Works on every GPU tier,
     /// WebGL2 too. Headless, nothing is drawn.

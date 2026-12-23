@@ -8,9 +8,9 @@
 //! replicated. Events go both ways: the server announces every collection,
 //! a client can wave and the server tells everyone.
 
+use ponko::d2::Transform;
 use ponko::net::{
-    InterestConfig, InterestTier, Interpolate, NetEvent, NetId, PeerId, Replica, Replicate, Replicated, Replication,
-    SpawnPlayer,
+    InterestConfig, InterestTier, NetEvent, NetId, PeerId, Replica, Replicate, Replicated, Replication, SpawnPlayer,
 };
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -88,11 +88,19 @@ pub fn run(p: &mut Player, c: &Controls) {
     }
 }
 
+/// What a player and an orb look like, the same for everyone.
+pub const PLAYER: &str = "net_arena/player.json";
+pub const ORB: &str = "net_arena/orb.json";
+
 /// What replicates, the same on the server and every client.
 pub fn replication() -> Replication {
     Replication::new()
+        .prefab(PLAYER)
+        .prefab(ORB)
         .input::<Controls>()
-        .predicted::<Player, Controls>(run)
+        .interpolated::<Player>() // the others
+        .predicted::<Player, Controls>(run) // my own, at once
+        .smooth_corrections::<Player>(0.15, 80.0)
         .component::<Score>()
         .interpolated::<Orb>()
         .event::<Collected>()
@@ -120,19 +128,6 @@ pub fn replication() -> Replication {
 }
 // ANCHOR_END: declare
 
-impl Interpolate for Orb {
-    fn interpolate(a: &Self, b: &Self, span: f32, t: f32) -> Self {
-        Self {
-            at: Vec2::interpolate(&a.at, &b.at, span, t),
-        }
-    }
-    fn extrapolate(prev: &Self, last: &Self, span: f32, ahead: f32) -> Self {
-        Self {
-            at: Vec2::extrapolate(&prev.at, &last.at, span, ahead),
-        }
-    }
-}
-
 /// The game, on either side: the server's rules run only where
 /// replication says this is the server (a client's world holds only what
 /// the server sends it).
@@ -144,7 +139,9 @@ pub fn build(title: &str) -> Game {
         .sim_system(spawn_players)
         .sim_system(drift)
         .sim_system(collect)
+        .sim_system(push)
         .sim_system(relay_waves)
+        .system(place)
 }
 
 /// The orbs' place in their circle: orb `n`'s spot on the field, moving
@@ -164,6 +161,26 @@ pub struct Spot(pub u32);
 #[derive(Default)]
 pub struct NextSpot(pub u32);
 
+/// Server: orb `n`, for every player.
+fn spawn_orb(ctx: &mut Ctx, n: u32, tick: u64) {
+    let at = orb_at(n, tick);
+    let orb = ctx
+        .spawn_replicated(ORB, at, Replicated::new())
+        .expect("the orb's prefab");
+    ctx.world.insert(orb, Orb { at });
+    ctx.world.insert(orb, Spot(n));
+}
+
+/// Everything stands where its replicated state says.
+fn place(ctx: &mut Ctx) {
+    ctx.world
+        .query::<(&Player, &mut Transform)>()
+        .for_each(|(p, t)| t.position = p.at);
+    ctx.world
+        .query::<(&Orb, &mut Transform)>()
+        .for_each(|(o, t)| t.position = o.at);
+}
+
 /// Server: the orbs, on a game's first tick (the last game took its own
 /// with it).
 fn spawn_orbs(ctx: &mut Ctx) {
@@ -172,7 +189,7 @@ fn spawn_orbs(ctx: &mut Ctx) {
     }
     ctx.world.insert_resource(NextSpot(ORBS as u32));
     for n in 0..ORBS as u32 {
-        ctx.world.spawn((Orb { at: orb_at(n, 0) }, Spot(n), Replicated::new()));
+        spawn_orb(ctx, n, 0);
     }
 }
 
@@ -180,15 +197,15 @@ fn spawn_orbs(ctx: &mut Ctx) {
 /// Server: a player for everyone who plays, the host included. It goes by
 /// itself when its player leaves.
 fn spawn_players(ctx: &mut Ctx) {
-    for spawn in ctx.events.read::<SpawnPlayer>() {
-        let corner = (spawn.player.to_bits() % 4) as f32 * std::f32::consts::FRAC_PI_2;
+    let new: Vec<PeerId> = ctx.events.read::<SpawnPlayer>().iter().map(|s| s.player).collect();
+    for id in new {
+        let corner = (id.to_bits() % 4) as f32 * std::f32::consts::FRAC_PI_2;
         let at = vec2(corner.cos(), corner.sin()) * (HALF - 40.0);
-        ctx.commands.spawn((
-            Player { at, vel: Vec2::ZERO },
-            Score(0),
-            // Players matter more than orbs when the budget is tight.
-            Replicated::owned_by(spawn.player).with_priority(4.0),
-        ));
+        // Players matter more than orbs when the budget is tight.
+        let mark = Replicated::owned_by(id).with_priority(4.0);
+        let player = ctx.spawn_replicated(PLAYER, at, mark).expect("the player's prefab");
+        ctx.world.insert(player, Player { at, vel: Vec2::ZERO });
+        ctx.world.insert(player, Score(0));
     }
 }
 
@@ -229,15 +246,35 @@ fn collect(ctx: &mut Ctx) {
         });
     let tick = ctx.time.sim_tick();
     for orb in taken {
-        ctx.world.despawn(orb);
+        ctx.despawn_prefab(orb);
         let n = {
             let next = ctx.world.resource_mut::<NextSpot>();
             next.0 += 1;
             next.0
         };
-        ctx.world
-            .spawn((Orb { at: orb_at(n, tick) }, Spot(n), Replicated::new()));
+        spawn_orb(ctx, n, tick);
     }
+}
+
+/// Server: who dashes into someone pushes them away. The one pushed didn't
+/// predict it: their machine is corrected, and shows it as a slide.
+fn push(ctx: &mut Ctx) {
+    if !ctx.net.is_server() {
+        return;
+    }
+    let mut dashing = Vec::new();
+    ctx.world.query::<(Entity, &Player)>().for_each(|(e, p)| {
+        if p.vel.length() > 5.0 {
+            dashing.push((e, p.at));
+        }
+    });
+    ctx.world.query::<(Entity, &mut Player)>().for_each(|(e, p)| {
+        for &(by, at) in &dashing {
+            if by != e && p.at.distance(at) < 18.0 {
+                p.vel = (p.at - at).normalize_or(Vec2::X) * 8.0;
+            }
+        }
+    });
 }
 // ANCHOR_END: server
 

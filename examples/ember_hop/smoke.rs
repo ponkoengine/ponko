@@ -45,6 +45,8 @@ pub struct Smoke {
     report: Report,
     step: Step,
     looping: bool,
+    /// Ticks walked so far (loading the run turns back `sim_tick`).
+    ticks: u64,
     cycle_start: u64,
     /// Completed walk-throughs, with a fresh per-cycle timeout.
     pub cycles: u64,
@@ -107,6 +109,7 @@ pub fn setup_smoke(ctx: &mut Ctx, report_path: Option<PathBuf>, mode: &str) {
         report,
         step: Step::Start,
         looping: mode == "soak",
+        ticks: 0,
         cycle_start: 0,
         cycles: 0,
         deaths: 0,
@@ -126,17 +129,18 @@ impl Smoke {
 
 /// Sim system (before the rules): the walk-through's player.
 pub fn walkthrough(ctx: &mut Ctx) {
-    let tick = ctx.time.sim_tick();
     let screen = screen(&ctx.world);
-    let (step, since) = {
+    let (step, since, tick) = {
         let smoke = ctx.world.resource_mut::<Smoke>();
+        let tick = smoke.ticks;
+        smoke.ticks += 1;
         if !smoke.looping {
             let name = screen_name(screen).to_string();
             if smoke.report.screens.last() != Some(&name) {
                 smoke.report.screens.push(name);
             }
         }
-        (smoke.step, smoke.since)
+        (smoke.step, smoke.since, tick)
     };
     let (looping, cycle_start) = {
         let smoke = ctx.world.resource::<Smoke>();
@@ -219,10 +223,10 @@ pub fn autopilot(ctx: &mut Ctx) {
     }
     let Some((hero, at, grounded)) = ctx
         .world
-        .query::<(Entity, &Transform, &Player)>()
+        .query::<(Entity, &Transform, &Character)>()
         .iter()
         .next()
-        .map(|(e, t, p)| (e, t.position, p.grounded))
+        .map(|(e, t, c)| (e, t.position, c.grounded))
     else {
         return;
     };

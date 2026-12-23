@@ -20,6 +20,7 @@ use crate::game::build;
 use crate::messages::PonkoNetMessages;
 use crate::replicate::PonkoInterestConfig;
 use crate::three::PonkoVec3;
+use crate::types::PonkoVec2;
 use crate::{Failure, PonkoGame, PonkoStatus, boundary, error, invalid, invalid_owned};
 
 /// The type of a replicated field (Rust `RawType`).
@@ -510,13 +511,7 @@ pub unsafe extern "C" fn ponko_ctx_replicate(
 ) -> PonkoStatus {
     boundary(|| {
         // SAFETY: forwarded caller contract.
-        let how = unsafe { how.as_ref() }
-            .copied()
-            .unwrap_or_else(|| ponko_replicated_default());
-        if !(how.priority.is_finite() && how.priority >= 0.0) {
-            return Err(invalid("priority must be finite and at least 0"));
-        }
-        let owner = how.has_owner.then(|| PeerId::from_bits(how.owner));
+        let how = unsafe { mark(how)? };
         // SAFETY: forwarded caller contract.
         unsafe {
             ctx_access(ctx, |c| {
@@ -525,22 +520,14 @@ pub unsafe extern "C" fn ponko_ctx_replicate(
                     return Err(not_found("entity is not alive"));
                 }
                 if let Some(r) = c.world.get_mut::<Replicated>(e) {
-                    if r.owner() != owner {
-                        r.set_owner(owner);
+                    if r.owner() != how.owner() {
+                        r.set_owner(how.owner());
                     }
-                    r.set_priority(how.priority);
-                    r.set_global(how.global);
+                    r.set_priority(how.priority());
+                    r.set_global(how.is_global());
                     return Ok(());
                 }
-                let mut r = match owner {
-                    Some(o) => Replicated::owned_by(o),
-                    None => Replicated::new(),
-                }
-                .with_priority(how.priority);
-                if how.global {
-                    r = r.global();
-                }
-                c.world.insert(e, r);
+                c.world.insert(e, how);
                 Ok(())
             })
         }
@@ -829,4 +816,110 @@ pub unsafe extern "C" fn ponko_ctx_replication_client_stats(
             )
         }
     })
+}
+
+/// Declares a prefab the server spawns for every player with
+/// `ponko_ctx_spawn_replicated` (Rust `Replication::prefab`), in setup after
+/// `ponko_ctx_replication`, the same list on the server and every client.
+/// # Safety
+/// Live ctx; `path` NUL-terminated.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_replication_prefab(std::ptr::null_mut(), c"prefabs/crab.json".as_ptr()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_replication_prefab(ctx: *mut PonkoCtx, path: *const c_char) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let path = text(path)?;
+        ctx_access(ctx, |c| {
+            if c.net.replication.role() != ReplicationRole::Off {
+                return Err(invalid("declare replicated prefabs in setup, before the first tick"));
+            }
+            c.net.replication.add_prefab(path);
+            Ok(())
+        })
+    })
+}
+
+/// Server: spawns a declared prefab for every player, those who join later
+/// included (Rust `Ctx::spawn_replicated`); `how` as in
+/// `ponko_ctx_replicate`. Take it away with `ponko_ctx_despawn_prefab`.
+/// # Safety
+/// Live ctx; `path` NUL-terminated; `how` null or readable; writable output.
+/// ```
+/// use std::ptr::{null, null_mut};
+/// let at = ponko_ffi::PonkoVec2 { x: 0.0, y: 0.0 };
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_spawn_replicated(null_mut(), c"prefabs/crab.json".as_ptr(), at, null(), null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_spawn_replicated(
+    ctx: *mut PonkoCtx,
+    path: *const c_char,
+    at: PonkoVec2,
+    how: *const PonkoReplicated,
+    out_entity: *mut u64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { spawn_replicated(ctx, path, ponko::prelude::vec2(at.x, at.y).into(), how, out_entity) }
+}
+
+/// `ponko_ctx_spawn_replicated` in 3D.
+/// # Safety
+/// As `ponko_ctx_spawn_replicated`.
+/// ```
+/// use std::ptr::{null, null_mut};
+/// let at = ponko_ffi::PonkoVec3 { x: 0.0, y: 0.0, z: 0.0 };
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_spawn_replicated3d(null_mut(), c"prefabs/crab.json".as_ptr(), at, null(), null_mut()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_spawn_replicated3d(
+    ctx: *mut PonkoCtx,
+    path: *const c_char,
+    at: PonkoVec3,
+    how: *const PonkoReplicated,
+    out_entity: *mut u64,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe { spawn_replicated(ctx, path, Vec3::new(at.x, at.y, at.z).into(), how, out_entity) }
+}
+
+/// # Safety
+/// As `ponko_ctx_spawn_replicated`.
+unsafe fn spawn_replicated(
+    ctx: *mut PonkoCtx,
+    path: *const c_char,
+    at: ponko::prelude::Placement,
+    how: *const PonkoReplicated,
+    out_entity: *mut u64,
+) -> PonkoStatus {
+    boundary(|| {
+        if out_entity.is_null() {
+            return Err(invalid("entity output is null"));
+        }
+        // SAFETY: forwarded caller contract.
+        unsafe {
+            let (path, how) = (text(path)?, mark(how)?);
+            let e = ctx_access(ctx, |c| c.spawn_replicated(path, at, how).map_err(invalid_owned))?;
+            out(out_entity, e.to_bits())
+        }
+    })
+}
+
+/// The marker `how` describes; null for the defaults.
+/// # Safety
+/// `how` null or readable.
+unsafe fn mark(how: *const PonkoReplicated) -> Result<Replicated, Failure> {
+    // SAFETY: forwarded caller contract.
+    let how = unsafe { how.as_ref() }
+        .copied()
+        .unwrap_or_else(|| ponko_replicated_default());
+    if !(how.priority.is_finite() && how.priority >= 0.0) {
+        return Err(invalid("priority must be finite and at least 0"));
+    }
+    let r = match how.has_owner {
+        true => Replicated::owned_by(PeerId::from_bits(how.owner)),
+        false => Replicated::new(),
+    }
+    .with_priority(how.priority);
+    Ok(if how.global { r.global() } else { r })
 }

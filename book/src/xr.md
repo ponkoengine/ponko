@@ -86,7 +86,7 @@ The ignored benchmark in the same file draws 60 frames per row, three
 rounds, best medians, in release:
 
 ```sh
-cargo test --release --lib --features 3d stereo_frame_cost -- --ignored --nocapture
+cargo test --release --lib --features gpu-tests stereo_frame_cost -- --ignored --nocapture
 ```
 
 Apple M4 Max (Metal), Shard Grove's level, default post settings, shadows

@@ -250,7 +250,7 @@ Measured before on the busy machine above, the same frames took 5 to
 100,000 and 250,000 units.
 
 ```sh
-cargo test --release --lib --features 3d legions_frame_cost -- --ignored --nocapture
+cargo test --release --lib --features gpu-tests legions_frame_cost -- --ignored --nocapture
 ```
 
 **Against Bevy.** The issue asks for the same workload on Bevy through the

@@ -5,13 +5,13 @@
 
 use std::ffi::c_char;
 
-use ponko::audio::{Quantize, Song};
+use ponko::audio::{AudioEffects, Quantize, Song};
 use ponko::prelude::*;
 
-use crate::audio3d::{PonkoAudioBus, bus_from_c, bus_to_c};
+use crate::audio3d::{PonkoAudioBus, bus_from_c, bus_to_c, params_from_c};
 use crate::ctx::{ctx_access, out, text};
 use crate::game::{build, ok};
-use crate::media::{PonkoPlaying, PonkoSound, playing_from_c, playing_to_c, sound_from_c};
+use crate::media::{PonkoPlaying, PonkoSound, PonkoSoundParams, playing_from_c, playing_to_c, sound_from_c};
 use crate::{PonkoCtx, PonkoGame, PonkoStatus, boundary, engine_error, invalid, write_text};
 
 /// When a music change happens (Rust `Quantize`).
@@ -97,6 +97,137 @@ pub unsafe extern "C" fn ponko_ctx_fade_out_sound(
     boundary(|| unsafe {
         ctx_access(ctx, |c| {
             c.audio.fade_out(playing_from_c(playing), seconds);
+            Ok(())
+        })
+    })
+}
+
+/// `ponko_ctx_play_sound` on `bus`, from `start` seconds into the sound and
+/// heard from `pan`: -1 left, 0 the middle, 1 right (Rust
+/// `SoundParams::with_start` and `with_pan`). `params` may be null for the
+/// defaults, `out_playing` null.
+/// ```
+/// let s = ponko_ffi::PonkoSound { id: 0, seconds: 0.0 };
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_play_sound_from(std::ptr::null_mut(), s, std::ptr::null(), Default::default(), 2.0, 0.0, std::ptr::null_mut()) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; `params` null or readable; `out_playing` null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_play_sound_from(
+    ctx: *mut PonkoCtx,
+    sound: PonkoSound,
+    params: *const PonkoSoundParams,
+    bus: PonkoAudioBus,
+    start: f32,
+    pan: f32,
+    out_playing: *mut PonkoPlaying,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let params = params
+                .as_ref()
+                .map_or_else(SoundParams::default, |p| params_from_c(*p))
+                .with_start(start)
+                .with_pan(pan);
+            let playing = c
+                .audio
+                .play_on(sound_from_c(sound), params, bus_from_c(bus), AudioEffects::default());
+            if !out_playing.is_null() {
+                out_playing.write(playing_to_c(playing));
+            }
+            Ok(())
+        })
+    })
+}
+
+/// Moves `playing` between the speakers: -1 left, 0 the middle, 1 right,
+/// over `seconds` (Rust `Audio::set_pan`). To start a sound
+/// somewhere, use `ponko_ctx_play_sound_from`. A positional sound's pan comes from its place instead, as
+/// far as its spatial blend goes.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_sound_pan(std::ptr::null_mut(), Default::default(), 0.5, 0.0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_sound_pan(
+    ctx: *mut PonkoCtx,
+    playing: PonkoPlaying,
+    pan: f32,
+    seconds: f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.audio.set_pan(playing_from_c(playing), pan, seconds);
+            Ok(())
+        })
+    })
+}
+
+/// Moves `playing` to `seconds` into its sound (Rust `Audio::seek`), with a
+/// short crossfade. To start a sound part-way in, use
+/// `ponko_ctx_play_sound_from`.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_seek_sound(std::ptr::null_mut(), Default::default(), 2.0) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_seek_sound(ctx: *mut PonkoCtx, playing: PonkoPlaying, seconds: f32) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.audio.seek(playing_from_c(playing), seconds);
+            Ok(())
+        })
+    })
+}
+
+/// How far into its sound `playing` is, in seconds; `out_playing` is false
+/// (and `out_seconds` 0) once it ended (Rust `Audio::position`).
+/// ```
+/// let (mut s, mut p) = (0.0, false);
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_sound_position(std::ptr::null_mut(), Default::default(), &mut s, &mut p) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live; the outputs writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_sound_position(
+    ctx: *mut PonkoCtx,
+    playing: PonkoPlaying,
+    out_seconds: *mut f32,
+    out_playing: *mut bool,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let at = c.audio.position(playing_from_c(playing));
+            out(out_seconds, at.unwrap_or(0.0))?;
+            out(out_playing, at.is_some())
+        })
+    })
+}
+
+/// How much a positional sound (`ponko_ctx_play_sound_at`) sounds like it
+/// comes from its place: 1 fully (the default), 0 like a plain sound (Rust
+/// `Audio::set_spatial_blend`). Set it every frame to blend.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_sound_spatial_blend(std::ptr::null_mut(), Default::default(), 0.5) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_sound_spatial_blend(
+    ctx: *mut PonkoCtx,
+    playing: PonkoPlaying,
+    spatial_blend: f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.audio.set_spatial_blend(playing_from_c(playing), spatial_blend);
             Ok(())
         })
     })
@@ -850,6 +981,32 @@ pub unsafe extern "C" fn ponko_ctx_render_audio_offline(
             for (i, v) in mix.iter().flatten().take(capacity).enumerate() {
                 frames.add(i).write(*v);
             }
+            Ok(())
+        })
+    })
+}
+
+/// `ponko_ctx_set_sound_spatial_blend` for `entity`'s positional sound (Rust
+/// `source.settings.spatial_blend`); `PONKO_INVALID_ARGUMENT` if it has none.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_set_audio_source3d_spatial_blend(std::ptr::null_mut(), 0, 0.5) } as u32, 1);
+/// ```
+/// # Safety
+/// `ctx` null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_set_audio_source3d_spatial_blend(
+    ctx: *mut PonkoCtx,
+    entity_bits: u64,
+    spatial_blend: f32,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            let e = Entity::from_bits(entity_bits);
+            let Some(source) = c.world.get_mut::<ponko::d3::AudioSource>(e) else {
+                return Err(invalid("the entity has no positional sound"));
+            };
+            source.settings.spatial_blend = spatial_blend;
             Ok(())
         })
     })

@@ -22,8 +22,11 @@ use crate::{ctx::Ctx, events::Events};
 use glam::Vec2;
 use ponko_ecs::{Component, Entity, With, World};
 
+mod character;
+mod one_way;
 mod query;
 mod state;
+pub use character::Character2D;
 pub use query::{Penetration, PointHit, QueryFilter, RayHit};
 pub use state::PhysicsState;
 
@@ -227,6 +230,11 @@ pub struct Collider {
     /// by default). Saves written before this field load with every group.
     #[serde(default)]
     pub groups: CollisionGroups,
+    /// Solid only from the side this direction points to, in the entity's
+    /// own frame ([`one_way`](Self::one_way)); from anywhere else bodies
+    /// pass through. `None` (the default): solid all round.
+    #[serde(default)]
+    pub one_way: Option<Vec2>,
 }
 
 // Collider defaults for fields missing from JSON, as in `Collider::of`.
@@ -247,6 +255,7 @@ impl Collider {
             sensor: false,
             offset: Vec2::ZERO,
             groups: CollisionGroups::ALL,
+            one_way: None,
         }
     }
     /// A circle.
@@ -390,6 +399,26 @@ impl Collider {
     pub fn groups(self, groups: CollisionGroups) -> Self {
         Self { groups, ..self }
     }
+    /// Solid only from the side `up` points to (y is down, so
+    /// `Vec2::NEG_Y` is a floor): a platform you jump up through and then
+    /// stand on. A body that is partly inside keeps passing until it is out.
+    /// The direction turns with the entity; a zero one is solid all round.
+    ///
+    /// [`Physics::drop_through`] lets a body fall down through it again.
+    /// Queries (rays, casts, overlaps) see it from every side.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let ledge = ponko::d2::Collider::rect(vec2(96.0, 8.0)).one_way(Vec2::NEG_Y);
+    /// assert_eq!(ledge.one_way, Some(Vec2::NEG_Y));
+    /// ```
+    #[must_use]
+    pub fn one_way(self, up: Vec2) -> Self {
+        Self {
+            one_way: Some(up),
+            ..self
+        }
+    }
 }
 
 /// Which colliders touch which.
@@ -501,6 +530,8 @@ struct Link {
     collider: rp::ColliderHandle,
     rigid: RigidBody,
     shape: Collider,
+    /// A [`Character2D`] moves it.
+    character: bool,
     transform: Transform2D,
     /// The position and rotation after the step before the last one:
     /// frames draw between it and `transform`.
@@ -564,6 +595,10 @@ pub struct Physics {
     /// the collisions they end during the step, by collider. Empty between
     /// steps.
     dropped: Vec<(rp::ColliderHandle, Entity)>,
+    /// The bodies on their way down through a one-way collider.
+    dropping: Vec<one_way::Dropping>,
+    /// What characters shove this step (reused; empty between steps).
+    pushes: Vec<character::Push>,
     gravity: Vec2,
     step: u64,
     /// From `set_paused`: the built-in step does nothing while set.
@@ -613,6 +648,8 @@ impl Physics {
             links: LinkTable::default(),
             gone: Vec::new(),
             dropped: Vec::new(),
+            dropping: Vec::new(),
+            pushes: Vec::new(),
             gravity,
             step: 0,
             paused: false,
@@ -793,9 +830,17 @@ impl Physics {
         self.links.get(e)
     }
 
-    fn insert(&mut self, e: Entity, t: &Transform2D, rigid: RigidBody, shape: Collider, velocity: Velocity) {
+    fn insert(
+        &mut self,
+        e: Entity,
+        t: &Transform2D,
+        rigid: RigidBody,
+        shape: Collider,
+        character: bool,
+        velocity: Velocity,
+    ) {
         let body = self.world.insert_body(body_of(t, rigid, velocity));
-        let collider = self.world.insert_collider(collider_of(shape, e), Some(body));
+        let collider = self.world.insert_collider(collider_of(shape, character, e), Some(body));
         // Any link with `e`'s index was taken out (its body removed) first.
         self.links.insert(
             e,
@@ -804,6 +849,7 @@ impl Physics {
                 collider,
                 rigid,
                 shape,
+                character,
                 transform: *t,
                 prev: (t.position, t.rotation),
                 velocity,
@@ -850,6 +896,7 @@ impl Physics {
         self.remove_where(|_| true);
         // Their ids mean nothing now: nobody hears of the collisions they were in.
         self.dropped.clear();
+        self.dropping.clear();
     }
 }
 
@@ -895,6 +942,7 @@ fn set_collider(collider: &mut rp::Collider, new: &rp::Collider, density: f32) {
     collider.set_sensor(new.is_sensor());
     collider.set_active_collision_types(new.active_collision_types());
     collider.set_collision_groups(new.collision_groups());
+    collider.set_active_hooks(new.active_hooks());
     // Has the broad phase look around again too, for the pairs a sensor
     // meets and a solid collider doesn't.
     collider.set_translation_wrt_parent(new.translation());
@@ -927,7 +975,7 @@ fn has_hull(corners: &[Vec2]) -> bool {
     (max - min).max_element() >= TINY
 }
 
-fn collider_of(c: Collider, e: Entity) -> rp::Collider {
+fn collider_of(c: Collider, character: bool, e: Entity) -> rp::Collider {
     let builder = match c.shape {
         Shape::Circle { radius } => rp::ColliderBuilder::ball(radius.max(f32::EPSILON)),
         Shape::Rect { size } => {
@@ -952,13 +1000,20 @@ fn collider_of(c: Collider, e: Entity) -> rp::Collider {
             })
         }
     };
+    // Only contacts with a one-way collider ask the hook.
+    let hooks = if one_way::side(&c).is_some() {
+        rp::ActiveHooks::MODIFY_SOLVER_CONTACTS | rp::ActiveHooks::FILTER_CONTACT_PAIRS
+    } else {
+        rp::ActiveHooks::empty()
+    };
     let mut types = rp::ActiveCollisionTypes::default();
-    if c.sensor {
+    if c.sensor || character {
         // rapier leaves out pairs without a dynamic body: let a hero moved
         // as a kinematic body pick up coins and open doors.
         types |= rp::ActiveCollisionTypes::KINEMATIC_FIXED | rp::ActiveCollisionTypes::KINEMATIC_KINEMATIC;
     }
     builder
+        .active_hooks(hooks)
         .density(c.density)
         .friction(c.friction)
         .restitution(c.restitution)
@@ -980,6 +1035,7 @@ pub(crate) fn start(ctx: &mut Ctx, gravity: Vec2) {
     ctx.world.reflect::<RigidBody>();
     ctx.world.reflect::<Collider>();
     ctx.world.reflect::<Velocity>();
+    ctx.world.reflect::<Character2D>();
 }
 
 /// Steps the physics world one simulation tick: picks up new, changed and
@@ -1035,6 +1091,7 @@ pub fn step_physics_access() -> crate::access::SystemAccess {
         .write::<Transform2D>()
         .read::<RigidBody>()
         .read::<Collider>()
+        .write::<Character2D>()
         .write::<Velocity>()
         .read::<Disabled>()
         .read_resource::<crate::reflect::WorldLoads>()
@@ -1050,9 +1107,15 @@ pub fn step_physics_access() -> crate::access::SystemAccess {
 fn step(physics: &mut Physics, world: &mut World, events: &mut Events, dt: f32) {
     physics.step += 1;
     sync_into(physics, world);
+    character::move_characters(physics, world, dt);
     physics.world.gravity = to_rp(physics.gravity);
     physics.world.integration_parameters.dt = dt;
-    physics.world.step_with_events(&(), &physics.collector);
+    let hooks = one_way::Hooks {
+        links: &physics.links,
+        dropping: &physics.dropping,
+    };
+    physics.world.step_with_events(&hooks, &physics.collector);
+    physics.end_drops();
     write_back(physics, world);
     physics.dropped.sort_unstable_by_key(|(c, _)| c.into_raw_parts());
     while let Ok(event) = physics.collisions.try_recv() {
@@ -1074,7 +1137,7 @@ fn step(physics: &mut Physics, world: &mut World, events: &mut Events, dt: f32) 
 }
 
 /// What the last frame drew at a blend of two steps.
-pub(crate) type Drawn2D = hierarchy::DrawnPoses<Transform2D>;
+type Drawn2D = hierarchy::DrawnPoses<Transform2D>;
 
 /// Draws moving 2D bodies smoothly: from here to the next simulation tick,
 /// the [`d2::Transform`](crate::d2::Transform) of each moving body is a blend
@@ -1107,7 +1170,6 @@ pub fn interpolate_physics(ctx: &mut Ctx) {
         return;
     }
     let world = &mut ctx.world;
-    Drawn2D::undraw(world);
     let alpha = ctx.time.fixed_alpha();
     if ctx.physics.paused || !(0.0..1.0).contains(&alpha) || ctx.physics.links.is_empty() {
         return;
@@ -1188,14 +1250,25 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
         physics.forget_bodies();
     }
     world
-        .query::<(Entity, &Transform2D, &RigidBody, &Collider, Option<&Velocity>)>()
-        .for_each(|(e, t, rigid, shape, velocity)| {
+        .query::<(
+            Entity,
+            &Transform2D,
+            &RigidBody,
+            &Collider,
+            Option<&Velocity>,
+            Option<&Character2D>,
+        )>()
+        .for_each(|(e, t, rigid, shape, velocity, character)| {
+            let character = character.is_some();
+            let rigid = &if character { character::body(*rigid) } else { *rigid };
+            // The character says how it moves; its `Velocity` only reports.
+            let velocity = velocity.filter(|_| !character);
             let Some(link) = physics.links.get_mut(e) else {
                 if let Some(old) = physics.links.remove_index(e.index()) {
                     // A recycled index: the old entity's body goes first.
                     physics.drop_body(&old);
                 }
-                physics.insert(e, t, *rigid, *shape, velocity.copied().unwrap_or_default());
+                physics.insert(e, t, *rigid, *shape, character, velocity.copied().unwrap_or_default());
                 return;
             };
             link.seen = step;
@@ -1206,7 +1279,7 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
                     body.wake_up(true);
                 }
             }
-            if link.rigid != *rigid || link.shape != *shape {
+            if link.rigid != *rigid || link.shape != *shape || link.character != character {
                 // Rare (a door that becomes dynamic, a resized collider).
                 // The body stays: it keeps its speed and what it touches.
                 if let Some(body) = physics.world.bodies.get_mut(link.body) {
@@ -1218,10 +1291,11 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
                     }
                 }
                 if let Some(collider) = physics.world.colliders.get_mut(link.collider) {
-                    set_collider(collider, &collider_of(*shape, e), shape.density);
+                    set_collider(collider, &collider_of(*shape, character, e), shape.density);
                 }
                 link.rigid = *rigid;
                 link.shape = *shape;
+                link.character = character;
             }
             // `bodies.get_mut` marks a body as changed (rapier then redoes its
             // broad phase and wakes it), so only touch bodies you changed.
@@ -1329,7 +1403,7 @@ mod tests {
                 points,
                 count: (i % 12) as u8,
             };
-            let _ = collider_of(c, e);
+            let _ = collider_of(c, false, e);
             let _ = query::with_shape(&c.shape, |_| ());
         }
     }
@@ -1429,6 +1503,7 @@ mod tests {
                 fixed_steps: 0,
                 alpha,
             });
+            Drawn2D::undraw(&mut ctx.world);
             interpolate_physics(ctx);
         };
         let x = |ctx: &Ctx, e| ctx.world.get::<Transform2D>(e).unwrap().position.x;

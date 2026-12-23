@@ -901,7 +901,7 @@ buffer takes per frame:
 | 16 (the renderer's) | 37 | 292,000 | 0.17 ms |
 
 Run it with
-`cargo test --release --lib --features 3d upload_bench -- --ignored --nocapture`;
+`cargo test --release --lib --features gpu-tests upload_bench -- --ignored --nocapture`;
 it also prints what writes cost on the machine it runs on.
 
 ## Ponko vs Bevy: the scoreboard
@@ -1482,7 +1482,7 @@ and the renderer made a new list for the 3D passes' command buffers.
 
 Per frame, averaged; `cargo test -p ponko --features physics,physics3d,navmesh --test frame_allocs --test frame_allocs_games --test frame_allocs_3d -- --nocapture`
 prints the tables with each system's share, and
-`cargo test -p ponko --features 3d --lib frame_alloc_render_test -- --nocapture`
+`cargo test -p ponko --features gpu-tests --lib frame_alloc_render_test -- --nocapture`
 the drawn frames'.
 
 What can't go to zero, and why:
@@ -1616,6 +1616,27 @@ What was looked at and not changed, with the measurement:
   library could save at most that. It would need a separate `dylib` crate
   wrapping the engine and a shared library shipped next to the game, so it
   isn't offered.
+
+### Building the engine itself
+
+For people who change the engine. CPU time of `cargo test -p ponko --test
+timers --no-run` with `physics3d,navmesh`, one build each on 2026-12-23 on
+the same machine while it was busy with other builds (which is why this is
+CPU time):
+
+| | with ThinLTO (before) | `lto = "off"` |
+|---|---|---|
+| the engine crate, from nothing | 276 s | 196 s |
+| after a one-line change in `src/flow.rs` | 78 s | 11 s |
+
+With optimization on, rustc runs a link-time pass over the parts of each
+crate ("thin-local LTO") and repeats much of it after every change. The
+workspace's dev profile has `lto = "off"` for that reason. `cargo check`
+never had the problem: 5 s after any change, in a leaf file or in `ctx.rs`.
+The offscreen GPU tests are behind the feature `gpu-tests`
+([GPU regression tests](render-tests.md#running-them)): without them the
+engine's unit tests take 249 s of CPU time to build from nothing, with them
+321 s.
 
 ### Linkers
 

@@ -8,7 +8,7 @@
 
 mod common;
 
-use common::TempAsset;
+use common::{TempAsset, base64};
 use ponko::d3::{GltfNode, GltfRoot, GltfScene, SpawnPoint, Transform};
 use ponko::prelude::*;
 use ponko::render::{LodGroup, Model};
@@ -24,24 +24,6 @@ struct Health {
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Component)]
 struct Barrel {
     full: bool,
-}
-
-/// Standard base64, for the embedded buffer.
-fn base64(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(TABLE[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 /// A `.gltf` file with `nodes` (glTF node objects; `"mesh": 0` is a 1 m

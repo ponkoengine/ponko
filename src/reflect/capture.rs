@@ -125,7 +125,8 @@ impl WorldCapture {
     pub fn capture(&mut self, world: &World) {
         crate::profile_scope!("reflect/capture");
         self.whole = None;
-        // The reflected components and the `NotSaved` mark are copied.
+        // The reflected components are copied, and what saving and hashing
+        // read besides.
         self.keep.clear();
         self.keep.resize(world.components().len(), false);
         if let Some(reg) = registry(world) {
@@ -135,7 +136,12 @@ impl WorldCapture {
                 }
             }
         }
-        if let Some(id) = world.component_id::<NotSaved>() {
+        // The hash of a sprite reads what plays on it.
+        let read = [
+            world.component_id::<NotSaved>(),
+            world.component_id::<crate::aseprite::AsepriteAnimation>(),
+        ];
+        for id in read.into_iter().flatten() {
             self.keep[id.index()] = true;
         }
         let keep = &self.keep;
@@ -243,10 +249,9 @@ pub(super) fn copy_context(world: &World, copy: &mut WorldCopy) {
         None => drop(copy.remove_resource::<Registry>()),
     }
     share::<super::TextureNames>(world, copy);
-    #[cfg(feature = "physics")]
-    share::<crate::physics::Drawn2D>(world, copy);
-    #[cfg(feature = "physics3d")]
-    share::<crate::physics3d_impl::Drawn3D>(world, copy);
+    share::<crate::hierarchy::DrawnPoses<crate::d2::Transform>>(world, copy);
+    #[cfg(feature = "3d")]
+    share::<crate::hierarchy::DrawnPoses<crate::d3::Transform>>(world, copy);
     #[cfg(feature = "3d")]
     {
         share::<super::MeshNames>(world, copy);

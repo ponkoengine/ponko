@@ -241,25 +241,21 @@ fn clicking_a_body_selects_it_and_clicking_the_ground_deselects() {
 }
 
 // ANCHOR: platformer
-/// Runs before the physics step, so the new speed is what the step uses.
+/// The player has a `Collider` and a `Character`. Runs before the physics
+/// step, which moves it.
 fn platformer_controls(ctx: &mut Ctx) {
     let Move(movement) = *ctx.world.resource::<Move>(); // the `move` action's id
     let run = ctx.input.action_axis2(movement).x;
-    let jump = ctx.input.key_pressed(Key::Space);
-    ctx.world
-        .query::<(Entity, &Player, &Transform, &mut Velocity)>()
-        .for_each(|(me, _, t, v)| {
-            v.linear.x = run * 200.0; // gravity keeps handling y
-            // Standing on something: a short ray down from the feet finds ground.
-            let feet = t.position + vec2(0.0, 10.0);
-            let grounded = ctx
-                .physics
-                .cast_ray(feet, Vec2::Y, 4.0, QueryFilter::default().exclude(me))
-                .is_some();
-            if jump && grounded {
-                v.linear.y = -450.0; // y points down
-            }
-        });
+    let (pressed, held) = (ctx.input.key_pressed(Key::Space), ctx.input.key_down(Key::Space));
+    ctx.world.query::<(&Player, &mut Character)>().for_each(|(_, hero)| {
+        hero.velocity.x = run * 200.0; // the step adds gravity to y
+        if pressed {
+            hero.jump(450.0); // now, or when it lands in a moment
+        }
+        if !held && hero.velocity.y < 0.0 {
+            hero.velocity.y *= 0.8; // let go early: a short hop
+        }
+    });
 }
 // ANCHOR_END: platformer
 
@@ -280,12 +276,8 @@ fn the_platformer_player_runs_jumps_from_the_ground_only_and_lands() {
             ctx.world.spawn((
                 Player,
                 Transform::at(vec2(100.0, 270.0)),
-                RigidBody {
-                    lock_rotation: true,
-                    ..RigidBody::dynamic()
-                },
                 Collider::rect(vec2(16.0, 20.0)),
-                Velocity::default(),
+                Character::default(),
             ));
         })
         .add(Phase::BeforePhysics, platformer_controls)
@@ -304,14 +296,14 @@ fn the_platformer_player_runs_jumps_from_the_ground_only_and_lands() {
         .input_scenario(
             hold(InputScenario::new(), Key::D, 10, 40)
                 .at(60, InputEvent::Key(Key::Space, true))
-                .at(61, InputEvent::Key(Key::Space, false)),
+                .at(90, InputEvent::Key(Key::Space, false)),
         )
         .run_headless(150);
     let (x, resting_y) = {
         let t = world.query::<(&Player, &Transform)>().iter().next().unwrap().1.position;
         (t.x, world.resource::<Heights>().0[50])
     };
-    assert!((x - 190.0).abs() < 8.0, "30 ticks at 200 pixels a second: {x}");
+    assert!((x - 200.0).abs() < 1.0, "30 ticks at 200 pixels a second: {x}");
     let heights = &world.resource::<Heights>().0;
     let highest = heights.iter().cloned().fold(f32::MAX, f32::min);
     assert!(
@@ -321,43 +313,6 @@ fn the_platformer_player_runs_jumps_from_the_ground_only_and_lands() {
     );
     assert!((heights[149] - resting_y).abs() < 1.0, "and it landed again");
 }
-
-// ANCHOR: forgiving_jump
-const COYOTE_SECS: f32 = 0.1; // a jump still works this long after running off a ledge
-const JUMP_BUFFER_SECS: f32 = 0.12; // a press this long before landing is remembered
-const JUMP_SPEED: f32 = 450.0;
-
-/// What was true a moment ago, on the player.
-#[derive(Component, Default)]
-struct JumpWindows {
-    grounded: Recent,
-    pressed: Recent,
-}
-
-/// Replaces `platformer_controls`: the same walk, and a jump with a grace window on each side.
-fn forgiving_controls(ctx: &mut Ctx) {
-    let Move(movement) = *ctx.world.resource::<Move>();
-    let run = ctx.input.action_axis2(movement).x;
-    let pressed = ctx.input.key_pressed(Key::Space);
-    ctx.world
-        .query::<(Entity, &Player, &Transform, &mut Velocity, &mut JumpWindows)>()
-        .for_each(|(me, _, t, v, w)| {
-            v.linear.x = run * 200.0;
-            let feet = t.position + vec2(0.0, 10.0);
-            let grounded = ctx
-                .physics
-                .cast_ray(feet, Vec2::Y, 4.0, QueryFilter::default().exclude(me))
-                .is_some();
-            let rising = v.linear.y < -1.0; // leaving the ground in a jump isn't standing
-            w.grounded.set(&ctx.time, grounded && !rising);
-            w.pressed.set(&ctx.time, pressed);
-            if w.grounded.within(&ctx.time, COYOTE_SECS) && w.pressed.within(&ctx.time, JUMP_BUFFER_SECS) {
-                v.linear.y = -JUMP_SPEED;
-                *w = JumpWindows::default(); // used up, so one press is one jump
-            }
-        });
-}
-// ANCHOR_END: forgiving_jump
 
 /// What a run of the forgiving player did, tick by tick.
 #[derive(Default)]
@@ -384,25 +339,17 @@ fn run_forgiving(ledge: bool, keys: InputScenario, ticks: u64) -> Frames {
             ctx.world.spawn((
                 Player,
                 Transform::at(start),
-                RigidBody {
-                    lock_rotation: true,
-                    ..RigidBody::dynamic()
-                },
                 Collider::rect(vec2(16.0, 20.0)),
-                Velocity::default(),
-                JumpWindows::default(),
+                Character::default(),
             ));
         })
-        .add(Phase::BeforePhysics, forgiving_controls)
-        .add(Phase::BeforePhysics, |ctx: &mut Ctx| {
+        .add(Phase::BeforePhysics, platformer_controls)
+        .sim_system(|ctx: &mut Ctx| {
             let tick = ctx.time.sim_tick();
-            let mut now = (false, false);
-            ctx.world.query::<(&JumpWindows, &Velocity)>().for_each(|(w, v)| {
-                now = (w.grounded.within(&ctx.time, 0.0), v.linear.y == -JUMP_SPEED);
-            });
+            let hero = *ctx.world.query::<&Character>().iter().next().unwrap();
             let frames = ctx.world.resource_mut::<Frames>();
-            frames.standing.push(now.0);
-            if now.1 {
+            frames.standing.push(hero.grounded);
+            if hero.jumped {
                 frames.jumped_at.push(tick);
             }
         })
@@ -446,8 +393,8 @@ fn a_jump_pressed_shortly_before_landing_fires_on_landing_and_an_early_one_is_fo
     assert!(landed > 20, "it fell for a while first: tick {landed}");
     assert_eq!(
         run_forgiving(false, press(InputScenario::new(), landed - 3), 80).jumped_at,
-        [landed],
-        "pressed 0.05 s before landing: the jump fires on the landing tick"
+        [landed + 1],
+        "pressed 0.05 s before landing: it jumps right after touching down"
     );
     assert!(
         run_forgiving(false, press(InputScenario::new(), landed - 12), 80)

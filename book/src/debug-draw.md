@@ -219,7 +219,7 @@ Turned off, the 100,000 calls cost 0.09 ms. A frame of 2,000 3D shapes,
 2,000 2D circles and 1,500 labels (`debug/shapes-and-labels`) costs 1.27 ms.
 
 On the GPU, the offscreen test `hundred_thousand_lines_gpu_time` (`cargo test
--p ponko --lib --features 3d hundred_thousand_lines_gpu_time -- --ignored
+-p ponko --lib --features gpu-tests hundred_thousand_lines_gpu_time -- --ignored
 --nocapture`) times 100,000 one-pixel lines with GPU timestamps, at 1280x720
 over a small scene. On an Apple M4 Max (Metal) on an idle machine
 (2026-11-22, revision `9235ea05`, load average 1.3 to 1.5), the opaque

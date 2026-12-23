@@ -35,6 +35,7 @@ cargo test --test ember_hop --features physics       # 22 headless tests
 |---|---|---|
 | Move | arrow keys, A / D | left stick, d-pad |
 | Jump (hold for higher) | Space, Up, W, Z, K | South |
+| Down through planks | Down or S with jump | d-pad down with South |
 | Flare | X, J, Left Shift | West, right bumper |
 | Pause | Esc, P | Start |
 | Title: new run / continue | Enter / C | South / North |
@@ -116,11 +117,13 @@ are reflected, so prefab files can hold them and saves keep them.
 
 ## Physics
 
-The hero is a dynamic body with its rotation locked; the rules set its
-horizontal speed, and gravity (900 pixels per second squared) does the rest.
-Two short rays down from its feet say whether it stands on the ground. A jump
-works a moment after running off a ledge (coyote time), a press just before
-landing is kept (a jump buffer), and letting go early cuts the jump short.
+The hero is a [`d2::Character`](physics.md#a-character-that-runs-and-jumps):
+the rules set its horizontal speed and call `jump`, and the physics step does
+the rest. A jump works a moment after running off a ledge (coyote time), and a
+press just before landing is kept (a jump buffer); the rules only add that
+letting go early cuts the jump short. The planks in the second cave are
+[one-way tiles](tiles.md#solid-tiles-and-ledges), and down with jump calls
+`ctx.physics.drop_through`.
 Sparks, drips, hazards, braziers and the way out are sensors; their
 `CollisionStarted` events are the game's rules. The flare is
 `ctx.physics.overlap_circle` around the hero; landing on a drip from above
@@ -178,7 +181,7 @@ text is placed in the window's safe area; see
 [A fixed play area on any screen](touch.md#a-fixed-play-area-on-any-screen).
 
 The hero leaves a trail of embers, lit braziers burn, and sparks, flares,
-stomps and losses throw short bursts (`ParticleEmitter` with additive
+stomps and losses throw short bursts (`ctx.play_effect`, with additive
 blending). Sprites animate from sprite sheets (`Animation`); the hero's sheet
 has idle, run, jump and fall frames, and it turns around with
 `Sprite::flip_x`, which mirrors only the picture. Sound

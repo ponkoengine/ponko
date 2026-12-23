@@ -146,6 +146,8 @@ pub(super) struct EmitterJson {
     pub space: SpaceJson,
     /// The same seed gives the same particles.
     pub seed: u64,
+    /// Take the entity away once the last particle is gone.
+    pub then_despawn: bool,
     /// Fades particles out this close to a wall or the ground, so there is no hard edge; 0 is off.
     #[field(range = 0.0..=5.0, unit = "m")]
     pub softness: f32,
@@ -193,6 +195,7 @@ fn to_json(s: &ParticleSettings3D, texture: Option<String>) -> EmitterJson {
             ParticleSpace::Local => SpaceJson::Local,
         },
         seed: s.seed,
+        then_despawn: false,
         softness: s.softness,
         direction: match s.direction {
             ParticleDirection3D::Axis(axis) => DirectionJson::Axis(axis),
@@ -215,7 +218,11 @@ fn emitter_json(world: &World, e: &ParticleEmitter3D) -> Option<Result<Value, St
         Some(t) => Some(world.get_resource::<TextureNames>()?.name(t.id)?),
         None => None,
     };
-    Some(floats::to_json(&to_json(s, texture)))
+    let json = EmitterJson {
+        then_despawn: e.then_despawns(),
+        ..to_json(s, texture)
+    };
+    Some(floats::to_json(&json))
 }
 
 /// The largest pool a scene may ask for.
@@ -292,7 +299,9 @@ pub(crate) fn settings_from_json(world: &World, value: Value) -> Result<Particle
 }
 
 fn emitter_from_json(world: &World, value: Value) -> Result<ParticleEmitter3D, String> {
-    Ok(ParticleEmitter3D::new(settings_from_json(world, value)?))
+    let then_despawn = value["then_despawn"] == Value::Bool(true);
+    let emitter = ParticleEmitter3D::new(settings_from_json(world, value)?);
+    Ok(if then_despawn { emitter.then_despawn() } else { emitter })
 }
 
 /// Reflects [`ParticleEmitter3D`] as `"ParticleEmitter3D"`.

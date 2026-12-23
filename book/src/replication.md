@@ -88,9 +88,88 @@ differs, with a reason (`ctx.net.replication.error()`). Put the
 declarations in one function both sides call, as Orb Arena's
 `replication()` does.
 
+## Spawn prefabs for everyone
+
+Declare the prefabs the server spawns, and one call makes a crab with its
+sprite, its sounds and its collider for every player, those who join later
+included:
+
+<div class="lang-pair">
+<div>
+
+```rust
+use ponko::net::{Replicated, Replication, SpawnPlayer};
+
+fn replication() -> Replication {
+    Replication::new()
+        .interpolated::<d2::Transform>() // where things are
+        .prefab("prefabs/crab.json")
+        .prefab("prefabs/player.json")
+}
+
+// On the server. `SpawnPlayer` comes there only.
+fn spawn_players(ctx: &mut Ctx) {
+    let new: Vec<_> = ctx.events.read::<SpawnPlayer>().to_vec();
+    for new in new {
+        let mark = Replicated::owned_by(new.player);
+        ctx.spawn_replicated("prefabs/player.json", Vec2::ZERO, mark).expect("the prefab");
+    }
+}
+# let game = Game::new("Crab Co-op", 1280, 720).replication(replication()).sim_system(spawn_players);
+# let _ = game;
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:replication_prefab}}
+```
+
+</div>
+</div>
+
+Only the prefab's place in the list travels. Every machine spawns the file,
+parts and all, and puts the replicated components on top: where the file and
+the server disagree, the server is right. The same call works in a game played
+alone and on a host that plays. `ctx.despawn_prefab(e)` takes it away
+everywhere, parts included.
+
+- **Where it is** travels like any component. Declare its `Transform`, or a
+  component of your own that a system copies to the `Transform`, as Orb Arena
+  does; otherwise every copy stays where the file has it.
+- **What only the server needs**, a monster's brain, comes off on the clients
+  with `.server_only::<Mood>()`.
+- **Physics.** On a client, bodies follow what the server says: a `Dynamic`
+  body becomes `Kinematic` there, so it still pushes things.
+- **A file missing on one machine** shows as a magenta block, with one error
+  that names the file. The game goes on.
+- **A look that changes later** is state, so it is a component. A hat:
+
+```rust
+# use ponko::net::{Replicate, Replication};
+#[derive(Component, Replicate, Clone, Copy, Default, PartialEq)]
+struct Hat(u8); // declared with .component::<Hat>(); the server sets it
+
+const HATS: [&str; 3] = ["crab.png", "crab_with_cap.png", "crab_with_crown.png"];
+
+fn show_hats(ctx: &mut Ctx) {
+    let hats = HATS.map(|file| ctx.gfx.load_texture(file));
+    ctx.world
+        .query::<(&Hat, &mut Sprite)>()
+        .for_each(|(hat, sprite)| sprite.texture = hats[hat.0 as usize % 3]);
+}
+# let _ = (show_hats, Replication::new().component::<Hat>());
+```
+
+Things made in code, without a file, get their look from
+`.on_spawn::<Orb>(|ctx, e| ...)`: it runs once for each new entity with an
+`Orb`, on every machine, the server's own included.
+
 ## Mark entities
 
-On the server, an entity replicates when it carries `Replicated`, and its
+`spawn_replicated` marks the entity for you. For anything else, an entity
+replicates when it carries `Replicated`, and its
 declared components go to the clients. Despawning it (or removing the
 marker) despawns it on every client.
 
@@ -146,11 +225,15 @@ what events and your own data use to name an entity:
 
 On a client, each copy is an ordinary entity with the replicated
 components and a `Replica` (its `id()`, `owner()`, `epoch()` and
-`is_mine()`). The engine spawns and despawns copies; your systems read
-them, draw them and add their own local components to them. Components the
-server doesn't replicate never leave it.
+`is_mine()`). The engine spawns and despawns copies. A copy of a
+[prefab](#spawn-prefabs-for-everyone) has everything its file has; any other
+has the replicated components and what `on_spawn` adds. Components the server
+doesn't replicate never leave it.
 
 ### Loading a level
+
+`ctx.load_shared_level` takes every player to a level of your game, with one
+call on the server: [Levels in multiplayer](shared-levels.md).
 
 `ctx.load_scene` changes only the game that calls it.
 
@@ -159,7 +242,8 @@ server doesn't replicate never leave it.
   from the state last received, whether they still change or not. Your own
   player goes on being predicted. They are **new entities**, so look up what
   you kept: `ctx.net.replication.entity(id)` gives the entity a `NetId` has
-  now, and components your systems had added to a copy have to be added again.
+  now, and components your systems had added to a copy have to be added again (a
+  prefab's own and those of `on_spawn` are).
   The level's own entities are never touched by the server. The same holds
   after `world.reset()`, `world.clear()` or a new `World`.
 - **On the server** the new world decides: mark its doors and monsters
@@ -300,9 +384,10 @@ let replication = Replication::new().interpolated::<ponko::d2::Transform>();
 Clients then show the component 0.1 s in the past, between the two values
 around that time. Past the newest value it holds still, so something that
 stopped doesn't drift on. `interpolated_with(SnapshotConfig { .. })` sets
-the delay, the buffer and how far to extrapolate. Your own type implements
-`Interpolate` (Orb Arena's `Orb` does). A client's own predicted entities
-are never delayed.
+the delay, the buffer and how far to extrapolate. It works for any component
+with up to 32 floats: positions, speeds, angles (the short way round) and
+rotations move smoothly, whole numbers and flags change when their time has
+come. A client's own predicted entities are never delayed.
 
 ## Your own player at once: prediction
 
@@ -347,7 +432,7 @@ let game = Game::new("Runner", 800, 600)
 2. `predicted::<S, I>(step)` replicates `S` and names the step that applies
    an input to it. The owner runs `step` at once; the server runs it when
    the input arrives, once per input and in order. Other clients see `S`
-   as a plain component.
+   as a plain component, or smoothly with `.interpolated::<S>()` before it.
 3. When the server's state for an input differs from the prediction, the
    client takes the server's and replays its newer inputs on top.
 
@@ -357,10 +442,38 @@ predicts **exactly**: no corrections, even under loss. Orb Arena's test
 checks that (`corrections == 0`). Two rules keep it that way:
 
 - Put the whole movement in `step`, walls included. Changes other server
-  systems make (a knockback, a teleport) arrive as corrections, which is
-  right for them but shows as a snap.
+  systems make (a knockback, a teleport) arrive as [corrections](#corrections-that-do-not-jump).
 - Read nothing else in `step`: no time, no random numbers, no other
   entities.
+
+### Corrections that do not jump
+
+The server has the last word: someone pushes your player, a door closes, a
+teleporter takes it elsewhere. Your machine didn't predict that, so it is put
+right, and without help the character jumps on the screen. One line lets it
+slide there:
+
+```rust
+# use ponko::net::{Replicate, Replication};
+# #[derive(Component, Replicate, Clone, Copy, Default, PartialEq)]
+# struct Runner(Vec2);
+# #[derive(Replicate, Clone, Copy, Default)]
+# struct Stick(Vec2);
+# fn run(r: &mut Runner, s: &Stick) { r.0 += s.0; }
+let replication = Replication::new()
+    .predicted::<Runner, Stick>(run)
+    .smooth_corrections::<Runner>(0.1, 80.0); // seconds, and the farthest it slides
+# let _ = replication;
+```
+
+The simulation has the right value from the first tick: `.sim_system`s read
+that one. Systems that run once a frame, with `.system`, read the value to
+draw, which catches up, and also moves evenly at 144 frames a second. What
+goes farther than the distance jumps, because a teleport should look like one.
+
+The event `Corrected` says which entity was corrected, which component and how
+far, for a sound or a shake of the camera. If you see many and nobody pushed,
+the step isn't the same on both sides: it reads something it shouldn't.
 
 **Tick rates may differ.** A client sends one input per tick of *its* game
 and says its rate when it joins; the server applies that many a second,
@@ -638,11 +751,12 @@ cargo run --example net_arena -- join 127.0.0.1:7777  # join one
 cargo run --example net_arena -- join 127.0.0.1:7777 --bot   # let a bot play
 ```
 
-Move with the arrow keys or WASD, dash with Shift, wave with Space.
+Move with the arrow keys or WASD, dash with Shift, wave with Space. While you
+play the keys steer, so click Leave to go.
 `tests/net_arena.rs` plays it with no window: a dedicated server and two
 bots over a lossy network, checking that both bots see the same players
 and scores as the server, that every collection reaches every bot once and
-in order, and that prediction was never corrected.
+in order, and that prediction is corrected only when players bump into each other.
 
 Everything that replicates, declared once in `game.rs`:
 

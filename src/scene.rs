@@ -97,6 +97,7 @@ impl Ctx {
     /// | [`PrefabParts`] | Reflected: the scene's prefab trees keep their parts, for [`despawn_prefab`](Self::despawn_prefab). |
     /// | Terrain tiles from files (`TerrainFile`, with the `3d` feature) | Saved as the file and the transform's position: loading makes each tile from its file, or keeps the live tile made from the same file at the same corner. A tile made in code, with no file, isn't saved. |
     /// | Streamed ground (`LargeTerrain`, `Planet`, `FarTerrain`, with the `3d` feature) | The game keeps these, not the world: their tiles, patches, atmosphere and colliders aren't saved. The load takes those in the world away; the ground's next `update` puts them back from what it had built, and never touches an entity of the scene. |
+    /// | Water (`Water`, with the `3d` feature) | A component that isn't saved: gone with its entity. `WaterPlugin` takes its passes (the underwater effect, the mirror camera, the ripples) out of the frame at its next update and frees what it made. |
     /// | glTF scenes (`GltfRoot`, with the `3d` feature) | Their roots and nodes aren't saved: gone, and the meshes, materials and textures made for them freed. Their prefab instances are saved, with a record of each scene: spawning the file again adopts them (see `GltfRoot::spawn`). |
     /// | [`Children`](crate::hierarchy::Children) | Reflected: the scene's children lists, in their saved order. |
     /// | Assets | Textures, meshes and collision files the scene names are loaded first and stay cached. Loaded assets are never unloaded by a load. |
@@ -305,6 +306,7 @@ impl Ctx {
             self.gfx.autotune = None;
         }
         self.net.replication.world_replaced(&mut self.world);
+        self.dress_replicas();
         Ok(())
     }
 
@@ -362,6 +364,30 @@ impl Ctx {
     /// editor, which writes what it opened back.
     pub(crate) fn spawn_prefab_document(&mut self, path: &str) -> Result<Entity, crate::error::Error> {
         self.spawn_prefab_file(path, None)
+    }
+
+    /// Spawns prefab `path` where its file has it, a glTF scene at the
+    /// origin.
+    pub(crate) fn spawn_prefab_as_saved(&mut self, path: &str) -> Result<Entity, crate::error::Error> {
+        if is_gltf(path) {
+            return self.spawn_gltf_prefab(path, Placement::Position3(glam::Vec3::ZERO));
+        }
+        self.spawn_prefab_file(path, None)
+    }
+
+    /// Reads prefab `path` and its assets, for a later
+    /// [`spawn_prefab`](Self::spawn_prefab). A glTF file is only looked for.
+    pub(crate) fn load_prefab(&mut self, path: &str) -> Result<(), crate::error::Error> {
+        if is_gltf(path) {
+            return self
+                .assets
+                .asset_sources
+                .read(path)
+                .map(drop)
+                .map_err(|e| crate::error::Error::new(crate::error::ErrorKind::NotFound, e));
+        }
+        self.read_prefab_files(path)
+            .map_err(|e| e.context(path).with_path(path))
     }
 
     fn spawn_prefab_file(&mut self, path: &str, at: Option<Placement>) -> Result<Entity, crate::error::Error> {

@@ -60,7 +60,9 @@ A `WaterDesc` is plain data. Its presets:
 
 Spawn one with `Water::spawn(ctx, desc)` (`try_spawn` returns the error
 when the GPU can't make its textures) and add `WaterPlugin` to the game.
-`despawn_water(ctx, entity)` frees everything it made. To change the
+`despawn_water(ctx, entity)` frees everything it made. So does the plugin,
+on the next frame, for water that left the world any other way: with
+`load_scene`, or a plain despawn. To change the
 quality or the reflection of running water, call
 `rebuild_water(ctx, entity, quality, reflection)`: it keeps the entity
 (see [Changing running water](#changing-running-water)); the example does
@@ -535,13 +537,31 @@ water at the last step.
 
 `Water::touch(at, radius, strength)` starts a ring of ripples. They run
 in a small simulation (a damped wave equation on a grid) over a square of
-`ripple_area` metres around the water's centre; three contacts start per
-frame and the rest wait their turn. With compute shaders a compute pass
-steps it on the GPU. Without them (WebGL2) the CPU steps the same
-simulation and uploads the grid while anything moves (128 x 128 texels
-at `Medium`), and nothing while the water is still; a GPU test checks
-the CPU leaves the grid the compute pass does, to 0.002 of a ring 0.12
-high.
+`ripple_area` metres, and only there:
+
+- on a lake or river, the square is around the water's centre: rings
+  appear up to half of `ripple_area` from it (a lake's square covers the
+  whole lake up to 64 m; a river's is 48 m);
+- on a sea, or any water with `follow_camera`, it follows the camera:
+  rings appear up to half of `ripple_area` from the camera along x and z,
+  24 m by default, and stay where they are on the water as the camera
+  moves on.
+
+A touch outside the square does nothing. A larger `ripple_area` spreads
+the same texels over more water, so small rings get coarser.
+
+The simulation takes 60 steps a second on the simulation's clock, so rings
+look the same at any frame rate, stop while the game is paused and follow
+`ctx.time.set_speed`. A frame takes four steps at most: below 15 frames a
+second they fall behind. Rings spread at about 3 m/s at every quality.
+Only on a square with texels finer than about 7 cm (under 19 m across at
+`High`, 10 m at `Medium`, 5 m at `Low`) are they slower. Three contacts
+start per step and the rest wait their turn.
+
+With compute shaders a compute pass runs each step on the GPU. Without them
+(WebGL2) the CPU runs the same simulation and uploads the grid while
+anything moves (128 x 128 texels at `Medium`), and nothing while the water
+is still; a GPU test checks the CPU leaves the grid the compute pass does.
 
 ## Quality and cost
 
@@ -570,7 +590,7 @@ and 2.04 ms). The planar
 mirror looks cheaper only because the test scene is a few boxes: it
 draws the scene a second time, so its cost grows with the scene, while
 screen-space reflections cost the same whatever is on screen. Measure
-with `cargo test --release --features 3d --lib water_quality_gpu_cost --
+with `cargo test --release --features gpu-tests --lib water_quality_gpu_cost --
 --ignored --nocapture`.
 
 ## Free when unused
@@ -619,9 +639,9 @@ from `ponko::buoyancy_desc::box`, `sphere` or `from_points`:
 
 The ripples that wait for the water's next update (Rust
 `Water::waiting_contacts`) are `ponko_ctx_water_waiting_contacts` (C++
-`ctx.water_waiting_contacts(water)`). Each update takes three; a body whose
+`ctx.water_waiting_contacts(water)`). Each step of the ripples takes three; a body whose
 ripple switch is off starts none, so a test sees the switch by its effect.
-The update drains the waiting ones every frame, so to ask only whether any
+The update drains the waiting ones as the ripples step, so to ask only whether any
 started, read the running total (Rust `Water::contacts_started`,
 `ponko_ctx_water_started_contacts`, C++ `ctx.water_started_contacts(water)`)
 in a system that runs after physics, once with the switch on and once with it

@@ -75,6 +75,13 @@ impl Transform2D {
     }
 }
 
+impl From<Vec2> for Transform2D {
+    /// [`Transform2D::at`].
+    fn from(position: Vec2) -> Self {
+        Self::at(position)
+    }
+}
+
 /// Makes an entity visible: drawn at its [`d2::Transform`](crate::d2::Transform) by the built-in
 /// [`draw_sprites`] system.
 ///

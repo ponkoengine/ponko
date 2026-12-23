@@ -12,7 +12,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 use super::floats::{from_json, read_json, to_json};
-use super::{ByFile, add_by_file};
+use super::hash::{self, Words};
+use super::{ByFile, Registry, add_by_file};
 use crate::anim::AnimationParameter;
 use crate::color::Color;
 use crate::skeleton2d::{Skeleton, SkeletonLibrary};
@@ -208,10 +209,43 @@ fn check(value: &Value) -> Result<(), String> {
     read_json::<SkeletonJson>(value)?.check()
 }
 
+/// What the game set on a skeleton, without what frames change: the time, the
+/// graph's state and its triggers, which a transition takes back. A manual
+/// one is the game's own to advance, so all of it counts.
+fn hash_words(s: &Skeleton, h: &mut Words) {
+    if s.manual {
+        match skeleton_json(s) {
+            Some(Ok(json)) => h.value(&json),
+            _ => h.word(u64::MAX - 1),
+        }
+        return;
+    }
+    h.value(&(s.data().name(), s.asked_clip(), s.skin()));
+    h.value(&(s.speed, s.z, s.color, s.physics_movement));
+    let parameters = s.data().graph().map_or(0, |g| g.parameter_names().len());
+    for i in 0..parameters {
+        match s.parameter(crate::anim::ParamId(i)) {
+            Some(AnimationParameter::Float(v)) => h.value(&v),
+            Some(AnimationParameter::Bool(v)) => h.value(&v),
+            _ => {}
+        }
+    }
+    for set in s.set_attachments() {
+        h.value(&set);
+    }
+    for set in s.set_ik_mixes() {
+        h.value(&set);
+    }
+}
+
 /// Reflects [`Skeleton`] as `"Skeleton2D"`.
 pub(crate) fn reflect_skeleton2d(world: &mut World) {
     crate::skeleton2d::library(world);
     let mut how = ByFile::<_, SkeletonJson>::new(|_, s| skeleton_json(s), skeleton_from_json);
     how.check = check;
     add_by_file(world, NAME, &how);
+    world
+        .resource_mut::<Registry>()
+        .hashers
+        .insert(NAME.into(), hash::of_played::<Skeleton>(hash_words));
 }

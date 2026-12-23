@@ -413,7 +413,7 @@ type Particle = crate::particles2d::Particle<Vec3>;
 #[derive(Debug, Component)]
 pub struct ParticleEmitter3D {
     settings: ParticleSettings3D,
-    particles: Vec<Particle>,
+    pub(crate) particles: Vec<Particle>,
     rng: Rng,
     emission: Emission,
     /// Seconds simulated: where the turbulence field has scrolled to.
@@ -512,7 +512,9 @@ impl ParticleEmitter3D {
         let max = self.settings.max_particles;
         self.particles.clear();
         self.particles.extend(old.particles.drain(..).take(max));
+        let then_despawn = self.emission.then_despawn;
         self.emission = old.emission.clone();
+        self.emission.then_despawn = then_despawn;
         self.rng = old.rng.clone();
         self.clock = old.clock;
     }
@@ -525,6 +527,79 @@ impl ParticleEmitter3D {
     /// ```
     pub fn burst(&mut self, count: usize) {
         self.emission.burst(count, self.settings.max_particles);
+    }
+
+    /// Ends the emission: the rate and the waiting bursts stop, the living
+    /// particles finish. A later [`burst`](Self::burst) still works.
+    ///
+    /// ```
+    /// use ponko::d3::{ParticleEmitter, ParticleSettings};
+    /// let mut fire = ParticleEmitter::new(ParticleSettings::default());
+    /// assert!(!fire.is_finished()); // it loops
+    /// fire.stop();
+    /// assert!(fire.is_finished()); // and had no particle yet
+    /// ```
+    pub fn stop(&mut self) {
+        self.emission.stop();
+    }
+
+    /// Whether the effect is over: nothing more is emitted by itself (it
+    /// doesn't loop or was [stopped](Self::stop), or its rate is 0), no
+    /// burst is waiting and no particle is alive.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        let s = &self.settings;
+        self.particles.is_empty() && self.emission.is_over(s.rate, s.duration, s.looping)
+    }
+
+    /// Despawns the entity, with its children, once the effect is over: when
+    /// it has emitted something, emits no more by itself, and the last
+    /// particle had its time. An emitter that loops goes some time after
+    /// [`stop`](Self::stop). For an effect that plays once
+    /// [`Ctx::play_effect`](crate::ctx::Ctx::play_effect) is shorter.
+    ///
+    /// The simulation counts that time, so the entity goes in the same tick
+    /// on every machine, and in a run without a window too.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::d3::{ParticleEmitter, ParticleSettings, Transform};
+    ///
+    /// let puff = ParticleSettings::default().with_rate(0.0).with_burst(12).with_lifetime(0.3, 0.6);
+    /// let world = Game::new("t", 1, 1).run_headless_with(60, move |ctx| {
+    ///     ctx.world.spawn((Transform::default(), ParticleEmitter::new(puff).then_despawn()));
+    /// });
+    /// assert_eq!(world.len(), 0);
+    /// ```
+    #[must_use]
+    pub fn then_despawn(mut self) -> Self {
+        self.emission.then_despawn = true;
+        self
+    }
+
+    /// An emitter for [`Ctx::play_effect`](crate::ctx::Ctx::play_effect),
+    /// with its particles in `pool`.
+    pub(crate) fn effect(settings: &ParticleSettings3D, seed: u64, pool: Vec<Particle>) -> Self {
+        let mut settings = settings.clone();
+        settings.looping = false;
+        Self {
+            particles: pool,
+            rng: Rng::new(settings.seed ^ seed),
+            emission: Emission::new(settings.burst, settings.max_particles).despawning(),
+            clock: 0.0,
+            settings,
+        }
+    }
+
+    /// Whether [`then_despawn`](Self::then_despawn) was asked for.
+    pub(crate) fn then_despawns(&self) -> bool {
+        self.emission.then_despawn
+    }
+
+    /// Whether the entity is to go, one simulation tick of `dt` seconds on.
+    pub(crate) fn ends(&mut self, dt: f64) -> bool {
+        let s = &self.settings;
+        self.emission.then_despawn && self.emission.tick(dt, s.rate, s.duration, s.looping, s.lifetime.1)
     }
 
     /// Moves world-space particles by `-delta` (see `origin::shift`);

@@ -512,6 +512,11 @@ impl Time {
         self.sim.tick.saturating_sub(self.sim.held) as f64 * self.sim.step
     }
 
+    /// The seconds of one tick, in full precision.
+    pub(crate) fn fixed_step(&self) -> f64 {
+        self.sim.step
+    }
+
     /// From the world's `TimerClock`: through `Ctx::set_sim_tick`.
     pub(crate) fn set_held_ticks(&mut self, held: u64) {
         self.sim.held = held;

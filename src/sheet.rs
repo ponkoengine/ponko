@@ -230,6 +230,11 @@ impl Animation {
 /// this path for its name (`ponko::sheet::animate_sprites`).
 pub(crate) fn animate_sprites(ctx: &mut Ctx) {
     let dt = ctx.time.dt();
+    advance_sprites(ctx, dt);
+}
+
+/// Plays every sheet and Aseprite animation for `dt` seconds.
+pub(crate) fn advance_sprites(ctx: &mut Ctx, dt: f32) {
     ctx.world
         .query::<(&mut Animation, &mut Sprite)>()
         .par_for_each(|(a, s)| {

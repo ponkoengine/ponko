@@ -2010,14 +2010,12 @@ pub(crate) fn settle(world: &mut World) {
     update(world, Mode::Settle);
 }
 
-/// The bodies, and what hangs off them, that the last frame drew at a blend
-/// of two physics steps: a resource, so that saves of the world find it, and
+/// The bodies and [`SmoothMotion`](crate::smooth::SmoothMotion) entities, and what hangs
+/// off them, that the last frame drew at a blend of two steps: a resource, so that saves of the world find it, and
 /// part of its snapshots.
-#[cfg(any(feature = "physics", feature = "physics3d"))]
 #[derive(Clone)]
 pub(crate) struct DrawnPoses<T>(pub(crate) Vec<Drawn<T>>);
 
-#[cfg(any(feature = "physics", feature = "physics3d"))]
 impl<T: Blended> DrawnPoses<T> {
     /// Makes the notes part of `world`, without any.
     pub(crate) fn install(world: &mut World) {
@@ -2061,9 +2059,8 @@ impl<T: Blended> DrawnPoses<T> {
     }
 }
 
-/// A transform a frame drew at a blend of two physics steps: where the last
+/// A transform a frame drew at a blend of two steps: where the last
 /// tick put it, and where it was drawn.
-#[cfg(any(feature = "physics", feature = "physics3d"))]
 #[derive(Clone, Copy)]
 pub(crate) struct Drawn<T> {
     pub(crate) entity: Entity,
@@ -2071,8 +2068,7 @@ pub(crate) struct Drawn<T> {
     pub(crate) drawn: T,
 }
 
-/// A transform bodies are drawn at a blend of.
-#[cfg(any(feature = "physics", feature = "physics3d"))]
+/// A transform that can be drawn at a blend.
 pub(crate) trait Blended: Component + Copy + PartialEq {
     /// The transform a parent had when its children were last placed.
     fn seen(children: &Children) -> Option<Self>;
@@ -2084,7 +2080,6 @@ pub(crate) trait Blended: Component + Copy + PartialEq {
     fn put_back(&mut self, d: &Drawn<Self>);
 }
 
-#[cfg(any(feature = "physics", feature = "physics3d"))]
 macro_rules! put_back {
     () => {
         fn put_back(&mut self, d: &Drawn<Self>) {
@@ -2101,7 +2096,6 @@ macro_rules! put_back {
     };
 }
 
-#[cfg(feature = "physics")]
 impl Blended for T2 {
     fn seen(children: &Children) -> Option<Self> {
         children.seen.d2
@@ -2117,7 +2111,7 @@ impl Blended for T2 {
     put_back!();
 }
 
-#[cfg(feature = "physics3d")]
+#[cfg(feature = "3d")]
 impl Blended for T3 {
     fn seen(children: &Children) -> Option<Self> {
         children.seen.d3
@@ -2134,7 +2128,6 @@ impl Blended for T3 {
 /// Places what hangs off `root` from the transform `at` a frame draws it at,
 /// and notes it in `out` for [`DrawnPoses::undraw`]. Only children that [`update`] has
 /// placed before: a game that never does keeps them where it put them.
-#[cfg(any(feature = "physics", feature = "physics3d"))]
 pub(crate) fn draw_children_at<T: Blended>(world: &mut World, root: Entity, at: T, out: &mut Vec<Drawn<T>>) {
     let seen = world.get::<Children>(root).and_then(T::seen);
     if seen.is_none_or(|seen| seen == at) {
@@ -2169,7 +2162,7 @@ pub(crate) fn draw_children_at<T: Blended>(world: &mut World, root: Entity, at: 
 }
 
 /// Moves the notes with the world, for [`origin::shift`](crate::origin::shift).
-#[cfg(feature = "physics3d")]
+#[cfg(feature = "3d")]
 pub(crate) fn shift_drawn(world: &mut World, delta: glam::Vec3) {
     let Some(DrawnPoses(drawn)) = world.get_resource_mut::<DrawnPoses<T3>>() else {
         return;

@@ -223,6 +223,8 @@ pub struct Ctx {
     /// Lists for the loops over [`touches`](Self::touches).
     #[cfg(any(feature = "physics", feature = "physics3d"))]
     pub(crate) spare_touches: crate::collision::SpareTouches,
+    /// Particle pools for `play_effect`, and lists for its systems.
+    pub(crate) effects: crate::particles::Effects,
     /// List for the entities whose `Lifetime` ends in a tick.
     pub(crate) spare_expired: Vec<ponko_ecs::Entity>,
     /// Seed for `random()`.
@@ -438,9 +440,11 @@ impl Ctx {
         crate::reflect::WorldReflect::reflect::<crate::d2::Transform>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::attach::Attached>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::scene::PrefabParts>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::net::Shared>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Children>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::EntityName>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::PrefabInstance>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::smooth::SmoothMotion>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Hidden>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Disabled>(&mut world);
         #[cfg(feature = "3d")]
@@ -530,6 +534,7 @@ impl Ctx {
             events: Events::default(),
             #[cfg(any(feature = "physics", feature = "physics3d"))]
             spare_touches: Default::default(),
+            effects: Default::default(),
             spare_expired: Vec::new(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,

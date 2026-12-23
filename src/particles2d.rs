@@ -5,6 +5,7 @@
 
 use crate::error::OrPanic as _;
 use std::ops::{Add, AddAssign, Mul};
+use std::sync::Arc;
 
 use glam::Vec2;
 use ponko_ecs::Component;
@@ -19,13 +20,14 @@ use crate::texture::Texture;
 
 /// A piecewise linear size multiplier over normalized lifetime. Keys must be finite,
 /// strictly increasing, and in 0..=1; sampling clamps to the endpoints.
+/// A clone shares the keys.
 /// ```
 /// use ponko::particles::ParticleCurve;
 /// let curve = ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.0)]);
 /// assert_eq!(curve.sample(0.5), 0.5);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
-pub struct ParticleCurve(Vec<(f32, f32)>);
+pub struct ParticleCurve(Arc<[(f32, f32)]>);
 impl ParticleCurve {
     /// Creates a curve of `(time, value)` keys, times in `0..=1`.
     ///
@@ -49,7 +51,7 @@ impl ParticleCurve {
         if !keys.iter().all(|k| k.1.is_finite()) {
             return Err("particle curve values must be finite");
         }
-        Ok(Self(keys))
+        Ok(Self(keys.into()))
     }
     /// Evaluates the curve; NaN samples the start.
     /// ```
@@ -72,11 +74,12 @@ impl ParticleCurve {
 }
 impl Default for ParticleCurve {
     fn default() -> Self {
-        Self(vec![(0.0, 1.0)])
+        Self([(0.0, 1.0)].into())
     }
 }
 
 /// A piecewise linear RGBA gradient, interpolated in the supplied color space.
+/// A clone shares the keys.
 /// ```
 /// use ponko::prelude::*;
 /// use ponko::particles::ParticleGradient;
@@ -84,7 +87,7 @@ impl Default for ParticleCurve {
 /// assert_eq!(g.sample(0.5).r, 0.5);
 /// ```
 #[derive(Debug, Clone, PartialEq)]
-pub struct ParticleGradient(Vec<(f32, Color)>);
+pub struct ParticleGradient(Arc<[(f32, Color)]>);
 impl ParticleGradient {
     /// Creates a gradient of `(time, color)` keys, times in `0..=1`.
     ///
@@ -112,7 +115,7 @@ impl ParticleGradient {
         {
             return Err("particle colors must be finite");
         }
-        Ok(Self(keys))
+        Ok(Self(keys.into()))
     }
     /// Evaluates RGBA at normalized age, clamping beyond the keys.
     /// ```
@@ -141,7 +144,7 @@ impl ParticleGradient {
 }
 impl Default for ParticleGradient {
     fn default() -> Self {
-        Self(vec![(0.0, Color::WHITE), (1.0, Color::rgba(1.0, 1.0, 1.0, 0.0))])
+        Self([(0.0, Color::WHITE), (1.0, Color::rgba(1.0, 1.0, 1.0, 0.0))].into())
     }
 }
 fn check_keys<T>(keys: &[(f32, T)]) -> Result<(), &'static str> {
@@ -220,25 +223,76 @@ pub(crate) struct Emission {
     pending: usize,
     elapsed: f64,
     fraction: f64,
+    stopped: bool,
+    /// Its entity goes when the effect is over: see [`tick`](Self::tick).
+    pub then_despawn: bool,
+    /// Simulation seconds so far.
+    age: f64,
+    /// Simulation seconds since it last had something to emit; `None` if it
+    /// never had.
+    quiet: Option<f64>,
 }
+
+/// Seconds an entity stays after its last particle is due to go: frames may
+/// be a little behind the ticks.
+const ENDED: f64 = 0.1;
 
 impl Emission {
     /// The first frame's burst, capped at the pool size.
     pub fn new(burst: usize, max: usize) -> Self {
         Self {
             pending: burst.min(max),
+            quiet: (burst.min(max) > 0).then_some(0.0),
             ..Self::default()
         }
+    }
+
+    /// The same for an entity that goes when the effect is over.
+    pub fn despawning(mut self) -> Self {
+        self.then_despawn = true;
+        self
+    }
+
+    /// Ends the emission: what is waiting is dropped, later bursts work.
+    pub fn stop(&mut self) {
+        self.stopped = true;
+        self.pending = 0;
+    }
+
+    /// Whether nothing more comes by itself.
+    pub fn is_over(&self, rate: f32, duration: f32, looping: bool) -> bool {
+        self.pending == 0 && (self.stopped || rate <= 0.0 || (!looping && self.elapsed >= f64::from(duration)))
+    }
+
+    /// Counts one simulation tick of `dt` seconds, and says whether the
+    /// last particle is gone by now, which lives `lifetime` at most.
+    /// Counted in ticks and not seen in the pool, so the entity goes in the
+    /// same tick on every machine, whatever its frame rate, with or without
+    /// a window: entity ids are reused, and lockstep needs the same ones.
+    pub fn tick(&mut self, dt: f64, rate: f32, duration: f32, looping: bool, lifetime: f32) -> bool {
+        let emits = rate > 0.0 && !self.stopped && (looping || self.age < f64::from(duration));
+        self.age += dt;
+        if emits {
+            self.quiet = Some(0.0);
+        } else if let Some(quiet) = &mut self.quiet {
+            *quiet += dt;
+        }
+        self.quiet.is_some_and(|quiet| quiet > f64::from(lifetime) + ENDED)
     }
 
     /// Queues `count` more for the next frame, capped at the pool size.
     pub fn burst(&mut self, count: usize, max: usize) {
         self.pending = self.pending.saturating_add(count).min(max);
+        if count > 0 {
+            self.quiet = Some(0.0);
+        }
     }
 
     /// The particles to spawn after `dt` seconds, at most `free`.
     pub fn take(&mut self, dt: f32, rate: f32, duration: f32, looping: bool, free: usize) -> usize {
-        let active = if looping {
+        let active = if self.stopped {
+            0.0
+        } else if looping {
             f64::from(dt)
         } else {
             f64::from(dt).min((f64::from(duration) - self.elapsed).max(0.0))
@@ -678,7 +732,9 @@ impl ParticleEmitter2D {
         let max = self.settings.max_particles;
         self.particles.clear();
         self.particles.extend(old.particles.drain(..).take(max));
+        let then_despawn = self.emission.then_despawn;
         self.emission = old.emission.clone();
+        self.emission.then_despawn = then_despawn;
         self.rng = old.rng.clone();
     }
 
@@ -689,6 +745,78 @@ impl ParticleEmitter2D {
     /// ```
     pub fn burst(&mut self, count: usize) {
         self.emission.burst(count, self.settings.max_particles);
+    }
+
+    /// Ends the emission: the rate and the waiting bursts stop, the living
+    /// particles finish. A later [`burst`](Self::burst) still works.
+    ///
+    /// ```
+    /// use ponko::d2::{ParticleEmitter, ParticleSettings};
+    /// let mut fire = ParticleEmitter::new(ParticleSettings::default());
+    /// assert!(!fire.is_finished()); // it loops
+    /// fire.stop();
+    /// assert!(fire.is_finished()); // and had no particle yet
+    /// ```
+    pub fn stop(&mut self) {
+        self.emission.stop();
+    }
+
+    /// Whether the effect is over: nothing more is emitted by itself (it
+    /// doesn't loop or was [stopped](Self::stop), or its rate is 0), no
+    /// burst is waiting and no particle is alive.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        let s = &self.settings;
+        self.particles.is_empty() && self.emission.is_over(s.rate, s.duration, s.looping)
+    }
+
+    /// Despawns the entity, with its children, once the effect is over: when
+    /// it has emitted something, emits no more by itself, and the last
+    /// particle had its time. An emitter that loops goes some time after
+    /// [`stop`](Self::stop). For an effect that plays once
+    /// [`Ctx::play_effect`](crate::ctx::Ctx::play_effect) is shorter.
+    ///
+    /// The simulation counts that time, so the entity goes in the same tick
+    /// on every machine, and in a run without a window too.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// use ponko::d2::{ParticleEmitter, ParticleSettings, Transform};
+    ///
+    /// let puff = ParticleSettings::default().with_rate(0.0).with_burst(12).with_lifetime(0.3, 0.6);
+    /// let world = Game::new("t", 1, 1).run_headless_with(60, move |ctx| {
+    ///     ctx.world.spawn((Transform::default(), ParticleEmitter::new(puff).then_despawn()));
+    /// });
+    /// assert_eq!(world.len(), 0);
+    /// ```
+    #[must_use]
+    pub fn then_despawn(mut self) -> Self {
+        self.emission.then_despawn = true;
+        self
+    }
+
+    /// An emitter for [`Ctx::play_effect`](crate::ctx::Ctx::play_effect),
+    /// with its particles in `pool`.
+    pub(crate) fn effect(settings: &ParticleSettings2D, seed: u64, pool: Vec<Particle<Vec2>>) -> Self {
+        let mut settings = settings.clone();
+        settings.looping = false;
+        Self {
+            particles: pool,
+            rng: Rng::new(settings.seed ^ seed),
+            emission: Emission::new(settings.burst, settings.max_particles).despawning(),
+            settings,
+        }
+    }
+
+    /// Whether [`then_despawn`](Self::then_despawn) was asked for.
+    pub(crate) fn then_despawns(&self) -> bool {
+        self.emission.then_despawn
+    }
+
+    /// Whether the entity is to go, one simulation tick of `dt` seconds on.
+    pub(crate) fn ends(&mut self, dt: f64) -> bool {
+        let s = &self.settings;
+        self.emission.then_despawn && self.emission.tick(dt, s.rate, s.duration, s.looping, s.lifetime.1)
     }
 
     /// Number of currently living particles.

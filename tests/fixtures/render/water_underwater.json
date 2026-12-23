@@ -12,6 +12,6 @@
   "adapter": "Apple M4 Max",
   "backend": "Metal",
   "driver": "unknown",
-  "checksum": "c9024abf5e5e554c",
-  "reason": "New water kit scenes: lake, river, sea, underwater"
+  "checksum": "c5431bffbcd4b368",
+  "reason": "hash2 mixes bits instead of multiplying by a large fraction, so the ripples' small waviness lies elsewhere (#1434)"
 }

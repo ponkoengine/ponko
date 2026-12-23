@@ -36,7 +36,7 @@
 //! - the renderer: instance batches and instance cells, crowds (their
 //!   clips play on), 3D particles,
 //!   [`Trail3D`](crate::d3::Trail) points, the sky kit's clouds, the
-//!   terrain height map, far
+//!   terrain height map, baked lighting's probes, far
 //!   terrain's meshes, and what the renderer keeps from the last frame.
 //!   A [`LargeTerrain`](crate::terrain::LargeTerrain)'s tiles are entities,
 //!   so they move with the transforms, and its next update reads the new
@@ -275,8 +275,9 @@ pub fn shift(ctx: &mut Ctx, delta: Vec3) {
     #[cfg(feature = "physics3d")]
     {
         ctx.physics3d.shift_origin(delta);
-        crate::hierarchy::shift_drawn(&mut ctx.world, delta);
     }
+    crate::hierarchy::shift_drawn(&mut ctx.world, delta);
+    crate::smooth::shift_origin(&mut ctx.world, delta);
     #[cfg(feature = "navmesh")]
     {
         if let Some(nav) = ctx.world.get_resource_mut::<crate::d3::NavMesh>() {

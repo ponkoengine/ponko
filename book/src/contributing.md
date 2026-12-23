@@ -238,7 +238,7 @@ The offscreen GPU suites live in `src/render/*_render_test.rs`. Their shared
 conventions (getting the adapter with a logged skip reason, tolerance-based image
 comparison and semantic pixel checks, reference images with metadata under
 `tests/fixtures/render/`) are documented in `src/render/render_test_support.rs`.
-Run them with `cargo test -p ponko --lib --features 3d render_test -- --nocapture`
+Run them with `cargo test -p ponko --lib --features gpu-tests render_test -- --nocapture`
 and report which ran and which logged `render test SKIPPED`. Reference images are
 only rewritten with `PONKO_UPDATE_REFERENCES=1` (refused when the `CI`
 environment variable is set); a regenerated

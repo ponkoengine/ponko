@@ -108,6 +108,19 @@ def has_shape_keys(obj):
     return keys is not None and len(keys.key_blocks) > 1
 
 
+def first_clip(obj):
+    """The name of a clip that `obj`, or else something parented to it, is
+    exported with; None without one."""
+    for o in (obj, *getattr(obj, "children_recursive", ())):
+        data = getattr(o, "animation_data", None)
+        action = getattr(data, "action", None)
+        if action is not None:
+            return action.name
+        for track in getattr(data, "nla_tracks", ()):
+            return track.name
+    return None
+
+
 # Modifiers that are exported in their own way, or that don't change the mesh.
 OTHER_MODIFIERS = ("ARMATURE", "COLLISION", "PARTICLE_SYSTEM")
 

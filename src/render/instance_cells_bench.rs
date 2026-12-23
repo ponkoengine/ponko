@@ -3,7 +3,7 @@
 //! against one batch made again whenever a cell comes or goes, on the
 //! GPU-driven and the CPU path. No window is opened. Run explicitly, in
 //! release:
-//! `cargo test --release --lib --features 3d instance_cells_benchmark -- --ignored --nocapture`.
+//! `cargo test --release --lib --features gpu-tests instance_cells_benchmark -- --ignored --nocapture`.
 //! The results are in `crates/ponko_bench/INSTANCE_CELLS.md`.
 use super::gpu3d::BatchPath;
 use super::instance_cells_render_test::{add_cell, free_batch, free_cell, sync, whole_batch};

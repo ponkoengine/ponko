@@ -168,7 +168,10 @@ fn fill_layers(s: Surface, uv: vec2<f32>, uv1: vec2<f32>, steps: ScreenSteps, ge
     var l: Layers;
     l.on = info.x;
     let values = material.layers;
-    let n_v = max(dot(s.normal, s.view), 1e-4);
+    // At most 1 (as every cosine here that ends in a Fresnel term): the dot
+    // product of two unit vectors can round past it, and `pow` of the
+    // negative `1 - cosine` is NaN on some GPUs (see `direct_light`).
+    let n_v = clamp(dot(s.normal, s.view), 1e-4, 1.0);
 
     // Clear coat: amount in red, roughness in green.
     l.clearcoat = values[0].x * layer_map(MAP_CLEARCOAT, vec4<f32>(1.0)).r;
@@ -322,14 +325,14 @@ fn layered_light(s: Surface, l: vec3<f32>, radiance: vec3<f32>) -> vec3<f32> {
     let n = s.normal;
     let v = s.view;
     let h = (l + v) / max(length(l + v), 1e-6);
-    let n_l = max(dot(n, l), 0.0);
-    let n_v = max(dot(n, v), 1e-4);
-    // At most 1, as in `direct_light`.
+    // At most 1, as in `direct_light`: `pow` of a negative number is NaN.
+    let n_l = clamp(dot(n, l), 0.0, 1.0);
+    let n_v = clamp(dot(n, v), 1e-4, 1.0);
     let v_h = clamp(dot(v, h), 0.0, 1.0);
     let schlick = pow(1.0 - v_h, 5.0);
     var color = vec3<f32>(0.0);
     if transmission.diffuse > 0.0 || transmission.scatter > 0.0 {
-        let exit_fresnel = pow(1.0 - clamp(n_v, 0.0, 1.0), 5.0);
+        let exit_fresnel = pow(1.0 - n_v, 5.0);
         let reflected = layers.specular * layer_max3(layers.f0 + (1.0 - layers.f0) * exit_fresnel);
         color = transmitted_light(s, l, reflected);
     }
@@ -363,7 +366,7 @@ fn layered_light(s: Surface, l: vec3<f32>, radiance: vec3<f32>) -> vec3<f32> {
     }
     if (layers.on & LAYER_CLEARCOAT) != 0u {
         let c = layers.clearcoat_normal;
-        let c_v = max(dot(c, v), 1e-4);
+        let c_v = clamp(dot(c, v), 1e-4, 1.0);
         let c_l = max(dot(c, l), 0.0);
         // What the coat reflects head-on (4%: an index of refraction of 1.5)
         // it takes from the light reaching the base.
@@ -400,7 +403,7 @@ fn layered_reflection(s: Surface, ray: vec3<f32>) -> vec3<f32> {
 // light around the normal and from the reflection, `brdf` the split-sum
 // lookup at the view.
 fn layered_ambient(s: Surface, diffuse: vec3<f32>, specular: vec3<f32>, brdf: vec2<f32>) -> vec3<f32> {
-    let n_v = max(dot(s.normal, s.view), 1e-4);
+    let n_v = clamp(dot(s.normal, s.view), 1e-4, 1.0);
     var f0 = layers.f0;
     var metal = s.albedo;
     if (layers.on & LAYER_IRIDESCENCE) != 0u {
@@ -430,7 +433,7 @@ fn layered_ambient(s: Surface, diffuse: vec3<f32>, specular: vec3<f32>, brdf: ve
     base *= s.occlusion;
     if (layers.on & LAYER_CLEARCOAT) != 0u {
         let c = layers.clearcoat_normal;
-        let c_v = max(dot(c, s.view), 1e-4);
+        let c_v = clamp(dot(c, s.view), 1e-4, 1.0);
         let coat_f = 0.04 + 0.96 * pow(1.0 - c_v, 5.0);
         let lookup = environment_brdf(c_v, layers.clearcoat_roughness);
         let coat = environment_reflection(s.world, reflect(-s.view, c), layers.clearcoat_roughness) * (0.04 * lookup.x + lookup.y);

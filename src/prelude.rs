@@ -66,6 +66,7 @@ pub use crate::random::{Random, Rng};
 pub use crate::reflect::{Describe, WorldReflect};
 pub use crate::scene::{Placement, PrefabParts};
 pub use crate::sheet::SpriteSheet;
+pub use crate::smooth::SmoothMotion;
 pub use crate::state::{in_stack, in_state};
 pub use crate::text::{Font, TextParams, TextShaping};
 pub use crate::texture::{DrawParams, Texture, TextureFilter};

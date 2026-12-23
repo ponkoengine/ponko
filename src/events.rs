@@ -208,6 +208,15 @@ impl Events {
         &self.typed::<T>().items[from..]
     }
 
+    /// Drops the `T` events still kept: they are about a world that is gone.
+    pub(crate) fn forget<T: Send + Sync + 'static>(&mut self) {
+        let ch = self.typed::<T>();
+        ch.log.base += ch.log.len as u64;
+        ch.log.len = 0;
+        ch.log.runs.clear();
+        ch.items.clear();
+    }
+
     /// Every `T` event still kept, read or not, oldest first. Doesn't move
     /// this system's read position.
     #[must_use]

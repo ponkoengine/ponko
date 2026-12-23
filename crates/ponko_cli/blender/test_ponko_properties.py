@@ -47,6 +47,20 @@ class SchemaFile(unittest.TestCase):
         for key, prop in self.schema.properties.items():
             self.assertIsNone(self.schema.check_property(key, prop.default()), key)
 
+    def test_a_clip_property_starts_as_a_clip_of_its_object(self):
+        def action(name):
+            return types.SimpleNamespace(action=types.SimpleNamespace(name=name), nla_tracks=())
+
+        door, gate = FakeObject(), FakeObject()
+        door.animation_data = action("open")
+        gate.children_recursive = [FakeObject(), door]
+        track = FakeObject()
+        track.animation_data = types.SimpleNamespace(action=None, nla_tracks=[types.SimpleNamespace(name="turn")])
+        clips = [project.first_clip(o) for o in (door, gate, track, FakeObject())]
+        self.assertEqual(clips, ["open", "open", "turn", None])
+        play = self.schema.properties["ponko:play"]
+        self.assertEqual([play.default(clip) for clip in clips], ["open", "open", "turn", True])
+
     def test_a_component_starts_as_json_text_with_its_fields(self):
         health = self.schema.properties["ponko:Health"]
         self.assertEqual(health.kind, "component")
@@ -73,6 +87,8 @@ class SchemaFile(unittest.TestCase):
             "ponko:layers": "[1, 3]",  # JSON in a String property
             "ponko:collides_with": [0, 1],
             "ponko:spawn": "player",
+            "ponko:play": "turn",
+            "ponko:play_once": True,
             "ponko:lod": (0.3, 0.08, 0.02),  # a Float Array
             "ponko:Health": '{"hp": 5}',
             "ponko:Barrel": {"full": True},
