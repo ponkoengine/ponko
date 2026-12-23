@@ -9713,7 +9713,7 @@ public:
         return true;
     }
     /// The time `water` is drawn at this frame (seconds), for water_sample and water_height: the
-    /// simulation's clock for waves from a spectrum (it stops while paused), the frame's otherwise.
+    /// simulation's clock, which floating bodies use too (it stops while paused).
     float water_drawn_time(entity water) const {
         float t = 0;
         detail::check(ponko_ctx_water_drawn_time(raw_, water, &t));

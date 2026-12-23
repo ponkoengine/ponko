@@ -736,10 +736,9 @@ const MAX_WAITING_CONTACTS: usize = 64;
 ///
 /// The surface's height at a point and time is
 /// [`level`](WaterDesc::level) plus the waves', on the CPU as on the GPU,
-/// at the time [`drawn_time`](Water::drawn_time) gives. `float_bodies`
-/// runs on the simulation's clock (`ctx.time.sim_time()`), which waves
-/// from a spectrum are drawn on too (a pause freezes them); other waves are
-/// drawn on the frame's clock (`ctx.time.elapsed()`).
+/// at the time [`drawn_time`](Water::drawn_time) gives: the simulation's
+/// clock, which `float_bodies` runs on too, so what floats rides the waves
+/// on screen, and a pause freezes both.
 #[derive(Debug, Component)]
 pub struct Water {
     desc: WaterDesc,
@@ -770,6 +769,9 @@ pub struct Water {
     /// the CPU's upload blended their moments: a paused game draws the
     /// same field again, so nothing is worked out or sent.
     field_drawn: Option<(spectrum::DrawnSteps, bool)>,
+    /// The times waves of the wave table are drawn at, as the materials
+    /// hold them: this frame's and the last one's. `None` before the first.
+    waves_drawn: Option<[f32; 2]>,
     /// The world origin its numbers are in (see [`ponko::origin`](crate::origin)):
     /// its update follows a shift by itself.
     pub(crate) origin: DVec3,
@@ -927,6 +929,7 @@ impl Water {
         let mut water = Water::from_parts(desc, parts, surface);
         water.glint = glint;
         water.origin = origin;
+        water.set_waves_drawn(&mut ctx.gfx, table_time(&ctx.time));
         Ok(ctx.world.spawn((Transform3D::at(at), Model::new(mesh), water)))
     }
 
@@ -951,6 +954,7 @@ impl Water {
             under: false,
             ripple_sent: None,
             field_drawn: None,
+            waves_drawn: None,
             origin: DVec3::ZERO,
         }
     }
@@ -1053,15 +1057,14 @@ impl Water {
     /// [`height_at`](Self::height_at), [`sample`](Self::sample) and
     /// [`is_under`](Self::is_under) for what the player sees.
     ///
-    /// Waves from a [spectrum](Waves::spectrum) run on the simulation's
-    /// clock, as floating bodies do: [`sim_time`](crate::time::Time::sim_time)
-    /// plus [`fixed_alpha`](crate::time::Time::fixed_alpha) of a fixed step
-    /// (taken within [`SPECTRUM_PERIOD`], after which the sea repeats). They
-    /// stop while the game is paused and follow
-    /// [`set_speed`](crate::time::Time::set_speed). Until the game first
-    /// pauses or changes speed this is the frame's clock to a microsecond.
-    /// Other waves run on the frame's clock,
-    /// [`elapsed`](crate::time::Time::elapsed) (the shaders' `frame.time.x`).
+    /// All waves run on the simulation's clock, as floating bodies do:
+    /// [`sim_time`](crate::time::Time::sim_time) plus
+    /// [`fixed_alpha`](crate::time::Time::fixed_alpha) of a fixed step (for
+    /// waves from a [spectrum](Waves::spectrum) taken within
+    /// [`SPECTRUM_PERIOD`], after which that sea repeats). They stop while
+    /// the game is paused, follow [`set_speed`](crate::time::Time::set_speed)
+    /// and go to a save's time when it is loaded. Until then this is the
+    /// frame's clock (the shaders' `frame.time.x`) to a microsecond.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -1082,7 +1085,7 @@ impl Water {
         if self.desc.waves.spectrum_field().is_some() {
             drawn_steps(time).at
         } else {
-            time.elapsed() as f32
+            table_time(time)
         }
     }
 
@@ -1197,6 +1200,7 @@ impl Water {
                 gfx.update_material(material, self.underwater_desc());
             }
         }
+        self.set_waves_drawn(gfx, t);
         let camera = scene.camera;
         let mut drawn = None;
         if let Some(target) = self.parts.reflection {
@@ -1335,12 +1339,38 @@ impl Water {
     fn underwater_desc(&self) -> MaterialDesc {
         let mut under = underwater_material(&self.desc);
         under.texture = self.parts.spectrum.map(|s| s.field.texture());
+        under.custom[2].x = self.waves_drawn.map_or(0.0, |[now, _]| now);
         under
+    }
+
+    /// What the surface's shader reads as `custom_extra`.
+    #[cfg(test)]
+    pub(crate) fn surface_inputs(&self) -> Option<crate::render::MaterialInputs> {
+        self.surface.custom_inputs
+    }
+
+    /// Draws waves of the wave table at time `t` this frame (a spectrum's
+    /// are in its field). Nothing is sent while they stand still.
+    fn set_waves_drawn(&mut self, gfx: &mut crate::gfx::Graphics, t: f32) {
+        if self.desc.waves.is_empty() || self.desc.waves.is_spectrum() {
+            return;
+        }
+        let times = [t, self.waves_drawn.map_or(t, |[last, _]| last)];
+        if self.waves_drawn.replace(times) == Some(times) {
+            return;
+        }
+        if let Some(inputs) = &mut self.surface.custom_inputs {
+            inputs.values[2] = Vec4::new(times[0], times[1], 0.0, 0.0);
+        }
+        gfx.update_material(self.parts.material, self.surface);
+        if let Some((_, material)) = self.parts.underwater {
+            gfx.update_material(material, self.underwater_desc());
+        }
     }
 
     /// Whether any of the camera's near plane may be below the surface:
     /// its centre is within reach of it (and over the area). `t` is the
-    /// frame's clock; `drawn`, for waves from a spectrum, the steps the
+    /// time waves of the wave table are drawn at; `drawn`, for waves from a spectrum, the steps the
     /// field is drawn between and whether the upload blended their moments.
     fn camera_may_be_under(
         &self,
@@ -1702,7 +1732,7 @@ pub fn update_water(ctx: &mut Ctx) {
         .unwrap_or_default();
     bodies.clear();
     ctx.world.query::<(Entity, &Water)>().for_each(|(e, _)| bodies.push(e));
-    let (window, t) = (ctx.window_size(), ctx.time.elapsed() as f32);
+    let (window, t) = (ctx.window_size(), table_time(&ctx.time));
     let steps = drawn_steps(&ctx.time);
     #[cfg(feature = "physics3d")]
     let floating = ctx.world.query::<&Buoyancy>().iter().next().is_some();
@@ -1723,6 +1753,14 @@ pub fn update_water(ctx: &mut Ctx) {
         Some(scratch) => scratch.0 = bodies,
         None => ctx.world.insert_resource(WaterScratch(bodies)),
     }
+}
+
+/// The time waves of the wave table are drawn at: where the frame is
+/// between two steps of the simulation's clock, as [`drawn_steps`] for a
+/// spectrum. These waves never repeat, so it isn't taken within a period.
+fn table_time(time: &crate::time::Time) -> f32 {
+    let between = f64::from(time.fixed_alpha().clamp(0.0, 1.0));
+    ((time.sim_tick() as f64 + between) * time.sim_step()) as f32
 }
 
 /// The two fixed steps the drawn frame sits between on the simulation's
@@ -1891,13 +1929,15 @@ fn set_look(m: &mut MaterialDesc, desc: &WaterDesc, glint: WaterGlint) {
     m.custom[1] = Vec4::new(r, g, b, desc.foam.max(0.0));
     m.custom[2].w = desc.shore_foam.max(1e-3);
     let [high, low] = glint.inputs();
-    let mut values = [Vec4::ZERO; 12];
+    // Kept: the times the waves are drawn at (`Water::set_waves_drawn`).
+    let mut values = m.custom_inputs.map_or([Vec4::ZERO; 12], |inputs| inputs.values);
     values[0] = high;
     values[1] = low;
     m.custom_inputs = Some(crate::render::MaterialInputs::default().with_values(values));
 }
 
-/// The underwater effect's values: absorption and level, colour.
+/// The underwater effect's values: absorption and level, colour (and the
+/// waves' time, which `Water::underwater_desc` adds).
 pub(crate) fn underwater_material(desc: &WaterDesc) -> MaterialDesc {
     let [r, g, b, _] = crate::three::linear(desc.scatter);
     MaterialDesc {
@@ -1933,6 +1973,30 @@ pub(crate) fn ripple_material(desc: &WaterDesc, contacts: &[Vec4]) -> MaterialDe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_kind_of_wave_is_drawn_where_bodies_float() {
+        let wind = Vec2::new(6.0, 2.0);
+        let spectrum = Waves::spectrum(WaveSpectrum::new(wind, 1.0).with_tile(64.0, 64));
+        for waves in [Waves::sea(wind, 1.0), Waves::lake(wind, 0.3), spectrum] {
+            let mut ctx = Ctx::new(1.0 / 60.0, Vec2::new(320.0, 180.0));
+            ctx.gfx.headless = true;
+            let e = Water::spawn(&mut ctx, WaterDesc::sea(0.0, wind, 1.0).with_waves(waves));
+            let water = |ctx: &Ctx| ctx.world.get::<Water>(e).unwrap().drawn_time(&ctx.time);
+            // Frames without a step (a pause) leave the waves where they are;
+            // a loaded save's tick moves them with the bodies.
+            for (seconds, tick) in [(0.5, 30), (4.0, 30), (0.1, 6_000)] {
+                ctx.begin_frame(crate::time::FrameTiming {
+                    dt: seconds,
+                    seconds: f64::from(seconds),
+                    fixed_steps: 0,
+                    alpha: 0.0,
+                });
+                ctx.time.set_sim_tick(tick);
+                assert_eq!(water(&ctx), ctx.time.sim_time() as f32);
+            }
+        }
+    }
 
     #[test]
     fn the_default_glint_is_the_one_the_shader_always_drew() {
