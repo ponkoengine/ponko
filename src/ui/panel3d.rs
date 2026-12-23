@@ -277,7 +277,7 @@ impl Ctx {
             .pointer_ray
             .unwrap_or_else(|| self.scene3d.camera.screen_ray(self.input.mouse_pos()));
         // The screen's UI comes first.
-        let screen_has_it = self.ui.wants_pointer();
+        let screen_has_it = self.ui.screen_wants_pointer();
         let mut nearest: Option<(Entity, f32, Vec2)> = None;
         for &e in &entities {
             let (Some(panel), Some(at)) = (self.world.get::<UiPanel3D>(e), self.world.get::<Transform3D>(e)) else {

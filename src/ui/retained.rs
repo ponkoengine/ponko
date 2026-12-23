@@ -833,6 +833,8 @@ pub struct Ui {
     pub(super) screens: Vec<Screen>,
     /// The HUD roots ([`Ui::show_hud`]), drawn below every screen, bottom first.
     pub(super) huds: Vec<UiId>,
+    /// Short messages, over every screen ([`Ui::toast`]).
+    pub(super) toasts: super::toast::Toasts,
     pub(super) visible: Vec<UiId>,
     /// The nodes that fade as one image ([`Ui::set_fade_as_group`]).
     pub(super) fade_groups: Vec<UiId>,
@@ -927,6 +929,9 @@ pub(super) enum PointerOwner {
     Ui,
     /// The press went down on an immediate widget.
     Immediate,
+    /// The press went down on a panel in the 3D world.
+    #[cfg(feature = "3d")]
+    Panel,
     /// The press went down where no UI was: the game's, until let go.
     Game,
 }
@@ -946,6 +951,7 @@ impl Default for Ui {
             free_ids: Vec::new(),
             screens: Vec::new(),
             huds: Vec::new(),
+            toasts: Default::default(),
             visible: Vec::new(),
             fade_groups: Vec::new(),
             events: std::collections::VecDeque::new(),
@@ -1826,7 +1832,7 @@ impl Ui {
             }
             match n.parent {
                 Some(parent) => at = parent,
-                None => return self.is_screen(at) || self.is_hud(at),
+                None => return self.is_screen(at) || self.is_hud(at) || self.toasts.root() == Some(at),
             }
         }
     }
@@ -1953,6 +1959,8 @@ impl Ui {
         let modal = self.screens.last().is_some_and(|s| s.modal);
         match self.owner {
             PointerOwner::Ui | PointerOwner::Immediate => true,
+            #[cfg(feature = "3d")]
+            PointerOwner::Panel => true,
             // A drag that began in the game stays the game's over UI.
             PointerOwner::Game => self.consumed || modal,
             PointerOwner::Nobody => {
@@ -1987,10 +1995,11 @@ impl Ui {
     /// or a HUD that takes the pointer, an immediate widget drawn this
     /// frame or the last, the inspector overlay or a world-space panel.
     fn pointer_on_ui(&self, point: Vec2) -> bool {
-        self.hit_test(point).is_some()
-            || self.overlay_has_pointer
-            || self.panel_has_pointer
-            || self.immediate.covers(point)
+        self.pointer_on_screen_ui(point) || self.panel_has_pointer
+    }
+    /// [`pointer_on_ui`](Self::pointer_on_ui) without the panels in the world.
+    fn pointer_on_screen_ui(&self, point: Vec2) -> bool {
+        self.hit_test(point).is_some() || self.overlay_has_pointer || self.immediate.covers(point)
     }
     /// The start of a frame's input: a press takes its owner (the UI when
     /// it lands on UI or an open pop-up or a listening key field takes it,
@@ -2005,9 +2014,14 @@ impl Ui {
             let modal = self.screens.last().is_some_and(|s| s.modal);
             self.owner = if self.immediate.covers(input.pointer) {
                 PointerOwner::Immediate
-            } else if modal || self.widgets.popup.is_some() || self.capturing() || self.pointer_on_ui(input.pointer) {
+            } else if modal
+                || self.widgets.popup.is_some()
+                || self.capturing()
+                || self.pointer_on_screen_ui(input.pointer)
+            {
                 PointerOwner::Ui
             } else {
+                // Or a panel's: `panel_took_press`, once it is known.
                 PointerOwner::Game
             };
         } else if !input.held && !input.released {
@@ -2019,8 +2033,18 @@ impl Ui {
     #[cfg(feature = "3d")]
     pub(crate) fn panel_took_press(&mut self) {
         if self.owner == PointerOwner::Game {
-            self.owner = PointerOwner::Ui;
+            self.owner = PointerOwner::Panel;
         }
+    }
+    /// Engine side: whether the pointer is the screen's UI's, so no panel
+    /// in the world gets it. A press that went down on a panel stays with
+    /// the panels until it is let go.
+    #[cfg(feature = "3d")]
+    pub(crate) fn screen_wants_pointer(&self) -> bool {
+        if self.owner == PointerOwner::Panel {
+            return self.screens.last().is_some_and(|s| s.modal);
+        }
+        self.wants_pointer()
     }
     /// Engine side: where the mouse is now, between frames of the tree.
     pub(crate) fn set_pointer(&mut self, at: Vec2) {
@@ -2183,7 +2207,12 @@ impl Ui {
         let k = self.scale * self.pixels;
         // A screen going off keeps the layout it had on the stack: it costs
         // no layout work while it goes.
-        let roots = self.huds.iter().chain(self.screens.iter().map(|s| &s.root));
+        let over = self.toasts.root();
+        let roots = self
+            .huds
+            .iter()
+            .chain(self.screens.iter().map(|s| &s.root))
+            .chain(over.iter());
         let window = Rect::new(0.0, 0.0, viewport.x, viewport.y);
         for root in roots {
             let layout = nodes[root.slot()].as_ref().unwrap().layout;
@@ -2304,6 +2333,10 @@ impl Ui {
                 let origin = self.root_origin(root, viewport);
                 self.place(root, origin, window, (Xf::IDENTITY, window));
             }
+        }
+        if let Some(root) = self.toasts.root() {
+            let origin = self.root_origin(root, viewport);
+            self.place(root, origin, window, (Xf::IDENTITY, window));
         }
     }
     /// Where root `root`'s top left goes: the corner of the area it is
@@ -2429,6 +2462,7 @@ impl Ui {
         self.pointer = input.pointer;
         self.widgets.advance(if again { 0.0 } else { input.dt });
         self.advance_motion(self.widgets.dt);
+        self.frame_toasts(self.widgets.dt);
         self.layout(viewport);
         self.take_pointer_owner(input, again);
         let access_moved_focus = self.apply_access_actions();
@@ -2807,7 +2841,7 @@ impl Ui {
         self.external_fonts = false;
         std::mem::swap(&mut self.measure, text);
     }
-    pub(super) fn scale(&self) -> f32 {
+    pub(crate) fn scale(&self) -> f32 {
         self.scale
     }
     /// Physical pixels per layout unit, the size text is measured at.

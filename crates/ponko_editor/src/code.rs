@@ -1,259 +1,82 @@
-//! Small changes to a project's own files: a feature in `Cargo.toml`, a
-//! call in the game's builder chain. Everything else in them, comments and
-//! layout too, stays as it was, and code that isn't laid out as expected is
-//! left alone.
+//! The game's code: finding where something is written, and opening it in
+//! the program the system has for it.
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
-use toml_edit::{Array, DocumentMut, InlineTable, Item, Value, value};
-
-/// The features of ponko the manifest asks for, with those they bring.
-/// `None` if that can't be read from this file alone: no such dependency,
-/// or one the workspace describes.
-pub fn engine_features(manifest: &str) -> Option<BTreeSet<String>> {
-    let doc: DocumentMut = manifest.parse().ok()?;
-    let engine = doc.get("dependencies")?.get("ponko")?;
-    if engine.get("workspace").is_some() {
-        return None;
-    }
-    let listed = engine.get("features").and_then(Item::as_array);
-    let mut features: BTreeSet<String> = listed
-        .into_iter()
-        .flatten()
-        .filter_map(|f| f.as_str().map(str::to_string))
-        .collect();
-    for (feature, brings) in [
-        ("physics3d", "3d"),
-        ("physics-determinism", "physics"),
-        ("navmesh", "3d"),
-        ("dlss", "3d"),
-    ] {
-        if features.contains(feature) {
-            features.insert(brings.to_string());
-        }
-    }
-    Some(features)
-}
-
-/// `manifest` with `feature` of ponko switched on.
-///
-/// # Errors
-/// If it isn't valid, or names no engine.
-pub fn with_engine_feature(manifest: &str, feature: &str) -> Result<String, String> {
-    let mut doc: DocumentMut = manifest.parse().map_err(|e| format!("Cargo.toml: {e}"))?;
-    let engine = doc
-        .get_mut("dependencies")
-        .and_then(|d| d.get_mut("ponko"))
-        .ok_or("Cargo.toml has no `ponko` under [dependencies]")?;
-    // `ponko = "0.2"` has no room for features.
-    if let Some(version) = engine.as_str().map(str::to_string) {
-        let mut table = InlineTable::new();
-        table.insert("version", version.into());
-        *engine = value(table);
-    }
-    let table = engine.as_table_like_mut().ok_or("Cargo.toml: `ponko` is not a table")?;
-    let list = table.entry("features").or_insert_with(|| value(Array::new()));
-    let list = list.as_array_mut().ok_or("Cargo.toml: `features` is not a list")?;
-    if !list.iter().any(|f| f.as_str() == Some(feature)) {
-        let last = list
-            .iter()
-            .last()
-            .and_then(|f| f.decor().prefix()?.as_str().map(str::to_string));
-        let mut new = Value::from(feature);
-        // A list with a line for each stays one.
-        if let Some(prefix) = last.filter(|p| p.contains('\n')) {
-            new.decor_mut().set_prefix(prefix);
-            list.push_formatted(new);
-        } else {
-            list.push(feature);
-        }
-    }
-    Ok(doc.to_string())
-}
-
-/// Every Rust file of the project, the crate roots first.
-pub fn sources(root: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    let mut open = vec![root.join("src")];
+/// Where the type `name` is declared under `folder`: the file and the line,
+/// counted from 1.
+pub fn find(folder: &Path, name: &str) -> Option<(PathBuf, usize)> {
+    let mut open = vec![folder.to_path_buf()];
     while let Some(folder) = open.pop() {
+        let mut files = Vec::new();
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
-            match entry.file_type() {
-                Ok(kind) if kind.is_dir() => open.push(path),
-                Ok(_) if path.extension().is_some_and(|e| e == "rs") => files.push(path),
-                _ => {}
+            // Links are not followed: they may lead back here.
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                open.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                files.push(path);
             }
         }
-    }
-    let first = |path: &PathBuf| !(path.ends_with("src/lib.rs") || path.ends_with("src/main.rs"));
-    files.sort_by_key(|path| (first(path), path.clone()));
-    files
-}
-
-/// `source` without its line comments and the text in strings, at the same
-/// places: safe to look for code in.
-fn bare(source: &str) -> String {
-    let mut out = String::with_capacity(source.len());
-    let mut chars = source.chars().peekable();
-    let (mut text, mut comment) = (false, false);
-    while let Some(c) = chars.next() {
-        let hide = |c: char| {
-            if c == '\n' {
-                "\n".to_string()
-            } else {
-                " ".repeat(c.len_utf8())
-            }
-        };
-        if comment {
-            comment = c != '\n';
-            out.push_str(&hide(c));
-        } else if text {
-            if c == '\\' {
-                out.push(' ');
-                if let Some(next) = chars.next() {
-                    out.push_str(&hide(next));
-                }
-            } else if c == '"' {
-                text = false;
-                out.push(c);
-            } else {
-                out.push_str(&hide(c));
-            }
-        } else {
-            text = c == '"';
-            comment = c == '/' && chars.peek() == Some(&'/');
-            // A quote as a character: '"' or '\"'.
-            if c == '\'' && matches!(chars.peek(), Some('"' | '\\')) {
-                out.push(c);
-                for _ in 0..2 {
-                    if let Some(next) = chars.next() {
-                        out.push_str(&hide(next));
-                    }
-                }
+        files.sort();
+        for file in files {
+            let Ok(text) = std::fs::read_to_string(&file) else {
                 continue;
+            };
+            if let Some(line) = declared(&text, name) {
+                return Some((file, line));
             }
-            out.push_str(&if comment { hide(c) } else { c.to_string() });
-        }
-    }
-    out
-}
-
-/// Whether some code of the project calls method `name`.
-pub fn calls(root: &Path, name: &str) -> bool {
-    let call = format!(".{name}(");
-    let read = |path: PathBuf| std::fs::read_to_string(path).ok();
-    sources(root)
-        .into_iter()
-        .filter_map(read)
-        .any(|s| bare(&s).contains(&call))
-}
-
-/// Where the bracket opened at `open` is closed.
-fn closing(bare: &str, open: usize) -> Option<usize> {
-    let mut depth = 0;
-    for (i, c) in bare[open..].char_indices() {
-        match c {
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(open + i);
-                }
-            }
-            _ => {}
         }
     }
     None
 }
 
-/// `source` with `call` (`.physics(..)`) in the builder chain of the game,
-/// after the last call of one of `after`, else right after `Game::new(..)`,
-/// and the number of its line. `None` without such a chain.
-pub fn with_game_call(source: &str, call: &str, after: &[&str]) -> Option<(String, u32)> {
-    let bare = bare(source);
-    let new = bare.find("Game::new(")?;
-    let mut end = closing(&bare, new + "Game::new".len())?;
-    // Along the chain: `.name(..)`, and nothing but space between two.
-    let mut at = end + 1;
-    loop {
-        let rest = &bare[at..];
-        let dot = rest.len() - rest.trim_start().len();
-        let Some(name) = rest[dot..].strip_prefix('.') else {
-            break;
-        };
-        let long = name
-            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-            .unwrap_or(name.len());
-        let open = at + dot + 1 + long;
-        // `.sim_system::<..>(` and fields end the search, not the chain.
-        if !bare[open..].starts_with('(') {
-            break;
-        }
-        let close = closing(&bare, open)?;
-        if after.contains(&&name[..long]) {
-            end = close;
-        }
-        at = close + 1;
-    }
-    let line = source[..new].rfind('\n').map_or(0, |i| i + 1);
-    let indent: String = source[line..].chars().take_while(|c| *c == ' ' || *c == '\t').collect();
-    let mut out = source.to_string();
-    out.insert_str(end + 1, &format!("\n{indent}    {call}"));
-    let row = source[..=end].matches('\n').count() as u32 + 2;
-    Some((out, row))
+fn declared(text: &str, name: &str) -> Option<usize> {
+    let declares = |line: &str| {
+        let mut words = line
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|w| !w.is_empty());
+        words.any(|word| matches!(word, "struct" | "enum")) && words.next() == Some(name)
+    };
+    text.lines()
+        .position(|line| !line.trim_start().starts_with("//") && declares(line))
+        .map(|at| at + 1)
+}
+
+/// Opens `file` in the system's program for it.
+///
+/// # Errors
+/// If there is none.
+pub fn open(file: &Path) -> std::io::Result<()> {
+    let mut command = if cfg!(target_os = "macos") {
+        let mut open = Command::new("open");
+        open.arg(file);
+        open
+    } else if cfg!(windows) {
+        let mut open = Command::new("explorer");
+        open.arg(file);
+        open
+    } else {
+        let mut open = Command::new("xdg-open");
+        open.arg(file);
+        open
+    };
+    let mut child = command.spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn engine_line(manifest: &str) -> Option<&str> {
-        let mut lines = manifest.lines();
-        lines.find(|line| line.starts_with("ponko ="))
-    }
-
     #[test]
-    fn a_feature_is_added_and_the_rest_of_the_manifest_stays() {
-        let with = |ponko: &str| {
-            let text = format!("[dependencies]\n# the engine\n{ponko}\nserde = \"1\" # yes\n");
-            let new = with_engine_feature(&text, "physics").unwrap();
-            assert!(new.starts_with("[dependencies]\n# the engine\n") && new.ends_with("serde = \"1\" # yes\n"));
-            assert!(engine_features(&new).unwrap().contains("physics"));
-            engine_line(&new).unwrap().to_string()
-        };
-        assert_eq!(
-            with(r#"ponko = "0.2""#),
-            r#"ponko = { version = "0.2", features = ["physics"] }"#
-        );
-        assert_eq!(
-            with(r#"ponko = { path = "../p", features = ["3d"] }"#),
-            r#"ponko = { path = "../p", features = ["3d", "physics"] }"#
-        );
-        let there = r#"ponko = { version = "0.2", features = ["physics"] }"#;
-        assert_eq!(with(there), there);
-        let table = "[dependencies.ponko]\nversion = \"0.2\"\nfeatures = [\n    \"3d\",\n]\n";
-        let new = with_engine_feature(table, "physics3d").unwrap();
-        assert!(new.contains("    \"3d\",\n    \"physics3d\",\n]"), "{new}");
-        assert!(with_engine_feature("[dependencies]\n", "3d").is_err());
-    }
-
-    #[test]
-    fn a_call_goes_into_the_chain_of_the_game() {
-        let source = "// Game::new(\nfn game() -> Game {\n    Game::new(\"a) \\\" // b\", W as u32, h(2))\n        \
-                      // first\n        .sim_system(walk)\n        .setup(|ctx| ctx.quit())\n}\n";
-        let (new, line) = with_game_call(source, ".physics(DOWN)", &[]).unwrap();
-        assert!(
-            new.contains("h(2))\n        .physics(DOWN)\n        // first\n"),
-            "{new}"
-        );
-        assert_eq!((line, new.lines().nth(3)), (4, Some("        .physics(DOWN)")));
-        let (new, line) = with_game_call(source, ".sim_system(fly)", &["sim_system"]).unwrap();
-        assert!(
-            new.contains("(walk)\n        .sim_system(fly)\n        .setup"),
-            "{new}"
-        );
-        assert_eq!(line, 6);
-        assert!(with_game_call("fn main() { run(\"Game::new(1)\") }", ".x()", &[]).is_none());
+    fn a_type_is_found_where_it_is_declared() {
+        let text =
+            "// struct Crab is below\n#[derive(Component)]\npub struct CrabHouse;\npub(crate) struct Crab {\n}\n";
+        assert_eq!(declared(text, "Crab"), Some(4));
+        assert_eq!(declared(text, "CrabHouse"), Some(3));
+        assert_eq!(declared(text, "Fish"), None);
     }
 }

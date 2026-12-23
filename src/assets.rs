@@ -76,7 +76,7 @@ use crate::hot_reload::Asset;
 use crate::reflect::WorldReflect;
 
 pub(crate) mod group;
-mod pack;
+pub(crate) mod pack;
 mod shapes;
 pub(crate) mod sniff;
 
@@ -2589,6 +2589,7 @@ impl Assets {
     /// frame (with [hot reload](crate::game::Game::hot_reload) on). They keep their
     /// handles, so sprites show the new image by themselves; use this to redo
     /// anything you computed from an image, such as a level read from its pixels.
+    /// The handles in the list have the size the image has now.
     ///
     /// ```
     /// # use ponko::prelude::*;

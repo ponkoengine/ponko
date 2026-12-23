@@ -2909,7 +2909,7 @@ mod tests {
                     reads.push(f.to_string());
                     match f {
                         "models/textures/rock_mr.png" => Ok(mr.clone()),
-                        "models/./textures/rock_ao.png" => Ok(ao.clone()),
+                        "models/textures/rock_ao.png" => Ok(ao.clone()),
                         other => Err(format!("no {other}")),
                     }
                 },
@@ -2927,9 +2927,63 @@ mod tests {
         assert!(!compressed, "merged on the CPU");
         assert_eq!(
             reads,
-            ["models/textures/rock_mr.png", "models/./textures/rock_ao.png"],
+            ["models/textures/rock_mr.png", "models/textures/rock_ao.png"],
             "each file read once"
         );
+    }
+
+    /// Some programs write `./` before a file's name, or a way up through
+    /// the parent folder: the file is found on the disk and in a pack, whose
+    /// names have neither.
+    #[test]
+    fn files_named_with_a_dot_in_front_are_found_loose_and_in_a_pack() {
+        let gltf = triangle_gltf(Some("./tri.bin")).replace(
+            r#""materials": [{ "pbrMetallicRoughness": { "baseColorFactor": [1, 0, 0, 1], "roughnessFactor": 0.25 } }],"#,
+            r#""materials": [{ "name": "rock", "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } },
+                              "normalTexture": { "index": 1 } }],
+            "textures": [{ "source": 0 }, { "source": 1 }],
+            "images": [{ "uri": "./textures/rock.png" }, { "uri": "../shared/./rock_n.png" }],"#,
+        );
+        let png = |size| {
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::new(size, size)
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            png.into_inner()
+        };
+        let (color, normal) = (png(2), png(4));
+        let mut triangle = Vec::new();
+        for v in [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+            v.iter().for_each(|c| triangle.extend(c.to_le_bytes()));
+        }
+        let files: [(&str, &[u8], bool); 4] = [
+            ("models/rock.gltf", gltf.as_bytes(), true),
+            ("models/textures/rock.png", &color, false),
+            ("models/tri.bin", &triangle, true),
+            ("shared/rock_n.png", &normal, false),
+        ];
+        let dir = std::env::temp_dir().join(format!("ponko-gltf-dot-{}", std::process::id()));
+        for (name, bytes, _) in files {
+            let file = dir.join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, bytes).unwrap();
+        }
+        let game = || crate::game::Game::new("dot", 1, 1).hot_reload(false);
+        let check = |ctx: &mut crate::ctx::Ctx, model: &str| {
+            ctx.gfx.try_load_mesh(model).unwrap();
+            let materials = ctx.gfx.loaded_materials("rock");
+            let (color, normal) = (materials[0].1.texture.unwrap(), materials[0].1.normal_map.unwrap());
+            assert_eq!((color.width(), normal.width()), (2, 4), "{model}");
+        };
+        let loose = dir.join("models/rock.gltf");
+        game().run_headless_with(0, |ctx| check(ctx, loose.to_str().unwrap()));
+        std::fs::remove_dir_all(&dir).unwrap();
+        let pack = crate::assets::pack::write_for_test(&files);
+        game().run_headless_with(0, |ctx| {
+            ctx.assets
+                .add_source(crate::assets::PackSource::from_bytes("assets.pack", pack).unwrap());
+            check(ctx, "models/rock.gltf");
+        });
     }
 
     #[test]

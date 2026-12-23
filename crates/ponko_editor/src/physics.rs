@@ -1,24 +1,18 @@
-//! Bodies and colliders that work once they are added: a collider that
-//! fits what it is on, and the features of the engine and the calls in the
-//! game that they need. The engine is built with the features a project
-//! asks for in its `Cargo.toml`, so a component the editor knows can be
-//! missing in the game.
+//! What components need to work in the game: the features of the engine
+//! they are in, and for bodies the call that turns physics on. The engine
+//! is built with the features a project asks for in its `Cargo.toml`, so a
+//! component the editor knows can be missing in the game.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use eframe::egui::{self, Align, Layout, Margin, Panel, RichText, Ui};
-use ponko::prelude::*;
 use ponko::reflect::feature_of;
-use serde_json::{Value, json};
 
-use crate::document::{Document, Id, words};
 use crate::editor::{Editor, Request};
-use crate::level::Level;
 use crate::log::Level as Weight;
-use crate::stage::Stage;
 use crate::theme::theme;
-use crate::{code, icons, settings, widgets};
+use crate::{about, icons, manifest, settings, widgets};
 
 /// What a game lacks for something in its levels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -114,7 +108,7 @@ impl Editor {
                 for name in entity.components.keys() {
                     if let Some(feature) = self.missing_feature(name) {
                         needs.insert(Need::Feature(feature));
-                        because.insert(words(name));
+                        because.insert(about::title(name));
                     }
                 }
             }
@@ -127,7 +121,7 @@ impl Editor {
         for (body, collider, call) in BODIES {
             if (has(body) || has(collider))
                 && !needs.contains(&Need::Feature(call))
-                && root.as_deref().is_some_and(|root| !code::calls(root, call))
+                && root.as_deref().is_some_and(|root| !manifest::calls(root, call))
             {
                 needs.insert(Need::Call(call));
             }
@@ -173,10 +167,10 @@ fn listed(names: &[String]) -> String {
 fn switch_on(root: &Path, feature: &str) -> Result<Vec<String>, String> {
     let path = root.join("Cargo.toml");
     let manifest = std::fs::read_to_string(&path).map_err(|e| format!("Cargo.toml: {e}"))?;
-    let new = code::with_engine_feature(&manifest, feature)?;
+    let new = manifest::with_engine_feature(&manifest, feature)?;
     settings::write_file(&path, &new).map_err(|e| format!("Cargo.toml: {e}"))?;
     let mut done = vec![format!("Cargo.toml: added the `{feature}` feature to ponko")];
-    if feature.starts_with("physics") && !code::calls(root, feature) {
+    if feature.starts_with("physics") && !manifest::calls(root, feature) {
         // Without it bodies only stand there; the bar at Play tells so too.
         done.extend(add_call(root, feature).unwrap_or_default());
     }
@@ -185,12 +179,12 @@ fn switch_on(root: &Path, feature: &str) -> Result<Vec<String>, String> {
 
 /// Adds the call that starts physics to the game in `root`.
 fn add_call(root: &Path, call: &str) -> Result<Vec<String>, String> {
-    for path in code::sources(root) {
+    for path in manifest::sources(root) {
         let Ok(source) = std::fs::read_to_string(&path) else {
             continue;
         };
         let text = gravity(call, &source);
-        if let Some((new, line)) = code::with_game_call(&source, &text, &[]) {
+        if let Some((new, line)) = manifest::with_game_call(&source, &text, &[]) {
             let name = path.strip_prefix(root).unwrap_or(&path).display().to_string();
             settings::write_file(&path, &new).map_err(|e| format!("{name}: {e}"))?;
             return Ok(vec![format!("{name}:{line}: added {text}")]);
@@ -240,79 +234,4 @@ pub fn bar(ui: &mut Ui, editor: &mut Editor) {
                 });
             });
         });
-}
-
-/// The collider that goes with body `name`.
-pub fn collider_of(name: &str) -> Option<&'static str> {
-    BODIES
-        .iter()
-        .find(|(body, ..)| *body == name)
-        .map(|(_, collider, _)| *collider)
-}
-
-/// Makes `value`, a new collider called `name`, as large as what entity
-/// `id` shows. One that shows nothing keeps the size it has.
-pub fn fit(level: &mut Level, id: Id, name: &str, value: &mut Value) {
-    let (doc, _, stage) = level.parts();
-    let Some(stage) = stage else { return };
-    let fitted = match name {
-        "Collider" => fit_2d(stage, doc, id),
-        "Collider3D" => fit_3d(stage, doc, id),
-        _ => None,
-    };
-    if let (Some((shape, offset)), Some(collider)) = (fitted, value.as_object_mut()) {
-        collider.insert("shape".into(), shape);
-        collider.insert("offset".into(), offset);
-    }
-}
-
-/// A length as it is written: without the noise of a multiplication.
-fn round(v: f32) -> f64 {
-    (f64::from(v) * 1000.0).round() / 1000.0
-}
-
-// A collider has the size its component says, whatever the entity's scale
-// is, so the scale goes into the size here.
-
-fn fit_2d(stage: &Stage, doc: &Document, id: Id) -> Option<(Value, Value)> {
-    let spot = stage.spot(id)?;
-    let [a, b, c, d] = spot.quad.as_ref()?.corners;
-    let at = spot.flat?;
-    let size = vec2(a.distance(b), a.distance(d));
-    if size.min_element() <= 0.0 {
-        return None;
-    }
-    let offset = Vec2::from_angle(-at.rotation).rotate((a + c) / 2.0 - at.position);
-    let picture = doc.component(id, "Sprite")?.get("texture")?.as_str()?;
-    let shape = if picture == "shape:circle" {
-        json!({ "Circle": { "radius": round(size.max_element() / 2.0) } })
-    } else {
-        json!({ "Rect": { "size": [round(size.x), round(size.y)] } })
-    };
-    Some((shape, json!([round(offset.x), round(offset.y)])))
-}
-
-fn fit_3d(stage: &Stage, doc: &Document, id: Id) -> Option<(Value, Value)> {
-    let body = stage.spot(id)?.body.as_ref()?;
-    let scale = body.at.scale;
-    let mut size = ((body.shape.max - body.shape.min) * scale).abs();
-    let mut offset = body.shape.middle() * scale;
-    let mesh = doc.component(id, "Model")?.get("mesh")?.as_str()?;
-    let shape = match mesh {
-        "shape:sphere" => json!({ "Sphere": { "radius": round(size.max_element() / 2.0) } }),
-        "shape:capsule" => {
-            let radius = size.x.max(size.z) / 2.0;
-            let height = (size.y - 2.0 * radius).max(0.0);
-            json!({ "Capsule": { "height": round(height), "radius": round(radius) } })
-        }
-        _ => {
-            if size.y < 0.05 {
-                // The ground: some depth under it, or things fall through.
-                size.y = 0.5;
-                offset.y -= 0.25;
-            }
-            json!({ "Cuboid": { "size": [round(size.x), round(size.y), round(size.z)] } })
-        }
-    };
-    Some((shape, json!([round(offset.x), round(offset.y), round(offset.z)])))
 }

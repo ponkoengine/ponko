@@ -119,6 +119,9 @@ impl std::fmt::Display for WindowRenderSizes {
 
 pub(crate) struct Renderer {
     window_surface: Option<WindowSurface>,
+    /// Pixels to a point where there is no window to ask: the host's scale
+    /// for an embedded game, else 1.
+    host_scale: f32,
     /// Android: the window's surface was destroyed with its native window
     /// while the app is in the background; what makes it again.
     #[cfg(target_os = "android")]
@@ -1507,6 +1510,7 @@ impl Renderer {
 
         Self {
             window_surface,
+            host_scale: 1.0,
             #[cfg(target_os = "android")]
             released_surface: None,
             lifecycle: Default::default(),
@@ -2691,11 +2695,7 @@ impl Renderer {
         let start = web_time::Instant::now();
         self.drop_stale_targets();
         let size = (self.config.width, self.config.height);
-        // A lookup table must be a strip of n squares of n x n.
-        let lut = scene.post.lut.filter(|t| {
-            let n = t.height();
-            (2..=64).contains(&n) && t.width() == n * n && self.textures.live(t.id).is_some()
-        });
+        let lut = scene.post.lut.and_then(|t| self.textures.lookup_table(t.id));
         if !scene.frame.debug_lines.is_empty() {
             self.three(); // debug lines draw in the 3D frame, even without models
         }
@@ -2705,7 +2705,6 @@ impl Renderer {
             three.set_frame_generation(generating);
             three.set_hdr_headroom(self.hdr.tonemap_headroom());
             three.set_background(clear.to_linear_wgpu());
-            let lut = lut.map(|t| (t.id, t.height()));
             let input = super::gpu3d::Prepare3D { scene, lut, size };
             three.prepare(&self.device, &self.queue, &input);
         }
@@ -2748,15 +2747,7 @@ impl Renderer {
             self.views.timer_begun = true;
         }
         let textures = &self.textures;
-        // A lookup table must be a strip of n squares of n x n.
-        let lut = |post: &crate::three::Post| {
-            post.lut
-                .filter(|t| {
-                    let n = t.height();
-                    (2..=64).contains(&n) && t.width() == n * n && textures.live(t.id).is_some()
-                })
-                .map(|t| (t.id, t.height()))
-        };
+        let lut = |post: &crate::three::Post| post.lut.and_then(|t| textures.lookup_table(t.id));
         self.views.draw_3d(
             &self.device,
             &self.queue,
@@ -3682,6 +3673,14 @@ impl Renderer {
         }
     }
 
+    /// As [`resize`](Self::resize) for an embedded game, whose host says how
+    /// many pixels a point has: the UI's clip rectangles are in points.
+    #[cfg(feature = "embed")]
+    pub(crate) fn resize_embedded(&mut self, width: u32, height: u32, scale: f32) {
+        self.host_scale = scale;
+        self.resize(width, height);
+    }
+
     /// Call when the window's physical size changes.
     pub fn resize(&mut self, width: u32, height: u32) {
         self.surface_event(super::surface_lifecycle::SurfaceEvent::Occluded(
@@ -4277,7 +4276,7 @@ impl Renderer {
             scale: self
                 .window_surface
                 .as_ref()
-                .map_or(1.0, |s| s.window.scale_factor() as f32),
+                .map_or(self.host_scale, |s| s.window.scale_factor() as f32),
             pipeline: &self.pipeline,
             instances: &self.instance_buffer,
             textures: &self.textures,

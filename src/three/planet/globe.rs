@@ -783,8 +783,8 @@ pub struct Planet {
     completed: Vec<u64>,
     /// A refresh may have left patches to rebuild.
     stale: bool,
-    /// The world its entities are in, see [`Self::forget_replaced`].
-    world: Option<(u64, u64)>,
+    /// Its entities in the world, see [`Self::forget_replaced`].
+    owned: ground_entity::Owned,
     /// Loaded patches may be without their entity.
     respawn: bool,
     // Kept between updates, so a still camera allocates nothing.
@@ -870,7 +870,7 @@ impl Planet {
             refreshes: Vec::new(),
             completed: Vec::new(),
             stale: false,
-            world: None,
+            owned: ground_entity::Owned::new(),
             respawn: false,
             stack: Vec::new(),
             wanted: Vec::new(),
@@ -976,6 +976,7 @@ impl Planet {
                 }
             }
         }
+        self.owned.changed(&mut ctx.world);
     }
 
     fn collect_built(&mut self) {
@@ -1214,6 +1215,7 @@ impl Planet {
             if let State::Loaded(tile) = &mut node.state {
                 if tile.draw != tile.shown {
                     tile.shown = tile.draw;
+                    self.owned.changed(&mut ctx.world);
                     if let (Some(entity), Some(mesh)) = (tile.entity, tile.mesh)
                         && let Some(model) = ctx.world.get_mut::<Model>(entity)
                     {
@@ -1233,6 +1235,7 @@ impl Planet {
             {
                 if let Some(entity) = tile.entity {
                     ctx.world.despawn(entity);
+                    self.owned.changed(&mut ctx.world);
                 }
                 if let Some(mesh) = tile.mesh {
                     ctx.gfx.free(mesh);
@@ -1280,6 +1283,7 @@ impl Planet {
             } = *next;
             (tile.mesh, tile.heights, tile.error, tile.bounds, tile.gpu_bytes) =
                 (mesh, heights, error, bounds, gpu_bytes);
+            self.owned.changed(&mut ctx.world);
             // The entity stays (and keeps its place: a patch's middle
             // doesn't depend on its heights); its mesh changes in this same
             // update, so no frame shows a hole.
@@ -1299,6 +1303,7 @@ impl Planet {
                     let mesh = if tile.shown { mesh } else { Mesh::NONE };
                     tile.entity = Some(ground_entity::spawn(
                         &mut ctx.world,
+                        &mut self.owned,
                         placed,
                         mesh,
                         self.layers,
@@ -1555,6 +1560,7 @@ impl Planet {
         if let Some(air) = self.air.take() {
             if let Some(entity) = air.entity {
                 ctx.world.despawn(entity);
+                self.owned.changed(&mut ctx.world);
             }
             ctx.gfx.free(air.mesh);
             ctx.gfx.free(air.material);
@@ -1568,20 +1574,28 @@ impl Planet {
         self.air = Some(Air { entity, mesh, material });
     }
 
-    fn spawn_air(&self, ctx: &mut Ctx, mesh: Mesh) -> Entity {
+    fn spawn_air(&mut self, ctx: &mut Ctx, mesh: Mesh) -> Entity {
         let at = (self.desc.center - ctx.gfx.world_origin().position()).as_vec3();
-        ground_entity::spawn(&mut ctx.world, Transform3D::at(at), mesh, self.layers, false)
+        ground_entity::spawn(
+            &mut ctx.world,
+            &mut self.owned,
+            Transform3D::at(at),
+            mesh,
+            self.layers,
+            false,
+        )
     }
 
-    fn spawn_patch(&self, ctx: &mut Ctx, at: Transform3D, mesh: Mesh) -> Entity {
-        ground_entity::spawn(&mut ctx.world, at, mesh, self.layers, self.desc.shadows)
+    fn spawn_patch(&mut self, ctx: &mut Ctx, at: Transform3D, mesh: Mesh) -> Entity {
+        let shadows = self.desc.shadows;
+        ground_entity::spawn(&mut ctx.world, &mut self.owned, at, mesh, self.layers, shadows)
     }
 
-    /// Forgets its entities, without touching them, if a load replaced the
-    /// world's: the ids may name entities of the save now. First in every
-    /// method that uses them.
-    fn forget_replaced(&mut self, ctx: &Ctx) {
-        if !crate::reflect::entities_replaced(&ctx.world, &mut self.world) {
+    /// Forgets its entities if a load replaced the world's or a rollback
+    /// went back to before they changed: the ids may name others now. First
+    /// in every method that uses them.
+    fn forget_replaced(&mut self, ctx: &mut Ctx) {
+        if !self.owned.replaced(&mut ctx.world) {
             return;
         }
         self.respawn = true;
@@ -1642,6 +1656,7 @@ impl Planet {
                 ctx.world.insert(entity, layers);
             }
         }
+        self.owned.changed(&mut ctx.world);
     }
 
     /// The layers its patches are on.
@@ -1667,6 +1682,7 @@ impl Planet {
                 }
             }
         }
+        self.owned.changed(&mut ctx.world);
         self.wanted.clear();
         self.refreshes.clear();
         self.completed.clear();

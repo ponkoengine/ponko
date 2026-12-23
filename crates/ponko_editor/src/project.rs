@@ -12,7 +12,7 @@ use ponko::assets::{BUILT_IN_MESHES, BUILT_IN_TEXTURES};
 use ponko_cli::new::{Engine, Options, generate};
 use ponko_cli::templates::Kind;
 
-use crate::{code, icons};
+use crate::{icons, manifest};
 
 /// What a file is, from its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -150,7 +150,7 @@ impl Project {
                 .lines()
                 .any(|l| l.trim_start().starts_with("ponko") && l.contains("\"3d\"")),
             window,
-            engine_features: code::engine_features(&manifest),
+            engine_features: manifest::engine_features(&manifest),
             news,
             found: Vec::new(),
             _open: open,
@@ -160,7 +160,7 @@ impl Project {
     /// Reads `Cargo.toml` again, after a change to it.
     pub fn read_manifest(&mut self) {
         if let Ok(manifest) = std::fs::read_to_string(self.root.join("Cargo.toml")) {
-            self.engine_features = code::engine_features(&manifest);
+            self.engine_features = manifest::engine_features(&manifest);
         }
     }
 

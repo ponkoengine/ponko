@@ -461,6 +461,68 @@ fn a_list_keeps_the_same_rows_whatever_its_length() {
     assert_eq!(counts[1], counts[2]);
 }
 
+/// How tall `list` is, and its row nodes.
+fn list_size(ui: &Ui, list: UiId) -> (f32, usize) {
+    (ui.rect(list).unwrap().size().y, ui.list_rows(list).count())
+}
+
+#[test]
+fn a_list_that_grows_takes_what_its_siblings_leave_and_stays_that_tall() {
+    let mut ui = Ui::default();
+    let root = ui.root().layout(UiLayout::fill()).id();
+    let list = ui.list(root, 24.0).layout(UiLayout::auto().grow(1.0)).id();
+    ui.set_items(list, (0..1000).map(|i| format!("Save {i}")));
+    let below = ui.panel(root).layout(UiLayout::row(120.0)).id();
+    ui.push_modeless(root);
+    for frame in 0..600 {
+        step(&mut ui, UiInput::default());
+        if frame > 0 {
+            // 16 rows' heights in the 360 left of 480, and one scrolling in.
+            assert_eq!(list_size(&ui, list), (VIEW.y - 120.0, 16), "frame {frame}");
+        }
+    }
+    assert_eq!(ui.rect(below).unwrap().max.y, VIEW.y);
+    let middle = center(&ui, list);
+    let wheel = UiInput {
+        pointer: middle,
+        wheel: vec2(0.0, 1.0e9),
+        ..Default::default()
+    };
+    step(&mut ui, wheel);
+    assert_eq!(ui.list_rows(list).last().map(|s| s.1), Some(999), "it scrolls");
+    let (last, _) = ui.list_rows(list).last().unwrap();
+    assert_eq!(ui.rect(last).unwrap().max.y, ui.rect(list).unwrap().max.y);
+}
+
+#[test]
+fn a_list_with_no_height_of_its_own_is_as_tall_as_its_first_rows() {
+    for (len, rows) in [(0, 0.0), (3, 3.0), (1000, 8.0)] {
+        for grow in [false, true] {
+            let mut ui = Ui::default();
+            let root = ui.root().layout(UiLayout::fill()).id();
+            // A box as tall as what is in it, in a row and in a column.
+            let sheet = ui.panel(root).layout(UiLayout::auto().horizontal()).id();
+            let layout = UiLayout::auto().grow(if grow { 1.0 } else { 0.0 });
+            let list = ui.list(sheet, 24.0).layout(layout).id();
+            ui.set_items(list, (0..len).map(|i| format!("Save {i}")));
+            ui.push_modeless(root);
+            for _ in 0..4 {
+                step(&mut ui, UiInput::default());
+            }
+            let early = list_size(&ui, list);
+            for _ in 0..300 {
+                step(&mut ui, UiInput::default());
+            }
+            assert_eq!(list_size(&ui, list), early, "{len} items, grow {grow}");
+            // The border is around the rows.
+            assert!(
+                (early.0 - rows * 24.0).abs() < 4.0,
+                "{len} items, grow {grow}: {early:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_list_scrolls_its_rows_over_ten_thousand_items() {
     let (mut ui, list) = saves(10_000);

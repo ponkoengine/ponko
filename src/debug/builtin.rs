@@ -263,11 +263,11 @@ fn bounds(ctx: &mut Ctx) {
                 debug.sphere(t.matrix().transform_point3(center), radius * scale, BOUNDS);
             });
     }
-    let debug = &mut ctx.debug;
+    let (debug, resized) = (&mut ctx.debug, &ctx.gfx.resized);
     ctx.world
         .query::<(&crate::d2::Transform, &crate::d2::Sprite)>()
         .for_each(|(t, s)| {
-            let size = s.region.map_or_else(|| s.texture.size(), |r| r.size()) * t.scale.abs();
+            let size = resized.drawn_size(s.texture, s.region) * t.scale.abs();
             let center = t.position + turn_2d(t.rotation, (Vec2::splat(0.5) - s.pivot) * size);
             debug.obb(center, size, Quat::from_rotation_z(t.rotation), BOUNDS);
         });

@@ -1,6 +1,7 @@
 //! The Ponko editor. The [README](../README.md) says how it is built and
 //! how to add to it.
 
+mod about;
 mod app;
 mod code;
 mod commands;
@@ -16,6 +17,7 @@ mod level;
 mod level_view;
 mod log;
 mod logo;
+mod manifest;
 mod marks;
 mod options;
 mod overlay;
@@ -23,6 +25,7 @@ mod palette;
 mod panels;
 mod physics;
 mod places;
+mod prefabs;
 mod project;
 mod recovery;
 mod runner;

@@ -666,11 +666,46 @@ Game::new("Art test", 1280, 720)
 </div>
 </div>
 
-An image that changed size isn't reloaded, because sprites keep the size
-their texture had; the console says so, and a restart picks it up. A file
-caught halfway through saving fails to decode and is tried again on the
-next save. Checking costs one file `stat` per loaded texture, four times a
-second.
+An image can be saved at another size too. A sprite without a region, an
+image in the UI and a 3D material show all of the new one; a region keeps
+its place in pixels, so a sheet that gets another row or column shows the
+frames it had, and the game reaches the new ones once it cuts the sheet
+again. The handles a game holds keep the size they were loaded with
+(`texture.width()`): `ctx.gfx.texture_size(texture)` is the size now, and
+loading the file again returns the same handle with it:
+
+<div class="lang-pair">
+<div>
+
+```rust
+# use ponko::sheet::Animation;
+# fn walk(ctx: &mut Ctx, hero: Entity) {
+if ctx.assets.reloaded_files().iter().any(|name| name == "hero.png") {
+    let sheet = SpriteSheet::new(ctx.gfx.load_texture("hero.png"), 32, 32);
+    ctx.world.insert(hero, Animation::new(sheet, 0..sheet.len, 10.0));
+}
+# }
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:hot_reload_sheet}}
+```
+
+</div>
+</div>
+
+A region outside an image that got smaller is cut off, and the console names
+the file. It also says when an image and its normal map no longer have the
+same size. A particle's `with_sheet(columns, rows)` always divides the whole
+image, so change it along with the file.
+
+A file caught halfway through saving fails to decode and is tried again on
+the next save, and one past the [image limits](security.md#image-size-limits) is refused as it
+is at loading; the old image stays. Checking costs one file `stat` per loaded
+texture, four times a second.
 
 ## Screenshots
 

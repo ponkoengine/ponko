@@ -670,6 +670,7 @@ impl RollbackRunner<'_> {
                 .iter()
                 .map(|s| (s.changes_seen.world == world).then(|| now - s.changes_seen.tick.to_bits())),
         );
+        into.links = crate::hierarchy::Links::age(&ctx.world);
         ctx.events.save_state(&mut into.events);
     }
 
@@ -690,6 +691,9 @@ impl RollbackRunner<'_> {
                 },
                 None => ChangesSeen::default(),
             };
+        }
+        if let Some(age) = from.links {
+            crate::hierarchy::Links::set_age(&mut ctx.world, age);
         }
         let systems = &*self.systems;
         ctx.events.restore_state(&from.events, |reader| {
@@ -752,10 +756,12 @@ impl crate::net::Runner for RollbackRunner<'_> {
         let again = tick < self.present;
         ctx.net.resimulating = again;
         ctx.audio.replaying = again;
+        ctx.ui.mute_toasts(again);
         // The presses since the last tick are the present tick's.
         ctx.set_in_sim(true);
         #[cfg(feature = "3d")]
         crate::three::gltf_motion::before_tick(ctx);
+        crate::interact::choose(ctx);
         self.exec.run_list(self.systems, 0, ctx, 0, Some(tick));
         #[cfg(feature = "3d")]
         crate::three::gltf_motion::after_tick(ctx);
@@ -768,6 +774,7 @@ impl crate::net::Runner for RollbackRunner<'_> {
         }
         ctx.net.resimulating = false;
         ctx.audio.replaying = false;
+        ctx.ui.mute_toasts(false);
         ctx.advance_tick();
     }
 }
@@ -2064,6 +2071,8 @@ impl Game {
             Box::new(move |ctx: &mut Ctx| {
                 use crate::reflect::WorldReflect;
                 ctx.world.reflect_resource::<crate::state::State<S>>();
+                // A rollback brings it back.
+                ctx.world.snapshot_resource::<crate::state::State<S>>();
                 ctx.world.insert_resource(crate::state::State::new(initial));
                 Ok(None)
             }),
@@ -2244,6 +2253,14 @@ impl Game {
             ctx.net.messages = Some(messages);
         }
         ctx.net.session.lobby_addr = std::env::var("PONKO_LOBBY").ok().or_else(|| self.lobby.take());
+        // A tool for whoever makes the game: a released one ignores it.
+        #[cfg(debug_assertions)]
+        if let Some(link) = std::env::var("PONKO_NET_LINK").ok().filter(|l| !l.is_empty()) {
+            match link.parse() {
+                Ok(quality) => ctx.net.simulate_link(Some(quality)),
+                Err(why) => eprintln!("ponko: PONKO_NET_LINK: {why}"),
+            }
+        }
         if let Some(replication) = self.replication.take() {
             ctx.net.replication = replication;
         }
@@ -2712,8 +2729,8 @@ impl Game {
     /// release builds; `PONKO_HOT_RELOAD=1` or `0` overrides both.
     ///
     /// A file is checked a few times a second (one `stat` per loaded
-    /// texture). An image that changed size isn't reloaded (sprites store
-    /// their texture's size): restart the game for that.
+    /// texture). An image saved at another size shows at that size
+    /// ([`Graphics::texture_size`](crate::gfx::Graphics::texture_size)).
     /// [`Assets::reloaded_textures`](crate::assets::Assets::reloaded_textures) lists what was reloaded this frame.
     ///
     /// ```no_run
@@ -3466,6 +3483,7 @@ impl Game {
             ctx.events.hold_ticks = 0;
             #[cfg(feature = "3d")]
             crate::three::gltf_motion::before_tick(ctx);
+            crate::interact::choose(ctx);
             self.exec.run_list(&mut self.sim_systems, 0, ctx, 0, Some(tick));
             #[cfg(feature = "3d")]
             crate::three::gltf_motion::after_tick(ctx);
@@ -3993,6 +4011,8 @@ impl Game {
             }
             if self.headless_frames {
                 self.run_headless_frame(&mut ctx);
+                // As before a drawn frame, so a test finds them in the UI.
+                crate::interact::show_prompts(&mut ctx);
             } else {
                 self.begin_timings(&mut ctx);
                 ctx.set_in_sim(true);
