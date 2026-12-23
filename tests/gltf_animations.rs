@@ -478,6 +478,30 @@ fn a_saved_game_keeps_a_door_open() {
     );
 }
 
+// ANCHOR: courtyard_door
+/// Slides the courtyard's door open or shut, from wherever it is.
+fn move_door(ctx: &mut Ctx, level: Entity, open: bool) {
+    let door = ctx.world.get::<GltfRoot>(level).and_then(|l| l.entity("Gate/Door"));
+    if let Some(door) = door.and_then(|d| ctx.world.get_mut::<GltfAnimation>(d)) {
+        if open {
+            door.play_once("open");
+        } else {
+            door.play_once_backwards("open");
+        }
+    }
+}
+// ANCHOR_END: courtyard_door
+
+#[test]
+fn the_guide_courtyards_door_slides_open() {
+    let mut world = game().run_headless_with(90, |ctx| {
+        let level = ctx.spawn_prefab("levels/courtyard.gltf", Transform::default()).unwrap();
+        move_door(ctx, level, true);
+    });
+    let door = place(&mut world, "Gate/Door").position;
+    assert!(near(door, vec3(2.0, 1.0, -6.0)), "{door}");
+}
+
 /// What a file has that scenes don't use is said once, in one line.
 #[test]
 fn what_a_scene_leaves_out_is_named() {

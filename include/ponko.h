@@ -35,7 +35,7 @@
  *
  * Enums (PonkoKey, PonkoMouseButton, PonkoGamepadButton, PonkoGamepadAxis,
  * PonkoControllerFamily, PonkoDeviceKind, PonkoGlyphKind, PonkoConsoleType,
- * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoNavPathResult, and the
+ * PonkoTextAlign3D, PonkoBodyKind, PonkoShapeKind, PonkoShape3DKind, PonkoNetState, PonkoPhase, PonkoService, PonkoHandleKind, PonkoAssetClass, PonkoAssetOwner, PonkoResidencyKind, PonkoAssetState, PonkoAssetGroupState, PonkoAssetGroupKind, PonkoGpuTier, PonkoGpuFeature, PonkoScenarioStatus, PonkoWaterQuality, PonkoWaterReflection, PonkoHookKind, PonkoCloudQuality, PonkoJointChannel, PonkoEventTarget, PonkoCrashReportsMode, PonkoCrashKind, PonkoNavAgentStatus, PonkoNavPathResult, PonkoGltfPlay, and the
  * PonkoUi* layout and paint enums) are passed as uint32_t.
  * Last-error text is thread-local, borrowed until the next failed call;
  * successful calls leave it unchanged.
@@ -1746,6 +1746,12 @@ typedef enum PonkoNavPathResult {
   PONKO_NAV_PATH_SEARCH_LIMIT = 2,
 } PonkoNavPathResult;
 
+typedef enum PonkoGltfPlay {
+  PONKO_GLTF_PLAY_LOOP,
+  PONKO_GLTF_PLAY_ONCE,
+  PONKO_GLTF_PLAY_ONCE_BACKWARDS,
+} PonkoGltfPlay;
+
 typedef enum PonkoUpscaler {
   PONKO_UPSCALER_BILINEAR = 0,
   PONKO_UPSCALER_TEMPORAL = 1,
@@ -2272,6 +2278,14 @@ typedef void (*PonkoControlMethodFn)(struct PonkoCtx *ctx,
                                      void *user);
 
 typedef void (*PonkoPluginBuildFn)(struct PonkoGame *game, void *user);
+
+typedef struct PonkoGltfClip {
+  float time;
+  float duration;
+  float speed;
+  bool playing;
+  bool finished;
+} PonkoGltfClip;
 
 typedef struct PonkoGridItem {
   struct PonkoEntity entity;
@@ -6595,6 +6609,16 @@ enum PonkoStatus ponko_gltf_node_extras(struct PonkoWorld *world,
                                         char *buffer,
                                         size_t capacity,
                                         size_t *out_len);
+
+enum PonkoStatus ponko_gltf_play(struct PonkoWorld *world,
+                                 uint64_t entity,
+                                 const char *clip,
+                                 uint32_t how,
+                                 float speed);
+
+enum PonkoStatus ponko_gltf_clip(struct PonkoWorld *world,
+                                 uint64_t entity,
+                                 struct PonkoGltfClip *out_clip);
 
 enum PonkoStatus ponko_spawn_point_name(struct PonkoWorld *world,
                                         uint64_t entity,

@@ -13351,6 +13351,33 @@ inline std::optional<entity> gltf_node(ctx& c, entity root, const char* path) {
 inline std::string gltf_node_extras(ctx& c, entity e) {
     return detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_gltf_node_extras(ponko_ctx_world(c.raw()), e, b, n, len); });
 }
+/// How gltf_play plays a clip: over and over; once, staying at its end; or
+/// once back to its start from where it is.
+enum class gltf_how : std::uint32_t {
+    loop = PONKO_GLTF_PLAY_LOOP,
+    once = PONKO_GLTF_PLAY_ONCE,
+    once_backwards = PONKO_GLTF_PLAY_ONCE_BACKWARDS,
+};
+/// Plays the file's clip `clip` on node `e` and everything below it that the
+/// clip has keys for (on the scene's root: on every node). Asking again for
+/// what it does already changes nothing. False if no such clip moves it.
+inline bool gltf_play(ctx& c, entity e, const char* clip, gltf_how how = gltf_how::loop, float speed = 1) {
+    const PonkoStatus s = ponko_gltf_play(ponko_ctx_world(c.raw()), e, clip, std::uint32_t(how), speed);
+    if (s == PONKO_NOT_FOUND) return false;
+    detail::check(s);
+    return true;
+}
+/// Stops what plays on node `e`, where it is; false if no clip moves it.
+inline bool gltf_stop(ctx& c, entity e) { return gltf_play(c, e, nullptr); }
+/// What plays on node `e`: its time, length and speed, and whether it runs or
+/// has finished. Empty if no clip moves it.
+inline std::optional<PonkoGltfClip> gltf_clip(ctx& c, entity e) {
+    PonkoGltfClip clip{};
+    const PonkoStatus s = ponko_gltf_clip(ponko_ctx_world(c.raw()), e, &clip);
+    if (s == PONKO_NOT_FOUND) return std::nullopt;
+    detail::check(s);
+    return clip;
+}
 /// The name of the spawn point `e` (a node with ponko:spawn); throws if it is not one.
 inline std::string spawn_point_name(ctx& c, entity e) {
     return detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_spawn_point_name(ponko_ctx_world(c.raw()), e, b, n, len); });

@@ -1864,6 +1864,14 @@ static ponko::entity courtyard(ponko::ctx& ctx) {
 }
 // ANCHOR_END: courtyard
 
+// ANCHOR: courtyard_door
+/// Slides the courtyard's door open or shut, from wherever it is.
+static void move_door(ponko::ctx& ctx, ponko::entity level, bool open) {
+    if (const auto door = ponko::gltf_node(ctx, level, "Gate/Door"))
+        ponko::gltf_play(ctx, *door, "open", open ? ponko::gltf_how::once : ponko::gltf_how::once_backwards);
+}
+// ANCHOR_END: courtyard_door
+
 // ANCHOR: courtyard_read
 /// Reads the courtyard without spawning it: its nodes and spawn points as
 /// JSON, and the schema of the properties this game reads.
@@ -1880,6 +1888,8 @@ static void the_courtyard_spawns() {
         read_courtyard(ctx);
         const ponko::entity root = courtyard(ctx);
         if (!ponko::gltf_node(ctx, root, "Gate/Door") || ponko::gltf_node(ctx, root, "Nowhere")) std::abort();
+        move_door(ctx, root, true);
+        if (!ponko::gltf_clip(ctx, *ponko::gltf_node(ctx, root, "Gate/Door"))->playing) std::abort();
         if (!ponko::despawn_gltf(ctx, root) || ponko::despawn_gltf(ctx, root)) std::abort();
     });
 }

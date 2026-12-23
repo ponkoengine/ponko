@@ -70,7 +70,7 @@ fn a_gltf_scene_spawns_with_nodes_found_by_path_and_despawns() {
         });
     }
     let (extras, name, not_a_point, missing, again, nowhere) = seen.unwrap();
-    assert_eq!(extras, r#"{"door":"north"}"#);
+    assert_eq!(extras, r#"{"door":"north","ponko:collider":"box"}"#);
     assert_eq!(name, "player");
     assert_eq!(
         (not_a_point, missing, again),
@@ -117,4 +117,38 @@ fn a_gltf_file_is_read_without_spawning_and_the_schema_lists_the_properties() {
     assert_eq!(scene["spawn_points"][0]["name"], "player");
     let schema: serde_json::Value = serde_json::from_str(&schema).unwrap();
     assert!(schema["properties"]["ponko:collider"]["enum"].is_array());
+}
+
+#[test]
+fn a_door_opens_and_shuts_by_clip_name() {
+    let path = courtyard();
+    let mut door = 0;
+    unsafe {
+        let game = ponko_game_new(c"gltf".as_ptr(), 64, 64);
+        run_game(game, 0, |ctx| {
+            let at = ponko_transform3d_at(PonkoVec3::default());
+            let mut root = 0;
+            assert_eq!(ponko_ctx_spawn_gltf(ctx, path.as_ptr(), at, false, &mut root), PONKO_OK);
+            let w = ponko_ctx_world(ctx);
+            assert_eq!(
+                ponko_gltf_node_entity(w, root, c"Gate/Door".as_ptr(), &mut door),
+                PONKO_OK
+            );
+            let once = PonkoGltfPlay::PONKO_GLTF_PLAY_ONCE as u32;
+            let play = |clip, how| ponko_gltf_play(w, door, clip, how, 2.0);
+            assert_eq!(play(c"close".as_ptr(), once), PONKO_NOT_FOUND);
+            assert!(last_error().contains("no clip of that name"), "{}", last_error());
+            assert_eq!(play(c"open".as_ptr(), 9), PONKO_INVALID_ARGUMENT);
+            assert_eq!(play(c"open".as_ptr(), once), PONKO_OK);
+            let mut clip = PonkoGltfClip::default();
+            assert_eq!(ponko_gltf_clip(w, door, &mut clip), PONKO_OK);
+            assert_eq!((clip.duration, clip.speed, clip.playing), (1.0, 2.0, true));
+            assert_eq!(play(null_mut(), once), PONKO_OK);
+            assert_eq!(ponko_gltf_clip(w, door, &mut clip), PONKO_OK);
+            assert!(!clip.playing && !clip.finished);
+            let mut start = 0;
+            assert_eq!(ponko_gltf_node_entity(w, root, c"Start".as_ptr(), &mut start), PONKO_OK);
+            assert_eq!(ponko_gltf_clip(w, start, &mut clip), PONKO_NOT_FOUND);
+        });
+    }
 }
