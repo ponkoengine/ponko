@@ -647,13 +647,15 @@ impl Resources {
             .iter()
             .zip(linear)
             .map(|(texture, linear)| {
-                // Render targets (HDR) are read as they are.
-                let image = texture.format() == wgpu::TextureFormat::Rgba8UnormSrgb;
+                // Images are stored as colors (sRGB), compressed ones too when
+                // nothing said they are data. Render targets (HDR) are read as
+                // they are.
+                let format = texture.format();
                 texture.create_view(&wgpu::TextureViewDescriptor {
-                    format: image.then_some(if linear && self.linear_views {
-                        wgpu::TextureFormat::Rgba8Unorm
+                    format: Some(if linear && self.linear_views {
+                        format.remove_srgb_suffix()
                     } else {
-                        wgpu::TextureFormat::Rgba8UnormSrgb
+                        format
                     }),
                     ..Default::default()
                 })
