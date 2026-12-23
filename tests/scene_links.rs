@@ -6,7 +6,7 @@ mod common;
 use common::TempAsset;
 use ponko::attach::Attached;
 use ponko::d2::Transform as Transform2D;
-use ponko::hierarchy::{Children, PrefabInstance};
+use ponko::hierarchy::{HierarchyExt, PrefabInstance};
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -141,8 +141,8 @@ fn a_level_keeps_its_order_and_what_an_editor_wrote_down() {
     let file = TempAsset::with_contents("test-links-order.json", &text.to_string());
     game().run_headless_with(0, |ctx| {
         ctx.load_scene(file.name()).unwrap();
-        let children = |world: &World| world.get::<Children>(Entity::from_bits(7)).unwrap().to_vec();
-        let ids: Vec<u64> = children(&ctx.world).iter().map(|e| e.to_bits()).collect();
+        let children = ctx.world.children(Entity::from_bits(7));
+        let ids: Vec<u64> = children.map(|e| e.to_bits()).collect();
         assert_eq!(ids, [4, 9, 2], "as in the file, not by id");
 
         ctx.save_scene(file.name()).unwrap();

@@ -1057,6 +1057,20 @@ impl Hierarchy {
                 .right();
         }
         let Item::Entity(id) = item else { return };
+        let stage = level.stage_now();
+        let missing = stage.and_then(|stage| stage.missing_of(id));
+        let missing = missing.map(|file| format!("{file} is missing"));
+        // A prefab can be there and damaged.
+        let damaged = stage.and_then(|stage| stage.problem(id, "prefab"));
+        let damaged = damaged.filter(|why| !why.ends_with("the file is missing"));
+        let trouble = damaged.map(str::to_string).or(missing).or_else(|| problem.cloned());
+        if let Some(trouble) = &trouble {
+            let around = Rect::from_center_size(at((end + 12.0).min(right - 8.0)), Vec2::splat(16.0));
+            sign(ui, around.center(), icons::WARNING, size::SMALL, t.warn);
+            ui.interact(around, row.id.with("problem"), Sense::hover())
+                .on_hover_text(trouble);
+            end = around.right();
+        }
         if entity.is_some_and(differs) {
             let dot = at(end + 10.0);
             painter.circle_filled(dot, 2.5, t.accent);
@@ -1095,22 +1109,8 @@ impl Hierarchy {
                 entities::set_off(level, &[id], switch, false);
             }
         }
-        let stage = level.stage_now();
-        let prefab = stage.and_then(|stage| stage.problem(id, "prefab")).map(str::to_string);
-        let missing = stage.and_then(|stage| stage.missing_of(id));
-        let trouble = prefab.or_else(|| missing.map(|file| format!("{file} is missing")));
-        if let Some(trouble) = trouble.or_else(|| problem.cloned()) {
-            let around = Rect::from_center_size(at((end + 12.0).min(right - 8.0)), Vec2::splat(16.0));
-            sign(ui, around.center(), icons::WARNING, size::SMALL, t.warn);
-            painter.text(
-                at(around.right() + 2.0),
-                Align2::LEFT_CENTER,
-                &trouble,
-                small,
-                t.text_faint,
-            );
-            ui.interact(around, row.id.with("problem"), Sense::hover())
-                .on_hover_text(trouble);
+        if let Some(trouble) = trouble {
+            painter.text(at(end + 8.0), Align2::LEFT_CENTER, trouble, small, t.text_faint);
         }
     }
 
