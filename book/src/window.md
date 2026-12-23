@@ -99,7 +99,10 @@ web). `ctx.window.restore_settings(&ctx.storage)` at setup puts them back. If
 there is no saved file it does nothing. A stored exclusive mode or monitor that
 is gone (another machine, a monitor unplugged) is not an error: the window
 opens windowed and the reason is printed, so a game never starts on a black
-screen. The engine never writes the file by itself.
+screen. A window whose place is out of view on the connected monitors opens in
+the middle of one that is there, made smaller if it doesn't fit, and the reason
+is printed. It keeps its place while a piece of its title bar is in view to drag
+it by, or, without a title bar, half of the window. The engine never writes the file by itself.
 
 ```rust
 # use ponko::prelude::*;
@@ -153,7 +156,7 @@ Game::new("Play", 800, 600)
   A file that can't be read or holds an invalid size is ignored and the reason
   is printed; a broken file never stops the game from starting.
 - A saved monitor or exclusive mode that is gone opens windowed at the saved
-  size, and the reason is printed.
+  size, and the reason is printed. So does a window saved where no monitor is.
 - A headless run applies the same settings to `ctx.window` and the window size
   before setup, which is how the tests check them
   (`restore_window_settings_starts_with_the_saved_choice_before_setup` in
