@@ -227,19 +227,9 @@ fn choice(ui: &mut Ui, label: &str, v: &mut Value, key: &str, options: &[&str]) 
 /// The shape, and its size: `"point"` or `{ "cone": { "angle": 0.4 } }`.
 fn shape(ui: &mut Ui, v: &mut Value, three: bool) {
     let kinds: &[(&str, &str)] = if three {
-        &[
-            ("point", ""),
-            ("sphere", "radius"),
-            ("cone", "angle"),
-            ("box", "half_extents"),
-        ]
+        &[("point", ""), ("sphere", "radius"), ("cone", "angle"), ("box", "size")]
     } else {
-        &[
-            ("point", ""),
-            ("circle", "radius"),
-            ("cone", "angle"),
-            ("rect", "half_extents"),
-        ]
+        &[("point", ""), ("circle", "radius"), ("cone", "angle"), ("rect", "size")]
     };
     let now = match &v["shape"] {
         Value::String(s) => s.clone(),
@@ -255,8 +245,8 @@ fn shape(ui: &mut Ui, v: &mut Value, three: bool) {
                     if ui.selectable_label(now == *kind, *kind).clicked() && now != *kind {
                         v["shape"] = match *field {
                             "" => json!(kind),
-                            "half_extents" if three => json!({ *kind: { "half_extents": [1.0, 1.0, 1.0] } }),
-                            "half_extents" => json!({ *kind: { "half_extents": [16.0, 16.0] } }),
+                            "size" if three => json!({ *kind: { "size": [2.0, 2.0, 2.0] } }),
+                            "size" => json!({ *kind: { "size": [32.0, 32.0] } }),
                             "angle" => json!({ *kind: { "angle": 0.4 } }),
                             _ => json!({ *kind: { "radius": if three { 1.0 } else { 16.0 } } }),
                         };

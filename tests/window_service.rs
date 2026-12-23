@@ -83,7 +83,7 @@ fn direct_calls_preserve_other_settings_and_report_observed_mode_and_monitor() {
     }
     w.set_title("Play").unwrap();
     w.set_size(Vec2::new(960.0, 540.0)).unwrap();
-    w.set_position(IVec2::new(-960, 0)).unwrap();
+    w.set_physical_position(IVec2::new(-960, 0)).unwrap();
     w.set_resize_limits(Some(Vec2::new(320.0, 200.0)), Some(Vec2::new(1920.0, 1080.0)))
         .unwrap();
     w.set_always_on_top(true).unwrap();
@@ -240,7 +240,7 @@ fn restore_window_settings_starts_with_the_saved_choice_before_setup() {
         .data_dir(&dir)
         .run_headless_with(0, |ctx| {
             ctx.window.set_size(Vec2::new(1024.0, 768.0)).unwrap();
-            ctx.window.set_position(IVec2::new(30, 40)).unwrap();
+            ctx.window.set_physical_position(IVec2::new(30, 40)).unwrap();
             ctx.window.set_decorations(false).unwrap();
             ctx.window.set_cap_3d_to_native_pixels(true);
             ctx.window.save_settings(&mut ctx.storage).unwrap();
@@ -252,7 +252,7 @@ fn restore_window_settings_starts_with_the_saved_choice_before_setup() {
         .run_headless_with(0, |ctx| {
             let s = ctx.window.settings();
             assert_eq!(s.size, Vec2::new(1024.0, 768.0));
-            assert_eq!(s.position, Some(IVec2::new(30, 40)));
+            assert_eq!(s.physical_position, Some(IVec2::new(30, 40)));
             assert!(!s.decorations);
             assert!(s.cap_3d_to_native_pixels);
             // The player's saved windowed choice wins over `fullscreen(true)`;
@@ -312,14 +312,18 @@ fn a_borderless_window_at_a_resolution_is_centered_on_its_monitor() {
     assert_eq!(s.title, "Kept", "the other preferences stay");
     // 1600 x 900 physical pixels on a monitor of scale 2: half that logical.
     assert_eq!(s.size, Vec2::new(800.0, 450.0));
-    assert_eq!(s.position, Some(IVec2::new(-1920 + 160, 90)), "centered on the monitor");
+    assert_eq!(
+        s.physical_position,
+        Some(IVec2::new(-1920 + 160, 90)),
+        "centered on the monitor"
+    );
     w.request(WindowRequest::Settings(s.clone())).unwrap();
     assert_eq!(f.borrow().requests.last(), Some(&WindowRequest::Settings(s.clone())));
     assert_eq!(w.settings(), &s, "kept to restore next start");
     // Larger than the monitor: held to it, at its corner.
     let big = WindowSettings::default().borderless_window(&monitor, UVec2::new(4000, 3000));
     assert_eq!(
-        (big.size, big.position),
+        (big.size, big.physical_position),
         (Vec2::new(960.0, 540.0), Some(IVec2::new(-1920, 0)))
     );
     // A zero size is one pixel.

@@ -88,6 +88,7 @@ mod lockstep_conformance;
 mod message_conformance;
 mod messages;
 pub mod parts;
+mod player_key;
 mod players;
 mod quality;
 #[cfg(test)]

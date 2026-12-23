@@ -34,7 +34,7 @@ pub enum PonkoParticleShape3D {
     PONKO_PARTICLES_SPHERE,
     /// The origin, moving inside a cone around +Y with half angle `shape_size.x` (radians).
     PONKO_PARTICLES_CONE,
-    /// Inside a box with half extents `shape_size`, moving along +Y.
+    /// Inside a box of `shape_size`, moving along +Y.
     PONKO_PARTICLES_BOX,
 }
 
@@ -122,7 +122,7 @@ pub struct PonkoParticleSettings3D {
     pub speed_max: f32,
     /// A `PonkoParticleShape3D`. Default point.
     pub shape: u32,
-    /// Sphere radius (x), cone half angle (x) or box half extents.
+    /// Sphere radius (x), cone half angle (x) or box size.
     pub shape_size: PonkoVec3,
     /// Acceleration. Default (0, -9.81, 0).
     pub gravity: PonkoVec3,
@@ -293,9 +293,7 @@ pub(crate) unsafe fn settings_from_c(s: &PonkoParticleSettings3D) -> Result<Part
         0 => ParticleShape3D::Point,
         1 => ParticleShape3D::Sphere { radius: size.x },
         2 => ParticleShape3D::Cone { angle: size.x },
-        3 => ParticleShape3D::Box {
-            half_extents: to_c(size),
-        },
+        3 => ParticleShape3D::Box { size: to_c(size) },
         _ => return Err(invalid("unknown particle shape")),
     };
     let blend = blend_from_c(s.blend)?;

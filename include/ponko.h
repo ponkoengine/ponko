@@ -2543,7 +2543,7 @@ typedef struct PonkoLevelObject {
 typedef struct PonkoPointLight2D {
   struct PonkoColor color;
   float intensity;
-  float radius;
+  float range;
   float falloff;
   float height;
   bool shadows;
@@ -2552,10 +2552,10 @@ typedef struct PonkoPointLight2D {
 typedef struct PonkoSpotLight2D {
   struct PonkoColor color;
   float intensity;
-  float radius;
+  float range;
   float falloff;
   float height;
-  float angle;
+  float outer_angle;
   float softness;
   bool shadows;
 } PonkoSpotLight2D;
@@ -4449,7 +4449,7 @@ typedef struct PonkoFollowCamera2D {
   struct PonkoVec2 look_ahead;
   float look_ahead_speed;
   struct PonkoVec2 offset;
-  float smooth_time;
+  float smoothing;
   bool has_bounds;
   struct PonkoRect bounds;
   struct PonkoVec2 center;
@@ -4999,9 +4999,9 @@ typedef struct PonkoWindowPropertiesEx {
   uint32_t struct_size;
   uint32_t version;
   struct PonkoVec2 size;
-  int32_t position_x;
-  int32_t position_y;
-  bool has_position;
+  int32_t physical_position_x;
+  int32_t physical_position_y;
+  bool has_physical_position;
   struct PonkoVec2 min_size;
   struct PonkoVec2 max_size;
   bool has_min_size;
@@ -7686,12 +7686,12 @@ enum PonkoStatus ponko_ctx_set_nav_destination(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_set_nav_obstacle(struct PonkoCtx *ctx,
                                             uint64_t entity_bits,
                                             struct PonkoVec3 center,
-                                            struct PonkoVec3 half_extents);
+                                            struct PonkoVec3 size);
 
 enum PonkoStatus ponko_ctx_set_nav_carve_obstacle(struct PonkoCtx *ctx,
                                                   uint64_t entity_bits,
                                                   struct PonkoVec3 center,
-                                                  struct PonkoVec3 half_extents);
+                                                  struct PonkoVec3 size);
 
 enum PonkoStatus ponko_ctx_navmesh_update_carving(struct PonkoCtx *ctx,
                                                   size_t budget,
@@ -11922,12 +11922,13 @@ enum PonkoStatus ponko_ctx_aseprite_frame(struct PonkoCtx *ctx,
                                           const char *layer,
                                           struct PonkoSprite *out_sprite);
 
-enum PonkoStatus ponko_ctx_play_aseprite(struct PonkoCtx *ctx,
-                                         uint64_t entity,
-                                         const char *path,
-                                         bool split_layers,
-                                         const char *tag,
-                                         const char *layer);
+enum PonkoStatus ponko_ctx_play_sprite(struct PonkoCtx *ctx,
+                                       uint64_t entity,
+                                       const char *path,
+                                       const char *layer,
+                                       const char *clip,
+                                       const char *then,
+                                       bool restart);
 
 float ponko_smooth_damp(float current, float target, float *velocity, float smooth_time, float dt);
 
@@ -12802,7 +12803,7 @@ enum PonkoStatus ponko_ctx_window_set_title(struct PonkoCtx *ctx, const char *va
 
 enum PonkoStatus ponko_ctx_window_set_size(struct PonkoCtx *ctx, struct PonkoVec2 size);
 
-enum PonkoStatus ponko_ctx_window_set_position(struct PonkoCtx *ctx, int32_t x, int32_t y);
+enum PonkoStatus ponko_ctx_window_set_physical_position(struct PonkoCtx *ctx, int32_t x, int32_t y);
 
 enum PonkoStatus ponko_ctx_window_set_resize_limits(struct PonkoCtx *ctx,
                                                     const struct PonkoVec2 *min,

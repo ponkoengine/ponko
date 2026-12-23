@@ -52,12 +52,12 @@ void wrapper_calls(ponko::ctx& ctx) {
     ctx.window_set_cursor_visible(false);
     ctx.window_set_cursor_grab(ponko::cursor_grab::locked);
     ctx.window_set_cursor(ponko::cursor_icon::default_);
-    ctx.window_set_position(-100, 20);
+    ctx.window_set_physical_position(-100, 20);
     ctx.window_set_resize_limits(ponko::vec2{320, 200}, ponko::vec2{1920, 1080});
     ctx.window_set_always_on_top(true);
     ctx.window_set_decorations(false);
     auto props = ctx.window_properties();
-    assert(props.always_on_top && !props.decorations && props.has_position && props.position_x == -100);
+    assert(props.always_on_top && !props.decorations && props.has_physical_position && props.physical_position_x == -100);
     assert(props.has_min_size && props.min_size.x == 320);
     assert(!props.cap_3d_to_native_pixels);
     ctx.window_set_cap_3d_to_native_pixels(true);
@@ -148,7 +148,7 @@ void c_calls(PonkoCtx* raw) {
     assert(ponko_ctx_window_set_title(raw, "Native") == PONKO_OK);
     assert(ponko_ctx_window_set_title(raw, nullptr) == PONKO_INVALID_ARGUMENT);
     assert(ponko_ctx_window_set_size(raw, {800, 600}) == PONKO_OK);
-    assert(ponko_ctx_window_set_position(raw, 0, 0) == PONKO_OK);
+    assert(ponko_ctx_window_set_physical_position(raw, 0, 0) == PONKO_OK);
     assert(ponko_ctx_window_set_resize_limits(raw, nullptr, nullptr) == PONKO_OK);
     PonkoVec2 big{900, 900}, small{100, 100};
     assert(ponko_ctx_window_set_resize_limits(raw, &big, &small) == PONKO_INVALID_ARGUMENT);

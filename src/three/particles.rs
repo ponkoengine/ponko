@@ -31,8 +31,8 @@ pub enum ParticleShape3D {
     },
     /// Uniform box volume, with velocity along +Y.
     Box {
-        /// Half extents in local units (absolute values are used).
-        half_extents: Vec3,
+        /// Width, height and depth in local units (absolute values are used).
+        size: Vec3,
     },
 }
 /// Which way particles start moving, independent of the [`ParticleShape3D`]
@@ -42,7 +42,7 @@ pub enum ParticleShape3D {
 /// use ponko::prelude::*;
 /// // Dust that starts anywhere in a room and drifts any way.
 /// let settings = ponko::d3::ParticleSettings::default()
-///     .with_shape(ponko::d3::ParticleShape::Box { half_extents: Vec3::splat(5.0) })
+///     .with_shape(ponko::d3::ParticleShape::Box { size: Vec3::splat(10.0) })
 ///     .with_direction(ponko::d3::ParticleDirection::Random);
 /// # let _ = settings;
 /// ```
@@ -481,7 +481,7 @@ impl ParticleEmitter3D {
         let (finite, what) = match s.shape {
             ParticleShape3D::Sphere { radius } => (radius.is_finite(), "sphere: radius"),
             ParticleShape3D::Cone { angle } => (angle.is_finite(), "cone: angle"),
-            ParticleShape3D::Box { half_extents } => (half_extents.is_finite(), "box: half_extents"),
+            ParticleShape3D::Box { size } => (size.is_finite(), "box: size"),
             _ => (true, ""),
         };
         if !finite {
@@ -862,8 +862,8 @@ fn spawn_shape(shape: ParticleShape3D, rng: &mut Rng) -> (Vec3, Vec3) {
             let y = rng.range(angle.clamp(0.0, std::f32::consts::PI).cos(), 1.0);
             (Vec3::ZERO, unit_vector(rng, y))
         }
-        ParticleShape3D::Box { half_extents } => (
-            Vec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0)) * half_extents.abs(),
+        ParticleShape3D::Box { size } => (
+            Vec3::new(rng.range(-0.5, 0.5), rng.range(-0.5, 0.5), rng.range(-0.5, 0.5)) * size.abs(),
             Vec3::Y,
         ),
     }
@@ -1231,7 +1231,7 @@ mod tests {
             assert!(d.y >= 0.3f32.cos() - 1e-6);
             let (p, d) = spawn_shape(
                 ParticleShape3D::Box {
-                    half_extents: Vec3::new(1.0, 2.0, 3.0),
+                    size: Vec3::new(2.0, 4.0, 6.0),
                 },
                 &mut rng,
             );
@@ -1427,7 +1427,7 @@ mod tests {
     }
 
     const BOX: ParticleShape3D = ParticleShape3D::Box {
-        half_extents: Vec3::new(2.0, 1.0, 3.0),
+        size: Vec3::new(4.0, 2.0, 6.0),
     };
 
     #[test]
@@ -1564,7 +1564,7 @@ mod tests {
             ParticleShape3D::Sphere { radius: 1.5 },
             ParticleShape3D::Cone { angle: 0.7 },
             ParticleShape3D::Box {
-                half_extents: Vec3::new(1.0, 2.0, 3.0),
+                size: Vec3::new(2.0, 4.0, 6.0),
             },
         ];
         let turned = Transform3D {

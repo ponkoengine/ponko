@@ -137,12 +137,12 @@ struct sprite_flips {
 };
 // ---- 2D lights (Rust `d2::PointLight`, `d2::SpotLight`, `d2::DirectionalLight`, `d2::Occluder`).
 /// The built-in `PointLight2D` component: light from the entity's 2D transform, fading to nothing at
-/// `radius` pixels; `shadows` makes occluders in reach cast shadows. Start from point_light2d_default().
+/// `range` pixels; `shadows` makes occluders in reach cast shadows. Start from point_light2d_default().
 /// Lighting turns on with the first light or an ambient light (ctx::set_ambient_light2d).
 using point_light2d = PonkoPointLight2D;
 /// A point light with the engine's defaults (Rust `d2::PointLight::default()`).
 inline point_light2d point_light2d_default() { return ponko_point_light2d_default(); }
-/// The built-in `SpotLight2D` component: a cone of light along the entity's rotation, `angle` radians to
+/// The built-in `SpotLight2D` component: a cone of light along the entity's rotation, `outer_angle` radians to
 /// each side, its edge softened by `softness`. Start from spot_light2d_default().
 using spot_light2d = PonkoSpotLight2D;
 /// A spot light with the engine's defaults (Rust `d2::SpotLight::default()`).
@@ -4617,7 +4617,7 @@ public:
     /// From the origin, inside a cone around +Y with this half angle (radians).
     particle_settings& cone(float angle) { return shape(PONKO_PARTICLES_CONE, {angle, 0, 0}); }
     /// Inside a box, moving along +Y.
-    particle_settings& box(vec3 half_extents) { return shape(PONKO_PARTICLES_BOX, half_extents); }
+    particle_settings& box(vec3 size) { return shape(PONKO_PARTICLES_BOX, size); }
     /// Acceleration in m/s² (e.g. {0, -9.8f, 0}); none by default.
     particle_settings& gravity(vec3 acceleration) { c_.gravity = acceleration; return *this; }
     /// Velocity damping per second.
@@ -4732,7 +4732,7 @@ public:
     /// From the origin, up to this many radians away from up.
     particle_settings2d& cone(float angle) { return shape(PONKO_PARTICLES2D_CONE, {angle, 0}); }
     /// Inside a rectangle, moving up.
-    particle_settings2d& rect(vec2 half_extents) { return shape(PONKO_PARTICLES2D_RECT, half_extents); }
+    particle_settings2d& rect(vec2 size) { return shape(PONKO_PARTICLES2D_RECT, size); }
     /// Acceleration in pixels/s² (y down); {0, 200} by default.
     particle_settings2d& gravity(vec2 acceleration) { c_.gravity = acceleration; return *this; }
     /// Velocity damping per second.
@@ -7973,7 +7973,7 @@ public:
     /// Requests a logical client size.
     void window_set_size(vec2 size) { detail::check(ponko_ctx_window_set_size(raw_, size)); }
     /// Moves the window to a physical desktop position. Not on the web.
-    void window_set_position(std::int32_t x, std::int32_t y) { detail::check(ponko_ctx_window_set_position(raw_, x, y)); }
+    void window_set_physical_position(std::int32_t x, std::int32_t y) { detail::check(ponko_ctx_window_set_physical_position(raw_, x, y)); }
     /// Sets logical resize limits; unset removes one. Not on the web.
     void window_set_resize_limits(std::optional<vec2> min = {}, std::optional<vec2> max = {}) {
         detail::check(ponko_ctx_window_set_resize_limits(raw_, min ? &*min : nullptr, max ? &*max : nullptr));
@@ -10296,8 +10296,8 @@ public:
     }
     /// Makes `e` a carving box obstacle: cached tile layers are rebuilt to cut a real hole.
     /// Simulation consumes at most one layer per tick.
-    void set_nav_carve_obstacle(entity e, vec3 center, vec3 half_extents) {
-        detail::check(ponko_ctx_set_nav_carve_obstacle(raw_, e, center, half_extents));
+    void set_nav_carve_obstacle(entity e, vec3 center, vec3 size) {
+        detail::check(ponko_ctx_set_nav_carve_obstacle(raw_, e, center, size));
     }
     /// Runs up to `budget` extra tile updates after simulation has gathered obstacle
     /// components; returns the steps taken and whether updates are still pending.
@@ -10307,8 +10307,8 @@ public:
         return {steps, pending};
     }
     /// Makes `e` a box obstacle agents path around.
-    void set_nav_obstacle(entity e, vec3 center, vec3 half_extents) {
-        detail::check(ponko_ctx_set_nav_obstacle(raw_, e, center, half_extents));
+    void set_nav_obstacle(entity e, vec3 center, vec3 size) {
+        detail::check(ponko_ctx_set_nav_obstacle(raw_, e, center, size));
     }
     /// Takes `e`'s agent and obstacle off (whichever it has).
     void remove_nav(entity e) { detail::check(ponko_ctx_remove_nav(raw_, e)); }
@@ -14035,11 +14035,19 @@ inline sprite aseprite_frame(ctx& c, const char* path, std::uint32_t frame,
     detail::check(ponko_ctx_aseprite_frame(c.raw(), path, split_layers, frame, layer, &s));
     return s;
 }
-/// Starts an Aseprite tag on an entity, adding its sprite if needed. Empty
-/// tag plays the entire timeline. Playback follows asset hot reload.
-inline void play_aseprite(ctx& c, entity e, const char* path, const char* tag = "",
-                          bool split_layers = false, const char* layer = nullptr) {
-    detail::check(ponko_ctx_play_aseprite(c.raw(), e, path, split_layers, tag, layer));
+/// Plays a named clip of a sprite: of an image that the `import.json` beside
+/// it cuts into clips, or a tag of an Aseprite file ("" is all of it). Call it
+/// in every tick: nothing happens while the clip plays already. With `then`
+/// it plays once and goes over to that clip. The entity gets a sprite if it
+/// has none. `layer` is one of an Aseprite file with split layers.
+inline void play_sprite(ctx& c, entity e, const char* path, const char* clip,
+                        const char* then = nullptr, const char* layer = nullptr) {
+    detail::check(ponko_ctx_play_sprite(c.raw(), e, path, layer, clip, then, false));
+}
+/// The same, from the start of the clip also if it plays already.
+inline void restart_sprite(ctx& c, entity e, const char* path, const char* clip,
+                           const char* then = nullptr, const char* layer = nullptr) {
+    detail::check(ponko_ctx_play_sprite(c.raw(), e, path, layer, clip, then, true));
 }
 
 // ---- Levels from level editors (Tiled, LDtk) and tilemap extras ----------------

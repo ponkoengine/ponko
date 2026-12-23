@@ -163,7 +163,7 @@ fn carving_layers_are_built_only_on_request() {
     let carving = Instant::now();
     let b = NavMesh3D::bake(&sources, NavBakeSettings::default().with_carving(true)).unwrap();
     eprintln!("60 m plane: plain bake {plain:?}, carving bake {:?}", carving.elapsed());
-    let mut o = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 1.0, 2.0));
+    let mut o = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(1.0, 2.0, 4.0));
     o.carve = true;
     let (mut a, mut b) = (a, b);
     a.set_obstacles(&[o]);
@@ -190,7 +190,7 @@ fn a_carving_obstacle_across_a_corridor_leaves_no_path_and_removal_restores_it()
     let mut nav = NavMesh3D::bake(&[corridor()], NavBakeSettings::default().with_carving(true)).unwrap();
     let (a, b) = (vec3(-15.0, 0.0, 0.0), vec3(15.0, 0.0, 0.0));
     assert!(nav.find_path(a, b).is_ok());
-    let mut wall = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 1.0, 3.0));
+    let mut wall = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(1.0, 2.0, 6.0));
     wall.carve = true;
     nav.set_obstacles(&[wall]);
     for _ in 0..100 {
@@ -216,7 +216,7 @@ fn a_carving_obstacle_across_a_corridor_leaves_no_path_and_removal_restores_it()
 fn an_agent_stands_still_when_a_carving_obstacle_cuts_its_corridor() {
     fn drop_wall(ctx: &mut Ctx) {
         if ctx.world.query::<&NavObstacle3D>().iter().next().is_none() {
-            let mut wall = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 1.0, 3.0));
+            let mut wall = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(1.0, 2.0, 6.0));
             wall.carve = true;
             ctx.world.spawn((wall,));
         }

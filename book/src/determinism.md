@@ -136,7 +136,7 @@ assert_ne!(world_hash(world), before);
   | Component | Left out | In |
   |---|---|---|
   | `Animation` | `time`, and the image and region it gives its `Sprite` | sheet, frames, `fps`, `looping` |
-  | `AsepriteAnimation` | the same | atlas, tag, layer |
+  | `SpriteAnimator` | which clip it has come to and how far, and the same | file, layer, the clip the game asked for, `speed` |
   | 2D `Skeleton`, unless it is `manual` | time, the graph's state and triggers | the clip the game asked for, parameters, skin, attachments, look |
   | `CharacterAnimator` | how far its clips are, and what plays once | file, the clip that loops, speeds, events, fade, root motion |
 

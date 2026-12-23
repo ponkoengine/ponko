@@ -50,27 +50,33 @@ fn aseprite_tags_use_authored_frame_lengths_and_directions_per_layer() {
         let atlas = ctx.gfx.load_aseprite("hero.json", true);
         assert_eq!(atlas.layers(), ["Body", "Hat"]);
         assert_eq!(atlas.frame_duration(1), Some(140));
+        let clips = |layer| SpriteClips::aseprite(&atlas, Some(layer));
         assert_ne!(atlas.sprite(0, Some("Body")), atlas.sprite(0, Some("Hat")));
         assert!(
             atlas.sprite(1, Some("Hat")).is_some(),
             "blank cels have a transparent atlas slot"
         );
-        let bounce = atlas.animation("Bounce", Some("Hat")).unwrap();
         for (seconds, frame) in [(0.059, 0), (0.060, 1), (0.200, 2), (0.400, 1), (0.541, 0), (5.0, 0)] {
             assert_eq!(
-                bounce.sprite_at(seconds),
+                clips("Hat").sprite_at("Bounce", seconds),
                 atlas.sprite(frame, Some("Hat")),
                 "time {seconds}"
             );
         }
-        let bounce_once = atlas.animation("BounceOnce", Some("Body")).unwrap();
-        assert_eq!(bounce_once.sprite_at(5.0), atlas.sprite(2, Some("Body")));
-        let back = atlas.animation("Back", Some("Body")).unwrap();
-        assert_eq!(back.sprite_at(0.0), atlas.sprite(2, Some("Body")));
-        assert_eq!(back.sprite_at(0.200), atlas.sprite(1, Some("Body")));
-        let reverse_bounce = atlas.animation("ReverseBounce", Some("Body")).unwrap();
-        assert_eq!(reverse_bounce.sprite_at(0.350), atlas.sprite(0, Some("Body")));
-        assert_eq!(reverse_bounce.sprite_at(0.410), atlas.sprite(1, Some("Body")));
+        assert_eq!(
+            clips("Body").sprite_at("BounceOnce", 5.0),
+            atlas.sprite(2, Some("Body"))
+        );
+        assert_eq!(clips("Body").sprite_at("Back", 0.0), atlas.sprite(2, Some("Body")));
+        assert_eq!(clips("Body").sprite_at("Back", 0.200), atlas.sprite(1, Some("Body")));
+        assert_eq!(
+            clips("Body").sprite_at("ReverseBounce", 0.350),
+            atlas.sprite(0, Some("Body"))
+        );
+        assert_eq!(
+            clips("Body").sprite_at("ReverseBounce", 0.410),
+            atlas.sprite(1, Some("Body"))
+        );
         assert_eq!(atlas.slice("Hitbox", 1).unwrap().pivot, Some(IVec2::new(0, 1)));
         assert_eq!(atlas.slice("Hitbox", 2).unwrap().bounds.size(), vec2(2., 1.));
         assert!(atlas.slice("Missing", 2).is_none());
@@ -103,7 +109,7 @@ fn aseprite_hot_reload_updates_existing_playback_and_keeps_last_good_export() {
     std::fs::write(&json, COMPOSITE).unwrap();
     std::fs::write(&image, png()).unwrap();
     let name = json.to_str().unwrap().to_owned();
-    let state = Arc::new(Mutex::new(None::<ponko::aseprite::AsepriteAnimation>));
+    let state = Arc::new(Mutex::new(None::<SpriteClips>));
     let animation = state.clone();
     let asset_name = name.clone();
     Game::new("aseprite", 1, 1)
@@ -114,17 +120,17 @@ fn aseprite_hot_reload_updates_existing_playback_and_keeps_last_good_export() {
             let playback = current.as_ref().unwrap();
             match ctx.time.sim_tick() {
                 1 => {
-                    assert_eq!(playback.sprite_at(0.09), playback.sprite_at(0.0));
+                    assert_eq!(playback.sprite_at("Run", 0.09), playback.sprite_at("Run", 0.0));
                     common::reload::rewrite(&json, COMPOSITE.replace("\"duration\":100", "\"duration\":25"));
                 }
                 2 => {
                     assert!(ctx.assets.reloaded_files().contains(&asset_name));
-                    assert_ne!(playback.sprite_at(0.09), playback.sprite_at(0.0));
+                    assert_ne!(playback.sprite_at("Run", 0.09), playback.sprite_at("Run", 0.0));
                     common::reload::rewrite(&image, b"bad PNG");
                 }
                 3 => {
                     assert!(ctx.assets.reloaded_files().is_empty());
-                    assert_ne!(playback.sprite_at(0.09), playback.sprite_at(0.0));
+                    assert_ne!(playback.sprite_at("Run", 0.09), playback.sprite_at("Run", 0.0));
                     let mut changed = png();
                     changed.extend_from_slice(&[0; 32]);
                     common::reload::rewrite(&image, changed);
@@ -138,14 +144,13 @@ fn aseprite_hot_reload_updates_existing_playback_and_keeps_last_good_export() {
         })
         .run_headless_with(5, |ctx| {
             let atlas = ctx.gfx.load_aseprite(&name, false);
-            *state.lock().unwrap() = Some(atlas.animation("Run", None).unwrap());
+            *state.lock().unwrap() = Some(SpriteClips::aseprite(&atlas, None));
         });
     std::fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]
 fn builtin_sprite_animation_uses_aseprite_timing_and_retains_sprite_style() {
-    use ponko::aseprite::AsepriteAnimation;
     use ponko::d2::Sprite;
 
     Game::new("aseprite", 1, 1).run_headless_with(0, |ctx| {
@@ -156,9 +161,10 @@ fn builtin_sprite_animation_uses_aseprite_timing_and_retains_sprite_style() {
         );
         let atlas = ctx.gfx.load_aseprite("hero.json", false);
         let first = atlas.sprite(0, None).unwrap().with_z(5.0).with_pivot(vec2(0.25, 0.75));
-        let entity = ctx.world.spawn((first, atlas.animation("Run", None).unwrap()));
-        ctx.world.get_mut::<AsepriteAnimation>(entity).unwrap().time = 0.10;
-        ponko::systems::animate_sprites(ctx);
+        let entity = ctx
+            .world
+            .spawn((first, SpriteAnimator::new(SpriteClips::aseprite(&atlas, None), "Run")));
+        ponko::systems::advance_sprites(ctx, 0.10);
         let shown = ctx.world.get::<Sprite>(entity).unwrap();
         assert_eq!(shown.region, atlas.sprite(1, None).unwrap().region);
         assert_eq!((shown.z, shown.pivot), (first.z, first.pivot));
@@ -204,7 +210,7 @@ fn loose_aseprite_edits_refresh_live_playback_without_an_export() {
     std::fs::write(&path, source).unwrap();
     let path_str = path.to_str().unwrap().to_owned();
     let reload_path = path_str.clone();
-    let playback = Arc::new(Mutex::new(None::<ponko::aseprite::AsepriteAnimation>));
+    let playback = Arc::new(Mutex::new(None::<SpriteClips>));
     let running = playback.clone();
     let reloaded = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let observed = reloaded.clone();
@@ -215,7 +221,7 @@ fn loose_aseprite_edits_refresh_live_playback_without_an_export() {
             let state = running.lock().unwrap();
             let clip = state.as_ref().unwrap();
             if ctx.time.sim_tick() == 0 {
-                assert_eq!(clip.sprite_at(0.08), clip.sprite_at(0.0));
+                assert_eq!(clip.sprite_at("Walk", 0.08), clip.sprite_at("Walk", 0.0));
                 let mut edited = source.to_vec();
                 edited[136..138].copy_from_slice(&25u16.to_le_bytes());
                 // Change the file size as well so coarse filesystem stamps
@@ -228,14 +234,14 @@ fn loose_aseprite_edits_refresh_live_playback_without_an_export() {
                 edited[6..8].copy_from_slice(&4u16.to_le_bytes());
                 std::fs::write(&path, edited).unwrap();
             } else if ctx.assets.reloaded_files().contains(&reload_path) {
-                assert_ne!(clip.sprite_at(0.08), clip.sprite_at(0.0));
+                assert_ne!(clip.sprite_at("Walk", 0.08), clip.sprite_at("Walk", 0.0));
                 observed.store(true, std::sync::atomic::Ordering::Relaxed);
             }
         })
         .run_headless_with(2, |ctx| {
             let atlas = ctx.gfx.try_load_aseprite(&path_str, false).unwrap();
             assert_eq!(atlas.frame_count(), 3);
-            *playback.lock().unwrap() = Some(atlas.animation("Walk", None).unwrap());
+            *playback.lock().unwrap() = Some(SpriteClips::aseprite(&atlas, None));
         });
     assert!(reloaded.load(std::sync::atomic::Ordering::Relaxed));
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);

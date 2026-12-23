@@ -294,7 +294,7 @@ mod tests {
         let (some, all): (Vec<&str>, Vec<&str>) = names.partition(|name| ponko::reflect::feature_of(name).is_some());
         assert!(some.contains(&"Collider") && some.contains(&"Transform3D"));
         // What an engine without features has.
-        const EVERY: [&str; 25] = [
+        const EVERY: [&str; 29] = [
             "Animation",
             "Attached",
             "Blackboard",
@@ -305,6 +305,7 @@ mod tests {
             "Disabled",
             "EntityName",
             "Hidden",
+            "Lifetime",
             "MovingPlatform",
             "Occluder2D",
             "ParticleEmitter2D",
@@ -318,8 +319,11 @@ mod tests {
             "SmoothMotion",
             "SpotLight2D",
             "Sprite",
+            "SpriteAnimator",
             "SpriteMaterial",
             "Transform2D",
+            "Usable",
+            "Uses",
         ];
         let forgotten: Vec<&&str> = all.iter().filter(|name| !EVERY.contains(name)).collect();
         assert!(

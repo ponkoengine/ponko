@@ -31,7 +31,7 @@ pub enum PonkoParticleShape2D {
     PONKO_PARTICLES2D_CIRCLE,
     /// The origin, moving up to `shape_size.x` radians away from up.
     PONKO_PARTICLES2D_CONE,
-    /// Inside a rectangle with half extents `shape_size`, moving up.
+    /// Inside a rectangle of `shape_size`, moving up.
     PONKO_PARTICLES2D_RECT,
 }
 
@@ -63,7 +63,7 @@ pub struct PonkoParticleSettings2D {
     pub speed_max: f32,
     /// A `PonkoParticleShape2D`. Default point.
     pub shape: u32,
-    /// Circle radius (x), cone half angle (x) or rectangle half extents.
+    /// Circle radius (x), cone half angle (x) or rectangle size.
     pub shape_size: PonkoVec2,
     /// Acceleration, pixels per second squared (y down). Default (0, 200).
     pub gravity: PonkoVec2,
@@ -205,7 +205,7 @@ unsafe fn settings_from_c(s: &PonkoParticleSettings2D) -> Result<ParticleSetting
         1 => ParticleShape::Circle { radius: size.x },
         2 => ParticleShape::Cone { angle: size.x },
         3 => ParticleShape::Rect {
-            half_extents: to_c::<_, Vec2>(size),
+            size: to_c::<_, Vec2>(size),
         },
         _ => return Err(invalid("unknown particle shape")),
     };

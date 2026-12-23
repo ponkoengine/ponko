@@ -300,7 +300,7 @@ fn a_point_light_fades_from_its_center_to_dark_at_its_radius() {
     world.spawn(point(
         Vec2::new(32.0, 32.0),
         PointLight2D {
-            radius: 20.0,
+            range: 20.0,
             falloff: 1.0,
             ..Default::default()
         },
@@ -324,7 +324,7 @@ fn a_point_light_fades_from_its_center_to_dark_at_its_radius() {
     bright.spawn(point(
         Vec2::new(32.0, 32.0),
         PointLight2D {
-            radius: 20.0,
+            range: 20.0,
             falloff: 1.0,
             intensity: 2.0,
             ..Default::default()
@@ -342,7 +342,7 @@ fn an_occluder_shadows_the_far_side_from_the_light_only() {
         world.spawn(point(
             Vec2::new(12.0, 32.0),
             PointLight2D {
-                radius: 64.0,
+                range: 64.0,
                 falloff: 0.5,
                 shadows,
                 ..Default::default()
@@ -375,7 +375,7 @@ fn hundreds_of_shadowed_lights_each_keep_their_shadow() {
         many.spawn(point(
             Vec2::new(12.0, 32.0),
             PointLight2D {
-                radius: 64.0,
+                range: 64.0,
                 falloff: 0.5,
                 intensity: 1.0 / 300.0,
                 shadows: true,
@@ -393,7 +393,7 @@ fn hundreds_of_shadowed_lights_each_keep_their_shadow() {
     one.spawn(point(
         Vec2::new(12.0, 32.0),
         PointLight2D {
-            radius: 64.0,
+            range: 64.0,
             falloff: 0.5,
             shadows: true,
             ..Default::default()
@@ -414,8 +414,8 @@ fn a_spot_light_lights_only_inside_its_cone() {
     world.spawn((
         t,
         SpotLight2D {
-            radius: 64.0,
-            angle: 0.3,
+            range: 64.0,
+            outer_angle: 0.3,
             softness: 0.0,
             falloff: 0.5,
             ..Default::default()
@@ -468,7 +468,7 @@ fn normal_maps_light_the_side_facing_the_light_and_turn_with_the_sprite() {
         world.spawn(point(
             Vec2::new(32.0, 32.0),
             PointLight2D {
-                radius: 64.0,
+                range: 64.0,
                 falloff: 0.0,
                 height: 8.0,
                 ..Default::default()

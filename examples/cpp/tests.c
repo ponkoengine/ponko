@@ -323,9 +323,9 @@ static void setup(PonkoCtx* ctx, void* user) {
 
     CHECK(ponko_ctx_set_nav_avoidance(ctx, e, true, 2, 3.6f) == PONKO_NOT_FOUND);
     CHECK(ponko_ctx_set_nav_agent(ctx, e, 3, 0.3f, 10) == PONKO_OK);
-    PonkoVec3 center = {0, 1, 0}, half = {1, 1, 1};
+    PonkoVec3 center = {0, 1, 0}, size = {2, 2, 2};
     CHECK(!ponko_nav_bake_settings_default().carving && ponko_nav_bake_settings_default().tile_size == 40);
-    CHECK(ponko_ctx_set_nav_carve_obstacle(ctx, e, center, half) == PONKO_OK);
+    CHECK(ponko_ctx_set_nav_carve_obstacle(ctx, e, center, size) == PONKO_OK);
     size_t steps = 0; bool pending = false;
     CHECK(ponko_ctx_navmesh_update_carving(ctx, 0, &steps, &pending) == PONKO_INVALID_ARGUMENT);
     CHECK(ponko_ctx_set_nav_avoidance(ctx, e, true, 2, 3.6f) == PONKO_OK);
@@ -3346,7 +3346,7 @@ static void states(void) {
 static void camera_rigs_setup(PonkoCtx* ctx, void* user) {
     (void)user;
     PonkoFollowCamera2D follow = {.struct_size = sizeof follow, .version = PONKO_FOLLOW_CAMERA2D_VERSION};
-    CHECK(ponko_follow_camera2d_defaults(&follow) == PONKO_OK && follow.smooth_time > 0);
+    CHECK(ponko_follow_camera2d_defaults(&follow) == PONKO_OK && follow.smoothing > 0);
     follow.look_ahead = (PonkoVec2){32, 0};
     CHECK(ponko_follow_camera2d_update(&follow, ctx, (PonkoVec2){500, 300}, 1.0f / 60) == PONKO_OK);
     CHECK(follow.started);

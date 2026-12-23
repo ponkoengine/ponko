@@ -131,7 +131,8 @@ fn alone_the_saved_hero_is_there_once_and_walks_on() {
 }
 
 /// Jo plays with the host, who saves and loads; Mo joins afterwards. Then
-/// the host goes on from the save in a new game, and Jo comes back to it.
+/// the host goes on from the save in a new game. Somebody else comes to it
+/// as "Jo", and Jo under another name: each is who they are.
 #[test]
 fn everybody_goes_on_from_the_hosts_save() {
     let dir = saves("net_saves_together");
@@ -178,8 +179,10 @@ fn everybody_goes_on_from_the_hosts_save() {
     let to = format!("127.0.0.1:{}", ports.recv().unwrap());
     let (walked, walks) = mpsc::channel::<()>();
     let (finish, finished) = mpsc::channel::<()>();
+    // Each on a computer of their own.
+    let jos = saves("net_saves_jo");
     let jo = {
-        let (to, dir) = (to.clone(), dir.clone());
+        let (to, dir) = (to.clone(), jos.clone());
         thread::spawn(move || {
             let begun = Instant::now();
             let (mut levels, mut from) = (0, None);
@@ -207,7 +210,7 @@ fn everybody_goes_on_from_the_hosts_save() {
     };
     walks.recv_timeout(Duration::from_secs(60)).unwrap();
     let begun = Instant::now();
-    game(&dir)
+    game(&saves("net_saves_mo"))
         .setup(move |ctx: &mut Ctx| ctx.net.join(&to, "Mo").unwrap())
         .sim_system(move |ctx: &mut Ctx| {
             assert!(begun.elapsed() < Duration::from_secs(60), "{:?}", ctx.net.status());
@@ -244,8 +247,8 @@ fn everybody_goes_on_from_the_hosts_save() {
                         assert_eq!(asleep.iter().count(), 1, "Jo's waits for them");
                     }
                     if walks.try_recv().is_ok() {
-                        assert_eq!(heroes(ctx).len(), 2);
-                        assert!(ctx.world.resource::<Asked>().0.is_empty(), "both had one");
+                        assert_eq!(heroes(ctx).len(), 3);
+                        assert_eq!(ctx.world.resource::<Asked>().0, ["Jo"], "the others had one");
                         ctx.quit();
                     }
                 })
@@ -253,16 +256,37 @@ fn everybody_goes_on_from_the_hosts_save() {
         })
     };
     let to = format!("127.0.0.1:{}", ports.recv().unwrap());
+    let (stays, gone) = mpsc::channel::<()>();
+    let (came, comes) = mpsc::channel();
+    let somebody = {
+        let to = to.clone();
+        thread::spawn(move || {
+            let begun = Instant::now();
+            game(&saves("net_saves_somebody"))
+                .setup(move |ctx: &mut Ctx| ctx.net.join(&to, "Jo").unwrap())
+                .sim_system(move |ctx: &mut Ctx| {
+                    assert!(begun.elapsed() < Duration::from_secs(60), "{:?}", ctx.net.status());
+                    if my_hero(ctx).0.is_some() {
+                        let _ = came.send(());
+                    }
+                    if gone.try_recv() == Err(TryRecvError::Disconnected) {
+                        ctx.quit();
+                    }
+                })
+                .run_headless(60_000);
+        })
+    };
+    comes.recv_timeout(Duration::from_secs(60)).unwrap();
     let begun = Instant::now();
     let (mut from, mut told) = (None, false);
-    game(&dir)
-        .setup(move |ctx: &mut Ctx| ctx.net.join(&to, "Jo").unwrap())
+    game(&jos)
+        .setup(move |ctx: &mut Ctx| ctx.net.join(&to, "Captain").unwrap())
         .sim_system(move |ctx: &mut Ctx| {
             assert!(begun.elapsed() < Duration::from_secs(60), "{:?}", ctx.net.status());
             if held.try_recv() == Err(TryRecvError::Disconnected) {
                 ctx.quit(); // the host has seen enough
             }
-            let (Some(steps), 2) = my_hero(ctx) else { return };
+            let (Some(steps), 3) = my_hero(ctx) else { return };
             let from = *from.get_or_insert(steps);
             assert!(from > 5, "as far as they had come: {from}");
             if steps > from + 5 && !told {
@@ -271,5 +295,7 @@ fn everybody_goes_on_from_the_hosts_save() {
             }
         })
         .run_headless(60_000);
+    drop(stays);
+    somebody.join().unwrap();
     hosting.join().unwrap();
 }

@@ -69,7 +69,7 @@ mod window {
         // A first, headless run saves the window far off the screen; the
         // real run restores that, so its window is made there.
         Game::new(TITLE, 520, 460).data_dir(&dir).run_headless_with(0, |ctx| {
-            ctx.window.set_position(OFFSCREEN).unwrap();
+            ctx.window.set_physical_position(OFFSCREEN).unwrap();
             ctx.window.save_settings(&mut ctx.storage).unwrap();
         });
         thread_local! {

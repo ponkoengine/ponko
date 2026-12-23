@@ -143,5 +143,5 @@ ParticleSettings2D.color_over_life  color_keys           # same
 
 struct WindowSettings WindowSettings src/window.rs PonkoWindowPropertiesEx,PonkoWindowModeEx
 WindowSettings.mode ponko_ctx_window_set_mode_ex # fullscreen choice has its own versioned descriptor
-WindowSettings.position ponko_ctx_window_set_position # integer physical desktop coordinates
+WindowSettings.physical_position ponko_ctx_window_set_physical_position # integer physical desktop coordinates
 WindowSettings.title ponko_ctx_window_set_title # copied UTF-8 title

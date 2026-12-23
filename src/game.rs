@@ -884,7 +884,12 @@ fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a Sys
     let renderer = ctx.gfx.frame3d.changes_seen(&ctx.world);
     #[cfg(not(feature = "3d"))]
     let renderer: Option<ponko_ecs::Tick> = None;
-    if let Some(oldest) = systems.into_iter().chain(replication).min() {
+    // And the 3D physics step, whose own run ends after it has read them.
+    #[cfg(feature = "physics3d")]
+    let physics = ctx.physics3d.changes_seen();
+    #[cfg(not(feature = "physics3d"))]
+    let physics: Option<ponko_ecs::Tick> = None;
+    if let Some(oldest) = systems.into_iter().chain(replication).chain(physics).min() {
         ctx.world
             .forget_removed(renderer.map_or(oldest, |seen| seen.min(oldest)));
     }
@@ -3433,7 +3438,8 @@ impl Game {
     fn run_systems_within(&mut self, ctx: &mut Ctx, fixed_steps: u32, max_sim_time: Duration) {
         self.ensure_schedule();
         let now = ctx.time.elapsed();
-        ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+        ctx.net
+            .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
         ctx.enter_level();
         ctx.dress_replicas();
         ctx.frame_begin_services();
@@ -4099,7 +4105,8 @@ impl Game {
             // Messages are polled every pass: while paused, and while
             // lockstep waits for inputs.
             let now = ctx.time.elapsed();
-            ctx.net.begin_frame(now, &mut ctx.world, &mut ctx.events);
+            ctx.net
+                .begin_frame(now, &mut ctx.world, &mut ctx.events, &mut ctx.storage);
             ctx.enter_level();
             ctx.dress_replicas();
             if let Some(control) = &control {
