@@ -128,11 +128,14 @@ struct Rate {
 }
 
 /// Something that happens at a point of a clip.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(ponko_macros::Describe, Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct ClipEvent {
+    /// The clip it happens in.
     clip: String,
-    /// From 0, its start, to 1.
+    /// Where in the clip: 0 is its start, 1 its end.
+    #[field(range = 0.0..=1.0)]
     at: f32,
+    /// The name the game hears, such as `step`.
     event: String,
 }
 
@@ -818,23 +821,36 @@ impl PlayOnce<'_> {
 }
 
 /// A [`CharacterAnimator`] in a file.
-#[derive(Serialize, Deserialize)]
+#[derive(ponko_macros::Describe, Serialize, Deserialize)]
 struct Saved {
+    /// The character's model, with its skeleton.
+    #[field(asset = "model")]
     file: String,
+    /// More models of the same skeleton, for the clips in them.
+    #[field(asset = "model")]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     clips: Vec<String>,
+    /// The clip that loops. Empty plays `idle`, or the file's first.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     play: String,
+    /// How far into the clip it is.
     #[serde(default)]
+    #[field(unit = "s")]
     time: f64,
+    /// Clips that play once over the one that loops, the latest last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     once: Vec<SavedOnce>,
+    /// How fast clips play, by their names: 1 is as they were made.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     speeds: Vec<(String, f32)>,
+    /// What the game hears at points of the clips, such as footsteps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     events: Vec<ClipEvent>,
+    /// How long a change of clips takes.
     #[serde(default = "default_fade")]
+    #[field(range = 0.0..=1.0, unit = "s")]
     fade: f32,
+    /// Whether the clips move the character, instead of the game.
     #[serde(default)]
     root_motion: bool,
 }
@@ -843,16 +859,24 @@ fn default_fade() -> f32 {
     FADE
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(ponko_macros::Describe, Serialize, Deserialize)]
 struct SavedOnce {
+    /// The clip.
     play: String,
+    /// The joint it is limited to, with everything below; none moves the
+    /// whole body.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     only: Option<String>,
+    /// Whether it stays on its last frame instead of giving way.
     #[serde(default)]
     hold: bool,
+    /// How far into the clip it is.
     #[serde(default)]
+    #[field(unit = "s")]
     time: f64,
+    /// How much of it shows over the clip below.
     #[serde(default)]
+    #[field(range = 0.0..=1.0)]
     weight: f32,
 }
 

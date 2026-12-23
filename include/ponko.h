@@ -170,6 +170,8 @@
 
 #define PONKO_MAX_GAMEPADS 8
 
+#define PONKO_LEVEL_OPTIONS_EX_VERSION 1
+
 #define PONKO_LEVEL_SHAPE_RECT 0
 
 #define PONKO_LEVEL_SHAPE_ELLIPSE 1
@@ -2466,12 +2468,23 @@ typedef struct PonkoLevelOptions {
   size_t prefab_count;
   const char *const *solid;
   size_t solid_count;
-  const char *const *one_way;
-  size_t one_way_count;
   const char *level;
   bool no_colliders;
   float z;
 } PonkoLevelOptions;
+
+typedef struct PonkoLevelOptionsEx {
+  uint32_t struct_size;
+  uint32_t version;
+  const struct PonkoLevelOptions *level;
+  const char *const *one_way;
+  size_t one_way_count;
+  bool without_saved_objects;
+  bool at_world_position;
+  const char *const *classes;
+  const char *const *components;
+  size_t mapping_count;
+} PonkoLevelOptionsEx;
 
 typedef struct PonkoLdtkOptions {
   const struct PonkoLevelOptions *level;
@@ -2970,6 +2983,19 @@ typedef struct PonkoField {
   size_t offset;
 } PonkoField;
 
+typedef struct PonkoFieldNotes {
+  const char *help;
+  const char *unit;
+  const char *asset;
+  const char *handle;
+  double min;
+  double max;
+  bool limit;
+  bool angle;
+  bool layers;
+  bool read_only;
+} PonkoFieldNotes;
+
 typedef struct PonkoUpdateStamp {
   uint16_t epoch;
   uint16_t seq;
@@ -3033,6 +3059,7 @@ typedef struct PonkoReplicated {
   uint64_t owner;
   float priority;
   bool global;
+  bool stays;
 } PonkoReplicated;
 
 typedef struct PonkoReplicatedField {
@@ -6995,6 +7022,12 @@ enum PonkoStatus ponko_ctx_spawn_level(struct PonkoCtx *ctx,
                                        const struct PonkoLevelOptions *options,
                                        uint64_t *out_root);
 
+enum PonkoStatus ponko_ctx_spawn_level_ex(struct PonkoCtx *ctx,
+                                          const char *path,
+                                          struct PonkoVec2 at,
+                                          const struct PonkoLevelOptionsEx *options,
+                                          uint64_t *out_root);
+
 enum PonkoStatus ponko_ctx_spawn_ldtk_level(struct PonkoCtx *ctx,
                                             const char *path,
                                             struct PonkoVec2 at,
@@ -8128,6 +8161,17 @@ enum PonkoStatus ponko_world_hash(struct PonkoWorld *world, uint64_t *out_hash);
 
 enum PonkoStatus ponko_world_load(struct PonkoWorld *world, const char *json);
 
+enum PonkoStatus ponko_component_set_default(struct PonkoWorld *world,
+                                             uint32_t component_id,
+                                             const void *value);
+
+enum PonkoStatus ponko_world_describe_field(struct PonkoWorld *world,
+                                            const char *name,
+                                            const char *field,
+                                            const struct PonkoFieldNotes *notes);
+
+enum PonkoStatus ponko_ctx_write_schema(const struct PonkoCtx *ctx, const char *path);
+
 enum PonkoStatus ponko_world_describe_component(struct PonkoWorld *world,
                                                 const char *name,
                                                 const char *schema);
@@ -8281,6 +8325,10 @@ enum PonkoStatus ponko_ctx_replication(struct PonkoCtx *ctx,
 enum PonkoStatus ponko_ctx_replicate(struct PonkoCtx *ctx,
                                      uint64_t entity,
                                      const struct PonkoReplicated *how);
+
+enum PonkoStatus ponko_ctx_replicated(struct PonkoCtx *ctx,
+                                      uint64_t entity,
+                                      struct PonkoReplicated *out_how);
 
 enum PonkoStatus ponko_ctx_replication_status(struct PonkoCtx *ctx,
                                               struct PonkoReplicationStatus *out_status);

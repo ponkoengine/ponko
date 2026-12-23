@@ -107,8 +107,12 @@ pub struct PlayerJoined {
     pub name: String,
 }
 
-/// Event: a player left the game or lost the connection. What they owned is
-/// gone already, unless it [stays](super::Replicated::stays).
+/// Event: a player left the game or lost the connection.
+///
+/// On the server, what was made for them ([`Replicated::owned_by`](super::Replicated::owned_by))
+/// is still there while the simulation systems run, and goes at the end of
+/// the tick. What is attached to it then goes too, so a system that reads
+/// this event can put down what they carried.
 ///
 /// ```
 /// use ponko::net::PlayerLeft;

@@ -130,6 +130,9 @@ impl ReplicateField for NetId {
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct Replicated {
     owner: Option<PeerId>,
+    /// Whom it was made for: it goes when they do, and comes back to them
+    /// from whoever it was handed to.
+    made_for: Option<PeerId>,
     priority: f32,
     global: bool,
     stays: bool,
@@ -150,6 +153,7 @@ impl Replicated {
     pub const fn new() -> Self {
         Self {
             owner: None,
+            made_for: None,
             priority: 1.0,
             global: false,
             stays: false,
@@ -158,15 +162,17 @@ impl Replicated {
         }
     }
 
-    /// An entity `peer` owns: that client's input moves it
+    /// An entity made for `peer`, who owns it: that client's input moves it
     /// ([`Replication::predicted`]), it is sent to that client in every
     /// packet whatever the budget, and the client sees it as
     /// [`Replica::is_mine`]. [`PeerId::HOST`] is the host's own player.
     /// When the player leaves it goes too, unless it [`stays`](Self::stays).
+    /// What they were only handed ([`set_owner`](Self::set_owner)) doesn't.
     #[must_use]
     pub const fn owned_by(peer: PeerId) -> Self {
         Self {
             owner: Some(peer),
+            made_for: Some(peer),
             ..Self::new()
         }
     }
@@ -196,6 +202,30 @@ impl Replicated {
         self
     }
 
+    /// Whether it [`stays`](Self::stays) its owner's while they are away.
+    #[must_use]
+    pub const fn will_stay(&self) -> bool {
+        self.stays
+    }
+
+    /// [`stays`](Self::stays), or not, for an entity that is there already.
+    ///
+    /// ```
+    /// use ponko::net::{PeerId, Replicated};
+    /// use ponko::prelude::*;
+    /// /// The boat waits for its captain, also while they are away.
+    /// fn take_the_helm(ctx: &mut Ctx, boat: Entity, captain: PeerId) {
+    ///     if let Some(mark) = ctx.world.get_mut::<Replicated>(boat) {
+    ///         mark.set_owner(Some(captain));
+    ///         mark.set_stays(true);
+    ///     }
+    /// }
+    /// # let _ = take_the_helm;
+    /// ```
+    pub fn set_stays(&mut self, stays: bool) {
+        self.stays = stays;
+    }
+
     /// Who owns it.
     #[must_use]
     pub const fn owner(&self) -> Option<PeerId> {
@@ -205,6 +235,11 @@ impl Replicated {
     /// Hands the entity to another owner (or back to the server with
     /// `None`). Clients see a new authority epoch ([`Replica::epoch`]), so
     /// the old owner's predictions are dropped.
+    ///
+    /// When the new owner leaves, the entity goes back to the player it was
+    /// made for ([`owned_by`](Self::owned_by)) if they are in the game, else
+    /// to the server: the car, the key or the boat of a level is never lost
+    /// with a player. If it [`stays`](Self::stays), it waits for them instead.
     pub fn set_owner(&mut self, owner: Option<PeerId>) {
         self.owner = owner;
     }
@@ -619,6 +654,8 @@ struct Inner {
     past: Option<f64>,
     /// The session ended ([`Replication::end_session`]).
     over: bool,
+    /// Server: players who left in this tick.
+    leaving: Vec<PeerId>,
     server: server::Server,
     client: client::Client,
     outbox: Vec<(Target, u16, u64, Vec<u8>)>,
@@ -682,6 +719,7 @@ impl Inner {
             role: ReplicationRole::Off,
             past: None,
             over: false,
+            leaving: Vec::new(),
             server: server::Server::default(),
             client: client::Client::default(),
             outbox: Vec::new(),
@@ -808,6 +846,7 @@ impl Inner {
         self.drawn_at = 0.0;
         self.outbox.clear();
         self.inbox.clear();
+        self.leaving.clear();
         self.hash = self.schema_hash();
         self.role = role;
         self.over = false;
@@ -845,7 +884,7 @@ impl Inner {
 
     // Server.
 
-    fn server_begin(&mut self, endpoint: Option<&mut NetMessages>, world: &mut World, events: &mut Events) {
+    fn server_begin(&mut self, endpoint: Option<&mut NetMessages>, events: &mut Events) {
         self.time.ticks += 1.0 / self.hz.max(1.0);
         if let Some(m) = endpoint {
             self.time.clock = m.clock().as_secs_f64();
@@ -865,11 +904,8 @@ impl Inner {
                     i.forget(peer);
                 }
             }
-            if !gone.is_empty() {
-                despawn_replicated(world, &mut self.looks.gone, |r| {
-                    !r.stays && r.owner.is_some_and(|o| gone.contains(&o))
-                });
-            }
+            // At the end of the tick, after the game has read `PlayerLeft`.
+            self.leaving.extend(gone);
             for i in 0..self.peers.len() {
                 let peer = self.peers[i];
                 if let Some(link) = m.link_of(peer)
@@ -950,7 +986,25 @@ impl Inner {
         }
     }
 
+    /// Players left: what was made for them goes, what they were handed goes
+    /// back.
+    fn let_go(&mut self, world: &mut World) {
+        let leaving = std::mem::take(&mut self.leaving);
+        if leaving.is_empty() {
+            return;
+        }
+        let left = |r: &Replicated| !r.stays && r.owner.is_some_and(|o| leaving.contains(&o));
+        despawn_replicated(world, &mut self.looks.gone, |r| left(r) && r.owner == r.made_for);
+        let there = |p: &PeerId| *p == PeerId::HOST || self.server.clients.contains_key(p);
+        world.query::<&mut Replicated>().include_disabled().for_each(|r| {
+            if left(r) && r.owner != r.made_for {
+                r.owner = r.made_for.filter(there);
+            }
+        });
+    }
+
     fn server_end(&mut self, endpoint: Option<&mut NetMessages>, world: &mut World) {
+        self.let_go(world);
         self.server.refresh(world, &mut self.looks.arrived);
         if let Some(inputs) = &mut self.inputs {
             inputs.server_tick(world, self.server.owned(), self.time, self.hz.max(1.0));
@@ -2039,7 +2093,7 @@ impl Replication {
                 inner.local_time = tick as f64 / hz;
                 inner.client_begin(m, world, events);
             }
-            (ReplicationRole::Server, endpoint) => inner.server_begin(endpoint, world, events),
+            (ReplicationRole::Server, endpoint) => inner.server_begin(endpoint, events),
             _ => {}
         }
     }

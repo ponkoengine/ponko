@@ -32,6 +32,10 @@ pub struct Pcm {
     pub bits: u32,
     /// The samples, interleaved, signed.
     pub samples: Vec<i32>,
+    /// The first forward loop of the file's `smpl` chunk: its first sample,
+    /// and the one after its last. [`encode`] keeps it in the tags
+    /// `LOOPSTART` and `LOOPEND`, which the engine reads as the same loop.
+    pub loop_points: Option<(u64, u64)>,
 }
 
 /// The integer PCM samples of a WAV file, or `None` when it is not one the
@@ -88,12 +92,35 @@ pub fn read_wav(bytes: &[u8]) -> Result<Option<Pcm>, String> {
                 channels,
                 bits,
                 samples,
+                loop_points: smpl_loop(bytes),
             }));
         }
         // Chunks are padded to an even length.
         at = end + (len & 1);
     }
     Err("it has no data chunk".into())
+}
+
+/// The first forward loop in the `smpl` chunk of a WAV file, read as the
+/// engine reads it (`src/audio/loop_points.rs`).
+fn smpl_loop(bytes: &[u8]) -> Option<(u64, u64)> {
+    let field = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    let mut at = 12;
+    loop {
+        let (id, len) = (bytes.get(at..at + 4)?, field(at + 4)? as usize);
+        let body = at + 8;
+        if id == b"smpl" {
+            // 24 bytes for each loop, after 36 of the chunk's own.
+            let loops = (field(body + 28)? as usize).min(len.saturating_sub(36) / 24);
+            let first = (0..loops)
+                .map(|i| body + 36 + i * 24)
+                .find(|&one| field(one + 4) == Some(0))?;
+            let (start, last) = (u64::from(field(first + 8)?), u64::from(field(first + 12)?));
+            // The last sample is played too; a loop of one is none.
+            return Some((start, if last > start { last + 1 } else { last }));
+        }
+        at = body.checked_add(len)?.checked_add(len & 1)?;
+    }
 }
 
 /// A FLAC file of a WAV file's samples, or `None` when [`read_wav`] doesn't
@@ -426,8 +453,8 @@ pub fn encode(pcm: &Pcm) -> Vec<u8> {
     }
     let mut out = Vec::with_capacity(body.len() + 42);
     out.extend_from_slice(b"fLaC");
-    // STREAMINFO, the last metadata block.
-    out.push(0x80);
+    // STREAMINFO, the last metadata block unless there are tags.
+    out.push(if pcm.loop_points.is_some() { 0 } else { 0x80 });
     out.extend_from_slice(&[0, 0, 34]);
     let block = BLOCK.min(frames.max(16)) as u16;
     let mut info = Bits::new();
@@ -444,6 +471,21 @@ pub fn encode(pcm: &Pcm) -> Vec<u8> {
         info.put(0, 32); // MD5: not computed
     }
     out.extend_from_slice(&info.out);
+    if let Some((start, end)) = pcm.loop_points {
+        let mut tags = Vec::new();
+        let text = |tags: &mut Vec<u8>, text: &str| {
+            tags.extend_from_slice(&(text.len() as u32).to_le_bytes());
+            tags.extend_from_slice(text.as_bytes());
+        };
+        text(&mut tags, "ponko");
+        tags.extend_from_slice(&2u32.to_le_bytes());
+        text(&mut tags, &format!("LOOPSTART={start}"));
+        text(&mut tags, &format!("LOOPEND={end}"));
+        // VORBIS_COMMENT, the last block.
+        out.push(0x84);
+        out.extend_from_slice(&(tags.len() as u32).to_be_bytes()[1..]);
+        out.extend_from_slice(&tags);
+    }
     out.extend_from_slice(&body);
     out
 }
@@ -589,6 +631,40 @@ pub(crate) mod tests {
                 assert_eq!(decode(&flac, 16).2, samples, "{frames} frames");
             }
         }
+    }
+
+    /// The loop of a WAV file, its last sample part of it, is in the tags of
+    /// the FLAC file, after which the same samples follow.
+    #[test]
+    fn a_wavs_loop_points_go_into_the_flac_files_tags() {
+        let samples = tone(9_000, 1, 16);
+        let plain = wav(44_100, 1, 16, &samples);
+        let file = with_smpl(&plain, &[(1, 5, 9), (0, 1_000, 7_999), (0, 3, 4)]);
+        let flac = wav_to_flac(&file).unwrap().unwrap();
+        let has = |text: &[u8]| flac.windows(text.len()).any(|w| w == text);
+        assert!(has(b"LOOPSTART=1000") && has(b"LOOPEND=8000"), "the first forward loop");
+        assert_eq!(decode(&flac, 16).2, samples);
+        assert!(!wav_to_flac(&plain).unwrap().unwrap().windows(4).any(|w| w == b"LOOP"));
+        // A chunk cut short is no loop.
+        assert_eq!(smpl_loop(&file[..file.len() - 60]), None);
+    }
+
+    /// `wav` with a `smpl` chunk of loops (kind, first sample, last sample).
+    fn with_smpl(wav: &[u8], loops: &[(u32, u32, u32)]) -> Vec<u8> {
+        let mut out = wav.to_vec();
+        out.extend_from_slice(b"smpl");
+        out.extend_from_slice(&(36 + 24 * loops.len() as u32).to_le_bytes());
+        out.extend_from_slice(&[0; 28]);
+        out.extend_from_slice(&(loops.len() as u32).to_le_bytes());
+        out.extend_from_slice(&[0; 4]);
+        for (i, &(kind, first, last)) in loops.iter().enumerate() {
+            for field in [i as u32, kind, first, last, 0, 0] {
+                out.extend_from_slice(&field.to_le_bytes());
+            }
+        }
+        let size = out.len() as u32 - 8;
+        out[4..8].copy_from_slice(&size.to_le_bytes());
+        out
     }
 
     #[test]
