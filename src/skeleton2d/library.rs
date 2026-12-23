@@ -209,11 +209,9 @@ impl Ctx {
             }
         }
         let dt = self.time.dt();
-        self.world.query::<&mut Skeleton>().par_for_each(|s| {
-            if !s.manual {
-                s.update(dt);
-            }
-        });
+        self.world
+            .query::<(ponko_ecs::Entity, &mut Skeleton, Option<&crate::d2::Transform>)>()
+            .par_for_each(|(e, s, at)| s.follow(e, at, dt));
     }
 
     /// Advances every skeleton by `dt` on all cores, as the built-in

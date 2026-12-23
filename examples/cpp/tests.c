@@ -2197,6 +2197,10 @@ static void skeleton2d_setup(PonkoCtx* ctx, void* user) {
     CHECK(ponko_ctx_set_skeleton2d(ctx, e, "rig.json") == PONKO_OK);
     CHECK(ponko_ctx_skeleton2d_set_manual(ctx, e, true) == PONKO_OK);
     CHECK(ponko_ctx_skeleton2d_update(ctx, e, 0.0f) == PONKO_OK);
+    PonkoTransform2D here = {{0, 0}, 0, {1, 1}};
+    CHECK(ponko_ctx_skeleton2d_set_physics_movement(ctx, e, 0.5f) == PONKO_OK);
+    CHECK(ponko_ctx_skeleton2d_moved(ctx, e, here, here) == PONKO_OK);
+    CHECK(ponko_ctx_skeleton2d_reset_physics(ctx, e) == PONKO_OK);
 
     /* The state machine: names to indices once, then checked calls. */
     size_t wave = 99, speed = 99, jump = 99, state = 99;
