@@ -438,3 +438,34 @@ pub unsafe extern "C" fn ponko_ctx_net_level_loading(ctx: *mut PonkoCtx, out_rea
         )
     })
 }
+
+/// Plays the running game over a bad connection, both ways, whatever it is
+/// connected with (Rust `ctx.net.simulate_link`); null ends it. It is the
+/// link of `ponko_net_messages_loopback_link`: start from
+/// `ponko_loopback_link_defaults`. A phone is about 0.05 s of delay, 0.03 s
+/// of jitter and 0.02 lost. In a debug build `PONKO_NET_LINK=mobile` in the
+/// environment does it without code.
+/// # Safety
+/// Live ctx; `link` null or readable, its header set.
+/// ```
+/// assert_eq!(unsafe { ponko_ffi::ponko_ctx_simulate_link(std::ptr::null_mut(), std::ptr::null()) } as u32, 1);
+/// ```
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ponko_ctx_simulate_link(
+    ctx: *mut PonkoCtx,
+    link: *const crate::PonkoLoopbackLink,
+) -> PonkoStatus {
+    // SAFETY: forwarded caller contract.
+    boundary(|| unsafe {
+        let link = if link.is_null() {
+            None
+        } else {
+            let link = crate::descriptors::read_desc(link, crate::PonkoLoopbackLink::default())?;
+            Some(crate::messages::link_from_c(&link)?)
+        };
+        ctx_access(ctx, |c| {
+            c.net.simulate_link(link);
+            Ok(())
+        })
+    })
+}
