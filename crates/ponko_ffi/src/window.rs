@@ -21,17 +21,16 @@ pub enum PonkoWindowModeKind {
     /// Exclusive fullscreen in an advertised video mode of a monitor.
     PONKO_WINDOW_MODE_EXCLUSIVE = 2,
 }
-/// Cursor capture (`ponko_ctx_window_set_cursor_grab`). Unknown values are rejected.
+/// Whether the cursor may leave the window (`ponko_ctx_window_set_cursor_grab`).
+/// Unknown values are rejected. To look around, `ponko_ctx_capture_mouse`.
 #[repr(C)]
 #[allow(non_camel_case_types)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PonkoCursorGrab {
-    /// No capture.
+    /// It may.
     PONKO_CURSOR_GRAB_NONE = 0,
     /// Kept inside the window.
     PONKO_CURSOR_GRAB_CONFINED = 1,
-    /// Locked in place for relative motion (falls back to confined where needed).
-    PONKO_CURSOR_GRAB_LOCKED = 2,
 }
 /// What a `PonkoWindowEventEx` reports.
 #[repr(C)]
@@ -900,7 +899,7 @@ pub unsafe extern "C" fn ponko_ctx_window_set_cursor_visible(ctx: *mut PonkoCtx,
     // SAFETY: all pointer use follows the caller contract; inputs are checked before mutation.
     boundary(|| unsafe { ctx_access(ctx, |c| c.window.set_cursor_visible(value).map_err(window_error)) })
 }
-/// Releases, confines or locks the cursor (a PonkoCursorGrab value). Lock falls back to confinement where the OS needs it; on the web it needs a user gesture.
+/// Keeps the cursor inside the window or lets it out (a PonkoCursorGrab value). To look around, `ponko_ctx_capture_mouse`.
 /// # Safety
 /// Contexts must be null or live outside queries. Descriptor headers must be initialized;
 /// descriptors and buffers must be valid for their stated sizes, output pointers writable,
@@ -912,7 +911,6 @@ pub unsafe extern "C" fn ponko_ctx_window_set_cursor_grab(ctx: *mut PonkoCtx, gr
         let grab = match grab {
             0 => CursorGrab::None,
             1 => CursorGrab::Confined,
-            2 => CursorGrab::Locked,
             _ => return Err(invalid("unknown cursor grab; use PonkoCursorGrab")),
         };
         ctx_access(ctx, |c| c.window.set_cursor_grab(grab).map_err(window_error))

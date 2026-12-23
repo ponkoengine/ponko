@@ -859,6 +859,16 @@ impl Ui {
         self.top_screen().is_some_and(|root| self.windows.desks.contains(&root))
     }
 
+    /// Something is there for the mouse: a screen (not a HUD, and a desk
+    /// only while a window on it is open) or the inspector's panels.
+    pub(crate) fn has_menu(&self) -> bool {
+        self.overlay_open
+            || self.screens.iter().any(|s| {
+                !self.windows.desks.contains(&s.root)
+                    || self.windows.list.iter().any(|w| w.open && self.is_inside(w.id, s.root))
+            })
+    }
+
     /// The top screen is a desk and nothing on it has the focus: the
     /// keyboard is the game's.
     pub(super) fn desk_idle(&self) -> bool {

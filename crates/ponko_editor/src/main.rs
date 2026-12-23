@@ -34,6 +34,8 @@ mod many;
 mod marks;
 mod mood;
 mod moving;
+mod new_code;
+mod new_component;
 mod options;
 mod overlay;
 mod overrides;

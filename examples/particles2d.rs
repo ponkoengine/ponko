@@ -130,10 +130,8 @@ fn main() {
             let fire_at = vec2(400.0, 420.0);
             campfire(ctx, fire_at, soft);
             // The crab sits between the smoke (z -1) and the fire (z 1).
-            ctx.world.spawn((
-                Transform::at(fire_at + vec2(0.0, -10.0)).scaled(Vec2::splat(3.0)),
-                Sprite::new(crab),
-            ));
+            ctx.world
+                .spawn((Transform::at(fire_at + vec2(0.0, -10.0)).scaled(3.0), Sprite::new(crab)));
 
             // A glowing trail around the mouse: local space, so living particles
             // move with it.

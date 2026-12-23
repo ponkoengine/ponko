@@ -65,6 +65,15 @@ pub struct RigidBody {
     /// Continuous collision detection: fast bodies (bullets) don't pass
     /// through thin walls. Costs a little more.
     pub ccd: bool,
+    /// Its mass, instead of its collider's density × area (its inertia scales
+    /// along). `None` (the default): from the density.
+    #[field(range = 0.0..)]
+    pub mass: Option<f32>,
+    /// Its center of mass in its own frame (relative to its
+    /// [`d2::Transform`](crate::d2::Transform) position), instead of its
+    /// collider's center. `None` (the default): the collider's.
+    #[field(unit = "px", handle = "point")]
+    pub center_of_mass: Option<Vec2>,
 }
 
 impl Default for RigidBody {
@@ -91,6 +100,8 @@ impl RigidBody {
             angular_damping: 0.0,
             lock_rotation: false,
             ccd: false,
+            mass: None,
+            center_of_mass: None,
         }
     }
     /// A body that never moves.
@@ -107,7 +118,9 @@ impl RigidBody {
             ..Self::dynamic()
         }
     }
-    /// A body only you move.
+    /// A body only you move (platforms, lifts, doors), through its
+    /// [`d2::Transform`](crate::d2::Transform) or its [`Velocity`]. It carries
+    /// what stands on it: see [`BodyKind::Kinematic`].
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -119,6 +132,29 @@ impl RigidBody {
         Self {
             kind: BodyKind::Kinematic,
             ..Self::dynamic()
+        }
+    }
+    /// Weighing `mass`, whatever its collider's density. A 20 by 20 pixel
+    /// body of the default density weighs 400.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// let boat = ponko::d2::RigidBody::dynamic().mass(900.0).center_of_mass(vec2(0.0, 6.0));
+    /// assert_eq!(boat.mass, Some(900.0));
+    /// ```
+    #[must_use]
+    pub const fn mass(self, mass: f32) -> Self {
+        Self {
+            mass: Some(mass),
+            ..self
+        }
+    }
+    /// With its center of mass at `center`, in its own frame.
+    #[must_use]
+    pub const fn center_of_mass(self, center: Vec2) -> Self {
+        Self {
+            center_of_mass: Some(center),
+            ..self
         }
     }
 }
@@ -516,7 +552,7 @@ struct Link {
     velocity: Velocity,
     /// The speed impulses gave the body since the last step: added to a
     /// [`Velocity`] written in the same tick, so both count.
-    pushed: Vec2,
+    pushed: Velocity,
     /// Its entity is disabled: the body keeps its place and speed, out of
     /// the simulation.
     off: bool,
@@ -568,6 +604,9 @@ pub struct Physics {
     links: LinkTable<Link>,
     /// Entity indices to remove, sorted (reused).
     gone: Vec<u32>,
+    /// The kinematic bodies whose transform the game set, and where they are
+    /// after this step (reused; empty between steps).
+    moves: Vec<(Entity, Vec2, f32)>,
     /// The colliders this step took out and whose they were: rapier reports
     /// the collisions they end during the step, by collider. Empty between
     /// steps.
@@ -582,7 +621,7 @@ pub struct Physics {
     /// Goes up whenever a fixed collider comes, goes or changes.
     fixed_changes: u64,
     step: u64,
-    /// From `set_paused`: the built-in step does nothing while set.
+    /// From `pause`: the built-in step does nothing while set.
     paused: bool,
     /// The world's load count when `links` were made (see `forget_bodies`).
     world_loads: u64,
@@ -636,6 +675,7 @@ impl Physics {
             world,
             links: LinkTable::default(),
             gone: Vec::new(),
+            moves: Vec::new(),
             dropped: Vec::new(),
             dropping: Vec::new(),
             pushes: Vec::new(),
@@ -674,9 +714,9 @@ impl Physics {
         self.gravity = gravity;
     }
 
-    /// Holds the physics step (`true`) or lets it run again (`false`),
-    /// while every other simulation system keeps running: a pause screen
-    /// whose own sim systems read the "resume" press. Unlike
+    /// Holds the physics step until [`resume`](Self::resume), while every
+    /// other simulation system keeps running: a pause screen whose own sim
+    /// systems read the "resume" press. Unlike
     /// [`Time::pause`](crate::time::Time::pause), the tick counter goes on.
     ///
     /// While paused, [`step_physics`] does nothing: bodies keep their
@@ -693,8 +733,11 @@ impl Physics {
     ///
     /// fn pause_menu(ctx: &mut Ctx) {
     ///     if ctx.input.key_pressed(Key::Escape) {
-    ///         let held = ctx.physics.is_paused();
-    ///         ctx.physics.set_paused(!held);
+    ///         if ctx.physics.is_paused() {
+    ///             ctx.physics.resume();
+    ///         } else {
+    ///             ctx.physics.pause();
+    ///         }
     ///     }
     /// }
     ///
@@ -703,17 +746,22 @@ impl Physics {
     ///     .sim_system(pause_menu);
     /// # let _ = game;
     /// ```
-    pub fn set_paused(&mut self, paused: bool) {
-        self.paused = paused;
+    pub fn pause(&mut self) {
+        self.paused = true;
     }
 
-    /// `true` while [`set_paused`](Self::set_paused) holds the step.
+    /// Lets the step run again after a [`pause`](Self::pause).
+    pub fn resume(&mut self) {
+        self.paused = false;
+    }
+
+    /// `true` while [`pause`](Self::pause) holds the step.
     ///
     /// ```
     /// use ponko::prelude::*;
     /// let mut physics = ponko::d2::Physics::default();
     /// assert!(!physics.is_paused());
-    /// physics.set_paused(true);
+    /// physics.pause();
     /// assert!(physics.is_paused());
     /// ```
     #[must_use]
@@ -783,16 +831,40 @@ impl Physics {
     /// assert!(world.resource::<Kicked>().0);
     /// ```
     pub fn apply_impulse(&mut self, e: Entity, impulse: Vec2) -> bool {
+        self.push(e, |body| body.apply_impulse(to_rp(impulse), true))
+    }
+
+    /// Pushes a dynamic body once at a point in the world (a bullet's hit, a
+    /// kick at the edge of a crate), so it spins too. Otherwise as
+    /// [`apply_impulse`](Self::apply_impulse).
+    pub fn apply_impulse_at(&mut self, e: Entity, impulse: Vec2, point: Vec2) -> bool {
+        self.push(e, |body| {
+            body.apply_impulse_at_point(to_rp(impulse), to_rp(point), true)
+        })
+    }
+
+    /// Pushes `e`'s body with `impulse` if it is a dynamic one, and notes the
+    /// speed that gave it.
+    fn push(&mut self, e: Entity, impulse: impl FnOnce(&mut rp::RigidBody)) -> bool {
         let Some(link) = self.links.get_mut(e).filter(|l| l.rigid.kind == BodyKind::Dynamic) else {
             return false;
         };
         let Some(body) = self.world.bodies.get_mut(link.body) else {
             return false;
         };
-        let before = body.linvel();
-        body.apply_impulse(to_rp(impulse), true);
-        link.pushed += from_rp(body.linvel() - before);
+        let (linear, angular) = (body.linvel(), body.angvel());
+        impulse(body);
+        link.pushed.linear += from_rp(body.linvel() - linear);
+        link.pushed.angular += body.angvel() - angular;
         true
+    }
+
+    /// How fast a body's point at `point` (in the world) moves, as of the
+    /// last physics step: its velocity plus its spin around its center of
+    /// mass. `None` if `e` isn't a physics body.
+    pub fn velocity_at(&self, e: Entity, point: Vec2) -> Option<Vec2> {
+        let body = self.world.bodies.get(self.links.get(e)?.body)?;
+        Some(from_rp(body.velocity_at_point(to_rp(point))))
     }
 
     /// The world-space box around `e`'s collider, as of the last step.
@@ -801,7 +873,8 @@ impl Physics {
         Some((from_rp(aabb.mins), from_rp(aabb.maxs)))
     }
 
-    /// The mass of a body (from its collider's density and area).
+    /// The mass of a body (from its collider's density and area, or
+    /// [`RigidBody::mass`]).
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -919,7 +992,8 @@ impl Physics {
         self.fixed_changes += u64::from(rigid.kind == BodyKind::Fixed);
         let body = self.world.insert_body(body_of(t, rigid, velocity));
         let groups = self.layers.groups(shape.layer);
-        let collider = collider_of(shape, groups, character, e);
+        let mut collider = collider_of(shape, groups, character, e);
+        set_mass(&mut collider, rigid);
         let collider = self.world.insert_collider(collider, Some(body));
         // Any link with `e`'s index was taken out (its body removed) first.
         self.links.insert(
@@ -933,7 +1007,7 @@ impl Physics {
                 transform: *t,
                 prev: (t.position, t.rotation),
                 velocity,
-                pushed: Vec2::ZERO,
+                pushed: Velocity::default(),
                 off: false,
                 seen: self.step,
             },
@@ -988,6 +1062,30 @@ impl Physics {
     }
 }
 
+/// The body's own mass and center of mass, if it has them, on its collider
+/// (a collider's mass properties are in its own frame, shifted by its offset).
+/// Returns whether it has any. The collider isn't in the physics world yet.
+fn set_mass(collider: &mut rp::Collider, rigid: RigidBody) -> bool {
+    let mass = rigid.mass.filter(|m| *m > 0.0 && m.is_finite());
+    let center = rigid.center_of_mass.filter(|c| c.is_finite());
+    if mass.is_none() && center.is_none() {
+        return false;
+    }
+    let mut props = collider.mass_properties();
+    if let Some(mass) = mass {
+        if props.mass() > 0.0 {
+            props.set_mass(mass, true);
+        } else {
+            props = rp::MassProperties::new(props.local_com, mass, mass * 0.1);
+        }
+    }
+    if let Some(center) = center {
+        props.local_com = to_rp(center) - collider.position().translation;
+    }
+    collider.set_mass_properties(props);
+    true
+}
+
 fn body_of(t: &Transform2D, rigid: RigidBody, velocity: Velocity) -> rp::RigidBody {
     let mut body = rp::RigidBodyBuilder::new(body_type(rigid.kind))
         .pose(rp::Pose::new(to_rp(t.position), t.rotation))
@@ -1019,12 +1117,15 @@ fn set_body(body: &mut rp::RigidBody, rigid: RigidBody) {
 /// Gives a simulated collider the settings of `new`, which isn't in the
 /// physics world. It stays the same collider, so what touches it goes on
 /// touching it.
-fn set_collider(collider: &mut rp::Collider, new: &rp::Collider, density: f32) {
+fn set_collider(collider: &mut rp::Collider, new: &rp::Collider, density: Option<f32>) {
     // Also when the shape is the same: rapier takes a new friction or
     // bounciness into contacts it already has only with a new shape, which
     // also wakes the body and what rests on it.
     collider.set_shape(new.shared_shape().clone());
-    collider.set_density(density);
+    match density {
+        Some(density) => collider.set_density(density),
+        None => collider.set_mass_properties(new.mass_properties()),
+    }
     collider.set_friction(new.friction());
     collider.set_restitution(new.restitution());
     collider.set_sensor(new.is_sensor());
@@ -1150,7 +1251,7 @@ pub(crate) fn warn_if_off(ctx: &mut Ctx, path: &str) {
 /// sends [`CollisionStarted`] / [`CollisionStopped`] events. Added by
 /// [`Game::physics`](crate::game::Game::physics); remove or reorder it like any
 /// other system. Does nothing while
-/// [`ctx.physics.set_paused(true)`](Physics::set_paused) holds it.
+/// [`ctx.physics.pause()`](Physics::pause) holds it.
 pub fn step_physics(ctx: &mut Ctx) {
     if ctx.physics.paused {
         return;
@@ -1214,16 +1315,17 @@ pub fn step_physics_access() -> crate::access::SystemAccess {
 /// (and a future scheduler) can see and supply exactly these inputs.
 fn step(physics: &mut Physics, world: &mut World, events: &mut Events, dt: f32) {
     physics.step += 1;
+    physics.world.integration_parameters.dt = dt;
     sync_into(physics, world);
     character::move_characters(physics, world, dt);
     physics.world.gravity = to_rp(physics.gravity);
-    physics.world.integration_parameters.dt = dt;
     let hooks = one_way::Hooks {
         links: &physics.links,
         dropping: &physics.dropping,
     };
     physics.world.step_with_events(&hooks, &physics.collector);
     physics.end_drops();
+    physics.end_moves();
     write_back(physics, world);
     physics.dropped.sort_unstable_by_key(|(c, _)| c.into_raw_parts());
     while let Ok(event) = physics.collisions.try_recv() {
@@ -1258,9 +1360,9 @@ type Drawn2D = hierarchy::DrawnPoses<Transform2D>;
 /// The blend is only for frames: before each tick every transform is back at
 /// the pose of the last step, so simulation systems see exact steps, and so
 /// do world saves, also one made in a frame system. A position you set (a
-/// teleport) isn't blended; move a kinematic body by its [`Velocity`] to have
-/// it drawn smoothly. A rotation you set is drawn as you set it, and the body
-/// still moves smoothly. While [`set_paused`](Physics::set_paused) holds the
+/// teleport) isn't blended, but that of a kinematic body is: it moves there
+/// ([`BodyKind::Kinematic`]). A rotation you set is drawn as you set it, and the body
+/// still moves smoothly. While [`pause`](Physics::pause) holds the
 /// step, bodies are drawn where the last step left them. Does nothing in
 /// headless runs, where frames and ticks line up.
 ///
@@ -1349,9 +1451,42 @@ pub fn interpolate_physics_access() -> crate::access::SystemAccess {
         .write_resource::<Drawn2D>()
 }
 
+/// A kinematic body whose transform the game set further than this away, in
+/// pixels, is put there instead of moved.
+pub(crate) const FARTHEST_MOVE: f32 = 64.0;
+
+/// Gives a kinematic body the speed that takes it in one step to where the
+/// game put it, and as far as its `own` velocity takes it from there: so it
+/// carries and pushes. Gives where that is, or `None` if it is too far to be
+/// a move.
+fn start_move(body: &mut rp::RigidBody, to: &Transform2D, own: Velocity, dt: f32) -> Option<(Vec2, f32)> {
+    let from = *body.position();
+    let turn = to.rotation - from.rotation.angle();
+    let turn = turn - TAU * (turn / TAU).round();
+    let far = to.position.distance(from_rp(from.translation));
+    if !(dt > 0.0 && far <= FARTHEST_MOVE && turn.abs() <= std::f32::consts::FRAC_PI_2) {
+        return None;
+    }
+    // Bodies move by their center of mass, and turn around it.
+    let center = body.local_center_of_mass();
+    let put = rp::Pose::new(to_rp(to.position), to.rotation);
+    let rotation = to.rotation + own.angular * dt;
+    let reached = put.transform_point(center) + to_rp(own.linear * dt);
+    let linear = from_rp(reached - from.transform_point(center)) / dt;
+    let angular = turn / dt + own.angular;
+    set_velocity(body, Velocity { linear, angular });
+    let at = if own == Velocity::default() {
+        to.position
+    } else {
+        from_rp(reached - rp::Pose::new(rp::Vector::ZERO, rotation).transform_point(center))
+    };
+    Some((at, rotation))
+}
+
 /// New bodies in, your changes applied, gone ones out.
 fn sync_into(physics: &mut Physics, world: &mut World) {
     let step = physics.step;
+    let dt = physics.world.integration_parameters.dt;
     let loads = crate::reflect::world_loads(world);
     if loads != physics.world_loads {
         physics.world_loads = loads;
@@ -1399,13 +1534,15 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
                     set_body(body, *rigid);
                     if link.rigid.kind != rigid.kind {
                         link.velocity = velocity.copied().unwrap_or(link.velocity);
-                        link.pushed = Vec2::ZERO;
+                        link.pushed = Velocity::default();
                         set_velocity(body, link.velocity);
                     }
                 }
                 if let Some(collider) = physics.world.colliders.get_mut(link.collider) {
                     let groups = physics.layers.groups(shape.layer);
-                    set_collider(collider, &collider_of(*shape, groups, character, e), shape.density);
+                    let mut new = collider_of(*shape, groups, character, e);
+                    let density = (!set_mass(&mut new, *rigid)).then_some(shape.density);
+                    set_collider(collider, &new, density);
                 }
                 link.rigid = *rigid;
                 link.shape = *shape;
@@ -1413,22 +1550,28 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
             }
             // `bodies.get_mut` marks a body as changed (rapier then redoes its
             // broad phase and wakes it), so only touch bodies you changed.
-            if link.transform != *t
-                && let Some(body) = physics.world.bodies.get_mut(link.body)
-            {
-                body.set_position(rp::Pose::new(to_rp(t.position), t.rotation), true);
-                physics.fixed_changes += u64::from(link.rigid.kind == BodyKind::Fixed);
-                link.transform = *t;
-            }
             if let Some(&v) = velocity
                 && link.velocity != v
                 && let Some(body) = physics.world.bodies.get_mut(link.body)
             {
-                let linear = v.linear + link.pushed;
-                set_velocity(body, Velocity { linear, ..v });
+                let (linear, angular) = (v.linear + link.pushed.linear, v.angular + link.pushed.angular);
+                set_velocity(body, Velocity { linear, angular });
                 link.velocity = v;
             }
-            link.pushed = Vec2::ZERO;
+            link.pushed = Velocity::default();
+            if link.transform != *t
+                && let Some(body) = physics.world.bodies.get_mut(link.body)
+            {
+                let moves = link.rigid.kind == BodyKind::Kinematic && !character;
+                if moves && let Some((at, turn)) = start_move(body, t, link.velocity, dt) {
+                    physics.moves.push((e, at, turn));
+                    link.transform.scale = t.scale;
+                } else {
+                    body.set_position(rp::Pose::new(to_rp(t.position), t.rotation), true);
+                    link.transform = *t;
+                }
+                physics.fixed_changes += u64::from(link.rigid.kind == BodyKind::Fixed);
+            }
         });
     // Disabled entities (the query above skips them) keep their bodies,
     // switched off, so they go on as they were.
@@ -1441,7 +1584,7 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
             if !link.off {
                 link.off = true;
                 physics.fixed_changes += 1;
-                link.pushed = Vec2::ZERO;
+                link.pushed = Velocity::default();
                 link.prev = (link.transform.position, link.transform.rotation);
                 if let Some(body) = physics.world.bodies.get_mut(link.body) {
                     body.set_enabled(false);
@@ -1451,6 +1594,21 @@ fn sync_into(physics: &mut Physics, world: &mut World) {
     // Despawned entities and ones that lost a physics component, in index
     // order so runs stay deterministic.
     physics.remove_where(|l| l.seen != step);
+}
+
+impl Physics {
+    /// The bodies of `moves` are exactly where they were told to be, and only
+    /// have their own velocity left.
+    fn end_moves(&mut self) {
+        for &(e, at, rotation) in &self.moves {
+            if let Some(link) = self.links.get(e)
+                && let Some(body) = self.world.bodies.get_mut(link.body)
+            {
+                body.set_position(rp::Pose::new(to_rp(at), rotation), true);
+                set_velocity(body, link.velocity);
+            }
+        }
+    }
 }
 
 fn write_back(physics: &mut Physics, world: &mut World) {
@@ -1491,6 +1649,18 @@ fn write_back(physics: &mut Physics, world: &mut World) {
                 *velocity = v;
             }
         });
+    // To the bit what the game wrote, so that it finds what it put there.
+    let mut moves = std::mem::take(&mut physics.moves);
+    for (e, at, rotation) in moves.drain(..) {
+        if let Some(link) = physics.links.get_mut(e)
+            && let Some(t) = world.get_mut::<Transform2D>(e)
+        {
+            t.position = at;
+            t.rotation = rotation;
+            link.transform = *t;
+        }
+    }
+    physics.moves = moves;
 }
 
 #[cfg(test)]

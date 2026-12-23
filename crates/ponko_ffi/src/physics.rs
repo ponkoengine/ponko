@@ -66,6 +66,13 @@ pub struct PonkoRigidBody {
     pub lock_rotation: bool,
     /// Continuous collision detection, so fast bodies don't pass through thin walls.
     pub ccd: bool,
+    /// Its mass, instead of its collider's density × area; 0 (the default):
+    /// from the density.
+    pub mass: f32,
+    /// Use `center_of_mass` instead of the collider's center.
+    pub has_center_of_mass: bool,
+    /// Its center of mass in its own frame, when `has_center_of_mass`.
+    pub center_of_mass: PonkoVec2,
 }
 
 /// The built-in `Collider` component: the solid shape of a body, in pixels,
@@ -217,6 +224,9 @@ pub extern "C" fn ponko_rigid_body(kind: u32) -> PonkoRigidBody {
         angular_damping: 0.0,
         lock_rotation: false,
         ccd: false,
+        mass: 0.0,
+        has_center_of_mass: false,
+        center_of_mass: PonkoVec2 { x: 0.0, y: 0.0 },
     }
 }
 
@@ -706,6 +716,11 @@ mod imp {
                 angular_damping: non_negative(c.angular_damping, "damping must not be negative")?,
                 lock_rotation: c.lock_rotation,
                 ccd: c.ccd,
+                mass: (non_negative(c.mass, "mass must not be negative")? > 0.0).then_some(c.mass),
+                center_of_mass: match c.has_center_of_mass {
+                    true => Some(finite(c.center_of_mass, "center of mass must be finite")?),
+                    false => None,
+                },
             })
         }
         fn to_c(&self) -> PonkoRigidBody {
@@ -721,6 +736,9 @@ mod imp {
                 angular_damping: self.angular_damping,
                 lock_rotation: self.lock_rotation,
                 ccd: self.ccd,
+                mass: self.mass.unwrap_or(0.0),
+                has_center_of_mass: self.center_of_mass.is_some(),
+                center_of_mass: to_c(self.center_of_mass.unwrap_or(Vec2::ZERO)),
             }
         }
     }

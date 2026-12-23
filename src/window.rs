@@ -221,16 +221,15 @@ impl WindowImage {
                 == Some(self.rgba.len())
     }
 }
-/// Cursor grab request. Unsupported grabs return an error; lock falls back to confinement.
+/// Whether the cursor may leave the window. To look around with the mouse,
+/// use [`Input::capture_mouse`](crate::input::Input::capture_mouse).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum CursorGrab {
-    /// Release capture.
+    /// It may.
     None,
     /// Keep cursor inside the client area.
     Confined,
-    /// Lock for relative motion.
-    Locked,
 }
 /// A system cursor, independent of the window feature. More icons may be added.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1041,11 +1040,14 @@ impl WindowService {
     pub fn set_cursor(&mut self, cursor: Cursor) -> Result<(), Error> {
         self.request(WindowRequest::Cursor(cursor))
     }
-    /// Show or hide the cursor, independently of capture.
+    /// Show or hide the cursor. While the mouse is
+    /// [captured](crate::input::Input::capture_mouse) it is hidden all the same.
     pub fn set_cursor_visible(&mut self, visible: bool) -> Result<(), Error> {
         self.request(WindowRequest::CursorVisible(visible))
     }
-    /// Confine, lock (with confinement fallback), or release. Web lock needs activation.
+    /// Keep the cursor inside the window, or let it out. To look around with
+    /// the mouse use [`Input::capture_mouse`](crate::input::Input::capture_mouse),
+    /// which goes before this while it has the mouse.
     pub fn set_cursor_grab(&mut self, grab: CursorGrab) -> Result<(), Error> {
         self.request(WindowRequest::CursorGrab(grab))
     }
@@ -1665,7 +1667,7 @@ mod web_tests {
             WindowRequest::Cursor(Cursor::System(CursorIcon::Text)),
             WindowRequest::Cursor(Cursor::Custom(WindowImage::new(1, 1, vec![0; 4]), UVec2::ZERO)),
             WindowRequest::CursorVisible(false),
-            WindowRequest::CursorGrab(CursorGrab::Locked),
+            WindowRequest::CursorGrab(CursorGrab::Confined),
             WindowRequest::RefreshMonitors,
             WindowRequest::Settings(WindowSettings::default()),
         ] {

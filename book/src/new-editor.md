@@ -93,6 +93,27 @@ exactly that. Drag them to change them, with Shift ten times finer.
 with what the prefab says, and takes it back. A component you remove here is
 left out of this one only, and can be brought back.
 
+### New components
+
+What a thing does is written in Rust, in a component and a system
+([Key concepts](key-concepts.md)). To begin one, click **Add component**, type
+a name nobody has yet, and pick **New component**. A form asks for its fields.
+**Create** then
+
+- writes `src/patrol.rs` with the component, and a system that runs for each
+  thing that has one,
+- adds the two lines to `src/lib.rs` that make it part of the game,
+- puts the component on what is selected, with the values from the form,
+- opens the file in your code editor at the line to go on with, and builds.
+
+Fields added later are written in the code. **Open the Code**, in the menu of
+every component of the game, or a double click on its name, leads there. If
+the editor finds no code editor, it asks which program to use. The list in the
+**Log** panel changes that later.
+
+If your project isn't laid out like one from `ponko new`, no file of yours is
+changed: the form shows the lines to add.
+
 ### Many at once
 
 Select several things, and what you change changes in all of them, as one step

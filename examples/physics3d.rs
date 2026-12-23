@@ -4,15 +4,17 @@
 //!
 //!   `cargo run --release --example physics3d --features physics3d`
 //!
-//! Click to lock the mouse (Escape lets it go, Escape again quits). The
-//! mouse looks, WASD walks, Shift runs, Space jumps; left click shoves the
-//! crate you're looking at, right click drops a new crate where you look.
+//! The mouse looks, WASD walks, Shift runs, Space jumps; left click shoves
+//! the crate you're looking at, right click drops a new crate where you
+//! look. A controller plays it as well. Escape opens the menu, with the
+//! speed of the view and its inversion.
 
 #[cfg(feature = "3d")]
 use ponko::d3::*;
 use ponko::prelude::*;
 use ponko::render::{Material, MaterialDesc, MeshData};
 use ponko::terrain::{TerrainMaterialDesc, TextureKind};
+use ponko::ui::{UiEvent, UiId, UiLayout};
 
 const N: usize = 65;
 const SIZE: f32 = 128.0;
@@ -21,11 +23,9 @@ fn height(x: f32, z: f32) -> f32 {
     (x * 0.05).sin() * 3.0 + (z * 0.07).cos() * 2.0 + (x * 0.013 + z * 0.021).sin() * 6.0
 }
 
-/// The walker and where they look.
+/// The walker.
 struct Player {
     id: Entity,
-    yaw: f32,
-    pitch: f32,
     /// How a dropped crate looks.
     crate_model: Model,
 }
@@ -79,13 +79,12 @@ fn build_world(ctx: &mut Ctx) {
     // The walker: a capsule 1.8 m tall, its transform at its feet.
     let mut walker = Character::new(1.8, 0.3);
     walker.step_height = 0.3;
-    let id = ctx
-        .world
-        .spawn((Transform::at(vec3(0.0, height(0.0, 0.0) + 1.0, 0.0)), walker));
+    let start = Transform::at(vec3(0.0, height(0.0, 0.0) + 1.0, 0.0));
+    let id = ctx.world.spawn((start, walker, CameraTarget));
+    // The engine keeps this camera at the `CameraTarget`'s eyes.
+    ctx.world.insert_resource(FirstPersonCamera::default());
     ctx.world.insert_resource(Player {
         id,
-        yaw: 0.0,
-        pitch: 0.0,
         crate_model: Model::new(crate_mesh),
     });
 }
@@ -114,21 +113,17 @@ fn grass(ctx: &mut Ctx) -> Material {
 }
 
 // ANCHOR: walk
-/// WASD walks the way the walker faces, Shift runs, Space jumps (only
+/// WASD or the left stick walks the way the walker looks, Shift runs, Space jumps (only
 /// from the ground). A simulation system: it runs before each step.
 fn walk(ctx: &mut Ctx) {
-    let keys = [Key::W, Key::A, Key::S, Key::D, Key::LeftShift].map(|k| ctx.input.key_down(k));
-    let jump = ctx.input.key_down(Key::Space);
-    let player = ctx.world.resource::<Player>();
-    let (id, yaw) = (player.id, player.yaw);
+    let axis = ctx.input.action_axis2("walk");
+    let wish = ctx.world.resource::<FirstPersonCamera>().walk_direction(axis);
+    let speed = if ctx.input.action_down("run") { 8.0 } else { 4.0 };
+    let jump = ctx.input.action_down("jump");
+    let id = ctx.world.resource::<Player>().id;
     let Some(c) = ctx.world.get_mut::<Character>(id) else {
         return;
     };
-    let forward = vec3(-yaw.sin(), 0.0, -yaw.cos());
-    let right = vec3(yaw.cos(), 0.0, -yaw.sin());
-    let axis = |plus: bool, minus: bool| plus as i32 as f32 - minus as i32 as f32;
-    let wish = (forward * axis(keys[0], keys[2]) + right * axis(keys[3], keys[1])).normalize_or_zero();
-    let speed = if keys[4] { 8.0 } else { 4.0 };
     c.velocity.x = wish.x * speed;
     c.velocity.z = wish.z * speed;
     if c.grounded && jump {
@@ -157,7 +152,8 @@ fn shove(ctx: &mut Ctx) {
 /// (up to 20 m), moved out of anything it would sink into.
 fn drop_crate(ctx: &mut Ctx) {
     let p = ctx.world.resource::<Player>();
-    let (me, model, turn) = (p.id, p.crate_model, Quat::from_rotation_y(p.yaw));
+    let (me, model) = (p.id, p.crate_model);
+    let turn = Quat::from_rotation_y(ctx.world.resource::<FirstPersonCamera>().yaw);
     let (eye, forward) = (ctx.scene3d.camera.position, ctx.scene3d.camera.rotation * Vec3::NEG_Z);
     let not_me = QueryFilter::default().exclude(me);
     let size = Vec3::ONE;
@@ -186,40 +182,97 @@ fn drop_crate(ctx: &mut Ctx) {
 // ANCHOR_END: shape_queries
 
 // ANCHOR: look
-/// Every frame: the mouse turns the head (raw motion, so it works while the
-/// cursor is locked) and the camera sits at the walker's eyes. A click
-/// locks the mouse, Escape frees it.
+/// Every frame: the mouse, a stick or a finger turns the head, and the
+/// buttons act on what it looks at. The engine puts the camera at the
+/// walker's eyes. An open menu has the mouse and the buttons to itself.
 fn eyes(ctx: &mut Ctx) {
-    if ctx.input.mouse_pressed(MouseButton::Left) {
-        if ctx.input.cursor_locked() {
-            shove(ctx);
-        } else {
-            ctx.input.set_cursor_locked(true);
-        }
-    } else if ctx.input.mouse_pressed(MouseButton::Right) && ctx.input.cursor_locked() {
-        drop_crate(ctx);
-    } else if ctx.input.key_pressed(Key::Escape) {
-        if ctx.input.cursor_locked() {
-            ctx.input.set_cursor_locked(false);
-        } else {
-            ctx.quit();
-        }
+    ctx.world.resource_mut::<FirstPersonCamera>().look_input(&ctx.input);
+    if ctx.ui.wants_keyboard() {
+        return; // the menu is open
     }
-    let turn = if ctx.input.cursor_locked() {
-        ctx.input.mouse_motion() * 0.003
-    } else {
-        Vec2::ZERO
-    };
-    let p = ctx.world.resource_mut::<Player>();
-    p.yaw -= turn.x;
-    p.pitch = (p.pitch - turn.y).clamp(-1.5, 1.5);
-    let (id, yaw, pitch) = (p.id, p.yaw, p.pitch);
-    if let Some(t) = ctx.world.get::<Transform>(id) {
-        ctx.scene3d.camera.position = t.position + Vec3::Y * 1.65;
-        ctx.scene3d.camera.rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
+    if ctx.input.action_pressed("shove") {
+        shove(ctx);
+        // The shove throws the view up a little.
+        let eyes = ctx.world.resource_mut::<FirstPersonCamera>();
+        eyes.kick(1.5f32.to_radians(), 0.2);
+    }
+    if ctx.input.action_pressed("drop") {
+        drop_crate(ctx);
+    }
+    if ctx.input.action_pressed("menu") {
+        ctx.ui.push_modal(ctx.world.resource::<Menu>().root);
+        ctx.time.pause();
     }
 }
 // ANCHOR_END: look
+
+/// The pause menu: how the player likes to look around.
+struct Menu {
+    root: UiId,
+    speed: UiId,
+    invert: UiId,
+    quit: UiId,
+}
+
+fn build_menu(ctx: &mut Ctx) {
+    let ui = &mut ctx.ui;
+    let layout = UiLayout::centered(340.0, 300.0).padding(24.0).gap(12.0);
+    let root = ui.root().layout(layout).id();
+    ui.title(root, "Paused").layout(UiLayout::row(36.0));
+    ui.label(root, "Mouse and stick speed").layout(UiLayout::row(22.0));
+    let speed = ui
+        .slider(root)
+        .layout(UiLayout::row(24.0))
+        .value(0.5) // the rig's own speed
+        .accessible_name("Mouse and stick speed")
+        .id();
+    let invert = ui
+        .toggle(root, "Up looks down")
+        .layout(UiLayout::row(28.0))
+        .value(0.0)
+        .id();
+    ui.button(root, "Go on").layout(UiLayout::row(40.0)).closes_screen();
+    let quit = ui.button(root, "Quit").layout(UiLayout::row(40.0)).id();
+    ctx.world.insert_resource(Menu {
+        root,
+        speed,
+        invert,
+        quit,
+    });
+}
+
+/// What the player does in the menu. Escape closes it as "Go on" does.
+fn menu(ctx: &mut Ctx) {
+    while let Some(event) = ctx.ui.next_event() {
+        let menu = ctx.world.resource::<Menu>();
+        match event {
+            UiEvent::Changed(id) if id == menu.speed => {
+                // From a quarter to four times as fast.
+                let speed = 4f32.powf(ctx.ui.value(id).unwrap_or(0.5) * 2.0 - 1.0);
+                (ctx.input.look.mouse, ctx.input.look.stick) = (speed, speed);
+            }
+            UiEvent::Changed(id) if id == menu.invert => {
+                let on = ctx.ui.value(id) == Some(1.0);
+                (ctx.input.look.invert_mouse_y, ctx.input.look.invert_stick_y) = (on, on);
+            }
+            UiEvent::ScreenPopped(id) if id == menu.root => ctx.time.resume(),
+            UiEvent::Clicked(id) if id == menu.quit => ctx.quit(),
+            _ => {}
+        }
+    }
+}
+
+/// What the keys, the mouse and a controller do. The view needs no action.
+fn controls(ctx: &mut Ctx) {
+    let mut map = ActionMap::default();
+    map.move2d("walk");
+    map.button("run", (Key::LeftShift, GamepadButton::LeftStick));
+    map.button("jump", (Key::Space, GamepadButton::South));
+    map.button("shove", (MouseButton::Left, GamepadButton::RightTrigger));
+    map.button("drop", (MouseButton::Right, GamepadButton::LeftTrigger));
+    map.button("menu", (Key::Escape, GamepadButton::Start));
+    ctx.input.set_actions(map);
+}
 
 fn main() {
     // ANCHOR: setup
@@ -227,9 +280,13 @@ fn main() {
         .physics3d(vec3(0.0, -9.81, 0.0)) // m/s², +Y up; 50 steps a second
         .sim_system(walk)
         .system(eyes)
+        .system(menu)
         // ANCHOR_END: setup
         .setup(|ctx| {
             build_world(ctx);
+            build_menu(ctx);
+            controls(ctx);
+            ctx.input.capture_mouse(true);
         })
         .run();
 }
