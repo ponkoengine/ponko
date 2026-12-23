@@ -327,6 +327,11 @@ impl Ctx {
             self.scene3d.set_quality_autotune(None);
             self.gfx.autotune = None;
         }
+        #[cfg(feature = "mods-wasm")]
+        if let Some(mut code) = self.world.remove_resource::<crate::mods::ModCode>() {
+            code.follow(&self.world);
+            self.world.insert_resource(code);
+        }
         self.net.replication.world_replaced(&mut self.world);
         self.dress_replicas();
         Ok(())
@@ -497,6 +502,34 @@ impl Ctx {
             n += usize::from(self.world.despawn(part));
         }
         n
+    }
+
+    /// Despawns `root` with all that came with it or hangs off it: its
+    /// children, and what the levels, prefabs and glTF scenes in there spawned.
+    pub(crate) fn despawn_with_all(&mut self, root: Entity) {
+        use crate::hierarchy::WorldHierarchy;
+        let mut todo = vec![root];
+        while let Some(e) = todo.pop() {
+            todo.extend(self.world.children(e));
+            if let Some(level) = self.world.get::<crate::tilemap::LevelRoot>(e) {
+                todo.extend(&level.entities);
+            }
+            if let Some(parts) = self.world.get::<PrefabParts>(e) {
+                todo.extend(&parts.0);
+            }
+            #[cfg(feature = "3d")]
+            if let Some(scene) = self.world.get::<crate::d3::GltfRoot>(e) {
+                // The nodes go with the scene; what the game hung on them is
+                // looked up while they are there.
+                let nodes: Vec<Entity> = scene.entities().map(|(_, node)| node).collect();
+                for node in nodes {
+                    todo.extend(self.world.children(node));
+                }
+                self.despawn_gltf(e);
+                continue;
+            }
+            self.world.despawn(e);
+        }
     }
 
     /// A glTF file spawned as a prefab: a scene with default options.

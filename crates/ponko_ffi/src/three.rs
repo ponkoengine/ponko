@@ -3749,7 +3749,8 @@ pub unsafe extern "C" fn ponko_ctx_model_material(
 
 /// Draws some parts of `entity`'s model with other materials (Rust
 /// `ModelMaterials`): part `parts[i]` with `materials[i]`, for `count`
-/// pairs. Parts are numbered from 0 in the order the mesh was made with;
+/// pairs. Parts are numbered from 0 in the order the mesh was made with
+/// (`ponko_ctx_mesh_part` finds the one a model's file calls `Glass`);
 /// parts not listed keep the material of `ponko_ctx_set_model_material`,
 /// or the mesh's own. A part listed twice takes the last; a part the mesh
 /// doesn't have is ignored. `count` 0 takes the list off. Stale entities
@@ -3799,7 +3800,8 @@ pub unsafe extern "C" fn ponko_ctx_set_model_part_materials(
 
 /// How many parts `ponko_ctx_set_model_part_materials` listed for
 /// `entity` (0: none), and with `out_parts` and `out_materials` non-null,
-/// up to `capacity` of them, by part number.
+/// up to `capacity` of them, by part number. Parts that a level lists by
+/// name have no number and are left out.
 /// # Safety
 /// `ctx` null or live; the outputs hold `capacity` values each, or are null.
 /// ```
@@ -3827,13 +3829,19 @@ pub unsafe extern "C" fn ponko_ctx_model_part_materials(
             let Some(list) = c.world.get::<ponko::render::ModelMaterials>(entity) else {
                 return out(out_count, 0);
             };
-            if !out_parts.is_null() && !out_materials.is_null() {
-                for (i, (part, material)) in list.parts().take(capacity).enumerate() {
+            let numbered = list.parts().filter_map(|(part, material)| match part {
+                ponko::render::ModelPart::Number(part) => Some((part, material)),
+                ponko::render::ModelPart::Name(_) => None,
+            });
+            let mut count = 0;
+            for (i, (part, material)) in numbered.enumerate() {
+                count += 1;
+                if i < capacity && !out_parts.is_null() && !out_materials.is_null() {
                     *out_parts.add(i) = part as u32;
                     *out_materials.add(i) = to_c(material);
                 }
             }
-            out(out_count, list.parts().len())
+            out(out_count, count)
         })
     })
 }

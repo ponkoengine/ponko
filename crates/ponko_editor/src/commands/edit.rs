@@ -4,6 +4,7 @@ use eframe::egui::{Key, Modifiers};
 
 use super::{COMMAND_SHIFT, Command, Menu};
 use crate::editor::Editor;
+use crate::log::Level as Weight;
 use crate::tools::arrange;
 use crate::{entities, icons};
 
@@ -38,9 +39,7 @@ inventory::submit! {
 inventory::submit! {
     Command::new("edit.cut", "Cut", icons::SCISSORS, |editor| {
         copy(editor);
-        if let Some(level) = editor.level_mut() {
-            entities::delete(level);
-        }
+        delete(editor);
     })
     .menu(Menu::Edit, 20)
     .keys(Modifiers::COMMAND, Key::X)
@@ -59,7 +58,7 @@ inventory::submit! {
         let text = editor.paste_text.take().or_else(|| editor.copied.clone());
         let (level, catalog) = editor.level_and_catalog();
         if let (Some(level), Some(text)) = (level, text) {
-            entities::paste(level, catalog, &text);
+            entities::paste(level, catalog, &text, None);
         }
     })
     .menu(Menu::Edit, 22)
@@ -68,12 +67,27 @@ inventory::submit! {
 }
 
 inventory::submit! {
+    Command::new("edit.paste_child", "Paste as Child", icons::TREE_STRUCTURE, |editor| {
+        let text = editor.copied.clone();
+        let (level, catalog) = editor.level_and_catalog();
+        if let (Some(level), Some(text)) = (level, text)
+            && let Some(parent) = level.selection.primary()
+        {
+            entities::paste(level, catalog, &text, Some(parent));
+        }
+    })
+    .menu(Menu::Edit, 23)
+    .keys(COMMAND_SHIFT, Key::V)
+    .when(|editor| has_selection(editor) && editor.copied.is_some())
+}
+
+inventory::submit! {
     Command::new("edit.duplicate", "Duplicate", icons::COPY_SIMPLE, |editor| {
         if let (Some(level), catalog) = editor.level_and_catalog() {
             entities::duplicate(level, catalog);
         }
     })
-    .menu(Menu::Edit, 23)
+    .menu(Menu::Edit, 24)
     .keys(Modifiers::COMMAND, Key::D)
     .when(has_selection)
 }
@@ -90,14 +104,10 @@ inventory::submit! {
 }
 
 inventory::submit! {
-    Command::new("edit.delete", "Delete", icons::TRASH, |editor| {
-        if let Some(level) = editor.level_mut() {
-            entities::delete(level);
-        }
-    })
-    .menu(Menu::Edit, 25)
-    .keys(Modifiers::NONE, Key::Delete)
-    .when(has_selection)
+    Command::new("edit.delete", "Delete", icons::TRASH, delete)
+        .menu(Menu::Edit, 25)
+        .keys(Modifiers::NONE, Key::Delete)
+        .when(|editor| has_selection(editor) || editor.level().is_some_and(|l| l.selection.folder().is_some()))
 }
 
 // The key above Return on a Mac's keyboard.
@@ -109,9 +119,10 @@ inventory::submit! {
 
 inventory::submit! {
     Command::new("edit.select_all", "Select All", icons::SELECTION, |editor| {
+        // Over the hierarchy, all that is found there.
+        let found = editor.listing.found.clone();
         if let Some(level) = editor.level_mut() {
-            let ids = level.doc.ids().to_vec();
-            level.selection.set(ids);
+            level.selection.set(found.unwrap_or_else(|| level.doc.ids().to_vec()));
         }
     })
     .menu(Menu::Edit, 40)
@@ -128,6 +139,13 @@ inventory::submit! {
     .menu(Menu::Edit, 41)
     .keys(Modifiers::NONE, Key::Escape)
     .when(has_selection)
+}
+
+fn delete(editor: &mut Editor) {
+    let more = editor.level_mut().and_then(entities::delete);
+    if let Some(more) = more {
+        editor.toast(Weight::Info, more);
+    }
 }
 
 fn copy(editor: &mut Editor) {

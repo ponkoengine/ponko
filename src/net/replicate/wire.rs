@@ -36,6 +36,8 @@ pub(crate) const CLIENT: u32 = 6;
 pub(crate) const LEVEL: u8 = 7;
 pub(crate) const IN_LEVEL: u8 = 8;
 pub(crate) const LEVEL_STARTS: u8 = 9;
+/// Server to client: the state of a shared state machine, its index first.
+pub(crate) const GAME_STATE: u8 = 10;
 /// Every packet carries the low bits of the level's number: one about
 /// another level is dropped.
 pub(crate) const LEVEL_BITS: u32 = 4;

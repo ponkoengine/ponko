@@ -239,6 +239,8 @@ pub struct Ctx {
     pub(crate) crash: Option<crate::crash::Running>,
     /// What level objects become, by class (`Game::level_class`).
     pub(crate) level_classes: crate::tilemap::classes::LevelClasses,
+    /// What [`on_exit`](Self::on_exit) runs when the game leaves a state.
+    pub(crate) exit_works: crate::state::ExitWorks,
     /// Where the control endpoint listens, if it's on.
     pub(crate) control_addr: Option<std::net::SocketAddr>,
     /// The control methods the game and its plugins added, and the
@@ -485,6 +487,7 @@ impl Ctx {
         #[cfg(feature = "3d")]
         crate::reflect::reflect_particle_emitter3d(&mut world);
         crate::reflect::reflect_animation(&mut world);
+        crate::reflect::reflect_sprite_material(&mut world);
         crate::reflect::reflect_skeleton2d(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Brain>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::ai::Blackboard>(&mut world);
@@ -522,6 +525,7 @@ impl Ctx {
             asset_sources.clone(),
             watcher.clone(),
             world.resource::<crate::reflect::TextureNames>().clone(),
+            world.resource::<crate::reflect::SpriteMaterialNames>().clone(),
             #[cfg(feature = "3d")]
             world.resource::<crate::reflect::MeshNames>().clone(),
             #[cfg(feature = "3d")]
@@ -561,6 +565,7 @@ impl Ctx {
             headless: false,
             crash: None,
             level_classes: Default::default(),
+            exit_works: Default::default(),
             control_addr: None,
             extensions: crate::control::GameExtensions::default(),
             console: crate::console::Console::default(),
@@ -1281,7 +1286,8 @@ impl Ctx {
     ///
     /// Loading them is what makes a component that names one readable from
     /// JSON; [`Ctx::load_scene`] does it by itself. A file that is missing is
-    /// an error that names it.
+    /// an error that names it; a missing [material
+    /// file](crate::assets::MaterialFile) is logged and drawn as squares.
     ///
     /// ```no_run
     /// # fn f(ctx: &mut ponko::Ctx) -> Result<(), ponko::error::Error> {
@@ -1291,6 +1297,8 @@ impl Ctx {
     /// # }
     /// ```
     pub fn load_scene_assets(&mut self, json: &serde_json::Value) -> Result<(), crate::error::Error> {
+        #[cfg(feature = "3d")]
+        use crate::reflect::MATERIALS;
         let mut names = Vec::new();
         crate::reflect::asset_names(json, "Sprite", "texture", &mut names);
         crate::reflect::asset_names(json, "ParticleEmitter2D", "texture", &mut names);
@@ -1302,19 +1310,27 @@ impl Ctx {
         for name in names.drain(..) {
             self.try_load_skeleton2d(&name)?;
         }
+        crate::reflect::asset_names(json, "SpriteMaterial", "file", &mut names);
+        for name in names.drain(..) {
+            self.gfx.named_sprite_material(&name);
+        }
         #[cfg(feature = "3d")]
         {
             crate::reflect::asset_names(json, "Model", "mesh", &mut names);
             crate::reflect::asset_names(json, "ShadowMesh", "mesh", &mut names);
-            crate::reflect::lod_mesh_names(json, &mut names);
+            crate::reflect::mesh_names_within(json, &mut names);
             names.sort_unstable();
             names.dedup();
             for name in names.drain(..) {
                 self.gfx.try_load_mesh(&name)?;
             }
-            crate::reflect::asset_names(json, "ModelMaterial", "texture", &mut names);
-            for name in names {
+            crate::reflect::names_within(json, &MATERIALS, "texture", &mut names);
+            for name in names.drain(..) {
                 self.gfx.texture_material(&name)?;
+            }
+            crate::reflect::names_within(json, &MATERIALS, "file", &mut names);
+            for name in names {
+                self.gfx.named_material(&name);
             }
         }
         #[cfg(feature = "physics3d")]
@@ -1332,7 +1348,10 @@ impl Ctx {
         let mut changed = std::mem::take(&mut self.assets.reload_pending);
         self.assets.watcher.changed(now, &mut changed);
         #[cfg(feature = "3d")]
-        self.reload_models(&mut changed);
+        {
+            self.reload_models(&mut changed);
+            self.reload_materials(&mut changed);
+        }
         // Images first: a level or a prefab saved with one is cut by its new size.
         changed.sort_by_key(|(asset, ..)| !matches!(asset, Asset::Texture(_) | Asset::PackedTileset(..)));
         let mut resized = Vec::new();
@@ -1373,6 +1392,11 @@ impl Ctx {
                     self.assets.report_reload(name, applied);
                     continue;
                 }
+                Asset::SpriteMaterial => {
+                    let applied = self.gfx.reload_sprite_material(&name);
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
                 Asset::Mixer => {
                     let applied = assets::read_to_string(&file)
                         .and_then(|text| self.audio.apply_mixer_json(&text).map_err(|e| e.message().to_string()));
@@ -1398,7 +1422,7 @@ impl Ctx {
                 }
                 // Taken out and applied together by `reload_models`.
                 #[cfg(feature = "3d")]
-                Asset::Model | Asset::ModelImage | Asset::GltfScene => continue,
+                Asset::Model | Asset::ModelImage | Asset::GltfScene | Asset::Material => continue,
                 #[cfg(feature = "physics3d")]
                 Asset::CollisionMesh => continue,
                 #[cfg(feature = "3d")]

@@ -43,6 +43,10 @@
 //!   change applies, in registration order, with their commands applied
 //!   after each. The first value's on-enter runs at the start of the first
 //!   tick.
+//! - **What belongs to a state goes with it**: an entity with a
+//!   [`DespawnOnExit`] is despawned with everything that came with it when
+//!   the game leaves that state, and [`Ctx::on_exit`] ends the rest: music, an
+//!   asset group, a UI node.
 //! - **While-in systems** are ordinary systems with a run condition:
 //!   `.run_if(in_state(S::Playing))`, see below.
 //! - **A stack for pause over play**: [`State::push`] puts a state over the
@@ -118,7 +122,7 @@ use std::cell::RefCell;
 use std::fmt::Debug;
 use std::rc::Rc;
 
-use ponko_ecs::World;
+use ponko_ecs::{Component, Entity, World};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -471,6 +475,9 @@ fn state_mut<S: States>(ctx: &mut Ctx) -> &mut State<S> {
 /// ([`State::ticks`]). A world without the resource (the game replaced the
 /// world) has nothing to apply.
 pub(crate) fn apply_state<S: States>(ctx: &mut Ctx, transitions: &Shared<S>, start: bool) {
+    if start && !ctx.net.is_resimulating() {
+        sweep_exit_works::<S>(ctx);
+    }
     apply_change(ctx, transitions);
     if start && let Some(state) = ctx.world.get_resource_mut::<State<S>>() {
         state.ticks += 1;
@@ -495,6 +502,7 @@ fn apply_change<S: States>(ctx: &mut Ctx, transitions: &Shared<S>) {
             loop {
                 let current = state_mut::<S>(ctx).current.clone();
                 run(exit, &current, ctx);
+                leave(ctx, &current);
                 let state = state_mut::<S>(ctx);
                 match state.below.pop() {
                     Some(below) => state.current = below,
@@ -514,6 +522,7 @@ fn apply_change<S: States>(ctx: &mut Ctx, transitions: &Shared<S>) {
         Some(Next::Pop) if !state_mut::<S>(ctx).below.is_empty() => {
             let current = state_mut::<S>(ctx).current.clone();
             run(exit, &current, ctx);
+            leave(ctx, &current);
             let state = state_mut::<S>(ctx);
             if let Some(below) = state.below.pop() {
                 state.current = below;
@@ -521,6 +530,132 @@ fn apply_change<S: States>(ctx: &mut Ctx, transitions: &Shared<S>) {
             }
         }
         Some(Next::Pop) => {}
+    }
+}
+
+// ---- What belongs to a state -------------------------------------------------
+
+/// Put on an entity: it is despawned when the game leaves this state, with
+/// everything that came with it. A menu's entities, a level, its enemies
+/// and the bullets they fired all go by themselves, and nothing has to
+/// remember them:
+///
+/// ```
+/// use ponko::prelude::*;
+/// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+/// # enum Screen { Title, Playing }
+/// #[derive(Component)]
+/// struct Logo;
+///
+/// let mut world = Game::new("t", 1, 1)
+///     .state(Screen::Title)
+///     .on_enter(Screen::Title, |ctx: &mut Ctx| {
+///         ctx.world.spawn((Logo, DespawnOnExit(Screen::Title)));
+///     })
+///     .sim_system(|ctx| if ctx.time.sim_tick() == 3 { ctx.set_state(Screen::Playing) })
+///     .run_headless(5);
+/// assert_eq!(world.query::<&Logo>().iter().count(), 0);
+/// ```
+///
+/// **What goes with it:** its [children](crate::hierarchy) and theirs; and
+/// if it is the root of a level ([`Ctx::spawn_level`]), a prefab
+/// ([`Ctx::spawn_prefab`]) or a glTF scene, all of that, with levels and
+/// prefabs inside it. So mark the root only: `ctx.world.insert(level,
+/// DespawnOnExit(Screen::Playing))`. Physics bodies, joints, lights and
+/// positional sounds are components and go with their entities. For what
+/// isn't an entity, see [`Ctx::on_exit`].
+///
+/// **When:** right after the state's [`on_exit`](Game::on_exit) work, which
+/// still finds everything in place, and before the next state's
+/// [`on_enter`](Game::on_enter). A state pushed over it doesn't leave it, so
+/// play stays there under a pause menu; [`pop`](State::pop) takes what
+/// belongs to the menu, and [`set`](State::set) what belongs to every state
+/// on the stack. Setting the same state again is a restart: what the last
+/// round marked goes. A state that carries data is one state per value:
+/// `Playing { level: 1 }` is left for `Playing { level: 2 }`.
+///
+/// The mark is saved with the entity, so it works on after loading a save.
+/// On an entity for a state the game isn't in, it waits until that state has
+/// been entered and left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Component, Serialize, Deserialize)]
+#[serde(bound = "S: States")]
+pub struct DespawnOnExit<S: States>(pub S);
+
+/// The work [`Ctx::on_exit`] was given, by the type of its state: each a
+/// `Vec<ExitWork<S>>`.
+#[derive(Default)]
+pub(crate) struct ExitWorks(Vec<Box<dyn std::any::Any>>);
+
+struct ExitWork<S> {
+    state: S,
+    /// The game has been in `state` since it was added.
+    entered: bool,
+    work: Box<dyn FnOnce(&mut Ctx)>,
+}
+
+impl ExitWorks {
+    fn of<S: States>(&mut self) -> Option<&mut Vec<ExitWork<S>>> {
+        self.0.iter_mut().find_map(|works| works.downcast_mut())
+    }
+
+    fn add<S: States>(&mut self, work: ExitWork<S>) {
+        match self.of::<S>() {
+            Some(works) => works.push(work),
+            None => self.0.push(Box::new(vec![work])),
+        }
+    }
+}
+
+/// The game leaves `state`, whose on-exit work ran: what belongs to it goes,
+/// unless the same state is also further down the stack.
+fn leave<S: States>(ctx: &mut Ctx, state: &S) {
+    if ctx.world.resource::<State<S>>().below.contains(state) {
+        return;
+    }
+    // A rollback runs the tick again, but not what was heard and shown.
+    if !ctx.net.is_resimulating() {
+        run_exit_works::<S>(ctx, |work| work.state == *state);
+    }
+    let marked: Vec<Entity> = ctx
+        .world
+        .query::<(Entity, &DespawnOnExit<S>)>()
+        .include_disabled()
+        .iter()
+        .filter(|(_, mark)| mark.0 == *state)
+        .map(|(e, _)| e)
+        .collect();
+    for e in marked {
+        ctx.despawn_with_all(e);
+    }
+}
+
+/// Runs the [`Ctx::on_exit`] work that is `due`, in the order it was added.
+fn run_exit_works<S: States>(ctx: &mut Ctx, due: impl Fn(&ExitWork<S>) -> bool) {
+    let Some(works) = ctx.exit_works.of::<S>() else { return };
+    let due: Vec<_> = works.extract_if(.., |work| due(work)).collect();
+    for ExitWork { work, .. } in due {
+        work(ctx);
+        ctx.apply_commands();
+    }
+}
+
+/// Before a tick: runs the [`Ctx::on_exit`] work of states the game is no
+/// longer in without having left them, because it loaded a save or rolled
+/// back.
+fn sweep_exit_works<S: States>(ctx: &mut Ctx) {
+    let Ctx { world, exit_works, .. } = &mut *ctx;
+    let (Some(works), Some(state)) = (exit_works.of::<S>(), world.get_resource::<State<S>>()) else {
+        return;
+    };
+    let mut left = false;
+    for work in works.iter_mut() {
+        let on = state.in_stack(&work.state);
+        left |= work.entered && !on;
+        work.entered |= on;
+    }
+    if left {
+        let stack: Vec<S> = state.below.iter().chain([&state.current]).cloned().collect();
+        run_exit_works::<S>(ctx, |work| work.entered && !stack.contains(&work.state));
     }
 }
 
@@ -577,14 +712,14 @@ pub(crate) fn state_screen<S: States>(
             }
         }),
         frame: Box::new(move |ctx: &mut Ctx| {
-            if ctx.net.has_rollback() {
-                let machine = ctx.world.get_resource::<State<S>>();
-                let on = machine.is_some_and(|m| m.entered && (m.current == state || m.below.contains(&state)));
-                match on_frame.get() {
-                    None if on => show_again.borrow_mut()(ctx, &on_frame),
-                    Some(_) if !on => hide(ctx, &on_frame),
-                    _ => {}
-                }
+            // A loaded save or a rollback changes the state without leaving
+            // or entering any.
+            let machine = ctx.world.get_resource::<State<S>>();
+            let on = machine.is_some_and(|m| m.entered && m.in_stack(&state));
+            match on_frame.get() {
+                None if on => show_again.borrow_mut()(ctx, &on_frame),
+                Some(_) if !on => hide(ctx, &on_frame),
+                _ => {}
             }
             let Some(root) = on_frame.get() else { return };
             if !ctx.ui.closed_this_frame(root) {
@@ -911,6 +1046,45 @@ impl Ctx {
             .unwrap_or_else(|| no_state::<S>())
             .ticks();
         ticks as f32 * self.time.fixed_dt()
+    }
+
+    /// Runs `work` once, the next time the game leaves `state`: for what
+    /// belongs to the state and isn't an entity (those take a
+    /// [`DespawnOnExit`]). Say it where the thing is made:
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    /// # enum Screen { Title, Playing }
+    /// fn start_rain(ctx: &mut Ctx) {
+    ///     let rain = ctx.audio.create(8_000, &[0.0; 800]);
+    ///     let rain = ctx.audio.play_ex(rain, SoundParams::default().with_looping(true));
+    ///     ctx.on_exit(Screen::Playing, move |ctx| ctx.audio.stop(rain));
+    /// }
+    /// # Game::new("t", 1, 1).state(Screen::Playing).on_enter(Screen::Playing, start_rain)
+    /// #     .sim_system(|ctx| if ctx.time.sim_tick() == 1 { ctx.set_state(Screen::Title) })
+    /// #     .run_headless(3);
+    /// ```
+    ///
+    /// Music (`ctx.audio.stop_music`), an asset group
+    /// ([`free_group`](crate::assets::Assets::free_group)) and UI nodes
+    /// (`ctx.ui.remove`) end the same way. It runs after the
+    /// [`on_exit`](Game::on_exit) work the game was built with, in the order
+    /// it was added, under the same rules as [`DespawnOnExit`]: not when a
+    /// state is pushed over `state`, and at a restart too. It isn't saved,
+    /// but after loading a save made in another state it still runs, before
+    /// the next tick, so the rain doesn't go on over the title screen.
+    ///
+    /// # Panics
+    /// If the game has no state of type `S`.
+    #[track_caller]
+    pub fn on_exit<S: States>(&mut self, state: S, work: impl FnOnce(&mut Ctx) + 'static) {
+        let entered = self.state_machine::<S>().in_stack(&state);
+        self.exit_works.add(ExitWork {
+            state,
+            entered,
+            work: Box::new(work),
+        });
     }
 
     /// Asks state machine `S` to leave every state on its stack and enter

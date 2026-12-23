@@ -221,6 +221,50 @@ fn a_mod_cannot_reach_an_entity_the_game_did_not_expose() {
 }
 
 #[test]
+fn loading_a_save_takes_the_exposed_entities_back() {
+    let mut saved = World::new();
+    saved.reflect::<Health>();
+    let other = saved.spawn((health(),));
+    let save = saved.save().unwrap();
+    let manifest = r#"{"format":"ponko-mod","version":1,"id":"level"}"#.to_string();
+    let level = [("mod.json", manifest), ("next.json", save.to_string())];
+    let level = ModPack::from_files("level", level.map(|(name, text)| (name, text.into_bytes()))).unwrap();
+    Game::new("mod host", 1, 1).run_headless_with(0, |ctx| {
+        ctx.world.reflect::<Health>();
+        ModSet::new().with(host_mod("host")).with(level).mount(ctx).unwrap();
+        // Two ways to load: a scene, and the world itself.
+        for scene in [true, false] {
+            ctx.world.reset();
+            let shown = ctx.world.spawn((health(),));
+            assert_eq!(shown, other, "the saved entity has the exposed one's id");
+            with_code(ctx, |code| {
+                code.expose(shown);
+                code.expose_prefab("prefabs/drip.json");
+                assert_eq!(set(code, shown, CURRENT, 1.0), 0);
+            });
+            if scene {
+                ctx.load_scene("next.json").unwrap();
+            } else {
+                ctx.world.load(&save).unwrap();
+            }
+            with_code(ctx, |code| {
+                assert!(!code.is_exposed(other));
+                assert_eq!(set(code, other, CURRENT, 1.0), REFUSED_ENTITY);
+                assert!(spawn(code, DRIP, Vec2::ZERO) >= 0, "exposed prefabs stay");
+                code.expose(other);
+                assert_eq!(set(code, other, CURRENT, 3.0), 0);
+            })
+            .expect("a mod has code");
+            assert_eq!(ctx.world.get::<Health>(other).unwrap().current, 3.0);
+        }
+        // Exposed right after the load, outside `with_code`.
+        ctx.load_scene("next.json").unwrap();
+        ctx.world.resource_mut::<ponko::mods::ModCode>().expose(other);
+        with_code(ctx, |code| assert_eq!(set(code, other, CURRENT, 3.0), 0));
+    });
+}
+
+#[test]
 fn fields_that_are_missing_or_not_numbers_are_refused_and_nothing_changes() {
     run(&["host"], |ctx| {
         let e = ctx.world.spawn((health(),));

@@ -282,7 +282,7 @@ entity is. The first save that leaves one out names most of them in the log.
 | `GltfRoot`, `GltfNode`, `GltfAnimation`, `SpawnPoint` | They come with a glTF scene: spawn it again. |
 | `TileMap`, `LevelRoot`, `LevelLayer`, `LevelObject` | They come with a level file: load it again. |
 | `TerrainTile`, and the entities of streamed ground | The terrain makes them. |
-| `AsepriteAnimation`, `SpriteMaterial` | They refer to a sheet or a shader by a handle that holds for one run. |
+| `AsepriteAnimation`, and a `SpriteMaterial` that code made | They refer to a sheet or a shader by a handle that holds for one run. A sprite material from [a file](materials.md#sprites) is saved. |
 | `Text3D`, `Line3D`, `Trail3D`, `ModelEmissive`, `ModelFade` | Looks that code sets, often every frame: saved, they would count in the lockstep checksum. |
 | `AudioSource3D` | A sound that plays, on this machine. |
 | `Replicated`, `Replica`, `NetPose` | A network session's. |
@@ -315,7 +315,10 @@ behind an `if` on local state) shows up as a desync. C++
 
 A scene has the [save format](determinism.md) of `world.save()`, with
 [links](#levels-link-to-prefabs) for its prefabs. Its entities are in the
-order the editor shows them, children of one parent too:
+order the editor shows them, children of one parent too, and `load_scene`
+gives a parent its `Children` in that order. A key the engine doesn't know,
+of the file or of an entity, stays when the scene is saved again: the editor
+keeps its folders under `"editor"`, and they are nothing in the game.
 
 ```json
 {{#include ../../assets/levels/beach.json}}
