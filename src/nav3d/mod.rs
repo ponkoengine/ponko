@@ -1285,7 +1285,10 @@ fn follow_paths(world: &mut World, nav: &mut NavState, dt: f32) {
         if a.avoidance {
             return;
         }
-        a.state.crowd_id = None;
+        if a.state.crowd_id.take().is_some() {
+            // Avoidance was just turned off: the crowd had the route.
+            a.state.layout = None;
+        }
         let valid = a.radius.is_finite()
             && a.radius >= 0.0
             && a.radius <= nav.settings.agent_radius
@@ -2070,6 +2073,21 @@ mod tests {
             world.restore_snapshot(&saved).unwrap();
             let again = run(&mut world, 60, until);
             assert!(again == first[..until - 60], "up to tick {until}");
+        }
+    }
+
+    #[test]
+    fn an_agent_walks_on_when_avoidance_is_turned_on_or_off() {
+        let mut nav = baked().state.unwrap();
+        let mut world = World::new();
+        let e = world.spawn(walker(true, Vec3::new(-8.0, 0.0, 0.0), Vec3::new(8.0, 0.0, 0.0)));
+        for avoidance in [true, false, true, false] {
+            world.get_mut::<NavAgent3D>(e).unwrap().avoidance = avoidance;
+            let before = position(&world, e);
+            for _ in 0..40 {
+                step(&mut nav, &mut world, DT);
+            }
+            assert!(position(&world, e).x > before.x + 1.8, "avoidance {avoidance}");
         }
     }
 
