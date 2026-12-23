@@ -1847,12 +1847,6 @@
     "reason": "Internal invariant: self.hidden_target             .as_ref()             .map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()))             .expect(\"made above\")",
     "site": "src/render/gpu.rs:384"
   },
-  "src/render/gpu.rs:56a258d23564f507": {
-    "classification": "invariant",
-    "construction": "panic!(\"ponko: lost the GPU surface: {why}\")",
-    "reason": "The window surface recovery path already owns a valid window and GPU instance. Failure to recreate its lost surface remains a fatal renderer error.",
-    "site": "src/render/gpu.rs:3669"
-  },
   "src/render/gpu.rs:67b05819054d3a49": {
     "classification": "invariant",
     "construction": ".expect(\"just made\")",
@@ -2188,6 +2182,12 @@
     "construction": ".expect(\"listed in ALL\")",
     "reason": "Internal invariant: for pass in Pass::ALL {             for (cutout, transparent, full_prepass) in blend_and_prepass() {                 if let Some(role) = Self::for_pass(pass, cutout, transparent, coverage, full_prepass) {                     used[Self::ALL.iter().position(|&r| r == role).expect(\"listed in ALL\")] = true;",
     "site": "src/render/gpu3d/variants.rs:124"
+  },
+  "src/render/gpu_loss.rs:a5fb6b8a260d1211": {
+    "classification": "caller-contract",
+    "construction": "panic!(\"ponko: {}\", refused(error))",
+    "reason": "The message names the GPU call and the resource, says it is a bug in the engine or the game's shader or GPU data, and quotes the GPU's reason.",
+    "site": "src/render/gpu_loss.rs:84"
   },
   "src/render/gpu_textures.rs:2c9740b4802e7ad8": {
     "classification": "invariant",

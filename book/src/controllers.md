@@ -251,9 +251,39 @@ fn join_screen(ctx: &mut Ctx) {
 
 A player keeps a pad while it is unplugged and when it comes back.
 `ctx.input.action_glyphs_for("jump", device)` gives a player's own prompts.
-For per-player actions, write the bindings once for slot 0 and install a
-copy per player with `Action::for_pad`:
-`ctx.input.set_action("jump.p2", jump.for_pad(pad))`.
+
+### Which pad a binding reads
+
+The `pad` of a gamepad binding is a `GamepadSelector`:
+
+| Game | `pad` | Reads |
+|---|---|---|
+| Single-player | `GamepadSelector::Any` | every connected pad, so another controller works right away |
+| Local multiplayer | `GamepadSelector::Player(n)` | the pad `assign_player` gave player `n` |
+| Its own rules | `pad.into()` | one slot, and nothing once that device is gone |
+
+Don't bind a single-player game to slot 0: a second controller gets another
+slot, and the player who swaps to it has no input. For per-player actions,
+write the bindings once and install a copy per player with `Action::for_pad`:
+
+```rust
+# use ponko::prelude::*;
+# fn setup(ctx: &mut Ctx) {
+let jump = Action::Button(vec![ButtonBinding::Gamepad {
+    pad: GamepadSelector::Any,
+    button: GamepadButton::South,
+}]);
+ctx.input.set_action("jump.p1", jump.for_pad(GamepadSelector::Player(0)));
+ctx.input.set_action("jump.p2", jump.for_pad(GamepadSelector::Player(1)));
+# }
+# Game::new("t", 1, 1).run_headless(0, setup);
+```
+
+A button already held when a pad is assigned is down but not pressed, so the
+press that joins doesn't also jump. In C the `pad` of a `PonkoActionBinding`
+is a slot, `PONKO_PAD_ANY` or `PONKO_PAD_PLAYER + n`; in C++ pass
+`ponko::any_gamepad` or `ponko::player_gamepad(n)` to `action_binding::button`,
+`axis` and `stick`, or to `action::for_pad`.
 
 ## Backends and tests
 

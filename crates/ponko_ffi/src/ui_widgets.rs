@@ -111,7 +111,7 @@ pub(crate) fn binding_from_c(b: &PonkoActionBinding) -> Result<ButtonBinding, Fa
         0 => ButtonBinding::Key(crate::actions::key(b.first)?),
         1 => ButtonBinding::Mouse(crate::actions::mouse(b.first)?),
         2 => ButtonBinding::Gamepad {
-            pad: crate::actions::pad(b.pad)?,
+            pad: crate::actions::pads(b.pad)?,
             button: crate::actions::button(b.first)?,
         },
         _ => return Err(invalid("a key binding is a key, a mouse button or a gamepad button")),

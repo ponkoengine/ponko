@@ -7,7 +7,7 @@ use crate::{Failure, PonkoCtx, PonkoStatus, boundary, engine_error, invalid, inv
 use ponko::actions::InputEvent;
 use ponko::input::Gamepad;
 use ponko::input::GamepadStick;
-use ponko::prelude::{Action, ActionId, ActionMap, Axis2Binding, AxisBinding, ButtonBinding};
+use ponko::prelude::{Action, ActionId, ActionMap, Axis2Binding, AxisBinding, ButtonBinding, GamepadSelector};
 use std::ffi::{CStr, c_char};
 
 /// Owned binding configuration. Install a copy with `ponko_ctx_set_actions`.
@@ -63,7 +63,8 @@ pub enum PonkoActionSource {
 pub struct PonkoActionBinding {
     /// PonkoActionSource.
     pub kind: u32,
-    /// Gamepad slot, for gamepad sources.
+    /// Which gamepad, for gamepad sources: a slot, `PONKO_PAD_ANY`, or
+    /// `PONKO_PAD_PLAYER` plus a player's number.
     pub pad: u32,
     /// First source parameter (see PonkoActionSource).
     pub first: u32,
@@ -94,6 +95,37 @@ pub(crate) unsafe fn map_mut<'a>(map: *mut PonkoActionMap) -> Result<&'a mut Act
 }
 pub(crate) fn pad(slot: u32) -> Result<Gamepad, Failure> {
     Gamepad::from_slot(slot as usize).ok_or_else(|| invalid("gamepad slot out of range"))
+}
+/// `PonkoActionBinding.pad`: every connected gamepad (Rust
+/// `GamepadSelector::Any`), the form for single-player games.
+/// ```
+/// assert_eq!(ponko_ffi::PONKO_PAD_ANY, u32::MAX);
+/// ```
+pub const PONKO_PAD_ANY: u32 = u32::MAX;
+/// `PonkoActionBinding.pad`: plus a player's number, the gamepad that player
+/// holds (Rust `GamepadSelector::Player`, `ponko_ctx_assign_player`).
+/// ```
+/// assert!(ponko_ffi::PONKO_PAD_PLAYER > ponko::input::MAX_GAMEPADS as u32);
+/// ```
+pub const PONKO_PAD_PLAYER: u32 = 256;
+
+/// The gamepads a binding's `pad` names.
+pub(crate) fn pads(value: u32) -> Result<GamepadSelector, Failure> {
+    match value.checked_sub(PONKO_PAD_PLAYER) {
+        _ if value == PONKO_PAD_ANY => Ok(GamepadSelector::Any),
+        Some(player) if (player as usize) < ponko::input::MAX_PLAYERS => Ok(GamepadSelector::Player(player as usize)),
+        Some(_) => Err(invalid("player out of range")),
+        None => pad(value).map(GamepadSelector::Slot),
+    }
+}
+/// The reverse of [`pads`].
+pub(crate) fn pads_to_c(pads: GamepadSelector) -> Option<u32> {
+    match pads {
+        GamepadSelector::Any => Some(PONKO_PAD_ANY),
+        GamepadSelector::Player(player) => u32::try_from(player).ok()?.checked_add(PONKO_PAD_PLAYER),
+        GamepadSelector::Slot(pad) => Some(pad.slot() as u32),
+        _ => None,
+    }
 }
 pub(crate) fn key(value: u32) -> Result<ponko::prelude::Key, Failure> {
     key_from_c(value).ok_or_else(|| invalid("unknown key"))
@@ -192,7 +224,7 @@ pub(crate) unsafe fn action_from_c(
             (0, 0) => buttons.push(ButtonBinding::Key(key(b.first)?)),
             (0, 1) => buttons.push(ButtonBinding::Mouse(mouse(b.first)?)),
             (0, 2) => buttons.push(ButtonBinding::Gamepad {
-                pad: pad(b.pad)?,
+                pad: pads(b.pad)?,
                 button: button(b.first)?,
             }),
             (1, 3) => axes.push(AxisBinding::Keys {
@@ -200,7 +232,7 @@ pub(crate) unsafe fn action_from_c(
                 positive: key(b.second)?,
             }),
             (1, 4) => axes.push(AxisBinding::Gamepad {
-                pad: pad(b.pad)?,
+                pad: pads(b.pad)?,
                 axis: axis(b.first)?,
                 deadzone: b.deadzone,
             }),
@@ -211,7 +243,7 @@ pub(crate) unsafe fn action_from_c(
                 down: key(b.fourth)?,
             }),
             (2, 6) => vectors.push(Axis2Binding::Gamepad {
-                pad: pad(b.pad)?,
+                pad: pads(b.pad)?,
                 stick: match b.first {
                     0 => GamepadStick::Left,
                     1 => GamepadStick::Right,

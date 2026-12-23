@@ -451,9 +451,13 @@ pub(super) fn start(
     Ok(Job::spawn_on_web_page(move || {
         let whole = capture.save();
         *super::lock_spare(&spare) = Some(capture);
-        let whole = whole?;
         ticket.wait_turn();
-        write_files(&whole, work)
+        let slot = format!("{}{MANIFEST}", work.folder);
+        let backend = work.backend.clone();
+        ticket.report(match whole {
+            Ok(whole) => backend.batch(&slot, || write_files(&whole, work)),
+            Err(e) => Err(e.into()),
+        })
     }))
 }
 

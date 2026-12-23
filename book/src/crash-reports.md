@@ -60,14 +60,15 @@ file.
 
 ## When a report is written
 
-- **A panic**, in the game's code or the engine's (a GPU validation error, a
-  lost surface): the engine's panic hook writes the report before the game
+- **A panic**, in the game's code or the engine's (a call the GPU
+  refused): the engine's panic hook writes the report before the game
   stops, then the panic goes on as before (the message on standard error, the
   unwinding or the abort). Only the first panic of a run gets a report; the
   ones that follow it (another thread that saw it) say less. A panic the game
   catches with `catch_unwind` gets one too.
 - **A fatal engine error**: `Game::run` or `try_run` ends with an error (no
-  usable GPU, the window couldn't be made, a setup callback failed), or a
+  usable GPU, the window couldn't be made, a setup callback failed, or
+  [the GPU stopped while the game ran](errors.md#the-gpu-stops-while-the-game-runs)), or a
   headless run's setup failed; in a browser, also the failures that stop a
   running game (the WebGL2 context lost, a worker thread that stopped). The
   report's kind is `error`.
