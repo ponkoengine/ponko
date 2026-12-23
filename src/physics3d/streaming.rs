@@ -7,7 +7,7 @@ use rapier3d::parry::utils::Array2;
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
-use super::{CollisionGroups, CollisionMesh, Physics3D, Shape3D, pose_to_rp, to_rp};
+use super::{CollisionGroups, CollisionMesh, Physics3D, Pose, Shape3D, pose_to_rp, to_rp};
 use crate::d3::Transform as Transform3D;
 use glam::{Quat, Vec2, Vec3};
 use ponko_ecs::{Component, Entity, World};
@@ -520,13 +520,15 @@ impl Physics3D {
         self.add_shape(data.shape.clone(), data.offset)
     }
 
-    /// Where a static link's collider lies on the ground, with its body at `t`.
-    pub(super) fn rect_of(&self, collider: rp::ColliderHandle, t: &Transform3D) -> Rect {
+    /// Where a static link's collider lies on the ground, with its body at `pose`.
+    pub(super) fn rect_of(&self, collider: rp::ColliderHandle, pose: Pose) -> Rect {
         let Some(c) = self.world.colliders.get(collider) else {
             return [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
         };
         let local = c.position_wrt_parent().copied().unwrap_or_default();
-        let aabb = c.shape().compute_aabb(&(pose_to_rp(t.position, t.rotation) * local));
+        let aabb = c
+            .shape()
+            .compute_aabb(&(pose_to_rp(pose.position, pose.rotation) * local));
         [aabb.mins.x, aabb.mins.z, aabb.maxs.x, aabb.maxs.z]
     }
 

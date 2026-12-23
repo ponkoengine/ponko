@@ -1223,7 +1223,9 @@ pub fn ponko::audio::Audio::set_music_layer(&mut self, usize, f32, f32, ponko::a
 pub fn ponko::audio::Audio::set_music_speed(&mut self, f32, f32)
 pub fn ponko::audio::Audio::stop_music(&mut self, f32, ponko::audio::Quantize)
 impl ponko::audio::Audio
+pub fn ponko::audio::Audio::plays_while_hidden(&self) -> bool
 pub fn ponko::audio::Audio::session_category(&self) -> ponko::audio::AudioSessionCategory
+pub fn ponko::audio::Audio::set_play_while_hidden(&mut self, bool)
 pub fn ponko::audio::Audio::set_session_category(&mut self, ponko::audio::AudioSessionCategory) -> core::result::Result<(), ponko::error::Error>
 impl core::default::Default for ponko::audio::Audio
 pub fn ponko::audio::Audio::default() -> Self
@@ -2707,6 +2709,7 @@ pub fn ponko::game::ConfiguredGame::input_injection(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::input_scenario(self, ponko::scenario::InputScenario) -> Self
 pub fn ponko::game::ConfiguredGame::inspector(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::lockstep(self, ponko::net::Net) -> Self
+pub fn ponko::game::ConfiguredGame::max_sim_time_per_frame(self, core::time::Duration) -> Self
 pub fn ponko::game::ConfiguredGame::messages(self, ponko::net::NetMessages) -> Self
 pub fn ponko::game::ConfiguredGame::on_enter<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
 pub fn ponko::game::ConfiguredGame::on_exit<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
@@ -2769,6 +2772,7 @@ pub fn ponko::game::Game::input_injection(self, bool) -> Self
 pub fn ponko::game::Game::input_scenario(self, ponko::scenario::InputScenario) -> Self
 pub fn ponko::game::Game::inspector(self, bool) -> Self
 pub fn ponko::game::Game::lockstep(self, ponko::net::Net) -> Self
+pub fn ponko::game::Game::max_sim_time_per_frame(self, core::time::Duration) -> Self
 pub fn ponko::game::Game::messages(self, ponko::net::NetMessages) -> Self
 pub fn ponko::game::Game::new(impl core::convert::Into<alloc::string::String>, u32, u32) -> Self
 pub fn ponko::game::Game::on_enter<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
@@ -7853,6 +7857,7 @@ pub fn ponko::game::ConfiguredGame::input_injection(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::input_scenario(self, ponko::scenario::InputScenario) -> Self
 pub fn ponko::game::ConfiguredGame::inspector(self, bool) -> Self
 pub fn ponko::game::ConfiguredGame::lockstep(self, ponko::net::Net) -> Self
+pub fn ponko::game::ConfiguredGame::max_sim_time_per_frame(self, core::time::Duration) -> Self
 pub fn ponko::game::ConfiguredGame::messages(self, ponko::net::NetMessages) -> Self
 pub fn ponko::game::ConfiguredGame::on_enter<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
 pub fn ponko::game::ConfiguredGame::on_exit<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
@@ -8071,6 +8076,7 @@ pub fn ponko::game::Game::input_injection(self, bool) -> Self
 pub fn ponko::game::Game::input_scenario(self, ponko::scenario::InputScenario) -> Self
 pub fn ponko::game::Game::inspector(self, bool) -> Self
 pub fn ponko::game::Game::lockstep(self, ponko::net::Net) -> Self
+pub fn ponko::game::Game::max_sim_time_per_frame(self, core::time::Duration) -> Self
 pub fn ponko::game::Game::messages(self, ponko::net::NetMessages) -> Self
 pub fn ponko::game::Game::new(impl core::convert::Into<alloc::string::String>, u32, u32) -> Self
 pub fn ponko::game::Game::on_enter<S: ponko::state::States>(self, S, impl core::ops::function::FnMut(&mut ponko::prelude::Ctx) + 'static) -> Self
@@ -8766,7 +8772,7 @@ pub fn ponko::prelude::WorldReflect::reflected_components(&self) -> alloc::vec::
 pub fn ponko::prelude::WorldReflect::reflected_resources(&self) -> alloc::vec::Vec<&str>
 pub fn ponko::prelude::WorldReflect::remove_json(&mut self, ponko_ecs::entity::Entity, &str) -> core::result::Result<bool, ponko::reflect::ReflectError>
 pub fn ponko::prelude::WorldReflect::resource_json(&self, &str) -> core::result::Result<ponko::reflect::JsonValue, ponko::reflect::ReflectError>
-pub fn ponko::prelude::WorldReflect::save(&self) -> ponko::reflect::JsonValue
+pub fn ponko::prelude::WorldReflect::save(&self) -> core::result::Result<ponko::reflect::JsonValue, ponko::reflect::ReflectError>
 pub fn ponko::prelude::WorldReflect::set_json(&mut self, ponko_ecs::entity::Entity, &str, ponko::reflect::JsonValue) -> core::result::Result<(), ponko::reflect::ReflectError>
 pub fn ponko::prelude::WorldReflect::set_resource_json(&mut self, &str, ponko::reflect::JsonValue) -> core::result::Result<(), ponko::reflect::ReflectError>
 pub fn ponko::prelude::WorldReflect::spawn_json(&mut self, ponko::reflect::JsonValue) -> core::result::Result<ponko_ecs::entity::Entity, ponko::reflect::ReflectError>
@@ -8784,7 +8790,7 @@ pub fn ponko_ecs::world::World::reflected_components(&self) -> alloc::vec::Vec<&
 pub fn ponko_ecs::world::World::reflected_resources(&self) -> alloc::vec::Vec<&str>
 pub fn ponko_ecs::world::World::remove_json(&mut self, ponko_ecs::entity::Entity, &str) -> core::result::Result<bool, ponko::reflect::ReflectError>
 pub fn ponko_ecs::world::World::resource_json(&self, &str) -> core::result::Result<ponko::reflect::JsonValue, ponko::reflect::ReflectError>
-pub fn ponko_ecs::world::World::save(&self) -> ponko::reflect::JsonValue
+pub fn ponko_ecs::world::World::save(&self) -> core::result::Result<ponko::reflect::JsonValue, ponko::reflect::ReflectError>
 pub fn ponko_ecs::world::World::set_json(&mut self, ponko_ecs::entity::Entity, &str, ponko::reflect::JsonValue) -> core::result::Result<(), ponko::reflect::ReflectError>
 pub fn ponko_ecs::world::World::set_resource_json(&mut self, &str, ponko::reflect::JsonValue) -> core::result::Result<(), ponko::reflect::ReflectError>
 pub fn ponko_ecs::world::World::spawn_json(&mut self, ponko::reflect::JsonValue) -> core::result::Result<ponko_ecs::entity::Entity, ponko::reflect::ReflectError>
@@ -8869,6 +8875,10 @@ pub ponko::reflect::ReflectError::NewerSave
 pub ponko::reflect::ReflectError::NewerSave::current: u32
 pub ponko::reflect::ReflectError::NewerSave::saved: u32
 pub ponko::reflect::ReflectError::NoSuchEntity(ponko_ecs::entity::Entity)
+pub ponko::reflect::ReflectError::NotSaveable
+pub ponko::reflect::ReflectError::NotSaveable::entity: core::option::Option<ponko_ecs::entity::Entity>
+pub ponko::reflect::ReflectError::NotSaveable::message: alloc::string::String
+pub ponko::reflect::ReflectError::NotSaveable::name: alloc::string::String
 pub ponko::reflect::ReflectError::UnknownComponent(alloc::string::String)
 pub ponko::reflect::ReflectError::UnknownResource(alloc::string::String)
 impl core::clone::Clone for ponko::reflect::ReflectError
@@ -9016,7 +9026,7 @@ impl ponko::reflect::WorldCapture
 pub fn ponko::reflect::WorldCapture::capture(&mut self, &ponko_ecs::world::World)
 pub fn ponko::reflect::WorldCapture::hash_parts(&self) -> ponko::reflect::WorldHashParts
 pub fn ponko::reflect::WorldCapture::new() -> Self
-pub fn ponko::reflect::WorldCapture::save(&self) -> ponko::reflect::JsonValue
+pub fn ponko::reflect::WorldCapture::save(&self) -> core::result::Result<ponko::reflect::JsonValue, ponko::reflect::ReflectError>
 pub fn ponko::reflect::WorldCapture::save_arrangement(&self, &mut alloc::vec::Vec<u8>)
 pub fn ponko::reflect::WorldCapture::uncopied(&self) -> core::option::Option<&str>
 impl core::default::Default for ponko::reflect::WorldCapture
@@ -9053,7 +9063,7 @@ pub fn ponko::reflect::WorldReflect::reflected_components(&self) -> alloc::vec::
 pub fn ponko::reflect::WorldReflect::reflected_resources(&self) -> alloc::vec::Vec<&str>
 pub fn ponko::reflect::WorldReflect::remove_json(&mut self, ponko_ecs::entity::Entity, &str) -> core::result::Result<bool, ponko::reflect::ReflectError>
 pub fn ponko::reflect::WorldReflect::resource_json(&self, &str) -> core::result::Result<ponko::reflect::JsonValue, ponko::reflect::ReflectError>
-pub fn ponko::reflect::WorldReflect::save(&self) -> ponko::reflect::JsonValue
+pub fn ponko::reflect::WorldReflect::save(&self) -> core::result::Result<ponko::reflect::JsonValue, ponko::reflect::ReflectError>
 pub fn ponko::reflect::WorldReflect::set_json(&mut self, ponko_ecs::entity::Entity, &str, ponko::reflect::JsonValue) -> core::result::Result<(), ponko::reflect::ReflectError>
 pub fn ponko::reflect::WorldReflect::set_resource_json(&mut self, &str, ponko::reflect::JsonValue) -> core::result::Result<(), ponko::reflect::ReflectError>
 pub fn ponko::reflect::WorldReflect::spawn_json(&mut self, ponko::reflect::JsonValue) -> core::result::Result<ponko_ecs::entity::Entity, ponko::reflect::ReflectError>
@@ -9071,7 +9081,7 @@ pub fn ponko_ecs::world::World::reflected_components(&self) -> alloc::vec::Vec<&
 pub fn ponko_ecs::world::World::reflected_resources(&self) -> alloc::vec::Vec<&str>
 pub fn ponko_ecs::world::World::remove_json(&mut self, ponko_ecs::entity::Entity, &str) -> core::result::Result<bool, ponko::reflect::ReflectError>
 pub fn ponko_ecs::world::World::resource_json(&self, &str) -> core::result::Result<ponko::reflect::JsonValue, ponko::reflect::ReflectError>
-pub fn ponko_ecs::world::World::save(&self) -> ponko::reflect::JsonValue
+pub fn ponko_ecs::world::World::save(&self) -> core::result::Result<ponko::reflect::JsonValue, ponko::reflect::ReflectError>
 pub fn ponko_ecs::world::World::set_json(&mut self, ponko_ecs::entity::Entity, &str, ponko::reflect::JsonValue) -> core::result::Result<(), ponko::reflect::ReflectError>
 pub fn ponko_ecs::world::World::set_resource_json(&mut self, &str, ponko::reflect::JsonValue) -> core::result::Result<(), ponko::reflect::ReflectError>
 pub fn ponko_ecs::world::World::spawn_json(&mut self, ponko::reflect::JsonValue) -> core::result::Result<ponko_ecs::entity::Entity, ponko::reflect::ReflectError>

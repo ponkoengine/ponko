@@ -451,6 +451,7 @@ pub(super) fn start(
     Ok(Job::spawn_on_web_page(move || {
         let whole = capture.save();
         *super::lock_spare(&spare) = Some(capture);
+        let whole = whole?;
         ticket.wait_turn();
         write_files(&whole, work)
     }))

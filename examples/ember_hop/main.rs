@@ -21,6 +21,9 @@
 //! (the root `Cargo.toml` says what goes in); the web build is
 //! `web/build.sh --features physics ember_hop`.
 
+// On Windows, a release build opens no console window beside the game.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod game;
 
 #[cfg(all(

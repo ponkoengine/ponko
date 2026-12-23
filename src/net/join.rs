@@ -114,6 +114,8 @@ const MAGIC: &[u8; 4] = b"PKJN";
 const LAYOUT: u8 = 2;
 const KIND_WORLD: u8 = 0;
 const KIND_GAME: u8 = 1;
+/// No state: why the host couldn't save its world, as text.
+const KIND_REFUSED: u8 = 2;
 /// The largest state a joiner accepts, and the largest part of it.
 pub(super) const MAX_STATE: u64 = 1 << 30;
 
@@ -197,7 +199,17 @@ impl Capture {
                 capture.capture(world);
                 spawn(Box::new(move || {
                     let (ecs, hash) = super::desync::with_sections(capture.hash_parts(), &sections);
-                    let save = capture.save();
+                    let save = match capture.save() {
+                        Ok(save) => save,
+                        // The joiner gets the reason instead of a world
+                        // that lacks something.
+                        Err(e) => {
+                            eprintln!("ponko lockstep: a player can't join: {e}");
+                            let mut out = header(KIND_REFUSED, present, tick, (ecs, &hash));
+                            out.extend_from_slice(e.to_string().as_bytes());
+                            return seal(out);
+                        }
+                    };
                     let mut arrangement = Vec::new();
                     capture.save_arrangement(&mut arrangement);
                     drop(capture);
@@ -336,6 +348,10 @@ impl Arrival {
                 }
                 let arrangement = lz4_flex::decompress_size_prepended(r.0).map_err(|_| damaged("arrangement"))?;
                 Payload::World { save, arrangement }
+            }
+            KIND_REFUSED => {
+                let why = String::from_utf8_lossy(r.0);
+                return Err(format!("the host can't send its world: {why}"));
             }
             _ => return Err(damaged("an unknown kind of state")),
         };

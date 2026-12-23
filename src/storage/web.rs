@@ -104,6 +104,11 @@ fn store(name: &str, changes: Vec<Change>) -> Result<(), Error> {
         });
         tx.set_onabort(Some(aborted.unchecked_ref()));
         tx.set_oncomplete(Some(complete.unchecked_ref()));
+        // Nothing more goes into it: the browser needn't wait to find that
+        // out, which it doesn't do any more for a page that is being closed.
+        // (web-sys marks the call deprecated; browsers and MDN don't.)
+        #[allow(deprecated)]
+        let _ = tx.commit();
         Ok(())
     })
 }
