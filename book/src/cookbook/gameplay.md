@@ -206,6 +206,37 @@ Each death may leave a coin behind, with a chance. It listens for `Died` from th
 </div>
 </div>
 
+## Doors, chests and people
+
+"Press E" for everything that can be used. `Usable` goes on the thing, `Uses` with the name of an action on the player's character, and the event `Used` says who used what. The engine picks the thing that is meant and shows `[E] Open` over it, with the button's picture once a gamepad is in use.
+
+<div class="lang-pair">
+<div>
+
+```rust
+{{#include ../../../tests/interact.rs:interact}}
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../../examples/cpp/cookbook.cpp:interact}}
+```
+
+</div>
+</div>
+
+The recipe is in 2D; with a `d3::Transform` the same components work in 3D.
+
+- **Which one is meant.** Of the things within reach, the one nearest to where the user looks, weighted by the distance. In 3D it looks where its model's front points, or, with a `FirstPersonCamera` that follows it, where the camera looks, and then only what is in front of the camera counts. In 2D it looks the way it moved last. `uses.looking = Some(direction)` sets it, for a game where one aims with the mouse. The thing picked last stays until another is a fifth better, so the prompt doesn't jump between two.
+- **Walls.** With [physics](../physics.md) a thing behind something solid isn't offered. `Usable::through_walls()` is for a switch behind glass.
+- **How far.** 2 units in 3D and 48 pixels in 2D, from one position to the other, or `within(distance)`.
+- **The prompt** is a node of `ctx.ui` in the [theme](../ui-widgets.md), and hides while a menu has the keyboard. Its text can be a key of the [string tables](../localization.md), and `height(1.5)` sets how high it stands. For one of your own say `Uses::on("interact").without_prompt()` and draw it over `uses.target()`.
+- **Nothing to do.** `usable.enabled = false` for a chest that is locked for now. A thing that goes away or is switched off while its button is held isn't used.
+- **Two players on one screen** have a `Uses` each: `Uses::on("interact.p2").player(1)` shows the second player's button, in `views[0]`.
+- **Online** the server decides. Give the characters a `Uses` there and set `uses.down` every tick from the player's input. On the player's own machine a `Uses` on the character shows the prompt; `Used` isn't sent for a copy of a server entity.
+
 ## A puff of smoke when something dies
 
 `play_effect` plays a particle effect once, and its entity goes away by itself when the last particle is gone. The same settings look a little different each time. In 3D it is the same call with `d3::ParticleSettings` and a `Vec3`; `.facing(hit.normal)` turns sparks away from a wall, and `.attached_to(torch)` lets an effect follow something. See [Effects that play once](../drawing.md#effects-that-play-once).
