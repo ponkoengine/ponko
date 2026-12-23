@@ -3,17 +3,17 @@
 //!
 //! The database is `ponko:<app id>` with one object store, `files`, whose
 //! keys are the file names and whose values are the bytes (`Uint8Array`).
-//! A write puts the file and its backup in one readwrite transaction, so
-//! the browser keeps both or neither.
+//! A write puts the file and its backup in one readwrite transaction, and a
+//! save slot all its files, so the browser keeps all of them or none. When it
+//! rejects one (the quota), memory goes back to what the browser still has.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
-use super::{Change, MemoryFiles};
+use super::memory::{Change, MemoryFiles};
 use crate::error::{Error, ErrorKind};
 
 const STORE: &str = "files";
@@ -21,14 +21,16 @@ const STORE: &str = "files";
 /// The files, as last read or written. A game runs on the page's one thread;
 /// the lock only makes the static shareable.
 static FILES: Mutex<Option<MemoryFiles>> = Mutex::new(None);
-/// Transactions the browser hasn't finished yet.
-static PENDING: AtomicUsize = AtomicUsize::new(0);
+/// Writes the browser rejected after the call returned, by name.
+static REJECTED: Mutex<Vec<(String, Error)>> = Mutex::new(Vec::new());
 /// The database name of the game's app id, set when the game is built.
 static NAME: Mutex<Option<String>> = Mutex::new(None);
 
 thread_local! {
     /// The open database, once `preload` opened it.
     static DB: RefCell<Option<web_sys::IdbDatabase>> = const { RefCell::new(None) };
+    /// How many [`batch`]es are running, one inside the other.
+    static DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
 fn files<R>(f: impl FnOnce(&mut MemoryFiles) -> R) -> R {
@@ -46,7 +48,13 @@ pub(crate) fn is_persistent() -> bool {
 }
 
 pub(crate) fn is_saving() -> bool {
-    PENDING.load(Ordering::Relaxed) > 0
+    files(|f| f.is_saving())
+}
+
+/// The writes the browser rejected since the last call: the name each was
+/// made under, with the reason.
+pub(crate) fn rejected() -> Vec<(String, Error)> {
+    std::mem::take(&mut *REJECTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
 
 pub(crate) fn read(name: &str) -> Option<Vec<u8>> {
@@ -58,59 +66,106 @@ pub(crate) fn names() -> Vec<String> {
 }
 
 pub(crate) fn write(name: &str, bytes: &[u8]) -> Result<(), Error> {
-    let changes = files(|f| f.write(name, bytes));
-    store(name, changes)
+    batch(name, || {
+        files(|f| f.write(name, bytes));
+        Ok(())
+    })
 }
 
 pub(crate) fn delete(name: &str) -> Result<(), Error> {
-    let changes = files(|f| f.delete(name));
-    store(name, changes)
+    batch(name, || {
+        files(|f| f.delete(name));
+        Ok(())
+    })
 }
 
-/// Stores `changes` in one transaction. Without a database (it didn't
-/// open) they stay in memory only.
-fn store(name: &str, changes: Vec<Change>) -> Result<(), Error> {
-    DB.with(|db| {
-        let db = db.borrow();
-        let Some(db) = db.as_ref() else {
-            return Ok(());
-        };
-        let fail = |e: JsValue| Error::new(ErrorKind::Io, format!("browser storage: {}", describe(&e))).with_path(name);
-        let tx = db
-            .transaction_with_str_and_mode(STORE, web_sys::IdbTransactionMode::Readwrite)
-            .map_err(fail)?;
-        let objects = tx.object_store(STORE).map_err(fail)?;
+/// Runs `f` and stores every write and delete it makes in one transaction,
+/// so the browser keeps all of them or none; `name` is the file a failure is
+/// reported under. After an error from `f` none of them is made. Batches
+/// inside others belong to the outermost.
+pub(crate) fn batch<R>(name: &str, f: impl FnOnce() -> Result<R, Error>) -> Result<R, Error> {
+    let depth = DEPTH.get();
+    DEPTH.set(depth + 1);
+    let result = f();
+    DEPTH.set(depth);
+    if depth > 0 {
+        return result;
+    }
+    let result = result.inspect_err(|_| files(MemoryFiles::roll_back))?;
+    let Some((id, changes)) = files(MemoryFiles::commit) else {
+        return Ok(result);
+    };
+    match DB.with(|db| db.borrow().as_ref().map(|db| store(db, name, id, changes))) {
+        // Without a database (it didn't open) they stay in memory only.
+        None => files(|f| f.stored(id)),
+        Some(Ok(())) => {}
+        Some(Err(e)) => {
+            files(|f| f.rejected(id));
+            return Err(failed(name, &e));
+        }
+    }
+    Ok(result)
+}
+
+/// Starts the transaction that stores `changes`, which settles `id` when it
+/// ends.
+fn store(db: &web_sys::IdbDatabase, name: &str, id: u64, changes: Vec<Change>) -> Result<(), JsValue> {
+    let tx = db.transaction_with_str_and_mode(STORE, web_sys::IdbTransactionMode::Readwrite)?;
+    let objects = tx.object_store(STORE)?;
+    let put_all = || {
         for change in changes {
             match change {
                 Change::Put(key, bytes) => {
                     let value = js_sys::Uint8Array::from(bytes.as_slice());
-                    objects.put_with_key(&value, &JsValue::from_str(&key)).map_err(fail)?;
+                    objects.put_with_key(&value, &JsValue::from_str(&key))?;
                 }
                 Change::Remove(key) => {
-                    objects.delete(&JsValue::from_str(&key)).map_err(fail)?;
+                    objects.delete(&JsValue::from_str(&key))?;
                 }
             }
         }
-        // A transaction that fails later (the quota) is aborted whole: the
-        // stored file stays the old one. Say so in the console.
-        PENDING.fetch_add(1, Ordering::Relaxed);
-        let name = name.to_string();
-        let aborted = wasm_bindgen::closure::Closure::once_into_js(move |_: web_sys::Event| {
-            PENDING.fetch_sub(1, Ordering::Relaxed);
-            log_error(&format!("ponko: browser storage could not keep {name:?}"));
-        });
-        let complete = wasm_bindgen::closure::Closure::once_into_js(move |_: web_sys::Event| {
-            PENDING.fetch_sub(1, Ordering::Relaxed);
-        });
-        tx.set_onabort(Some(aborted.unchecked_ref()));
-        tx.set_oncomplete(Some(complete.unchecked_ref()));
-        // Nothing more goes into it: the browser needn't wait to find that
-        // out, which it doesn't do any more for a page that is being closed.
-        // (web-sys marks the call deprecated; browsers and MDN don't.)
-        #[allow(deprecated)]
-        let _ = tx.commit();
         Ok(())
-    })
+    };
+    if let Err(e) = put_all() {
+        // The changes before it must not be stored without the rest.
+        let _ = tx.abort();
+        return Err(e);
+    }
+    // A transaction that fails later (the quota) is aborted whole: the
+    // stored files stay the old ones, here too.
+    let (name, rejected) = (name.to_string(), tx.clone());
+    let aborted = wasm_bindgen::closure::Closure::once_into_js(move |_: web_sys::Event| {
+        let reason = match rejected.error() {
+            Some(e) if e.message().is_empty() => e.name(),
+            Some(e) => format!("{}: {}", e.name(), e.message()),
+            None => "the browser aborted the write".to_string(),
+        };
+        let error = failed(&name, &JsValue::from_str(&reason));
+        log_error(&error.to_string());
+        files(|f| f.rejected(id));
+        super::keep_latest(
+            &mut REJECTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+            &name,
+            error,
+        );
+    });
+    let complete = wasm_bindgen::closure::Closure::once_into_js(move |_: web_sys::Event| files(|f| f.stored(id)));
+    tx.set_onabort(Some(aborted.unchecked_ref()));
+    tx.set_oncomplete(Some(complete.unchecked_ref()));
+    // Nothing more goes into it: the browser needn't wait to find that
+    // out, which it doesn't do any more for a page that is being closed.
+    // (web-sys marks the call deprecated; browsers and MDN don't.)
+    #[allow(deprecated)]
+    let _ = tx.commit();
+    Ok(())
+}
+
+fn failed(name: &str, why: &JsValue) -> Error {
+    Error::new(
+        ErrorKind::Io,
+        format!("browser storage could not keep {name:?}: {}", describe(why)),
+    )
+    .with_path(name)
 }
 
 /// Opens the game's database and reads every file into memory. Runs before
