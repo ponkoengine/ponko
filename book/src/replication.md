@@ -650,6 +650,50 @@ packets, bytes, records, deltas, deferred entities and losses;
 `resend_stats(peer)` on the server says what went again and why, and how
 long it waits now ([Reading the resends](#reading-the-resends)).
 
+## Play it on a bad connection
+
+On one machine nothing is ever late, and the first evening with a friend is
+where the rubber banding shows. Play your game over a worse line before that:
+
+```sh
+PONKO_NET_LINK=mobile cargo run -- --join 127.0.0.1
+```
+
+| Preset | Delay, each way | And up to | Lost | Like |
+|---|---|---|---|---|
+| `good` | 15 ms | 5 ms more | nothing | A cable, in the same country |
+| `wifi` | 20 ms | 20 ms more | 1 in 200 | Wi-Fi in a full flat |
+| `mobile` | 50 ms | 30 ms more | 1 in 50 | A phone |
+| `bad` | 120 ms | 80 ms more | 1 in 20 | The other end of the world, over a bad line |
+
+Three numbers work too: `PONKO_NET_LINK=80,30,0.02`. The variable is read in
+debug builds only. In a running game the [inspector](inspector.md) has the
+presets and three sliders under *Network*, with what a player feels: the round
+trip, how late the others are drawn, and how often the server corrects your own
+character. From code:
+
+```rust
+use ponko::net::LinkQuality;
+# fn debug_keys(ctx: &mut Ctx) {
+ctx.net.simulate_link(Some(LinkQuality::MOBILE));
+ctx.net.simulate_link(Some(LinkQuality::new().delay_ms(80.0).jitter_ms(30.0).loss(0.02)));
+ctx.net.simulate_link(None); // as it is
+let feel = ctx.net.feel(); // ping_ms, others_late_ms, corrections_per_second
+# let _ = feel;
+# }
+# let _ = debug_keys;
+```
+
+It holds back what this machine sends and what it receives, on every way to
+connect, for replication and for lockstep, below everything that resends. Set
+it on one side only: on both, the delays add up.
+
+Before a release, play through **`wifi`** and **`mobile`** as a client: on
+`mobile` the game should still feel right, with your own character moving at
+once and the others smoothly. Then a few minutes on **`bad`**, where it may feel
+slow but nothing may break: nobody stuck, nothing twice, no hit that counts for
+one player only.
+
 ## Test it
 
 Multiplayer bugs hide in timing, so tests play the network on purpose:
@@ -661,13 +705,13 @@ than others, so they overtake each other:
 
 ```rust
 use std::time::Duration;
-use ponko::net::{LoopbackLink, NetMessages};
+use ponko::net::{LinkQuality, NetMessages};
 
 // 5% lost each way, a frame of delay plus up to 50 ms: packets overtake.
-let link = LoopbackLink::new()
+let link = LinkQuality::new()
     .loss(0.05)
-    .delay(Duration::from_millis(17))
-    .jitter(Duration::from_millis(50))
+    .delay_ms(17.0)
+    .jitter_ms(50.0)
     .seed(1);
 let nets: Vec<NetMessages> = NetMessages::loopback_link(3, link)
     .into_iter()

@@ -781,6 +781,21 @@ using sound_started = PonkoSoundStarted;
 /// A sound that is over (Rust `SoundEnded`), from ctx::sounds_ended: its playback, the sound, and
 /// whether it was cut off (`stopped`) or played to its end.
 using sound_ended = PonkoSoundEnded;
+/// Someone used something (Rust `Used`), from ctx::used: who (`by`) and what (`thing`).
+using used_event = PonkoUsed;
+/// More about a message of ctx::toast (Rust `ToastBuilder`): its kind, how long it stays, a picture, and a
+/// name: a message takes the place of the one with the same name.
+struct toast_options : PonkoToast {
+    toast_options() : PonkoToast(ponko_toast_defaults()) {}
+    /// PONKO_TOAST_INFO, _SUCCESS, _WARNING or _ERROR: the color at its side.
+    toast_options& with_kind(PonkoToastKind k) { kind = static_cast<std::uint32_t>(k); return *this; }
+    /// Stays this long; 2.5 seconds without it.
+    toast_options& with_seconds(float s) { seconds = s; return *this; }
+    /// A picture before the text.
+    toast_options& with_icon(texture t) { icon = t; has_icon = true; return *this; }
+    /// Takes the place of the message with the same name, if that is still there.
+    toast_options& replacing(const char* n) { name = n; return *this; }
+};
 /// What became of a sound (Rust `SoundState`): ended, playing, virtual or waiting for a browser's first click.
 using sound_state = PonkoSoundState;
 /// A voice's low-pass filter and reverb send (Rust `AudioEffects`). Start from audio_effects_defaults().
@@ -1959,8 +1974,28 @@ inline plural_category plural(const char* language, double count) {
 inline bool gpu_tier_has(gpu_tier t, gpu_feature f) {
     bool on = false; detail::check(ponko_gpu_tier_feature(uint32_t(t), uint32_t(f), &on)); return on;
 }
-/// One described field of a component, from ponko::field.
-template<class T> struct field_info { PonkoField raw; };
+/// One described field of a component, from ponko::field, and what the editor and agents should know of it.
+/// Nothing here limits what the game writes. The texts must live until reflect() returns: literals do.
+template<class T> struct field_info {
+    PonkoField raw;
+    PonkoFieldNotes notes{};
+    /// One or two sentences for the person who sets it.
+    field_info& help(const char* text) { notes.help = text; return *this; }
+    /// What a slider goes over. Leave an end open with INFINITY.
+    field_info& range(double min, double max) { notes.min = min; notes.max = max; notes.limit = false; return *this; }
+    /// A range that tools don't let anyone leave.
+    field_info& limit(double min, double max) { notes.min = min; notes.max = max; notes.limit = true; return *this; }
+    /// What is counted: "m/s", "kg", "px".
+    field_info& unit(const char* name) { notes.unit = name; return *this; }
+    /// An angle: saved in radians, shown in degrees.
+    field_info& angle() { notes.angle = true; return *this; }
+    /// What the editor draws in the level to drag it by: "radius", "point" or "box".
+    field_info& handle(const char* kind) { notes.handle = kind; return *this; }
+    /// Each bit of the number is a layer that is on or off.
+    field_info& layers() { notes.layers = true; return *this; }
+    /// The game works it out: setting it does nothing.
+    field_info& read_only() { notes.read_only = true; return *this; }
+};
 /// Describes member `m` of component `T` for reflection: tools and agents
 /// see it as JSON under `name`, and world saves include it. Fields of type
 /// float, double, (u)int8..64_t, bool, vec2 and color; entities are uint64_t.
@@ -1968,7 +2003,9 @@ template<class T, class M> field_info<T> field(const char* name, M T::*m) {
     static_assert(std::is_default_constructible<T>::value, "reflected components must be default-constructible");
     const T sample{};
     const auto offset = std::size_t(reinterpret_cast<const char*>(&(sample.*m)) - reinterpret_cast<const char*>(&sample));
-    return {{name, std::uint32_t(detail::field_type<typename std::remove_cv<M>::type>::value), offset}};
+    field_info<T> info;
+    info.raw = {name, std::uint32_t(detail::field_type<typename std::remove_cv<M>::type>::value), offset};
+    return info;
 }
 /// Where a game's time and allocations went: frame times, systems, your
 /// profile scopes, allocations, the slowest frames and warnings with advice.
@@ -3025,7 +3062,24 @@ public:
         raw.reserve(fields.size());
         for (const auto& f : fields) raw.push_back(f.raw);
         detail::check(ponko_component_reflect(raw_, id, raw.data(), raw.size()));
+        const T fresh{}; // what a new one is in the editor, and what a file leaves out
+        detail::check(ponko_component_set_default(raw_, id, &fresh));
+        describe_fields(name ? std::string(name) : detail::type_name<T>(), fields);
     }
+    /// Says in one or two sentences what reflected component `T` is for, to whoever adds it in the editor.
+    /// Call it after reflect(), with the same `name` if it has one.
+    template<class T> void describe(const char* help, const char* name = nullptr) {
+        valid();
+        PonkoFieldNotes notes{};
+        notes.help = help;
+        const std::string type = name ? std::string(name) : detail::type_name<T>();
+        detail::check(ponko_world_describe_field(raw_, type.c_str(), nullptr, &notes));
+    }
+private:
+    template<class T> void describe_fields(const std::string& type, std::initializer_list<field_info<T>> fields) {
+        for (const auto& f : fields) detail::check(ponko_world_describe_field(raw_, type.c_str(), f.raw.name, &f.notes));
+    }
+public:
     /// Describes resource `T`'s fields, so tools and agents can read and
     /// set it and `save()` includes it (under its C++ type name).
     template<class T> void reflect_resource(std::initializer_list<field_info<T>> fields) {
@@ -3035,6 +3089,7 @@ public:
         raw.reserve(fields.size());
         for (const auto& f : fields) raw.push_back(f.raw);
         detail::check(ponko_resource_reflect(raw_, detail::type_name<T>().c_str(), sizeof(T), alignof(T), raw.data(), raw.size()));
+        describe_fields(detail::type_name<T>(), fields);
     }
     /// The world's resource `T` as JSON text (an object of the fields reflect_resource described):
     /// what storage_write_json saves. Throws ponko::error (kind PONKO_ERROR_NOT_FOUND) if `T` isn't
@@ -3076,10 +3131,9 @@ public:
     /// same ids. On error (an exception) the world is unchanged.
     void load(const std::string& json) { valid(); detail::check(ponko_world_load(raw_, json.c_str())); }
 
-    /// Describes reflected component `name`'s JSON shape for discovery (the
-    /// `capabilities` answer, see ctx::capabilities_json), encoded as Rust's
-    /// ValueSchema: `{"Object":[["hp","Number"]]}`. Throws for invalid JSON or
-    /// a name that isn't reflected; saving and loading don't change.
+    /// Says what reflected component `name` looks like to tools where its fields can't, as the JSON of
+    /// Rust's ValueSchema: `{"Object":[["hp","Number"]]}`. Throws for invalid JSON or a name that isn't
+    /// reflected; saving and loading don't change.
     void describe_component(const char* name, const char* schema) {
         valid();
         detail::check(ponko_world_describe_component(raw_, name, schema));
@@ -7953,6 +8007,11 @@ public:
     }
     /// Leaves the game, back to the menu: everything replicated goes (Rust `ctx.net.leave`).
     void net_leave() { detail::check(ponko_ctx_net_leave(raw_)); }
+    /// Plays the running game over a bad connection, both ways (Rust `ctx.net.simulate_link`), or as it is
+    /// again with nullopt: a phone is loopback_link_defaults() with delay 0.05, jitter 0.03 and loss 0.02.
+    void simulate_link(const std::optional<loopback_link>& link) {
+        detail::check(ponko_ctx_simulate_link(raw_, link ? &*link : nullptr));
+    }
     /// Plays alone, after net_leave() (Rust `ctx.net.play_offline`).
     void net_play_offline() { detail::check(ponko_ctx_net_play_offline(raw_)); }
     /// Whether this machine decides what happens: it hosts, or the game is played alone.
@@ -9307,6 +9366,10 @@ public:
     std::string capabilities_json() const {
         return detail::read_text([&](char* b, std::size_t c, std::size_t* n) { return ponko_ctx_capabilities_json(raw_, b, c, n); });
     }
+    /// Writes what the game reflects to file `path`: each component, resource and event with its fields,
+    /// help, ranges and units, for the editor and agents. Call it at the end of setup, or run the game with
+    /// `PONKO_COMPONENTS=<file>`, which does its setup, writes the file and ends.
+    void write_schema(const std::string& path) const { detail::check(ponko_ctx_write_schema(raw_, path.c_str())); }
     /// Loads a material shader (WGSL) from assets/; with hot reload on, saving the file updates the game.
     /// Throws ponko::error if it can't be read or doesn't compile (the message says where).
     ponko::shader load_shader(const char* path) { ponko::shader x{}; detail::check(ponko_ctx_load_shader(raw_, path, &x)); return x; }
@@ -11144,6 +11207,14 @@ public:
     }
     /// Saves this frame as a PNG at `path` once it is drawn. Does nothing in headless runs.
     void save_screenshot(const char* path) { detail::check(ponko_ctx_save_screenshot(raw_, path)); }
+    /// The size of `t`'s image now, in pixels (Rust `Graphics::texture_size`):
+    /// an image file saved at another size while the game runs has a new one,
+    /// while the handle's width and height stay what they were.
+    vec2 texture_size(texture t) const {
+        vec2 size{};
+        detail::check(ponko_ctx_texture_size(raw_, t, &size));
+        return size;
+    }
     /// texture_filter::nearest keeps pixel art square.
     void set_texture_filter(texture t, texture_filter f) {
         detail::check(ponko_ctx_set_texture_filter(raw_, t, f == texture_filter::nearest));
@@ -11515,6 +11586,69 @@ public:
     /// What became of playback `p` (Rust `Audio::state`).
     ponko::sound_state state_of_sound(playing p) {
         ponko::sound_state s = PONKO_SOUND_ENDED; detail::check(ponko_ctx_sound_state(raw_, p, &s)); return s;
+    }
+    /// Lets `e` be used, with `text` in the prompt: "Open" (Rust `Usable`). `within` is how far away its user may be
+    /// (0: 2 units in 3D, 48 pixels in 2D), and with `hold` the button must be held that many seconds.
+    void set_usable(entity e, const char* text, float within = 0, float hold = 0) {
+        PonkoUsable u = ponko_usable_defaults(text);
+        u.within = within; u.hold = hold;
+        set_usable(e, u);
+    }
+    /// The same with every setting: start from ponko_usable_defaults(text).
+    void set_usable(entity e, const PonkoUsable& usable) { detail::check(ponko_ctx_set_usable(raw_, e, &usable)); }
+    /// Nothing to do with `e` any more.
+    void remove_usable(entity e) { detail::check(ponko_ctx_set_usable(raw_, e, nullptr)); }
+    /// Lets `e`, a player's character, use things with `action` (Rust `Uses`). The engine picks the thing that is
+    /// meant and shows "[E] Open" over it; read what was used from used(). `player` is whose button and view the
+    /// prompt is for on a shared screen, from 0.
+    void set_uses(entity e, const char* action, std::uint32_t player = 0, bool prompt = true) {
+        detail::check(ponko_ctx_set_uses(raw_, e, action, player, prompt));
+    }
+    /// `e` uses nothing any more.
+    void remove_uses(entity e) { detail::check(ponko_ctx_set_uses(raw_, e, nullptr, 0, false)); }
+    /// Where `e` looks, so that only what lies that way counts; {0, 0, 0} leaves it to the engine again.
+    void uses_look(entity e, vec3 direction) { detail::check(ponko_ctx_uses_look(raw_, e, direction)); }
+    /// Whether the button is down for a character whose input isn't this machine's: a player on the server, a bot.
+    /// Call it every tick.
+    void uses_press(entity e, bool down) { detail::check(ponko_ctx_uses_press(raw_, e, down)); }
+    /// What `e` would use now, for a prompt of your own.
+    std::optional<entity> uses_target(entity e) {
+        entity t = 0; detail::check(ponko_ctx_uses_target(raw_, e, &t, nullptr));
+        return t ? std::optional<entity>(t) : std::nullopt;
+    }
+    /// What was used, valid until the system returns (ponko_ctx_used).
+    struct used_view {
+        /// The first.
+        const PonkoUsed* data = nullptr;
+        /// How many.
+        std::size_t size = 0;
+        /// For range-for.
+        const PonkoUsed* begin() const { return data; }
+        /// For range-for.
+        const PonkoUsed* end() const { return data + size; }
+    };
+    /// What was used since this system last read it, oldest first (Rust the event `Used`). Read it in a simulation
+    /// system, once per system.
+    used_view used() {
+        used_view v; detail::check(ponko_ctx_used(raw_, &v.data, &v.size)); return v;
+    }
+    /// Shows a short message over everything, in the theme's look: `ctx.toast("Saved")` (Rust `ctx.ui.toast`).
+    void toast(const std::string& text, const toast_options& options = {}) {
+        detail::check(ponko_ctx_ui_toast(raw_, text.c_str(), &options));
+    }
+    /// The same with a text of the string tables: `ctx.toast_key("shop.no_money", {ponko::arg("price", 40)})`.
+    void toast_key(const char* key, const std::vector<string_arg>& args = {}, const toast_options& options = {}) {
+        detail::check(ponko_ctx_ui_toast_key(raw_, key, args.data(), args.size(), &options));
+    }
+    /// Where messages stand, and how many are up at once; the rest waits.
+    void set_toasts(PonkoToastPlace place, std::uint32_t at_once) {
+        detail::check(ponko_ctx_ui_set_toasts(raw_, static_cast<std::uint32_t>(place), at_once));
+    }
+    /// Takes all messages away at once.
+    void clear_toasts() { detail::check(ponko_ctx_ui_clear_toasts(raw_)); }
+    /// How many messages are up or wait, for a test.
+    std::size_t toast_count() {
+        std::size_t n = 0; detail::check(ponko_ctx_ui_toast_count(raw_, &n)); return n;
     }
     /// The sounds that ended, valid until the system returns (ponko_ctx_sounds_ended).
     struct sounds_ended_view {
@@ -13570,7 +13704,7 @@ inline std::string gltf_scene_json(ctx& c, const char* path) {
     return detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_ctx_load_gltf_scene(c.raw(), path, b, n, len); });
 }
 /// The JSON Schema of the custom properties the game reads (the ponko:
-/// keys and every reflected component), as `ponko schema` writes it.
+/// keys and every reflected component), which `ponko schema` writes under `gltf`.
 inline std::string gltf_properties_schema(ctx& c) {
     return detail::read_text([&](char* b, std::size_t n, std::size_t* len) { return ponko_gltf_properties_schema(ponko_ctx_world(c.raw()), b, n, len); });
 }

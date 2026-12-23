@@ -131,7 +131,14 @@ impl Rig {
         use wgpu::util::DeviceExt;
         let mut list = DrawList::default();
         let mut scratch = crate::skeleton2d::draw::Scratch::default();
-        crate::skeleton2d::draw::draw(&mut list, &mut scratch, &Transform2D::at(at), skeleton, 0);
+        crate::skeleton2d::draw::draw(
+            &mut list,
+            &mut scratch,
+            &Default::default(),
+            &Transform2D::at(at),
+            skeleton,
+            0,
+        );
         let (instances, batches) = list.finish();
         self.looks.prepare(&self.device, &self.textures, batches, FORMAT);
         let device = &self.device;

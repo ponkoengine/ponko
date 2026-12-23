@@ -32,7 +32,7 @@ pub enum JointAxis3D {
 /// let motion = ponko::d3::JointMotion::Limited(-0.5, 0.5);
 /// assert_ne!(motion, ponko::d3::JointMotion::Locked);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(ponko_macros::Describe, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum JointMotion3D {
     /// Unconstrained.
     Free,
@@ -49,18 +49,21 @@ pub enum JointMotion3D {
 /// let drive = ponko::d3::JointDrive::velocity(2.0, 10.0);
 /// assert_eq!(drive.target_velocity, 2.0);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(ponko_macros::Describe, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct JointDrive3D {
     /// Target displacement or angle.
     pub target_position: f32,
     /// Target linear or angular speed.
     pub target_velocity: f32,
     /// Spring coefficient (zero for velocity only).
+    #[field(range = 0.0..)]
     pub stiffness: f32,
     /// Damping coefficient.
+    #[field(range = 0.0..)]
     pub damping: f32,
     /// Maximum force or torque; infinity means unlimited (`null` in JSON).
     #[serde(with = "unlimited")]
+    #[field(range = 0.0..)]
     pub max_force: f32,
 }
 
@@ -106,10 +109,12 @@ impl JointDrive3D {
     }
 }
 
-/// Put this component on a separate entity to connect two bodies. Removing that
-/// entity/component or either body's physics components removes the joint next step.
-/// Missing endpoints are retried on later steps. Multiple joint entities may share bodies.
-/// Changing this component rebuilds its joint and wakes both endpoints.
+/// Put this component on a separate entity to connect two bodies.
+///
+/// Removing that entity/component or either body's physics components removes
+/// the joint next step. Missing endpoints are retried on later steps. Multiple
+/// joint entities may share bodies. Changing this component rebuilds its joint
+/// and wakes both endpoints.
 /// ```
 /// use ponko::prelude::*;
 /// let mut world = World::new();
@@ -136,6 +141,7 @@ pub struct Joint3D {
     pub contacts_enabled: bool,
     /// Optional circular swing limit around local X, in radians. Couples Y/Z
     /// rotation; their individual limits/drives are replaced by the cone.
+    #[field(angle, range = 0.0..=std::f32::consts::PI)]
     pub swing_cone: Option<f32>,
 }
 impl Joint3D {
@@ -293,6 +299,13 @@ pub(super) fn forget(physics: &mut Physics3D) {
 }
 
 pub(super) fn sync(physics: &mut Physics3D, world: &mut World) {
+    // The joints are mostly known, in the order the world lists them: the
+    // next one is where the last left off. From the first that isn't there
+    // on (joints were added, removed or moved), a map finds them.
+    let known = physics.joints.len();
+    let mut next = 0;
+    let mut mapped = false;
+    let mut slots = std::mem::take(&mut physics.joint_slots);
     world.query::<(Entity, &Joint3D)>().for_each(|(entity, config)| {
         let (Some(a), Some(b)) = (physics.link(config.body_a), physics.link(config.body_b)) else {
             return;
@@ -301,7 +314,21 @@ pub(super) fn sync(physics: &mut Physics3D, world: &mut World) {
         if a == b {
             return;
         }
-        if let Some(old) = physics.joints.iter_mut().find(|j| j.entity == entity) {
+        let in_order = next < known && physics.joints[next].entity == entity;
+        let slot = if in_order {
+            Some(next)
+        } else {
+            if !mapped {
+                mapped = true;
+                slots.clear();
+                slots.extend((physics.joints[..known].iter().enumerate()).map(|(i, j)| (j.entity.index(), i as u32)));
+            }
+            // A reused index is another entity: its joint is new.
+            (slots.get(&entity.index()).map(|&i| i as usize)).filter(|&i| physics.joints[i].entity == entity)
+        };
+        if let Some(i) = slot {
+            next = i + 1;
+            let old = &mut physics.joints[i];
             if old.config == *config
                 && old.a == a
                 && old.b == b
@@ -323,6 +350,7 @@ pub(super) fn sync(physics: &mut Physics3D, world: &mut World) {
             seen: physics.step,
         });
     });
+    physics.joint_slots = slots;
     physics.joints.retain(|j| {
         if j.seen == physics.step {
             true

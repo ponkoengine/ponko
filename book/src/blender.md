@@ -309,9 +309,8 @@ an exported file:
 
 ## A schema for the editor
 
-`ponko schema` writes a JSON Schema of the properties your game reads: the
-`ponko:` keys and every component it reflects, with the component's own
-schema where it is [described](reflection.md):
+`ponko schema` writes what your game reads to a file: the `ponko:` keys, and
+every component it reflects with its fields, their help and ranges:
 
 ```sh
 ponko schema --out ponko-schema.json            # in the game's folder
@@ -319,16 +318,17 @@ ponko schema --example yard --out yard-schema.json
 ```
 
 It builds the game and runs it once without a window: the game's setup
-runs (so the components it reflects are in), then it writes the file and
-quits. Any game started with `Game::run` (C and C++ ones too) does this
-when the environment variable `PONKO_SCHEMA` names a file; that is all
-`ponko schema` sets. From Rust, `ponko::d3::gltf_properties_schema(&world)`
-returns the same schema.
+runs, then it writes the file and quits. Any game started with `Game::run` (C
+and C++ ones too) does this when the environment variable `PONKO_COMPONENTS`
+names a file; that is all `ponko schema` sets.
+[What tools know of a field](reflection.md#what-tools-know-of-a-field) shows
+the file.
 
-The Blender add-on needs none of this: a debug run leaves it the file.
-Another editor, a script or a build server can check properties against the
-schema with any JSON Schema validator. The add-on's own checks need no
-Blender either (`schema.py`; its tests run with
+The Blender add-on needs none of this: a debug run leaves it the file. For
+another editor, a script or a build server,
+`ponko::d3::gltf_properties_schema(&world)` returns one JSON Schema of a node's
+`extras`, for any validator. The add-on's own checks need no Blender either
+(`schema.py`; its tests run with
 `python3 -m unittest discover -s crates/ponko_cli/blender`).
 
 ## Export again while the game runs

@@ -625,15 +625,17 @@ impl ParticleSettings2D {
     }
 }
 
-/// A 2D particle pool component, paired with a [`d2::Transform`](crate::d2::Transform). The
-/// engine advances it after the frame systems (the end of
+/// A 2D particle pool component, paired with a
+/// [`d2::Transform`](crate::d2::Transform).
+///
+/// The engine advances it after the frame systems (the end of
 /// [`Phase::Animate`](crate::game::Phase::Animate),
-/// [`Systems::UPDATE_PARTICLES`](crate::game::Systems::UPDATE_PARTICLES))
-/// and draws it with the sprites
-/// ([`Systems::DRAW_PARTICLES`](crate::game::Systems::DRAW_PARTICLES)):
-/// one sprite per particle at the emitter's `z`, so particles sort with
-/// sprites and tilemaps by `z`, and an emitter's particles keep their
-/// spawn order. `run_headless` skips this visual frame phase (unless
+/// [`Systems::UPDATE_PARTICLES`](crate::game::Systems::UPDATE_PARTICLES)) and
+/// draws it with the sprites
+/// ([`Systems::DRAW_PARTICLES`](crate::game::Systems::DRAW_PARTICLES)): one
+/// sprite per particle at the emitter's `z`, so particles sort with sprites
+/// and tilemaps by `z`, and an emitter's particles keep their spawn order.
+/// `run_headless` skips this visual frame phase (unless
 /// [`Game::headless_frames`](crate::game::Game::headless_frames) is on).
 /// Cloning copies the live particles and RNG state. Capped emission is
 /// discarded.
@@ -889,6 +891,7 @@ impl ParticleEmitter2D {
     /// Calls `out` with each living particle as a sprite, in spawn order.
     pub(crate) fn for_each_sprite(
         &self,
+        resized: &crate::texture::Resized,
         transform: &Transform2D,
         mut out: impl FnMut(crate::render::batch::SpriteInstance),
     ) {
@@ -899,7 +902,7 @@ impl ParticleEmitter2D {
         // Height over width of one frame; square without an image.
         let aspect = match s.texture {
             Some(t) => {
-                let frame = t.size() * Vec2::new(frame_uv[0], frame_uv[1]);
+                let frame = resized.now(t).size() * Vec2::new(frame_uv[0], frame_uv[1]);
                 if frame.x > 0.0 { frame.y / frame.x } else { 1.0 }
             }
             None => 1.0,
@@ -979,14 +982,14 @@ impl crate::ctx::Ctx {
             return;
         }
         let white = self.gfx.white_texture();
-        let draw_list = &mut self.gfx.draw_list;
+        let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
         emitters.for_each(|(emitter, transform)| {
             if emitter.particles.is_empty() {
                 return;
             }
             let (texture, style) = emitter.look(white);
             let z = emitter.settings.z;
-            emitter.for_each_sprite(transform, |sprite| {
+            emitter.for_each_sprite(resized, transform, |sprite| {
                 draw_list.push_styled(texture.id, style, z, sprite);
             });
         });
@@ -1158,8 +1161,8 @@ mod tests {
         local.update(0.0, &at);
         let moved = Transform2D::at(Vec2::new(100.0, 50.0)).scaled(Vec2::splat(3.0));
         let mut sprites = Vec::new();
-        world.for_each_sprite(&moved, |s| sprites.push(s));
-        local.for_each_sprite(&moved, |s| sprites.push(s));
+        world.for_each_sprite(&Default::default(), &moved, |s| sprites.push(s));
+        local.for_each_sprite(&Default::default(), &moved, |s| sprites.push(s));
         assert_eq!(sprites[0].pos, [10.0, 20.0]);
         assert_eq!(sprites[0].size, [2.0, 2.0]);
         assert_eq!(sprites[1].pos, [100.0, 50.0]);
@@ -1197,7 +1200,7 @@ mod tests {
         e.update(0.0, &Transform2D::default());
         e.update(0.5, &Transform2D::default());
         let mut sprites = Vec::new();
-        e.for_each_sprite(&Transform2D::default(), |s| sprites.push(s));
+        e.for_each_sprite(&Default::default(), &Transform2D::default(), |s| sprites.push(s));
         let s = sprites[0];
         assert_eq!(s.size, [5.0, 5.0], "half size at half life; frames are 32x32");
         assert_eq!(s.color[0], Color::rgb(0.5, 0.5, 0.5).to_rgba8()[0]);

@@ -91,9 +91,19 @@ online, so you can build the single-player game first.
 
 Input set at tick `t` is used at tick `t + input_delay` on every machine
 (default 3 ticks, 50 ms at 60 Hz). That's the time it has to reach the
-others; as long as the round trip is shorter, nobody ever waits. A longer
+others; as long as a packet gets there sooner, nobody ever waits. A longer
 delay hides a worse connection but makes controls feel laggier. Set it on
 the host: `Lockstep::host(addr, players)?.input_delay(5)`.
+
+How fast a game of two ran at 60 Hz over the connections you can
+[play on purpose](replication.md#play-it-on-a-bad-connection) (on one machine,
+5 seconds each):
+
+| Input delay | `good`, `wifi` | `mobile` | `bad` |
+|---|---|---|---|
+| 3 ticks | full speed | 96% | 42% |
+| 5 ticks | full speed | 97% | 64% |
+| 8 ticks | full speed | 98% | 90% |
 
 Packets get lost; nobody notices. Every packet repeats all inputs the other
 side hasn't acknowledged yet, so the next one fills the gap.
@@ -579,8 +589,9 @@ bandwidth from the others, and it spreads a flush over the clients in
 turn. While a capture is shared, the server keeps the ticks since it.
 
 `Lockstep::serve_loopback(clients, options, link)` connects a server and its
-clients in memory over a `LoopbackLink` that loses, delays and reorders
-packets, for tests: `tests/net_served.rs` runs 64 and 128 players, a
+clients in memory over a `LinkQuality` that loses, delays and reorders
+packets, for tests; [`PONKO_NET_LINK=mobile`](replication.md#play-it-on-a-bad-connection)
+plays a running session over one: `tests/net_served.rs` runs 64 and 128 players, a
 client that stalls, late inputs and a drop and rejoin with it;
 `tests/net_desync.rs` a served client that diverges and resyncs, and one
 dropped after its resyncs.
