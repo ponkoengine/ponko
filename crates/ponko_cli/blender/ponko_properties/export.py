@@ -51,6 +51,9 @@ last = None
 # The objects of the file being written, by name; None outside our exports.
 _only = None
 _kept = 0
+# Whether the exporter asked before each mesh, so that only the objects with
+# shape keys go without their modifiers.
+_asked = False
 
 _schemas = {}
 
@@ -96,18 +99,19 @@ def problems(context):
     out += [("COLLECTION", name, message) for name, message in collections]
     for o in context.scene.objects:
         out += [("OBJECT", o.name, message) for message in project.object_problems(sch, o, plain)]
+        lost = project.modifiers(o) if project.has_shape_keys(o) else []
+        if lost:
+            out.append(("OBJECT", o.name, f"its modifiers ({', '.join(lost)}) are left out: Blender can't export "
+                                          "them together with its shape keys"))
     return out
 
 
-def _settings(objects, collections):
+def _settings(collections, apply):
     try:
         known = bpy.ops.export_scene.gltf.get_rna_type().properties.keys()
     except (AttributeError, KeyError):
         raise RuntimeError("Blender's own \"glTF 2.0 format\" add-on is off: turn it on in the preferences") from None
-    settings = dict(SETTINGS)
-    # Blender can't apply modifiers and keep shape keys in one export.
-    if any(getattr(o.data, "shape_keys", None) for o in objects):
-        settings["export_apply"] = False
+    settings = dict(SETTINGS, export_apply=apply)
     # A file of one collection has the collection's Instance Offset as its
     # origin, so props can stand side by side in the .blend.
     if len(collections) == 1 and "collection_center_mode" in known:
@@ -117,15 +121,20 @@ def _settings(objects, collections):
 
 
 def _write(out, names, collections):
-    """Exports the objects `names` to `out`; False if the file already holds
-    exactly that."""
-    global _only, _kept
+    """Exports the objects `names` to `out`. Returns the names of the objects
+    without shape keys whose modifiers had to be left out all the same."""
+    global _only, _kept, _asked
     objects = [bpy.data.objects[n] for n in names if n in bpy.data.objects]
+    lost = []
     part = out.with_name(f".{out.stem}.part.glb")
     out.parent.mkdir(parents=True, exist_ok=True)
-    _only, _kept = set(names), None
+    _only, _kept, _asked = set(names), None, False
     try:
-        bpy.ops.export_scene.gltf(filepath=str(part), **_settings(objects, collections))
+        bpy.ops.export_scene.gltf(filepath=str(part), **_settings(collections, True))
+        if not _asked and any(project.has_shape_keys(o) for o in objects):
+            # An older exporter: modifiers for all of them, or shape keys.
+            bpy.ops.export_scene.gltf(filepath=str(part), **_settings(collections, False))
+            lost = [o.name for o in objects if not project.has_shape_keys(o) and project.modifiers(o)]
         if _kept is None:
             raise RuntimeError("this version of Blender's glTF exporter can't leave objects out")
         if _kept == 0:
@@ -133,9 +142,9 @@ def _write(out, names, collections):
         if not part.is_file():
             raise RuntimeError("Blender's glTF exporter wrote no file")
         if out.is_file() and out.read_bytes() == part.read_bytes():
-            return False
+            return lost
         os.replace(part, out)
-        return True
+        return lost
     finally:
         _only = None
         part.unlink(missing_ok=True)
@@ -158,6 +167,7 @@ def export(context):
     """Exports every file of the scene; returns the `Report`, which is also
     `last`."""
     report = Report()
+    lost = {}
     start = time.perf_counter()
     scene = context.scene
     active = context.view_layer.objects.active
@@ -173,7 +183,7 @@ def export(context):
                 continue  # everything is in files of its own
             try:
                 collections = [] if target == main else _collections_of(scene.collection, target)
-                _write(folder / "assets" / target, names, collections)
+                lost.update(dict.fromkeys(_write(folder / "assets" / target, names, collections)))
                 report.files.append(target)
             except (OSError, RuntimeError) as e:
                 report.error = f"{target}: {str(e).strip().removeprefix('Error: ')}"
@@ -184,6 +194,9 @@ def export(context):
         if active and active.mode != mode:
             bpy.ops.object.mode_set(mode=mode)
     report.problems = problems(context)
+    report.problems += [("OBJECT", name, "its modifiers are left out: this version of Blender can't export them in one "
+                                         "file with another object's shape keys; put that object in a collection with "
+                                         "a file of its own") for name in lost]
     report.seconds = time.perf_counter() - start
     show(report)
     return report
@@ -234,6 +247,15 @@ class ExportHooks:
 
         for root in tree.roots:
             tag(root, None)
+
+    def gather_node_mesh_hook(self, export_mesh, blender_object, export_settings):
+        """Asked before each object's mesh is read. Blender's exporter can't
+        apply an object's modifiers and keep its shape keys, so those with
+        shape keys go without modifiers, and only those."""
+        global _asked
+        if _only is not None and "gltf_apply" in export_settings:
+            _asked = True
+            export_settings["gltf_apply"] = blender_object is None or not project.has_shape_keys(blender_object)
 
     def gather_node_hook(self, gltf2_object, blender_object, export_settings):
         """An export by hand: the problems of what it exports are shown too."""

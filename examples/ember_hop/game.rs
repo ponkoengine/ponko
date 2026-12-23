@@ -204,12 +204,6 @@ pub struct Hazard;
 #[derive(Component, Debug, Clone, Copy)]
 pub struct SpawnPoint;
 
-/// A one-shot particle burst, removed when its time is up.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct Burst {
-    pub ttl: f32,
-}
-
 // ---- resources -------------------------------------------------------------------
 
 /// The run so far. Reflected, so it is in the save slot with the world.
@@ -766,7 +760,7 @@ pub(crate) fn lose_hero(ctx: &mut Ctx, hero: Entity) {
     let at = ctx.world.get::<Transform>(hero).map_or(Vec2::ZERO, |t| t.position);
     ctx.world.despawn(hero);
     let art = *ctx.world.resource::<Art>();
-    burst(ctx, at, puff(art.ember, Color::hex(0xff8a2a), 40, 120.0), 1.2);
+    ctx.play_effect(&puff(art.ember, Color::hex(0xff8a2a), 40, 120.0), at);
     sfx(ctx, |s| s.hurt);
     ctx.set_state(Screen::Dying);
 }
@@ -826,7 +820,6 @@ pub fn rules(ctx: &mut Ctx) {
     // This tick's collisions. Read every tick, so none are left over for a
     // later tick (after a load they would name the old world's entities).
     let hits: Vec<CollisionStarted> = ctx.events.read::<CollisionStarted>().to_vec();
-    tick_bursts(ctx, dt);
 
     match screen(&ctx.world) {
         Screen::Title => {
@@ -910,7 +903,7 @@ fn play(ctx: &mut Ctx, intent: &Intent, hits: &[CollisionStarted]) {
             let run = ctx.world.resource_mut::<Run>();
             run.sparks += value;
             run.level_sparks += value;
-            burst(ctx, spot, puff(art.ember, Color::hex(0xffd35a), 14, 60.0), 0.6);
+            ctx.play_effect(&puff(art.ember, Color::hex(0xffd35a), 14, 60.0), spot);
             sfx(ctx, |s| s.spark);
         } else if ctx.world.get::<Checkpoint>(other).is_some_and(|c| !c.lit) {
             ctx.world.insert(other, Checkpoint { lit: true });
@@ -1000,12 +993,7 @@ fn move_hero(ctx: &mut Ctx, hero: Entity, intent: &Intent, dt: f32) {
     if jumped {
         ctx.world.resource_mut::<Tally>().jumps += 1;
         let art = *ctx.world.resource::<Art>();
-        burst(
-            ctx,
-            vec2(at.x, feet),
-            puff(art.ember, Color::hex(0x9a8fb0), 6, 30.0),
-            0.5,
-        );
+        ctx.play_effect(&puff(art.ember, Color::hex(0x9a8fb0), 6, 30.0), vec2(at.x, feet));
         sfx(ctx, |s| s.jump);
     }
 }
@@ -1030,7 +1018,7 @@ fn flare(ctx: &mut Ctx, hero: Entity, at: Vec2) {
         }
     }
     ctx.world.resource_mut::<Tally>().flares += 1;
-    burst(ctx, at, ring(art.ember), 0.6);
+    ctx.play_effect(&ring(art.ember), at);
     sfx(ctx, |s| s.flare);
 }
 
@@ -1038,7 +1026,7 @@ fn burn_drip(ctx: &mut Ctx, drip: Entity, art: Art) {
     let at = ctx.world.get::<Transform>(drip).map_or(Vec2::ZERO, |t| t.position);
     ctx.world.despawn(drip);
     ctx.world.resource_mut::<Tally>().burned += 1;
-    burst(ctx, at, puff(art.ember, Color::hex(0x3fb59a), 18, 70.0), 0.8);
+    ctx.play_effect(&puff(art.ember, Color::hex(0x3fb59a), 18, 70.0), at);
 }
 
 /// Drips crawl along their ledge and turn at walls and edges.
@@ -1160,7 +1148,6 @@ fn puff(ember: Texture, color: Color, count: usize, speed: f32) -> ParticleSetti
     ParticleSettings::default()
         .with_rate(0.0)
         .with_burst(count)
-        .with_looping(false)
         .with_lifetime(0.3, 0.7)
         .with_speed(speed * 0.4, speed)
         .with_shape(ParticleShape::Circle { radius: 3.0 })
@@ -1178,7 +1165,6 @@ fn ring(ember: Texture) -> ParticleSettings {
     ParticleSettings::default()
         .with_rate(0.0)
         .with_burst(48)
-        .with_looping(false)
         .with_lifetime(0.25, 0.4)
         .with_speed(70.0, 90.0)
         .with_shape(ParticleShape::Circle { radius: 4.0 })
@@ -1189,29 +1175,6 @@ fn ring(ember: Texture) -> ParticleSettings {
         .with_texture(ember)
         .with_blend(BlendMode::Additive)
         .with_z(0.8)
-}
-
-/// A one-shot emitter at `at`, removed after `ttl` seconds.
-fn burst(ctx: &mut Ctx, at: Vec2, settings: ParticleSettings, ttl: f32) {
-    let seed = ctx.time.sim_tick();
-    ctx.world.spawn((
-        Transform::at(at),
-        ParticleEmitter::new(settings.with_seed(seed)),
-        Burst { ttl },
-    ));
-}
-
-fn tick_bursts(ctx: &mut Ctx, dt: f32) {
-    let mut done = Vec::new();
-    ctx.world.query::<(Entity, &mut Burst)>().for_each(|(e, b)| {
-        b.ttl -= dt;
-        if b.ttl <= 0.0 {
-            done.push(e);
-        }
-    });
-    for e in done {
-        ctx.world.despawn(e);
-    }
 }
 
 // ---- layer 3: presentation ----------------------------------------------------------
@@ -1255,7 +1218,7 @@ pub fn draw_overlay(ctx: &mut Ctx) {
     // window the game starts with); a run's camera is the `FollowCamera`.
     if title_shown(ctx) {
         let window = Rect::new(0.0, 0.0, ctx.window_size().x, ctx.window_size().y);
-        fit2d::fit_camera(&mut ctx.camera, TITLE_VIEW, window);
+        ctx.camera.fit(TITLE_VIEW, window);
     }
     let art = *ctx.world.resource::<Art>();
     // Light around the hero, the sparks, lit braziers and the lantern.
@@ -1523,12 +1486,9 @@ pub fn hud_text(ctx: &mut Ctx) -> Vec<fit2d::Placed> {
     let mut top = room.min.y + (room.size().y - height) / 2.0 - 40.0;
     // A tall window (a phone held upright) has room above the title scene:
     // the text goes there, not over the scene.
-    let window = Rect::new(0.0, 0.0, ctx.window_size().x, ctx.window_size().y);
-    if title_shown(ctx)
-        && let Some(scene) = fit2d::fitted(TITLE_VIEW, window)
-        && scene.min.y - room.min.y >= height + 28.0
-    {
-        top = room.min.y + (scene.min.y - room.min.y - height) / 2.0;
+    let above = ctx.camera.world_to_screen(TITLE_VIEW.min).y - room.min.y;
+    if title_shown(ctx) && above >= height + 28.0 {
+        top = room.min.y + (above - height) / 2.0;
     }
     let top = top + MENU_RISE * (1.0 - shown);
     placed.extend(fit2d::stack_lines(lines, 1.4, room, 14.0, Some(top)));

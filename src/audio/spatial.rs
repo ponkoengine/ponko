@@ -190,6 +190,14 @@ impl AudioSource3D {
         self
     }
 
+    /// The sound it started, for [`Audio::is_playing`] and the event
+    /// [`SoundEnded`](crate::audio::SoundEnded); `None` until the frame's
+    /// positional update starts it.
+    #[must_use]
+    pub fn playing(&self) -> Option<Playing> {
+        self.playing
+    }
+
     /// Whether the positional update has started this source, for tests of
     /// when in the frame that update runs.
     #[cfg(test)]
@@ -204,8 +212,6 @@ struct Voice {
     position: Vec3,
     settings: AudioSettings3D,
     fresh: bool,
-    /// Seconds of it left, where nothing is mixed that would know.
-    remaining: f32,
     /// Its entity is disabled: held where it is until that is enabled.
     held: bool,
     /// The priority the backend has for it, so a change is sent once.
@@ -300,7 +306,6 @@ impl Audio {
             position,
             settings,
             fresh: true,
-            remaining: sound.seconds(),
             held: false,
             priority: crate::audio::DEFAULT_PRIORITY,
         });
@@ -384,7 +389,6 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
                 position: transform.position,
                 settings: source.settings,
                 fresh: true,
-                remaining: source.sound.seconds(),
                 held: false,
                 priority: source.priority,
             });
@@ -393,7 +397,6 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
     // Ambient emitters are placed in absolute coordinates: the ears too.
     let ears = ctx.gfx.world_origin().to_absolute(listener.position);
     ctx.audio.update_ambient(ears, listener.rotation, velocity, dt);
-    let silent = ctx.audio.silent_output() || cfg!(not(feature = "audio"));
     let mut i = 0;
     while i < ctx.audio.backend.spatial.voices.len() {
         let voice = &mut ctx.audio.backend.spatial.voices[i];
@@ -449,10 +452,6 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
         let settings = voice.settings;
         let speed = settings.sound.speed.max(0.01)
             * doppler(offset.normalize_or_zero(), emitter_velocity, velocity, settings.doppler);
-        // Nothing plays: count its length here. A paused bus holds it.
-        if silent && !ctx.audio.backend.buses.paused(settings.bus) {
-            voice.remaining -= dt.max(0.0) * speed;
-        }
         voice.position = position;
         voice.fresh = false;
         let (id, volume, panning) = (
@@ -461,11 +460,7 @@ pub(crate) fn update_audio3d(ctx: &mut Ctx) {
             pan(offset, listener.rotation),
         );
         // The mixer knows when a sound ends, whatever speed it was given.
-        let finished = if silent {
-            !settings.sound.looping && voice.remaining <= 0.0
-        } else {
-            ctx.audio.backend.is_virtual(id.0).is_none()
-        };
+        let finished = ctx.audio.backend.is_virtual(id.0).is_none();
         if let Some(effects) = changed_effects {
             // Kira smooths the change, so a filter can follow the game (a
             // door closing, the camera moving inside).

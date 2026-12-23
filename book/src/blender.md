@@ -103,9 +103,10 @@ three seconds, turn off **Export when saving** and use the button.
 The export has the settings the engine wants: one `.glb` with custom
 properties, lights, cameras, animations, modifiers applied, +Y up and four
 bone influences. Hidden objects are exported too, so collision shapes with
-`ponko:hidden` can be out of your way. Blender can't apply modifiers and keep
-shape keys in one export: a file with shape keys on any of its objects
-leaves the modifiers of all of them out.
+`ponko:hidden` can be out of your way. Blender can't export an object's
+modifiers together with its shape keys: an object with both arrives with its
+shape keys, and the panel says that its modifiers were left out (an Armature
+modifier works with both).
 
 **Several files from one `.blend`.** Select a collection and press **a file of
 its own**: it gets the custom property `ponko:file` (`props/barrel.glb`), and

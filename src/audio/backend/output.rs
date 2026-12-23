@@ -322,7 +322,7 @@ impl Audio {
         for id in ids {
             let stopping = self.playing.get(&id).is_some_and(|v| v.stopping);
             if stopping {
-                self.playing.remove(&id);
+                self.end(id, true);
             } else {
                 self.virtualize(id);
                 if let Some(v) = self.playing.get_mut(&id) {
@@ -379,7 +379,7 @@ impl Audio {
             self.output.held = Some(open);
         } else if let Some(open) = self.output.held.take() {
             self.manager = None;
-            if open || !self.playing.is_empty() {
+            if open || (!self.playing.is_empty() && !self.headless) {
                 self.open_output();
             }
         }
@@ -476,7 +476,9 @@ impl Audio {
         self.output = OutputState::with(Box::new(OfflineOutputs {
             sample_rate: sample_rate.max(1),
         }));
-        // Nothing is heard, so no browser has to allow it.
+        // Nothing is heard, so no browser has to allow it, and a headless
+        // run mixes too.
+        self.headless = false;
         self.gate.open();
         self.reopen();
     }

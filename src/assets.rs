@@ -74,7 +74,6 @@ use serde_json::{Value, json};
 
 use crate::hot_reload::Asset;
 use crate::reflect::WorldReflect;
-use crate::scene::{PREFAB_FORMAT, PREFAB_VERSION};
 
 pub(crate) mod group;
 mod pack;
@@ -1941,7 +1940,9 @@ pub struct Assets {
     /// How to apply each loaded data file's text (`load_resource`).
     pub(crate) data_loaders: Vec<DataLoader>,
     /// Parsed prefab files, by name (`Ctx::spawn_prefab`).
-    pub(crate) prefabs: HashMap<String, std::rc::Rc<crate::scene::PrefabFile>>,
+    pub(crate) prefabs: crate::scene::PrefabFiles,
+    /// Changes to parts a prefab doesn't have that were said already.
+    pub(crate) reported_parts: std::collections::HashSet<String>,
     /// Fields of reflected components that name assets, and how to load
     /// them before a scene or prefab is spawned (`scene_asset_field`).
     pub(crate) scene_asset_fields: Vec<crate::scene::SceneAssetField>,
@@ -2566,66 +2567,6 @@ impl Assets {
             let _ = path;
             Ok(false)
         }
-    }
-
-    /// The work of [`Ctx::save_scene`](crate::ctx::Ctx::save_scene).
-    pub(crate) fn save_scene(&self, world: &World, path: &str) -> Result<(), crate::error::Error> {
-        let text = serde_json::to_string_pretty(&world.save()?)?;
-        write_asset(path, text.as_bytes())
-    }
-
-    /// The work of [`Ctx::save_prefab`](crate::ctx::Ctx::save_prefab).
-    pub(crate) fn save_prefab(&mut self, world: &World, e: Entity, path: &str) -> Result<(), crate::error::Error> {
-        let mut components = world.entity_json(e)?;
-        if let Some(t) = components.get_mut("Transform2D") {
-            t["position"] = json!([0.0, 0.0]);
-        }
-        if let Some(t) = components.get_mut("Transform3D") {
-            t["position"] = json!([0.0, 0.0, 0.0]);
-        }
-        // Spawning gives the root its parts again.
-        if let Value::Object(map) = &mut components {
-            map.remove("PrefabParts");
-        }
-        let members = crate::scene::prefab_members(world, e);
-        let inside: std::collections::HashSet<Entity> = members.iter().copied().collect();
-        crate::scene::drop_outside_links(world, e, &inside, &mut components);
-        drop_references(world, path, e, &inside, &mut components);
-        if members.len() == 1 {
-            let prefab = json!({ "format": PREFAB_FORMAT, "version": PREFAB_VERSION, "components": components });
-            let text = serde_json::to_string_pretty(&prefab)?;
-            write_asset(path, text.as_bytes())?;
-            if let Value::Object(components) = components {
-                let file = crate::scene::PrefabFile::single(components);
-                self.prefabs.insert(path.to_string(), std::rc::Rc::new(file));
-            }
-            return Ok(());
-        }
-        let mut entities = Vec::with_capacity(members.len());
-        for &m in &members {
-            let mut json = if m == e {
-                components.clone()
-            } else {
-                world.entity_json(m)?
-            };
-            if m != e {
-                crate::scene::relative_to(world, m, e, &mut json);
-                crate::scene::drop_outside_links(world, m, &inside, &mut json);
-                drop_references(world, path, m, &inside, &mut json);
-            }
-            // Spawning gives the root its parts again.
-            if let Value::Object(map) = &mut json {
-                map.remove("PrefabParts");
-            }
-            entities.push(json!({ "entity": m.to_bits(), "components": json }));
-        }
-        let prefab =
-            json!({ "format": PREFAB_FORMAT, "version": crate::scene::PREFAB_TREE_VERSION, "entities": entities });
-        let text = serde_json::to_string_pretty(&prefab)?;
-        write_asset(path, text.as_bytes())?;
-        // Read back from the file's JSON next time, like any prefab.
-        self.prefabs.remove(path);
-        Ok(())
     }
 
     /// Names of the files (as you loaded them) that changed and were

@@ -212,7 +212,7 @@ impl Audio {
                     v.stopping = true;
                 }
                 None => {
-                    self.playing.remove(&id);
+                    self.end(id, true);
                 }
             }
         }
@@ -244,7 +244,9 @@ impl Audio {
         self.next += 1;
         let id = self.next;
         if self.gate.is_locked() {
-            return id; // dropped, as every one-shot before the first gesture
+            // Dropped, as every one-shot before the first gesture.
+            self.note_end(id, sound, true);
+            return id;
         }
         let mut voice = Voice::new(sound, SoundParams::default(), bus, AudioEffects::default());
         voice.exempt = true;
