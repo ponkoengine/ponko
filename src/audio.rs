@@ -2097,7 +2097,7 @@ impl Audio {
         self.replaying
     }
 
-    /// Whether what is played is dropped, and no device opens.
+    /// Whether no device opens: what is played runs its length in silence.
     pub(crate) fn set_headless(&mut self, headless: bool) {
         self.headless = headless;
         self.backend.set_headless(headless);
