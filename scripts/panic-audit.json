@@ -1259,12 +1259,6 @@
     "reason": "Internal invariant: }         let kind = data[4];         let cn = u64::from_le_bytes(data[5..13].try_into().expect(\"nonce\"));         let sn = u64::from_le_bytes(data[13..21].try_into().expect(\"nonce\"));",
     "site": "src/net/messages.rs:846"
   },
-  "src/net/messages.rs:cd5dbc75f40d9bee": {
-    "classification": "invariant",
-    "construction": ".expect(\"loopback inbox\")",
-    "reason": "Internal invariant: the loopback inbox lock is only held for a push or a pop, nothing panics while holding it, so it is never poisoned.",
-    "site": "src/net/messages.rs:436"
-  },
   "src/net/messages.rs:eee1159e439f80a2": {
     "classification": "invariant",
     "construction": ".expect(\"sequence\")",
@@ -1373,6 +1367,12 @@
     "reason": "Names the event type that wasn't declared and the .event::<T>() call that declares it; should_panic test in tests/net_replication.rs",
     "site": "src/net/replicate.rs:889"
   },
+  "src/net/replicate.rs:75f9517da6fe5681": {
+    "classification": "caller-contract",
+    "construction": "panic!( \"Replication: event `{}` doesn't serialize: {e}\", std::any::type_name::<T>() )",
+    "reason": "Names the event type and passes on why serde refused it.",
+    "site": "src/net/replicate.rs:1283"
+  },
   "src/net/replicate.rs:792102dfe1e6c387": {
     "classification": "caller-contract",
     "construction": "panic!( \"Replication::set_input: no input type was declared; add `.input::<{}>()` to the Replication\", crate::reflect::short_name(std::any::type_name::<I>()) )",
@@ -1427,11 +1427,11 @@
     "reason": "Replication::state twice for one type; documented under Panics.",
     "site": "src/net/replicate.rs:1645"
   },
-  "src/net/replicate.rs:ca619d3efdf14c80": {
+  "src/net/replicate.rs:d1b7a9d8ca7a146f": {
     "classification": "caller-contract",
-    "construction": "panic!( \"Replication: event `{}` doesn't serialize: {e}\", std::any::type_name::<T>() )",
-    "reason": "Names the event type and serde's error (the value can't be written as MessagePack); should_panic test in tests/net_replication.rs",
-    "site": "src/net/replicate.rs:899"
+    "construction": "assert!( payload.len() <= MAX_EVENT_BYTES, \"Replication: event `{}` takes {} bytes, more than MAX_EVENT_BYTES ({MAX_EVENT_BYTES}); send it in parts\", self.events[index].name, payload.len() )",
+    "reason": "Names the event, its size and the limit, and the fix: send it in parts.",
+    "site": "src/net/replicate.rs:1275"
   },
   "src/net/replicate.rs:db6757892f2516a4": {
     "classification": "caller-contract",
@@ -2560,12 +2560,6 @@
     "construction": "assert!( self.clip(&clip.name).is_none(), \"ponko: the skeleton has a clip named \\\"{}\\\" already; use a unique name\", clip.name )",
     "reason": "Caller constraint or remedy is given in the message; keep the documented panic boundary. /// If a clip with its name is there already, or it names a bone or slot     /// that isn't.     pub fn add_clip(&mut self, clip: Clip) -> usize {         assert!(",
     "site": "src/skeleton2d/data.rs:682"
-  },
-  "src/skeleton2d/library.rs:fb2ecc7e1c4b85f9": {
-    "classification": "invariant",
-    "construction": ".expect(\"just loaded\")",
-    "reason": "Internal invariant: Box::new(move |world, text| parse(world, &name, text, atlas.as_deref())),         )?;         self.finish_skeleton_loads()?;         Ok(library(&mut self.world).get(path).expect(\"just loaded\").clone())",
-    "site": "src/skeleton2d/library.rs:147"
   },
   "src/skeleton2d/skeleton.rs:003ae8cb53032a08": {
     "classification": "caller-contract",
@@ -3730,12 +3724,6 @@
     "construction": ".unwrap()",
     "reason": "Internal invariant: n.caret = prev;                 changed = true;             } else if delete && n.caret < n.text.len() {                 let end = n.caret + n.text[n.caret..].chars().next().unwrap().len_utf8();",
     "site": "src/ui/retained.rs:1878"
-  },
-  "src/ui/retained.rs:2e06d039dce823cc": {
-    "classification": "invariant",
-    "construction": ".expect(\"valid UI layout\")",
-    "reason": "Internal invariant: a new leaf in the layout tree has no children, so taffy cannot fail.",
-    "site": "src/ui/retained.rs:721"
   },
   "src/ui/retained.rs:32d055b61b67c6cd": {
     "classification": "invariant",
