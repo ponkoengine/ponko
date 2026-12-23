@@ -1167,7 +1167,7 @@ impl Plugin for Presentation {
         let lighting = &mut ctx.scene3d.lighting;
         lighting.sun_direction = vec3(-0.45, -0.7, -0.35);
         lighting.sun_color = Color::rgb(1.0, 0.88, 0.72);
-        lighting.ambient_intensity = 0.35;
+        ctx.scene3d.sky.land_color = Color::hex(0x91875D); // the grass goes on to the horizon
         ctx.scene3d.camera.position = vec3(0.0, 20.0, 34.0);
         ctx.scene3d.camera.look_at(Vec3::ZERO);
         // The engine moves this rig behind the warden (its `CameraTarget`)

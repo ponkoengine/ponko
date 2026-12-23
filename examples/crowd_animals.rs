@@ -378,6 +378,7 @@ fn setup(ctx: &mut Ctx) {
     ctx.scene3d.camera.look_at(center + vec3(0.0, 0.0, side * 0.05));
     ctx.scene3d.camera.far = side * 3.0;
     ctx.scene3d.lighting.shadows = true;
+    ctx.scene3d.sky.land_color = Color::hex(0x6E8F4A); // the grass goes on to the horizon
     let grass = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x6E8F4A)));
     let ground = ctx.gfx.create_mesh(&MeshData::plane(side * 1.6), grass);
     ctx.world.spawn((Transform::at(center), Model::new(ground)));

@@ -817,7 +817,7 @@ mod tests {
     fn a_refresh_renders_and_filters_one_face_a_frame_then_eases_in() {
         let mut state = RefreshState::default();
         let probes = [seen(1, ProbeRefresh::OnDemand, 0.5)];
-        let frames = run(&mut state, 20, 0.1, &[0.0; 40], &probes);
+        let frames = run(&mut state, 20, 0.1, &[0.0; 43], &probes);
         assert_eq!(frames[0][0], RefreshStep::Seed(1), "a new probe starts from the sky");
         for (face, frame) in frames[..6].iter().enumerate() {
             assert!(frame.contains(&RefreshStep::Capture {
@@ -855,7 +855,7 @@ mod tests {
             "on demand: nothing more until asked"
         );
         state.request(1);
-        let again = run(&mut state, 1, 0.1, &[0.0; 40], &probes);
+        let again = run(&mut state, 1, 0.1, &[0.0; 43], &probes);
         assert!(again[0].contains(&RefreshStep::Capture {
             slot: 1,
             face: 0,
@@ -868,9 +868,9 @@ mod tests {
         let mut state = RefreshState::default();
         state.slots[0].filled = true;
         let probes = [seen(1, ProbeRefresh::Never, 1.0)];
-        assert!(run(&mut state, 30, 0.1, &[0.0; 40], &probes).iter().all(Vec::is_empty));
+        assert!(run(&mut state, 30, 0.1, &[0.0; 43], &probes).iter().all(Vec::is_empty));
         state.request(1);
-        assert_eq!(work(&run(&mut state, 1, 0.1, &[0.0; 40], &probes)[0]), 1);
+        assert_eq!(work(&run(&mut state, 1, 0.1, &[0.0; 43], &probes)[0]), 1);
     }
 
     #[test]
@@ -878,7 +878,7 @@ mod tests {
         let mut state = RefreshState::default();
         state.slots[0].filled = true;
         let probes = [seen(1, ProbeRefresh::Every(3.0), 0.0)];
-        let frames = run(&mut state, 100, 0.1, &[0.0; 40], &probes);
+        let frames = run(&mut state, 100, 0.1, &[0.0; 43], &probes);
         let starts: Vec<_> = frames
             .iter()
             .enumerate()
@@ -904,7 +904,7 @@ mod tests {
         assert!(run(&mut state, 20, 0.1, &key, &probes).iter().all(Vec::is_empty));
         key[0] = 0.56;
         assert_eq!(work(&run(&mut state, 1, 0.1, &key, &probes)[0]), 1);
-        assert!(lighting_change(&[0.0; 40], &[f32::NAN; 39]).is_infinite());
+        assert!(lighting_change(&[0.0; 43], &[f32::NAN; 43]).is_infinite());
     }
 
     #[test]
@@ -945,7 +945,7 @@ mod tests {
             seen(1, ProbeRefresh::OnDemand, 0.0),
             seen(2, ProbeRefresh::OnDemand, 0.0),
         ];
-        let frames = run(&mut state, 30, 0.1, &[0.0; 40], &probes);
+        let frames = run(&mut state, 30, 0.1, &[0.0; 43], &probes);
         assert!(frames.iter().all(|f| work(f) <= 1));
         for slot in [1, 2] {
             assert!(frames.iter().flatten().any(|s| *s == RefreshStep::Finish(slot)));
@@ -962,9 +962,9 @@ mod tests {
     fn a_new_capture_filters_only_after_the_blend_it_would_overwrite() {
         let mut state = RefreshState::default();
         let probes = [seen(1, ProbeRefresh::OnDemand, 1.0)];
-        run(&mut state, 14, 0.1, &[0.0; 40], &probes);
+        run(&mut state, 14, 0.1, &[0.0; 43], &probes);
         state.request(1);
-        let frames = run(&mut state, 30, 0.1, &[0.0; 40], &probes);
+        let frames = run(&mut state, 30, 0.1, &[0.0; 43], &probes);
         let capture = frames
             .iter()
             .position(|f| f.iter().any(|s| matches!(s, RefreshStep::Capture { .. })))
@@ -986,10 +986,10 @@ mod tests {
     fn a_bake_cancels_the_refresh_in_progress() {
         let mut state = RefreshState::default();
         let probes = [seen(1, ProbeRefresh::OnDemand, 1.0)];
-        run(&mut state, 3, 0.1, &[0.0; 40], &probes);
+        run(&mut state, 3, 0.1, &[0.0; 43], &probes);
         state.replaced(1);
         assert_eq!(state.active, None);
-        assert!(run(&mut state, 20, 0.1, &[0.0; 40], &probes).iter().all(Vec::is_empty));
+        assert!(run(&mut state, 20, 0.1, &[0.0; 43], &probes).iter().all(Vec::is_empty));
     }
 
     #[test]
@@ -1000,7 +1000,7 @@ mod tests {
         let mut steps = Vec::new();
         probes.refresh.frame(
             0.1,
-            &[0.0; 40],
+            &[0.0; 43],
             &[seen(1, ProbeRefresh::OnDemand, 1.0)],
             faces,
             &mut steps,
@@ -1025,7 +1025,7 @@ mod tests {
         let first = ctx.world.spawn(refreshing());
         let mut steps = Vec::new();
         ctx.gfx
-            .schedule_probe_refresh(&mut ctx.world, 0.1, &[0.0; 40], &mut steps);
+            .schedule_probe_refresh(&mut ctx.world, 0.1, &[0.0; 43], &mut steps);
         let slot = ctx.world.get::<ReflectionProbe3D>(first).unwrap().content;
         assert_eq!(slot, 1);
         assert_eq!(steps[0], RefreshStep::Seed(1), "it starts from the sky: {steps:?}");
@@ -1038,7 +1038,7 @@ mod tests {
         for _ in 0..3 {
             steps.clear();
             ctx.gfx
-                .schedule_probe_refresh(&mut ctx.world, 0.1, &[0.0; 40], &mut steps);
+                .schedule_probe_refresh(&mut ctx.world, 0.1, &[0.0; 43], &mut steps);
         }
         assert_eq!(ctx.world.get::<ReflectionProbe3D>(fifth).unwrap().content, 0);
         assert!(steps.iter().all(|s| !matches!(s, RefreshStep::Seed(5))));

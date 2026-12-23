@@ -117,7 +117,9 @@ The yard:
 - **`.physics3d(vec3(0.0, -9.81, 0.0))`** turns 3D physics on, in meters,
   with +Y up. The game then ticks 50 times a second, the physics' rate.
 - **The sun**: `sun_direction` is which way the light travels; a low sun
-  gives long shadows ([Light and shadows](3d.md#light-and-shadows)). The
+  gives long shadows ([Light and shadows](3d.md#light-and-shadows)).
+- **`land_color`** is what lies past the walls, up to the horizon. In the
+  color of the grass, the yard stands in a wide meadow. The
   camera looks at the yard from above until step 2 moves it.
 
 `cargo run` shows the yard in the evening sun.

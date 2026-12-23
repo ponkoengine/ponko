@@ -55,6 +55,7 @@ impl Plugin for Yard {
         let lighting = &mut ctx.scene3d.lighting;
         lighting.sun_direction = vec3(-0.5, -0.6, -0.4);
         lighting.sun_color = Color::rgb(1.0, 0.85, 0.7);
+        ctx.scene3d.sky.land_color = Color::hex(0xA0C794); // the grass goes on to the horizon
         ctx.scene3d.camera.position = vec3(0.0, 12.0, 22.0);
         ctx.scene3d.camera.look_at(Vec3::ZERO);
     }

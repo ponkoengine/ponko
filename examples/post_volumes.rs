@@ -105,6 +105,7 @@ fn setup(ctx: &mut Ctx) {
         desc.emissive = Color::rgb(c.r * glow, c.g * glow, c.b * glow);
         ctx.gfx.create_material(desc)
     };
+    ctx.scene3d.sky.land_color = Color::hex(0x5E8C4A); // the grass goes on to the horizon
     let grass = material(ctx, 0x5E8C4A, 0.0);
     let ground = ctx.gfx.create_mesh(&MeshData::plane(200.0), grass);
     ctx.world.spawn((Transform::default(), Model::new(ground)));

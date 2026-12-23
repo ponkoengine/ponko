@@ -188,6 +188,7 @@ fn build_world(ctx: &mut Ctx, draw: bool) {
         return;
     }
     let look = grass(ctx);
+    ctx.scene3d.sky.land_color = Color::hex(0x3E6B2D); // the grass goes on to the horizon
     let tile = ctx.gfx.create_terrain_tile(&heights, SIZE, look);
     ctx.world.insert(terrain, tile);
     let paint = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0xC8402E)));

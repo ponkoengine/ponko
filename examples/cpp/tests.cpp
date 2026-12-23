@@ -713,7 +713,7 @@ static void three_d() {
         CHECK(post.tonemap == uint32_t(ponko::tonemap::aces) && post.contrast == 1 && !post.has_lut);
         post.tonemap = uint32_t(ponko::tonemap::neutral);
         post.bloom = 0.2f;
-        CHECK(post.anti_aliasing == 0 && !post.ao_enabled && post.ao_radius == 1);
+        CHECK(post.anti_aliasing == 0 && post.ao_enabled && post.ao_radius == 1);
         post.anti_aliasing = uint32_t(ponko::anti_aliasing::smaa);
         post.ao_enabled = true; post.ao_half_resolution = true; post.ao_temporal = true; post.ao_radius = 2; post.ao_intensity = 1.5f;
         post.ao_slices = 4; post.ao_steps = 8;

@@ -173,6 +173,7 @@ fn setup(ctx: &mut Ctx) {
     ctx.scene3d.camera.look_at(vec3(0.0, 0.0, 30.0));
     ctx.scene3d.camera.far = 400.0;
     ctx.scene3d.lighting.shadows = true;
+    ctx.scene3d.sky.land_color = Color::hex(0x9A9488); // the ground goes on to the horizon
     let stone = ctx.gfx.create_material(MaterialDesc::color(Color::hex(0x9A9488)));
     let ground = ctx.gfx.create_mesh(&MeshData::plane(400.0), stone);
     ctx.world.spawn((Transform::default(), Model::new(ground)));
