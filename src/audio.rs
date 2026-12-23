@@ -1667,7 +1667,7 @@ mod backend {
         pub fn stream_bytes(&mut self, _bytes: Vec<u8>) -> Result<(u32, f32), String> {
             self.load(Vec::new())
         }
-        pub fn replace(&mut self, _id: u32, _bytes: Vec<u8>) -> Result<(), String> {
+        pub fn replace(&mut self, _id: u32, _bytes: Vec<u8>, _name: &str) -> Result<(), String> {
             Ok(())
         }
         pub fn free(&mut self, id: u32) {
