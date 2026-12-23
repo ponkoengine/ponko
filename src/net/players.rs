@@ -53,11 +53,15 @@ pub struct NetPlayer {
     pub is_host: bool,
     /// Whether it is the player at this machine.
     pub is_me: bool,
+    /// Whether their machine still loads the level the others go to
+    /// ([`Ctx::load_shared_level`](crate::ctx::Ctx::load_shared_level)).
+    pub loading: bool,
 }
 
 /// Event, on the server only: this player needs a character. It comes when
-/// they are in the game, for the host and for a player alone too, so a game
-/// spawns its characters here and nowhere else.
+/// they are in the game, for the host and for a player alone too, and again
+/// for everybody when a [level](crate::ctx::Ctx::load_shared_level) begins, so
+/// a game spawns its characters here and nowhere else.
 ///
 /// ```
 /// use ponko::net::{Replicated, SpawnPlayer};
@@ -197,7 +201,6 @@ impl HostOptions {
 
 /// What changed in the list of players, for the game's events.
 enum Change {
-    Spawn(PeerId, String),
     Joined(PeerId, String),
     Left(PeerId, String),
 }
@@ -206,7 +209,7 @@ enum Change {
 #[derive(serde::Serialize, serde::Deserialize)]
 struct List {
     you: PeerId,
-    players: Vec<(PeerId, String, u32, bool)>,
+    players: Vec<(PeerId, String, u32, bool, bool)>,
 }
 
 /// A room being opened or entered at the lobby server.
@@ -235,6 +238,8 @@ pub(crate) struct Session {
     /// Clients that said their name and aren't let in yet.
     waiting: BTreeMap<PeerId, String>,
     changes: Vec<Change>,
+    /// The level each player was given a character in.
+    placed: BTreeMap<PeerId, u32>,
     /// The link a client said its name on.
     greeted: Option<u64>,
     next_pings: f64,
@@ -582,11 +587,13 @@ impl Session {
         messages: Option<&mut NetMessages>,
         replicated: bool,
         ready: impl Fn(PeerId) -> bool,
+        place: impl Fn(PeerId) -> (bool, Option<u32>),
         now: f64,
         events: &mut Events,
     ) {
+        let rules = messages.as_ref().is_none_or(|m| m.is_host());
         match messages {
-            Some(m) if m.is_host() => self.update_host(m, ready, now),
+            Some(m) if m.is_host() => self.update_host(m, ready, &place, now),
             Some(m) => self.update_client(m),
             // A game played alone has its one player.
             None if replicated && !self.is_away() && !self.dedicated => _ = self.add_me(),
@@ -594,9 +601,18 @@ impl Session {
         }
         for change in self.changes.drain(..) {
             match change {
-                Change::Spawn(player, name) => events.send(SpawnPlayer { player, name }),
                 Change::Joined(player, name) => events.send(PlayerJoined { player, name }),
                 Change::Left(player, name) => events.send(PlayerLeft { player, name }),
+            }
+        }
+        for p in self.players.iter().filter(|_| rules) {
+            if let (_, Some(level)) = place(p.id)
+                && self.placed.insert(p.id, level) != Some(level)
+            {
+                events.send(SpawnPlayer {
+                    player: p.id,
+                    name: p.name.clone(),
+                });
             }
         }
     }
@@ -609,6 +625,7 @@ impl Session {
             ping_ms: 0,
             is_host: id == PeerId::HOST,
             is_me,
+            loading: false,
         });
     }
 
@@ -616,6 +633,7 @@ impl Session {
         if let Some(at) = self.players.iter().position(|p| p.id == id) {
             let gone = self.players.remove(at);
             self.changes.push(Change::Left(id, gone.name));
+            self.placed.remove(&id);
         }
     }
 
@@ -624,13 +642,18 @@ impl Session {
         let new = !self.players.iter().any(|p| p.is_me);
         if new {
             let name = unique(&clean(&self.name), &self.players);
-            self.changes.push(Change::Spawn(PeerId::HOST, name.clone()));
             self.add(PeerId::HOST, name, true);
         }
         new
     }
 
-    fn update_host(&mut self, m: &mut NetMessages, ready: impl Fn(PeerId) -> bool, now: f64) {
+    fn update_host(
+        &mut self,
+        m: &mut NetMessages,
+        ready: impl Fn(PeerId) -> bool,
+        place: impl Fn(PeerId) -> (bool, Option<u32>),
+        now: f64,
+    ) {
         let mut changed = !self.dedicated && self.add_me();
         // Gone, or back on a new link before anyone noticed.
         let gone: Vec<PeerId> = self
@@ -658,9 +681,12 @@ impl Session {
         for peer in admitted {
             let name = self.waiting.remove(&peer).unwrap_or_default();
             let name = unique(&name, &self.players);
-            self.changes.push(Change::Spawn(peer, name.clone()));
             self.add(peer, name, false);
             changed = true;
+        }
+        for p in &mut self.players {
+            let loading = !place(p.id).0;
+            changed |= std::mem::replace(&mut p.loading, loading) != loading;
         }
         if changed || now >= self.next_pings {
             self.next_pings = now + PING_EVERY * (self.players.len() as f64 / 32.0).ceil().max(1.0);
@@ -677,7 +703,7 @@ impl Session {
             players: self
                 .players
                 .iter()
-                .map(|p| (p.id, p.name.clone(), p.ping_ms, p.is_host))
+                .map(|p| (p.id, p.name.clone(), p.ping_ms, p.is_host, p.loading))
                 .collect(),
         };
         for p in self.players.iter().filter(|p| !p.is_me) {
@@ -718,13 +744,14 @@ impl Session {
             for id in gone {
                 self.remove(id);
             }
-            for (id, name, ping_ms, is_host) in list.players {
+            for (id, name, ping_ms, is_host, loading) in list.players {
                 if !self.players.iter().any(|p| p.id == id) {
                     self.add(id, clean(&name), id == list.you);
                 }
                 if let Some(p) = self.players.iter_mut().find(|p| p.id == id) {
                     p.ping_ms = ping_ms;
                     p.is_host = is_host;
+                    p.loading = loading;
                 }
             }
         }

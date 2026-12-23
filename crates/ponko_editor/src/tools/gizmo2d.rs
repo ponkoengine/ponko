@@ -35,16 +35,6 @@ impl Default for Snap {
     }
 }
 
-impl Snap {
-    /// The 2D default: a grid of 8 world pixels.
-    pub fn pixels() -> Self {
-        Self {
-            step: 8.0,
-            ..Self::default()
-        }
-    }
-}
-
 /// `v` to the nearest multiple of `step` (unchanged for a step of 0 or less).
 pub fn snap(v: f32, step: f32) -> f32 {
     if step > 0.0 { (v / step).round() * step } else { v }

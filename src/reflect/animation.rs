@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::floats::{from_json, read_json, to_json};
+use super::hash::{self, Words};
 use super::{Reflected, Registry, SchemaSource, TextureNames, remove};
 use crate::schema::ValueSchema;
 use crate::sheet::{Animation, SpriteSheet};
@@ -141,6 +142,29 @@ pub(super) fn schema() -> ValueSchema {
     ])
 }
 
+/// What an animation plays, without how far it is: frames advance that.
+fn hash_words(a: &Animation, h: &mut Words) {
+    h.value(&(
+        a.sheet.texture.id,
+        a.sheet.frame_size,
+        (a.sheet.columns, a.sheet.len, a.first, a.frames),
+        a.fps,
+        a.looping,
+    ));
+}
+
+/// Reflects [`CharacterAnimator`](crate::anim::CharacterAnimator), hashed
+/// without what frames advance.
+#[cfg(feature = "3d")]
+pub(crate) fn reflect_character(world: &mut World) {
+    use crate::anim::CharacterAnimator;
+    super::WorldReflect::reflect::<CharacterAnimator>(world);
+    world.resource_mut::<Registry>().hashers.insert(
+        "CharacterAnimator".into(),
+        hash::of_played::<CharacterAnimator>(|a, h| h.value(&a.asked())),
+    );
+}
+
 /// Reflects [`Animation`] as `"Animation"`.
 pub(crate) fn reflect_animation(world: &mut World) {
     if world.get_resource::<TextureNames>().is_none() {
@@ -154,6 +178,8 @@ pub(crate) fn reflect_animation(world: &mut World) {
         return;
     }
     reg.schemas.insert(NAME.into(), (schema(), SchemaSource::Described));
+    reg.hashers
+        .insert(NAME.into(), hash::of_played::<Animation>(hash_words));
     reg.by_name.insert(NAME.into(), reg.list.len());
     reg.list.push(Reflected {
         name: NAME.into(),

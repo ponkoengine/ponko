@@ -958,6 +958,59 @@ impl Graphics {
         &self,
         path: &str,
     ) -> Result<(MeshData, assets::Origin, Vec<String>), crate::error::Error> {
+        let (loaded, origin) = self.read_gltf(path)?;
+        Ok((loaded.data, origin, loaded.files))
+    }
+
+    /// [`try_load_mesh_data`](Self::try_load_mesh_data) of a skinned model
+    /// with its corners and normals where `skeleton`'s pose puts them, in
+    /// the entity's own space: to find what a click hits on a figure as it
+    /// stands, or to draw around it. The result has no joints. `skeleton`
+    /// is one made from the same file; a model without a skin is returned
+    /// as it is.
+    ///
+    /// Reads the file each time; keep the result for as long as the pose is
+    /// the same.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`try_load_mesh_data`](Self::try_load_mesh_data).
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// fn figure(ctx: &mut Ctx) -> Result<ponko::render::MeshData, Error> {
+    ///     let skeleton = ctx.gfx.try_load_skeleton("models/fox.glb")?;
+    ///     ctx.gfx.try_load_posed_mesh_data("models/fox.glb", &skeleton)
+    /// }
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| assert!(figure(ctx).is_err()));
+    /// ```
+    pub fn try_load_posed_mesh_data(&self, path: &str, skeleton: &Skeleton) -> Result<MeshData, crate::error::Error> {
+        let (loaded, _) = self.read_gltf(path)?;
+        let mut data = loaded.data;
+        if let Some(skin) = &loaded.skin {
+            let there = skeleton.joints().len();
+            let slot = |(joint, bind): (&u16, &glam::Mat4)| match usize::from(*joint) {
+                joint if joint < there => skeleton.joint_matrix(joint) * *bind,
+                _ => glam::Mat4::IDENTITY, // no such joint: as modelled
+            };
+            let slots: Vec<glam::Mat4> = skin.slots.iter().zip(&skin.inverse_binds).map(slot).collect();
+            for (i, (joints, weights)) in data.joints.iter().zip(&data.weights).enumerate() {
+                let by = super::skin::blend(&slots, *joints, super::skin::normalized(*weights));
+                if let Some(at) = data.positions.get_mut(i) {
+                    *at = by.transform_point3(*at);
+                }
+                if let Some(normal) = data.normals.get_mut(i) {
+                    *normal = by.transform_vector3(*normal).normalize_or(*normal);
+                }
+            }
+            data.joints.clear();
+            data.weights.clear();
+        }
+        Ok(data)
+    }
+
+    /// Reads and checks a glTF file, making nothing of it on the GPU.
+    fn read_gltf(&self, path: &str) -> Result<(gltf::Loaded, assets::Origin), crate::error::Error> {
         let found = self.asset_sources.find(path)?;
         let origin = found.origin.clone();
         let bytes = found.into_bytes().map_err(|e| e.with_path(path))?;
@@ -968,7 +1021,7 @@ impl Graphics {
                 gltf::load(path, &bytes, &mut |name| sources.read(name), &|_| true)
             })
             .map_err(|e| crate::error::Error::decode(path, e))?;
-        Ok((loaded.data, origin, loaded.files))
+        Ok((loaded, origin))
     }
 
     /// The index of `mesh`'s morph target called `name`, for
@@ -3155,6 +3208,14 @@ impl Ctx {
         let dt = self.time.dt();
         let scene = &mut self.scene3d;
         scene.weather.advance(scene.precipitation.as_ref(), dt);
+        let any = self.advance_particles3d(dt) || self.world.query::<&super::Line3D>().count() > 0;
+        if any && !self.headless && self.gfx.renderer.is_some() {
+            self.gfx.default_material(); // also initializes a particle-only 3D renderer
+        }
+    }
+
+    /// Plays every 3D emitter and trail for `dt` seconds; whether there is one.
+    pub(crate) fn advance_particles3d(&mut self, dt: f32) -> bool {
         let mut emitters = self
             .world
             .query::<(&mut super::ParticleEmitter3D, &super::Transform3D)>();
@@ -3163,10 +3224,7 @@ impl Ctx {
         let mut trails = self.world.query::<(&mut super::Trail3D, &super::Transform3D)>();
         any |= trails.count() > 0;
         trails.for_each(|(trail, transform)| trail.update(dt, transform.position));
-        any |= self.world.query::<&super::Line3D>().count() > 0;
-        if any && !self.headless && self.gfx.renderer.is_some() {
-            self.gfx.default_material(); // also initializes a particle-only 3D renderer
-        }
+        any
     }
 
     /// One frame of 3D particle simulation without a GPU, for `ponko_bench`:
@@ -3189,8 +3247,6 @@ impl Ctx {
     /// game runs it after the frame systems, so draw systems (and the
     /// renderer) see this frame's pose.
     pub(crate) fn update_animators(&mut self) {
-        let dt = self.time.dt();
-        self.load_characters();
         #[cfg(debug_assertions)]
         self.world
             .query::<(ponko_ecs::Entity, &super::Animator, &super::CharacterAnimator)>()
@@ -3199,6 +3255,16 @@ impl Ctx {
                     "{e:?} has an Animator and a CharacterAnimator, and both pose its skeleton: remove the Animator to play clips by name, or the CharacterAnimator to use the graph"
                 )
             });
+        self.advance_animators(self.time.dt());
+        super::gltf_motion::frame(self);
+        self.gfx.write_animated_morphs(&mut self.world);
+    }
+
+    /// Plays every [`Animator`](super::Animator) that isn't manual and every
+    /// [`CharacterAnimator`](super::CharacterAnimator) for `dt` seconds and
+    /// poses their skeletons.
+    pub(crate) fn advance_animators(&mut self, dt: f32) {
+        self.load_characters();
         #[cfg(feature = "physics3d")]
         let mut finished: Vec<ponko_ecs::Entity> = Vec::new();
         #[cfg(feature = "physics3d")]
@@ -3274,8 +3340,6 @@ impl Ctx {
                 animator.root_motion().apply(t);
             }
         });
-        super::gltf_motion::frame(self);
-        self.gfx.write_animated_morphs(&mut self.world);
     }
 
     /// The screen effects, target effects and compute passes (of both

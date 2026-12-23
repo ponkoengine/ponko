@@ -187,14 +187,20 @@ fn games_reflect_the_builtin_components_by_default() {
         ctx.world.spawn((Transform2D::default(),));
     });
     let mut names = world.reflected_components();
+    // This file's own derive serde, so they are in too.
+    names.retain(|name| !["Follows", "Team"].contains(&name.as_ref()));
     names.sort();
     let mut expected = vec![
         "Animation",
         "Attached",
+        "Blackboard",
+        "Brain",
         "CameraTarget",
         "Children",
         "DirectionalLight2D",
+        "Disabled",
         "EntityName",
+        "Hidden",
         "Occluder2D",
         "ParticleEmitter2D",
         "PointLight2D",
@@ -203,6 +209,7 @@ fn games_reflect_the_builtin_components_by_default() {
         "RenderLayers",
         "SaveRegion",
         "Skeleton2D",
+        "SmoothMotion",
         "SpotLight2D",
         "Sprite",
         "Transform2D",
@@ -222,6 +229,8 @@ fn games_reflect_the_builtin_components_by_default() {
             "ModelMaterials",
             "PointLight3D",
             "ReceivesDecals",
+            "ReflectionProbe3D",
+            "ReflectionRefresh3D",
             "ShadowMesh",
             "ShadowOnly",
             "SpotLight3D",

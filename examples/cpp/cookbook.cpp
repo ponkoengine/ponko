@@ -1550,17 +1550,20 @@ static void units_land_on_the_minimap_in_proportion_and_the_map_draws_in_a_frame
 
 // ---- 2D physics
 // ANCHOR: platformer
-// Runs before the physics step, so the new speed is what the step uses.
+// The player has a collider and a character2d. Runs before the physics step,
+// which moves it.
 static void platformer_controls(ponko::ctx& ctx) {
     const float run = ctx.action_axis2(ctx.world().resource<Move>().id).x; // `move`, resolved once
-    const bool jump = ctx.key_pressed(PONKO_KEY_SPACE);
-    ctx.world().each([&](ponko::entity me, const Player&, const ponko::transform2d& t, ponko::velocity& v) {
-        v.linear.x = run * 200.0f; // gravity keeps handling y
-        // Standing on something: a short ray down from the feet finds ground.
-        const ponko::vec2 feet = t.position + ponko::vec2{0, 10};
-        const bool grounded = ctx.cast_ray(feet, {0, 1}, 4, ponko::filter2d().exclude(me)).has_value();
-        if (jump && grounded) v.linear.y = -450.0f; // y points down
-    });
+    const bool pressed = ctx.key_pressed(PONKO_KEY_SPACE), held = ctx.key_down(PONKO_KEY_SPACE);
+    std::vector<ponko::entity> heroes;
+    ctx.world().each([&](ponko::entity me, const Player&) { heroes.push_back(me); });
+    for (const auto me : heroes) {
+        auto hero = ctx.world().get<ponko::character2d>(me);
+        hero.velocity.x = run * 200.0f;            // the step adds gravity to y
+        if (pressed) ponko::jump(hero, 450.0f);    // now, or when it lands in a moment
+        if (!held && hero.velocity.y < 0) hero.velocity.y *= 0.8f; // let go early: a short hop
+        ctx.world().set(me, hero);
+    }
 }
 // ANCHOR_END: platformer
 
@@ -1568,7 +1571,7 @@ static void the_platformer_player_runs_jumps_from_the_ground_only_and_lands() {
     std::vector<float> heights;
     ponko::input_scenario keys; // fed before the simulation systems of its tick, so before the physics step
     keys.at(10, ponko::input_event::key(PONKO_KEY_D, true)).at(40, ponko::input_event::key(PONKO_KEY_D, false))
-        .at(60, ponko::input_event::key(PONKO_KEY_SPACE, true)).at(61, ponko::input_event::key(PONKO_KEY_SPACE, false));
+        .at(60, ponko::input_event::key(PONKO_KEY_SPACE, true)).at(90, ponko::input_event::key(PONKO_KEY_SPACE, false));
     auto world = ponko::game("platformer", 640, 480)
         .physics({0, 900})
         .input_scenario(keys)
@@ -1580,13 +1583,11 @@ static void the_platformer_player_runs_jumps_from_the_ground_only_and_lands() {
             bind_move(ctx);
             auto w = ctx.world();
             w.spawn(ponko::transform_at({300, 300}), ponko::fixed_body(), ponko::rect_collider({2000, 20})); // the floor, top at y = 290
-            auto body = ponko::dynamic_body();
-            body.lock_rotation = true;
-            w.spawn(Player{}, ponko::transform_at({100, 270}), body, ponko::rect_collider({16, 20}), ponko::velocity{});
+            w.spawn(Player{}, ponko::transform_at({100, 270}), ponko::rect_collider({16, 20}), ponko::default_character2d());
         });
     float x = 0;
     world.each([&](const Player&, const ponko::transform2d& t) { x = t.position.x; });
-    check(near(x, 190, 8), "platformer: 30 ticks at 200 pixels a second");
+    check(near(x, 200, 1), "platformer: 30 ticks at 200 pixels a second");
     check(heights.size() == 150, "platformer: recorded every tick");
     if (heights.size() == 150) {
         float highest = heights[50];

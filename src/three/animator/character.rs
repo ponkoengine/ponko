@@ -731,6 +731,21 @@ impl CharacterAnimator {
         self.failed = false;
     }
 
+    /// What the game asked for that frames don't change: not how far the clips
+    /// are, nor what plays once, which gives way by itself.
+    pub(crate) fn asked(&self) -> impl Serialize {
+        let files: Vec<String> = self.files.iter().map(|f| f.to_string()).collect();
+        let speeds: Vec<(String, f32)> = self.rates.iter().map(|r| (r.clip.to_string(), r.rate)).collect();
+        (
+            files,
+            self.clip.to_string(),
+            speeds,
+            self.events.clone(),
+            self.fade,
+            self.root_motion,
+        )
+    }
+
     /// Whether its files are to be loaded.
     fn waits(&self) -> bool {
         self.live.is_none() && !self.failed

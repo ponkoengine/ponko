@@ -441,6 +441,7 @@ impl Ctx {
         crate::reflect::describe_transform2d(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::attach::Attached>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::scene::PrefabParts>(&mut world);
+        crate::reflect::WorldReflect::reflect::<crate::net::Shared>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::Children>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::EntityName>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::hierarchy::PrefabInstance>(&mut world);
@@ -477,7 +478,10 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::three::TerrainFile>(&mut world);
         }
         #[cfg(feature = "3d")]
-        world.on_add::<crate::anim::CharacterAnimator>(crate::three::character::dress);
+        {
+            world.on_add::<crate::anim::CharacterAnimator>(crate::three::character::dress);
+            crate::reflect::reflect_character(&mut world);
+        }
         crate::reflect::WorldReflect::reflect::<RenderLayers>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::camera::CameraTarget>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);

@@ -130,10 +130,23 @@ assert_ne!(world_hash(world), before);
   hashed, so a view-only difference (a tint) shows up; hash a world
   without the view's components, or keep your own hash of the rules' state,
   when that matters.
+- **Not how far something is that frames play.** Two players never draw at the
+  same times, and a server doesn't draw at all. So it leaves out:
+
+  | Component | Left out | In |
+  |---|---|---|
+  | `Animation` | `time`, and the image and region it gives its `Sprite` | sheet, frames, `fps`, `looping` |
+  | `AsepriteAnimation` | the same | atlas, tag, layer |
+  | 2D `Skeleton`, unless it is `manual` | time, the graph's state and triggers | the clip the game asked for, parameters, skin, attachments, look |
+  | `CharacterAnimator` | how far its clips are, and what plays once | file, the clip that loops, speeds, events, fade, root motion |
+
+  Saves keep all of it. Don't let the simulation decide by these (a hit in the
+  third frame of a swing, `finished()`): count ticks there. Components that
+  aren't reflected, such as the 3D `Animator`, are never in.
 - **Fast.** It reads components in place, word by word, without making
   JSON: Rust components through their `Serialize`, components described
   with `reflect_fields` (C) through their fields. Only components with a
-  custom reflection (models, animations) go through their JSON. 100,000
+  custom reflection (such as models) go through their JSON. 100,000
   entities with three reflected components hash in 0.45 ms, where saving
   the same world as JSON takes 680 ms (`cargo run --release -p ponko_bench
   -- world_hash`; Apple M4 Max, idle machine, 2026-11-22, the median of
