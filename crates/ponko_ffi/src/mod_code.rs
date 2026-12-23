@@ -170,8 +170,8 @@ pub unsafe extern "C" fn ponko_ctx_mod_function(
 
 /// Calls mod function `f` with `count` numbers from `args`, with one call's
 /// fuel (Rust's `ModCode::call`): the same fuel and memory limits as a Rust
-/// game's (`CodeLimits::default()`: 10 million fuel, 16 MiB). Writes its
-/// result to `*out_result` and whether it returned one to `*out_has_result`
+/// game's (`CodeLimits::default()`: 10 million fuel, 16 MiB, 1000 entities
+/// spawned a call and 10 000 alive). Writes its result to `*out_result` and whether it returned one to `*out_has_result`
 /// (both optional: null when not wanted). A call that doesn't fit the
 /// function's parameters, runs out of fuel or memory, or traps returns
 /// `PONKO_INVALID_ARGUMENT` with the mod and the reason in

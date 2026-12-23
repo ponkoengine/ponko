@@ -7252,6 +7252,8 @@ pub fn ponko::mods::ModValue::fmt(&self, &mut core::fmt::Formatter<'_>) -> core:
 impl core::marker::Copy for ponko::mods::ModValue
 impl core::marker::StructuralPartialEq for ponko::mods::ModValue
 pub struct ponko::mods::CodeLimits
+pub ponko::mods::CodeLimits::entities_alive: u32
+pub ponko::mods::CodeLimits::entities_per_call: u32
 pub ponko::mods::CodeLimits::fuel_per_call: u64
 pub ponko::mods::CodeLimits::memory_bytes: u64
 impl core::clone::Clone for ponko::mods::CodeLimits
@@ -7387,6 +7389,7 @@ pub fn ponko::mods::Mods::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt
 pub const ponko::mods::MANIFEST: &str
 pub const ponko::mods::REFUSED_ENTITY: i32
 pub const ponko::mods::REFUSED_FIELD: i32
+pub const ponko::mods::REFUSED_LIMIT: i32
 pub const ponko::mods::REFUSED_VALUE: i32
 pub const ponko::mods::SOURCE_ID: &str
 pub fn ponko::mods::with_code<R>(&mut ponko::prelude::Ctx, impl core::ops::function::FnOnce(&mut ponko::mods::ModCode) -> R) -> core::option::Option<R>
