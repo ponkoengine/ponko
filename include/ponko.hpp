@@ -1280,6 +1280,19 @@ inline text_params text_defaults() {
     detail::check(ponko_text_params_defaults(&p));
     return p;
 }
+/// `p` with a line in `c` around the letters, reaching `width` pixels out from them.
+inline text_params outlined(text_params p, color c, float width) {
+    p.edges.outline_color = c;
+    p.edges.outline_width = width;
+    return p;
+}
+/// `p` with a shadow behind the letters, `offset` right and down of them; its edge fades out over `blur` pixels.
+inline text_params shadowed(text_params p, vec2 offset, color c, float blur = 0) {
+    p.edges.shadow_offset = offset;
+    p.edges.shadow_color = c;
+    p.edges.shadow_blur = blur;
+    return p;
+}
 /// Full volume, normal speed, once.
 inline sound_params sound_defaults() { return ponko_sound_params_default(); }
 /// No low-pass, no reverb.
@@ -5104,6 +5117,14 @@ public:
     paint& radius(float top_left, float top_right, float bottom_right, float bottom_left) {
         c_.radius[0] = top_left; c_.radius[1] = top_right; c_.radius[2] = bottom_right; c_.radius[3] = bottom_left; return *this;
     }
+    /// A line in `c` around the letters, reaching `width` units out from them.
+    paint& text_outline(ponko::color c, float width) { c_.edges.outline_color = c; c_.edges.outline_width = width; return *this; }
+    /// A shadow behind the letters, `offset` right and down of them; its edge fades out over `blur`.
+    paint& text_shadow(vec2 offset, ponko::color c, float blur = 0) {
+        c_.edges.shadow_offset = offset; c_.edges.shadow_color = c; c_.edges.shadow_blur = blur; return *this;
+    }
+    /// Whether text straight on the game's picture gets a thin soft edge that keeps it readable (the default).
+    paint& text_halo(bool on) { c_.edges.halo = on; return *this; }
     /// Focus ring, a slider's fill and a toggle's tick.
     paint& accent(ponko::color c) { c_.accent = c; return *this; }
     /// Text and image tint.

@@ -3,12 +3,13 @@ use std::ffi::c_char;
 use std::mem::{offset_of, size_of};
 
 use ponko::prelude::{Font, Playing, Sound, SoundParams, TextParams};
+use ponko::text::{TextOutline, TextShadow};
 use ponko::ui::UiStyle;
 
 use crate::ctx::{audio_access, ctx_access, gfx_access, out, text};
 use crate::descriptors::{Versioned, read_desc, write_desc};
 use crate::types::*;
-use crate::{PonkoCtx, PonkoStatus, boundary, invalid};
+use crate::{Failure, PonkoCtx, PonkoStatus, boundary, invalid};
 
 /// A font from `ponko_ctx_load_font`; `{0}` is the built-in font.
 /// ```
@@ -19,6 +20,57 @@ use crate::{PonkoCtx, PonkoStatus, boundary, invalid};
 pub struct PonkoFont {
     /// Engine-internal id; 0 is the built-in font.
     pub id: u32,
+}
+
+/// What is drawn under the letters of a text: an outline, a shadow, or the
+/// thin soft halo that keeps plain text readable over a picture (Rust
+/// `TextOutline`, `TextShadow` and `TextParams::halo`). Lengths are in the
+/// units of the text's size. `ponko_text_params_defaults`,
+/// `ponko_ui_paint_default` and the themes fill one in: nothing but the halo.
+/// ```
+/// let edges = ponko_ffi::ponko_ui_paint_default().edges;
+/// assert!(edges.halo && edges.outline_width == 0.0);
+/// ```
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PonkoTextEdges {
+    /// Color of the line around the letters.
+    pub outline_color: PonkoColor,
+    /// How far the outline reaches out from the letters; 0: none.
+    pub outline_width: f32,
+    /// Color of the shadow; alpha 0: none.
+    pub shadow_color: PonkoColor,
+    /// How far right and down the shadow falls.
+    pub shadow_offset: PonkoVec2,
+    /// How far the shadow's edge fades out; 0: a hard edge.
+    pub shadow_blur: f32,
+    /// A soft edge around text without an outline or a shadow, dark around
+    /// light text and light around dark text. UI text on a panel or a control
+    /// has none.
+    pub halo: bool,
+}
+
+pub(crate) fn edges_to_c(outline: TextOutline, shadow: TextShadow, halo: bool) -> PonkoTextEdges {
+    PonkoTextEdges {
+        outline_color: to_c(outline.color),
+        outline_width: outline.width,
+        shadow_color: to_c(shadow.color),
+        shadow_offset: to_c(shadow.offset),
+        shadow_blur: shadow.blur,
+        halo,
+    }
+}
+
+pub(crate) fn edges_from_c(e: &PonkoTextEdges) -> Result<(TextOutline, TextShadow, bool), Failure> {
+    let lengths = [e.outline_width, e.shadow_blur];
+    if lengths.iter().any(|v| !v.is_finite() || *v < 0.0) {
+        return Err(invalid("a text's outline width and shadow blur must be finite and not negative"));
+    }
+    let shadow = TextShadow {
+        blur: e.shadow_blur,
+        ..TextShadow::new(to_c(e.shadow_offset), to_c(e.shadow_color))
+    };
+    Ok((TextOutline::new(to_c(e.outline_color), e.outline_width), shadow, e.halo))
 }
 
 /// The version of `PonkoTextParams` this header describes.
@@ -48,6 +100,8 @@ pub struct PonkoTextParams {
     pub color: PonkoColor,
     /// Draw order among screen-space drawing; higher is on top. Default 0.
     pub z: f32,
+    /// Outline, shadow and halo. Default the halo alone.
+    pub edges: PonkoTextEdges,
 }
 
 impl Versioned for PonkoTextParams {
@@ -55,7 +109,7 @@ impl Versioned for PonkoTextParams {
     const VERSION: u32 = PONKO_TEXT_PARAMS_VERSION;
     fn len_of(version: u32) -> Option<usize> {
         match version {
-            1 => Some(offset_of!(Self, z) + size_of::<f32>()),
+            1 => Some(offset_of!(Self, edges) + size_of::<PonkoTextEdges>()),
             _ => None,
         }
     }
@@ -70,6 +124,7 @@ fn text_params_defaults() -> PonkoTextParams {
         size: p.size,
         color: to_c(p.color),
         z: p.z,
+        edges: edges_to_c(p.outline, p.shadow, p.halo),
     }
 }
 
@@ -482,15 +537,13 @@ pub unsafe extern "C" fn ponko_ctx_draw_text_ex(
             if !c.gfx.is_live(font_from_c(p.font)) {
                 return Err(invalid("unknown or freed font"));
             }
-            c.gfx.draw_text_ex(
-                string,
-                to_c(pos),
-                TextParams::default()
-                    .with_font(font_from_c(p.font))
-                    .with_size(p.size)
-                    .with_color(to_c(p.color))
-                    .with_z(p.z),
-            );
+            let mut params = TextParams::default()
+                .with_font(font_from_c(p.font))
+                .with_size(p.size)
+                .with_color(to_c(p.color))
+                .with_z(p.z);
+            (params.outline, params.shadow, params.halo) = edges_from_c(&p.edges)?;
+            c.gfx.draw_text_ex(string, to_c(pos), params);
             Ok(())
         })
     })

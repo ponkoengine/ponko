@@ -829,6 +829,12 @@ static void levels_guide(ponko::ctx& ctx) {
     params.size = 40;
     ctx.draw_text("Colony", {20, 60}, params);
     // ANCHOR_END: text
+    // ANCHOR: text_edges
+    auto hit = ponko::text_defaults();
+    hit.size = 28;
+    ctx.draw_text("-25", {200, 80}, ponko::outlined(hit, ponko::colors::black, 2));
+    ctx.draw_text("Level 2", {200, 120}, ponko::shadowed(hit, {2, 2}, {0, 0, 0, 0.5f}));
+    // ANCHOR_END: text_edges
     (void)size;
 }
 

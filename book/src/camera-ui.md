@@ -389,6 +389,52 @@ ctx.gfx.draw_text_ex("Colony", vec2(20.0, 60.0), TextParams::default().with_font
 In C++, `draw_text(text, pos, params)` is `draw_text_ex`, with
 `ponko::text_defaults()` to start from.
 
+### Outlines and shadows
+
+Text over a moving picture has to stand out from it. Plain text does so by
+itself: it gets a **halo**, a thin soft edge that is dark around light letters
+and light around dark ones. Over a plain dark or light background you don't see
+it; over a bright sky it is what makes white text readable. Text with an outline
+or a shadow of its own has no halo, and `with_halo(false)` turns it off.
+
+<div class="lang-pair">
+<div>
+
+```rust
+let hit = TextParams::default().with_size(28.0);
+ctx.gfx.draw_text_ex("-25", vec2(200.0, 80.0), hit.with_outline(Color::BLACK, 2.0));
+ctx.gfx.draw_text_ex("Level 2", vec2(200.0, 120.0), hit.with_shadow(vec2(2.0, 2.0), Color::BLACK.with_alpha(0.5)));
+```
+
+</div>
+<div>
+
+```cpp
+{{#include ../../examples/cpp/guide.cpp:text_edges}}
+```
+
+</div>
+</div>
+
+`with_shadow_blur` makes the shadow soft; with no offset and a bright color it
+is a glow. Widths and offsets are window pixels. The text measures as without
+them, whatever is drawn under it.
+
+In the [retained UI](ui.md) labels and buttons take the same:
+`.text_outline(color, width)`, `.text_shadow(offset, color)` and
+`.text_halo(on)`, and `UiTheme::text_outline`, `text_shadow` and `text_halo` set
+them for every text. There the halo is only drawn around text that stands
+straight on the game's picture, not on a panel or a button.
+
+- One more quad per letter for an outline, one for a shadow or the halo, at any
+  width. A number that pops out of an enemy costs two quads per digit.
+- The edges are made from the letters at the size they have on the screen, so
+  they are sharp at any size and window scale. A pixel font drawn at its own size
+  (or twice, three times that) gets a hard outline in whole pixels.
+- Rich text takes one outline and shadow for the whole label.
+
+### Sizes, fonts and the atlas
+
 - `size` is the line height in window pixels; `\n` starts a new line.
 - The built-in font is Ubuntu Light (Ubuntu Font Licence).
 - Glyphs are rasterized at the screen's real pixel size the first time

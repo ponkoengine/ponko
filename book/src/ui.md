@@ -200,6 +200,12 @@ the same way (`UiTheme::style()` is the style it gives them), keeping fields
 set there by hand, and so do their font and button border (`UiTheme::font`,
 `UiTheme::border_width`). C++: `tree.theme()`, `tree.set_theme(t)` with a `ui::theme`;
 C: `ponko_ctx_ui_theme_ex`, `ponko_ctx_ui_set_theme_ex` with a `PonkoUiThemeEx`.
+Text that stands straight on the game's picture, a HUD for example, has a thin
+soft edge that keeps it readable over anything (`UiTheme::text_halo`);
+`.text_outline(Color::BLACK, 2.0)` and `.text_shadow(vec2(2.0, 2.0), color)` give
+a label a line or a shadow instead, and `UiTheme::text_outline` and
+`text_shadow` give them to every text ([Outlines and
+shadows](camera-ui.md#outlines-and-shadows)).
 The theme's `palette` gives chart series their colors (see [Tables and
 charts](ui-widgets.md#tables-and-charts)).
 `ui.paint(id)` (C++: `resolved_paint(id)`, C: `ponko_ctx_ui_paint`) reads what

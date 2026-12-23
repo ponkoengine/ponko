@@ -2605,6 +2605,15 @@ typedef struct PonkoLobbyState {
   uint32_t max_relay_bytes;
 } PonkoLobbyState;
 
+typedef struct PonkoTextEdges {
+  struct PonkoColor outline_color;
+  float outline_width;
+  struct PonkoColor shadow_color;
+  struct PonkoVec2 shadow_offset;
+  float shadow_blur;
+  bool halo;
+} PonkoTextEdges;
+
 typedef struct PonkoTextParams {
   uint32_t struct_size;
   uint32_t version;
@@ -2612,6 +2621,7 @@ typedef struct PonkoTextParams {
   float size;
   struct PonkoColor color;
   float z;
+  struct PonkoTextEdges edges;
 } PonkoTextParams;
 
 typedef struct PonkoUiStyle {
@@ -3907,6 +3917,7 @@ typedef struct PonkoUiPaint {
   struct PonkoTexture texture;
   float slice;
   float radius[4];
+  struct PonkoTextEdges edges;
 } PonkoUiPaint;
 
 typedef struct PonkoUiInput {
@@ -3943,6 +3954,7 @@ typedef struct PonkoUiTheme {
   float text_size;
   float title_size;
   float border_width;
+  struct PonkoTextEdges edges;
 } PonkoUiTheme;
 
 typedef struct PonkoUiEventEx {

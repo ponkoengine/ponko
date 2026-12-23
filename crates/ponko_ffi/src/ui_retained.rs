@@ -39,7 +39,7 @@ use ponko::{
 };
 
 use crate::ctx::{ctx_access, out, text};
-use crate::media::{font_from_c, font_to_c};
+use crate::media::{PonkoTextEdges, edges_from_c, edges_to_c, font_from_c, font_to_c};
 use crate::types::{PonkoColor, PonkoRect, PonkoTexture, PonkoVec2, texture_from_c, texture_to_c, to_c};
 use crate::{Failure, PonkoCtx, PonkoFont, PonkoStatus, boundary, error, invalid};
 
@@ -576,6 +576,8 @@ pub struct PonkoUiPaint {
     /// How round the corners are, clockwise from the top left; below zero
     /// takes the theme's radius.
     pub radius: [f32; 4],
+    /// Its text's outline, shadow and halo.
+    pub edges: PonkoTextEdges,
 }
 
 /// One frame of input in logical window coordinates, for `ponko_ctx_ui_frame_ex`.
@@ -1184,6 +1186,7 @@ fn paint_to_c(p: &UiPaint) -> PonkoUiPaint {
         radius: p
             .radius
             .map_or([-1.0; 4], |r| [r.top_left, r.top_right, r.bottom_right, r.bottom_left]),
+        edges: edges_to_c(p.text_outline, p.text_shadow, p.text_halo),
     }
 }
 
@@ -1192,6 +1195,7 @@ fn paint_from_c(p: &PonkoUiPaint) -> Result<UiPaint, Failure> {
     if border_width < 0.0 || font_size < 0.0 || slice < 0.0 {
         return Err(invalid("UI border width, font size and slice must not be negative"));
     }
+    let (text_outline, text_shadow, text_halo) = edges_from_c(&p.edges)?;
     Ok(UiPaint {
         background: to_c(p.background),
         hover: to_c(p.hover),
@@ -1208,6 +1212,9 @@ fn paint_from_c(p: &PonkoUiPaint) -> Result<UiPaint, Failure> {
         texture: p.has_texture.then(|| texture_from_c(p.texture)),
         slice,
         radius: corners_from_c(p.radius)?,
+        text_outline,
+        text_shadow,
+        text_halo,
     })
 }
 
@@ -2516,6 +2523,8 @@ pub struct PonkoUiTheme {
     pub title_size: f32,
     /// Border thickness of controls in logical units.
     pub border_width: f32,
+    /// The outline, shadow and halo of every text.
+    pub edges: PonkoTextEdges,
 }
 
 pub(crate) fn theme_to_c(t: &UiTheme) -> PonkoUiTheme {
@@ -2533,6 +2542,7 @@ pub(crate) fn theme_to_c(t: &UiTheme) -> PonkoUiTheme {
         text_size: t.text_size,
         title_size: t.title_size,
         border_width: t.border_width,
+        edges: edges_to_c(t.text_outline, t.text_shadow, t.text_halo),
     }
 }
 
@@ -2543,6 +2553,7 @@ pub(crate) fn theme_from_c(t: &PonkoUiTheme, base: &UiTheme) -> Result<UiTheme, 
     if text_size < 0.0 || title_size < 0.0 || border_width < 0.0 {
         return Err(invalid("UI text sizes and border width must not be negative"));
     }
+    let (text_outline, text_shadow, text_halo) = edges_from_c(&t.edges)?;
     Ok(UiTheme {
         panel: to_c(t.panel),
         control: to_c(t.control),
@@ -2557,6 +2568,9 @@ pub(crate) fn theme_from_c(t: &PonkoUiTheme, base: &UiTheme) -> Result<UiTheme, 
         text_size,
         title_size,
         border_width,
+        text_outline,
+        text_shadow,
+        text_halo,
         ..*base
     })
 }
