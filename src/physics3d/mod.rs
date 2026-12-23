@@ -927,6 +927,11 @@ impl Physics3D {
         self.paused
     }
 
+    /// How many steps there were.
+    pub(crate) fn steps(&self) -> u64 {
+        self.step
+    }
+
     /// How many bodies are simulated (characters included).
     ///
     /// ```

@@ -12,11 +12,11 @@
 
 use std::sync::Arc;
 
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Vec3};
 use ponko_ecs::{Component, Entity, Without, World};
 use serde::{Deserialize, Serialize};
 
-use super::{Animator, AnimationClip, Skeleton, SkeletonJoint, Transform3D};
+use super::{AnimationClip, Animator, Skeleton, SkeletonJoint, Transform3D};
 use crate::attach::{Attached3D, compose3d, relative3d};
 use crate::ctx::Ctx;
 use crate::hierarchy::{Disabled, Drawn, DrawnPoses, WorldHierarchy};
@@ -281,6 +281,8 @@ pub struct GltfAnimation {
     play: Option<Play>,
     /// What this tick plays; `None` while nothing moves.
     now: Option<Now>,
+    /// What the file asked for (`ponko:play`, `ponko:play_once`).
+    asked: Option<(String, bool)>,
     /// The unknown name said last.
     unknown: Option<String>,
 }
@@ -314,7 +316,10 @@ struct Now {
 enum Seam {
     None,
     /// It went from one end of the clip to the other.
-    Wrap { from: f32, to: f32 },
+    Wrap {
+        from: f32,
+        to: f32,
+    },
     /// It was started or set at this time.
     Fresh(f32),
 }
@@ -345,6 +350,7 @@ impl GltfAnimation {
             offered: Arc::clone(offered),
             play: None,
             now: None,
+            asked: None,
             unknown: None,
         }
     }
@@ -434,8 +440,9 @@ impl GltfAnimation {
     /// # }
     /// ```
     pub fn stop(&mut self) {
-        if let Some(p) = &mut self.play {
+        if let Some(p) = self.play.as_mut().filter(|p| p.running) {
             p.running = false;
+            p.fresh = true;
         }
     }
 
@@ -509,6 +516,11 @@ impl GltfAnimation {
         self.play.is_some_and(|p| p.finished)
     }
 
+    /// Whether it plays a clip or stands where one left it.
+    pub(super) fn has_played(&self) -> bool {
+        self.play.is_some()
+    }
+
     fn start(&mut self, clip: u32, time: f32, looping: bool, backwards: bool) {
         self.play = Some(Play {
             clip,
@@ -541,6 +553,7 @@ impl GltfAnimation {
             return;
         };
         self.start(clip, 0.0, looping, false);
+        self.asked = Some((name.to_string(), looping));
     }
 
     /// Goes on as `saved` says; a clip that is gone doesn't.
@@ -681,11 +694,13 @@ pub(super) struct SceneNode {
     pub place: Place,
     /// The node whose skin poses it (itself, or a level of its group).
     pub skin: Option<usize>,
+    /// A clip moves it or something above it.
+    pub carried: bool,
 }
 
 /// A node of a scene that clips reach.
 #[derive(Debug, Clone, Copy)]
-struct Entry {
+pub(super) struct Entry {
     entity: Entity,
     node: u32,
     /// The entry above it; [`NONE`] for the root, which is the first.
@@ -730,6 +745,7 @@ impl GltfMotion {
     /// Puts on `root` and the nodes of its scene what plays `file`'s clips:
     /// what they played before goes on, `saved` says what else does, and
     /// else what their properties ask for.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn install(
         world: &mut World,
         root: Entity,
@@ -738,7 +754,7 @@ impl GltfMotion {
         nodes: &[SceneNode],
         paths: &[&str],
         asked: &[Asked<'_>],
-        saved: impl Fn(&str) -> Option<SavedPlay>,
+        saved: &dyn Fn(&str) -> Option<SavedPlay>,
     ) {
         let was_moved: Vec<Entity> = world
             .get::<GltfMotion>(root)
@@ -759,7 +775,10 @@ impl GltfMotion {
             !bone && (!file.offered[i].is_empty() || nodes[i].skin.is_some())
         };
         let mut reached: Vec<bool> = (0..n)
-            .map(|i| plays(i) || nodes[i].place == Place::Body || (file.moves(i) && wanted[i]))
+            .map(|i| {
+                let body = matches!(nodes[i].place, Place::Body | Place::Own) && nodes[i].carried;
+                plays(i) || body || (file.moves(i) && wanted[i])
+            })
             .collect();
         for i in (0..n).rev() {
             if reached[i]
@@ -824,27 +843,39 @@ impl GltfMotion {
 
         let mut put = |e: Entity, i: Option<usize>, path: &str| {
             let mut clips = GltfAnimation::new(file, i);
+            let asked = i.and_then(|i| asked[i]);
             let before = world.get::<GltfAnimation>(e);
-            let speed = before.map(|b| b.speed);
-            let at = || format!("{at}: node \"{path}\"");
-            if let Some(play) = before.and_then(GltfAnimation::saved).or_else(|| saved(path)) {
-                clips.restore(&play, &at());
-            } else if let Some((name, looping)) = i.and_then(|i| asked[i]) {
-                clips.ask(name, looping);
+            if let Some(before) = before {
+                clips.speed = before.speed;
             }
-            if let Some(speed) = speed {
-                clips.speed = speed;
+            // The file asks for something else than when it was read last.
+            let was_asked = before.map(|b| b.asked.as_ref().map(|(n, l)| (n.as_str(), *l)));
+            let asked_anew = was_asked.is_some_and(|was| was != asked);
+            let play = before.and_then(GltfAnimation::saved);
+            let play = play.filter(|_| !asked_anew);
+            if let Some(play) = play.or_else(|| saved(path).filter(|_| before.is_none())) {
+                clips.restore(&play, &format!("{at}: node \"{path}\""));
+                clips.asked = asked.map(|(n, l)| (n.to_string(), l));
+            } else if let Some((name, looping)) = asked {
+                clips.ask(name, looping);
             }
             world.insert(e, clips);
         };
-        if !file.all.is_empty() {
-            put(root, None, "");
+        let mut without = Vec::new();
+        match file.all.is_empty() {
+            true => without.push(root),
+            false => put(root, None, ""),
         }
         for (i, node) in nodes.iter().enumerate() {
             let Some(e) = node.entity else { continue };
-            if plays(i) && node.place != Place::Still || (node.place == Place::Still && asked[i].is_some()) {
+            if plays(i) && (node.place != Place::Still || asked[i].is_some()) {
                 put(e, Some(i), paths[i]);
+            } else {
+                without.push(e);
             }
+        }
+        for e in without {
+            world.remove::<GltfAnimation>(e);
         }
         for node in nodes {
             let (Some(e), Some(s)) = (node.entity, node.skin) else {
@@ -863,7 +894,7 @@ impl GltfMotion {
                 );
             }
         }
-        if entries.len() == 1 && file.all.is_empty() {
+        if entries.len() == 1 {
             world.remove::<GltfMotion>(root);
             return;
         }
@@ -977,7 +1008,9 @@ pub(crate) fn before_tick(ctx: &mut Ctx) {
 /// Bodies no physics step took along are put where they go, and what hangs
 /// from the bodies follows them.
 pub(crate) fn after_tick(ctx: &mut Ctx) {
-    let Some(s) = ctx.world.get_resource::<Ticking>() else { return };
+    let Some(s) = ctx.world.get_resource::<Ticking>() else {
+        return;
+    };
     if s.sent.is_empty() {
         return;
     }
@@ -1009,7 +1042,9 @@ fn put_at(world: &mut World, e: Entity, to: Transform3D) {
 /// Sends body `e` from where it is to `to` within `dt` seconds.
 #[cfg(feature = "physics3d")]
 fn send(world: &mut World, e: Entity, to: Transform3D, center: Option<Vec3>, dt: f32) {
-    let Some(t) = world.get_mut::<Transform3D>(e) else { return };
+    let Some(t) = world.get_mut::<Transform3D>(e) else {
+        return;
+    };
     if t.scale != to.scale {
         t.scale = to.scale;
     }
@@ -1131,7 +1166,7 @@ fn tick_scene(
                     touched[i] |= live;
                     let to = compose3d(&above, &body.local);
                     let off = place.position.distance(to.position);
-                    let arrived = off < 1e-4 && place.rotation.angle_between(to.rotation) < 1e-3;
+                    let arrived = off < 1e-4 && place.rotation.angle_between(to.rotation) < 2e-3;
                     if !live && arrived {
                         // It stays there: an attached node again.
                         body.out = false;
@@ -1180,7 +1215,7 @@ fn tick_scene(
         motion.moved = touched;
         motion.busy = busy;
     }
-    super::gltf_scene::save_plays(world, root, &mut entries.iter().map(|e| e.entity));
+    super::gltf_scene::save_plays(world, root, &entries);
     attached_moved
 }
 
@@ -1189,7 +1224,7 @@ fn is_kinematic(world: &World, e: Entity) -> bool {
     #[cfg(feature = "physics3d")]
     return world
         .get::<crate::d3::RigidBody>(e)
-        .is_none_or(|b| b.kind == crate::d3::BodyKind::Kinematic);
+        .is_none_or(|b| b.kind == crate::collision::BodyKind::Kinematic);
     #[cfg(not(feature = "physics3d"))]
     {
         let _ = (world, e);
@@ -1228,15 +1263,16 @@ pub(crate) fn frame(ctx: &mut Ctx) {
         return;
     }
     // Headless, frames and ticks line up.
-    let alpha = if ctx.headless { 1.0 } else { ctx.time.fixed_alpha().clamp(0.0, 1.0) };
+    let alpha = if ctx.headless {
+        1.0
+    } else {
+        ctx.time.fixed_alpha().clamp(0.0, 1.0)
+    };
     let world = &mut ctx.world;
-    let mut skins = world.query::<(&mut GltfSkinPose, &mut Skeleton)>();
+    let skins = world.query::<(&mut GltfSkinPose, &mut Skeleton)>();
     #[cfg(feature = "physics3d")]
-    let skins = skins.filter::<(Without<Animator>, Without<crate::d3::Ragdoll>)>();
-    #[cfg(not(feature = "physics3d"))]
-    let skins = skins.filter::<Without<Animator>>();
-    let mut skins = skins;
-    skins.for_each(|(pose, skeleton)| {
+    let skins = skins.filter::<Without<crate::d3::Ragdoll>>();
+    skins.filter::<Without<Animator>>().for_each(|(pose, skeleton)| {
         let Some(now) = pose.now else { return };
         if now.step == 0.0 && !pose.stale {
             return;
@@ -1294,10 +1330,12 @@ pub(crate) fn frame(ctx: &mut Ctx) {
 pub(super) fn record_plays(
     world: &World,
     plays: &mut std::collections::BTreeMap<String, SavedPlay>,
-    entities: &mut dyn Iterator<Item = Entity>,
+    entries: &[Entry],
 ) {
-    for e in entities {
-        let Some(clips) = world.get::<GltfAnimation>(e) else { continue };
+    for e in entries.iter().map(|e| e.entity) {
+        let Some(clips) = world.get::<GltfAnimation>(e) else {
+            continue;
+        };
         let (Some(p), Some(_)) = (clips.play, clips.now) else {
             continue;
         };
@@ -1323,6 +1361,3 @@ pub(super) fn record_plays(
         }
     }
 }
-
-/// `Quat` keys of a track are xyzw.
-const _: fn(Quat) -> [f32; 4] = |q| q.to_array();

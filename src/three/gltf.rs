@@ -16,6 +16,7 @@ use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 
 use super::gltf_ext::{self, ModelCamera, ModelLight, UvMapping};
 use super::gltf_levels;
+use super::gltf_motion::{FileMotion, NodeSkin};
 use super::{Blend, MeshData, MorphTarget, SkeletonJoint, Transform3D};
 use crate::assets::beside;
 use crate::color::Color;
@@ -896,10 +897,9 @@ pub(crate) struct LoadedNode {
     pub mesh: Option<NodeMesh>,
     /// Its light (`KHR_lights_punctual`), relative to the node.
     pub light: Option<ModelLight>,
-    /// Whether its mesh is skinned (read in its bind pose).
-    pub skinned: bool,
     /// An earlier node (an index into [`LoadedNodes::nodes`]) with the
-    /// same mesh: the file's same glTF mesh, with the same morph weights.
+    /// same mesh: the file's same glTF mesh, with the same morph weights
+    /// (never for a skinned node: each has a skeleton of its own).
     /// Its [`mesh`](Self::mesh) is a copy of that node's, so one uploaded
     /// mesh serves both.
     pub same_mesh_as: Option<usize>,
@@ -928,6 +928,10 @@ pub(crate) struct LoadedNodes {
     /// The files its buffers were read from, each with its
     /// [`fingerprint`].
     pub files: Vec<(String, Fingerprint)>,
+    /// Its animations and the skeletons of its skinned nodes.
+    pub motion: FileMotion,
+    /// What it holds that a scene has no place for, for people.
+    pub left_out: Vec<String>,
 }
 
 /// A file's length and a hash of its bytes: whether it changed.
@@ -954,6 +958,10 @@ pub(crate) struct ReadNodes {
     files: Vec<(String, Fingerprint)>,
     /// Where its images came from ([`LoadedNodes::image_sources`]).
     pub image_sources: Vec<Option<String>>,
+    /// Its animations: every scene of the file plays these.
+    pub motion: Arc<FileMotion>,
+    /// As [`LoadedNodes::left_out`].
+    pub left_out: Vec<String>,
 }
 
 impl ReadNodes {
@@ -982,6 +990,8 @@ impl ReadNodes {
             file: fingerprint(bytes),
             files: loaded.files,
             image_sources: loaded.image_sources,
+            motion: Arc::new(loaded.motion),
+            left_out: loaded.left_out,
         }
     }
 
@@ -1004,7 +1014,8 @@ impl ReadNodes {
 /// Parses glTF `bytes` as [`load`] does, but keeps every node of the
 /// default scene apart: its place in the tree, its transform, its extras
 /// and its own mesh in its own space, instead of one merged mesh.
-/// Skinned meshes are read in their bind pose, without joints. KTX2 images
+/// A skinned mesh keeps its corners as they were bound; its joints are the
+/// slots of its node's skeleton in [`LoadedNodes::motion`]. KTX2 images
 /// in a block format of `gpu` are kept as they are, as in [`load_for`].
 pub(crate) fn load_nodes(
     name: &str,
@@ -1021,7 +1032,7 @@ pub(crate) fn load_nodes(
         json,
         preferred_image,
         dequantize,
-        pointers: _,
+        pointers,
         mut warnings,
     } = {
         let mut fetch = |file: &str| {
@@ -1059,6 +1070,9 @@ pub(crate) fn load_nodes(
     // The first node of each glTF mesh (with its node's own morph weights,
     // which override the mesh's): later nodes copy its mesh.
     let mut first_of_mesh: HashMap<(usize, Option<Vec<u32>>), usize> = HashMap::new();
+    // Each node's index in the file.
+    let mut indices: Vec<usize> = Vec::new();
+    let mut undrawn = 0;
     // Each node with its parent, and whether it is hidden
     // (`KHR_node_visibility`, here or above): a hidden node keeps its place
     // in the tree, without its mesh and light.
@@ -1084,6 +1098,7 @@ pub(crate) fn load_nodes(
                 node.weights().map(|w| w.iter().map(|x| x.to_bits()).collect()),
             )
         });
+        let key = key.filter(|_| node.skin().is_none());
         if let Some(&first) = key.as_ref().and_then(|k| first_of_mesh.get(k)) {
             mesh = nodes[first].mesh.as_ref().map(|m| NodeMesh {
                 data: Arc::clone(&m.data),
@@ -1093,9 +1108,14 @@ pub(crate) fn load_nodes(
             same_mesh_as = mesh.as_ref().map(|_| first);
         } else if let Some(m) = node.mesh().filter(|_| !hidden) {
             let targets = target_names(&m);
+            let binding = match node.skin() {
+                Some(skin) => Binding::Skin((0..skin.joints().count()).map(|i| i as u16).collect()),
+                None => Binding::None,
+            };
             let mut by_material: Vec<(usize, MeshData)> = Vec::new();
             for primitive in m.primitives() {
                 if !drawn(primitive.mode()) {
+                    undrawn += 1;
                     continue;
                 }
                 let material = primitive.material().index().unwrap_or(default_material);
@@ -1109,7 +1129,7 @@ pub(crate) fn load_nodes(
                 };
                 let part = Part {
                     matrix: dequantization(&dequantize, &m, &primitive),
-                    binding: &Binding::None,
+                    binding: &binding,
                     targets: &targets,
                     mapping: mappings.get(material).copied().unwrap_or(UvMapping::PLAIN),
                 };
@@ -1142,9 +1162,9 @@ pub(crate) fn load_nodes(
             extras,
             mesh,
             light: gltf_ext::light_of(&json, node.index(), Mat4::IDENTITY, node.name()).filter(|_| !hidden),
-            skinned: node.skin().is_some(),
             same_mesh_as,
         });
+        indices.push(node.index());
         let at = nodes.len() - 1;
         if let Some(key) = key {
             first_of_mesh.entry(key).or_insert(at);
@@ -1155,6 +1175,21 @@ pub(crate) fn load_nodes(
     if uses_default {
         materials.push(LoadedMaterial::plain());
     }
+    let pointers = Pointers {
+        json: &json,
+        channels: &pointers,
+    };
+    let mut left_out = left_out_of_scenes(&gltf, &pointers, &indices);
+    if undrawn > 0 {
+        left_out.push(some(undrawn, "part", "parts") + " of meshes made of lines or points");
+    }
+    let motion = node_motion(
+        (&gltf, &buffers, &scene),
+        &pointers,
+        &nodes,
+        &indices,
+        (name, &mut warnings),
+    )?;
     for warning in &warnings {
         gltf_ext::warn(warning);
     }
@@ -1165,7 +1200,119 @@ pub(crate) fn load_nodes(
         blocks,
         image_sources,
         files,
+        motion,
+        left_out,
     })
+}
+
+/// `n` of something.
+fn some(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// What a file holds that scenes don't use, for one line to people: the
+/// scene's nodes are the file's `indices`.
+fn left_out_of_scenes(gltf: &gltf::Document, pointers: &Pointers<'_>, indices: &[usize]) -> Vec<String> {
+    let mut out = Vec::new();
+    let count =
+        |has: &dyn Fn(&gltf::Node) -> bool| gltf.nodes().filter(|n| has(n) && indices.contains(&n.index())).count();
+    let cameras = count(&|n| n.camera().is_some());
+    if cameras > 0 {
+        out.push(some(cameras, "camera", "cameras") + " (read them with load_cameras)");
+    }
+    let lods = count(&|n| gltf_ext::extension(&pointers.json["nodes"][n.index()], "MSFT_lod").is_some());
+    if lods > 0 {
+        out.push(format!(
+            "the MSFT_lod levels of {} (make a group with ponko:lod)",
+            some(lods, "node", "nodes")
+        ));
+    }
+    let weights = |a: &gltf::Animation| {
+        let channels = &gltf.as_json().animations[a.index()].channels;
+        channels.iter().any(|c| {
+            matches!(
+                c.target.path,
+                gltf::json::validation::Checked::Valid(gltf::json::animation::Property::MorphTargetWeights)
+            )
+        })
+    };
+    let shapes = gltf.animations().filter(weights).count();
+    if shapes > 0 {
+        out.push(format!(
+            "the shape keys of {} (load such a model with load_mesh)",
+            some(shapes, "clip", "clips")
+        ));
+    }
+    let clips_with = |wanted: &dyn Fn(&gltf_ext::PointerTarget) -> bool| {
+        let mut clips: Vec<usize> = pointers
+            .channels
+            .iter()
+            .filter(|c| gltf_ext::pointer_target(pointers.json, &c.pointer).is_ok_and(|t| wanted(&t)))
+            .map(|c| c.animation)
+            .collect();
+        clips.dedup();
+        clips.len()
+    };
+    let materials = clips_with(&|t| matches!(t, gltf_ext::PointerTarget::Material(..)));
+    if materials > 0 {
+        out.push(format!(
+            "the materials that {} animate",
+            some(materials, "clip", "clips")
+        ));
+    }
+    let hiding = clips_with(&|t| matches!(t, gltf_ext::PointerTarget::Node(_, gltf_ext::NodeValue::Visible)));
+    if hiding > 0 {
+        out.push(format!("what {} show and hide", some(hiding, "clip", "clips")));
+    }
+    let scenes = gltf.scenes().count().saturating_sub(1);
+    if scenes > 0 {
+        out.push(some(scenes, "other scene", "other scenes"));
+    }
+    out
+}
+
+/// The animations of a file's nodes and the skeletons of its skinned ones:
+/// `nodes` as [`load_nodes`] read them, `indices` theirs in the file.
+fn node_motion(
+    (gltf, buffers, scene): (&gltf::Document, &[Vec<u8>], &gltf::Scene),
+    pointers: &Pointers<'_>,
+    nodes: &[LoadedNode],
+    indices: &[usize],
+    (name, warnings): (&str, &mut Vec<String>),
+) -> Result<FileMotion, String> {
+    let n = nodes.len();
+    let parents: Vec<Option<usize>> = nodes.iter().map(|n| n.parent).collect();
+    let mut skins: Vec<Option<NodeSkin>> = (0..n).map(|_| None).collect();
+    let mut bones = vec![false; n];
+    let of_file: Vec<gltf::Node> = gltf.nodes().collect();
+    let skin_of = |i: usize| of_file[indices[i]].skin().filter(|_| nodes[i].mesh.is_some());
+    if gltf.animations().len() == 0 && pointers.channels.is_empty() && (0..n).all(|i| skin_of(i).is_none()) {
+        return Ok(FileMotion::new(&parents, Vec::new(), skins, bones));
+    }
+    // Its joints are the nodes, in the same order.
+    let rig = Rig::new(gltf, pointers.json, scene, name)?;
+    let (clips, _) = read_clips(gltf, buffers, &rig, &MeshData::default(), pointers, (name, warnings))?;
+    for i in 0..n {
+        let Some(skin) = skin_of(i) else { continue };
+        let mut joints = Vec::new();
+        for joint in skin.joints() {
+            match rig.of_node[joint.index()] {
+                u16::MAX => return Err(format!("{name}: a skin's joint isn't in the scene")),
+                j => joints.push(usize::from(j)),
+            }
+        }
+        for &j in &joints {
+            bones[j] = true;
+        }
+        let reader = skin.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+        let mut inverse: Vec<Mat4> = reader
+            .read_inverse_bind_matrices()
+            .map(|m| m.map(|m| Mat4::from_cols_array_2d(&m)).collect())
+            .unwrap_or_default();
+        inverse.resize(joints.len(), Mat4::IDENTITY);
+        skins[i] = Some(NodeSkin::of(i, &joints, inverse, &rig.joints, &clips));
+    }
+    Ok(FileMotion::new(&parents, clips, skins, bones))
 }
 
 /// One mesh of meshes grouped by material, with each group's index range

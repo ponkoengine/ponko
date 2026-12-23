@@ -146,6 +146,12 @@ pub struct NodeProperties {
     /// `ponko:shadows`: whether its light (a point or spot light) casts
     /// shadows.
     pub shadows: Option<bool>,
+    /// `ponko:play`: the clip that plays on it over and over from the start
+    /// (`true`, empty here: the first that moves it or something below it).
+    pub play: Option<String>,
+    /// `ponko:play_once`: the clip that plays on it once and stays at its end
+    /// (`true`, empty here, as for [`play`](Self::play)).
+    pub play_once: Option<String>,
     /// `ponko:<Component>`: reflected components by name, with their JSON,
     /// in the file's order.
     pub components: Vec<(String, Value)>,
@@ -153,7 +159,7 @@ pub struct NodeProperties {
 
 /// The keys of the convention, with what each takes (for the schema and
 /// for suggestions).
-const KEYS: [(&str, &str); 12] = [
+const KEYS: [(&str, &str); 14] = [
     ("collider", "a collider made from the node's mesh"),
     ("body", "how the collider's body moves (default fixed)"),
     ("sensor", "the collider reports overlaps and blocks nothing"),
@@ -169,6 +175,14 @@ const KEYS: [(&str, &str); 12] = [
     ),
     ("navmesh", "whether the mesh is walkable ground for navigation meshes"),
     ("shadows", "whether the node's light casts shadows"),
+    (
+        "play",
+        "the clip that plays over and over on it and what is below it; true is the first",
+    ),
+    (
+        "play_once",
+        "the clip that plays once and stays at its end; true is the first",
+    ),
 ];
 
 impl NodeProperties {
@@ -209,6 +223,9 @@ impl NodeProperties {
         if props.lod.windows(2).any(|w| w[1] > w[0]) {
             return Err(format!("\"{PREFIX}lod\": the screen heights must go down, most detailed first").into());
         }
+        if props.play.is_some() && props.play_once.is_some() {
+            return Err(format!("\"{PREFIX}play\" and \"{PREFIX}play_once\" don't go together").into());
+        }
         Ok(props)
     }
 
@@ -239,6 +256,20 @@ impl NodeProperties {
                     Value::Bool(true) => String::new(),
                     _ => return Err(wrong("a name, or true")),
                 });
+            }
+            "play" | "play_once" => {
+                let clip = match (value, flag(value)) {
+                    (Value::String(s), _) if s.is_empty() => return Err(wrong("a clip's name, or true")),
+                    (Value::Bool(true) | Value::Number(_), Some(true)) => Some(String::new()),
+                    (Value::String(s), Some(true)) if s == "true" => Some(String::new()),
+                    (Value::Bool(false) | Value::Number(_), Some(false)) => None,
+                    (Value::String(s), _) => Some(s.clone()),
+                    _ => return Err(wrong("a clip's name, or true")),
+                };
+                match name {
+                    "play" => self.play = clip,
+                    _ => self.play_once = clip,
+                }
             }
             "prefab" => match value {
                 Value::String(s) if !s.is_empty() => self.prefab = Some(s.clone()),
@@ -365,6 +396,11 @@ pub fn gltf_properties_schema(world: &ponko_ecs::World) -> Value {
             "collision_layers" | "collides_with" | "layers" => layer_list.clone(),
             "spawn" => json!({ "anyOf": [{ "type": "string" }, { "const": true }] }),
             "prefab" => json!({ "type": "string", "minLength": 1 }),
+            "play" | "play_once" => json!({ "anyOf": [
+                { "type": "string", "minLength": 1 },
+                { "type": "boolean" },
+                { "enum": [0, 1] },
+            ] }),
             _ => json!({ "anyOf": [
                 { "type": "array", "minItems": 1, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
                 { "type": "string" }

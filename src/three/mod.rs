@@ -60,6 +60,7 @@ pub(crate) mod gi;
 pub(crate) mod gltf;
 mod gltf_ext;
 pub(crate) mod gltf_levels;
+pub(crate) mod gltf_motion;
 mod gltf_props;
 mod gltf_scene;
 mod ik;
@@ -202,6 +203,7 @@ pub use compute::{Compute, ComputePass, GpuBuffer};
 pub use effect::{Effect, ScreenEffect, TargetEffect};
 pub use environment_map::EnvironmentMap;
 pub use gltf_ext::{ModelCamera, ModelLight, ModelLightKind, ModelProjection};
+pub use gltf_motion::GltfAnimation;
 pub use gltf_props::{NodeBody, NodeCollider, NodeProperties, gltf_properties_schema};
 #[cfg(all(test, feature = "editor"))]
 pub(crate) use gltf_scene::cube_gltf;
