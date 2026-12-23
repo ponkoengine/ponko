@@ -118,6 +118,8 @@ pub(super) struct Network {
     pub(super) mangle: Option<Mangle>,
     /// Per sender: refuse this many sends with `Ok(false)`.
     pub(super) refuse: BTreeMap<SocketAddr, u32>,
+    /// Lockstep hosts check addresses, as over UDP.
+    pub(super) unproven: bool,
     /// Every send to these addresses fails with `HostUnreachable`.
     pub(super) unreachable: std::collections::BTreeSet<SocketAddr>,
     /// Per sender / receiver: fail the next send / recv with this error kind.
@@ -246,6 +248,9 @@ impl Transport for Port {
     }
     fn local_addr(&self) -> SocketAddr {
         self.me
+    }
+    fn proves(&self, _addr: SocketAddr) -> bool {
+        !self.net.lock().unwrap().unproven
     }
     fn error(&mut self) -> Option<String> {
         self.net.lock().unwrap().fail_transport.remove(&self.me)

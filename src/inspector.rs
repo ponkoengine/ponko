@@ -22,8 +22,10 @@ use glam::Vec2;
 use ponko_ecs::{ComponentId, Entity, World};
 use serde_json::Value;
 
+use crate::console::Console;
 use crate::d2::Sprite;
 use crate::d2::Transform as Transform2D;
+use crate::input::Key;
 use crate::reflect::short_name;
 use crate::{camera::Rect, ctx::Ctx, reflect::WorldReflect};
 
@@ -91,8 +93,44 @@ pub(crate) mod tilemap_panel;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) const ENV_INSPECTOR: &str = "PONKO_INSPECTOR";
 
-/// The key that opens and closes the inspector.
-pub(crate) const TOGGLE_CODE: winit::keyboard::KeyCode = winit::keyboard::KeyCode::Backquote;
+/// The key that opens and closes the inspector. The window takes it before
+/// the game's input, so no other tool can use it while the inspector is on.
+pub(crate) const TOGGLE_KEY: Key = Key::Backquote;
+
+/// What to tell a game whose console has the inspector's key.
+fn key_clash(console: &Console, console_key: Key) -> Option<String> {
+    (console.enabled() && console_key == TOGGLE_KEY).then(|| {
+        format!(
+            "ponko: the developer console and the inspector both use the {TOGGLE_KEY:?} key, which opens the \
+             inspector. Pick another key with Game::console_key, or turn the inspector off with \
+             Game::inspector(false)."
+        )
+    })
+}
+
+/// Prints [`key_clash`], once. A game can turn its console on at any time by
+/// registering an entry, so the key itself asks again.
+pub(crate) fn warn_key_clash(console: &Console, console_key: Key) {
+    static TOLD: std::sync::Once = std::sync::Once::new();
+    if let Some(message) = key_clash(console, console_key) {
+        TOLD.call_once(|| eprintln!("{message}"));
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    #[test]
+    fn the_console_and_the_inspector_have_their_own_keys_unless_the_game_says_otherwise() {
+        let mut console = Console::default();
+        console.enabled = Some(true);
+        assert_eq!(key_clash(&console, crate::console::DEFAULT_KEY), None);
+        let warning = key_clash(&console, TOGGLE_KEY).expect("both tools use the key");
+        assert!(warning.contains("console") && warning.contains("inspector"));
+        assert_eq!(key_clash(&Console::default(), TOGGLE_KEY), None, "the console is off");
+    }
+}
 
 /// Whether the inspector is on, and whether it starts open:
 /// `PONKO_INSPECTOR` (`1`, `0` or `open`) if set, else the game's choice.

@@ -2224,6 +2224,108 @@ fn a_depth_grid_past_the_culling_buffer_is_left_out_and_reported() {
     );
 }
 
+/// Where the camera sees pixel `at` of a picture of `size`, `ahead` of it.
+pub(super) fn seen_at(camera: &Camera3D, size: (u32, u32), at: Vec2, ahead: f32) -> Vec3 {
+    let ndc = (at / vec2(size.0 as f32, size.1 as f32) * 2.0 - 1.0) * vec2(1.0, -1.0);
+    let far = camera.view_proj().inverse().project_point3(ndc.extend(0.5));
+    let forward = camera.forward();
+    let ray = far - camera.position;
+    camera.position + ray * (ahead / ray.dot(forward))
+}
+
+/// The renderer's own depth grid of a picture that isn't whole tiles: 97
+/// pixels, 12 tiles of 8 and one pixel. Walls cover it from pixel 80 on, to
+/// the right and at the bottom; batches of one small cube stand behind.
+#[test]
+fn batches_beside_a_walls_edge_are_kept_in_a_picture_that_is_not_whole_tiles() {
+    for compute in [true, false] {
+        let size = (97, 97);
+        let Some(mut rig) = BatchRig::new(RigSetup {
+            size,
+            compute,
+            ..Default::default()
+        }) else {
+            return;
+        };
+        rig.ctx.scene3d.camera.position = Vec3::ZERO;
+        rig.ctx.scene3d.camera.look_at(vec3(0.0, 0.0, -1.0));
+        let camera = rig.ctx.scene3d.camera;
+        let blue = rig.mesh(&MeshData::cube(1.0), glow(Color::rgb(0.0, 0.0, 1.0)));
+        let edge = seen_at(&camera, size, vec2(79.9, 79.9), 10.0);
+        let walls = [vec3(edge.x + 50.0, 0.0, -10.0), vec3(0.0, edge.y - 50.0, -10.0)].map(|position| {
+            rig.ctx.world.spawn((
+                Transform3D {
+                    position,
+                    scale: vec3(100.0, 100.0, 0.001),
+                    ..Default::default()
+                },
+                Model::new(blue),
+            ))
+        });
+        // Two cubes seen beside the walls' edges, two behind the walls.
+        let red = rig.mesh(&MeshData::cube(1.0), glow(Color::rgb(1.0, 0.0, 0.0)));
+        let pixel = (seen_at(&camera, size, vec2(49.5, 48.5), 20.0) - vec3(0.0, 0.0, -20.0)).x;
+        let places = [vec2(77.2, 40.0), vec2(40.0, 77.2), vec2(90.0, 40.0), vec2(40.0, 90.0)];
+        for at in places {
+            // Its sphere, which culling tests, is 4.3 pixels wide.
+            let cube = Mat4::from_scale_rotation_translation(
+                Vec3::splat(2.5 * pixel),
+                Quat::IDENTITY,
+                seen_at(&camera, size, at, 20.0),
+            );
+            rig.batch(red, &[cube], InstanceBatchOptions::default());
+        }
+        let shown = |image: &support::Image| {
+            places.map(|at| {
+                let (x, y) = (at.x as u32, at.y as u32);
+                image.fraction(x - 1..x + 2, y - 1..y + 2, |p| p[0] > 100 && p[2] < 100) > 0.0
+            })
+        };
+        rig.ctx.scene3d.camera.occlusion_culling = compute;
+        let first = shown(&rig.image());
+        assert_eq!(
+            first,
+            [true, true, false, false],
+            "compute {compute}: the walls hide two"
+        );
+        let grid = if compute {
+            rig.renderer.submitted();
+            rig.gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            rig.frame();
+            let grid = rig.renderer.take_occlusion().expect("the grid of the first frame");
+            assert_eq!(grid.picture(0), vec2(12.125, 12.125), "the picture's size in tiles");
+            grid
+        } else {
+            // This device can't make one: the same, by hand.
+            let wall = camera.view_proj().project_point3(vec3(0.0, 0.0, -10.0)).z;
+            let depth: Vec<f32> = (0..13 * 13)
+                .map(|i| if i % 13 >= 10 || i / 13 >= 10 { wall } else { 0.0 })
+                .collect();
+            let mut grid = OcclusionGrid::default();
+            grid.rebuild(camera.view_proj(), camera.position, Vec2::splat(12.125), &depth);
+            grid
+        };
+        // Without the walls every cube is seen, but for the two the grid
+        // says are hidden.
+        for wall in walls {
+            rig.ctx.world.despawn(wall);
+        }
+        rig.ctx.scene3d.camera.occlusion_culling = false;
+        assert_eq!(
+            shown(&rig.image()),
+            [true; 4],
+            "compute {compute}: no walls, no culling"
+        );
+        rig.ctx.scene3d.camera.occlusion_culling = true;
+        rig.grid = Some(grid);
+        assert_eq!(
+            shown(&rig.image()),
+            [true, true, false, false],
+            "compute {compute}: only the cubes that were behind the walls are left out"
+        );
+    }
+}
+
 #[test]
 fn steady_frames_allocate_nothing_preparing_batches() {
     for path in [BatchPath::Gpu, BatchPath::Cpu] {

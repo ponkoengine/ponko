@@ -1185,9 +1185,7 @@ impl RollbackRunner<'_> {
         let systems = &*self.systems;
         ctx.events
             .restore_state(&from.events, |reader| systems.iter().any(|s| s.id == reader));
-        ctx.time.set_sim_tick(from.tick);
-        ctx.events.set_tick(from.tick);
-        ctx.gfx.sim_tick = from.tick;
+        ctx.set_sim_tick(from.tick);
     }
 }
 
@@ -1618,7 +1616,7 @@ impl Game {
             states: Vec::new(),
             ext: plugin::Extensions::default(),
             console_registry: crate::console::Console::default(),
-            console_key: crate::input::Key::Backquote,
+            console_key: crate::console::DEFAULT_KEY,
             gamepad_backend: None,
             crash: crate::crash::CrashReports::default(),
         };
@@ -2236,7 +2234,9 @@ impl Game {
         self
     }
 
-    /// Sets the physical key that opens and closes the console. Defaults to Backquote.
+    /// Sets the physical key that opens and closes the console. Defaults to F8.
+    /// Backquote opens the [inspector](Self::inspector) while that is on, so
+    /// the console can have it only in a game that turns the inspector off.
     pub fn console_key(mut self, key: crate::input::Key) -> Self {
         self.console_key = key;
         self
@@ -3696,6 +3696,8 @@ impl Game {
         ctx.net
             .replication_begin_tick(&mut ctx.world, &mut ctx.events, tick, hz);
         let ticked = self.run_sim_list(ctx, tick);
+        // The tick a system went on from, if it loaded a save.
+        let tick = if ticked { tick } else { ctx.time.sim_tick() };
         // A rollback session that waits for the others ran no new tick: its
         // input stays for the one that comes.
         if !ticked || ctx.time.sim_tick() > tick {
@@ -3717,9 +3719,7 @@ impl Game {
             let started = Instant::now();
             let result = crate::net::load_join(ctx, &arrival, join_state.as_deref_mut());
             // The session goes on from the captured tick.
-            ctx.time.set_sim_tick(arrival.tick);
-            ctx.events.set_tick(arrival.tick);
-            ctx.gfx.sim_tick = arrival.tick;
+            ctx.set_sim_tick(arrival.tick);
             // What the load changed isn't news to simulation systems: on the
             // host they saw none of it as changed.
             let seen = ChangesSeen {
@@ -3791,6 +3791,7 @@ impl Game {
         ctx.net
             .replication_begin_tick(&mut ctx.world, &mut ctx.events, tick, hz);
         let ticked = self.run_sim_list(ctx, tick);
+        let mut tick = if ticked { tick } else { ctx.time.sim_tick() };
         let ran = !ticked || ctx.time.sim_tick() > tick;
         if ran {
             // What the frame systems feed is the next tick's.
@@ -3819,6 +3820,10 @@ impl Game {
         // drawing, do it here, so the scenario's checks see the drawn text.
         ctx.localize_ui();
         if ran {
+            // A frame system may have loaded a save too.
+            if !ticked {
+                tick = ctx.time.sim_tick().wrapping_sub(1);
+            }
             let checked = ctx.scenario_check_tick(tick);
             ctx.scenario_end_tick(checked);
         }

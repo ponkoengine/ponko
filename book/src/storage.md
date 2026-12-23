@@ -101,6 +101,10 @@ to offer "the save before" when the newest one is damaged by something else.
 The engine's tests simulate a crash between each step and check that the old
 save is read back whole.
 
+The scenes, prefabs and other files saved into `assets/` (`save_scene`,
+`save_prefab`, the editor) are written the same way, but without the `.bak`:
+version control keeps those.
+
 ## Save slots
 
 `ctx.storage.save_world(&ctx.world, slot)` saves the world's reflected
@@ -125,6 +129,35 @@ spawn again what isn't saved.
 A save slot is one player's file, so `load_world` is refused while a
 [lockstep session](networking.md) is connecting or running: the other peers
 don't have it.
+
+### Clocks
+
+A slot remembers the simulation clock, and `load_world` puts it back:
+`sim_tick()` and `sim_time()` go on from where they were at the save. The
+clocks of the running program don't change: `elapsed()` and `frame()` count
+from its start. So store a moment in simulation time, never in `elapsed()`:
+
+```rust
+# use ponko::prelude::*;
+# use serde::{Deserialize, Serialize};
+/// The simulation time a dash is ready again at.
+#[derive(Component, Clone, Serialize, Deserialize)]
+struct DashReadyAt(f64);
+
+fn dash(ctx: &mut Ctx) {
+    let now = ctx.time.sim_time();
+    ctx.world.query::<&mut DashReadyAt>().for_each(|ready| {
+        if now >= ready.0 {
+            ready.0 = now + 2.0; // also right after a save and a load
+        }
+    });
+}
+```
+
+`World::save`, scenes and `load_scene` leave the clock alone, so does a slot
+saved before slots had it, and while a [replication session](networking.md)
+runs, its clock stays. The save holds the tick: a game that changes its
+`fixed_hz` between two versions has other `sim_time()`s for it.
 
 ### What can't be saved
 
@@ -467,7 +500,7 @@ What a `Migration` can change:
 | Anything else | `entities(\|components\| ...)` for each entity, `save(\|save\| ...)` for the whole save |
 
 Names are the names in the save: a component's reflected name (its type name
-without the module path, or the name C++ gave it) and its serde field names.
+without module paths, or the name C++ gave it) and its serde field names.
 Each change skips entities that don't have the component, so one step suits
 every save of its version. Changes of one step run in the order you added
 them, so a field of a renamed component goes by its new name.

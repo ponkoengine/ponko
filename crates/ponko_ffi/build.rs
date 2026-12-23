@@ -1,4 +1,10 @@
-//! Link flags for the shared library (`libponko_ffi.so`).
+//! Link flags for the shared library.
+//!
+//! On macOS its install name is `@rpath/libponko_ffi.dylib`. The linker's
+//! default is the path it writes the library to, inside `target/`, and every
+//! program linked against it would look there first, even with the library
+//! next to it. With `@rpath` a program finds it through its own rpath
+//! (`@executable_path` in a shipped game).
 //!
 //! With `video` on arm64 Linux and Android, the AV1 decoder's assembly
 //! (dav1d's, in `re_rav1d`) reads its tables (`dav1d_mc_subpel_filters` and
@@ -19,5 +25,8 @@ fn main() {
     let video = std::env::var_os("CARGO_FEATURE_VIDEO").is_some();
     if video && arch == "aarch64" && (os == "linux" || os == "android") {
         println!("cargo:rustc-cdylib-link-arg=-Wl,-Bsymbolic");
+    }
+    if os == "macos" {
+        println!("cargo:rustc-cdylib-link-arg=-Wl,-install_name,@rpath/libponko_ffi.dylib");
     }
 }

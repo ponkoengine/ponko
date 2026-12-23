@@ -11494,7 +11494,8 @@ public:
         if (n > out.size()) { out.resize(n); detail::check(ponko_ctx_physics_in_circle(raw_, center, radius, out.data(), out.size(), &n)); }
         out.resize(n);
     }
-    /// Pushes a dynamic body once (mass × pixels/s); false if `e` isn't a body.
+    /// Pushes a dynamic body once (mass × pixels/s); false if `e` isn't one. A velocity written
+    /// in the same tick is added to it.
     bool apply_impulse(entity e, vec2 impulse) {
         auto status = ponko_ctx_apply_impulse(raw_, e, impulse);
         if (status == PONKO_NOT_FOUND) return false;
@@ -11714,7 +11715,8 @@ public:
             return ponko_ctx_penetrations3d(raw_, shape, position, rotation, filter.raw, data, cap, n);
         });
     }
-    /// Pushes a dynamic 3D body once (kg × m/s); false if `e` isn't one.
+    /// Pushes a dynamic 3D body once (kg × m/s); false if `e` isn't one. A velocity written in the
+    /// same tick is added to it.
     bool apply_impulse3d(entity e, vec3 impulse) {
         auto status = ponko_ctx_apply_impulse3d(raw_, e, impulse);
         if (status == PONKO_NOT_FOUND) return false;
@@ -12630,7 +12632,8 @@ public:
     }
     /// Enables the developer console in any build, or disables it.
     game& developer_console(bool on) { return check(ponko_game_developer_console(raw_, on)); }
-    /// Chooses the physical key that opens and closes the console.
+    /// Chooses the physical key that opens and closes the console (default F8). Backquote opens the
+    /// inspector while that is on.
     game& console_key(key k) { return check(ponko_game_console_key(raw_, k)); }
     /// Registers a command with required typed arguments. Its return value or
     /// exception message is shown in the console or sent to the control client.

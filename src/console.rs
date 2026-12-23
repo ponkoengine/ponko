@@ -17,7 +17,7 @@ use crate::ctx::Ctx;
 use crate::error::{Error, ErrorKind};
 
 mod overlay;
-pub(crate) use overlay::Overlay;
+pub(crate) use overlay::{DEFAULT_KEY, Overlay};
 
 const MAX_LINE_BYTES: usize = 16 * 1024;
 const DISABLED: &str = "developer console is disabled; enable it with Game::developer_console(true)";

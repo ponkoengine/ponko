@@ -116,6 +116,13 @@ impl Recording {
         self.pending = kept;
     }
 
+    /// The simulation clock jumped `by` ticks (wrapping).
+    pub(super) fn clock_moved(&mut self, by: u64) {
+        if let Some(start) = &mut self.start {
+            *start = start.wrapping_add(by);
+        }
+    }
+
     /// Stamps what is pending with simulation tick `sim_tick` (once tick 0
     /// began; before that, it waits for it).
     fn flush(&mut self, sim_tick: u64) {
@@ -125,7 +132,7 @@ impl Recording {
         if self.pending.is_empty() {
             return;
         }
-        let tick = sim_tick.saturating_sub(start);
+        let tick = super::ticks_since(start, sim_tick).unwrap_or(0);
         let mut scenario = std::mem::take(&mut self.scenario);
         for event in self.pending.drain(..) {
             scenario = match event {

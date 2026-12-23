@@ -17,6 +17,7 @@
 mod ended;
 mod failure;
 pub(crate) mod ime;
+mod progress;
 
 pub(crate) use ended::game_ended;
 #[cfg(target_feature = "atomics")]
@@ -303,32 +304,56 @@ async fn fetch_files() {
 /// rest is asked for. A server that ignores ranges sends the whole pack in
 /// answer to the first.
 async fn fetch_pack(window: &web_sys::Window, url: &str) -> Result<crate::assets::PackSource, String> {
-    let (status, mut bytes) = ranged(window, url, 0, FIRST_RANGE - 1).await?;
+    let (status, first) = ranged(window, url, 0, FIRST_RANGE - 1).await?;
+    let mut bytes = Vec::new();
     if status == 206 {
+        read_into(&first, &mut bytes, |_| {}).await?;
         let header = crate::assets::parse_pack_header(&bytes)?.ok_or("it is not an asset pack")?;
         let total = header.total_len();
+        progress::arrived(total.min(bytes.len() as u64), total);
         if (bytes.len() as u64) < total {
             let (status, rest) = ranged(window, url, bytes.len() as u64, total - 1).await?;
-            if status == 206 {
-                bytes.extend_from_slice(&rest);
-            } else {
-                bytes = rest;
+            if status != 206 {
+                bytes.clear();
             }
+            // As much as the header says, unless it is damaged.
+            let _ = bytes.try_reserve_exact((total as usize).saturating_sub(bytes.len()));
+            read_into(&rest, &mut bytes, |so_far| progress::arrived(total.min(so_far), total)).await?;
         }
+    } else {
+        read_into(&first, &mut bytes, |_| {}).await?;
     }
     crate::assets::PackSource::from_bytes(url, bytes).map_err(|e| e.message().to_string())
 }
 
 /// A `fetch` of bytes `from..=to` of `url`: the status (206 for the range,
-/// 200 for the whole file) and the body.
-async fn ranged(window: &web_sys::Window, url: &str, from: u64, to: u64) -> Result<(u16, Vec<u8>), String> {
+/// 200 for the whole file) and the response.
+async fn ranged(window: &web_sys::Window, url: &str, from: u64, to: u64) -> Result<(u16, web_sys::Response), String> {
     let headers = web_sys::Headers::new().map_err(describe)?;
     headers.set("Range", &format!("bytes={from}-{to}")).map_err(describe)?;
     let init = web_sys::RequestInit::new();
     init.set_headers(&headers);
     let response = response(window.fetch_with_str_and_init(url, &init)).await?;
-    let status = response.status();
-    Ok((status, body(response).await?))
+    Ok((response.status(), response))
+}
+
+/// Reads a response's body to the end of `bytes`, telling `arrived` how many
+/// there are each time more come in.
+async fn read_into(response: &web_sys::Response, bytes: &mut Vec<u8>, arrived: impl Fn(u64)) -> Result<(), String> {
+    let Some(body) = response.body() else { return Ok(()) };
+    let reader: web_sys::ReadableStreamDefaultReader = body.get_reader().unchecked_into();
+    loop {
+        let part = JsFuture::from(reader.read()).await.map_err(describe)?;
+        let field = |name: &str| js_sys::Reflect::get(&part, &JsValue::from_str(name)).map_err(describe);
+        if field("done")?.is_truthy() {
+            return Ok(());
+        }
+        let part: js_sys::Uint8Array = field("value")?.dyn_into().map_err(describe)?;
+        let at = bytes.len();
+        bytes.resize(at + part.length() as usize, 0);
+        part.copy_to(&mut bytes[at..]);
+        arrived(bytes.len() as u64);
+    }
 }
 
 /// Waits for a `fetch` and returns the body.

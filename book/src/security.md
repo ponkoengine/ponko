@@ -39,7 +39,7 @@ name.
 | Message endpoint (`NetMessages`, UDP) | Anyone who can reach the port, with forged source addresses | Crash the game, hold every client slot, make it buffer without bound, inject messages into another player's link, use the host to flood a third party (reflection) | A hello must echo a cookie proving its address first ([forged hellos](#forged-hellos)): before that, no slot and no memory, and the only answer is a challenge no larger than the hello, at most 256 a second; datagrams of 1500 bytes at most; packets only count for a link whose address and both nonces match; messages over 1 MiB close the link; per-channel send and receive memory capped (4 MiB); a peer with 16,384 unread messages or 16 MiB of them is disconnected, as is the one with the most when all together pass 262,144 or 64 MiB, and join and leave events nobody reads are dropped; a link silent for 10 s is dropped; at most `max_clients` (≤ 1024) links | `net/message_conformance.rs`, the cookie tests in `net/messages.rs`, `tests/net_cookies.rs`, fuzz target `messages` |
 | WebSocket transport (browsers, `accept_web`) | Any web page, any TCP client | Hold sockets with slow handshakes or silent connections, send huge frames | 64 handshakes in flight, each dropped after 5 s; 1100 connections at most; a connection that sends nothing for 30 s is dropped; frames over 64 KiB refused; 1 MiB queued for a slow reader, then packets are dropped | `net/websocket.rs` tests |
 | WebRTC endpoints (feature `webrtc`) | Whoever the signaling channel lets through; then the peer | Crash the game through malformed signaling or data | Signaling text is parsed by the WebRTC stack (str0m, or the browser's); data channel messages go through the same message protocol and its limits | `net/rtc_tests.rs` |
-| Lockstep (`Net`) | The session's peers; strangers' datagrams are ignored | Desync or stall the game, crash it with malformed inputs | Datagrams from the session's peers only (others are ignored), parsed with bounds checks; state checksums catch desyncs | `net/lockstep_conformance.rs`, fuzz target `lockstep` |
+| Lockstep (`Net`) | The session's peers; anyone who can reach the port can ask to join | Take the player slots, desync or stall the game, crash it with malformed inputs | A UDP hello must echo a cookie proving its address before it gets a slot, the state or any answer but a challenge ([forged hellos](#forged-hellos)); a goodbye or a refusal counts only with the joiner's nonce; other datagrams from the session's peers only, parsed with bounds checks; state checksums catch desyncs. Nothing says who may join: whoever proves an address gets a free slot | `net/lockstep_conformance.rs`, fuzz target `lockstep` |
 | Replication (`Replication`) | The server, for a client; any connected client, for the server | Crash or desync peers, make the server apply another player's input, grow memory with events | Snapshots read with a bounds-checked bit reader; a client's input only drives the entities it owns; events capped per tick (`OUTBOX_LIMIT`) and raw events in size; a client with other declarations is refused | `net/replication_conformance.rs`, fuzz target `replication` |
 | Rollback (`Rollback`, `GameRollback`) | The session's peers, over whatever transport the game gives it | Crash or desync peers, make a peer run another tick's input | Packets checked whole before anything changes (magic, version, sender, player count, input delay, lengths); a tick range that would pass the last tick is refused; inputs more than 128 ticks ahead of the session are skipped, so none overwrites one not yet run; state checksums catch desyncs | `tests/net_rollback.rs`, fuzz target `rollback` |
 | Steam transport (feature `steam`) | Steam friends and lobby members | As for the message endpoint | The same message protocol over Steam's relay | `net/steam_messages.rs` |
@@ -50,13 +50,15 @@ A UDP packet's source address is whatever the sender writes in it. If a
 host answered every hello with a welcome and a connection slot, a stranger
 forging addresses could fill its slots and its memory without ever
 receiving a packet, and could make it send its answers to a victim of
-their choice (reflection). So a UDP message host first checks that a
+their choice (reflection). So a UDP host, of messages
+([`NetMessages`](networking.md)) or of lockstep (`Net`), first checks that a
 client can receive at its address, the way DTLS (HelloVerifyRequest), QUIC
 (Retry) and WireGuard (cookies) do:
 
-1. The client sends a hello. Every hello is padded to 64 bytes.
+1. The client sends a hello. Every hello is padded to 64 bytes (of
+   lockstep: 50 bytes).
 2. Without a valid cookie in it, the host answers with one challenge of
-   41 bytes carrying a cookie, and keeps nothing: no connection slot, no
+   41 bytes (34) carrying a cookie, and keeps nothing: no connection slot, no
    allocation that outlives the call. The cookie is a keyed MAC
    (SipHash-2-4 with a 128-bit tag) over the client's IP address and
    port, the protocol version, the client's session nonce and the key
@@ -75,8 +77,8 @@ What that holds:
 - **Cookies expire.** The host makes a random key when it starts and a
   new one every 5 s, keeping the current and the previous one: a cookie
   is good for 5 to 10 s, and a restarted host knows none of the old ones.
-- **No amplification.** The challenge (41 bytes) is smaller than the
-  hello that caused it (64 bytes), and a shorter hello gets no challenge;
+- **No amplification.** The challenge (41 or 34 bytes) is smaller than the
+  hello that caused it (64 or 50 bytes), and a shorter hello gets no challenge;
   a reflector gains nothing, which is stricter than QUIC's threefold
   allowance. Challenges (and refusals of another protocol version) have
   a [budget](#the-challenge-budget), so the host can't be made to flood
