@@ -236,6 +236,7 @@ pub(crate) struct SoundSlices {
     frames: Vec<kira::Frame>,
     /// One packet's samples, interleaved (reused).
     samples: Vec<f32>,
+    loop_points: Option<crate::audio::loop_points::LoopPoints>,
 }
 
 #[cfg(feature = "audio")]
@@ -251,6 +252,7 @@ impl SoundSlices {
         use symphonia::core::formats::TrackType;
         use symphonia::core::io::MediaSourceStream;
         let fail = |e: &dyn std::fmt::Display| format!("could not decode the sound: {e}");
+        let loop_points = crate::audio::loop_points::LoopPoints::of(&bytes);
         let stream = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
         let reader = symphonia::default::get_probe()
             .probe(&Default::default(), stream, Default::default(), Default::default())
@@ -274,6 +276,7 @@ impl SoundSlices {
             sample_rate,
             frames: Vec::new(),
             samples: Vec::new(),
+            loop_points,
         })
     }
 
@@ -319,12 +322,11 @@ impl SoundSlices {
 
     /// The decoded sound, once [`step`](Self::step) said it is done.
     pub fn finish(self) -> crate::audio::DecodedSound {
-        Box::new(kira::sound::static_sound::StaticSoundData {
+        crate::audio::DecodedSound {
             sample_rate: self.sample_rate,
             frames: self.frames.into(),
-            settings: Default::default(),
-            slice: None,
-        })
+            loop_points: self.loop_points,
+        }
     }
 }
 
