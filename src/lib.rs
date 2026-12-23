@@ -101,6 +101,8 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // Without a window, the code that only the window loop calls is unused.
 #![cfg_attr(not(feature = "window"), allow(dead_code))]
+// Hooks and helpers of the GPU tests, in a test build without them.
+#![cfg_attr(all(test, not(feature = "gpu-tests")), allow(dead_code, unused_imports))]
 // Whether the renderer's texture tables are `Send + Sync` is proven through
 // wgpu's internals, deeper than the default limit of 128 (newer compilers
 // warn about it: `recursion_depth_exceeding_limit`).

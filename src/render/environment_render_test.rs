@@ -974,7 +974,7 @@ fn a_refreshing_probes_own_textures_count_as_probes() {
 /// Cost of each step of a probe refresh in a scene of 400 cubes: the wall
 /// time of a whole frame (recording, GPU work and the read back, waited
 /// for) with that step, against frames without one. Run in release
-/// (`cargo test --release --lib --features 3d -- --ignored --nocapture
+/// (`cargo test --release --lib --features gpu-tests -- --ignored --nocapture
 /// probe_refresh_cost`). Wall time, not GPU timestamps: some adapters
 /// report no time for many of these small passes.
 #[test]

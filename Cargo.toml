@@ -498,6 +498,12 @@ aseprite-source = ["dep:ponko_aseprite"]
 # `LodBench`, `RecordBench`, `ExtractionBench`). Not part of the public API:
 # they change without notice in any release.
 bench-internals = []
+# Contributors only: builds the offscreen GPU tests and the renderer's
+# benchmarks (`src/render/*_render_test.rs`, `*_bench.rs`; the guide's "GPU
+# regression tests") into the engine's unit tests. They are a quarter of the
+# engine's lines, so without this feature the unit tests build faster. It
+# changes nothing outside `cargo test`.
+gpu-tests = ["3d", "window"]
 # Pure Rust Recast baking and Detour queries; no window, Bevy or async runtime.
 navmesh = ["3d", "dep:navmesh-rs", "dep:libm"]
 default = ["audio", "window", "inspector", "gamepad", "image-jpeg"]
@@ -893,6 +899,13 @@ homepage = "https://ponko.dev/"
 # stays. Clean builds take longer (16 -> 25 s for the test suite).
 [profile.dev]
 opt-level = 1
+# With optimization on, rustc adds a link-time pass over the parts of every
+# crate ("thin-local LTO"), and repeats it after each change: a one-line edit
+# in the engine cost 78 s of CPU time with it, 11 s without.
+lto = "off"
+# Backtraces name files and lines; a debugger shows no local variables. For
+# those: `CARGO_PROFILE_DEV_DEBUG=full cargo test ...`.
+debug = "line-tables-only"
 
 [[example]]
 name = "lights"

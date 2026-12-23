@@ -153,7 +153,7 @@ pub(crate) fn material_shader_stand_in(source: &str) -> &'static str {
     feature = "window",
     feature = "3d",
     not(target_arch = "wasm32"),
-    any(test, feature = "bench-internals")
+    any(all(test, feature = "gpu-tests"), feature = "bench-internals")
 ))]
 pub use gpu3d::{
     LodBench, LodFrame, LodMemory, LodPath, LodScene, RecordBench, RecordScene, SceneBench, SceneFrame, SceneKind,
@@ -518,316 +518,325 @@ pub(crate) struct Screenshot {
     pub rgba: Vec<u8>,
 }
 
-#[cfg(all(test, feature = "window", feature = "3d"))]
+/// What `cargo test render_test` finds without the `gpu-tests` feature, so
+/// that a run without the GPU tests says why.
+#[cfg(all(test, not(feature = "gpu-tests")))]
+mod render_test {
+    #[test]
+    #[ignore = "the GPU tests are not in this build: add `--features gpu-tests`"]
+    fn gpu_tests_need_their_feature() {}
+}
+
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod animation_pointer_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod area_lights_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod atlas_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod auto_exposure_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod baked_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod bloom_halo_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod buffer_render_test;
-#[cfg(all(test, feature = "window", feature = "3d", feature = "compressed-textures"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "compressed-textures"))]
 mod compressed_bench;
-#[cfg(all(test, feature = "window", feature = "3d", feature = "compressed-textures"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "compressed-textures"))]
 mod compressed_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod compute_fragment_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod contact_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod coverage_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod crash_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod crowd_bench;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod crowd_look_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod crowd_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod debug_lines_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod draw_order_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod drawn_position_render_test;
-#[cfg(all(test, windows, feature = "window", feature = "3d"))]
+#[cfg(all(test, windows, feature = "window", feature = "gpu-tests"))]
 mod dx12_shaders_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod effect_shadow_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod far_terrain_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod first_frame_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod fog_limit_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod frame_alloc_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod frame_bench;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod gi_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod gpu_loss_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod gpu_memory_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod handle_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod icon_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod large_terrain_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod legions_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod light_shadow_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod lights2d_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod lights_bench;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod lod_motion_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod lod_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod material_inputs_bench;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod mesh_shader_bench;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod mesh_shader_proto;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod mesh_shader_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod mip_refresh_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod model_material_render_test;
-#[cfg(all(test, feature = "window", feature = "3d", feature = "compressed-textures"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "compressed-textures"))]
 mod model_textures_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod occlusion_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod oit_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod pass_timing_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod planet_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod precipitation_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod readback_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod regression_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod regression_sequence_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 mod regression_stage;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod removed_pass_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod render_target_frame_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod reverse_z_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod stereo_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod target_camera_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod translucency_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod vertex_color_render_test;
-#[cfg(all(test, feature = "window", feature = "3d", feature = "video"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "video"))]
 mod video_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod view_model_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod views2d_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod views_render_test;
 
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod camera_relative_bench;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod camera_relative_features_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod camera_relative_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod camera_relative_views_render_test;
-#[cfg(all(test, feature = "window", feature = "3d", feature = "editor"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "editor"))]
 mod editor_author_render_test;
-#[cfg(all(test, feature = "window", feature = "3d", feature = "editor"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "editor"))]
 mod editor_render_test;
-#[cfg(all(test, feature = "window", feature = "3d", feature = "editor"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "editor"))]
 mod editor_thumbnail_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod far_cells_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod gltf_extensions_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod gltf_sharing_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod hdr_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod hud_root_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod instance_cells_bench;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod instance_cells_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod instance_custom_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod instance_emissive_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod instance_moves_bench;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod instance_paths_bench;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod instance_paths_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod known_content_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod material_layers_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod mesh_levels_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod model_fade_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod normal_map_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod path_levels_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod prompt_row_render_test;
 #[cfg(all(test, feature = "window", feature = "3d"))]
 pub(crate) mod render_test_support;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod rich_text_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod scene_levels_bench;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod see_through_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod shadow_cache_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod shadow_filter_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod shafts_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod single_sample_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod skeleton2d_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod skin_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod sprite_material_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod srgb_output_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod ssr_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod static_batch_bench;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod static_batch_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod sun_penumbra_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod target_effect_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod text3d_render_test;
-#[cfg(all(test, feature = "window", feature = "3d", feature = "text-shaping"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests", feature = "text-shaping"))]
 mod text_shaping_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod tile_seams_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod touch_controls_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod transparency_bench;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod transparency_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod ui_animation_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod ui_data_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod ui_group_fade_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod ui_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod ui_widgets_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod ui_windows_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod upload_bench;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod upload_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod upscale_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod variant_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod water_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod write_batch_render_test;
 
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod aa_edge_grading_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod ao_aa_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod taa_render_test;
 
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod environment_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod sky_kit_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod terrain_example_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod water_kit_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod water_look_render_test;
 
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod decal_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod shader_namespace_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod terrain_height_render_test;
 
 #[cfg(all(feature = "window", feature = "3d"))]
 mod environment;
 
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod material_inputs_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod quality_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod render_options_render_test;
 
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod residency_render_test;
 
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod asset_lifetime_render_test;
 
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod asset_group_render_test;
 
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod long_run_render_test;
 
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod mesh_arena_render_test;
 
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod mesh_update_render_test;
 
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod ray_query_prototype_render_test;
-#[cfg(all(test, feature = "window", feature = "3d"))]
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod ray_tracing_probe_render_test;
 
 #[cfg(feature = "3d")]

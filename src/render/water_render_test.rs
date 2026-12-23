@@ -1061,7 +1061,7 @@ fn a_game_without_water_draws_and_holds_exactly_what_it_did() {
 }
 
 /// GPU time per quality preset. Run with
-/// `cargo test --release --features 3d --lib water_quality_gpu_cost -- --ignored --nocapture`.
+/// `cargo test --release --features gpu-tests --lib water_quality_gpu_cost -- --ignored --nocapture`.
 /// A 1280x720 frame of open sea (screen-space reflections, or the planar
 /// mirror; no ripples or underwater view), against the same frame without
 /// water drawn by a second renderer on the same GPU, in alternating

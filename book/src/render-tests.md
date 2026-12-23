@@ -21,13 +21,17 @@ they are covered by the same tests.
 
 ```sh
 # Every offscreen suite (about five seconds on a desktop GPU):
-cargo test -p ponko --lib --features 3d render_test
+cargo test -p ponko --lib --features gpu-tests render_test
 
 # One suite, with what it measured:
-cargo test -p ponko --lib --features 3d regression_render_test -- --nocapture
+cargo test -p ponko --lib --features gpu-tests regression_render_test -- --nocapture
 ```
 
-`cargo test --workspace` runs them too.
+They are only built with the `gpu-tests` feature (which turns on `3d`): the
+suites are a quarter of the engine's code, and every other unit test would
+wait for them to compile. Without it, `cargo test render_test` runs nothing
+and says so. `cargo test --workspace --features ponko/gpu-tests` runs them
+with everything else.
 
 ### A skip is not a pass
 
@@ -35,7 +39,7 @@ A test that can't run returns early and logs why. Nothing was checked, so
 before you rely on a green run, look at what ran:
 
 ```sh
-cargo test -p ponko --lib --features 3d render_test -- --nocapture 2>&1 | grep "render test"
+cargo test -p ponko --lib --features gpu-tests render_test -- --nocapture 2>&1 | grep "render test"
 ```
 
 ```text
@@ -78,7 +82,7 @@ took about twice as long), so `PONKO_GPU_TESTS_AT_ONCE=<n>` allows more on
 a GPU that copes:
 
 ```sh
-PONKO_GPU_TESTS_AT_ONCE=4 cargo test -p ponko --lib --features 3d render_test
+PONKO_GPU_TESTS_AT_ONCE=4 cargo test -p ponko --lib --features gpu-tests render_test
 ```
 
 The places are counted in one test process. A runner that starts a process
@@ -139,8 +143,8 @@ The engine has three capability tiers (`desktop`, `baseline`, `webgl2`).
 limits, which is how the fallbacks are tested without other hardware:
 
 ```sh
-PONKO_GPU_TIER=baseline cargo test -p ponko --lib --features 3d render_test
-PONKO_GPU_TIER=webgl2   cargo test -p ponko --lib --features 3d render_test
+PONKO_GPU_TIER=baseline cargo test -p ponko --lib --features gpu-tests render_test
+PONKO_GPU_TIER=webgl2   cargo test -p ponko --lib --features gpu-tests render_test
 ```
 
 Run both before a pull request that touches the renderer. This forces
@@ -332,7 +336,7 @@ Nothing writes to `tests/fixtures/render` unless you ask:
 ```sh
 PONKO_UPDATE_REFERENCES=1 \
 PONKO_REFERENCE_REASON="Sun shadows use the new filter kernel (#1234)." \
-  cargo test -p ponko --lib --features 3d regression_render_test
+  cargo test -p ponko --lib --features gpu-tests regression_render_test
 ```
 
 1. The run rewrites only the references that no longer match. One that is
