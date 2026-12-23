@@ -329,6 +329,10 @@ jobs:
           - name: editor feature
             scope: -p ponko
             args: --features editor
+          # A game drawn inside another program's window.
+          - name: embed feature
+            scope: -p ponko
+            args: --features embed,3d
           # Loose `.aseprite` files read directly in development.
           - name: aseprite-source feature
             scope: -p ponko
@@ -865,6 +869,10 @@ jobs:
         run: |
           cargo test -p ponko --no-fail-fast --features editor --lib editor
           cargo test -p ponko --no-fail-fast --features editor --lib inspector
+      # A game drawn into its host's texture (skipped without a GPU).
+      - name: Tests, embed
+        if: ${{ !cancelled() }}
+        run: cargo test -p ponko --features embed,3d --test embed --test builtin_shapes
       # `.aseprite` source files loaded without an export beside them.
       - name: Tests, aseprite-source
         if: ${{ !cancelled() }}
@@ -1032,7 +1040,7 @@ jobs:
       # (RUSTDOCFLAGS denies them).
       - name: Docs with every public feature
         run: |
-          cargo doc -p ponko --no-deps --features physics,physics3d,physics-determinism,steam,3d,navmesh,accessibility,control-env,profiling,video,lobby,webrtc,mods-wasm,mesh-simplify,editor
+          cargo doc -p ponko --no-deps --features physics,physics3d,physics-determinism,steam,3d,navmesh,accessibility,control-env,profiling,video,lobby,webrtc,mods-wasm,mesh-simplify,editor,embed
           cargo doc -p ponko_ecs -p ponko_ffi --no-deps --all-features
       # Every published crate as docs.rs builds it: the features of its
       # [package.metadata.docs.rs] table, warnings denied, one crate at a
