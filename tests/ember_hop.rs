@@ -15,7 +15,7 @@ mod game;
 use game::fit2d;
 use game::*;
 use ponko::actions::InputEvent;
-use ponko::d2::{Transform, Velocity};
+use ponko::d2::{Character, Transform};
 use ponko::input::{Gamepad, GamepadAxis, GamepadButton};
 use ponko::prelude::*;
 use ponko::scenario::InputScenario;
@@ -66,7 +66,7 @@ fn hero_in(world: &mut World) -> Option<Vec2> {
 fn teleport(ctx: &mut Ctx, at: Vec2) {
     if let Some((e, _)) = hero(ctx) {
         ctx.world.get_mut::<Transform>(e).expect("a transform").position = at;
-        ctx.world.get_mut::<Velocity>(e).expect("a velocity").linear = Vec2::ZERO;
+        ctx.world.get_mut::<Character>(e).expect("a character").velocity = Vec2::ZERO;
     }
 }
 
@@ -166,7 +166,7 @@ fn the_hero_runs_on_the_ground_and_faces_where_it_goes() {
         .map(|(p, t, s)| (p.clone(), t.scale.x, s.flip_x))
         .next()
         .unwrap();
-    assert!(player.grounded);
+    assert!(world.query::<&Character>().iter().all(|c| c.grounded));
     assert_eq!(player.facing, -1.0, "turned to run back left");
     assert!(flipped, "the sprite is mirrored");
     assert_eq!(scale, 1.0, "with a flip, not a negative scale");

@@ -5,7 +5,7 @@
 //! reports CPU time, GPU time, model draws, bind-group sets and the bytes
 //! and calls uploaded per frame. The same file runs before the change.
 //! Run explicitly, in release:
-//! `cargo test --release --lib --features 3d material_inputs_frame_cost -- --ignored --nocapture`
+//! `cargo test --release --lib --features gpu-tests material_inputs_frame_cost -- --ignored --nocapture`
 use super::render_test_support as support;
 use super::static_batch_render_test::{BatchRig, RigSetup};
 use super::traffic;

@@ -8,11 +8,11 @@
 //!
 //! ```sh
 //! # 1. Writes the PNGs and their textures.json, then stops and names step 2.
-//! cargo test --release --lib --features 3d,compressed-textures compressed_bench -- --ignored --nocapture
+//! cargo test --release --lib --features gpu-tests,compressed-textures compressed_bench -- --ignored --nocapture
 //! # 2. Makes the KTX2 files next to them.
 //! cargo run --release -p ponko_cli -- textures target/compressed-bench
 //! # 3. Measures.
-//! cargo test --release --lib --features 3d,compressed-textures compressed_bench -- --ignored --nocapture
+//! cargo test --release --lib --features gpu-tests,compressed-textures compressed_bench -- --ignored --nocapture
 //! ```
 //!
 //! `PONKO_TEXTURE_BENCH_DIR` picks another folder (any PNGs with KTX2 files
@@ -141,7 +141,13 @@ fn load(gpu: &TestGpu, mips: &super::mips::MipMaker, files: &[&Path]) -> Loaded 
         let name = path.to_string_lossy();
         let rgba = match compressed::decode(&bytes, &name, "a bench texture", formats) {
             Some(Ok(Decoded::Blocks(image))) => {
-                textures.push(super::blocks::upload(&gpu.device, &gpu.queue, "bench", &[&image]));
+                textures.push(super::blocks::upload(
+                    &gpu.device,
+                    &gpu.queue,
+                    "bench",
+                    &[&image],
+                    false,
+                ));
                 continue;
             }
             Some(Ok(Decoded::Rgba(image))) => {

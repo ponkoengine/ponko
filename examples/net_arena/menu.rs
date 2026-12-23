@@ -37,9 +37,15 @@ pub fn run(ctx: &mut Ctx) {
         }
     }
     let mut text = match ctx.net.status() {
+        // The keys steer while you play: no button or field holds them, or
+        // the arrows would walk to Leave and Space would press it.
+        NetStatus::Online { .. } => {
+            ctx.ui.clear_focus();
+            ctx.net.code().map(|c| format!("Code: {c}")).unwrap_or_default()
+        }
         NetStatus::Failed(why) => why,
         NetStatus::Connecting => "Connecting...".into(),
-        _ => ctx.net.code().map(|c| format!("Code: {c}")).unwrap_or_default(),
+        _ => String::new(),
     };
     for p in ctx.net.players() {
         text += &format!("\n{}  {} ms", p.name, p.ping_ms);

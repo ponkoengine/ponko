@@ -628,16 +628,17 @@ impl Renderer {
         // With HDR output it can be read back (the GPU tests check what the
         // output pass wrote; the plain frame too, in tests, to compare
         // with); its format follows HDR switched on and off.
-        let mut usage = if self.hdr.pass.is_some() || cfg!(test) {
+        let usage = if self.hdr.pass.is_some() || cfg!(test) {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
         } else {
             wgpu::TextureUsages::RENDER_ATTACHMENT
         };
         // An embedded game's frame is shown by its host (`embed.rs`).
         #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
-        if self.sampled_frame.is_some() {
-            usage |= wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
-        }
+        let usage = match self.sampled_frame {
+            Some(_) => usage | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            None => usage,
+        };
         #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
         let view_formats = self.sampled_frame.unwrap_or(&[]);
         #[cfg(not(all(feature = "embed", not(target_arch = "wasm32"))))]
@@ -705,8 +706,8 @@ impl Renderer {
         }
     }
 
-    /// The device (tests).
-    #[cfg(all(test, feature = "3d"))]
+    /// The device (the tests of a lost GPU and of Direct3D's shaders).
+    #[cfg(all(test, feature = "gpu-tests", any(windows, feature = "bench-internals")))]
     pub(crate) fn device(&self) -> &wgpu::Device {
         &self.device
     }
@@ -2378,8 +2379,10 @@ impl Renderer {
     /// Mipmaps for the textures a material reads.
     #[cfg(feature = "3d")]
     fn material_mips(&mut self, desc: &crate::three::GpuMaterialDesc) {
-        // Normal and ORM maps (the 2nd and 3rd) hold data, not colors.
-        let linear = [false, true, true, false, false, false];
+        // Normal and ORM maps (the 2nd and 3rd) hold data, not colors, and
+        // so do some of a layered material's images.
+        let [layer0, layer1] = desc.linear_custom;
+        let linear = [false, true, true, false, layer0, layer1];
         for (map, linear) in desc.textures.iter().zip(linear) {
             if let Some(id) = *map {
                 self.ensure_mips(id, linear);
@@ -3133,7 +3136,13 @@ impl Renderer {
     #[cfg(feature = "compressed-textures")]
     pub fn create_compressed_texture(&mut self, image: &crate::compressed::CompressedImage) -> u32 {
         let timed = self.begin_created_upload();
-        let texture = super::blocks::upload(&self.device, &self.queue, "compressed texture", &[image]);
+        let texture = super::blocks::upload(
+            &self.device,
+            &self.queue,
+            "compressed texture",
+            &[image],
+            !self.image_view_formats.is_empty(),
+        );
         self.end_created_upload(timed);
         let bind_group = self.sprite_bind_group(&texture, false);
         self.textures.add(GpuTexture {
@@ -3153,7 +3162,13 @@ impl Renderer {
             return;
         };
         let nearest = old.nearest;
-        let texture = super::blocks::upload(&self.device, &self.queue, "compressed texture", &[image]);
+        let texture = super::blocks::upload(
+            &self.device,
+            &self.queue,
+            "compressed texture",
+            &[image],
+            !self.image_view_formats.is_empty(),
+        );
         let bind_group = self.sprite_bind_group(&texture, nearest);
         *self.textures.live_mut(id).expect("live") = GpuTexture {
             bind_group,
@@ -3177,7 +3192,7 @@ impl Renderer {
     /// format) with their mipmaps; returns its id among the 3D arrays.
     #[cfg(all(feature = "3d", feature = "compressed-textures"))]
     pub fn create_compressed_texture_array(&mut self, slot: u32, layers: &[&crate::compressed::CompressedImage]) {
-        let texture = super::blocks::upload(&self.device, &self.queue, "3d compressed texture array", layers);
+        let texture = super::blocks::upload(&self.device, &self.queue, "3d compressed texture array", layers, false);
         self.three().add_texture_array_at(slot, &texture);
     }
 
@@ -3368,20 +3383,24 @@ impl Renderer {
 
     /// Gives texture `id` mipmaps, so 3D materials far away or at a slant
     /// read it smoothly instead of shimmering. `linear`: it holds data
-    /// (normals, ORM), averaged as stored rather than as light.
+    /// (normals, ORM), averaged as stored rather than as light. A texture
+    /// that came with its mipmaps (a compressed one) keeps them, and is read
+    /// as data through a linear view.
     #[cfg(feature = "3d")]
     fn ensure_mips(&mut self, id: u32, linear: bool) {
         let Some(tex) = self.textures.live(id) else {
             return;
         };
-        if tex.mips.is_some() {
+        // Without view formats (WebGL2) a data texture can't be read through
+        // a linear view of its sRGB texture: it is remade as a linear one,
+        // also a compressed one, whose own mipmaps are a color's.
+        let remake_as_data = linear && self.image_view_formats.is_empty();
+        let format = tex.texture.format();
+        if tex.mips.is_some() && !(remake_as_data && format.is_compressed() && format.is_srgb()) {
             return;
         }
         let (width, height) = (tex.texture.width(), tex.texture.height());
         let levels = super::mips::levels(width, height);
-        // Without view formats (WebGL2) a data texture can't be read through
-        // a linear view of its sRGB texture: it is remade as a linear one.
-        let remake_as_data = linear && self.image_view_formats.is_empty();
         if levels == 1 && !remake_as_data {
             if let Some(tex) = self.textures.live_mut(id) {
                 tex.mips = Some(linear);

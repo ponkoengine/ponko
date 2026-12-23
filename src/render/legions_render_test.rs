@@ -312,7 +312,7 @@ fn the_battle_draws_both_armies_as_a_few_instanced_batches() {
 /// the whole map in view: the CPU side (animation, filling and sorting the
 /// draw list, the instance upload) and the GPU pass, for 10k, 100k and
 /// 250k units. Run in release:
-/// `cargo test --release --lib --features 3d legions_frame_cost -- --ignored --nocapture`
+/// `cargo test --release --lib --features gpu-tests legions_frame_cost -- --ignored --nocapture`
 #[test]
 #[ignore = "a measurement; run in release"]
 fn legions_frame_cost() {

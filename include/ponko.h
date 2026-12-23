@@ -2766,6 +2766,28 @@ typedef struct PonkoCollider {
   bool sensor;
 } PonkoCollider;
 
+typedef struct PonkoCharacter2D {
+  struct PonkoVec2 velocity;
+  float gravity_scale;
+  float max_fall_speed;
+  float max_slope;
+  float step_height;
+  float snap_distance;
+  float push_mass;
+  float coyote_time;
+  float jump_buffer;
+  bool grounded;
+  bool landed;
+  bool jumped;
+  bool on_ground;
+  float wall;
+  uint64_t ground;
+  struct PonkoVec2 ground_velocity;
+  float coyote_left;
+  float jump_speed;
+  float jump_left;
+} PonkoCharacter2D;
+
 typedef struct PonkoCollision {
   struct PonkoEntity a;
   struct PonkoEntity b;
@@ -5589,6 +5611,59 @@ enum PonkoStatus ponko_ctx_animator_next_event(struct PonkoCtx *ctx,
                                                size_t capacity,
                                                bool *out_found);
 
+enum PonkoStatus ponko_ctx_load_character(struct PonkoCtx *ctx,
+                                          uint64_t entity_bits,
+                                          const char *path);
+
+enum PonkoStatus ponko_ctx_character_animator_add_clips(struct PonkoCtx *ctx,
+                                                        uint64_t entity_bits,
+                                                        const char *path);
+
+enum PonkoStatus ponko_ctx_character_animator_add_event(struct PonkoCtx *ctx,
+                                                        uint64_t entity_bits,
+                                                        const char *clip,
+                                                        float at,
+                                                        const char *event);
+
+enum PonkoStatus ponko_ctx_character_animator_play(struct PonkoCtx *ctx,
+                                                   uint64_t entity_bits,
+                                                   const char *clip);
+
+enum PonkoStatus ponko_ctx_character_animator_play_once(struct PonkoCtx *ctx,
+                                                        uint64_t entity_bits,
+                                                        const char *clip,
+                                                        const char *only,
+                                                        bool hold);
+
+enum PonkoStatus ponko_ctx_character_animator_stop_once(struct PonkoCtx *ctx, uint64_t entity_bits);
+
+enum PonkoStatus ponko_ctx_character_animator_match_speed(struct PonkoCtx *ctx,
+                                                          uint64_t entity_bits,
+                                                          const char *clip,
+                                                          float speed,
+                                                          float made_for);
+
+enum PonkoStatus ponko_ctx_character_animator_is_playing(struct PonkoCtx *ctx,
+                                                         uint64_t entity_bits,
+                                                         const char *clip,
+                                                         bool *out_playing);
+
+enum PonkoStatus ponko_ctx_character_animator_finished(struct PonkoCtx *ctx,
+                                                       uint64_t entity_bits,
+                                                       const char *clip,
+                                                       bool *out_finished);
+
+enum PonkoStatus ponko_ctx_character_animator_configure(struct PonkoCtx *ctx,
+                                                        uint64_t entity_bits,
+                                                        float fade,
+                                                        bool root_motion);
+
+enum PonkoStatus ponko_ctx_character_animator_next_event(struct PonkoCtx *ctx,
+                                                         uint64_t entity_bits,
+                                                         char *buffer,
+                                                         size_t capacity,
+                                                         bool *out_found);
+
 enum PonkoStatus ponko_ctx_animator_add_layer(struct PonkoCtx *ctx,
                                               uint64_t entity_bits,
                                               const struct PonkoAnimationGraph *graph,
@@ -7592,6 +7667,10 @@ struct PonkoCollider ponko_collider_rect(struct PonkoVec2 size);
 
 struct PonkoCollider ponko_collider_capsule(float height, float radius);
 
+struct PonkoCharacter2D ponko_character2d(void);
+
+void ponko_character2d_jump(struct PonkoCharacter2D *character, float speed);
+
 enum PonkoStatus ponko_set_polygon_collider(struct PonkoWorld *world,
                                             uint64_t entity,
                                             const struct PonkoVec2 *points,
@@ -7606,6 +7685,8 @@ enum PonkoStatus ponko_collider_points(struct PonkoWorld *world,
 enum PonkoStatus ponko_rigid_body_component(struct PonkoWorld *world, uint32_t *out_id);
 
 enum PonkoStatus ponko_collider_component(struct PonkoWorld *world, uint32_t *out_id);
+
+enum PonkoStatus ponko_character2d_component(struct PonkoWorld *world, uint32_t *out_id);
 
 enum PonkoStatus ponko_velocity_component(struct PonkoWorld *world, uint32_t *out_id);
 

@@ -79,7 +79,7 @@ and `assets/settings.json`. Put this at the top of the empty `src/lib.rs`:
 The two lines are the whole import map of the game. `ponko::prelude`
 holds what every game needs (`Game`, `Ctx`, `World`, the math types such as
 `Vec2`, keys and gamepads, the UI, ...); `ponko::d2` holds the 2D names: `Transform`, `Sprite`,
-`RigidBody` and `Collider`. The same lines are at the top of
+`Collider` and `Character`. The same lines are at the top of
 `examples/tutorial_2d/game.rs`.
 
 ## Step 1: sprites and a level
@@ -117,12 +117,10 @@ What happens here:
   with physics on they also become fixed colliders, merged into a few
   rectangles. [Levels from Tiled and LDtk](tiles.md#levels-from-tiled-and-ldtk)
   has the whole list.
-- **The crab is a sprite** (`Sprite::new(texture)` at a `Transform`), and a
-  physics body: a dynamic `RigidBody` that gravity pulls down and a
-  `Collider` 12 by 10 pixels. `lock_rotation` keeps it upright
-  ([Physics](physics.md)). The body brings a `Velocity`, which the next
-  step sets: a component can require others, and a spawn without them gets
-  them ([Required components](ecs.md#required-components)).
+- **The crab is a sprite** (`Sprite::new(texture)` at a `Transform`) with a
+  `Collider` 12 by 10 pixels, and a `Character`: gravity pulls it down, it
+  lands on the ground, and the next step makes it walk and jump
+  ([A character that runs and jumps](physics.md#a-character-that-runs-and-jumps)).
 - **`.physics(vec2(0.0, 900.0))`** turns physics on with gravity in pixels
   per second squared. In 2D, y points down.
 - **`.pixel_art(480, 270)`** shows 480 by 270 pixels of the world, twice
@@ -165,10 +163,10 @@ The plugin installs the bindings and moves the crab:
 - `action_axis` is the axis now; `action_pressed` is true only in the frame
   the button went down, so holding Space jumps once.
 - `control` is a **frame system** (`.system`), so it sees every press, even
-  in a frame with no simulation tick. It only sets the velocity; the physics
-  step moves the crab.
-- The crab may jump when a short ray straight down (`ctx.physics.cast_ray`,
-  leaving out the crab itself) finds ground under its feet.
+  in a frame with no simulation tick. It only says how fast the crab walks and
+  that it wants to jump; the physics step moves it.
+- `crab.jump` works from the ground, and also a moment after the crab ran off
+  a ledge or before it lands, which feels fair.
 
 Add `.plugin(Controls)` to `game()` and `cargo run`: the crab walks, jumps,
 lands on the platforms and stops at the stone walls. The `menu` action is

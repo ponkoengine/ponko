@@ -847,6 +847,10 @@ using rigid_body3d = PonkoRigidBody3D;
 /// groups. Make one with sphere_collider, box_collider, capsule_collider3d, mesh_collider or
 /// scaled_mesh_collider.
 using collider3d = PonkoCollider3D;
+/// The built-in `Character2D` component (Rust `d2::Character`): a hero or an enemy that runs and jumps, shaped
+/// by the collider next to it. Set `velocity.x` and call jump(); read `grounded` after the step. Make one with
+/// default_character2d().
+using character2d = PonkoCharacter2D;
 /// The built-in `Velocity3D` component (Rust `Velocity3D`), meters and radians per second. A query column.
 using velocity3d = PonkoVelocity3D;
 /// The built-in `Character3D` component (Rust `Character3D`): a walking capsule whose transform3d is at its
@@ -939,6 +943,12 @@ inline collider circle_collider(float radius) { return ponko_collider_circle(rad
 inline collider rect_collider(vec2 size) { return ponko_collider_rect(size); }
 inline collider capsule_collider(float height, float radius) { return ponko_collider_capsule(height, radius); }
 ///@}
+/// A 2D character with the default settings: slopes to 50 degrees, steps to 4 pixels, 0.1 s of coyote time and
+/// jump buffer.
+inline character2d default_character2d() { return ponko_character2d(); }
+/// Asks `c` to jump at `speed` pixels per second in the next step, now or as soon as it lands. Set the
+/// component afterwards.
+inline void jump(character2d& c, float speed) { ponko_character2d_jump(&c, speed); }
 /// A convex polygon collider: the convex hull of 3 to 8 corners around the
 /// entity's position (Rust: `Collider::polygon`). Spawn or set it like any
 /// collider; `world.collider_points(e)` reads the corners back.
@@ -2401,6 +2411,7 @@ protected:
         else if constexpr (std::is_same<T, rigid_body3d>::value) status = ponko_rigid_body3d_component(world, &id);
         else if constexpr (std::is_same<T, collider3d>::value) status = ponko_collider3d_component(world, &id);
         else if constexpr (std::is_same<T, velocity3d>::value) status = ponko_velocity3d_component(world, &id);
+        else if constexpr (std::is_same<T, character2d>::value) status = ponko_character2d_component(world, &id);
         else if constexpr (std::is_same<T, character3d>::value) status = ponko_character3d_component(world, &id);
         else if constexpr (std::is_same<T, joint3d>::value) status = ponko_joint3d_component(world, &id);
         else if constexpr (std::is_same<T, contact_modifier3d>::value) status = ponko_contact_modifier3d_component(world, &id);
@@ -2522,8 +2533,9 @@ protected:
         static_assert(sizeof...(Ts) <= 32, "a query takes at most 32 components");
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, sprite>...>::value,
                       "sprite is not a query column: query transform2d (and your own components) instead");
-        static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, rigid_body>..., std::is_same<detail::bare<Ts>, collider>...>::value,
-                      "rigid_body and collider are not query columns: use get/set (velocity is fine)");
+        static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, rigid_body>..., std::is_same<detail::bare<Ts>, collider>...,
+                                        std::is_same<detail::bare<Ts>, character2d>...>::value,
+                      "rigid_body, collider and character2d are not query columns: use get/set (velocity is fine)");
         static_assert(!std::disjunction<std::is_same<detail::bare<Ts>, rigid_body3d>..., std::is_same<detail::bare<Ts>, collider3d>...,
                                         std::is_same<detail::bare<Ts>, character3d>..., std::is_same<detail::bare<Ts>, joint3d>...,
                                         std::is_same<detail::bare<Ts>, contact_modifier3d>...>::value,
@@ -9965,12 +9977,13 @@ public:
     }
     /// The water's height at ground point `at` (x, z) and time `t`, the level included.
     float water_height(entity water, vec2 at, float t) { return water_sample(water, at, t).height; }
-    /// Starts a ring of contact ripples on the water at `at` (x, z); `strength` about metres high.
+    /// Starts a ring of contact ripples on the water at `at` (x, z); `strength` about metres high. Does
+    /// nothing outside the ripple area: around the camera for water that follows it, else around its centre.
     void water_touch(entity water, vec2 at, float radius, float strength) {
         detail::check(ponko_ctx_water_touch(raw_, water, at, radius, strength));
     }
     /// How many contact ripples wait on `water` for its next update: the rings water_touch and floating
-    /// bodies crossing the surface started (each update takes three; a body whose ripple switch is off
+    /// bodies crossing the surface started (three start per ripple step, 60 steps a second; a body whose ripple switch is off
     /// starts none). Read it in a system after physics to see a body's ripples by their effect.
     std::uint32_t water_waiting_contacts(entity water) {
         std::uint32_t n = 0;
@@ -10222,6 +10235,53 @@ public:
         PonkoMeshData* d = nullptr;
         detail::check(ponko_ctx_load_mesh_data(raw_, path, &d));
         return mesh_data(d);
+    }
+    // ---- clips by name (Rust `CharacterAnimator`) ----
+    /// Makes `e` a character of glTF file `path` whose clips play by name: it gets the file's model (if it has
+    /// none), its skeleton and a character animator, which plays `idle` or else the first clip.
+    void load_character(entity e, const char* path) { detail::check(ponko_ctx_load_character(raw_, e, path)); }
+    /// Also plays the clips of another file, made for joints of the same names.
+    void character_add_clips(entity e, const char* path) { detail::check(ponko_ctx_character_animator_add_clips(raw_, e, path)); }
+    /// Reports `event` each time `clip` passes `at`, from 0 (its start) to below 1.
+    void character_add_event(entity e, const char* clip, float at, const char* event) {
+        detail::check(ponko_ctx_character_animator_add_event(raw_, e, clip, at, event));
+    }
+    /// Loops `clip` from now on; nothing happens if it already does, so call it every tick.
+    void character_play(entity e, const char* clip) { detail::check(ponko_ctx_character_animator_play(raw_, e, clip)); }
+    /// Plays `clip` once over what loops: `only` limits it to that joint and everything below, `hold` keeps its last
+    /// pose until character_stop_once.
+    void character_play_once(entity e, const char* clip, const char* only = nullptr, bool hold = false) {
+        detail::check(ponko_ctx_character_animator_play_once(raw_, e, clip, only, hold));
+    }
+    /// Ends the clip that plays once or is held.
+    void character_stop_once(entity e) { detail::check(ponko_ctx_character_animator_stop_once(raw_, e)); }
+    /// Plays `clip` at the speed that fits a character moving at `speed`, if it was made for one at `made_for`.
+    void character_match_speed(entity e, const char* clip, float speed, float made_for) {
+        detail::check(ponko_ctx_character_animator_match_speed(raw_, e, clip, speed, made_for));
+    }
+    /// Whether `clip` loops, or plays once and hasn't come to its end.
+    bool character_is_playing(entity e, const char* clip) {
+        bool playing = false;
+        detail::check(ponko_ctx_character_animator_is_playing(raw_, e, clip, &playing));
+        return playing;
+    }
+    /// Whether `clip`, played once, came to its end since the last tick; ask in a simulation system.
+    bool character_finished(entity e, const char* clip) {
+        bool finished = false;
+        detail::check(ponko_ctx_character_animator_finished(raw_, e, clip, &finished));
+        return finished;
+    }
+    /// How long a change of clips takes (0.15 s unless set) and whether the clips move the entity.
+    void character_configure(entity e, float fade, bool root_motion = false) {
+        detail::check(ponko_ctx_character_animator_configure(raw_, e, fade, root_motion));
+    }
+    /// The oldest unread event of `e`'s character animator, or std::nullopt.
+    std::optional<std::string> character_next_event(entity e) {
+        char name[128];
+        bool found = false;
+        detail::check(ponko_ctx_character_animator_next_event(raw_, e, name, sizeof name, &found));
+        if (!found) return std::nullopt;
+        return std::string(name);
     }
     /// Gives `e` (with a skeleton) an animator playing `g`; the engine advances it every frame.
     void set_animator(entity e, const animation_graph& g) { detail::check(ponko_ctx_set_animator(raw_, e, g.raw())); }

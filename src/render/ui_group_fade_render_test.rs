@@ -355,7 +355,7 @@ fn a_moving_fading_group_makes_no_layer_texture_once_warm() {
 /// GPU time of a fading group: the layers' passes ("ui layers") and the
 /// sprite pass that shows them, offscreen at 1080p and 4K, faded piece by
 /// piece, as a group in a window-sized layer and as a group in a layer of
-/// its size. `cargo test --release -p ponko --lib --features 3d
+/// its size. `cargo test --release -p ponko --lib --features gpu-tests
 /// group_fade_gpu_timings -- --ignored --nocapture`.
 #[test]
 #[ignore = "offscreen GPU timestamps at 1080p and 4K; run in release with --ignored --nocapture"]
