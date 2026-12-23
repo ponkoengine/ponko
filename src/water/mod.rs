@@ -1944,10 +1944,26 @@ pub struct WaterPlugin;
 impl crate::game::Plugin for WaterPlugin {
     fn build(&self, game: crate::game::Game) -> crate::game::Game {
         let game = game.add(crate::game::Phase::Late, update_water);
+        // After every system that may still turn the camera (a shake).
+        let game = game.add(crate::game::Phase::Draw, aim_mirrors);
         #[cfg(feature = "physics3d")]
         let game = game.add(crate::game::Phase::BeforePhysics, float_bodies);
         game
     }
+}
+
+/// Aims the planar reflections from where the camera is now: systems after
+/// [`update_water`] in its phase, such as a camera shake, may have moved it.
+fn aim_mirrors(ctx: &mut Ctx) {
+    let camera = ctx.scene3d.camera;
+    let cameras = &mut ctx.scene3d.passes.target_cameras;
+    ctx.world.query::<&Water>().for_each(|water| {
+        if let Some(target) = water.parts.reflection
+            && let Some(mirror) = cameras.iter_mut().find(|c| c.target == target)
+        {
+            *mirror = TargetCamera::reflection(camera, target, water.desc.level);
+        }
+    });
 }
 
 /// The planar reflection's size for a window of `window` pixels.
@@ -2226,6 +2242,33 @@ mod tests {
     /// The surface material as the GPU has it now.
     fn sent(ctx: &Ctx, material: Material) -> MaterialDesc {
         ctx.gfx.assets3d.material_descs[&material.id]
+    }
+
+    #[test]
+    fn the_mirror_follows_a_camera_shaken_after_the_water_was_updated() {
+        struct Aimed;
+        use crate::game::{Game, Phase};
+        Game::new("water", 320, 180)
+            .plugin(WaterPlugin)
+            .setup(|ctx: &mut Ctx| {
+                let lake = WaterDesc::lake(Vec2::ZERO, Vec2::splat(20.0), 1.0);
+                Water::spawn(ctx, lake.with_reflection(WaterReflection::Planar));
+            })
+            .add(Phase::Late, |ctx: &mut Ctx| {
+                let mut shake = crate::camera::CameraShake::default();
+                shake.add_trauma(1.0);
+                shake.update(0.13);
+                shake.apply_3d(&mut ctx.scene3d.camera);
+            })
+            .add(Phase::Draw, |ctx: &mut Ctx| {
+                let camera = ctx.scene3d.camera;
+                assert!(camera.rotation.angle_between(glam::Quat::IDENTITY) > 0.01, "it shook");
+                let mirror = &ctx.scene3d.passes.target_cameras[0];
+                let aimed = TargetCamera::reflection(camera, mirror.target, 1.0);
+                assert_eq!(mirror.camera, aimed.camera);
+                ctx.world.insert_resource(Aimed);
+            })
+            .run_headless_with(3, |ctx| assert!(ctx.world.get_resource::<Aimed>().is_some()));
     }
 
     #[test]
