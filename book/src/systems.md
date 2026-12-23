@@ -271,6 +271,7 @@ The functions are in `ponko::systems`; the ids in `Systems` name them for
 | `rebuild_spatial_grid` | `Systems::REBUILD_SPATIAL_GRID` | `Game::spatial_grid` | `Input` |
 | `step_physics` | `Systems::PHYSICS` | `Game::physics` | `Physics` |
 | `step_physics3d` | `Systems::PHYSICS3D` | `Game::physics3d` | `Physics` |
+| `expire_lifetimes` | `Systems::EXPIRE_LIFETIMES` | always | end of `SimLast` |
 | `interpolate_physics` | `Systems::INTERPOLATE_PHYSICS` | `Game::physics` | `Frame` |
 | `interpolate_physics3d` | `Systems::INTERPOLATE_PHYSICS3D` | `Game::physics3d` | `Frame` |
 | `update_animators` | `Systems::UPDATE_ANIMATORS` | always, with `3d` | end of `Animate` |

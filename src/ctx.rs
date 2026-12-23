@@ -221,6 +221,8 @@ pub struct Ctx {
     /// Lists for the loops over [`touches`](Self::touches).
     #[cfg(any(feature = "physics", feature = "physics3d"))]
     pub(crate) spare_touches: crate::collision::SpareTouches,
+    /// List for the entities whose `Lifetime` ends in a tick.
+    pub(crate) spare_expired: Vec<ponko_ecs::Entity>,
     /// Seed for `random()`.
     pub(crate) seed: u64,
     /// Index of the running system, so systems get different random streams.
@@ -491,6 +493,7 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::d3::ReflectionRefresh>(&mut world);
         }
         crate::reflect::reflect_derived(&mut world);
+        world.snapshot_resource::<crate::timers::TimerClock>();
         world
     }
 
@@ -537,6 +540,7 @@ impl Ctx {
             events: Events::default(),
             #[cfg(any(feature = "physics", feature = "physics3d"))]
             spare_touches: Default::default(),
+            spare_expired: Vec::new(),
             seed: crate::random::DEFAULT_SEED,
             system_index: 0,
             headless: false,
@@ -956,6 +960,7 @@ impl Ctx {
     /// ticks.
     pub(crate) fn set_sim_tick(&mut self, tick: u64) {
         self.time.set_sim_tick(tick);
+        self.time.set_held_ticks(crate::timers::held_ticks(&self.world));
         self.events.set_tick(tick);
         // Residency tells ticks apart by this (it is also set before each
         // system), so loads between ticks see the new one.
@@ -978,6 +983,7 @@ impl Ctx {
 
     pub(crate) fn advance_tick(&mut self) {
         self.time.advance_tick();
+        crate::timers::tick_ran(&mut self.world);
         self.set_sim_tick(self.time.sim_tick());
         self.debug.end_tick();
         self.audio.forget_started();

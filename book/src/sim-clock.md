@@ -84,6 +84,8 @@ Game::new("Platformer", 1280, 720)
 </div>
 
 While it is held, every other sim system runs and the tick counter goes on.
+Timers go on too unless you hold them with
+[`ctx.hold_timers(true)`](cookbook/time.md#which-timer-for-what).
 Bodies stay where they are and keep their velocity, no collision events
 arrive, and ray and overlap queries see the last step's world. Bodies
 spawned, moved or despawned meanwhile join at the first step after the
