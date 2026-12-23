@@ -542,10 +542,7 @@ impl Panels {
             self.report(deleted);
             self.select(None, false);
         } else if duplicate {
-            let copy = ctx.edit(|ed, ctx| ed.duplicate(ctx, e, DUPLICATE_OFFSET));
-            if let Some(copy) = self.report(copy) {
-                self.select(Some(copy), false);
-            }
+            self.duplicate(ctx, &[e]);
         }
     }
 
@@ -866,10 +863,7 @@ impl Panels {
                 self.key_hint(keys::Action::Delete),
             );
             if ui.button("Duplicate").on_hover_text(duplicate_keys).clicked() {
-                let copy = ctx.edit(|ed, ctx| ed.duplicate(ctx, e, DUPLICATE_OFFSET));
-                if let Some(copy) = self.report(copy) {
-                    self.select(Some(copy), false);
-                }
+                self.duplicate(ctx, &[e]);
             }
             if ui.button("Despawn").on_hover_text(delete_keys).clicked() {
                 let deleted = ctx.edit(|ed, ctx| ed.delete(ctx, e));
