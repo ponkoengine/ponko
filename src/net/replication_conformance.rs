@@ -14,6 +14,7 @@
 //! | Each spawn reaches a client at most once (one that dies before any packet with it gets through never needs to), each despawn removes its replica | `spawns_and_despawns_reach_every_client_once` |
 //! | Changes travel as deltas against acknowledged baselines, much smaller than full states; an idle world sends headers only | `small_changes_travel_as_small_deltas`, `an_idle_world_sends_only_packet_headers` |
 //! | Bytes per client stay within the budget; higher priority entities are fresher | `the_budget_caps_bandwidth_and_sends_the_most_important_first` |
+//! | A client whose line carries less than the budget gets less, and what it sees stays under a second old; the others get theirs | `a_slow_client_sees_a_young_world_and_the_others_the_whole_of_it` |
 //! | Interest: only entities near a client's own reach it; ones that leave are despawned there | `interest_sends_nearby_entities_and_despawns_ones_that_leave` |
 //! | Owned entities are predicted exactly under loss and jitter (no corrections), and agree with the server | `owned_entities_predict_exactly_under_loss_and_jitter` |
 //! | What the server moves is simulated in the tick it arrives, drawn as a slide (or at once when it is far) and told as `Corrected` | `a_push_is_simulated_at_once_and_drawn_as_a_slide` |
@@ -2257,4 +2258,54 @@ fn a_client_whose_rate_the_server_does_not_take_is_refused_with_both_rates() {
     assert!(error.contains("60 ticks") && error.contains("1 to 20"), "{error}");
     let error = refused(20.0, 60.0, || declarations().max_client_hz(30.0));
     assert!(error.contains("60 ticks") && error.contains("1 to 30"), "{error}");
+}
+
+/// A tick a second, sent to everyone: how old the world of a client is.
+#[derive(Component, Replicate, Clone, Copy, Default, PartialEq, Debug)]
+struct Now(u32);
+
+#[test]
+fn a_slow_client_sees_a_young_world_and_the_others_the_whole_of_it() {
+    // 300 things move all the time: 64 KB/s for everyone, but the line to
+    // client 1 carries 30, and keeps the rest in a queue.
+    let mut s = Session::scripted(
+        2,
+        || declarations().component::<Now>(),
+        |n| {
+            n.delay = 1;
+            n.narrow.insert(addr(1), (30_000.0 / HZ, 0.0));
+        },
+    );
+    s.join(200);
+    for i in 0..300 {
+        s.sides[0].world.spawn((
+            Pos {
+                at: vec2(i as f32, 0.0),
+            },
+            Replicated::new(),
+        ));
+    }
+    s.sides[0]
+        .world
+        .spawn((Now(0), Replicated::new().with_priority(1000.0)));
+    let (slow, fast) = (s.me(1), s.me(2));
+    let mut oldest = [0; 3];
+    for tick in 0..60 * 35u32 {
+        s.step(|side, game| {
+            if side == 0 {
+                game.world.query::<&mut Pos>().for_each(|p| p.at += vec2(0.37, 0.11));
+                game.world.query::<&mut Now>().for_each(|n| n.0 = tick);
+            } else if tick > 120 {
+                let mut age = tick;
+                game.world.query::<&Now>().for_each(|n| age = tick - n.0);
+                oldest[side] = oldest[side].max(age);
+            }
+        });
+    }
+    assert!(oldest[1] < 60, "client 1 sees the world {} ticks late", oldest[1]);
+    assert!(oldest[2] < 15, "client 2 sees the world {} ticks late", oldest[2]);
+    let server = &s.sides[0].rep;
+    let rate = |peer| server.peer_stats(peer).unwrap().rate;
+    assert!((8_000..50_000).contains(&rate(slow)), "{}", rate(slow));
+    assert_eq!(rate(fast), crate::net::DEFAULT_BUDGET);
 }
