@@ -14,6 +14,7 @@
 
 #![deny(missing_docs)]
 
+mod blender;
 mod cook;
 mod editor;
 mod editor_app;
@@ -41,6 +42,7 @@ Usage:
   ponko textures [<folder>] [--out <folder>] [--force] [--check]
   ponko image-diff <a.png> <b.png> [--tolerance <0..255>] [--threshold <percent>] [--heatmap <out.png>]
   ponko schema [--out <file>] [--bin <name> | --example <name>] [...]
+  ponko blender install [--blender <path> | --zip <file>]
   ponko help [<command>]
   ponko --version
 
@@ -56,6 +58,7 @@ Commands:
   image-diff
            Compare two PNG images; optionally write where they differ
   schema   Write the glTF custom properties schema of a game (for editors)
+  blender  Put the add-on into Blender that exports to the game when you save
   help     This text, or a command's options: `ponko help package`
 
 `ponko <command> --help` shows a command's options too.
@@ -152,6 +155,14 @@ fn run(args: &[String]) -> Result<String, String> {
             let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
             schema::schema_command(&options, &dir)
         }
+        "blender" => {
+            if rest.iter().any(|a| a == "-h" || a == "--help") {
+                return Ok(blender::USAGE.to_string());
+            }
+            let options = blender::Options::parse(rest)?;
+            let dir = std::env::current_dir().map_err(|e| format!("can't read the current folder: {e}"))?;
+            blender::blender_command(&options, &dir)
+        }
         "textures" => {
             #[cfg(feature = "textures")]
             {
@@ -175,6 +186,7 @@ fn run(args: &[String]) -> Result<String, String> {
             Some("pack") => Ok(pack::USAGE.to_string()),
             Some("cook") => Ok(cook::USAGE.to_string()),
             Some("schema") => Ok(schema::USAGE.to_string()),
+            Some("blender") => Ok(blender::USAGE.to_string()),
             #[cfg(feature = "textures")]
             Some("textures") => Ok(textures::USAGE.to_string()),
             #[cfg(not(feature = "textures"))]

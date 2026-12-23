@@ -115,33 +115,129 @@ fn above<T: Switch>(world: &World, e: Entity) -> bool {
     false
 }
 
-/// The entities held by skeletons' joints, as (skeleton's entity, held one),
-/// sorted: looked up once per pass, and only if it meets a skeleton.
-#[derive(Default)]
-struct Held(Option<Vec<(Entity, Entity)>>);
+/// The entities the joints of `e` hold, if it is a skeleton.
+#[cfg(feature = "3d")]
+fn held(world: &mut World, e: Entity, out: &mut Vec<Entity>) {
+    if world.has::<crate::anim::Skeleton>(e) {
+        joints::held(world, e, out);
+    }
+}
 
-impl Held {
-    #[cfg(feature = "3d")]
-    fn by(&mut self, world: &mut World, e: Entity, out: &mut Vec<Entity>) {
-        if !world.has::<crate::anim::Skeleton>(e) {
-            return;
-        }
-        let held = self.0.get_or_insert_with(|| {
-            let mut held = Vec::new();
-            world
-                .query::<(Entity, &crate::anim::AttachToJoint)>()
-                .include_disabled()
-                .for_each(|(e, a)| held.push((a.skeleton, e)));
-            held.sort_unstable();
-            held
-        });
-        let first = held.partition_point(|h| h.0 < e);
-        out.extend(held[first..].iter().take_while(|h| h.0 == e).map(|h| h.1));
+#[cfg(not(feature = "3d"))]
+fn held(_world: &mut World, _e: Entity, _out: &mut Vec<Entity>) {}
+
+/// Which entities the joints of each skeleton hold: looked up once between
+/// two updates of the hierarchy, however many skeletons are switched, and
+/// kept up by hooks until the next one.
+#[cfg(feature = "3d")]
+mod joints {
+    use std::collections::HashMap;
+
+    use ponko_ecs::{Entity, HookWorld, World};
+
+    use crate::anim::AttachToJoint;
+
+    /// The end of a skeleton's list.
+    const END: usize = usize::MAX;
+
+    #[derive(Default)]
+    struct Held {
+        /// Whether `list` has every held entity. What it has may be out of
+        /// date: the caller asks the entity itself.
+        complete: bool,
+        /// Each skeleton's latest place in `list`.
+        last: HashMap<Entity, usize>,
+        /// A held entity, and the place of the one before it on its skeleton.
+        list: Vec<(Entity, usize)>,
+        /// How long `list` may get before it is looked up again.
+        most: usize,
     }
 
-    #[cfg(not(feature = "3d"))]
-    fn by(&mut self, _world: &mut World, _e: Entity, _out: &mut Vec<Entity>) {}
+    /// A restored snapshot has other entities: looked up again there.
+    impl Clone for Held {
+        fn clone(&self) -> Self {
+            Self::default()
+        }
+    }
+
+    impl Held {
+        fn push(&mut self, skeleton: Entity, e: Entity) {
+            let before = self.last.insert(skeleton, self.list.len()).unwrap_or(END);
+            self.list.push((e, before));
+        }
+
+        fn forget(&mut self) {
+            self.complete = false;
+            self.last.clear();
+            self.list.clear();
+        }
+    }
+
+    /// In a world whose hooks are registered.
+    struct Watched;
+
+    /// Notes from now on what is given to a joint or taken off one.
+    pub(in crate::hierarchy) fn watch(world: &mut World) {
+        if world.get_resource::<Watched>().is_some() {
+            return;
+        }
+        world.insert_resource(Watched);
+        world.insert_resource(Held::default());
+        world.snapshot_resource::<Held>();
+        world.track_changes::<AttachToJoint>();
+        world.on_add::<AttachToJoint>(|world, e| {
+            if let Some(skeleton) = world.get::<AttachToJoint>(e).map(|a| a.skeleton) {
+                given(world, skeleton, e);
+            }
+        });
+        world.on_replace::<AttachToJoint>(|world, e, new| given(world, new.skeleton, e));
+    }
+
+    fn given(world: &mut HookWorld, skeleton: Entity, e: Entity) {
+        if let Some(held) = world.get_resource_mut::<Held>().filter(|h| h.complete) {
+            if held.list.len() < held.most {
+                held.push(skeleton, e);
+            } else {
+                held.forget();
+            }
+        }
+    }
+
+    pub(super) fn held(world: &mut World, skeleton: Entity, out: &mut Vec<Entity>) {
+        watch(world);
+        let mut held = world.get_resource_mut::<Held>().map(std::mem::take).unwrap_or_default();
+        if !held.complete {
+            held.forget();
+            world
+                .query::<(Entity, &AttachToJoint)>()
+                .include_disabled()
+                .for_each(|(e, a)| held.push(a.skeleton, e));
+            held.most = held.list.len() * 2 + 1024;
+            held.complete = true;
+        }
+        let from = out.len();
+        let mut at = held.last.get(&skeleton).copied().unwrap_or(END);
+        while let Some(&(e, before)) = held.list.get(at) {
+            out.push(e);
+            at = before;
+        }
+        // In the same order however the list came about.
+        out[from..].sort_unstable();
+        match world.get_resource_mut::<Held>() {
+            Some(kept) => *kept = held,
+            None => world.insert_resource(held),
+        }
+    }
+
+    /// The hierarchy was updated: a link written in place shows from now on.
+    pub(super) fn forget(world: &mut World) {
+        if let Some(held) = world.get_resource_mut::<Held>().filter(|h| h.complete) {
+            held.forget();
+        }
+    }
 }
+#[cfg(feature = "3d")]
+pub(super) use joints::watch as watch_joints;
 
 fn reasons<T: Switch>(world: &World, e: Entity) -> (bool, bool) {
     world.get::<T>(e).map_or((false, false), |s| s.reasons())
@@ -161,17 +257,18 @@ pub(super) fn set<T: Switch>(world: &mut World, e: Entity, on: bool) -> bool {
     if !world.is_alive(e) {
         return false;
     }
-    let (itself, parent) = reasons::<T>(world, e);
-    if itself != on {
-        write::<T>(world, e, on, parent);
-        pass_on::<T>(world, e, &mut Held::default());
+    let was = reasons::<T>(world, e);
+    let now = (on, above::<T>(world, e));
+    if was != now {
+        write::<T>(world, e, now.0, now.1);
+        pass_on::<T>(world, e);
     }
     true
 }
 
 /// Takes `e`'s second reason from the entity it hangs off. What hangs off
 /// `e` follows if that changed something, or if `e` itself was `touched`.
-fn take<T: Switch>(world: &mut World, e: Entity, touched: bool, held: &mut Held) {
+fn take<T: Switch>(world: &mut World, e: Entity, touched: bool) {
     let now = above::<T>(world, e);
     let (itself, parent) = reasons::<T>(world, e);
     // One with neither reason (written so by hand) goes too.
@@ -180,19 +277,19 @@ fn take<T: Switch>(world: &mut World, e: Entity, touched: bool, held: &mut Held)
         write::<T>(world, e, itself, now);
     }
     if stale || touched {
-        pass_on::<T>(world, e, held);
+        pass_on::<T>(world, e);
     }
 }
 
 /// Brings what hangs off `e` in line with it, stopping where nothing changes.
-fn pass_on<T: Switch>(world: &mut World, e: Entity, held: &mut Held) {
+fn pass_on<T: Switch>(world: &mut World, e: Entity) {
     let mut stack = vec![e];
     // Links that loop (possible only between updates) end here.
     let mut left = world.len();
     while let Some(e) = stack.pop() {
         T::carry(world, e, world.has::<T>(e));
         let mut kids: Vec<Entity> = world.children(e).collect();
-        held.by(world, e, &mut kids);
+        held(world, e, &mut kids);
         for kid in kids {
             let on = above::<T>(world, kid);
             let (itself, parent) = reasons::<T>(world, kid);
@@ -211,8 +308,8 @@ fn pass_on<T: Switch>(world: &mut World, e: Entity, held: &mut Held) {
 
 /// `e`'s parent changed.
 pub(super) fn relinked(world: &mut World, e: Entity) {
-    take::<Hidden>(world, e, false, &mut Held::default());
-    take::<Disabled>(world, e, false, &mut Held::default());
+    take::<Hidden>(world, e, false);
+    take::<Disabled>(world, e, false);
 }
 
 /// The part of the hierarchy's update: `linked` are the entities whose link
@@ -222,6 +319,8 @@ pub(super) fn relinked(world: &mut World, e: Entity) {
 pub(super) fn follow(world: &mut World, since: Tick, linked: &[Entity], scratch: &mut Vec<Entity>) {
     follow_one::<Hidden>(world, since, linked, scratch);
     follow_one::<Disabled>(world, since, linked, scratch);
+    #[cfg(feature = "3d")]
+    joints::forget(world);
 }
 
 fn follow_one<T: Switch>(world: &mut World, since: Tick, linked: &[Entity], scratch: &mut Vec<Entity>) {
@@ -239,17 +338,20 @@ fn follow_one<T: Switch>(world: &mut World, since: Tick, linked: &[Entity], scra
     // New links matter only while something is switched off, or just was.
     if touched > 0 || world.query::<&T>().include_disabled().count() > 0 {
         scratch.extend_from_slice(linked);
-        // What joints hold isn't in `linked`: few entities, compared.
+        // What joints hold, or did until now, isn't in `linked`: few
+        // entities, compared.
         #[cfg(feature = "3d")]
-        world
-            .query::<(Entity, &crate::anim::AttachToJoint)>()
-            .include_disabled()
-            .for_each(|(e, _)| scratch.push(e));
+        {
+            scratch.extend_from_slice(world.removed_since::<crate::anim::AttachToJoint>(since));
+            world
+                .query::<(Entity, &crate::anim::AttachToJoint)>()
+                .include_disabled()
+                .for_each(|(e, _)| scratch.push(e));
+        }
     }
-    let mut held = Held::default();
     for (i, &e) in scratch.iter().enumerate() {
         if world.is_alive(e) {
-            take::<T>(world, e, i < touched, &mut held);
+            take::<T>(world, e, i < touched);
         }
     }
 }
