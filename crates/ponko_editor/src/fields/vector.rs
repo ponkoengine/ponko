@@ -1,10 +1,11 @@
-//! Lists of two to four numbers: positions, sizes, directions.
+//! Lists of two to four numbers: positions, sizes, directions, and pairs
+//! that go from one number to another.
 
-use eframe::egui::{Align2, Color32, CornerRadius, DragValue, Rect, Ui, Vec2};
+use eframe::egui::{Align2, Color32, Sense, Ui, Vec2};
 use serde_json::Value;
 
-use super::number::speed;
-use super::{Field, FieldDef};
+use super::number::{self, Number};
+use super::{Env, Field, FieldDef};
 use crate::json::num;
 use crate::theme::{self, size, space, theme};
 
@@ -12,7 +13,7 @@ inventory::submit! {
     FieldDef {
         priority: 5,
         fits: |field, _| length(field.schema).is_some(),
-        tall: false,
+        own: false,
         show,
     }
 }
@@ -31,89 +32,103 @@ pub fn length(schema: &Value) -> Option<usize> {
     (all && (2..=4).contains(&n)).then_some(n)
 }
 
+/// Two numbers that aren't a point: a lower and an upper one.
+fn is_pair(schema: &Value) -> bool {
+    schema["prefixItems"].as_array().is_some_and(|items| items.len() == 2)
+}
+
 const NAMES: [&str; 4] = ["X", "Y", "Z", "W"];
 
-/// Number fields side by side, each marked with its axis' colour; whether
-/// one changed.
-pub fn axes(ui: &mut Ui, values: &mut [f32], step: impl Fn(f32) -> f64, suffix: &str) -> bool {
+/// Number fields side by side, each with its letter; whether one changed.
+/// `numbers` says what each of them is.
+pub fn axes(ui: &mut Ui, env: &mut Env, numbers: &dyn Fn(usize) -> Number, values: &mut [f64], width: f32) -> bool {
     let t = theme(ui);
     let gap = space::S;
-    let width = ((ui.available_width() - gap * (values.len() - 1) as f32) / values.len() as f32).max(30.0);
+    let count = values.len();
+    let each = ((width - gap * (count - 1) as f32) / count as f32).max(24.0);
     let mut changed = false;
     ui.spacing_mut().item_spacing.x = gap;
     for (i, value) in values.iter_mut().enumerate() {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, space::ROW), eframe::egui::Sense::hover());
+        let mut number = numbers(i);
         let color = t.axes.get(i).copied().unwrap_or(t.text_dim);
-        let tag = Rect::from_min_size(rect.min, Vec2::new(16.0, rect.height()));
-        let left = CornerRadius {
-            nw: space::ROUND,
-            sw: space::ROUND,
-            ne: 0,
-            se: 0,
-        };
-        ui.painter().rect_filled(tag, left, color.gamma_multiply(0.22));
-        ui.painter().text(
-            tag.center(),
-            Align2::CENTER_CENTER,
-            NAMES[i.min(3)],
-            theme::medium(size::SMALL - 1.0),
-            color,
-        );
-        let field = Rect::from_min_max(tag.right_top(), rect.max);
-        let mut inner = ui.new_child(eframe::egui::UiBuilder::new().max_rect(field).id_salt(i));
-        let visuals = inner.visuals_mut();
-        let right = CornerRadius {
-            nw: 0,
-            sw: 0,
-            ne: space::ROUND,
-            se: space::ROUND,
-        };
-        for widget in [
-            &mut visuals.widgets.inactive,
-            &mut visuals.widgets.hovered,
-            &mut visuals.widgets.active,
-        ] {
-            widget.corner_radius = right;
-        }
-        visuals.widgets.inactive.bg_stroke.color = Color32::TRANSPARENT;
-        inner.spacing_mut().button_padding.x = 4.0;
-        let speed = step(*value);
-        let widget = DragValue::new(value)
-            .speed(speed)
-            .max_decimals(if suffix.is_empty() { 3 } else { 1 })
-            .suffix(suffix);
-        changed |= inner.add_sized(field.size(), widget).changed();
+        number.tag = Some((NAMES[i.min(3)], color));
+        changed |= number::edit(ui, i, each, &number, env, value);
     }
     changed
 }
 
 /// The numbers of a saved list.
-pub fn read(value: &Value, n: usize) -> Vec<f32> {
-    let at = |i: usize| value.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+pub fn read(value: &Value, n: usize) -> Vec<f64> {
+    let at = |i: usize| value.get(i).and_then(Value::as_f64).unwrap_or(0.0);
     (0..n).map(at).collect()
 }
 
 /// Puts `values` back, leaving the digits of those that didn't change.
-pub fn write(value: &mut Value, before: &[f32], values: &[f32]) {
+pub fn write(value: &mut Value, whole: bool, before: &[f64], values: &[f64]) {
     if !value.is_array() {
-        *value = Value::Array(before.iter().copied().map(num).collect());
+        *value = Value::Array(Vec::new());
     }
+    let kind = Number {
+        whole,
+        ..Number::default()
+    };
     if let Value::Array(list) = value {
+        let there = list.len();
         list.resize(values.len(), num(0.0));
         for (i, slot) in list.iter_mut().enumerate() {
-            if before.get(i) != Some(&values[i]) {
-                *slot = num(values[i]);
+            if i >= there || before.get(i) != Some(&values[i]) {
+                *slot = number::saved(&kind, values[i]);
             }
         }
     }
 }
 
+/// What number `i` of a list like `schema` is.
+pub fn number_at(schema: &Value, i: usize) -> Number {
+    let of = match schema["prefixItems"].get(i) {
+        Some(item) => item,
+        None => &schema["items"],
+    };
+    let number = Number::of(of, schema);
+    if number.angle { number.degrees() } else { number }
+}
+
 fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
-    let before = read(value, length(field.schema).unwrap_or(2));
+    let schema = field.schema;
+    let n = length(schema).unwrap_or(2);
+    let before = read(value, n);
     let mut values = before.clone();
-    let changed = axes(ui, &mut values, |v| speed(f64::from(v)), "");
+    let numbers = |i: usize| number_at(schema, i);
+    let width = ui.available_width();
+    let changed = if is_pair(schema) {
+        pair(ui, field, &numbers, &mut values, width)
+    } else {
+        axes(ui, field.env, &numbers, &mut values, width)
+    };
     if changed {
-        write(value, &before, &values);
+        write(value, numbers(0).whole, &before, &values);
     }
+    changed
+}
+
+/// `2 – 5`, or `4 × 2` for the columns and rows of a picture.
+fn pair(ui: &mut Ui, field: &mut Field, numbers: &dyn Fn(usize) -> Number, values: &mut [f64], width: f32) -> bool {
+    let t = theme(ui);
+    let between = 12.0;
+    let each = ((width - between) / 2.0).max(24.0);
+    ui.spacing_mut().item_spacing.x = 0.0;
+    let grid = matches!(field.name(), "sheet" | "grid" | "cells");
+    let mut changed = number::edit(ui, 0, each, &numbers(0), field.env, &mut values[0]);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(between, space::ROW), Sense::hover());
+    let (sign, hint) = if grid {
+        ("×", "Columns × rows")
+    } else {
+        ("–", "From – to")
+    };
+    let color: Color32 = t.text_faint;
+    ui.painter()
+        .text(rect.center(), Align2::CENTER_CENTER, sign, theme::regular(size::BODY), color);
+    response.on_hover_text(hint);
+    changed |= number::edit(ui, 1, each, &numbers(1), field.env, &mut values[1]);
     changed
 }
