@@ -265,7 +265,7 @@ fn animator_from_json(world: &World, value: Value) -> Result<SpriteAnimator, Str
         .and_then(|f| f.get(&json.file, json.layer.as_deref()))
         .ok_or_else(|| {
             let name = &json.file;
-            format!("the clips of \"{name}\" aren't loaded: ctx.gfx.load_sprite_clips(\"{name}\") first")
+            format!("the sprite sheet \"{name}\" isn't loaded: ctx.gfx.load_sprite_clips(\"{name}\") first")
         })?;
     let mut animator = SpriteAnimator::start(clips, json.clip.as_deref()).with_speed(json.speed.unwrap_or(1.0));
     let asked = json.at.as_ref().and_then(|at| at.asked.as_ref());
