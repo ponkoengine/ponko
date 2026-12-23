@@ -173,6 +173,7 @@ mod chart;
 mod color_picker;
 #[cfg(all(test, feature = "3d"))]
 mod dense_alloc_tests;
+mod events;
 mod group_fade;
 mod immediate;
 mod navigation;

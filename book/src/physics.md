@@ -107,6 +107,13 @@ the body teleports there. Change a `RigidBody` or `Collider` and the body takes
 the new values where it is; despawn the entity (or remove either component) and
 it's gone.
 
+**A body is as large as its entity.** The sizes in a collider are times the
+scale of its transform, as the picture is: `shape:square` is 128 pixels wide, so
+`Collider::rect(vec2(128.0, 128.0))` fits it at every scale, also when the scale
+changes while the game runs. What can't be stretched takes the larger side: the
+radius of a circle. `collider.at_scale(scale)` gives the result, for a query with
+an entity's own shape. Speeds and a character's `step_height` don't scale.
+
 Every body has a `Velocity` component (the body requires one): read it for
 the body's speed after every step, or set it (a jump, a thrown crate, a
 moving platform):

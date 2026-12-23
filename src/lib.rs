@@ -289,6 +289,7 @@ pub mod input;
 pub mod interact;
 pub mod inventory;
 pub mod locale;
+pub mod look;
 pub mod math;
 #[cfg(feature = "3d")]
 mod mip_limit;

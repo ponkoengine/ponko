@@ -935,8 +935,8 @@ impl Ui {
             self.with_table_extra(table, |e| e.selected = now);
         }
         // The events of a table's parts become the table's.
-        for i in 0..self.events.len() {
-            let event = self.events[i];
+        for i in 0..self.events.sent_now() {
+            let Some(event) = self.events.now(i) else { continue };
             let translated = match event {
                 UiEvent::Changed(id) | UiEvent::Submitted(id) | UiEvent::RowsShown(id) => {
                     match self.extra(id).and_then(|e| e.owner) {
@@ -959,7 +959,7 @@ impl Ui {
                 _ => None,
             };
             if let Some(t) = translated {
-                self.events[i] = t;
+                self.events.replace(i, t);
             }
         }
     }
