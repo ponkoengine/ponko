@@ -321,9 +321,10 @@ fn a_disabled_3d_body_goes_where_it_was_put() {
 #[cfg(feature = "3d")]
 #[test]
 fn what_a_joint_holds_goes_with_the_skeleton() {
-    use crate::anim::AttachToJoint;
+    use crate::anim::{AttachToJoint, Skeleton, SkeletonJoint};
     let mut world = World::new();
-    let body = world.spawn((crate::d3::Transform::default(),));
+    let skeleton = Skeleton::new(vec![SkeletonJoint::new("hand", None)]);
+    let body = world.spawn((crate::d3::Transform::default(), skeleton));
     let sword = world.spawn((crate::d3::Transform::default(), AttachToJoint::new(body, 0)));
     world.set_hidden(body, true);
     assert!(world.is_hidden(sword));

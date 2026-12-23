@@ -115,24 +115,32 @@ fn above<T: Switch>(world: &World, e: Entity) -> bool {
     false
 }
 
-/// Every entity held by a skeleton's joint, as (skeleton's entity, held
-/// one), sorted.
-fn held_by_joints(world: &mut World) -> Vec<(Entity, Entity)> {
+/// The entities held by skeletons' joints, as (skeleton's entity, held one),
+/// sorted: looked up once per pass, and only if it meets a skeleton.
+#[derive(Default)]
+struct Held(Option<Vec<(Entity, Entity)>>);
+
+impl Held {
     #[cfg(feature = "3d")]
-    {
-        let mut held = Vec::new();
-        world
-            .query::<(Entity, &crate::anim::AttachToJoint)>()
-            .include_disabled()
-            .for_each(|(e, a)| held.push((a.skeleton, e)));
-        held.sort_unstable();
-        held
+    fn by(&mut self, world: &mut World, e: Entity, out: &mut Vec<Entity>) {
+        if !world.has::<crate::anim::Skeleton>(e) {
+            return;
+        }
+        let held = self.0.get_or_insert_with(|| {
+            let mut held = Vec::new();
+            world
+                .query::<(Entity, &crate::anim::AttachToJoint)>()
+                .include_disabled()
+                .for_each(|(e, a)| held.push((a.skeleton, e)));
+            held.sort_unstable();
+            held
+        });
+        let first = held.partition_point(|h| h.0 < e);
+        out.extend(held[first..].iter().take_while(|h| h.0 == e).map(|h| h.1));
     }
+
     #[cfg(not(feature = "3d"))]
-    {
-        let _ = world;
-        Vec::new()
-    }
+    fn by(&mut self, _world: &mut World, _e: Entity, _out: &mut Vec<Entity>) {}
 }
 
 fn reasons<T: Switch>(world: &World, e: Entity) -> (bool, bool) {
@@ -156,33 +164,35 @@ pub(super) fn set<T: Switch>(world: &mut World, e: Entity, on: bool) -> bool {
     let (itself, parent) = reasons::<T>(world, e);
     if itself != on {
         write::<T>(world, e, on, parent);
-        pass_on::<T>(world, e);
+        pass_on::<T>(world, e, &mut Held::default());
     }
     true
 }
 
-/// Takes `e`'s second reason from the entity it hangs off, and passes it on.
-fn take<T: Switch>(world: &mut World, e: Entity) {
+/// Takes `e`'s second reason from the entity it hangs off. What hangs off
+/// `e` follows if that changed something, or if `e` itself was `touched`.
+fn take<T: Switch>(world: &mut World, e: Entity, touched: bool, held: &mut Held) {
     let now = above::<T>(world, e);
     let (itself, parent) = reasons::<T>(world, e);
     // One with neither reason (written so by hand) goes too.
-    if parent != now || (world.has::<T>(e) && !itself && !parent) {
+    let stale = parent != now || (touched && !itself && !parent && world.has::<T>(e));
+    if stale {
         write::<T>(world, e, itself, now);
     }
-    pass_on::<T>(world, e);
+    if stale || touched {
+        pass_on::<T>(world, e, held);
+    }
 }
 
 /// Brings what hangs off `e` in line with it, stopping where nothing changes.
-fn pass_on<T: Switch>(world: &mut World, e: Entity) {
-    let held = held_by_joints(world);
+fn pass_on<T: Switch>(world: &mut World, e: Entity, held: &mut Held) {
     let mut stack = vec![e];
     // Links that loop (possible only between updates) end here.
     let mut left = world.len();
     while let Some(e) = stack.pop() {
         T::carry(world, e, world.has::<T>(e));
-        let first = held.partition_point(|h| h.0 < e);
-        let joined = held[first..].iter().take_while(|h| h.0 == e).map(|h| h.1);
-        let kids: Vec<Entity> = world.children(e).chain(joined).collect();
+        let mut kids: Vec<Entity> = world.children(e).collect();
+        held.by(world, e, &mut kids);
         for kid in kids {
             let on = above::<T>(world, kid);
             let (itself, parent) = reasons::<T>(world, kid);
@@ -201,15 +211,14 @@ fn pass_on<T: Switch>(world: &mut World, e: Entity) {
 
 /// `e`'s parent changed.
 pub(super) fn relinked(world: &mut World, e: Entity) {
-    take::<Hidden>(world, e);
-    take::<Disabled>(world, e);
+    take::<Hidden>(world, e, false, &mut Held::default());
+    take::<Disabled>(world, e, false, &mut Held::default());
 }
 
-/// The part of the hierarchy's update: `scratch` starts with the entities
-/// whose link changed. Those, and the entities whose switch was written or
-/// taken off in some other way than `set_hidden` (a tool, a file, an
-/// `insert`), are brought in line with their parents, and what hangs off
-/// them with them.
+/// The part of the hierarchy's update: `linked` are the entities whose link
+/// changed. Those, and the entities whose switch was written or taken off in
+/// some other way than `set_hidden` (a tool, a file, an `insert`), are
+/// brought in line with their parents, and what hangs off them with them.
 pub(super) fn follow(world: &mut World, since: Tick, linked: &[Entity], scratch: &mut Vec<Entity>) {
     follow_one::<Hidden>(world, since, linked, scratch);
     follow_one::<Disabled>(world, since, linked, scratch);
@@ -224,29 +233,23 @@ fn follow_one<T: Switch>(world: &mut World, since: Tick, linked: &[Entity], scra
         .include_disabled()
         .since(since)
         .for_each(|e| scratch.push(e));
-    // New links matter only while something is switched off.
-    if !scratch.is_empty() || world.query::<&T>().include_disabled().count() > 0 {
-        scratch.extend_from_slice(linked);
-        #[cfg(feature = "3d")]
-        {
-            // What joints hold isn't in `linked`: few entities, compared.
-            let from = scratch.len();
-            world
-                .query::<(Entity, &crate::anim::AttachToJoint)>()
-                .include_disabled()
-                .for_each(|(e, _)| scratch.push(e));
-            let mut k = 0;
-            scratch.retain(|&e| {
-                k += 1;
-                k <= from || reasons::<T>(world, e).1 != above::<T>(world, e)
-            });
-        }
-    }
     scratch.sort_unstable();
     scratch.dedup();
-    for &e in scratch.iter() {
+    let touched = scratch.len();
+    // New links matter only while something is switched off, or just was.
+    if touched > 0 || world.query::<&T>().include_disabled().count() > 0 {
+        scratch.extend_from_slice(linked);
+        // What joints hold isn't in `linked`: few entities, compared.
+        #[cfg(feature = "3d")]
+        world
+            .query::<(Entity, &crate::anim::AttachToJoint)>()
+            .include_disabled()
+            .for_each(|(e, _)| scratch.push(e));
+    }
+    let mut held = Held::default();
+    for (i, &e) in scratch.iter().enumerate() {
         if world.is_alive(e) {
-            take::<T>(world, e);
+            take::<T>(world, e, i < touched, &mut held);
         }
     }
 }
