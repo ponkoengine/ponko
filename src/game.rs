@@ -2075,6 +2075,7 @@ impl Game {
             Box::new(move |ctx: &mut Ctx| {
                 use crate::reflect::WorldReflect;
                 ctx.world.reflect_resource::<crate::state::State<S>>();
+                ctx.world.reflect::<crate::state::DespawnOnExit<S>>();
                 // A rollback brings it back.
                 ctx.world.snapshot_resource::<crate::state::State<S>>();
                 ctx.world.insert_resource(crate::state::State::new(initial));
@@ -2127,7 +2128,9 @@ impl Game {
         self
     }
 
-    /// Runs `work` each time state machine `S` leaves `state`: before the
+    /// Runs `work` each time state machine `S` leaves `state` (entities that
+    /// belong to it go by themselves with a
+    /// [`DespawnOnExit`](crate::state::DespawnOnExit)): before the
     /// state changes, so `ctx.state()` is still `state` inside it. Popping a
     /// state pushed over it leaves only the pushed one; setting a new state
     /// leaves every state on the stack, top first. As
@@ -2267,6 +2270,7 @@ impl Game {
         }
         if let Some(replication) = self.replication.take() {
             ctx.net.replication = replication;
+            ctx.net.replication.prepare(&mut ctx.world);
         }
         ctx.net.lockstep.begin(ctx.seed);
         ctx.net.lockstep.pace(self.fixed_hz);

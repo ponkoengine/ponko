@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::dock::Tab;
 use crate::document::Id;
+use crate::folders::Item;
 use crate::options::Options;
 use crate::theme::Mode;
 use crate::view::Camera;
@@ -59,6 +60,8 @@ pub struct LevelView {
     pub hidden: BTreeSet<Id>,
     /// Entities a click in the view goes through.
     pub locked: BTreeSet<Id>,
+    /// What isn't unfolded in the hierarchy.
+    pub closed: BTreeSet<Item>,
 }
 
 /// The folder of the editor's files: `$PONKO_CONFIG_DIR/editor`, or the

@@ -320,7 +320,7 @@ fn problems_page(ui: &mut Ui, editor: &Editor, wish: &mut Option<Do>) {
             card(ui, color, |ui| {
                 head(ui, problem.level, &problem.title, place(problem), wish);
                 // The first is mostly the cause; a click opens the others.
-                let id = ui.id().with(("problem", i));
+                let id = ui.scope_id().with(("problem", i));
                 let mut open = ui.data(|d| d.get_temp(id)).unwrap_or(i < 3);
                 if open {
                     message(ui, problem, wish);

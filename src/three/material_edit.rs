@@ -9,14 +9,6 @@ use crate::gfx::Graphics;
 use crate::render::ShaderDiagnostic;
 
 impl Graphics {
-    /// What live `material` was last made or updated with.
-    pub(crate) fn material_desc(&self, material: Material) -> Option<MaterialDesc> {
-        if !self.assets3d.materials_live.contains(material.id) {
-            return None;
-        }
-        self.assets3d.material_descs.get(&material.id).copied()
-    }
-
     /// The live materials drawn with `shader`, and what each has now.
     pub(crate) fn materials_with_shader(&self, shader: Shader) -> Vec<(Material, MaterialDesc)> {
         let mut out: Vec<(Material, MaterialDesc)> = self

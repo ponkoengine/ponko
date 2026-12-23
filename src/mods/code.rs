@@ -32,7 +32,7 @@ use std::fmt;
 use std::ptr::NonNull;
 
 use glam::vec2;
-use ponko_ecs::Entity;
+use ponko_ecs::{Entity, World};
 use serde_json::Value as Json;
 use wasmi::{
     Caller, Config, Engine, Extern, Func, Instance, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, TrapCode,
@@ -736,6 +736,9 @@ pub struct ModCode {
     /// The game as [`with_code`] handed it over; checked once per
     /// [`call`](Self::call), not once per host function.
     ctx: CtxPtr,
+    /// The world the exposed entities live in: its id and
+    /// [`clears`](World::clears).
+    world: (u64, u64),
 }
 
 impl fmt::Debug for ModCode {
@@ -749,7 +752,12 @@ impl fmt::Debug for ModCode {
 impl ModCode {
     /// Starts every module (`(id, module)`, in load order) in one store:
     /// each module's start function runs with one call's fuel.
-    pub(super) fn start(engine: &Engine, modules: Vec<(String, Module)>, limits: CodeLimits) -> Result<Self, ModError> {
+    pub(super) fn start(
+        engine: &Engine,
+        modules: Vec<(String, Module)>,
+        limits: CodeLimits,
+        world: &World,
+    ) -> Result<Self, ModError> {
         let memory = usize::try_from(limits.memory_bytes).unwrap_or(usize::MAX);
         let host = Host {
             limits: StoreLimitsBuilder::new()
@@ -791,7 +799,20 @@ impl ModCode {
             args: Vec::with_capacity(MAX_PARAMS),
             results: Vec::with_capacity(4),
             ctx: CtxPtr(None),
+            world: (world.id(), world.clears()),
         })
+    }
+
+    /// Forgets the exposed and spawned entities once `world` was loaded
+    /// anew: their ids may name other entities now.
+    pub(crate) fn follow(&mut self, world: &World) {
+        let now = (world.id(), world.clears());
+        if self.world != now {
+            self.world = now;
+            let host = self.store.data_mut();
+            host.exposed.clear();
+            host.spawned.clear();
+        }
     }
 
     /// The ids of the mods with code, in load order.
@@ -885,6 +906,9 @@ impl ModCode {
     /// `get_field` and `set_field` (the game hands them `e.to_bits()`). A mod
     /// can't reach an entity the game didn't expose, apart from the roots of
     /// the prefabs it spawns, which are exposed for it.
+    ///
+    /// Loading a scene or a save takes every entity back: expose the new
+    /// ones after it. Exposed prefabs stay.
     pub fn expose(&mut self, e: Entity) {
         self.store.data_mut().exposed.insert(e);
     }
@@ -945,6 +969,7 @@ impl ModCode {
 /// ```
 pub fn with_code<R>(ctx: &mut Ctx, f: impl FnOnce(&mut ModCode) -> R) -> Option<R> {
     let mut code = ctx.world.remove_resource::<ModCode>()?;
+    code.follow(&ctx.world);
     code.store.data_mut().dt = ctx.time.dt();
     let (running, call) = Running::start();
     code.ctx = CtxPtr(Some((NonNull::from(&mut *ctx), call)));

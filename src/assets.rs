@@ -80,6 +80,7 @@ pub(crate) mod pack;
 mod shapes;
 pub(crate) mod sniff;
 
+pub use crate::material_file::{MaterialBlend, MaterialFile, MaterialParam, ParamValue};
 pub use group::{
     AssetGroup, DEFAULT_GROUP_FRAME_BUDGET_MS, GroupId, GroupProgress, GroupState, GroupStats, SliceLoader,
 };
@@ -526,7 +527,6 @@ impl Sources {
     /// Where asset `name` would be found, without reading it: the first
     /// added source that [has](AssetSource::contains) it, else the default
     /// source's file. `None` if nothing has it.
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     pub(crate) fn locate(&self, name: &str) -> Option<Origin> {
         match self.list.iter().map(Slot::get).find(|s| s.contains(name)) {
             Some(source) => Some(Origin::Source {
@@ -824,7 +824,6 @@ impl SharedSources {
     }
 
     /// As [`Sources::locate`].
-    #[cfg_attr(not(feature = "3d"), allow(dead_code))]
     pub(crate) fn locate(&self, name: &str) -> Option<Origin> {
         self.0.borrow().locate(name)
     }

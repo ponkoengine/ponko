@@ -4,9 +4,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use eframe::egui::{
-    self, Align, Align2, Button, CornerRadius, Layout, Rect, RichText, Sense, Stroke, TextEdit, Ui, Vec2,
-};
+use eframe::egui::{self, Align2, Button, CornerRadius, RichText, Sense, Stroke, TextEdit, Ui, Vec2};
 use ponko::prelude::{Vec3, vec2};
 use serde::{Deserialize, Serialize};
 

@@ -283,7 +283,6 @@ pub fn set_parent(tx: &mut Tx, id: Id, parent: Option<Id>) {
         return; // It would hang off itself.
     }
     let (flat, solid) = (world_2d(tx.doc(), id), world_3d(tx.doc(), id));
-    tx.unlist_child(id);
     for link in crate::document::LINKS {
         if tx.doc().component(id, link).is_some() {
             tx.remove(id, link);
@@ -317,7 +316,7 @@ mod tests {
     #[test]
     fn moving_a_child_moves_its_attachment_and_unparenting_leaves_it_in_place() {
         let mut doc = Document::new();
-        let spawn = |doc: &mut Document, value: Value| doc.edit("Add", |tx| tx.spawn(Entity::new(value), None));
+        let spawn = |doc: &mut Document, value: Value| doc.edit("Add", |tx| tx.spawn(Entity::new(value)));
         let cart = json!({ "Transform2D": { "position": [10.0, 0.0], "rotation": 1.0, "scale": [2.0, 2.0] } });
         let cart = spawn(&mut doc, cart);
         let wheel = spawn(&mut doc, json!({ "Transform2D": { "position": [14.0, 3.0] } }));
@@ -348,10 +347,10 @@ mod tests {
             let file = format!("{kind}.json");
             let at = &[1.0, 2.0, 3.0][..if kind == "Transform2D" { 2 } else { 3 }];
             let own = json!({ kind: { "position": at } });
-            let base = doc.edit("Add", |tx| tx.spawn(Entity::new(own.clone()), None));
+            let base = doc.edit("Add", |tx| tx.spawn(Entity::new(own.clone())));
             let mut palm = Entity::new(own.clone());
             palm.extra.insert("prefab".into(), file.clone().into());
-            let palm = doc.edit("Add", |tx| tx.spawn(palm, None));
+            let palm = doc.edit("Add", |tx| tx.spawn(palm));
             // Not read yet: nothing is made up for it.
             doc.edit("Set", |tx| set(tx, palm, kind, of_link(tx.doc(), palm, kind).unwrap()));
             assert_eq!(doc.component(palm, kind), Some(&own[kind]));
@@ -372,7 +371,7 @@ mod tests {
         let mut doc = Document::new();
         let mut crab = Entity::new(json!({ "Transform2D": { "position": [3.0, 4.0] } }));
         crab.extra.insert("prefab".into(), "crab.json".into());
-        let crab = doc.edit("Add", |tx| tx.spawn(crab, None));
+        let crab = doc.edit("Add", |tx| tx.spawn(crab));
         let given = json!({ "Transform2D": { "scale": [2.0, 2.0] }, "Crab": {} });
         doc.give("crab.json", given.as_object().cloned());
         let mut at = world_2d(&doc, crab).unwrap();
@@ -397,9 +396,9 @@ mod tests {
             scale: Vec3::splat(2.0),
         };
         let house = Entity::new(json!({ "Transform3D": write_3d(&turned) }));
-        let house = doc.edit("Add", |tx| tx.spawn(house, None));
+        let house = doc.edit("Add", |tx| tx.spawn(house));
         let lamp = Entity::new(json!({ "Transform3D": {}, "Attached3D": { "to": house } }));
-        let lamp = doc.edit("Add", |tx| tx.spawn(lamp, None));
+        let lamp = doc.edit("Add", |tx| tx.spawn(lamp));
         let mut to = turned;
         to.position = Vec3::new(4.0, 0.5, -1.0);
         doc.edit("Move", |tx| place_3d(tx, lamp, &to));

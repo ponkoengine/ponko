@@ -58,7 +58,7 @@ task links to.
 | Observers (`On<Add, T>`, `On<E>`), component hooks | [Component hooks](ecs.md#component-hooks) | No observers or entity events; see [what is missing](#what-is-missing-or-slower). |
 | `Changed<T>`, `Added<T>`, `RemovedComponents` | `Changed<T>`, `Added<T>`, `world.removed::<T>()` | Opt in per type with `track_changes::<T>()`. [Change detection](ecs.md#change-detection). |
 | Required components (`#[require(...)]`) | `#[component(requires(...))]` | [Required components](ecs.md#required-components). |
-| `States`, `init_state`, `NextState::set`, `OnEnter`, `OnExit`, `in_state` | `Game::state`, `ctx.set_state`, `on_enter`, `on_exit`, `in_state`, `in_stack` | Plus a stack (`push_state`, `pop_state`) for pause menus. [Game states](states.md). |
+| `States`, `init_state`, `NextState::set`, `OnEnter`, `OnExit`, `DespawnOnExit`, `in_state` | `Game::state`, `ctx.set_state`, `on_enter`, `on_exit`, `DespawnOnExit`, `in_state`, `in_stack` | Plus a stack (`push_state`, `pop_state`) for pause menus. [Game states](states.md). |
 | `Handle<T>`, `AssetServer::load` | Small `Copy` handles: `Texture`, `Sound`, `Font`, ...; `ctx.gfx.load_texture`, `ctx.audio.load_sound` | Loaded in the call; background loading with [asset groups](loading.md) and [streaming](streaming.md); freeing in [Handles](handles.md). |
 | Scenes (`bsn!`, world serialization with reflection) | JSON scenes and prefabs of reflected components, `load_scene`, `spawn_prefab` | [Scenes and prefabs](scenes.md); a visual [editor](editor.md) writes them. |
 | `Reflect`, Bevy Remote Protocol | [Reflection](reflection.md), the [control endpoint](control.md) and [`ponko-mcp`](agents.md) | |

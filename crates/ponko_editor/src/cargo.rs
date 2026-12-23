@@ -365,7 +365,9 @@ pub fn build(
                     say(Said::Problem(problem));
                 }
             } else if message["reason"] == "compiler-artifact" && message["target"]["name"] == program.name.as_str() {
-                file = message["executable"].as_str().map(PathBuf::from).or(file);
+                if let Some(program) = message["executable"].as_str() {
+                    file = Some(PathBuf::from(program));
+                }
             }
         }
         errors.join().unwrap_or_default()

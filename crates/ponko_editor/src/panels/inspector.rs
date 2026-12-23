@@ -562,7 +562,7 @@ impl Inspector {
             }
             Do::Paste => {
                 if let Some(text) = editor.copied.clone() {
-                    entities::paste(level, &editor.catalog, &text);
+                    entities::paste(level, &editor.catalog, &text, None);
                 }
             }
             Do::Shift(name, up) => {

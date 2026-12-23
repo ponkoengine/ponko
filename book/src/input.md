@@ -65,6 +65,19 @@ documentation reads "since the last tick".
   sees only the presses of the ticks it runs in. Read presses in a system
   that runs each tick.
 
+So the rules of a game can ask for its [actions](actions.md) themselves, and a
+test plays them by pressing keys ([Headless runs and testing](headless.md)).
+Nothing has to be read in a frame system and kept for the next tick. A
+resource (or a component) with the player's wishes in between is worth having
+when they don't always come from this machine's keys:
+
+- **over a network:** every player's input is sent and arrives for a tick. The
+  [rollback](rollback.md) session has an input type for exactly that;
+- **a computer player:** its system writes the same `Wish { walk, jump }` on
+  its character that yours writes from the actions, and the rules move
+  both characters alike;
+- **a recording of your own**, such as the ghost of the best lap.
+
 ## Keyboard
 
 ```rust

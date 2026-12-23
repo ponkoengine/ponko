@@ -140,7 +140,11 @@ pub struct Installed {
 fn installed() -> Vec<Installed> {
     let all = KNOWN.iter();
     all.filter_map(|known| {
-        let program = known.programs.iter().find_map(|p| find(p)).or_else(|| app(known.app))?;
+        let program = known
+            .programs
+            .iter()
+            .find_map(|p| on_path(p))
+            .or_else(|| app(known.app))?;
         Some(Installed {
             name: known.name,
             program,
@@ -157,13 +161,13 @@ pub fn installed_once() -> &'static [Installed] {
 
 /// Where a program is on the search path. One started from a dock has a
 /// short path, so the usual folders are looked through too.
-fn find(program: &str) -> Option<PathBuf> {
+fn on_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let more = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/snap/bin"].map(PathBuf::from);
     let own = std::env::home_dir().map(|home| home.join(".local/bin"));
     let endings: &[&str] = if cfg!(windows) { &[".exe", ".cmd"] } else { &[""] };
     let folders = std::env::split_paths(&path).chain(more).chain(own);
-    let mut files = folders.flat_map(|folder| endings.iter().map(move |end| folder.join(format!("{program}{end}"))));
+    let mut files = folders.flat_map(|folder| endings.iter().map(move |end| folder.join(format!("{name}{end}"))));
     files.find(|file| file.is_file())
 }
 
@@ -191,8 +195,7 @@ pub fn open(with: &str, folder: &Path, file: &Path, line: u32, column: u32) -> R
     let known = KNOWN.iter().find(|k| k.name == with);
     let mut command = if let Some(known) = known {
         let here = installed_once().iter().find(|i| i.name == with);
-        let program = here.ok_or_else(|| format!("{with} isn't installed any more."))?;
-        let program = &here.program;
+        let program = &here.ok_or_else(|| format!("{with} isn't installed any more."))?.program;
         let args: Vec<String> = known.args.iter().map(|a| fill(a)).collect();
         if known.terminal {
             in_terminal(program, &args)?
@@ -208,7 +211,7 @@ pub fn open(with: &str, folder: &Path, file: &Path, line: u32, column: u32) -> R
         if !with.contains("{file}") {
             args.push(file.display().to_string());
         }
-        let mut command = Command::new(find(&program).unwrap_or_else(|| PathBuf::from(&program)));
+        let mut command = Command::new(on_path(&program).unwrap_or_else(|| PathBuf::from(&program)));
         command.args(args);
         command
     };
@@ -254,7 +257,7 @@ fn in_terminal(program: &Path, args: &[String]) -> Result<Command, String> {
     ];
     let mut all = terminals.iter().filter(|(name, _)| !name.is_empty());
     let (terminal, before) = all
-        .find_map(|(name, before)| Some((find(name)?, before)))
+        .find_map(|(name, before)| Some((on_path(name)?, before)))
         .ok_or("No terminal was found to open it in. Set the variable TERMINAL.")?;
     let mut command = Command::new(terminal);
     command.args(*before).arg(program).args(args);

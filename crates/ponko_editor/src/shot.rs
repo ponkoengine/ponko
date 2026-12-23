@@ -13,9 +13,10 @@
 //! `palette:words`, `new:my-game`, `theme:light`, `3d`, `2d`, `quit` (writes
 //! down what closing the window would, for the next picture).
 //!
-//! `bench:still` (or `pan`, `zoom`, `hover`, `drag:10,10>200,90`) says how
-//! long a frame takes, `idle` whether a still window asks for frames, and
-//! `where` what undo would take back and where the selection is.
+//! `bench:still` (or `pan`, `zoom`, `hover`, `scroll`, `type:crab`,
+//! `drag:10,10>200,90`) says how long a frame takes, `idle` whether a still
+//! window asks for frames, and `where` what undo would take back and where
+//! the selection is.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -323,6 +324,7 @@ impl Studio {
         let (what, with) = what.split_once(':').unwrap_or((what, ""));
         let line = with
             .split_once('>')
+            .filter(|_| what == "drag")
             .map(|(a, b)| Ok::<_, String>((point(a)?, point(b)?)));
         let line = line.transpose()?;
         let start = self.pointer;
@@ -343,6 +345,27 @@ impl Studio {
                         level.camera.pan(ponko::prelude::vec2(by * 4.0, by), 600.0);
                     } else {
                         level.camera.zoom_by(1.0 + by * 0.01, ponko::prelude::Vec2::ZERO);
+                    }
+                }
+                "scroll" => self.events.push(Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0.0, if part < 0.5 { -400.0 } else { 400.0 }),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers: self.modifiers,
+                }),
+                "type" => {
+                    // Letter by letter, taken back the same way, and again.
+                    let letters: Vec<char> = with.chars().collect();
+                    match letters.get(i % (letters.len() * 2).max(1)) {
+                        Some(letter) => self.events.push(Event::Text(letter.to_string())),
+                        None => self.events.push(Event::Key {
+                            key: egui::Key::Backspace,
+                            physical_key: None,
+                            pressed: true,
+                            repeat: false,
+                            modifiers: Modifiers::NONE,
+                        }),
                     }
                 }
                 "hover" => self.pointer = start + Vec2::new(part * 200.0, part * 90.0),

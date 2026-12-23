@@ -856,11 +856,11 @@ pub use crate::three::{
     InstanceBatchOptions, InstanceLevel, InstancePath, LightShaftMode, Lighting, LodFadeTime, LodGroup, LodHysteresis,
     LodLevel, LodPick, LodRenderer, LodSettings, LodShadow, MAX_CROWD_INSTANCES, MAX_CROWD_LEVELS, MAX_INSTANCE_PATHS,
     Material, MaterialDesc, MaterialInputs, Mesh, MeshCost, MeshData, MeshLevel, MeshLevels, Model, ModelCamera,
-    ModelEmissive, ModelFade, ModelLight, ModelLightKind, ModelMaterial, ModelMaterials, ModelProjection, PathEnd,
-    PathMotion, Post, PostVolume, Readback, ReceivesDecals, RenderPasses, RenderTarget, SceneSettings, ScreenEffect,
-    Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader, SplitToning, Stencil, StencilCompare, StencilFace,
-    StencilOp, StreamedLod, SweepFrame, SweepOptions, TargetCamera, TargetEffect, TextureMap, TextureTransform,
-    TextureTransformOverrides, Tonemap,
+    ModelEmissive, ModelFade, ModelLight, ModelLightKind, ModelMaterial, ModelMaterials, ModelPart, ModelProjection,
+    PathEnd, PathMotion, Post, PostVolume, Readback, ReceivesDecals, RenderPasses, RenderTarget, SceneSettings,
+    ScreenEffect, Shader, ShadowFilter, ShadowMesh, ShadowOnly, Sky, SkyShader, SplitToning, Stencil, StencilCompare,
+    StencilFace, StencilOp, StreamedLod, SweepFrame, SweepOptions, TargetCamera, TargetEffect, TextureMap,
+    TextureTransform, TextureTransformOverrides, Tonemap,
 };
 #[cfg(feature = "3d")]
 pub use crate::three::{

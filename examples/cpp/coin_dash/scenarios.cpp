@@ -84,9 +84,8 @@ void menus(const std::filesystem::path& scenarios) {
 }
 
 // tests/coin_dash.rs, a_whole_session_can_be_played_from_key_presses: a full
-// session from raw key presses only. The real read_input runs on every tick
-// (as a sim system, since a headless run has no frames) with only the Rules
-// plugin; the "player's hands" steer towards the coins while a round runs.
+// session from raw key presses only, with only the Rules plugin; the "player's
+// hands" steer towards the coins while a round runs.
 void session(const std::filesystem::path& scenarios, const std::filesystem::path& data) {
     std::filesystem::remove_all(data);
     std::filesystem::create_directories(data);
@@ -96,8 +95,8 @@ void session(const std::filesystem::path& scenarios, const std::filesystem::path
     std::vector<std::pair<std::uint64_t, Screen>> seen;
     ponko::game g("coin dash keys", std::uint32_t(ARENA.x), std::uint32_t(ARENA.y));
     g.seed(SEED).data_dir(data.string().c_str()).input_scenario(scenario);
-    g.sim_system(read_input).sim_system([&seen](ponko::ctx& c) {
-        // Movement only while a round runs: written where read_input leaves it.
+    g.sim_system([&seen](ponko::ctx& c) {
+        // Movement only while a round runs.
         if (screen(c) == Screen::playing) chase_nearest_coin(c);
         seen.emplace_back(c.sim_tick(), screen(c));
     });

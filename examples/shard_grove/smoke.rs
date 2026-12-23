@@ -9,6 +9,8 @@
 //! it saw and exits with 0 only if it got there.
 
 use super::*;
+use ponko::actions::InputEvent;
+use ponko::input::{Gamepad, GamepadAxis};
 use std::path::PathBuf;
 
 /// What happened, written as JSON when the walk-through ends.
@@ -143,8 +145,21 @@ impl Smoke {
     }
 }
 
-fn menu(ctx: &mut Ctx, choice: Menu) {
-    ctx.world.resource_mut::<Intent>().menu = Some(choice);
+/// Taps `key`: `rules` sees the press later in this tick.
+pub fn press(ctx: &mut Ctx, key: Key) {
+    ctx.input.feed(InputEvent::Key(key, true));
+    ctx.input.feed(InputEvent::Key(key, false));
+}
+
+/// Holds the left stick this way (x right, y back) until the next call.
+pub fn steer(ctx: &mut Ctx, direction: Vec2) {
+    let pad = Gamepad::from_slot(0).expect("the first gamepad slot");
+    for (axis, value) in [
+        (GamepadAxis::LeftStickX, direction.x),
+        (GamepadAxis::LeftStickY, direction.y),
+    ] {
+        ctx.input.feed(InputEvent::GamepadAxis(pad, axis, value));
+    }
 }
 
 /// Sim system (before the rules): the walk-through's player.
@@ -180,7 +195,7 @@ pub fn walkthrough(ctx: &mut Ctx) {
     // Lost: try again from the last save, wherever the walk-through was.
     if screen == Screen::Lost {
         if waited {
-            menu(ctx, Menu::TryAgain);
+            ctx.events.send(Menu::TryAgain);
             let smoke = ctx.world.resource_mut::<Smoke>();
             smoke.since = tick;
             if looping {
@@ -191,7 +206,7 @@ pub fn walkthrough(ctx: &mut Ctx) {
     }
     match step {
         Step::Start if screen == Screen::Title && waited => {
-            menu(ctx, Menu::NewGame);
+            ctx.events.send(Menu::NewGame);
             next = Step::CollectFirst;
         }
         Step::CollectFirst if found >= FIRST_SHARDS => next = Step::Save,
@@ -199,15 +214,15 @@ pub fn walkthrough(ctx: &mut Ctx) {
         Step::Save if saves > saves_at_start => next = Step::Pause,
         Step::Save => autopilot(ctx, Goal::Shrine),
         Step::Pause if waited => {
-            ctx.world.resource_mut::<Intent>().pause = true;
+            press(ctx, Key::P);
             next = Step::Leave;
         }
         Step::Leave if screen == Screen::Paused && waited => {
-            menu(ctx, Menu::ToTitle);
+            ctx.events.send(Menu::ToTitle);
             next = Step::Continue;
         }
         Step::Continue if screen == Screen::Title && waited => {
-            menu(ctx, Menu::Continue);
+            ctx.events.send(Menu::Continue);
             next = Step::Finish;
         }
         Step::Finish if screen == Screen::Won => next = Step::Done,
@@ -219,7 +234,7 @@ pub fn walkthrough(ctx: &mut Ctx) {
         Step::Finish if found < SHARD_SPOTS.len() => autopilot(ctx, Goal::Shard),
         Step::Finish => autopilot(ctx, Goal::Gate),
         Step::Done if waited => {
-            menu(ctx, Menu::Back);
+            ctx.events.send(Menu::Back);
             next = Step::Report;
         }
         Step::Report if screen == Screen::Title => {
@@ -288,9 +303,10 @@ pub fn autopilot(ctx: &mut Ctx, goal: Goal) {
         .query::<(&Transform, &Crawler)>()
         .iter()
         .any(|(t, c)| c.stun.ready(&ctx.time) && flat_distance(t.position, at) < 3.5);
-    let intent = ctx.world.resource_mut::<Intent>();
-    intent.movement = vec2(local.x, -local.z);
-    intent.pulse |= danger;
+    steer(ctx, vec2(local.x, local.z));
+    if danger {
+        press(ctx, Key::F);
+    }
 }
 // ANCHOR_END: autopilot
 
