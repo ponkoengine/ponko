@@ -4096,6 +4096,19 @@ static void widget_gallery(ponko::ctx& ctx) {
     tree.set_theme(theme);
     // ANCHOR_END: widgets_theme
 
+    // ANCHOR: ui_navigation
+    // From an accessibility page: held keys wait longer and repeat slower,
+    // and East confirms.
+    auto navigation = tree.navigation();
+    navigation.repeat_delay = 0.8f;
+    navigation.repeat_rate = 5.0f;
+    navigation.confirm = PONKO_GAMEPAD_EAST;
+    navigation.cancel = PONKO_GAMEPAD_SOUTH;
+    tree.set_navigation(navigation);
+    // ANCHOR_END: ui_navigation
+    if (tree.navigation().confirm != PONKO_GAMEPAD_EAST) std::abort();
+    tree.set_navigation(ui::default_navigation());
+
     // Drive it by hand, as a headless test would.
     const ponko::vec2 window{900, 700};
     auto in = ui::default_input_ex();
@@ -4117,6 +4130,13 @@ static void widget_gallery(ponko::ctx& ctx) {
     access.update(tree);
     if (access.find(quality)->role != PONKO_UI_ROLE_COMBO_BOX) std::abort();
     if (access.state_of(quality).expanded != PONKO_UI_EXPANDED_CLOSED) std::abort();
+    // Held for a second, an arrow steps the number field on.
+    tree.set_focus(fov);
+    in.input.released = false;
+    in.dt = 0.1f;
+    in.held_direction = {1, 0};
+    for (int i = 0; i < 10; ++i) tree.frame(window, in);
+    if (!(tree.number(fov) > 95)) std::abort();
     // The immediate widgets, drawn this frame.
     bool paths = false;
     float volume = 0.5f;

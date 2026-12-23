@@ -283,6 +283,8 @@
 
 #define PONKO_UI_ACCESS_STATE_EX_VERSION 1
 
+#define PONKO_UI_NAVIGATION_VERSION 1
+
 #define PONKO_UI_NONE UINT64_MAX
 
 #define PONKO_UI_SCREEN UINT64_MAX
@@ -293,7 +295,7 @@
 
 #define PONKO_UI_THEME_EX_VERSION 2
 
-#define PONKO_UI_INPUT_EX_VERSION 1
+#define PONKO_UI_INPUT_EX_VERSION 2
 
 #define PONKO_DEBUG_STYLE_EX_VERSION 1
 
@@ -3681,6 +3683,17 @@ typedef struct PonkoUiDrawn {
   struct PonkoColor fill;
 } PonkoUiDrawn;
 
+typedef struct PonkoUiNavigation {
+  uint32_t struct_size;
+  uint32_t version;
+  float repeat_delay;
+  float repeat_rate;
+  uint32_t confirm;
+  uint32_t cancel;
+  uint32_t menu;
+  bool left_stick;
+} PonkoUiNavigation;
+
 typedef struct PonkoUiLength {
   uint32_t kind;
   float value;
@@ -3854,6 +3867,10 @@ typedef struct PonkoUiInputEx {
   bool menu;
   bool has_captured;
   struct PonkoActionBinding captured;
+  struct PonkoVec2 held_direction;
+  struct PonkoVec2 held_stick;
+  bool held_backspace;
+  bool held_delete;
 } PonkoUiInputEx;
 
 typedef struct PonkoFrictionCurve {
@@ -9968,6 +9985,16 @@ enum PonkoStatus ponko_ctx_ui_is_hud(struct PonkoCtx *ctx,
                                      uint64_t target,
                                      uint64_t id,
                                      bool *out_hud);
+
+enum PonkoStatus ponko_ui_navigation_default(struct PonkoUiNavigation *out_navigation);
+
+enum PonkoStatus ponko_ctx_ui_navigation(struct PonkoCtx *ctx,
+                                         uint64_t target,
+                                         struct PonkoUiNavigation *out_navigation);
+
+enum PonkoStatus ponko_ctx_ui_set_navigation(struct PonkoCtx *ctx,
+                                             uint64_t target,
+                                             const struct PonkoUiNavigation *navigation);
 
 enum PonkoStatus ponko_ctx_create_ui_panel(struct PonkoCtx *ctx,
                                            uint64_t entity_bits,

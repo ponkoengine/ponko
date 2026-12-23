@@ -175,6 +175,7 @@ mod color_picker;
 mod dense_alloc_tests;
 mod group_fade;
 mod immediate;
+mod navigation;
 #[cfg(feature = "3d")]
 pub(crate) mod panel3d;
 #[cfg(test)]
@@ -201,6 +202,7 @@ pub use build::{UiBuilder, UiLayout, UiTheme};
 pub use chart::{UiChartKind, UiChartOptions};
 pub use color_picker::{UiColorPickerOptions, UiColorPickerParts};
 pub use immediate::{UiImmediate, UiImmediateFrame};
+pub use navigation::{UiHeldInput, UiNavigation};
 pub use retained::{ScreenMode, Ui, UiEvent, UiId, UiInput, UiPaint, UiWidget};
 pub use table::{UiColumn, UiSortDirection, UiTableOptions};
 pub use widgets::{UiAxis, binding_label};
