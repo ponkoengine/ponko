@@ -157,6 +157,12 @@ struct Explored(#[serde(with = "pairs")] HashMap<(i32, i32), u8>);
 A value the game can rebuild needs no saving at all: mark the field
 `#[serde(skip)]`.
 
+Infinity and NaN are kept, in both formats, though JSON has no word for them:
+a float that is one is saved as `{ "$float": "inf" }`, `"-inf"` or `"nan"`
+(a NaN with other bits than Rust's `f32::NAN` has them in hex, such as
+`"nan:ffc00000"`). A save migration that converts such a field sees that
+object. As the key of a map they can't be saved.
+
 ## Large worlds
 
 A JSON save is easy to read and diff, but for a world of a million entities
