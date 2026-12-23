@@ -5,8 +5,9 @@
 //! Ignored by default: it type-checks the engine once per template's
 //! features, minutes on a cold machine. Run it with
 //! `cargo test -p ponko_cli --test new -- --ignored`;
-//! `python3 scripts/run-checks.py --quick` does too. The build output goes to `CARGO_TARGET_DIR` if it is
-//! set, else to `target/ponko-new-e2e`, deleted afterwards.
+//! `python3 scripts/run-checks.py --quick` does too. The build output goes to
+//! `CARGO_TARGET_DIR` if it is set, else to `target/ponko-new-e2e`, deleted
+//! afterwards.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
