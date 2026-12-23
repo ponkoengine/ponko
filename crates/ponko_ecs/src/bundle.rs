@@ -156,6 +156,12 @@ pub trait Component: Send + Sync + 'static {
         None
     }
 
+    /// Whether queries skip the entities that have this component unless
+    /// they name it or ask for them. Only the engine's `Disabled` sets it
+    /// (`#[component(disables)]`). Not part of the API.
+    #[doc(hidden)]
+    const __DISABLES: bool = false;
+
     /// What `#[derive(Component)]` tells the engine's reflection about this
     /// type. Not part of the API.
     #[doc(hidden)]

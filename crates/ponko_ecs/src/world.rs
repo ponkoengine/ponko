@@ -1826,6 +1826,7 @@ impl World {
             // Also what keeps the type's entry in the engine's list of
             // components when a C linker picks objects from a static library.
             described: T::__described(),
+            disables: T::__DISABLES,
         });
         self.by_type.insert(TypeId::of::<T>(), id);
         T::requires(&mut crate::required::Requires::new(self, id));
@@ -1858,6 +1859,7 @@ impl World {
             tracked: false,
             clone: None,
             described: Default::default(),
+            disables: false,
         })
     }
 
@@ -2333,11 +2335,13 @@ impl World {
             &self.archetypes,
             ids,
             None,
+            ids.iter().any(|&id| self.infos[id.index()].disables),
             crate::QueryCache::Auto,
             self.slots.scan(),
         );
+        let all = ids.iter().any(|&id| self.infos[id.index()].disables);
         'arch: while let Some((arch, columns)) = archetypes.next_with_columns() {
-            if arch.is_empty() {
+            if arch.is_empty() || (arch.disabled() && !all) {
                 continue;
             }
             for (i, &id) in ids.iter().enumerate() {

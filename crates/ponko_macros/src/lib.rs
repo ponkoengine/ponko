@@ -105,6 +105,7 @@ fn component(mut input: DeriveInput) -> syn::Result<TokenStream2> {
         required,
         name: reflected_name,
         no_reflect,
+        disables,
     } = options(&input)?;
     let Paths {
         component: trait_path,
@@ -179,6 +180,11 @@ fn component(mut input: DeriveInput) -> syn::Result<TokenStream2> {
     } else {
         quote!()
     };
+    let disables = disables.then(|| {
+        quote!(
+            const __DISABLES: bool = true;
+        )
+    });
     let entry = listed.map(|reflect| {
         quote! {
             #reflect::submit! { #reflect::DerivedComponent::of::<#name>() }
@@ -186,6 +192,7 @@ fn component(mut input: DeriveInput) -> syn::Result<TokenStream2> {
     });
     Ok(quote! {
         impl #impl_generics #trait_path for #name #ty_generics #where_clause {
+            #disables
             #body
             #snapshot
             #described
@@ -200,6 +207,8 @@ struct Options {
     required: Vec<Required>,
     name: Option<syn::LitStr>,
     no_reflect: bool,
+    /// For the engine's `Disabled` only: see `Component::__DISABLES`.
+    disables: bool,
 }
 
 /// One entry of `requires(..)`: a component type, and its value if given.
@@ -245,6 +254,10 @@ fn options(input: &DeriveInput) -> syn::Result<Options> {
             }
             if meta.path.is_ident("no_reflect") {
                 options.no_reflect = true;
+                return Ok(());
+            }
+            if meta.path.is_ident("disables") {
+                options.disables = true;
                 return Ok(());
             }
             if meta.path.is_ident("name") {

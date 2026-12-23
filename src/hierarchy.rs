@@ -27,6 +27,7 @@
 //! | [`parent`](WorldHierarchy::parent), [`children`](WorldHierarchy::children) | the links, children in order |
 //! | [`descendants`](WorldHierarchy::descendants), [`ancestors`](WorldHierarchy::ancestors) | the subtree depth first, the chain up |
 //! | [`despawn_recursive`](WorldHierarchy::despawn_recursive) | an entity and everything under it |
+//! | [`set_hidden`](WorldHierarchy::set_hidden), [`set_disabled`](WorldHierarchy::set_disabled) | not drawn, or switched off altogether, with everything under it |
 //! | [`update_hierarchy`](WorldHierarchy::update_hierarchy) | brings children lists and transforms up to date |
 //!
 //! Systems that hold the world through a query, view systems and the
@@ -83,6 +84,9 @@ use crate::d2::Transform as T2;
 #[cfg(feature = "3d")]
 use crate::d3::Transform as T3;
 use crate::error::{Error, ErrorKind};
+
+mod switch;
+pub use switch::{Disabled, Hidden};
 
 /// A name for an entity, for people: the editor's hierarchy shows it and
 /// renames it, and scenes and prefabs save it (it is reflected as
@@ -371,6 +375,56 @@ pub trait WorldHierarchy {
     /// that was (0 if `e` was dead).
     fn despawn_recursive(&mut self, e: Entity) -> usize;
 
+    /// Hides `e` and everything under it: not drawn, and no shadows, lights
+    /// or particles of it, but it still moves, collides and thinks. `false`
+    /// shows it again, and what was visible under it: a child hidden itself,
+    /// or by something in between, stays hidden. Returns `false` if `e` is
+    /// dead. See [`Hidden`].
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// let mut world = World::new();
+    /// let hand = world.spawn((d2::Transform::default(),));
+    /// let sword = world.spawn((d2::Transform::default(),));
+    /// world.set_parent(sword, hand).unwrap();
+    ///
+    /// world.set_hidden(sword, true);
+    /// world.set_hidden(hand, true);
+    /// world.set_hidden(hand, false);
+    /// assert!(!world.is_hidden(hand));
+    /// assert!(world.is_hidden(sword), "it was hidden itself");
+    /// ```
+    fn set_hidden(&mut self, e: Entity, hidden: bool) -> bool;
+
+    /// Whether `e` is hidden, itself or by something above it. A disabled
+    /// entity isn't drawn either: ask [`is_disabled`](Self::is_disabled).
+    fn is_hidden(&self, e: Entity) -> bool;
+
+    /// Switches `e` off with everything under it: not drawn, no part of
+    /// physics, sound, animation and navigation, and skipped by queries.
+    /// `false` switches it on again, where it was and as fast as it was; a
+    /// child disabled itself stays off. Returns `false` if `e` is dead. See
+    /// [`Disabled`].
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// #[derive(Component)]
+    /// struct Enemy;
+    ///
+    /// let mut world = World::new();
+    /// let e = world.spawn((Enemy,));
+    /// world.set_disabled(e, true);
+    /// assert_eq!(world.query::<&Enemy>().count(), 0, "it sleeps");
+    /// world.set_disabled(e, false);
+    /// assert_eq!(world.query::<&Enemy>().count(), 1);
+    /// ```
+    fn set_disabled(&mut self, e: Entity, disabled: bool) -> bool;
+
+    /// Whether `e` is disabled, itself or by something above it.
+    fn is_disabled(&self, e: Entity) -> bool;
+
     /// Brings the hierarchy up to date: adds newly attached entities to
     /// their parents' children, despawns entities whose parent is gone (and
     /// what hangs off them), and places every subtree whose root moved or
@@ -451,6 +505,7 @@ impl WorldHierarchy for World {
             Link::D3(a) => self.insert(child, a),
         };
         list(self, parent, child);
+        switch::relinked(self, child);
         Ok(())
     }
 
@@ -462,6 +517,7 @@ impl WorldHierarchy for World {
         self.remove::<Attached>(child);
         #[cfg(feature = "3d")]
         self.remove::<Attached3D>(child);
+        switch::relinked(self, child);
         true
     }
 
@@ -487,6 +543,22 @@ impl WorldHierarchy for World {
         let doomed: Vec<Entity> = std::iter::once(e).chain(self.descendants(e)).collect();
         unlist(self, e);
         doomed.into_iter().filter(|&d| self.despawn(d)).count()
+    }
+
+    fn set_hidden(&mut self, e: Entity, hidden: bool) -> bool {
+        switch::set::<Hidden>(self, e, hidden)
+    }
+
+    fn is_hidden(&self, e: Entity) -> bool {
+        self.has::<Hidden>(e)
+    }
+
+    fn set_disabled(&mut self, e: Entity, disabled: bool) -> bool {
+        switch::set::<Disabled>(self, e, disabled)
+    }
+
+    fn is_disabled(&self, e: Entity) -> bool {
+        self.has::<Disabled>(e)
     }
 
     fn update_hierarchy(&mut self) {
@@ -533,12 +605,47 @@ pub trait CommandsHierarchy {
     /// assert!(!world.is_alive(body) && !world.is_alive(arm));
     /// ```
     fn despawn_recursive(&mut self, e: Entity);
+
+    /// Hides `e` and what hangs off it, or shows it again, when the
+    /// commands are applied: [`WorldHierarchy::set_hidden`].
+    fn set_hidden(&mut self, e: Entity, hidden: bool);
+
+    /// Switches `e` off with what hangs off it, or on again, when the
+    /// commands are applied: [`WorldHierarchy::set_disabled`].
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    ///
+    /// let mut world = World::new();
+    /// let far = world.spawn((d2::Transform::at(vec2(9000.0, 0.0)),));
+    /// let mut commands = world.commands();
+    /// world.query::<(Entity, &d2::Transform)>().for_each(|(e, t)| {
+    ///     if t.position.length() > 5000.0 {
+    ///         commands.set_disabled(e, true);
+    ///     }
+    /// });
+    /// world.apply(&mut commands);
+    /// assert!(world.is_disabled(far));
+    /// ```
+    fn set_disabled(&mut self, e: Entity, disabled: bool);
 }
 
 impl CommandsHierarchy for Commands {
     fn despawn_recursive(&mut self, e: Entity) {
         self.add(move |world| {
             WorldHierarchy::despawn_recursive(world, e);
+        });
+    }
+
+    fn set_hidden(&mut self, e: Entity, hidden: bool) {
+        self.add(move |world| {
+            WorldHierarchy::set_hidden(world, e, hidden);
+        });
+    }
+
+    fn set_disabled(&mut self, e: Entity, disabled: bool) {
+        self.add(move |world| {
+            WorldHierarchy::set_disabled(world, e, disabled);
         });
     }
 }
@@ -624,6 +731,10 @@ struct State {
     up: Vec<Option<(Entity, Entity)>>,
     /// `(old parent, child)` entries to take out of children lists.
     unlink: Vec<(Entity, Entity)>,
+    /// Entities whose link changed, and those whose [`Hidden`] or
+    /// [`Disabled`] is looked at again.
+    linked: Vec<Entity>,
+    switched: Vec<Entity>,
     /// `(parent, child)` links to list again: their parent lost its list.
     relist: Vec<(Entity, Entity)>,
     /// Scratch set for big children lists.
@@ -685,6 +796,8 @@ fn update_with(world: &mut World, s: &mut State, mode: Mode) {
         #[cfg(feature = "3d")]
         world.track_changes::<Attached3D>();
         world.track_changes::<Children>();
+        world.track_changes::<Hidden>();
+        world.track_changes::<Disabled>();
         world.insert_resource(LostLinks::default());
         world.on_remove::<Children>(children_leaving);
         s.tracking = true;
@@ -703,12 +816,14 @@ fn update_with(world: &mut World, s: &mut State, mode: Mode) {
     let changed = &mut s.changed;
     world
         .query::<(Entity, &Attached)>()
+        .include_disabled()
         .filter::<Changed<Attached>>()
         .since(since)
         .for_each(|(e, a)| changed.push((a.to, e)));
     #[cfg(feature = "3d")]
     world
         .query::<(Entity, &Attached3D)>()
+        .include_disabled()
         .filter::<(Changed<Attached3D>, Without<Attached>)>()
         .since(since)
         .for_each(|(e, a)| changed.push((a.to, e)));
@@ -718,6 +833,10 @@ fn update_with(world: &mut World, s: &mut State, mode: Mode) {
     repoint(s);
     apply_unlinks(world, s);
     join_parents(world, s);
+    s.linked.clear();
+    s.linked
+        .extend(s.changed.iter().chain(&s.unlink).map(|&(_, child)| child));
+    switch::follow(world, since, &s.linked, &mut s.switched);
 
     // Roots that moved since they were last placed, and what hangs off them.
     s.starts.clear();
@@ -772,10 +891,12 @@ fn roots_that_moved(world: &mut World, s: &mut State) {
     #[cfg(feature = "3d")]
     let mut q = world
         .query::<(Entity, &mut Children, Option<&T2>, Option<&T3>)>()
+        .include_disabled()
         .filter::<(Without<Attached>, Without<Attached3D>)>();
     #[cfg(not(feature = "3d"))]
     let mut q = world
         .query::<(Entity, &mut Children, Option<&T2>)>()
+        .include_disabled()
         .filter::<Without<Attached>>();
     q.par_collect_into(&mut s.frontier, |item| {
         #[cfg(feature = "3d")]
@@ -1351,9 +1472,9 @@ fn apply(world: &mut World, ids: &Ids, placed: &Placed) {
 
 /// How many entities have an attachment.
 fn count_attached(world: &mut World) -> usize {
-    let n = world.query::<&Attached>().count();
+    let n = world.query::<&Attached>().include_disabled().count();
     #[cfg(feature = "3d")]
-    let n = n + world.query::<&Attached3D>().count();
+    let n = n + world.query::<&Attached3D>().include_disabled().count();
     n
 }
 
@@ -1397,12 +1518,14 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
     }
     let nested = world
         .query::<Entity>()
+        .include_disabled()
         .filter::<(With<Attached>, With<Children>)>()
         .count();
     #[cfg(feature = "3d")]
     let nested = nested
         + world
             .query::<Entity>()
+            .include_disabled()
             .filter::<(With<Attached3D>, With<Children>)>()
             .count();
     if nested > 0 {
@@ -1413,10 +1536,12 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
         #[cfg(feature = "3d")]
         let mut q = world
             .query::<(&mut Children, Option<&T2>, Option<&T3>)>()
+            .include_disabled()
             .filter::<(Without<Attached>, Without<Attached3D>)>();
         #[cfg(not(feature = "3d"))]
         let mut q = world
             .query::<(&mut Children, Option<&T2>)>()
+            .include_disabled()
             .filter::<Without<Attached>>();
         q.par_collect_into(&mut s.moved_kids, |item| {
             #[cfg(feature = "3d")]
@@ -1451,6 +1576,7 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
     // 2D: where each child goes, then written in the same query order.
     world
         .query::<(Entity, &Attached, &T2)>()
+        .include_disabled()
         .par_collect_into(&mut s.flat2, |(e, a, _)| (e, *a));
     {
         let w = &*world;
@@ -1490,6 +1616,7 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
         let (flat2, placed2) = (&s.flat2, &s.placed2);
         world
             .query::<(Entity, &Attached, &mut T2)>()
+            .include_disabled()
             .par_for_each_indexed(|i, (e, _, t)| {
                 if let (Some(&(was, _)), Some(&Some((position, rotation)))) = (flat2.get(i), placed2.get(i))
                     && was == e
@@ -1503,6 +1630,7 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
     {
         world
             .query::<(Entity, &Attached3D, &T3)>()
+            .include_disabled()
             .filter::<Without<Attached>>()
             .par_collect_into(&mut s.flat3, |(e, a, _)| (e, *a));
         {
@@ -1527,6 +1655,7 @@ fn place_flat(world: &mut World, s: &mut State) -> Flat {
             let (flat3, placed3) = (&s.flat3, &s.placed3);
             world
                 .query::<(Entity, &Attached3D, &mut T3)>()
+                .include_disabled()
                 .filter::<Without<Attached>>()
                 .par_for_each_indexed(|i, (e, _, t)| {
                     if let (Some(&(was, _)), Some(&Some(placed))) = (flat3.get(i), placed3.get(i))
@@ -1549,9 +1678,13 @@ fn frontier_of_moved(world: &mut World, s: &mut State) {
     #[cfg(feature = "3d")]
     let mut q = world
         .query::<(Entity, &Children)>()
+        .include_disabled()
         .filter::<(Without<Attached>, Without<Attached3D>)>();
     #[cfg(not(feature = "3d"))]
-    let mut q = world.query::<(Entity, &Children)>().filter::<Without<Attached>>();
+    let mut q = world
+        .query::<(Entity, &Children)>()
+        .filter::<Without<Attached>>()
+        .include_disabled();
     q.par_collect_into(&mut s.frontier, |(e, c)| {
         if c.moved != update {
             return Node::EMPTY;
@@ -1646,6 +1779,7 @@ fn place_linear(world: &mut World, s: &mut State, ids: &Ids, kids: usize) -> Opt
     s.later.clear();
     world
         .query::<(Entity, &Attached, &mut T2, Option<&Children>)>()
+        .include_disabled()
         .par_collect_into(&mut s.found2, |(e, a, t, list)| {
             let Some(at) = parent(e, a.to) else { return Found::No };
             let Some(p) = at.d2 else { return Found::Later(e) };
@@ -1665,6 +1799,7 @@ fn place_linear(world: &mut World, s: &mut State, ids: &Ids, kids: usize) -> Opt
     {
         world
             .query::<(Entity, &Attached3D, &mut T3, Option<&Children>)>()
+            .include_disabled()
             .filter::<Without<Attached>>()
             .par_collect_into(&mut s.found3, |(e, a, t, list)| {
                 let Some(at) = parent(e, a.to) else { return Found::No };

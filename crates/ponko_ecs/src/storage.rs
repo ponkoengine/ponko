@@ -79,6 +79,8 @@ pub struct ComponentInfo {
     pub(crate) clone: Option<crate::snapshot::CloneFn>,
     /// What the derive said about the type.
     pub(crate) described: Described,
+    /// Queries skip entities that have it (`Component::__DISABLES`).
+    pub(crate) disables: bool,
 }
 
 impl ComponentInfo {
@@ -520,9 +522,30 @@ impl Column {
     }
 }
 
+/// The sign bit of [`Archetype::cap`], set with either flag below: it makes
+/// [`Archetype::reserve_row`]'s signed comparison fail, whatever the
+/// capacity.
+const FLAGGED: usize = 1 << (usize::BITS - 1);
 /// The bit of [`Archetype::cap`] that says the archetype keeps change stamps.
-/// Capacities never get near it: rows are indexed by `u32`.
-const TRACKED: usize = 1 << (usize::BITS - 1);
+/// Capacities never get near the flags: a column's bytes, the smallest of
+/// them the 8 of an entity, fit an `isize`.
+const TRACKED: usize = 1 << (usize::BITS - 2);
+/// The bit of [`Archetype::cap`] that says the entities are switched off: one
+/// of the components is one that disables.
+const DISABLED: usize = 1 << (usize::BITS - 3);
+const FLAGS: usize = FLAGGED | TRACKED | DISABLED;
+
+/// The flags of an archetype with these columns.
+fn flags(ids: &[ComponentId], columns: &[Column], infos: &[ComponentInfo]) -> usize {
+    let mut flags = 0;
+    if columns.iter().any(|c| c.tracked) {
+        flags |= FLAGGED | TRACKED;
+    }
+    if ids.iter().any(|id| infos[id.index()].disables) {
+        flags |= FLAGGED | DISABLED;
+    }
+    flags
+}
 
 /// All entities that have exactly the same set of components, stored as one
 /// column per component (struct of arrays).
@@ -530,10 +553,10 @@ pub struct Archetype {
     pub(crate) ids: Box<[ComponentId]>,
     pub(crate) columns: Box<[Column]>,
     pub(crate) entities: Vec<Entity>,
-    /// How many rows every column has room for, and in the top bit
-    /// ([`TRACKED`]) whether any column here keeps change stamps: `false`
-    /// skips all stamp work. One word for both, so that change tracking
-    /// doesn't grow the archetype: at 128 bytes each, a loop over many
+    /// How many rows every column has room for, and in the top bits
+    /// ([`FLAGS`]) whether any column here keeps change stamps (without,
+    /// all stamp work is skipped) and whether the entities are switched
+    /// off. One word for all, so that the flags don't grow the archetype: at 128 bytes each, a loop over many
     /// archetypes reads one cache line of every archetype.
     cap: usize,
     pub(crate) add_edges: EdgeMap,
@@ -556,11 +579,7 @@ impl Archetype {
             add_edges: EdgeMap::default(),
             remove_edges: EdgeMap::default(),
         };
-        arch.cap = if arch.columns.iter().any(|c| c.tracked) {
-            TRACKED
-        } else {
-            0
-        };
+        arch.cap = flags(&arch.ids, &arch.columns, infos);
         arch
     }
 
@@ -637,11 +656,7 @@ impl Archetype {
             add_edges,
             remove_edges,
         };
-        arch.cap = if arch.columns.iter().any(|c| c.tracked) {
-            TRACKED
-        } else {
-            0
-        };
+        arch.cap = flags(&arch.ids, &arch.columns, infos);
         (arch, key)
     }
 
@@ -819,7 +834,7 @@ impl Archetype {
         for c in self.columns.iter_mut() {
             unsafe { c.grow(cap, new_cap, pool) }
         }
-        self.cap = new_cap | (self.cap & TRACKED);
+        self.cap = new_cap | (self.cap & FLAGS);
         self.grow_entities(new_cap, pool);
     }
 
@@ -846,9 +861,9 @@ impl Archetype {
     /// does before it writes the row.
     ///
     /// For an archetype that tracks nothing and has room, this is the one
-    /// comparison `reserve(1)` makes: the tracked flag is the sign bit of
-    /// `cap`, so a tracked archetype fails the signed comparison and takes
-    /// the second path together with a full one. (A length can't reach the
+    /// comparison `reserve(1)` makes: any flag sets the sign bit of `cap`
+    /// ([`FLAGGED`]), so a tracked or switched off archetype fails the signed
+    /// comparison and takes the second path together with a full one. (A length can't reach the
     /// sign bit: a `Vec` holds at most `isize::MAX` bytes.)
     pub(crate) fn reserve_row(&mut self, changes: &crate::change::Changes, pool: &mut BufferPool) {
         if (self.len() + 1) as isize <= self.cap as isize {
@@ -858,7 +873,7 @@ impl Archetype {
     }
 
     /// The rare half of [`reserve_row`](Self::reserve_row): the archetype is
-    /// full, or it is tracked.
+    /// full, or it is tracked or switched off.
     #[inline(never)]
     fn reserve_row_slow(&mut self, stamp: u32, pool: &mut BufferPool) {
         self.reserve(1, pool);
@@ -893,10 +908,16 @@ impl Archetype {
         self.cap & TRACKED != 0
     }
 
+    /// `true` if queries skip these entities unless they ask for them.
+    #[inline(always)]
+    pub(crate) fn disabled(&self) -> bool {
+        self.cap & DISABLED != 0
+    }
+
     /// Rows every column has room for.
     #[inline]
     fn cap(&self) -> usize {
-        self.cap & !TRACKED
+        self.cap & !FLAGS
     }
 
     /// Starts keeping stamps for column `col`; rows already here count as
@@ -907,7 +928,7 @@ impl Archetype {
         if !column.tracked {
             // SAFETY: untracked, and `len <= cap` rows are in use.
             unsafe { column.start_tracking(cap, len, stamp) };
-            self.cap |= TRACKED;
+            self.cap |= FLAGGED | TRACKED;
         }
     }
 
