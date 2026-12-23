@@ -179,7 +179,7 @@ if [ -d assets ]; then
     python3 -c 'import json, sys; print(json.dumps([l.strip() for l in sys.stdin]))' > index.json)
 fi
 
-sed "s/{{TITLE}}/$name/" "$here/index.html" > "$out/index.html"
+sed -e "s/{{TITLE}}/$name/" -e "s/{{WASM_BYTES}}/$(($(wc -c < "$out/game_bg.wasm")))/" "$here/index.html" > "$out/index.html"
 if [ -n "$threads" ]; then
   cp "$here/ponko-worker.js" "$out/ponko-worker.js"
 fi

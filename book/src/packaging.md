@@ -91,6 +91,7 @@ id = "com.example.my-game"    # a reverse-DNS id you own: the macOS and iOS bund
 icon = "assets/icon.png"      # a square PNG of 16 to 1024 pixels (a power of two; 512 or 1024 looks best)
 orientation = "any"           # phones (iOS, Android): any, landscape or portrait
 windows-dxc = true            # bundle the Direct3D 12 shader compiler on Windows
+web-page = "web/index.html"   # your own web page in place of the engine's
 assets = ["assets"]           # folders or files, shipped at the same path next to the program
 pack = { exclude = ["**/*.psd"] }  # how files under assets/ go into assets.pack (or pack = false: loose)
 files = [                     # put at the package's top: licenses, a readme for players, notices
@@ -109,6 +110,7 @@ files = [                     # put at the package's top: licenses, a readme for
 | `assets` | `["assets"]` if that folder exists, else nothing; hidden files (`.DS_Store`) are left out |
 | `files` | the `LICENSE*`, `LICENCE*`, `COPYING*`, `NOTICE*` files beside `Cargo.toml`; a path is put at the package's top under its file name, `{ from, to }` at `to`: a file name or a path inside the package such as `docs/README.txt` (`/`-separated, no `..`), made in each place the package has its files (on macOS inside the app's `Resources` and beside the app) |
 | `windows-dxc` | `true`: bundle the [Direct3D 12 shader compiler](#windows-shader-compilation); `false` leaves it out |
+| `web-page` | none: the engine's page. A file of your own is [filled in](#your-own-web-page) the same way |
 | `pack` | `true`: the files under `assets/` in one `assets.pack`, [cooked](#cooking-assets-ponko-cook); `false` ships them loose; a table sets packing up: `exclude` (patterns of files left out), `textures = true` (images converted to KTX2 per `textures.json`, as `ponko pack --textures`) and `cook = false` (the source files as they are) |
 
 Paths are relative to `Cargo.toml`. An unknown key, an id that isn't reverse
@@ -587,13 +589,34 @@ are left unsigned. Release signing with the project's certificates is
 wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version <the
 version in the game's Cargo.lock>` first; a different version is refused with
 the command to install the right one). The page is the engine's
-`web/index.html`, titled with the game's name and with the icon as favicon,
+[`web/index.html`](../../web/index.html), titled with the game's name and with the icon as favicon,
 and its canvas names the pack (`<canvas id="ponko" data-pack="assets.pack">`),
-which the engine fetches before setup. With `--no-pack` the assets are loose
+which the engine fetches before setup. While the game loads, the page shows
+how much of the `.wasm` and the pack has arrived. With `--no-pack` the assets are loose
 (cooked) and `assets/index.json` lists the files under `assets/` the engine fetches
 instead. Serve the folder from any static host (`python3 -m http.server -d
 <folder> 8000` locally). There is no smoke run for it: the browser runner in
 `web/smoke` is the engine's own test, not part of the command.
+
+#### Your own web page
+
+`web-page = "web/index.html"` in `[package.metadata.ponko]` puts your page in
+the package instead: your colors and loading picture, preview pictures for
+links (`og:image`), a description. Copy the engine's
+[`web/index.html`](../../web/index.html) into your project and change it; its
+script shows the progress, the errors and the end of the game. The package
+fills in:
+
+| In the page | Becomes |
+|---|---|
+| `{{TITLE}}` | the game's name |
+| `{{WASM_BYTES}}` | the size of `game_bg.wasm`, for a progress bar |
+| `<link rel="icon" href="data:,">` | the game's icon, if it has one |
+| `id="ponko"` on the canvas | also names the pack and its size (`data-pack`, `data-pack-bytes`) |
+
+The page needs that canvas, a `</head>`, and to start `./game.js`; the package
+command says what is missing. Other files it uses (a picture, a stylesheet)
+go under [`files`](#what-goes-in-packagemetadataponko).
 
 `--threads` builds it with threads, on nightly Rust (see [Threads on the
 web](web-threads.md)). The folder then also holds `ponko-worker.js`, and

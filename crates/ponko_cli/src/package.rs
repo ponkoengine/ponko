@@ -41,7 +41,8 @@ check it runs. The files under assets/ ship as one asset pack, assets.pack
 would be. The pack holds them cooked (as `ponko cook` makes them: textures
 compressed when the game reads KTX2, meshes optimized, sounds in FLAC,
 shaders checked), under the same names. What goes in comes from `[package.metadata.ponko]` in the game's
-Cargo.toml (name, id, icon, assets, files, pack, orientation, windows-dxc); see the guide's
+Cargo.toml (name, id, icon, assets, files, pack, orientation, windows-dxc,
+web-page); see the guide's
 packaging chapter.
 
 What it makes, by platform (the host's unless --target or --web):
@@ -571,6 +572,15 @@ fn game(
         }
         None => None,
     };
+    let web_page = match &meta.web_page {
+        Some(file) => {
+            let at = format!("[package.metadata.ponko] web-page `{file}`");
+            let page = std::fs::read_to_string(dir.join(file)).map_err(|e| format!("{at}: can't read it: {e}"))?;
+            layout::check_web_page(&page).map_err(|e| format!("{at}: {e}"))?;
+            Some(page)
+        }
+        None => None,
+    };
     let game = Game {
         name,
         slug,
@@ -582,6 +592,7 @@ fn game(
         files,
         orientation: meta.orientation.unwrap_or_default(),
         windows_dxc: meta.windows_dxc.unwrap_or(true),
+        web_page,
     };
     Ok((game, icon.map(|i| i.1), meta.pack.unwrap_or_default()))
 }
@@ -1722,6 +1733,7 @@ mod tests {
             files: Vec::new(),
             orientation: Default::default(),
             windows_dxc: true,
+            web_page: None,
         };
         let settings = crate::cook::Settings {
             platform: crate::cook::Platform::Desktop,
