@@ -366,7 +366,7 @@ mod tests {
         let inside = moved(&camera, &flat, &solid);
         assert!((inside.center - vec2(5.0, 10.0)).length() < 1e-3 && (inside.zoom - 6.0).abs() < 1e-3);
         // A point in front of the camera is there from within as well.
-        let seen = transform::under_3d(&solid, &d3::Transform::at(camera.pivot())).position;
+        let seen = solid.to_world(&d3::Transform::at(camera.pivot())).position;
         assert!((seen - inside.pivot()).length() < 1e-3);
         let back = moved(&inside, &from_2d(&flat), &from_3d(&solid));
         assert!((back.center - camera.center).length() < 1e-3);
@@ -380,10 +380,10 @@ mod tests {
             rotation: 0.6,
             scale: vec2(-2.0, 2.0),
         };
-        let seen = transform::under_2d(&from_2d(&at), &at);
+        let seen = from_2d(&at).to_world(&at);
         assert!(seen.position.length() < 1e-4);
-        let point = |own: Vec2| transform::under_2d(&at, &d2::Transform::at(own)).position;
-        let back = transform::under_2d(&from_2d(&at), &d2::Transform::at(point(vec2(5.0, 3.0))));
+        let point = |own: Vec2| at.to_world(&d2::Transform::at(own)).position;
+        let back = from_2d(&at).to_world(&d2::Transform::at(point(vec2(5.0, 3.0))));
         assert!((back.position - vec2(5.0, 3.0)).length() < 1e-3);
     }
 }
