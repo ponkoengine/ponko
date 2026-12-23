@@ -7,41 +7,40 @@
 use ponko::d2::*;
 use ponko::prelude::*;
 use ponko::scenario::InputScenario;
+use ponko::tilemap::LevelObject;
 use serde::{Deserialize, Serialize};
 
 // ANCHOR: load_level
-use ponko::tilemap::LevelObject;
-
 #[derive(Component)]
 struct Hero;
 
 #[derive(Component)]
-struct Coin;
+struct Coin {
+    value: i64,
+}
 
-/// Builds the level from a Tiled map and turns its objects into game entities:
-/// the "Spawn" object is where the hero starts, each "Coin" object becomes a coin.
+/// Says what the objects of a Tiled map become, by their class: the "Spawn"
+/// object is where the hero starts, each "Coin" object is a coin.
+fn level_objects(game: Game) -> Game {
+    game.level_class("Spawn", |e, _| {
+        e.insert(Hero);
+    })
+    .level_class("Coin", |e, object| {
+        let value = object.properties.i64("value").unwrap_or(1);
+        e.insert(Coin { value });
+    })
+}
+
 fn load_level(ctx: &mut Ctx) -> Result<Entity, Error> {
-    let level = ctx.spawn_level("tutorial_2d/cove.tmx", Vec2::ZERO)?; // tiles, colliders, objects
-    let objects: Vec<(String, Vec2)> = ctx
-        .world
-        .query::<&LevelObject>()
-        .iter()
-        .map(|o| (o.class.clone(), o.position))
-        .collect();
-    for (class, at) in objects {
-        match class.as_str() {
-            "Spawn" => drop(ctx.world.spawn((Hero, Transform::at(at)))),
-            "Coin" => drop(ctx.world.spawn((Coin, Transform::at(at)))),
-            _ => {}
-        }
-    }
-    Ok(level) // keep it: `ctx.despawn_level(level)` removes it all again
+    // Tiles, colliders and objects. Keep the entity:
+    // `ctx.despawn_level(level)` removes it all again.
+    ctx.spawn_level("tutorial_2d/cove.tmx", Vec2::ZERO)
 }
 // ANCHOR_END: load_level
 
 #[test]
 fn the_level_puts_the_hero_at_its_spawn_object_and_a_coin_at_each_coin_object() {
-    let mut world = Game::new("level", 800, 600)
+    let mut world = level_objects(Game::new("level", 800, 600))
         .setup(|ctx| {
             let level = load_level(ctx).expect("the level loads");
             ctx.world.insert_resource(level);
@@ -54,7 +53,8 @@ fn the_level_puts_the_hero_at_its_spawn_object_and_a_coin_at_each_coin_object() 
         .collect::<Vec<_>>();
     assert_eq!(hero.len(), 1);
     assert_eq!(hero[0], vec2(40.0, 180.0), "the Spawn object of cove.tmx");
-    assert_eq!(world.query::<&Coin>().count(), 12, "one per Coin object");
+    let coins = world.query::<&Coin>();
+    assert_eq!(coins.iter().map(|c| c.value).sum::<i64>(), 12, "one per Coin object");
 }
 
 #[test]

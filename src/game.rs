@@ -460,6 +460,7 @@ pub struct Game {
     control: bool,
     /// Reload asset and data files when they change (`PONKO_HOT_RELOAD` overrides).
     hot_reload: bool,
+    level_classes: crate::tilemap::classes::LevelClasses,
     /// From `image_limits`: `None` leaves the process's limits as they are.
     image_limits: Option<crate::assets::ImageLimits>,
     inspector: bool,
@@ -1053,6 +1054,7 @@ impl Game {
             replication: None,
             control: control::env_control(),
             hot_reload: cfg!(debug_assertions),
+            level_classes: Default::default(),
             image_limits: None,
             inspector: cfg!(debug_assertions),
             debug_draw: None,
@@ -2651,6 +2653,49 @@ impl Game {
         self
     }
 
+    /// Says what the objects of a class in Tiled and LDtk levels become: `make`
+    /// runs on the entity of each of them, whichever level it is in, when the
+    /// level spawns and again when its file changes and it reloads.
+    ///
+    /// The entity already has its transform and its
+    /// [`LevelObject`](crate::tilemap::LevelObject); an object that spawns a prefab
+    /// has the prefab's components too, and `make` can replace them.
+    /// `object` reads the properties set in the level editor. One that is
+    /// missing or has another type is an error of
+    /// [`spawn_level`](crate::ctx::Ctx::spawn_level) that names the level,
+    /// the object and the property.
+    ///
+    /// Registering a class again adds to it, so plugins and the game can
+    /// both have a say. In debug builds, a class in a level that nothing
+    /// was registered for is printed once, with the name it is close to.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// #[derive(Component)]
+    /// struct Coin;
+    /// #[derive(Component)]
+    /// struct Door {
+    ///     to: String,
+    /// }
+    ///
+    /// let game = Game::new("Crab Quest", 1280, 720)
+    ///     .level_class("Coin", |e, _| {
+    ///         e.insert(Coin);
+    ///     })
+    ///     .level_class("Door", |e, object| {
+    ///         e.insert(Door { to: object.text("to") });
+    ///     });
+    /// # let _ = game;
+    /// ```
+    pub fn level_class(
+        mut self,
+        class: impl Into<String>,
+        make: impl Fn(&mut crate::tilemap::LevelEntity, &crate::tilemap::ClassObject) + Send + Sync + 'static,
+    ) -> Self {
+        self.level_classes.add(class.into(), make);
+        self
+    }
+
     /// Sets the absolute caps on what an asset pack may unpack to: the size
     /// of one file, the sum of the sizes a pack declares, and its number of
     /// files (defaults 1 GiB, 16 GiB and 1,000,000; see [`PackLimits`](crate::assets::PackLimits)).
@@ -2768,6 +2813,7 @@ impl Game {
             ctx.set_headless(true);
         }
         ctx.assets.watcher.set_on(crate::hot_reload::enabled(self.hot_reload));
+        ctx.level_classes = self.level_classes.clone();
         if let Some(limits) = self.image_limits {
             ctx.assets.set_image_limits(limits);
         }
