@@ -57,6 +57,7 @@ mod globals;
 mod inputs;
 mod kinds;
 mod level;
+mod pace;
 mod prefabs;
 mod raw;
 mod saved;
@@ -445,6 +446,10 @@ pub struct PeerStats {
     /// Changed entities left for a later tick by the budget, summed over
     /// ticks.
     pub deferred: u64,
+    /// Bytes a second the server sends it at most now: the
+    /// [budget](Replication::budget), or less while its connection carries
+    /// less.
+    pub rate: u32,
 }
 
 /// How the server resends to one client ([`Replication::resend_stats`]):
@@ -453,11 +458,6 @@ pub struct PeerStats {
 /// A resend is a record (a spawn, a state or a despawn) that goes again
 /// with nothing changed since it last went, because its acknowledgement
 /// didn't come. A changed entity's new state is not a resend: it is new.
-///
-/// [`PeerStats`] can't take these as new fields: it isn't
-/// `#[non_exhaustive]`, so code that builds one with a struct literal would
-/// stop compiling, and the C API copies it field by field. This struct is
-/// `#[non_exhaustive]`, so it can grow without breaking anything.
 ///
 /// ```
 /// let s = ponko::net::ResendStats::default();
@@ -1122,8 +1122,14 @@ impl Inner {
             }
         }
         if any_ready {
+            // A relay takes so much from this host, for all clients together;
+            // a part is for events, headers and acknowledgements.
+            let clients = self.server.clients.values().filter(|c| c.entered).count();
+            let share = m
+                .carries()
+                .map(|all| (f64::from(all) * 0.85 / clients.max(1) as f64) as u32);
             let settings = server::SendSettings {
-                budget: self.budget,
+                budget: share.map_or(self.budget, |share| share.min(self.budget)),
                 hz: self.hz,
                 tick: self.tick,
                 level: self.level.number,
@@ -1841,6 +1847,13 @@ impl Replication {
     /// each waiting entity gains its [priority](Replicated::with_priority)
     /// (scaled by its interest ring) every tick, and the highest go first.
     /// A client's own entities are always sent.
+    ///
+    /// A client whose connection carries less gets less: the server notices
+    /// when packets begin to queue on their way, and sends what the
+    /// connection takes, the newest state first, so that a slow player sees
+    /// fewer updates instead of old ones. A host behind a lobby server's relay
+    /// shares what that forwards between its clients. [`PeerStats::rate`] is what each
+    /// gets now.
     #[must_use]
     pub fn budget(mut self, bytes_per_second: u32) -> Self {
         self.declare().budget = bytes_per_second;

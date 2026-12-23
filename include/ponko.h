@@ -528,6 +528,7 @@ typedef enum PonkoLobbyEventKind {
   PONKO_LOBBY_REFUSED = 9,
   PONKO_LOBBY_RELAYED = 10,
   PONKO_LOBBY_DISCONNECTED = 11,
+  PONKO_LOBBY_RELAY_LIMITED = 12,
 } PonkoLobbyEventKind;
 
 typedef enum PonkoLane {
@@ -2588,6 +2589,7 @@ typedef struct PonkoLobbyEvent {
   const char *text;
   enum PonkoLobbyError error;
   enum PonkoLobbyLeaveReason reason;
+  uint64_t dropped;
 } PonkoLobbyEvent;
 
 typedef struct PonkoLobbyState {
@@ -3133,6 +3135,7 @@ typedef struct PonkoReplicationPeerStats {
   uint64_t deltas_sent;
   uint64_t destroys_sent;
   uint64_t deferred;
+  uint32_t rate;
 } PonkoReplicationPeerStats;
 
 typedef struct PonkoReplicationResendStats {
