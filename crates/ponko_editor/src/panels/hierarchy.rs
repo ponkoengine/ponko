@@ -20,7 +20,7 @@ use crate::folders::{self, FolderId, Item, Shelves};
 use crate::level::{Framing, Level};
 use crate::palette::Palette;
 use crate::theme::{self, Theme, size, space, theme};
-use crate::{commands, entities, icons, level_view, stage, widgets};
+use crate::{commands, components, entities, icons, level_view, similar, stage, widgets};
 
 inventory::submit! {
     PanelDef {
@@ -145,7 +145,12 @@ impl Hierarchy {
         let marks = [level.hidden.len(), level.locked.len(), troubles];
         let now = Made {
             level: level.name.clone(),
-            revision: doc.revision(),
+            // A search may ask for values.
+            revision: if search.is_empty() {
+                doc.outline()
+            } else {
+                doc.revision()
+            },
             folds: self.folds,
             marks: if search.is_empty() { [0; 3] } else { marks },
             search,
@@ -865,7 +870,10 @@ impl Hierarchy {
                 }
             }
         }
-        let look = Look::of(level, &self.shelves, item, entity.as_deref(), found);
+        let mut look = Look::of(level, &self.shelves, item, entity.as_deref(), found);
+        if let (Item::Entity(id), true) = (item, entity.as_deref().is_some_and(may_differ)) {
+            look.differs = !components::differences(&editor.catalog, &level.doc, id).is_empty();
+        }
         let (icon, color) = match &entity {
             Some(entity) => {
                 let (icon, look) = entities::icon(entity);
@@ -1084,7 +1092,7 @@ impl Hierarchy {
                 .on_hover_text(trouble);
             end = around.right();
         }
-        if entity.is_some_and(differs) {
+        if look.differs {
             let dot = at(end + 10.0);
             painter.circle_filled(dot, 2.5, t.accent);
             let around = Rect::from_center_size(dot, Vec2::splat(14.0));
@@ -1183,6 +1191,8 @@ struct Look {
     /// One of the two of something above it.
     off_above: bool,
     found: bool,
+    /// From its prefab.
+    differs: bool,
 }
 
 impl Look {
@@ -1194,6 +1204,7 @@ impl Look {
             unseen: false,
             off_above: false,
             found,
+            differs: false,
         };
         match item {
             Item::Entity(id) if entity.is_some() => {
@@ -1219,10 +1230,10 @@ impl Look {
     }
 }
 
-/// Whether an instance of a prefab has something of its own but its name
-/// and its place.
-fn differs(entity: &Entity) -> bool {
-    let place = ["EntityName", "Transform2D", "Transform3D", "Attached", "Attached3D"];
+/// Whether an instance of a prefab has anything of its own but its place,
+/// which [`components::differences`] then looks at closely.
+fn may_differ(entity: &Entity) -> bool {
+    let place = ["Attached", "Attached3D"];
     entity.prefab().is_some()
         && (entity.components.keys().any(|name| !place.contains(&name.as_str()))
             || entity.extra.contains_key("remove")
@@ -1284,6 +1295,29 @@ fn add_menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
     }
 }
 
+/// What others can have in common with the entity selected last, with how
+/// many there are.
+fn similar_menu(ui: &mut Ui, editor: &mut Editor) {
+    ui.set_max_width(260.0);
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let Some(level) = editor.level() else { return };
+    let Some(id) = level.selection.primary() else { return };
+    let ways: Vec<_> = similar::ways(&level.doc, id)
+        .into_iter()
+        .map(|way| (similar::find(&level.doc, &way), way))
+        .collect();
+    for (found, way) in ways {
+        let text = format!("{} ({})", way.text(), found.len());
+        let icon = way.icon(editor);
+        if widgets::menu_item(ui, icon, &text, None, found.len() > 1).clicked() {
+            if let Some(level) = editor.level_mut() {
+                similar::select_all(level, id, found);
+            }
+            ui.close();
+        }
+    }
+}
+
 /// What can be done with the selected entities, for a right click on them.
 /// What is added goes to `place`, or where the view looks.
 pub fn menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
@@ -1324,6 +1358,10 @@ pub fn menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
         }
         for id in *group {
             widgets::command_item(ui, editor, id);
+        }
+        if i == 3 {
+            let line = widgets::sub_menu(ui, icons::SELECTION_ALL, "Select Similar");
+            egui::containers::menu::SubMenu::new().show(ui, &line, |ui| similar_menu(ui, editor));
         }
     }
 }

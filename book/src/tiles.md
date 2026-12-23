@@ -359,9 +359,20 @@ With the `physics` feature, a level spawns fixed colliders for:
 - **ledges**: the same with the boolean property `one_way`, on a layer or a
   tile. They are [one-way platforms](physics.md#one-way-platforms): things jump
   up through them and stand on them. `one_way` wins where both are set.
-- **collision shapes** drawn on a tile in Tiled's collision editor. A plank
-  that is thinner than its tile is a tile with a flat shape at its top and
-  `one_way` set.
+- **collision shapes** drawn on a tile in Tiled's collision editor, flipped,
+  turned and sized like the tile's picture. A plank that is thinner than its
+  tile is a tile with a flat shape at its top and `one_way` set.
+- **solid object layers**: rectangles, ellipses, polygons and lines drawn on an
+  object layer that is named `collision` or has the property `solid` (or
+  `one_way`), rotated ones too. A tile placed on such a layer collides with the
+  shapes drawn on it, or with its whole rectangle if it has none. Points
+  don't collide, and neither do objects that become a prefab: it has its own
+  collider.
+
+Any polygon will do, also one with many corners or a dent, as long as its
+edges don't cross. A line is a wall one pixel thin: for ground, draw a polygon,
+or give what falls fast [`ccd`](physics.md). A shape that can't collide is
+printed once with its tile or object and the reason.
 
 The text property `collision_layer`, on a layer or a tile, names the
 [collision layer](physics.md#collision-layers) of these colliders:
@@ -369,7 +380,8 @@ The text property `collision_layer`, on a layer or a tile, names the
 
 LDtk has no layer properties: name its layers, IntGrid values or tags with
 `LevelOptions::solid`, `LevelOptions::one_way` and
-`LevelOptions::collision_layer`. Tiles side by side on one collision layer
+`LevelOptions::collision_layer`. A name that the level doesn't have is printed
+once. Tiles side by side on one collision layer
 become one collider, so nothing catches on the edges between them.
 
 ### LDtk worlds and reflected entity fields

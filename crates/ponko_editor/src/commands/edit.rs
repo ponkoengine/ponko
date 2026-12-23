@@ -6,7 +6,7 @@ use super::{COMMAND_SHIFT, Command, Menu};
 use crate::editor::Editor;
 use crate::log::Level as Weight;
 use crate::tools::arrange;
-use crate::{entities, icons, rearrange};
+use crate::{entities, icons, rearrange, similar};
 
 pub fn has_selection(editor: &Editor) -> bool {
     editor.level().is_some_and(|l| !l.selection.is_empty())
@@ -136,6 +136,13 @@ inventory::submit! {
     .menu(Menu::Edit, 40)
     .keys(Modifiers::COMMAND, Key::A)
     .when(|editor| editor.level().is_some())
+}
+
+inventory::submit! {
+    Command::new("edit.select_similar", "Select Similar", icons::SELECTION_ALL, similar::select)
+        .menu(Menu::Edit, 42)
+        .keys(COMMAND_SHIFT, Key::L)
+        .when(has_selection)
 }
 
 inventory::submit! {

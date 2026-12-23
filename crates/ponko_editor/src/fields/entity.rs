@@ -60,7 +60,9 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     let t = theme(ui);
     let id = ui.scope_id().with("entity");
     let nobody = ponko::prelude::Entity::NOBODY.to_bits();
-    let now = value.as_u64().filter(|now| *now != nobody);
+    let mixed = field.mixed();
+    let own = value.as_u64().filter(|now| *now != nobody);
+    let now = own.filter(|_| !mixed);
     let doc = field.env.doc;
     let there = now.and_then(|now| doc?.entity(now).cloned());
     let mut to = None;
@@ -80,13 +82,19 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         .is_some_and(|p| p.field == id);
     ui.spacing_mut().item_spacing.x = 2.0;
     // A row of a list is taken out whole.
-    let clears = now.is_some() && field.name().parse::<usize>().is_err();
+    let clears = (now.is_some() || mixed) && field.name().parse::<usize>().is_err();
     let buttons = if clears { 2.0 } else { 1.0 };
     let width = ui.available_width() - buttons * (space::ROW + 4.0);
     let (rect, response) = super::field_button(ui, width.max(40.0), is_picking);
     let label = |id: document::Id| doc.map_or_else(|| format!("Entity {id}"), |doc| doc.label(id));
     let (icon, icon_color, text, color) = match (now, &there) {
         _ if is_picking => (icons::CROSSHAIR, t.accent, "Pick one…".to_string(), t.text),
+        _ if mixed => (
+            icons::CIRCLE_DASHED,
+            t.text_faint,
+            super::DIFFER.to_string(),
+            t.text_dim,
+        ),
         (None, _) => (icons::CIRCLE_DASHED, t.text_faint, "Nobody".to_string(), t.text_faint),
         (Some(now), Some(entity)) => {
             let (icon, look) = entities::icon(entity);
@@ -139,7 +147,7 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
         && let Some(doc) = doc
     {
         let ids = doc.ids();
-        let none = usize::from(now.is_some());
+        let none = usize::from(now.is_some() || mixed);
         let picked = pick::list_at(
             ui,
             &response,
@@ -200,7 +208,7 @@ fn show(ui: &mut Ui, field: &mut Field, value: &mut Value) -> bool {
     if is_picking && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         picked(ui.ctx(), None);
     }
-    let Some(to) = to.filter(|to| *to != now) else {
+    let Some(to) = to.filter(|to| *to != now || mixed) else {
         return false;
     };
     *value = match to {

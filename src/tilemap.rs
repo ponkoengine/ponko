@@ -30,6 +30,8 @@ pub(crate) mod classes;
 mod colliders;
 mod ldtk;
 mod level;
+#[cfg(feature = "physics")]
+mod shapes;
 mod tiled;
 mod xml;
 
@@ -480,6 +482,31 @@ pub(crate) fn turned(rect: Rect, flip: u8) -> Rect {
         min: Vec2::new(rect.min.x, rect.max.y - size.x),
         max: Vec2::new(rect.min.x + size.y, rect.max.y),
     }
+}
+
+/// From the pixels of a `size` image to where they are when it is drawn on
+/// `rect` flipped by `flip`, as [`draw_tilemaps`] draws a tile.
+#[cfg(feature = "physics")]
+pub(crate) fn image_to_cell(size: Vec2, rect: Rect, flip: u8) -> glam::Affine2 {
+    let rect = turned(rect, flip);
+    let place = |mut p: Vec2| {
+        if flip & TileMap::FLIP_DIAGONAL != 0 {
+            p = Vec2::new(p.y, p.x);
+        }
+        if flip & TileMap::FLIP_X != 0 {
+            p.x = 1.0 - p.x;
+        }
+        if flip & TileMap::FLIP_Y != 0 {
+            p.y = 1.0 - p.y;
+        }
+        rect.min + p * (rect.max - rect.min)
+    };
+    let origin = place(Vec2::ZERO);
+    glam::Affine2::from_cols(
+        (place(Vec2::X) - origin) / size.x,
+        (place(Vec2::Y) - origin) / size.y,
+        origin,
+    )
 }
 
 /// The instance position, size and rotation that draw a tile from `min` to
