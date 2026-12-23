@@ -172,6 +172,19 @@ mod tests {
     }
 
     #[test]
+    fn a_batch_that_fails_leaves_the_files_as_they_were() {
+        let mut files = MemoryFiles::default();
+        files.insert("a".into(), b"0".to_vec());
+        files.write("a", b"1");
+        files.write("new", b"x");
+        files.roll_back();
+        assert_eq!(files.get("a").unwrap(), b"0");
+        assert_eq!(files.names(), ["a"]);
+        assert!(files.commit().is_none(), "nothing is left to store");
+        assert!(!files.is_saving());
+    }
+
+    #[test]
     fn a_rejected_write_keeps_what_later_writes_changed() {
         let mut files = MemoryFiles::default();
         files.insert("a".into(), b"0".to_vec());

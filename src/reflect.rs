@@ -40,6 +40,8 @@ mod save_format;
 pub(crate) mod shape;
 mod skeleton2d;
 pub(crate) use animation::reflect_animation;
+#[cfg(feature = "3d")]
+pub(crate) use animation::reflect_character;
 pub use capture::WorldCapture;
 pub(crate) use capture::scratch;
 #[doc(hidden)]

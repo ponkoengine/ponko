@@ -3,6 +3,7 @@
 //! and is drawn into a texture.
 //!
 //! Steps are separated by `;`: `select:Crab`, `run:edit.duplicate`,
+//! `add:Collider` (or `add:*` for every component),
 //! `type:grid`, `key:F`, `hold:shift alt` (and `hold:` for none),
 //! `click:800,300`, `double:800,300`, `right:800,300`, `move:800,300`,
 //! `drag:10,10>200,90` (or `press` and `release` to stay in the middle),
@@ -199,6 +200,18 @@ impl Studio {
                     self.frame(false)?;
                 }
             }
+            "add" => {
+                // `*` for every component there is.
+                let all = || editor.catalog.iter().map(|c| c.name.clone()).collect();
+                let internal = |name: &String| crate::schema::INTERNAL.contains(&name.as_str());
+                let names: Vec<String> = match with {
+                    "*" => all(),
+                    some => some.split(',').map(str::to_string).collect(),
+                };
+                for name in names.iter().filter(|name| !internal(name)) {
+                    crate::palette::add_component(editor, name);
+                }
+            }
             "hold" => {
                 let held = |name: &str| with.split(' ').any(|w| w == name);
                 self.modifiers = Modifiers {
@@ -362,13 +375,16 @@ impl Studio {
 
     /// Draws frames until nothing is loading any more.
     fn settle(&mut self) -> Result<(), String> {
-        let end = Instant::now() + Duration::from_secs(60);
+        let end = Instant::now() + Duration::from_secs(20);
         let mut still = 0;
         while still < 10 {
             self.frame(false)?;
             let editor = &self.app.editor;
-            let busy =
-                editor.thumbnails.is_busy() || editor.levels().any(|level| !level_view::is_settled(level.stage_now()));
+            // One behind another tab waits until it is drawn again.
+            let busy = editor.thumbnails.is_busy()
+                || editor
+                    .level()
+                    .is_some_and(|level| !level_view::is_settled(level.stage_now()));
             still = if busy { 0 } else { still + 1 };
             if busy {
                 std::thread::sleep(Duration::from_millis(5));
@@ -409,6 +425,15 @@ impl Studio {
         let app = &mut self.app;
         let begun = Instant::now();
         let mut output = self.ctx.run_ui(input, |ui| app.frame(ui));
+        // The pipette asks for a picture of the window.
+        let commands = output.viewport_output.values().flat_map(|v| &v.commands);
+        let asked: Vec<_> = commands
+            .filter_map(|command| match command {
+                egui::ViewportCommand::Screenshot(callback) => Some(callback.clone()),
+                _ => None,
+            })
+            .collect();
+        let shown = keep || !asked.is_empty();
         let jobs = self.ctx.tessellate(output.shapes, output.pixels_per_point);
         self.took = begun.elapsed();
         let root = output.viewport_output.get(&egui::ViewportId::ROOT);
@@ -427,7 +452,7 @@ impl Studio {
             }
         }
         let mut image = None;
-        if keep {
+        if shown {
             let extra = renderer.update_buffers(&self.device, &self.queue, &mut encoder, &jobs, &screen);
             let extent = wgpu::Extent3d {
                 width: self.size[0],
@@ -500,6 +525,13 @@ impl Studio {
             renderer.free_texture(id);
         }
         output.textures_delta.clear();
+        if let Some(image) = image.as_ref().filter(|_| !asked.is_empty()) {
+            let size = [image.width() as usize, image.height() as usize];
+            let picture = Arc::new(egui::ColorImage::from_rgba_unmultiplied(size, image));
+            for callback in asked {
+                callback.complete(picture.clone());
+            }
+        }
         Ok(image)
     }
 }

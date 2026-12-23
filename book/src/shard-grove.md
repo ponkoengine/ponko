@@ -83,10 +83,13 @@ shrines and the gate, so a level edit that walls something off fails a test.
 
 ## Characters and their state machines
 
-The warden and the crawler are skinned glTF characters
-([Skinned meshes](3d.md#skinned-meshes)): `load_mesh` draws them, `load_skeleton`
-gives each a skeleton to pose, and `load_clip` reads their clips by name.
-The clips are the states of an `AnimationGraph`
+The warden and the crawler are skinned glTF characters. A crawler has three
+clips and needs no more than `load_character` and one `play` per tick with
+what it should look like
+([A character and its clips](3d.md#a-character-and-its-clips)). The warden
+shows the longer way, for a hero whose moves lead into each other:
+`load_mesh` draws it, `load_skeleton` gives it a skeleton to pose, and
+`load_clip` reads its clips. They are the states of an `AnimationGraph`
 ([Animation state machines](3d.md#animation-state-machines)); the rules only set its
 parameters, and the transitions pick the clip:
 
@@ -94,10 +97,8 @@ parameters, and the transitions pick the clip:
 {{#include ../../examples/shard_grove/game.rs:warden_graph}}
 ```
 
-Each warden and crawler gets its own `Animator` (sharing the graph through
-an `Arc`) and a clone of the skeleton; the engine advances the animators in
-the frame's animation step. A crawler's graph has idle, crawl and stunned,
-switched by two booleans. A glTF file's skeleton holds every node of the
+The warden gets an `Animator` with the graph and a clone of the skeleton;
+the engine advances all animators in the frame's animation step. A glTF file's skeleton holds every node of the
 file: the warden's 86 joints are its armature's bones and the nodes of its
 four meshes. The warden plays its pulse clip at twice its speed
 (`AnimationState::speed`), so the gesture is as quick as the pulse.

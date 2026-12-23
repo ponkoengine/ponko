@@ -662,7 +662,7 @@ impl<'de> Deserializer<'de> for Look<'_> {
         let is_struct = Cell::new(false);
         let result = visitor.visit_map(Entry {
             key: Some(&is_struct),
-            value: &mut **inner,
+            value: inner,
             inside: self.inside,
         });
         inner.settle();

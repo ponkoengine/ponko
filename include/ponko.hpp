@@ -10279,6 +10279,53 @@ public:
         detail::check(ponko_ctx_load_mesh_data(raw_, path, &d));
         return mesh_data(d);
     }
+    // ---- clips by name (Rust `CharacterAnimator`) ----
+    /// Makes `e` a character of glTF file `path` whose clips play by name: it gets the file's model (if it has
+    /// none), its skeleton and a character animator, which plays `idle` or else the first clip.
+    void load_character(entity e, const char* path) { detail::check(ponko_ctx_load_character(raw_, e, path)); }
+    /// Also plays the clips of another file, made for joints of the same names.
+    void character_add_clips(entity e, const char* path) { detail::check(ponko_ctx_character_animator_add_clips(raw_, e, path)); }
+    /// Reports `event` each time `clip` passes `at`, from 0 (its start) to below 1.
+    void character_add_event(entity e, const char* clip, float at, const char* event) {
+        detail::check(ponko_ctx_character_animator_add_event(raw_, e, clip, at, event));
+    }
+    /// Loops `clip` from now on; nothing happens if it already does, so call it every tick.
+    void character_play(entity e, const char* clip) { detail::check(ponko_ctx_character_animator_play(raw_, e, clip)); }
+    /// Plays `clip` once over what loops: `only` limits it to that joint and everything below, `hold` keeps its last
+    /// pose until character_stop_once.
+    void character_play_once(entity e, const char* clip, const char* only = nullptr, bool hold = false) {
+        detail::check(ponko_ctx_character_animator_play_once(raw_, e, clip, only, hold));
+    }
+    /// Ends the clip that plays once or is held.
+    void character_stop_once(entity e) { detail::check(ponko_ctx_character_animator_stop_once(raw_, e)); }
+    /// Plays `clip` at the speed that fits a character moving at `speed`, if it was made for one at `made_for`.
+    void character_match_speed(entity e, const char* clip, float speed, float made_for) {
+        detail::check(ponko_ctx_character_animator_match_speed(raw_, e, clip, speed, made_for));
+    }
+    /// Whether `clip` loops, or plays once and hasn't come to its end.
+    bool character_is_playing(entity e, const char* clip) {
+        bool playing = false;
+        detail::check(ponko_ctx_character_animator_is_playing(raw_, e, clip, &playing));
+        return playing;
+    }
+    /// Whether `clip`, played once, came to its end since the last tick; ask in a simulation system.
+    bool character_finished(entity e, const char* clip) {
+        bool finished = false;
+        detail::check(ponko_ctx_character_animator_finished(raw_, e, clip, &finished));
+        return finished;
+    }
+    /// How long a change of clips takes (0.15 s unless set) and whether the clips move the entity.
+    void character_configure(entity e, float fade, bool root_motion = false) {
+        detail::check(ponko_ctx_character_animator_configure(raw_, e, fade, root_motion));
+    }
+    /// The oldest unread event of `e`'s character animator, or std::nullopt.
+    std::optional<std::string> character_next_event(entity e) {
+        char name[128];
+        bool found = false;
+        detail::check(ponko_ctx_character_animator_next_event(raw_, e, name, sizeof name, &found));
+        if (!found) return std::nullopt;
+        return std::string(name);
+    }
     /// Gives `e` (with a skeleton) an animator playing `g`; the engine advances it every frame.
     void set_animator(entity e, const animation_graph& g) { detail::check(ponko_ctx_set_animator(raw_, e, g.raw())); }
     /// Sets float parameter `parameter` of `e`'s animator.

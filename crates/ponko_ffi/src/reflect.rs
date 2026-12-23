@@ -368,6 +368,7 @@ pub struct PonkoFieldNotes {
     /// What a slider goes over, from `min` to `max`; none if they are
     /// equal. `-INFINITY` or `INFINITY` leaves an end open.
     pub min: f64,
+    /// The other end: see `min`.
     pub max: f64,
     /// Tools don't let anyone leave the range.
     pub limit: bool,
