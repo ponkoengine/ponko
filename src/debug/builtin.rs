@@ -148,6 +148,7 @@ fn turn_2d(rotation: f32, v: Vec2) -> Vec2 {
 fn colliders(ctx: &mut Ctx) {
     #[cfg(feature = "physics")]
     {
+        use crate::collision::capsule_half_line;
         use crate::physics::Shape;
         let debug = &mut ctx.debug;
         ctx.world
@@ -164,7 +165,7 @@ fn colliders(ctx: &mut Ctx) {
                         debug.obb(center, size, Quat::from_rotation_z(t.rotation), color);
                     }
                     Shape::Capsule { height, radius } => {
-                        let up = turn_2d(t.rotation, Vec2::new(0.0, height * 0.5));
+                        let up = turn_2d(t.rotation, Vec2::new(0.0, capsule_half_line(height, radius)));
                         debug.capsule(center - up, center + up, radius, color);
                     }
                     Shape::Polygon { .. } => {
@@ -180,6 +181,7 @@ fn colliders(ctx: &mut Ctx) {
     }
     #[cfg(feature = "physics3d")]
     {
+        use crate::collision::capsule_half_line;
         use crate::physics3d_impl::Shape3D;
         let (debug, physics) = (&mut ctx.debug, &ctx.physics3d);
         let eye = (ctx.scene3d.camera.position, debug.collider_distance());
@@ -197,7 +199,7 @@ fn colliders(ctx: &mut Ctx) {
                         debug.obb(center, size, t.rotation, color);
                     }
                     Shape3D::Capsule { height, radius } => {
-                        let up = t.rotation * Vec3::new(0.0, height * 0.5, 0.0);
+                        let up = t.rotation * Vec3::new(0.0, capsule_half_line(height, radius), 0.0);
                         debug.capsule(center - up, center + up, radius, color);
                     }
                     Shape3D::Mesh(mesh) => {

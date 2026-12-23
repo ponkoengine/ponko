@@ -178,7 +178,7 @@ fn through_the_engine(queries: bool) -> usize {
                     .cast_sphere(vec3(0.0, 20.0, 0.0), 0.5, Vec3::NEG_Y, 100.0, f);
                 let _ = ctx
                     .physics3d
-                    .cast_capsule(vec3(0.0, 20.0, 0.0), 1.0, 0.3, Vec3::NEG_Y, 100.0, f);
+                    .cast_capsule(vec3(0.0, 20.0, 0.0), 1.6, 0.3, Vec3::NEG_Y, 100.0, f);
                 ctx.physics3d.overlap_sphere(Vec3::ZERO, 3.0, f, &mut near);
                 ctx.physics3d
                     .overlap_box(Vec3::ZERO, Vec3::splat(4.0), Quat::IDENTITY, f, &mut near);

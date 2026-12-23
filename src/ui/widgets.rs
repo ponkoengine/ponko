@@ -1631,7 +1631,8 @@ impl Ui {
     }
 
     /// The secondary button or the menu input: opens a context menu.
-    pub(super) fn context_input(&mut self, input: &UiInput) {
+    /// True if one opened.
+    pub(super) fn context_input(&mut self, input: &UiInput) -> bool {
         let from = if input.secondary {
             self.hit_test(input.pointer)
         } else {
@@ -1645,7 +1646,7 @@ impl Ui {
             at = self.parent(id);
         }
         let Some((id, entries)) = at.and_then(|id| Some((id, self.context_menu(id)?.to_vec()))) else {
-            return;
+            return false;
         };
         if input.secondary && self.can_focus(id) {
             self.focus = Some(id);
@@ -1657,6 +1658,7 @@ impl Ui {
             vec2(r.min.x, r.max.y)
         };
         self.open_popup(id, entries, place, 0.0, None, true);
+        true
     }
 
     // ---- input --------------------------------------------------------------
@@ -1674,7 +1676,9 @@ impl Ui {
         if escape {
             self.widgets.capturing = None;
             self.consumed = true;
+            self.used.cancel = true;
         } else if let Some(binding) = input.captured.clone() {
+            self.used.captured = Some(binding.clone());
             self.widgets.capturing = None;
             self.consumed = true;
             let changed = self.binding(id) != Some(&binding);

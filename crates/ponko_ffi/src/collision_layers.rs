@@ -32,6 +32,11 @@ pub(crate) fn seen_from_c(g: PonkoCollisionGroups) -> SeenLayers {
     CollisionGroups::new(g.memberships, g.filter).into()
 }
 
+#[cfg(feature = "physics3d")]
+pub(crate) fn seen_to_c(layers: SeenLayers) -> PonkoCollisionGroups {
+    raw(layers.to_raw())
+}
+
 fn raw(g: CollisionGroups) -> PonkoCollisionGroups {
     PonkoCollisionGroups {
         memberships: g.memberships,

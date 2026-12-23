@@ -791,6 +791,7 @@ static void levels_guide(ponko::ctx& ctx) {
     const ponko::entity sky = ctx.world().spawn(ponko::transform_at({0, 0}));
     ctx.world().add_tilemap(sky, ponko::sheet_of(ctx.load_texture("levels/meadow.png"), 16, 16), 40, 15);
     ponko::tilemap_set_parallax(ctx, sky, {0.3f, 0.3f});                 // far away: scrolls slowly
+    ponko::tilemap_set_repeat(ctx, sky, true);                           // goes on to the left and right
     ponko::tilemap_animate(ctx, sky, 4, {{4, 0.4f}, {5, 0.4f}});         // tile 4 shows 4, 5, 4, 5, ...
     ponko::tilemap_set_flipped(ctx, sky, 3, 2, 7, PONKO_TILE_FLIP_X);   // a mirrored tile
     // ANCHOR_END: tile_extras

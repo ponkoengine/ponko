@@ -158,9 +158,7 @@ impl App {
         let focus = ctx.memory(|m| m.focused());
         if ctx.input(|i| i.pointer.any_released()) || focus != self.focus {
             self.focus = focus;
-            if let Some(level) = self.editor.level_mut() {
-                level.doc.seal();
-            }
+            self.editor.seal();
         }
     }
 
@@ -184,6 +182,7 @@ impl App {
         match request {
             Request::Command(id) => self.editor.run(id),
             Request::Panel(id) => dock::show(&mut self.dock, Tab::Panel(id.to_string())),
+            Request::Another(id) => dock::another(&mut self.dock, id),
             Request::Open(name) => dock::open_asset(&mut self.editor, &mut self.dock, &name),
             Request::OpenProject(folder) => self.editor.leave(Leaving::OpenProject(folder)),
             Request::SwitchProject(folder) => self.open_project(&folder),
@@ -515,6 +514,9 @@ fn status_bar(ui: &mut Ui, editor: &mut Editor) {
                                 editor.request(Request::Panel("log"));
                             }
                         }
+                    }
+                    if let Some(done) = editor.done_now() {
+                        ui.label(RichText::new(done).size(size::SMALL).color(t.text));
                     }
                     if let Some(level) = editor.level() {
                         let count = level.doc.len();

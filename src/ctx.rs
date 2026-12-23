@@ -473,6 +473,7 @@ impl Ctx {
             crate::reflect::WorldReflect::reflect::<crate::anim::AttachToJoint>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::attach::Attached3D>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::HeldItem>(&mut world);
+            crate::reflect::WorldReflect::reflect::<crate::three::view_model::HeldLayers>(&mut world);
             crate::reflect::WorldReflect::reflect::<crate::three::TerrainFile>(&mut world);
         }
         #[cfg(feature = "3d")]
@@ -480,6 +481,8 @@ impl Ctx {
             world.on_add::<crate::anim::CharacterAnimator>(crate::three::character::dress);
             crate::reflect::reflect_character(&mut world);
         }
+        #[cfg(feature = "physics3d")]
+        world.on_remove::<crate::d3::Ragdoll>(crate::physics3d_impl::ragdoll_leaving);
         crate::reflect::WorldReflect::reflect::<RenderLayers>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::camera::CameraTarget>(&mut world);
         crate::reflect::WorldReflect::reflect::<crate::storage::SaveRegion>(&mut world);

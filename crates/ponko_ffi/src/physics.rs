@@ -35,7 +35,7 @@ pub enum PonkoShapeKind {
     PONKO_SHAPE_CIRCLE,
     /// Uses `size` (width, height).
     PONKO_SHAPE_RECT,
-    /// A vertical capsule: `height` between the centers of its round ends, and `radius`.
+    /// A vertical capsule: `height` from end to end, and `radius`.
     PONKO_SHAPE_CAPSULE,
     /// A convex polygon, set with `ponko_set_polygon_collider`; its corners
     /// come from `ponko_collider_points`. Reading one gives its bounding
@@ -83,7 +83,7 @@ pub struct PonkoCollider {
     pub shape: u32,
     /// Circle and capsule radius.
     pub radius: f32,
-    /// Capsule height between the centers of its ends.
+    /// Capsule height, from end to end.
     pub height: f32,
     /// Rectangle width and height.
     pub size: PonkoVec2,
@@ -259,7 +259,8 @@ pub extern "C" fn ponko_collider_rect(size: PonkoVec2) -> PonkoCollider {
     }
 }
 
-/// A vertical capsule collider (good for characters).
+/// A vertical capsule collider (good for characters), `height` tall from
+/// end to end.
 /// ```
 /// assert_eq!(ponko_ffi::ponko_collider_capsule(20.0, 5.0).height, 20.0);
 /// ```

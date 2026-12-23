@@ -235,19 +235,22 @@ fn new_then_editor_print_names_the_project() {
     let game = dir.0.join("crab_yard");
     assert!(game.join("Cargo.toml").is_file() && game.join("src/main.rs").is_file());
 
-    let (ok, out, err) = ponko(&["editor", "crab_yard", "--open", "levels/one.json", "--print"], &dir.0);
+    let (ok, out, err) = ponko(
+        &["editor", "--old", "crab_yard", "--open", "levels/one.json", "--print"],
+        &dir.0,
+    );
     assert!(ok, "{err}");
     assert!(
         out.contains("PONKO_EDITOR=levels/one.json") && out.contains("editor"),
         "{out}"
     );
-    let (ok, out, err) = ponko(&["editor", "--recent"], &dir.0);
+    let (ok, out, err) = ponko(&["editor", "--old", "--recent"], &dir.0);
     assert!(ok, "{err}");
     assert!(
         !out.contains("crab_yard"),
         "--print opens nothing, so nothing is recent: {out}"
     );
-    let (ok, _, err) = ponko(&["editor", "--last", "--print"], &dir.0);
+    let (ok, _, err) = ponko(&["editor", "--old", "--last", "--print"], &dir.0);
     assert!(!ok && !err.is_empty(), "nothing opened yet");
 }
 
