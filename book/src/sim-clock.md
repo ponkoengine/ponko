@@ -279,10 +279,10 @@ frames of a 144 Hz display and then jumps:
 ```rust
 # use ponko::prelude::*;
 #[derive(Component)]
-struct Walker { speed: f32 }
+struct Lift { speed: f32 }
 
-fn add_walker(ctx: &mut Ctx) {
-    ctx.world.spawn((Walker { speed: 200.0 }, ponko::d2::Transform::default(), SmoothMotion));
+fn add_lift(ctx: &mut Ctx) {
+    ctx.world.spawn((Lift { speed: 200.0 }, ponko::d2::Transform::default(), SmoothMotion));
 }
 ```
 

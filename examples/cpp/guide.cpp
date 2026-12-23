@@ -1425,18 +1425,20 @@ static void think(ponko::ctx& ctx) {
 // ANCHOR_END: turns
 
 // ANCHOR: smooth_motion
-struct Walker { float speed; };
+struct Lift { float speed; };
 
-static void add_walker(ponko::ctx& ctx) {
-    const auto e = ctx.world().spawn(Walker{200}, ponko::transform2d_at({0, 0}));
+static void add_lift(ponko::ctx& ctx) {
+    const auto e = ctx.world().spawn(Lift{200}, ponko::transform_at({0, 0}));
     ctx.world().set_smooth_motion(e);
 }
 // ANCHOR_END: smooth_motion
 
 static void smooth_motion_runs() {
     ponko::game("Walk", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
-        add_walker(ctx);
-        ctx.world().each([&](ponko::entity e, Walker&) { if (!ctx.world().smooth_motion(e)) std::abort(); });
+        add_lift(ctx);
+        ponko::entity lift = 0;
+        ctx.world().each([&](ponko::entity e, Lift&) { lift = e; });
+        if (!ctx.world().smooth_motion(lift)) std::abort();
     });
 }
 
@@ -5595,9 +5597,14 @@ static void spawn_players(ponko::ctx& ctx) {
     }
 }
 // ANCHOR_END: replication_prefab
+struct CrabWalker { float speed, heading; };   // the prefab's "Walker"
 static void replicated_prefabs() {
     ponko::game game("Prefabs", 1, 1);
-    game.setup([](ponko::ctx& ctx) { declare_replication(ctx); declare_prefabs(ctx); });
+    game.setup([](ponko::ctx& ctx) {
+        ctx.world().reflect<CrabWalker>("Walker", {ponko::field("speed", &CrabWalker::speed), ponko::field("heading", &CrabWalker::heading)});
+        declare_replication(ctx);
+        declare_prefabs(ctx);
+    });
     game.sim_system(spawn_players);
     game.run_headless(3);
 }
@@ -5943,11 +5950,11 @@ int main() {
     ponko::game("sound guide", 1, 1).run_headless(0, [](ponko::ctx& ctx) {
         sound3d(ctx);
         {
-            car driven{ctx.world().spawn(ponko::transform3d_at({3, 0, 0})), true};
+            car driven{ctx.world().spawn(ponko::transform3d_at({3, 0, 0})), true, 0.5f};
             const std::vector<float> quiet(100);
             ctx.set_audio_source3d(driven.id, ctx.create_sound(1000, quiet.data(), quiet.size()));
             engine_sound(ctx, driven);
-            if (driven.inside <= 0) std::abort();
+            if (driven.inside < 0.5f) std::abort();
         }
         float silence[16] = {};
         buses_and_effects(ctx, ctx.create_sound(44100, silence, 16));

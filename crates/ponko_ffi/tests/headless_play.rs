@@ -236,7 +236,10 @@ fn the_camera_fits_a_field_into_the_window() {
         max: v2(right, bottom),
     };
     with_ctx(|ctx| unsafe {
-        let mut camera = PonkoCamera::default();
+        let mut camera = PonkoCamera {
+            position: v2(0.0, 0.0),
+            zoom: 1.0,
+        };
         let field = rect(0.0, 0.0, 100.0, 300.0);
         assert_eq!(ponko_ctx_camera_fit(ctx, field, rect(0.0, 0.0, 800.0, 600.0)), PONKO_OK);
         assert_eq!(ponko_ctx_camera(ctx, &mut camera), PONKO_OK);
@@ -590,8 +593,6 @@ fn c_ldtk_spawns_at_the_world_offset_and_maps_fields_to_native_components() {
             prefab_count: 0,
             solid: null(),
             solid_count: 0,
-            one_way: null(),
-            one_way_count: 0,
             level: c"hub-room".as_ptr(),
             no_colliders: false,
             z: 0.,
