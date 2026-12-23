@@ -3334,9 +3334,12 @@ impl Ctx {
         self.world
             .query::<(ponko_ecs::Entity, &super::Animator, &super::CharacterAnimator)>()
             .for_each(|(e, ..)| {
-                panic!(
-                    "{e:?} has an Animator and a CharacterAnimator, and both pose its skeleton: remove the Animator to play clips by name, or the CharacterAnimator to use the graph"
-                )
+                // Said, not a panic: a level file or the editor can put a
+                // CharacterAnimator on an entity the game animates itself.
+                static TOLD: std::sync::Once = std::sync::Once::new();
+                TOLD.call_once(|| eprintln!(
+                    "ponko: {e:?} has an Animator and a CharacterAnimator, and both pose its skeleton: remove the Animator to play clips by name, or the CharacterAnimator to use the graph"
+                ));
             });
         self.advance_animators(self.time.dt());
         super::gltf_motion::frame(self);

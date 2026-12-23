@@ -205,6 +205,7 @@ pub use chart::{UiChartKind, UiChartOptions};
 pub use color_picker::{UiColorPickerOptions, UiColorPickerParts};
 pub use immediate::{UiImmediate, UiImmediateFrame};
 pub use navigation::{UiDirection, UiHeldInput, UiNavigation};
+pub(crate) use retained::UiUsed;
 pub use retained::{ScreenMode, Ui, UiEvent, UiId, UiInput, UiPaint, UiWidget};
 pub use table::{UiColumn, UiSortDirection, UiTableOptions};
 pub use toast::{ToastBuilder, ToastKind, ToastPlace};

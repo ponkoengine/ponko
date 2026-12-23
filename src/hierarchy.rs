@@ -704,6 +704,22 @@ fn list(world: &mut World, parent: Entity, child: Entity) {
     }
 }
 
+/// Whether `e` is `whole` or a part attached to it.
+#[cfg(any(feature = "physics", feature = "physics3d"))]
+pub(crate) fn hangs_off(world: &World, mut e: Entity, whole: Entity) -> bool {
+    // Links may loop until the hierarchy is next brought up to date.
+    for _ in 0..32 {
+        if e == whole {
+            return true;
+        }
+        match WorldHierarchy::parent(world, e) {
+            Some(parent) => e = parent,
+            None => return false,
+        }
+    }
+    false
+}
+
 /// Lists each of `entities` that hangs off another entity with its parent's
 /// children, in the order given, after those already listed.
 pub(crate) fn list_in_order(world: &mut World, entities: impl Iterator<Item = Entity>) {
