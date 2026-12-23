@@ -112,17 +112,34 @@ pub struct Storage {
     spare: Arc<Mutex<Option<WorldCapture>>>,
     /// Large state saved beside the world by region saves.
     sections: regions::Sections,
-    /// The game's simulation tick, for the saves; None outside a game.
-    pub(crate) sim_tick: Option<u64>,
+    /// What the saves hold beside the world.
+    pub(crate) beside: Beside,
 }
 
 /// A slot save's simulation tick, beside the world's `"entities"`.
 const SIM_TICK: &str = "sim_tick";
+/// Whose each thing is, in a game that is played together.
+pub(crate) const MULTIPLAYER: &str = "multiplayer";
 
-/// Notes the clock in a world save.
-fn put_sim_tick(save: &mut serde_json::Value, tick: Option<u64>) {
-    if let Some(tick) = tick {
-        save[SIM_TICK] = tick.into();
+/// What a slot save holds beside the world.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Beside {
+    /// The game's simulation tick; None outside a game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) sim_tick: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    multiplayer: Option<serde_json::Value>,
+}
+
+impl Beside {
+    /// Notes it in a world save.
+    fn put(self, save: &mut serde_json::Value) {
+        if let Some(tick) = self.sim_tick {
+            save[SIM_TICK] = tick.into();
+        }
+        if let Some(players) = self.multiplayer {
+            save[MULTIPLAYER] = players;
+        }
     }
 }
 
@@ -217,7 +234,7 @@ impl Storage {
             scratch: Mutex::default(),
             spare: Arc::default(),
             sections: regions::Sections::default(),
-            sim_tick: None,
+            beside: Beside::default(),
         }
     }
 
@@ -586,7 +603,7 @@ impl Storage {
     pub(crate) fn save_world(&mut self, world: &ponko_ecs::World, slot: &str) -> Result<(), Error> {
         let (file, other) = self.slot_files(slot)?;
         let mut save = crate::reflect::WorldReflect::save(world)?;
-        put_sim_tick(&mut save, self.sim_tick);
+        self.beside.clone().put(&mut save);
         let folder = regions::folder_of_file(&file);
         self.queue.wait_for(|n| n == file || n == other || n == folder);
         self.backend.write_slot(&file, &other, &self.format.encode(&save))
@@ -604,7 +621,7 @@ impl Storage {
         }
         let mut capture = lock_spare(&self.spare).take().unwrap_or_default();
         capture.capture(world);
-        let (format, backend, tick) = (self.format, self.backend.clone(), self.sim_tick);
+        let (format, backend, beside) = (self.format, self.backend.clone(), self.beside.clone());
         let folder = regions::folder_of_file(&file);
         let ticket = self.queue.ticket(vec![file.clone(), other.clone(), folder]);
         let spare = Arc::clone(&self.spare);
@@ -613,7 +630,7 @@ impl Storage {
         Ok(Job::spawn_on_web_page(move || {
             let mut save = capture.save();
             if let Ok(save) = &mut save {
-                put_sim_tick(save, tick);
+                beside.put(save);
             }
             *lock_spare(&spare) = Some(capture);
             // The save is freed here too, not on the game's thread.
@@ -777,6 +794,7 @@ impl crate::ctx::Ctx {
     /// a save is never missing something silently. The slot keeps what it
     /// had on any error.
     pub fn save_world(&mut self, slot: &str) -> Result<(), Error> {
+        self.storage.beside.multiplayer = self.multiplayer_save();
         self.storage.save_world(&self.world, slot)
     }
 
@@ -828,6 +846,7 @@ impl crate::ctx::Ctx {
     /// name, [`ErrorKind::Unsupported`] when storage is off. The job's result
     /// has the other errors of [`save_world`](Self::save_world).
     pub fn save_world_in_background(&mut self, slot: &str) -> Result<Job<Result<(), Error>>, Error> {
+        self.storage.beside.multiplayer = self.multiplayer_save();
         self.storage.save_world_in_background(&self.world, slot)
     }
 
@@ -877,6 +896,7 @@ impl crate::ctx::Ctx {
     /// name, [`ErrorKind::Unsupported`] when storage is off. The job's
     /// result has the other errors of [`save_world`](Self::save_world).
     pub fn save_world_by_region(&mut self, slot: &str) -> Result<Job<Result<RegionSaveStats, Error>>, Error> {
+        self.storage.beside.multiplayer = self.multiplayer_save();
         self.storage.save_world_by_region(&self.world, slot)
     }
 
@@ -893,11 +913,20 @@ impl crate::ctx::Ctx {
     /// lockstep session is connecting or running: the other peers don't have
     /// the file.
     ///
+    /// In a game with [replication](crate::net::Replication) the server loads
+    /// it and takes the others along: to the shared level it was made in,
+    /// with its shared things as they were, and each player who is in the
+    /// save by name has the character they had. A character whose player
+    /// isn't in the game is [`Disabled`](crate::hierarchy::Disabled) until they
+    /// join. [`SpawnPlayer`](crate::net::SpawnPlayer) comes for everyone who has
+    /// none. The guide's "Go on from a save" has more.
+    ///
     /// # Errors
     ///
     /// [`ErrorKind::NotFound`] if there is no such slot, [`ErrorKind::Json`]
     /// if it isn't a world save, the error of an asset it names,
-    /// [`ErrorKind::Unsupported`] when storage is off or a session runs. The
+    /// [`ErrorKind::Unsupported`] when storage is off or a lockstep session
+    /// runs, [`ErrorKind::Invalid`] on a machine that isn't the server. The
     /// world is unchanged then.
     pub fn load_world(&mut self, slot: &str) -> Result<(), Error> {
         let (file, other) = self.storage.slot_files(slot)?;
@@ -936,7 +965,7 @@ impl crate::ctx::Ctx {
     /// Replaces the world with `save`, read from slot `slot`'s file `name`.
     fn load_single_world(&mut self, slot: &str, name: &str, save: &serde_json::Value) -> Result<(), Error> {
         let which = format!("save slot {slot:?} ({name})");
-        self.replace_world(save).map_err(|e| {
+        self.go_on_from(save).map_err(|e| {
             if e.kind() == ErrorKind::Unsupported {
                 Error::new(
                     ErrorKind::Unsupported,
@@ -980,7 +1009,7 @@ impl crate::ctx::Ctx {
                 ));
             }
         }
-        self.replace_world(&loaded.save).map_err(|e| e.context(&which))?;
+        self.go_on_from(&loaded.save).map_err(|e| e.context(&which))?;
         self.resume_clock(&loaded.save);
         let sections = self.storage.sections.clone();
         for (name, bytes) in &loaded.sections {

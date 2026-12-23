@@ -168,6 +168,11 @@ pub struct MeshSkin {
     pub animations: Vec<SkinAnimation>,
     /// Skeleton nodes, including non-bone ancestors.
     pub nodes: Vec<SkinNode>,
+    /// Where the mesh's object is in its model: the column-major matrix from
+    /// its space to the model's, in which the character stands with +Y up
+    /// and faces +Z. `None`: they are the same. Blender's FBX files turn and
+    /// scale the object, and humanoid clips need the model's directions.
+    pub to_model: Option<[f32; 16]>,
     /// Node indices in the order used by vertex influences.
     pub joints: Vec<usize>,
     /// Inverse bind matrices in joint order.
@@ -176,6 +181,27 @@ pub struct MeshSkin {
     pub indices: Vec<[u16; 4]>,
     /// Four normalized weights per vertex.
     pub weights: Vec<[f32; 4]>,
+}
+
+impl MeshSkin {
+    /// One joint, `Root`, that carries all of a mesh of `vertices`: for a
+    /// mesh whose blend shapes a clip moves, but no bones.
+    pub(crate) fn one_joint(vertices: usize) -> Self {
+        let still = glam::Mat4::IDENTITY.to_cols_array();
+        Self {
+            nodes: vec![SkinNode {
+                name: "Root".into(),
+                parent: None,
+                matrix: still,
+            }],
+            root: Some(0),
+            joints: vec![0],
+            inverse_binds: vec![still],
+            indices: vec![[0; 4]; vertices],
+            weights: vec![[1.0, 0.0, 0.0, 0.0]; vertices],
+            ..Default::default()
+        }
+    }
 }
 
 /// A sampled local-pose clip in Unity coordinates.

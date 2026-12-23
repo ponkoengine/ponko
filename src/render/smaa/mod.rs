@@ -18,6 +18,7 @@ struct BindGroupLayouts {
     blend_weight_bind_group_layout: wgpu::BindGroupLayout,
     neighborhood_blending_bind_group_layout: wgpu::BindGroupLayout,
 }
+#[derive(Clone)]
 struct Pipelines {
     edge_detect: wgpu::RenderPipeline,
     blend_weight: wgpu::RenderPipeline,
@@ -525,35 +526,50 @@ impl BindGroups {
     }
 }
 
+/// What SMAA needs whatever the size of the picture: its shaders, compiled,
+/// and its lookup textures. Making it takes 10 ms and more, so a renderer
+/// makes it once and every size and view shares it.
+pub(super) struct SmaaPasses {
+    layouts: BindGroupLayouts,
+    pipelines: Pipelines,
+    resources: Resources,
+    format: wgpu::TextureFormat,
+}
+impl SmaaPasses {
+    /// The passes, writing pictures of `format`.
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        let layouts = BindGroupLayouts::new(device);
+        Self {
+            pipelines: Pipelines::new(device, format, &layouts),
+            resources: Resources::new(device, queue),
+            layouts,
+            format,
+        }
+    }
+    /// Counts the lookup textures as other memory (see `memory.rs`).
+    pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
+        use crate::render::memory::MemoryClass as C;
+        t.texture(C::Other, "smaa area lookup", &self.resources.area_texture);
+        t.texture(C::Other, "smaa search lookup", &self.resources.search_texture);
+    }
+}
+
+/// SMAA for one picture of one size.
 pub(super) struct Smaa {
     pipelines: Pipelines,
-    /// Kept for the GPU memory report: the bind groups hold its textures.
-    resources: Resources,
     targets: Targets,
     groups: BindGroups,
 }
 impl Smaa {
-    pub fn new(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        width: u32,
-        height: u32,
-        format: wgpu::TextureFormat,
-    ) -> Self {
-        let layouts = BindGroupLayouts::new(device);
-        let pipelines = Pipelines::new(device, format, &layouts);
-        let resources = Resources::new(device, queue);
-        let targets = Targets::new(device, width, height, format);
-        let groups = BindGroups::new(device, &layouts, &resources, &targets);
+    pub fn new(device: &wgpu::Device, passes: &SmaaPasses, width: u32, height: u32) -> Self {
+        let targets = Targets::new(device, width, height, passes.format);
         Self {
-            pipelines,
-            resources,
+            pipelines: passes.pipelines.clone(),
+            groups: BindGroups::new(device, &passes.layouts, &passes.resources, &targets),
             targets,
-            groups,
         }
     }
-    /// Counts its targets as frame targets and its lookup textures as
-    /// other memory (see `memory.rs`).
+    /// Counts its targets as frame targets (see `memory.rs`).
     pub fn tally_memory(&self, t: &mut crate::render::memory::MemoryTally) {
         use crate::render::memory::MemoryClass as C;
         let targets = &self.targets;
@@ -565,8 +581,10 @@ impl Smaa {
             t.view(C::FrameTargets, label, view);
         }
         t.buffer(C::Other, "smaa uniforms", &targets.rt_uniforms);
-        t.texture(C::Other, "smaa area lookup", &self.resources.area_texture);
-        t.texture(C::Other, "smaa search lookup", &self.resources.search_texture);
+    }
+    #[cfg(test)]
+    pub fn first_pipeline(&self) -> wgpu::RenderPipeline {
+        self.pipelines.edge_detect.clone()
     }
     pub fn input(&self) -> &wgpu::TextureView {
         &self.targets.color_target

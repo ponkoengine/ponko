@@ -1223,11 +1223,12 @@ unsafe fn physics_update(
     f: PonkoQueryFilterEx,
     dt: f32,
 ) -> Result<(), Failure> {
-    use ponko::d3::{CollisionGroups, QueryFilter};
-    let mut filter = QueryFilter::default();
-    filter.exclude = f.exclude.then(|| ponko_ecs::Entity::from_bits(f.exclude_entity));
-    filter.groups = CollisionGroups::new(f.groups.memberships, f.groups.filter);
-    filter.sensors = f.sensors;
+    use ponko::d3::QueryFilter;
+    let filter = QueryFilter {
+        exclude: f.exclude.then(|| ponko_ecs::Entity::from_bits(f.exclude_entity)),
+        layers: crate::collision_layers::seen_from_c(f.groups),
+        sensors: f.sensors,
+    };
     // SAFETY: forwarded caller contract.
     unsafe {
         crate::ctx::camera3d_with_physics(ctx, |camera, physics| {

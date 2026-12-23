@@ -190,10 +190,10 @@ struct Manifest {
     /// be there.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     replaces: Vec<String>,
-    /// The simulation tick at the save. Here and not in the regions' files,
-    /// which don't change when only the clock does.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    sim_tick: Option<u64>,
+    /// The clock and the players at the save. Here and not in the regions'
+    /// files, which don't change when only these do.
+    #[serde(flatten)]
+    beside: super::Beside,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -252,7 +252,7 @@ struct RegionSave {
     /// The slot's single files (`saves/<slot>.json` and `.save`), older
     /// than the region save once it is written.
     singles: [String; 2],
-    sim_tick: Option<u64>,
+    beside: super::Beside,
     /// Tests: fail after writing this many files, as a crash would.
     crash_after: Option<usize>,
 }
@@ -264,7 +264,7 @@ fn write_files(whole: &Value, work: RegionSave) -> Result<RegionSaveStats, Error
         backend,
         folder,
         singles,
-        sim_tick,
+        beside,
         crash_after,
     } = work;
     let (backend, folder) = (&backend, folder.as_str());
@@ -295,7 +295,7 @@ fn write_files(whole: &Value, work: RegionSave) -> Result<RegionSaveStats, Error
         regions: Vec::with_capacity(by_region.len()),
         sections: Vec::with_capacity(sections.len()),
         replaces: Vec::new(),
-        sim_tick,
+        beside,
     };
     for (key, entities) in by_region {
         let count = entities.len();
@@ -443,7 +443,7 @@ fn read_files(storage: &Storage, slot: &str) -> Result<Loaded, Error> {
     })?;
     entities.sort_by_key(|e| e["entity"].as_u64());
     save["entities"] = Value::Array(entities);
-    super::put_sim_tick(&mut save, manifest.sim_tick);
+    manifest.beside.put(&mut save);
     let mut sections = Vec::with_capacity(manifest.sections.len());
     for entry in manifest.sections {
         let name = format!("{folder}{}", entry.file);
@@ -499,7 +499,7 @@ pub(super) fn start(
         backend: storage.backend.clone(),
         singles: singles.clone(),
         folder: folder.clone(),
-        sim_tick: storage.sim_tick,
+        beside: storage.beside.clone(),
         crash_after,
     };
     let [a, b] = singles;

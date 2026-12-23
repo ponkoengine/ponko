@@ -5,7 +5,8 @@ use rapier3d::control::{CharacterAutostep, CharacterCollision, CharacterLength, 
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
-use super::{CollisionGroups, LinkKind, Physics3D, from_rp, to_rp};
+use super::{LinkKind, Physics3D, from_rp, groups_to_rp, to_rp};
+use crate::collision::{CollisionLayer, CollisionLayers};
 use glam::Vec3;
 use ponko_ecs::{Component, Entity, World};
 
@@ -59,8 +60,8 @@ pub struct Character3D {
     /// 1 falls by the world's gravity, 0 floats.
     #[field(range = 0.0..=4.0)]
     pub gravity_scale: f32,
-    /// Which colliders it touches.
-    pub groups: CollisionGroups,
+    /// What it is: the layer it is on (`"player"`), as a collider's.
+    pub layer: CollisionLayer,
     /// Meters per second. Yours to set; the step adds gravity and clears
     /// the fall on landing and on hitting a ceiling.
     #[field(unit = "m/s")]
@@ -95,10 +96,23 @@ impl Character3D {
             snap_distance: 0.3,
             push_mass: 80.0,
             gravity_scale: 1.0,
-            groups: CollisionGroups::ALL,
+            layer: CollisionLayer::default(),
             velocity: Vec3::ZERO,
             grounded: false,
         }
+    }
+
+    /// On this [collision layer](crate::collision::CollisionLayers), which
+    /// decides what it stands on and bumps into.
+    ///
+    /// ```
+    /// let hero = ponko::d3::Character::new(1.8, 0.3).layer("player");
+    /// assert_eq!(hero.layer.name(), Some("player"));
+    /// ```
+    #[must_use]
+    pub fn layer(mut self, layer: impl Into<CollisionLayer>) -> Self {
+        self.layer = layer.into();
+        self
     }
 }
 
@@ -107,7 +121,7 @@ impl Character3D {
 pub(super) struct Capsule {
     radius: f32,
     half_height: f32,
-    groups: CollisionGroups,
+    pub(super) layer: CollisionLayer,
 }
 
 /// The gap kept between a character and the ground or walls.
@@ -119,7 +133,7 @@ impl Capsule {
         Self {
             radius,
             half_height: (c.height * 0.5 - radius).max(0.0),
-            groups: c.groups,
+            layer: c.layer,
         }
     }
     fn center(self) -> f32 {
@@ -128,10 +142,10 @@ impl Capsule {
     fn shape(self) -> rp::Capsule {
         rp::Capsule::new_y(self.half_height, self.radius)
     }
-    pub(super) fn collider(self, e: Entity) -> rp::Collider {
+    pub(super) fn collider(self, e: Entity, layers: &CollisionLayers) -> rp::Collider {
         rp::ColliderBuilder::new(rp::SharedShape::new(self.shape()))
             .translation(rp::Vector::new(0.0, self.center(), 0.0))
-            .collision_groups(self.groups.to_rp())
+            .collision_groups(groups_to_rp(layers.groups(self.layer)))
             // Two characters that bump into each other are reported. Not
             // the ground and walls: they would be, on every landing.
             .active_collision_types(rp::ActiveCollisionTypes::default() | rp::ActiveCollisionTypes::KINEMATIC_KINEMATIC)
@@ -257,7 +271,7 @@ fn plan_from(
     let desired = velocity * dt;
     let shape = capsule.shape();
     let center = rp::Pose::from_translation(to_rp(feet + up * capsule.center()));
-    let filter_groups = capsule.groups.to_rp();
+    let filter_groups = groups_to_rp(physics.layers.groups(capsule.layer));
     let mut filter = rp::QueryFilter::default().exclude_sensors().groups(filter_groups);
     if let Some(body) = body {
         filter = filter.exclude_rigid_body(body);

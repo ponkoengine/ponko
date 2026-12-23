@@ -2512,21 +2512,12 @@
       "description": "a collider made from the node's mesh, or from the shapes of its children",
       "enum": ["box", "sphere", "capsule", "hull", "trimesh", "children"]
     },
-    "collides_with": {
-      "anyOf": [
-        { "maximum": 31, "minimum": 0, "type": "integer" },
-        { "items": { "maximum": 31, "minimum": 0, "type": "integer" }, "type": "array" },
-        { "type": "string" }
-      ],
-      "description": "collision groups (0 to 31) the collider touches"
-    },
-    "collision_layers": {
-      "anyOf": [
-        { "maximum": 31, "minimum": 0, "type": "integer" },
-        { "items": { "maximum": 31, "minimum": 0, "type": "integer" }, "type": "array" },
-        { "type": "string" }
-      ],
-      "description": "collision groups (0 to 31) the collider is in"
+    "collision_layer": {
+      "description": "what the collider is, by the name of its collision layer",
+      "enum": ["default"],
+      "format": "collision-layer",
+      "minLength": 1,
+      "type": "string"
     },
     "hidden": {
       "anyOf": [{ "type": "boolean" }, { "enum": [0, 1] }],

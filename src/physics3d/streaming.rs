@@ -7,7 +7,8 @@ use rapier3d::parry::utils::Array2;
 use rapier3d::prelude as rp;
 use serde::{Deserialize, Serialize};
 
-use super::{CollisionGroups, CollisionMesh, Physics3D, Pose, Shape3D, from_rp, pose_to_rp, to_rp};
+use super::{CollisionMesh, Physics3D, Pose, Shape3D, from_rp, pose_to_rp, to_rp};
+use crate::collision::CollisionLayer;
 use crate::d3::Transform as Transform3D;
 use glam::{Quat, Vec2, Vec3};
 use ponko_ecs::{Component, Entity, World};
@@ -44,7 +45,7 @@ impl std::fmt::Debug for CollisionMeshData {
 impl CollisionMeshData {
     /// Several primitive shapes as one collider. Each part gives a local
     /// offset, local rotation and sphere, cuboid or capsule. All parts
-    /// share the collider's material and collision groups. Returns `None`
+    /// share the collider's material and collision layer. Returns `None`
     /// for an empty list, a mesh part or a part without finite bounds.
     /// Register the result with [`Physics3D::add_mesh`] and attach it with
     /// [`Collider3D::mesh`](super::Collider3D::mesh). Set each primitive's
@@ -283,8 +284,9 @@ pub struct TerrainCollider {
     /// Bounciness: 0 none (the default), 1 keeps all its speed.
     #[field(range = 0.0..=1.0)]
     pub restitution: f32,
-    /// Which colliders it touches. Default all.
-    pub groups: CollisionGroups,
+    /// What it is: the layer it is on, as a collider's.
+    #[serde(default)]
+    pub layer: CollisionLayer,
 }
 
 impl TerrainCollider {
@@ -302,7 +304,7 @@ impl TerrainCollider {
             mesh,
             friction: 0.5,
             restitution: 0.0,
-            groups: CollisionGroups::ALL,
+            layer: CollisionLayer::default(),
         }
     }
     /// With this friction.
@@ -315,10 +317,15 @@ impl TerrainCollider {
     pub fn restitution(self, restitution: f32) -> Self {
         Self { restitution, ..self }
     }
-    /// In these collision groups.
+    /// On the layer with this name (or with these
+    /// [`CollisionGroups`](crate::collision::CollisionGroups)), as
+    /// [`Collider3D::layer`](super::Collider3D::layer).
     #[must_use]
-    pub fn groups(self, groups: CollisionGroups) -> Self {
-        Self { groups, ..self }
+    pub fn layer(self, layer: impl Into<CollisionLayer>) -> Self {
+        Self {
+            layer: layer.into(),
+            ..self
+        }
     }
 }
 
@@ -328,7 +335,7 @@ pub(super) type TerrainRebuild = Box<dyn Fn(&World, Entity) -> Option<CollisionM
 impl Physics3D {
     /// Makes terrain tiles solid again after a world load. A saved world
     /// keeps each [`TerrainCollider`] (its friction, restitution and
-    /// groups) but not its heightfield, which was made in code: after
+    /// layer) but not its heightfield, which was made in code: after
     /// [`Ctx::load_world`](crate::ctx::Ctx::load_world) or
     /// [`load_scene`](crate::ctx::Ctx::load_scene), `rebuild` is called with
     /// the loaded world and each tile whose collider has no mesh, and the
