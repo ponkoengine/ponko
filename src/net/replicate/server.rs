@@ -53,6 +53,9 @@ const MAX_REMEMBER_SECONDS: f64 = 10.0;
 /// Packets remembered at most (9 MB of state on their way to one client).
 /// With that many, nothing is sent until some are acknowledged.
 const MAX_REMEMBERED: usize = 8192;
+/// Acknowledgements of forgotten packets at most this many ticks apart come
+/// from a link that is slow, not from one that was cut.
+const LATE_ACKS_APART: u64 = 30;
 /// Forgotten packets of which a late acknowledgement is still noticed.
 const MAX_FORGOTTEN: usize = 1024;
 
@@ -198,6 +201,8 @@ pub(crate) struct Conn {
     /// Smoothed round trip in ticks, and its mean deviation (as TCP's
     /// RFC 6298), from the acknowledgements; `None` before the first.
     rtt: Option<(f32, f32)>,
+    /// The tick the last acknowledgement of a forgotten packet came.
+    late_ack: Option<u64>,
     /// The tick the newest acknowledged packet was sent: unacknowledged
     /// packets sent before it (by more than `reorder`) are lost.
     newest_acked: u64,
@@ -237,6 +242,7 @@ impl Conn {
             seen_from: Vec::new(),
             seen_at: 0,
             rtt: None,
+            late_ack: None,
             newest_acked: 0,
             reorder: 0,
             reorder_quiet: 0,
@@ -1249,11 +1255,15 @@ fn acknowledge(
     let first = conn.records.front().map_or(conn.next_seq, |r| r.seq);
     let Some(at) = number.checked_sub(first).map(|at| at as usize) else {
         if let Some(i) = conn.forgotten.iter().position(|f| f.0 == number) {
-            // Too late to be of use, but it says how long the way is, and
-            // so how long to remember packets.
+            // Too late to be of use, but one after the other they say how
+            // long the way is, and so how long to remember packets. A single
+            // one only says that nothing came through for a while.
             if let Some((_, sent)) = conn.forgotten.remove(i) {
                 conn.stats.acks_too_late += 1;
-                conn.sample_rtt(tick.saturating_sub(sent) as f32);
+                let last = conn.late_ack.replace(tick);
+                if last.is_some_and(|last| last < tick && tick - last <= LATE_ACKS_APART) {
+                    conn.sample_rtt(tick.saturating_sub(sent) as f32);
+                }
             }
         }
         return;
