@@ -472,3 +472,28 @@ fn the_market_example_sorts_its_goods_and_fills_the_shown_rows() {
     // The prices got a value each frame.
     assert!(ui.series_len(m.prices, 0).unwrap() >= 4);
 }
+
+#[test]
+fn a_table_that_grows_takes_what_its_siblings_leave_and_stays_that_tall() {
+    for layout in [UiLayout::auto().grow(1.0), UiLayout::fill()] {
+        let mut ui = Ui::default();
+        let root = ui.root().layout(UiLayout::fill()).id();
+        let table = ui
+            .table(root, [UiColumn::new("City").with_flex(1.0)])
+            .layout(layout)
+            .id();
+        ui.set_table_len(table, 100_000);
+        let below = ui.panel(root).layout(UiLayout::row(120.0)).id();
+        ui.push_modeless(root);
+        idle(&mut ui);
+        idle(&mut ui);
+        let seen = |ui: &Ui| (ui.rect(table).unwrap(), ui.rect(below).unwrap(), ui.table_shown(table));
+        let early = seen(&ui);
+        assert_eq!(early.0.size().y, VIEW.y - 120.0);
+        assert_eq!(early.1.max.y, VIEW.y);
+        for _ in 0..600 {
+            idle(&mut ui);
+        }
+        assert_eq!(seen(&ui), early);
+    }
+}
