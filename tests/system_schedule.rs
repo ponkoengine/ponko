@@ -1128,7 +1128,7 @@ mod lockstep {
             });
         let desync = world.resource::<Option<Desync>>().clone();
         let burned = world.resource::<Score>().0;
-        (world.save(), desync, burned, world.len())
+        (world.save().unwrap(), desync, burned, world.len())
     }
 
     /// Runs two peers over loopback, each with its own mode.

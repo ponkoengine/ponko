@@ -27,8 +27,53 @@ impl Drop for Remove {
     }
 }
 
+/// Panics if `program` names the home folder this test runs in, or the
+/// engine checkout: a download would tell players who built it.
+fn assert_names_no_private_folder(program: &Path) {
+    let bytes = std::fs::read(program).unwrap();
+    let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap();
+    for folder in [PathBuf::from(home), workspace_root()] {
+        let folder = folder.to_str().unwrap().trim_start_matches(r"\\?\");
+        assert!(
+            !bytes.windows(folder.len()).any(|w| w == folder.as_bytes()),
+            "{} names {folder}",
+            program.display()
+        );
+    }
+    // Panic messages still say which file of which library.
+    let wgpu = b"/wgpu-core-";
+    assert!(bytes.windows(wgpu.len()).any(|w| w == wgpu), "no source files named");
+}
+
 #[test]
-#[ignore = "builds the engine in release (minutes); CI's template job runs it"]
+#[ignore = "builds the engine in release (minutes); the templates job of scripts/checks.yml runs it"]
+fn a_web_package_names_no_folder_of_the_machine_that_built_it() {
+    if Command::new("wasm-bindgen").arg("--version").output().is_err() {
+        eprintln!("skipped: no wasm-bindgen");
+        return;
+    }
+    let root = workspace_root();
+    let projects = std::env::temp_dir().join(format!("ponko-package-web-{}", std::process::id()));
+    std::fs::create_dir_all(&projects).unwrap();
+    let _projects = Remove(projects.clone());
+    let target =
+        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target/ponko-package-e2e"), PathBuf::from);
+    let ponko = |dir: &Path, args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_ponko"))
+            .current_dir(dir)
+            .args(args)
+            .env("CARGO_TARGET_DIR", &target)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    };
+    ponko(&projects, &["new", "web_game", "--path", root.to_str().unwrap()]);
+    ponko(&projects.join("web_game"), &["package", "--web"]);
+    assert_names_no_private_folder(&target.join("package/web-game-0.1.0-web/game_bg.wasm"));
+}
+
+#[test]
+#[ignore = "builds the engine in release (minutes); the templates job of scripts/checks.yml runs it"]
 fn a_fresh_project_packages_for_the_host_with_one_command() {
     let root = workspace_root();
     // Outside the workspace, so the project isn't taken for one of its members.
@@ -87,6 +132,11 @@ fn a_fresh_project_packages_for_the_host_with_one_command() {
     } else {
         folder.clone()
     };
+    assert_names_no_private_folder(&match label {
+        "macos" => folder.join("fresh_game.app/Contents/MacOS/fresh_game"),
+        "windows" => folder.join("fresh_game.exe"),
+        _ => folder.join("fresh_game"),
+    });
     // The assets ship in one pack, which the smoke run read them from.
     assert!(report.contains("in assets.pack"), "{report}");
     assert!(report.contains("assets cooked "), "the pack is cooked: {report}");

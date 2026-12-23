@@ -2352,11 +2352,34 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  # The `ponko new` templates (crates/ponko_cli/templates) against this
-  # engine: the CLI's unit tests, then each template generated with
-  # `--path .`, type-checked (the CLI's end-to-end test) and its own tests
-  # run. Linux only. Template builds also catch changes to the engine itself.
+  # Every `ponko new` template (crates/ponko_cli/templates) generated with
+  # `--path .` and type-checked with its tests: the templates are projects of
+  # their own, so no workspace build compiles them, and a change to the
+  # engine's API can break one unnoticed. A quick check, on every OS (minutes
+  # the first time, seconds with target/templates built). The `templates` job
+  # below also runs and packages them.
+  template-builds:
+    local-os: [Linux, macOS, Windows]
+    local-tags: [quick, test]
+    name: Every project template builds
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/templates
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install ALSA and udev headers (audio, gamepads)
+        local-skip: Install system headers before the run (see CONTRIBUTING.md).
+        run: sudo apt-get install -y libasound2-dev libudev-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Each template generated and checked against this engine
+        run: cargo test -p ponko_cli --test new -- --ignored
+
+  # The `ponko new` templates against this engine: the CLI's unit tests,
+  # then each template generated with `--path .`, type-checked (the CLI's
+  # end-to-end test) and its own tests run. Template builds also catch
+  # changes to the engine itself.
   templates:
+    local-os: [Linux, macOS]
     local-tags: [test]
     name: Project templates
     runs-on: ubuntu-latest
@@ -2385,7 +2408,7 @@ jobs:
         run: |
           cargo build -p ponko_cli
           cd "$RUNNER_TEMP"
-          for kind in 2d 3d headless server; do
+          for kind in 2d 3d headless server plugin; do
             "$CARGO_TARGET_DIR/debug/ponko" new "game-$kind" "--$kind" --path "$GITHUB_WORKSPACE"
             (cd "game-$kind" && cargo test)
           done

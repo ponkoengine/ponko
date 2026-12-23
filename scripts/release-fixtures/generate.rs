@@ -164,12 +164,29 @@ fn first_datagram(socket: &UdpSocket, mut drive: impl FnMut()) -> Vec<u8> {
     }
 }
 
+/// What `World::save` returns: the save itself up to 0.2, a `Result` after.
+trait Saved {
+    fn json(self) -> serde_json::Value;
+}
+
+impl Saved for serde_json::Value {
+    fn json(self) -> serde_json::Value {
+        self
+    }
+}
+
+impl<E: std::fmt::Debug> Saved for Result<serde_json::Value, E> {
+    fn json(self) -> serde_json::Value {
+        self.unwrap()
+    }
+}
+
 fn saves(dir: &Path) {
     let w = world();
-    let text = serde_json::to_string_pretty(&w.save()).unwrap() + "\n";
+    let text = serde_json::to_string_pretty(&w.save().json()).unwrap() + "\n";
     write(dir, "world.json", text.as_bytes());
     #[cfg(fixture_binary_save)]
-    write(dir, "world.save", &ponko::reflect::SaveFormat::Binary.encode(&w.save()));
+    write(dir, "world.save", &ponko::reflect::SaveFormat::Binary.encode(&w.save().json()));
 }
 
 /// `Assets::save_prefab` writes under the asset root; the script points

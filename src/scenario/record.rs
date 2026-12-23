@@ -2,7 +2,8 @@
 
 use super::InputScenario;
 use crate::actions::InputEvent;
-use crate::input::{Gamepad, GamepadInfo, ImeEvent, Input, Joystick, JoystickInfo};
+use crate::input::{Gamepad, GamepadInfo, ImeEvent, Input, Joystick, JoystickInfo, TouchPhase};
+use glam::Vec2;
 
 /// An input recording in progress: [`Input::start_recording`].
 #[derive(Debug, Clone)]
@@ -29,6 +30,23 @@ enum Recorded {
     JoystickConnected(Joystick, JoystickInfo),
 }
 
+/// The button, key or finger `event` turns on or off (as the event that
+/// turns it off), and which of the two.
+fn turned(event: &InputEvent) -> Option<(InputEvent, bool)> {
+    Some(match *event {
+        InputEvent::Key(key, down) => (InputEvent::Key(key, false), down),
+        InputEvent::Mouse(button, down) => (InputEvent::Mouse(button, false), down),
+        InputEvent::GamepadButton(pad, button, down) => (InputEvent::GamepadButton(pad, button, false), down),
+        InputEvent::JoystickButton(joystick, button, down) => {
+            (InputEvent::JoystickButton(joystick, button, false), down)
+        }
+        InputEvent::Touch { id, phase, .. } if phase != TouchPhase::Moved => {
+            (InputEvent::touch_end(id, Vec2::ZERO), phase == TouchPhase::Started)
+        }
+        _ => return None,
+    })
+}
+
 impl Recording {
     fn push(&mut self, event: InputEvent) {
         // Pointer moves and stick readings between two ticks: only the last
@@ -49,6 +67,53 @@ impl Recording {
             self.pending.pop();
         }
         self.pending.push(Recorded::Input(event));
+    }
+
+    /// The simulation is paused: takes out what the next tick won't see
+    /// ([`Input::end_frame`]), so the replay's doesn't either. That is a
+    /// button, key or finger that went down and up again (or up and down
+    /// again), the wheel and committed text.
+    fn paused(&mut self) {
+        if self.pending.is_empty() {
+            return;
+        }
+        let mut kept: Vec<Recorded> = Vec::with_capacity(self.pending.len());
+        for event in self.pending.drain(..) {
+            match &event {
+                Recorded::Input(InputEvent::MouseWheel(_)) | Recorded::Ime(ImeEvent::Commit(_)) => continue,
+                Recorded::Input(InputEvent::FocusLost) => kept.retain(|e| {
+                    !matches!(
+                        e,
+                        Recorded::Input(InputEvent::Key(_, true) | InputEvent::Mouse(_, true))
+                    )
+                }),
+                Recorded::Input(input) => {
+                    if let Some((control, down)) = turned(input)
+                        && let Some((at, was)) = kept.iter().enumerate().rev().find_map(|(i, e)| match e {
+                            Recorded::Input(e) => turned(e).filter(|t| t.0 == control).map(|t| (i, t.1)),
+                            _ => None,
+                        })
+                    {
+                        if was != down {
+                            kept.remove(at);
+                            // A finger's moves in between go with it.
+                            if let InputEvent::Touch { id, .. } = *input {
+                                let mut i = 0;
+                                kept.retain(|e| {
+                                    i += 1;
+                                    i <= at
+                                        || !matches!(e, Recorded::Input(InputEvent::Touch { id: other, .. }) if *other == id)
+                                });
+                            }
+                        }
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            kept.push(event);
+        }
+        self.pending = kept;
     }
 
     /// Stamps what is pending with simulation tick `sim_tick` (once tick 0
@@ -97,9 +162,9 @@ impl Input {
     /// Not recorded: text typed without an IME (`typed_text` comes from key
     /// events on the window, which records the keys), raw mouse motion for
     /// mouse-look, and rumble (an output). Motion readings and stick
-    /// positions between two ticks keep only the last. Edges (`key_pressed`) last a frame:
-    /// an event in a frame that runs no simulation tick reaches the next
-    /// tick as a held key, but in the replay as a fresh press.
+    /// positions between two ticks keep only the last. What is pressed and let
+    /// go again while the simulation is paused is not recorded: no tick
+    /// sees it.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -159,7 +224,7 @@ impl Input {
                     }
                 }
                 for (button, state) in state.buttons.iter().enumerate() {
-                    if state.down {
+                    if state.down() {
                         recording.push(InputEvent::JoystickButton(joystick, button, true));
                     }
                 }
@@ -234,6 +299,13 @@ impl Input {
     pub(crate) fn record_ime(&mut self, event: &ImeEvent) {
         if let Some(recording) = self.scenarios.recording.as_deref_mut() {
             recording.pending.push(Recorded::Ime(event.clone()));
+        }
+    }
+
+    /// A frame of a paused simulation ended.
+    pub(crate) fn recording_paused(&mut self) {
+        if let Some(recording) = self.scenarios.recording.as_deref_mut() {
+            recording.paused();
         }
     }
 

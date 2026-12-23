@@ -164,12 +164,27 @@ const RESERVED: &[&str] = &[
     "yield",
     "ponko",
     "serde",
+    "serde_json",
     "std",
     "core",
     "alloc",
     "test",
     "proc_macro",
 ];
+
+/// Folders Cargo makes beside a program in its build output: it refuses a
+/// program called that.
+const CARGO_FOLDERS: &[&str] = &["build", "deps", "examples", "incremental"];
+
+/// Whether Windows keeps `name` (lower case) for a device, so no folder or
+/// file can have it.
+fn is_windows_device(name: &str) -> bool {
+    let numbered = |prefix: &str| {
+        name.strip_prefix(prefix)
+            .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
+    };
+    matches!(name, "con" | "prn" | "aux" | "nul") || numbered("com") || numbered("lpt")
+}
 
 /// Checks a package name; returns the library (crate) name for it.
 pub fn crate_name(name: &str) -> Result<String, String> {
@@ -186,16 +201,22 @@ pub fn crate_name(name: &str) -> Result<String, String> {
         ));
     }
     let snake = name.replace('-', "_");
-    if RESERVED.contains(&snake.to_ascii_lowercase().as_str()) {
-        return Err(format!(
-            "`{name}` is reserved (a Rust keyword or a crate the project uses): pick another name"
-        ));
-    }
-    Ok(snake)
+    // Case doesn't matter: Windows and macOS folders ignore it.
+    let lower = snake.to_ascii_lowercase();
+    let why = if RESERVED.contains(&lower.as_str()) {
+        "is reserved (a Rust keyword or a crate the project uses)"
+    } else if CARGO_FOLDERS.contains(&lower.as_str()) {
+        "is reserved: Cargo refuses a program with the name of a folder in its build output"
+    } else if is_windows_device(&lower) {
+        "is reserved: Windows can't have a folder with that name"
+    } else {
+        return Ok(snake);
+    };
+    Err(format!("`{name}` {why}. Pick another name, such as `my-{name}`"))
 }
 
 /// A TOML basic string.
-fn toml_string(s: &str) -> String {
+pub fn toml_string(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {
@@ -450,9 +471,35 @@ mod tests {
         assert_eq!(crate_name("Game2").unwrap(), "Game2");
         assert!(crate_name("2game").unwrap_err().contains("starts with a letter"));
         assert!(crate_name("my game").unwrap_err().contains("not ` `"));
-        for reserved in ["fn", "ponko", "serde", "test", "self"] {
+        for reserved in ["fn", "ponko", "serde", "serde_json", "serde-json", "test", "self"] {
             assert!(crate_name(reserved).unwrap_err().contains("reserved"), "{reserved}");
         }
+    }
+
+    #[test]
+    fn names_cargo_or_windows_refuse_are_reserved_and_get_a_suggestion() {
+        // Cargo: "the binary target name `build` is forbidden, it conflicts
+        // with cargo's build directory names".
+        for name in ["build", "deps", "examples", "incremental", "Build"] {
+            let e = crate_name(name).unwrap_err();
+            assert!(e.contains("Cargo") && e.contains(&format!("`my-{name}`")), "{e}");
+        }
+        for name in ["con", "PRN", "aux", "nul", "com1", "lpt9"] {
+            let e = crate_name(name).unwrap_err();
+            assert!(e.contains("Windows") && e.contains(&format!("`my-{name}`")), "{e}");
+        }
+        for fine in ["my-build", "builder", "example", "console", "com10", "com", "lpt0"] {
+            assert!(crate_name(fine).is_ok(), "{fine}");
+        }
+        // Refused before anything is written.
+        let tmp = Temp::new("reserved");
+        let options = Options {
+            target: "games/build".into(),
+            kind: Kind::TwoD,
+            engine: Engine::Released,
+        };
+        assert!(generate(&options, &tmp.0).is_err());
+        assert_eq!(std::fs::read_dir(&tmp.0).unwrap().count(), 0, "nothing made");
     }
 
     #[test]

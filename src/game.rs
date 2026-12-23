@@ -1236,6 +1236,8 @@ impl crate::net::Runner for RollbackRunner<'_> {
         let again = tick < self.present;
         ctx.net.resimulating = again;
         ctx.audio.replaying = again;
+        // The presses since the last tick are the present tick's.
+        ctx.set_in_sim(true);
         self.exec.run_list(self.systems, 0, ctx, 0, Some(tick));
         ctx.set_sim_steps(1);
         ctx.world.return_idle_ids();
@@ -1260,11 +1262,10 @@ fn next_system_id() -> u32 {
 /// This frame's timing: the clock at the current sim speed (0 while
 /// paused), plus any single steps requested with `ctx.time.step()`.
 ///
-/// While an input scenario runs, a frame runs one tick at most. Pressed and
-/// released edges last for a frame, so in a frame with several ticks a
-/// scenario's key press would be "just pressed" in every one of them; a
-/// headless run has one tick per frame, and a windowed run of the same
-/// scenario has to see the same input.
+/// While an input scenario runs, a frame runs one tick at most: a scenario
+/// feeds by tick, and frame systems and the UI see one frame's input at a
+/// time. A headless run has one tick per frame, and a windowed run of the
+/// same scenario has to see the same input.
 ///
 /// - Steps that were asked for (a tool stepping a paused game) are never
 ///   lost: the ones that don't fit this frame stay queued for the next.
@@ -3591,6 +3592,7 @@ impl Game {
         ctx.net.begin_frame(now);
         ctx.frame_begin_services();
         self.begin_timings(ctx);
+        let (first_tick, paused) = (ctx.time.sim_tick(), ctx.effective_sim_speed() == 0.0);
         ctx.set_in_sim(true);
         for _ in 0..fixed_steps {
             // Lockstep: a tick waits for everyone's input; the frame goes on.
@@ -3620,6 +3622,9 @@ impl Game {
             .run_list(&mut self.draw_systems, 3, ctx, n_sim + n_frame + n_late, None);
         // Input the last system fed reaches the UI in this frame too.
         ctx.feed_ui_same_frame();
+        if ctx.time.sim_tick() == first_tick {
+            ctx.input.tick_skipped(paused, fixed_steps > 0, ctx.time.frame_dt());
+        }
         end_timings(ctx);
         let frame = self.systems.iter().chain(&self.late_systems).chain(&self.draw_systems);
         forget_seen_removals(ctx, self.sim_systems.iter().chain(frame));
@@ -3635,7 +3640,13 @@ impl Game {
         ctx.net
             .replication_begin_tick(&mut ctx.world, &mut ctx.events, tick, hz);
         let ticked = self.run_sim_list(ctx, tick);
-        ctx.scenario_end_tick(tick);
+        // A rollback session that waits for the others ran no new tick: its
+        // input stays for the one that comes.
+        if !ticked || ctx.time.sim_tick() > tick {
+            let checked = ctx.scenario_check_tick(tick);
+            ctx.end_tick_input(tick);
+            ctx.scenario_end_tick(checked);
+        }
         ctx.net.replication_end_tick(&mut ctx.world);
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
@@ -3690,6 +3701,7 @@ impl Game {
         let _ = session.advance(&mut runner);
         ctx.net.advancing = false;
         ctx.net.rollback = Some(session);
+        ctx.set_in_sim(true);
         true
     }
 
@@ -3723,6 +3735,11 @@ impl Game {
         ctx.net
             .replication_begin_tick(&mut ctx.world, &mut ctx.events, tick, hz);
         let ticked = self.run_sim_list(ctx, tick);
+        let ran = !ticked || ctx.time.sim_tick() > tick;
+        if ran {
+            // What the frame systems feed is the next tick's.
+            ctx.end_tick_input(tick);
+        }
         ctx.net.replication_end_tick(&mut ctx.world);
         ctx.net.lockstep.end_tick(&ctx.world, tick);
         if !ticked {
@@ -3745,7 +3762,10 @@ impl Game {
         // A window's frame localizes keyed UI text before drawing it; with no
         // drawing, do it here, so the scenario's checks see the drawn text.
         ctx.localize_ui();
-        ctx.scenario_end_tick(tick);
+        if ran {
+            let checked = ctx.scenario_check_tick(tick);
+            ctx.scenario_end_tick(checked);
+        }
     }
 
     /// Adds the closure a `setup` returned as the last frame system.
@@ -4886,6 +4906,8 @@ mod tests {
 mod barrier_tests;
 #[cfg(test)]
 mod batch_tests;
+#[cfg(test)]
+mod input_edge_tests;
 #[cfg(test)]
 mod phase_order_tests;
 #[cfg(test)]

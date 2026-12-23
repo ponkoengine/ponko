@@ -6,27 +6,28 @@
 
 use glam::Vec2;
 
-use super::{ButtonStates, GamepadButton, Input, Key, MAX_GAMEPADS, MouseButton};
+use super::since::Reader;
+use super::{Edges, GamepadButton, Input, Key, MAX_GAMEPADS, MouseButton};
 
 /// The frame's edges: pressed and released this frame, for every button
 /// the UI reads, plus the wheel and how much text was typed.
 #[derive(Debug, Clone)]
-pub(crate) struct Edges {
-    keys: ButtonStates<{ Key::COUNT }>,
-    mouse: ButtonStates<{ MouseButton::COUNT }>,
-    pads: [ButtonStates<{ GamepadButton::COUNT }>; MAX_GAMEPADS],
+pub(crate) struct Taken {
+    keys: Edges<{ Key::COUNT }>,
+    mouse: Edges<{ MouseButton::COUNT }>,
+    pads: [Edges<{ GamepadButton::COUNT }>; MAX_GAMEPADS],
     wheel: Vec2,
     text_len: usize,
     pointer_pressed: bool,
     pointer_released: bool,
 }
 
-impl Default for Edges {
+impl Default for Taken {
     fn default() -> Self {
         Self {
-            keys: ButtonStates::new(),
-            mouse: ButtonStates::new(),
-            pads: [const { ButtonStates::new() }; MAX_GAMEPADS],
+            keys: Edges::NONE,
+            mouse: Edges::NONE,
+            pads: [Edges::NONE; MAX_GAMEPADS],
             wheel: Vec2::ZERO,
             text_len: 0,
             pointer_pressed: false,
@@ -44,18 +45,19 @@ pub(crate) struct UiSeen {
     /// Input was fed since the UI last took it.
     pub(crate) fed: bool,
     /// The edges the UI took.
-    seen: Edges,
+    seen: Taken,
     /// The frame's edges while a same-frame pass sees only the new ones.
-    held_back: Edges,
+    held_back: Taken,
     /// The typed text the UI took, held back during a same-frame pass.
     text: String,
+    /// Who read the input before the same-frame pass.
+    reader: Reader,
 }
 
 /// Keeps in `now` the edges `seen` doesn't have, and returns them as
 /// they were.
-fn hide<const N: usize>(now: &mut ButtonStates<N>, seen: &ButtonStates<N>, back: &mut ButtonStates<N>) {
-    back.pressed = now.pressed;
-    back.released = now.released;
+fn hide<const N: usize>(now: &mut Edges<N>, seen: &Edges<N>, back: &mut Edges<N>) {
+    *back = *now;
     for i in 0..N {
         now.pressed[i] &= !seen.pressed[i];
         now.released[i] &= !seen.released[i];
@@ -68,16 +70,13 @@ impl Input {
     pub(crate) fn mark_ui_seen(&mut self) {
         let (pressed, released) = self.touch.pointer_edges();
         let s = &mut self.ui_seen.seen;
-        s.keys.pressed = self.keys.pressed;
-        s.keys.released = self.keys.released;
-        s.mouse.pressed = self.mouse.pressed;
-        s.mouse.released = self.mouse.released;
+        s.keys = self.keys.edges.frame;
+        s.mouse = self.mouse.edges.frame;
         for (seen, pad) in s.pads.iter_mut().zip(&self.pads) {
-            seen.pressed = pad.buttons.pressed;
-            seen.released = pad.buttons.released;
+            *seen = pad.buttons.edges.frame;
         }
-        s.wheel = self.mouse_wheel;
-        s.text_len = self.typed_text.len();
+        s.wheel = self.moved.frame.wheel;
+        s.text_len = self.typed_text.frame.len();
         s.pointer_pressed = pressed;
         s.pointer_released = released;
         self.ui_seen.marked = true;
@@ -98,22 +97,26 @@ impl Input {
 
     /// This frame's input from now until [`show_seen_edges`](Self::show_seen_edges)
     /// has only the edges the UI did not take yet: a press it saw is not
-    /// pressed again, the text it saw is not typed again.
+    /// pressed again, the text it saw is not typed again. The UI reads the
+    /// frame's input, also between two simulation systems.
     pub(crate) fn hide_seen_edges(&mut self) {
+        self.ui_seen.reader = self.reader;
+        self.set_reader(Reader::Frame);
         let UiSeen {
             seen, held_back, text, ..
         } = &mut self.ui_seen;
-        hide(&mut self.keys, &seen.keys, &mut held_back.keys);
-        hide(&mut self.mouse, &seen.mouse, &mut held_back.mouse);
+        hide(&mut self.keys.edges.frame, &seen.keys, &mut held_back.keys);
+        hide(&mut self.mouse.edges.frame, &seen.mouse, &mut held_back.mouse);
         for ((pad, seen), back) in self.pads.iter_mut().zip(&seen.pads).zip(&mut held_back.pads) {
-            hide(&mut pad.buttons, seen, back);
+            hide(&mut pad.buttons.edges.frame, seen, back);
         }
-        held_back.wheel = self.mouse_wheel;
-        self.mouse_wheel -= seen.wheel;
-        let typed = seen.text_len.min(self.typed_text.len());
+        let (wheel, typed_text) = (&mut self.moved.frame.wheel, &mut self.typed_text.frame);
+        held_back.wheel = *wheel;
+        *wheel -= seen.wheel;
+        let typed = seen.text_len.min(typed_text.len());
         text.clear();
-        text.push_str(&self.typed_text[..typed]);
-        self.typed_text.drain(..typed);
+        text.push_str(&typed_text[..typed]);
+        typed_text.drain(..typed);
         let (pressed, released) = self.touch.pointer_edges();
         held_back.pointer_pressed = pressed;
         held_back.pointer_released = released;
@@ -125,19 +128,17 @@ impl Input {
     /// the frame's input is whole again, and the UI has taken all of it.
     pub(crate) fn show_seen_edges(&mut self) {
         let UiSeen { held_back, text, .. } = &mut self.ui_seen;
-        self.keys.pressed = held_back.keys.pressed;
-        self.keys.released = held_back.keys.released;
-        self.mouse.pressed = held_back.mouse.pressed;
-        self.mouse.released = held_back.mouse.released;
+        self.keys.edges.frame = held_back.keys;
+        self.mouse.edges.frame = held_back.mouse;
         for (pad, back) in self.pads.iter_mut().zip(&held_back.pads) {
-            pad.buttons.pressed = back.pressed;
-            pad.buttons.released = back.released;
+            pad.buttons.edges.frame = *back;
         }
-        self.mouse_wheel = held_back.wheel;
-        self.typed_text.insert_str(0, text);
+        self.moved.frame.wheel = held_back.wheel;
+        self.typed_text.frame.insert_str(0, text);
         self.touch
             .set_pointer_edges(held_back.pointer_pressed, held_back.pointer_released);
         self.mark_ui_seen();
+        self.set_reader(self.ui_seen.reader);
     }
 
     /// The frame's input is cleared: the next frame's UI pass takes it anew.

@@ -342,7 +342,7 @@ fn a_texture_loaded_by_the_service_is_saved_by_file_name() {
         ctx.world.spawn((Transform2D::default(), Sprite::new(gone)));
         ctx.free(gone);
     });
-    let save = world.save().to_string();
+    let save = world.save().unwrap().to_string();
     assert_eq!(save.matches("\"texture\":\"dot.png\"").count(), 1, "{save}");
 }
 
