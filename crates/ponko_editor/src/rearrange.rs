@@ -990,7 +990,7 @@ mod tests {
             r#"{ "assets": { "sea/*.png": { "skip": false }, "sea/6.png": {} } }"#,
         );
         let mut editor = Editor::new(&egui::Context::default(), None, Settings::default());
-        editor.reads_components = false;
+        editor.builds_ahead = false;
         editor.open_project(&root);
         editor.load_level("levels/one.json").unwrap();
         editor

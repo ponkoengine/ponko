@@ -436,6 +436,71 @@ fn objects_of_a_class_spawn_as_its_prefab_with_their_level_object() {
 }
 
 #[test]
+fn a_placed_tile_brings_its_class_and_properties_to_the_object() {
+    let tileset = r#"<tileset name="things" tilewidth="16" tileheight="16" tilecount="2" columns="2">
+        <image source="things.png" width="32" height="16"/>
+        <tile id="1" type="Coin"><properties>
+        <property name="value" type="int" value="7"/><property name="sound" value="coin.wav"/></properties></tile></tileset>"#;
+    // The template's tileset isn't one of the map's.
+    let template = r#"<template><tileset firstgid="1" source="things.tsx"/>
+        <object gid="2" width="16" height="16"><properties>
+        <property name="value" type="int" value="3"/></properties></object></template>"#;
+    let map = r#"<map orientation="orthogonal" width="1" height="1" tilewidth="16" tileheight="16">
+        <tileset firstgid="1" name="own" tilewidth="16" tileheight="16" tilecount="2" columns="2">
+        <image source="things.png" width="32" height="16"/>
+        <tile id="1" type="Coin"><properties>
+        <property name="value" type="int" value="7"/><property name="sound" value="coin.wav"/></properties></tile></tileset>
+        <objectgroup name="Things">
+        <object id="1" gid="2" x="0" y="16" width="16" height="16"/>
+        <object id="2" gid="2" x="16" y="16" width="16" height="16"><properties>
+        <property name="value" type="int" value="50"/></properties></object>
+        <object id="3" type="Chest" gid="2" x="32" y="16" width="16" height="16"/>
+        <object id="4" gid="1" x="48" y="16" width="16" height="16"/>
+        <object id="5" template="coin.tx" x="64" y="16"/></objectgroup></map>"#;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(32, 16)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let mut world = Game::new("levels", 1, 1).run_headless_with(0, move |ctx| {
+        coins(ctx);
+        ctx.assets.add_source(
+            MemorySource::new("maps")
+                .with("things.png", png.into_inner())
+                .with("map.tmx", map)
+                .with("things.tsx", tileset)
+                .with("coin.tx", template),
+        );
+        ctx.spawn_level_with("map.tmx", Vec2::ZERO, coin_options()).unwrap();
+    });
+    let mut found: Vec<(u32, String, Option<i64>, Option<String>, bool)> = world
+        .query::<(&LevelObject, Option<&Pickup>)>()
+        .iter()
+        .map(|(o, coin)| {
+            let sound = o.properties.str("sound").map(str::to_string);
+            (
+                o.id as u32,
+                o.class.clone(),
+                o.properties.i64("value"),
+                sound,
+                coin.is_some(),
+            )
+        })
+        .collect();
+    found.sort();
+    let sound = || Some("coin.wav".to_string());
+    assert_eq!(
+        found,
+        [
+            (1, "Coin".into(), Some(7), sound(), true),
+            (2, "Coin".into(), Some(50), sound(), true),
+            (3, "Chest".into(), Some(7), sound(), false),
+            (4, String::new(), None, None, false),
+            (5, "Coin".into(), Some(3), sound(), true),
+        ]
+    );
+}
+
+#[test]
 fn spawned_ldtk_levels_split_stacked_tiles_into_maps_and_despawn_cleanly() {
     let path = fixture("world.ldtk");
     let mut world = Game::new("levels", 1, 1).run_headless_with(0, move |ctx| {

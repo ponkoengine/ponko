@@ -14,7 +14,9 @@ pub(super) const SOURCE: &str = "built-in shapes";
 
 /// The built-in textures [`load_texture`](crate::gfx::Graphics::load_texture)
 /// reads: white, 128 pixels a side, to be tinted and scaled by the sprite.
-pub const BUILT_IN_TEXTURES: [&str; 3] = ["shape:square", "shape:circle", "shape:triangle"];
+/// `shape:glow` is a round dot that fades out towards its edge, for
+/// particles: fire, smoke, dust, sparks.
+pub const BUILT_IN_TEXTURES: [&str; 4] = ["shape:square", "shape:circle", "shape:triangle", "shape:glow"];
 
 /// The built-in meshes [`load_mesh`](crate::gfx::Graphics::load_mesh) reads:
 /// white and matt, one unit across (the capsule two units tall), centered on
@@ -56,6 +58,12 @@ fn texture(shape: &str) -> Option<Vec<u8>> {
     let inside: fn(f32, f32, f32) -> f32 = match shape {
         "square" => |_, _, side| side,
         "circle" => |x, y, side| side / 2.0 - (x - side / 2.0).hypot(y - side / 2.0),
+        // Not covered or not, but less and less: 1 in the middle, 0 at the edge.
+        "glow" => |x, y, side| {
+            let out = ((x - side / 2.0).hypot(y - side / 2.0) * 2.0 / side).min(1.0);
+            let left = 1.0 - out * out;
+            left * left - 0.5
+        },
         // From the middle of the top edge to the bottom corners.
         "triangle" => |x, y, side| (y / 2.0 - (x - side / 2.0).abs()) * 2.0 / 5f32.sqrt(),
         _ => return None,
