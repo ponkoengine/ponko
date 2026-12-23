@@ -101,6 +101,10 @@ to offer "the save before" when the newest one is damaged by something else.
 The engine's tests simulate a crash between each step and check that the old
 save is read back whole.
 
+The scenes, prefabs and other files saved into `assets/` (`save_scene`,
+`save_prefab`, the editor) are written the same way, but without the `.bak`:
+version control keeps those.
+
 ## Save slots
 
 `ctx.storage.save_world(&ctx.world, slot)` saves the world's reflected

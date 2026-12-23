@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use ponko::d2::Transform as Transform2D;
 use ponko::prelude::*;
 use ponko::reflect::{NotSaved, SaveFormat};
 use serde::{Deserialize, Serialize};
@@ -159,4 +160,27 @@ fn a_reference_to_an_entity_that_was_not_saved_never_finds_a_later_one() {
         assert!(later.iter().all(|&e| ctx.world.is_alive(e)), "only the cart is gone");
     });
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_scene_that_cannot_be_written_leaves_the_old_file_and_nothing_beside_it() {
+    let folder = PathBuf::from(format!("assets/test-integrity-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("folder.json")).unwrap();
+    let file = folder.join("scene.json");
+    let name = |file: &str| format!("test-integrity-{}/{file}", std::process::id());
+    Game::new("t", 1, 1).run_headless(0, |ctx| {
+        ctx.assets.save_scene(&ctx.world, &name("scene.json")).unwrap();
+        let before = all_files(&folder);
+        let mut permissions = std::fs::metadata(&file).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&file, permissions).unwrap();
+        ctx.world.spawn((Transform2D::default(),));
+        // Refused before the write, and at the rename over a folder.
+        assert!(ctx.assets.save_scene(&ctx.world, &name("scene.json")).is_err());
+        assert!(ctx.assets.save_scene(&ctx.world, &name("folder.json")).is_err());
+        assert_eq!(all_files(&folder), before);
+        let _ = std::fs::remove_file(&file);
+        ctx.assets.save_scene(&ctx.world, &name("scene.json")).unwrap();
+    });
+    let _ = std::fs::remove_dir_all(folder);
 }
