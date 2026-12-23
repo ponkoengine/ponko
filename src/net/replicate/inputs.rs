@@ -112,6 +112,8 @@ pub(crate) trait InputStream: Send + Sync {
     fn client_tick(&mut self, world: &mut World, mine: &[Entity], w: &mut BitWriter);
     /// Client: the server applied inputs up to `ack`.
     fn client_acked(&mut self, ack: u16);
+    /// Client: whether input `seq` was made already.
+    fn made(&self, seq: u16) -> bool;
 
     /// The level the steps ask, if some do.
     fn grounds(&mut self) -> Option<&mut Grounds>;
@@ -674,6 +676,10 @@ impl<I: Replicate> InputStream for Inputs<I> {
                 w.write(*word, u32::from(spec.bits));
             }
         }
+    }
+
+    fn made(&self, seq: u16) -> bool {
+        crate::net::parts::seq_newer(self.next_seq, seq)
     }
 
     fn client_acked(&mut self, ack: u16) {

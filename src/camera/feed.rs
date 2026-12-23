@@ -18,6 +18,9 @@ use ponko_ecs::{Component, Entity, With};
 /// - The first frame with a target, and whenever the target becomes
 ///   another entity (a respawn, a new level, another character), the
 ///   camera cuts to it instead of easing there.
+/// - The third-person rig stays in front of walls, floors and doors.
+///   Characters, dynamic bodies and what hangs on the target don't move it
+///   (its `walls` and `stopped_by_bodies` say otherwise).
 /// - While no entity has it, the rigs are left alone: a title screen
 ///   can move the camera itself.
 /// - With several, the first one found is followed.
@@ -122,6 +125,8 @@ fn feed_3d(ctx: &mut crate::ctx::Ctx, dt: f32) {
     let Some((entity, at)) = target else {
         return;
     };
+    #[cfg(not(feature = "physics3d"))]
+    let _ = entity;
     let camera = &mut ctx.scene3d.camera;
     if let Some(rig) = ctx.world.get_resource_mut::<OrbitCamera>() {
         if cut {
@@ -136,20 +141,51 @@ fn feed_3d(ctx: &mut crate::ctx::Ctx, dt: f32) {
         }
         rig.update(camera, at + glam::Vec3::Y * rig.height, dt);
     }
-    if let Some(rig) = ctx.world.get_resource_mut::<ThirdPersonCamera>() {
+    // A copy, put back below: what counts as a wall is asked of the world.
+    if let Some(mut rig) = ctx.world.get_resource::<ThirdPersonCamera>().copied() {
         if cut {
             rig.snap();
         }
-        // Out of the 3D physics' walls, past the target's own collider.
         #[cfg(feature = "physics3d")]
         {
-            let filter = crate::d3::QueryFilter::default().exclude(entity);
-            rig.update_with_physics(camera, at, &ctx.physics3d, filter, dt);
+            let (world, physics, radius) = (&ctx.world, &ctx.physics3d, rig.collision_radius.max(0.0));
+            let filter = crate::d3::QueryFilter::default().layers(rig.walls);
+            let bodies = rig.stopped_by_bodies;
+            let is_wall = |e| is_wall(world, e, entity, bodies);
+            rig.update_with(camera, at, dt, |from, dir, max| {
+                physics.sphere_reach(from, radius, dir, max, filter, &is_wall)
+            });
         }
         #[cfg(not(feature = "physics3d"))]
-        {
-            let _ = entity;
-            rig.update(camera, at, dt);
+        rig.update(camera, at, dt);
+        if let Some(kept) = ctx.world.get_resource_mut::<ThirdPersonCamera>() {
+            *kept = rig;
         }
     }
+}
+
+/// Whether the third-person camera following `target` stops at `e`: not at
+/// the target and what hangs on it, and unless `bodies`, not at a character,
+/// a dynamic body or what hangs on one.
+#[cfg(all(feature = "3d", feature = "physics3d"))]
+fn is_wall(world: &ponko_ecs::World, mut e: Entity, target: Entity, bodies: bool) -> bool {
+    use crate::collision::BodyKind;
+    use crate::hierarchy::WorldHierarchy;
+    // Links may loop until the hierarchy is next brought up to date.
+    for _ in 0..32 {
+        let moves = |e| {
+            world.get::<crate::d3::Character>(e).is_some()
+                || world
+                    .get::<crate::d3::RigidBody>(e)
+                    .is_some_and(|b| b.kind == BodyKind::Dynamic)
+        };
+        if e == target || (!bodies && moves(e)) {
+            return false;
+        }
+        match world.parent(e) {
+            Some(parent) => e = parent,
+            None => break,
+        }
+    }
+    true
 }

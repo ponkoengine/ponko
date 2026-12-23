@@ -34,7 +34,7 @@ pub struct Mark {
 /// What the icons were last worked out from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct From {
-    revision: u64,
+    outline: u64,
     hidden: usize,
     sounds: bool,
     kind: Kind,
@@ -62,7 +62,7 @@ impl Marks {
         project: impl Fn(&crate::stage::Stage, Id) -> Option<Vec2>,
     ) -> Arc<Vec<Mark>> {
         let from = From {
-            revision: level.doc.revision(),
+            outline: level.doc.outline(),
             hidden: level.hidden.len(),
             sounds: options.sounds,
             kind: camera.kind,

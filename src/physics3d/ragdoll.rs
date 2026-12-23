@@ -6,6 +6,7 @@ use super::*;
 use crate::anim::Skeleton;
 use crate::d3::JointAxis as JointAxis3D;
 use crate::d3::JointMotion as JointMotion3D;
+use crate::reflect::NotSaved;
 use glam::Mat4;
 use ponko_ecs::Component;
 
@@ -86,7 +87,12 @@ struct Bone {
 /// [`Ctx::stop_ragdoll`]. While it lasts, the entity's
 /// [`Animator`](crate::anim::Animator) is paused and the pose follows the bodies.
 /// Push it with [`Physics3D::apply_impulse`] on [`body`](Self::body).
-/// Stop it before despawning the entity: its bodies are entities of their own.
+///
+/// Its bodies and joints are entities of their own, which go with it: when
+/// the entity is despawned, by [`Lifetime`](crate::timers::Lifetime), with its
+/// parent or by hand, and when this component is removed. World saves leave
+/// them and this component out: after a load, start the ragdoll of whoever
+/// lies dead again.
 ///
 /// ```
 /// use ponko::prelude::*;
@@ -160,6 +166,17 @@ impl Ragdoll3D {
     /// ```
     pub fn is_blending(&self) -> bool {
         self.blend.is_some()
+    }
+}
+
+/// A character's ragdoll goes, with the character or alone: so do its parts.
+pub(crate) fn parts_leaving(world: &mut ponko_ecs::HookWorld, e: Entity) {
+    let Some(ragdoll) = world.get::<Ragdoll3D>(e) else {
+        return;
+    };
+    let parts: Vec<Entity> = ragdoll.parts().collect();
+    for part in parts {
+        world.commands().despawn(part);
     }
 }
 
@@ -252,12 +269,8 @@ impl Ctx {
             let align = Quat::from_rotation_arc(Vec3::Y, dir);
             let rotation = (q * align).normalize();
             let half = length * 0.5;
-            let height = (length - 2.0 * b.radius).max(0.0);
-            let collider = if height > 0.0 {
-                Collider3D::capsule(height, b.radius)
-            } else {
-                Collider3D::sphere(b.radius)
-            };
+            // From joint to joint; a bone shorter than it is wide is a ball.
+            let collider = Collider3D::capsule(length, b.radius);
             planned.push((j, b, p + rotation * Vec3::Y * half, rotation, align, half, collider));
         }
         let mut made = Vec::with_capacity(planned.len());
@@ -268,7 +281,7 @@ impl Ctx {
                 ..Default::default()
             };
             let (rigid, collider) = (RigidBody3D::dynamic(), collider.density(b.density));
-            let body = self.world.spawn((t, rigid, collider));
+            let body = self.world.spawn((t, rigid, collider, NotSaved));
             // Linked now, not at the next step, so the caller can push the
             // bodies straight away (a hit that knocks someone over).
             let step = self.physics3d.step;
@@ -302,7 +315,7 @@ impl Ctx {
                 .swing_cone(b.1.swing);
             joint.frame_a = in_body(a.2, a.3);
             joint.frame_b = in_body(b.2, b.3);
-            links.push(self.world.spawn((joint,)));
+            links.push(self.world.spawn((joint, NotSaved)));
         }
         let count = joints.len();
         self.world.insert(

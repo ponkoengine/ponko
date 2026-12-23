@@ -88,6 +88,7 @@ impl Ctx {
         self.ui.safe_area = Some(self.window.safe_area());
         self.ui.touch_screen = self.input.touch_device();
         self.ui.frame_with_text(self.window_size(), &input, &mut self.gfx.text);
+        self.input.take_used(self.ui.used());
         if self.console.enabled() {
             let mut submitted = false;
             self.ui.events.rewrite(|event| {

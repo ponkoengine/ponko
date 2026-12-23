@@ -1329,7 +1329,19 @@ it hits, unless the screen's own UI wants the pointer. Clicking a panel also
 gives it the keyboard (typing, Tab, Enter) until another is clicked; the others
 only see the pointer. `panel.pointer()` is where the aim is on it this frame, in
 its pixels (`None` when it is off the panel), and `panel.interactive = false`
-turns its input off. Events, focus and the screen stack belong to each panel's
+turns its input off.
+
+A panel answers only to a player who could use it: from the side it is drawn
+on, within `panel.reach`, and with 3D physics only while nothing solid is in
+between (sensors, the player's own body and the case the panel is built into
+don't count). A press that reaches no panel is the game's, so
+`ctx.ui.wants_pointer()` is false and the shot is fired. The reach is 4 m,
+counted from the entity with `CameraTarget`, or from the camera when there is
+none. Set it higher for a big sign, for a camera high above the level or for a
+laser pointer in VR; `f32::INFINITY` is any distance. In C++:
+`ctx.set_ui_panel_reach(entity, meters)`.
+
+Events, focus and the screen stack belong to each panel's
 own `Ui`: read them from it.
 
 When the cursor is locked (a first-person game) or the aim isn't the mouse (a

@@ -201,3 +201,11 @@ inventory::submit! {
         .menu(Menu::View, 90)
         .when(|editor| editor.project.is_some())
 }
+
+inventory::submit! {
+    Command::new("view.new_inspector", "New Inspector", icons::SLIDERS_HORIZONTAL, |editor| {
+        editor.request(Request::Another("inspector"));
+    })
+    .menu(Menu::View, 90)
+    .when(|editor| editor.project.is_some())
+}

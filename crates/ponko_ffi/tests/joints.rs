@@ -429,14 +429,14 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             v
         };
 
-        // A capsule 2 m tall (the distance between its ends) and 0.5 m wide
+        // A capsule 3 m tall and 0.5 m wide
         // flies along +x from the origin and hits the wall's face at x = 9.5.
         let (mut found, mut hit) = (false, PonkoHit3D::default());
         assert_eq!(
             ponko_ctx_cast_capsule3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
-                2.0,
+                3.0,
                 0.5,
                 v3(1.0, 0.0, 0.0),
                 30.0,
@@ -453,7 +453,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             ponko_ctx_cast_capsule3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
-                2.0,
+                3.0,
                 0.5,
                 v3(0.0, 1.0, 0.0),
                 30.0,
@@ -470,7 +470,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             ponko_ctx_cast_capsule3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
-                2.0,
+                3.0,
                 0.5,
                 v3(1.0, 0.0, 0.0),
                 5.0,
@@ -489,7 +489,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             ponko_ctx_cast_capsule3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
-                2.0,
+                3.0,
                 0.5,
                 v3(0.0, 1.0, 0.0),
                 30.0,
@@ -509,7 +509,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             ponko_ctx_cast_capsule3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
-                2.0,
+                3.0,
                 0.5,
                 v3(1.0, 0.0, 0.0),
                 30.0,
@@ -546,7 +546,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             ponko_ctx_cast_capsule3d_ex(
                 null_mut(),
                 v3(0.0, 0.0, 0.0),
-                2.0,
+                3.0,
                 0.5,
                 v3(1.0, 0.0, 0.0),
                 5.0,
@@ -741,15 +741,15 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             BAD
         );
 
-        // An upright capsule 2 m tall and 0.5 m wide standing at x = -5.5 touches the post's side
+        // An upright capsule 3 m tall and 0.5 m wide standing at x = -5.5 touches the post's side
         // (the post spans x -6.25 to -5.75); one at x = -4 doesn't.
         assert_eq!(
-            ponko_ctx_overlap_capsule3d_ex(ctx, v3(-5.5, 0.0, 0.0), 2.0, 0.5, &filter, list.as_mut_ptr(), 8, &mut n),
+            ponko_ctx_overlap_capsule3d_ex(ctx, v3(-5.5, 0.0, 0.0), 3.0, 0.5, &filter, list.as_mut_ptr(), 8, &mut n),
             OK
         );
         q.capsule_hits = bits(&list, n);
         assert_eq!(
-            ponko_ctx_overlap_capsule3d_ex(ctx, v3(-4.0, 0.0, 0.0), 2.0, 0.5, &filter, list.as_mut_ptr(), 8, &mut n),
+            ponko_ctx_overlap_capsule3d_ex(ctx, v3(-4.0, 0.0, 0.0), 3.0, 0.5, &filter, list.as_mut_ptr(), 8, &mut n),
             OK
         );
         q.capsule_miss = n;
@@ -763,7 +763,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             ponko_ctx_overlap_capsule3d_ex(
                 ctx,
                 v3(0.0, 0.0, 0.0),
-                2.0,
+                3.0,
                 0.5,
                 &filter,
                 list.as_mut_ptr(),
@@ -776,7 +776,7 @@ unsafe extern "C" fn ask(ctx: *mut PonkoCtx, user: *mut c_void) {
             ponko_ctx_overlap_capsule3d_ex(
                 null_mut(),
                 v3(0.0, 0.0, 0.0),
-                2.0,
+                3.0,
                 0.5,
                 &filter,
                 list.as_mut_ptr(),

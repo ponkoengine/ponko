@@ -594,10 +594,10 @@ fn sees(ctx: &Ctx, state: &mut Interact, user: Entity, stance: &Stance, to: &Can
         // (feet in the ground) isn't stopped by it.
         return hits
             .iter()
-            .filter(|h| h.normal != Vec3::ZERO && !hangs_off(&ctx.world, h.entity, user))
+            .filter(|h| h.normal != Vec3::ZERO && !crate::hierarchy::hangs_off(&ctx.world, h.entity, user))
             .map(|h| h.entity)
             .next()
-            .is_none_or(|first| hangs_off(&ctx.world, first, to.entity));
+            .is_none_or(|first| crate::hierarchy::hangs_off(&ctx.world, first, to.entity));
     }
     #[cfg(feature = "physics")]
     if !stance.deep {
@@ -608,28 +608,12 @@ fn sees(ctx: &Ctx, state: &mut Interact, user: Entity, stance: &Stance, to: &Can
             .cast_ray_all(eye, line, line.length() * SHORT, Default::default(), hits);
         return hits
             .iter()
-            .filter(|h| h.normal != Vec2::ZERO && !hangs_off(&ctx.world, h.entity, user))
+            .filter(|h| h.normal != Vec2::ZERO && !crate::hierarchy::hangs_off(&ctx.world, h.entity, user))
             .map(|h| h.entity)
             .next()
-            .is_none_or(|first| hangs_off(&ctx.world, first, to.entity));
+            .is_none_or(|first| crate::hierarchy::hangs_off(&ctx.world, first, to.entity));
     }
     true
-}
-
-/// Whether `e` is `whole` or a part attached to it.
-#[cfg(any(feature = "physics", feature = "physics3d"))]
-fn hangs_off(world: &World, mut e: Entity, whole: Entity) -> bool {
-    // Links may loop until the hierarchy is next brought up to date.
-    for _ in 0..32 {
-        if e == whole {
-            return true;
-        }
-        match crate::hierarchy::WorldHierarchy::parent(world, e) {
-            Some(parent) => e = parent,
-            None => return false,
-        }
-    }
-    false
 }
 
 /// The prompt of one user.

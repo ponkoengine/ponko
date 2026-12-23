@@ -833,6 +833,27 @@ pub(super) enum Drag {
     Column(UiId, usize, f32, f32),
 }
 
+/// What of a frame's input a [`Ui`] used: it pressed the focused button,
+/// clicked something or closed a screen or pop-up.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct UiUsed {
+    pub(crate) confirm: bool,
+    pub(crate) cancel: bool,
+    pub(crate) menu: bool,
+    pub(crate) pointer: bool,
+    pub(crate) secondary: bool,
+    /// What a listening key-binding field took.
+    pub(crate) captured: Option<crate::actions::ButtonBinding>,
+    /// Which gamepad buttons confirm, cancel and open menus.
+    pub(crate) buttons: super::UiNavigation,
+}
+
+impl UiUsed {
+    pub(crate) fn any(&self) -> bool {
+        self.confirm || self.cancel || self.menu || self.pointer || self.secondary || self.captured.is_some()
+    }
+}
+
 /// The screen's UI: `ctx.ui`. An owned widget tree and screen stack: build
 /// once, then mutate node properties. Draining events avoids callbacks
 /// borrowing the game and UI together.
@@ -919,6 +940,8 @@ pub struct Ui {
     pub(super) measure: crate::text::Text,
     pub(super) external_fonts: bool,
     pub(super) consumed: bool,
+    /// What of this frame's input pressed a button or closed something.
+    pub(super) used: UiUsed,
     /// Requests from assistive technology, applied by the next [`Ui::frame`].
     pub(super) access_actions: Vec<super::UiAccessAction>,
     pub(super) theme: super::UiTheme,
@@ -1021,6 +1044,7 @@ impl Default for Ui {
             measure: crate::text::Text::new(),
             external_fonts: false,
             consumed: false,
+            used: UiUsed::default(),
             access_actions: Vec::new(),
             theme: super::UiTheme::default(),
             rich_assets: Default::default(),
@@ -2095,6 +2119,11 @@ impl Ui {
             self.owner = PointerOwner::Panel;
         }
     }
+    /// Engine side: whether a press that went down on this tree is still held.
+    #[cfg(feature = "3d")]
+    pub(crate) fn holds_pointer(&self) -> bool {
+        matches!(self.owner, PointerOwner::Ui | PointerOwner::Immediate)
+    }
     /// Engine side: whether the pointer is the screen's UI's, so no panel
     /// in the world gets it. A press that went down on a panel stays with
     /// the panels until it is let go.
@@ -2104,6 +2133,11 @@ impl Ui {
             return self.screens.last().is_some_and(|s| s.modal);
         }
         self.wants_pointer()
+    }
+    /// Engine side: what of the last frame's input the UI used, so it isn't
+    /// the game's as well.
+    pub(crate) fn used(&self) -> &UiUsed {
+        &self.used
     }
     /// Engine side: where the mouse is now, between frames of the tree.
     pub(crate) fn set_pointer(&mut self, at: Vec2) {
@@ -2592,6 +2626,10 @@ impl Ui {
     /// let mut ui = ponko::ui::Ui::default(); ui.frame(vec2(800.0,600.0), &ponko::ui::UiInput::default());
     /// ```
     pub fn frame(&mut self, viewport: Vec2, input: &UiInput) {
+        self.used = UiUsed {
+            buttons: self.navigation,
+            ..Default::default()
+        };
         // A second pass in a frame (input a system fed) keeps the first's
         // events and closed screens, and its clock stays.
         let again = self.start_frame_pass();
@@ -2619,9 +2657,11 @@ impl Ui {
             // number being typed before it closes a screen.
             if self.cancel_widget() {
                 self.consumed = true;
+                self.used.cancel = true;
             } else if self.desk_on_top() {
                 // A desk leaves Escape to the game.
             } else if let Some(root) = self.pop_screen() {
+                self.used.cancel = true;
                 self.screen_closed(root);
             }
             self.end_frame(viewport, input);
@@ -2629,6 +2669,7 @@ impl Ui {
         }
         // A press outside an open pop-up closes it and goes no further.
         if input.pressed && self.close_popup_outside(input.pointer) {
+            self.used.pointer = true;
             self.end_frame(viewport, input);
             return;
         }
@@ -2669,8 +2710,9 @@ impl Ui {
                 self.focus = None;
             }
         }
-        if input.secondary || input.menu {
-            self.context_input(input);
+        if (input.secondary || input.menu) && self.context_input(input) {
+            self.used.secondary = input.secondary;
+            self.used.menu = input.menu;
         }
         if input.wheel != Vec2::ZERO {
             let [x, y] = self.scrolled_from(self.hovered);
@@ -2737,6 +2779,7 @@ impl Ui {
             }
         }
         if input.released {
+            let (events, popup) = (self.events.sent_now(), self.widgets.popup.is_some());
             if let Some(item) = self.widgets.dragging.take() {
                 self.drop_at(item, input.pointer);
                 self.pressed = None;
@@ -2755,6 +2798,10 @@ impl Ui {
                 _ => {}
             }
             self.drag = None;
+            // A click that did something here is none in the world.
+            self.used.pointer |= self.events.sent_now() > events
+                || self.widgets.popup.is_some() != popup
+                || self.owner == PointerOwner::Immediate;
         }
         let focused = self.focus.and_then(|id| Some((id, self.node(id)?.widget)));
         let editing = focused.is_some_and(|(_, w)| w == UiWidget::TextInput);
@@ -2775,8 +2822,9 @@ impl Ui {
         let paged = !ime_keys && self.scroll_keys(input, steps);
         if input.confirm
             && !ime_keys
-            && let Some(id) = self.focus
+            && let Some(id) = self.focus.filter(|&id| self.interactive(id))
         {
+            self.used.confirm = true;
             self.confirm(id);
         }
         self.layout(viewport);
