@@ -160,7 +160,6 @@ changed, because the field now says the area:
 | `ctx.ui_wants_keyboard()`, `ctx.set_ui_pointer_ray(ray)` | `ctx.ui.wants_keyboard()`, `ctx.ui.set_pointer_ray(ray)` |
 | `ctx.add_asset_source`, `ctx.load_asset_with` | `ctx.assets.add_source`, `ctx.assets.load_with` |
 | `ctx.load_resource::<R>(path)` and the `load_*_json` calls | `ctx.assets.load_resource::<R>(&mut ctx.world, path)`, ... |
-| `ctx.save_scene(path)`, `ctx.save_prefab(entity, path)` | `ctx.save_scene(path)`, `ctx.save_prefab(entity, path)` |
 | `ctx.set_perf_hud`, `ctx.perf_hud`, `ctx.perf_report` | `ctx.perf.set_hud`, `ctx.perf.hud`, `ctx.perf.report` |
 | `ctx.profile(name, \|ctx\| ...)` | `let _timing = ctx.perf.scope(name);` |
 
@@ -169,7 +168,7 @@ changed, because the field now says the area:
 `key_released`, `mouse_pos`, `draw`, `draw_text`, `load_texture`,
 `load_sound` and `play_sound` too; 0.2 deprecated them and 0.3 removed them.)
 A method that needs several services at once stays on `Ctx` as well:
-`free` and `is_live`, loading a scene or spawning a prefab, streaming and
+`free` and `is_live`, loading and saving scenes, prefabs and worlds, streaming and
 residency (`stream_mesh`, `resident_texture`, ...), ragdolls and the reports
 across services (`live_counts`, `asset_inventory`). Every other call is on its
 service.

@@ -243,9 +243,8 @@ fn a_loaded_slot_goes_on_with_the_simulation_clock() {
         .sim_system(|ctx: &mut Ctx| {
             if ctx.time.sim_tick() == 600 {
                 ctx.world.spawn((ReadyAt(ctx.time.sim_time() + 2.0),));
-                ctx.storage.save_world(&ctx.world, "file").unwrap();
-                ctx.storage
-                    .save_world_by_region(&ctx.world, "regions")
+                ctx.save_world("file").unwrap();
+                ctx.save_world_by_region("regions")
                     .unwrap()
                     .wait()
                     .unwrap();
