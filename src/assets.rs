@@ -2350,6 +2350,9 @@ impl Assets {
         if let Some(t) = components.get_mut("Transform2D") {
             t["position"] = json!([0.0, 0.0]);
         }
+        if let Some(t) = components.get_mut("Transform3D") {
+            t["position"] = json!([0.0, 0.0, 0.0]);
+        }
         // Spawning gives the root its parts again.
         if let Value::Object(map) = &mut components {
             map.remove("PrefabParts");

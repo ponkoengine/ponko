@@ -307,6 +307,18 @@ impl Ctx {
         if is_gltf(path) {
             return self.spawn_gltf_prefab(path, at.into());
         }
+        self.spawn_prefab_file(path, Some(at.into()))
+    }
+
+    /// Spawns prefab file `path` at the origin of whatever space its root
+    /// is in: unlike [`spawn_prefab`](Self::spawn_prefab), which places the
+    /// root, this gives it no transform its file doesn't have. For the
+    /// editor, which writes what it opened back.
+    pub(crate) fn spawn_prefab_document(&mut self, path: &str) -> Result<Entity, crate::error::Error> {
+        self.spawn_prefab_file(path, None)
+    }
+
+    fn spawn_prefab_file(&mut self, path: &str, at: Option<Placement>) -> Result<Entity, crate::error::Error> {
         let in_prefab = |e: crate::error::Error| e.context(path).with_path(path);
         let file = self.prefab_file(path).map_err(in_prefab)?;
         if let [single] = &file.entries[..]
@@ -314,19 +326,18 @@ impl Ctx {
         {
             // One entity: spawned whole, as files from before trees were.
             let components = Value::Object(single.components.clone());
-            let e = spawn_at(&mut self.world, components, at.into()).map_err(in_prefab)?;
+            let e = spawn_at(&mut self.world, components, at).map_err(in_prefab)?;
             return self.prefab_terrain(e).map_err(in_prefab);
         }
         let mut tree = Tree::default();
         let spawned = self
             .spawn_prefab_entities(path, &file, &mut Vec::new(), &mut tree)
-            .and_then(|root| {
-                place_root(&mut self.world, root, at.into())?;
+            .inspect(|&root| {
+                place_root(&mut self.world, root, at);
                 // Parents first: a part's parent is placed before the part.
                 for &(part, parent) in tree.relative.iter().rev() {
                     compose(&mut self.world, part, parent);
                 }
-                Ok(root)
             });
         let root = spawned.map_err(|e| {
             for &e in &tree.spawned {
@@ -762,8 +773,18 @@ impl PrefabFile {
 }
 
 /// Puts a prefab tree's root at `at`, as [`spawn_at`] does for one entity.
-fn place_root(world: &mut ponko_ecs::World, root: Entity, at: Placement) -> Result<(), crate::error::Error> {
+fn place_root(world: &mut ponko_ecs::World, root: Entity, at: Option<Placement>) {
     use crate::d2::Transform as T2;
+    let Some(at) = at else {
+        if let Some(t) = world.get_mut::<T2>(root) {
+            t.position = Vec2::ZERO;
+        }
+        #[cfg(feature = "3d")]
+        if let Some(t) = world.get_mut::<crate::d3::Transform>(root) {
+            t.position = glam::Vec3::ZERO;
+        }
+        return;
+    };
     match at {
         Placement::Position2(at) => match world.get_mut::<T2>(root) {
             Some(t) => t.position = at,
@@ -778,7 +799,6 @@ fn place_root(world: &mut ponko_ecs::World, root: Entity, at: Placement) -> Resu
         #[cfg(feature = "3d")]
         Placement::D3(at) => drop(world.insert(root, at)),
     }
-    Ok(())
 }
 
 /// Turns `part`'s transforms, relative to `parent`'s, into world ones.
@@ -1059,7 +1079,20 @@ fn is_gltf(path: &str) -> bool {
     ext.is_some_and(|e| e.eq_ignore_ascii_case("gltf") || e.eq_ignore_ascii_case("glb"))
 }
 
-fn spawn_at(world: &mut ponko_ecs::World, mut components: Value, at: Placement) -> Result<Entity, crate::error::Error> {
+/// Spawns `components` at `at`; `None`: at the origin, with only the
+/// transforms they have.
+fn spawn_at(
+    world: &mut ponko_ecs::World,
+    mut components: Value,
+    at: Option<Placement>,
+) -> Result<Entity, crate::error::Error> {
+    let Some(at) = at else {
+        let e = world
+            .spawn_json(components)
+            .map_err(|e| crate::reflect::explain_error(world, e))?;
+        place_root(world, e, None);
+        return Ok(e);
+    };
     match at {
         Placement::Position2(at) => match components.get_mut("Transform2D") {
             Some(t) => t["position"] = json!([at.x, at.y]),
