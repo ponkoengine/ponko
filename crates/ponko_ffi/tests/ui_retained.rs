@@ -1397,7 +1397,12 @@ unsafe fn a_named_neighbor_is_kept_until_it_is_taken_back(ctx: Ctx) {
         );
         assert_eq!(named(a, UP), PONKO_UI_NONE);
 
+        assert_eq!(ponko_ctx_ui_set_scroll_focus(ctx, PONKO_UI_SCREEN, b, true), PONKO_OK);
         assert_eq!(ponko_ctx_ui_remove(ctx, PONKO_UI_SCREEN, b), PONKO_OK);
+        assert_eq!(
+            ponko_ctx_ui_set_scroll_focus(ctx, PONKO_UI_SCREEN, b, true),
+            PONKO_NOT_FOUND
+        );
         assert_eq!(
             ponko_ctx_ui_set_neighbor(ctx, PONKO_UI_SCREEN, a, UP, b),
             PONKO_NOT_FOUND
