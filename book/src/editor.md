@@ -7,6 +7,11 @@
 > on the WARP software adapter) and run on Linux and macOS only where a GPU is
 > found. Missing: a reference game that uses it.
 
+> **A new editor is being built**: a program of its own, which `ponko editor`
+> starts ([its options](cli.md#ponko-editor)). This page is about the one
+> before it, which stays until the new one can do everything it does:
+> `ponko editor --old`.
+
 The editor is your game, opened in edit mode. Its window becomes a level
 editor: a scene tree on the left, the selected entity's components on the
 right, the world in the middle with gizmos to move, turn and scale things,
@@ -14,14 +19,14 @@ a File menu that opens and saves scenes and prefabs, and undo for every
 change.
 
 ```sh
-ponko editor                          # the game in this folder
-ponko editor games/yard --open levels/one.json
-ponko editor --example editor         # inside the engine's repository
-ponko editor --last                   # the project and file opened last
-ponko editor --recent                 # list the recent projects
+ponko editor --old                          # the game in this folder
+ponko editor --old games/yard --open levels/one.json
+ponko editor --old --example editor         # inside the engine's repository
+ponko editor --old --last                   # the project and file opened last
+ponko editor --old --recent                 # list the recent projects
 ```
 
-`ponko editor` builds the game with the engine's `editor` feature and runs
+`ponko editor --old` builds the game with the engine's `editor` feature and runs
 it with `PONKO_EDITOR` set. The game's setup runs as usual, then time is
 paused and the editor shows the world setup made, or the scene or prefab
 named by `--open` (a path in `assets/`). It takes the same target options
@@ -707,8 +712,8 @@ settings folder: `~/Library/Application Support/ponko` on macOS,
 `%APPDATA%\ponko` on Windows, `$XDG_CONFIG_HOME/ponko` (or
 `~/.config/ponko`) elsewhere; `PONKO_CONFIG_DIR` puts it somewhere else.
 **File → Open recent** has the project's recent files,
-`ponko editor --recent` lists the projects
-and their files, and `ponko editor --last` opens the project and file you
+`ponko editor --old --recent` lists the projects
+and their files, and `ponko editor --old --last` opens the project and file you
 had open last. Two editors open at once both write the file; each reads it
 again before it writes, so neither loses the other's projects.
 
@@ -726,7 +731,7 @@ unsaved like yours. The [MCP tools](agents.md#what-an-agent-can-do) are
 
 The editor is behind the engine's `editor` cargo feature, which is off by
 default: a game built without it has no editor code, and `PONKO_EDITOR`
-only prints that the feature is missing. `ponko editor` turns the feature
+only prints that the feature is missing. `ponko editor --old` turns the feature
 on for that build only, so the game you ship is unchanged. To keep it on
 in a development build:
 
@@ -745,7 +750,7 @@ C and C++ games get edit mode from `ponko_ffi`'s `editor` feature and the
 same `PONKO_EDITOR` variable, with the asset panel, prefab overrides and
 play mode in their window; there is no C API for the editor itself (its
 undo history, prefab comparison, play mode or settings), and
-`ponko editor` builds Cargo projects only.
+`ponko editor --old` builds Cargo projects only.
 
 ## Tests
 

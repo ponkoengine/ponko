@@ -1,4 +1,4 @@
-//! `ponko editor`: opens a game in edit mode. The editor is the game's own
+//! `ponko editor --old`: opens a game in edit mode. The editor is the game's own
 //! binary, built with the engine's `editor` feature and started with
 //! `PONKO_EDITOR` set: only the game's build knows its components, systems,
 //! assets and rendering, so the editor runs inside it rather than attaching
@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub(crate) const USAGE: &str = "\
-ponko editor: open a game in the editor
+ponko editor --old: open a game in the editor
 
-Usage: ponko editor [<project> | --last] [--open <file>] [--bin <name> | --example <name>]
+Usage: ponko editor --old [<project> | --last] [--open <file>] [--bin <name> | --example <name>]
                     [-p <package>] [--features <list>] [--release] [--print]
                     [-- <game arguments>]
-       ponko editor --recent
+       ponko editor --old --recent
 
 Builds the game with the engine's `editor` feature and runs it in edit mode
 (PONKO_EDITOR): its setup runs, time is paused, and its window becomes the
@@ -44,7 +44,7 @@ $XDG_CONFIG_HOME/ponko or ~/.config/ponko.
 
 Guide: https://ponko.dev/guide/editor.html";
 
-/// What `ponko editor` was asked for.
+/// What `ponko editor --old` was asked for.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct Options {
     /// The game's folder.
@@ -164,7 +164,7 @@ pub(crate) fn recent(path: Option<&Path>) -> Result<Vec<Recent>, String> {
 /// `--recent`'s list.
 fn list_recent(projects: &[Recent]) -> String {
     if projects.is_empty() {
-        return "no recent projects: `ponko editor <project>` opens one".into();
+        return "no recent projects: `ponko editor --old <project>` opens one".into();
     }
     let mut out = String::new();
     for p in projects {
@@ -245,7 +245,7 @@ fn describe(cmd: &Command) -> String {
     line
 }
 
-/// Runs `ponko editor`; returns what to print.
+/// Runs `ponko editor --old`; returns what to print.
 /// `settings` is the editor's settings file (see [`settings_path`]).
 pub(crate) fn editor_command(options: &Options, cwd: &Path, settings: Option<&Path>) -> Result<String, String> {
     if options.recent {
@@ -258,7 +258,7 @@ pub(crate) fn editor_command(options: &Options, cwd: &Path, settings: Option<&Pa
             let projects = recent(settings)?;
             let last = projects
                 .first()
-                .ok_or("no recent projects: `ponko editor <project>` opens one")?;
+                .ok_or("no recent projects: `ponko editor --old <project>` opens one")?;
             if options.open.is_none() {
                 options.open = last.files.first().cloned();
             }
@@ -269,7 +269,7 @@ pub(crate) fn editor_command(options: &Options, cwd: &Path, settings: Option<&Pa
     let manifest_path = project.join("Cargo.toml");
     let manifest = std::fs::read_to_string(&manifest_path).map_err(|e| {
         format!(
-            "{} has no Cargo.toml ({e}): `ponko editor` runs a Cargo project; a native game sets PONKO_EDITOR itself",
+            "{} has no Cargo.toml ({e}): `ponko editor --old` runs a Cargo project; a native game sets PONKO_EDITOR itself",
             project.display()
         )
     })?;

@@ -66,7 +66,7 @@ Record their results on that sheet.
 
 ## E1. Editor: file pickers
 
-- **Run:** `ponko editor --example editor` (run from the repository): **Open** and **Save as**.
+- **Run:** `ponko editor --old --example editor` (run from the repository): **Open** and **Save as**.
 - **Look for:** The system picker opens in the document's folder with the name filled in for a save; a file outside `assets/` is refused; cancelling changes nothing. Linux: try with the desktop portal and again with Zenity.
 - **Record:** date ______ · hardware ______ · result ______ · issue # if it failed ______
 
@@ -80,7 +80,7 @@ Record their results on that sheet.
 
 ## E3. Editor: the manual list
 
-- **Run:** `ponko editor --example editor`, then `ponko editor --last`: title bar, close dialog, gizmo feel, menus, drag hover, external reload (change the file in another program), shortcuts (⌘ on macOS), sound preview aloud, real mouse drag, rebinding, HiDPI, where `editor.json` is written, the 3D camera centring.
+- **Run:** `ponko editor --old --example editor`, then `ponko editor --old --last`: title bar, close dialog, gizmo feel, menus, drag hover, external reload (change the file in another program), shortcuts (⌘ on macOS), sound preview aloud, real mouse drag, rebinding, HiDPI, where `editor.json` is written, the 3D camera centring.
 - **Look for:** Each item behaves as the editor chapter says (book/src/editor.md). Note the ones that do not.
 - **Record:** date ______ · hardware ______ · result ______ · issue # if it failed ______
 

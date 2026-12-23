@@ -17,6 +17,13 @@ homepage.workspace = true
 # their manifests are `Cargo.toml.liquid`, since a folder with a `Cargo.toml`
 # would be left out of the package.
 
+# `ponko new` for the editor, which makes projects from the same templates.
+# Not an API for anybody else.
+[lib]
+path = "src/lib.rs"
+doc = false
+doctest = false
+
 [[bin]]
 name = "ponko"
 path = "src/main.rs"
