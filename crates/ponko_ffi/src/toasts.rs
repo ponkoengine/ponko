@@ -214,11 +214,7 @@ pub unsafe extern "C" fn ponko_ctx_ui_toast_key(
 /// # Safety
 /// `ctx` null or live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_ui_set_toasts(
-    ctx: *mut PonkoCtx,
-    place: u32,
-    at_once: u32,
-) -> PonkoStatus {
+pub unsafe extern "C" fn ponko_ctx_ui_set_toasts(ctx: *mut PonkoCtx, place: u32, at_once: u32) -> PonkoStatus {
     // SAFETY: forwarded caller contract.
     boundary(|| unsafe {
         let place = self::place(place)?;

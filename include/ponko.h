@@ -500,13 +500,6 @@ typedef enum PonkoHdrOffReason {
   PONKO_HDR_OFF_UNSUPPORTED = 4,
 } PonkoHdrOffReason;
 
-typedef enum PonkoToastKind {
-  PONKO_TOAST_INFO = 0,
-  PONKO_TOAST_SUCCESS = 1,
-  PONKO_TOAST_WARNING = 2,
-  PONKO_TOAST_ERROR = 3,
-} PonkoToastKind;
-
 enum PonkoStringArgKind
 #ifdef __cplusplus
   : uint32_t
@@ -519,15 +512,6 @@ enum PonkoStringArgKind
 #ifndef __cplusplus
 typedef uint32_t PonkoStringArgKind;
 #endif // __cplusplus
-
-typedef enum PonkoToastPlace {
-  PONKO_TOASTS_TOP_LEFT = 0,
-  PONKO_TOASTS_TOP = 1,
-  PONKO_TOASTS_TOP_RIGHT = 2,
-  PONKO_TOASTS_BOTTOM_LEFT = 3,
-  PONKO_TOASTS_BOTTOM = 4,
-  PONKO_TOASTS_BOTTOM_RIGHT = 5,
-} PonkoToastPlace;
 
 typedef enum PonkoLobbyEventKind {
   PONKO_LOBBY_CONNECTED = 0,
@@ -2377,7 +2361,7 @@ typedef struct PonkoHdrStatus {
 } PonkoHdrStatus;
 
 typedef struct PonkoToast {
-  enum PonkoToastKind kind;
+  uint32_t kind;
   float seconds;
   struct PonkoTexture icon;
   bool has_icon;
@@ -6880,9 +6864,7 @@ enum PonkoStatus ponko_ctx_ui_toast_key(struct PonkoCtx *ctx,
                                         size_t count,
                                         const struct PonkoToast *more);
 
-enum PonkoStatus ponko_ctx_ui_set_toasts(struct PonkoCtx *ctx,
-                                         enum PonkoToastPlace place,
-                                         uint32_t at_once);
+enum PonkoStatus ponko_ctx_ui_set_toasts(struct PonkoCtx *ctx, uint32_t place, uint32_t at_once);
 
 enum PonkoStatus ponko_ctx_ui_clear_toasts(struct PonkoCtx *ctx);
 
