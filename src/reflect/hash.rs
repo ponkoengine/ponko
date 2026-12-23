@@ -118,20 +118,56 @@ pub(super) fn of_resource<R: Send + Sync + 'static + Serialize>() -> HashFn {
     })
 }
 
+/// [`HashFn`] of a component whose [`Reflected`] goes through JSON, with
+/// `words` instead: for one that frames advance by their own time, which no
+/// two machines have alike. `words` leaves out what frames write.
+pub(super) fn of_played<T: ponko_ecs::Component>(words: fn(&T, &mut Words)) -> HashFn {
+    Arc::new(move |world: &World, seed: u64| {
+        let mut sum = 0u64;
+        world
+            .query_ref::<(Entity, &T)>()
+            .include_disabled()
+            .for_each(|(e, value)| {
+                let mut h = entity_words(seed, e);
+                words(value, &mut h);
+                sum = sum.wrapping_add(h.finish());
+            });
+        sum
+    })
+}
+
 /// [`HashFn`] of sprites: the texture by id, then the rest field by field.
+/// The image and the region of an animated one are its animation's: frames
+/// write them, so what it plays is hashed instead.
 pub(super) fn of_sprites() -> HashFn {
     Arc::new(|world: &World, seed: u64| {
         let mut sum = 0u64;
         world
-            .query_ref::<(Entity, &crate::d2::Sprite)>()
+            .query_ref::<(
+                Entity,
+                &crate::d2::Sprite,
+                Option<&crate::sheet::Animation>,
+                Option<&crate::aseprite::AsepriteAnimation>,
+            )>()
             .include_disabled()
-            .for_each(|(e, s)| {
+            .for_each(|(e, s, sheet, aseprite)| {
                 let mut h = entity_words(seed, e);
-                h.word(u64::from(s.texture.id));
+                let region = match (sheet, aseprite) {
+                    (None, None) => {
+                        h.word(u64::from(s.texture.id));
+                        s.region
+                    }
+                    (_, Some(a)) => {
+                        h.value(&a.plays());
+                        None
+                    }
+                    // Hashed as the component it is.
+                    (Some(_), None) => None,
+                };
                 h.value(&s.color);
                 h.word(u64::from(s.z.to_bits()));
                 h.value(&s.pivot);
-                match s.region {
+                match region {
                     None => h.word(0),
                     Some(r) => {
                         h.word(1);
@@ -258,10 +294,17 @@ impl FieldLayout {
 /// state is made of. Entities marked
 /// [`NotSaved`](super::NotSaved) are hashed too.
 ///
+/// How far something is that frames play is left out: the `time` of an
+/// [`Animation`](crate::sheet::Animation) and the image and region it gives
+/// its sprite, the same for an
+/// [`AsepriteAnimation`](crate::aseprite::AsepriteAnimation), and the time and
+/// the graph's state of a 2D [`Skeleton`](crate::skeleton2d::Skeleton) that
+/// isn't `manual`. No two machines draw at the same times, and a server
+/// doesn't draw at all. What they play is in.
+///
 /// The same on every platform and thread count, and fast: it reads the
 /// components in place, without making JSON (only components with a
-/// custom reflection, such as models and animations, go through their
-/// JSON). The value can change between engine versions; compare hashes
+/// custom reflection, such as models, go through their JSON). The value can change between engine versions; compare hashes
 /// made by the same build.
 #[must_use]
 pub fn world_hash(world: &World) -> u64 {

@@ -3151,6 +3151,14 @@ impl Ctx {
         let dt = self.time.dt();
         let scene = &mut self.scene3d;
         scene.weather.advance(scene.precipitation.as_ref(), dt);
+        let any = self.advance_particles3d(dt) || self.world.query::<&super::Line3D>().count() > 0;
+        if any && !self.headless && self.gfx.renderer.is_some() {
+            self.gfx.default_material(); // also initializes a particle-only 3D renderer
+        }
+    }
+
+    /// Plays every 3D emitter and trail for `dt` seconds; whether there is one.
+    pub(crate) fn advance_particles3d(&mut self, dt: f32) -> bool {
         let mut emitters = self
             .world
             .query::<(&mut super::ParticleEmitter3D, &super::Transform3D)>();
@@ -3159,10 +3167,7 @@ impl Ctx {
         let mut trails = self.world.query::<(&mut super::Trail3D, &super::Transform3D)>();
         any |= trails.count() > 0;
         trails.for_each(|(trail, transform)| trail.update(dt, transform.position));
-        any |= self.world.query::<&super::Line3D>().count() > 0;
-        if any && !self.headless && self.gfx.renderer.is_some() {
-            self.gfx.default_material(); // also initializes a particle-only 3D renderer
-        }
+        any
     }
 
     /// One frame of 3D particle simulation without a GPU, for `ponko_bench`:
@@ -3185,7 +3190,13 @@ impl Ctx {
     /// game runs it after the frame systems, so draw systems (and the
     /// renderer) see this frame's pose.
     pub(crate) fn update_animators(&mut self) {
-        let dt = self.time.dt();
+        self.advance_animators(self.time.dt());
+        self.gfx.write_animated_morphs(&mut self.world);
+    }
+
+    /// Plays every [`Animator`](super::Animator) that isn't manual for `dt`
+    /// seconds and poses its skeleton.
+    pub(crate) fn advance_animators(&mut self, dt: f32) {
         #[cfg(feature = "physics3d")]
         let mut finished: Vec<ponko_ecs::Entity> = Vec::new();
         #[cfg(feature = "physics3d")]
@@ -3239,7 +3250,6 @@ impl Ctx {
                 t.rotation = (t.rotation * motion.rotation).normalize();
             }
         });
-        self.gfx.write_animated_morphs(&mut self.world);
     }
 
     /// The screen effects, target effects and compute passes (of both
