@@ -471,6 +471,16 @@ fn content(
             return Ok(Components::new());
         };
         out.retain(|name, _| !GIVEN.contains(&name.as_str()));
+        // What it is hidden or disabled by above it isn't its own.
+        for name in ["Hidden", "Disabled"] {
+            if let Some(switch) = out.get_mut(name) {
+                if switch["itself"] == json!(true) {
+                    *switch = json!({ "itself": true });
+                } else {
+                    out.remove(name);
+                }
+            }
+        }
         match place {
             Place::World | Place::Origin => {
                 if let Some(t) = poses.d2.get(&e)
@@ -767,6 +777,7 @@ impl Ctx {
         let roots: Vec<Entity> = self
             .world
             .query::<(Entity, &PrefabInstance)>()
+            .include_disabled()
             .iter()
             .map(|(e, _)| e)
             .collect();

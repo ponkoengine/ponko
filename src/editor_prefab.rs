@@ -571,10 +571,7 @@ impl Editor {
     ///
     /// # Errors
     ///
-    /// `Invalid` for an entity that isn't an instance, `Unsupported` when
-    /// entities of an included prefab were deleted from it (revert them,
-    /// or apply to that prefab with
-    /// [`apply_to_included`](Self::apply_to_included)), and the file's
+    /// `Invalid` for an entity that isn't an instance, and the file's
     /// errors.
     pub fn apply_to_prefab(&mut self, ctx: &mut Ctx, root: Entity) -> Result<usize, Error> {
         let path = instance_path(&ctx.world, root).ok_or_else(|| not_an_instance(root))?;
@@ -622,8 +619,7 @@ impl Editor {
     /// # Errors
     ///
     /// `Invalid` for an entity that isn't an instance or a range that
-    /// isn't an included prefab's, `Unsupported` when entities of a
-    /// prefab it includes in turn were deleted, and the file's errors.
+    /// isn't an included prefab's, and the file's errors.
     pub fn apply_to_included(
         &mut self,
         ctx: &mut Ctx,

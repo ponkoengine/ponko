@@ -130,6 +130,31 @@ fn a_level_saves_back_byte_for_byte_and_changes_only_what_changed() {
 }
 
 #[test]
+fn a_disabled_instance_stays_a_link_and_its_parts_have_no_changes_of_their_own() {
+    let prefab = TempAsset::with_contents("test-links-off-crab.json", &crab().to_string());
+    let file = TempAsset::new("test-links-off.json");
+    game().run_headless_with(1, |ctx| {
+        let e = ctx.spawn_prefab(prefab.name(), vec2(5.0, 6.0)).unwrap();
+        ctx.world.set_disabled(e, true);
+        let left = claw(&mut ctx.world, e, "left").unwrap();
+        assert!(ctx.world.is_disabled(left), "its parts are off with it");
+        ctx.save_scene(file.name()).unwrap();
+        let saved: Value = serde_json::from_str(&file.read()).unwrap();
+        let entry = &saved["entities"][0];
+        assert_eq!(entry["prefab"], prefab.name());
+        assert_eq!(entry["components"]["Disabled"], json!({ "itself": true }));
+        assert_eq!(entry.get("parts"), None);
+
+        ctx.load_scene(file.name()).unwrap();
+        ctx.world.update_hierarchy();
+        let left = claw(&mut ctx.world, e, "left").unwrap();
+        assert!(ctx.world.is_disabled(e) && ctx.world.is_disabled(left));
+        ctx.world.set_disabled(e, false);
+        assert!(!ctx.world.is_disabled(left));
+    });
+}
+
+#[test]
 fn a_changed_prefab_changes_every_level_and_overrides_stay_with_their_part() {
     let prefab = TempAsset::with_contents("test-links-change-crab.json", &crab().to_string());
     let text = level(prefab.name());
