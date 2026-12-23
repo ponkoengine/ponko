@@ -737,6 +737,9 @@ impl Ctx {
         self.pump_asset_groups();
         self.pump_streaming();
         self.audio.advance_mixer(self.time.frame_dt());
+        for ended in self.audio.backend.ended.drain(..) {
+            self.events.send(ended);
+        }
         // Tiles for entities naming a terrain file, wherever they came from.
         #[cfg(feature = "3d")]
         crate::three::follow_terrain_files(self);
@@ -1497,6 +1500,7 @@ impl Ctx {
         self.perf.headless = headless;
         self.gfx.headless = headless;
         self.audio.headless = headless;
+        self.audio.backend.set_headless(headless);
     }
 
     /// Queues the HUD's drawing for this frame (the game loop calls it

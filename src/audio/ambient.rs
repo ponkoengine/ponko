@@ -708,7 +708,6 @@ impl Audio {
             }
         }
         // Out of earshot (or its voice was stopped from outside): fade out.
-        let check_voices = !self.silent_output();
         let mut i = 0;
         while i < self.ambient.active.len() {
             let index = self.ambient.active[i];
@@ -717,9 +716,7 @@ impl Audio {
                 continue;
             };
             let heard = slot.stamp == stamp && slot.distance <= slot.reach + hysteresis(slot.reach);
-            let alive = slot
-                .voice
-                .is_some_and(|v| !check_voices || self.backend.is_virtual(v.0).is_some());
+            let alive = slot.voice.is_some_and(|v| self.backend.is_virtual(v.0).is_some());
             if heard && alive {
                 i += 1;
                 continue;
