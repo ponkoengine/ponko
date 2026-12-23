@@ -5,6 +5,7 @@
 //! keyboard, so a headless test (or an agent driving the game through
 //! `ponko-mcp`) can play the game without a window.
 
+use ponko::crash::CrashReports;
 use ponko::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +37,10 @@ pub const TITLE: &str = "{{project-name}}";
 /// The whole game, ready to `run()` in a window or `run_headless(ticks)`.
 pub fn game() -> ConfiguredGame {
     Game::new(TITLE, ARENA.x as u32, ARENA.y as u32)
+        // The folder of the player's saves and crash reports: keep it once
+        // the game is out.
+        .app_id("{{project-name}}")
+        .crash_reports(CrashReports::default().game_version(env!("CARGO_PKG_VERSION")))
         .sim_system(movement)
         .system(read_input)
         .system(draw)
