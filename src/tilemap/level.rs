@@ -83,6 +83,13 @@ impl Properties {
 /// one is refused with [`ErrorKind::Limit`] when the level loads.
 pub(crate) const MAX_LAYER_CELLS: u64 = 1 << 24;
 
+/// The most tilesets a level may have: tiles name theirs with a `u16`.
+pub(crate) const MAX_TILESETS: usize = u16::MAX as usize;
+
+/// The largest number read from a level file, far more than any level has:
+/// a few of them multiplied are still finite as `f32`.
+const MAX_NUMBER: f64 = 1e12;
+
 /// The most tiles one tileset of a level may have.
 pub(crate) const MAX_TILESET_TILES: u32 = 1 << 20;
 
@@ -596,14 +603,16 @@ pub struct LevelLayer {
 
 // ---- JSON helpers shared by the readers ----------------------------------
 
-/// A number, also from a string (XML attributes arrive as strings).
+/// A number, also from a string (XML attributes arrive as strings). `None`
+/// for "nan", "inf" and what is out of any level's range too.
 pub(super) fn num(v: &Value, key: &str) -> Option<f64> {
-    match v.get(key)? {
+    let n = match v.get(key)? {
         Value::Number(n) => n.as_f64(),
         Value::String(s) => s.trim().parse().ok(),
         Value::Bool(b) => Some(f64::from(u8::from(*b))),
         _ => None,
-    }
+    };
+    n.filter(|n| n.abs() <= MAX_NUMBER)
 }
 
 /// [`num`] or `default`.
@@ -731,10 +740,24 @@ impl Level {
     /// [`MAX_LAYER_CELLS`] cells, a tileset of more than
     /// [`MAX_TILESET_TILES`] tiles, or tiles or a tileset sheet past the
     /// image size limit. A level file is a few bytes of text for any of
-    /// those.
+    /// those. Fails with [`ErrorKind::Decode`] for places that are no numbers.
     fn check_sizes(&self) -> Result<(), Error> {
         let limit = |message: String| Error::new(ErrorKind::Limit, message);
         for layer in &self.layers {
+            if !layer.offset.is_finite() || !layer.parallax.is_finite() {
+                return Err(decode_error(format!(
+                    "layer {:?} has an offset or parallax out of range",
+                    layer.name
+                )));
+            }
+            if let LayerKind::Objects(objects) = &layer.kind
+                && let Some(o) = objects.iter().find(|o| !o.position.is_finite())
+            {
+                return Err(decode_error(format!(
+                    "object {} of layer {:?} is at a place out of range",
+                    o.id, layer.name
+                )));
+            }
             if let LayerKind::Tiles(tiles) = &layer.kind {
                 let cells = u64::from(tiles.size.x) * u64::from(tiles.size.y);
                 if cells > MAX_LAYER_CELLS {
@@ -1099,13 +1122,15 @@ impl TilePacking {
         let mut rgba = vec![0u8; (w * h * 4) as usize];
         for i in 0..self.count {
             let (cx, cy) = (i % columns, i / columns);
-            let (sx, sy) = (
-                self.margin + cx * (tw + self.spacing),
-                self.margin + cy * (th + self.spacing),
-            );
+            // Past any image when the numbers are.
+            let at = |cell: u32, tile: u32| {
+                let step = tile.saturating_add(self.spacing);
+                self.margin.saturating_add(cell.saturating_mul(step))
+            };
+            let (sx, sy) = (at(cx, tw), at(cy, th));
             for row in 0..th {
-                let (src_y, dst_y) = (sy + row, cy * th + row);
-                if src_y >= image.height || sx + tw > image.width {
+                let (src_y, dst_y) = (sy.saturating_add(row), cy * th + row);
+                if src_y >= image.height || sx.saturating_add(tw) > image.width {
                     continue;
                 }
                 let src = ((src_y * image.width + sx) * 4) as usize;
