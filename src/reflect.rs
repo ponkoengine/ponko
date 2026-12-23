@@ -39,7 +39,7 @@ mod skeleton2d;
 pub(crate) use animation::reflect_animation;
 pub use capture::WorldCapture;
 #[doc(hidden)]
-pub use derived::__derive;
+pub use derived::__derive_reflect;
 pub(crate) use derived::{default_name, name_of, reflect_derived, report_clashes};
 pub(crate) use floats::to_json;
 use floats::{f32_json, f64_json, from_json, json_f32, json_f64, read_json};
