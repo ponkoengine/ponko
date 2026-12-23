@@ -92,6 +92,7 @@ pub(crate) mod lights;
 mod material_edit;
 pub(crate) mod material_extras;
 mod material_variant;
+mod model_reload;
 mod stencil;
 pub use stencil::{Stencil, StencilCompare, StencilFace, StencilOp};
 mod mesh;
@@ -1953,6 +1954,15 @@ pub(crate) struct Assets3D {
     /// `Graphics::load_mesh_levels`, by where they were found; the first
     /// level is the file's mesh in `loaded`.
     pub loaded_levels: std::collections::HashMap<crate::assets::Origin, MeshLevels>,
+    /// Levels of detail a file had before it was exported again without
+    /// them, while the game runs: they draw its cheapest level until the
+    /// file has them again.
+    pub spare_levels: std::collections::HashMap<crate::assets::Origin, Vec<Mesh>>,
+    /// Clips a file had before it was exported again without them: they
+    /// play on, and follow the file when it has them again.
+    pub lost_clips: std::collections::HashMap<crate::assets::Origin, Vec<AnimationClip>>,
+    /// While hot reload applies changed models: which image files changed.
+    pub(crate) image_changes: Option<model_reload::ImageChanges>,
     /// The lights and cameras glTF files place, by where they were found.
     pub loaded_placed: std::collections::HashMap<crate::assets::Origin, (Vec<ModelLight>, Vec<ModelCamera>)>,
     /// Meshes set to cast no shadow (`Graphics::set_mesh_shadows`), by id;
@@ -2078,6 +2088,27 @@ pub(crate) struct Assets3D {
 }
 
 impl Assets3D {
+    /// The name in its file of a material loaded from one (empty: none).
+    fn file_material_name(&self, material: Material) -> String {
+        self.loaded_materials
+            .iter()
+            .find(|(_, list)| list.iter().any(|(m, _)| *m == material))
+            .map_or_else(String::new, |(name, _)| name.clone())
+    }
+
+    /// The file `material` came from now calls it `name` and describes it
+    /// as `desc`.
+    fn rename_file_material(&mut self, material: Material, name: &str, desc: MaterialDesc) {
+        for list in self.loaded_materials.values_mut() {
+            list.retain(|(m, _)| *m != material);
+        }
+        self.loaded_materials.retain(|_, list| !list.is_empty());
+        if !name.is_empty() {
+            let list = self.loaded_materials.entry(name.to_string()).or_default();
+            list.push((material, desc));
+        }
+    }
+
     /// A known array retains its white fallback even after its slot is reused.
     fn knows_array(&self, array: TextureArray) -> bool {
         self.arrays_live.was_made(array.id)
@@ -2387,6 +2418,15 @@ pub(crate) enum SharedImage {
 }
 
 impl SharedImage {
+    /// The files it was made from.
+    pub(crate) fn files(&self) -> impl Iterator<Item = &crate::assets::Origin> {
+        let (a, b) = match self {
+            Self::Image(file) => (Some(file), None),
+            Self::Orm(m, o) => (m.as_ref(), o.as_ref()),
+        };
+        a.into_iter().chain(b)
+    }
+
     /// The key of a glTF image source (`gltf::Loaded::image_sources`): an
     /// asset name, or `orm:<name>|<name>` with an empty name for a missing
     /// image. Each name is keyed by the source that has it, so a model from

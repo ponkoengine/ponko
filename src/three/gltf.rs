@@ -17,6 +17,7 @@ use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
 use super::gltf_ext::{self, ModelCamera, ModelLight, UvMapping};
 use super::gltf_levels;
 use super::{Blend, MeshData, MorphTarget, SkeletonJoint, Transform3D};
+use crate::assets::beside;
 use crate::color::Color;
 
 /// A loaded file, before it goes to the GPU.
@@ -55,6 +56,9 @@ pub(crate) struct Loaded {
     /// The levels of detail `ponko cook` made of it
     /// ([`gltf_ext::MESH_LEVELS`]), cheapest last: empty when it has none.
     pub levels: Vec<LoadedLevel>,
+    /// The files its buffers were read from, by name: hot reload watches
+    /// them with the file.
+    pub files: Vec<String>,
     /// What loading it left out (optional extensions it doesn't read, and
     /// the like), each already reported.
     #[cfg_attr(not(test), expect(dead_code, reason = "reported as the file loads; tests read them"))]
@@ -299,6 +303,8 @@ pub(crate) struct Parse {
     state: ParseState,
     /// Images decoded before the parse, taken by the materials step.
     decoded: HashMap<usize, Predecoded>,
+    /// The files read for its buffers so far ([`Loaded::files`]).
+    files: Vec<String>,
 }
 
 enum ParseState {
@@ -368,6 +374,7 @@ impl Parse {
             gpu,
             state: ParseState::Buffers(Box::new(start)),
             decoded: HashMap::new(),
+            files: Vec::new(),
         })
     }
 
@@ -397,7 +404,13 @@ impl Parse {
             ParseState::Buffers(mut start) => {
                 // Four characters of base64 make three bytes.
                 let chars = work.saturating_mul(4) / 3;
-                self.state = if start.next_buffer(name, read, chars)? {
+                let files = &mut self.files;
+                let mut read = |file: &str| {
+                    let bytes = read(file)?;
+                    files.push(file.to_string());
+                    Ok(bytes)
+                };
+                self.state = if start.next_buffer(name, &mut read, chars)? {
                     ParseState::Document(start)
                 } else {
                     ParseState::Buffers(start)
@@ -420,7 +433,9 @@ impl Parse {
             }
             ParseState::Walk(mut walk) => {
                 if walk.step(name, work / CORNER_BYTES)? {
-                    return walk.finish(name).map(Some);
+                    let mut loaded = walk.finish(name)?;
+                    loaded.files = std::mem::take(&mut self.files);
+                    return Ok(Some(loaded));
                 }
                 self.state = ParseState::Walk(walk);
             }
@@ -859,6 +874,7 @@ impl Walk {
             lights,
             cameras,
             levels,
+            files: Vec::new(),
             warnings,
         })
     }
@@ -936,6 +952,8 @@ pub(crate) struct ReadNodes {
     file: Fingerprint,
     /// The files its buffers came from, by name, with their fingerprints.
     files: Vec<(String, Fingerprint)>,
+    /// Where its images came from ([`LoadedNodes::image_sources`]).
+    pub image_sources: Vec<Option<String>>,
 }
 
 impl ReadNodes {
@@ -963,7 +981,13 @@ impl ReadNodes {
             nodes,
             file: fingerprint(bytes),
             files: loaded.files,
+            image_sources: loaded.image_sources,
         }
+    }
+
+    /// The names of the files its buffers came from.
+    pub(crate) fn buffer_files(&self) -> Vec<String> {
+        self.files.iter().map(|(name, _)| name.clone()).collect()
     }
 
     /// Whether the file, now `bytes`, and the files of its buffers (read
@@ -2018,7 +2042,7 @@ impl Images<'_> {
     fn source(&self, index: usize) -> Option<String> {
         match self.document.images().nth(index)?.source() {
             gltf::image::Source::Uri { uri, .. } if !uri.starts_with("data:") => {
-                Some(format!("{}{}", self.folder, percent_decode(uri)))
+                Some(beside(self.folder, &percent_decode(uri)))
             }
             _ => None,
         }
@@ -2089,7 +2113,7 @@ impl Images<'_> {
             return Ok(Err(None));
         };
         let name = |i: Option<usize>| match i {
-            Some(i) => self.source(i).map(|s| normalize(&s)),
+            Some(i) => self.source(i),
             None => Some(String::new()),
         };
         let (Some(file), Some(m), Some(o)) = (self.source(holder), name(metal_rough), name(occlusion)) else {
@@ -2101,12 +2125,11 @@ impl Images<'_> {
         let Some(note) = crate::compressed::orm_note(&bytes) else {
             return Ok(Err(Some((file, bytes))));
         };
-        let folder = folder_of(&file);
         let resolve = |part: &str| {
             if part.is_empty() {
                 String::new()
             } else {
-                normalize(&format!("{folder}{part}"))
+                beside(&file, part)
             }
         };
         match note.split_once('|') {
@@ -2207,8 +2230,7 @@ pub(super) fn fetch(
     if let Some(data) = inline_data(uri) {
         return base64(data?);
     }
-    let file = percent_decode(uri);
-    read(&format!("{folder}{file}"))
+    read(&beside(folder, &percent_decode(uri)))
 }
 
 /// The folder part of asset name `name`, with its trailing separator: what
@@ -2216,22 +2238,6 @@ pub(super) fn fetch(
 /// absolute Windows path.
 pub(super) fn folder_of(name: &str) -> &str {
     name.rfind(['/', '\\']).map_or("", |i| &name[..=i])
-}
-
-/// `a/./b/../c` to `a/c`: asset names compared as the same file.
-#[cfg(feature = "compressed-textures")]
-fn normalize(name: &str) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for part in name.split(['/', '\\']) {
-        match part {
-            "" | "." => {}
-            ".." if parts.last().is_some_and(|p| *p != "..") => {
-                parts.pop();
-            }
-            p => parts.push(p),
-        }
-    }
-    parts.join("/")
 }
 
 /// `%20` and friends in file names.
