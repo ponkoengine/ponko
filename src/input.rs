@@ -1444,7 +1444,7 @@ impl Input {
     /// # }
     /// ```
     pub fn action_axis(&self, action: impl crate::actions::ActionRef) -> f32 {
-        self.actions.axis(action)
+        self.actions.axis_value(action)
     }
 
     /// A named vector axis, or zero.
@@ -1455,7 +1455,7 @@ impl Input {
     /// # }
     /// ```
     pub fn action_axis2(&self, action: impl crate::actions::ActionRef) -> Vec2 {
-        self.actions.axis2(action)
+        self.actions.axis2_value(action)
     }
 
     /// Replace bindings at runtime. Held sources establish a baseline;
