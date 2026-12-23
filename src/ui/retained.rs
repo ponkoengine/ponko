@@ -277,6 +277,16 @@ pub struct UiPaint {
     /// let _ = ponko::ui::UiPaint::default().slice;
     /// ```
     pub slice: f32,
+    /// How round its corners are, in logical units; `None` takes the
+    /// theme's ([`UiTheme::radius`](super::UiTheme::radius); a label and a
+    /// picture are square).
+    /// ```
+    /// use ponko::ui::{UiCorners, UiPaint};
+    /// assert_eq!(UiPaint::default().radius, None);
+    /// let tab = UiPaint { radius: Some(UiCorners::top(8.0)), ..Default::default() };
+    /// assert_eq!(tab.radius.unwrap().bottom_left, 0.0);
+    /// ```
+    pub radius: Option<super::UiCorners>,
 }
 impl Default for UiPaint {
     fn default() -> Self {
@@ -295,6 +305,7 @@ impl Default for UiPaint {
             align: crate::text::TextAlign::Start,
             texture: None,
             slice: 0.0,
+            radius: None,
         }
     }
 }
@@ -756,6 +767,18 @@ pub(super) struct Node {
     pub measured: super::retained_layout::Measured,
     /// What it drew last, kept until what it is drawn from changes.
     pub drawn: super::retained_draw::Drawn,
+    /// Its layout as it was set, when part of it depends on the parent.
+    pub fit: Option<Box<UiLayout>>,
+    /// How far it is drawn turned about its middle, clockwise, in radians
+    /// ([`Ui::set_rotation`]).
+    pub turn: f32,
+}
+/// Where a node's pinned children go: its box without its padding, in UI
+/// units from its corner.
+#[derive(Clone, Copy)]
+pub(super) struct Room {
+    pub min: Vec2,
+    pub size: Vec2,
 }
 /// How a screen pushed on the [`Ui`]'s stack treats the screens below it
 /// ([`Ui::push_screen_with_mode`]). Either way only the top screen takes
@@ -1050,9 +1073,10 @@ impl Ui {
                 UiId(self.nodes.len() - 1)
             }
         };
+        let fit = (!layout.fit.is_none()).then(|| layout.clone());
         let layout = self
             .tree
-            .new_leaf_with_context(layout.into_unstable_style(), id.slot())
+            .new_leaf_with_context(layout.style, id.slot())
             .expect("valid UI layout");
         let paint = self.theme.paint(widget);
         self.nodes[id.slot()] = Some(Node {
@@ -1066,6 +1090,7 @@ impl Ui {
             own_background: false,
             enabled: true,
             clip_children: false,
+            turn: 0.0,
             pointer_events: true,
             texture_state_tint: false,
             label_fit: None,
@@ -1097,7 +1122,11 @@ impl Ui {
             motion: Default::default(),
             measured: Default::default(),
             drawn: Default::default(),
+            fit: None,
         });
+        if let Some(layout) = fit {
+            self.fit_layout(id, layout);
+        }
         id
     }
     /// Add a child.
@@ -1123,6 +1152,7 @@ impl Ui {
         let layout = node.layout;
         self.tree.add_child(p, layout).expect("valid UI child");
         self.node_mut(parent).unwrap().children.push(id);
+        self.refit(id);
         id
     }
     /// Remove a subtree. Stale IDs stay invalid; removing a screen drops it.
@@ -1185,14 +1215,8 @@ impl Ui {
     /// ui.set_layout(id, ponko::ui::UiLayout::fixed(100.0, 40.0));
     /// ```
     pub fn set_layout(&mut self, id: UiId, layout: UiLayout) {
-        if let Some(n) = self.node(id) {
-            let style = layout.into_unstable_style();
-            // The same layout again leaves the node's layout standing.
-            if self.tree.style(n.layout).is_ok_and(|old| *old == style) {
-                return;
-            }
-            let _ = self.tree.set_style(n.layout, style);
-        }
+        self.fit_layout(id, layout);
+        self.refit_children(id);
     }
     /// The node's current layout, or `None` for a removed node.
     /// ```
@@ -1202,7 +1226,11 @@ impl Ui {
     /// assert_eq!(ui.node_layout(id), Some(ponko::ui::UiLayout::fill()));
     /// ```
     pub fn node_layout(&self, id: UiId) -> Option<UiLayout> {
-        let style = self.tree.style(self.node(id)?.layout).ok()?;
+        let n = self.node(id)?;
+        if let Some(layout) = &n.fit {
+            return Some((**layout).clone());
+        }
+        let style = self.tree.style(n.layout).ok()?;
         Some(UiLayout::unstable_custom(style.clone()))
     }
     /// Replace visual style.
@@ -1266,8 +1294,43 @@ impl Ui {
         }
     }
 
+    /// Draws the node turned about its middle by `angle` radians, clockwise:
+    /// a name along a road on a map, a dial's hand, a stamp. Its text,
+    /// background and picture turn; its place in the layout, where it is
+    /// clicked, and its children stay as they are. Turned, it draws past its
+    /// own box, but not past the panel or scroll area it is in.
+    /// ```
+    /// use ponko::ui::Ui;
+    /// let mut ui = Ui::default();
+    /// let map = ui.root().id();
+    /// let river = ui.label(map, "River").rotated(0.4).id();
+    /// assert_eq!(ui.rotation(river), 0.4);
+    /// ui.set_rotation(river, 0.0);
+    /// ```
+    pub fn set_rotation(&mut self, id: UiId, angle: f32) {
+        if let Some(node) = self.node_mut(id) {
+            node.turn = if angle.is_finite() { angle } else { 0.0 };
+        }
+    }
+
+    /// How far the node is drawn turned, in radians
+    /// ([`Ui::set_rotation`]).
+    /// ```
+    /// let mut ui = ponko::ui::Ui::default();
+    /// let root = ui.root().id();
+    /// assert_eq!(ui.rotation(root), 0.0);
+    /// ```
+    #[must_use]
+    pub fn rotation(&self, id: UiId) -> f32 {
+        self.node(id).map_or(0.0, |n| n.turn)
+    }
+
     /// Set whether this node participates in pointer hit tests. Its children
     /// and keyboard interaction still work when pointer events pass through.
+    ///
+    /// A label, a picture or a panel inside a button needs no
+    /// `pointer_events(false)`: a press on it is a press on the button. It is
+    /// for what lies over other things and is not part of them.
     ///
     /// ```
     /// use ponko::prelude::*;
@@ -2124,6 +2187,29 @@ impl Ui {
                 })
         })
     }
+    /// The node a press at `point` goes to: the topmost one, or the button,
+    /// tab or list row it is a part of, when it is a label, a picture or a
+    /// panel that does nothing by itself.
+    fn control_at(&mut self, point: Vec2) -> Option<UiId> {
+        let hit = self.hit_test(point)?;
+        let mut at = hit;
+        loop {
+            let n = self.node(at)?;
+            let part = match n.widget {
+                UiWidget::Button | UiWidget::Toggle | UiWidget::Radio | UiWidget::Tab => return Some(at),
+                UiWidget::ListItem | UiWidget::MenuItem => return Some(at),
+                UiWidget::Label | UiWidget::Image | UiWidget::Panel | UiWidget::Progress | UiWidget::Spinner => {
+                    !self.drags_or_drops(n)
+                }
+                _ => false,
+            };
+            let parent = n.parent;
+            match parent {
+                Some(parent) if part && self.link_under(at, point).is_none() => at = parent,
+                _ => return Some(hit),
+            }
+        }
+    }
     /// Resolve all screens against the logical window size. Percent sizes,
     /// min/max, flex/grid and absolute offsets are Taffy styles. Only what
     /// changed since the last layout is laid out again; with nothing
@@ -2372,6 +2458,17 @@ impl Ui {
     /// laid out in (`root_area`), moved by its `auto` margins.
     fn root_origin(&self, root: UiId, viewport: Vec2) -> Vec2 {
         let area = self.root_area(root, viewport);
+        let whole = Room {
+            min: Vec2::ZERO,
+            size: area.size() / self.scale,
+        };
+        let layout = self.node(root).and_then(|n| self.tree.layout(n.layout).ok());
+        if let Some(own) = layout
+            && let Some(at) = self.pinned_at(root, own, whole)
+        {
+            // `place` adds where the layout library put it.
+            return area.min + (at - vec2(own.location.x, own.location.y)) * self.scale;
+        }
         area.min + self.root_offset(root, area.size())
     }
     /// Where a screen root's `auto` margins move it: they take its area's
@@ -2458,7 +2555,21 @@ impl Ui {
         let count = self.node(id).unwrap().children.len();
         for i in 0..count {
             let child = self.node(id).unwrap().children[i];
-            self.place(child, pos - scroll, child_clip, (xf, child_shown));
+            let mut from = pos - scroll;
+            if let Some(n) = self.node(child).filter(|n| n.fit.is_some())
+                && let Ok(own) = self.tree.layout(n.layout)
+            {
+                let (padding, border) = (layout.padding, layout.border);
+                let min = vec2(padding.left + border.left, padding.top + border.top);
+                let room = Room {
+                    min,
+                    size: size / scale - min - vec2(padding.right + border.right, padding.bottom + border.bottom),
+                };
+                if let Some(at) = self.pinned_at(child, own, room) {
+                    from += (at - vec2(own.location.x, own.location.y)) * scale;
+                }
+            }
+            self.place(child, from, child_clip, (xf, child_shown));
         }
     }
     /// A hidden node and everything inside it: an empty rectangle at `pos`.
@@ -2523,7 +2634,7 @@ impl Ui {
         }
         let direction = steps.direction;
         self.window_keys(input);
-        self.hovered = self.hit_test(input.pointer);
+        self.hovered = self.control_at(input.pointer);
         if input.next || input.previous {
             self.tab_focus(input.previous);
             self.widgets.focus_by_keys = true;
@@ -2946,7 +3057,8 @@ impl Ui {
                 n.text.replace_range(n.caret..end, "");
                 changed = true;
             }
-            for ch in input.text.chars().filter(|c| !c.is_control()) {
+            let room = n.text_room();
+            for ch in input.text.chars().filter(|c| !c.is_control()).take(room) {
                 n.text.insert(n.caret, ch);
                 n.caret += ch.len_utf8();
                 changed = true;

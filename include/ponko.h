@@ -3896,6 +3896,7 @@ typedef struct PonkoUiPaint {
   bool has_texture;
   struct PonkoTexture texture;
   float slice;
+  float radius[4];
 } PonkoUiPaint;
 
 typedef struct PonkoUiInput {
@@ -10800,6 +10801,21 @@ enum PonkoStatus ponko_ctx_ui_set_tooltip(struct PonkoCtx *ctx,
                                           uint64_t target,
                                           uint64_t id,
                                           const char *text);
+
+enum PonkoStatus ponko_ctx_ui_set_placeholder(struct PonkoCtx *ctx,
+                                              uint64_t target,
+                                              uint64_t id,
+                                              const char *text);
+
+enum PonkoStatus ponko_ctx_ui_set_max_length(struct PonkoCtx *ctx,
+                                             uint64_t target,
+                                             uint64_t id,
+                                             size_t characters);
+
+enum PonkoStatus ponko_ctx_ui_set_rotation(struct PonkoCtx *ctx,
+                                           uint64_t target,
+                                           uint64_t id,
+                                           float angle);
 
 enum PonkoStatus ponko_ctx_ui_tooltip(struct PonkoCtx *ctx,
                                       uint64_t target,
