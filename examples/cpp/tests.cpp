@@ -4224,6 +4224,8 @@ static void levels_and_tilemaps() {
         CHECK(tiles.get(1, 0) == std::uint16_t(4) && tiles.get(1, 1) == std::uint16_t(3));
         ponko::tilemap_set_flipped(ctx, map, 3, 2, 5, PONKO_TILE_FLIP_X | PONKO_TILE_FLIP_DIAGONAL);
         CHECK(ponko::tilemap_flip(ctx, map, 3, 2) == (PONKO_TILE_FLIP_X | PONKO_TILE_FLIP_DIAGONAL) && tiles.get(3, 2) == std::uint16_t(5));
+        world.tilemap(map).set(3, 2, 6);
+        CHECK(ponko::tilemap_flip(ctx, map, 3, 2) == 0);
         ponko::tilemap_animate(ctx, map, 5, {{5, 0.2f}, {6, 0.2f}});
         ponko::tilemap_set_parallax(ctx, map, {0.5f, 0.5f}, {10, 10});
         const auto rects = ponko::tilemap_solid_rects(ctx, map, {2, 3, 4, 8});

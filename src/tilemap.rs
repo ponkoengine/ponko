@@ -302,8 +302,10 @@ impl TileMap {
         (lo, hi)
     }
 
-    /// Sets tile `(x, y)` to frame `frame`, or empties it with `None`.
-    /// Out-of-bounds positions are ignored.
+    /// Sets tile `(x, y)` to frame `frame`, not flipped, or empties it with
+    /// `None`. Out-of-bounds positions are ignored.
+    /// [`set_flipped`](Self::set_flipped) places a mirrored or turned tile;
+    /// to keep how the cell is flipped, pass it [`flip`](Self::flip).
     ///
     /// ```
     /// # use ponko::prelude::*;
@@ -313,9 +315,7 @@ impl TileMap {
     /// # }
     /// ```
     pub fn set(&mut self, x: u32, y: u32, frame: Option<u16>) {
-        if x < self.size.x && y < self.size.y {
-            self.tiles[(y * self.size.x + x) as usize] = frame.unwrap_or(Self::EMPTY);
-        }
+        self.set_flipped(x, y, frame, 0);
     }
 
     /// The frame at tile `(x, y)`, or `None` if empty or out of bounds.

@@ -2288,9 +2288,13 @@ public:
     std::uint32_t height() const noexcept { return map_.height; }
     /// All tiles, row by row (`width() * height()`); tile_empty is a hole.
     std::uint16_t* tiles() const noexcept { return map_.tiles; }
-    /// Sets one tile (ignored outside the map); tile_empty clears it.
+    /// Sets one tile, not flipped (ignored outside the map); tile_empty clears it. tilemap_set_flipped places
+    /// a mirrored or turned one; take the tilemap from the world again after it.
     void set(std::uint32_t x, std::uint32_t y, std::uint16_t frame) noexcept {
-        if (x < map_.width && y < map_.height) map_.tiles[std::size_t(y) * map_.width + x] = frame;
+        if (x >= map_.width || y >= map_.height) return;
+        const std::size_t i = std::size_t(y) * map_.width + x;
+        map_.tiles[i] = frame;
+        if (map_.flips) map_.flips[i] = 0;
     }
     /// The frame at (x, y), or nothing for holes and outside the map.
     std::optional<std::uint16_t> get(std::uint32_t x, std::uint32_t y) const noexcept {

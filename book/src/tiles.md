@@ -198,7 +198,8 @@ map.set_flipped(3, 2, Some(7), TileMap::FLIP_X);   // a mirrored tile
   `parallax_origin` is the camera center at which the map sits at its own
   position.
 - Flips are `FLIP_X`, `FLIP_Y` and `FLIP_DIAGONAL` (swap the axes first, as
-  Tiled does); combined, they give every rotation by 90°.
+  Tiled does); combined, they give every rotation by 90°. `set` places a tile
+  that isn't flipped, whatever was in the cell before.
 - Maps without animations or flips draw exactly as before; the others cost a
   little more per visible tile.
 
