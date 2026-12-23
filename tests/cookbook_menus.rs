@@ -35,6 +35,9 @@ fn add_pause_menu(game: Game) -> Game {
             ctx.push_state(Screen::Paused);
         }
     })
+    // Cooldowns, lifetimes and the other timers wait too.
+    .on_enter(Screen::Paused, |ctx| ctx.hold_timers(true))
+    .on_exit(Screen::Paused, |ctx| ctx.hold_timers(false))
 }
 // ANCHOR_END: pause
 

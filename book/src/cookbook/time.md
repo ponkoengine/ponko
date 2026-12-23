@@ -5,11 +5,37 @@
 > Windows, headless (the workspace tests in the list of checks). Graphics: not
 > involved.
 
-Fuses, repeating work, easing, a clock for the day and slow motion. Every one of them counts simulation time, not wall-clock time, so they behave the same on a slow machine, in a replay and in a test.
+Cooldowns, fuses, repeating work, easing, a clock for the day and slow motion. Every one of them counts simulation time, not wall-clock time, so they behave the same on a slow machine, in a replay and in a test.
+
+## Which timer for what
+
+| You want | Use | Ask it |
+|---|---|---|
+| "Only four shots a second", "no hit for a second", stunned for a while | `Cooldown::new(0.25)` | `try_use(&ctx.time)`, `ready`, `left`, `fraction` (for a bar) |
+| "Every two seconds" | `Repeat::new(2.0)` | `due(&ctx.time)`: how many times since the last call |
+| "Was true a moment ago" (jumping just after the ledge) | `Recent` | `set(&ctx.time, on_floor)`, `within(&ctx.time, 0.1)` |
+| "Gone after two seconds" | `Lifetime::seconds(2.0)`, a component | nothing: the engine despawns it, and `.fade(0.3)` fades its sprite out first |
+
+The first three are plain values: fields of your own components. Nothing has to be counted down, so nothing can be forgotten: they hold the time at which something happens and compare it with the clock you pass. All of them come in with the prelude.
+
+They stop with `ctx.time.pause()` and stretch in slow motion. If your pause menu is a [state](../states.md) of the game, the simulation runs on under it, so hold them there too:
+
+```rust
+# #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+# enum Screen { Playing, Paused }
+Game::new("Pause", 800, 600)
+    .state(Screen::Playing)
+    .on_enter(Screen::Paused, |ctx| ctx.hold_timers(true))
+    .on_exit(Screen::Paused, |ctx| ctx.hold_timers(false));
+```
+
+A [world save](../storage.md) has the clock in it, so a cooldown goes on where it was. In a save file of your own, write `left` and not the cooldown.
+
+In C and C++ a lifetime is `PonkoLifetime` (`ponko::lifetime_seconds(2)`), and `ctx.hold_timers(true)` holds it. The other three are one comparison with `ctx.sim_time()` there, as the recipes show.
 
 ## A fuse that goes off
 
-A component holds the seconds left and a system counts them down. When it reaches zero the fuse sends an event and removes itself, so one explosion is exactly one event.
+A component holds the timer. When it is due the fuse sends an event and removes itself, so one explosion is exactly one event.
 
 <div class="lang-pair">
 <div>
@@ -30,7 +56,7 @@ A component holds the seconds left and a system counts them down. When it reache
 
 ## Do something every few seconds
 
-Spawn on a timer. The `while` makes a slow tick lose nothing: the leftover time carries over to the next tick. For a plain "every N ticks", give the system a period instead (the C++ half does).
+Spawn on a timer. `due` says how many times it is time, so a slow tick loses nothing. `Repeat::new(2.0).after(0.0)` starts at once. For a plain "every N ticks", give the system a period instead (the C++ half does).
 
 <div class="lang-pair">
 <div>

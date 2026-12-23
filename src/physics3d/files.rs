@@ -11,7 +11,9 @@ use crate::error::{Error, ErrorKind};
 use crate::reflect::{ColliderFiles, collider_file, collider_file_key, collider_file_parts};
 use glam::Vec3;
 
-use super::CollisionMesh;
+use super::{CollisionMesh, CollisionMeshData};
+use crate::hot_reload::Asset;
+use crate::render::MeshData;
 
 /// How [`Ctx::load_collision_mesh_with`] makes a collision mesh of a file:
 /// the same choices as a scene's `{"Mesh": {"file": ..., "scale": ...,
@@ -77,6 +79,20 @@ pub(crate) fn collect<'a>(json: &'a Value, out: &mut Vec<&'a Value>) {
         Value::Array(list) => list.iter().for_each(|v| collect(v, out)),
         _ => {}
     }
+}
+
+/// The shape of file `path`'s triangles `data`, scaled.
+fn shape_of(path: &str, data: &MeshData, scale: Vec3, convex: bool) -> Result<CollisionMeshData, Error> {
+    let points: Vec<Vec3> = data.positions.iter().map(|&p| p * scale).collect();
+    let shape = if convex {
+        CollisionMeshData::convex_hull(&points)
+    } else {
+        CollisionMeshData::trimesh(&points, data.triangles())
+    };
+    shape.ok_or_else(|| {
+        let message = format!("{path}: no collision shape can be made of it");
+        Error::new(ErrorKind::Invalid, message).with_path(path)
+    })
 }
 
 impl Ctx {
@@ -185,24 +201,44 @@ impl Ctx {
         }
         let (path, scale, convex) = collider_file_parts(file);
         let path = path.ok_or_else(|| Error::new(ErrorKind::Json, "a mesh collider's \"file\" must be a string"))?;
-        let data = self.gfx.try_load_mesh_data(path)?;
-        let points: Vec<Vec3> = data.positions.iter().map(|&p| p * scale).collect();
-        let mesh = if convex {
-            self.physics3d.convex_hull(&points)
-        } else {
-            self.physics3d.trimesh(&points, data.triangles())
-        }
-        .ok_or_else(|| {
-            Error::new(
-                ErrorKind::Invalid,
-                format!("{path}: no collision shape can be made of it"),
-            )
-            .with_path(path)
-        })?;
+        let (data, origin, buffers) = self.gfx.read_mesh_data(path)?;
+        let mesh = self.physics3d.add_mesh(&shape_of(path, &data, scale, convex)?);
+        self.gfx.watch_model(path, &origin, Asset::CollisionMesh, &buffers, &[]);
         let files = self.world.resource_mut::<ColliderFiles>();
         files.by_file.insert(key, mesh);
         files.by_mesh.insert(mesh, file.clone());
         Ok(mesh)
+    }
+
+    /// Makes the collision meshes loaded from `path` again: the file was
+    /// exported while the game runs. Colliders of them have the new shape
+    /// from the next step. `Ok(false)` if none is left. On an error the old
+    /// shapes stay.
+    pub(crate) fn reload_collision_meshes(&mut self, path: &str) -> Result<bool, Error> {
+        let made: Vec<(CollisionMesh, Vec3, bool)> = self
+            .world
+            .get_resource::<ColliderFiles>()
+            .into_iter()
+            .flat_map(|files| &files.by_mesh)
+            .filter(|(mesh, _)| self.physics3d.is_live(**mesh))
+            .filter_map(|(&mesh, file)| {
+                let (file, scale, convex) = collider_file_parts(file);
+                (file == Some(path)).then_some((mesh, scale, convex))
+            })
+            .collect();
+        if made.is_empty() {
+            return Ok(false);
+        }
+        let (data, origin, buffers) = self.gfx.read_mesh_data(path)?;
+        let shapes = made
+            .iter()
+            .map(|&(_, scale, convex)| shape_of(path, &data, scale, convex))
+            .collect::<Result<Vec<_>, _>>()?;
+        for ((mesh, ..), shape) in made.into_iter().zip(&shapes) {
+            self.physics3d.replace_mesh(mesh, shape);
+        }
+        self.gfx.watch_model(path, &origin, Asset::CollisionMesh, &buffers, &[]);
+        Ok(true)
     }
 
     /// Makes the collision meshes `json` (a scene, a prefab or components)
