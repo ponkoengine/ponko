@@ -1,16 +1,11 @@
-//! Opt-in structural schemas for reflected types, so tools can learn a
-//! component's or resource's fields before reading or writing it.
+//! What reflected types look like, for tools: the shape of a component's,
+//! resource's or event's JSON, and notes on its fields (help, range, unit).
 //!
-//! `world.reflect::<T>()` accepts any Serde type, and Serde can't say what
-//! shape a type serializes to (custom serializers, `#[serde(flatten)]`,
-//! untagged enums...). So a type's schema is only reported when it is known
-//! for sure: described with [`WorldReflect::describe_component`] /
-//! [`WorldReflect::describe_resource`], or derived from the fields of
-//! [`WorldReflect::reflect_fields`]. Everything else is reported as opaque.
-//!
-//! [`WorldReflect::describe_component`]: crate::reflect::WorldReflect::describe_component
-//! [`WorldReflect::describe_resource`]: crate::reflect::WorldReflect::describe_resource
-//! [`WorldReflect::reflect_fields`]: crate::reflect::WorldReflect::reflect_fields
+//! The shape is asked of the type's own `Deserialize` (`reflect::shape`),
+//! the notes come from its derive. A game says something by hand only where
+//! neither can know it.
+
+use std::ops::{Bound, RangeBounds};
 
 use serde_json::{Value, json};
 
@@ -78,12 +73,273 @@ pub enum ValueSchema {
     /// The value, or `null`.
     Optional(Box<ValueSchema>),
     /// An object with these fields, in order. Every field that isn't
-    /// [`Optional`](Self::Optional) is `required` in the JSON Schema.
+    /// [`Optional`](Self::Optional) or noted as such is `required` in the
+    /// JSON Schema.
     Object(Vec<(String, ValueSchema)>),
     /// An [`Object`](Self::Object) whose type refuses fields it doesn't
     /// have (`#[serde(deny_unknown_fields)]`, or the one-key object of an
     /// enum variant): its JSON Schema has `"additionalProperties": false`.
     StrictObject(Vec<(String, ValueSchema)>),
+    /// An object with any keys and values of one shape, like a `HashMap`.
+    Map(Box<ValueSchema>),
+    /// A shape with what tools should know beside it. Made by
+    /// [`with`](Self::with).
+    Noted(Box<ValueSchema>, FieldNotes),
+}
+
+/// What tools should know of a field beside its shape. The derives write it
+/// down from the doc comment and `#[field(..)]`; it is made by hand for a
+/// component described with
+/// [`reflect_fields`](crate::reflect::WorldReflect::reflect_fields).
+///
+/// Nothing here limits what a game's code writes.
+///
+/// ```
+/// use ponko::reflect::{Field, FieldNotes, FieldType};
+///
+/// let speed = Field::new("speed", FieldType::F32, 0)
+///     .notes(FieldNotes::new().help("Steps per second.").range(0.0..=10.0).unit("m/s"));
+/// assert_eq!(speed.notes.unit.as_deref(), Some("m/s"));
+/// ```
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
+pub struct FieldNotes {
+    /// One or two sentences for the person who sets it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
+    /// What a slider goes over; infinite for an open end. On a vector or a
+    /// list it is for each number.
+    #[serde(skip_serializing_if = "Option::is_none", with = "open_ends")]
+    pub range: Option<(f64, f64)>,
+    /// A [`range`](Self::range) that tools don't let anyone leave.
+    #[serde(skip_serializing_if = "Option::is_none", with = "open_ends")]
+    pub limit: Option<(f64, f64)>,
+    /// What is counted: `"m/s"`, `"kg"`, `"px"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    /// Whether it is an angle: saved in radians, shown in degrees.
+    #[serde(skip_serializing_if = "is_false")]
+    pub angle: bool,
+    /// The kind of file it names: `"image"`, `"model"`, `"sound"`,
+    /// `"prefab"`, `"level"`, `"material"`, `"terrain"`, `"skeleton"`, `"font"`, `"shader"`
+    /// or `"text"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+    /// What an editor draws in the level to drag it by: `"radius"`,
+    /// `"point"`, `"points"` or `"box"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub handle: Option<String>,
+    /// Whether each bit of the number is a layer or group that is on or
+    /// off: shown as a set of 32 switches.
+    #[serde(skip_serializing_if = "is_false")]
+    pub layers: bool,
+    /// Whether the game works it out, so that setting it does nothing.
+    #[serde(skip_serializing_if = "is_false")]
+    pub read_only: bool,
+    /// Whether a file may leave it out.
+    #[serde(skip_serializing_if = "is_false")]
+    pub optional: bool,
+    /// Whether the object may hold more than the fields listed.
+    #[serde(skip_serializing_if = "is_false")]
+    pub open: bool,
+    /// Help for each choice of an [`Enum`](ValueSchema::Enum), in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !b
+}
+
+impl FieldNotes {
+    /// Notes that say nothing yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets [`help`](Self::help).
+    #[must_use]
+    pub fn help(mut self, help: impl Into<String>) -> Self {
+        self.help = Some(help.into()).filter(|h| !h.is_empty());
+        self
+    }
+
+    /// Sets [`range`](Self::range): `0.0..=10.0`, or `0.0..` without an end.
+    #[must_use]
+    pub fn range(mut self, range: impl RangeBounds<f64>) -> Self {
+        self.range = Some(ends(range));
+        self
+    }
+
+    /// Sets [`limit`](Self::limit): `0.0..=1.0`, or `0.0..` without an end.
+    #[must_use]
+    pub fn limit(mut self, limit: impl RangeBounds<f64>) -> Self {
+        self.limit = Some(ends(limit));
+        self
+    }
+
+    /// Sets [`unit`](Self::unit).
+    #[must_use]
+    pub fn unit(mut self, unit: impl Into<String>) -> Self {
+        self.unit = Some(unit.into());
+        self
+    }
+
+    /// Says it is an [`angle`](Self::angle).
+    #[must_use]
+    pub fn angle(mut self) -> Self {
+        self.angle = true;
+        self
+    }
+
+    /// Sets [`asset`](Self::asset).
+    #[must_use]
+    pub fn asset(mut self, kind: impl Into<String>) -> Self {
+        self.asset = Some(kind.into());
+        self
+    }
+
+    /// Sets [`handle`](Self::handle).
+    #[must_use]
+    pub fn handle(mut self, handle: impl Into<String>) -> Self {
+        self.handle = Some(handle.into());
+        self
+    }
+
+    /// Says its bits are [`layers`](Self::layers).
+    #[must_use]
+    pub fn layers(mut self) -> Self {
+        self.layers = true;
+        self
+    }
+
+    /// Says it is [`read_only`](Self::read_only).
+    #[must_use]
+    pub fn read_only(mut self) -> Self {
+        self.read_only = true;
+        self
+    }
+
+    /// `other`'s notes, and these where it has none.
+    fn under(self, other: Self) -> Self {
+        Self {
+            help: other.help.or(self.help),
+            range: other.range.or(self.range),
+            limit: other.limit.or(self.limit),
+            unit: other.unit.or(self.unit),
+            angle: other.angle || self.angle,
+            asset: other.asset.or(self.asset),
+            handle: other.handle.or(self.handle),
+            layers: other.layers || self.layers,
+            read_only: other.read_only || self.read_only,
+            optional: other.optional || self.optional,
+            open: other.open || self.open,
+            choices: if other.choices.is_empty() {
+                self.choices
+            } else {
+                other.choices
+            },
+        }
+    }
+
+    /// Writes them into the JSON Schema of a shape: standard keys where
+    /// there are some, `x-ponko-` ones else.
+    fn write_to(&self, schema: &mut Value) {
+        if let Some(help) = &self.help {
+            schema["description"] = json!(help);
+        }
+        if let Some(range) = self.range.or(self.limit) {
+            schema["x-ponko-range"] = json!([finite(range.0), finite(range.1)]);
+        }
+        if let Some(limit) = self.limit {
+            write_limit(schema, limit);
+        }
+        if let Some(unit) = &self.unit {
+            schema["x-ponko-unit"] = json!(unit);
+        }
+        if self.angle {
+            schema["x-ponko-angle"] = json!(true);
+        }
+        if let Some(asset) = &self.asset {
+            schema["x-ponko-asset"] = json!(asset);
+        }
+        if let Some(handle) = &self.handle {
+            schema["x-ponko-handle"] = json!(handle);
+        }
+        if self.layers {
+            schema["x-ponko-layers"] = json!(true);
+        }
+        if self.read_only {
+            schema["readOnly"] = json!(true);
+        }
+        if self.open {
+            schema["x-ponko-opaque"] = json!(true);
+        }
+        if !self.choices.is_empty() {
+            schema["enumDescriptions"] = json!(self.choices);
+        }
+    }
+}
+
+fn ends(range: impl RangeBounds<f64>) -> (f64, f64) {
+    let end = |bound: Bound<&f64>, open: f64| match bound {
+        Bound::Included(v) | Bound::Excluded(v) => *v,
+        Bound::Unbounded => open,
+    };
+    (
+        end(range.start_bound(), f64::NEG_INFINITY),
+        end(range.end_bound(), f64::INFINITY),
+    )
+}
+
+/// JSON has no infinity: an open end is `null`.
+fn finite(v: f64) -> Option<f64> {
+    v.is_finite().then_some(v)
+}
+
+/// A range as JSON: `[0.0, null]` without an end.
+mod open_ends {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    type Ends = Option<(Option<f64>, Option<f64>)>;
+
+    #[expect(clippy::ref_option, reason = "how serde calls it")]
+    pub(super) fn serialize<S: Serializer>(range: &Option<(f64, f64)>, s: S) -> Result<S::Ok, S::Error> {
+        range.map(|(a, b)| (super::finite(a), super::finite(b))).serialize(s)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<(f64, f64)>, D::Error> {
+        let ends = Ends::deserialize(d)?;
+        Ok(ends.map(|(a, b)| (a.unwrap_or(f64::NEG_INFINITY), b.unwrap_or(f64::INFINITY))))
+    }
+}
+
+/// A limit goes on the numbers themselves: those of an optional field, a
+/// vector or a list.
+fn write_limit(schema: &mut Value, limit: (f64, f64)) {
+    if let Some(Value::Array(options)) = schema.get_mut("anyOf") {
+        return options.iter_mut().for_each(|o| write_limit(o, limit));
+    }
+    match schema["type"].as_str() {
+        Some("array") => {
+            if let Some(items) = schema.get_mut("items") {
+                write_limit(items, limit);
+            }
+        }
+        Some(kind @ ("number" | "integer")) => {
+            let whole = kind == "integer";
+            let number = |v: f64| if whole { json!(v as i64) } else { json!(v) };
+            if limit.0.is_finite() {
+                schema["minimum"] = number(limit.0);
+            }
+            if limit.1.is_finite() {
+                schema["maximum"] = number(limit.1);
+            }
+        }
+        _ => {}
+    }
 }
 
 impl ValueSchema {
@@ -108,6 +364,136 @@ impl ValueSchema {
         Self::AnyOf(schemas.into_iter().collect())
     }
 
+    /// An object of `value`s by any key: a [`Map`](Self::Map).
+    #[must_use]
+    pub fn map(value: ValueSchema) -> Self {
+        Self::Map(Box::new(value))
+    }
+
+    /// This shape with `notes` for tools. Notes given later win.
+    ///
+    /// ```
+    /// use ponko::reflect::{FieldNotes, ValueSchema};
+    ///
+    /// let speed = ValueSchema::Number.with(FieldNotes::new().limit(0.0..=10.0).unit("m/s"));
+    /// assert_eq!(speed.to_json_schema()["maximum"], 10.0);
+    /// ```
+    #[must_use]
+    pub fn with(self, notes: FieldNotes) -> Self {
+        if notes == FieldNotes::default() {
+            return self;
+        }
+        match self {
+            Self::Noted(shape, known) => Self::Noted(shape, known.under(notes)),
+            shape => Self::Noted(Box::new(shape), notes),
+        }
+    }
+
+    /// The shape itself, without notes.
+    pub(crate) fn shape(&self) -> &Self {
+        match self {
+            Self::Noted(shape, _) => shape.shape(),
+            shape => shape,
+        }
+    }
+
+    /// The shape of `field` of an object, or of the variant with that name.
+    pub(crate) fn field_mut(&mut self, field: &str) -> Option<&mut Self> {
+        match self {
+            Self::Noted(shape, _) => shape.field_mut(field),
+            Self::Object(fields) | Self::StrictObject(fields) => {
+                fields.iter_mut().find(|(n, _)| n == field).map(|(_, shape)| shape)
+            }
+            Self::AnyOf(options) => options.iter_mut().find_map(|o| o.field_mut(field)),
+            _ => None,
+        }
+    }
+
+    /// Notes `field` of an object; whether it has one.
+    pub(crate) fn note_field(&mut self, field: &str, notes: FieldNotes) -> bool {
+        let Some(shape) = self.field_mut(field) else {
+            return false;
+        };
+        *shape = std::mem::replace(shape, Self::Opaque).with(notes);
+        true
+    }
+
+    /// Whether every number in `value` that has a
+    /// [`limit`](FieldNotes::limit) is inside it. `Err` says which isn't.
+    pub(crate) fn check_limits(&self, value: &Value) -> Result<(), String> {
+        self.check_limits_at(value, "", None)
+    }
+
+    fn check_limits_at(&self, value: &Value, at: &str, limit: Option<(f64, f64)>) -> Result<(), String> {
+        let inside = |name: &str| {
+            if at.is_empty() {
+                name.to_string()
+            } else {
+                format!("{at}.{name}")
+            }
+        };
+        match (self, value) {
+            (Self::Noted(shape, notes), _) => shape.check_limits_at(value, at, notes.limit.or(limit)),
+            (Self::Optional(shape), _) if !value.is_null() => shape.check_limits_at(value, at, limit),
+            (Self::Object(fields) | Self::StrictObject(fields), Value::Object(values)) => fields
+                .iter()
+                .filter_map(|(name, shape)| Some((name, shape, values.get(name)?)))
+                .try_for_each(|(name, shape, value)| shape.check_limits_at(value, &inside(name), None)),
+            (Self::Map(shape), Value::Object(values)) => values
+                .iter()
+                .try_for_each(|(name, value)| shape.check_limits_at(value, &inside(name), limit)),
+            (Self::Array(shape), Value::Array(values)) => {
+                values.iter().try_for_each(|v| shape.check_limits_at(v, at, limit))
+            }
+            (Self::Tuple(shapes), Value::Array(values)) => shapes
+                .iter()
+                .zip(values)
+                .try_for_each(|(shape, v)| shape.check_limits_at(v, at, limit)),
+            // One of them fits: the variant whose fields these are.
+            (Self::AnyOf(options), _) => options
+                .iter()
+                .filter(|o| o.names_the_keys_of(value))
+                .try_for_each(|o| o.check_limits_at(value, at, limit)),
+            (Self::Vec2 | Self::Vec3, Value::Array(values)) => values
+                .iter()
+                .try_for_each(|v| Self::Number.check_limits_at(v, at, limit)),
+            (Self::Number | Self::Integer | Self::Unsigned, Value::Number(n)) => {
+                let (Some((min, max)), Some(v)) = (limit, n.as_f64()) else {
+                    return Ok(());
+                };
+                if (min..=max).contains(&v) {
+                    return Ok(());
+                }
+                let what = if at.is_empty() { "it" } else { &format!("`{at}`") };
+                Err(match (min.is_finite(), max.is_finite()) {
+                    (true, true) => format!("{what} must be from {min} to {max}, not {n}"),
+                    (true, false) => format!("{what} must be at least {min}, not {n}"),
+                    _ => format!("{what} must be at most {max}, not {n}"),
+                })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn names_the_keys_of(&self, value: &Value) -> bool {
+        match (self.shape(), value) {
+            (Self::Object(fields) | Self::StrictObject(fields), Value::Object(values)) => {
+                values.keys().all(|k| fields.iter().any(|(name, _)| name == k))
+            }
+            (_, Value::Object(_)) => false,
+            _ => true,
+        }
+    }
+
+    /// Whether a file may leave a field of this shape out.
+    fn is_optional(&self) -> bool {
+        match self {
+            Self::Optional(_) => true,
+            Self::Noted(shape, notes) => notes.optional || shape.is_optional(),
+            _ => false,
+        }
+    }
+
     /// A list of `item`.
     #[must_use]
     pub fn array(item: ValueSchema) -> Self {
@@ -129,6 +515,12 @@ impl ValueSchema {
         match self {
             Self::Null => json!({"type": "null"}),
             Self::Tuple(items) => {
+                if let Some(first) = items.first()
+                    && items.iter().all(|i| i == first)
+                {
+                    let n = items.len();
+                    return json!({ "type": "array", "items": first.to_json_schema(), "minItems": n, "maxItems": n });
+                }
                 json!({"type": "array", "prefixItems": items.iter().map(Self::to_json_schema).collect::<Vec<_>>(), "minItems": items.len(), "maxItems": items.len()})
             }
             Self::AnyOf(items) => json!({"anyOf": items.iter().map(Self::to_json_schema).collect::<Vec<_>>()}),
@@ -151,6 +543,12 @@ impl ValueSchema {
                 schema["additionalProperties"] = json!(false);
                 schema
             }
+            Self::Map(value) => json!({ "type": "object", "additionalProperties": value.to_json_schema() }),
+            Self::Noted(shape, notes) => {
+                let mut schema = shape.to_json_schema();
+                notes.write_to(&mut schema);
+                schema
+            }
         }
     }
 
@@ -162,10 +560,16 @@ impl ValueSchema {
             fields.iter().map(|(n, s)| (n.clone(), s.to_json_schema())).collect();
         let required: Vec<&str> = fields
             .iter()
-            .filter(|(_, s)| !matches!(s, Self::Optional(_)))
+            .filter(|(_, s)| !s.is_optional())
             .map(|(n, _)| n.as_str())
             .collect();
-        json!({ "type": "object", "properties": props, "required": required })
+        let mut schema = json!({ "type": "object", "properties": props, "required": required });
+        // An object in JSON has no order of its own: a tool that shows the
+        // fields as the code has them reads it here.
+        if !fields.iter().map(|(n, _)| n).is_sorted() {
+            schema["x-ponko-order"] = fields.iter().map(|(n, _)| n.as_str()).collect();
+        }
+        schema
     }
 
     /// The schema of a component or resource described by `fields`.
@@ -183,7 +587,7 @@ impl ValueSchema {
                         FieldType::Color => Self::Color,
                         FieldType::Entity => Self::Entity,
                     };
-                    (f.name.clone(), s)
+                    (f.name.clone(), s.with(f.notes.clone()))
                 })
                 .collect(),
         )
@@ -197,23 +601,26 @@ pub(crate) enum SchemaSource {
     Described,
     /// Derived from `reflect_fields` / `reflect_resource_fields`.
     Fields,
+    /// The type itself.
+    Type,
 }
 
 /// The `schema` entry tools get for one reflected type: the JSON Schema
 /// when it is known, else an explicit `"opaque"` status and why.
-pub(crate) fn schema_json(known: Option<&(ValueSchema, SchemaSource)>) -> Value {
-    match known {
-        Some((schema, source)) => json!({
+pub(crate) fn schema_json(schema: &ValueSchema, source: SchemaSource) -> Value {
+    match schema.shape() {
+        shape if *shape != ValueSchema::Opaque => json!({
             "status": "described",
             "source": match source {
                 SchemaSource::Described => "described",
                 SchemaSource::Fields => "fields",
+                SchemaSource::Type => "type",
             },
             "json_schema": schema.to_json_schema(),
         }),
-        None => json!({
+        _ => json!({
             "status": "opaque",
-            "reason": "reflected through Serde without schema metadata; its JSON shape is not known (describe it with describe_component / describe_resource)",
+            "reason": "its Deserialize reads any JSON and sees what fits, so its shape isn't known (describe it with describe_component / describe_resource)",
         }),
     }
 }
@@ -262,6 +669,81 @@ mod tests {
         assert_eq!(options[0]["required"], json!(["Circle"]));
         assert_eq!(options[1]["required"], json!(["Rect"]));
         assert!(options.iter().all(|o| o["additionalProperties"] == false));
+    }
+
+    #[test]
+    fn notes_stand_beside_the_shape() {
+        let s = ValueSchema::object([
+            (
+                "speed",
+                ValueSchema::Number.with(FieldNotes::new().help("Fast.").range(0.0..=10.0).unit("m/s")),
+            ),
+            (
+                "part",
+                ValueSchema::optional(ValueSchema::Number).with(FieldNotes::new().limit(0.0..=1.0)),
+            ),
+            ("lives", ValueSchema::Unsigned.with(FieldNotes::new().limit(1.0..))),
+            (
+                "size",
+                ValueSchema::Vec2.with(FieldNotes::new().limit(0.0..).handle("box")),
+            ),
+            (
+                "name",
+                ValueSchema::String.with(FieldNotes {
+                    optional: true,
+                    ..FieldNotes::default()
+                }),
+            ),
+        ]);
+        let j = s.to_json_schema();
+        assert_eq!(
+            j["properties"]["speed"],
+            json!({ "type": "number", "description": "Fast.", "x-ponko-range": [0.0, 10.0], "x-ponko-unit": "m/s" })
+        );
+        assert_eq!(j["properties"]["part"]["anyOf"][0]["maximum"], 1.0);
+        assert_eq!(j["properties"]["lives"]["minimum"], 1, "a whole number stays one");
+        assert_eq!(j["properties"]["lives"]["x-ponko-range"], json!([1.0, null]));
+        assert_eq!(j["properties"]["size"]["items"]["minimum"], 0.0);
+        assert_eq!(j["required"], json!(["speed", "lives", "size"]));
+        let text = serde_json::to_string(&ValueSchema::Number.with(FieldNotes::new().unit("m"))).unwrap();
+        assert_eq!(text, r#"{"Noted":["Number",{"unit":"m"}]}"#, "as C and C++ write it");
+        let open = r#"{"Noted":["Number",{"limit":[0.0,null]}]}"#;
+        let open: ValueSchema = serde_json::from_str(open).unwrap();
+        assert_eq!(open, ValueSchema::Number.with(FieldNotes::new().limit(0.0..)));
+    }
+
+    #[test]
+    fn a_value_outside_a_limit_is_refused_by_name() {
+        let part = ValueSchema::Number.with(FieldNotes::new().limit(0.0..=1.0));
+        let shape = ValueSchema::object([
+            ("part", ValueSchema::optional(part.clone())),
+            (
+                "wheels",
+                ValueSchema::array(ValueSchema::object([("grip", part.clone())])),
+            ),
+            (
+                "shape",
+                ValueSchema::any_of([
+                    ValueSchema::strict_object([("Ball", part.clone())]),
+                    ValueSchema::strict_object([("Box", ValueSchema::Vec2.with(FieldNotes::new().limit(0.0..)))]),
+                ]),
+            ),
+            ("speed", ValueSchema::Number.with(FieldNotes::new().range(0.0..=1.0))),
+        ]);
+        let check = |value| shape.check_limits(&value).err();
+        assert_eq!(
+            check(json!({ "part": 1.0, "speed": 7.0, "shape": { "Box": [2, 3] } })),
+            None
+        );
+        assert_eq!(check(json!({ "part": null, "wheels": [] })), None);
+        assert_eq!(
+            check(json!({ "part": 1.5 })).unwrap(),
+            "`part` must be from 0 to 1, not 1.5"
+        );
+        let wheel = check(json!({ "wheels": [{ "grip": 0.5 }, { "grip": -1 }] })).unwrap();
+        assert!(wheel.starts_with("`wheels.grip` must be"), "{wheel}");
+        let side = check(json!({ "shape": { "Box": [2, -3] } })).unwrap();
+        assert_eq!(side, "`shape.Box` must be at least 0, not -3");
     }
 
     #[test]

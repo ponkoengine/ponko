@@ -19,13 +19,15 @@ pub struct Hidden {
     /// The entity was hidden itself: showing its parent doesn't show it.
     pub itself: bool,
     /// Something above it is hidden. Kept by the hierarchy.
+    #[field(read_only)]
     pub parent: bool,
 }
 
-/// Switched off, with everything under it: not drawn, and no part of
-/// physics, sound, animation, navigation or a game's own queries, until it
-/// is switched on and goes on where it was. Set it with
-/// [`set_disabled`](WorldHierarchy::set_disabled). The
+/// Switched off, with everything under it: not drawn, and no part of physics,
+/// sound, animation, navigation or a game's own queries, until it is switched
+/// on and goes on where it was.
+///
+/// Set it with [`set_disabled`](WorldHierarchy::set_disabled). The
 /// [guide](https://ponko.dev/guide/hierarchy.html#hidden-and-disabled) has
 /// what it covers.
 ///
@@ -58,6 +60,7 @@ pub struct Disabled {
     /// The entity was disabled itself: enabling its parent doesn't enable it.
     pub itself: bool,
     /// Something above it is disabled. Kept by the hierarchy.
+    #[field(read_only)]
     pub parent: bool,
 }
 

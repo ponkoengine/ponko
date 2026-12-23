@@ -1,25 +1,23 @@
-//! `ponko schema`: writes the JSON Schema of the glTF custom properties a
-//! game reads (the engine's convention plus the game's reflected
-//! components), for an editor or a script to check a model's properties
-//! before it is exported. It runs the game once with `PONKO_SCHEMA=<file>`:
-//! the game runs its setup headless (no window), writes the file and
-//! quits.
+//! `ponko schema`: writes what a game reflects (its components, resources
+//! and events, with their fields, help, ranges and defaults, and the
+//! `ponko:` properties of glTF files) to a file, for an editor, an agent or
+//! Blender. It runs the game once with `PONKO_COMPONENTS=<file>`: the game
+//! runs its setup headless (no window), writes the file and quits.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub(crate) const USAGE: &str = "\
-ponko schema: write the glTF custom properties schema of a game
+ponko schema: write what a game's components, resources and events look like
 
 Usage: ponko schema [--out <file>] [--bin <name> | --example <name>] [-p <package>]
                     [--features <list>] [--manifest-path <Cargo.toml>]
 
-Builds and runs the game once without a window (PONKO_SCHEMA=<file>): its
-setup runs, so the components it reflects are in the schema, then it writes
-the schema and quits. The schema describes a glTF node's extras: the
-`ponko:` keys and every reflected component, for editors to validate
-custom properties before exporting. The game needs the `3d` feature.
+Builds and runs the game once without a window (PONKO_COMPONENTS=<file>): its
+setup runs, then it writes the file and quits. The file is JSON: for each type
+its fields with their help, ranges and units, its default value and where it
+is in the code. An editor, an agent and the Blender add-on read it.
 
 Options:
   --out <file>               Where to write it (default: ponko-schema.json)
@@ -29,7 +27,7 @@ Options:
   --features <list>          Cargo features to build with
   --manifest-path <path>     The package's Cargo.toml
 
-Guide: https://ponko.dev/guide/blender.html";
+Guide: https://ponko.dev/guide/reflection.html#what-tools-know-of-a-field";
 
 /// What `ponko schema` was asked for.
 #[derive(Debug, Default, PartialEq)]
@@ -73,7 +71,7 @@ pub(crate) fn command(options: &Options, out: &Path, cwd: &Path) -> Command {
     cmd.current_dir(cwd)
         .args(["run", "--quiet"])
         .args(&options.cargo_args)
-        .env("PONKO_SCHEMA", out)
+        .env("PONKO_COMPONENTS", out)
         // A schema run never needs these, and must not open anything.
         .env_remove("PONKO_SMOKE")
         .env_remove("PONKO_CONTROL");
@@ -98,16 +96,20 @@ pub(crate) fn schema_command(options: &Options, cwd: &Path) -> Result<String, St
     }
     let text = std::fs::read_to_string(&out).map_err(|_| {
         format!(
-            "the game ran but wrote no schema to {}: is it a Ponko game with the `3d` feature, started with `Game::run`?",
+            "the game ran but wrote no schema to {}: is it a Ponko game, started with `Game::run`?",
             out.display()
         )
     })?;
     let schema: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| format!("{} isn't JSON: {e}", out.display()))?;
-    let keys = schema["properties"]
-        .as_object()
-        .map_or(0, |p| p.len().saturating_sub(1));
-    Ok(format!("wrote {} ({keys} properties)", out.display()))
+    let count = |list: &str| schema[list].as_array().map_or(0, Vec::len);
+    Ok(format!(
+        "wrote {} ({} components, {} resources, {} events)",
+        out.display(),
+        count("components"),
+        count("resources"),
+        count("events")
+    ))
 }
 
 #[cfg(test)]
@@ -133,7 +135,10 @@ mod tests {
         let cmd = command(&o, Path::new("/tmp/out.json"), Path::new("/tmp"));
         let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(args, ["run", "--quiet", "--bin", "game"]);
-        let schema = cmd.get_envs().find(|(k, _)| *k == "PONKO_SCHEMA").and_then(|(_, v)| v);
+        let schema = cmd
+            .get_envs()
+            .find(|(k, _)| *k == "PONKO_COMPONENTS")
+            .and_then(|(_, v)| v);
         assert_eq!(schema, Some(std::ffi::OsStr::new("/tmp/out.json")));
     }
 }

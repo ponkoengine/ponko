@@ -154,10 +154,12 @@ impl Viewport {
     }
 }
 
-/// Which views draw something: one bit per layer, 32 layers. As a
-/// component on an entity it says which layers the entity is on; as a
-/// camera's [`layers`](crate::d2::Camera::layers) it says which layers that
-/// camera draws. A camera draws what shares at least one layer with it.
+/// Which views draw something: one bit per layer, 32 layers. As a component on
+/// an entity it says which layers the entity is on; as a camera's
+/// [`layers`](crate::d2::Camera::layers) it says which layers that camera
+/// draws.
+///
+/// A camera draws what shares at least one layer with it.
 ///
 /// An entity without it is on [`RenderLayers::DEFAULT`] (layer 0), and a
 /// camera draws [`RenderLayers::ALL`] unless told otherwise, so nothing
@@ -184,7 +186,7 @@ impl Viewport {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, Component)]
 #[repr(transparent)]
-pub struct RenderLayers(pub u32);
+pub struct RenderLayers(#[field(layers)] pub u32);
 
 impl Default for RenderLayers {
     fn default() -> Self {

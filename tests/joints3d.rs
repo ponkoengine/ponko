@@ -270,3 +270,49 @@ fn changed_joint_drive_updates_and_removed_component_detaches() {
             moving.set(Some(b));
         });
 }
+
+#[test]
+fn joints_that_come_and_go_leave_the_others_holding() {
+    // Eight boxes, each held where its anchor is. Removing a joint
+    // changes the order the world lists the rest in; the one added later
+    // reuses the entity of a removed one.
+    let checked = Rc::new(Cell::new(false));
+    let done = checked.clone();
+    let (mut held, mut joints, mut anchors) = (Vec::new(), Vec::new(), Vec::new());
+    Game::new("test", 1, 1)
+        .physics3d(vec3(0.0, -9.81, 0.0))
+        .sim_system(move |ctx: &mut Ctx| match ctx.time.sim_tick() {
+            1 => {
+                for i in 0..8 {
+                    let at = Vec3::X * 5.0 * i as f32;
+                    anchors.push(body(ctx, at, true));
+                    held.push(body(ctx, at, false));
+                    joints.push(ctx.world.spawn((Joint3D::fixed(anchors[i], held[i]),)));
+                }
+            }
+            10 => {
+                for i in [1, 4] {
+                    ctx.world.despawn(joints[i]);
+                }
+            }
+            20 => {
+                assert_eq!(ctx.physics3d.joint_count(), 6);
+                ctx.world.spawn((Joint3D::fixed(anchors[1], held[1]),));
+            }
+            60 => {
+                assert_eq!(ctx.physics3d.joint_count(), 7);
+                let y: Vec<f32> = held
+                    .iter()
+                    .map(|&b| ctx.world.get::<Transform3D>(b).unwrap().position.y)
+                    .collect();
+                for i in [0, 2, 3, 5, 6, 7] {
+                    assert!(y[i].abs() < 0.05, "box {i} is still held: {y:?}");
+                }
+                assert!(y[4] < y[1] - 1.0, "only one was caught again: {y:?}");
+                done.set(true);
+            }
+            _ => {}
+        })
+        .run_headless_with(61, |_| {});
+    assert!(checked.get());
+}

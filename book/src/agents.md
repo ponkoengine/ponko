@@ -327,9 +327,10 @@ deliveries in that time from 328 to 1,747.
   can ask "who's winning?" without counting entities, and the events
   (`ctx.events.reflect::<Died>()`), so it can see what happened, not only
   the state afterwards.
-- Describe the shape of reflected types an agent should write
-  (`world.describe_component("Health", ValueSchema::object([...]))`), so
-  `instance_capabilities` lists their fields; otherwise they show as opaque.
+- Write doc comments on components and their fields, and give numbers a range
+  and a unit (`#[field(range = 0.0..=10.0, unit = "m/s")]`):
+  `instance_capabilities` shows them to the agent with each field's type
+  ([What tools know of a field](reflection.md#what-tools-know-of-a-field)).
 - Read sizes and seeds from environment variables (like the examples'
   `BOIDS` and `HEADLESS`), so `launch` can set them through `env`.
 - Support headless: put game logic in sim systems; it then runs without a
@@ -375,22 +376,23 @@ required. See [the project vision](../../PROJECT_VISION.md).
 
 The read-only `capabilities` control request (and MCP `instance_capabilities` tool)
 reports this instance's mode, compiled features, operation availability, and
-reflected component/resource schemas. In a windowed renderer,
+the schemas of reflected components, resources and events. In a windowed renderer,
 `subsystems.renderer.adapter` identifies the adapter/backend and
 `subsystems.renderer.gpu` contains the same limits and feature fallback reasons
 as `Gfx::gpu_capabilities()`. Before a GPU opens, those values are null and
 `adapter_reason` explains why. Headless instances report an inactive renderer.
 A tool being present in MCP does not imply that the selected instance supports it.
 
-Built-in transforms, attachments, sprites, models, LOD, lights, decals and
-registered physics components carry explicit schemas. Asset references use their
-serialized file names; they are not GPU handles. Arbitrary Serde registrations
-still work without extra bounds and remain explicitly opaque until described.
-Schemas describe JSON shape, not asset existence or all value constraints.
+A schema has each field with its type, help, range and unit; the engine's own
+components have them too. They come from the types themselves
+([What tools know of a field](reflection.md#what-tools-know-of-a-field)). An
+asset is named by its file, not by a GPU handle. A schema says what fits a
+field, not whether the file exists. A type whose `Deserialize` reads any JSON
+and sees what fits is opaque until the game says its shape.
 
-C uses `ponko_world_describe_component(world, name, schema)` and
-`ponko_world_describe_resource(world, name, schema)`; C++ uses
-`world.describe_component(name, schema)` / `describe_resource(name, schema)`.
+That is `world.describe_component(name, schema)` or `describe_resource`, in C
+`ponko_world_describe_component(world, name, schema)` and
+`ponko_world_describe_resource(world, name, schema)`.
 Names must already be reflected. The schema string encodes Rust's `ValueSchema`,
 for example `{"Object":[["hp","Number"],["label",{"Optional":"String"}]]}`.
 Scalar names include `Bool`, `Integer`, `Unsigned`, `Number`, `String`, `Entity`,

@@ -141,3 +141,105 @@ fn the_same_call_works_in_a_game_played_alone() {
         ctx.spawn_replicated(LOST, Vec2::ZERO, Replicated::new()).unwrap_err();
     });
 }
+
+const CRAB: &str = "prefabs/crab.json";
+
+/// In the crab's file, until it breaks.
+#[derive(Component, Replicate, serde::Serialize, serde::Deserialize, Clone, Copy, Default, PartialEq, Debug)]
+struct Shield {
+    strength: u8,
+}
+
+/// The host's crab whose shield breaks.
+struct Second(Entity);
+
+/// A game whose crabs have a shield in their file.
+fn reef() -> Game {
+    Game::new("reef", 1, 1)
+        .replication(
+            Replication::new()
+                .component::<Shield>()
+                .component::<Cargo>()
+                .prefab(CRAB),
+        )
+        .setup(|ctx: &mut Ctx| {
+            ctx.world.reflect::<Shield>();
+            let crab = r#"{ "format": "ponko-prefab", "version": 2, "entities": [
+                { "entity": 0, "components": {
+                    "Transform2D": {}, "Sprite": { "texture": "crab.png" }, "Shield": { "strength": 3 } } } ] }"#;
+            let own = r#"{ "format": "ponko-world", "version": 1, "entities": [] }"#;
+            let files = MemorySource::new("test").with(CRAB, crab).with("levels/own.json", own);
+            ctx.assets.add_source(files);
+        })
+        .sim_system(|_: &mut Ctx| thread::sleep(Duration::from_millis(1)))
+}
+
+/// Every crab here: its number, and its shield. All have what else is in the
+/// file.
+fn crabs(ctx: &mut Ctx) -> Vec<(u8, Option<u8>)> {
+    let mut crabs = Vec::new();
+    ctx.world
+        .query::<(&Cargo, &Sprite, Option<&Shield>)>()
+        .for_each(|(c, _, s)| crabs.push((c.0, s.map(|s| s.strength))));
+    crabs.sort_unstable();
+    crabs
+}
+
+#[test]
+fn what_the_server_took_off_a_prefab_is_off_for_everyone() {
+    let (port, ports) = mpsc::channel();
+    let (say, told) = mpsc::channel::<()>();
+    let host = thread::spawn(move || {
+        reef()
+            .setup(move |ctx: &mut Ctx| {
+                ctx.net.host(HostOptions::new().port(0)).unwrap();
+                let at = ctx.net.messages.as_ref().unwrap().local_addr().unwrap();
+                port.send(at.port()).unwrap();
+                let first = ctx.spawn_replicated(CRAB, Vec2::ZERO, Replicated::new()).unwrap();
+                ctx.world.insert(first, Cargo(1));
+                ctx.world.remove::<Shield>(first);
+                let e = ctx.spawn_replicated(CRAB, Vec2::ZERO, Replicated::new()).unwrap();
+                ctx.world.insert(e, Cargo(2));
+                ctx.world.insert_resource(Second(e));
+            })
+            .sim_system(move |ctx: &mut Ctx| match told.try_recv() {
+                // Seen with its shield: now it breaks.
+                Ok(()) => {
+                    let e = ctx.world.resource::<Second>().0;
+                    ctx.world.remove::<Shield>(e);
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => ctx.quit(),
+            })
+            .run_headless(60_000);
+    });
+    let to = format!("127.0.0.1:{}", ports.recv().unwrap());
+    // Who watches it happen, and who comes afterwards.
+    for watches in [true, false] {
+        let (to, say) = (to.clone(), say.clone());
+        let begun = Instant::now();
+        let mut broke = !watches;
+        reef()
+            .setup(move |ctx: &mut Ctx| ctx.net.join(&to, "Jo").unwrap())
+            .sim_system(move |ctx: &mut Ctx| {
+                assert!(begun.elapsed() < Duration::from_secs(60), "{:?}", ctx.net.status());
+                let seen = crabs(ctx);
+                if seen.len() < 2 {
+                    return;
+                }
+                if !broke {
+                    assert_eq!(seen, [(1, None), (2, Some(3))], "one was spawned without");
+                    say.send(()).unwrap();
+                    broke = true;
+                } else if !watches || seen[1].1.is_none() {
+                    assert_eq!(seen, [(1, None), (2, None)]);
+                    ctx.load_scene("levels/own.json").unwrap();
+                    assert_eq!(crabs(ctx), [(1, None), (2, None)], "put back after a load");
+                    ctx.quit();
+                }
+            })
+            .run_headless(60_000);
+    }
+    drop(say);
+    host.join().unwrap();
+}

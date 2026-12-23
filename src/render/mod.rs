@@ -840,6 +840,8 @@ mod mesh_update_render_test;
 mod ray_query_prototype_render_test;
 #[cfg(all(test, feature = "window", feature = "gpu-tests"))]
 mod ray_tracing_probe_render_test;
+#[cfg(all(test, feature = "window", feature = "gpu-tests"))]
+mod texture_resize_render_test;
 
 #[cfg(feature = "3d")]
 pub use crate::three::Upscaler;

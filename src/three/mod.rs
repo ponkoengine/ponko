@@ -61,7 +61,7 @@ pub(crate) mod gltf;
 mod gltf_ext;
 pub(crate) mod gltf_levels;
 pub(crate) mod gltf_motion;
-mod gltf_props;
+pub(crate) mod gltf_props;
 mod gltf_scene;
 mod ik;
 pub(crate) mod instances;
@@ -262,8 +262,10 @@ use glam::{Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
 use crate::{color::Color, texture::Texture};
 use ponko_ecs::Component;
 
-/// Position, rotation and scale of a 3D entity.
-/// The position is in world units. For an entity attached to another
+/// Position, rotation and scale of a 3D entity. The position is in world
+/// units.
+///
+/// For an entity attached to another
 /// ([`Attached3D`](crate::attach::Attached3D)),
 /// [`follow_attachments`](crate::systems::follow_attachments), when the game
 /// runs it, writes its world pose here from the parent's transform and the
@@ -282,6 +284,7 @@ pub struct Transform3D {
     /// [`forward`](Self::forward) is the turned -Z axis.
     pub rotation: Quat,
     /// Where it is, in world units.
+    #[field(unit = "m")]
     pub position: Vec3,
     /// Size along its own axes. Default `(1, 1, 1)`.
     pub scale: Vec3,
@@ -1037,6 +1040,7 @@ impl MaterialDesc {
 #[repr(C)] // shared with C/C++ (`PonkoModel`)
 pub struct Model {
     /// What to draw.
+    #[field(asset = "model")]
     pub mesh: Mesh,
     /// Multiplied with the materials' colors, so one mesh can come in many
     /// colors without more materials. Default white (no change).
@@ -1044,11 +1048,12 @@ pub struct Model {
 }
 
 /// Draws a different mesh into the shadow maps than the entity's [`Model`]
-/// shows: a cheap stand-in for a detailed model's shadow (a simplified copy,
-/// a billboard), or `None` for no shadow from this entity. Without it, the
-/// model's own mesh casts the shadow (unless
-/// [`Graphics::set_mesh_shadows`](crate::gfx::Graphics::set_mesh_shadows) turned that
-/// mesh's shadows off).
+/// shows: a cheap stand-in for a detailed model's shadow (a simplified copy, a
+/// billboard), or `None` for no shadow from this entity.
+///
+/// Without it, the model's own mesh casts the shadow (unless
+/// [`Graphics::set_mesh_shadows`](crate::gfx::Graphics::set_mesh_shadows)
+/// turned that mesh's shadows off).
 ///
 /// Far from the camera, a shadow is a few texels of the shadow map, so a
 /// mesh with a tenth of the triangles casts the same shadow for a tenth of
@@ -1073,7 +1078,7 @@ pub struct Model {
 /// # }
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Component)]
-pub struct ShadowMesh(pub Option<Mesh>);
+pub struct ShadowMesh(#[field(asset = "model")] pub Option<Mesh>);
 
 /// How strongly a [`Model`] glows: its materials' [`emissive`](MaterialDesc::emissive)
 /// color and [`emissive_map`](MaterialDesc::emissive_map) are multiplied by
@@ -1106,7 +1111,7 @@ pub struct ShadowMesh(pub Option<Mesh>);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Component)]
 #[repr(transparent)] // shared with C/C++ (`float`)
-pub struct ModelEmissive(pub f32);
+pub struct ModelEmissive(#[field(range = 0.0..=10.0)] pub f32);
 
 impl Default for ModelEmissive {
     /// 1: as the material says.
@@ -1164,7 +1169,7 @@ impl ModelEmissive {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Component)]
 #[repr(transparent)]
-pub struct ModelFade(pub f32);
+pub struct ModelFade(#[field(range = 0.0..=1.0)] pub f32);
 
 impl Default for ModelFade {
     /// 1: drawn whole.
@@ -1206,14 +1211,15 @@ impl ModelFade {
     }
 }
 
-/// Draws the entity's [`Model`] only into the shadow maps: no camera sees
-/// it (the main one or a [`TargetCamera`]), but its shadow falls as usual.
-/// For a first-person character whose body would fill the view from inside
-/// its head but whose shadow should still show, or for a caster that only
-/// stands in for others. Works on plain models and on skinned ones (posed by
-/// a [`Skeleton`] or [`SkinOf`]); [`LodGroup`]s, terrain and instance
-/// batches don't read it. Remove it to show the model again. Editor picking
-/// still selects a shadow-only model, so it can be found and edited.
+/// Draws the entity's [`Model`] only into the shadow maps: no camera sees it
+/// (the main one or a [`TargetCamera`]), but its shadow falls as usual.
+///
+/// For a first-person character whose body would fill the view from inside its
+/// head but whose shadow should still show, or for a caster that only stands
+/// in for others. Works on plain models and on skinned ones (posed by a
+/// [`Skeleton`] or [`SkinOf`]); [`LodGroup`]s, terrain and instance batches
+/// don't read it. Remove it to show the model again. Editor picking still
+/// selects a shadow-only model, so it can be found and edited.
 ///
 /// In scene files it's `"ShadowOnly": null`.
 ///
@@ -1228,9 +1234,11 @@ impl ModelFade {
 pub struct ShadowOnly;
 
 /// Draws the entity's [`Model`] with this material instead of the ones its
-/// mesh was made with (every part of the mesh), so one uploaded mesh can be
-/// a wet and a dry rock, or a door in three paints, without a second copy
-/// of its vertices. Without it, the mesh's own materials are drawn.
+/// mesh was made with (every part of the mesh), so one uploaded mesh can be a
+/// wet and a dry rock, or a door in three paints, without a second copy of its
+/// vertices.
+///
+/// Without it, the mesh's own materials are drawn.
 ///
 /// Models that share a mesh and a material are still drawn together, in
 /// one draw per mesh part. The [`Model::color`] tint applies on top. A
@@ -1261,10 +1269,11 @@ pub struct ShadowOnly;
 #[repr(C)]
 pub struct ModelMaterial(pub Material);
 
-/// Draws some parts of the entity's [`Model`] with other materials: the
-/// glass of one door, the paint of one car. A mesh's parts are numbered
-/// from 0 in the order it was made with: a loaded file's materials in the
-/// order they first appear, one part for
+/// Draws some parts of the entity's [`Model`] with other materials: the glass
+/// of one door, the paint of one car.
+///
+/// A mesh's parts are numbered from 0 in the order it was made with: a loaded
+/// file's materials in the order they first appear, one part for
 /// [`Graphics::create_mesh`](crate::gfx::Graphics::create_mesh).
 ///
 /// Parts that aren't listed keep the [`ModelMaterial`] if the entity has

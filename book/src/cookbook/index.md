@@ -51,6 +51,7 @@ A recipe is a system or two and the components they use. Add the system with `.s
 - [A title screen](menus.md#a-title-screen)
 - [Game over and play again](menus.md#game-over-and-play-again)
 - [A heads-up display](menus.md#a-heads-up-display)
+- [Say something for a moment](menus.md#say-something-for-a-moment)
 - [A volume slider](menus.md#a-volume-slider)
 - [A panel that slides in](menus.md#a-panel-that-slides-in)
 - [Add a developer console](menus.md#add-a-developer-console)
