@@ -272,6 +272,21 @@ pub(super) struct WindowData {
     last_focus: Option<UiId>,
 }
 
+impl WindowData {
+    /// Where it is, at the size it has when expanded: what moving it starts
+    /// from.
+    fn place(&self) -> Rect {
+        if self.collapsed {
+            Rect {
+                min: self.shown.min,
+                max: self.shown.min + self.rect.size(),
+            }
+        } else {
+            self.shown
+        }
+    }
+}
+
 /// The built-in text windows show or announce, in the current language.
 #[derive(Debug)]
 struct WindowText {
@@ -675,8 +690,15 @@ impl Ui {
     pub fn raise_window(&mut self, window: UiId) {
         let parent = self.parent(window);
         let top = self.top_window_key(parent);
-        let Some(w) = self.window_data_mut(window) else { return };
-        if w.key < top {
+        let Some(w) = self.window_data(window) else { return };
+        // Several may have been given the same order.
+        let key = w.key;
+        let behind = self
+            .windows
+            .list
+            .iter()
+            .any(|o| o.id != window && o.key >= key && self.parent(o.id) == parent);
+        if behind && let Some(w) = self.window_data_mut(window) {
             w.key = top + 1.0;
             self.sort_windows(parent);
         }
@@ -946,7 +968,7 @@ impl Ui {
                 Grab {
                     edges,
                     from: pointer,
-                    rect: w.shown,
+                    rect: w.place(),
                 },
             ))
         };
@@ -1009,9 +1031,16 @@ impl Ui {
     /// A window dragged to `pointer` by `grab`.
     pub(super) fn drag_window(&mut self, window: UiId, grab: Grab, pointer: Vec2) {
         let scale = self.scale;
+        let bar = self.window_bar_height();
         let Some(w) = self.window_data(window) else { return };
         let (options, area) = (w.options, w.area);
+        let collapsed = w.collapsed.then_some(bar);
         let d = (pointer - grab.from) / scale;
+        if d == Vec2::ZERO && w.place() == grab.rect {
+            // Only clicked: it keeps the place and size it wants, also when
+            // its parent has no room for them right now.
+            return;
+        }
         let mut r = grab.rect;
         if grab.edges == 0 {
             r.min += d;
@@ -1031,14 +1060,22 @@ impl Ui {
             }
         }
         if options.snap > 0.0 {
+            // A collapsed window's lower edge is its title bar's.
+            let size = r.size();
+            if let Some(bar) = collapsed {
+                r.max.y = r.min.y + bar;
+            }
             self.snap_window(window, &mut r, grab.edges, options.snap);
+            if collapsed.is_some() {
+                r.max = r.min + size;
+            }
         }
         let r = self.fit_window(window, r, grab.edges);
-        let r = keep_inside(r, area, self.window_min(window), None);
+        let r = keep_inside(r, area, self.window_min(window), collapsed);
         if let Some(w) = self.window_data_mut(window) {
             w.rect = r;
-            w.shown = r;
         }
+        self.sync_windows();
     }
 
     /// The smallest size of a window: its own minimum, and room for the
@@ -1139,7 +1176,7 @@ impl Ui {
 
     /// The pointer let go of a window it dragged.
     pub(super) fn release_window(&mut self, window: UiId, grab: Grab) {
-        if self.window_data(window).is_some_and(|w| w.rect != grab.rect) {
+        if self.window_data(window).is_some_and(|w| w.place() != grab.rect) {
             self.events.push_back(UiEvent::Changed(window));
         }
     }
@@ -1149,7 +1186,7 @@ impl Ui {
         let Some(w) = self.window_of(bar).filter(|w| w.bar == bar) else {
             return;
         };
-        let (window, from) = (w.id, w.shown);
+        let (window, from) = (w.id, w.rect);
         if self.windows.moving.is_some_and(|m| m.window == window) {
             self.windows.moving = None;
         } else {
@@ -1171,7 +1208,7 @@ impl Ui {
         };
         let (window, area, options) = (w.id, w.area, w.options);
         let resize = (m.resize || self.windows.shift) && options.resizable && !w.collapsed;
-        let mut r = w.shown;
+        let mut r = w.place();
         let step = direction.signum() * Vec2::select(direction.cmpeq(Vec2::ZERO), Vec2::ZERO, Vec2::ONE) * STEP;
         if resize {
             r.max += step;
@@ -1184,8 +1221,8 @@ impl Ui {
         let r = keep_inside(r, area, self.window_min(window), collapsed);
         if let Some(w) = self.window_data_mut(window) {
             w.rect = r;
-            w.shown = r;
         }
+        self.sync_windows();
         self.events.push_back(UiEvent::Changed(window));
         true
     }
@@ -1201,8 +1238,8 @@ impl Ui {
         if let Some(m) = self.windows.moving.take() {
             if let Some(w) = self.window_data_mut(m.window) {
                 w.rect = m.from;
-                w.shown = m.from;
             }
+            self.sync_windows();
             return true;
         }
         let Some(window) = self
@@ -1322,11 +1359,12 @@ impl Ui {
             let (collapse, close, is_collapsed) = (w.collapse, w.close, w.collapsed);
             let rtl = self.window_rtl(w);
             let parent = self.parent(id);
-            let front = !self
-                .windows
-                .list
-                .iter()
-                .any(|o| o.id != id && o.open && o.key > w.key && self.parent(o.id) == parent);
+            let front = !self.windows.list.iter().any(|o| {
+                o.id != id
+                    && o.open
+                    && self.parent(o.id) == parent
+                    && (o.key > w.key || (o.key == w.key && self.window_rank(o) > self.window_rank(w)))
+            });
             self.windows.list[i].shown = shown;
             self.restyle_window(id, |s| window_style(s, shown, open));
             let display = if is_collapsed { Display::None } else { Display::Flex };

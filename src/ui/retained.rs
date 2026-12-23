@@ -708,6 +708,8 @@ pub(super) struct Node {
     pub value: f32,
     pub caret: usize,
     pub anchor: usize,
+    /// How far a text input's text is moved left, in layout units.
+    pub text_scroll: f32,
     /// Accessible name override; empty means "derive it from the text".
     pub access_name: String,
     /// What assistive technology reads after the name; empty: nothing.
@@ -775,9 +777,14 @@ pub(super) struct Screen {
     pub modal: bool,
     pub(super) saved_focus: Option<UiId>,
 }
+/// Room for the caret after a text input's last letter, in layout units.
+const CARET_ROOM: f32 = 3.0;
+
 #[derive(Clone, Copy)]
 pub(super) enum Drag {
-    Scroll(UiId, Vec2, Vec2),
+    /// The areas scrolled sideways and up or down by dragging their content,
+    /// where the pointer was and how far they were scrolled when pressed.
+    Scroll([Option<UiId>; 2], Vec2, Vec2),
     Bar(UiId, f32, f32),
     Text(UiId),
     /// A split's divider, held.
@@ -915,6 +922,8 @@ pub struct Ui {
     pub(crate) pointer_ray: Option<(glam::Vec3, glam::Vec3)>,
     /// A second pass in the same frame, for input a system fed.
     pub(super) same_frame: super::same_frame::SameFrame,
+    /// The text input whose text is scrolled to its caret.
+    scrolled_field: Option<UiId>,
 }
 /// Who a press of the pointer belongs to, from the moment it goes down
 /// until it is let go: the UI when it went down on UI (a widget, a window,
@@ -993,6 +1002,7 @@ impl Default for Ui {
             #[cfg(feature = "3d")]
             pointer_ray: None,
             same_frame: Default::default(),
+            scrolled_field: None,
         }
     }
 }
@@ -1055,6 +1065,7 @@ impl Ui {
             value: 0.0,
             caret: 0,
             anchor: 0,
+            text_scroll: 0.0,
             access_name: String::new(),
             access_description: String::new(),
             access_live: super::UiLive::Off,
@@ -1128,8 +1139,8 @@ impl Ui {
         self.huds.retain(|&h| h != id);
         self.visible.retain(|&n| n != id);
         if self.drag.is_some_and(|d| match d {
-            Drag::Scroll(n, _, _)
-            | Drag::Bar(n, _, _)
+            Drag::Scroll([x, y], _, _) => x == Some(id) || y == Some(id),
+            Drag::Bar(n, _, _)
             | Drag::Text(n)
             | Drag::Split(n)
             | Drag::Item(n, _)
@@ -2170,6 +2181,7 @@ impl Ui {
         if self.focus.is_some_and(|id| !self.focusable(id)) {
             self.focus = None;
         }
+        self.scroll_text_fields();
     }
     /// Taffy's layout of the roots where something changed since the last
     /// one (`retained_layout`), then each node's rectangle and clip.
@@ -2523,19 +2535,7 @@ impl Ui {
                 } else if let Some(drag) = self.widget_press(id, input.pointer) {
                     self.drag = Some(drag);
                 } else if n.widget != UiWidget::Slider {
-                    let mut at = Some(id);
-                    while let Some(id) = at {
-                        let n = self.node(id).unwrap();
-                        if super::widgets::scrolls(n.widget) {
-                            self.drag = Some(if input.pointer.x >= n.rect.max.x - 12.0 * self.scale {
-                                Drag::Bar(id, input.pointer.y, n.scroll.y)
-                            } else {
-                                Drag::Scroll(id, input.pointer, n.scroll)
-                            });
-                            break;
-                        }
-                        at = n.parent;
-                    }
+                    self.drag = self.scroll_press(id, input.pointer);
                 }
             } else {
                 self.focus = None;
@@ -2544,23 +2544,26 @@ impl Ui {
         if input.secondary || input.menu {
             self.context_input(input);
         }
-        let mut at = self.hovered;
-        while let Some(id) = at {
-            let n = self.node(id).unwrap();
-            if super::widgets::scrolls(n.widget) {
-                let next = n.scroll + input.wheel / self.scale;
-                self.node_mut(id).unwrap().scroll = next;
-                break;
+        if input.wheel != Vec2::ZERO {
+            let [x, y] = self.scrolled_from(self.hovered);
+            let wheel = input.wheel / self.scale;
+            if let Some(n) = x.and_then(|id| self.node_mut(id)) {
+                n.scroll.x += wheel.x;
             }
-            at = n.parent;
+            if let Some(n) = y.and_then(|id| self.node_mut(id)) {
+                n.scroll.y += wheel.y;
+            }
         }
         if input.held {
             if let Some(drag) = self.drag {
                 match drag {
-                    Drag::Scroll(id, start, offset) => {
-                        let scale = self.scale;
-                        if let Some(n) = self.node_mut(id) {
-                            n.scroll = offset - (input.pointer - start) / scale;
+                    Drag::Scroll([x, y], start, offset) => {
+                        let to = offset - (input.pointer - start) / self.scale;
+                        if let Some(n) = x.and_then(|id| self.node_mut(id)) {
+                            n.scroll.x = to.x;
+                        }
+                        if let Some(n) = y.and_then(|id| self.node_mut(id)) {
+                            n.scroll.y = to.y;
                         }
                         if (input.pointer - start).length() > 4.0 {
                             self.pressed = None;
@@ -2578,8 +2581,7 @@ impl Ui {
                         self.pressed = None;
                     }
                     Drag::Text(id) => {
-                        let caret = self.caret_at(id, input.pointer);
-                        self.node_mut(id).unwrap().caret = caret;
+                        self.drag_text(id, input.pointer);
                     }
                     Drag::Split(id) => self.drag_split(id, input.pointer),
                     Drag::Window(id, grab) => self.drag_window(id, grab, input.pointer),
@@ -2749,18 +2751,129 @@ impl Ui {
     }
     fn caret_at(&mut self, id: UiId, p: Vec2) -> usize {
         let n = self.nodes[id.slot()].as_ref().unwrap();
-        let layout = self.tree.layout(n.layout).unwrap();
         let font = if self.external_fonts {
             n.paint.font
         } else {
             Font::DEFAULT
         };
-        let x = (p.x - n.rect.min.x) / self.scale - layout.padding.left - layout.border.left;
+        let (left, _) = self.text_field_room(n);
+        let x = (p.x - n.rect.min.x) / self.scale - left + n.text_scroll;
         let k = self.text_pixels();
-        let caret_x = self.measure.caret_x(&n.text, font, n.paint.font_size * k, n.caret) / k;
-        let available = n.rect.size().x / self.scale - layout.padding.left - layout.padding.right;
-        let target = x + (caret_x - available + 3.0).max(0.0);
-        self.measure.hit(&n.text, font, n.paint.font_size * k, target * k)
+        self.measure.hit(&n.text, font, n.paint.font_size * k, x * k)
+    }
+    /// Where a text input's text starts from its left edge, and the width it
+    /// has, in layout units: as it is drawn.
+    pub(super) fn text_field_room(&self, n: &Node) -> (f32, f32) {
+        let Ok(l) = self.tree.layout(n.layout) else {
+            return (0.0, 0.0);
+        };
+        let least = self.theme.spacing * super::widgets_draw::FRAMED_SIDE;
+        let left = l.padding.left.max(least) + l.border.left;
+        let right = l.padding.right.max(least) + l.border.right;
+        (left, (n.rect.size().x / self.scale - left - right).max(0.0))
+    }
+    /// The held pointer moves the caret of a text input: to the letter under
+    /// it, and past either end the text scrolls that way, faster the further
+    /// out it is.
+    fn drag_text(&mut self, id: UiId, pointer: Vec2) {
+        let Some(n) = self.node(id) else { return };
+        let (left, width) = self.text_field_room(n);
+        let start = n.rect.min.x + left * self.scale;
+        let end = start + width * self.scale;
+        let past = (pointer.x - pointer.x.clamp(start, end)) / self.scale;
+        if past != 0.0 {
+            let most = self.text_field_width(id) - width;
+            let step = past.signum() * (40.0 + past.abs() * 8.0) * self.widgets.dt;
+            if let Some(n) = self.node_mut(id) {
+                n.text_scroll = (n.text_scroll + step).clamp(0.0, most.max(0.0));
+            }
+        }
+        let caret = self.caret_at(id, Vec2::new(pointer.x.clamp(start, end), pointer.y));
+        if let Some(n) = self.node_mut(id) {
+            n.caret = caret;
+        }
+    }
+    /// The width of a text input's text with room for the caret after it, in
+    /// layout units.
+    fn text_field_width(&mut self, id: UiId) -> f32 {
+        let end = self.node(id).map_or(0, |n| n.text.len());
+        self.text_field_x(id, end) + CARET_ROOM
+    }
+    /// Where byte `at` of what a text input shows is, from the start of its
+    /// text, in layout units.
+    pub(super) fn text_field_x(&mut self, id: UiId, at: usize) -> f32 {
+        let k = self.text_pixels();
+        let mut shown = std::mem::take(&mut self.ime.scratch);
+        let Some(n) = self.nodes.get(id.slot()).and_then(Option::as_ref) else {
+            self.ime.scratch = shown;
+            return 0.0;
+        };
+        let font = if self.external_fonts {
+            n.paint.font
+        } else {
+            Font::DEFAULT
+        };
+        n.shown_text(&mut shown);
+        let x = self.measure.caret_x(&shown, font, n.paint.font_size * k, at) / k;
+        self.ime.scratch = shown;
+        x
+    }
+    /// Scrolls the focused text input so that its caret shows; one without
+    /// the focus shows its start. While the pointer drags in it, only
+    /// `drag_text` scrolls it: the text stands still under a still pointer.
+    fn scroll_text_fields(&mut self) {
+        let focus = self.focus.filter(|&id| self.widget(id) == Some(UiWidget::TextInput));
+        if self.scrolled_field != focus
+            && let Some(n) = std::mem::replace(&mut self.scrolled_field, focus).and_then(|id| self.node_mut(id))
+        {
+            n.text_scroll = 0.0;
+        }
+        let Some(id) = focus else { return };
+        if matches!(self.drag, Some(Drag::Text(_))) {
+            return;
+        }
+        let mut shown = std::mem::take(&mut self.ime.scratch);
+        let (mut end, mut caret, mut width) = (0, 0, 0.0);
+        if let Some(n) = self.node(id) {
+            let at = n.shown_text(&mut shown);
+            (end, caret) = (shown.len(), at.caret.unwrap_or(at.preedit.end));
+            width = self.text_field_room(n).1;
+        }
+        self.ime.scratch = shown;
+        let most = (self.text_field_x(id, end) + CARET_ROOM - width).max(0.0);
+        let x = if most > 0.0 { self.text_field_x(id, caret) } else { 0.0 };
+        if let Some(n) = self.node_mut(id) {
+            n.text_scroll = n.text_scroll.max(x + CARET_ROOM - width).min(x).clamp(0.0, most);
+        }
+    }
+    /// The nearest of `id` and the nodes around it that has something to
+    /// scroll sideways, and the nearest with something to scroll up or down.
+    fn scrolled_from(&self, id: Option<UiId>) -> [Option<UiId>; 2] {
+        let mut found = [None; 2];
+        let mut at = id;
+        while let Some(n) = at.and_then(|id| self.node(id)) {
+            if super::widgets::scrolls(n.widget) {
+                for (axis, found) in found.iter_mut().enumerate() {
+                    if found.is_none() && n.max_scroll[axis] > 0.0 {
+                        *found = Some(n.id);
+                    }
+                }
+            }
+            at = n.parent;
+        }
+        found
+    }
+    /// What a press on `id` scrolls: the bar of an area under the pointer, or
+    /// the areas around it by dragging their content.
+    fn scroll_press(&self, id: UiId, pointer: Vec2) -> Option<Drag> {
+        let [x, y] = self.scrolled_from(Some(id));
+        if let Some(n) = y.and_then(|id| self.node(id))
+            && pointer.x >= n.rect.max.x - super::widgets::SCROLLBAR * self.scale
+        {
+            return Some(Drag::Bar(n.id, pointer.y, n.scroll.y));
+        }
+        let from = |id: Option<UiId>| id.and_then(|id| self.scroll(id)).unwrap_or_default();
+        (x.is_some() || y.is_some()).then(|| Drag::Scroll([x, y], pointer, vec2(from(x).x, from(y).y)))
     }
     /// Applies this frame's editing to the focused text input. With
     /// `ime_keys`, a composition owns the keys: only committed text goes in.
