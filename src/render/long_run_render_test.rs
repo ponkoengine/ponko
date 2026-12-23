@@ -774,7 +774,7 @@ fn offscreen_mesh_keeps_its_fallbacks_when_resource_slots_are_reused() {
 fn offscreen_soak_draws_a_mesh_before_and_after_surface_changes() {
     let mut frames = 0;
     let game = Game::new("offscreen soak", 64, 64)
-        .bench_offscreen()
+        .draw_offscreen(true)
         .bench_after_frame(move |ctx, _| {
             let stats = ctx.perf.render_stats();
             assert!(stats.triangles > 0, "the offscreen frame drew the setup mesh");
