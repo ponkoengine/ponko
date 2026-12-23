@@ -153,8 +153,8 @@ executable, and put your textures in an `assets/` folder next to it (the
 example copies the repository's `assets/`). Rebuild against the matching
 header when you update the engine. Windows finds the library next to the
 executable by itself. On macOS and Linux, give the program an rpath to it:
-`-Wl,-rpath,@executable_path` on macOS (the release libraries' install name
-is `@rpath/libponko_ffi.dylib`) and `-Wl,-rpath,'$ORIGIN'` on Linux, or
+`-Wl,-rpath,@executable_path` on macOS (the library's install name is
+`@rpath/libponko_ffi.dylib`, from a release or your own build) and `-Wl,-rpath,'$ORIGIN'` on Linux, or
 CMake's `INSTALL_RPATH`.
 
 Both headers work before or after `windows.h`, with or without `NOMINMAX`: no
