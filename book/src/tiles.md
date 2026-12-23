@@ -592,6 +592,13 @@ zstd compression. The editors' own painting rules (Tiled's Wang sets,
 LDtk's auto-layer rules) don't run in the engine: the tiles they painted,
 which the editors save, are spawned.
 
+The tiles placed on an object layer are drawn like the layer: with its
+opacity, tint and parallax, and not at all if it is hidden. Their entities are
+there either way. Prefab objects are added to the layer's `z`, so what they
+draw is above the layers below; they are drawn on hidden layers too, and they
+stay in the world on a layer with parallax (which is printed
+once).
+
 ## Autotiling and colliders for maps built in code
 
 An `AutoTile` rule picks each tile's frame from its filled neighbours, so a

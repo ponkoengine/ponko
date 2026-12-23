@@ -135,7 +135,7 @@ pub fn update_particles(ctx: &mut Ctx) {
 ///
 /// let mut game = Game::new("Follow", 640, 360).headless_frames(true);
 /// game.run_headless_with(2, |ctx| {
-///     ctx.world.insert_resource(FollowCamera::default().with_smooth_time(0.0));
+///     ctx.world.insert_resource(FollowCamera::default().with_smoothing(0.0));
 ///     ctx.world.spawn((d2::Transform::at(vec2(900.0, 40.0)), CameraTarget));
 /// });
 /// ```

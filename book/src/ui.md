@@ -37,6 +37,10 @@ on every part, controls light up under the pointer and give a little when
 they are pressed, the focused one has a ring, and on a touch screen they are
 big enough for a finger. `.primary()` marks the one button a screen is about.
 
+A menu can also be a file, that you change while the game runs and open with
+one line: [Menus as files](ui-files.md). This chapter is about what both are
+made of.
+
 A node can hold a string table key instead of text and follow the game's
 language ([Localization](localization.md)).
 
@@ -800,7 +804,7 @@ not in 0.2.0: on `main`, for 0.3.0). Name a bold or an italic face with
 `ui.set_inline_font("bold", bold_font)` or `ui.set_inline_font("italic",
 italic_font)` and they use it; without one, bold draws the run's font
 heavier and italic slants it (12 degrees to the right, from the baseline;
-`ctx.gfx.set_italic_slant(degrees)` sets another angle for all slanted
+`ctx.gfx.set_italic_slant_degrees(degrees)` sets another angle for all slanted
 text). A slanted run measures a little wider than upright, so the lean of
 its last letter doesn't touch what follows. The two combine: `[b][i]…[/i][/b]`
 is the bold font slanted, and a font asked for inside italics

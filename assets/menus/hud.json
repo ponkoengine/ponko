@@ -1,0 +1,37 @@
+{
+  "format": "ponko-ui",
+  "version": 1,
+  "examples": { "health": 0.6, "low": false, "caught": 7, "seconds": 41.5 },
+  "root": {
+    "kind": "column",
+    "children": [
+      {
+        "kind": "row",
+        "layout": { "spread": "between" },
+        "children": [
+          {
+            "kind": "row",
+            "children": [
+              { "kind": "label", "text": "Ground" },
+              {
+                "kind": "progress",
+                "value": "{health}",
+                "accent": "{health_color}",
+                "layout": { "width": 180, "height": 14 }
+              },
+              { "kind": "label", "text": "Nearly gone!", "color": "#ff8a80", "shown": "{low}" }
+            ]
+          },
+          {
+            "kind": "row",
+            "layout": { "gap": 18 },
+            "children": [
+              { "kind": "label", "text": "{seconds:0} s", "color": "#c8d2e4" },
+              { "kind": "label", "text": "{caught}", "text_size": 30, "color": "accent" }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

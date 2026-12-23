@@ -121,14 +121,14 @@ fn a_negative_sim_speed_panics_with_the_service_name() {
 }
 
 #[test]
-fn input_edges_and_the_cursor_lock_live_on_the_input_service() {
+fn input_edges_and_the_mouse_capture_live_on_the_input_service() {
     Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.input.feed(InputEvent::Mouse(MouseButton::Left, true));
         assert!(ctx.input.mouse_pressed(MouseButton::Left));
         assert!(ctx.input.mouse_down(MouseButton::Left));
-        assert!(!ctx.input.cursor_locked());
-        ctx.input.set_cursor_locked(true);
-        assert!(ctx.input.cursor_locked());
+        assert!(!ctx.input.mouse_captured());
+        ctx.input.capture_mouse(true);
+        assert!(ctx.input.mouse_captured());
         ctx.input.insert_text("hi");
         assert_eq!(ctx.input.typed_text(), "hi");
         // The shortcuts read the same state.

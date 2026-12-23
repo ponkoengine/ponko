@@ -90,7 +90,7 @@ is what you see:
 |---|---|---|
 | `d3::RigidBody::dynamic()` | `ponko::dynamic_body3d()` | moved by gravity and collisions |
 | `d3::RigidBody::fixed()` | `ponko::fixed_body3d()` | never moves: ground, walls, buildings |
-| `d3::RigidBody::kinematic()` | `ponko::kinematic_body3d()` | moved only by you; pushes, isn't pushed |
+| `d3::RigidBody::kinematic()` | `ponko::kinematic_body3d()` | moved only by you; carries and pushes, isn't pushed |
 | `d3::Collider::sphere(r)` | `ponko::sphere_collider(r)` | |
 | `d3::Collider::cuboid(size)` | `ponko::box_collider(size)` | full width, height, depth |
 | `d3::Collider::capsule(h, r)` | `ponko::capsule_collider3d(h, r)` | upright; `h` tall from end to end |
@@ -262,7 +262,8 @@ again in code after loading.
 
 **`d3::Transform` stays the source of truth**, as in 2D: after each step,
 dynamic bodies write their pose into it; set a transform yourself and the
-body teleports there. Every body's `d3::Velocity` component reads and sets
+body teleports there, but for a kinematic one, which
+[moves there and carries what is on it](physics.md#platforms-lifts-and-doors). Every body's `d3::Velocity` component reads and sets
 its speed (in C++ a plain struct and a query column).
 
 **A body is as large as its entity.** The sizes in a collider or a
@@ -359,8 +360,9 @@ character with it and replays it when the server corrects it (see
 [client prediction](net-parts.md#your-own-player-at-once-client-prediction)).
 It reads the world as of the last step and pushes nothing.
 
-For mouse look, lock the cursor and turn the head by the raw mouse motion
-([input](input.md#mouse-look)) in a frame system:
+To look around, ask for the mouse once (`ctx.input.capture_mouse(true)`) and let
+a [camera rig](input.md#looking-around) read the mouse or a stick in a frame
+system:
 
 ```rust
 {{#include ../../examples/physics3d.rs:look}}
@@ -633,7 +635,7 @@ query sees convex hulls, triangle meshes and heightfield terrain. From C:
 `ctx::cast_box3d`, `overlap_point3d`, `closest_point3d` and
 `penetrations3d`.
 
-`ctx.physics3d.set_paused(true)` holds the step while the other sim systems
+`ctx.physics3d.pause()` holds the step while the other sim systems
 run, for a pause screen
 ([Pausing only 3D physics](sim-clock.md#pausing-only-3d-physics)).
 

@@ -1,5 +1,11 @@
 # The look of a level
 
+> **Maturity: [tested](maturity.md).** Game: none. Tests:
+> `tests/level_looks.rs`. Platforms: Linux, macOS and
+> Windows, headless (the workspace tests in the list of checks). Graphics: not covered by an
+> image test of its own.
+> Missing: a reference game that uses it.
+
 The mood of a level is its light: noon on the beach, blue in the cave. A level
 keeps its own sun, sky, fog, weather, picture and start camera, and loading
 it shows them, without a line of code:
@@ -81,7 +87,7 @@ under the resource `LevelLook`. Angles are in degrees, colours are
 | Part | Keys |
 |---|---|
 | `sun` | `height` above the horizon (below 0 it is night) and `turn` (0 is -Z, 90 is +X), `color`, `strength`, `shadows` |
-| `sky` | `kind`: `"clear"`, `"clouds"` or `"flat"`; `light`, `haze`, `sun_size`, `stars`, `night_light`, `land`. With clouds: `clouds`, `cloud_height`, `cloud_wind`, `moon`. Flat: `above`, `around`, `below` |
+| `sky` | `kind`: `"clear"`, `"clouds"` or `"flat"`; `light`, `haze`, `sun_size_degrees`, `stars`, `night_light`, `land`. With clouds: `clouds`, `cloud_height`, `cloud_wind`, `moon`. Flat: `above`, `around`, `below` |
 | `fog` | On the ground: `density`, `height`, `falloff`. In the distance: `start`, `end`. `color` (under a flat sky), `sun_glow`, `beams` |
 | `weather` | `kind`: `"dry"`, `"rain"` or `"snow"`; `strength`, `wind` |
 | `picture` | `exposure`, `auto_exposure`, `curve`, `glow`, `contrast`, `saturation`, `temperature`, `tint`, `vignette`, `grain`, `colors` (a [LUT](3d.md#post-processing)) |

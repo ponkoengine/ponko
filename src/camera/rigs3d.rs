@@ -5,6 +5,8 @@
 use glam::{EulerRot, Quat, Vec2, Vec3};
 
 use super::damp::damp_moving;
+use crate::input::Input;
+use crate::input::look::Looked;
 use crate::three::Camera3D;
 
 /// The default lowest and highest pitch: a little short of straight down
@@ -45,6 +47,179 @@ fn clamp_range(v: f32, lo: f32, hi: f32) -> f32 {
         v.clamp(lo, hi)
     }
 }
+
+/// How fast a stick held at its edge turns a view, in radians per second:
+/// across, and up and down.
+const STICK_SPEED: Vec2 = Vec2::new(3.5, 2.5);
+/// A stick held at its edge for this long turns faster, to look behind.
+const BOOST_AFTER: f32 = 0.3;
+/// How long the speed takes to rise.
+const BOOST_RISE: f32 = 0.2;
+/// How much it rises.
+const BOOST: f32 = 0.5;
+
+/// What a rig remembers of the player's looking around: its state.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct LookState {
+    /// How long the stick has been held at its edge, in seconds.
+    pub at_edge: f32,
+    /// What is left of a kick to give back: yaw and pitch, in radians.
+    pub kicked: Vec2,
+    /// How fast it gives that back, in radians per second.
+    pub recover: Vec2,
+}
+
+impl LookState {
+    /// How much faster the stick turns over the next `dt` seconds.
+    fn boost(&mut self, edge: bool, dt: f32) -> f32 {
+        if !edge {
+            self.at_edge = 0.0;
+            return 1.0;
+        }
+        let middle = self.at_edge + dt / 2.0;
+        self.at_edge += dt;
+        1.0 + BOOST * ((middle - BOOST_AFTER) / BOOST_RISE).clamp(0.0, 1.0)
+    }
+
+    /// The player turned by `by`: against a kick, that is part of its way back.
+    fn turned(&mut self, by: Vec2) {
+        for i in 0..2 {
+            if by[i] * self.kicked[i] < 0.0 {
+                self.kicked[i] -= self.kicked[i].signum() * by[i].abs().min(self.kicked[i].abs());
+            }
+        }
+    }
+
+    /// What a kick gives back in `dt` seconds.
+    fn give_back(&mut self, dt: f32) -> Vec2 {
+        let most = self.recover.abs() * dt.max(0.0);
+        let back = self.kicked.clamp(-most, most);
+        self.kicked -= back;
+        -back
+    }
+}
+
+/// The looking around of a rig with a yaw and a pitch.
+macro_rules! looks {
+    ($rig:ident) => {
+        impl $rig {
+            /// Turns the view with whatever the player uses: the mouse, the
+            /// action `"look"` (or the right stick, without one), a finger
+            /// dragged over the screen, and the controller's gyro if the
+            /// player turned it on. Call it once a frame. This is all a game
+            /// needs:
+            ///
+            /// ```
+            /// # use ponko::prelude::*;
+            #[doc = concat!("use ponko::d3::", stringify!($rig), ";")]
+            /// # fn setup(ctx: &mut Ctx) {
+            /// ctx.input.capture_mouse(true); // once, in setup
+            /// # }
+            /// fn look(ctx: &mut Ctx) {
+            #[doc = concat!("    ctx.world.resource_mut::<", stringify!($rig), ">().look_input(&ctx.input);")]
+            /// }
+            /// ```
+            ///
+            /// The player's own speeds and inversion are in
+            /// [`Input::look`](crate::input::LookSettings), the rig's in
+            /// [`sensitivity`](Self::sensitivity) and
+            /// [`stick_speed`](Self::stick_speed). While a menu is open it
+            /// does nothing.
+            pub fn look_input(&mut self, input: &Input) {
+                self.look_by(input.looked(None));
+            }
+
+            /// [`look_input`](Self::look_input) with only the devices of
+            /// `player` (from 0), for a split screen.
+            ///
+            /// ```
+            /// # use ponko::prelude::*;
+            #[doc = concat!("# fn f(ctx: &mut Ctx, second: &mut ponko::d3::", stringify!($rig), ") {")]
+            /// second.look_input_for(&ctx.input, 1);
+            /// # }
+            /// ```
+            pub fn look_input_for(&mut self, input: &Input, player: usize) {
+                self.look_by(input.looked(Some(player)));
+            }
+
+            fn look_by(&mut self, l: Looked) {
+                let boost = self.look_state.boost(l.edge, l.dt);
+                self.turn(l.mouse * self.sensitivity + l.stick * self.stick_speed * boost * l.dt + l.gyro);
+            }
+
+            /// Turns by mouse motion `delta` (as
+            /// [`Input::mouse_motion`](crate::input::Input::mouse_motion):
+            /// right and down positive) times the
+            /// [`sensitivity`](Self::sensitivity). For games that read the
+            /// mouse their own way; a stick goes to
+            /// [`look_rate`](Self::look_rate), and
+            /// [`look_input`](Self::look_input) does both.
+            ///
+            /// ```
+            /// # use ponko::prelude::*;
+            #[doc = concat!("# fn f(ctx: &mut Ctx, rig: &mut ponko::d3::", stringify!($rig), ") {")]
+            /// rig.look(ctx.input.mouse_motion());
+            /// # }
+            /// ```
+            pub fn look(&mut self, delta: Vec2) {
+                self.turn(delta * self.sensitivity);
+            }
+
+            /// Turns for `dt` seconds at `rate` radians per second (right
+            /// and down positive): a stick, or keys.
+            ///
+            /// ```
+            #[doc = concat!("let mut rig = ponko::d3::", stringify!($rig), "::default();")]
+            /// rig.look_rate(ponko::prelude::vec2(2.0, 0.0), 0.5);
+            /// assert_eq!(rig.yaw, -1.0);
+            /// ```
+            pub fn look_rate(&mut self, rate: Vec2, dt: f32) {
+                self.turn(rate * dt);
+            }
+
+            /// Kicks the view up by `up` radians, as a shot does: half of it
+            /// comes back within `back_seconds`, the player brings back the
+            /// rest. What the player turns down meanwhile counts, so the
+            /// view doesn't end below where it began.
+            ///
+            /// ```
+            #[doc = concat!("let mut rig = ponko::d3::", stringify!($rig), "::default();")]
+            /// rig.kick(1.5f32.to_radians(), 0.2);
+            /// ```
+            pub fn kick(&mut self, up: f32, back_seconds: f32) {
+                self.kick_xy(Vec2::new(0.0, -up), back_seconds);
+            }
+
+            /// [`kick`](Self::kick) to any side: `by` is in radians, right
+            /// and down positive, as in [`look`](Self::look).
+            pub fn kick_xy(&mut self, by: Vec2, back_seconds: f32) {
+                let before = Vec2::new(self.yaw, self.pitch);
+                self.turn(by);
+                let state = &mut self.look_state;
+                state.kicked += (Vec2::new(self.yaw, self.pitch) - before) / 2.0;
+                state.recover = state.kicked / back_seconds.max(1e-3);
+            }
+
+            /// Turns by `by` radians, right and down positive.
+            fn turn(&mut self, by: Vec2) {
+                if by.is_finite() {
+                    self.look_state.turned(-by);
+                    self.yaw -= by.x;
+                    self.pitch = clamp_range(self.pitch - by.y, self.min_pitch, self.max_pitch);
+                }
+            }
+
+            /// Gives back what a kick owes for `dt` seconds.
+            fn settle(&mut self, dt: f32) {
+                let back = self.look_state.give_back(dt);
+                self.yaw += back.x;
+                self.pitch = clamp_range(self.pitch + back.y, self.min_pitch, self.max_pitch);
+            }
+        }
+    };
+}
+looks!(FirstPersonCamera);
+looks!(ThirdPersonCamera);
 
 /// A camera circling a point: drag to turn around it, scroll to come
 /// closer, pan to move the point. For model viewers, strategy and
@@ -295,7 +470,7 @@ impl OrbitCamera {
 /// A first-person camera: mouse look with limits on looking up and down,
 /// at an eye position you give it every frame (the player's head).
 ///
-/// Turn it with [`look`](Self::look) (mouse motion), place it with
+/// Turn it with [`look_input`](Self::look_input), place it with
 /// [`update`](Self::update), and move the player along
 /// [`flat_forward`](Self::flat_forward) and
 /// [`flat_right`](Self::flat_right).
@@ -328,9 +503,12 @@ pub struct FirstPersonCamera {
     pub min_pitch: f32,
     /// The highest pitch. Default 1.5.
     pub max_pitch: f32,
-    /// Radians per unit of mouse motion, for [`look`](Self::look).
-    /// Default 0.0025.
+    /// Radians per unit of mouse motion. Default 0.0025. The player's own
+    /// setting multiplies it ([`LookSettings`](crate::input::LookSettings)).
     pub sensitivity: f32,
+    /// How fast a stick pushed to its edge turns the view, in radians per
+    /// second: across, and up and down. Default (3.5, 2.5).
+    pub stick_speed: Vec2,
     /// Half-life of the turning, in seconds (see
     /// [`damp`](crate::camera::damp)). Default 0: the view turns exactly
     /// with the mouse, as most players expect.
@@ -340,6 +518,8 @@ pub struct FirstPersonCamera {
     /// [`CameraTarget`](crate::camera::CameraTarget)). Default 1.6.
     /// [`update`](Self::update) takes the eye itself.
     pub height: f32,
+    /// State: the stick's and a kick's.
+    pub look_state: LookState,
     /// State: the yaw and pitch the camera is at now.
     pub current: Vec2,
     /// State: the yaw and pitch wanted at the last update.
@@ -356,6 +536,8 @@ impl Default for FirstPersonCamera {
             min_pitch: -PITCH_LIMIT,
             max_pitch: PITCH_LIMIT,
             sensitivity: 0.0025,
+            stick_speed: STICK_SPEED,
+            look_state: LookState::default(),
             smoothing: 0.0,
             height: 1.6,
             current: Vec2::ZERO,
@@ -366,23 +548,6 @@ impl Default for FirstPersonCamera {
 }
 
 impl FirstPersonCamera {
-    /// Turns by mouse motion `delta` (as
-    /// [`Input::mouse_motion`](crate::input::Input::mouse_motion): right
-    /// and down positive) times the [`sensitivity`](Self::sensitivity).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, eyes: &mut ponko::d3::FirstPersonCamera) {
-    /// eyes.look(ctx.input.mouse_motion());
-    /// # }
-    /// ```
-    pub fn look(&mut self, delta: Vec2) {
-        if delta.is_finite() {
-            self.yaw -= delta.x * self.sensitivity;
-            self.pitch = clamp_range(self.pitch - delta.y * self.sensitivity, self.min_pitch, self.max_pitch);
-        }
-    }
-
     /// Turns straight to the view on the next update, without
     /// [`smoothing`](Self::smoothing).
     ///
@@ -448,6 +613,7 @@ impl FirstPersonCamera {
     /// # }
     /// ```
     pub fn update(&mut self, camera: &mut Camera3D, eye: Vec3, dt: f32) {
+        self.settle(dt);
         self.pitch = clamp_range(self.pitch, self.min_pitch, self.max_pitch);
         let goal = Vec2::new(self.yaw, self.pitch);
         if !self.started || !self.current.is_finite() {
@@ -463,7 +629,7 @@ impl FirstPersonCamera {
 }
 
 /// A third-person camera behind a character: it orbits a pivot above the
-/// character's position (turned by [`look`](Self::look)), follows it
+/// character's position (turned by [`look_input`](Self::look_input)), follows it
 /// smoothly, and comes in closer when a wall is between the camera and the
 /// character, so the character stays in view.
 ///
@@ -516,9 +682,12 @@ pub struct ThirdPersonCamera {
     pub min_pitch: f32,
     /// The highest pitch. Default 0.8.
     pub max_pitch: f32,
-    /// Radians per unit of mouse motion, for [`look`](Self::look).
-    /// Default 0.0025.
+    /// Radians per unit of mouse motion. Default 0.0025. The player's own
+    /// setting multiplies it ([`LookSettings`](crate::input::LookSettings)).
     pub sensitivity: f32,
+    /// How fast a stick pushed to its edge turns the view, in radians per
+    /// second: across, and up and down. Default (3.5, 2.5).
+    pub stick_speed: Vec2,
     /// Half-life of following the target, in seconds (see
     /// [`damp`](crate::camera::damp)). 0 sticks to it. Default 0.05.
     pub follow_smoothing: f32,
@@ -539,6 +708,8 @@ pub struct ThirdPersonCamera {
     /// past behind the hero doesn't move the picture.
     #[cfg(feature = "physics3d")]
     pub stopped_by_bodies: bool,
+    /// State: the stick's and a kick's.
+    pub look_state: LookState,
     /// State: the pivot the camera turns around now.
     pub current_pivot: Vec3,
     /// State: how far from the pivot the camera is now (less than
@@ -564,6 +735,8 @@ impl Default for ThirdPersonCamera {
             min_pitch: -1.2,
             max_pitch: 0.8,
             sensitivity: 0.0025,
+            stick_speed: STICK_SPEED,
+            look_state: LookState::default(),
             follow_smoothing: 0.05,
             collision_radius: 0.2,
             recover_smoothing: 0.2,
@@ -586,22 +759,6 @@ impl ThirdPersonCamera {
     pub(crate) fn shift_origin(&mut self, delta: Vec3) {
         self.current_pivot -= delta;
         self.last_pivot -= delta;
-    }
-
-    /// Turns by mouse motion `delta` (right and down positive) times the
-    /// [`sensitivity`](Self::sensitivity).
-    ///
-    /// ```
-    /// # use ponko::prelude::*;
-    /// # fn f(ctx: &mut Ctx, rig: &mut ponko::d3::ThirdPersonCamera) {
-    /// rig.look(ctx.input.mouse_motion());
-    /// # }
-    /// ```
-    pub fn look(&mut self, delta: Vec2) {
-        if delta.is_finite() {
-            self.yaw -= delta.x * self.sensitivity;
-            self.pitch = clamp_range(self.pitch - delta.y * self.sensitivity, self.min_pitch, self.max_pitch);
-        }
     }
 
     /// Jumps behind the target on the next update, without following
@@ -751,6 +908,7 @@ impl ThirdPersonCamera {
         dt: f32,
         mut obstacle: impl FnMut(Vec3, Vec3, f32) -> Option<f32>,
     ) {
+        self.settle(dt);
         self.pitch = clamp_range(self.pitch, self.min_pitch, self.max_pitch);
         let want_pivot = target + Vec3::Y * self.height;
         let first = !self.started || !self.current_pivot.is_finite() || !self.current_distance.is_finite();

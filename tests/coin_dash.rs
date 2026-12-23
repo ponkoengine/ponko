@@ -528,7 +528,8 @@ fn each_screen_shows_its_own_text() {
         }
     })
     .run_headless_with(3, first_round);
-    assert!(text(&paused).contains("Paused"), "{}", text(&paused));
+    assert_eq!(screen(&paused), Screen::Paused);
+    assert!(screen_lines(&paused).is_empty(), "the pause menu is a file");
 
     let won = script(chase_nearest_coin).run_headless_with(ROUND_SECONDS as u64 * HZ, first_round);
     let text_won = text(&won);
@@ -1314,9 +1315,9 @@ fn the_hints_on_the_other_screens_show_the_rebound_keys() {
         rules_then_screen(ctx);
         let title: Vec<String> = screen_lines(&ctx.world).into_iter().map(|l| l.text).collect();
         assert!(title.iter().any(|t| t.starts_with("K: play")), "{title:?}");
-        ctx.world.insert_resource(State::new(Screen::Paused));
-        let paused: Vec<String> = screen_lines(&ctx.world).into_iter().map(|l| l.text).collect();
-        assert!(paused.iter().any(|t| t.contains("B: title")), "{paused:?}");
+        ctx.world.insert_resource(State::new(Screen::Result(Outcome::Won)));
+        let result: Vec<String> = screen_lines(&ctx.world).into_iter().map(|l| l.text).collect();
+        assert!(result.iter().any(|t| t.contains("B: title")), "{result:?}");
     });
 }
 
@@ -1780,7 +1781,6 @@ fn every_screen_fits_the_window_at_every_ui_scale() {
             ctx.world.resource_mut::<Settings>().ui_scale = scale;
             for shown in [
                 Screen::Title,
-                Screen::Paused,
                 Screen::Result(Outcome::Won),
                 Screen::Result(Outcome::Lost),
             ] {
@@ -1913,7 +1913,8 @@ fn the_content_notice_uses_the_license_files_copyright_holder() {
 
 // ANCHOR: touch_test
 /// The whole loop by touch alone, as on a phone: a tap starts, the
-/// on-screen stick chases the coins, the corner button pauses and resumes,
+/// on-screen stick chases the coins, the corner button pauses, the menu's
+/// button resumes,
 /// and a tap plays again. Frames run too, so the controls show, follow the
 /// window and press their actions as they do in the browser.
 #[test]
@@ -1939,7 +1940,12 @@ fn a_round_can_be_played_by_touch_alone() {
             match tick {
                 5 => tap(ctx, 10, middle), // the title: start
                 30 => tap(ctx, 11, pause), // pause, the stick finger still down
-                60 => tap(ctx, 12, pause), // resume
+                60 => {
+                    let menu = ctx.ui.file_screen(PAUSE_MENU).expect("the pause menu is up");
+                    let resume = ctx.ui.find_in(menu, "resume").expect("its button");
+                    let at = ctx.ui.rect(resume).expect("laid out").center();
+                    tap(ctx, 12, at);
+                }
                 _ => {}
             }
             // One finger on the stick while a round runs, pushed to the
@@ -1971,7 +1977,7 @@ fn a_round_can_be_played_by_touch_alone() {
     assert_eq!(at(4), Screen::Title);
     assert_eq!(at(10), Screen::Playing, "a tap started round 1");
     assert_eq!(at(40), Screen::Paused, "the corner button paused");
-    assert_eq!(at(70), Screen::Playing, "and resumed");
+    assert_eq!(at(70), Screen::Playing, "Resume resumed");
     let won = seen
         .iter()
         .position(|&(_, s)| s == Screen::Result(Outcome::Won))

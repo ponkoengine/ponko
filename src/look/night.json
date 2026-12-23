@@ -2,7 +2,7 @@
   "format": "ponko-look",
   "version": 1,
   "sun": { "height": -25, "turn": 140, "color": "#fff4e0", "strength": 3, "shadows": 0.95 },
-  "sky": { "kind": "clear", "light": 1.5, "haze": 1, "sun_size": 1.5, "stars": 1.5, "night_light": "#3d5480" },
+  "sky": { "kind": "clear", "light": 1.5, "haze": 1, "sun_size_degrees": 1.5, "stars": 1.5, "night_light": "#3d5480" },
   "fog": { "density": 0, "start": 0, "end": 0, "sun_glow": 0, "beams": 0 },
   "weather": { "kind": "dry" },
   "picture": {

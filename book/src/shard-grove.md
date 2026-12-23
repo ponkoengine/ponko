@@ -120,7 +120,7 @@ The crawlers are `NavAgent`s. Each walks between two points of its route
 until the warden comes within 8 m, then chases (re-planning only when the
 warden has moved half a metre), and gives up beyond 12 m. A stunned crawler
 stops. On every menu the rules hold the 3D physics step with
-`ctx.physics3d.set_paused`, so the warden stays where it is and keeps its
+`ctx.physics3d.pause()`, so the warden stays where it is and keeps its
 velocity for when play resumes
 ([Pausing only 3D physics](sim-clock.md#pausing-only-3d-physics)). The
 navigation step runs only while the game is played, so the crawlers hold
@@ -200,8 +200,7 @@ walk too, and pulses when a crawler comes close. A whole game takes it about
 
 ## Packaging and the smoke test
 
-The root `Cargo.toml` describes the package in
-`[package.metadata.ponko.examples.shard_grove]`: its name, id, the
+`assets/shard_grove/project.json` describes the package: its title, id, the
 `assets/shard_grove` folder, the licenses, `CONTENT-NOTICES.txt` and a readme
 for players. `ponko package --example shard_grove --features
 navmesh,physics3d` builds it, runs its own smoke run and archives it.
@@ -269,7 +268,7 @@ What the game found missing or awkward, and what is not covered yet:
 
 | Gap | Status |
 |---|---|
-| 3D physics had no pause like the 2D `ctx.physics.set_paused`; the game held the warden's velocity at zero on menus. | Fixed by `ctx.physics3d.set_paused` (#452) |
+| 3D physics had no pause like the 2D `ctx.physics.pause()`; the game held the warden's velocity at zero on menus. | Fixed by `ctx.physics3d.pause()` (#452) |
 | `NavAgent` had private fields, so it couldn't be built with `..Default::default()`; the game set fields on a default. | Fixed: its progress moved into `NavAgent::state`, so it builds with struct-update syntax (#453) |
 | A frame-rate performance baseline per GPU tier (`PONKO_BENCH`) needs runs on real GPUs with a window. | Desktop tier recorded on Windows (DirectX 12 and Vulkan) and on macOS (Metal, Apple M4 Max) ([Performance baseline](#performance-baseline)); the other tiers need a person ([the sheet](../../scripts/checklists/shard-grove.md), #454) |
 | Opened once in a WebGPU browser and in a window on each OS. | The web build is played headless in Chromium on WebGPU and WebGL2 by the list of checks (`web-examples`: its keys and the whole walk-through, [The web build](#the-web-build)). The packaged game's walk-through in a window is a step of `package-smoke` (windowed; passed on macOS, Metal, 3072 frames drawn). Opened in a visible Chromium-based browser on macOS (Chrome 152, Apple M4 Max) with `?smoke=walkthrough`: `ponko: drawing with WebGPU`, no fallback or error, the level, the characters and the sun's shadows drawn, the walk-through finished (6 shards, a save, a load, the win) and its records still there after a reload (agent run, 2026-12-09). Open: a person playing it by hand in a browser (with sound) and in a window on each OS ([the sheet](../../scripts/checklists/shard-grove.md), #454) |

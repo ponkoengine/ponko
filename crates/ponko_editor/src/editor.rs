@@ -19,6 +19,7 @@ use crate::log::{Level as Weight, Log};
 use crate::palette::Palette;
 use crate::placing::Placer;
 use crate::preview::Preview;
+use crate::problems::Place;
 use crate::project::{AssetKind, Project};
 use crate::rearrange;
 use crate::runner::Runner;
@@ -29,7 +30,7 @@ use crate::start::Start;
 use crate::theme::size;
 use crate::thumbnails::Thumbnails;
 use crate::view::Kind;
-use crate::{commands, recovery};
+use crate::{commands, inside, live, recovery};
 
 /// Something to do once the current frame is drawn.
 pub enum Request {
@@ -43,6 +44,11 @@ pub enum Request {
     Open(String),
     /// Open an asset and show one entity in it, by its id in the file.
     Show(String, Option<Id>),
+    /// Edit the prefab of an instance where it stands, with this part of it
+    /// selected; or in a tab of its own.
+    Enter(Id, Option<String>, bool),
+    /// Go back from prefabs edited where they stand to this level.
+    Back(String),
     /// Open a project, asking first if something in the open one is unsaved.
     OpenProject(PathBuf),
     /// Open a project now, whatever happens to the open one.
@@ -95,6 +101,9 @@ pub struct Editor {
     pub thumbnails: Thumbnails,
     pub toasts: Vec<Toast>,
     pub palette: Option<Palette>,
+    pub new_component: Option<crate::new_component::Form>,
+    /// To be opened once it is known which program is for code.
+    pub code_wanted: Option<Place>,
     pub preview: Option<Preview>,
     /// The files the arrow keys go through in the preview.
     pub preview_among: Vec<String>,
@@ -163,6 +172,8 @@ impl Editor {
             thumbnails: Thumbnails::default(),
             toasts: Vec::new(),
             palette: None,
+            new_component: None,
+            code_wanted: None,
             preview: None,
             preview_among: Vec::new(),
             show_in_files: None,
@@ -206,13 +217,18 @@ impl Editor {
     pub fn run(&mut self, id: &str) {
         if let Some(command) = commands::find(id).filter(|c| (c.enabled)(self)) {
             (command.run)(self);
+            self.write_files();
             self.ctx.request_repaint();
         }
     }
 
     /// Whether something lies over the window that has the keys.
     pub fn is_covered(&self) -> bool {
-        self.palette.is_some() || self.preview.is_some() || self.files.asking.is_some()
+        self.palette.is_some()
+            || self.preview.is_some()
+            || self.files.asking.is_some()
+            || self.new_component.is_some()
+            || self.code_wanted.is_some()
     }
 
     /// The Files panel has the keys in this frame.
@@ -272,6 +288,10 @@ impl Editor {
         self.levels.iter().find(|l| l.name == name)
     }
 
+    pub fn level_named_mut(&mut self, name: &str) -> Option<&mut Level> {
+        self.levels.iter_mut().find(|l| l.name == name)
+    }
+
     /// Takes the level called `name` out while its view is drawn with the
     /// editor at hand; [`put_level`](Self::put_level) puts it back.
     pub fn take_level(&mut self, name: &str) -> Option<Level> {
@@ -301,18 +321,33 @@ impl Editor {
         self.levels.push(level);
     }
 
+    /// Brings level `name` to the front, or the prefab that is edited in it.
     pub fn set_active(&mut self, name: &str) {
-        if self.active.as_deref() != Some(name) {
-            self.active = Some(name.to_string());
+        let name = self.innermost(name);
+        if self.active.as_deref() != Some(&*name) {
+            self.active = Some(name);
             self.renaming = None;
         }
     }
 
-    /// Reads level `name` of the project, unless it is open.
+    /// Opens level or prefab `name` of the project for a tab of its own.
     ///
     /// # Errors
     /// Says what is wrong with the file.
     pub fn load_level(&mut self, name: &str) -> Result<(), String> {
+        self.read_level(name)?;
+        if self.level_named(name).is_some_and(|l| l.home.is_some()) {
+            inside::let_go(self, name);
+        }
+        self.set_active(name);
+        Ok(())
+    }
+
+    /// Reads level or prefab `name` of the project, unless it is open.
+    ///
+    /// # Errors
+    /// Says what is wrong with the file.
+    pub fn read_level(&mut self, name: &str) -> Result<(), String> {
         if self.level_named(name).is_none() {
             let project = self.project.as_ref().ok_or("no project is open")?;
             let mut level = Level::open(&project.file(name), name)?;
@@ -323,19 +358,31 @@ impl Editor {
             }
             self.levels.push(level);
         }
-        self.set_active(name);
         Ok(())
     }
 
-    /// Forgets level `name`, saved or not.
+    /// Forgets level `name` with the prefabs that are edited in it, saved or
+    /// not.
     pub fn close_level(&mut self, name: &str) {
-        if let Some(level) = self.take_level(name) {
-            self.workspace.views.insert(level.name.clone(), level.view());
-            // Offers nobody answered stay for the next time.
-            recovery::forget(&level.path);
+        inside::let_go(self, name);
+        let mut names = self.in_tab(name);
+        names.push(name.to_string());
+        for name in &names {
+            if let Some(level) = self.take_level(name) {
+                if level.home.is_none() {
+                    self.workspace.views.insert(level.name.clone(), level.view());
+                }
+                // Offers nobody answered stay for the next time.
+                recovery::forget(&level.path);
+                if live::set(&level.path, None) {
+                    self.prefab_changed(name);
+                }
+            }
         }
-        if self.active.as_deref() == Some(name) {
-            self.active = self.levels.last().map(|l| l.name.clone());
+        if self.active.as_ref().is_some_and(|active| names.contains(active)) {
+            let next = self.levels.iter().rev().find(|l| l.home.is_none());
+            let next = next.map(|l| self.innermost(&l.name));
+            self.active = next;
         }
     }
 
@@ -351,6 +398,12 @@ impl Editor {
             if let Some(name) = new_name(&level.name) {
                 let path = project.file(&name);
                 level.renamed(&name, path);
+            }
+            let outer = level.within.as_mut().map(|within| &mut within.outer);
+            for other in [&mut level.inner, &mut level.home].into_iter().flatten().chain(outer) {
+                if let Some(name) = new_name(other) {
+                    *other = name;
+                }
             }
         }
         if let Some(name) = self.active.as_deref().and_then(new_name) {
@@ -397,6 +450,16 @@ impl Editor {
         }
     }
 
+    /// Saves the level in front, with the prefabs that are edited in it.
+    pub fn save_front(&mut self) -> bool {
+        let Some(tab) = self.level().map(|l| self.tab_of(&l.name)) else {
+            return true;
+        };
+        let mut names = self.in_tab(&tab);
+        names.retain(|name| *name == tab || self.level_named(name).is_some_and(|l| l.doc.is_dirty()));
+        self.save_each(&names)
+    }
+
     pub fn save_all(&mut self) -> bool {
         let unsaved = self.levels.iter().filter(|l| l.doc.is_dirty());
         let names: Vec<String> = unsaved.map(|l| l.name.clone()).collect();
@@ -413,7 +476,7 @@ impl Editor {
 
     fn unsaved_in(&self, what: &Leaving) -> Vec<String> {
         let inside = |level: &&Level| match what {
-            Leaving::Level(name) => level.name == *name,
+            Leaving::Level(name) => level.name == *name || self.tab_of(&level.name) == *name,
             Leaving::Project | Leaving::NewProject | Leaving::OpenProject(_) | Leaving::Window => true,
         };
         let dirty = self.levels.iter().filter(inside).filter(|l| l.doc.is_dirty());
@@ -494,8 +557,11 @@ impl Editor {
     fn close_project(&mut self) {
         self.runner.close();
         for level in std::mem::take(&mut self.levels) {
-            self.workspace.views.insert(level.name.clone(), level.view());
+            if level.home.is_none() {
+                self.workspace.views.insert(level.name.clone(), level.view());
+            }
             recovery::forget(&level.path);
+            live::set(&level.path, None);
         }
         if let Some(project) = self.project.take() {
             self.workspace.save(&project.root);
@@ -543,6 +609,8 @@ impl Editor {
         if let Some(project) = &self.project {
             self.thumbnails.work(&self.ctx, self.gpu.as_ref(), project);
         }
+        self.write_files();
+        self.share_prefabs();
         for event in self.runner.poll() {
             self.take_played(event);
         }
@@ -560,7 +628,7 @@ impl Editor {
         }
     }
 
-    fn assets_changed(&mut self, written: &[String], gone: &[String]) {
+    pub fn assets_changed(&mut self, written: &[String], gone: &[String]) {
         let touched = [written, gone].concat();
         if let Some(project) = self.project.as_ref().filter(|_| !touched.is_empty()) {
             self.thumbnails.forget(&project.index.affected(&touched));

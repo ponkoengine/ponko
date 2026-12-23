@@ -262,6 +262,8 @@ pub struct Ctx {
     pub(crate) scene_file: Option<String>,
     /// The reflected resources right after that scene was loaded.
     pub(crate) scene_resources: serde_json::Map<String, serde_json::Value>,
+    /// From `Game::from_project`.
+    pub(crate) project: Option<Box<crate::project::RunningProject>>,
     /// The look of the level that is on the screen.
     pub(crate) look: crate::look::show::ShownLook,
     /// The editor's undo and redo history and Play snapshot, shared by the
@@ -590,6 +592,7 @@ impl Ctx {
             scene_loads: 0,
             scene_file: None,
             scene_resources: serde_json::Map::new(),
+            project: None,
             look: Default::default(),
             editor: crate::editor::Editor::default(),
             input: Input::new(),
@@ -608,6 +611,7 @@ impl Ctx {
             debug: crate::debug::DebugDraw::default(),
             storage: crate::storage::Storage::default(),
         };
+        ctx.gfx.ui_files.lend(&mut ctx.ui);
         ctx.window.set_logical_size(window_size);
         // On-screen controls are placed for the window from the start.
         ctx.input.touch.view = (Rect::new(0.0, 0.0, window_size.x, window_size.y), 1.0);
@@ -874,9 +878,16 @@ impl Ctx {
     #[inline]
     pub(crate) fn frame_begin_services(&mut self) {
         self.update_retained_ui();
+        self.follow_menus();
         // What a system feeds from now on reaches the UI between systems.
         self.input.mark_ui_seen();
         self.update_touch_controls();
+    }
+
+    /// Engine side: the mouse is free while something on the screen is there
+    /// for it.
+    pub(crate) fn follow_menus(&mut self) {
+        self.input.set_menu_open(self.ui.has_menu());
     }
 
     /// Engine side: start a new frame with fresh timing.
@@ -885,6 +896,7 @@ impl Ctx {
         self.time.begin_frame(timing);
         self.poll_gamepads(timing.seconds as f32);
         self.input.begin_frame(self.time.elapsed());
+        self.input.set_steps(self.time.frame_dt(), self.time.fixed_dt());
         // Each camera's part of the window, for this frame's conversions
         // (headless frames too).
         self.place_cameras();
@@ -1133,6 +1145,7 @@ impl Ctx {
     pub(crate) fn draw_world_sprites(&mut self) {
         use crate::hierarchy::Hidden;
         use crate::sprite_material::{BlendMode, SpriteMaterial};
+        use crate::tilemap::Parallax;
         use ponko_ecs::Without;
         let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
         // Plain sprites first, on the same path as before blend modes and
@@ -1141,6 +1154,7 @@ impl Ctx {
             Without<BlendMode>,
             Without<SpriteMaterial>,
             Without<RenderLayers>,
+            Without<Parallax>,
             Without<Hidden>,
         )>();
         let n = query.count();
@@ -1159,6 +1173,7 @@ impl Ctx {
         }
         self.draw_styled_sprites();
         self.draw_layered_sprites();
+        self.draw_parallax_sprites();
         crate::skeleton2d::draw_skeletons(self);
     }
 
@@ -1177,7 +1192,10 @@ impl Ctx {
                 Option<&BlendMode>,
                 Option<&SpriteMaterial>,
             )>()
-            .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
+            .filter::<(
+                ponko_ecs::Without<crate::tilemap::Parallax>,
+                ponko_ecs::Without<crate::hierarchy::Hidden>,
+            )>();
         if layered.count() == 0 {
             return;
         }
@@ -1188,6 +1206,47 @@ impl Ctx {
             draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, t, s));
         });
         draw_list.set_layers(before);
+    }
+
+    /// The sprites with [`Parallax`](crate::tilemap::Parallax), for each
+    /// camera at their place for it; most games have none.
+    #[inline(never)]
+    fn draw_parallax_sprites(&mut self) {
+        use crate::sprite_material::{BlendMode, SpriteMaterial, style_key};
+        use crate::tilemap::Parallax;
+        let before = self.gfx.draw_list.layers();
+        let mut index = 0;
+        while let Some((views, camera)) = self.view2d(index) {
+            index += 1;
+            let center = camera.visible_rect().center();
+            let (draw_list, resized) = (&mut self.gfx.draw_list, &self.gfx.resized);
+            let mut query = self
+                .world
+                .query::<(
+                    &Transform2D,
+                    &Sprite,
+                    &Parallax,
+                    Option<&RenderLayers>,
+                    Option<&BlendMode>,
+                    Option<&SpriteMaterial>,
+                )>()
+                .filter::<ponko_ecs::Without<crate::hierarchy::Hidden>>();
+            if query.count() == 0 {
+                return;
+            }
+            draw_list.set_views(views);
+            query.for_each(|(t, s, parallax, layers, blend, material)| {
+                draw_list.set_layers(layers.map_or(before, |l| l.0));
+                let style = style_key(blend.copied().unwrap_or_default(), material.copied());
+                let shown = Transform2D {
+                    position: t.position + parallax.shift(center),
+                    ..*t
+                };
+                draw_list.push_styled(s.texture.id, style, s.z, sprite_instance(resized, &shown, s));
+            });
+            draw_list.set_layers(before);
+        }
+        self.gfx.draw_list.set_views(crate::render::batch::ALL_VIEWS);
     }
 
     /// The sprites with a [`BlendMode`](crate::render::BlendMode) or a
@@ -1204,6 +1263,7 @@ impl Ctx {
             .filter::<(
                 Or<(With<BlendMode>, With<SpriteMaterial>)>,
                 Without<crate::camera::RenderLayers>,
+                Without<crate::tilemap::Parallax>,
                 Without<crate::hierarchy::Hidden>,
             )>();
         let n = styled.count();
@@ -1456,6 +1516,16 @@ impl Ctx {
                     self.assets.report_reload(name, Ok(()));
                     continue;
                 }
+                Asset::UiFile => {
+                    let applied = self.reload_ui_file(&name);
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
+                Asset::Project => {
+                    let applied = self.reload_project(&name, &file);
+                    self.assets.report_reload(name, applied);
+                    continue;
+                }
                 Asset::Mixer => {
                     let applied = assets::read_to_string(&file)
                         .and_then(|text| self.audio.apply_mixer_json(&text).map_err(|e| e.message().to_string()));
@@ -1542,6 +1612,7 @@ impl Ctx {
                             eprintln!("ponko: {e}");
                         }
                         resized.push(now);
+                        self.each_ui(|ui| ui.picture_resized(now));
                     }
                     self.assets.reloaded_textures.push(now);
                     self.assets.reloaded_files.push(name);
@@ -2135,7 +2206,7 @@ mod tests {
         let base = Sprite::new(texture)
             .with_region(Rect::new(16.0, 0.0, 16.0, 16.0))
             .with_pivot(glam::vec2(0.25, 1.0));
-        let t = Transform2D::at(glam::vec2(100.0, 50.0)).scaled(glam::vec2(2.0, 3.0));
+        let t = Transform2D::at(glam::vec2(100.0, 50.0)).stretched(glam::vec2(2.0, 3.0));
         let plain = sprite_instance(&Resized::default(), &t, &base);
         let (u0, u1, v0, v1) = (0.25, 0.5, 0.0, 0.5);
         // The quad: x from 100 - 0.25 * 32 = 92 to 124, y from 50 - 48 = 2 to 50.

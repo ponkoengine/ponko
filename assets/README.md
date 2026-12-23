@@ -11,6 +11,8 @@ crate; `branding/` does not.
 | `coin_dash/coin.png`, `coin_dash/player.png`, `coin_dash/field.png` | The coin, the player and the grass field of the `coin_dash` example | Tiles from [Tiny Town](https://kenney.nl/assets/tiny-town) and [Tiny Dungeon](https://kenney.nl/assets/tiny-dungeon) by Kenney, CC0; see `examples/coin_dash/CONTENT-NOTICES.txt` |
 | `coin_dash/sounds/*.ogg` | Its sound effects | From [RPG Audio](https://kenney.nl/assets/rpg-audio), [Music Jingles](https://kenney.nl/assets/music-jingles) and [Interface Sounds](https://kenney.nl/assets/interface-sounds) by Kenney, CC0 |
 | `coin_dash/music/dash.ogg` | Its music | "Stage Select" from [4 Chiptunes (Adventure)](https://opengameart.org/content/4-chiptunes-adventure) by Juhani Junkala (SubspaceAudio), CC0 |
+| `coin_dash/ui/pause.json` | Its pause menu | Written for that example (MIT or Apache-2.0) |
+| `menus/*.json` | The title menu, the pause menu, the options page and the HUD of the `menus` example and the chapter about menus as files | Written for the engine (#1447) |
 | `ember_hop/sprites/*.png`, `ember_hop/levels/cave.png` | The sprite sheets and the tileset of the `ember_hop` platformer | Tiles from [1-Bit Pack](https://kenney.nl/assets/1-bit-pack) and [1-Bit Platformer Pack](https://kenney.nl/assets/1-bit-platformer-pack) by Kenney, CC0; `ember.png` and `glow.png` from [Particle Pack](https://kenney.nl/assets/particle-pack) by Kenney, CC0; see `examples/ember_hop/CONTENT-NOTICES.txt` |
 | `ember_hop/levels/*.tmx`, `cave.tsx` | Its two levels and the tileset, in the Tiled map editor's format | Made for that example (MIT or Apache-2.0) |
 | `ember_hop/prefabs/*.json`, `ember_hop/scenes/title.json` | Its prefabs and its title scene | Written for that example (MIT or Apache-2.0) |

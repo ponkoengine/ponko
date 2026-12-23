@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui;
 use ponko::assets::{BUILT_IN_MESHES, BUILT_IN_TEXTURES};
+use ponko::project::ProjectFile;
 use ponko_cli::new::{Engine, Options, generate};
 use ponko_cli::templates::Kind;
 
@@ -207,10 +208,12 @@ impl Project {
             .unwrap_or_else(|| "Project".into());
         let folder = root.join("assets");
         let assets = scan(&folder, &[]);
-        let window = ["src/main.rs", "src/lib.rs"]
-            .iter()
-            .filter_map(|file| std::fs::read_to_string(root.join(file)).ok())
-            .find_map(|source| window_size(&source));
+        let window = project_window(&folder).or_else(|| {
+            ["src/main.rs", "src/lib.rs"]
+                .iter()
+                .filter_map(|file| std::fs::read_to_string(root.join(file)).ok())
+                .find_map(|source| window_size(&source))
+        });
         let open = Arc::new(());
         let (wake, woken) = channel();
         let news = watch(root.clone(), assets.clone(), Arc::downgrade(&open), woken, ctx.clone());
@@ -517,8 +520,21 @@ fn package_name(manifest: &str) -> Option<String> {
     None
 }
 
-/// The size in `Game::new("...", 800, 600)`, also from the constants the
-/// templates have it in.
+/// The project file in the folder `assets`, and whether all of it is right.
+pub fn project_file(assets: &Path) -> Option<(ProjectFile, bool)> {
+    let text = std::fs::read_to_string(assets.join("project.json")).ok()?;
+    let (project, problems) = ProjectFile::parse(&text).ok()?;
+    Some((project, problems.is_empty()))
+}
+
+/// The window's size in the project file of the folder `assets`.
+fn project_window(assets: &Path) -> Option<[f32; 2]> {
+    let (project, _) = project_file(assets)?;
+    Some(project.window.size?.as_vec2().to_array())
+}
+
+/// The size in `Game::new("...", 800, 600)` of a game without a project file,
+/// also from a constant.
 fn window_size(source: &str) -> Option<[f32; 2]> {
     let call = &source[source.find("Game::new(")? + "Game::new(".len()..];
     let call = &call[..call.find(')')?];
@@ -574,6 +590,17 @@ mod tests {
             "pub const ARENA: Vec2 = Vec2::new(800.0, 600.0);\nGame::new(TITLE, ARENA.x as u32, ARENA.y as u32)";
         assert_eq!(window_size(template), Some([800.0, 600.0]));
         assert_eq!(window_size("fn main() {}"), None);
+    }
+
+    #[test]
+    fn the_window_size_of_a_project_file_counts_more() {
+        let assets = std::env::temp_dir().join(format!("ponko-editor-window-{}", std::process::id()));
+        std::fs::create_dir_all(&assets).unwrap();
+        assert_eq!(project_window(&assets), None, "a game without one");
+        let text = r#"{ "format": "ponko-project", "version": 1, "window": { "size": [960, 540] } }"#;
+        std::fs::write(assets.join("project.json"), text).unwrap();
+        assert_eq!(project_window(&assets), Some([960.0, 540.0]));
+        std::fs::remove_dir_all(&assets).unwrap();
     }
 
     #[test]

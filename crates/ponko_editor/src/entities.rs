@@ -727,9 +727,40 @@ fn pointed(reference: &Value, to: &dyn Fn(Id) -> Option<Id>) -> Option<Value> {
 /// Has each entity `value` names be the one that `to` gives for it, or
 /// nobody.
 fn replace_entities(schema: &Value, value: &mut Value, to: &dyn Fn(Id) -> Option<Id>) {
+    repoint(schema, value, &|reference| pointed(reference, to));
+}
+
+/// The same for all of `entity`, with references as they are written: `12`,
+/// or `"12/3"` for a part of an instance. A link to a parent that would be
+/// nobody goes.
+pub fn repoint_all(catalog: &Catalog, entity: &mut Entity, to: &dyn Fn(&Value) -> Option<Value>) {
+    entity.components.retain(|name, value| {
+        if LINKS.contains(&name.as_str()) {
+            let link = value.get("to").and_then(to);
+            let stays = link.is_some();
+            if let Some(link) = link {
+                value["to"] = link;
+            }
+            return stays;
+        }
+        if let Some(schema) = catalog.get(name).and_then(|c| c.schema.as_ref()) {
+            repoint(schema, value, to);
+        }
+        true
+    });
+}
+
+/// What a field that names nobody has.
+pub fn nobody() -> Value {
+    json!(ponko::prelude::Entity::NOBODY.to_bits())
+}
+
+/// Has each reference to an entity in `value` be what `to` gives for it, or
+/// nobody.
+pub fn repoint(schema: &Value, value: &mut Value, to: &dyn Fn(&Value) -> Option<Value>) {
     if schema["format"] == "entity" {
-        if value.is_u64() || value.is_string() {
-            *value = pointed(value, to).unwrap_or_else(|| json!(ponko::prelude::Entity::NOBODY.to_bits()));
+        if (value.is_u64() || value.is_string()) && *value != nobody() {
+            *value = to(value).unwrap_or_else(nobody);
         }
         return;
     }
@@ -739,7 +770,7 @@ fn replace_entities(schema: &Value, value: &mut Value, to: &dyn Fn(Id) -> Option
         let is = options.iter().find(|option| accepts(option, value));
         let before = value.clone();
         for option in is.map_or(&options[..], std::slice::from_ref) {
-            replace_entities(option, value, to);
+            repoint(option, value, to);
             if *value != before {
                 break;
             }
@@ -755,13 +786,13 @@ fn replace_entities(schema: &Value, value: &mut Value, to: &dyn Fn(Id) -> Option
                 } else {
                     field
                 };
-                replace_entities(field, item, to);
+                repoint(field, item, to);
             }
         }
         Value::Array(items) => {
             for (i, item) in items.iter_mut().enumerate() {
                 let own = &schema["prefixItems"][i];
-                replace_entities(if own.is_null() { &schema["items"] } else { own }, item, to);
+                repoint(if own.is_null() { &schema["items"] } else { own }, item, to);
             }
         }
         _ => {}

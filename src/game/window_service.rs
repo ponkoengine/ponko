@@ -5,7 +5,11 @@ use crate::window::*;
 use crate::window::{unsupported, validate_web};
 use glam::{IVec2, UVec2};
 use std::sync::atomic::Ordering;
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+};
 use winit::{
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     monitor::MonitorHandle,
@@ -13,9 +17,43 @@ use winit::{
 };
 
 pub(super) type CursorQueue = Rc<RefCell<Option<winit::window::CustomCursorSource>>>;
+
+/// How the game wants the cursor, and whether the mouse is captured
+/// (`Input::capture_mouse`), which goes first.
+#[derive(Clone, Copy)]
+pub(super) struct CursorState {
+    pub(super) hidden: bool,
+    pub(super) confined: bool,
+    pub(super) captured: bool,
+}
+
+impl CursorState {
+    pub(super) const FREE: Self = Self {
+        hidden: false,
+        confined: false,
+        captured: false,
+    };
+
+    /// Gives the cursor to the window as it is wanted now. The error says
+    /// that the system refused to hold it.
+    pub(super) fn apply(self, window: &Window) -> Result<(), winit::error::ExternalError> {
+        // A browser hides a captured cursor by itself, once it has it.
+        window.set_cursor_visible(!self.hidden && !(self.captured && cfg!(not(target_arch = "wasm32"))));
+        if self.captured {
+            window
+                .set_cursor_grab(CursorGrabMode::Locked)
+                .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined))
+        } else if self.confined {
+            window.set_cursor_grab(CursorGrabMode::Confined)
+        } else {
+            window.set_cursor_grab(CursorGrabMode::None)
+        }
+    }
+}
 pub(super) struct Backend {
     pub(super) window: Arc<Window>,
     pub(super) cursor: CursorQueue,
+    pub(super) cursor_state: Rc<Cell<CursorState>>,
     render_monitor: RefCell<Option<RenderMonitor>>,
     /// Bumped by the event loop when the window changes (see `state`).
     epoch: StateEpoch,
@@ -64,10 +102,16 @@ struct RenderMonitor {
 }
 
 impl Backend {
-    pub(super) fn new(window: Arc<Window>, cursor: CursorQueue, epoch: StateEpoch) -> Self {
+    pub(super) fn new(
+        window: Arc<Window>,
+        cursor: CursorQueue,
+        cursor_state: Rc<Cell<CursorState>>,
+        epoch: StateEpoch,
+    ) -> Self {
         Self {
             window,
             cursor,
+            cursor_state,
             render_monitor: RefCell::default(),
             epoch,
             state_cache: std::sync::Mutex::new(None),
@@ -111,7 +155,7 @@ impl Backend {
                 .window
                 .current_monitor()
                 .and_then(|m| self.window.available_monitors().position(|v| v == m)),
-            position: self.window.outer_position().ok().map(|p| IVec2::new(p.x, p.y)),
+            physical_position: self.window.outer_position().ok().map(|p| IVec2::new(p.x, p.y)),
             maximized: self.window.is_maximized(),
         }
     }
@@ -172,7 +216,9 @@ pub(super) fn first_window_attributes(
     let mut attributes = attributes.with_inner_size(logical(settings.size));
     attributes.min_inner_size = settings.min_size.map(|v| logical(v).into());
     attributes.max_inner_size = settings.max_size.map(|v| logical(v).into());
-    attributes.position = settings.position.map(|p| PhysicalPosition::new(p.x, p.y).into());
+    attributes.position = settings
+        .physical_position
+        .map(|p| PhysicalPosition::new(p.x, p.y).into());
     attributes
         .with_maximized(settings.maximized && fullscreen.is_none())
         .with_fullscreen(fullscreen)
@@ -283,7 +329,7 @@ impl WindowBackend for Backend {
                 // for them now would shrink a borderless window on Windows).
                 if windowed {
                     let _ = w.request_inner_size(LogicalSize::new(s.size.x, s.size.y));
-                    if let Some(p) = s.position {
+                    if let Some(p) = s.physical_position {
                         w.set_outer_position(PhysicalPosition::new(p.x, p.y));
                     }
                 }
@@ -337,26 +383,26 @@ impl WindowBackend for Backend {
                     })?,
                 );
             }
-            WindowRequest::CursorVisible(v) => w.set_cursor_visible(*v),
-            WindowRequest::CursorGrab(g) => {
-                let mode = match g {
-                    CursorGrab::None => CursorGrabMode::None,
-                    CursorGrab::Confined => CursorGrabMode::Confined,
-                    CursorGrab::Locked => CursorGrabMode::Locked,
+            WindowRequest::CursorVisible(v) => {
+                let state = CursorState {
+                    hidden: !v,
+                    ..self.cursor_state.get()
                 };
-                w.set_cursor_grab(mode)
-                    .or_else(|e| {
-                        if *g == CursorGrab::Locked {
-                            w.set_cursor_grab(CursorGrabMode::Confined)
-                        } else {
-                            Err(e)
-                        }
-                    })
-                    .map_err(|e| {
-                        unsupported(format!(
-                            "cannot grab the cursor: {e}; the OS refused it (on the web, lock from a click or key press), use CursorGrab::None"
-                        ))
-                    })?;
+                self.cursor_state.set(state);
+                // What the system says to holding it is known already.
+                let _ = state.apply(w);
+            }
+            WindowRequest::CursorGrab(g) => {
+                let state = CursorState {
+                    confined: *g == CursorGrab::Confined,
+                    ..self.cursor_state.get()
+                };
+                state.apply(w).map_err(|e| {
+                    unsupported(format!(
+                        "cannot keep the cursor in the window: {e}; the system refused it (a browser always does)"
+                    ))
+                })?;
+                self.cursor_state.set(state);
             }
             WindowRequest::RefreshMonitors => *self.render_monitor.get_mut() = None,
         }
@@ -573,7 +619,7 @@ mod tests {
     fn first_window_is_created_with_the_restored_settings_and_shown_as_is() {
         let s = WindowSettings {
             size: glam::Vec2::new(1280.0, 720.0),
-            position: Some(IVec2::new(40, -60)),
+            physical_position: Some(IVec2::new(40, -60)),
             min_size: Some(glam::Vec2::new(320.0, 240.0)),
             max_size: Some(glam::Vec2::new(2000.0, 1500.0)),
             always_on_top: true,

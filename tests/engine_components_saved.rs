@@ -70,7 +70,7 @@ fn patrol(at: u64, then: fn(&mut Ctx)) -> Vec<Vec<Vec3>> {
             ctx.world.insert_resource(Seen::default());
             ctx.world.insert_resource(ground(false));
             ctx.world
-                .spawn((NavObstacle::new(vec3(0.0, 0.5, 0.0), vec3(1.0, 1.0, 3.0)),));
+                .spawn((NavObstacle::cuboid(vec3(0.0, 0.5, 0.0), vec3(2.0, 2.0, 6.0)),));
             for z in [0.3, 1.0] {
                 let agent = NavAgent {
                     destination: Some(vec3(7.0, 0.0, z)),
@@ -209,7 +209,7 @@ fn prefabs_and_tools_hold_them_and_a_file_names_only_what_it_changes() {
                 "Buoyancy": { "points": [[0.0, 0.0, 0.0]], "volume": 2.0, "height": 1.0 },
                 "ContactModifier3D": { "surface_velocity": [0.0, 0.0, 3.0] },
                 "NavAgent3D": { "speed": 2.0 },
-                "NavObstacle3D": { "center": [1.0, 0.0, 0.0], "half_extents": [1.0, 1.0, 1.0] },
+                "NavObstacle3D": { "center": [1.0, 0.0, 0.0], "size": [2.0, 2.0, 2.0] },
             },
         })
         .to_string(),
@@ -227,7 +227,7 @@ fn prefabs_and_tools_hold_them_and_a_file_names_only_what_it_changes() {
                 (agent.speed, agent.radius, agent.status()),
                 (2.0, 0.3, NavAgentStatus::Idle)
             );
-            let block = NavObstacle::new(Vec3::X, Vec3::ONE);
+            let block = NavObstacle::cuboid(Vec3::X, Vec3::splat(2.0));
             assert_eq!(ctx.world.get::<NavObstacle>(e), Some(&block));
 
             save_and_join(ctx);

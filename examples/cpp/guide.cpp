@@ -32,6 +32,17 @@ static void my_game() {
 }
 // ANCHOR_END: first_game_full
 
+static void swim(ponko::ctx&) {}
+
+// ANCHOR: project
+static void game_from_its_project() {
+    ponko::game::from_project()        // assets/project.json
+        .vsync(false)                  // code has the last word
+        .sim_system(swim)
+        .run();
+}
+// ANCHOR_END: project
+
 // ANCHOR: action_map
 static void action_map_snippet() {
     ponko::action_map bindings;
@@ -408,7 +419,8 @@ static void controls(ponko::ctx& ctx) {
 // ANCHOR: physics_pause
 [[maybe_unused]] static void pause_menu(ponko::ctx& ctx) {
     if (ctx.key_pressed(PONKO_KEY_ESCAPE))
-        ctx.set_physics_paused(!ctx.is_physics_paused()); // the step only
+        if (ctx.is_physics_paused()) ctx.resume_physics();
+        else ctx.pause_physics(); // the step only
 }
 // ponko::game("Platformer", 1280, 720).physics({0, 980}).sim_system(pause_menu);
 // ANCHOR_END: physics_pause
@@ -416,7 +428,8 @@ static void controls(ponko::ctx& ctx) {
 // ANCHOR: physics3d_pause
 [[maybe_unused]] static void pause_menu3d(ponko::ctx& ctx) {
     if (ctx.key_pressed(PONKO_KEY_ESCAPE))
-        ctx.set_physics3d_paused(!ctx.is_physics3d_paused()); // the 3D step only
+        if (ctx.is_physics3d_paused()) ctx.resume_physics3d();
+        else ctx.pause_physics3d(); // the 3D step only
 }
 // ponko::game("Explorer", 1280, 720).physics3d({0, -9.81f, 0}).sim_system(pause_menu3d);
 // ANCHOR_END: physics3d_pause
@@ -3844,7 +3857,7 @@ static void campfire(ponko::ctx& ctx) {
     // ANCHOR: ambient_particles
     auto dust = ponko::particle_settings()
                     .rate(30)
-                    .box({8, 3, 8})                                    // start anywhere in a room
+                    .box({16, 6, 16})                                  // start anywhere in a room
                     .direction(ponko::particle_direction::random)      // and drift any way
                     .speed(0.05f, 0.2f)
                     .lifetime(4, 8)
@@ -3896,12 +3909,12 @@ static void lights2d(ponko::ctx& ctx) {
     // A warm torch whose light the walls and the crate block.
     auto torch = ponko::point_light2d_default();
     torch.color = ponko::rgb(1, 0.6f, 0.3f);
-    torch.radius = 250;
+    torch.range = 250;
     torch.shadows = true;
     ctx.world().spawn(ponko::transform_at({160, 120}), torch);
     // A lantern: a cone along its rotation (here, to the right).
     auto lantern = ponko::spot_light2d_default();
-    lantern.angle = 0.4f;
+    lantern.outer_angle = 0.4f;
     ctx.world().spawn(ponko::transform_at({60, 60}), lantern);
     // The walls (tile 1) of the map cast shadows; so does a crate.
     ctx.set_tilemap_occluder(room, {WALL});
@@ -4009,7 +4022,7 @@ static void navigation_guide() {
             // ANCHOR_END: nav_avoidance
             ctx.set_nav_destination(agent, destination);
             // A world-space box; move it or remove it to reopen polygons.
-            ctx.set_nav_obstacle(ctx.world().spawn(), {0, 1, 8}, {1, 1, 1});
+            ctx.set_nav_obstacle(ctx.world().spawn(), {0, 1, 8}, {2, 2, 2});
             // ANCHOR_END: nav_agent_spawn
             // ANCHOR: nav_status
             if (auto guard = ctx.nav_state(agent)) {
@@ -4018,7 +4031,7 @@ static void navigation_guide() {
             }
             // ANCHOR_END: nav_status
             // ANCHOR: nav_carve
-            ctx.set_nav_carve_obstacle(ctx.world().spawn(), {6, 1, 6}, {1, 1, 1});
+            ctx.set_nav_carve_obstacle(ctx.world().spawn(), {6, 1, 6}, {2, 2, 2});
             // Simulation gathers components and rebuilds one cached layer per tick.
             // After a tick, optional extra work reports steps and pending updates:
             auto carving = ctx.navmesh_update_carving(0);
@@ -4080,6 +4093,17 @@ static void build_shop(ponko::ctx& ctx) {
     theme.title_size = 32;
     tree.set_theme(theme); // nodes keep the paint set on them
     // ANCHOR_END: ui_theme
+
+    // ANCHOR: ui_files
+    auto pause = tree.open("menus/pause.json");       // a menu, with the input
+    auto hud = tree.open_hud("menus/hud.json");       // under every menu
+    tree.set(hud, "health", 0.75f);                   // every place that says {health}
+    tree.set(hud, "caught", 12);
+    if (tree.action(pause, "title")) tree.close(pause);
+    if (auto button = tree.find_in(pause, "continue")) tree.set_focus(*button);
+    // ANCHOR_END: ui_files
+    tree.close(pause);
+    tree.close(hud);
 
     // ANCHOR: shop_dialog
     // A detached screen can be reused after it is popped: 180 points from the
@@ -5798,11 +5822,11 @@ static void camera_rigs_guide() {
         orbit.update(ctx, ctx.dt());
 
         ponko::first_person_camera eyes; // walking around
-        eyes.look(ctx.mouse_motion());
+        eyes.look_input(ctx); // mouse, stick or finger
         eyes.update(ctx, {player.x, player.y + 1.7f, player.z}, ctx.dt());
 
         ponko::third_person_camera chase; // behind a character, in front of walls
-        chase.look(ctx.mouse_motion());
+        chase.look_input(ctx);
         auto filter = ponko::query_filter_ex_defaults();
         filter.exclude = true; // not the character's own collider
         filter.exclude_entity = player_entity;
@@ -6206,6 +6230,7 @@ int main() {
     (void)&multiplayer;
     (void)&score_point;
     (void)&my_game;
+    (void)&game_from_its_project;
     (void)&controls;
     ponko::game("gpu buffers", 1, 1).run_headless(0, gpu_particles);
     ponko::game("handles", 1, 1).run_headless(0, stream_out);

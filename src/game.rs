@@ -23,6 +23,7 @@ mod batch;
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
 mod embed;
 mod plugin;
+mod project;
 #[cfg(feature = "window")]
 pub(crate) mod refresh_range;
 mod server;
@@ -523,6 +524,8 @@ pub struct Game {
     gamepad_backend: Option<Box<dyn crate::input::GamepadBackend>>,
     /// From `crash_reports`.
     crash: crate::crash::CrashReports,
+    /// From `from_project`, with what the builder held then.
+    project: Option<Box<project::Made>>,
 }
 
 #[cfg(all(feature = "bench-internals", not(target_arch = "wasm32")))]
@@ -536,14 +539,18 @@ type LastSetup<'s> = Box<dyn FnOnce(&mut Ctx) -> Option<SystemFn> + 's>;
 /// See [`Game::first_window`].
 type FirstWindowFn = dyn Fn(&[crate::window::Monitor], crate::window::WindowSettings) -> crate::window::WindowSettings;
 
-/// Runs the stored setup callbacks in order; the frame closures they returned.
+/// Runs the stored setup callbacks in order, and what the project file asks
+/// for around them; the frame closures they returned.
 fn run_setups(setups: Vec<SetupFn>, ctx: &mut Ctx) -> Result<Vec<SystemFn>, crate::error::Error> {
     let mut frame_fns = Vec::new();
+    project::before_setups(ctx);
+    let there = ctx.world.len();
     for setup in setups {
         frame_fns.extend(setup(ctx)?);
         ctx.apply_commands();
         ctx.follow_msaa();
     }
+    project::after_setups(ctx, there)?;
     Ok(frame_fns)
 }
 
@@ -877,7 +884,12 @@ fn forget_seen_removals<'a>(ctx: &mut Ctx, systems: impl Iterator<Item = &'a Sys
     let renderer = ctx.gfx.frame3d.changes_seen(&ctx.world);
     #[cfg(not(feature = "3d"))]
     let renderer: Option<ponko_ecs::Tick> = None;
-    if let Some(oldest) = systems.into_iter().chain(replication).min() {
+    // And the 3D physics step, whose own run ends after it has read them.
+    #[cfg(feature = "physics3d")]
+    let physics = ctx.physics3d.changes_seen();
+    #[cfg(not(feature = "physics3d"))]
+    let physics: Option<ponko_ecs::Tick> = None;
+    if let Some(oldest) = systems.into_iter().chain(replication).chain(physics).min() {
         ctx.world
             .forget_removed(renderer.map_or(oldest, |seen| seen.min(oldest)));
     }
@@ -1171,6 +1183,7 @@ impl Game {
             console_key: crate::console::DEFAULT_KEY,
             gamepad_backend: None,
             crash: crate::crash::CrashReports::default(),
+            project: None,
         };
         game.insert_system(Phase::SimLast, System::last(crate::systems::expire_lifetimes));
         #[cfg(feature = "3d")]
@@ -2240,6 +2253,31 @@ impl Game {
             .system(work.frame)
     }
 
+    /// [`state_screen`](Self::state_screen) with a screen from a UI file
+    /// ([`Ui::open`](crate::ui::Ui::open)): up as long as the game is in
+    /// `state`. [`Ui::file_screen`](crate::ui::Ui::file_screen) gives it to
+    /// the systems that drive it.
+    ///
+    /// ```no_run
+    /// use ponko::prelude::*;
+    /// use ponko::ui::ScreenMode;
+    /// # #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    /// # enum Screen { Playing, Paused }
+    /// Game::new("t", 800, 600)
+    ///     .state(Screen::Playing)
+    ///     .state_screen_file(Screen::Paused, "ui/pause.json", ScreenMode::Modal)
+    ///     .run();
+    /// ```
+    ///
+    /// # Panics
+    /// If the game has no state of type `S` yet: call [`state`](Self::state)
+    /// first.
+    #[track_caller]
+    pub fn state_screen_file<S: crate::state::States>(self, state: S, path: &str, mode: crate::ui::ScreenMode) -> Self {
+        let path = path.to_string();
+        self.state_screen(state, mode, move |ctx| ctx.ui.load(&path))
+    }
+
     /// Whether [`state`](Self::state) gave the game a state of type `S`:
     /// for a plugin that adds one only if the game hasn't.
     ///
@@ -3042,6 +3080,7 @@ impl Game {
         self.start_networking(&mut ctx);
         ctx.storage = crate::storage::Storage::for_game(self.app_id.as_deref(), self.data_dir.clone());
         ctx.crash = crate::crash::start(&self.crash, headless, &ctx.storage, &self.title, self.vsync);
+        self.start_project(&mut ctx);
         self.ext.install(&mut ctx);
         ctx.console = std::mem::take(&mut self.console_registry);
         ctx.console_overlay.key = self.console_key;
@@ -3867,12 +3906,9 @@ impl Game {
     /// a game that pauses behind a menu still sees the scenario input that
     /// closes it. To hold only physics (a pause screen whose sim systems keep
     /// running, in a window and headless alike), use
-    #[cfg_attr(
-        feature = "physics",
-        doc = " [`Physics::set_paused`](crate::d2::Physics::set_paused) (2D) or"
-    )]
-    #[cfg_attr(not(feature = "physics"), doc = " `Physics::set_paused` (2D) or")]
-    /// `ctx.physics3d.set_paused` (3D, feature `physics3d`). Textures
+    #[cfg_attr(feature = "physics", doc = " [`Physics::pause`](crate::d2::Physics::pause) (2D) or")]
+    #[cfg_attr(not(feature = "physics"), doc = " `Physics::pause` (2D) or")]
+    /// `ctx.physics3d.pause` (3D, feature `physics3d`). Textures
     /// still load (for their sizes), but nothing is uploaded to a GPU.
     ///
     /// ```

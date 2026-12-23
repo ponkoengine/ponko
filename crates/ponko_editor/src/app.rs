@@ -19,7 +19,7 @@ use crate::settings::Settings;
 use crate::stage::Gpu;
 use crate::theme::{self, size, space, theme};
 use crate::widgets::{self, icon, icon_button};
-use crate::{icons, import, logo, palette, panels, playing, preview, rearrange, start};
+use crate::{icons, import, logo, new_component, palette, panels, playing, preview, rearrange, start};
 
 pub struct App {
     pub editor: Editor,
@@ -93,6 +93,8 @@ impl App {
         preview::ui(&ctx, &mut self.editor);
         palette::ui(&ctx, &mut self.editor);
         rearrange::window(&ctx, &mut self.editor);
+        new_component::ui(&ctx, &mut self.editor);
+        playing::code_question(&ctx, &mut self.editor);
         toasts(&ctx, &mut self.editor);
         self.do_requests();
         self.end_joined_edits(&ctx);
@@ -195,6 +197,17 @@ impl App {
                     level.framing = Some(crate::level::Framing::Selection);
                 }
             }
+            Request::Enter(id, part, alone) => {
+                let file = self
+                    .editor
+                    .level()
+                    .and_then(|l| l.doc.entity(id)?.prefab().map(str::to_string));
+                match file.filter(|_| alone) {
+                    Some(file) => dock::open_asset(&mut self.editor, &mut self.dock, &file),
+                    None => crate::inside::enter(&mut self.editor, id, part.as_deref()),
+                }
+            }
+            Request::Back(name) => crate::inside::back_to(&mut self.editor, &name),
             Request::OpenProject(folder) => self.editor.leave(Leaving::OpenProject(folder)),
             Request::SwitchProject(folder) => self.open_project(&folder),
             Request::Renamed(from, to) => dock::rename(&mut self.dock, &mut self.open, &from, &to),
@@ -265,7 +278,8 @@ impl App {
         let Some(root) = self.editor.project.as_ref().map(|p| p.root.clone()) else {
             return;
         };
-        let views: Vec<_> = self.editor.levels().map(|l| (l.name.clone(), l.view())).collect();
+        let own = self.editor.levels().filter(|l| l.home.is_none());
+        let views: Vec<_> = own.map(|l| (l.name.clone(), l.view())).collect();
         self.editor.workspace.views.extend(views);
         self.editor.workspace.dock = Some(self.dock.clone());
         self.editor.workspace.save(&root);

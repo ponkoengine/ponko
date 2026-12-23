@@ -62,9 +62,7 @@ fn campfire(ctx: &mut Ctx, at: Vec2, soft: Texture) {
         .with_rate(90.0)
         .with_lifetime(0.4, 0.9)
         .with_speed(40.0, 90.0)
-        .with_shape(ParticleShape::Rect {
-            half_extents: vec2(14.0, 2.0),
-        })
+        .with_shape(ParticleShape::Rect { size: vec2(28.0, 4.0) })
         .with_gravity(vec2(0.0, -60.0))
         .with_size(14.0, 22.0)
         .with_size_over_life(ParticleCurve::new(vec![(0.0, 1.0), (1.0, 0.2)]))
@@ -132,10 +130,8 @@ fn main() {
             let fire_at = vec2(400.0, 420.0);
             campfire(ctx, fire_at, soft);
             // The crab sits between the smoke (z -1) and the fire (z 1).
-            ctx.world.spawn((
-                Transform::at(fire_at + vec2(0.0, -10.0)).scaled(Vec2::splat(3.0)),
-                Sprite::new(crab),
-            ));
+            ctx.world
+                .spawn((Transform::at(fire_at + vec2(0.0, -10.0)).scaled(3.0), Sprite::new(crab)));
 
             // A glowing trail around the mouse: local space, so living particles
             // move with it.

@@ -167,3 +167,38 @@ fn far_terrain_built_after_a_shift_lands_where_it_was_and_keeps_its_cells() {
         assert_eq!(far.mesh_count(), 16);
     });
 }
+
+/// A ball flies through a coin. Whenever the origin moves meanwhile, the
+/// touch is told once, as when it doesn't.
+#[cfg(feature = "physics3d")]
+#[test]
+fn a_touch_that_starts_as_the_origin_moves_is_told() {
+    use ponko::d3;
+    use std::{cell::Cell, rc::Rc};
+    for shift_at in 0..30 {
+        let touches = Rc::new(Cell::new(0));
+        let seen = touches.clone();
+        Game::new("test", 1, 1)
+            .physics3d(Vec3::ZERO)
+            .fixed_hz(60)
+            .sim_system(move |ctx: &mut Ctx| {
+                seen.set(seen.get() + ctx.events.read::<CollisionStarted>().len());
+                if ctx.time.sim_tick() == shift_at {
+                    ponko::origin::shift(ctx, vec3(500.0, 0.0, 0.0));
+                }
+            })
+            .run_headless_with(40, |ctx| {
+                let coin = d3::Collider::sphere(0.5).sensor();
+                ctx.world
+                    .spawn((d3::Transform::default(), d3::RigidBody::fixed(), coin));
+                let speed = d3::Velocity {
+                    linear: Vec3::X * 10.0,
+                    ..Default::default()
+                };
+                let ball = d3::Collider::sphere(0.5);
+                let at = d3::Transform::at(vec3(-3.0, 0.0, 0.0));
+                ctx.world.spawn((at, d3::RigidBody::dynamic(), ball, speed));
+            });
+        assert_eq!(touches.get(), 1, "the origin moved at tick {shift_at}");
+    }
+}

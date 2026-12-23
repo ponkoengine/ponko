@@ -136,7 +136,7 @@ query runs, except the ones listed in [Queries and threads](c-cpp.md#queries-and
 
 Before the services, every call was a method of `Ctx`. Those flat methods
 were removed in 0.1.0; call the service. Most keep their name and only gain the
-field: `ctx.set_cursor_locked(true)` is `ctx.input.set_cursor_locked(true)`,
+field: `ctx.key_down(...)` is `ctx.input.key_down(...)`,
 `ctx.create_mesh(...)` is `ctx.gfx.create_mesh(...)`. The ones whose name
 changed, because the field now says the area:
 

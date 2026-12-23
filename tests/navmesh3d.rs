@@ -83,7 +83,7 @@ fn obstacles_block_and_removal_restores_paths() {
     let a = vec3(-7.0, 0.0, 0.0);
     let b = vec3(7.0, 0.0, 0.0);
     assert!(nav.find_path(a, b).is_ok());
-    nav.set_obstacles(&[NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 2.0, 20.0))]);
+    nav.set_obstacles(&[NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(1.0, 4.0, 40.0))]);
     assert!(nav.find_path(a, b).is_err());
     nav.set_obstacles(&[]);
     assert!(nav.find_path(a, b).is_ok());
@@ -310,7 +310,7 @@ fn obstacle_components_stop_agents_then_removal_replans_deterministically() {
                 ctx.world.insert_resource(bake(&[floor()]));
                 let obstacle = ctx
                     .world
-                    .spawn((NavObstacle3D::new(vec3(30.0, 1.0, 0.0), vec3(0.5, 2.0, 20.0)),));
+                    .spawn((NavObstacle3D::cuboid(vec3(30.0, 1.0, 0.0), vec3(1.0, 4.0, 40.0)),));
                 ctx.world.insert_resource(State { tick: 0, obstacle });
                 let agent = NavAgent3D {
                     destination: Some(vec3(7.0, 0.0, 0.0)),
@@ -582,7 +582,7 @@ fn carving_cuts_edges_and_removal_restores_straight_path() {
     let mut nav = carving_bake(&[floor()]);
     let from = vec3(-7.0, 0.0, 0.0);
     let to = vec3(7.0, 0.0, 0.0);
-    let mut o = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 1.0, 2.0));
+    let mut o = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(1.0, 2.0, 4.0));
     o.carve = true;
     nav.set_obstacles(&[o]);
     assert!(nav.carving_pending());
@@ -607,7 +607,7 @@ fn carving_cuts_edges_and_removal_restores_straight_path() {
 #[test]
 fn carving_updates_received_while_pending_are_not_lost() {
     let mut nav = carving_bake(&[floor()]);
-    let mut o = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), Vec3::ONE);
+    let mut o = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), Vec3::splat(2.0));
     o.carve = true;
     nav.set_obstacles(&[o]);
     nav.update_carving(1).unwrap();
@@ -623,7 +623,7 @@ fn crowd_reroutes_when_a_hole_is_carved_across_its_path() {
         let t = ctx.world.resource_mut::<Tick>();
         t.0 += 1;
         if t.0 == 30 {
-            let mut o = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.5, 1.0, 2.0));
+            let mut o = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(1.0, 2.0, 4.0));
             o.carve = true;
             ctx.world.spawn((o,));
         }
@@ -700,7 +700,7 @@ fn carve(mut o: NavObstacle3D) -> NavObstacle3D {
 #[test]
 fn carving_a_turned_box_cuts_the_box_not_its_bounds() {
     let mut nav = carving_bake(&[floor()]);
-    let mut o = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(3.0, 1.0, 0.3));
+    let mut o = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(6.0, 2.0, 0.6));
     o.yaw = std::f32::consts::FRAC_PI_4;
     nav.set_obstacles(&[carve(o)]);
     drain_carving(&mut nav, 1);
@@ -718,7 +718,7 @@ fn carving_a_turned_box_cuts_the_box_not_its_bounds() {
 #[test]
 fn carving_a_cylinder_cuts_a_round_hole() {
     let mut nav = carving_bake(&[floor()]);
-    nav.set_obstacles(&[carve(NavObstacle3D::cylinder(vec3(0.0, 1.0, 0.0), 1.5, 1.0))]);
+    nav.set_obstacles(&[carve(NavObstacle3D::cylinder(vec3(0.0, 1.0, 0.0), 2.0, 1.5))]);
     drain_carving(&mut nav, 1);
     for p in [
         Vec3::ZERO,
@@ -736,7 +736,7 @@ fn carving_a_cylinder_cuts_a_round_hole() {
 fn carving_a_convex_polygon_cuts_the_polygon() {
     let mut nav = carving_bake(&[floor()]);
     let wedge = [vec2(-2.0, -1.5), vec2(2.0, -1.5), vec2(0.0, 2.5)];
-    nav.set_obstacles(&[carve(NavObstacle3D::convex(vec3(0.0, 1.0, 0.0), &wedge, 1.0).unwrap())]);
+    nav.set_obstacles(&[carve(NavObstacle3D::convex(vec3(0.0, 1.0, 0.0), &wedge, 2.0).unwrap())]);
     drain_carving(&mut nav, 1);
     for p in [Vec3::ZERO, vec3(0.0, 0.0, 2.0), vec3(-1.5, 0.0, -1.2)] {
         assert!(is_carved(&nav, p), "{p}");
@@ -745,7 +745,7 @@ fn carving_a_convex_polygon_cuts_the_polygon() {
     assert!(is_open(&nav, vec3(1.8, 0.0, 1.8)));
     assert!(is_open(&nav, vec3(-1.8, 0.0, 1.8)));
     // Turning it half a circle points the tip the other way.
-    let mut turned = NavObstacle3D::convex(vec3(0.0, 1.0, 0.0), &wedge, 1.0).unwrap();
+    let mut turned = NavObstacle3D::convex(vec3(0.0, 1.0, 0.0), &wedge, 2.0).unwrap();
     turned.yaw = std::f32::consts::PI;
     nav.set_obstacles(&[carve(turned)]);
     drain_carving(&mut nav, 1);
@@ -756,22 +756,22 @@ fn carving_a_convex_polygon_cuts_the_polygon() {
 fn blocking_shapes_close_paths_and_invalid_turns_block_everything() {
     let mut nav = bake(&[floor()]);
     let (from, to) = (vec3(-7.0, 0.0, 0.0), vec3(7.0, 0.0, 0.0));
-    let mut wall = NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(0.3, 1.0, 14.0));
+    let mut wall = NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(0.6, 2.0, 28.0));
     wall.yaw = 0.3;
     for o in [
         wall,
-        NavObstacle3D::cylinder(vec3(0.0, 1.0, 0.0), 12.0, 1.0),
+        NavObstacle3D::cylinder(vec3(0.0, 1.0, 0.0), 2.0, 12.0),
         NavObstacle3D::convex(
             vec3(0.0, 1.0, 0.0),
             &[vec2(-1.0, -12.0), vec2(1.0, -12.0), vec2(0.0, 12.0)],
-            1.0,
+            2.0,
         )
         .unwrap(),
     ] {
         nav.set_obstacles(&[o]);
         assert!(nav.find_path(from, to).is_err(), "{o:?}");
     }
-    let mut small = NavObstacle3D::cylinder(vec3(0.0, 1.0, 6.0), 0.5, 1.0);
+    let mut small = NavObstacle3D::cylinder(vec3(0.0, 1.0, 6.0), 2.0, 0.5);
     nav.set_obstacles(&[small]);
     assert!(nav.find_path(from, to).is_ok());
     small.yaw = f32::NAN;
@@ -784,7 +784,7 @@ fn blocking_shapes_close_paths_and_invalid_turns_block_everything() {
 #[test]
 fn turning_a_carving_obstacle_rebuilds_only_past_half_a_cell() {
     let mut nav = carving_bake(&[floor()]);
-    let mut o = carve(NavObstacle3D::new(vec3(0.0, 1.0, 0.0), vec3(2.0, 1.0, 0.3)));
+    let mut o = carve(NavObstacle3D::cuboid(vec3(0.0, 1.0, 0.0), vec3(4.0, 2.0, 0.6)));
     nav.set_obstacles(&[o]);
     drain_carving(&mut nav, 1);
     // The far corner moves about 0.02 m: not worth a rebuild.
@@ -801,7 +801,7 @@ fn carved_tiles_keep_detail_heights_on_a_hill() {
     let center = vec3(2.5, 0.0, 0.0);
     let mut nav = carving_bake(&[hill()]);
     let before = surface_error(&nav, center, 1.6, 3.0);
-    let mut o = NavObstacle3D::new(center + Vec3::Y * hill_height(center.x, center.z), vec3(0.8, 1.0, 0.4));
+    let mut o = NavObstacle3D::cuboid(center + Vec3::Y * hill_height(center.x, center.z), vec3(1.6, 2.0, 0.8));
     o.yaw = 0.7;
     nav.set_obstacles(&[carve(o)]);
     assert!(drain_carving(&mut nav, 1) > 0);
@@ -825,14 +825,14 @@ fn agents_stay_on_a_hill_next_to_carved_shapes_and_repeat_exactly() {
         let on_hill = |x: f32, z: f32| vec3(x, hill_height(x, z) + 0.5, z);
         if tick == 5 {
             // Each one stands across an agent's straight line.
-            let mut post = NavObstacle3D::new(on_hill(1.0, 0.0), vec3(1.0, 1.0, 0.3));
+            let mut post = NavObstacle3D::cuboid(on_hill(1.0, 0.0), vec3(2.0, 2.0, 0.6));
             post.yaw = 0.6;
             ctx.world.spawn((carve(post),));
             ctx.world
-                .spawn((carve(NavObstacle3D::cylinder(on_hill(-2.5, 0.2), 0.6, 1.0)),));
+                .spawn((carve(NavObstacle3D::cylinder(on_hill(-2.5, 0.2), 2.0, 0.6)),));
             let wedge = [vec2(-0.6, -0.5), vec2(0.6, -0.5), vec2(0.0, 0.7)];
             ctx.world
-                .spawn((carve(NavObstacle3D::convex(on_hill(0.3, -2.5), &wedge, 1.0).unwrap()),));
+                .spawn((carve(NavObstacle3D::convex(on_hill(0.3, -2.5), &wedge, 2.0).unwrap()),));
         }
         if tick == 60 {
             ctx.world.query::<&mut NavObstacle3D>().for_each(|o| {
@@ -855,10 +855,10 @@ fn agents_stay_on_a_hill_next_to_carved_shapes_and_repeat_exactly() {
                 let (c, s) = (o.yaw.cos(), o.yaw.sin());
                 let local = vec2(d.x * c - d.z * s, d.x * s + d.z * c);
                 let inside = match o.shape {
-                    ponko::d3::NavObstacleShape::Cylinder => local.length() < o.half_extents.x,
+                    ponko::d3::NavObstacleShape::Cylinder => local.length() < o.size.x * 0.5,
                     // The wedge's inscribed circle.
                     ponko::d3::NavObstacleShape::Convex(_) => local.length() < 0.3,
-                    _ => local.x.abs() < o.half_extents.x && local.y.abs() < o.half_extents.z,
+                    _ => local.x.abs() < o.size.x * 0.5 && local.y.abs() < o.size.z * 0.5,
                 };
                 assert!(!inside, "inside {o:?} at {p}");
             }
@@ -1117,7 +1117,7 @@ fn walked(avoidance: bool, moves: Moves) -> f32 {
             ctx.world.insert_resource(floor_60m());
             if moves == Moves::Obstacle {
                 ctx.world
-                    .spawn((NavObstacle3D::new(vec3(0.0, 0.5, 25.0), Vec3::splat(0.5)),));
+                    .spawn((NavObstacle3D::cuboid(vec3(0.0, 0.5, 25.0), Vec3::splat(1.0)),));
             }
             let agent = NavAgent3D {
                 speed: 3.0,

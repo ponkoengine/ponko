@@ -68,10 +68,76 @@ impl Transform2D {
         Self { rotation, ..self }
     }
 
-    /// Same transform, scaled by `scale`.
+    /// The same, `scale` times as large as it is made.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert_eq!(ponko::d2::Transform::default().scaled(2.0).scale, Vec2::splat(2.0));
+    /// ```
     #[must_use]
-    pub fn scaled(self, scale: Vec2) -> Self {
+    pub fn scaled(self, scale: f32) -> Self {
+        self.stretched(Vec2::splat(scale))
+    }
+
+    /// The same, with its own `scale` along each axis; a negative one mirrors
+    /// it.
+    ///
+    /// ```
+    /// use ponko::prelude::*;
+    /// assert_eq!(ponko::d2::Transform::default().stretched(vec2(-1.0, 1.0)).scale.x, -1.0);
+    /// ```
+    #[must_use]
+    pub fn stretched(self, scale: Vec2) -> Self {
         Self { scale, ..self }
+    }
+
+    /// `local`, given as seen from this transform, in the world: turned,
+    /// stretched and (by a negative scale) mirrored with it. A muzzle on a
+    /// gun, a part of a prefab.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let hero = ponko::d2::Transform::at(vec2(100.0, 0.0)).stretched(vec2(-1.0, 1.0)); // faces left
+    /// let muzzle = hero.to_world(&ponko::d2::Transform::at(vec2(20.0, -4.0)).rotated(0.5));
+    /// assert_eq!((muzzle.position, muzzle.rotation), (vec2(80.0, -4.0), -0.5));
+    /// ```
+    #[must_use]
+    pub fn to_world(&self, local: &Self) -> Self {
+        Self {
+            position: self.position + Vec2::from_angle(self.rotation).rotate(local.position * self.scale),
+            rotation: self.rotation + self.mirrored(local.rotation),
+            scale: self.scale * local.scale,
+        }
+    }
+
+    /// `world` as seen from this transform: undoes
+    /// [`to_world`](Self::to_world), exactly unless a scale is zero, or
+    /// uneven and turned.
+    ///
+    /// ```
+    /// # use ponko::prelude::*;
+    /// let tank = ponko::d2::Transform::at(vec2(10.0, 0.0)).scaled(2.0);
+    /// let local = tank.to_local(&ponko::d2::Transform::at(vec2(14.0, 0.0)));
+    /// assert_eq!(local.position, vec2(2.0, 0.0));
+    /// ```
+    #[must_use]
+    pub fn to_local(&self, world: &Self) -> Self {
+        let scale = Vec2::select(self.scale.cmpeq(Vec2::ZERO), Vec2::ONE, self.scale);
+        Self {
+            position: Vec2::from_angle(-self.rotation).rotate(world.position - self.position) / scale,
+            rotation: self.mirrored(world.rotation - self.rotation),
+            scale: world.scale / scale,
+        }
+    }
+
+    /// `turn` as it turns seen through this transform's scale: the other way
+    /// round when that flips one axis. Its own inverse.
+    fn mirrored(&self, turn: f32) -> f32 {
+        if (self.scale.x < 0.0) == (self.scale.y < 0.0) {
+            turn
+        } else {
+            -turn
+        }
     }
 }
 

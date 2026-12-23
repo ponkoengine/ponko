@@ -648,8 +648,8 @@ mod transform_2d_extrapolation {
     #[test]
     fn a_2d_transform_keeps_its_last_speed_and_spin_and_its_scale() {
         // 0.1 s apart: moved 2 right and turned 0.3 rad.
-        let prev = Transform::at(vec2(0.0, 0.0)).rotated(0.1).scaled(Vec2::splat(1.0));
-        let last = Transform::at(vec2(2.0, 0.0)).rotated(0.4).scaled(Vec2::splat(2.0));
+        let prev = Transform::at(vec2(0.0, 0.0)).rotated(0.1).scaled(1.0);
+        let last = Transform::at(vec2(2.0, 0.0)).rotated(0.4).scaled(2.0);
         // Half a span ahead: another 1 right and 0.15 rad.
         let ahead = Transform::extrapolate(&prev, &last, 0.1, 0.05);
         assert!(ahead.position.distance(vec2(3.0, 0.0)) < 1e-4, "{:?}", ahead.position);

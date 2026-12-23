@@ -174,6 +174,9 @@ mod color_picker;
 #[cfg(all(test, feature = "3d"))]
 mod dense_alloc_tests;
 mod events;
+mod file;
+mod file_text;
+mod file_tree;
 mod group_fade;
 mod immediate;
 mod layout;
@@ -205,6 +208,10 @@ pub use anim::{UiDrawn, UiProperty, UiRepeat, UiScreenTransition, UiTimeline, Ui
 pub use build::{UiBuilder, UiLayout, UiTheme};
 pub use chart::{UiChartKind, UiChartOptions};
 pub use color_picker::{UiColorPickerOptions, UiColorPickerParts};
+pub(crate) use file::{FORMAT as FILE_FORMAT, schema as file_schema};
+pub use file::{UiFile, UiFileNames};
+pub use file_tree::UiVar;
+pub(crate) use file_tree::{UiFilesHome, load_ui_files};
 pub use immediate::{UiImmediate, UiImmediateFrame};
 pub use layout::{UiAlign, UiCorners, UiPin, UiSpread};
 pub use navigation::{UiDirection, UiHeldInput, UiNavigation};

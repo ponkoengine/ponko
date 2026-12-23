@@ -1789,7 +1789,7 @@ impl Renderer3D {
             atmosphere: [
                 if self.atmosphere { 1.0 } else { 0.0 },
                 sky.haze.max(0.0),
-                (sky.sun_size.clamp(0.01, 20.0).to_radians() * 0.5).cos(),
+                (sky.sun_size_degrees.clamp(0.01, 20.0).to_radians() * 0.5).cos(),
                 sky.stars.max(0.0),
             ],
             sky_light: {

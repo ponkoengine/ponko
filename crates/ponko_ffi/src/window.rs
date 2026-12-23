@@ -21,17 +21,16 @@ pub enum PonkoWindowModeKind {
     /// Exclusive fullscreen in an advertised video mode of a monitor.
     PONKO_WINDOW_MODE_EXCLUSIVE = 2,
 }
-/// Cursor capture (`ponko_ctx_window_set_cursor_grab`). Unknown values are rejected.
+/// Whether the cursor may leave the window (`ponko_ctx_window_set_cursor_grab`).
+/// Unknown values are rejected. To look around, `ponko_ctx_capture_mouse`.
 #[repr(C)]
 #[allow(non_camel_case_types)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PonkoCursorGrab {
-    /// No capture.
+    /// It may.
     PONKO_CURSOR_GRAB_NONE = 0,
     /// Kept inside the window.
     PONKO_CURSOR_GRAB_CONFINED = 1,
-    /// Locked in place for relative motion (falls back to confined where needed).
-    PONKO_CURSOR_GRAB_LOCKED = 2,
 }
 /// What a `PonkoWindowEventEx` reports.
 #[repr(C)]
@@ -267,11 +266,11 @@ pub struct PonkoWindowPropertiesEx {
     /// Requested logical client size.
     pub size: crate::PonkoVec2,
     /// Requested physical desktop X.
-    pub position_x: i32,
+    pub physical_position_x: i32,
     /// Requested physical desktop Y.
-    pub position_y: i32,
+    pub physical_position_y: i32,
     /// Whether position is set.
-    pub has_position: bool,
+    pub has_physical_position: bool,
     /// Minimum logical client size.
     pub min_size: crate::PonkoVec2,
     /// Maximum logical client size.
@@ -309,9 +308,9 @@ impl Default for PonkoWindowPropertiesEx {
             struct_size: size_of::<Self>() as u32,
             version: Self::VERSION,
             size: crate::PonkoVec2 { x: 800.0, y: 600.0 },
-            position_x: Default::default(),
-            position_y: Default::default(),
-            has_position: Default::default(),
+            physical_position_x: Default::default(),
+            physical_position_y: Default::default(),
+            has_physical_position: Default::default(),
             min_size: Default::default(),
             max_size: Default::default(),
             has_min_size: Default::default(),
@@ -692,9 +691,9 @@ pub unsafe extern "C" fn ponko_ctx_window_properties_ex(
                     x: v.size.x,
                     y: v.size.y,
                 },
-                position_x: v.position.unwrap_or_default().x,
-                position_y: v.position.unwrap_or_default().y,
-                has_position: v.position.is_some(),
+                physical_position_x: v.physical_position.unwrap_or_default().x,
+                physical_position_y: v.physical_position.unwrap_or_default().y,
+                has_physical_position: v.physical_position.is_some(),
                 min_size: crate::PonkoVec2 {
                     x: v.min_size.unwrap_or_default().x,
                     y: v.min_size.unwrap_or_default().y,
@@ -768,9 +767,13 @@ pub unsafe extern "C" fn ponko_ctx_window_set_size(ctx: *mut PonkoCtx, size: cra
 /// descriptors and buffers must be valid for their stated sizes, output pointers writable,
 /// input strings NUL-terminated. No pointer is retained.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ponko_ctx_window_set_position(ctx: *mut PonkoCtx, x: i32, y: i32) -> PonkoStatus {
+pub unsafe extern "C" fn ponko_ctx_window_set_physical_position(ctx: *mut PonkoCtx, x: i32, y: i32) -> PonkoStatus {
     // SAFETY: all pointer use follows the caller contract; inputs are checked before mutation.
-    boundary(|| unsafe { ctx_access(ctx, |c| c.window.set_position(IVec2::new(x, y)).map_err(window_error)) })
+    boundary(|| unsafe {
+        ctx_access(ctx, |c| {
+            c.window.set_physical_position(IVec2::new(x, y)).map_err(window_error)
+        })
+    })
 }
 /// Sets the minimum and maximum logical client size; a null pointer removes that limit. PONKO_UNSUPPORTED on the web.
 /// # Safety
@@ -896,7 +899,7 @@ pub unsafe extern "C" fn ponko_ctx_window_set_cursor_visible(ctx: *mut PonkoCtx,
     // SAFETY: all pointer use follows the caller contract; inputs are checked before mutation.
     boundary(|| unsafe { ctx_access(ctx, |c| c.window.set_cursor_visible(value).map_err(window_error)) })
 }
-/// Releases, confines or locks the cursor (a PonkoCursorGrab value). Lock falls back to confinement where the OS needs it; on the web it needs a user gesture.
+/// Keeps the cursor inside the window or lets it out (a PonkoCursorGrab value). To look around, `ponko_ctx_capture_mouse`.
 /// # Safety
 /// Contexts must be null or live outside queries. Descriptor headers must be initialized;
 /// descriptors and buffers must be valid for their stated sizes, output pointers writable,
@@ -908,7 +911,6 @@ pub unsafe extern "C" fn ponko_ctx_window_set_cursor_grab(ctx: *mut PonkoCtx, gr
         let grab = match grab {
             0 => CursorGrab::None,
             1 => CursorGrab::Confined,
-            2 => CursorGrab::Locked,
             _ => return Err(invalid("unknown cursor grab; use PonkoCursorGrab")),
         };
         ctx_access(ctx, |c| c.window.set_cursor_grab(grab).map_err(window_error))
@@ -1701,7 +1703,10 @@ mod tests {
         run(|ctx, fake| {
             fake.borrow_mut().web = true;
             crate::ctx::with_ctx(ctx, |c| unsafe {
-                assert_eq!(ponko_ctx_window_set_position(c, 10, 10), PonkoStatus::PONKO_UNSUPPORTED);
+                assert_eq!(
+                    ponko_ctx_window_set_physical_position(c, 10, 10),
+                    PonkoStatus::PONKO_UNSUPPORTED
+                );
                 assert_eq!(
                     crate::ponko_last_error_kind(),
                     crate::PonkoErrorKind::PONKO_ERROR_UNSUPPORTED

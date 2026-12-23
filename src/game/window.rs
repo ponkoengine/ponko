@@ -9,8 +9,9 @@ use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
-use winit::window::{CursorGrabMode, Window, WindowId};
+use winit::window::{Window, WindowId};
 
+use super::window_service::CursorState;
 use super::*;
 use crate::error::{Error, ErrorKind};
 use crate::input::{Key, MouseButton};
@@ -79,6 +80,7 @@ pub(super) fn run(mut game: Game) -> Result<(), Error> {
         error: None,
         window: None,
         cursor_sources: Default::default(),
+        cursor_state: std::rc::Rc::new(std::cell::Cell::new(CursorState::FREE)),
         window_epoch: Default::default(),
         layout: None,
         ctx,
@@ -213,6 +215,7 @@ struct App {
     error: Option<Error>,
     window: Option<Arc<Window>>,
     cursor_sources: super::window_service::CursorQueue,
+    cursor_state: std::rc::Rc<std::cell::Cell<CursorState>>,
     /// Bumped as the window changes: the window service reads its state
     /// again then (see `window_service::StateEpoch`).
     window_epoch: super::window_service::StateEpoch,
@@ -260,6 +263,32 @@ impl App {
     /// display's refresh rate, which would cap the game there anyway.
     fn unpaced(&self) -> bool {
         !self.ctx.gfx.vsync && cfg!(not(target_arch = "wasm32"))
+    }
+
+    /// Catches the mouse or lets it go, as the game, its menus and the
+    /// window's focus have it. A browser gives it only for a `click`.
+    fn follow_capture(&mut self, click: bool) {
+        let Some(window) = &self.window else { return };
+        let input = &mut self.ctx.input;
+        #[cfg(target_arch = "wasm32")]
+        {
+            let refused = input.capture.applied && !crate::web::has_pointer_lock();
+            if refused && !input.capture.refused && !click {
+                crate::web::say_click_captures();
+            }
+            input.capture.refused = refused;
+        }
+        let wants = input.wants_capture();
+        if wants != input.capture.applied || (click && input.capture.refused) {
+            input.capture.applied = wants;
+            let state = CursorState {
+                captured: wants,
+                ..self.cursor_state.get()
+            };
+            self.cursor_state.set(state);
+            // Where the system can't hold it, the mouse still turns the view.
+            let _ = state.apply(window);
+        }
     }
 
     /// A frame, unless the app is suspended (no drawing in the background).
@@ -496,12 +525,8 @@ impl App {
         if self.ctx.window.take_back() {
             crate::platform::android::leave();
         }
-        if self.ctx.input.cursor_lock_changed
-            && let Some(window) = &self.window
-        {
-            self.ctx.input.cursor_lock_changed = false;
-            apply_cursor_lock(window, self.ctx.input.cursor_locked());
-        }
+        self.ctx.follow_menus();
+        self.follow_capture(false);
         if let Some(window) = &self.window {
             self.ctx.input.apply_ime(window);
         }
@@ -820,12 +845,12 @@ impl ApplicationHandler<UserEvent> for App {
         #[cfg(all(feature = "accessibility", any(target_os = "macos", target_os = "windows")))]
         let attributes = attributes.with_visible(false);
         // macOS places a new window by its content's corner, but reports
-        // and moves it by its frame's (`WindowState::position`): the window
+        // and moves it by its frame's (`WindowState::physical_position`): the window
         // starts hidden and is moved by its frame before it is shown, so a
         // saved position comes back where it was, not a title bar higher.
         #[cfg(target_os = "macos")]
         let outer_position = settings
-            .position
+            .physical_position
             .filter(|_| settings.mode == crate::window::WindowMode::Windowed);
         #[cfg(target_os = "macos")]
         let attributes = if outer_position.is_some() {
@@ -860,7 +885,12 @@ impl ApplicationHandler<UserEvent> for App {
         }
         let window = Arc::new(window);
         self.ctx.window.attach(
-            super::window_service::Backend::new(window.clone(), self.cursor_sources.clone(), self.window_epoch.clone()),
+            super::window_service::Backend::new(
+                window.clone(),
+                self.cursor_sources.clone(),
+                self.cursor_state.clone(),
+                self.window_epoch.clone(),
+            ),
             settings,
         );
         self.window = Some(window.clone());
@@ -1118,13 +1148,13 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
 
-            WindowEvent::Focused(false) => self.ctx.input.release_all(),
+            WindowEvent::Focused(false) => {
+                self.ctx.input.release_all();
+                self.ctx.input.set_away(true);
+            }
 
             WindowEvent::Focused(true) => {
-                // The system lets go of the cursor while the window is away.
-                if self.ctx.input.cursor_locked() {
-                    apply_cursor_lock(&window, true);
-                }
+                self.ctx.input.set_away(false);
                 // The player may have switched keyboard layouts meanwhile.
                 if let Some(layout) = &mut self.layout {
                     layout.refresh();
@@ -1177,6 +1207,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::MouseInput { state, button, .. } => {
                 if let Some(button) = MouseButton::from_winit(button) {
                     self.ctx.input.set_mouse_button(button, state == ElementState::Pressed);
+                    self.follow_capture(state == ElementState::Pressed);
                 }
             }
 
@@ -1428,19 +1459,6 @@ impl ApplicationHandler<UserEvent> for Guarded<'_> {
 )]
 fn hold_audio_while_away(ctx: &mut Ctx, in_call: bool) {
     ctx.audio.hold_output(ctx.window.suspended() || in_call);
-}
-
-/// Hides the cursor and holds it in place (or in the window, where the
-/// system can't hold it still), or frees it.
-fn apply_cursor_lock(window: &Window, locked: bool) {
-    if locked {
-        if window.set_cursor_grab(CursorGrabMode::Locked).is_err() {
-            let _ = window.set_cursor_grab(CursorGrabMode::Confined);
-        }
-    } else {
-        let _ = window.set_cursor_grab(CursorGrabMode::None);
-    }
-    window.set_cursor_visible(!locked);
 }
 
 /// The engine's phase of a touch or trackpad gesture.

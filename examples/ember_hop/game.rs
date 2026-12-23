@@ -94,8 +94,6 @@ pub const EXIT_PREFAB: &str = "ember_hop/prefabs/exit.json";
 pub const TITLE_SCENE: &str = "ember_hop/scenes/title.json";
 pub const MUSIC: &str = "ember_hop/music/cave.ogg";
 
-/// The name of the game's folder in the player's data folder.
-pub const APP_ID: &str = "ember-hop";
 /// The save slot the run is kept in: written at the start of each level and
 /// at every brazier, read when the hero is lost and by "continue".
 pub const RUN_SLOT: &str = "run";
@@ -272,13 +270,16 @@ pub const HERO_PNG: &str = "ember_hop/sprites/hero.png";
 
 // ---- the game --------------------------------------------------------------------
 
+/// Title, window, the id of the saves folder and what `ponko package` ships are
+/// in `assets/ember_hop/project.json`.
+fn project() -> Game {
+    Game::from_project(ponko::project!("assets/ember_hop/project.json"))
+}
+
 /// The game without a window, ready for `run` or `run_headless`, with its
 /// files in the player's data folder (`PONKO_DATA_DIR` moves it).
 pub fn build() -> Game {
-    Game::new("Ember Hop", WINDOW.x as u32, WINDOW.y as u32)
-        .seed(SEED)
-        .app_id(APP_ID)
-        .plugin(EmberHop)
+    project().seed(SEED).plugin(EmberHop)
 }
 
 /// The whole game: physics and its layers.
@@ -443,7 +444,11 @@ pub fn hold_physics(ctx: &mut Ctx) {
         screen(&ctx.world),
         Screen::Playing | Screen::Dying | Screen::Transition { .. }
     );
-    ctx.physics.set_paused(!moving);
+    if moving {
+        ctx.physics.resume();
+    } else {
+        ctx.physics.pause();
+    }
     ctx.hold_timers(screen(&ctx.world) == Screen::Paused);
 }
 
@@ -1016,9 +1021,7 @@ fn flames(ember: Texture) -> ParticleSettings {
         .with_rate(20.0)
         .with_lifetime(0.3, 0.7)
         .with_speed(10.0, 25.0)
-        .with_shape(ParticleShape::Rect {
-            half_extents: vec2(3.0, 1.0),
-        })
+        .with_shape(ParticleShape::Rect { size: vec2(6.0, 2.0) })
         .with_gravity(vec2(0.0, -40.0))
         .with_size(2.0, 4.0)
         .with_color_over_life(ember_colors(Color::hex(0xff7a1f)))

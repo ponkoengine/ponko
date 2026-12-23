@@ -67,9 +67,9 @@ fn things_fall_ten_units_per_second() {
   drawing don't run, because there are no frames, unless you ask for
   [headless frames](#menus-and-the-ui-headless-frames).
 - Pause and sim speed are ignored, so every tick runs; `ctx.quit()` stops
-  early. `ctx.physics.set_paused(true)` does hold the physics step
+  early. `ctx.physics.pause()` does hold the physics step
   ([Pausing only physics](sim-clock.md#pausing-only-physics)), and
-  `ctx.physics3d.set_paused(true)` the 3D one.
+  `ctx.physics3d.pause()` the 3D one.
 - Textures load for their sizes but nothing is uploaded.
 
 The same game can run windowed or headless: the boids example does both
@@ -362,7 +362,8 @@ corner until a test moves it: `InputEvent::MouseMove(pixel)` puts it on a
 window pixel (`ctx.input.mouse_pos()`, `ctx.mouse_world()` and the UI's
 hover follow it), and `InputEvent::MouseWheel(lines)` turns the wheel for
 one tick. Feed them with `ctx.input.feed(..)` or as scenario steps
-(`mouse_move` and `mouse_wheel` in the JSON form), so a click test aims at
+(`mouse_move` and `mouse_wheel` in the JSON form; `MouseMotion`, `mouse_motion`,
+is the raw motion that turns a camera), so a click test aims at
 the thing it clicks instead of moving the camera under a fixed pointer.
 
 Nothing is heard either, but `ctx.audio.started()` lists the sounds
@@ -378,7 +379,7 @@ played and that the game asked to quit:
 {{#include ../../tests/audio.rs:headless_ears}}
 ```
 
-C: `ponko_ctx_feed_mouse_move`, `ponko_ctx_feed_mouse_wheel`,
+C: `ponko_ctx_feed_mouse_move`, `ponko_ctx_feed_mouse_wheel`, `ponko_ctx_feed_mouse_motion`,
 `ponko_input_scenario_mouse_move` and `ponko_input_scenario_mouse_wheel`;
 `ponko_ctx_sounds_started` and `ponko_ctx_sound_started` (a versioned
 `PonkoSoundStarted`); `ponko_ctx_quit_requested`. C++:

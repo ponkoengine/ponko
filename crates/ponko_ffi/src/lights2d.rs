@@ -16,11 +16,11 @@ use crate::types::{PonkoColor, PonkoTexture, PonkoVec2, SameLayout, same_layout,
 use crate::{Failure, Kind, PonkoCtx, PonkoStatus, PonkoWorld, boundary, builtin, invalid};
 
 /// The built-in `PointLight2D` component: light from the entity's 2D
-/// transform position, out to `radius`. Start from
+/// transform position, out to `range`. Start from
 /// `ponko_point_light2d_default()`.
 /// ```
 /// let l = ponko_ffi::ponko_point_light2d_default();
-/// assert_eq!((l.radius, l.shadows), (200.0, false));
+/// assert_eq!((l.range, l.shadows), (200.0, false));
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,8 +30,8 @@ pub struct PonkoPointLight2D {
     /// Brightness multiplier. Default 1.
     pub intensity: f32,
     /// Reach in world units. Default 200.
-    pub radius: f32,
-    /// The light is `(1 - distance / radius) ^ falloff`. Default 2.
+    pub range: f32,
+    /// The light is `(1 - distance / range) ^ falloff`. Default 2.
     pub falloff: f32,
     /// Height above the scene, for normal maps. Default 64.
     pub height: f32,
@@ -44,7 +44,7 @@ pub struct PonkoPointLight2D {
 /// `ponko_spot_light2d_default()`.
 /// ```
 /// let l = ponko_ffi::ponko_spot_light2d_default();
-/// assert!((l.angle - std::f32::consts::FRAC_PI_6).abs() < 1e-6);
+/// assert!((l.outer_angle - std::f32::consts::FRAC_PI_6).abs() < 1e-6);
 /// ```
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,13 +54,13 @@ pub struct PonkoSpotLight2D {
     /// Brightness multiplier. Default 1.
     pub intensity: f32,
     /// Reach in world units. Default 300.
-    pub radius: f32,
+    pub range: f32,
     /// As `PonkoPointLight2D::falloff`. Default 2.
     pub falloff: f32,
     /// As `PonkoPointLight2D::height`. Default 64.
     pub height: f32,
     /// Half the cone's width in radians. Default pi/6.
-    pub angle: f32,
+    pub outer_angle: f32,
     /// How much of the cone's edge fades, 0 (hard) to 1. Default 0.2.
     pub softness: f32,
     /// Occluders cast shadows from it. Default false.
@@ -94,7 +94,7 @@ same_layout!(
     PointLight,
     color = color,
     intensity = intensity,
-    radius = radius,
+    range = range,
     falloff = falloff,
     height = height,
     shadows = shadows
@@ -104,10 +104,10 @@ same_layout!(
     SpotLight,
     color = color,
     intensity = intensity,
-    radius = radius,
+    range = range,
     falloff = falloff,
     height = height,
-    angle = angle,
+    outer_angle = outer_angle,
     softness = softness,
     shadows = shadows
 );
@@ -145,7 +145,7 @@ pub extern "C" fn ponko_point_light2d_default() -> PonkoPointLight2D {
 
 /// A spot light with the engine's defaults (Rust `d2::SpotLight::default()`).
 /// ```
-/// assert_eq!(ponko_ffi::ponko_spot_light2d_default().radius, 300.0);
+/// assert_eq!(ponko_ffi::ponko_spot_light2d_default().range, 300.0);
 /// ```
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_spot_light2d_default() -> PonkoSpotLight2D {

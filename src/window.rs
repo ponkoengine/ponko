@@ -103,7 +103,8 @@ pub enum WindowMode {
     /// A monitor index and an exact advertised mode.
     Exclusive(usize, VideoMode),
 }
-/// Persistable window preferences. Sizes use logical window pixels.
+/// Persistable window preferences. Sizes use logical window pixels, the
+/// position physical ones, as its name says.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct WindowSettings {
@@ -112,7 +113,7 @@ pub struct WindowSettings {
     /// Client size in logical pixels.
     pub size: Vec2,
     /// Desktop position in physical pixels; None lets the OS choose.
-    pub position: Option<IVec2>,
+    pub physical_position: Option<IVec2>,
     /// Minimum logical client size.
     pub min_size: Option<Vec2>,
     /// Maximum logical client size.
@@ -124,7 +125,7 @@ pub struct WindowSettings {
     /// Whether the window has OS decorations.
     pub decorations: bool,
     /// Whether a windowed window is maximized (filling the display's work
-    /// area, its normal `size` and `position` kept for when it is restored).
+    /// area, its normal `size` and `physical_position` kept for when it is restored).
     /// Ignored in the fullscreen modes. Older saved settings without it read
     /// as false.
     #[serde(default)]
@@ -140,7 +141,7 @@ impl Default for WindowSettings {
         Self {
             mode: WindowMode::Windowed,
             size: Vec2::new(800.0, 600.0),
-            position: None,
+            physical_position: None,
             min_size: None,
             max_size: None,
             title: "Ponko".into(),
@@ -194,7 +195,7 @@ impl WindowSettings {
         self.mode = WindowMode::Windowed;
         self.decorations = false;
         self.size = size.as_vec2() / scale;
-        self.position = Some(monitor.position + ((monitor.size.max(size) - size) / 2).as_ivec2());
+        self.physical_position = Some(monitor.position + ((monitor.size.max(size) - size) / 2).as_ivec2());
         self
     }
 }
@@ -220,16 +221,15 @@ impl WindowImage {
                 == Some(self.rgba.len())
     }
 }
-/// Cursor grab request. Unsupported grabs return an error; lock falls back to confinement.
+/// Whether the cursor may leave the window. To look around with the mouse,
+/// use [`Input::capture_mouse`](crate::input::Input::capture_mouse).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum CursorGrab {
-    /// Release capture.
+    /// It may.
     None,
     /// Keep cursor inside the client area.
     Confined,
-    /// Lock for relative motion.
-    Locked,
 }
 /// A system cursor, independent of the window feature. More icons may be added.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -516,7 +516,7 @@ pub struct WindowState {
     /// pixels, where the platform reports it (not on the web or Wayland).
     /// Follows the player dragging the window.
     #[serde(default)]
-    pub position: Option<IVec2>,
+    pub physical_position: Option<IVec2>,
     /// Whether the OS reports the window maximized.
     #[serde(default)]
     pub maximized: bool,
@@ -530,7 +530,7 @@ impl Default for WindowState {
             focused: false,
             minimized: false,
             mode: WindowMode::Windowed,
-            position: None,
+            physical_position: None,
             maximized: false,
         }
     }
@@ -747,7 +747,7 @@ impl WindowService {
             WindowRequest::Mode(v) => self.settings.mode = v,
             WindowRequest::Title(v) => self.settings.title = v,
             WindowRequest::Size(v) => self.settings.size = v,
-            WindowRequest::Position(v) => self.settings.position = Some(v),
+            WindowRequest::Position(v) => self.settings.physical_position = Some(v),
             WindowRequest::ResizeLimits(a, b) => {
                 self.settings.min_size = a;
                 self.settings.max_size = b;
@@ -1015,7 +1015,7 @@ impl WindowService {
         self.request(WindowRequest::Size(size))
     }
     /// Set physical desktop position. Unsupported on web.
-    pub fn set_position(&mut self, position: IVec2) -> Result<(), Error> {
+    pub fn set_physical_position(&mut self, position: IVec2) -> Result<(), Error> {
         self.request(WindowRequest::Position(position))
     }
     /// Set positive logical resize limits; None removes a limit. Unsupported on web.
@@ -1040,11 +1040,14 @@ impl WindowService {
     pub fn set_cursor(&mut self, cursor: Cursor) -> Result<(), Error> {
         self.request(WindowRequest::Cursor(cursor))
     }
-    /// Show or hide the cursor, independently of capture.
+    /// Show or hide the cursor. While the mouse is
+    /// [captured](crate::input::Input::capture_mouse) it is hidden all the same.
     pub fn set_cursor_visible(&mut self, visible: bool) -> Result<(), Error> {
         self.request(WindowRequest::CursorVisible(visible))
     }
-    /// Confine, lock (with confinement fallback), or release. Web lock needs activation.
+    /// Keep the cursor inside the window, or let it out. To look around with
+    /// the mouse use [`Input::capture_mouse`](crate::input::Input::capture_mouse),
+    /// which goes before this while it has the mouse.
     pub fn set_cursor_grab(&mut self, grab: CursorGrab) -> Result<(), Error> {
         self.request(WindowRequest::CursorGrab(grab))
     }
@@ -1109,7 +1112,7 @@ fn unavailable_mode(mode: &WindowMode, monitors: &[Monitor]) -> Option<String> {
 }
 /// A browser canvas has no desktop position, limits, level or decorations.
 fn drop_desktop_only(s: &mut WindowSettings) {
-    s.position = None;
+    s.physical_position = None;
     s.min_size = None;
     s.max_size = None;
     s.always_on_top = false;
@@ -1164,7 +1167,7 @@ fn bring_into_view(s: &mut WindowSettings, monitors: &[Monitor]) {
     /// enough to grab.
     const BAR: f64 = 32.0;
     const GRAB: f64 = 96.0;
-    let Some(at) = s.position.map(|p| p.as_dvec2()) else {
+    let Some(at) = s.physical_position.map(|p| p.as_dvec2()) else {
         return; // the system places it
     };
     let scale = |m: &Monitor| match f64::from(m.scale_factor) {
@@ -1210,7 +1213,7 @@ fn bring_into_view(s: &mut WindowSettings, monitors: &[Monitor]) {
     let room = onto.size.as_vec2() / scale(onto) as f32;
     s.size = s.size.min(room);
     let size = (s.size.as_dvec2() * scale(onto)).round().as_uvec2().min(onto.size);
-    s.position = Some(onto.position.saturating_add(((onto.size - size) / 2).as_ivec2()));
+    s.physical_position = Some(onto.position.saturating_add(((onto.size - size) / 2).as_ivec2()));
 }
 /// Whether `s` can be requested: a positive, finite size and sane limits.
 pub(crate) fn valid_settings(s: &WindowSettings) -> bool {
@@ -1284,7 +1287,11 @@ pub(crate) fn validate_web(request: &WindowRequest) -> Result<(), Error> {
         )),
         WindowRequest::Settings(s) => {
             validate_web(&WindowRequest::Mode(s.mode.clone()))?;
-            if s.position.is_some() || s.min_size.is_some() || s.max_size.is_some() || s.always_on_top || !s.decorations
+            if s.physical_position.is_some()
+                || s.min_size.is_some()
+                || s.max_size.is_some()
+                || s.always_on_top
+                || !s.decorations
             {
                 return Err(unsupported(
                     "cannot apply desktop-only window settings on web; restore defaults or configure the page/canvas",
@@ -1660,7 +1667,7 @@ mod web_tests {
             WindowRequest::Cursor(Cursor::System(CursorIcon::Text)),
             WindowRequest::Cursor(Cursor::Custom(WindowImage::new(1, 1, vec![0; 4]), UVec2::ZERO)),
             WindowRequest::CursorVisible(false),
-            WindowRequest::CursorGrab(CursorGrab::Locked),
+            WindowRequest::CursorGrab(CursorGrab::Confined),
             WindowRequest::RefreshMonitors,
             WindowRequest::Settings(WindowSettings::default()),
         ] {
@@ -1683,7 +1690,7 @@ mod startup_tests {
         WindowSettings {
             title: "Old title".into(),
             size: Vec2::new(1280.0, 720.0),
-            position: Some(IVec2::new(40, 60)),
+            physical_position: Some(IVec2::new(40, 60)),
             min_size: Some(Vec2::new(320.0, 240.0)),
             always_on_top: true,
             decorations: false,
@@ -1719,7 +1726,7 @@ mod startup_tests {
         s.mode = WindowMode::Exclusive(0, mode());
         let first = startup_settings(defaults(), Ok(s.clone()), &[display(mode())]);
         assert_eq!(first.size, s.size);
-        assert_eq!(first.position, s.position);
+        assert_eq!(first.physical_position, s.physical_position);
         assert_eq!(first.min_size, s.min_size);
         assert_eq!(first.mode, s.mode);
         assert!(first.always_on_top);
@@ -1759,7 +1766,7 @@ mod startup_tests {
         let first = startup_settings(defaults(), Ok(s.clone()), &[display(mode())]);
         assert_eq!(first.mode, WindowMode::Windowed);
         assert_eq!(first.size, s.size);
-        assert_eq!(first.position, s.position);
+        assert_eq!(first.physical_position, s.physical_position);
     }
 
     /// A monitor of `size` at `position` (`scale` physical pixels to a
@@ -1776,13 +1783,13 @@ mod startup_tests {
     /// Where a window saved at `position` with `size` opens, and its size.
     fn opens(position: (i32, i32), size: (f32, f32), decorations: bool, on: &[Monitor]) -> (IVec2, Vec2) {
         let s = WindowSettings {
-            position: Some(position.into()),
+            physical_position: Some(position.into()),
             size: size.into(),
             decorations,
             ..Default::default()
         };
         let first = startup_settings(defaults(), Ok(s), on);
-        (first.position.unwrap(), first.size)
+        (first.physical_position.unwrap(), first.size)
     }
 
     #[test]
@@ -1792,12 +1799,12 @@ mod startup_tests {
         let borderless = WindowSettings::default().borderless_window(&dock, UVec2::new(1600, 900));
         let both = [laptop.clone(), dock];
         assert_eq!(
-            startup_settings(defaults(), Ok(borderless.clone()), &both).position,
-            borderless.position,
+            startup_settings(defaults(), Ok(borderless.clone()), &both).physical_position,
+            borderless.physical_position,
             "its monitor is there"
         );
         let first = startup_settings(defaults(), Ok(borderless), &[laptop.clone()]);
-        assert_eq!(first.position, Some(IVec2::new(160, 90)), "centered");
+        assert_eq!(first.physical_position, Some(IVec2::new(160, 90)), "centered");
         assert_eq!((first.size, first.decorations), (Vec2::new(1600.0, 900.0), false));
         // Far away on every side, also at the ends of what a file can hold.
         for p in [(6000, 200), (-5000, 0), (0, -900), (0, 1080), (i32::MAX, i32::MIN)] {
@@ -1932,14 +1939,14 @@ mod native_pixel_tests {
         let mut storage = Storage::in_folder(&dir);
         let restored = |storage: &mut Storage, position: IVec2| {
             let saved = WindowSettings {
-                position: Some(position),
+                physical_position: Some(position),
                 decorations: false,
                 ..Default::default()
             };
             storage.write_json(SETTINGS_FILE, &saved).unwrap();
             let mut service = WindowService::with_backend(TwoMonitors(Rc::new(Cell::new(Some(0)))));
             service.restore_settings(storage).unwrap();
-            service.settings().position
+            service.settings().physical_position
         };
         assert_eq!(
             restored(&mut storage, IVec2::new(9000, 200)),

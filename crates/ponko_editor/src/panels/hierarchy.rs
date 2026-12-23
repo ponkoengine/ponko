@@ -20,7 +20,7 @@ use crate::folders::{self, FolderId, Item, Shelves};
 use crate::level::{Framing, Level};
 use crate::palette::Palette;
 use crate::theme::{self, Theme, size, space, theme};
-use crate::{commands, components, entities, icons, level_view, similar, stage, widgets};
+use crate::{commands, entities, icons, level_view, overrides, similar, stage, widgets};
 
 inventory::submit! {
     PanelDef {
@@ -835,7 +835,7 @@ impl Hierarchy {
         }
         let mut look = Look::of(level, &self.shelves, item, entity.as_deref(), found);
         if let (Item::Entity(id), true) = (item, entity.as_deref().is_some_and(may_differ)) {
-            look.differs = !components::differences(&editor.catalog, &level.doc, id).is_empty();
+            look.differs = !overrides::differences(&editor.catalog, &level.doc, id).is_empty();
         }
         let (icon, color) = match &entity {
             Some(entity) => {
@@ -1063,6 +1063,13 @@ impl Hierarchy {
                 .on_hover_text("Differs from its prefab");
             end += 14.0;
         }
+        if look.added {
+            let around = Rect::from_center_size(at(end + 11.0), Vec2::splat(14.0));
+            sign(ui, around.center(), icons::PLUS, size::SMALL - 1.0, t.accent);
+            ui.interact(around, row.id.with("added"), Sense::hover())
+                .on_hover_text("Added here: the prefab it hangs off doesn't have it");
+            end += 16.0;
+        }
         // What is switched off in the game says so, and a click ends it.
         for (switch, on, text, hint) in [
             (
@@ -1156,6 +1163,8 @@ struct Look {
     found: bool,
     /// From its prefab.
     differs: bool,
+    /// It hangs off an instance, whose prefab doesn't have it.
+    added: bool,
 }
 
 impl Look {
@@ -1168,6 +1177,7 @@ impl Look {
             off_above: false,
             found,
             differs: false,
+            added: false,
         };
         match item {
             Item::Entity(id) if entity.is_some() => {
@@ -1177,6 +1187,8 @@ impl Look {
                 look.locked = level.locked.contains(&id);
                 (look.disabled, look.unseen) = (disabled.itself, hidden.itself);
                 look.off_above = disabled.above || hidden.above;
+                let up = entity.and_then(Entity::parent).and_then(|up| level.doc.entity(up));
+                look.added = up.is_some_and(|up| up.prefab().is_some());
             }
             Item::Entity(_) => {}
             Item::Folder(id) => {
@@ -1194,7 +1206,7 @@ impl Look {
 }
 
 /// Whether an instance of a prefab has anything of its own but its place,
-/// which [`components::differences`] then looks at closely.
+/// which [`overrides::differences`] then looks at closely.
 fn may_differ(entity: &Entity) -> bool {
     let place = ["Attached", "Attached3D"];
     entity.prefab().is_some()
@@ -1282,6 +1294,24 @@ fn similar_menu(ui: &mut Ui, editor: &mut Editor) {
 }
 
 /// What can be done with the selected entities, for a right click on them.
+/// What can be done with an instance and its prefab.
+fn prefab_menu(ui: &mut Ui, editor: &mut Editor) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let groups: [&[&str]; 3] = [
+        &["prefab.edit", "prefab.open"],
+        &["prefab.swap", "prefab.variant"],
+        &["prefab.unpack", "prefab.unpack_all"],
+    ];
+    for (i, group) in groups.iter().enumerate() {
+        if i > 0 {
+            ui.separator();
+        }
+        for id in *group {
+            widgets::command_item(ui, editor, id);
+        }
+    }
+}
+
 /// What is added goes to `place`, or where the view looks.
 pub fn menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
     ui.set_max_width(260.0);
@@ -1321,6 +1351,16 @@ pub fn menu(ui: &mut Ui, editor: &mut Editor, place: Option<stage::Place>) {
         }
         for id in *group {
             widgets::command_item(ui, editor, id);
+        }
+        if i == 2 {
+            ui.separator();
+            let first = editor.level().and_then(|l| l.doc.entity(l.selection.primary()?));
+            if first.is_some_and(|e| e.prefab().is_some()) {
+                let line = widgets::sub_menu(ui, icons::PACKAGE, "Prefab");
+                egui::containers::menu::SubMenu::new().show(ui, &line, |ui| prefab_menu(ui, editor));
+            } else {
+                widgets::command_item(ui, editor, "prefab.make");
+            }
         }
         if i == 3 {
             let line = widgets::sub_menu(ui, icons::SELECTION_ALL, "Select Similar");

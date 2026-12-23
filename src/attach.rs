@@ -10,7 +10,6 @@
 //! list of checks). Graphics: not involved. Missing: a reference game that uses it.
 
 use crate::ctx::Ctx;
-#[cfg(test)]
 use crate::d2::Transform as Transform2D;
 use glam::Vec2;
 #[cfg(any(test, feature = "3d"))]
@@ -52,7 +51,8 @@ pub struct Attached {
     /// Where, in the followed entity's space: turned by its rotation and
     /// stretched by its scale (so a flipped sprite mirrors it).
     pub offset: Vec2,
-    /// Added to the followed entity's rotation.
+    /// Added to the followed entity's rotation (the other way round under
+    /// one flipped by a negative scale, as in a mirror).
     #[field(angle)]
     pub rotation: f32,
 }
@@ -74,10 +74,26 @@ impl Attached {
         Self { offset, ..self }
     }
 
-    /// Same attachment, turned by `rotation` radians more.
+    /// Same attachment, turned to `rotation` radians, whatever its turn was.
     #[must_use]
     pub fn rotated(self, rotation: f32) -> Self {
         Self { rotation, ..self }
+    }
+
+    /// Attached to `to`, which is at `parent`, so that what is at `child`
+    /// stays there.
+    pub(crate) fn at(to: Entity, parent: &Transform2D, child: &Transform2D) -> Self {
+        let local = parent.to_local(child);
+        Self::to(to).offset(local.position).rotated(local.rotation)
+    }
+
+    /// Where it puts an entity of size `scale` while the followed one is at
+    /// `parent`.
+    pub(crate) fn place(&self, parent: &Transform2D, scale: Vec2) -> Transform2D {
+        Transform2D {
+            scale,
+            ..parent.to_world(&Transform2D::at(self.offset).rotated(self.rotation))
+        }
     }
 }
 
@@ -118,20 +134,14 @@ fn place(world: &World, a: Attached) -> Option<(Vec2, f32)> {
     if !world.is_alive(up) {
         return None;
     }
-    let (mut position, mut rotation) = (root.position, root.rotation);
-    let mut scale = root.scale;
-    // Back down: each link is placed in its parent's space.
+    // Back down: each link is placed in its parent's space, and the next
+    // hangs off this one, whose own scale applies.
+    let mut at = *root;
     for i in (0..depth).rev() {
-        let link = links[i];
-        position += Vec2::from_angle(rotation).rotate(link.offset * scale);
-        rotation += link.rotation;
-        if i > 0 {
-            // The next link hangs off this one, whose own scale applies.
-            let this = links[i - 1].to;
-            scale = world.get::<Transform2D>(this).map_or(Vec2::ONE, |t| t.scale);
-        }
+        let own = (i > 0).then(|| world.get::<Transform2D>(links[i - 1].to)).flatten();
+        at = links[i].place(&at, own.map_or(Vec2::ONE, |t| t.scale));
     }
-    Some((position, rotation))
+    Some((at.position, at.rotation))
 }
 
 /// Keeps this entity's 3D transform at `offset` in another entity's space: the
