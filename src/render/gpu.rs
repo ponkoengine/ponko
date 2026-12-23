@@ -628,16 +628,17 @@ impl Renderer {
         // With HDR output it can be read back (the GPU tests check what the
         // output pass wrote; the plain frame too, in tests, to compare
         // with); its format follows HDR switched on and off.
-        let mut usage = if self.hdr.pass.is_some() || cfg!(test) {
+        let usage = if self.hdr.pass.is_some() || cfg!(test) {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC
         } else {
             wgpu::TextureUsages::RENDER_ATTACHMENT
         };
         // An embedded game's frame is shown by its host (`embed.rs`).
         #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
-        if self.sampled_frame.is_some() {
-            usage |= wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
-        }
+        let usage = match self.sampled_frame {
+            Some(_) => usage | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            None => usage,
+        };
         #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
         let view_formats = self.sampled_frame.unwrap_or(&[]);
         #[cfg(not(all(feature = "embed", not(target_arch = "wasm32"))))]
@@ -705,8 +706,8 @@ impl Renderer {
         }
     }
 
-    /// The device (tests).
-    #[cfg(all(test, feature = "3d"))]
+    /// The device (the tests of a lost GPU and of Direct3D's shaders).
+    #[cfg(all(test, feature = "3d", any(windows, feature = "bench-internals")))]
     pub(crate) fn device(&self) -> &wgpu::Device {
         &self.device
     }

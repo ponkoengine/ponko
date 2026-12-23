@@ -1798,9 +1798,11 @@ mod reference_workflow {
             if OWN_DEVICE.iter().any(|(file, _)| file == name) {
                 continue;
             }
+            // Comments may show how it is done.
+            let code = text.lines().filter(|line| !line.trim_start().starts_with("//"));
             for direct in ["request_adapter", "request_device", "wgpu::Instance::new"] {
                 assert!(
-                    !text.contains(direct),
+                    !code.clone().any(|line| line.contains(direct)),
                     "{name} calls {direct} itself: open the device with render_test_support::gpu or gpu_with, \
                      so a missing adapter is logged, PONKO_REQUIRE_GPU fails it and PONKO_GPU_TIER applies"
                 );
