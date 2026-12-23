@@ -407,8 +407,8 @@ impl Stage {
             let flat = world.get::<d2::Transform>(entity).filter(|_| says("Transform2D"));
             let solid = world.get::<d3::Transform>(entity).filter(|_| says("Transform3D"));
             let drawn = json!({
-                "flat": flat.map(|t| transform::write_2d(t)),
-                "solid": solid.map(|t| transform::write_3d(t)),
+                "flat": flat.map(transform::write_2d),
+                "solid": solid.map(transform::write_3d),
             });
             out.insert(format!("{name} is drawn"), drawn);
             let there = json!({

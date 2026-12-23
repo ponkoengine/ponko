@@ -659,6 +659,7 @@ fn settle(stage: &mut Stage, doc: &mut Document, hidden: &HashSet<Id>) -> Result
         options: Options::default(),
         line: Color::WHITE,
         axes: [Color::RED; 3],
+        inset: Default::default(),
     };
     let end = Instant::now() + Duration::from_secs(10);
     loop {
