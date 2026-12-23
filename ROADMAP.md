@@ -115,7 +115,7 @@ event store, and re-running the simulation systems from a saved tick, with
 sounds of re-run ticks dropped. With physics, rapier's state is cloned
 every tick, so about a thousand bodies fit a 60 Hz frame. The numbers and
 what is captured are in the guide's "Rollback" section
-(`book/src/networking.md`).
+(`book/src/lockstep.md`).
 
 ### Research and lower-priority work, now in
 

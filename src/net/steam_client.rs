@@ -9,7 +9,7 @@ use std::str::FromStr;
 use crate::error::{Error, ErrorKind};
 
 /// A started Steam client for one app (feature `steam`). Start it once, at
-/// launch, and pass it to [`Net::steam_host`](super::Net::steam_host),
+/// launch, and pass it to [`Lockstep::steam_host`](super::Lockstep::steam_host),
 /// [`NetMessages::steam_host`](super::NetMessages::steam_host),
 /// [`SteamLobby::create`](super::SteamLobby::create) and the other Steam
 /// calls. Clones share the same client.

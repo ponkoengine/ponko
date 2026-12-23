@@ -3,8 +3,11 @@
 //! `cargo run --example net_replication --no-default-features`.
 #[allow(unused_imports)]
 use ponko::net::{
-    Authority, AuthorityCheck, Interest, InterestConfig, InterestEntity, InterestViewer, LatestWins, NetMessages,
-    PeerId, Pose, SnapshotState, SnapshotStream, UpdateStamp,
+    InterestConfig, NetMessages, PeerId,
+    parts::{
+        Authority, AuthorityCheck, Interest, InterestEntity, InterestViewer, LatestWins, Pose, SnapshotState,
+        SnapshotStream, UpdateStamp,
+    },
 };
 use ponko::prelude::*;
 
@@ -42,7 +45,7 @@ fn main() {
     // epoch they were sent under, and the receiver checks it:
     assert_eq!(vehicle.check(host, 0), AuthorityCheck::Stale); // late, from before the handoff
     assert_eq!(vehicle.check(guest, epoch), AuthorityCheck::Accept);
-    assert!(ponko::net::seq_newer(2, 65535)); // sequence numbers wrap around
+    assert!(ponko::net::parts::seq_newer(2, 65535)); // sequence numbers wrap around
     // ANCHOR_END: authority
 
     // ANCHOR: interest

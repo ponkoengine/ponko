@@ -7,7 +7,7 @@
 > the browser side never ran in a browser, and no real NAT, public STUN or
 > TURN server was used (the chapter's "Not checked").
 
-A [message endpoint](networking.md#application-messages-rust) normally
+A [message endpoint](messages.md) normally
 runs over UDP, or over WebSocket for browsers. With the engine's `webrtc`
 feature it can also run over **WebRTC data channels**: browser to browser,
 browser to desktop and desktop to desktop, directly between the players and
@@ -151,7 +151,7 @@ LOBBY_STUN=0.0.0.0:3478 LOBBY_WEB=0.0.0.0:7701 cargo run -p ponko_lobby
 ```
 
 - Open UDP 7700 (desktop lobby clients), TCP 7701 (browser lobby clients;
-  behind a TLS proxy for `wss://`, as in [the browser chapter](networking.md#in-the-browser))
+  behind a TLS proxy for `wss://`, as in [the browser chapter](lockstep.md#in-the-browser))
   and UDP 3478 (STUN). The game traffic itself goes between the players
   and never touches the server.
 - STUN answers are rate limited per address (20 a second, bursts of 40),

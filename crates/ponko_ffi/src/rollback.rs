@@ -101,6 +101,10 @@ pub struct PonkoRollbackConfig {
 
 /// The defaults for player `player` of `players`: 2 ticks of input delay,
 /// rollbacks of up to 8 ticks, world hashes compared every 60 ticks.
+///
+/// Unstable: the guide's "Rollback" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/rollback.md) */
 #[unsafe(no_mangle)]
 pub extern "C" fn ponko_rollback_config_default(players: u32, player: u32) -> PonkoRollbackConfig {
     PonkoRollbackConfig {
@@ -164,6 +168,10 @@ unsafe fn session<R>(ctx: *mut PonkoCtx, f: impl FnOnce(&mut Session) -> Result<
 /// let c = ponko_ffi::ponko_rollback_config_default(2, 0);
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_rollback_start(std::ptr::null_mut(), &c) } as u32, 1);
 /// ```
+///
+/// Unstable: the guide's "Rollback" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/rollback.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_rollback_start(
     ctx: *mut PonkoCtx,
@@ -205,6 +213,10 @@ pub unsafe extern "C" fn ponko_ctx_rollback_start(
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_rollback_stop(std::ptr::null_mut()) } as u32, 1);
 /// ```
+///
+/// Unstable: the guide's "Rollback" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/rollback.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_rollback_stop(ctx: *mut PonkoCtx) -> PonkoStatus {
     boundary(|| {
@@ -226,6 +238,10 @@ pub unsafe extern "C" fn ponko_ctx_rollback_stop(ctx: *mut PonkoCtx) -> PonkoSta
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_rollback_set_input(std::ptr::null_mut(), std::ptr::null(), 0) } as u32, 1);
 /// ```
+///
+/// Unstable: the guide's "Rollback" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/rollback.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_rollback_set_input(
     ctx: *mut PonkoCtx,
@@ -266,6 +282,10 @@ pub unsafe extern "C" fn ponko_ctx_rollback_set_input(
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_rollback_packet(std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
 /// ```
+///
+/// Unstable: the guide's "Rollback" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/rollback.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_rollback_packet(
     ctx: *mut PonkoCtx,
@@ -298,6 +318,10 @@ pub unsafe extern "C" fn ponko_ctx_rollback_packet(
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_rollback_receive(std::ptr::null_mut(), std::ptr::null(), 0, std::ptr::null_mut()) } as u32, 1);
 /// ```
+///
+/// Unstable: the guide's "Rollback" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/rollback.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_rollback_receive(
     ctx: *mut PonkoCtx,
@@ -335,6 +359,10 @@ pub unsafe extern "C" fn ponko_ctx_rollback_receive(
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_rollback_input(std::ptr::null_mut(), 0, std::ptr::null_mut(), 0) } as u32, 1);
 /// ```
+///
+/// Unstable: the guide's "Rollback" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/rollback.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_rollback_input(
     ctx: *mut PonkoCtx,
@@ -378,6 +406,10 @@ pub unsafe extern "C" fn ponko_ctx_rollback_input(
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_rollback_resimulating(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
 /// ```
+///
+/// Unstable: the guide's "Rollback" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/rollback.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_rollback_resimulating(ctx: *mut PonkoCtx, out_again: *mut bool) -> PonkoStatus {
     boundary(|| {
@@ -401,6 +433,10 @@ pub unsafe extern "C" fn ponko_ctx_rollback_resimulating(ctx: *mut PonkoCtx, out
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_rollback_frames(std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
 /// ```
+///
+/// Unstable: the guide's "Rollback" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/rollback.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_rollback_frames(
     ctx: *mut PonkoCtx,
@@ -428,6 +464,10 @@ pub unsafe extern "C" fn ponko_ctx_rollback_frames(
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_rollback_stats(std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
 /// ```
+///
+/// Unstable: the guide's "Rollback" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/rollback.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_rollback_stats(
     ctx: *mut PonkoCtx,
@@ -466,6 +506,10 @@ pub unsafe extern "C" fn ponko_ctx_rollback_stats(
 /// ```
 /// assert_eq!(unsafe { ponko_ffi::ponko_ctx_rollback_desync(std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) } as u32, 1);
 /// ```
+///
+/// Unstable: the guide's "Rollback" is experimental, so this may change
+/// or go in any release (STABILITY.md, "Unstable").
+/// cbindgen:prefix=/* Unstable: experimental (book/src/rollback.md) */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ponko_ctx_rollback_desync(
     ctx: *mut PonkoCtx,

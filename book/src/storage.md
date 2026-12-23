@@ -128,7 +128,7 @@ gets that id. So check a loaded target as you would any other, and find or
 spawn again what isn't saved.
 
 A save slot is one player's file, so `load_world` is refused while a
-[lockstep session](networking.md) is connecting or running: the other peers
+[lockstep session](lockstep.md) is connecting or running: the other peers
 don't have it.
 
 ### Clocks
@@ -156,7 +156,7 @@ fn dash(ctx: &mut Ctx) {
 ```
 
 `World::save`, scenes and `load_scene` leave the clock alone, so does a slot
-saved before slots had it, and while a [replication session](networking.md)
+saved before slots had it, and while a [replication session](replication.md)
 runs, its clock stays. The save holds the tick: a game that changes its
 `fixed_hz` between two versions has other `sim_time()`s for it.
 
@@ -427,7 +427,7 @@ assert_eq!(heights.lock().unwrap()[0], 7);
 A slot with a section can only be loaded once a section of that name is
 added: `load_world` refuses it before replacing the world. Lockstep joins
 don't send sections; a game that needs its own state in a join gives a
-`JoinState` ([networking](networking.md)).
+`JoinState` ([lockstep](lockstep.md#joining-a-running-session)).
 
 What isn't there yet: a region's save is still made at each save, even
 when nothing in it changed (only the write is skipped), so the job's time

@@ -89,6 +89,8 @@ const INTERNAL_UNREAD: Unread = Unread {
     count: EVENT_LIMIT,
     bytes: CHANNEL_MEMORY,
 };
+/// Why a link this side ended is gone ([`NetMessages::disconnect`]).
+const LEFT: &str = "disconnected locally";
 const TOO_MANY_UNREAD: &str = "too many unread messages from this peer";
 
 /// Delivery policy; ordering is independent in each direction and peer.
@@ -874,6 +876,8 @@ pub struct NetMessages {
     /// Messages on the internal lanes, for the replication layer:
     /// (sender, reliable, payload).
     internal: VecDeque<(PeerId, bool, renet::Bytes)>,
+    /// Why a client's link to its host ended.
+    ended: Option<String>,
     stats: MessageStats,
     scratch: Vec<u8>,
     /// A UDP host's address check (`None` on other transports).
@@ -941,6 +945,7 @@ impl NetMessages {
             forget_at: EVENT_LIMIT,
             failure: None,
             internal: VecDeque::new(),
+            ended: None,
             stats: MessageStats::default(),
             scratch: Vec::with_capacity(1500),
             cookies: None,
@@ -1353,7 +1358,7 @@ impl NetMessages {
         {
             if let Some(peer) = self.links.iter().find(|(_, l)| l.addr == addr).map(|(&p, _)| p) {
                 self.links.remove(&peer);
-                self.events.push_back(MessageEvent::Disconnected(peer, why.into()));
+                self.lost(peer, why.into());
             }
         }
         // Reuse the peer map allocation; remove expired links with retain after
@@ -1385,21 +1390,19 @@ impl NetMessages {
     /// it ends is marked disconnected, for the caller to remove.
     fn serve(&mut self, peer: PeerId, link: &mut Link) {
         if self.now.saturating_sub(link.last_seen) >= self.timeout {
-            self.events
-                .push_back(MessageEvent::Disconnected(peer, "peer timed out".into()));
+            self.lost(peer, "peer timed out".into());
             link.renet.disconnect();
             return;
         }
         if let Some(reason) = link.renet.disconnect_reason() {
-            self.events
-                .push_back(MessageEvent::Disconnected(peer, reason.to_string()));
+            self.lost(peer, reason.to_string());
             return;
         }
         if link.connected {
             if let Err(why) = self.take_messages(peer, link) {
                 self.transmit(link, BYE, &[]);
                 link.renet.disconnect();
-                self.events.push_back(MessageEvent::Disconnected(peer, why.into()));
+                self.lost(peer, why.into());
                 return;
             }
             for packet in link.renet.get_packets_to_send() {
@@ -1530,8 +1533,7 @@ impl NetMessages {
             };
             self.transmit(&link, BYE, &[]);
             self.forget_messages(peer);
-            self.events
-                .push_back(MessageEvent::Disconnected(peer, TOO_MANY_UNREAD.into()));
+            self.lost(peer, TOO_MANY_UNREAD.into());
         }
     }
     /// Sends one datagram to a peer. An error is that peer's alone: it is
@@ -1667,8 +1669,7 @@ impl NetMessages {
         }
         if !self.hosting && !link.connected && kind == FULL && sn == 0 {
             self.links.remove(&peer);
-            self.events
-                .push_back(MessageEvent::Disconnected(peer, "host is full".into()));
+            self.lost(peer, "host is full".into());
             return;
         }
         if !self.hosting && !link.connected && kind == WELCOME && sn != 0 {
@@ -1687,8 +1688,7 @@ impl NetMessages {
             DATA => link.renet.process_packet(&data[HEADER..]),
             BYE => {
                 self.links.remove(&peer);
-                self.events
-                    .push_back(MessageEvent::Disconnected(peer, "peer disconnected".into()));
+                self.lost(peer, "peer disconnected".into());
             }
             _ => {}
         }
@@ -1716,10 +1716,24 @@ impl NetMessages {
         self.links.remove(&peer);
         let theirs = char::from(digit);
         let ours = char::from(MAGIC[3]);
-        self.events.push_back(MessageEvent::Disconnected(
+        self.lost(
             peer,
             format!("version mismatch: the host speaks message protocol {theirs}, this endpoint {ours}"),
-        ));
+        );
+    }
+    /// Reports a peer's end, and remembers the host's for
+    /// [`ended`](Self::ended).
+    fn lost(&mut self, peer: PeerId, why: String) {
+        if !self.hosting && peer == PeerId::HOST {
+            self.ended = Some(why.clone());
+        }
+        self.events.push_back(MessageEvent::Disconnected(peer, why));
+    }
+    /// For a client whose link to its host ended: why, or `Some(None)` if it
+    /// left itself. `None` while it joins or is connected.
+    pub(crate) fn ended(&self) -> Option<Option<&str>> {
+        let why = self.ended.as_deref()?;
+        Some((why != LEFT).then_some(why))
     }
     /// Takes the oldest event, if any: [`events`](Self::events) one at a time
     /// (dropping that iterator early discards the rest; this doesn't).
@@ -1771,8 +1785,7 @@ impl NetMessages {
             .links
             .remove(&peer)
             .ok_or_else(|| Error::new(ErrorKind::Network, "unknown peer"))?;
-        self.events
-            .push_back(MessageEvent::Disconnected(peer, "disconnected locally".into()));
+        self.lost(peer, LEFT.into());
         for _ in 0..3 {
             self.send_raw(link.addr, BYE, link.client_nonce, link.server_nonce, &[])
                 .map_err(Error::socket)?;
@@ -1847,6 +1860,10 @@ impl NetMessages {
     /// ```
     pub fn is_host(&self) -> bool {
         self.hosting
+    }
+
+    pub(crate) fn is_connected(&self, peer: PeerId) -> bool {
+        self.links.get(&peer).is_some_and(|l| l.connected)
     }
 
     /// The peers connected now, in id order.

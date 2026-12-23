@@ -296,13 +296,13 @@ checks that (`corrections == 0`). Two rules keep it that way:
 
 **Tick rates may differ.** A client sends one input per tick of *its* game
 and says its rate when it joins; the server applies that many a second,
-whatever its own `fixed_hz` is, so 60 Hz clients play on a 30 or 20 Hz
-server. After a hitch it applies up to twice as many until the backlog is
+whatever its own `fixed_hz` is, so 60 Hz clients can play on a 30 or 20 Hz
+server that allows it with `max_client_hz(60.0)`. After a hitch it applies up to twice as many until the backlog is
 gone, but over time never more than the client's rate, however many arrive.
 Since a step moves by one input and not by time, a client with more ticks
 moves further: run every client at the same rate, and give that rate to
-`Replication::max_client_hz(hz)` if it isn't 60. A client above it (by
-default 60, or the server's rate if that is higher) is refused, and
+`Replication::max_client_hz(hz)` if the server runs slower. The default
+follows the tick rate. A client above it is refused, and
 `replication.error()` names both rates.
 
 On the server, `input_of::<I>(peer)` is the input it applied last for a
