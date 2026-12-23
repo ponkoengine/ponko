@@ -407,7 +407,21 @@ pub(crate) fn image_resized(world: &mut ponko_ecs::World, was: Texture, now: Tex
 /// The system behind [`systems::draw_tilemaps`](crate::systems::draw_tilemaps); it keeps
 /// this path for its name (`ponko::tilemap::draw_tilemaps`).
 pub(crate) fn draw_tilemaps(ctx: &mut Ctx) {
-    let view = ctx.camera.visible_rect();
+    // Every camera gets the tiles it sees, at the place parallax gives
+    // them for it.
+    let mut index = 0;
+    while let Some((views, camera)) = ctx.view2d(index) {
+        index += 1;
+        if camera.layers.intersects(crate::camera::RenderLayers::DEFAULT) {
+            ctx.gfx.draw_list.set_views(views);
+            draw_tilemaps_in(ctx, camera.visible_rect());
+        }
+    }
+    ctx.gfx.draw_list.set_views(crate::render::batch::ALL_VIEWS);
+}
+
+/// Draws the tiles inside `view`, what a camera sees.
+fn draw_tilemaps_in(ctx: &mut Ctx, view: Rect) {
     let center = (view.min + view.max) * 0.5;
     let time = ctx.time.elapsed();
     let (list, resized) = (&mut ctx.gfx.draw_list, &ctx.gfx.resized);
