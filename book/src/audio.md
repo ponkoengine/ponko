@@ -373,7 +373,9 @@ creates tracks, decoder workers or an audio device.
 A looping sound loops all of itself unless it has loop points: with
 `set_loop(sound, start, end)` a playback plays from the beginning to `end`
 (`None`: the end of the sound), then goes back to `start`, so an intro plays
-once and the rest repeats without a seam. Playing sounds fade with
+once and the rest repeats without a seam. Points that make no loop (the end
+at or before the start, or the start past the end of the sound) are reported,
+and the whole sound loops instead. Playing sounds fade with
 `set_volume(playing, volume, seconds)` (1 is the volume it was played at)
 and `fade_out(playing, seconds)`, which stops it at the end; both are
 linear in amplitude, so a crossfade's two halves add up to the whole:
