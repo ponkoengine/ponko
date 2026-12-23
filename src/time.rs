@@ -169,7 +169,7 @@ struct SimClock {
 ///     }
 /// }
 ///
-/// let mut world = Game::new("t", 1, 1).sim_system(fall).run_headless(60, |ctx| {
+/// let mut world = Game::new("t", 1, 1).sim_system(fall).run_headless_with(60, |ctx| {
 ///     ctx.world.spawn((Pos(0.0),));
 /// });
 /// assert!((world.query::<&Pos>().iter().next().unwrap().0 - 9.8).abs() < 1e-3);
@@ -330,7 +330,7 @@ impl Time {
     /// Game::new("t", 1, 1)
     ///     .fixed_hz(50)
     ///     .sim_system(|ctx: &mut Ctx| assert!((ctx.time.dt() - 0.02).abs() < 1e-6))
-    ///     .run_headless(3, |_| {});
+    ///     .run_headless(3);
     /// ```
     #[must_use]
     pub fn dt(&self) -> f32 {
@@ -364,7 +364,7 @@ impl Time {
     /// fn slow(ctx: &mut Ctx) {
     ///     assert_eq!(ctx.time.sim_dt(), 4.0 * ctx.time.fixed_dt());
     /// }
-    /// Game::new("t", 1, 1).add(Phase::AfterPhysics, slow.every(4)).run_headless(8, |_| {});
+    /// Game::new("t", 1, 1).add(Phase::AfterPhysics, slow.every(4)).run_headless(8);
     /// ```
     #[must_use]
     pub fn sim_dt(&self) -> f32 {
@@ -434,7 +434,7 @@ impl Time {
     ///     .fixed_hz(10)
     ///     .headless_frames(true)
     ///     .system(|ctx| { ctx.world.insert_resource(ctx.time.elapsed()); })
-    ///     .run_headless(2, |_| {});
+    ///     .run_headless(2);
     /// assert!((*world.resource::<f64>() - 0.2).abs() < 1e-6);
     /// ```
     #[must_use]
@@ -476,7 +476,7 @@ impl Time {
     ///
     /// let world = Game::new("Tick counter", 1, 1)
     ///     .sim_system(|ctx| ctx.world.resource_mut::<Vec<u64>>().push(ctx.time.sim_tick()))
-    ///     .run_headless(3, |ctx| { ctx.world.insert_resource(Vec::<u64>::new()); });
+    ///     .run_headless_with(3, |ctx| { ctx.world.insert_resource(Vec::<u64>::new()); });
     /// assert_eq!(world.resource::<Vec<u64>>(), &[0, 1, 2]);
     /// ```
     #[must_use]
@@ -494,7 +494,7 @@ impl Time {
     ///         let expected = ctx.time.sim_tick() as f64 * ctx.time.fixed_dt() as f64;
     ///         assert!((ctx.time.sim_time() - expected).abs() < 1e-6);
     ///     })
-    ///     .run_headless(5, |_| {});
+    ///     .run_headless(5);
     /// let _ = world;
     /// ```
     #[must_use]
@@ -518,7 +518,7 @@ impl Time {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.time.is_paused());
     ///     ctx.time.pause();
     ///     assert!(ctx.time.is_paused());
@@ -532,7 +532,7 @@ impl Time {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.time.pause();
     ///     ctx.time.resume();
     ///     assert!(!ctx.time.is_paused());
@@ -546,7 +546,7 @@ impl Time {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.time.is_paused()); // a game starts running
     ///     ctx.time.pause();
     ///     assert!(ctx.time.is_paused());
@@ -562,7 +562,7 @@ impl Time {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     ctx.time.pause();
     ///     ctx.time.step(); // one more tick, then paused again
     ///     ctx.time.step(); // calls add up
@@ -607,7 +607,7 @@ impl Time {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert_eq!(ctx.time.speed(), 1.0);
     ///     ctx.time.set_speed(4.0);
     ///     assert_eq!(ctx.time.speed(), 4.0);
@@ -638,7 +638,7 @@ impl Time {
     ///     });
     /// }
     ///
-    /// let mut world = Game::new("t", 1, 1).sim_system(plan).run_headless(40, |ctx| {
+    /// let mut world = Game::new("t", 1, 1).sim_system(plan).run_headless_with(40, |ctx| {
     ///     for _ in 0..10 { ctx.world.spawn((Brain { plans: 0 },)); }
     /// });
     /// assert!(world.query::<&Brain>().iter().all(|b| b.plans == 10));

@@ -84,7 +84,7 @@ fn drive(
                 vehicle: *ctx.world.get::<Vehicle3D>(e).unwrap(),
             });
         })
-        .run_headless(ticks, move |ctx| {
+        .run_headless_with(ticks, move |ctx| {
             world(ctx);
             let mut c = car(start);
             c.3 = Velocity3D::linear(velocity);
@@ -347,7 +347,7 @@ fn mass_and_center_of_mass_overrides_reach_the_body() {
             let e = ctx.world.resource::<Body>().0;
             *out.borrow_mut() = Some((ctx.physics3d.mass(e), ctx.physics3d.center_of_mass(e)));
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             let e = ctx.world.spawn((
                 Transform3D::at(vec3(5.0, 1.0, 0.0)),
                 RigidBody3D::dynamic().mass(1200.0).center_of_mass(vec3(0.0, -0.4, 0.2)),
@@ -366,17 +366,19 @@ fn mass_and_center_of_mass_overrides_reach_the_body() {
 fn wheels_on_a_fixed_or_missing_body_do_nothing() {
     let mut vehicle = Vehicle3D::new().with_wheel(Wheel3D::new(Vec3::ZERO, 0.3));
     vehicle.wheels_mut()[0].motor_torque = 100.0;
-    let mut world = Game::new("t", 1, 1).physics3d(GRAVITY).run_headless(10, move |ctx| {
-        ctx.world.spawn(floor());
-        ctx.world.spawn((
-            Transform3D::at(vec3(0.0, 0.5, 0.0)),
-            RigidBody3D::fixed(),
-            Collider3D::sphere(0.2),
-            vehicle,
-        ));
-        // No body at all.
-        ctx.world.spawn((Transform3D::default(), vehicle));
-    });
+    let mut world = Game::new("t", 1, 1)
+        .physics3d(GRAVITY)
+        .run_headless_with(10, move |ctx| {
+            ctx.world.spawn(floor());
+            ctx.world.spawn((
+                Transform3D::at(vec3(0.0, 0.5, 0.0)),
+                RigidBody3D::fixed(),
+                Collider3D::sphere(0.2),
+                vehicle,
+            ));
+            // No body at all.
+            ctx.world.spawn((Transform3D::default(), vehicle));
+        });
     let mut q = world.query::<&Vehicle3D>();
     q.for_each(|v| assert_eq!(v.wheels()[0].angular_velocity, 0.0));
 }

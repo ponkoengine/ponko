@@ -275,7 +275,7 @@ pub struct DebugStats {
 /// ```
 /// use ponko::prelude::*;
 /// let mut lines = 0;
-/// Game::new("debug", 64, 64).debug_draw(true).run_headless(1, |ctx| {
+/// Game::new("debug", 64, 64).debug_draw(true).run_headless_with(1, |ctx| {
 ///     ctx.debug.aabb(Vec3::ZERO, Vec3::ONE, Color::GREEN).seconds(5.0);
 ///     lines = ctx.debug.stats().lines_3d;
 /// });
@@ -926,7 +926,7 @@ impl DebugDraw {
     ///         ctx.debug.line(vec2(0.0, 0.0), vec2(10.0, 0.0), Color::YELLOW);
     ///     }
     /// }
-    /// Game::new("toggles", 1, 1).debug_draw(true).debug_toggle("ai.paths", true).run_headless(0, |ctx| {
+    /// Game::new("toggles", 1, 1).debug_draw(true).debug_toggle("ai.paths", true).run_headless_with(0, |ctx| {
     ///     draw_paths(ctx);
     ///     assert_eq!(ctx.debug.stats().lines_2d, 1);
     ///     ctx.debug.set_toggle("ai.paths", false).unwrap();
@@ -945,7 +945,7 @@ impl DebugDraw {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("toggles", 1, 1).debug_draw(true).debug_toggle("ai.paths", false).run_headless(0, |ctx| {
+    /// Game::new("toggles", 1, 1).debug_draw(true).debug_toggle("ai.paths", false).run_headless_with(0, |ctx| {
     ///     ctx.debug.set_toggle("ai.paths", true).unwrap();
     ///     assert!(ctx.debug.toggled("ai.paths"));
     ///     assert_eq!(ctx.debug.set_toggle("ai.nope", true).unwrap_err().kind(), ErrorKind::NotFound);

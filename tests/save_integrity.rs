@@ -37,7 +37,7 @@ fn all_files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 fn a_value_that_cannot_be_saved_fails_every_save_by_name_and_keeps_the_old_slot() {
     let dir = std::env::temp_dir().join(format!("ponko-save-integrity-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Seen>();
         ctx.world.reflect_resource::<Explored>();
         ctx.world.insert_resource(Explored::default());
@@ -84,7 +84,7 @@ enum Kind {
 fn infinity_and_nan_come_back_from_both_formats_and_the_backup() {
     let dir = std::env::temp_dir().join(format!("ponko-save-floats-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Cooldown>();
         let odd_nan = f32::from_bits(0xffc0_0001);
         let e = ctx.world.spawn((Cooldown {
@@ -135,7 +135,7 @@ fn a_reference_to_an_entity_that_was_not_saved_never_finds_a_later_one() {
     // A cart that lost a part, and a turret that aims at two entities the
     // save doesn't hold.
     let mut ids = None;
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Targets>();
         let cart = ctx.spawn_prefab("prefabs/cart.json", vec2(0.0, 0.0)).unwrap();
         let part = ctx.world.get::<PrefabParts>(cart).unwrap().0[0];
@@ -148,7 +148,7 @@ fn a_reference_to_an_entity_that_was_not_saved_never_finds_a_later_one() {
         ids = Some((cart, turret, vec![scenery, shot, cart]));
     });
     let (cart, turret, aims) = ids.unwrap();
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Targets>();
         ctx.load_world("s").unwrap();
         let later: Vec<Entity> = (0..20).map(|_| ctx.world.spawn((Targets(vec![]),))).collect();
@@ -168,7 +168,7 @@ fn a_scene_that_cannot_be_written_leaves_the_old_file_and_nothing_beside_it() {
     std::fs::create_dir_all(folder.join("folder.json")).unwrap();
     let file = folder.join("scene.json");
     let name = |file: &str| format!("test-integrity-{}/{file}", std::process::id());
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.save_scene(&name("scene.json")).unwrap();
         let before = all_files(&folder);
         let mut permissions = std::fs::metadata(&file).unwrap().permissions();
@@ -247,7 +247,7 @@ fn a_loaded_slot_goes_on_with_the_simulation_clock() {
                 ctx.save_world_by_region("regions").unwrap().wait().unwrap();
             }
         })
-        .run_headless(601, |ctx| ctx.world.reflect::<ReadyAt>());
+        .run_headless_with(601, |ctx| ctx.world.reflect::<ReadyAt>());
     for slot in ["file", "regions"] {
         let mut world = Game::new("t", 1, 1)
             .data_dir(&dir)
@@ -258,7 +258,7 @@ fn a_loaded_slot_goes_on_with_the_simulation_clock() {
                 }
                 ctx.world.insert_resource(ctx.time.sim_time());
             })
-            .run_headless(5, |ctx| ctx.world.reflect::<ReadyAt>());
+            .run_headless_with(5, |ctx| ctx.world.reflect::<ReadyAt>());
         // One tick after the load.
         let ready = world.query::<&ReadyAt>().iter().next().unwrap().0;
         let left = ready - world.resource::<f64>();

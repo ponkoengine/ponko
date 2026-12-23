@@ -1178,7 +1178,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let scene = ponko::render::LightBakeScene::new(&ctx.scene3d.lighting, &ctx.scene3d.sky);
     ///     let settings = ponko::render::LightBakeSettings::default().with_page_size(64);
     ///     let baked = ponko::render::bake_lighting(&scene, &settings).unwrap();
@@ -1249,7 +1249,7 @@ impl crate::gfx::Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_load_baked_lighting("no/such.lighting").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });

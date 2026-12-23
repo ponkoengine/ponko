@@ -1550,7 +1550,7 @@ mod tests {
 
     fn run(body: impl FnOnce(&mut ponko::prelude::Ctx, Rc<RefCell<Fake>>)) {
         let mut body = Some(body);
-        ponko::prelude::Game::new("window-ffi", 1, 1).run_headless(0, |ctx| {
+        ponko::prelude::Game::new("window-ffi", 1, 1).run_headless_with(0, |ctx| {
             let fake = Rc::new(RefCell::new(Fake {
                 monitors: true,
                 ..Default::default()

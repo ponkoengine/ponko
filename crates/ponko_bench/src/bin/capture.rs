@@ -338,7 +338,7 @@ fn main() {
     for n in sizes {
         Game::new("capture", 1, 1)
             .data_dir(&dir)
-            .run_headless(0, |ctx| bench(ctx, n, &dir));
+            .run_headless_with(0, |ctx| bench(ctx, n, &dir));
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

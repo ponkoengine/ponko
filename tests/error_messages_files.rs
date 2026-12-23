@@ -35,7 +35,7 @@ struct Health {
 fn a_sound_given_to_the_texture_loader_says_what_it_is_and_what_loads_it() {
     let dir = folder("sound-as-texture");
     let path = file(&dir, "crab.png", b"OggS\0\x02\0\0\0\0\0\0\0\0");
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         let err = ctx.gfx.try_load_texture(&path).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Decode);
         assert_eq!(err.path(), Some(path.as_str()));
@@ -59,7 +59,7 @@ fn an_empty_texture_a_text_file_and_a_git_lfs_pointer_each_say_so() {
         b"version https://git-lfs.github.com/spec/v1\noid sha256:4d7a\nsize 1234\n",
     );
     let cut = file(&dir, "cut.png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR");
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         let said = |ctx: &mut Ctx, path: &str| ctx.gfx.try_load_texture(path).unwrap_err().to_string();
         assert!(said(ctx, &empty).contains("the file is empty (0 bytes)"));
         assert!(said(ctx, &text).contains("it is a text file, not an image"));
@@ -73,7 +73,7 @@ fn an_empty_texture_a_text_file_and_a_git_lfs_pointer_each_say_so() {
 fn a_texture_given_to_the_font_loader_says_what_it_is() {
     let dir = folder("texture-as-font");
     let path = file(&dir, "pixel.ttf", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0");
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         let err = ctx.gfx.try_load_font(&path).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Decode);
         assert!(
@@ -95,7 +95,7 @@ fn a_texture_given_to_the_sound_loader_says_what_it_is_and_which_sounds_load() {
     let path = file(&dir, "hit.ogg", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0");
     let empty = file(&dir, "silence.wav", b"");
     let noise = file(&dir, "noise.ogg", &[0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4, 5]);
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         let err = ctx.audio.try_load_sound(&path).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Decode);
         assert!(
@@ -125,7 +125,7 @@ fn a_texture_given_to_the_sound_loader_says_what_it_is_and_which_sounds_load() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn an_asset_name_that_starts_with_the_assets_folder_says_to_drop_it() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         // `crab.png` is among the engine's own test assets.
         assert!(ctx.gfx.try_load_texture("crab.png").is_ok());
         let err = ctx.gfx.try_load_texture("assets/crab.png").unwrap_err();
@@ -147,7 +147,7 @@ fn an_asset_name_that_starts_with_the_assets_folder_says_to_drop_it() {
 #[test]
 fn a_missing_slot_lists_the_slots_there_are() {
     let dir = folder("missing-slot");
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         let err = ctx.load_world("slot2").unwrap_err();
         assert_eq!(err.kind(), ErrorKind::NotFound);
         assert_eq!(err.path(), Some("saves/slot2.json"));
@@ -165,7 +165,7 @@ fn a_missing_slot_lists_the_slots_there_are() {
 #[test]
 fn a_damaged_or_empty_slot_says_which_and_how_to_get_on() {
     let dir = folder("damaged-slot");
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         ctx.storage
             .write("saves/torn.json", b"{ \"format\": \"ponko-wor")
             .unwrap();
@@ -194,7 +194,7 @@ fn a_damaged_or_empty_slot_says_which_and_how_to_get_on() {
 #[test]
 fn a_slot_from_a_newer_engine_or_another_kind_of_file_says_so() {
     let dir = folder("kinds-of-slot");
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         ctx.storage
             .write(
                 "saves/newer.json",
@@ -233,7 +233,7 @@ fn a_slot_from_a_newer_engine_or_another_kind_of_file_says_so() {
 #[test]
 fn a_slot_naming_an_unregistered_component_says_which_entity_and_what_to_call() {
     let dir = folder("unregistered-in-slot");
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, |ctx| {
         ctx.world.reflect::<Health>();
         let save = br#"{"format":"ponko-world","version":1,"entities":[
             {"entity":7,"components":{"Health":{"hp":3}}},
@@ -264,7 +264,7 @@ fn a_slot_naming_an_unregistered_component_says_which_entity_and_what_to_call() 
 fn reading_a_missing_stored_file_names_the_folder_and_a_wrong_shape_names_the_type() {
     let dir = folder("stored-files");
     let expected = dir.display().to_string();
-    Game::new("t", 1, 1).data_dir(&dir).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).data_dir(&dir).run_headless_with(0, move |ctx| {
         let err = ctx.storage.read("settings.json").unwrap_err();
         assert_eq!(err.kind(), ErrorKind::NotFound);
         assert_eq!(err.message(), format!("no stored file \"settings.json\" in {expected}"));
@@ -289,7 +289,7 @@ fn a_scene_naming_an_unregistered_component_says_which_entity_and_the_call() {
         "level.json",
         br#"{"format":"ponko-world","version":1,"entities":[{"entity":4,"components":{"Wizard":{"mana":3}}}]}"#,
     );
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         ctx.world.reflect::<Health>();
         let err = ctx.load_scene(&scene).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::NotFound);
@@ -322,7 +322,7 @@ fn a_scene_value_that_does_not_fit_names_the_component_and_the_entity() {
             {"entity":1,"components":{"Health":{"hp":5}}},
             {"entity":2,"components":{"Health":{"hp":"lots"}}}]}"#,
     );
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         ctx.world.reflect::<Health>();
         let err = ctx.load_scene(&scene).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Json);
@@ -352,7 +352,7 @@ fn a_prefab_given_to_the_scene_loader_and_back_say_what_each_is() {
         "newer.json",
         br#"{"format":"ponko-prefab","version":9,"components":{}}"#,
     );
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         ctx.world.reflect::<Health>();
         let err = ctx.load_scene(&prefab).unwrap_err();
         assert!(
@@ -386,7 +386,7 @@ fn a_prefab_naming_an_unregistered_component_suggests_the_registered_one() {
         "crab.json",
         br#"{"format":"ponko-prefab","version":1,"components":{"Healt":{"hp":1}}}"#,
     );
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         ctx.world.reflect::<Health>();
         let err = ctx.spawn_prefab(&prefab, Vec2::ZERO).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::NotFound);
@@ -405,7 +405,7 @@ fn a_scene_with_a_trailing_comma_shows_the_line_and_a_caret_under_it() {
         "level.json",
         b"{\n  \"format\": \"ponko-world\",\n  \"version\": 1,\n  \"entities\": [],\n}\n",
     );
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         let err = ctx.load_scene(&scene).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Json);
         assert_eq!(err.path(), Some(scene.as_str()));
@@ -428,7 +428,7 @@ fn a_prefab_with_a_missing_comma_names_the_file_line_and_column() {
         "crab.json",
         b"{\"format\":\"ponko-prefab\",\"version\":1,\n\t\"components\": {\"Health\": {\"hp\": 1} \"Name\": \"crab\"}}\n",
     );
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         ctx.world.reflect::<Health>();
         let err = ctx.spawn_prefab(&prefab, Vec2::ZERO).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Json);
@@ -451,7 +451,7 @@ fn a_prefab_with_a_missing_comma_names_the_file_line_and_column() {
 fn a_scene_cut_short_says_a_bracket_is_left_open() {
     let dir = folder("scene-eof");
     let scene = file(&dir, "level.json", b"{\"format\": \"ponko-world\", \"entities\": [");
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         let err = ctx.load_scene(&scene).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Json);
         assert!(
@@ -497,7 +497,7 @@ fn a_game_started_from_a_folder_without_assets_says_so_and_where_to_start_it() {
     if exe_dir.join("assets").is_dir() {
         return; // a folder next to the test program: nothing to show
     }
-    Game::new("errors", 1, 1).run_headless(0, |ctx| {
+    Game::new("errors", 1, 1).run_headless_with(0, |ctx| {
         let err = ctx.gfx.try_load_texture("crab.png").unwrap_err();
         let message = err.message();
         assert!(

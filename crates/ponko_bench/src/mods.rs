@@ -100,7 +100,7 @@ pub fn run(b: &mut Bench) {
                 }
                 timed.borrow_mut().push(t.elapsed());
             })
-            .run_headless((1 + WARMUP + RUNS) as u64, |ctx| {
+            .run_headless_with((1 + WARMUP + RUNS) as u64, |ctx| {
                 for ledge in 0..40 {
                     ctx.world.spawn((
                         Transform2D::at(vec2(ledge as f32 * 300.0 + 100.0, 5.0)),
@@ -167,7 +167,7 @@ fn host_calls(b: &mut Bench) {
                 });
                 timed.borrow_mut().push(t.elapsed());
             })
-            .run_headless((WARMUP + RUNS) as u64, |ctx| {
+            .run_headless_with((WARMUP + RUNS) as u64, |ctx| {
                 if let Some(set) = set.take() {
                     set.mount(ctx).expect("the mod mounts");
                 }

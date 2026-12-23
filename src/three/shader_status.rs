@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn late_gpu_rejections_turn_compiles_into_failures_and_undo_the_reload_count() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.gfx.create_shader("new.wgsl", "");
             ctx.gfx.create_shader("reloaded.wgsl", "");
             ctx.gfx
@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn a_failed_reload_of_a_shader_that_never_compiled_stays_failed() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             assert!(ctx.gfx.try_create_shader("x.wgsl", "fn surface(").is_err());
             let again = ctx
                 .gfx
@@ -134,7 +134,7 @@ mod tests {
 
     #[test]
     fn a_rejected_reload_behind_a_compiler_failure_undoes_its_count_and_adds_its_error() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.gfx.create_shader("r.wgsl", "");
             // A reload put in use, waiting on the GPU; then an edit that doesn't compile.
             ctx.gfx
@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn a_superseded_rejection_only_undoes_its_reload_count() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             ctx.gfx.create_shader("s.wgsl", "");
             ctx.gfx
                 .record_shader("s.wgsl", ShaderKind::Material, true, Ok(()))

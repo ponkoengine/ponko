@@ -800,7 +800,7 @@ mod tests {
         use crate::sprite_material::BlendMode;
         // Fewer under Miri, which runs it a thousand times slower.
         let count = if cfg!(miri) { 24 } else { 300 };
-        crate::game::Game::new("chunks", 64, 64).run_headless(0, |ctx| {
+        crate::game::Game::new("chunks", 64, 64).run_headless_with(0, |ctx| {
             let plain = rig();
             let clipped = masked(&[
                 vec2(0.0, 0.0),

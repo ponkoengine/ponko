@@ -16,25 +16,12 @@ use crate::error::{Error, ErrorKind};
 use crate::input::{Key, MouseButton};
 use crate::render::{FrameStatus, Renderer};
 
-/// The game's setup closure, behind a pointer.
-///
-/// Everything else in the windowed loop is then one non-generic type,
-/// compiled with the engine (at its opt-level) rather than in the game's
-/// crate, and the stack the loop takes doesn't depend on the game's
-/// build settings. Windows gives a program's main thread 1 MB of stack.
-type Setup<'s> = Box<dyn FnOnce(&mut Ctx) -> Option<SystemFn> + 's>;
-
-/// `Game::run`: opens the window and runs until it closes.
-pub(super) fn run<S, U>(game: Game, setup: S) -> Result<(), Error>
-where
-    S: FnOnce(&mut Ctx) -> U,
-    U: SetupResult,
-{
-    run_window(game, Box::new(move |ctx: &mut Ctx| setup(ctx).into_frame_fn()))
-}
-
+/// `Game::run`: opens the window and runs until it closes. Not generic, so
+/// the windowed loop is compiled with the engine (at its opt-level) rather
+/// than in the game's crate, and the stack it takes doesn't depend on the
+/// game's build settings. Windows gives a program's main thread 1 MB of stack.
 #[inline(never)]
-fn run_window(mut game: Game, setup: Setup<'_>) -> Result<(), Error> {
+pub(super) fn run(mut game: Game) -> Result<(), Error> {
     #[cfg(feature = "profiling")]
     let _puffin_server = start_profiler();
 
@@ -88,7 +75,6 @@ fn run_window(mut game: Game, setup: Setup<'_>) -> Result<(), Error> {
         #[cfg(all(target_arch = "wasm32", feature = "web-control"))]
         browser_control: None,
         config: game,
-        setup: Some(setup),
         started: false,
         error: None,
         window: None,
@@ -213,7 +199,7 @@ struct AndroidFollow {
     in_call: bool,
 }
 
-struct App<'s> {
+struct App {
     /// Delivers [`UserEvent::Ready`] from the task that opens the GPU (web builds).
     #[cfg(target_arch = "wasm32")]
     proxy: Option<winit::event_loop::EventLoopProxy<UserEvent>>,
@@ -222,7 +208,6 @@ struct App<'s> {
     #[cfg(target_arch = "wasm32")]
     startup_context: Option<crate::web::ContextLostListener>,
     config: Game,
-    setup: Option<Setup<'s>>,
     /// Setup has run; frames may run.
     started: bool,
     error: Option<Error>,
@@ -264,7 +249,7 @@ struct App<'s> {
     browser_control: Option<crate::control::web::BrowserControl>,
 }
 
-impl App<'_> {
+impl App {
     fn logical_window_size(window: &Window) -> Vec2 {
         let size: LogicalSize<f32> = crate::window::surface_size(window).to_logical(window.scale_factor());
         Vec2::new(size.width, size.height)
@@ -630,7 +615,7 @@ mod access_gap_tests {
     }
 }
 
-impl App<'_> {
+impl App {
     /// The GPU is open: run setup and start the frames.
     fn start(&mut self, renderer: Renderer) {
         let Some(window) = self.window.clone() else {
@@ -727,20 +712,16 @@ impl App<'_> {
                 Err(e) => eprintln!("ponko: opening the window with its default settings: {e}"),
             }
         }
-        if let Some(setup) = self.setup.take() {
+        if !self.started {
             self.ctx.set_in_setup(true);
-            if let Err(error) = run_setups(std::mem::take(&mut self.config.setups), &mut self.ctx) {
-                self.ctx.set_in_setup(false);
-                self.error = Some(error);
-                return;
-            }
-            let frame_fn = setup(&mut self.ctx);
+            let ran = run_setups(std::mem::take(&mut self.config.setups), &mut self.ctx);
             self.ctx.set_in_setup(false);
-            self.ctx.apply_commands();
-            // A sample count set in setup, before the first frame is drawn.
-            self.ctx.follow_msaa();
-            if let Some(f) = frame_fn {
-                self.config.add_setup_closure(f);
+            match ran {
+                Ok(frame_fns) => frame_fns.into_iter().for_each(|f| self.config.add_setup_closure(f)),
+                Err(error) => {
+                    self.error = Some(error);
+                    return;
+                }
             }
             self.started = true;
             #[cfg(all(target_arch = "wasm32", feature = "web-control"))]
@@ -755,7 +736,7 @@ impl App<'_> {
     }
 }
 
-impl ApplicationHandler<UserEvent> for App<'_> {
+impl ApplicationHandler<UserEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.error.is_some() {
             event_loop.exit();
@@ -1364,13 +1345,13 @@ impl CaughtPanic {
 
 /// The [`App`] as winit sees it: each callback runs through
 /// [`CaughtPanic`].
-struct Guarded<'a, 's> {
-    app: &'a mut App<'s>,
+struct Guarded<'a> {
+    app: &'a mut App,
     panic: CaughtPanic,
 }
 
-impl Guarded<'_, '_> {
-    fn call(&mut self, event_loop: &ActiveEventLoop, callback: impl FnOnce(&mut App<'_>)) {
+impl Guarded<'_> {
+    fn call(&mut self, event_loop: &ActiveEventLoop, callback: impl FnOnce(&mut App)) {
         let app = &mut *self.app;
         if self.panic.call(|| callback(app)) {
             // iOS ignores `exit`: an app may not quit itself. The panic's
@@ -1386,7 +1367,7 @@ impl Guarded<'_, '_> {
     }
 }
 
-impl ApplicationHandler<UserEvent> for Guarded<'_, '_> {
+impl ApplicationHandler<UserEvent> for Guarded<'_> {
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: winit::event::StartCause) {
         self.call(event_loop, |app| app.new_events(event_loop, cause));
     }

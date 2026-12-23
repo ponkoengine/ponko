@@ -224,7 +224,7 @@ pub struct FrameGenerationStats {
 ///     assert_eq!((stats.sprites, stats.draw_calls), (0, 0));
 ///     assert_eq!(stats.gpu_ms, None);
 /// }
-/// # Game::new("t", 1, 1).system(check).run_headless(1, |_| {});
+/// # Game::new("t", 1, 1).system(check).run_headless(1);
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 #[non_exhaustive]
@@ -304,7 +304,7 @@ pub struct RenderStats {
 ///         println!("instance batches hit a device limit: {b:?}");
 ///     }
 /// }
-/// # Game::new("t", 1, 1).system(report).run_headless(1, |_| {});
+/// # Game::new("t", 1, 1).system(report).run_headless(1);
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]

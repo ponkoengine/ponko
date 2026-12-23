@@ -24,9 +24,11 @@ fn record_tick(ctx: &mut Ctx) {
 
 #[test]
 fn runs_the_requested_number_of_ticks() {
-    let world = Game::new("t", 800, 600).sim_system(record_tick).run_headless(5, |ctx| {
-        ctx.world.insert_resource(Ticks(Vec::new()));
-    });
+    let world = Game::new("t", 800, 600)
+        .sim_system(record_tick)
+        .run_headless_with(5, |ctx| {
+            ctx.world.insert_resource(Ticks(Vec::new()));
+        });
     assert_eq!(world.resource::<Ticks>().0, [0, 1, 2, 3, 4]);
 }
 
@@ -35,7 +37,7 @@ fn dt_is_the_fixed_step() {
     let mut world = Game::new("t", 800, 600)
         .fixed_hz(100)
         .sim_system(fall)
-        .run_headless(100, |ctx| {
+        .run_headless_with(100, |ctx| {
             ctx.world.spawn((Pos(50.0),));
         });
     let y = world.query::<&Pos>().iter().next().unwrap().0;
@@ -52,7 +54,7 @@ fn sim_time_counts_ticks() {
     let world = Game::new("t", 1, 1)
         .fixed_hz(50)
         .sim_system(see)
-        .run_headless(50, |ctx| {
+        .run_headless_with(50, |ctx| {
             ctx.world.insert_resource(Seen(0.0));
         });
     // The last tick sees 49 completed ticks.
@@ -67,9 +69,11 @@ fn quit_stops_early() {
             ctx.quit();
         }
     }
-    let world = Game::new("t", 1, 1).sim_system(quit_at_3).run_headless(1000, |ctx| {
-        ctx.world.insert_resource(Ticks(Vec::new()));
-    });
+    let world = Game::new("t", 1, 1)
+        .sim_system(quit_at_3)
+        .run_headless_with(1000, |ctx| {
+            ctx.world.insert_resource(Ticks(Vec::new()));
+        });
     assert_eq!(world.resource::<Ticks>().0, [0, 1, 2, 3]);
 }
 
@@ -79,7 +83,7 @@ fn frame_systems_and_setup_closure_do_not_run() {
     fn frame(_: &mut Ctx) {
         FRAME_RUNS.fetch_add(1, Ordering::Relaxed);
     }
-    Game::new("t", 1, 1).system(frame).run_headless(10, |_| {
+    Game::new("t", 1, 1).system(frame).run_headless_with(10, |_| {
         |_: &mut Ctx| {
             FRAME_RUNS.fetch_add(1, Ordering::Relaxed);
         }
@@ -94,7 +98,7 @@ fn commands_from_setup_and_systems_apply() {
     fn spawn_one(ctx: &mut Ctx) {
         ctx.commands.spawn((Pos(0.0),));
     }
-    let world = Game::new("t", 1, 1).sim_system(spawn_one).run_headless(7, |ctx| {
+    let world = Game::new("t", 1, 1).sim_system(spawn_one).run_headless_with(7, |ctx| {
         ctx.commands.spawn((Spawner,));
     });
     assert_eq!(world.len(), 8);
@@ -102,7 +106,7 @@ fn commands_from_setup_and_systems_apply() {
 
 #[test]
 fn textures_load_without_a_gpu() {
-    let world = Game::new("t", 1, 1).run_headless(1, |ctx| {
+    let world = Game::new("t", 1, 1).run_headless_with(1, |ctx| {
         let crab = ctx.gfx.load_texture("crab.png");
         assert!(crab.width() > 0 && crab.height() > 0);
         let made = ctx.gfx.create_texture(2, 3, &[255; 24]);
@@ -116,7 +120,7 @@ fn textures_load_without_a_gpu() {
 #[test]
 fn sim_speed_rejects_negative() {
     let result = std::panic::catch_unwind(|| {
-        Game::new("t", 1, 1).run_headless(0, |ctx| ctx.time.set_speed(-1.0));
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| ctx.time.set_speed(-1.0));
     });
     assert!(result.is_err());
 }
@@ -139,7 +143,7 @@ fn every_n_systems_run_every_nth_tick_with_n_steps_of_dt() {
         .fixed_hz(60)
         .add(Phase::AfterPhysics, logger("slow").every(4))
         .sim_system(logger("fast"))
-        .run_headless(12, |ctx| ctx.world.insert_resource(Log::default()));
+        .run_headless_with(12, |ctx| ctx.world.insert_resource(Log::default()));
     let log = &world.resource::<Log>().0;
     let slow: Vec<u64> = log.iter().filter(|l| l.0 == "slow").map(|l| l.1).collect();
     assert_eq!(slow, [0, 4, 8]);
@@ -156,7 +160,7 @@ fn systems_with_the_same_interval_run_on_different_ticks() {
         .add(Phase::AfterPhysics, logger("a").every(3))
         .add(Phase::AfterPhysics, logger("b").every(3))
         .add(Phase::AfterPhysics, logger("c").every(3))
-        .run_headless(6, |ctx| ctx.world.insert_resource(Log::default()));
+        .run_headless_with(6, |ctx| ctx.world.insert_resource(Log::default()));
     let ticks = |n| -> Vec<u64> {
         world
             .resource::<Log>()
@@ -192,7 +196,7 @@ fn take_turns(ctx: &mut Ctx) {
 
 #[test]
 fn each_entity_takes_one_turn_per_interval() {
-    let mut world = Game::new("t", 1, 1).sim_system(take_turns).run_headless(5, |ctx| {
+    let mut world = Game::new("t", 1, 1).sim_system(take_turns).run_headless_with(5, |ctx| {
         ctx.world.spawn_batch((0..1003).map(|_| (Turned(0),)));
     });
     assert!(world.query::<&Turned>().iter().all(|t| t.0 == 1));
@@ -201,7 +205,7 @@ fn each_entity_takes_one_turn_per_interval() {
 #[test]
 #[should_panic(expected = "`every` must be at least 1")]
 fn turns_of_zero_panics() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.time.turns(0);
     });
 }
@@ -210,7 +214,7 @@ fn turns_of_zero_panics() {
 
 #[test]
 fn update_texture_works_headless() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let tex = ctx.gfx.create_texture(2, 2, &[0; 16]);
         ctx.gfx.update_texture(tex, &[255; 16]);
     });
@@ -219,7 +223,7 @@ fn update_texture_works_headless() {
 #[test]
 #[should_panic(expected = "a 2 x 2 texture needs 16 bytes of RGBA, got 4")]
 fn update_texture_checks_the_size() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let tex = ctx.gfx.create_texture(2, 2, &[0; 16]);
         ctx.gfx.update_texture(tex, &[0; 4]);
     });
@@ -238,7 +242,7 @@ fn headless_runs_have_no_render_stats_or_screenshots() {
             assert!(ctx.gfx.gpu_capabilities().is_none(), "no GPU is opened headless");
             r.set(r.get() + 1);
         })
-        .run_headless(3, |_| {});
+        .run_headless(3);
     assert_eq!(ran.get(), 3);
     assert!(!path.exists(), "nothing to capture without a window");
 }
@@ -247,12 +251,12 @@ fn headless_runs_have_no_render_stats_or_screenshots() {
 #[test]
 #[should_panic(expected = "Game::run needs a window")]
 fn run_without_the_window_feature_says_to_use_run_headless() {
-    Game::new("no window", 320, 240).run(|_| {});
+    Game::new("no window", 320, 240).run();
 }
 
 #[test]
 fn loading_a_texture_twice_gives_the_same_handle() {
-    Game::new("cache", 1, 1).run_headless(0, |ctx| {
+    Game::new("cache", 1, 1).run_headless_with(0, |ctx| {
         let a = ctx.gfx.load_texture("crab.png");
         let b = ctx.gfx.load_texture("crab.png");
         assert_eq!(a, b);
@@ -271,7 +275,7 @@ fn headless_runs_without_a_control_endpoint_ignore_pause() {
         record_tick(ctx);
         ctx.time.pause();
     }
-    let world = Game::new("t", 1, 1).sim_system(pause).run_headless(5, |ctx| {
+    let world = Game::new("t", 1, 1).sim_system(pause).run_headless_with(5, |ctx| {
         ctx.world.insert_resource(Ticks(Vec::new()));
         ctx.time.pause();
     });

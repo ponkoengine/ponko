@@ -162,7 +162,7 @@ impl Physics {
     ///         ctx.world.insert_resource(hit);
     ///     }
     /// }
-    /// let world = Game::new("t", 1, 1).physics(Vec2::ZERO).sim_system(look_right).run_headless(2, |ctx| {
+    /// let world = Game::new("t", 1, 1).physics(Vec2::ZERO).sim_system(look_right).run_headless_with(2, |ctx| {
     ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(100.0, 0.0)), ponko::d2::RigidBody::fixed(), ponko::d2::Collider::circle(10.0)));
     /// });
     /// // Queries see bodies once they have been stepped: the second tick hits.
@@ -447,7 +447,7 @@ impl Physics {
     ///         ctx.world.insert_resource(near);
     ///     }
     /// }
-    /// let world = Game::new("t", 1, 1).physics(Vec2::ZERO).sim_system(nearest).run_headless(2, |ctx| {
+    /// let world = Game::new("t", 1, 1).physics(Vec2::ZERO).sim_system(nearest).run_headless_with(2, |ctx| {
     ///     ctx.world.spawn((ponko::d2::Transform::at(vec2(100.0, 0.0)), ponko::d2::RigidBody::fixed(), ponko::d2::Collider::circle(10.0)));
     /// });
     /// let near = world.resource::<ponko::d2::PointHit>();

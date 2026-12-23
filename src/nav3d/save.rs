@@ -292,7 +292,7 @@ impl NavMesh3D {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("nav", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("nav", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ponko::d3::NavMesh::load(ctx, "village.nav").err().unwrap();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });

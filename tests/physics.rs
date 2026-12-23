@@ -27,7 +27,7 @@ fn position(world: &mut World, e: Entity) -> Vec2 {
 #[test]
 fn a_falling_ball_comes_to_rest_on_the_ground() {
     let mut ball_entity = None;
-    let mut world = Game::new("t", 1, 1).physics(GRAVITY).run_headless(180, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics(GRAVITY).run_headless_with(180, |ctx| {
         ball_entity = Some(ctx.world.spawn(ball(vec2(0.0, 0.0))));
         ctx.world.spawn(ground(vec2(0.0, 200.0)));
     });
@@ -48,7 +48,7 @@ fn moving_the_transform_teleports_the_body() {
                     .for_each(|t| t.position = vec2(500.0, 7.0));
             }
         })
-        .run_headless(10, |ctx| {
+        .run_headless_with(10, |ctx| {
             ctx.world.spawn(ball(vec2(0.0, 0.0)));
         });
     let p = world.query::<&Transform2D>().iter().next().unwrap().position;
@@ -57,7 +57,7 @@ fn moving_the_transform_teleports_the_body() {
 
 #[test]
 fn velocity_sets_and_reports_speed() {
-    let mut world = Game::new("t", 1, 1).physics(Vec2::ZERO).run_headless(60, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics(Vec2::ZERO).run_headless_with(60, |ctx| {
         let (t, r, c) = ball(vec2(0.0, 0.0));
         ctx.world.spawn((t, r, c, Velocity::linear(vec2(120.0, 0.0))));
     });
@@ -73,7 +73,7 @@ fn velocity_sets_and_reports_speed() {
 
 #[test]
 fn bodies_without_a_velocity_component_keep_their_speed() {
-    let mut world = Game::new("t", 1, 1).physics(GRAVITY).run_headless(60, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics(GRAVITY).run_headless_with(60, |ctx| {
         ctx.world.spawn(ball(vec2(0.0, 0.0)));
     });
     let y = world.query::<&Transform2D>().iter().next().unwrap().position.y;
@@ -103,7 +103,7 @@ fn body_counts_follow_the_world() {
         })
         .physics(Vec2::ZERO)
         .sim_system(move |ctx: &mut Ctx| seen.borrow_mut().push(ctx.physics.body_count()))
-        .run_headless(4, |ctx| {
+        .run_headless_with(4, |ctx| {
             for x in 0..3 {
                 ctx.world.spawn(ball(vec2(x as f32 * 100.0, 0.0)));
             }
@@ -126,7 +126,7 @@ fn collisions_and_sensor_overlaps_arrive_as_events() {
             }
             ctx.world.resource_mut::<Seen>().0.extend(seen);
         })
-        .run_headless(120, |ctx| {
+        .run_headless_with(120, |ctx| {
             ctx.world.insert_resource(Seen::default());
             ids.0 = Some(ctx.world.spawn(ball(vec2(0.0, 0.0))));
             ids.1 = Some(ctx.world.spawn((
@@ -180,7 +180,7 @@ fn rays_and_overlap_queries_find_entities() {
                 ctx.world.insert_resource(found);
             }
         })
-        .run_headless(2, |ctx| {
+        .run_headless_with(2, |ctx| {
             wall = Some(ctx.world.spawn((
                 Transform2D::at(vec2(100.0, 0.0)),
                 RigidBody::fixed(),
@@ -224,7 +224,7 @@ fn impulses_push_dynamic_bodies() {
                 assert!(ctx.physics.apply_impulse(e, vec2(mass * 60.0, 0.0)));
             }
         })
-        .run_headless(61, |ctx| {
+        .run_headless_with(61, |ctx| {
             ctx.world.spawn(ball(vec2(0.0, 0.0)));
         });
     let x = world.query::<&Transform2D>().iter().next().unwrap().position.x;
@@ -232,7 +232,7 @@ fn impulses_push_dynamic_bodies() {
 }
 
 fn pile(seed_offset: f32) -> Vec<(Vec2, f32)> {
-    let mut world = Game::new("t", 1, 1).physics(GRAVITY).run_headless(240, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics(GRAVITY).run_headless_with(240, |ctx| {
         ctx.world.spawn(ground(vec2(0.0, 300.0)));
         for i in 0..40 {
             let x = (i % 8) as f32 * 19.0 - 70.0 + seed_offset;
@@ -260,7 +260,7 @@ fn the_same_start_gives_the_same_pile() {
 
 #[test]
 fn physics_components_are_reflected() {
-    let mut world = Game::new("t", 1, 1).physics(Vec2::ZERO).run_headless(1, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics(Vec2::ZERO).run_headless_with(1, |ctx| {
         let (t, r, c) = ball(vec2(1.0, 2.0));
         ctx.world.spawn((t, r, c, Velocity::default()));
     });
@@ -294,7 +294,7 @@ fn changing_a_collider_rebuilds_it() {
                     });
             }
         })
-        .run_headless(120, |ctx| {
+        .run_headless_with(120, |ctx| {
             ctx.world.spawn(ball(vec2(0.0, 150.0)));
             ctx.world.spawn(ground(vec2(0.0, 200.0)));
         });
@@ -314,7 +314,7 @@ fn wedge() -> Collider {
 #[test]
 fn a_falling_polygon_comes_to_rest_on_its_flat_side() {
     let mut piece = None;
-    let world = Game::new("t", 1, 1).physics(GRAVITY).run_headless(240, |ctx| {
+    let world = Game::new("t", 1, 1).physics(GRAVITY).run_headless_with(240, |ctx| {
         piece = Some(
             ctx.world
                 .spawn((Transform2D::at(vec2(0.0, 0.0)), RigidBody::dynamic(), wedge())),
@@ -340,7 +340,7 @@ fn polygons_survive_save_and_load() {
 
 #[test]
 fn a_loaded_polygon_without_area_does_not_stop_the_game() {
-    let mut world = Game::new("t", 1, 1).physics(GRAVITY).run_headless(3, |ctx| {
+    let mut world = Game::new("t", 1, 1).physics(GRAVITY).run_headless_with(3, |ctx| {
         ctx.world
             .spawn((Transform2D::at(vec2(5.0, 0.0)), wedge(), RigidBody::dynamic()));
         let mut save = ctx.world.save().unwrap();
@@ -405,7 +405,7 @@ fn pausing_physics_holds_bodies_while_sim_systems_keep_running() {
             );
             ctx.world.resource_mut::<Heights>().0.push(y);
         })
-        .run_headless(60, |ctx| {
+        .run_headless_with(60, |ctx| {
             ctx.world.insert_resource(0_u64);
             ctx.world.insert_resource(Heights(Vec::new()));
             entity = Some(ctx.world.spawn(ball(vec2(0.0, 0.0))));
@@ -421,7 +421,7 @@ fn pausing_physics_holds_bodies_while_sim_systems_keep_running() {
 
     // Twenty held ticks change nothing else: the ball ends where an
     // unpaused run puts it twenty ticks earlier.
-    let mut unpaused = Game::new("t", 1, 1).physics(GRAVITY).run_headless(40, |ctx| {
+    let mut unpaused = Game::new("t", 1, 1).physics(GRAVITY).run_headless_with(40, |ctx| {
         ctx.world.spawn(ball(vec2(0.0, 0.0)));
     });
     let mut world = world;
@@ -441,7 +441,7 @@ fn no_collision_events_arrive_while_physics_is_paused() {
                 let started = ctx.events.read::<CollisionStarted>().len() as u32;
                 *ctx.world.resource_mut::<u32>() += started;
             })
-            .run_headless(30, |ctx| {
+            .run_headless_with(30, |ctx| {
                 ctx.world.insert_resource(0_u32);
                 ctx.physics.set_paused(paused);
                 entity = Some(ctx.world.spawn(ball(vec2(0.0, 185.0))));
@@ -487,7 +487,7 @@ fn a_sensor_hears_every_body_leave_and_no_setting_change() {
                 started.extend(ctx.events.read::<CollisionStarted>().iter().map(|c| (c.a, c.b)));
                 stopped.extend(ctx.events.read::<CollisionStopped>().iter().map(|c| (c.a, c.b)));
             })
-            .run_headless(12, |ctx| {
+            .run_headless_with(12, |ctx| {
                 let zone = Collider::circle(100.0).sensor();
                 ctx.world.spawn((Transform2D::default(), RigidBody::fixed(), zone));
                 let ball = (Transform2D::default(), RigidBody::dynamic(), Collider::circle(5.0));

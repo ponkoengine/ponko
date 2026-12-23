@@ -19,7 +19,7 @@ const GOOD: &str = "fn surface(s: Surface) -> Surface {\n    var out = s;\n    o
 
 #[test]
 fn a_broken_shader_says_where_and_why_in_its_own_lines() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         let err = ctx.gfx.try_create_shader("red.wgsl", BROKEN).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Shader);
         assert!(err.message().starts_with("red.wgsl:3:12: error: "), "{err}");
@@ -41,7 +41,7 @@ fn a_broken_shader_says_where_and_why_in_its_own_lines() {
 
 #[test]
 fn good_shaders_are_listed_as_compiled() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx.create_shader("red.wgsl", GOOD);
         ctx.gfx
             .create_effect("fx", "fn effect(p: Pixel) -> vec3<f32> { return p.color; }");
@@ -54,7 +54,7 @@ fn good_shaders_are_listed_as_compiled() {
 
 #[test]
 fn broken_effects_and_compute_passes_have_diagnostics_too() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         assert!(
             ctx.gfx
                 .try_create_effect("fx.wgsl", "fn effect(p: Pixel) -> vec4<f32> {\n  return nope;\n}")
@@ -75,7 +75,7 @@ fn broken_effects_and_compute_passes_have_diagnostics_too() {
 
 #[test]
 fn a_hook_with_the_wrong_signature_is_reported_in_the_engines_code() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         // Effects return the new color as `vec3<f32>`; the engine's entry
         // point that calls this one is what breaks.
         let err = ctx
@@ -122,7 +122,7 @@ fn a_failed_reload_keeps_the_old_shader_and_a_fix_reloads() {
                 common::reload::rewrite(&file, text);
             }
         })
-        .run_headless(6, move |ctx| {
+        .run_headless_with(6, move |ctx| {
             let shader = ctx.gfx.load_shader(&name);
             ctx.gfx.create_material(MaterialDesc::default().with_shader(shader));
         });
@@ -185,7 +185,7 @@ fn shader_files_that_fail_at_first_load_are_watched_and_a_fix_loads_them() {
                 common::reload::rewrite(path, text);
             }
         })
-        .run_headless(6, move |ctx| {
+        .run_headless_with(6, move |ctx| {
             let shader = ctx.gfx.load_shader(&names[0]);
             assert_eq!(ctx.gfx.load_shader(&names[0]), shader, "loading again: the same handle");
             ctx.gfx.create_material(MaterialDesc::default().with_shader(shader));
@@ -224,14 +224,16 @@ fn without_hot_reload_a_shader_file_that_fails_is_an_error() {
     let path = dir.join("m.wgsl");
     std::fs::write(&path, BROKEN).unwrap();
     let name = path.to_str().unwrap().to_string();
-    Game::new("shader", 1, 1).hot_reload(false).run_headless(0, move |ctx| {
-        let err = ctx.gfx.try_load_shader(&name).unwrap_err();
-        assert_eq!(err.kind(), ErrorKind::Shader);
-        assert_eq!(err.path(), Some(name.as_str()));
-        assert!(err.message().contains(":3:12: error: "), "{err}");
-        assert_eq!(ctx.gfx.shader_status()[0].outcome, ShaderOutcome::Failed);
-        assert_eq!(ctx.live_counts().shaders, 0, "no handle was made");
-    });
+    Game::new("shader", 1, 1)
+        .hot_reload(false)
+        .run_headless_with(0, move |ctx| {
+            let err = ctx.gfx.try_load_shader(&name).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::Shader);
+            assert_eq!(err.path(), Some(name.as_str()));
+            assert!(err.message().contains(":3:12: error: "), "{err}");
+            assert_eq!(ctx.gfx.shader_status()[0].outcome, ShaderOutcome::Failed);
+            assert_eq!(ctx.live_counts().shaders, 0, "no handle was made");
+        });
 }
 
 // ANCHOR: shader_errors
@@ -251,7 +253,7 @@ fn report_shader_errors(ctx: &Ctx) -> usize {
 
 #[test]
 fn the_guide_reports_the_shader_that_failed() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx.create_shader("tint.wgsl", GOOD);
         assert!(ctx.gfx.try_create_shader("water.wgsl", BROKEN).is_err());
         assert_eq!(report_shader_errors(ctx), 1);

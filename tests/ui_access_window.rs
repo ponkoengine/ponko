@@ -68,7 +68,7 @@ mod window {
         let dir = std::env::temp_dir().join(format!("ponko-access-window-{}", std::process::id()));
         // A first, headless run saves the window far off the screen; the
         // real run restores that, so its window is made there.
-        Game::new(TITLE, 520, 460).data_dir(&dir).run_headless(0, |ctx| {
+        Game::new(TITLE, 520, 460).data_dir(&dir).run_headless_with(0, |ctx| {
             ctx.window.set_position(OFFSCREEN).unwrap();
             ctx.window.save_settings(&mut ctx.storage).unwrap();
         });

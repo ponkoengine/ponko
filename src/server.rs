@@ -37,7 +37,7 @@
 //! // A server that stops by itself after 30 ticks (half a second).
 //! let world = Game::new("server", 1, 1)
 //!     .fixed_hz(60)
-//!     .run_server(ServerConfig::new().max_ticks(30).signals(false), |_| {});
+//!     .run_server(ServerConfig::new().max_ticks(30).signals(false));
 //! assert_eq!(world.resource::<ServerStatus>().tick, 30);
 //! ```
 //!
@@ -186,7 +186,7 @@ impl ServerConfig {
     /// let config = ServerConfig::new().signals(false);
     /// let stop = config.stop_handle();
     /// stop.stop(); // before the run: it stops after setup, with no tick
-    /// let world = Game::new("server", 1, 1).run_server(config, |_| {});
+    /// let world = Game::new("server", 1, 1).run_server(config);
     /// assert_eq!(world.resource::<ponko::server::ServerStatus>().tick, 0);
     /// ```
     pub fn stop_handle(&self) -> StopHandle {

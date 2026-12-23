@@ -68,7 +68,7 @@ impl Audio {
     /// ```
     /// use ponko::prelude::*;
     /// use ponko::audio::AudioSessionCategory;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     // Let the player's music play on under the game's sounds.
     ///     ctx.audio.set_session_category(AudioSessionCategory::Ambient).unwrap();
     ///     assert_eq!(ctx.audio.session_category(), AudioSessionCategory::Ambient);
@@ -96,7 +96,7 @@ impl Audio {
     ///
     /// ```
     /// use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     assert!(!ctx.audio.plays_while_hidden());
     ///     ctx.audio.set_play_while_hidden(true);
     ///     assert!(ctx.audio.plays_while_hidden());

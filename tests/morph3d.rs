@@ -63,7 +63,7 @@ fn morph(ctx: &mut Ctx) {
 
 #[test]
 fn a_named_morph_target_is_weighted_on_a_model() {
-    let mut world = Game::new("morph", 1, 1).run_headless(0, morph);
+    let mut world = Game::new("morph", 1, 1).run_headless_with(0, morph);
     let mut panels = 0;
     world
         .query::<(&Model, &ponko::anim::MorphWeights)>()
@@ -152,7 +152,7 @@ fn morphs_blend_in_trees_crossfades_and_masked_additive_layers() {
 }
 #[test]
 fn automatic_morph_only_animation_writes_components_and_attachments_without_drift() {
-    Game::new("morph", 1, 1).run_headless(0, |ctx| {
+    Game::new("morph", 1, 1).run_headless_with(0, |ctx| {
         let mut mesh = MeshData::plane(1.);
         mesh.morph_targets.push(MorphTarget::new("smile", vec![Vec3::Y; 4]));
         mesh.morph_targets.push(MorphTarget::new("other", vec![Vec3::X; 4]));

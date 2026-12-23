@@ -193,7 +193,7 @@ fn peer(net: Net, plan: Plan, server: bool, done: Arc<AtomicUsize>, clients: usi
                     ctx.quit();
                 }
             })
-            .run_headless(u64::MAX, setup);
+            .run_headless_with(u64::MAX, setup);
         let _ = world;
         let mut s = seen.lock().unwrap().clone();
         if s.hash.is_none() && s.error.is_none() {
@@ -495,12 +495,12 @@ fn a_dedicated_server_runs_headless_under_run_server() {
                 record.lock().unwrap().push(ponko::reflect::world_hash(&ctx.world));
             }
         })
+        .setup(setup)
         .run_server(
             ServerConfig::new()
                 .max_ticks(150)
                 .signals(false)
                 .log_format(ponko::server::LogFormat::Off),
-            setup,
         );
     assert_eq!(world.resource::<ServerStatus>().tick, 150);
     let server_hash = hashes.lock().unwrap()[0];
@@ -583,7 +583,7 @@ fn commands_larger_than_a_packet_run_whole_in_the_same_tick_on_every_peer() {
                             ctx.quit();
                         }
                     })
-                    .run_headless(u64::MAX, |_| {});
+                    .run_headless(u64::MAX);
                 if i > 0 {
                     done.fetch_add(1, Ordering::SeqCst);
                 }

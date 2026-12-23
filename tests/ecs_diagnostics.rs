@@ -34,7 +34,7 @@ fn diagnose(game: Game, ticks: u64, setup: impl FnOnce(&mut Ctx) + 'static) -> E
         .add(Phase::SimLast, move |ctx: &mut Ctx| {
             *sink.borrow_mut() = Some(ctx.ecs_diagnostics());
         })
-        .run_headless(ticks, setup);
+        .run_headless_with(ticks, setup);
     out.take().expect("the SimLast system ran")
 }
 

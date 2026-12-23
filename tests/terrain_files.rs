@@ -54,7 +54,7 @@ fn game() -> Game {
 
 #[test]
 fn a_prefab_naming_a_terrain_file_spawns_with_its_tile_where_it_is_placed() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         assets(ctx);
         let e = ctx.spawn_prefab("prefabs/flat.json", vec3(10.0, 0.0, -4.0)).unwrap();
         let tile = *ctx
@@ -71,7 +71,7 @@ fn a_prefab_naming_a_terrain_file_spawns_with_its_tile_where_it_is_placed() {
 
 #[test]
 fn a_prefab_naming_a_missing_terrain_file_is_an_error_naming_it_and_spawns_nothing() {
-    game().run_headless(0, |ctx| {
+    game().run_headless_with(0, |ctx| {
         assets(ctx);
         let before = ctx.world.len();
         let err = ctx.spawn_prefab("prefabs/lost.json", Vec3::ZERO).unwrap_err();
@@ -100,7 +100,7 @@ fn an_entity_spawned_from_json_while_the_game_runs_gets_its_tile_and_a_missing_f
                 }
             }
         })
-        .run_headless(2, |_| {});
+        .run_headless(2);
     let [found, lost] = spawned.borrow()[..] else {
         panic!("two spawned")
     };
@@ -157,7 +157,7 @@ fn a_moved_terrain_tile_is_solid_where_it_is_drawn_and_not_where_it_was() {
                 _ => {}
             }
         })
-        .run_headless(5, |_| {});
+        .run_headless(5);
     let hits = hits.borrow();
     let near = |h: Option<f32>| h.is_some_and(|y| (y - 2.0).abs() < 0.01);
     assert!(near(hits[0].0) && hits[0].1.is_none(), "before the move: {:?}", hits[0]);

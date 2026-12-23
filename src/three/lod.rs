@@ -419,7 +419,7 @@ impl LodGroup {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let group = ponko::render::LodGroup::new(2.0, vec![]);
     ///     ctx.scene3d.camera.position = vec3(0.0, 0.0, 10.0);
     ///     ctx.scene3d.camera.look_at(Vec3::ZERO);
@@ -479,7 +479,7 @@ impl LodGroup {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let group = ponko::render::LodGroup::new(2.0, vec![ponko::render::LodLevel::new(0.1, vec![])]);
     ///     // The camera starts 8 m from the origin, looking at it.
     ///     let pick = group.pick_for(&ponko::d3::Transform::default(), &ctx.scene3d.camera, &ctx.scene3d.lod);

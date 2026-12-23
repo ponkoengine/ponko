@@ -32,7 +32,7 @@ use ponko_ecs::{Component, Entity, With};
 /// use ponko::d2::FollowCamera;
 ///
 /// let mut game = Game::new("Platformer", 640, 360).headless_frames(true);
-/// let world = game.run_headless(2, |ctx| {
+/// let world = game.run_headless_with(2, |ctx| {
 ///     ctx.world.insert_resource(FollowCamera::default());
 ///     ctx.world.spawn((d2::Transform::at(vec2(500.0, 200.0)), CameraTarget));
 /// });

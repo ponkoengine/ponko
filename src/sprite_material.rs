@@ -178,7 +178,7 @@ impl SpriteMaterialDesc {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::render::SpriteMaterialDesc;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let wobble = ctx.gfx.create_sprite_shader("wobble", "fn fragment(p: SpritePixel) -> vec4<f32> { return p.color; }");
     ///     let desc = SpriteMaterialDesc::new(wobble);
     ///     assert_eq!(desc.shader, Some(wobble));
@@ -219,7 +219,7 @@ impl SpriteMaterialDesc {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let noise = ctx.gfx.create_texture(1, 1, &[128; 4]);
     ///     let desc = ponko::render::SpriteMaterialDesc::default().with_texture(1, noise);
     ///     assert_eq!(desc.textures, [None, Some(noise)]);
@@ -323,7 +323,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_load_sprite_shader("shaders/missing.wgsl").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::NotFound);
     /// });
@@ -361,7 +361,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let flash = ctx.gfx.create_sprite_shader("flash", "
     ///         fn fragment(p: SpritePixel) -> vec4<f32> {
     ///             return vec4<f32>(mix(p.color.rgb, vec3<f32>(1.0), material.params[0].x), p.color.a);
@@ -387,7 +387,7 @@ impl Graphics {
     ///
     /// ```
     /// # use ponko::prelude::*;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let err = ctx.gfx.try_create_sprite_shader("broken", "fn fragment(p: SpritePixel) -> vec4<f32> { return 1.0; }").unwrap_err();
     ///     assert_eq!(err.kind(), ErrorKind::Shader);
     /// });
@@ -456,7 +456,7 @@ impl Graphics {
     /// ```
     /// # use ponko::prelude::*;
     /// # use ponko::render::SpriteMaterialDesc;
-    /// Game::new("t", 1, 1).run_headless(0, |ctx| {
+    /// Game::new("t", 1, 1).run_headless_with(0, |ctx| {
     ///     let tint = ctx.gfx.create_sprite_shader("tint", "
     ///         fn fragment(p: SpritePixel) -> vec4<f32> { return p.color * material.params[0]; }");
     ///     let red = ctx.gfx.create_sprite_material(SpriteMaterialDesc::new(tint).with_param(0, vec4(1.0, 0.0, 0.0, 1.0)));

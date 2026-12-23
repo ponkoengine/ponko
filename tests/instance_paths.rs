@@ -42,7 +42,7 @@ fn run(frames: u64, mut each: impl FnMut(&mut Ctx, InstanceBatch, u32) + 'static
             each(ctx, batch, frame);
             frame += 1;
         })
-        .run_headless(frames, |ctx| {
+        .run_headless_with(frames, |ctx| {
             let mesh = cube(ctx);
             let batch = ctx.gfx.create_path_batch(
                 mesh,
@@ -102,7 +102,7 @@ fn a_time_scale_speeds_the_clock_and_pausing_stops_it() {
 
 #[test]
 fn setting_the_clock_places_every_instance_then() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         let mesh = cube(ctx);
         let motion = [
             PathMotion::new(0, 0.0, 10.0),
@@ -132,7 +132,7 @@ fn setting_the_clock_places_every_instance_then() {
 
 #[test]
 fn a_changed_motion_goes_on_from_where_it_is() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         let mesh = cube(ctx);
         let motion = vec![PathMotion::new(0, 0.0, 10.0); 300];
         let cars = ctx
@@ -162,7 +162,7 @@ fn a_changed_motion_goes_on_from_where_it_is() {
 
 #[test]
 fn new_paths_keep_each_instances_motion() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         let mesh = cube(ctx);
         let boats = ctx.gfx.create_path_batch(
             mesh,
@@ -180,7 +180,7 @@ fn new_paths_keep_each_instances_motion() {
 
 #[test]
 fn smooth_closed_paths_bring_instances_round_again() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         let mesh = cube(ctx);
         let ring = InstancePath::smooth(vec![
             vec3(10.0, 0.0, 0.0),
@@ -211,7 +211,7 @@ fn smooth_closed_paths_bring_instances_round_again() {
 
 #[test]
 fn only_path_batches_take_paths_and_they_refuse_transforms() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         let mesh = cube(ctx);
         let still = ctx
             .gfx
@@ -243,7 +243,7 @@ fn only_path_batches_take_paths_and_they_refuse_transforms() {
 
 #[test]
 fn a_hundred_thousand_instances_on_a_thousand_paths() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         let mesh = cube(ctx);
         let paths: Vec<InstancePath> = (0..1000)
             .map(|i| {
@@ -266,7 +266,7 @@ fn a_hundred_thousand_instances_on_a_thousand_paths() {
 #[test]
 #[should_panic(expected = "instance path motion: path 2 of 1; give an index of one of the batch's paths")]
 fn a_motion_on_a_path_the_batch_lacks_is_refused() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         let mesh = cube(ctx);
         ctx.gfx.create_path_batch(
             mesh,
@@ -281,7 +281,7 @@ fn a_motion_on_a_path_the_batch_lacks_is_refused() {
 #[test]
 #[should_panic(expected = "instance path motion: offset, speed, lane, bob and bank must be finite")]
 fn a_motion_that_is_not_finite_is_refused() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         let mesh = cube(ctx);
         ctx.gfx.create_path_batch(
             mesh,
@@ -296,7 +296,7 @@ fn a_motion_that_is_not_finite_is_refused() {
 #[test]
 #[should_panic(expected = "instance path 0 has no points; give each path at least one")]
 fn a_path_without_points_is_refused() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         let mesh = cube(ctx);
         ctx.gfx
             .create_path_batch(mesh, &[InstancePath::polyline(vec![])], &[], &[], Default::default());
@@ -306,7 +306,7 @@ fn a_path_without_points_is_refused() {
 #[test]
 #[should_panic(expected = "set_instance_paths: an instance follows path 1, but 1 paths were given")]
 fn new_paths_must_cover_every_instances_path() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         let mesh = cube(ctx);
         let batch = ctx.gfx.create_path_batch(
             mesh,
@@ -322,7 +322,7 @@ fn new_paths_must_cover_every_instances_path() {
 #[test]
 #[should_panic(expected = "set_instance_path_motion: first 1 + 1 is past the 1 instances")]
 fn motions_past_the_instances_are_refused() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         let mesh = cube(ctx);
         let batch = ctx.gfx.create_path_batch(
             mesh,
@@ -338,7 +338,7 @@ fn motions_past_the_instances_are_refused() {
 #[test]
 #[should_panic(expected = "set_instance_path_time: seconds must be finite")]
 fn a_clock_that_is_not_finite_is_refused() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         let mesh = cube(ctx);
         let batch = ctx.gfx.create_path_batch(mesh, &[road()], &[], &[], Default::default());
         ctx.gfx.set_instance_path_time(batch, f64::INFINITY);
@@ -348,7 +348,7 @@ fn a_clock_that_is_not_finite_is_refused() {
 #[test]
 #[should_panic(expected = "set_instance_path_time_scale: scale must be finite")]
 fn a_time_scale_that_is_not_finite_is_refused() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         let mesh = cube(ctx);
         let batch = ctx.gfx.create_path_batch(mesh, &[road()], &[], &[], Default::default());
         ctx.gfx.set_instance_path_time_scale(batch, f32::NAN);
@@ -393,7 +393,7 @@ fn levels(near: ponko::render::Mesh, far: ponko::render::Mesh) -> [ponko::render
 /// the levels change what is drawn, not where.
 #[test]
 fn a_path_batch_of_levels_places_its_instances_as_one_of_one_mesh() {
-    Game::new("paths", 1, 1).run_headless(3, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(3, |ctx| {
         let (near, far) = (cube(ctx), cube(ctx));
         let motion = [PathMotion::new(0, 10.0, 5.0), PathMotion::new(0, 60.0, -2.0)];
         let plain = ctx
@@ -420,7 +420,7 @@ fn a_path_batch_of_levels_places_its_instances_as_one_of_one_mesh() {
 #[test]
 #[should_panic(expected = "path batch: a level's mesh is freed or foreign; create live meshes in this game")]
 fn a_path_batch_of_a_freed_level_is_refused() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         let (near, far) = (cube(ctx), cube(ctx));
         ctx.gfx.free(far);
         ctx.gfx
@@ -431,7 +431,7 @@ fn a_path_batch_of_a_freed_level_is_refused() {
 #[test]
 #[should_panic(expected = "instance batch requires at least one level")]
 fn a_path_batch_of_no_levels_is_refused() {
-    Game::new("paths", 1, 1).run_headless(0, |ctx| {
+    Game::new("paths", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx
             .create_path_batch_levels(&[], &[road()], &[], &[], Default::default());
     });

@@ -74,13 +74,13 @@ fn session(mut ends: Vec<NetMessages>) {
             .messages(host)
             .sim_system(echo_host)
             .sim_system(pace)
-            .run_headless(10_000, |_| {});
+            .run_headless(10_000);
     });
     let world = Game::new("guest", 1, 1)
         .messages(guest)
         .sim_system(counting_guest)
         .sim_system(pace)
-        .run_headless(10_000, |ctx| ctx.world.insert_resource(Got::default()));
+        .run_headless_with(10_000, |ctx| ctx.world.insert_resource(Got::default()));
     assert_eq!(world.resource::<Got>().0, (0..20).collect::<Vec<_>>());
     hosting.join().expect("the host stopped when the guest left");
 }
@@ -118,7 +118,7 @@ fn the_endpoint_is_polled_while_lockstep_waits_for_inputs() {
         .lockstep(lockstep)
         .messages(guest_end)
         .sim_system(|ctx: &mut Ctx| *ctx.world.resource_mut::<u32>() += 1)
-        .run_headless(100, |ctx| ctx.world.insert_resource(0u32));
+        .run_headless_with(100, |ctx| ctx.world.insert_resource(0u32));
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     hosting.join().unwrap();
     assert_eq!(*world.resource::<u32>(), 0, "no tick ran: lockstep never connected");
@@ -144,7 +144,7 @@ fn ctx_net_is_offline_and_empty_by_default_and_still_reads_as_lockstep() {
                 *ctx.world.resource_mut::<u32>() += 1;
             }
         })
-        .run_headless(3, |ctx| ctx.world.insert_resource(0u32));
+        .run_headless_with(3, |ctx| ctx.world.insert_resource(0u32));
     assert_eq!(*world.resource::<u32>(), 2);
 }
 
@@ -165,7 +165,7 @@ fn an_endpoint_can_be_set_and_dropped_while_the_game_runs() {
                 *ctx.world.resource_mut::<u32>() += 1;
             }
         })
-        .run_headless(4, |ctx| ctx.world.insert_resource(0u32));
+        .run_headless_with(4, |ctx| ctx.world.insert_resource(0u32));
     assert_eq!(*world.resource::<u32>(), 2);
 }
 
@@ -233,7 +233,7 @@ fn unread_events_are_reported_as_a_message_error_and_cleared_once_drained() {
             }
         })
         .sim_system(pace)
-        .run_headless(20_000, |ctx| ctx.world.insert_resource(Seen::default()));
+        .run_headless_with(20_000, |ctx| ctx.world.insert_resource(Seen::default()));
     flood.join().unwrap();
     let seen = world.resource::<Seen>();
     assert!(seen.blocked, "the backlog was reported");
@@ -279,7 +279,7 @@ fn snapshots_and_interest_live_on_ctx_net() {
                 ctx.world.insert_resource(shown.value.position.x);
             }
         })
-        .run_headless(20, |_| {});
+        .run_headless(20);
     // Shown 100 ms (two snapshots) in the past.
     assert!((world.resource::<f32>() - 17.0).abs() < 0.01);
 }
@@ -305,7 +305,7 @@ fn an_endpoint_on_the_game_clock_counts_game_time_not_wall_time() {
                 ctx.world.insert_resource(tick);
             }
         })
-        .run_headless(700, |_| {});
+        .run_headless(700);
     let at = *world.resource::<u64>();
     assert!((595..=605).contains(&at), "timed out at tick {at}");
 }

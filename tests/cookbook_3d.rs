@@ -211,7 +211,7 @@ fn lay_puddles(ctx: &mut Ctx, ground: &Heightfield, corner: Vec2) -> Result<Enti
 
 #[test]
 fn the_puddle_sheet_is_made_over_the_ground_and_asks_for_the_map() {
-    let mut world = Game::new("puddles", 64, 64).run_headless(1, |ctx| {
+    let mut world = Game::new("puddles", 64, 64).run_headless_with(1, |ctx| {
         let mut dips = vec![2.0; 65 * 65];
         dips[32 * 65 + 32] = 0.0;
         let ground = Heightfield::new(&dips, 128.0);

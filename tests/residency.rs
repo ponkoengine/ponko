@@ -46,7 +46,7 @@ fn run(steps: Vec<Step>) {
             (steps.borrow_mut()[next])(ctx);
             next += 1;
         })
-        .run_headless(ticks, |_| {});
+        .run_headless(ticks);
 }
 
 /// A tick that asks for nothing: what was asked for in the tick before a
@@ -64,7 +64,7 @@ fn stats(ctx: &Ctx) -> ResidencyStats {
 fn house_bytes() -> u64 {
     let bytes = Rc::new(RefCell::new(0));
     let out = bytes.clone();
-    Game::new("size", 1, 1).run_headless(0, move |ctx| {
+    Game::new("size", 1, 1).run_headless_with(0, move |ctx| {
         ctx.gfx.resident_mesh("models/house.glb");
         *out.borrow_mut() = stats(ctx).resident_bytes;
     });
@@ -97,7 +97,7 @@ fn without_a_budget_nothing_is_evicted() {
 #[test]
 fn asking_again_returns_the_same_mesh_without_loading() {
     let path = houses("same", 1).remove(0);
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         let a = ctx.gfx.resident_mesh(&path);
         let b = ctx.gfx.resident_mesh(&path);
         assert_eq!(a, b);
@@ -428,7 +428,7 @@ fn meshes_loaded_directly_are_never_evicted() {
 fn a_resident_mesh_the_game_freed_loads_again() {
     let path = houses("freed", 1).remove(0);
     let b = house_bytes();
-    Game::new("t", 1, 1).run_headless(0, move |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, move |ctx| {
         let mesh = ctx.gfx.resident_mesh(&path);
         ctx.gfx.free(mesh);
         assert!(!ctx.gfx.is_resident(ResidencyKind::Mesh, &path));
@@ -466,7 +466,7 @@ fn eviction_is_the_same_every_run() {
                 }
                 i += 1;
             })
-            .run_headless(12, |_| {});
+            .run_headless(12);
         out.take()
     }
     let paths = houses("deterministic", 5);
@@ -480,7 +480,7 @@ fn eviction_is_the_same_every_run() {
 #[test]
 #[should_panic(expected = "not found in assets/")]
 fn a_missing_file_panics_with_the_loading_error() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.gfx.resident_mesh("models/nope.glb");
     });
 }

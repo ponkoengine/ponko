@@ -5,7 +5,7 @@ use ponko::reflect::JsonValue;
 
 use plugin_crate::{Pulse, PulsePlugin, SET_RATE, TOGGLE};
 
-fn game() -> ConfiguredGame {
+fn game() -> Game {
     Game::new("pulses", 1, 1).plugin(PulsePlugin).setup(|ctx| {
         ctx.world.spawn((Pulse::new(1.0),));
         ctx.world.spawn((Pulse::new(2.0),));
@@ -33,7 +33,7 @@ fn the_plugin_is_added_once() {
     let started = Game::new("twice", 1, 1)
         .plugin(PulsePlugin)
         .plugin(PulsePlugin)
-        .try_run_headless(0, |_| {});
+        .try_run_headless(0);
     let error = started.err().expect("adding it twice is an error");
     assert_eq!(error.kind(), ErrorKind::Invalid);
 }
@@ -43,7 +43,7 @@ fn tools_see_the_component_the_toggle_and_the_method() {
     Game::new("tools", 1, 1)
         .debug_draw(true)
         .plugin(PulsePlugin)
-        .run_headless(0, |ctx| {
+        .run_headless_with(0, |ctx| {
             let report: JsonValue =
                 ponko::reflect::json::from_str(&ctx.capabilities_json()).unwrap();
             let named = |list: &JsonValue, name: &str| {

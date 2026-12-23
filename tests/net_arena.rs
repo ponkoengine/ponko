@@ -67,7 +67,7 @@ fn take_turns(game: Game, turns: Arc<Turns>, me: usize) -> World {
                 after.wait(me);
             }
         })
-        .run_headless(TICKS, move |_| turns.wait(me))
+        .run_headless_with(TICKS, move |_| turns.wait(me))
 }
 // ANCHOR_END: take_turns
 

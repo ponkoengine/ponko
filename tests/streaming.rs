@@ -69,7 +69,7 @@ fn run(setup: impl FnOnce(&mut Ctx) + 'static, steps: Vec<Step>) {
             (steps.borrow_mut()[next])(ctx);
             next += 1;
         })
-        .run_headless(ticks, setup);
+        .run_headless_with(ticks, setup);
 }
 
 /// The texture's GPU resolution, from the diagnostics.
@@ -134,7 +134,7 @@ fn deterministic_uploads_change_states_in_the_same_frames_every_run() {
 
 #[test]
 fn stream_texture_returns_at_once_and_decodes_elsewhere() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(
             MemorySource::new("big")
                 .with("big.png", png(2048, 2048, 7))
@@ -269,7 +269,7 @@ fn the_texture_budget_drops_the_least_recently_used_to_its_stand_in() {
 
 #[test]
 fn textures_asked_for_in_the_same_tick_stay_and_the_overflow_is_reported() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets.add_source(images(3));
         ctx.gfx
             .set_residency_budget(ResidencyKind::Texture, Some(2 * bytes(256)));
@@ -422,7 +422,7 @@ fn run_frames(
             tick += 1;
             std::thread::sleep(pause);
         })
-        .run_headless(frames, setup);
+        .run_headless_with(frames, setup);
 }
 
 #[test]
@@ -519,7 +519,7 @@ fn a_texture_asked_for_every_frame_stays_while_shown_ones_keep_the_budget_over()
 
 #[test]
 fn a_missing_texture_fails_once_with_its_error() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         assert_eq!(ctx.gfx.stream_texture("nope.png"), None);
         ctx.finish_uploads();
         assert_eq!(
@@ -540,7 +540,7 @@ fn a_missing_texture_fails_once_with_its_error() {
 
 #[test]
 fn a_broken_texture_fails_with_a_decode_error() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         ctx.assets
             .add_source(MemorySource::new("m").with("bad.png", b"not a png".to_vec()));
         ctx.gfx.stream_texture("bad.png");
@@ -552,7 +552,7 @@ fn a_broken_texture_fails_with_a_decode_error() {
 
 #[test]
 fn a_freed_streamed_texture_is_forgotten_and_loads_afresh() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         setup_deterministic(ctx);
         ctx.gfx.stream_texture("t0.png");
         ctx.finish_uploads();
@@ -594,7 +594,7 @@ fn updating_a_streamed_texture_gives_it_full_resolution() {
 
 #[test]
 fn diagnostics_list_every_streamed_asset_with_its_state() {
-    Game::new("t", 1, 1).run_headless(0, |ctx| {
+    Game::new("t", 1, 1).run_headless_with(0, |ctx| {
         setup_deterministic(ctx);
         ctx.gfx.resident_texture("t1.png");
         ctx.gfx.stream_texture("t0.png");
@@ -659,7 +659,7 @@ fn hot_reload_gives_a_streamed_texture_the_edited_pixels_at_full_resolution() {
                 _ => {}
             }
         })
-        .run_headless(5, |_| {});
+        .run_headless(5);
     assert_eq!(*reloaded.borrow(), [3]);
 }
 
@@ -775,7 +775,7 @@ mod meshes {
 
     #[test]
     fn a_missing_mesh_fails_with_its_error() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             assert_eq!(ctx.gfx.stream_mesh("models/nope.glb"), None);
             ctx.finish_uploads();
             assert_eq!(
@@ -791,7 +791,7 @@ mod meshes {
 
     #[test]
     fn a_mesh_the_game_loaded_streams_at_once() {
-        Game::new("t", 1, 1).run_headless(0, |ctx| {
+        Game::new("t", 1, 1).run_headless_with(0, |ctx| {
             let house = ctx.gfx.load_mesh("models/house.glb");
             assert_eq!(ctx.gfx.stream_mesh("models/house.glb"), Some(house));
             assert_eq!(ctx.gfx.residency(ResidencyKind::Mesh).pinned, 1, "the game holds it");
@@ -911,7 +911,7 @@ fn the_guide_streaming_example_runs() {
             log.borrow_mut()
                 .push(ctx.gfx.asset_state(ResidencyKind::Texture, "cells/ground.png"));
         })
-        .run_headless(8, |ctx| {
+        .run_headless_with(8, |ctx| {
             ctx.assets
                 .add_source(MemorySource::new("cells").with("cells/ground.png", png(256, 256, 90)));
             ctx.gfx.set_deterministic_uploads(true);

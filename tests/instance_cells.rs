@@ -81,7 +81,7 @@ fn the_guides_trees_stream_in_and_out_as_the_camera_flies() {
             let mut most = seen.borrow_mut();
             *most = (*most).max(live);
         })
-        .run_headless(120, |_| {});
+        .run_headless(120);
     assert!(*most.borrow() > 20, "{} cells at most", most.borrow());
 }
 
@@ -143,7 +143,7 @@ fn instance_cells_stream_around_a_moving_focus_within_the_upload_budget() {
                 assert_eq!(ctx.gfx.upload_stats().pending, 0);
             }
         })
-        .run_headless(300, |_| {});
+        .run_headless(300);
     assert_eq!(*checked.borrow(), 300);
 }
 
@@ -173,7 +173,7 @@ fn run(steps: Vec<Step>) {
             (steps.borrow_mut()[next])(ctx);
             next += 1;
         })
-        .run_headless(ticks, |_| {});
+        .run_headless(ticks);
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn a_mesh_live_cells_draw_stays_under_a_residency_budget_and_goes_with_them() {
 
 #[test]
 fn a_streamed_cells_emissive_strengths_reach_its_instances() {
-    Game::new("cells", 1, 1).run_headless(0, |ctx| {
+    Game::new("cells", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let lamp = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let street = ctx.gfx.create_instance_batch(lamp, &[], Default::default());
@@ -252,7 +252,7 @@ fn a_streamed_cells_emissive_strengths_reach_its_instances() {
 #[test]
 #[should_panic(expected = "instance emissive strengths: 2 given for 3 instances; give one per instance, or none")]
 fn a_streamed_cell_with_the_wrong_number_of_emissive_strengths_panics() {
-    Game::new("cells", 1, 1).run_headless(0, |ctx| {
+    Game::new("cells", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let lamp = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let street = ctx.gfx.create_instance_batch(lamp, &[], Default::default());
@@ -264,7 +264,7 @@ fn a_streamed_cell_with_the_wrong_number_of_emissive_strengths_panics() {
 
 #[test]
 fn a_streamed_cells_custom_values_reach_its_instances() {
-    Game::new("cells", 1, 1).run_headless(0, |ctx| {
+    Game::new("cells", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let crate_mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let yard = ctx.gfx.create_instance_batch(crate_mesh, &[], Default::default());
@@ -281,7 +281,7 @@ fn a_streamed_cells_custom_values_reach_its_instances() {
 #[test]
 #[should_panic(expected = "instance custom values: 2 given for 3 instances; give one per instance, or none")]
 fn a_streamed_cell_with_the_wrong_number_of_custom_values_panics() {
-    Game::new("cells", 1, 1).run_headless(0, |ctx| {
+    Game::new("cells", 1, 1).run_headless_with(0, |ctx| {
         let material = ctx.gfx.default_material();
         let crate_mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let yard = ctx.gfx.create_instance_batch(crate_mesh, &[], Default::default());
@@ -293,7 +293,7 @@ fn a_streamed_cell_with_the_wrong_number_of_custom_values_panics() {
 
 #[test]
 fn a_cells_instances_move_and_take_custom_values_by_their_own_indices() {
-    Game::new("cells", 1, 1).run_headless(2, |ctx| {
+    Game::new("cells", 1, 1).run_headless_with(2, |ctx| {
         let material = ctx.gfx.default_material();
         let crate_mesh = ctx.gfx.create_mesh(&MeshData::cube(1.0), material);
         let yard = ctx
